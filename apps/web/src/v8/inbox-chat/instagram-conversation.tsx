@@ -12,7 +12,17 @@ import type { InstagramInboxConversation } from '@line-crm/shared'
 import { formatListRecent, formatTime } from '@/lib/format'
 import ConversationHead from './conversation-head'
 import { formatDayJa, formatInboxDatetime, sameYmd } from './inbox-model'
-import type { InstagramThread } from './use-instagram-thread'
+import { useInstagramThread, type InstagramThread } from './use-instagram-thread'
+import { useStaffRole } from '@/lib/staff-role'
+
+/** 一覧の種類によらず、同じ会話の取得・既読・返信と表示を接続する。 */
+export function ConnectedInstagramConversation({ chat, onChanged, onBack, onRead }: {
+  chat: InstagramInboxConversation; onChanged: () => void; onBack: () => void; onRead?: () => void
+}) {
+  const role = useStaffRole()
+  const thread = useInstagramThread(chat, role, onChanged, onRead)
+  return <InstagramConversation chat={chat} thread={thread} onBack={onBack} />
+}
 
 /** Instagram が受け付ける返信の長さ（Worker と同じ上限）。 */
 const INSTAGRAM_REPLY_MAX_LENGTH = 1000

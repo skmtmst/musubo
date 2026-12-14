@@ -60,6 +60,15 @@ describe('198 友だち情報欄のLINEアカウント分離', () => {
       .toEqual([]);
   });
 
+  it('差し込み候補には固定欄だけを全統括共通で加え、旧カスタム項目は広げない', async () => {
+    sqlite.exec(`CREATE TABLE friend_fixed_fields(fixed_key TEXT,field_id TEXT);
+      INSERT INTO friend_fields VALUES ('fixed',NULL,'見本の固定欄','fixed_email','text',NULL,NULL,'form',NULL,0,1,0,0,'2026-01-01','2026-01-01');
+      INSERT INTO friend_fixed_fields VALUES ('email','fixed')`);
+    const scope = { tenantId: 'tenant-2', lineAccountId: 'account-3' };
+    expect((await getFriendFieldsForScope(db, scope, { includeFixed: true })).map(field => field.id)).toEqual(['fixed']);
+    expect(await getFriendFieldsForScope(db, scope)).toEqual([]);
+  });
+
   it('dry-runは選択中アカウントの友だちだけを読む', async () => {
     sqlite.prepare(`INSERT INTO friend_field_values VALUES (?, ?, ?, ?, datetime('now'))`).run('friend-1', 'legacy', '店舗1', 'form');
     sqlite.prepare(`INSERT INTO friend_field_values VALUES (?, ?, ?, ?, datetime('now'))`).run('friend-2', 'legacy', '店舗2', 'form');

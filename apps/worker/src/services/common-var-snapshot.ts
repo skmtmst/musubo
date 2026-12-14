@@ -1,5 +1,8 @@
+import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
+import { definitionReferences, validateLocalDefinitionReferences, validateQueuedHqDefinitionReferences } from './interpolation-definition-references.js';
 import { normalizeStoreInterpolations } from '@line-crm/shared';
 import {
+  closeClaimsForStop,
   evaluatePinnedCommonVarEntryAt,
   type CommonVarResolutionEntry,
   type CommonVarResolutionFailureReason,
@@ -33,7 +36,7 @@ export class BroadcastCommonVarResolutionError extends Error {
 
 export function commonVarKeysInContent(content: string): string[] {
   return [...new Set(
-    [...normalizeStoreInterpolations(content).matchAll(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g)].map((match) => match[1]),
+    [...normalizeStoreInterpolations(content).matchAll(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g)].map((match) => match[1]).concat(definitionReferences(content).filter(ref=>ref.kind==='common_var').map(ref=>ref.key)),
   )];
 }
 
@@ -65,7 +68,7 @@ export type SnapshotBroadcast = {
   common_var_snapshot_at?: string | null;
 };
 
-function broadcastAccountIds(broadcast: SnapshotBroadcast): string[] {
+function broadcastAccountIds(broadcast: Pick<SnapshotBroadcast,'line_account_id'|'account_ids'>): string[] {
   if (broadcast.line_account_id) return [broadcast.line_account_id];
   if (!broadcast.account_ids) return [];
   try {
@@ -109,7 +112,7 @@ export async function resolveBroadcastCommonVarSnapshot(
   failures: BroadcastCommonVarFailure[];
   googleSourcedKeysByAccount: Record<string, string[]>;
 }> {
-  const accountIds = broadcastAccountIds({ id: '', ...broadcast });
+  const accountIds = broadcastAccountIds(broadcast);
   const snapshot: BroadcastCommonVarSnapshot = { executionAt, accounts: {} };
   const failures: BroadcastCommonVarFailure[] = [];
   const googleSourcedKeysByAccount: Record<string, string[]> = {};
@@ -167,6 +170,22 @@ export function commonVarSnapshotVersionGuard(
   ).bind(JSON.stringify(snapshot));
 }
 
+async function validateCommonDefinitionReferences(db:D1Database,broadcast:Pick<SnapshotBroadcast,'line_account_id'|'account_ids'> & Partial<SnapshotBroadcast>,content:string) {
+  const refs=definitionReferences(content).filter(ref=>ref.kind==='common_var');
+  const referenceContent=refs.map(ref=>`{{${ref.token}}}`).join(' ');
+  const failures:BroadcastCommonVarFailure[]=[];
+  for(const accountId of broadcastAccountIds(broadcast)) {
+    try {
+      await validateLocalDefinitionReferences(db,accountId,referenceContent,parseBroadcastCommonVarSnapshot(broadcast.common_var_snapshot)?.accounts[accountId]);
+      if(broadcast.id)await validateQueuedHqDefinitionReferences(db,broadcast.id,accountId,referenceContent);
+    } catch(error) {
+      if(!(error instanceof RecipientInterpolationError))throw error;
+      failures.push(...refs.map(ref=>({accountId,varKey:ref.key,reason:'missing' as const})));
+    }
+  }
+  if(failures.length)throw new BroadcastCommonVarResolutionError(failures);
+}
+
 /** 予約の保存に添える固定の値。本文に共通情報が無ければ null。 */
 export interface ReservationCommonVarPin {
   snapshot: string;
@@ -191,6 +210,7 @@ export async function planReservationCommonVarPin(
   content: string,
   scheduledAt: string,
 ): Promise<ReservationCommonVarPin | null> {
+  await validateCommonDefinitionReferences(db,broadcast,content);
   const varKeys = commonVarKeysInContent(content);
   if (varKeys.length === 0) return null;
   const executionAt = new Date(scheduledAt).toISOString();
@@ -244,29 +264,33 @@ async function stopBroadcastForCommonVarFailures(
   executionAt: string,
   failures: BroadcastCommonVarFailure[],
   storedSnapshot: string | null,
+  definitionFailure = false,
+  preserveStarted = false,
 ): Promise<never> {
   const now = new Date().toISOString();
   await db.batch([
-    db.prepare(
+    preserveStarted ? db.prepare(`UPDATE broadcasts SET stopped_at=COALESCE(stopped_at,?),lock_version=lock_version+1
+      WHERE id=? AND common_var_snapshot IS ? AND stopped_at IS NULL AND status IN ('scheduled','sending')`).bind(now,broadcastId,storedSnapshot) : db.prepare(
       `UPDATE broadcasts
           SET status = 'draft', scheduled_at = NULL, common_var_snapshot = NULL, common_var_snapshot_at = NULL
-        WHERE id = ? AND common_var_snapshot IS ? AND common_var_snapshot_at = ?
+        WHERE id = ? AND common_var_snapshot IS ? AND (common_var_snapshot_at = ? OR ? = 1)
           AND stopped_at IS NULL AND status IN ('scheduled', 'sending')`,
-    ).bind(broadcastId, storedSnapshot, executionAt),
+    ).bind(broadcastId, storedSnapshot, executionAt, Number(definitionFailure)),
     ...failures.filter((failure) => failure.accountId !== '').map((failure) => db.prepare(
       `INSERT OR IGNORE INTO common_var_resolution_failures
          (id, line_account_id, source_kind, source_id, var_key, reason, execution_at, created_at)
        SELECT ?, ?, 'broadcast', ?, ?, ?, ?, ?
         WHERE EXISTS (
           SELECT 1 FROM broadcasts
-           WHERE id = ? AND status = 'draft' AND common_var_snapshot IS NULL
-             AND common_var_snapshot_at IS NULL
+           WHERE id = ? AND ((? = 1 AND stopped_at IS NOT NULL AND common_var_snapshot IS ?)
+             OR (? = 0 AND status = 'draft' AND common_var_snapshot IS NULL AND common_var_snapshot_at IS NULL))
         )`,
     ).bind(
       crypto.randomUUID(), failure.accountId, broadcastId, failure.varKey,
-      failure.reason, executionAt, now, broadcastId,
+      failure.reason, executionAt, now, broadcastId, Number(preserveStarted), storedSnapshot, Number(preserveStarted),
     )),
   ]);
+  if(preserveStarted)await closeClaimsForStop(db,broadcastId);
   throw new BroadcastCommonVarResolutionError(failures);
 }
 
@@ -444,9 +468,13 @@ export async function prepareBroadcastCommonVarSnapshot(
   content: string,
   proposedExecutionAt = new Date().toISOString(),
 ): Promise<BroadcastCommonVarSnapshot | null> {
+  const stored = parseBroadcastCommonVarSnapshot(broadcast.common_var_snapshot);
+  try {await validateCommonDefinitionReferences(db,broadcast,content);}catch(error){
+    if(!(error instanceof BroadcastCommonVarResolutionError))throw error;
+    return stopBroadcastForCommonVarFailures(db,broadcast.id,broadcast.common_var_snapshot_at??proposedExecutionAt,error.failures,broadcast.common_var_snapshot??null,true,!!stored&&stored.fixedAt!=='reservation');
+  }
   const varKeys = commonVarKeysInContent(content);
   if (varKeys.length === 0) return null;
-  const stored = parseBroadcastCommonVarSnapshot(broadcast.common_var_snapshot);
   if (stored && stored.fixedAt !== 'reservation') return stored;
 
   await db.prepare(

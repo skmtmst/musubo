@@ -91,3 +91,22 @@ describe('統括のメッセージのひな形：欄ごとの誤り', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('ひな形の名前')))
   })
 })
+
+it('保存済みカードの長すぎるタイトルを理由付きで止め、欄へ移って直せる', async () => {
+  const save=vi.fn()
+  function Host() {
+    const [value,change]=useState<MessageTemplateDefinition>({...base,card:{format:'flex',title:'あ'.repeat(201),body:'本文',buttons:[]},template:{...base.template,messageType:'flex'}})
+    const fields=useFormErrors()
+    return <><MessageForm name="見本" onNameChange={()=>{}} value={value} onChange={change} folders={[]} folderId={null} onFolderChange={()=>{}} folderLoadFailed={false} disabled={false} catalogFailed={false} onReloadCatalog={()=>{}} fields={fields}/><button onClick={()=>{if(!fields.submit().length)save(value)}}>検査して保存</button></>
+  }
+  render(<Host/>); fireEvent.click(screen.getByRole('button',{name:'検査して保存'}))
+  expect(save).not.toHaveBeenCalled()
+  expect(document.getElementById('hq-msg-title-error')?.textContent).toBe('タイトルは200文字までです')
+  const input=screen.getByRole('textbox',{name:'ひな形のタイトル'}) as HTMLElement & {value:string}
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(()=>expect(document.activeElement).toBe(input))
+  input.value='短いタイトル'; fireEvent.input(input)
+  fireEvent.click(screen.getByRole('button',{name:'検査して保存'}))
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(save.mock.calls[0][0].card.title).toBe('短いタイトル')
+})

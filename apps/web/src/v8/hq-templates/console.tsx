@@ -1,4 +1,5 @@
 'use client'
+import { HqInterpolationProvider, HqInterpolationTargets } from '@/components/shared/hq-interpolation'
 
 import { clearHqRichMenuDraft } from '@/lib/hq-rich-menu-draft-store'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -94,11 +95,7 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
  * タグ・リッチメニュー・回答フォーム・シナリオのひな形編集は、入口が `DefinitionEditor` として渡す。
  */
 
-const PAGE_TITLES: Record<TemplateType, string> = { tag: 'タグ', template: 'テンプレート', rich_menu: 'リッチメニュー', form: '回答フォーム', scenario: 'シナリオ' }
-/** 一覧の段の住所（上の帯のパンくずの行き先）。シナリオのひな形はテンプレートの住所の中にある。 */
-const LIST_HREFS: Record<TemplateType, string> = { tag: '/hq/friend-attributes', template: '/hq/templates', rich_menu: '/hq/rich-menus', form: '/hq/form-submissions', scenario: '/hq/templates?type=scenario' }
-const EDIT_TITLES: Record<TemplateType, string> = { tag: 'タグのひな形', template: 'メッセージのひな形', rich_menu: 'リッチメニューのひな形', form: '回答フォームのひな形', scenario: 'シナリオのひな形' }
-const MODE_LABELS: Record<DistributionMode, string> = { create: '新しく作る', overwrite: '上書き', alias: '別名で作る' }
+import { PAGE_TITLES, LIST_HREFS, EDIT_TITLES, MODE_LABELS } from './console-labels'
 
 type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 'result'
 /* メッセージ系の復元タブ。タグ・回答フォームは固有の初期値を下で復元する。 */
@@ -515,7 +512,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, busy, location, canEdit])
   const startCreate = () => {
-    createAttempt.current = null; sessionUploads.current = []; sharedDraft.current = null; sharedDraftBaseline.current = null; setMenuTargets([]); setRestoreDraft(null)
+    setSelected([]); createAttempt.current = null; sessionUploads.current = []; sharedDraft.current = null; sharedDraftBaseline.current = null; setMenuTargets([]); setRestoreDraft(null)
     if (creationScope.current) clearEditorDraft(window.sessionStorage, creationScope.current, type, kind); clearTagCreateDraft(); clearFormCreateDraft(); clearScenarioCreateDraft()
     const fresh = freshDefinition(type), nextFolder = folderFilter !== 'all' && folderFilter !== 'none' ? folderFilter : null
     if (type === 'form') freshFormBaseline.current = fresh as FormDefinition
@@ -619,7 +616,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     options.onSaved?.()
     notifySaved(continueToAccounts ? '' : 'ひな形を保存しました。')
     if (continueToAccounts) {
-      setSelected(options.preselect ?? []); setTextOverrides({}); setSearch('')
+      setSelected(options.preselect !== undefined ? options.preselect : selected.filter(id=>accounts.some(account=>account.id===id))); setTextOverrides({}); setSearch('')
       setAccountFolder(ALL_ACCOUNTS)
       setPreflight(null); setChoices({}); setBulkMode(''); setReceived(null)
       setStage('saved')
@@ -1027,6 +1024,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const editContent = detail && type === 'template' && editKind !== 'message' ? hostContentOf(editKind, name, current) : undefined
   const sharedEditor = type === 'template' && !createUncertain && ['message', 'coupon', 'research', 'carousel', 'question', 'rich_message', 'rich_video'].includes(editKind)
     && (!detail || editKind === 'message' || Boolean(editContent))
+  const usesHqInsert = KIND_TABS.some(tab => tab.kind === editKind && tab.interpolation)
   sharedEditorRef.current = sharedEditor
   if (stage === 'edit' && sharedEditor) {
     const host: TemplateEditHost = {
@@ -1042,7 +1040,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       },
       createFolder: canEdit ? createFolder : undefined,
       busy,
-      notice: notices,
+      notice: <>{notices}{usesHqInsert ? <HqInterpolationTargets accounts={accounts} value={selected} onChange={setSelected} disabled={busy || !canEdit} failed={Boolean(loadError)} loading={!ready && !loadError} onRetry={()=>setLoadSeq(value=>value+1)}/> : null}</>,
       onSave: async (content, distribute) => {
         const next = hostDefinition(current, content)
         setName(content.name); setDefinition(next)
@@ -1103,12 +1101,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       },
     }
     const editorKey = `${editKind}-${detail?.template.id ?? 'new'}-${formKey}`
-    if (editKind === 'rich_video') return <TemplateRichVideoEditor key={editorKey} host={host} />
-    if (editKind === 'rich_message') return <>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>
-    if (editKind === 'message') return <SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>
-    if (editKind === 'carousel') return <SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>
-    if (editKind === 'question') return <SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>
-    return <SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} /></SaveErrorScope>
+    const scoped = (node: React.ReactNode) => !usesHqInsert ? node : <HqInterpolationProvider key={editorKey} surface="hq_template" targetAccountIds={selected} permissionKey={String(canEdit)}>{node}</HqInterpolationProvider>
+    if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} />)
+    if (editKind === 'rich_message') return scoped(<>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>)
+    if (editKind === 'message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>)
+    if (editKind === 'carousel') return scoped(<SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>)
+    if (editKind === 'question') return scoped(<SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>)
+    return scoped(<SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} /></SaveErrorScope>)
   }
 
   /*
@@ -1254,11 +1253,12 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         <Button variant="primary" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busy={Boolean(busy)} busyLabel="処理中…">保存する</Button>
       </>
     return (
-      <SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">
+      <HqInterpolationProvider key={`${type}-${detail?.template.id ?? 'new'}-${formKey}`} surface="hq_template" targetAccountIds={type === 'template' && 'template' in definition ? selected : []} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">
         <FormLeaveGuard dirty={JSON.stringify({ name, description, definition, folderId }) !== editBaseline.current} busy={busy} />
         <PageHeading title={type === 'template' ? editTitle : editTitle} help="保存したひな形は、一覧の「配る」で各 LINE アカウントへ配ります。" />
         <div className={styles.body}>
           {notices}
+          {type === 'template' && 'template' in definition ? <HqInterpolationTargets accounts={accounts} value={selected} onChange={setSelected} disabled={busy || !canEdit} failed={Boolean(loadError)} loading={!ready && !loadError} onRetry={() => setLoadSeq(value=>value+1)}/> : null}
           {type === 'template' && 'template' in definition ? (
             <MessageForm
               key={formKey}
@@ -1319,7 +1319,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
           )}
           {footer ? <div className={styles.footer}>{footer}</div> : null}
         </div>
-      </PageFrame></SaveErrorScope>
+      </PageFrame></SaveErrorScope></HqInterpolationProvider>
     )
   }
 

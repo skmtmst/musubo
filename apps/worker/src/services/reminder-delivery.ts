@@ -1,9 +1,12 @@
+import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
+import { recipientReservationVariables, ReservationInterpolationError } from './recipient-reservation-variables.js';
+import type { RecipientInterpolationSource } from './recipient-interpolation-context.js';
 import { restaurantConfirmationVariables } from './restaurant-followup-delivery-variables.js';
 import { restoreReminderMessage,type BuiltReminderMessage,type ReminderMessagePart } from './reminder-message-set.js';
 import { parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import { hashOutboundPayload } from './outbound-idempotency.js';
 import { readRestaurantReminderDeliveryGate } from './restaurant-reminder-delivery-gate.js';
-import { restaurantBookingVariables, substituteRestaurantBooking, type RestaurantBookingContext } from './restaurant-booking-context.js';
+import { restaurantBookingVariables, type RestaurantBookingContext } from './restaurant-booking-context.js';
 import type { FollowupEngineSnapshot } from './restaurant-followup-engine-approval.js';
 import { logger } from '@line-crm/shared/server';
 import { formatBookingDatetime } from './reminder-date-format.js';
@@ -167,7 +170,7 @@ export async function buildReminderStepMessage(
   sourceKind: 'reminder' | 'test_send' = 'reminder',
   // 登録時のテンプレート版の写し {"テンプレートID": 公開版番号}。
   // 無いときは今までどおり最新の版を読む（下書き試験・古い登録）。
-  options?: { pinnedTemplateVersions?: Record<string, number> | null; previewOnly?: boolean; restaurantContext?: RestaurantBookingContext|null; approvedTemplates?: FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string> },
+  options?: { pinnedTemplateVersions?: Record<string, number> | null; previewOnly?: boolean; restaurantContext?: RestaurantBookingContext|null; approvedTemplates?: FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string>; reservation?:RecipientInterpolationSource['reservation']; targetDate?:string; altText?:string },
 ): Promise<BuiltReminderMessage & {templateVersion:number|null}> {
   let messageType = step.message_type;
   let messageContent = step.message_content;
@@ -206,34 +209,44 @@ export async function buildReminderStepMessage(
     ?parseBroadcastMessageParts({messageType,messageContent,messageBubblesJson:bubbles}):null;
   if(parts){
     if(!Array.isArray(parts)||parts.length<1||parts.length>5)throw new Error('REMINDER_MESSAGE_SET_INVALID');
-    const built=await Promise.all(parts.map(part=>buildReminderStepMessage(db,{...step,template_id:null,message_parts_json:null,message_type:part.messageType,message_content:part.messageContent},friend,deliveredAt,sourceKind,options)));
-    const frozen=built.map(part=>({messageType:part.messageType,messageContent:part.messageContent}));
+    const built=await Promise.all(parts.map(part=>buildReminderStepMessage(db,{...step,template_id:null,message_parts_json:null,message_type:part.messageType,message_content:part.messageContent},friend,deliveredAt,sourceKind,{...options,altText:part.altText})));
+    const frozen=built.map(part=>({messageType:part.messageType,messageContent:part.messageContent,...(part.altText?{altText:part.altText}:{})}));
     return {...built[0],templateId:step.template_id,templateVersion,messages:built.map(part=>part.message),messageParts:frozen,frozenType:'message_set',frozenContent:JSON.stringify(frozen)};
   }
   const resolvedMeta = await resolveMetadata(db, friend);
-  // F10: 予約日時・Meet URL は送る側で置き換える。共通展開より先に潰すので、
-  // 利用者が入れた値に同じ文字があっても二重に展開しない。
-  const bookingContent = options?.restaurantContext ? substituteRestaurantBooking(messageContent,options.restaurantContext)
-    : contentNeedsBookingPlaceholders(messageContent)
-    ? substituteBookingPlaceholders(
-      messageContent,
-      await resolveBookingInterpolation(db, friend.id, deliveredAt),
-    )
-    : messageContent;
-  const vars=options?.restaurantContext ? {...restaurantBookingVariables(options.restaurantContext),...options.restaurantVariables} : options?.restaurantVariables??null;
-  const scanned=vars ? bookingContent.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match) : bookingContent;
-  const extra = options?.previewOnly
-    ? await resolveInterpolationExtra(db,friend.id,scanned)
-    : await resolveSendInterpolationExtra(db, friend.id, scanned, { kind: sourceKind, id: step.id });
-  const expanded = expandVariables(
-    bookingContent,
-    { ...friend, metadata: resolvedMeta },
-    undefined,
-    messageType,
-    { ...extra, ...(vars?{vars:{...extra.vars,...vars}}:{}), deliveredAt },
-  );
+  const restaurantValues=options?.restaurantContext?restaurantBookingVariables(options.restaurantContext):null;
+  const reservationValues:Record<string,string>|undefined=restaurantValues
+    ? {...restaurantValues,menu_name:restaurantValues.course_name}
+    : undefined;
+  const needsLegacy=contentNeedsBookingPlaceholders(`${messageContent}\n${options?.altText??''}`);
+  let legacy:BookingInterpolation|null=null;
+  if(needsLegacy) {
+    if(restaurantValues)legacy={reservationDatetime:restaurantValues.reservation_datetime,meetUrl:''};
+    else if(options?.reservation&&friend.line_account_id) {
+      try {
+        const values=await recipientReservationVariables(db,{friendId:friend.id,accountId:friend.line_account_id,reservation:options.reservation});
+        legacy={reservationDatetime:values.reservation_datetime??'',meetUrl:values.meet_url??''};
+      } catch(error) {if(!(error instanceof ReservationInterpolationError))throw error;legacy={reservationDatetime:'',meetUrl:''};}
+    } else legacy=await resolveBookingInterpolation(db,friend.id,deliveredAt);
+  }
+  // 予約の旧い札も値を先に埋めず、一度だけ展開する。
+  const bookingContent=options?.targetDate?messageContent.replace(/\{\{\s*date\s*\}\}/g,'{{reminder.date}}'):messageContent;
+  const bookingAltText=options?.targetDate?options.altText?.replace(/\{\{\s*date\s*\}\}/g,'{{reminder.date}}'):options?.altText;
+  const vars=restaurantValues?{...restaurantValues,...options?.restaurantVariables}:options?.restaurantVariables??null;
+  const scannedContent=`${bookingContent}\n${bookingAltText??''}`;
+  let scanned=vars?scannedContent.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match):scannedContent;
+  scanned=scanned.replace(/\{\{\s*(reservation_datetime|meet_url|reminder\.date)\s*\}\}/g,'');
+  const source={kind:sourceKind,id:step.id,...(reservationValues?{reservationValues,reservationFeature:restaurantValues?'restaurant_test' as const:'booking' as const}:{}),...(options?.reservation?{reservation:options.reservation}:{}),expectedAccountId:friend.line_account_id};
+  const extra=options?.previewOnly?await resolveInterpolationExtra(db,friend.id,scanned,source):await resolveSendInterpolationExtra(db,friend.id,scanned,source);
+  const aliases={...extra.reservationAliases,...(legacy?{reservation_datetime:legacy.reservationDatetime,meet_url:legacy.meetUrl}:{}),
+    ...(options?.targetDate?{'reminder.date':restaurantValues?.reservation_datetime??formatBookingDatetime(options.targetDate)}:{})};
+  const renderContext={...extra,...(vars?{vars:{...extra.vars,...vars}}:{}),reservationAliases:aliases,deliveredAt};
+  const expanded=expandVariables(bookingContent,{...friend,metadata:resolvedMeta},undefined,messageType,renderContext);
+  const altText=bookingAltText?expandVariables(bookingAltText,{...friend,metadata:resolvedMeta},undefined,'text',renderContext):undefined;
+  if(altText&&[...altText].length>400)throw new RecipientInterpolationError([{token:'altText',reason:'message_too_long'}]);
   return {
-    message: buildMessage(messageType, expanded),
+    message: buildMessage(messageType, expanded, altText),
+    ...(altText?{altText}:{}),
     messageType,
     messageContent: expanded,
     templateId: step.template_id,
@@ -256,7 +269,7 @@ async function resolveReminderRunMessage(
   pinnedTemplateVersions: Record<string, number> | null,
   ownedLeases: string[],
   nowIso: string,
-  restaurantOptions?: { restaurantContext:RestaurantBookingContext|null; approvedTemplates:FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string> },
+  restaurantOptions?: { restaurantContext?:RestaurantBookingContext|null; approvedTemplates?:FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string>; reservation?:RecipientInterpolationSource['reservation']; targetDate?:string },
 ): Promise<BuiltReminderMessage> {
   const saved = await getReminderDeliveryRunSentPayload(db, run.id);
   if (saved) return restoreReminderMessage(saved);
@@ -280,6 +293,7 @@ async function resolveReminderRunMessage(
 
 /** Provider本文や秘密値を管理画面へ出さず、運用者が次の行動を選べる言葉へ直す。 */
 export function classifyReminderDeliveryError(error: unknown): SafeExternalDeliveryError {
+  if(error instanceof RecipientInterpolationError)return {code:'recipient_interpolation_unresolved',message:'差し込みに必要な情報を確認してください。',retryable:false};
   return classifyExternalDeliveryError(error);
 }
 
@@ -574,7 +588,7 @@ export async function processReminderDeliveries(
           ?await restaurantConfirmationVariables(db,run.id,restaurantGate.context,nowIso):undefined;
         const built = await resolveReminderRunMessage(
           db, run, step, friend, sendAt, pinnedTemplateVersions, ownedLeases, nowIso,
-          restaurantGate.approval.managed?{restaurantContext:restaurantGate.context,approvedTemplates:restaurantGate.approval.snapshot.templates,restaurantVariables}:undefined,
+          {targetDate:gate.targetDate,...(restaurantGate.approval.managed?{restaurantContext:restaurantGate.context,approvedTemplates:restaurantGate.approval.snapshot.templates,restaurantVariables}:{}),...(enrollment.source_id&&enrollment.source_kind==='restaurant_reservation'?{reservation:{kind:'restaurant' as const,id:enrollment.source_id}}:{}),...(enrollment.source_id&&['meet','booking','event','calendar'].includes(enrollment.source_kind)?{reservation:{kind:enrollment.source_kind as 'meet'|'booking'|'event'|'calendar',id:enrollment.source_id}}:{})},
         );
         // 取消と送信の競合対策: push の直前に送る権利を1文で確かめる。
         // この後も beforePush・再検証・関係確認・停止確認のawaitがあり、

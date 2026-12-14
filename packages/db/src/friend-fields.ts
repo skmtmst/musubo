@@ -179,7 +179,7 @@ export async function getFriendFields(
 export async function getFriendFieldsForScope(
   db: D1Database,
   scope: FriendFieldScope,
-  opts: { folderId?: string; status?: 'active' | 'read_only' | 'archived' } = {},
+  opts: { folderId?: string; status?: 'active' | 'read_only' | 'archived'; includeFixed?: boolean } = {},
 ): Promise<ScopedFriendField[]> {
   const folder = opts.folderId ? ' AND ff.folder_id = ?' : '';
   const status = opts.status ? ' AND ff.status = ?' : '';
@@ -189,8 +189,8 @@ export async function getFriendFieldsForScope(
   const result = await db
     .prepare(
       `${SCOPED_FIELD_SELECT}
-        WHERE COALESCE(ffs.tenant_id, ?) = ?
-          AND (ffs.line_account_id = ? OR ffs.line_account_id IS NULL)${folder}${status}
+        WHERE (COALESCE(ffs.tenant_id, ?) = ?
+          AND (ffs.line_account_id = ? OR ffs.line_account_id IS NULL)${opts.includeFixed ? ' OR EXISTS (SELECT 1 FROM friend_fixed_fields fixed WHERE fixed.field_id=ff.id)' : ''})${folder}${status}
         ORDER BY CASE WHEN ffs.line_account_id = ? THEN 0 ELSE 1 END,
                  ff.display_order ASC, ff.name ASC`,
     )
@@ -1074,13 +1074,25 @@ export async function getFriendFieldMap(
   db: D1Database,
   friendId: string,
 ): Promise<Record<string, string>> {
+  // 固定欄・移行前の定義はscope行を持たない。本人の値を引く旧互換は残し、
+  // 明示された持ち主がある項目だけを店・統括で絞る。
   const result = await db
     .prepare(
       `SELECT f.field_key, COALESCE(f.type_v8, f.type_v6, f.type) AS field_type, f.options_json,
-              COALESCE(v.value, f.default_value) AS value
+              CASE WHEN scope.field_id IS NULL AND fixed.field_id IS NULL
+                     AND COALESCE(account.tenant_id, '${LEGACY_TENANT_ID}') <> '${LEGACY_TENANT_ID}'
+                   THEN v.value ELSE COALESCE(v.value, f.default_value) END AS value
          FROM friend_fields f
-         LEFT JOIN friend_field_values v
-           ON v.field_id = f.id AND v.friend_id = ?`,
+         JOIN friends target ON target.id = ?
+         JOIN line_accounts account ON account.id = target.line_account_id
+         LEFT JOIN friend_field_scopes scope ON scope.field_id = f.id
+         LEFT JOIN friend_fixed_fields fixed ON fixed.field_id = f.id
+         LEFT JOIN friend_field_values v ON v.field_id = f.id AND v.friend_id = target.id
+        WHERE (scope.field_id IS NULL AND (fixed.field_id IS NOT NULL
+          OR COALESCE(account.tenant_id, '${LEGACY_TENANT_ID}') = '${LEGACY_TENANT_ID}' OR v.friend_id IS NOT NULL)) OR (
+          scope.tenant_id = COALESCE(account.tenant_id, '${LEGACY_TENANT_ID}')
+          AND (scope.line_account_id IS NULL OR scope.line_account_id = target.line_account_id))
+        ORDER BY CASE WHEN scope.line_account_id IS NULL THEN 0 ELSE 1 END, f.id`,
     )
     .bind(friendId)
     .all<{ field_key: string; field_type: string; options_json: string | null; value: string | null }>();

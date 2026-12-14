@@ -35,16 +35,16 @@ function hasVar(names: InsertTokenNames, key: string): boolean {
 
 function reasonOf(name: string, spec: InsertTokenSpec, names: InsertTokenNames): Reason {
   const key = /^var\.([a-z][a-z0-9_]*)$/.exec(name.trim())?.[1]
-  if (key && isReservationVarKey(key)) return 'reservation'
+  if (name.startsWith('reservation.') || key && isReservationVarKey(key)) return 'reservation'
   if (key) return hasVar(names, key) ? 'empty' : names.varsComplete ? 'unregistered' : 'missing'
   return spec.unknown ? 'unknown' : 'missing'
 }
 
 /** 口が返した未解決の名前（{{ }} を除いた形）を、札の名前と理由に分ける。名前が同じものは1つにする。 */
-export function unresolvedInserts(unresolved: readonly string[], names: InsertTokenNames): Array<{ label: string; reason: Reason }> {
+export function unresolvedInserts(unresolved: readonly string[], names: InsertTokenNames, extraTokens: readonly InsertTokenSpec[] = []): Array<{ label: string; reason: Reason }> {
   const seen = new Map<string, Reason>()
   for (const name of unresolved) {
-    const spec = insertTokenSpecOf(name.trim(), names, CHAT_INSERT_TOKENS)
+    const spec = insertTokenSpecOf(name.trim(), names, [...CHAT_INSERT_TOKENS, ...extraTokens])
     if (!seen.has(spec.label)) seen.set(spec.label, reasonOf(name, spec, names))
   }
   return [...seen].map(([label, reason]) => ({ label, reason }))
@@ -56,8 +56,8 @@ export type UnresolvedNoticeContext = 'insert' | 'pack' | 'compose'
  * 入らない差し込みの知らせ（何が・なぜ・どうすれば を2文で）。生の記号は出さず、札の名前で言う。
  * 予約の差し込みは口が実際に解決できなかった時だけ渡すこと（予約がある相手には入る）。
  */
-export function unresolvedNoticeText(unresolved: readonly string[], names: InsertTokenNames, context: UnresolvedNoticeContext, templates: readonly string[] = []): string {
-  const items = unresolvedInserts(unresolved, names)
+export function unresolvedNoticeText(unresolved: readonly string[], names: InsertTokenNames, context: UnresolvedNoticeContext, templates: readonly string[] = [], extraTokens: readonly InsertTokenSpec[] = []): string {
+  const items = unresolvedInserts(unresolved, names, extraTokens)
   if (!items.length) return ''
   const groups = new Map<Reason, string[]>()
   for (const item of items) groups.set(item.reason, [...(groups.get(item.reason) ?? []), `「${item.label}」`])

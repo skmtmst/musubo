@@ -174,6 +174,7 @@ export const templatesMethods = {
       category: string
       messageType: string
       messageContent: string
+      messageBubbles?: BroadcastBubble[] | null
       question?: TemplateQuestion | null
       questionStatus?: 'draft' | 'published'
       /** 162: 選択肢を押したときの動き。 */

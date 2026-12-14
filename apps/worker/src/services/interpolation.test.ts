@@ -66,7 +66,7 @@ describe('友だち情報欄の差し込み', () => {
 });
 
 describe('差し込みの値を引くかどうか', () => {
-  function makeDb() {
+  function makeDb(withVar = true) {
     const queries: string[] = [];
     const db = {
       prepare(query: string) {
@@ -75,7 +75,7 @@ describe('差し込みの値を引くかどうか', () => {
           bind() {
             return {
               async first() { return { line_account_id: 'account-1' }; },
-              async all() { return { results: [] }; },
+              async all() { return { results: withVar && query.includes('FROM common_vars') ? [{id:'sample-var',var_key:'shop_hours',value:'見本の営業時間',fallback_value:null,valid_from:null,valid_until:null,expiry_behavior:'stop',version:1,status:'active'}] : [] }; },
             };
           },
           async all() {
@@ -114,11 +114,15 @@ describe('差し込みの値を引くかどうか', () => {
     expect(queries.some((q) => q.includes('friend_fields'))).toBe(false);
   });
 
+  it('プレビューも無い共通情報を空欄の成功にしない',async()=>{
+    const {db}=makeDb(false);
+    await expect(resolveInterpolationExtra(db,'f-1','{{var.shop_hours}}')).rejects.toMatchObject({failures:[{token:'var.shop_hours',reason:'missing'}]});
+  });
   it('共通情報は友だちのLINEアカウントを先に確定する', async () => {
     const { db, queries } = makeDb();
     await resolveInterpolationExtra(db, 'f-1', '{{var.shop_hours}}');
     expect(queries.some((q) => q.includes('SELECT line_account_id FROM friends'))).toBe(true);
-    expect(queries.some((q) => q.includes('common_vars WHERE line_account_id = ?'))).toBe(true);
+    expect(queries.some((q) => q.replace(/\s+/g,' ').includes('common_vars WHERE line_account_id = ?'))).toBe(true);
   });
 });
 

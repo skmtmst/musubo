@@ -96,3 +96,13 @@ it('Slack通知の失敗も固定の事件名で記録し、利用者への案�
   expect(log.mock.calls.map(([raw]) => JSON.parse(String(raw)).code)).toEqual(['unhandled_worker_error', 'worker.report_error_to_slack_failed']);
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-|token=/);
 });
+
+it('差し込みの未解決は障害番号付き500へ変換せず理由付き422にする',async()=>{
+  const {RecipientInterpolationError}=await import('./recipient-interpolation-error.js');
+  const app=new Hono<Env>();
+  app.get('/api/recipient-value',()=>{throw new RecipientInterpolationError([{token:'answer:form-id:block-id',reason:'missing_answer'}]);});
+  app.onError(unhandledWorkerError);
+  const res=await app.request('/api/recipient-value',{},{} as Env['Bindings']);
+  expect(res.status).toBe(422);
+  expect(await res.json()).toMatchObject({code:'RECIPIENT_INTERPOLATION_UNRESOLVED',data:{failures:[{reason:'missing_answer'}]}});
+});

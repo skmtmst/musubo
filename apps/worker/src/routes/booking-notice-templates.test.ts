@@ -10,7 +10,7 @@ import { sendBookingNotification } from '../features/booking/booking-notifier.js
 import { notifyForBooking } from '../features/booking/booking-notification.js';
 import { processDueReminders } from '../features/booking/booking-reminders.js';
 import { prepareEventNotification } from '../services/event-notification-plan.js';
-vi.mock('../services/feature-enforcement.js', () => ({ featureJobCanRun: async () => true }));
+vi.mock('../services/feature-enforcement.js', async original => ({...await original<typeof import('../services/feature-enforcement.js')>(), featureJobCanRun: async () => true }));
 const access = vi.hoisted(() => ({ allowed: true }));
 vi.mock('../services/account-access.js', () => ({ canAccessAllLineAccounts: async () => access.allowed }));
 let t: SqliteD1;
@@ -246,4 +246,16 @@ it('複数吹き出しのリッチビデオの通知欄も展開する', async (
   t.raw.prepare('UPDATE templates SET message_bubbles_json=?').run(JSON.stringify([{type:'rich_video',content:{baseUrl:'https://example.com/map',baseSize:{width:1040,height:1040},altText:'ご予約 {{course_name}}',actions:[],video:{originalContentUrl:'https://example.com/video.mp4',previewImageUrl:'https://example.com/preview.jpg',area:{x:0,y:0,width:1040,height:1040}}}}]));
   await save({approved:'tpl'});
   expect(await build()).toMatchObject([{type:'imagemap',altText:'ご予約 面談'}]);
+});
+
+it('新しい予約札は通知対象の値を使い、近い別予約へ置き換えない',async()=>{
+  template('sample-target','text','{{reservation.reservation_datetime}} {{reservation.menu_name}} {{reservation.guest_count}}');
+  await save({approved:'sample-target'});
+  const messages=await bookingNoticeMessages(t.db,{accountId:'a',to:'U-f',kind:'approved',values:{reservation_datetime:'2030年の通知対象',course_name:'通知対象のメニュー',guest_count:'3'},fallback,now});
+  expect(messages).toEqual([{type:'text',text:'2030年の通知対象 通知対象のメニュー 3'}]);
+});
+it('通知対象の必須値がないときは既定文へ戻し、別予約の値を使わない',async()=>{
+  template('sample-missing','text','{{reservation.meet_url}}');
+  await save({approved:'sample-missing'});
+  expect(await build()).toEqual(fallback);
 });

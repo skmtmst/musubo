@@ -13,7 +13,11 @@ import Avatar from '@/components/shared/avatar'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
 import IconButton from '@/components/shared/icon-button'
-import { InboxDraftArea } from '@/components/shared/inbox-composer'
+import { InboxDraftEditor } from '@/components/shared/inbox-composer'
+import type { InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { useInboxInterpolation } from '@/components/shared/use-inbox-interpolation'
+import InterpolationPicker from '@/components/shared/interpolation-picker'
+import { CHAT_INSERT_TOKENS } from './chat-inserts'
 import { InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxThreadLoading } from '@/components/shared/inbox-thread'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
@@ -156,7 +160,7 @@ function MobileTalkThread() {
   const sendLockRef = useRef(false)
   const sendKeysRef = useRef(new IdempotencyKeyStore())
   const isComposingRef = useRef(false)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const textareaRef = useRef<InsertTextFieldHandle>(null)
   const statusFilterRef = useRef<StatusFilter>('all')
   const detailRequestIdRef = useRef(0)
   const detailAccountRef = useRef(selectedAccountId)
@@ -221,9 +225,14 @@ function MobileTalkThread() {
   const ready = Boolean(chatDetail) && !deepLinkNotice
 
   const preview = useInboxPreview(selectedChatId, draft.messageContent)
+  const interpolation = useInboxInterpolation({
+    chatId: selectedChatId, friendId: chatDetail?.id === selectedChatId ? chatDetail.friendId : null, selectedAccountId, conversationAccountId: chatDetail?.id === selectedChatId ? chatDetail.lineAccountId : null,
+    surface: 'mobile_chat', canEdit: canReply && ready, busy: sending, target: textareaRef,
+    value: draft.messageContent, onValueChange: draft.setMessageContent, maxLength: MESSAGE_MAX_LENGTH,
+  })
   const composer = canReply && ready ? (
     <div className={styles.composer}>
-      <InboxUnresolvedNotice preview={preview} tokenNames={tokenNames} />
+      <InboxUnresolvedNotice preview={preview} tokenNames={tokenNames} extraTokens={interpolation.tokens} />
       {sendError ? (
         <Notice tone="danger" message={sendError} action={<Button size="compact" onClick={() => void handleSendMessage()} busy={sending} busyLabel="送っています…">もう一度送る</Button>} />
       ) : null}
@@ -240,18 +249,19 @@ function MobileTalkThread() {
         </div>
       ) : null}
       {draft.imageError ? <Notice tone="danger" message={draft.imageError} /> : null}
-      <InboxDraftArea
+      <InboxDraftEditor
         ref={textareaRef}
         value={draft.messageContent}
-        onChange={(event) => draft.setMessageContent(event.target.value)}
+        onValueChange={draft.setMessageContent}
+        tokenNames={tokenNames} extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]} markUnknown
         onCompositionStart={() => { isComposingRef.current = true }}
         onCompositionEnd={() => { isComposingRef.current = false }}
-        rows={2}
         placeholder="メッセージを入力"
         aria-label="メッセージを入力"
         aria-invalid={overLimit}
       />
-      <InboxResolvedText preview={preview} content={draft.messageContent} tokenNames={tokenNames} scope={selectedChatId} />
+      <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} onInsert={interpolation.insert} lockedReason={interpolation.lockedReason} disabled={sending || !canReply} canChangeNow={interpolation.canChangeNow} />
+      <InboxResolvedText preview={preview} content={draft.messageContent} tokenNames={tokenNames} extraTokens={interpolation.tokens} scope={selectedChatId} />
       <div className={styles.composerRow}>
         <AttachMenu disabled={sending} onPick={(file, slot) => void draft.handlePickAttachment(file, slot)} />
         <span className={styles.count} data-over={overLimit || undefined} title={ATTACH_NOTE}>

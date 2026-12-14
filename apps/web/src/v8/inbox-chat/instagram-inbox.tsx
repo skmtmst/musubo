@@ -14,16 +14,9 @@ import { InboxPage, InboxListPane, InboxConversationPane } from '@/components/te
 import { PageTitle } from '@/components/templates/page-frame'
 import { InstagramInboxPermissionNotice, InboxChannelTabs, useInboxChannelTabs } from './inbox-channel-tabs'
 import { InboxChannelSetupGuide } from './inbox-empty-guide'
-import InstagramConversation from './instagram-conversation'
+import { ConnectedInstagramConversation } from './instagram-conversation'
 import { useInboxPanel } from './use-inbox-panel'
-import { useInstagramThread } from './use-instagram-thread'
 import { instagramConversationKey, useInstagramInbox } from './use-instagram-inbox'
-
-export function InstagramTalk({ chat, onChanged, onBack, onRead }: { chat: InstagramInboxConversation; onChanged: () => void; onBack: () => void; onRead?: () => void }) {
-  const role = useStaffRole()
-  const thread = useInstagramThread(chat, role, onChanged, onRead)
-  return <InstagramConversation chat={chat} thread={thread} onBack={onBack} />
-}
 
 /** 既存の受信経路タブから開くIG受信箱。I3の混在一覧とは別に専用APIを使用する。 */
 export default function InstagramInbox() {
@@ -69,7 +62,7 @@ function InstagramInboxForAccount({ accountId }: { accountId: string | null }) {
       {inbox.hasMore ? <InboxHistoryButton context="list" busy={inbox.busy} onClick={() => void inbox.more()}>さらに読み込む</InboxHistoryButton> : null}
       </InboxChannelRows>
     </InboxListPane>
-    {chat ? <InstagramTalk key={instagramConversationKey(chat)} chat={chat} onChanged={() => void inbox.reload()} onBack={back} /> : <InboxConversationPane selected={false}>
+    {chat ? <ConnectedInstagramConversation key={instagramConversationKey(chat)} chat={chat} onChanged={() => void inbox.reload()} onBack={back} /> : <InboxConversationPane selected={false}>
       {tabs.unconfiguredChannel === 'instagram' && wideInfoPanel ? <InboxChannelSetupGuide channel="instagram" staffRole={role} onOpenSettings={href => router.push(href)} /> : tabs.unconfiguredChannel === 'instagram' ? null : <ListState kind="empty" title="会話を選んでください" description="左の一覧で Instagram の会話を選ぶと、ここで読んで返信できます。" />}
     </InboxConversationPane>}
   </InboxPage>

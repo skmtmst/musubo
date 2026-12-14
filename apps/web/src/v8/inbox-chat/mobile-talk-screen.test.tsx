@@ -62,7 +62,7 @@ const chatRow = {
   lastMessageContent: '届きましたか', lastMessageType: 'text', lastMessageDirection: 'incoming',
 }
 const detail = {
-  id: 'friend-a', friendId: 'friend-a', friendName: '山田', friendRealName: null, friendPictureUrl: null,
+  id: 'friend-a', friendId: 'friend-a', lineAccountId: 'account-a', friendName: '山田', friendRealName: null, friendPictureUrl: null,
   isAttention: false, operatorId: null, status: 'unread', notes: null, revision: 1,
   lastMessageAt: '2026-09-16T01:00:00.000Z', createdAt: '2026-09-01T00:00:00.000Z', total: 1,
   messages: [{
@@ -133,12 +133,12 @@ describe('電話の画面のトーク', () => {
   })
 
   const show = async () => { await act(async () => root.render(<MobileShell><MobileTalkScreen /></MobileShell>)) }
-  const draft = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="メッセージを入力"]')
+  const draft = () => host.querySelector<HTMLElement & { value: string }>('[role="textbox"][aria-label="メッセージを入力"]')
   const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.includes(name)) ?? null
   const type = async (text: string) => {
     const area = draft()!
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, text)
+      area.value = text
       area.dispatchEvent(new Event('input', { bubbles: true }))
     })
   }
