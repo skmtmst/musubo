@@ -75,7 +75,7 @@ describe('リッチビデオ編集',()=>{
   mocks.account='';const save=vi.fn().mockResolvedValue(false)
   const media=[{id:'v',kind:'video' as const,filename:'video.mp4',mimeType:'video/mp4',sizeBytes:3,width:null,height:null,durationMs:1000,r2Key:'hq-templates/tenant/video',publicUrl:draft.originalContentUrl,versionId:'v',versionNo:1,contentHash:'a'.repeat(64)},{id:'p',kind:'image' as const,filename:'preview.jpg',mimeType:'image/jpeg',sizeBytes:3,width:1040,height:520,durationMs:null,r2Key:'hq-templates/tenant/preview',publicUrl:draft.previewImageUrl,versionId:'p',versionNo:1,contentHash:'b'.repeat(64)}]
   const host:TemplateEditHost={description:'',folders:[],folder:'',onFolderChange:()=>{},busy:false,onSave:save,onCancel:vi.fn(),initialContent:{kind:'rich_video',name:'動画',messageContent:JSON.stringify(stored()),media}}
-  render(<Editor host={host}/>);await screen.findByDisplayValue('新しい動画です')
+  render(<Editor host={host}/>);await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'))
   fireEvent.change(screen.getByLabelText('通知に出る文'),{target:{value:'直した通知'}})
   fireEvent.click(screen.getByRole('button',{name:'下書きを保存'}))
   await waitFor(()=>expect(save).toHaveBeenCalledOnce())
@@ -87,7 +87,7 @@ describe('リッチビデオ編集',()=>{
  it('引用した動画はテンプレートを更新せず入れ直せる。入れ直しが失敗したときは変更を残す',async()=>{
   const insert=vi.fn().mockResolvedValue(false);const cancel=vi.fn()
   const host:TemplateEditHost={composer:{index:2,accountId:'a'},description:'',folders:[],folder:'',onFolderChange:()=>{},busy:false,onSave:insert,onCancel:cancel,initialContent:{kind:'message',name:'動画',messageType:'imagemap',messageContent:JSON.stringify(stored())}}
-  render(<Editor host={host}/>);await screen.findByDisplayValue('新しい動画です')
+  render(<Editor host={host}/>);await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'))
   fireEvent.change(screen.getByLabelText('通知に出る文'),{target:{value:'この配信だけの通知'}})
   fireEvent.click(screen.getByRole('button',{name:'この吹き出しに入れる'}))
   await waitFor(()=>expect(insert).toHaveBeenCalledTimes(1))
@@ -96,7 +96,7 @@ describe('リッチビデオ編集',()=>{
   fireEvent.click(screen.getByRole('button',{name:'キャンセル',exact:true}));expect(mocks.guarded).toHaveBeenCalledWith(cancel)
  })
  it('再取得した値を表示し、ボタンをオフにして通知文を更新して保存する',async()=>{
-  render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
+  render(<Editor id="r"/>);await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'));
   fireEvent.click(screen.getByRole('switch',{name:'見終わったあとのボタンを出す'}));
   expect(screen.queryByLabelText('リンク先URL')).toBeNull();
   fireEvent.change(screen.getByLabelText('通知に出る文'),{target:{value:'新しい通知'}});
@@ -109,12 +109,12 @@ describe('リッチビデオ編集',()=>{
   expect((screen.getByLabelText('通知に出る文') as HTMLInputElement).value).toBe('新しい通知');
  });
  it('閲覧のみには保存・アップロード・スイッチを出さない',async()=>{
-  mocks.role = verifiedStaffRole('staff');render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
+  mocks.role = verifiedStaffRole('staff');render(<Editor id="r"/>);await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'));
   expect(screen.getByRole('status').textContent).toContain(PERMISSION_LOCK_SUMMARY.feature);expect(screen.queryByRole('button',{name:'保存する'})).toBeNull();expect(screen.queryByRole('button',{name:'ファイルを選択する'})).toBeNull();expect(screen.queryByRole('checkbox')).toBeNull();expect(screen.queryByRole('switch')).toBeNull();
  });
  it('読み込み失敗時に保存せず、別アカウントに切り替えても保存しない',async()=>{
   mocks.get.mockRejectedValue(new Error('failed'));const {unmount}=render(<Editor id="r"/>);await screen.findByRole('alert');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);unmount();
-  mocks.account='b';mocks.get.mockResolvedValue({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify(stored())}});render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);
+  mocks.account='b';mocks.get.mockResolvedValue({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify(stored())}});render(<Editor id="r"/>);await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'));expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);
  });
  /* 押せる保存（案 A）：必須が空でも押せ、押しても作らない。押すまでは「保存できません」も欄の理由も出さない。 */
  it('必須が空でも主保存を押せ、押しても作らず、押すまでは理由を出さない',async()=>{
@@ -129,7 +129,7 @@ describe('リッチビデオ編集',()=>{
   expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。動画・リンク先URL・通知に出る文を入れてください。');
  });
  it('値のあるURLの形式誤りは保存時にその欄へ知らせる',async()=>{
-  render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
+  render(<Editor id="r"/>);await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'));
   const input=screen.getByLabelText('リンク先URL');fireEvent.change(input,{target:{value:'javascript:bad'}});
   const save=screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement;expect(save.disabled).toBe(false);
   fireEvent.click(save);await waitFor(()=>expect(document.activeElement).toBe(input));
@@ -147,6 +147,21 @@ describe('リッチビデオ編集',()=>{
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it('保存前も通知文の差し込みを札1文字で数え、保存する原文は保つ', () => {
+  const altText = 'あ'.repeat(1499) + '{{answer:form1:block1}}'
+  expect(richVideoDraftError({ ...draft, altText })).toBeNull()
+  expect(richVideoContent({ ...draft, altText }).altText).toBe(altText)
+  expect(richVideoDraftError({ ...draft, altText: altText + 'い' })).toContain('1,500文字')
+})
+
+it('札を含む長い通知文を保存した動画を、原文のまま開き直せる', async () => {
+ const altText='あ'.repeat(1499)+'{{answer:form1:block1}}'
+ mocks.get.mockResolvedValueOnce({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify({...stored(),altText}),publishedVersion:1,draftRevision:0}})
+ render(<Editor id="r" />)
+ await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toContain('あ'.repeat(1499)))
+ expect(screen.queryByText('読み込めませんでした。一覧から開き直してください。')).toBeNull()
+})
 
 /* 押せる保存（案 A）：店のリッチビデオの作る・編集。押せる・押すと送らず「保存できません」と足りない欄の赤枠・最初の欄へ移る。 */
 describe('リッチビデオの押せる保存', () => {
@@ -171,9 +186,9 @@ describe('リッチビデオの押せる保存', () => {
     expect(missingLine()?.textContent).toBe('保存できません。動画・リンク先URL・通知に出る文を入れてください。')
   })
   it('リッチビデオを編集：通知に出る文を空にすると押せ、押すと送らずにその欄を赤くして移る', async () => {
-    render(<Editor id="r" />); await screen.findByDisplayValue('新しい動画です')
+    render(<Editor id="r" />); await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'))
     const alt = document.getElementById('rv-altText') as HTMLInputElement
-    fireEvent.change(alt, { target: { value: '' } })
+    alt.textContent = ''; fireEvent.input(alt)
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
     expect(save.disabled).toBe(false)
     fireEvent.click(save)
@@ -197,7 +212,7 @@ describe('リッチビデオの押せる保存', () => {
     } else {
       render(<Editor host={{ ...base, composer: { index: 0, accountId: 'a' }, initialContent: { kind: 'message', name: '動画', messageType: 'imagemap', messageContent: JSON.stringify(noPreview) } }} />)
     }
-    await screen.findByDisplayValue('新しい動画です')
+    await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toBe('新しい動画です'))
     expect(screen.queryByRole('group', { name: 'プレビュー画像を追加' })).toBeNull()
     const primary = screen.getAllByRole('button', { name: label }).find(button => button.getAttribute('data-variant') === 'primary') as HTMLButtonElement
     expect(primary.disabled).toBe(false)

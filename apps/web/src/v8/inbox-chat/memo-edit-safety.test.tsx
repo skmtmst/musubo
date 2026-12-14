@@ -132,3 +132,21 @@ it('確認窓を開いた後に更新が届いた場合は、未確認の新し�
   verifiedStaffRole(null)
   vi.restoreAllMocks()
 })
+
+
+it('メモの保存失敗は親の欄エラーへ渡し、書きかけを残す', async () => {
+  const { verifiedStaffRole } = await import('@/test-utils/verified-staff-role')
+  const { api } = await import('@/lib/api')
+  verifiedStaffRole('owner')
+  const reason = new Error('保存できませんでした')
+  vi.spyOn(api.chats, 'update').mockRejectedValue(reason)
+  const capture = vi.fn().mockReturnValue(true)
+  const { result } = renderHook(() => useInboxActions({ selectedAccountId: 'A', selectedChatId: 'chat', chatDetail: { id: 'chat', notes: '', revision: 1 } as ChatDetail, saveErrors: { capture }, setChatDetail: vi.fn(), setChats: vi.fn(), loadChatDetail: vi.fn(), loadChats: vi.fn(), setError: vi.fn() }))
+  act(() => result.current.setMemoDraft('残しておくメモ'))
+  await act(async () => result.current.handleSaveMemo())
+  expect(capture).toHaveBeenCalledWith(reason)
+  expect(result.current.memoDraft).toBe('残しておくメモ')
+  expect(result.current.memoError).toBe('内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
+  verifiedStaffRole(null)
+  vi.restoreAllMocks()
+})
