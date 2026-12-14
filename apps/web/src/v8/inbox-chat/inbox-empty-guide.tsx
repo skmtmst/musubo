@@ -60,7 +60,7 @@ export function InboxChannelSetupGuide({
  * すぐ押せる行き先を出す。件数はサーバーで数えた物だけ（読めない数は
  * 出さない）。全部片づいた時は片づいたと言う。
  */
-export default function InboxEmptyGuide({ unread, overdue, slaEnabled, chats, emails, hasMoreChats = false, hasMoreEmails = false, onOpenTarget }: {
+export default function InboxEmptyGuide({ unread: unreadCount, overdue: overdueCount, slaEnabled, chats, emails, hasMoreChats = false, hasMoreEmails = false, onOpenTarget }: {
   /** 未対応の件数。読めなかった時は null（0件と見せない）。 */
   unread: number | null
   /** 期限超過（SLA無しは1時間以上待ち）の件数。読めなかった時は null。 */
@@ -74,6 +74,10 @@ export default function InboxEmptyGuide({ unread, overdue, slaEnabled, chats, em
   hasMoreEmails?: boolean
   onOpenTarget: (target: OldestAttentionTarget) => void
 }) {
+  // 一覧に会話がない間は件数を案内せず、未選択時の共通表示にする。
+  const hasVisibleRows = chats.length > 0 || emails.length > 0
+  const unread = hasVisibleRows ? unreadCount : null
+  const overdue = hasVisibleRows ? overdueCount : null
   const parts: string[] = []
   if (unread !== null) parts.push(`未対応 ${formatNumber(unread)} 件`)
   if (overdue !== null) parts.push(`${slaEnabled ? '期限超過' : '1時間以上待ち'} ${formatNumber(overdue)} 件`)

@@ -381,6 +381,9 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     channel,
   })
 
+  // 接続を確認できない経路では、集計が返っても対応件数として案内しない。
+  const instagramCountsUnavailable = channel === 'instagram' && channelTabs.connection !== 'connected'
+
   const {
     saveDialogOpen,
     setSaveDialogOpen,
@@ -834,8 +837,8 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
           showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput,
           handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule,
           handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack,
-          imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled,
-          overdueTotal, chats, emailItems: [], hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
+          imagePreviewOpen, sendError, pendingMessages, quickCountsNow: instagramCountsUnavailable ? null : quickCountsNow, statusCountsNow: instagramCountsUnavailable ? null : statusCountsNow, slaEnabled,
+          overdueTotal: instagramCountsUnavailable ? null : overdueTotal, chats, emailItems: [], hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
           unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
         }} />}
 
