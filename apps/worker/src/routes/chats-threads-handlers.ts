@@ -1,3 +1,6 @@
+import { inboxChannelList, inboxTime } from '../services/inbox-channel-list.js';
+import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
+import { followTimeSql } from '@line-crm/db';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { chatAssigneeId } from '../services/chat-assignees.js';
 import { slaChatList, enrichSlaChats } from '../services/inbox-sla-list.js';
@@ -13,11 +16,15 @@ import { resolveOrCreateChat } from './chats-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
+  if (c.req.query('channel')) return inboxChannelList(c,(limit)=>listLineChats(c,limit));
+  return listLineChats(c);
+};
+const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number) => {
   if(c.req.query('sort')==='sla_due'||['overdue','soon'].includes(c.req.query('slaState')??'')) return slaChatList(c);
   try {
     const staff = c.get('staff');
     const status = c.req.query('status') ?? undefined;
-    const operatorId = c.req.query('operatorId') ?? undefined;
+    const operatorId = c.req.query('operatorId') || c.req.query('assignee') || undefined;
     const unreadOnly = c.req.query('unreadOnly') === '1' || c.req.query('unreadOnly') === 'true';
     const quickFilter = c.req.query('quickFilter');
     if (quickFilter && quickFilter !== 'reply' && quickFilter !== 'overdue') {
@@ -28,8 +35,10 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
     if (sortParam && sortParam !== 'unread_first' && sortParam !== 'latest') {
       return c.json({ success: false, error: 'invalid_sort' }, 400);
     }
-    const unreadFirst = sortParam !== 'latest';
-    const lineAccountId = c.req.query('lineAccountId') ?? undefined;
+    const unreadFirst = sortParam ? sortParam !== 'latest' : c.req.query('channel') !== 'all';
+    const parsedAccount = parseInboxAccountQuery(key=>c.req.query(key));
+    if (!parsedAccount.ok) return c.json({success:false,error:'LINEアカウントを確認してください'},400);
+    const lineAccountId = parsedAccount.accountId;
     const query = (c.req.query('q') ?? '').trim().slice(0, 200);
     const visibleScope = await getVisibleLineAccountScope(c.env.DB, staff);
     if (lineAccountId && !visibleScope.allowedAccountIds.includes(lineAccountId)) {
@@ -130,7 +139,7 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
 
     // 不正値や負値を SQLite の「LIMIT 無制限」に渡さず、未対応絞り込みも含めて
     // 1回の応答を最大200件に止める。未対応一覧は上の専用DBページングで扱う。
-    const limit = listLimit(c.req.query('limit'), 200);
+    const limit = fetchLimit ?? listLimit(c.req.query('limit'), 200);
     // カーソルページング: (未読, last_message_at, friend_id) の複合カーソルより後の行を返す。
     // 一覧は「未読が先 → 最新の受信・送信が新しい順」。offset 方式は「取得の合間に
     // 新着で行が押し下げられた分が欠落する」構造問題があるため採用しない。
@@ -144,10 +153,14 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
       ? 1
       : beforeUnreadRaw === '0' || beforeUnreadRaw === 'false' ? 0 : null;
     const useCursor = Boolean(beforeAt && beforeId);
+    const channelCursor = Boolean(c.req.query('channel'));
+    const cursorAt = channelCursor && beforeAt ? new Date(inboxTime(beforeAt)).toISOString() : beforeAt;
+    const cursorTimeSql = channelCursor ? 'julianday(?)' : '?';
+    const orderAt = channelCursor ? `COALESCE(${followTimeSql('d.last_message_at')},2440587.5)` : 'd.last_message_at';
 
     const conditions: string[] = [];
     const conditionBindings: unknown[] = [];
-    if (status) {
+    if (status && status !== 'all') {
       conditions.push(`COALESCE(c.status, 'resolved') = ?`);
       conditionBindings.push(status);
     }
@@ -174,11 +187,11 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
         // そちらを正とし、無ければ保存時刻。件数側の overdue_count と共通）。
         // created_at だけを見ると、遅れて届いた受信の待ち時間を短く数え、
         // 札の件数を押しても対象が一覧に出なくなる。
-        conditions.push(`julianday(COALESCE((
-          SELECT MAX(COALESCE(latest.line_event_at, latest.created_at)) FROM messages_log latest
+        conditions.push(`COALESCE((
+          SELECT MAX(${followTimeSql('COALESCE(latest.line_event_at, latest.created_at)')}) FROM messages_log latest
           WHERE latest.friend_id = f.id
             AND (latest.delivery_type IS NULL OR latest.delivery_type != 'test')
-        ), d.last_message_at)) <= julianday(?)`);
+        ), ${followTimeSql('d.last_message_at')}) <= julianday(?)`);
         conditionBindings.push(new Date(Date.now() - 60 * 60 * 1000).toISOString());
       }
     }
@@ -224,7 +237,7 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
     const sql = `
       WITH last_any AS MATERIALIZED (
         SELECT friend_id,
-          MAX(COALESCE(line_event_at, created_at)) AS last_message_at,
+          ${channelCursor ? `strftime('%Y-%m-%dT%H:%M:%fZ',MAX(${followTimeSql('COALESCE(line_event_at, created_at)')})) AS last_message_at` : 'MAX(COALESCE(line_event_at, created_at)) AS last_message_at'},
           MAX(CASE WHEN direction = 'incoming' THEN created_at END) AS last_incoming_at
         FROM messages_log
         WHERE (delivery_type IS NULL OR delivery_type != 'test')
@@ -232,7 +245,7 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
         GROUP BY friend_id
       ),
       deduped AS MATERIALIZED (
-        SELECT friend_id, MAX(last_message_at) AS last_message_at FROM (
+        SELECT friend_id, ${channelCursor ? `last_message_at, MAX(${followTimeSql('last_message_at')}) AS last_message_time` : 'MAX(last_message_at) AS last_message_at'} FROM (
           SELECT friend_id, last_message_at FROM last_any
           UNION ALL
           SELECT friend_id, last_message_at FROM chats WHERE ${accountFilterSql}
@@ -254,10 +267,10 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
         ${conditions.length > 0 ? 'AND ' + conditions.join(' AND ') : ''}
         ${useCursor
           ? beforeUnread == null
-            ? 'AND (d.last_message_at < ? OR (d.last_message_at = ? AND d.friend_id < ?))'
-            : `AND (${unreadExpr} < ? OR (${unreadExpr} = ? AND (d.last_message_at < ? OR (d.last_message_at = ? AND d.friend_id < ?))))`
+            ? `AND (${orderAt} < ${cursorTimeSql} OR (${orderAt} = ${cursorTimeSql} AND d.friend_id < ?))`
+            : `AND (${unreadExpr} < ? OR (${unreadExpr} = ? AND (${orderAt} < ${cursorTimeSql} OR (${orderAt} = ${cursorTimeSql} AND d.friend_id < ?))))`
           : ''}
-        ORDER BY ${unreadFirst ? 'is_unread DESC, ' : ''}d.last_message_at DESC, d.friend_id DESC
+        ORDER BY ${unreadFirst ? 'is_unread DESC, ' : ''}${orderAt} DESC, d.friend_id DESC
         LIMIT ?
       ),
       any_agg AS (
@@ -304,6 +317,7 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
       SELECT
         f.id AS id,
         f.id AS friend_id,
+        d.last_message_at AS activity_at,
         f.display_name,
         f.picture_url,
         CASE WHEN json_valid(f.metadata) THEN json_extract(f.metadata, '$.__attention') = '1' ELSE 0 END AS is_attention,
@@ -334,7 +348,7 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
         ON sr.channel = 'line'
        AND sr.conversation_id = f.id
        AND sr.staff_id = ?
-      ORDER BY ${unreadFirst ? '(unread_count_for_staff > 0) DESC, ' : ''}d.last_message_at DESC, d.friend_id DESC
+      ORDER BY ${unreadFirst ? '(unread_count_for_staff > 0) DESC, ' : ''}${orderAt} DESC, d.friend_id DESC
     `;
 
     // placeholder 順 = SQL 出現順: last_any(account) → deduped 内 chats(account) →
@@ -347,8 +361,8 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
     allBindings.push(staff.id);
     allBindings.push(...conditionBindings);
     if (useCursor) {
-      if (beforeUnread == null) allBindings.push(beforeAt, beforeAt, beforeId);
-      else allBindings.push(beforeUnread, beforeUnread, beforeAt, beforeAt, beforeId);
+      if (beforeUnread == null) allBindings.push(cursorAt, cursorAt, beforeId);
+      else allBindings.push(beforeUnread, beforeUnread, cursorAt, cursorAt, beforeId);
     }
     allBindings.push(limit, staff.id);
     const result = await c.env.DB.prepare(sql).bind(...allBindings).all();
@@ -356,6 +370,8 @@ export const get__api_chats_1 = async (c: Context<Env, "/api/chats">) => {
     const data = result.results.map((ch: Record<string, unknown>) => ({
       id: ch.id as string,
       friendId: ch.friend_id,
+      lineAccountId: ch.line_account_id,
+      lastActivityAt: ch.activity_at,
       friendName: ch.display_name || '名前なし',
       friendPictureUrl: ch.picture_url || null,
       isAttention: Boolean(ch.is_attention),

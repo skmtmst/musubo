@@ -130,7 +130,7 @@ describe('メニュー作成（V8）の読み込みと保存ボタン', () => {
     await act(async () => { gate.resolve({ success: true, data: TAGS }) })
     // ★V8 書き直し（src/v8/booking-menus/menu-form.tsx）：打って絞れる1つ選び。候補を開いて中身を見る。
     const listbox = await screen.findByRole('combobox', { name: '予約後に付けるタグ' })
-    const options = within(listbox).getAllByRole('option')
+    const options = within(listbox).getAllByRole('option').filter(option => option.getAttribute('value') !== '')
     expect(options.map((o) => o.textContent)).toEqual(['付けるタグ：予約中', '付けるタグ：常連さん'])
   })
 

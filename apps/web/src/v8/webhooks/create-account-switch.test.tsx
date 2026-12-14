@@ -63,7 +63,7 @@ afterEach(() => {
 
 function fillForm() {
   fireEvent.change(screen.getByLabelText(/名前/), { target: { value: '外部CRM連携' } })
-  fireEvent.change(screen.getByLabelText(/送り先の URL/), { target: { value: 'https://crm.example.com/hook' } })
+  fireEvent.change(screen.getByLabelText(/送り先の\s*URL/), { target: { value: 'https://crm.example.com/hook' } })
   fireEvent.click(screen.getByRole('radio', { name: /すべて送る/ }))
 }
 

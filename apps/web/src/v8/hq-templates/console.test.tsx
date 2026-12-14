@@ -210,12 +210,13 @@ describe('統括のテンプレートを作る（質問・カルーセル）', (
     fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
     expect(await screen.findByRole('heading', { name: 'カルーセルを作る' })).toBeTruthy()
     fireEvent.change(screen.getByPlaceholderText('例：夏の定番5点'), { target: { value: '定期便のご案内' } })
+    /* 押せる保存（案 A）：本文が空でも押せるが作らず、「保存できません」と本文の赤枠を出す。 */
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    expect(save.getAttribute('aria-description')).toBe('カード 1 の本文を入力してください。')
-    expect(screen.queryByText('カード 1 の本文を入力してください。')).toBeNull()
+    expect(save.disabled).toBe(false)
+    expect(save.getAttribute('aria-description')).toBeNull()
     fireEvent.click(save)
     expect(calls.create).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。カード 1 の本文を入れてください。')
     /* エラー帯だけにせず、本文の欄を赤くして真下に理由を出しそこへフォーカスを移す。 */
     const body = document.getElementById('cr-text') as HTMLInputElement
     fireEvent.change(body, { target: { value: 'あ'.repeat(301) } })
@@ -430,11 +431,8 @@ describe('統括のテンプレートを直す（質問・クーポン：店の�
 })
 
 
-const distributionScreen = () => {
-  const frame = document.querySelector<HTMLElement>('[data-page-template="distribution"]')
-  expect(frame).not.toBeNull()
-  return frame!
-}
+/* 配る窓（一覧や詳細の上に重なる窓。題は「アカウントへ配る：名前」）。 */
+const distributionScreen = () => screen.getByRole('dialog', { name: /^アカウントへ配る：/ })
 
 describe('G-3：保存が済んでから配るか選ぶ', () => {
   const author = async () => {
@@ -488,8 +486,7 @@ describe('G-3：保存が済んでから配るか選ぶ', () => {
     expect(within(dialog).getByText('選んだ 2 アカウント')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: '2 アカウントへ配る' }))
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledWith('t-new', ['a-1', 'a-2']))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: /^アカウントへ配る：/ })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '保存しました。アカウントに配りますか？' })).toBeNull()
     expect(screen.queryByText('ひな形を保存しました。')).toBeNull()
     expect(calls.distribute).not.toHaveBeenCalled()
@@ -509,8 +506,7 @@ describe('G-3：保存が済んでから配るか選ぶ', () => {
     expect((within(dialog).getByRole('checkbox', { name: '然 -NEN- 本店' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(within(dialog).getByRole('button', { name: '1 アカウントへ配る' }))
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: /^アカウントへ配る：/ })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '保存しました。アカウントに配りますか？' })).toBeNull()
     expect(calls.create).toHaveBeenCalledOnce()
   })
@@ -578,7 +574,7 @@ describe('フォルダの「…」からまとめて配る（G-7）', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '2 件を 1 アカウントへ配る' }))
     fireEvent.click(await screen.findByRole('button', { name: '次のひな形を確かめる（1/2）' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(document.querySelector('[data-page-template="distribution"]')).not.toBeNull()
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledWith('t-2', ['a-1']))
     expect(calls.distribute).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('button', { name: '2 件を 1 アカウントへ配る' }))
@@ -643,8 +639,9 @@ describe('統括タグの札は詳細から配布結果まで同じ色を保つ'
     expect(within(distributionScreen()).getAllByRole('group', { name: 'タグ「VIP」' }).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('checkbox', { name: '然 -NEN- 本店', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'この内容で1アカウントへ配る' }))
-    const result = await findPickerDialog('配った結果：VIP')
+    fireEvent.click(await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' }))
+    await screen.findByText('成功したアカウントはそのまま残ります。', { exact: false })
+    const result = distributionScreen()
     expect(within(result).getByRole('group', { name: 'タグ「VIP」' }).querySelector('[aria-hidden="true"]')?.getAttribute('style')).toContain(expectedColor)
     expect(calls.distribute).toHaveBeenCalledOnce()
     expect(within(result).getByText('成功')).toBeTruthy()

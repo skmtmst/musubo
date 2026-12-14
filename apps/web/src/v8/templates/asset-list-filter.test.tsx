@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -110,11 +111,10 @@ it('クーポンの独立した一覧では今の公開状態切替と20件固�
     page={{ title: '見本 クーポン', help: '見本の説明', emptyDescription: '見本の案内',
       renderTable: ({ items }) => <div>{items.map(item => <p key={item.id}>{item.name}</p>)}</div> }} />)
   await waitFor(() => expect(fixture.folders).toHaveBeenCalled())
-  const status = screen.getByRole('group', { name: '公開の状態' })
-  expect(screen.queryByRole('button', { name: /^よく使う絞り込み/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /^よく使う絞り込み/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: '表示件数' })).toBeNull()
   expect(document.querySelector('[data-kpi-strip]')).toBeNull()
-  fireEvent.click(within(status).getByRole('button', { name: '公開中' }))
+  await chooseFavoriteFilter('公開中')
   expect(screen.getByText('公開のクーポン')).toBeTruthy()
   expect(screen.queryByText('下書きのクーポン')).toBeNull()
 })

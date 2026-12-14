@@ -153,3 +153,29 @@ it('複製の結果に番号が無ければ成功と見せず、再試行でも�
   expect(net.create).toHaveBeenCalledTimes(2)
   expect(net.create.mock.calls[1][1]).toBe(net.create.mock.calls[0][1])
 })
+
+it.each(['account-a', null])('複製で待ち時間と引き継ぎを保ち、所属%sと停止状態を変えない', async (lineAccountId) => {
+  const source = { ...ruleA, lineAccountId, replyDelaySeconds: 30, unmatchedAction: { type: 'notify_operator' } }
+  net.list.mockResolvedValue({ success: true, data: [source] })
+  net.create.mockResolvedValue({ success: true, data: { id: 'copy-1' } })
+  renderList(); await flush()
+  openMenu(source.name, '複製する'); await flush()
+  expect(net.create).toHaveBeenCalledWith(expect.objectContaining({
+    name: `${source.name}（コピー）`,
+    lineAccountId,
+    isActive: false,
+    replyDelaySeconds: 30,
+    unmatchedAction: { type: 'notify_operator' },
+  }), expect.any(String))
+})
+
+it('追加設定のない旧ルールの複製は待ち時間と引き継ぎをnullで渡す', async () => {
+  net.create.mockResolvedValue({ success: true, data: { id: 'copy-1' } })
+  renderList(); await flush()
+  openMenu(ruleA.name, '複製する'); await flush()
+  expect(net.create).toHaveBeenCalledWith(expect.objectContaining({
+    replyDelaySeconds: null,
+    unmatchedAction: null,
+    isActive: false,
+  }), expect.any(String))
+})

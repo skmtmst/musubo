@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -8,7 +10,7 @@ import ListState from '@/components/shared/list-state'
 import { RowActions } from '@/components/shared/row-actions'
 import Select from '@/components/shared/select'
 import SearchField from '@/components/shared/search-field'
-import FilterChip from '@/components/shared/filter-chip'
+
 import Pagination from '@/components/shared/pagination'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import ListRange from '@/components/ui/list-range'
@@ -126,31 +128,25 @@ export default function MembersListV8({
             onClear={() => { setQuery(''); setPage(1) }}
           />
         </ListToolbarSearchSlot>
-        <FilterChip
-          selected={chipTopRanks}
-          count={topTwoCount}
-          onChange={(next) => { setChipTopRanks(next); if (next) setRank(''); setPage(1) }}
-          title={`今年の購入が ${yen(sorted[1]?.annualThresholdYen ?? 0)} 以上の会員`}
-        >
-          {topTwoLabel}
-        </FilterChip>
-        <FilterChip selected={chipPet} count={petSelection === 'with' ? kpis?.petMembers : undefined} onChange={(next) => { setChipPet(next); setPage(1) }}>
-          {petSelection === 'without' && chipPet ? 'ペット未登録' : 'ペットあり'}
-        </FilterChip>
-        {chipPet ? <Select aria-label="ペットの有無で絞り込む" value={petSelection} onChange={(value) => { setPetSelection(value === 'without' ? 'without' : 'with'); setPage(1) }} options={[{ value: 'with', label: 'ペット：登録あり' }, { value: 'without', label: 'ペット：未登録' }]} /> : null}
-        <FilterChip selected={chipUnlinked} count={unlinkedCount} onChange={(next) => { setChipUnlinked(next); setPage(1) }}>
-          EC未連携
-        </FilterChip>
         <ListToolbarEnd>
-          <SaveErrorField names={["rank"]}><Select
-            aria-label="よく使う絞り込み"
-            value={rank}
-            onChange={(value) => { setRank(value); if (value) setChipTopRanks(false); setPage(1) }}
-            options={[
-              { value: '', label: 'よく使う絞り込み' },
-              ...rankSource.map((item) => ({ value: item.key, label: `ランク：${item.name}` })),
-            ]}
-          /></SaveErrorField>
+          <FavoriteFiltersMenu groups={[
+            { id: 'member', heading: '会員', items: [
+              { id: 'top', label: topTwoLabel, count: topTwoCount, selected: chipTopRanks,
+                title: `今年の購入が ${yen(sorted[1]?.annualThresholdYen ?? 0)} 以上の会員`,
+                onSelect: () => { const next = !chipTopRanks; setChipTopRanks(next); if (next) setRank(''); setPage(1) } },
+              { id: 'unlinked', label: 'EC未連携', count: unlinkedCount, selected: chipUnlinked,
+                onSelect: () => { setChipUnlinked(!chipUnlinked); setPage(1) } },
+            ] },
+            favoriteFilterChoices({ id: 'pet', label: 'ペット', defaultValue: 'all', value: chipPet ? petSelection : 'all',
+              onChange: value => { setChipPet(value !== 'all'); if (value !== 'all') setPetSelection(value === 'without' ? 'without' : 'with'); setPage(1) },
+              onClear: () => { setChipPet(false); setPage(1) },
+              options: [{ value: 'all', label: 'すべて' }, { value: 'with', label: '登録あり', count: kpis?.petMembers }, { value: 'without', label: '未登録' }],
+            }),
+            favoriteFilterChoices({ id: 'rank', label: 'ランク', defaultValue: '', value: rank,
+              onChange: value => { setRank(value); if (value) setChipTopRanks(false); setPage(1) },
+              options: [{ value: '', label: 'すべて' }, ...rankSource.map(item => ({ value: item.key, label: item.name }))],
+            }),
+          ]} />
           <SaveErrorField names={["sort"]}><Select
             aria-label="並び順"
             value={sort}

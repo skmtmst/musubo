@@ -1,0 +1,6 @@
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+.status { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
+.status[data-dirty="false"] { visibility: hidden; }
+}

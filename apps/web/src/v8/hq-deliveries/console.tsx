@@ -23,6 +23,7 @@ import { useDistributionFolders, accountsInFolder, distributionFolderRows } from
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Notice from '@/components/shared/notice'
@@ -157,12 +158,13 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
     const nested = type === 'friend_add_rule' && key === 'messageText'
     const value = String(nested ? (settings?.definition as Record<string, unknown>)?.[key] ?? '' : settings?.[key] ?? '')
     const change = (text: string) => nested ? updateSetting('definition', { ...(settings?.definition as object), [key]: text }) : updateSetting(key, text)
-    return <label className={styles.field} key={key}>{req(label, !OPTIONAL_KEYS.has(key))}<SaveErrorField names={[key, `definition.settings.${nested ? 'definition.' : ''}${key}`]}>{multiline
+    return <label className={styles.field} key={key}>{req(label, !OPTIONAL_KEYS.has(key))}<SaveErrorField names={key === 'name' ? ['definition.settings.name'] : [key, `definition.settings.${nested ? 'definition.' : ''}${key}`]}>{multiline
       ? <HqMessageBody value={value} label={label} onChange={change} readOnly={!canEdit} disabled={busy}/>
       : canEdit ? <TextField value={value} onChange={(event) => change(event.target.value)} /> : <span>{String(value)}</span>}</SaveErrorField></label>
   }
   const save = async () => {
     if (!canEdit || !selected || busy) return
+    if (!selected.template.name.trim()) { saveErrors.apply({ name: '統括での名前を入力してください。' }); return }
     setBusy(true); setError(''); setNotice('')
     try {
       const input = { name: selected.template.name.trim(), description: selected.template.description ?? undefined, definition: selected.definition }
@@ -231,9 +233,9 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
     onName={(value) => setSelected({ ...selected, template: { ...selected.template, name: value } })}
     onDescription={(value) => setSelected({ ...selected, template: { ...selected.template, description: value } })}
     onActions={(actions, resources) => { if (canEdit && !busy) setSelected(previous => previous ? { ...previous, definition: replaceHqAutoReplyActions(previous.definition, actions, resources) } : previous) }}
-    onSetting={updateSetting} onCancel={back} onSave={() => void save()} /></SaveErrorScope>
+    onSetting={updateSetting} onCancel={back} onSave={() => void save()} onMissingName={() => { setError(''); saveErrors.apply({ name: '統括での名前を入力してください。' }) }} /></SaveErrorScope>
   if (view === 'edit' && selected) return <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} busy={busy} boardId="X4JcOf" title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
-    footerActions={<><Button disabled={busy} onClick={back}>キャンセル</Button><PermissionGatedButton allowed={canEdit} variant="primary" disabled={busy || !selected.template.name.trim()} title={!selected.template.name.trim() ? '統括での名前を入力してください。' : undefined} onClick={()=>void save()} busy={busy} busyLabel="保存中…">下書きを保存する</PermissionGatedButton></>}>
+    footerActions={<><Button disabled={busy} onClick={back}>キャンセル</Button><PermissionGatedButton allowed={canEdit} variant="primary" disabled={busy} missingInput={{ reason: missingInputsReason([{ label: '統括での名前', value: selected.template.name }]), onPress: () => { setError(''); saveErrors.apply({ name: '統括での名前を入力してください。' }) } }} onClick={()=>void save()} busy={busy} busyLabel="保存中…">下書きを保存する</PermissionGatedButton></>}>
       <div className={styles.fields}>
         <label className={styles.field}>{req('統括での名前', true)}<SaveErrorField names={["name"]}>{canEdit ? <TextField value={selected.template.name} onChange={(event) => setSelected({ ...selected, template: { ...selected.template, name: event.target.value } })} /> : <span>{String(selected.template.name)}</span>}</SaveErrorField></label>
         <label className={styles.field}>{req('説明', false)}<SaveErrorField names={["description"]}>{canEdit ? <TextField value={selected.template.description ?? ''} onChange={(event) => setSelected({ ...selected, template: { ...selected.template, description: event.target.value } })} /> : <span>{String(selected.template.description ?? '')}</span>}</SaveErrorField></label>

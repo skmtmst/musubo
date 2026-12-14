@@ -20,7 +20,6 @@ it('フォルダ名の編集中に移動すると入力を残して確認する'
 it('色だけを変更しても画面移動前に確認する', async () => {
   window.history.replaceState(null, '', '/forms')
   render(<><FolderAddDialog kind="form" accountId="a" onClose={() => {}} onAdded={() => {}} /><a href="/events">イベントへ</a></>)
-  fireEvent.click(screen.getByRole('button', { name: 'フォルダの色：青' }))
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))
   fireEvent.click(screen.getByRole('link', { name: 'イベントへ' }))
   expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()

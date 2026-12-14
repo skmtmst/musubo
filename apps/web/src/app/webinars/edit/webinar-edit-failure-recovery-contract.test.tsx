@@ -70,7 +70,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/webinars/edit',
   useRouter: () => ({ push: vi.fn() }),
 }))
-vi.mock('@/components/shared/button', () => ({
+vi.mock('@/components/shared/button', async (original) => ({ ...await original<typeof import('@/components/shared/button')>(),
   default: ({ children, href, variant, ...props }: React.ComponentProps<'button'> & { href?: string; variant?: string }) =>
     href ? <a href={href}>{children}</a> : <button data-variant={variant} {...props}>{children}</button>,
 }))

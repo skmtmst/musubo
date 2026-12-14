@@ -20,7 +20,7 @@ it('UI-N05 rejected HTTP 404 displays empty guidance after initial load and retr
  render(<FunnelV8 accountId="fixture-a" canManage={false}/>);
  await waitFor(()=>expect(m.latest).toHaveBeenCalledTimes(1));await act(async()=>{await Promise.resolve();await Promise.resolve()});
  expect(await screen.findByText(/まだ集計していません/)).toBeTruthy();expect(screen.queryByText('Not found')).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'最新の結果をもう一度読む'}));await waitFor(()=>expect(m.latest).toHaveBeenCalledTimes(2));
+ fireEvent.click(screen.getByRole('button',{name:'保存済みの結果を読み直す'}));await waitFor(()=>expect(m.latest).toHaveBeenCalledTimes(2));
  expect(await screen.findByText(/まだ集計していません/)).toBeTruthy();
 });
 
@@ -29,7 +29,7 @@ it('UI-N05 ordinary failure is distinct from no aggregation and can be retried',
  render(<FunnelV8 accountId="fixture-a" canManage={false}/>);
  expect(await screen.findByText(/最新の集計を読み込めませんでした/)).toBeTruthy();
  expect(screen.queryByText(/まだ集計していません/)).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'最新の結果をもう一度読む'}));
+ fireEvent.click(screen.getByRole('button',{name:'保存済みの結果を読み直す'}));
  expect(await screen.findByText(/まだ集計していません/)).toBeTruthy();
  expect(screen.queryByText(/最新の集計を読み込めませんでした/)).toBeNull();
 });

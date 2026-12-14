@@ -4,7 +4,7 @@
  * 保存して編集部品が外れたときも、統括のパンくずと一覧への操作を保つ。
  */
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls = vi.hoisted(() => Object.fromEntries(['context', 'list', 'listByKind', 'kindCounts', 'accounts', 'get', 'create', 'update', 'remove', 'duplicate', 'preflight', 'distribute', 'result', 'messageReferences', 'folderList', 'deleteImage', 'uploadRichMessageImage', 'uploadImage', 'listStats', 'versions', 'receivedVersions', 'compareVersions', 'restoreVersion'].map((key) => [key, vi.fn()])))
@@ -95,10 +95,10 @@ describe('実際の統括編集とパンくずの所有', () => {
     await waitFor(() => expect(crumbs?.find((item) => item.href === '/')?.label).toBe('ホーム'))
     fireEvent.click(screen.getByRole('checkbox', { name: /本店/ }))
     fireEvent.click(screen.getByRole('button', { name: '1 アカウントへ配る' }))
-    await screen.findByRole('heading', { name: 'アカウントへ配る：案内' })
-    expect(document.querySelector('[data-page-template="distribution"]')).toBeTruthy()
-    await waitFor(() => expect(crumbs?.find((item) => item.href === '/hq/templates')?.onSelect).toBeTypeOf('function'))
-    act(() => crumbs!.find((item) => item.href === '/hq/templates')!.onSelect!())
+    const window = await screen.findByRole('dialog', { name: 'アカウントへ配る：案内' })
+    // 配る窓は一覧の上に重なる。上の帯は一覧のまま（ホーム）。窓を閉じると一覧に戻る。
+    expect(crumbs?.find((item) => item.href === '/')?.label).toBe('ホーム')
+    fireEvent.click(within(window).getByRole('button', { name: '閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect((await screen.findAllByRole('button', { name: /テンプレートを作る/ })).length).toBeGreaterThan(0)
   })

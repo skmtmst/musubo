@@ -32,7 +32,10 @@ export function scanPatrolLayout(kind) {
       const side = nav.closest('[data-template-region="navigation"]') ?? nav
       const body = side.nextElementSibling
       if (!body) findings.push({ kind: 'missing-settings-body' })
-      else if (body.getBoundingClientRect().left < side.getBoundingClientRect().right - 1) findings.push({ kind: 'settings-navigation-above-content' })
+      else if (side.hasAttribute('data-settings-collapsed')) {
+        if (side.closest('[data-page-template]').getBoundingClientRect().width >= 1100) findings.push({ kind: 'settings-navigation-unexpected-collapse' })
+        if (body.getBoundingClientRect().top < side.getBoundingClientRect().bottom - 1) findings.push({ kind: 'settings-navigation-over-content' })
+      } else if (body.getBoundingClientRect().left < side.getBoundingClientRect().right - 1) findings.push({ kind: 'settings-navigation-above-content' })
     }
     const main = document.querySelector('main')
     if (!main || main.scrollWidth > main.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1) findings.push({ kind: 'settings-horizontal-overflow' })

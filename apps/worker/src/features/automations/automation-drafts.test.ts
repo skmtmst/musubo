@@ -59,9 +59,9 @@ describe('オートメーションの見本と下書き', () => {
               ('cv-2', 'ca-2', 1, 'published', '[]')`,
     ).run();
     expect(await listAutomationDraftResources(testDb.db, 'account-1')).toEqual({
-      tags: [{ id: 'tag-1', name: '予約' }],
-      scenarios: [{ id: 'scenario-1', name: '予約後' }],
-      commonActions: [{ id: 'ca-1', name: '会員向け一式' }],
+      tags: [{ id: 'tag-1', name: '予約', groupId: null }],
+      scenarios: [{ id: 'scenario-1', name: '予約後', folderId: null }],
+      commonActions: [{ id: 'ca-1', name: '会員向け一式', folderId: null }],
     });
   });
 

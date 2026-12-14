@@ -5,7 +5,7 @@ export { EMPTY_TEMPLATE_REFERENCES, previewDateValue, buildTemplatePreview, extr
 export type { TemplateReferenceState, TemplateReferences, TemplatePreviewResult } from './template-preview-model'
 
 import HqMessageBody from '@/components/shared/hq-message-inserts'
-import EntitySelect from '@/components/shared/entity-select'
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Link from '@/components/shared/list-navigation'
 import { useRef, type ReactNode } from 'react'
 import { validateFlexContent } from '@line-crm/shared'
@@ -81,10 +81,10 @@ export function TemplateInsertControls({
       <div className="flex flex-wrap gap-2">
         <Button size="field" disabled={disabled} onClick={() => onInsert('{{name}}')}>名前</Button>
         {fieldsEnabled && (
-          <EntitySelect aria-label="友だち情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || friendFields.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '友だち情報を読込中' : '友だち情報を選ぶ' }, ...friendFields.map((field) => ({ value: `{{field.${field.fieldKey}}}`, label: field.name }))]} />
+          <EntitySelect kind="friend_field" accountId={accountId} aria-label="友だち情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || friendFields.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '友だち情報を読込中' : '友だち情報を選ぶ' }, ...friendFields.map((field) => ({ ...entityOptionMetadata(field), value: `{{field.${field.fieldKey}}}`, label: field.name }))]} />
         )}
         {varsEnabled && (
-          <EntitySelect aria-label="共通情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || commonVars.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '共通情報を読込中' : '共通情報を選ぶ' }, ...commonVars.map((item) => ({ value: `{{var.${item.varKey}}}`, label: item.name }))]} />
+          <EntitySelect kind="common_var" accountId={accountId} aria-label="共通情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || commonVars.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '共通情報を読込中' : '共通情報を選ぶ' }, ...commonVars.map((item) => ({ ...entityOptionMetadata(item), value: `{{var.${item.varKey}}}`, label: item.name }))]} />
         )}
         <Select aria-label="配信日を差し込む" value="" disabled={disabled} onChange={(value) => choose(value)} options={[{ value: '', label: '配信日を選ぶ' }, ...DATE_OPTIONS]} />
         <Select aria-label="その他の差し込みを選ぶ" value="" disabled={disabled} onChange={(value) => choose(value)} options={[{ value: '', label: 'その他を選ぶ' }, ...OTHER_OPTIONS]} />

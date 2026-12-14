@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { openFavoriteFilters } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -113,9 +115,9 @@ describe('運営メンバー管理：権限取得失敗とその場復旧', () =
     await screen.findByText(/運営メンバーを読み込めませんでした/)
 
     // 失敗時は「有効 0」「止めた 0」の偽ゼロを出さない
-    const activeChip = screen.getByRole('button', { name: /有効/ })
+    const activeChip = within(await openFavoriteFilters()).getByRole('menuitem', { name: /有効/ })
     expect(activeChip.textContent).not.toContain('0')
-    const suspendedChip = screen.getByRole('button', { name: /止めた/ })
+    const suspendedChip = within(await openFavoriteFilters()).getByRole('menuitem', { name: /止めた/ })
     expect(suspendedChip.textContent).not.toContain('0')
 
     // 一覧の再読み込みでメンバーが表示され、ops.me がまだ失敗なので権限注意帯が出る

@@ -44,7 +44,7 @@ function toolbarSurfaces() {
 // 日付・選ぶ・探す・文字入力・絞り札。押下・hover・誤り・無効は別決まりなので数えない。
 function sweepInk() {
   const els = [...document.querySelectorAll(
-    '[data-choice-field], [class*="date-field_field"], [class*="select_trigger"], [class*="text-field_field"], [class*="search_search"], .v6-filter-chip'
+    '[data-choice-field], [class*="date-field_field"], [class*="select_trigger"], [class*="text-field_field"], [class*="search_search"], .v6-filter-chip, button[aria-haspopup="menu"][aria-label^="よく使う絞り込み"]'
   )]
   const visibleInk = (bgImage) => {
     if (!bgImage || bgImage === 'none') return []
@@ -60,6 +60,7 @@ function sweepInk() {
   }
   const bad = []
   let count = 0
+  let menus = 0
   for (const el of els.slice(0, 80)) {
     const r = el.getBoundingClientRect()
     if (r.width < 2 || r.height < 2) continue
@@ -69,7 +70,10 @@ function sweepInk() {
     count += 1
     const image = getComputedStyle(el).backgroundImage
     const ink = visibleInk(image)
-    const isChoice = el.getAttribute('data-choice-surface') === 'select'
+    // 常設の選ぶ欄を集約した起動ボタンも、白い勾配の契約を同じ強さで測る。
+    const isFilterMenu = el.matches('button[aria-haspopup="menu"][aria-label^="よく使う絞り込み"]')
+    if (isFilterMenu) menus += 1
+    const isChoice = isFilterMenu || el.getAttribute('data-choice-surface') === 'select'
     if (isChoice ? image !== 'linear-gradient(rgb(255, 255, 255), rgb(250, 250, 252))' : ink.length > 0) {
       bad.push({
         label: ((el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').replace(/\s+/g, ' ')).slice(0, 24),
@@ -78,7 +82,7 @@ function sweepInk() {
       })
     }
   }
-  return { count, bad }
+  return { count, menus, bad }
 }
 
 const SWEEP_ROUTES = [
@@ -94,17 +98,32 @@ test('全画面の選ぶ欄は白い勾配、文字を打つ欄は平ら', async
   try {
     const adapter = { newPage: async (options) => { const p = await browser.newPage(options); await stubApi(p, mockFetch); return p } }
     let total = 0
+    let menuTotal = 0
+    // 13画面の実測は28欄（うち集約先8個）。総数の下限（20超）と対象範囲を維持する。
     for (const [name, route, minCount = 0] of SWEEP_ROUTES) {
       const page = await openPage(adapter, { baseUrl: process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', route, width: 1440, stable: true, requireSuccess: true })
       try {
         const found = await page.evaluate(sweepInk)
+        if (['friends', 'broadcasts', 'scenarios', 'hq', 'staff', 'auto-replies', 'forms', 'reminders'].includes(name)) assert.ok(found.menus >= 1, `${name}の集約先も測る`)
         assert.ok(found.count >= minCount, `${name}の欄を走査できる（${found.count}）`)
         total += found.count
+        menuTotal += found.menus
+        console.log(`${name}: fields=${found.count}, filter menus=${found.menus}`)
         assert.deepEqual(found.bad, [], `${name}の欄の地が役割と一致する`)
+        const triggers = page.locator('button[aria-haspopup="menu"][aria-label^="よく使う絞り込み"]:visible')
+        for (const trigger of await triggers.all()) {
+          const saved = await trigger.getAttribute('style')
+          await trigger.evaluate(el => el.style.setProperty('background-image', 'none', 'important'))
+          assert.ok((await page.evaluate(sweepInk)).bad.some(item => item.label.startsWith('よく使う絞り込み')), `${name}の集約先の勾配を消す故障`)
+          await trigger.evaluate((el, value) => value === null ? el.removeAttribute('style') : el.setAttribute('style', value), saved)
+          assert.deepEqual((await page.evaluate(sweepInk)).bad, [], `${name}の集約先を復元`)
+        }
       } finally {
         await page.close().catch(() => {})
       }
     }
+    assert.ok(menuTotal > 0, '集約先のメニューも走査する（消して旧範囲だけに戻さない）')
+    console.log(`surface sweep: fields=${total}, filter menus=${menuTotal}`)
     assert.ok(total > 20, `欄を数えていない（${total}）`)
   } finally {
     await browser.close()

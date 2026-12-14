@@ -112,6 +112,19 @@ describe('FileScanScreen 読み込み失敗の分類と再読み込み復旧', (
     cleanup()
   })
 
+  it('長い検出理由を焦点から全文で読み、復帰操作は始めない', async () => {
+    const reason = '危険な添付ファイルが見つかったため保管しています。復帰の前にファイルの出所と検出内容を確認してください。'
+    mocks.list.mockResolvedValue({ success: true, data: { items: [{ ...sampleItem, reasonLabel: reason }], total: 1 } })
+    render(<FileScanScreen />)
+    const text = await screen.findByText(reason)
+    Object.defineProperty(text, 'clientWidth', { configurable: true, value: 80 })
+    Object.defineProperty(text, 'scrollWidth', { configurable: true, value: 480 })
+    fireEvent.focus(text)
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip.textContent).toBe(reason)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('429 応答の待ち秒数を案内し、もう一度読み込むで一覧へ復旧できる', async () => {
     mocks.list.mockRejectedValueOnce(new ApiError(429, 'Too many requests', undefined, undefined, undefined, 45))
     mocks.list.mockResolvedValue({ success: true, data: { items: [sampleItem], total: 1 } })

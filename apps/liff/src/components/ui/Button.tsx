@@ -21,7 +21,7 @@ export default function Button({
   ref,
   ...rest
 }: {
-  variant?: 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
+  variant?: 'card-action' | 'card-danger' | 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
   selected?: boolean;
   unavailable?: boolean;
   waitlisted?: boolean;
@@ -39,12 +39,15 @@ export default function Button({
   const tone = variant in aliases ? aliases[variant as keyof typeof aliases] : variant as Exclude<typeof variant, keyof typeof aliases>;
   const base = 'liff-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50';
   const action = 'flex w-full items-center justify-center gap-2 rounded-(--liff-radius) px-4 font-bold';
+  const cardAction = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-(--liff-radius) border border-liff-line-strong px-3 text-sm font-semibold whitespace-nowrap';
   const choice = selected
     ? 'bg-liff-soft outline-2 -outline-offset-1 outline-liff-primary'
     : unavailable
       ? 'bg-liff-off-bg outline-1 -outline-offset-1 outline-liff-line'
       : 'bg-canvas outline-1 -outline-offset-1 outline-liff-line';
   const tones = {
+    'card-action': `${cardAction} text-ink`,
+    'card-danger': cardAction,
     counter: 'liff-hit inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-(--liff-radius-stamp-control) border border-liff-line-strong bg-canvas text-liff-sub shadow-(--liff-control-shadow)',
     'compact-secondary': `${action} min-h-9 border border-liff-line-strong bg-canvas text-[13px] leading-5 font-semibold text-ink shadow-(--liff-control-shadow)`,
     'stamp-primary': 'flex min-h-12 w-full items-center justify-center gap-2 rounded-(--liff-radius-stamp-control) border border-liff-primary bg-liff-primary px-4 text-[13px] leading-5 font-semibold text-(--liff-on-primary) shadow-(--liff-card-shadow)',
@@ -78,7 +81,7 @@ export default function Button({
     notify: 'liff-hit flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-liff-primary shadow outline-1 -outline-offset-1 outline-liff-line-strong',
     chip: `liff-hit inline-flex shrink-0 items-center justify-center rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${selected ? 'border border-liff-primary bg-liff-soft text-liff-primary' : 'border border-transparent bg-liff-chip text-liff-sub'}`,
     tab: `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-xs ${selected ? 'bg-canvas font-bold text-ink' : 'font-semibold text-liff-sub'}`,
-    'panels-tab': `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-sm ${selected ? 'bg-canvas font-bold text-liff-primary shadow-(--liff-control-shadow)' : 'font-semibold text-liff-sub'}`,
+    'panels-tab': `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-sm ${selected ? 'bg-canvas font-bold text-ink shadow-(--liff-control-shadow)' : 'font-semibold text-liff-sub'}`,
     option: `liff-hit flex w-full items-center gap-3 rounded-(--liff-radius-lg) p-3.5 text-left text-sm text-ink ${choice} ${selected || unavailable ? '' : 'shadow-(--liff-card-shadow)'}`,
     optionRow: `liff-hit flex min-h-11 w-full items-center justify-between gap-3 rounded-(--liff-radius) border px-4 py-2.5 text-left disabled:cursor-not-allowed ${unavailable ? 'border-hairline bg-liff-off-bg' : selected && waitlisted ? 'border-liff-wait-ink bg-liff-wait-bg' : selected ? 'border-liff-primary bg-liff-soft' : 'border-hairline bg-canvas'}`,
     day: `liff-hit flex min-w-0 flex-col items-center gap-0.5 rounded-(--liff-radius) py-2 disabled:opacity-100 ${choice}`,
@@ -96,7 +99,7 @@ export default function Button({
     link: 'liff-hit inline-flex min-h-5 items-center gap-1 text-[13px] font-bold whitespace-nowrap text-info-link',
     nightSend: 'liff-hit flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-liff-primary text-white',
   };
-  const skin = tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
+  const skin = tone === 'card-action' || tone === 'card-danger' ? `${styles.skin} ${styles.cardAction}${tone === 'card-danger' ? ` ${styles.cardDanger}` : ''}` : tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
   const content = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
   if (href !== undefined) {
     return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} style={rest.style}>{content}</a>;

@@ -197,8 +197,8 @@ describe('配信予定と実行結果', () => {
     navigation.access = true
     view.rerender(<ReminderRunsPage />)
     apiMock.runs.mockClear()
-    fireEvent.click(screen.getByLabelText('結果で絞り込む'))
-    fireEvent.click(within(screen.getByRole('option', { name: '配信予定' })).getByRole('button'))
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '配信予定' }))
     await waitFor(() => expect(apiMock.runs).toHaveBeenCalledWith('rem-1', expect.objectContaining({ status: 'planned' })))
   })
 })

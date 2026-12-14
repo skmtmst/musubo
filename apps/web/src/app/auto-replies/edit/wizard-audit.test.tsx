@@ -103,8 +103,11 @@ it('確認を終えるまで有効にできず、未完の確認の理由をボ�
  net.query='id=synthetic-rule&step=confirm'
  render(<Page/>);await act(async()=>{})
  const button=screen.getByRole('button',{name:/^(有効にする|この内容で更新する)$/}) as HTMLButtonElement
- expect(button.disabled).toBe(true)
+ expect(button.disabled).toBe(false)
  expect(button.title).toContain('まだ試していません')
+ await act(async()=>fireEvent.click(button))
+ expect(screen.getByText(/保存できません。.*確認を完了/)).toBeTruthy()
+ expect(net.publishDraft).not.toHaveBeenCalled()
 })
 it('反応の右欄は短い題と保存前の説明を分け、未取得を0にしない', async () => {
  net.query='id=synthetic-rule&step=trigger'
@@ -171,11 +174,26 @@ it('確認済みの公開操作を保持しても、read代理へ切替後は公
  await act(async()=>{rememberSessionSnapshot(snapshot('read'));fireEvent.click(button)})
  expect(net.publishDraft).not.toHaveBeenCalled()
  await act(async()=>{rememberSessionSnapshot(snapshot('write'))})
- expect((screen.getByRole('button',{name:'有効にする',exact:true}) as HTMLButtonElement).disabled).toBe(true)
+ const recheck=screen.getByRole('button',{name:'有効にする',exact:true}) as HTMLButtonElement
+ expect(recheck.disabled).toBe(false)
+ await act(async()=>fireEvent.click(recheck))
+ expect(net.publishDraft).not.toHaveBeenCalled()
+ expect(screen.getByText(/保存できません。.*確認を完了/)).toBeTruthy()
  net.query='id=synthetic-rule&step=priority';view.rerender(<Page/>);await act(async()=>{})
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'試す',exact:true})))
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'次へ：確認',exact:true})))
  view.rerender(<Page/>);await act(async()=>{})
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'有効にする',exact:true})))
  expect(net.publishDraft).toHaveBeenCalledTimes(1)
+})
+
+it('保存前に確認段へ直接来ても、有効化せず先に保存する理由を示す', async () => {
+ net.query='step=confirm'
+ render(<Page/>);await act(async()=>{})
+ const button=screen.getByRole('button',{name:'有効にする',exact:true}) as HTMLButtonElement
+ expect(button.disabled).toBe(false)
+ await act(async()=>fireEvent.click(button))
+ expect(screen.getByText('保存できません。先に下書きを保存してください。')).toBeTruthy()
+ expect(net.publishDraft).not.toHaveBeenCalled()
+ expect(net.saveDraft).not.toHaveBeenCalled()
 })

@@ -2,9 +2,19 @@
 const ENTRY = 'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"]'
 const FOCUSABLE = `${ENTRY}, button:not([disabled]), [tabindex]:not([tabindex="-1"])`
 
+/** 読み上げに出さない物・Tab で届かない物・幅の切り替えで display:none になっている物には移らない。 */
+const isCssHidden = (node: HTMLElement) => {
+  for (let cur: HTMLElement | null = node; cur; cur = cur.parentElement) {
+    if (typeof getComputedStyle === 'function' && getComputedStyle(cur).display === 'none') return true
+  }
+  return false
+}
+const reachable = (node: HTMLElement) => node.getAttribute('tabindex') !== '-1' && !node.closest('[aria-hidden="true"], [hidden], [inert]') && !isCssHidden(node)
+
 function focusTarget(el: HTMLElement): HTMLElement {
   if (el.matches(FOCUSABLE)) return el
-  return el.querySelector<HTMLElement>(ENTRY) ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el
+  const first = (selector: string) => [...el.querySelectorAll<HTMLElement>(selector)].find(reachable)
+  return first(ENTRY) ?? first(FOCUSABLE) ?? el
 }
 
 /** 新しく開いた対象窓の初期focusは、利用者が別欄を選んだ移動と分ける。 */

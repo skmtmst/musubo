@@ -87,10 +87,10 @@ async function editableControl(label: string | RegExp = 'ひな形の名前') {
 async function chooseStores() {
   await list(); fireEvent.click(screen.getByRole('menuitem', { name: '配る' })); await screen.findByRole('checkbox', { name: '銀座本店' })
   expect((screen.getByRole('button', { name: '0アカウントの重複を確認' }) as HTMLButtonElement).disabled).toBe(true)
-  fireEvent.click(screen.getByRole('checkbox', { name: '表示中のアカウントをすべて選ぶ' })); fireEvent.click(screen.getByRole('button', { name: '2アカウントの重複を確認' })); await screen.findByRole('button', { name: 'この内容で2アカウントへ配る' })
+  fireEvent.click(screen.getByRole('checkbox', { name: '表示中のアカウントをすべて選ぶ' })); fireEvent.click(screen.getByRole('button', { name: '2アカウントの重複を確認' })); await screen.findByRole('button', { name: 'この内容で 2 アカウントへ配る' })
 }
 function chooseMode(label: string, option: string) { fireEvent.click(screen.getByRole('button', { name: label, exact: true })); fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', { name: new RegExp(`${option.split('：').pop()}$`) })) }
-async function distribute() { await chooseStores(); chooseMode('一括の配布方法', '一括の配布方法：別名で作る'); fireEvent.click(screen.getByRole('button', { name: 'この内容で2アカウントへ配る' })); await screen.findByText(/新規 \d+件・上書き \d+件・別名 \d+件/); const dialog = await screen.findByRole('dialog', { name: '配った結果：来店済み' }); fireEvent.click(within(dialog).getAllByRole('button', { name: '閉じる', exact: true })[0]) }
+async function distribute() { await chooseStores(); chooseMode('一括の配布方法', '一括の配布方法：別名で作る'); fireEvent.click(screen.getByRole('button', { name: 'この内容で 2 アカウントへ配る' })); await screen.findByText(/新規 \d+件・上書き \d+件・別名 \d+件/); await screen.findByRole('dialog', { name: /^アカウントへ配る：/ }) }
 
 describe('HQひな形の配布フロー', () => {
   it('参照再利用は上書きと区別し、既存を使用する選択と結果内訳を表示する', async () => {
@@ -102,9 +102,9 @@ describe('HQひな形の配布フロー', () => {
     expect(screen.getAllByRole('button', { name: /の配布方法/ }).filter(b => b.getAttribute('aria-label') !== '一括の配布方法')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: '上書き', exact: true })).toBeNull()
     chooseMode('一括の配布方法', '一括の配布方法：別名で作る')
-    expect((screen.getByRole('button', { name: 'この内容で2アカウントへ配る' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'この内容で 2 アカウントへ配る' }) as HTMLButtonElement).disabled).toBe(true)
     chooseMode('一括の配布方法', '一括の配布方法：上書き')
-    fireEvent.click(screen.getByRole('button', { name: 'この内容で2アカウントへ配る' }))
+    fireEvent.click(screen.getByRole('button', { name: 'この内容で 2 アカウントへ配る' }))
     await screen.findByText(/新規 \d+件・上書き \d+件・別名 \d+件/)
     expect(calls.distribute.mock.calls[0][2].every((item: { mode: string }) => item.mode === 'overwrite')).toBe(true)
     expect(calls.distribute).toHaveBeenCalledWith('t1', 'p1', accounts.map(a => ({ accountId: a.id, sourceId: 'tag1', mode: 'overwrite' })))
@@ -201,7 +201,7 @@ describe('HQひな形の配布フロー', () => {
     finish(structuredClone(detail)); await screen.findByText('ひな形を保存しました。')
   })
   it('選択なしと重複未選択を止め、一括設定は許可された項目だけに適用する', async () => {
-    await chooseStores(); const execute = screen.getByRole('button', { name: 'この内容で2アカウントへ配る' }) as HTMLButtonElement
+    await chooseStores(); const execute = screen.getByRole('button', { name: 'この内容で 2 アカウントへ配る' }) as HTMLButtonElement
     expect(execute.disabled).toBe(true); chooseMode('一括の配布方法', '一括の配布方法：上書き'); expect(execute.disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '横浜店の配布方法' }));
     expect(within(screen.getByRole('listbox')).queryByRole('button', { name: '上書き' })).toBeNull();
@@ -210,9 +210,11 @@ describe('HQひな形の配布フロー', () => {
     expect(calls.distribute).toHaveBeenCalledExactlyOnceWith('t1', 'p1', [{ accountId: 'a', sourceId: 'tag1', mode: 'overwrite' }, { accountId: 'b', sourceId: 'tag1', mode: 'alias' }])
   })
   it('有効期限切れの確認では実行できない', async () => {
-    calls.preflight.mockResolvedValue({ ...checked(), expiresAt: '2020-01-01T00:00:00Z' }); await chooseStores()
-    chooseMode('一括の配布方法', '一括の配布方法：別名で作る'); expect((screen.getByRole('button', { name: 'この内容で2アカウントへ配る' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(calls.distribute).not.toHaveBeenCalled(); expect(screen.getByRole('button', { name: '現在版を再確認' })).toBeTruthy()
+    calls.preflight.mockResolvedValue({ ...checked(), expiresAt: '2020-01-01T00:00:00Z' })
+    await list(); fireEvent.click(screen.getByRole('menuitem', { name: '配る' })); await screen.findByRole('checkbox', { name: '銀座本店' })
+    fireEvent.click(screen.getByRole('checkbox', { name: '表示中のアカウントをすべて選ぶ' })); fireEvent.click(screen.getByRole('button', { name: '2アカウントの重複を確認' })); await screen.findByRole('button', { name: 'この内容で配る' })
+    chooseMode('一括の配布方法', '一括の配布方法：別名で作る'); expect((screen.getByRole('button', { name: 'この内容で配る' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(calls.distribute).not.toHaveBeenCalled(); expect(screen.getByRole('button', { name: '今の版を確かめ直す' })).toBeTruthy()
   })
   it('配布先が差し替わった事前確認を拒否する', async () => {
     calls.preflight.mockResolvedValue({ ...checked(), stores: [{ ...checked().stores[0], accountId: 'outside' }] })
@@ -222,8 +224,8 @@ describe('HQひな形の配布フロー', () => {
   it('失敗アカウントだけを新しい事前確認へ戻し、成功分は再送しない', async () => {
     await distribute(); expect(screen.getByText(/配布先で編集がありました/)).toBeTruthy()
     calls.preflight.mockResolvedValue({ ...checked(), preflightId: 'p2', stores: [checked().stores[1]] })
-    fireEvent.click(screen.getByRole('button', { name: '失敗1アカウントを再確認' })); await screen.findByRole('button', { name: 'この内容で1アカウントへ配る' })
-    expect(calls.preflight).toHaveBeenLastCalledWith('t1', ['b']); expect((screen.getByRole('button', { name: 'この内容で1アカウントへ配る' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '失敗 1 アカウントを再確認' })); await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' })
+    expect(calls.preflight).toHaveBeenLastCalledWith('t1', ['b']); expect((screen.getByRole('button', { name: 'この内容で 1 アカウントへ配る' }) as HTMLButtonElement).disabled).toBe(true)
   })
   it('POST応答不達は既存結果をGETし、二重POSTしない', async () => {
     calls.distribute.mockRejectedValue(new Error('network')); await distribute()
@@ -231,9 +233,9 @@ describe('HQひな形の配布フロー', () => {
   })
   it('復元も不達なら成功・失敗を断定せず、GET再確認だけを提供する', async () => {
     calls.distribute.mockRejectedValue(new Error('network')); calls.result.mockRejectedValue(new Error('network')); await chooseStores()
-    chooseMode('一括の配布方法', '一括の配布方法：別名で作る'); fireEvent.click(screen.getByRole('button', { name: 'この内容で2アカウントへ配る' })); await screen.findByRole('alert')
-    expect(screen.queryByText(/新規 \d+件・上書き \d+件・別名 \d+件/)).toBeNull(); expect(screen.queryByText('失敗1アカウントを再確認')).toBeNull()
-    calls.result.mockResolvedValue(completed); fireEvent.click(screen.getByRole('button', { name: '結果を再確認' })); await screen.findByText(/新規 \d+件・上書き \d+件・別名 \d+件/); expect(calls.distribute).toHaveBeenCalledOnce()
+    chooseMode('一括の配布方法', '一括の配布方法：別名で作る'); fireEvent.click(screen.getByRole('button', { name: 'この内容で 2 アカウントへ配る' })); await screen.findByRole('alert')
+    expect(screen.queryByText(/新規 \d+件・上書き \d+件・別名 \d+件/)).toBeNull(); expect(screen.queryByText('失敗 1 アカウントを再確認')).toBeNull()
+    calls.result.mockResolvedValue(completed); fireEvent.click(screen.getByRole('button', { name: '結果を確かめ直す' })); await screen.findByText(/新規 \d+件・上書き \d+件・別名 \d+件/); expect(calls.distribute).toHaveBeenCalledOnce()
   })
   it('再読み込みはURLの既存配布番号をGETで復元する', async () => {
     window.history.replaceState(null, '', '/hq/templates?type=tag#template=t1&run=p1'); render(<><TemplateConsole type="tag" /><ToastHost /></>)

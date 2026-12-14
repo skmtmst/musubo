@@ -12,7 +12,7 @@ import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosureKind, 
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import DateField from '@/components/shared/date-field'
-import Dialog from '@/components/shared/dialog'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import Radio from '@/components/shared/radio'
 import SegmentedControl from '@/components/shared/segmented'
@@ -262,7 +262,8 @@ export default function ClosureDialog({
     <SaveErrorScope errors={saveErrors}><Dialog
       open={open}
       designNode="nVvXy"
-      designWidth={600}
+      designWidth={960}
+      contentLayout="form"
       designHeaderPadding="20px 24px 0"
       footerAlign="center"
       title={editing ? '臨時休業・貸切を変える' : '臨時休業・貸切を足す'}
@@ -275,151 +276,161 @@ export default function ClosureDialog({
       onConfirm={() => save()}
       onCancel={onClose}
     >
-      <div className={styles.form} ref={formRef}>
-        <div className={styles.field}>
-          <span className={styles.label} id="e10-kind">種類</span>
-          <SaveErrorField names={["kind","input.kind","google"]}><SegmentedControl<RestaurantClosureKind>
-            aria-label="種類"
-            className={styles.kinds}
-            options={KIND_ORDER.map((kind) => ({ value: kind, label: KIND_LABEL[kind] }))}
-            value={input.kind}
-            onChange={(kind) => { set({ kind }); if (!editing) setGoogle(kind !== 'private_event') }}
-          /></SaveErrorField>
-        </div>
+      <div ref={formRef}>
+        <DialogColumns summary={
+          <div className={styles.form}>
+            <div className={styles.field}>
+              <span className={styles.label} id="e10-kind">種類</span>
+              <SaveErrorField names={["kind", "input.kind", "google"]}><SegmentedControl<RestaurantClosureKind>
+                aria-label="種類"
+                className={styles.kinds}
+                options={KIND_ORDER.map((kind) => ({ value: kind, label: KIND_LABEL[kind] }))}
+                value={input.kind}
+                onChange={(kind) => { set({ kind }); if (!editing) setGoogle(kind !== 'private_event') }}
+              /></SaveErrorField>
+            </div>
 
-        <div className={styles.dates}>
-          <Field label="はじめの日" htmlFor="e10-start" error={fieldErrors.start} requirement={FIELD_REQUIREMENTS.input_startDate}>
-            <SaveErrorField names={["startDate","input.startDate","start_date","input.start_date"]}><DateField
-              id="e10-start"
-              aria-label="はじめの日"
-              invalid={Boolean(fieldErrors.start)}
-              value={input.startDate}
-              min={today}
-              onChange={(value) => set({ startDate: value, endDate: input.endDate < value ? value : input.endDate })}
-            /></SaveErrorField>
-          </Field>
-          <span className={styles.wave} aria-hidden="true">〜</span>
-          <Field label="おわりの日" htmlFor="e10-end" error={fieldErrors.end} requirement={FIELD_REQUIREMENTS.input_endDate}>
-            <SaveErrorField names={["endDate","input.endDate","end_date","input.end_date"]}><DateField id="e10-end" aria-label="おわりの日" invalid={Boolean(fieldErrors.end)} value={input.endDate} min={input.startDate || today} onChange={(value) => set({ endDate: value })} /></SaveErrorField>
-          </Field>
-        </div>
-
-        <Field label="時間" error={fieldErrors.time}>
-          <div role="radiogroup" aria-label="時間">
-          <div className={styles.choices}>
-            <SaveErrorField names={["e10-time","allDay","input.allDay"]}><Radio name="e10-time" checked={input.allDay} onChange={() => set({ allDay: true, startTime: null, endTime: null })}>終日</Radio></SaveErrorField>
-            <SaveErrorField names={["e10-time"]}><Radio name="e10-time" checked={!input.allDay} onChange={() => set({ allDay: false, startTime: input.startTime ?? '18:00', endTime: input.endTime ?? '22:00' })}>
-              時間帯だけ（例：18:00〜22:00）
-            </Radio></SaveErrorField>
-          </div>
-          {!input.allDay ? (
-            <div className={styles.times}>
-              <SaveErrorField names={["startTime","input.startTime","start_time","input.start_time"]}><TimeField aria-label="閉じる時間の始まり" invalid={Boolean(fieldErrors.time)} minuteStep={30} size="field" value={input.startTime ?? ''} onChange={(value) => set({ startTime: value })} /></SaveErrorField>
+            <div className={styles.dates}>
+              <Field label="はじめの日" htmlFor="e10-start" error={fieldErrors.start} requirement={FIELD_REQUIREMENTS.input_startDate}>
+                <SaveErrorField names={["startDate", "input.startDate", "start_date", "input.start_date"]}><DateField
+                  id="e10-start"
+                  aria-label="はじめの日"
+                  invalid={Boolean(fieldErrors.start)}
+                  value={input.startDate}
+                  min={today}
+                  onChange={(value) => set({ startDate: value, endDate: input.endDate < value ? value : input.endDate })}
+                /></SaveErrorField>
+              </Field>
               <span className={styles.wave} aria-hidden="true">〜</span>
-              <SaveErrorField names={["endTime","input.endTime","end_time","input.end_time"]}><TimeField aria-label="閉じる時間の終わり" invalid={Boolean(fieldErrors.time)} allowEndOfDay minuteStep={30} size="field" value={input.endTime ?? ''} onChange={(value) => set({ endTime: value })} /></SaveErrorField>
+              <Field label="おわりの日" htmlFor="e10-end" error={fieldErrors.end} requirement={FIELD_REQUIREMENTS.input_endDate}>
+                <SaveErrorField names={["endDate", "input.endDate", "end_date", "input.end_date"]}><DateField id="e10-end" aria-label="おわりの日" invalid={Boolean(fieldErrors.end)} value={input.endDate} min={input.startDate || today} onChange={(value) => set({ endDate: value })} /></SaveErrorField>
+              </Field>
             </div>
-          ) : null}
-          </div>
-        </Field>
 
-        <Field label="閉じる卓" error={fieldErrors.tables}>
-          <div role="radiogroup" aria-label="閉じる卓" aria-invalid={Boolean(fieldErrors.tables)} tabIndex={-1}>
-          <div className={styles.choices}>
-            <SaveErrorField names={["e10-tables","pickTables"]}><Radio name="e10-tables" checked={!pickTables} onChange={() => { setPickTables(false); set({ tableIds: [] }) }}>
-              {`全部の卓（${active.length}卓・${seats}席）`}
-            </Radio></SaveErrorField>
-            <SaveErrorField names={["e10-tables","pickTables"]}><Radio name="e10-tables" checked={pickTables} onChange={() => setPickTables(true)}>卓を選ぶ（貸切の一部など）</Radio></SaveErrorField>
-          </div>
-          {pickTables ? (
-            <div className={styles.tablePicks}>
-              {active.map((t, saveFieldIndex) => (
-                <SaveErrorField names={[`active.${saveFieldIndex}.id`,"id","t.id"]} key={t.id}><Checkbox
-                  key={t.id}
-                  checked={(input.tableIds ?? []).includes(t.id)}
-                  onCheckedChange={(on) => set({ tableIds: on ? [...(input.tableIds ?? []), t.id] : (input.tableIds ?? []).filter((id) => id !== t.id) })}
-                >
-                  {`${t.code}（${t.max_capacity}席）`}
-                </Checkbox></SaveErrorField>
-              ))}
-            </div>
-          ) : null}
-          </div>
-        </Field>
-
-        <Field label="メモ"><SaveErrorField names={["memo","input.memo"]}><TextField value={input.memo ?? ''} maxLength={200} placeholder="例：設備点検のため" onChange={(event) => set({ memo: event.target.value })} /></SaveErrorField></Field>
-
-        {problem ? null : preview === null ? (
-          <p className={styles.hint} aria-live="polite">{`${days}の予約を調べています。`}</p>
-        ) : (
-          <>
-            {previewFailed ? (
-              <Notice tone="danger" action={<Button onClick={retryPreview} disabled={previewLoading} busy={previewLoading}>もう一度読み込む</Button>}>
-                {previewError ? `重なる予約を確認できませんでした（${previewError}）。確認できるまで保存できません。` : '重なる予約を確認できませんでした。確認できるまで保存できません。'}
-              </Notice>
-            ) : null}
-            {preview.overlap ? (
-              <p className={styles.overlap} role="alert">{preview.overlap}</p>
-            ) : null}
-            {rows.length > 0 ? (
-              <div className={styles.affected} data-affected="">
-                <p className={styles.affectedTitle}>
-                  <AlertTriangle size={16} aria-hidden="true" />
-                  {`${days}の予約が ${formatNumber(rows.length)} 件あります（保存しても取り消しません${editing && preview.contacted > 0 ? `・連絡済み ${preview.contacted} 件` : ''}）`}
-                </p>
-                {rows.map((row) => (
-                  <div key={row.id} className={styles.affectedRow}>
-                    <span className={styles.affectedTime}>{input.startDate === input.endDate ? clock(row.startsAt, timezone) : `${dayShort(dayOfIso(row.startsAt, timezone))} ${clock(row.startsAt, timezone)}`}</span>
-                    <span className={styles.affectedName} title={row.customerName}>{`${withHonorific(row.customerName, 'さま', { space: true })}・${row.guestCount}名`}</span>
-                    <span className={styles.route}>{sourceLabel(row.source, media)}</span>
-                    {row.contacted && row.friendId ? (
-                      <Button variant="text" data-contacted="" href={`/chats?friend=${encodeURIComponent(row.friendId)}`}>連絡済み（会話を見る）</Button>
-                    ) : row.friendId ? (
-                      <Button href={`/chats?friend=${encodeURIComponent(row.friendId)}`}>LINE で連絡する</Button>
-                    ) : (
-                      <Button variant="text" href={`/restaurant-test/reservations?date=${dayOfIso(row.startsAt, timezone)}`}>
-                        <Phone size={16} aria-hidden="true" />{row.phone ? `電話で連絡（${row.phone}）` : '電話で連絡（番号は予約台帳）'}
-                      </Button>
-                    )}
+            <Field label="時間" error={fieldErrors.time}>
+              <div role="radiogroup" aria-label="時間">
+                <div className={styles.choices}>
+                  <SaveErrorField names={["e10-time", "allDay", "input.allDay"]}><Radio name="e10-time" checked={input.allDay} onChange={() => set({ allDay: true, startTime: null, endTime: null })}>終日</Radio></SaveErrorField>
+                  <SaveErrorField names={["e10-time"]}><Radio name="e10-time" checked={!input.allDay} onChange={() => set({ allDay: false, startTime: input.startTime ?? '18:00', endTime: input.endTime ?? '22:00' })}>
+                    時間帯だけ（例：18:00〜22:00）
+                  </Radio></SaveErrorField>
+                </div>
+                {!input.allDay ? (
+                  <div className={styles.times}>
+                    <SaveErrorField names={["startTime", "input.startTime", "start_time", "input.start_time"]}><TimeField aria-label="閉じる時間の始まり" invalid={Boolean(fieldErrors.time)} minuteStep={30} size="field" value={input.startTime ?? ''} onChange={(value) => set({ startTime: value })} /></SaveErrorField>
+                    <span className={styles.wave} aria-hidden="true">〜</span>
+                    <SaveErrorField names={["endTime", "input.endTime", "end_time", "input.end_time"]}><TimeField aria-label="閉じる時間の終わり" invalid={Boolean(fieldErrors.time)} allowEndOfDay minuteStep={30} size="field" value={input.endTime ?? ''} onChange={(value) => set({ endTime: value })} /></SaveErrorField>
                   </div>
-                ))}
-                {preview.waitlist > 0 ? <p className={styles.hint}>{`キャンセル待ちの ${preview.waitlist} 件には、閉じた時間帯の空きを案内しません。`}</p> : null}
+                ) : null}
               </div>
-            ) : !previewFailed ? (
-              <p className={styles.hint}>{`${days}の予約はありません。`}</p>
-            ) : null}
-          </>
-        )}
+            </Field>
 
-        <div className={styles.field}>
-          <span className={styles.label}>他の予約サイトと Google</span>
-          <div className={styles.checks}>
-            {mediaStatus === 'loading' ? (
-              <p className={styles.hint} aria-live="polite">予約サイトを読み込んでいます。</p>
-            ) : mediaStatus === 'error' ? (
-              <FieldError id={mediaErrorId}>予約サイトを読み込めませんでした。閉じて再読み込みしてから確かめてください。</FieldError>
-            ) : media.length > 0 ? (
-              <SaveErrorField names={["notifyMedia","input.notifyMedia","notify_media","input.notify_media"]}><Checkbox
-                checked={input.notifyMedia !== false}
-                onCheckedChange={(on) => set({ notifyMedia: on })}
-                description={input.notifyMedia === false ? '知らせを出しません。他の予約サイトの枠は、それぞれの管理画面で閉じてください。' : undefined}
-              >
-                {`${mediaNames}に「閉じる知らせ」を出す（媒体ごとに［閉じた］を押す）`}
-              </Checkbox></SaveErrorField>
-            ) : (
-              <p className={styles.hint}>閉じる知らせを出す予約サイトはありません（予約経路の連携で選べます）。</p>
-            )}
-            {canGoogle && googleStatus !== 'none' && !editing ? (
-              <SaveErrorField names={["google"]}><Checkbox
-                checked={google && !googleDisabled}
-                disabled={googleDisabled}
-                disabledReason={googleDisabledReason}
-                onCheckedChange={setGoogle}
-              >
-                Google の営業時間にも臨時休業を入れる案を作る
-              </Checkbox></SaveErrorField>
-            ) : null}
+            <Field label="閉じる卓" error={fieldErrors.tables}>
+              <div role="radiogroup" aria-label="閉じる卓" aria-invalid={Boolean(fieldErrors.tables)} tabIndex={-1}>
+                <div className={styles.choices}>
+                  <SaveErrorField names={["e10-tables", "pickTables"]}><Radio name="e10-tables" checked={!pickTables} onChange={() => { setPickTables(false); set({ tableIds: [] }) }}>
+                    {`全部の卓（${active.length}卓・${seats}席）`}
+                  </Radio></SaveErrorField>
+                  <SaveErrorField names={["e10-tables", "pickTables"]}><Radio name="e10-tables" checked={pickTables} onChange={() => setPickTables(true)}>卓を選ぶ（貸切の一部など）</Radio></SaveErrorField>
+                </div>
+                {pickTables ? (
+                  <div className={styles.tablePicks}>
+                    {active.map((t, saveFieldIndex) => (
+                      <SaveErrorField names={[`active.${saveFieldIndex}.id`, "id", "t.id"]} key={t.id}><Checkbox
+                        key={t.id}
+                        checked={(input.tableIds ?? []).includes(t.id)}
+                        onCheckedChange={(on) => set({ tableIds: on ? [...(input.tableIds ?? []), t.id] : (input.tableIds ?? []).filter((id) => id !== t.id) })}
+                      >
+                        {`${t.code}（${t.max_capacity}席）`}
+                      </Checkbox></SaveErrorField>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </Field>
+
+            <Field label="メモ"><SaveErrorField names={["memo", "input.memo"]}><TextField value={input.memo ?? ''} maxLength={200} placeholder="例：設備点検のため" onChange={(event) => set({ memo: event.target.value })} /></SaveErrorField></Field>
+
+            <div className={styles.field}>
+              <span className={styles.label}>他の予約サイトと Google</span>
+              <div className={styles.checks}>
+                {mediaStatus === 'loading' ? (
+                  <p className={styles.hint} aria-live="polite">予約サイトを読み込んでいます。</p>
+                ) : mediaStatus === 'error' ? (
+                  <FieldError id={mediaErrorId}>予約サイトを読み込めませんでした。閉じて再読み込みしてから確かめてください。</FieldError>
+                ) : media.length > 0 ? (
+                  <SaveErrorField names={["notifyMedia", "input.notifyMedia", "notify_media", "input.notify_media"]}><Checkbox
+                    checked={input.notifyMedia !== false}
+                    onCheckedChange={(on) => set({ notifyMedia: on })}
+                    description={input.notifyMedia === false ? '知らせを出しません。他の予約サイトの枠は、それぞれの管理画面で閉じてください。' : undefined}
+                  >
+                    {`${mediaNames}に「閉じる知らせ」を出す（媒体ごとに［閉じた］を押す）`}
+                  </Checkbox></SaveErrorField>
+                ) : (
+                  <p className={styles.hint}>閉じる知らせを出す予約サイトはありません（予約経路の連携で選べます）。</p>
+                )}
+                {canGoogle && googleStatus !== 'none' && !editing ? (
+                  <SaveErrorField names={["google"]}><Checkbox
+                    checked={google && !googleDisabled}
+                    disabled={googleDisabled}
+                    disabledReason={googleDisabledReason}
+                    onCheckedChange={setGoogle}
+                  >
+                    Google の営業時間にも臨時休業を入れる案を作る
+                  </Checkbox></SaveErrorField>
+                ) : null}
+              </div>
+            </div>
           </div>
-        </div>
+        }>
+          <div className={styles.form}>
+            {problem ? null : preview === null ? (
+              <p className={styles.hint} aria-live="polite">{`${days}の予約を調べています。`}</p>
+            ) : (
+              <>
+                {previewFailed ? (
+                  <Notice tone="danger" action={<Button onClick={retryPreview} disabled={previewLoading} busy={previewLoading}>もう一度読み込む</Button>}>
+                    {previewError ? `重なる予約を確認できませんでした（${previewError}）。確認できるまで保存できません。` : '重なる予約を確認できませんでした。確認できるまで保存できません。'}
+                  </Notice>
+                ) : null}
+                {preview.overlap ? (
+                  <p className={styles.overlap} role="alert">{preview.overlap}</p>
+                ) : null}
+                {rows.length > 0 ? (
+                  <div className={styles.affected} data-affected="">
+                    <p className={styles.affectedTitle}>
+                      <AlertTriangle size={16} aria-hidden="true" />
+                      {`${days}の予約が ${formatNumber(rows.length)} 件あります（保存しても取り消しません${editing && preview.contacted > 0 ? `・連絡済み ${preview.contacted} 件` : ''}）`}
+                    </p>
+                    <div className={styles.affectedList} role="region" aria-label="影響する予約" tabIndex={0}>
+                      {rows.map((row) => (
+                        <div key={row.id} className={styles.affectedRow}>
+                          <span className={styles.affectedTime}>{input.startDate === input.endDate ? clock(row.startsAt, timezone) : `${dayShort(dayOfIso(row.startsAt, timezone))} ${clock(row.startsAt, timezone)}`}</span>
+                          <span className={styles.affectedName} title={row.customerName}>{`${withHonorific(row.customerName, 'さま', { space: true })}・${row.guestCount}名`}</span>
+                          <span className={styles.route}>{sourceLabel(row.source, media)}</span>
+                          {row.contacted && row.friendId ? (
+                            <Button variant="text" data-contacted="" href={`/chats?friend=${encodeURIComponent(row.friendId)}`}>連絡済み（会話を見る）</Button>
+                          ) : row.friendId ? (
+                            <Button href={`/chats?friend=${encodeURIComponent(row.friendId)}`}>LINE で連絡する</Button>
+                          ) : (
+                            <Button variant="text" href={`/restaurant-test/reservations?date=${dayOfIso(row.startsAt, timezone)}`}>
+                              <Phone size={16} aria-hidden="true" />{row.phone ? `電話で連絡（${row.phone}）` : '電話で連絡（番号は予約台帳）'}
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {preview.waitlist > 0 ? <p className={styles.hint}>{`キャンセル待ちの ${preview.waitlist} 件には、閉じた時間帯の空きを案内しません。`}</p> : null}
+                  </div>
+                ) : !previewFailed ? (
+                  <p className={styles.hint}>{`${days}の予約はありません。`}</p>
+                ) : null}
+              </>
+            )}
+
+
+          </div>
+        </DialogColumns>
       </div>
     </Dialog></SaveErrorScope>
   )

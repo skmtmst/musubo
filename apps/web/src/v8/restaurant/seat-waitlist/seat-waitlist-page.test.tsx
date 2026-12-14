@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /* 予約台帳 › キャンセル待ちの一覧：状態ごとの読み込み・数の帯・探す・絞る・ページ送り・取り消し（成功・失敗・やり直し・切り替え）・権限・準備中の窓。 */
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -9,6 +10,7 @@ vi.hoisted(() => {
 })
 
 const fx = vi.hoisted(() => ({
+  look:{waitlistEnabled:true},
   role: 'owner' as string | null,
   account: 'fixture-account',
   listStores: vi.fn(),
@@ -17,6 +19,7 @@ const fx = vi.hoisted(() => ({
   cancelSeatWaitlist: vi.fn(),
   toast: vi.fn(),
 }))
+vi.mock('@/components/shared/use-customer-look',()=>({useCustomerLook:()=>({look:fx.look,error:''})}))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: { listStores: fx.listStores, storeContext: fx.storeContext, listSeatWaitlist: fx.listSeatWaitlist, cancelSeatWaitlist: fx.cancelSeatWaitlist } }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fx.account, accounts: [] }), useMaybeAccount: () => ({ selectedAccountId: fx.account, accounts: [] }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/restaurant-test/reservations/waitlist', useSearchParams: () => new URLSearchParams() }))
@@ -55,6 +58,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-10-01T05:00:00Z'))
   resetListUrlState()
   window.history.replaceState({}, '', '/restaurant-test/reservations/waitlist')
+  fx.look={waitlistEnabled:true}
   fx.role = 'owner'
   fx.account = 'fixture-account'
   rows = ROWS
@@ -147,7 +151,7 @@ describe('キャンセル待ちの一覧：読み込みと表示', () => {
     expect(screen.getByText('見本 41さま')).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: '名前・電話番号で探す' }), { target: { value: '' } })
     await screen.findByText('見本 43さま')
-    fireEvent.click(screen.getByRole('button', { name: '期限切れ' }))
+    await chooseFavoriteFilter('期限切れ')
     await waitFor(() => expect(screen.queryByText('見本 41さま')).toBeNull())
     expect(screen.getByText('見本 45さま')).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: '名前・電話番号で探す' }), { target: { value: '見本 41' } })
@@ -342,3 +346,9 @@ describe('キャンセル待ちの一覧：読めない時・権限・店', () =
     expect(fx.listSeatWaitlist).not.toHaveBeenCalled()
   })
 })
+
+it('無効の店でも登録済みを残し、使っていないことと通知継続を示す',async()=>{
+ fx.look={waitlistEnabled:false};render(<SeatWaitlistPage/>);await table();
+ expect(screen.getByText(/この店では使っていません/)).toBeTruthy();
+ expect(screen.getByText('見本 41さま')).toBeTruthy();
+});

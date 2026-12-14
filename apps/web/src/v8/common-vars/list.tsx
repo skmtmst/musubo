@@ -911,10 +911,8 @@ function CommonVarsListInner() {
       /* 1281〜1339 の幅は板が狭いのに 1152 用の道具の段にならない。そこだけ型が作る・フォルダを出す。 */
       folderNav={{ rows: folderRows, activeId: folderFilter, onSelect: setFolderFilter, createAction: createButton(false) }}
       folders={<>{createButton(true) ?? <span className={styles.viewerCreateSpace} aria-hidden="true" />}{folderPanel}</>}
-      toolbar={<>
-        {hasAlerts || (canExport && exportPanel.status) ? <div className={styles.alertSlot}>{canExport ? exportPanel.status : null}{alerts}</div> : null}
-        {wideToolbar}
-      </>}
+      notice={hasAlerts || (canExport && exportPanel.status) ? <>{canExport ? exportPanel.status : null}{alerts}</> : null}
+      toolbar={wideToolbar}
       pagination={listPager}
       overlays={overlays}
     >

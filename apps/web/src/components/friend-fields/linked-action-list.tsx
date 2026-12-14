@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { api, type CommonActionResources } from '@/lib/api'
 import ActionList, { ActionAddButton, type ActionChoice } from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { toPickerItems, type EntityKind } from '@/components/shared/entity-picker-data'
 import Notice from '@/components/shared/notice'
 import Button from '@/components/shared/button'
 import { TextArea, TextField } from '@/components/shared/text-field'
@@ -11,6 +12,8 @@ import Select from '@/components/shared/select'
 import HelpTip from '@/components/shared/help-tip'
 import { ACTION_TYPES, ACTION_DEFINITIONS, ACTION_DISPLAY, type LinkedAction, type TagEditorActionLabel } from './tag-editor-v4'
 import { newStepId } from '@/components/automations/common-action-editor'
+
+const RESOURCE_KINDS: Record<string, EntityKind | undefined> = { templates: 'template', tags: 'tag', scenarios: 'scenario', reminders: 'reminder', richMenus: 'rich_menu', webhooks: 'webhook', commonActions: 'common_action' }
 
 /** 店と統括のタグ連動。旧いラベル・定義と遅延設定を保ち、その場で再編集する。 */
 export default function LinkedActionList({ value, onChange, accountId, allowedTypes, readOnly = false }: {
@@ -42,7 +45,7 @@ export default function LinkedActionList({ value, onChange, accountId, allowedTy
     const def = ACTION_DEFINITIONS[label]
     const items = def.resource ? (resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? [] : []
     return { id: label, label: ACTION_DISPLAY[label], make: () => { const id = newStepId(); return { id, type: category, label: ACTION_DISPLAY[label], timing: 'すぐに', definition: { id, type: def.actionType, params: { delayMinutes: 0, cancelIfTagRemoved: true }, onFailure: 'stop' } } },
-      picker: def.resource ? { title: `${ACTION_DISPLAY[label]}：対象を選ぶ`, items,
+      picker: def.resource ? { kind: RESOURCE_KINDS[def.resource], accountId, title: `${ACTION_DISPLAY[label]}：対象を選ぶ`, items,
         apply: (action, ids) => describe(action, { ...action.definition!.params, [def.paramKey!]: ids[0] }, label) } : undefined }
   })
   return <>
@@ -55,7 +58,7 @@ export default function LinkedActionList({ value, onChange, accountId, allowedTy
         const def = label ? ACTION_DEFINITIONS[label] : undefined
         const patch = (next: Record<string, unknown>) => update(describe(action, { ...params, ...next }, label))
         return <>
-          {def?.resource && def.paramKey ? <EntityPickerField label="連動の対象" noun="対象" items={(resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? []} value={String(params[def.paramKey] ?? '')} onChange={id => patch({ [def.paramKey!]: id })} /> : null}
+          {def?.resource && def.paramKey ? <EntityPickerField kind={RESOURCE_KINDS[def.resource]} folderAccountId={accountId} label="連動の対象" noun="対象" items={toPickerItems(RESOURCE_KINDS[def.resource] ?? 'staff', (resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? [])} value={String(params[def.paramKey] ?? '')} onChange={id => patch({ [def.paramKey!]: id })} /> : null}
           {action.definition.type === 'send_message' && !params.templateId || action.definition.type === 'notify_staff' ? <TextArea aria-label="送る本文" value={String(params.content ?? params.message ?? '')} onChange={event => patch({ [action.definition!.type === 'notify_staff' ? 'message' : 'content']: event.target.value })} /> : null}
           {action.definition.type === 'grant_mileage' ? <TextField type="number" min={1} aria-label="付けるマイル" value={String(params.amount ?? '')} onChange={event => patch({ amount: Number(event.target.value) })} /> : null}
           <TextField type="number" min={0} aria-label="実行までの分数" value={String(params.delayMinutes ?? 0)} onChange={event => patch({ delayMinutes: Number(event.target.value) })} />

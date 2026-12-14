@@ -115,7 +115,7 @@ describe('InitialMenuPage 保存中のアカウント切替・二重送信・不
     })
     expect(fx.save).not.toHaveBeenCalled()
     expect(fx.push).not.toHaveBeenCalled()
-    expect(screen.queryByText(/保存/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
 
     // 権限が管理へ戻ると、処理中のまま固まらず再度保存できる
     fx.role = 'owner'
@@ -160,4 +160,13 @@ describe('InitialMenuPage 保存中のアカウント切替・二重送信・不
     expect(await screen.findByText(/メニューを確認できませんでした/)).toBeTruthy()
     expect(fx.save).not.toHaveBeenCalled()
   })
+it('導入画面の主操作は選んだメニューを保存する1つだけ', async () => {
+  fx.accountId = 'acc-a'; fx.role = 'owner'
+  const { container } = render(<InitialMenuPage />)
+  await screen.findByRole('button', { name: 'このメニューで進む' })
+  expect(container.querySelectorAll('[data-variant="primary"]')).toHaveLength(1)
+  expect(screen.getByRole('link', { name: 'ページの内容を直す' }).getAttribute('href')).toBe('/form-submissions')
+  expect(screen.getByRole('link', { name: '保存したメニューを確認する' }).getAttribute('href')).toBe('/rich-menus')
+});
+
 })

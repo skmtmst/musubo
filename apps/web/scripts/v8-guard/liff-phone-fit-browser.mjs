@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict'
+import { expect } from '@playwright/test'
+import { stubApi } from './speed-budget.mjs'
+import { mockFetch } from './mock-local.mjs'
+import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
+import scanOwnerRules from './owner-rules-browser.mjs'
+
+export async function phoneFitGeometry(phone) {
+  return phone.evaluate(el => {
+    const box = el.getBoundingClientRect(), root = el.closest('[data-liff-phone-frame]'), rootBox=root.getBoundingClientRect()
+    let top = 0, bottom = innerHeight, left = 0, right = innerWidth, scrollable = false
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      const css = getComputedStyle(parent), rect = parent.getBoundingClientRect()
+      if (/auto|scroll|hidden|clip/.test(css.overflowY)) { top = Math.max(top, rect.top); bottom = Math.min(bottom, rect.bottom) }
+      if (/auto|scroll/.test(css.overflowY) && parent.scrollHeight > parent.clientHeight + 1) scrollable = true
+      if (/auto|scroll|hidden|clip/.test(css.overflowX)) { left = Math.max(left, rect.left); right = Math.min(right, rect.right) }
+    }
+    return { width: box.width, height: box.height, top: box.top, bottom: box.bottom, left: box.left, right: box.right, availableWidth: rootBox.width, centerOffset: Math.abs((box.left+box.right-rootBox.left-rootBox.right)/2), clipTop: top, clipBottom: bottom, clipLeft: left, clipRight: right, scrollable }
+  })
+}
+export function assertPhoneFits(box) {
+  assert.ok(Math.abs(box.width / box.height - 330 / 690) < .001, `端末の縦横比: ${JSON.stringify(box)}`)
+  assert.ok(Math.abs(box.width - Math.min(330, box.availableWidth)) < 1, `高さで縮めず本文の幅を使う: ${JSON.stringify(box)}`)
+  assert.ok(box.centerOffset < 1, `本文の中央に端末を置く: ${JSON.stringify(box)}`)
+  assert.ok(box.left >= box.clipLeft - 1 && box.right <= box.clipRight + 1, `端末の横が隠れる: ${JSON.stringify(box)}`)
+}
+async function assertPhoneEndReachable(phone) {
+  await phone.evaluate(el => el.scrollIntoView({ block: 'end' }))
+  const box = await phoneFitGeometry(phone)
+  assertPhoneFits(box)
+  assert.ok(box.bottom > box.clipTop && box.bottom <= box.clipBottom + 1, `外側を送ると端末の最下部まで見える: ${JSON.stringify(box)}`)
+  return box
+}
+
+export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
+  const page = await browser.newPage(), errors = [], writes = []
+  page.on('pageerror', e => errors.push(e.message))
+  await stubApi(page, async (method, path) => {
+    if (!['GET', 'OPTIONS'].includes(method)) { writes.push(path); return { status: 403, body: '{}' } }
+    const response = await mockFetch(method, path)
+    if (method === 'GET' && path.startsWith('/api/dashboard/style')) {
+      const body = JSON.parse(response.body)
+      body.data = { ...body.data, style: 'restaurant', styleSelected: true, styleMode: 'configured' }
+      return { ...response, body: JSON.stringify(body) }
+    }
+    if (method === 'GET' && path.startsWith('/api/account-settings/customer-look')) return { status: 200, body: JSON.stringify({ success: true, data: { look: { preset: 'natural', headingFont: 'default', primaryColor: null, backgroundColor: null }, version: 1 } }) }
+    return response
+  })
+  await page.route('**/customer-booking-preview/**', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } })
+  })
+  await page.addInitScript(init => { if (window.parent === window) for (const [key, value] of Object.entries(init)) localStorage.setItem(key, value) }, PARITY_INIT)
+  try {
+    for (const width of [1024, 1152, 1280, 1440, 1920]) for (const height of [1000, 720]) {
+      console.log('phone fit', width, height)
+      await page.setViewportSize({ width, height })
+      await page.goto(baseUrl + '/settings/customer-look'); await page.waitForLoadState('networkidle')
+      const opener = page.getByRole('button', { name: 'プレビューを開く', exact: true })
+      const narrow = await opener.isVisible()
+      if (narrow) await opener.click()
+      const preview = narrow ? page.getByRole('dialog', { name: 'プレビュー', exact: true }) : page.getByRole('complementary', { name: 'プレビュー', exact: true })
+      assert.equal(await preview.getByRole('heading', { name: 'お客さまの見え方', exact: true }).count(), narrow ? 0 : 1)
+      assert.equal(await preview.getByRole('button', { name: '大きく見る', exact: true }).count(), narrow ? 0 : 1)
+      assert.equal(await preview.getByRole('button', { name: 'お客さまの見え方の説明', exact: true }).count(), narrow ? 0 : 1)
+      assert.equal(await preview.getByText('操作できる見本です。予約や通知は送られません。', { exact: true }).count(), 0)
+      for (const tab of ['予約', '回答フォーム', '予約の履歴', '来店スタンプ']) {
+        await preview.getByRole('tab', { name: tab, exact: true }).click()
+        const phone = preview.locator('[data-liff-phone-frame] [data-line-preview-part="device-frame"]').first()
+        await phone.waitFor(); await page.waitForTimeout(100)
+        assertPhoneFits(await phoneFitGeometry(phone))
+        await assertPhoneEndReachable(phone)
+      }
+      if (narrow) {
+        await preview.getByRole('button', { name: '閉じる', exact: true }).first().click()
+        await preview.waitFor({ state: 'hidden' })
+        assert.equal(await opener.evaluate(el => document.activeElement === el), true)
+      }
+      // 広い右欄で開いた同じ窓を各幅へ変え、狭い幅でも実物大の上限と外側スクロールを保つ。
+      await page.setViewportSize({ width: 1440, height })
+      const aside = page.getByRole('complementary', { name: 'プレビュー', exact: true })
+      await aside.getByRole('tab', { name: '予約', exact: true }).click()
+      const enlarge = aside.getByRole('button', { name: '大きく見る', exact: true })
+      await enlarge.click(); await page.setViewportSize({ width, height })
+      const dialog = page.getByRole('dialog', { name: 'お客さまの見え方', exact: true })
+      const body = dialog.locator('[data-window-body]')
+      assert.equal(await body.getByRole('heading', { name: 'お客さまの見え方', exact: true }).count(), 0)
+      assert.equal(await body.getByRole('button', { name: '大きく見る', exact: true }).count(), 0)
+      assert.equal(await body.getByText('操作できる見本です。予約や通知は送られません。', { exact: true }).count(), 0)
+      for (const tab of ['予約の履歴', '回答フォーム', '来店スタンプ', '予約']) {
+        await dialog.getByRole('tab', { name: tab, exact: true }).click()
+        const phone = dialog.locator('[data-line-preview-part="device-frame"]')
+        await phone.waitFor(); await page.waitForTimeout(100)
+        assertPhoneFits(await phoneFitGeometry(phone))
+      }
+      const phone = dialog.locator('[data-line-preview-part="device-frame"]')
+      const frame = dialog.frameLocator('iframe'), days = frame.getByRole('radiogroup', { name: '日にち', exact: true })
+      await days.waitFor(); await page.waitForTimeout(150)
+      const good = await phoneFitGeometry(phone)
+      assertPhoneFits(good)
+      assert.ok(Math.abs(good.width - 330) < 1, '本文の幅が足りれば高さによらず実物大')
+      await body.evaluate(el => { el.scrollTop = 0 })
+      // iframeのtransformと外側zoomを合わせた実座標でマウスを押す。
+      const iframeBox = await dialog.locator('iframe').boundingBox()
+      const target = await days.getByRole('radio').last().evaluate(el => { const r = el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2, width:innerWidth } })
+      const factor = iframeBox.width / target.width
+      await page.mouse.click(iframeBox.x + target.x * factor, iframeBox.y + target.y * factor)
+      await expect(days.getByRole('radio').last()).toHaveAttribute('aria-checked', 'true')
+      const dateVisible = () => days.evaluate(group => [...group.children].every(day => {
+        const box = day.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2)
+        return box.bottom <= innerHeight && hit && day.contains(hit)
+      }))
+      assert.equal(await dateVisible(), true, '日付の下部を次へ帯が覆わない')
+      await phone.evaluate(el => { el.style.height = '410px' }); await page.waitForTimeout(100)
+      const broken = await phoneFitGeometry(phone)
+      assert.throws(() => assertPhoneFits(broken), /縦横比/, '短い器への逆変異を検出する')
+      assert.equal(await dateVisible(), false, '短い器で日付が固定帯に隠れる故障を検出する')
+      await phone.evaluate(el => { el.style.height = '' }); await page.waitForTimeout(100)
+      assert.equal(await dateVisible(), true)
+      await assertPhoneEndReachable(phone)
+      if (height === 720) assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight), '縦が不足すると本文をスクロールできる')
+      await page.setViewportSize({ width: 1440, height })
+      await dialog.getByRole('button', { name: '閉じる', exact: true }).first().click()
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(await enlarge.evaluate(el => document.activeElement === el), true, '開いた操作へ焦点が戻る')
+    }
+    assert.deepEqual(errors, [])
+    assert.deepEqual(writes, [], '予約や通知を送信しない')
+  } finally { await page.close() }
+}
+
+export async function verifyLiffConsumers(browser, baseUrl) {
+  const page = await browser.newPage({ viewport: { width:1440, height:1000 } })
+  await stubApi(page, mockFetch)
+  await page.addInitScript(init => { for (const [key,value] of Object.entries(init)) localStorage.setItem(key,value) }, PARITY_INIT)
+  try {
+    for (const route of ['/booking/menus/new','/booking/staff/new','/booking/staff/shifts?staff_id=bs-1','/form-submissions/edit?id=form-1']) {
+      await page.goto(baseUrl+route); await page.waitForLoadState('networkidle')
+      const phones = page.locator('[data-liff-phone-frame] [data-line-preview-part="device-frame"]:visible')
+      assert.ok(await phones.count(), route+': 実際の画面にLIFF見本がある')
+      for (const phone of await phones.all()) {
+        assertPhoneFits(await phoneFitGeometry(phone)); await assertPhoneEndReachable(phone)
+        const scrolling = await phone.locator('[data-phone-preview-content]').evaluate(content => {
+          const areas = [content,...content.querySelectorAll('*')].filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1)
+          return areas.map(el => {
+            el.scrollTop=el.scrollHeight
+            const end=el.lastElementChild?.getBoundingClientRect(),box=el.getBoundingClientRect()
+            return { scrollTop:el.scrollTop, bottom:end?.bottom, viewportBottom:box.bottom }
+          })
+        })
+        for(const area of scrolling) assert.ok(area.scrollTop>0 && (area.bottom ?? 0)<=area.viewportBottom+1, route+': 中のスクロールで最後の行まで見える')
+      }
+    }
+  } finally { await page.close() }
+}
+
+export async function verifyPhoneShadowRoom(browser, baseUrl) {
+  const page = await browser.newPage()
+  await stubApi(page, mockFetch)
+  await page.addInitScript(init => { for (const [key,value] of Object.entries(init)) localStorage.setItem(key,value) }, PARITY_INIT)
+  const clips = async () => (await page.evaluate(scanOwnerRules)).filter(f => f.kind === 'shadow-clip' && f.target.includes('line-preview_phone'))
+  try {
+    for (const width of [1152,1440,1920]) {
+      await page.setViewportSize({width,height:900})
+      await page.goto(baseUrl+'/restaurant-test/line-followup'); await page.waitForLoadState('networkidle')
+      assert.deepEqual(await clips(), [], `端末の影も切らない ${width}`)
+      if (width === 1440) {
+        const phone = page.getByRole('group', {name:'来店後のお礼の端末見本',exact:true})
+        const original = await phone.evaluate(el => {
+          const wrap=el.parentElement, zoom=wrap.style.zoom
+          wrap.style.zoom=String(el.closest('section').clientWidth / el.offsetWidth)
+          return zoom
+        })
+        assert.ok((await clips()).length > 0, '影の余白を外すと切れを検出する')
+        await phone.evaluate((el,zoom) => { el.parentElement.style.zoom=zoom }, original)
+        assert.deepEqual(await clips(), [], '影の余白を戻すと切れがなくなる')
+      }
+      console.log(`phone shadows ${width}: healthy / missing room rejected / restored`)
+    }
+  } finally { await page.close() }
+}

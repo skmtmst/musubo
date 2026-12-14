@@ -28,6 +28,7 @@ import { buildTotpUri, decryptTotpSecret, encryptTotpSecret, generateTotpSecret,
 import type { Env } from '../worker-env.js';
 import { getLineAccounts } from '@line-crm/db';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
+import { notifyStaffAccessChanged, staffAccessSnapshot } from '../services/staff-security-notice.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { fail } from '../lib/fail.js';
 
@@ -981,6 +982,8 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   const removesAdminFromTarget = canAdminister(target)
     && !(postIsActive && postRole !== 'staff' && postLevel !== 'read_only');
 
+  // 役割・見せる範囲が本当に変わったかを、保存の前後で比べる（本人へのメール通知のため）。
+  const accessBefore = authenticationPolicyChanged ? staffAccessSnapshot(await serializeStaff(c.env.DB, target)) : null;
   const updated = await updateStaffMember(c.env.DB, id, {
     name: body.name, email: body.email,
     role: roleWrite,
@@ -1033,6 +1036,10 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   }
   if (updated && authenticationPolicyChanged) {
     await revokeStaffAuthentication(c.env.DB, id);
+  }
+  if (updated && accessBefore !== null) {
+    const accessAfter = staffAccessSnapshot(await serializeStaff(c.env.DB, updated));
+    if (accessAfter !== accessBefore) await notifyStaffAccessChanged(c.env, updated);
   }
   // 受け付けた結果を要求キーに残す。送り直しはここへ来ず台帳から返す。
   const storeReceipt = async (payload: { success: boolean; data: unknown }) => {

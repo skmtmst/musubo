@@ -98,6 +98,7 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
   const [countsOpen, setCountsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [attempted, setAttempted] = useState(false)
   const initialSelectionRef = useRef({
     lineCount: initialSelection?.lineCount ?? 1,
     friendCountText: initialSelection?.friendCountExcludingBlocked?.toString() ?? '',
@@ -149,7 +150,13 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
   }), [condition, interval])
 
   const advance = async () => {
-    if (!friendCountValid || busy || (!quoteRequired && !consent)) return
+    if (busy) return
+    setAttempted(true)
+    if (!friendCountValid || (!quoteRequired && !consent)) {
+      setError('保存できません。' + (!friendCountValid ? '友だちの人数を入力してください。' : '料金への同意を確認してください。'))
+      document.getElementById(!friendCountValid ? 'friend-count' : 'pricing-consent')?.focus()
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -189,10 +196,10 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
             <p className={styles.questionNumber}>質問 1</p>
             <h2 className={styles.pricingHeading}>いまの友だちは何人ですか？（ブロックを除く）</h2>
             <Field label="友だちの人数" htmlFor="friend-count" optional={false} note="おおよその人数で構いません。"
-              error={friendCountText !== '' && !friendCountValid ? '友だち数は0以上の整数で入力してください。' : undefined}>
+              error={(attempted || friendCountText !== '') && !friendCountValid ? '友だち数は0以上の整数で入力してください。' : undefined}>
               <span className={styles.numberField}><TextField id="friend-count" type="text" inputMode="numeric" value={friendCountText}
                 style={{ height: 'var(--mp-px-44)', paddingRight: 'var(--mp-px-48)' }}
-                placeholder="例：2,800" aria-invalid={friendCountText !== '' && !friendCountValid}
+                placeholder="例：2,800" aria-invalid={(attempted || friendCountText !== '') && !friendCountValid}
                 onBlur={() => { if (friendCountValid && friendCountText !== '') setFriendCountText(formatCount(friendCount)) }}
                 onChange={event => setFriendCountText(event.target.value.replaceAll(',', ''))} /><span aria-hidden="true">人</span></span>
             </Field>
@@ -240,7 +247,7 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
             </div>
           </Card>
           <div className={quoteRequired ? undefined : styles.pricingConsent}>
-            {!quoteRequired && <CheckCard className={styles.consentCard} size="row" checked={consent} onChange={setConsent}
+            {!quoteRequired && <CheckCard id="pricing-consent" invalid={attempted && !consent} className={styles.consentCard} size="row" checked={consent} onChange={setConsent}
               title="料金と、無料期間のあとのカード請求に同意します" />}
             <Button type="button" className={styles.conditionAction} variant="text" textTone="accent" onClick={() => setDetailsOpen(true)}>
               {quoteRequired ? '標準料金のしくみを見る' : '料金の条件を見る'}
@@ -280,7 +287,7 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
     </div>
       <PageFooter className={styles.pricingFooter} shadowInset status={blocked} leadAction={onSaveAndClose ? <Button type="button" disabled={busy}
         onClick={() => { try { setSubmitted(true); onSaveAndClose(selection) } catch { setSubmitted(false); setError('下書きを保存できませんでした。もう一度お試しください。') } }}>保存して閉じる</Button> : undefined}
-        actions={<Button type="button" variant="primary" busy={busy} busyLabel="処理中…" disabled={Boolean(blocked)}
+        actions={<Button type="button" variant="primary" busy={busy} busyLabel="処理中…" disabled={busy}
           onClick={() => void advance()}>{quoteRequired ? 'お問い合わせフォームへ' : 'カード登録へ進む'}<ArrowRight size={16} aria-hidden="true" /></Button>} />
       <Dialog open={detailsOpen} title="料金の詳しい条件" size="large"
         description="接続したLINE公式アカウントの数に応じて料金が決まります。"

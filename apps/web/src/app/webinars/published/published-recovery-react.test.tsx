@@ -141,3 +141,12 @@ it('監視の通知失敗は口が数えた件数を出す', async () => {
   // 17：1件以上は危険の札で出す（数は黒のまま、危険は札に任せる）。
   expect(row.querySelector('[data-tone="danger"]')?.textContent).toBe('2件')
 })
+
+it('対象条件と公開期間をそれぞれ正しいラベルに対応させる', async () => {
+  fixture.get.mockResolvedValue({ success: true, data: { ...webinar, publicationState: 'always' } })
+  render(<PublishedWebinarPage />)
+  await screen.findByText('公開しました')
+  expect(screen.getByText('対象', { exact: true }).parentElement?.querySelector('dd')?.textContent).toBe('申込者向け')
+  expect(screen.getByText('状態', { exact: true }).parentElement?.querySelector('dd')?.textContent).toBe('公開中')
+  expect(screen.getByText('公開期間', { exact: true }).parentElement?.querySelector('dd')?.textContent).toBe('常時公開')
+})
