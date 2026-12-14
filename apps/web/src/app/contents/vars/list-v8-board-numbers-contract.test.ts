@@ -16,9 +16,9 @@ describe('V8共通情報の現役の型と数値', () => {
     expect(css).toContain('padding-block: var(--tpl-cv-row-pad-block)')
     expect(tokens).toContain('--tpl-cv-row-pad-block: 12px')
   })
-  it('列幅は現役の186/96/106を使う', () => {
+  it('中身と状態は年つきの期限が入る186、使用先は106を使う', () => {
     expect(css).toContain('.colValue { width: var(--tpl-cv-col-value); }')
-    expect(css).toContain('.colState { width: var(--tpl-cv-col-state); }')
+    expect(css).toContain('.colState { width: var(--tpl-cv-col-value); }')
     expect(css).toContain('.colUsage { width: var(--tpl-cv-col-usage); }')
     expect(tokens).toContain('--tpl-cv-col-value: 186px; --tpl-cv-col-state: 96px; --tpl-cv-col-usage: 106px')
     expect(tsx).toContain('<Th className={styles.headCell}>中身</Th>')

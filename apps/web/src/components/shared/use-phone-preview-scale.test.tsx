@@ -79,7 +79,7 @@ it('下端で小さくなった見本はスクロール後に戻り、下端へ�
 })
 
 
-it.each(['line'])('%sの見本は幅を保って中身へ伸び、下の操作の高さで止まり、短い中身へ戻る', kind => {
+it.each(['line', 'liff'])('%sの見本は幅を保って中身へ伸び、下の操作の高さで止まり、短い中身へ戻る', kind => {
   vi.useFakeTimers(); vi.stubGlobal('innerHeight', 900)
   let contentHeight = 540, reads = 0, notify = () => {}
   vi.stubGlobal('ResizeObserver', class { constructor(private callback: (entries: ResizeObserverEntry[]) => void) {} observe(el: Element) { if (el.hasAttribute('data-phone-preview-content')) notify = () => this.callback([]) } unobserve() {} disconnect() {} })
@@ -125,7 +125,7 @@ it.each(['line'])('%sの見本は幅を保って中身へ伸び、下の操作�
   expect(zoom()).toBeCloseTo(widthScale)
 })
 
-it('LIFFは幅に合わせて全体を縮め、窓の高さや内容量で端末の高さも倍率も変えない', () => {
+it('縦長指定のLIFFは幅に合わせて全体を縮め、窓の高さや内容量で端末の高さも倍率も変えない', () => {
   vi.useFakeTimers(); vi.stubGlobal('innerHeight', 720)
   const original = window.getComputedStyle.bind(window)
   vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
@@ -134,12 +134,12 @@ it('LIFFは幅に合わせて全体を縮め、窓の高さや内容量で端末
     return css
   })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) { return rect(200, this.dataset.linePreviewPart === 'device-frame' ? 330 : 300, 690) })
-  const view = render(<aside><LiffPhoneFrame><p>短い見本</p></LiffPhoneFrame></aside>)
+  const view = render(<aside><LiffPhoneFrame heightMode="standard"><p>短い見本</p></LiffPhoneFrame></aside>)
   const zoom = () => Number(view.container.querySelector<HTMLElement>('[data-phone-preview-scale]')!.style.zoom)
   const device = () => view.container.querySelector<HTMLElement>('[data-line-preview-part="device-frame"]')!
   expect(zoom()).toBeCloseTo(300 / 330)
   expect(device().style.height).toBe('')
-  view.rerender(<aside><LiffPhoneFrame><p>{'長い内容'.repeat(300)}</p></LiffPhoneFrame></aside>)
+  view.rerender(<aside><LiffPhoneFrame heightMode="standard"><p>{'長い内容'.repeat(300)}</p></LiffPhoneFrame></aside>)
   vi.stubGlobal('innerHeight', 400)
   act(() => { window.dispatchEvent(new Event('resize')); vi.advanceTimersByTime(40) })
   expect(zoom()).toBeCloseTo(300 / 330)

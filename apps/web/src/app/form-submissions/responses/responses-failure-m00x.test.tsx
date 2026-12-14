@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const net = vi.hoisted(() => ({
   /** 一覧の読み込みの失敗のさせ方。 */
-  loadBehavior: 'ok' as 'ok' | 'forbidden',
+  loadBehavior: 'ok' as 'ok' | 'forbidden' | 'serverError',
   /** 再実行の失敗のさせ方。 */
   retryBehavior: 'ok' as 'ok' | 'forbidden' | 'serverError' | 'offline' | 'japanese',
 }))
@@ -91,6 +91,7 @@ function mockResponses() {
     if (url.startsWith('/api/forms/form-1/submissions')) {
       return { success: true, data: submissionsPage }
     }
+    if (net.loadBehavior === 'serverError') throw new Error('internal-server-failure')
     if (net.loadBehavior === 'forbidden') {
       const { ApiError } = await import('@/lib/api')
       throw new ApiError(403, 'API error: 403')
@@ -206,7 +207,7 @@ describe('M004 後処理の再実行の失敗は日本語の理由と立て直�
   })
 })
 
-describe('M005 読み込み403は権限不足と分かり、再試行は出ない', () => {
+describe('読み込み失敗の権限と再試行の案内', () => {
   beforeEach(() => {
     net.loadBehavior = 'forbidden'
     net.retryBehavior = 'ok'
@@ -222,6 +223,24 @@ describe('M005 読み込み403は権限不足と分かり、再試行は出な�
       root.unmount()
     })
     host.remove()
+  })
+
+  it('取得失敗を空の一覧にせず日本語で伝え、再試行で回答を取り直す', async () => {
+    net.loadBehavior = 'serverError'
+    await act(async () => { root.render(<FormResponsesPage />) })
+    await settle()
+    expect(host.textContent).toContain('集まった回答を読み込めませんでした')
+    expect(host.textContent).not.toContain('まだ回答がありません')
+    expect(host.textContent).not.toContain('internal-server-failure')
+    const retry = findButton('もう一度読み込む')
+    expect(retry).toBeTruthy()
+    const callsBefore = fetchApi.mock.calls.length
+    net.loadBehavior = 'ok'
+    await act(async () => { retry!.click() })
+    await settle()
+    expect(fetchApi.mock.calls.length).toBeGreaterThan(callsBefore)
+    expect(host.textContent).not.toContain('集まった回答を読み込めませんでした')
+    expect(host.textContent).toContain('アンケート')
   })
 
   it('権限不足の案内と一覧への戻り方が出る', async () => {

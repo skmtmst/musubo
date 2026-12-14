@@ -373,8 +373,8 @@ it('友だち追加時のフォルダ名を編集中は移動前に確認する'
 })
 
 
-it('狭い板でも検索対象の設定名と流入リンクを案内する', async () => {
+it('狭い板でも検索対象の設定名と友だち追加URLを案内する', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1152 })
   await render()
-  expect((screen.getByRole('searchbox', { name: '設定名・流入リンクで探す' }) as HTMLInputElement).placeholder).toBe('設定名・流入リンクで探す')
+  expect((screen.getByRole('searchbox', { name: '設定名・友だち追加URLで探す' }) as HTMLInputElement).placeholder).toBe('設定名・友だち追加URLで探す')
 })

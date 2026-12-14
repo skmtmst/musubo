@@ -162,10 +162,10 @@
   },
   {
     "filename": "src/v8/form-responses/responses.tsx",
-    "fingerprint": "f546d4e99d8454fc",
+    "fingerprint": "f1739b5c286ceb97",
     "disposition": "error-visible",
     "count": 1,
-    "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
+    "reason": "取得失敗はエラー画面と再試行を表示し、一覧と集計・全期間件数を未取得へ戻す。403は権限不足、404は対象なしとして表示する。"
   },
   {
     "filename": "src/v8/form-responses/responses.tsx",
