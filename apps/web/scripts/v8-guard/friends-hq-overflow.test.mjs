@@ -342,3 +342,71 @@ for (const width of [1024, 1152, 1280, 1440]) test(`成果地点一覧の道具�
     await browser.close()
   }
 })
+
+for (const width of [1024, 1152, 1280, 1440]) test(`統括の一括配信一覧の道具の段が1行にそろいフォルダ失敗の知らせが下に収まる ${width}`, async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await openFriendsHq(browser, '/hq/broadcasts', width)
+    try {
+      await page.locator('[data-shared-part="list-toolbar"]').first().waitFor()
+      const state = await page.evaluate(measureStandardToolbar, null)
+      assertStandardSingleRow(state, `hq-broadcasts-width=${width}`)
+      assert.equal(state.filterActive, false, `width=${width}: 既定は絞り込み未選択`)
+      assert.ok(state.sortText.includes('新しい順'), `width=${width}: 既定の並びは新しい順 (${state.sortText})`)
+      assert.match(state.sizeText, /20\s*件表示/, `width=${width}: 既定の件数は20件表示`)
+      if (state.pageWidth !== null && state.pageWidth < 1100) {
+        assert.equal(state.hasFolderPicker, true, `width=${width}: 狭い白い板ではフォルダ選択も同じ1行に収まる`)
+      }
+
+      await page.locator('[data-shared-part="list-toolbar"] [data-list-sort]').evaluate((el) => {
+        el.style.position = 'relative'
+        el.style.top = '44px'
+      })
+      const dropped = await page.evaluate(measureStandardToolbar, null)
+      assert.throws(() => assertStandardSingleRow(dropped, `hq-broadcasts-fault-${width}`), /縦位置が1行にそろう/)
+      await page.locator('[data-shared-part="list-toolbar"] [data-list-sort]').evaluate((el) => {
+        el.style.removeProperty('position')
+        el.style.removeProperty('top')
+      })
+      assertStandardSingleRow(await page.evaluate(measureStandardToolbar, null), `hq-broadcasts-restored-${width}`)
+
+      if (width === 1152) {
+        await page.locator('[data-shared-part="list-toolbar"] button[aria-label^="よく使う絞り込み"]').click()
+        await page.getByRole('menuitem', { name: /送信済み/ }).first().click()
+        const filtered = await page.evaluate(measureStandardToolbar, null)
+        assertStandardSingleRow(filtered, 'hq-broadcasts-filtered-1152')
+        assert.equal(filtered.filterActive, true, '状態を選ぶと選択中の印がつく')
+
+        await page.locator('[data-shared-part="list-toolbar"] button[aria-label="並び"]').click()
+        await page.getByRole('option', { name: '古い順' }).click()
+        await page.waitForFunction(() => location.search.includes('sortKey=oldest'))
+        const sorted = await page.evaluate(measureStandardToolbar, null)
+        assertStandardSingleRow(sorted, 'hq-broadcasts-sorted-1152')
+      }
+    } finally {
+      await page.close()
+    }
+
+    if (width === 1152 || width === 1440) {
+      const noticePage = await openFriendsHq(browser, '/hq/broadcasts', width, async (method, path) => {
+        if (method === 'GET' && path.split('?')[0] === '/api/hq/broadcasts/folders') {
+          return { status: 500, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ success: false, error: 'offline' }) }
+        }
+        return mockFetch(method, path)
+      })
+      try {
+        await noticePage.locator('[data-shared-part="list-toolbar"]').first().waitFor()
+        await noticePage.locator('[data-design-part="notice"]').first().waitFor()
+        const noticeState = await noticePage.evaluate(measureStandardToolbar, 'フォルダを読み込めませんでした')
+        assertStandardSingleRow(noticeState, `hq-broadcasts-notice-${width}`)
+        assert.equal(noticeState.noticeInsideBar, false, `width=${width}: フォルダの知らせは道具の段の外にある`)
+        assert.equal(noticeState.noticeBelowBar, true, `width=${width}: フォルダの知らせが道具の段の下にある`)
+        assert.equal(noticeState.noticeFullWidth, true, `width=${width}: フォルダの知らせが全幅で並ぶ`)
+      } finally {
+        await noticePage.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})
