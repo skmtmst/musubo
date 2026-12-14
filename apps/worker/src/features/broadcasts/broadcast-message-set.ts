@@ -1,3 +1,7 @@
+import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
+import { rememberInterpolationResolution, rememberedInterpolationFailures } from '../../services/interpolation-resolution.js';
+import { assertRecipientInterpolationPlacement, maskMessageTextPropertiesForValidation } from '../../services/interpolation-placement.js';
+import { maskInterpolationTokensForValidation } from '@line-crm/shared';
 import type { Message } from '@line-crm/line-sdk';
 import { broadcastButtonsFlex, normalizeStoreInterpolations, convertBroadcastAsset, isBroadcastAssetKind, splitBroadcastText, validateFlexMessage, validateImagemapMessage } from '@line-crm/shared';
 import { autoTrackContent } from '../../services/auto-track.js';
@@ -87,7 +91,7 @@ function contentForBubble(type: string, value: unknown): string {
     if (parsed.type !== 'bubble' && parsed.type !== 'carousel') {
       throw new Error('Flexはバブルかカルーセルの形にしてください');
     }
-    const error = validateFlexMessage(parsed);
+    const error = validateFlexMessage(maskMessageTextPropertiesForValidation(parsed,maskInterpolationTokensForValidation));
     if (error) throw new Error(error);
     return flexJson;
   }
@@ -206,7 +210,7 @@ function parseStoredBroadcastMessageParts(input: {
      */
     if (type === 'rich_video') {
       const content = record(bubble.content);
-      const error = validateImagemapMessage(content);
+      const error = validateImagemapMessage(maskMessageTextPropertiesForValidation(content,maskInterpolationTokensForValidation));
       if (error || !content.video) throw new Error(error || 'リッチビデオのテンプレートを選んでください');
       return { id, messageType: 'imagemap', messageContent: JSON.stringify(content), altText: String(content.altText ?? '') };
     }
@@ -215,7 +219,7 @@ function parseStoredBroadcastMessageParts(input: {
       const converted = convertBroadcastAsset(
         type,
         typeof content.assetName === 'string' ? content.assetName : '',
-        content,
+        content,{template:true},
       );
       if (!converted.ok) throw new Error(converted.error);
       return {
@@ -247,23 +251,24 @@ export function parseBroadcastMessageParts(input: Parameters<typeof parseStoredB
   if (parts.length > MAX_BROADCAST_MESSAGES) throw new Error('文章の自動分割とボタンを合わせて5通までです。本文や吹き出しを減らしてください');
   for (const part of parts) {
     if (part.messageType === 'flex' || part.messageType === 'imagemap') {
-      const error = (part.messageType === 'flex' ? validateFlexMessage : validateImagemapMessage)(JSON.parse(part.messageContent));
+      const error = (part.messageType === 'flex' ? validateFlexMessage : validateImagemapMessage)(maskMessageTextPropertiesForValidation(JSON.parse(part.messageContent),maskInterpolationTokensForValidation));
       if (error) throw new Error(error);
     }
   }
-  return parts.map(p=>({...p,messageContent:normalizeStoreInterpolations(p.messageContent)}));
+  for(const part of parts)assertRecipientInterpolationPlacement(part.messageContent,part.messageType);
+  return parts.map(p=>({...p,messageContent:normalizeStoreInterpolations(p.messageContent),altText:p.altText?normalizeStoreInterpolations(p.altText):p.altText}));
 }
 
 export function combinedMessageContent(parts: BroadcastMessagePart[]): string {
-  return parts.map((part) => part.messageContent).join('\n');
+  return parts.map((part) => `${part.messageContent}\n${part.altText??''}`).join('\n');
 }
 
 export function unsupportedMessageVariables(parts: BroadcastMessagePart[]): string[] {
-  return [...new Set(parts.flatMap((part) => getUnsupportedBroadcastVariables(part.messageContent)))];
+  return [...new Set(parts.flatMap((part) => getUnsupportedBroadcastVariables(`${part.messageContent}\n${part.altText??''}`)))];
 }
 
 export function hasRecipientVariablesInParts(parts: BroadcastMessagePart[]): boolean {
-  return parts.some((part) => hasRecipientVariables(part.messageContent));
+  return parts.some((part) => hasRecipientVariables(`${part.messageContent}\n${part.altText??''}`));
 }
 
 export async function autoTrackMessageParts(
@@ -289,15 +294,23 @@ export function renderMessageParts(
   context: BroadcastRenderContext,
 ): BroadcastMessagePart[] {
   const rendered = parts.flatMap(part => {
-    const messageContent = renderBroadcastMessageContent(part.messageType, part.messageContent, context);
-    return part.messageType === 'text' ? splitBroadcastText(messageContent).map(content => ({ ...part, messageContent: content })) : [{ ...part, messageContent }];
+    const messageContent = renderBroadcastMessageContent(part.messageType, part.messageContent, {...context,allowTextSplit:true});
+    const altText=part.altText?renderBroadcastMessageContent('text',part.altText,context):part.altText;
+    if(altText&&[...altText].length>400)throw new RecipientInterpolationError([{token:'altText',reason:'message_too_long'}]);
+    const source=`${part.messageContent}\n${part.altText??''}`;
+    const outputs=part.messageType==='text'?splitBroadcastText(messageContent):[messageContent];
+    return outputs.map(content=>rememberInterpolationResolution({...part,messageContent:content,altText},source,context));
   });
-  if (rendered.length > 5) throw new Error('差し込み後の文章が5通を超えています');
+  if (rendered.length > 5) throw new RecipientInterpolationError([{token:'messageContent',reason:'message_too_long'}]);
   return rendered;
 }
 
 export function assertMessagePartsResolved(parts: BroadcastMessagePart[]): void {
-  for (const part of parts) assertNoUnresolvedBroadcastVariables(part.messageContent);
+  for (const part of parts) {
+    const failures=rememberedInterpolationFailures(part);
+    if(failures===undefined)assertNoUnresolvedBroadcastVariables(`${part.messageContent}\n${part.altText??''}`);
+    else if(failures.length)throw new RecipientInterpolationError(failures.map(token=>({token,reason:'unresolved'})));
+  }
 }
 
 export function buildMessages(parts: BroadcastMessagePart[]): Message[] {

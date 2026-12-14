@@ -1,6 +1,7 @@
 'use client'
 
 import { stepUpArgs, StepUpCancelled, useBroadcastStepUp } from '@/components/broadcasts/step-up-operation'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 
 import { notifyToast } from '@/components/shared/toast'
@@ -21,8 +22,9 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import styles from './quick-send.module.css'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
-import MessageInsertRow, { MessageBody, MessageInsertButton } from '@/components/shared/message-insert-row'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { MessageBody } from '@/components/shared/message-insert-row'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
@@ -245,17 +247,6 @@ export default function QuickSendV8({
                 : needsCountConfirmation && !countMatched ? '確認した対象人数を入力してください。'
                   : busy ? '送っています。完了までお待ちください。' : undefined
 
-  /** 差し込む：今のカーソルの位置に {{name}} を入れる（送るときに名前へ置き換わる形。{名前} は置き換わらずに届いていた）。 */
-  const insertName = () => {
-    if (!canUseQuickSendNow('create')) return
-    const el = textRef.current
-    const token = QUICK_SEND_NAME_TOKEN
-    if (!el) return setText((prev) => `${prev}${token}`)
-    const start = el.selectionStart ?? text.length
-    const end = el.selectionEnd ?? text.length
-    setText(`${text.slice(0, start)}${token}${text.slice(end)}`)
-  }
-
   async function handleSend() {
     if (target === 'unselected' || when === 'unselected' || !canSend || latestSelection.current !== selectionKey || !accountId || sendingRef.current) return
     const current = renderedContext
@@ -388,7 +379,7 @@ export default function QuickSendV8({
 
         </DialogActions>)}
     >
-      <div className={styles.body}><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />{configLoadFailed ? <Notice tone="danger" action={<Button size="compact" onClick={() => setConfigRetry((count) => count + 1)}>もう一度読み込む</Button>}>承認の設定を読み込めませんでした。開き直してください。</Notice> : null}{access.known && (!access.create || !access.preflight) ? <ReadOnlyNotice need="feature" /> : null}<Field label="本文" htmlFor="quick-send-v8-text" required><SaveErrorField names={["text","messageContent"]}><MessageBody><InsertTextField tokenNames={tokenNames}
+      <div className={styles.body}><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />{configLoadFailed ? <Notice tone="danger" action={<Button size="compact" onClick={() => setConfigRetry((count) => count + 1)}>もう一度読み込む</Button>}>承認の設定を読み込めませんでした。開き直してください。</Notice> : null}{access.known && (!access.create || !access.preflight) ? <ReadOnlyNotice need="feature" /> : null}<Field label="本文" htmlFor="quick-send-v8-text" required><SaveErrorField names={["text","messageContent"]}><MessageBody><InterpolationInput accountId={open ? accountId : null} surface="quick_send" permissionKey={`${staffIdentityGeneration()}:${access.session?.impersonation?.id ?? ''}:${access.session?.impersonation?.mode ?? ''}`} canChangeNow={() => canUseQuickSendNow('create') && renderedContext === context.current && context.current.active} lockedReason={editReason} count={`${formatNumber(text.length)} / ${formatNumber(TEXT_LIMIT)}`} tokenNames={tokenNames}
           id="quick-send-v8-text"
           ref={textRef}
           className={styles.textarea}
@@ -397,9 +388,6 @@ export default function QuickSendV8({
           disabled={busy || pending || !access.create}
           onValueChange={changeInput(setText)}
         />
-          <MessageInsertRow count={`${formatNumber(text.length)} / ${formatNumber(TEXT_LIMIT)}`}>
-            <MessageInsertButton kind="name" label="名前" lockedReason={editReason} disabled={busy || pending || !access.create} onClick={insertName} />
-          </MessageInsertRow>
         </MessageBody></SaveErrorField></Field>
 
 <p className={styles.label} id="quick-send-v8-target">送る相手</p>
