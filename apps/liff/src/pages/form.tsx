@@ -218,25 +218,47 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   const [routedConfirm, setRoutedConfirm] = useState(false);
   /** 予約の欄が必須で日時がまだのあいだは進めない（空きが無いときは問い合わせへ）。 */
   const routedNeedsPick = Boolean(bookingName && bookingName.kind === 'input' && bookingName.required) && !routedPicked && !routedEmpty;
-  const answersKey = JSON.stringify(answers);
+  const routingAnswersKey = useMemo(() => {
+    const rules = routingBlock?.booking?.routing?.rules;
+    if (!layout || !rules) return '{}';
+    const questionIds = new Set(rules.flatMap((rule) => rule.conditions.map((c) => c.questionId)));
+    const relevant: Record<string, unknown> = {};
+    for (const input of collectInputs(layout)) {
+      if (questionIds.has(input.id) && input.name in answers) {
+        relevant[input.name] = answers[input.name];
+      }
+    }
+    return JSON.stringify(relevant);
+  }, [layout, routingBlock, answers]);
   useEffect(() => {
     if (!routingOn || !pageHasBooking || !id) { setRouted(undefined); return; }
     let alive = true;
+    routingToken.current = null;
     setRouted({ status: 'loading' });
-    api.resolveFormRouting(id, JSON.parse(answersKey) as Record<string, unknown>, routingBlock?.id)
+    api.resolveFormRouting(id, JSON.parse(routingAnswersKey) as Record<string, unknown>, routingBlock?.id)
       .then(async (r) => {
         /* 口は行き先の ID だけを返す。見せる名前・時間・料金・担当の名前は、メニューと担当の口で読み足す。 */
         const [menus, staff] = await Promise.all([api.menus().catch(() => ({ menus: [] as MenuItem[] })), r.target.staffId ? api.staffOf(r.target.menuId).catch(() => ({ staff: [] as StaffItem[] })) : Promise.resolve({ staff: [] as StaffItem[] })]);
         const menu = menus.menus.find((m) => m.id === r.target.menuId);
         if (!alive) return;
         routingToken.current = r.routingToken;
+        if (routingBlock) {
+          setAnswers((prev) => {
+            const prevPicked = normalizeBookingValue(prev[routingBlock.name]);
+            if (!prevPicked) return prev;
+            if (prevPicked.menuId === r.target.menuId && (!r.target.staffId || prevPicked.staffId === r.target.staffId)) {
+              return prev;
+            }
+            return { ...prev, [routingBlock.name]: '' };
+          });
+        }
         setRouted({ status: 'ready', target: {
           menuId: r.target.menuId, menuName: menu?.name ?? 'ご案内のメニュー', durationMinutes: menu?.duration_minutes ?? 0, price: menu?.base_price ?? 0,
           staffId: r.target.staffId ?? null, staffName: staff.staff.find((s) => s.id === r.target.staffId)?.display_name ?? null, meetingMode: r.target.meetingMode ?? null } });
       })
       .catch((e) => { logFailure('form-routing-resolve', e); if (alive) setRouted({ status: 'error', retry: () => setRoutedRetry((n) => n + 1) }); });
     return () => { alive = false; };
-  }, [routingOn, pageHasBooking, id, answersKey, routedRetry, routingBlock?.id]);
+  }, [routingOn, pageHasBooking, id, routingAnswersKey, routedRetry, routingBlock]);
 
   /** いま出ているページの入力欄。検証はここだけを見る。 */
   const visibleInputs = useMemo(() => {
@@ -245,6 +267,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       (b): b is Extract<FormBlock, { kind: 'input' }> => b.kind === 'input' && !b.hidden,
     );
   }, [layout, section]);
+  const requiredDocumentUnavailable = visibleInputs.some(block =>
+    block.type === 'file' && block.required && formFileKinds(block).includes('identity'));
 
   const isLast = useMemo(() => {
     if (!layout) return true;
@@ -542,7 +566,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   }
 
   if (error && !form) {
-    return <LoadErrorView message={error} onRetry={() => setReloadKey((k) => k + 1)} />;
+    return <div className="min-h-screen bg-canvas"><LiffHeader title="フォーム" /><LoadErrorView message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>;
   }
 
   if (!form || !layout) return null;
@@ -744,15 +768,19 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       </div>
 
       {!readOnlyDocument && <BottomBar appearance="form">
+        {requiredDocumentUnavailable && <p id="form-unavailable-note" role="status" className="text-xs leading-5 text-liff-sub">
+          必須の本人確認書類を受け付けていないため、このフォームは送信できません。店舗にお問い合わせください。
+        </p>}
         <Button variant="primary"
           type="button"
+          aria-describedby={requiredDocumentUnavailable ? 'form-unavailable-note' : undefined}
           onClick={() => {
             if (routedPage && routedEmpty) { liff.closeWindow(); return; }
             if (routedPage && routedNeedsPick) return;
             if (routedPage && routedPicked && !routedConfirm) { const { errors, first } = validateVisible(); setFieldErrors(errors); if (first) return; setRoutedConfirm(true); window.scrollTo({ top: 0 }); return; }
             if (isLast) void submit(); else goNext();
           }}
-          disabled={sending || Object.values(uploading).some(Boolean) || (routedPage && routedNeedsPick)}
+          disabled={requiredDocumentUnavailable || sending || Object.values(uploading).some(Boolean) || (routedPage && routedNeedsPick)}
           style={{ backgroundColor: theme.main, color: submitButtonText(theme, hasCustomTheme), borderRadius: radius }}
         >
           {sending ? '送信中…' : routedPage && routedEmpty ? `${words.contact}に問い合わせる` : routedPage && routedNeedsPick ? '日時を選んでください' : routedPage && routedPicked && routedConfirm ? 'この内容で送る' : routedPage && routedPicked ? `${utcToJstMd(routedPicked)}（${formatWeekday(japanDate(new Date(routedPicked)))}）${utcToJstHm(routedPicked)} で進む` : isLast ? submitLabelText(options.submitLabel) : options.nextLabel || '次へ'}
@@ -829,6 +857,7 @@ function PeopleBookingSlotPicker({
   const style = useCustomerStyle();
   /* 答えで行き先が決まったら、フォームで決めたメニュー・担当より答えの行き先が先（担当は選ばせない）。 */
   const target = routed?.status === 'ready' ? routed.target : null;
+  const routedPending = Boolean(routed && routed.status !== 'ready');
   const menuId = target?.menuId ?? block.booking?.menuId ?? '';
   const fixedStaffId = target ? target.staffId : block.booking?.staffId ?? null;
   const daysAhead = Math.min(60, Math.max(1, block.booking?.daysAhead ?? 14));
@@ -852,6 +881,7 @@ function PeopleBookingSlotPicker({
 
   // メニューと担当を読む。担当の指定が無いときは選べるように出す。
   useEffect(() => {
+    if (routedPending) return;
     let cancelled = false;
     setLoading(true);
     setFailed(false);
@@ -877,10 +907,11 @@ function PeopleBookingSlotPicker({
     return () => {
       cancelled = true;
     };
-  }, [menuId, fixedStaffId]);
+  }, [menuId, fixedStaffId, routedPending]);
 
   // 選べる期間の空きを28日ずつに割って読む（口の上限に収める）。
   useEffect(() => {
+    if (routedPending) return;
     const activeStaff = fixedStaffId ?? staffId;
     if (!menuId || !activeStaff) return;
     let cancelled = false;
@@ -931,7 +962,7 @@ function PeopleBookingSlotPicker({
     return () => {
       cancelled = true;
     };
-  }, [menuId, fixedStaffId, staffId, today, lastDay]);
+  }, [menuId, fixedStaffId, staffId, today, lastDay, routedPending]);
 
   const emptyRouted = Boolean(target) && !loading && !failed && !Object.values(byDate).some((l) => l.some((t) => t.open));
   useEffect(() => { onRoutedEmpty?.(emptyRouted); }, [emptyRouted]); // eslint-disable-line react-hooks/exhaustive-deps

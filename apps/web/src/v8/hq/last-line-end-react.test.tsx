@@ -50,3 +50,11 @@ describe('最後のLINEの利用終了', () => {
     expect(host.textContent).toContain('2027年1月8日の請求は発生しません')
   })
 })
+
+it.each(['', undefined])('対象名が欠けても画面名と復帰口を保つ（%s）', async (lineName) => {
+  await act(async () => root.render(<LastLineEnd {...base} lineName={lineName as string} schedule={{ billingState: 'active', interval: 'month', nextMonthlyChargeAt: '2027-01-08T10:00:00+09:00' }} />))
+  expect(host.querySelector('h1')?.textContent).toContain('最後のLINEの利用を終了しますか')
+  expect(host.textContent).toContain('LINEアカウント（名前を確認できません）')
+  expect(host.querySelector('button')).not.toBeNull()
+  expect(onEndNow).not.toHaveBeenCalled()
+})

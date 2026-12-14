@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /*
  * V8 健康日記（src/v8/nen-health）の動きの試験。BEHAVIOR.md を守る。
  * 一覧を取り直し続けない・「…」→30日のまとめ（引き出し・印刷）・閉じた後の遅い返事を出さない・
@@ -154,7 +155,7 @@ describe('V8 健康日記（src/v8/nen-health）', () => {
 
   it('道具の札から、気になる変化だけに絞って取り直す', async () => {
     await render('logs')
-    await click(buttons().find((button) => button.hasAttribute('aria-pressed') && /^気になる変化 \d+$/.test(button.textContent?.trim() ?? '')))
+    await chooseFavoriteFilter(/^気になる変化/); await settle()
     expect(String(listCalls().at(-1)?.[0])).toContain('change=concern')
   })
 
@@ -175,8 +176,7 @@ describe('V8 健康日記（src/v8/nen-health）', () => {
     await act(async () => { fireEvent.change(box, { target: { value: 'こむぎ' } }) })
     await settle(400)
     expect(String(listCalls().at(-1)?.[0])).toContain('q=')
-    await click(byText('よく使う絞り込み'))
-    await click(byText('絞り込みを外す'))
+    await chooseFavoriteFilter('すべて外す')
     await settle(400)
     expect(box.value).toBe('')
     expect(String(listCalls().at(-1)?.[0])).not.toContain('q=%E3')

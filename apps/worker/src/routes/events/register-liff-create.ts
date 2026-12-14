@@ -1,3 +1,4 @@
+import {accountCustomerLook} from '../../services/customer-look.js';
 import { liffBookingJson, liffBookingResponse } from '../liff-booking-response.js';
 import { EntitlementError } from '../../features/booking/booking-entitlements/index.js';
 import { discardUnacceptedEventBooking, assertEventPassRequirement, validateEventEntitlement, eventEntitlementUse } from '../../services/event-entitlements.js';
@@ -57,7 +58,7 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
     if (reservation.status >= 500) throw new Error('event_booking_cached_failure');
     return liffBookingJson(c,
       reservation.body as Record<string, unknown>,
-      reservation.status as 200 | 201 | 400 | 409 | 410 | 422,
+      reservation.status as 200 | 201 | 400 | 403 | 409 | 410 | 422,
     );
   }
   if (reservation.kind === 'in_progress') {
@@ -73,7 +74,7 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
       status,
       body,
     });
-    return liffBookingJson(c, body as Record<string, unknown>, status as 200 | 201 | 400 | 409 | 410 | 422);
+    return liffBookingJson(c, body as Record<string, unknown>, status as 200 | 201 | 400 | 403 | 409 | 410 | 422);
   };
   // 想定外の DB エラーでも、in_progress の予約を TTL 全期間残さないよう例外を処理する。
   try {
@@ -193,6 +194,8 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
   // 巻き上げられる function 宣言にすると、外側の const に効いている絞り込みが
   // 消える (このファイルの runBookingFlow と同じ理由)。const の arrow にする。
   const enterWaitlist = async (): Promise<Response> => {
+    const {look}=await accountCustomerLook(c.env.DB,account_id);
+    if(look.showFullSlots===false||look.waitlistEnabled===false)return finalize(403,{error:'waitlist_disabled'});
     // 別キーの同時申込で、この本人の予約が先に成立した可能性がある。
     // 確認と待ち登録を同じ文にして、その間に予約が割り込む隙間も閉じる。
     const entered = await c.env.DB

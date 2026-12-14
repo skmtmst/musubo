@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from 'react'
 import Button from '@/components/shared/button'
+import ListState from '@/components/shared/list-state'
 import styles from './detail.module.css'
 
 export type EmptyTabAction =
@@ -48,18 +49,10 @@ export default function EmptyTab({ icon, title, text, actions }: { icon: ReactNo
     : []
   return (
     <div className={styles.pane}>
-      <div className={styles.empty}>
-        <span className={styles.emptyIcon} aria-hidden>{icon}</span>
-        <p className={styles.emptyTitle}>{title}</p>
-        <p className={styles.emptyText}>{text}</p>
-        {safeActions.length ? (
-          <div className={styles.emptyActions}>
-            {safeActions.map((a) => ('href' in a
-              ? <Button key={a.label} href={a.href} variant={a.primary ? 'primary' : undefined}>{a.label}</Button>
-              : <Button key={a.label} onClick={a.onClick} variant={a.primary ? 'primary' : undefined}>{a.label}</Button>))}
-          </div>
-        ) : null}
-      </div>
+      <ListState kind="empty" emptyPreset="readonly" icon={icon} title={title} description={text}
+        action={safeActions.length ? <>{safeActions.map((a) => ('href' in a
+          ? <Button key={a.label} href={a.href} variant={a.primary ? 'primary' : undefined}>{a.label}</Button>
+          : <Button key={a.label} onClick={a.onClick} variant={a.primary ? 'primary' : undefined}>{a.label}</Button>))}</> : undefined} />
     </div>
   )
 }

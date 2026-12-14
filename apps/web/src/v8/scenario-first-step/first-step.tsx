@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 
 import { firstQuestionChoiceLabelProblem } from '@/components/scenarios/question-choice-label-validation'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
@@ -508,7 +510,7 @@ export default function ScenarioFirstStepV8() {
   }
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="1通目を設定">{(
       <SaveErrorScope errors={saveErrors}><TargetMissing
         kind="unspecified"
         title="1通目を作るシナリオが指定されていません"
@@ -516,10 +518,10 @@ export default function ScenarioFirstStepV8() {
         backHref="/scenarios"
         backLabel="シナリオ一覧へ戻る"
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (loadState === 'error') {
-    return loadMissing || (!error && loadError == null) ? (
+    return <PageLoadFrame title="1通目を設定">{loadMissing || (!error && loadError == null) ? (
       <SaveErrorScope errors={saveErrors}><TargetMissing
         kind="not-found"
         title="このシナリオは見つかりません"
@@ -536,10 +538,10 @@ export default function ScenarioFirstStepV8() {
         error={loadError ?? undefined}
         onRetry={() => setReloadKey((k) => k + 1)}
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   /* シナリオが確定するまでフォームは出さない（SCENARIO-04）。 */
-  if (loadState !== 'ready') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" title="シナリオを読み込んでいます" /></SaveErrorScope>
+  if (loadState !== 'ready') return <PageLoadFrame title="1通目を設定">{<SaveErrorScope errors={saveErrors}><ListState kind="loading" title="シナリオを読み込んでいます" /></SaveErrorScope>}</PageLoadFrame>
 
   /*
    * ===== 届く日時の例（いつの右） =====

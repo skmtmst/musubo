@@ -236,7 +236,7 @@ type RenderPublishStepContext = {
   publishEffectNote: "個別に指定した人を除く、すべての友だちのトーク画面に出ます。既定のメニューが入れ替わります。" | "LINEへの登録だけでは、友だちのトーク画面は変わりません。「表示先」で出す相手を決めてください。" | "公開しても今は誰の画面にも出ません（0人）。条件を1つ以上足してください。" | "条件に当てはまる人の画面は、その人に関係する出来事のタイミングで順次切り替わります。すぐ全員に出るわけではありません。"
   publishPlan: PublishPlanInput
   renderHqPublish: () => JSX.Element
-  restoreMenus: { id: string; name: string; }[]
+  restoreMenus: { id: string; name: string; folderId?: string | null }[]
   setActivePageId: Dispatch<SetStateAction<string | null>>
   setEndEnabled: Dispatch<SetStateAction<boolean>>
   setSelectedAreaId: Dispatch<SetStateAction<string | null>>

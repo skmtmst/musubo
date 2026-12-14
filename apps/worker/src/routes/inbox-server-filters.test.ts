@@ -14,6 +14,12 @@ beforeEach(() => {
   db = createTestD1();
   db.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-a', 'channel-a', '本店', 'token', 'secret')`).run();
+  db.raw.prepare(`INSERT INTO tenants (id, name) VALUES ('other-tenant', '別統括')`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active) VALUES
+    ('reader-a', 'reader-a', 'reader-a-key', 'owner', 'all', 1),
+    ('reader-b', 'reader-b', 'reader-b-key', 'owner', 'all', 1)`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active, tenant_id)
+    VALUES ('foreign', 'foreign', 'foreign-key', 'owner', 'all', 1, 'other-tenant')`).run();
 });
 afterEach(() => { db.raw.close(); vi.restoreAllMocks(); });
 
@@ -130,8 +136,10 @@ describe.each(['line', 'email'] as const)('N-016 %s の実SQLite・実ルート'
     const response = await request(channel, { [assigneeKey]: 'target', unreadOnly: '1', quickFilter: 'overdue' }, 'foreign', true);
     if (channel === 'line') expect(response.status).toBe(404);
     else {
-      expect(response.status).toBe(200);
-      expect((await response.json() as { data: { items: unknown[] } }).data.items).toEqual([]);
+      expect(response.status).toBe(403);
+      const body = await response.json();
+      expect(body).toMatchObject({ success: false });
+      expect(JSON.stringify(body)).not.toContain('private');
     }
   });
 

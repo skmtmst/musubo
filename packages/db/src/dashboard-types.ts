@@ -187,7 +187,7 @@ export interface CountRow {
 }
 
 export type AccountStatsScope =
-  | { allowedAccountIds: readonly string[]; includeUnassigned: boolean }
+  | { allowedAccountIds: readonly string[]; includeUnassigned: boolean; includeSharedEmail?: boolean }
   | { allTenants: true };
 
 /** 受信箱の対応状況4状態の件数。受信箱の一覧と同じ定義で数えたもの。 */

@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [{ id: 'account-1' }], loading: false }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
-vi.mock('@/components/shared/button', () => ({ default: ({ href, children, ...props }: any) => href ? <a href={href} {...props}>{children}</a> : <button {...props}>{children}</button> }))
+vi.mock('@/components/shared/button', async (original) => ({ ...await original<typeof import('@/components/shared/button')>(), default: ({ href, children, ...props }: any) => href ? <a href={href} {...props}>{children}</a> : <button {...props}>{children}</button> }))
 vi.mock('@/components/shared/confirm-dialog', () => ({ default: () => null }))
 vi.mock('@/components/shared/list-state', () => ({ default: ({ title }: { title: string }) => <div>{title}</div> }))
 vi.mock('@/components/shared/select', () => ({ default: () => null }))

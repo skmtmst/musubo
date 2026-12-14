@@ -592,7 +592,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios }: RuleEdit
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-ink text-sm font-semibold">友だち情報</span>
           <EntitySelect
-            aria-label="友だち情報の項目"
+            kind="friend_field" aria-label="友だち情報の項目"
             value={String(v.fieldId ?? '')}
             onChange={(value) => onChange({ type: rule.type, value: { ...v, fieldId: value } })}
             options={[{ value: '', label: '項目を選ぶ' }, ...fields.map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: f.name }))]}

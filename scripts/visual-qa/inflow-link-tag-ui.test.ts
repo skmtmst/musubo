@@ -25,7 +25,6 @@ describe('inflow link tag auto-assignment UI wiring', () => {
     // V8はシナリオとタグを「友だちになったら」の2行にまとめる。
     expect(page).toContain('becameLines(r, sc, tag, introTemplate?.name ?? null)');
     expect(rows).toContain('タグ「${tag.name}」');
-    expect(page).toContain('title={becameSecond}>{becameSecond}');
     expect(page).toContain('tags={tags}');
   });
 

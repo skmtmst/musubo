@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
 import type { StaffMember } from '@line-crm/shared'
@@ -187,20 +188,13 @@ describe('ウェビナー参加者の分類表示と絞り込み (IDEA-10)', () 
     await act(async () => { root.render(<EditWebinarPage />) })
     await flush()
 
-    const select = host.querySelector('select[aria-label="よく使う絞り込み"]') as HTMLSelectElement | null
+    const select = favoriteFiltersMenu()
     expect(select).not.toBeNull()
-    const labels = Array.from(select!.querySelectorAll('option')).map((option) => option.textContent)
-    expect(labels).toEqual([
-      'よく使う絞り込み',
-      '見ていない（申込のみ）',
-      '途中で離れた',
-      '視聴完了',
-      '計測外',
-    ])
+    const labels = Array.from(select!.querySelectorAll('[role="menuitem"]')).map((option) => option.textContent)
+    expect(labels).toEqual(['すべて', '視聴完了1', '途中で離れた1', '見ていない1', '計測外'])
 
     await act(async () => {
-      select!.value = 'unviewed'
-      select!.dispatchEvent(new Event('change', { bubbles: true }))
+      ;[...select.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes('見ていない'))!.click()
     })
     await flush()
 

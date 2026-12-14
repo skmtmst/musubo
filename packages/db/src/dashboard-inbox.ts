@@ -88,7 +88,7 @@ export async function getInboxStatusCounts(
   scope: AccountStatsScope,
 ): Promise<InboxStatusCounts> {
   const friendScope = accountScopeSql(scope, 'f.line_account_id');
-  const includeEmail = 'allTenants' in scope ? true : scope.includeUnassigned;
+  const includeEmail = 'allTenants' in scope ? true : (scope.includeSharedEmail ?? scope.includeUnassigned);
 
   const lineRow = await db
     .prepare(
@@ -156,7 +156,7 @@ export async function getInboxStatusCounts(
 export async function inboxState(db: D1Database, scope: AccountStatsScope): Promise<DashboardOverview['inbox']> {
   const account = accountScopeSql(scope, 'f.line_account_id');
   const counts = await getInboxStatusCounts(db, scope);
-  const includeEmail = 'allTenants' in scope ? true : scope.includeUnassigned;
+  const includeEmail = 'allTenants' in scope ? true : (scope.includeSharedEmail ?? scope.includeUnassigned);
 
   // 受信から初回返信までの平均。JSTの過去7日。
   // 記録が無い往復（107より前）は WHERE で外れる。

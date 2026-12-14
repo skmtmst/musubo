@@ -105,7 +105,7 @@ describe('画像の取り込み V8（AnwtH）', () => {
     await act(async () => {
       fireEvent.change(fileInput(), { target: { files: [file] } })
     })
-    expect(await screen.findByText('画像は PNG・JPEG・WebP のみ取り込めます')).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toContain('PNG・JPEG・WebP')
     expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

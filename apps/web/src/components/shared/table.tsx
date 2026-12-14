@@ -2,6 +2,8 @@
 
 import { FolderDotName, type FolderDotFolder } from './folder-dot'
 import Avatar from './avatar'
+import Checkbox from './checkbox'
+import { ListFolderContext } from './list-folder-context'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { recordTableColumns } from './record-table-columns'
 import { useTableActionWidth } from './use-table-action-width'
@@ -23,6 +25,11 @@ import presentationStyles from './table-presentation.module.css'
 import PageLink, { RowNavigation, useListNavigationHref } from './list-navigation'
 import { isRowControl } from './destination-policy'
 const CreatedRowHighlight = createContext('')
+
+function hasHeaderSelection(nodes: ReactNode): boolean {
+  return React.Children.toArray(nodes).some(node => React.isValidElement<{ children?: ReactNode; type?: string }>(node)
+    && (node.type === Checkbox || node.type === 'input' && node.props.type === 'checkbox' || hasHeaderSelection(node.props.children)))
+}
 
 /** Pencil V5/管理画面の `tPTMp` を正本にした表見出しセル。 */
 export function Th({
@@ -50,11 +57,11 @@ export function Th({
   ]
     .filter(Boolean)
     .join(' ')
+  const hasFolders = useContext(ListFolderContext)
   const hasHelp = help !== undefined && help !== null
   const actionHeading = children === '操作' && !showActionLabel
   const heading = helpLabel ?? (typeof children === 'string' ? children : 'この項目')
-  return (
-    <th className={classes} data-align={align} data-column-kind={columnKind} scope={scope} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} style={inset || weight ? { ...(inset ? { paddingInlineStart: inset } : {}), ...(weight ? { '--cell-weight': weight } : {}) } as CSSProperties : undefined} data-cell-weight={weight} {...cellProps}>
+  const content = <>
       {actionHeading ? <span className="sr-only">操作</span> : truncate ? typeof children === 'string' ? <TruncatedText className={styles.truncated} value={children} /> : <span className={styles.truncated}>{children}</span> : children}
       {hasHelp ? (
         <HelpTip label={`${heading}の説明`}>
@@ -62,6 +69,10 @@ export function Th({
           {helpHref ? <a href={helpHref}>くわしく</a> : null}
         </HelpTip>
       ) : null}
+  </>
+  return (
+    <th className={classes} data-align={align} data-column-kind={columnKind} scope={scope} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} style={inset || weight ? { ...(inset ? { paddingInlineStart: inset } : {}), ...(weight ? { '--cell-weight': weight } : {}) } as CSSProperties : undefined} data-cell-weight={weight} {...cellProps}>
+      {hasHeaderSelection(children) ? <span className={styles.headingContent} data-has-folders={hasFolders || undefined}>{content}</span> : content}
     </th>
   )
 }

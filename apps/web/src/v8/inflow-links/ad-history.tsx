@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { AD_UNAVAILABLE_TITLE, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useMemo, useState } from 'react'
@@ -14,7 +16,7 @@ import { INFLOW_TABLE_LAYOUT } from './table-layout'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import ListToolbar from '@/components/shared/list-toolbar'
-import Select from '@/components/shared/select'
+
 import EntitySelect from '@/components/shared/entity-select'
 import StatusBadge from '@/components/shared/status-badge'
 import { notifyToast } from '@/components/shared/toast'
@@ -180,10 +182,10 @@ export default function AdHistoryV8() {
         help={<>成果と広告のクリックが結びつき、送信処理が始まるとここに並びます。</>}
         actions={<><Button onClick={exportLogs} disabled={model.loading || model.failed || visible.length === 0} disabledReason={model.loading ? '送信履歴を読み込んでいます。' : model.failed ? '送信履歴を読み直してください。' : visible.length === 0 ? '書き出す送信履歴がありません。' : undefined}><Download size={16} aria-hidden="true" />CSVで書き出す</Button></>}>
       <div className={adsStyles.body}>
-        <ListToolbar
+        <ListToolbar trailing={<SaveErrorField names={["status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "ad-history-state", label: "送信状態", defaultValue: "all", value: status, options: STATUS_OPTIONS, onChange: (value) => { setStatus(value); setPage(1) } })]} /></SaveErrorField>}
           search={{ value: query, onChange: (value) => { setQuery(value); setPage(1) }, placeholder: '成果・クリックの種類で探す' }}
           filters={<>
-            <SaveErrorField names={["status"]}><Select aria-label="送信状態" label="送信状態" value={status} onChange={(value) => { setStatus(value); setPage(1) }} options={STATUS_OPTIONS} width={160} /></SaveErrorField>
+
             <SaveErrorField names={["media"]}><EntitySelect aria-label="媒体" noun="媒体" valuePrefix="媒体：" value={media} onChange={setMedia} options={mediaOptions} width={160} /></SaveErrorField>
             <span className={styles.toolsCount}>{`${formatNumber(model.total)} 件中 ${formatNumber(visible.length)} 件`}</span>
           </>}

@@ -355,9 +355,9 @@ function ProductTable({
         ))}
       </div>
       {canEdit ? (
-        <button type="button" className={styles.addLink} onClick={onAdd} disabled={busy || addDisabled}>
+        <div><Button type="button" variant="secondary" onClick={onAdd} disabled={busy || addDisabled}>
           {`＋ ${addLabel}`}
-        </button>
+        </Button></div>
       ) : null}
     </>
   )

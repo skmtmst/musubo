@@ -80,7 +80,6 @@ function ReservedBroadcastContent() {
     tags: Tag[]
     scenarios: Array<{ id: string; name: string }>
   } | null>(null)
-  const [notificationText, setNotificationText] = useState('')
   const [approverName, setApproverName] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   /*
@@ -167,19 +166,6 @@ function ReservedBroadcastContent() {
           if (name) setApproverName(name)
         })
       }
-      /*
-       * 通知設定と人数の再集計は互いに待たない。直列に待つと予約完了の
-       * 表示が遅い。片方だけ取れないときも、もう片方は出す（#490 軽4）。
-       */
-      const notifyTask = result.data.lineAccountId
-        ? api.broadcasts.notificationSettings(result.data.lineAccountId)
-          .then((notifications) => {
-            if (isCurrent() && notifications.success) setNotificationText(notifications.data.displayText)
-          })
-          .catch(() => {
-            if (isCurrent()) setNotificationText('')
-          })
-        : Promise.resolve()
       // 完了した予約の取得と、現在人数の再集計は別の結果として扱う。
       // 人数だけ取れないときに予約そのものまで「表示できない」に戻さない。
       const estimateTask = api.broadcasts.preflight({
@@ -196,7 +182,7 @@ function ReservedBroadcastContent() {
         .catch(() => {
           if (isCurrent()) setEstimate(null)
         })
-      await Promise.all([notifyTask, estimateTask])
+      await estimateTask
     } catch (err) {
       if (!isCurrent()) return
       setBroadcast(null)
@@ -384,7 +370,6 @@ function ReservedBroadcastContent() {
         audienceLabel={audienceTarget}
         approverName={approverName}
         accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-        notificationText={notificationText}
         canEdit={canEdit}
         testSend={() => void testSend()}
         duplicate={() => void duplicateBroadcast()}

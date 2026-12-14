@@ -23,7 +23,7 @@ booking.post('/api/booking/admin/waitlist', requireRole('owner', 'admin', 'staff
       ? (body.booking_customer_id as string).trim()
       : null,
   });
-  if (!result.ok) return inputError(c, { error: result.error }, WAITLIST_ERROR_STATUS[result.error] as 400 | 404 | 409, []);
+  if (!result.ok) return inputError(c, { error: result.error }, WAITLIST_ERROR_STATUS[result.error] as 400 | 403 | 404 | 409, []);
   const entry = await c.env.DB
     .prepare(`SELECT * FROM booking_waitlist WHERE id = ?`)
     .bind(result.id)

@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -60,7 +61,7 @@ it('検索と状態の絞り込みをCSVに渡す', async () => {
   render(<CommonActions />)
   await screen.findByText('来店の案内')
   fireEvent.change(screen.getByLabelText('共通アクションを検索'), { target: { value: '来店' } })
-  fireEvent.click(screen.getByRole('button', { name: /^下書き/ }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^下書き/ }))
   await waitFor(() => expect(fixture.csv).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: 'account-a', status: 'draft', query: '来店' })))
   expect(screen.getByRole('link', { name: 'CSVで書き出す' }).getAttribute('href')).toBe('/export.csv')
 })

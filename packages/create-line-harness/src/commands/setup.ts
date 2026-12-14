@@ -9,6 +9,7 @@ import { checkDeps } from "../steps/check-deps.js";
 import { ensureAuth, getAccountId } from "../steps/auth.js";
 import { promptLineCredentials } from "../steps/prompt.js";
 import { createDatabase } from "../steps/database.js";
+import { createR2Bucket } from "../steps/r2.js";
 import { deployWorker, syncInstalledWorkerConfig } from "../steps/deploy-worker.js";
 import { ensureWorkersDevSubdomain } from "../steps/ensure-subdomain.js";
 import { deployAdmin } from "../steps/deploy-admin.js";
@@ -580,18 +581,7 @@ async function runSetupInner(
   // Step 8: Create R2 bucket for image uploads
   const r2BucketName = `${state.projectName}-images`;
   if (!isDone(state, "r2")) {
-    const s = p.spinner();
-    s.start("R2 バケット作成中...");
-    try {
-      await wrangler(["r2", "bucket", "create", r2BucketName]);
-      s.stop("R2 バケット作成完了");
-    } catch (error: any) {
-      if (error?.stderr?.includes("already exists")) {
-        s.stop("R2 バケットは既に存在します");
-      } else {
-        s.stop("R2 バケット作成完了");
-      }
-    }
+    await createR2Bucket(r2BucketName);
     state.r2BucketName = r2BucketName;
     markDone(state, "r2");
     saveState(repoDir, state);

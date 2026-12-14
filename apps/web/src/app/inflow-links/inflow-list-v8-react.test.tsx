@@ -139,7 +139,7 @@ test('v8 の下では Pencil xbHxg の新しい一覧に切り替わる', async 
   // 見出しと右のボタン
   expect(host.textContent).toContain('友だち追加URL')
   expect(host.textContent).toContain('広告とのつなぎ')
-  expect(host.textContent).toContain('サイトスクリプト')
+  expect(host.textContent).toContain('Webサイト計測タグ')
   // 数の帯の4マス
   expect(host.textContent).toContain('友だち追加')
   expect(host.textContent).toContain('動きが未設定')

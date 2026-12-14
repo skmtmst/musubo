@@ -5,7 +5,7 @@ import { useListColumnSizing } from './use-list-column-sizing'
 import { useListRowDensity } from './use-list-row-density'
 import { restGridTracks, useGridTableStack } from './use-grid-table-stack'
 import { FolderDotName, type FolderDotFolder } from './folder-dot'
-import { Children, cloneElement, isValidElement, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+import { type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import styles from './grid-table.module.css'
 import TruncatedText from './truncated-text'
 
@@ -52,16 +52,16 @@ export function GridTable({ children, label, design, framed = true, className, p
 }
 
 export function GridHeadRow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div data-shared-part="list-head" role="row" className={[styles.row, className].filter(Boolean).join(' ')} data-head="">{Children.map(children, child => isValidElement<{ children?: ReactNode }>(child) && child.props.children === '操作' ? cloneElement(child, {}, <span className="sr-only">操作</span>) : child)}</div>
+  return <div data-shared-part="list-head" role="row" className={[styles.row, className].filter(Boolean).join(' ')} data-head="">{children}</div>
 }
 
 export function GridRow({ children, className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div data-shared-part="list-row" role="row" className={[styles.row, className].filter(Boolean).join(' ')} {...props}>{children}</div>
 }
 
-export function GridCell({ children, className, align, tone, stack = false, role = 'cell', ...props }: HTMLAttributes<HTMLSpanElement> & { align?: 'left' | 'right'; tone?: 'danger'; stack?: boolean }) {
+export function GridCell({ children, className, align, tone, stack = false, actionHeader = false, role = 'cell', ...props }: HTMLAttributes<HTMLSpanElement> & { align?: 'left' | 'right'; tone?: 'danger'; stack?: boolean; /** 行末の操作だけ、見出しを読み上げ用にする。 */ actionHeader?: boolean }) {
   const hidden = props['aria-hidden'] === true || props['aria-hidden'] === 'true' || className?.split(/\s+/).includes('sr-only')
-  return <span role={role} data-align={align} data-tone={tone} data-stack={stack || undefined} className={[styles.cell, className].filter(Boolean).join(' ')} {...props}>{role === 'columnheader' && typeof children === 'string' && !hidden ? <TruncatedText value={children} /> : children}</span>
+  return <span role={role} data-align={align} data-tone={tone} data-stack={stack || undefined} className={[styles.cell, className].filter(Boolean).join(' ')} {...props}>{role === 'columnheader' && actionHeader && !hidden && Boolean(children) ? <span className="sr-only">{children}</span> : role === 'columnheader' && typeof children === 'string' && !hidden ? <TruncatedText value={children} /> : children}</span>
 }
 
 /** : grid で描く一覧にも表と同じ名前のセルを使う。 */

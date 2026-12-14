@@ -1,3 +1,4 @@
+import {accountCustomerLook} from '../services/customer-look.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
@@ -322,14 +323,15 @@ export async function insertSeatWaitlistEntry(
   },
 ): Promise<
   | { ok: true; id: string }
-  | { ok: false; error: 'invalid_slot' | 'invalid_party' | 'invalid_starts_at' | 'starts_at_in_past' | 'missing_customer' | 'invalid_phone' | 'already_waiting' | 'registration_closed' | 'waitlist_limit' | 'closure_conflict' }
+  | { ok: false; error: 'waitlist_disabled' | 'invalid_slot' | 'invalid_party' | 'invalid_starts_at' | 'starts_at_in_past' | 'missing_customer' | 'invalid_phone' | 'already_waiting' | 'registration_closed' | 'waitlist_limit' | 'closure_conflict' }
 > {
   const startsAtMs = Date.parse(input.startsAt);
   if (Number.isNaN(startsAtMs)) return { ok: false, error: 'invalid_starts_at' };
   if (startsAtMs <= Date.now()) return { ok: false, error: 'starts_at_in_past' };
   if(startsAtMs<=Date.now()+60*60_000)return {ok:false,error:'registration_closed'};
   const account=await db.prepare('SELECT line_account_id FROM rt_stores WHERE id=?').bind(input.storeId).first<{line_account_id:string}>();
-  if(account)await finishExpiredWaitlists(db,account.line_account_id);
+  if(account?.line_account_id){const {look}=await accountCustomerLook(db,account.line_account_id);if(look.showFullSlots===false || look.waitlistEnabled===false)return {ok:false,error:'waitlist_disabled'};}
+  if(account?.line_account_id)await finishExpiredWaitlists(db,account.line_account_id);
   if (!Number.isInteger(input.guestCount) || input.guestCount < 1 || input.guestCount > 100) {
     return { ok: false, error: 'invalid_party' };
   }
@@ -383,6 +385,7 @@ export async function insertSeatWaitlistEntry(
 }
 
 export const SEAT_WAITLIST_ERROR_STATUS: Record<string, number> = {
+  waitlist_disabled:403,
   invalid_phone: 400,
   invalid_slot: 400,
   invalid_party: 400,

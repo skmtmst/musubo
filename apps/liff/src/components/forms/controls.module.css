@@ -106,3 +106,5 @@ input.choiceInput[type='radio']:checked, .choice input[type='radio']:checked { b
 .days .weekday { font-family: "Noto Sans JP", system-ui, sans-serif; line-height: normal; }
 .times .time { min-height: 42px; font-family: Inter, system-ui, sans-serif; font-size: 12px; line-height: normal; font-weight: 500; }
 .times .time[aria-pressed='true'] { font-size: 15px; font-weight: 700; }
+
+.checkboxField { display: flex; min-height: 44px; align-items: center; gap: 12px; color: var(--color-ink); font-size: 14px; line-height: 20px; }

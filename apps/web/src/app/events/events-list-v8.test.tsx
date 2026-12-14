@@ -295,7 +295,7 @@ describe('V8-B イベント予約の一覧（e2ekFu）', () => {
     expect(dialog?.textContent).toContain('フォルダを追加')
     expect(dialog?.querySelector('input')).toBeTruthy()
     await act(async () => { fireEvent.change(dialog!.querySelector('input')!, { target: { value: '新しい教室' } }) })
-    const submit = [...dialog!.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '追加する')!
+    const submit = [...dialog!.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'フォルダを追加')!
     await act(async () => { submit.click() })
     await flush()
     expect(foldersCreate).toHaveBeenCalledWith(expect.objectContaining({ kind: 'event', accountId: 'acc-1', name: '新しい教室' }))

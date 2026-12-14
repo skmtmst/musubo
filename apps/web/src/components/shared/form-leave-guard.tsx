@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { formInputSnapshot, useFormInputDirty } from './form-input-dirty'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
@@ -35,7 +35,7 @@ export function FormLeaveGuard({ dirty, busy, capture = true }: { dirty: boolean
 }
 
 /** 初期値の読み込みでは警告せず、利用者が入力を変えたページだけを守る。 */
-export function AutoFormLeaveGuard({ busy }: { busy?: boolean }) {
+export function AutoFormLeaveGuard({ busy, dirtyNotice, cleanNotice }: { busy?: boolean; dirtyNotice?: ReactNode; cleanNotice?: ReactNode }) {
   const input = useFormInputDirty(true)
   const savingSnapshot = useRef<string | null>(null)
   useEffect(() => {
@@ -83,5 +83,5 @@ export function AutoFormLeaveGuard({ busy }: { busy?: boolean }) {
       window.removeEventListener('lh:form-saved', saved)
     }
   })
-  return <><span hidden ref={(element) => { input.ref.current = element?.closest<HTMLElement>('[data-page-template],[data-create-variant]') ?? null }} /><FormCancelCapture />{input.dirty ? <FormLeaveGuard dirty busy={busy} capture={false} /> : null}</>
+  return <>{input.dirty ? dirtyNotice : cleanNotice}<span hidden ref={(element) => { input.ref.current = element?.closest<HTMLElement>('[data-page-template],[data-create-variant]') ?? null }} /><FormCancelCapture />{input.dirty ? <FormLeaveGuard dirty busy={busy} capture={false} /> : null}</>
 }

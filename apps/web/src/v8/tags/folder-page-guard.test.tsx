@@ -78,7 +78,7 @@ describe('TagFolderPageV8 の連打二重作成防止・アカウント未選択
     const view = render(<FolderPage />)
     fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '常連客' } })
 
-    const submit = screen.getByRole('button', { name: 'フォルダを作る' })
+    const submit = screen.getByRole('button', { name: 'フォルダを追加' })
     fireEvent.click(submit)
     fireEvent.click(submit)
 
@@ -96,7 +96,7 @@ describe('TagFolderPageV8 の連打二重作成防止・アカウント未選択
     fx.accountId = null
     render(<FolderPage />)
 
-    const submit = screen.getByRole('button', { name: 'フォルダを作る' }) as HTMLButtonElement
+    const submit = screen.getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     expect(screen.getByText('アカウントを選んでください。')).not.toBeNull()
 

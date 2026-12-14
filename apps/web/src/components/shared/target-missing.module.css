@@ -78,3 +78,11 @@
   font-size: var(--text-body);
 }
 }
+
+/* 候補・フォルダなど一部分だけ失敗したとき。独立した再試行を残す。 */
+.root[data-density='compact'] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-8) var(--space-16); padding: var(--space-12); text-align: left; box-shadow: none; border: 0; background: transparent; }
+.root[data-density='compact'] .mark { display: none; }
+.root[data-density='compact'] .title { grid-column: 1; font-size: var(--text-label); }
+.root[data-density='compact'] .description { grid-column: 1; max-width: none; font-size: var(--text-caption); }
+.root[data-density='compact'] .action { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+@container (max-width: 420px) { .root[data-density='compact'] { grid-template-columns: minmax(0, 1fr); } .root[data-density='compact'] .action { grid-column: 1; grid-row: auto; } }

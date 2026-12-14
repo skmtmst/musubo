@@ -1,4 +1,5 @@
 'use client'
+import MediaSlot from '@/components/shared/media-slot'
 
 import Select from '@/components/shared/select'
 import Button from '@/components/shared/button'
@@ -127,7 +128,10 @@ export function ImageUpload({ purpose, disabled, expectedSize, onUploaded, onBus
     catch (e) { if (alive.current) setError(describeApiFailure(e, '画像の登録', { scope: 'hq' })) }
     finally { locked.current = false; if (alive.current) { setUploading(false); onBusyChange?.(false) } }
   }
-  return <div className={styles.field}><span className="text-label">画像を登録</span><input aria-label={purpose === 'message' ? 'メッセージ画像を選ぶ' : 'リッチメニュー画像を選ぶ'} type="file" accept="image/png,image/jpeg" disabled={disabled || uploading} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void upload(file) }} /><small className={styles.muted}>{purpose === 'message' ? 'PNG・JPEG、1件8 MiB以下。画像形式では本文に自動設定します。' : 'PNG・JPEG、1 MiB以下。幅2500px、高さ1686pxまたは843px。'}</small>{uploading && <p role="status" className="text-body">画像を登録しています…</p>}{error && <Notice tone="danger">{error}</Notice>}</div>
+  return <MediaSlot title={purpose === 'message' ? 'メッセージ画像を選ぶ' : 'リッチメニュー画像を選ぶ'}
+    accept="image/png,image/jpeg" maxBytes={(purpose === 'message' ? 8 : 1) * 1024 * 1024}
+    disabled={disabled} busy={uploading} error={error} onFile={file => void upload(file)}
+    help={purpose === 'message' ? '画像形式では本文に自動設定します。' : '幅2500px、高さ1686pxまたは843px。'} />
 }
 
 export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt }: { value: MessageTemplateDefinition; disabled: boolean; onChange: (next: MessageTemplateDefinition) => void; onBusyChange?: (busy: boolean) => void; onReceipt?: (media: MessageTemplateDefinition['media'][number]) => void }) {

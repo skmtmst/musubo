@@ -37,14 +37,30 @@ for (const width of [1024, 1152, 1440]) test(`settings navigation ${width}`, asy
     // 全幅の入口を含む巡回とは分け、設定の列を持つ入口で故障を入れる。
     await page.goto(base + '/settings', { waitUntil: 'domcontentloaded' })
     await waitForNavigationContent(page, pending, 15000)
+    const toggle = page.getByRole('button', { name: '設定内の移動', exact: true })
+    const collapsed = await toggle.count() > 0
+    assert.equal(collapsed, width < 1440, '狭幅だけ設定目次を畳む')
+    if (collapsed) {
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+      assert.equal(await page.locator('[data-settings-nav]:visible').count(), 0)
+      await toggle.click()
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    }
     const nav = page.locator('[data-settings-nav]:visible')
     assert.equal(await nav.count(), 1)
+    assert.deepEqual(await page.evaluate(scanPatrolLayout, 'settings'), [])
     await nav.evaluate(node => { node.setAttribute('style', 'display:flex;flex-direction:row!important') })
     const broken = await page.evaluate(scanPatrolLayout, 'settings')
     assert.ok(broken.some(item => item.kind === 'settings-navigation-band'))
     await nav.evaluate(node => node.removeAttribute('style'))
     const restored = await page.evaluate(scanPatrolLayout, 'settings')
     rows.push({ broken, restored }); assert.deepEqual(restored, [])
+    if (collapsed) {
+      await toggle.click()
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+      assert.equal(await nav.count(), 0)
+      assert.deepEqual(await page.evaluate(scanPatrolLayout, 'settings'), [])
+    }
     await page.locator('main').evaluate(node => { const fault = document.createElement('div'); fault.dataset.patrolOverflow = ''; fault.style.cssText = 'width:200vw;min-width:200vw;flex:none;height:40px'; fault.textContent = 'はみ出す故障'; node.append(fault) })
     const brokenOverflow = await page.evaluate(scanLayoutOverflow)
     // mainは独立したスクロール枠なので、本文の右端越えを直接確かめる。

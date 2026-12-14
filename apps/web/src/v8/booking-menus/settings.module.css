@@ -1758,7 +1758,7 @@ span.calDay { cursor: default; color: var(--color-ink); }
 
 @container v8-booking-settings (max-width: 1080px) {
   .colStaff,
-  .colCount {
-    display: none;
-  }
+  .colCount { display: none; }
 }
+
+.setupGuide { padding-block: var(--polish-space-card); }

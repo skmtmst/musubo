@@ -1,0 +1,5 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.slots { display: inline-grid; align-items: center; max-width: 100%; }
+.slot { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-8); min-width: 0; }
+}

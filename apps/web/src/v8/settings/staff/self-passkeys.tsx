@@ -108,7 +108,7 @@ export default function SelfPasskeys({ enabled }: { enabled: boolean | null }) {
         <div><strong>パスキー {index + 1}</strong><span>{registeredDate.format(new Date(key.createdAt))} 登録</span></div>
         <Button variant="text" textTone="danger" size="compact" disabled={busy} onClick={() => { deleteTicket.current = {}; setKeyToRemove({ ...key, displayIndex: index + 1 }) }}>削除</Button>
       </div>)}</div> : null}
-      <Button variant="primary" fullWidth disabled={busy || !enabled || !loaded || keys.length >= 10} onClick={() => void register()} busy={busy} busyLabel="確認しています…">パスキーを追加</Button>
+      <div><Button variant="primary" disabled={busy || !enabled || !loaded || keys.length >= 10} onClick={() => void register()} busy={busy} busyLabel="確認しています…">パスキーを追加</Button></div>
       {enabled === false ? <p className={styles.securityHint}>追加するには認証アプリの登録が必要です。</p> : null}
     </section>
     <ConfirmDialog open={keyToRemove !== null} title="パスキーを削除しますか？" deleteName={keyToRemove ? `パスキー ${keyToRemove.displayIndex}` : undefined} description="選んだパスキーは次回から使えなくなります。認証アプリは引き続き使えます。" destructive busy={busy} error={error} onConfirm={() => void remove()} onCancel={() => { if (!busy && !deleteLock.current) { deleteTicket.current = null; setKeyToRemove(null) } }}><OperationTargetSummary accounts={[]} externalTarget={{ label: '担当者', name: identity?.name }} /></ConfirmDialog>

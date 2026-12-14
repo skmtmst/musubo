@@ -12,6 +12,8 @@ describe('ウェビナー失敗文の日本語表示の契約', () => {
       .toBe('別の画面で更新されました。開き直してから試してください。')
     expect(webinarErrorText(new ApiError(409, 'publish_via_publish_endpoint', 'publish_via_publish_endpoint'), '予備文'))
       .toBe('公開は確認ステップから行ってください。')
+    expect(webinarErrorText(new ApiError(400, '入力内容を確認してください', 'form_not_found'), '予備文'))
+      .toBe('このフォームは使えません。一覧を読み直して選び直してください。')
   })
 
   it('知らないコード・コード無しは予備文をそのまま出す', () => {

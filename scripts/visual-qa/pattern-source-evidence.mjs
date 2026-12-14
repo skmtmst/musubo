@@ -134,6 +134,7 @@ export function sourceEvidence(file, source, offset, length = 1) {
   }
   return {
     comment: false,
+    importDeclaration: parents.some(ts.isImportDeclaration),
     searchString: Boolean(literal && (!attribute || (literal !== attribute.initializer && !(ts.isJsxExpression(attribute.initializer) && attribute.initializer.expression === literal)))),
     tag: opening?.tagName.getText(entry.tree),
     emptyElement: Boolean(jsx && (ts.isJsxSelfClosingElement(jsx) || jsx.children.every(child => ts.isJsxText(child) && !child.text.trim()))),

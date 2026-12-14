@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -69,7 +71,7 @@ describe('友だち一覧の応答対象照合', () => {
     } else if (change === '並び順') {
       fireEvent.change(screen.getByRole('combobox', { name: /並び/ }), { target: { value: 'oldest' } })
     } else {
-      fireEvent.click(screen.getByRole('button', { name: '未対応' }))
+      fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /未対応/ }))
     }
     await waitFor(() => expect(fx.list.mock.calls.length).toBeGreaterThanOrEqual(3))
     await act(async () => current.resolve(answer('今の条件の行', 100)))

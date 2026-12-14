@@ -155,7 +155,7 @@ test.describe('Issue #710 保管済みタグの編集は名前と説明だけ（
 
     await expect(page.getByText('このタグは保管済みです')).toBeVisible()
     await expect(page.getByLabel('タグ名')).toHaveValue(ARCHIVED_TAG.name)
-    await expect(page.getByLabel('説明')).toHaveValue(ARCHIVED_TAG.description)
+    await expect(page.getByRole('textbox', { name: '説明', exact: true })).toHaveValue(ARCHIVED_TAG.description)
     // 通常の編集フォーム固有の段（V8 の「タグ連動」）が出ていないことを見る。
     await expect(page.getByRole('region', { name: 'タグ連動' })).toHaveCount(0)
   })
@@ -229,7 +229,10 @@ test.describe('Issue #710 保管済みタグの編集は名前と説明だけ（
     const activeRows = page.locator('tr').filter({ has: page.getByRole('link', { name: ACTIVE_TAG.name, exact: true }) })
     await expect(activeRows.getByText('アーカイブ', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('link', { name: ARCHIVED_TAG.name, exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: '保管', exact: true }).click()
+    await page.getByRole('button', { name: /^よく使う絞り込み/ }).click()
+    const filters = page.getByRole('menu', { name: 'よく使う絞り込み', exact: true })
+    await filters.getByRole('menuitem', { name: '保管', exact: true }).click()
+    await expect(filters).toBeHidden()
     const rows = page.locator('tr').filter({ has: page.getByRole('link', { name: ARCHIVED_TAG.name, exact: true }) })
     await expect(rows.getByText('アーカイブ', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: ACTIVE_TAG.name, exact: true })).toHaveCount(0)

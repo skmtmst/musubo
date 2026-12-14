@@ -59,7 +59,7 @@ try {
     const summary=`${date}13:00〜14:00`
     if(!(await frame.locator('body').innerText()).includes(`${date} 13:00〜14:00`)) throw new Error('日時の段のまとめが選択と一致しません')
     await preview.locator('iframe').scrollIntoViewIfNeeded()
-    await frame.getByRole('button',{name:'内容を確かめる',exact:true}).click()
+    await frame.getByRole('button',{name:'次へ',exact:true}).click()
     if(!(await frame.locator('body').innerText()).includes(summary)) throw new Error(`確認の日付が一致しません: ${summary}`)
     return summary
    }
