@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3'
 import { createTestD1, insertFriend } from '../../test-utils/d1-sqlite.js'
 import {
   parseQuestion,
+  questionInterpolationContent,
   buildQuestionMessages,
   buildQuestionPostbackData,
   parseQuestionPostback,
@@ -285,3 +286,8 @@ describe('シナリオの質問への回答を保存先の型に合わせて検�
     expect(fieldValue('fld-gone')).toBeNull()
   })
 })
+
+it('質問の初回は前文と本文だけを解決し、選択後返信の回答はまだ要求しない',()=>{
+  const question={...QUESTION,intro:'{{answer:form-a:block-a}}',choices:[{...QUESTION.choices[0],reply:'{{answer:form-later:block-later}}'}]};
+  expect(questionInterpolationContent(JSON.stringify(question))).toBe(`{{answer:form-a:block-a}}\n${QUESTION.text}`);
+});

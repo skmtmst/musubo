@@ -343,6 +343,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
+
   'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
   'components/shell/new-version-notice.tsx':
     '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',

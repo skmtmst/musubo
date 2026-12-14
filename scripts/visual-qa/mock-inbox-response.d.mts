@@ -1,6 +1,8 @@
-import type { ServerResponse } from 'node:http'
-
-type InboxMockResponse = Pick<ServerResponse, 'setHeader' | 'writeHead'>
+/** 撮影用の応答に必要なHTTP出力だけを受ける。 */
+export interface InboxMockResponse {
+  setHeader(name: string, value: string): unknown
+  writeHead(status: number): { end(body?: string): unknown }
+}
 
 export function writeInboxMockResponse(
   response: InboxMockResponse,

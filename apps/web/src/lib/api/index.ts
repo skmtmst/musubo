@@ -35,6 +35,7 @@ import { accessMethods } from './features/access'
 import { formsMethods } from './features/forms'
 import { trackingMethods } from './features/tracking'
 import { mediaMethods } from './features/media'
+import { interpolationMethods } from './features/interpolation'
 import { commonVarsMethods } from './features/common-vars'
 import { scenariosMethods } from './features/scenarios'
 import { broadcastsMethods } from './features/broadcasts'
@@ -77,6 +78,7 @@ import { identityMethods } from './features/identity'
 import { adsMethods } from './features/ads'
 export const api = {
   ...accountEmailMethods,
+  interpolation: interpolationMethods.interpolation,
   individualQuotes: individualQuoteMethods.individualQuotes,
   pricingConditions: pricingConditionMethods.pricingConditions,
   musuboOnboardingPricing: musuboOnboardingPricingMethods.musuboOnboardingPricing,
