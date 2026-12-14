@@ -2046,3 +2046,5 @@
 - [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
 
 - [検証環境の版の指紋の修正履歴](release-log/unreleased/526-claude-staging-build-hashes.md)
+
+- [InstagramのDMの取り扱いをサイトに書いた修正履歴](release-log/unreleased/535-claude-instagram-dm-legal.md) — 反映履歴、確認 2026-12-14。
