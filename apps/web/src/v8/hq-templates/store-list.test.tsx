@@ -500,3 +500,35 @@ it('テンプレート一覧の操作行は1行で、通数・差し込みあり
   expect(items.slice(0, 3)).toEqual(['すべて', '1通のみ', '複数通'])
   expect(items).toContain('未配布')
 })
+
+describe('統括のクーポン（左メニューの「クーポン」）', () => {
+  const coupon = (id: string, name: string, count: number, type: string): HqTemplate => ({
+    ...row(id, name, count), kind: 'coupon', content_summary: '期限 12/07',
+    coupon_facts: { coupon_type: type, starts_at: '2026-12-05T00:00', ends_at: '2026-12-07T23:59' },
+  })
+  const COUPONS = [coupon('c-1', '冬の割引', 2, 'discount'), coupon('c-2', '来店のお礼', 0, 'gift')]
+  it('店のクーポン一覧と同じ列に、配布先を足して出す（種類のタブ・数の帯は出さない）', async () => {
+    await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim()).filter(Boolean)
+    expect(heads).toEqual(['クーポン名', 'タイプ', '使える期間', '配布先', '状態'])
+    expect(document.body.textContent).toContain('12/5〜12/7')
+    expect(document.body.textContent).toContain('割引')
+    expect(document.body.textContent).not.toContain('期限 12/07')
+    expect(document.querySelector('[role="tab"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('今月送った数')
+    expect(buttons().some((b) => b.textContent?.includes('クーポンを作る'))).toBe(true)
+  })
+  it('配ったものは「公開中」、まだ配っていないものは「下書き」と出す', async () => {
+    await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const rows = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
+    expect(rows.find((text) => text.includes('冬の割引'))).toContain('公開中')
+    expect(rows.find((text) => text.includes('来店のお礼'))).toContain('下書き')
+  })
+  it('公開の状態「下書き」で、まだ配っていないものだけに絞る', async () => {
+    window.history.replaceState({}, '', '/hq/coupons?state=draft')
+    await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const names = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
+    expect(names.some((text) => text.includes('来店のお礼'))).toBe(true)
+    expect(names.some((text) => text.includes('冬の割引'))).toBe(false)
+  })
+})

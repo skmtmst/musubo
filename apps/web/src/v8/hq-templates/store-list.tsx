@@ -395,7 +395,7 @@ export default function HqStoreList(props: HqStoreListProps) {
     : [])
   const ordered = type === 'rich_menu' ? [...shown].sort((a, b) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0)) : shown
   const destCell = (row: HqTemplate) => {
-    const destLine = distributedAccountsLine(row)
+    const destLine = couponOnly ? '' : distributedAccountsLine(row)
     return row.distributed_account_count === undefined ? (
       <EmptyCell />
     ) : row.distributed_account_count > 0 ? (
@@ -497,7 +497,7 @@ export default function HqStoreList(props: HqStoreListProps) {
         <tbody>
           {ordered.map((row) => {
             const folder = folderOf(row.folder_id)
-            const sub = templateSubLine(row, knownValue(KIND_LABEL, (row.kind ?? 'message') as TemplateKind, words.item))
+            const sub = couponOnly ? undefined : templateSubLine(row, knownValue(KIND_LABEL, (row.kind ?? 'message') as TemplateKind, words.item))
             return (
               <Tr selected={selectedIds.includes(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' && !couponOnly ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
                 {type === 'rich_menu' ? <Td presentation="template-plain">{rankOf.get(row.id) ?? emptyValue('unknown')}</Td> : null}
