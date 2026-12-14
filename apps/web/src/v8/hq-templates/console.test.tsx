@@ -72,9 +72,11 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     ['メッセージ', true], ['カルーセル', true], ['質問', true], ['リッチビデオ', true],
     ['リッチメッセージ', false], ['クーポン', false], ['リサーチ', false],
   ])('%sでは対応する編集口だけに差し込みの配布先を出す', async (label, supported) => {
-    render(<HqTemplatesV8 type="template" />)
-    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${label}(?: |$)`) }))
-    fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+    // クーポンは種類のタブではなく、左メニューの「クーポン」（couponOnly）から作る。
+    const coupon = label === 'クーポン'
+    render(coupon ? <HqTemplatesV8 type="template" couponOnly /> : <HqTemplatesV8 type="template" />)
+    if (!coupon) fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${label}(?: |$)`) }))
+    fireEvent.click((await screen.findAllByRole('button', { name: coupon ? /クーポンを作る/ : /テンプレートを作る/ }))[0])
     await screen.findByLabelText('テンプレート名')
     expect(Boolean(screen.queryByRole('button', { name: '差し込みを使う配布先' }))).toBe(supported)
   })
