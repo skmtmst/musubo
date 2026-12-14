@@ -1,6 +1,8 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
-.preview { display:flex; flex-direction:column; gap:var(--tpl-fdt-info-gap); min-width:0; }
+.preview { display:flex; flex-direction:column; gap:var(--tpl-fdt-info-gap); min-width:0; inline-size:100%; }
+.heading { display:flex; align-items:center; justify-content:space-between; gap:var(--tpl-fdt-info-gap); }
+.headingTitle { display:flex; align-items:center; gap:var(--tpl-fdt-info-gap); }
 .title { margin:0; font-size:var(--text-label); color:var(--color-ink); }
 .content { flex:1; display:flex; flex-direction:column; gap:var(--tpl-fdt-info-gap); padding:var(--tpl-fe-phone-form-pad); background:var(--customer-background); color:var(--color-ink); font-size:var(--text-caption); }
 .content h2 { margin:0; font-family:var(--customer-font); font-size:var(--text-title); }
