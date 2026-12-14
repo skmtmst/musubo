@@ -2044,3 +2044,5 @@
 - [統括のクーポン一覧の修正履歴](release-log/unreleased/523-claude-hq-coupons.md)
 
 - [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
+
+- [検証環境の版の指紋の修正履歴](release-log/unreleased/526-claude-staging-build-hashes.md)
