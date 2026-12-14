@@ -1846,6 +1846,7 @@
 - [デザイン点検の統合時の反映履歴](release-log/unreleased/498-kenta-train-sweep-1212.md) — 反映履歴、確認 2026-12-12。
 - [F2 列車の反映履歴](release-log/unreleased/521-kenta-train-f2.md) — 反映履歴、確認 2026-12-13。
 - [受信箱の列車の反映履歴](release-log/unreleased/524-kenta-inbox-train.md) — 反映履歴、確認 2026-12-14。
+- [差し込みの列車の反映履歴](release-log/unreleased/529-kenta-train-insert.md) — 反映履歴、確認 2026-12-14。
 
 - [お客さまの予約カードの操作ボタンの変更履歴](release-log/unreleased/0000-kenta-liff-card-actions-1212.md) — 反映履歴、確認 2026-12-12。
 - [マイルのルール編集の補足と見本の直し](release-log/unreleased/498-kenta-mileage-rule-edit-1212.md) — 反映履歴、確認 2026-12-12。
