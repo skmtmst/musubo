@@ -191,3 +191,154 @@ for (const width of [1024, 1152, 1280, 1440]) test(`統括のアカウント一�
     await browser.close()
   }
 })
+
+function measureStandardToolbar(noticeText) {
+  const bars = [...document.querySelectorAll('[data-shared-part="list-toolbar"]')]
+  const bar = bars[0]
+  if (!bar) return null
+  const barRect = bar.getBoundingClientRect()
+  const visible = (el) => {
+    if (!el) return false
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    const rect = el.getBoundingClientRect()
+    return rect.width > 0 && rect.height > 0
+  }
+  const folder = [...bar.querySelectorAll('button')].find((el) => visible(el) && (el.getAttribute('aria-label') || '') === 'フォルダ')
+  const searchBox = bar.querySelector('[data-toolbar-search]')
+  const searchInput = bar.querySelector('input[type="search"]')
+  const favorite = bar.querySelector('button[aria-label^="よく使う絞り込み"]')
+  const sort = bar.querySelector('button[aria-label="並び"]')
+  const size = bar.querySelector('button[aria-label="表示件数"]')
+  const units = [
+    ...(folder ? [{ key: 'folder', el: folder }] : []),
+    { key: 'search', el: searchBox || searchInput },
+    { key: 'favorite', el: favorite },
+    { key: 'sort', el: sort },
+    { key: 'size', el: size },
+  ]
+  const controls = [
+    ...(folder ? [{ key: 'folder', el: folder }] : []),
+    { key: 'searchInput', el: searchInput },
+    { key: 'favorite', el: favorite },
+    { key: 'sort', el: sort },
+    { key: 'size', el: size },
+  ]
+  if (units.some((item) => !visible(item.el)) || controls.some((item) => !visible(item.el))) {
+    return { missing: [...units, ...controls].filter((item) => !visible(item.el)).map((item) => item.key) }
+  }
+  const box = (el) => {
+    const r = el.getBoundingClientRect()
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, centerY: r.top + r.height / 2 }
+  }
+  const unitBoxes = units.map((item) => ({ key: item.key, ...box(item.el) }))
+  const controlBoxes = controls.map((item) => ({ key: item.key, ...box(item.el) }))
+  const centers = controlBoxes.map((item) => item.centerY)
+  const centerSpread = Math.max(...centers) - Math.min(...centers)
+  const overlaps = []
+  for (let i = 1; i < unitBoxes.length; i++) {
+    if (unitBoxes[i].left < unitBoxes[i - 1].right - 1) {
+      overlaps.push([unitBoxes[i - 1].key, unitBoxes[i].key, unitBoxes[i - 1].right, unitBoxes[i].left])
+    }
+  }
+  const overflows = unitBoxes.filter((item) => item.left < barRect.left - 1 || item.right > barRect.right + 1 || item.right > innerWidth + 1)
+  const wrappedButtons = [folder, favorite, sort, size].filter(Boolean).filter((btn) => {
+    const r = btn.getBoundingClientRect()
+    if (r.height > 40) return true
+    const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT)
+    let node
+    while ((node = walker.nextNode())) {
+      if (!(node.textContent || '').trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const lines = [...range.getClientRects()].filter((rect) => rect.width > 0.5 && rect.height > 0.5)
+      if (lines.length > 1) return true
+    }
+    return false
+  }).map((btn) => (btn.textContent || '').trim())
+  const notice = noticeText
+    ? [...document.querySelectorAll('[data-design-part="notice"]')].find((el) => visible(el) && (el.textContent || '').includes(noticeText))
+    : null
+  const noticeBox = notice ? box(notice) : null
+  const pageEl = document.querySelector('.v8-page')
+  return {
+    toolbarCount: bars.length,
+    fit: bar.getAttribute('data-toolbar-fit'),
+    singleRowAttr: bar.hasAttribute('data-toolbar-single-row'),
+    pageWidth: pageEl ? pageEl.getBoundingClientRect().width : null,
+    hasFolderPicker: Boolean(folder),
+    searchWidth: (searchBox || searchInput).getBoundingClientRect().width,
+    centerSpread,
+    overlaps,
+    overflows,
+    wrappedButtons,
+    docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+    filterActive: favorite.getAttribute('data-filter-active') === 'true',
+    sortText: (sort.textContent || '').trim(),
+    sizeText: (size.textContent || '').trim(),
+    noticeInsideBar: notice ? bar.contains(notice) : null,
+    noticeBelowBar: noticeBox ? noticeBox.top >= barRect.bottom - 1 : null,
+    noticeFullWidth: noticeBox ? noticeBox.width >= barRect.width - 2 : null,
+  }
+}
+
+function assertStandardSingleRow(state, label) {
+  assert.ok(state && !state.missing, `${label}: 必要な操作が揃う ${JSON.stringify(state)}`)
+  assert.ok(state.centerSpread <= 4, `${label}: 操作の縦位置が1行にそろう (spread=${state.centerSpread})`)
+  assert.equal(state.toolbarCount, 1, `${label}: 道具の段は1つ`)
+  assert.equal(state.singleRowAttr, true, `${label}: singleRow 属性を持つ`)
+  assert.notEqual(state.fit, 'wrap', `${label}: 折り返し判定にならない`)
+  assert.deepEqual(state.overlaps, [], `${label}: 操作どうしが重ならない`)
+  assert.deepEqual(state.overflows, [], `${label}: 道具の段からはみ出さない`)
+  assert.deepEqual(state.wrappedButtons, [], `${label}: ボタンの途中で改行しない`)
+  assert.equal(state.docOverflow, false, `${label}: 画面の横はみ出しがない`)
+  assert.ok(state.searchWidth >= 119, `${label}: 検索欄が最小幅以上を保つ (${state.searchWidth})`)
+}
+
+for (const width of [1024, 1152, 1280, 1440]) test(`成果地点一覧の道具の段が1行にそろう ${width}`, async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await openFriendsHq(browser, '/affiliates?tab=points', width)
+    try {
+      await page.locator('[data-shared-part="list-toolbar"]').first().waitFor()
+      const state = await page.evaluate(measureStandardToolbar, null)
+      assertStandardSingleRow(state, `conversions-width=${width}`)
+      assert.equal(state.filterActive, false, `width=${width}: 既定は絞り込み未選択`)
+      assert.ok(state.sortText.includes('件数が多い順'), `width=${width}: 既定の並びは件数が多い順 (${state.sortText})`)
+      assert.match(state.sizeText, /20\s*件表示/, `width=${width}: 既定の件数は20件表示`)
+      if (state.pageWidth !== null && state.pageWidth < 1100) {
+        assert.equal(state.hasFolderPicker, true, `width=${width}: 狭い白い板ではフォルダ選択も同じ1行に収まる`)
+      }
+
+      await page.locator('[data-shared-part="list-toolbar"] [data-list-sort]').evaluate((el) => {
+        el.style.position = 'relative'
+        el.style.top = '44px'
+      })
+      const dropped = await page.evaluate(measureStandardToolbar, null)
+      assert.throws(() => assertStandardSingleRow(dropped, `conversions-fault-${width}`), /縦位置が1行にそろう/)
+      await page.locator('[data-shared-part="list-toolbar"] [data-list-sort]').evaluate((el) => {
+        el.style.removeProperty('position')
+        el.style.removeProperty('top')
+      })
+      assertStandardSingleRow(await page.evaluate(measureStandardToolbar, null), `conversions-restored-${width}`)
+
+      if (width === 1152) {
+        await page.locator('[data-shared-part="list-toolbar"] button[aria-label^="よく使う絞り込み"]').click()
+        await page.getByRole('menuitem', { name: /有効/ }).first().click()
+        const filtered = await page.evaluate(measureStandardToolbar, null)
+        assertStandardSingleRow(filtered, 'conversions-filtered-1152')
+        assert.equal(filtered.filterActive, true, '状態を選ぶと選択中の印がつく')
+
+        await page.locator('[data-shared-part="list-toolbar"] button[aria-label="並び"]').click()
+        await page.getByRole('option', { name: '名前順' }).click()
+        await page.waitForFunction(() => location.search.includes('sort=name'))
+        const sorted = await page.evaluate(measureStandardToolbar, null)
+        assertStandardSingleRow(sorted, 'conversions-sorted-1152')
+      }
+    } finally {
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+})

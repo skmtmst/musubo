@@ -1,6 +1,6 @@
 'use client'
 
-import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
@@ -12,7 +12,7 @@ import { definitionRange } from './list-export'
 import { downloadCsvBlob } from './list-export'
 
 import { useStaffRole } from '@/lib/staff-role';
-import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd, ListToolbarSearchSlot, ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar';
+import ListToolbar, { ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar';
 import { useListUrlValue, useListUrlParam } from '@/components/shared/list-url-state';
 import TruncatedText from '@/components/shared/truncated-text'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
@@ -27,15 +27,13 @@ import { Banknote, CircleOff, CirclePause, Download, FilePen, KeyRound, Pause, P
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage } from '@/components/templates';
 import { ListPager } from '@/components/templates/list-page';
-import SearchField from '@/components/shared/search-field'
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
-import ManagedFolderPanel, { folderDotFor, managedFolderOptions, useManagedFolders } from '@/components/shared/managed-folder-panel';
+import ManagedFolderPanel, { folderDotFor, managedFolderNavRows, useManagedFolders } from '@/components/shared/managed-folder-panel';
 import { FolderDotName } from '@/components/shared/folder-dot';
 import { DataTable, TableHeadRow, Th, Tr, Td, ActionCell, RowNameButton } from '@/components/shared/table';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
@@ -887,25 +885,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   /* ===== フォルダ ===== */
   /* 共通のフォルダ（種類 conversion）。すべて・各フォルダ・未分類・追加・「…」（名前・色・並べ替え・消す）。 */
-  const folderSelect = (
-    <SaveErrorField names={["folderFilter","folder_filter"]}><Select
-      narrowFolderPicker aria-label="フォルダ"
-      value={folderFilter}
-      onChange={setFolderFilter}
-      options={managedFolderOptions('conversion', folders, { allId: '', unfiledId: FOLDER_UNFILED })}
-    /></SaveErrorField>
-  )
-  const createLink = <PermissionGatedButton allowed={canEdit} variant="primary" href="/conversions/new"><Plus size={16} aria-hidden="true" />成果地点を作る</PermissionGatedButton>
-  const createButton = createLink
-  const createInRow = createLink
+  const createButton = <PermissionGatedButton allowed={canEdit} variant="primary" href="/conversions/new"><Plus size={16} aria-hidden="true" />成果地点を作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
-  /* 1152 の板は札を2つ（動いている・止めている）だけ。ほかの状態は「よく使う絞り込み」から選ぶ。 */
   const filterChips = favoriteFilterChoices<StatusFilter>({ id: "filterChips", label: "状態で絞り込む", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべて' }, ...CHIPS.map((chip) => ({ value: chip.value, label: chip.value === 'unused' ? '使っていない' : chip.label, title: chip.label, ariaLabel: stateCounts?.[chip.value] === undefined ? chip.label : `${chip.label} ${formatNumber(stateCounts[chip.value])}`, count: stateCounts?.[chip.value] }))], onChange: setStatus, onClear: () => setStatus('all') })
   const sortBox = (
-    <>
-      <SortSelect value={sort} onChange={(value) => setSort(value as PointSort)} options={SORT_OPTIONS} label="並び：" />
-    </>
+    <SortSelect value={sort} onChange={(value) => setSort(value as PointSort)} options={SORT_OPTIONS} label="並び：" />
   )
   const savedBox = ((group) => ({ ...group, active: false, items: group.items.filter(item => item.id.startsWith('sort:')).map(item => ({ ...item, isDefault: true })) }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: `sort:${sort}`, options: [
           { value: '', label: 'よく使う絞り込み' },
@@ -916,28 +901,14 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           else setStatus((value || 'all') as StatusFilter)
         } }))
   const perPageBox = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
-  const notice = (
-    null
-  )
-  const searchBox = (
-    <SearchField value={query} onChange={setQuery} onClear={() => setQuery('')} placeholder="成果地点の名前で探す" aria-label="成果地点の名前で探す" />
-  )
-  /* 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。 */
 
   const wideToolbar = (
-    <div className={styles.wideTools} data-viewer={role !== null && !canEdit || undefined}>
-
-      {/* 絵 r6dJFy：1段目「探す・状態の札」、2段目の右端に「よく使う絞り込み・並び・件数」。1段に詰めると札が選ぶ欄へ畳まれる。 */}
-      <ListToolbarFrame layout="stacked">
-        <ListToolbarRow>
-          <ListToolbarSearchSlot width={160} search={{ placeholder: '成果地点の名前で探す', label: '成果地点の名前で探す', value: query, onChange: setQuery }} />
-
-        </ListToolbarRow>
-        <ListToolbarRow>
-          <ListToolbarEnd><FavoriteFiltersMenu groups={[filterChips, savedBox]} />{canEdit ? sortBox : null}{perPageBox}</ListToolbarEnd>
-        </ListToolbarRow>
-      </ListToolbarFrame>
-    </div>
+    <ListToolbar
+      singleRow
+      search={{ placeholder: '成果地点の名前で探す', label: '成果地点の名前で探す', value: query, onChange: setQuery }}
+      favoriteFilters={{ groups: [filterChips, savedBox] }}
+      trailing={<>{canEdit ? sortBox : null}{perPageBox}</>}
+    />
   )
 
   const clearFilters = () => {
@@ -1238,6 +1209,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       skeleton
       help={canEdit
             ? '行の「…」から 編集・使う場所を見る・使う場所を足す・止める・複製。止めると、使っている配信や流入リンクでも数えなくなります。'
@@ -1347,7 +1319,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           unfiledCount={folderState.unfiledCount}
           error={folderState.error}
         />}
-      collapsedFolders={<>{createInRow}{folderSelect}</>}
+      folderNav={{
+        rows: managedFolderNavRows('conversion', folders, { allId: '', unfiledId: FOLDER_UNFILED }),
+        activeId: folderFilter,
+        onSelect: setFolderFilter,
+        createAction: createButton,
+      }}
       toolbar={wideToolbar}
       pagination={pager}
       overlays={<>
