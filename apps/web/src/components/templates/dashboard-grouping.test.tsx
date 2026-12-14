@@ -53,6 +53,46 @@ describe('段のまとまりの見せ方', () => {
     expect(root.querySelector('[data-design-part="card"]')).toBeNull()
     expect(root.querySelector('[data-grouping]')).toBeNull()
   })
+
+  it('sections を渡した段は左の複数カードと右の複数カードを1つの段の中で独立した列に積み、カードを入れ子にしない', () => {
+    const { container } = render(
+      <DashboardPage title="ダッシュボード" grouping="cards">
+        <DashboardRow
+          sections={[<div key="trend">推移</div>, <div key="inbox">受信</div>, <div key="link">追加リンク</div>]}
+          asideSize="column"
+          asideColumns={4}
+          aside={
+            <>
+              <DashboardAsideSection>送信枠</DashboardAsideSection>
+              <DashboardAsideSection>運用アラート</DashboardAsideSection>
+              <DashboardAsideSection>対応状況</DashboardAsideSection>
+            </>
+          }
+        />
+      </DashboardPage>,
+    )
+    const rows = container.querySelectorAll('[data-template-region="row"]')
+    expect(rows).toHaveLength(1)
+    const row = rows[0] as HTMLElement
+    expect(row.hasAttribute('data-main-stack')).toBe(true)
+    expect(row.dataset.asideSize).toBe('column')
+    expect(row.style.getPropertyValue('--tpl-dash-cols')).toBe('4')
+    const mainStack = row.querySelector('[data-template-region="main-stack"]')
+    const aside = row.querySelector('[data-template-region="aside"]')
+    expect(mainStack).not.toBeNull()
+    expect(aside).not.toBeNull()
+    expect([...mainStack!.querySelectorAll(':scope > [data-design-part="card"]')].map((el) => el.textContent)).toEqual([
+      '推移',
+      '受信',
+      '追加リンク',
+    ])
+    expect([...aside!.querySelectorAll(':scope > [data-design-part="card"]')].map((el) => el.textContent)).toEqual([
+      '送信枠',
+      '運用アラート',
+      '対応状況',
+    ])
+    expect(container.querySelector('[data-design-part="card"] [data-design-part="card"]')).toBeNull()
+  })
 })
 
 it('案内の有無にかかわらず、期間の操作を数の帯の直前に並べる', () => {
