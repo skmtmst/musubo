@@ -55,9 +55,9 @@ describe('カルーセルの押せる保存', () => {
     state.get.mockResolvedValue({ success: true, data: { id: 'tpl-1', name: '夏の定番カルーセル', accountId: 'a-1', folderId: null, publishedVersion: 1, draftRevision: 1, carouselTapLimitMode: 'none', carouselTapLimitText: null, carouselActions: null,
       messageContent: JSON.stringify([{ title: '1枚目', text: '夏のおすすめ', actions: [{ type: 'message', label: '詳しく見る', text: '詳細' }] }]) } })
     render(<Carousel />)
-    await screen.findByDisplayValue('夏のおすすめ')
-    const text = screen.getByLabelText(/本文（/)
-    fireEvent.change(text, { target: { value: '' } })
+    const text = await screen.findByLabelText(/本文（/)
+    await waitFor(() => expect(text.textContent).toBe('夏のおすすめ'))
+    text.textContent = ''; fireEvent.input(text)
     expect(primary().disabled).toBe(false)
     await act(async () => { fireEvent.click(primary()) })
     nothingSent()

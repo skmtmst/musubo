@@ -76,3 +76,19 @@ it('未読で絞った件数にも一覧と同じアカウント・検索・担�
   expect(api.chats.quickCounts).toHaveBeenCalledWith({ status: undefined, accountId: 'account-b', q: '確認', operatorId: 'staff-b', unreadOnly: true, channel: 'line' })
   expect(view.result.current.quickCountsNow?.all).toBe(230)
 })
+
+it('経路切替で旧件数を隠し、遅れて届いた別経路の数を採用しない', async () => {
+  const pending: Array<(value: Awaited<ReturnType<typeof api.chats.quickCounts>>) => void> = []
+  vi.mocked(api.chats.quickCounts).mockImplementation(() => new Promise(done => { pending.push(done) }))
+  const view = renderHook(({ channel }: { channel: 'line' | 'instagram' }) => useInboxStats({ ...options, channel }), { initialProps: { channel: 'line' } })
+  await act(async () => {})
+  vi.mocked(api.chats.quickCounts).mockResolvedValue({ success: true, data: { all: 4, reply: 3, overdue: 2 } })
+  view.rerender({ channel: 'instagram' })
+  expect(view.result.current.quickCountsNow).toBeNull()
+  expect(view.result.current.statusCountsNow).toBeNull()
+  await act(async () => {})
+  expect(view.result.current.quickCountsNow).toEqual({ all: 4, reply: 3, overdue: 2 })
+  await act(async () => pending.forEach(resolve => resolve({ success: true, data: { all: 99, reply: 99, overdue: 99 } })))
+  expect(view.result.current.quickCountsNow).toEqual({ all: 4, reply: 3, overdue: 2 })
+  expect(view.result.current.statusCountsNow?.unread).toBe(4)
+})

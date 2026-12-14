@@ -652,6 +652,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
           }
           // 障害を0件と誤認させない。具体的な理由は各チャネルのエラー表示に任せる。
           if (inboxListFailed) return null
+          if (channel === 'instagram' && channelTabs.connection === 'permission_required') return null
           return <InboxListEmpty channel={channel} filtered={hasInboxFilters} onClear={clearInboxFilters} />
         })()}
 

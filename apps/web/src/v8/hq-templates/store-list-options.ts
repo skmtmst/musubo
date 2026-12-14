@@ -10,14 +10,14 @@ import type { TemplateType } from '@/lib/hq-templates-api'
  * 読み書き（一覧・分類・複製・削除・配る）は呼ぶ側（console.tsx）が受け持つ。
  */
 
-const ALL_KINDS: { kind: TemplateKind; label: string; icon: typeof MessageSquare }[] = [
-  { kind: 'message', label: 'メッセージ', icon: MessageSquare },
-  { kind: 'carousel', label: 'カルーセル', icon: GalleryHorizontalEnd },
-  { kind: 'rich_message', label: 'リッチメッセージ', icon: ImageIcon },
-  { kind: 'rich_video', label: 'リッチビデオ', icon: ImageIcon },
-  { kind: 'question', label: '質問', icon: HelpCircle },
-  { kind: 'coupon', label: 'クーポン', icon: Ticket },
-  { kind: 'research', label: 'リサーチ', icon: ClipboardList },
+const ALL_KINDS: { kind: TemplateKind; label: string; icon: typeof MessageSquare; interpolation: boolean }[] = [
+  { kind: 'message', label: 'メッセージ', icon: MessageSquare, interpolation: true },
+  { kind: 'carousel', label: 'カルーセル', icon: GalleryHorizontalEnd, interpolation: true },
+  { kind: 'rich_message', label: 'リッチメッセージ', icon: ImageIcon, interpolation: false },
+  { kind: 'rich_video', label: 'リッチビデオ', icon: ImageIcon, interpolation: true },
+  { kind: 'question', label: '質問', icon: HelpCircle, interpolation: true },
+  { kind: 'coupon', label: 'クーポン', icon: Ticket, interpolation: false },
+  { kind: 'research', label: 'リサーチ', icon: ClipboardList, interpolation: false },
 ]
 /** 店のテンプレートと同じ6種類（上のタブ）。クーポンは店と同じく左メニューの「クーポン」（/hq/coupons）へ独立させた。 */
 export const KIND_TABS = ALL_KINDS.filter((tab) => tab.kind !== 'coupon')

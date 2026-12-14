@@ -95,3 +95,22 @@ it.each(['下書きを保存', '保存して公開'])('秘密値の警告を続�
   await act(async () => { (Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === '内容を確認して作る') as HTMLButtonElement).click() })
   expect(create.mock.calls[0][0].status).toBe(label === '下書きを保存' ? 'draft' : 'active')
 })
+
+it('はい・いいえで選び、保存には既存の真偽値を送る', async () => {
+  await act(async () => { root.render(<NewCommonVarV8 />) })
+  const boolean = document.querySelector('input[name="common-var-type"][value="boolean"]') as HTMLInputElement
+  await act(async () => { fireEvent.click(boolean) })
+  const select = document.getElementById('cv-value')!
+  await act(async () => { fireEvent.click(select) })
+  const options = Array.from(document.querySelectorAll('[role=option]'))
+  expect(options.map(option => option.textContent)).toContain('はい')
+  expect(options.map(option => option.textContent)).toContain('いいえ')
+  await act(async () => { fireEvent.click(options.find(option => option.textContent === 'いいえ')!.querySelector('button')!) })
+  await act(async () => { fireEvent.change(document.getElementById('cv-name')!, { target: { value: '見本の確認' } }) })
+  await act(async () => { fireEvent.change(document.getElementById('cv-key')!, { target: { value: 'sample_flag' } }) })
+  create.mockResolvedValue({ success: true, data: { id: 'sample' } })
+  const save = Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === '保存して公開')!
+  await act(async () => { save.click() })
+  expect(create.mock.calls, document.body.textContent ?? '').toHaveLength(1)
+  expect(create.mock.calls[0][0]).toMatchObject({ type: 'boolean', value: 'false' })
+})
