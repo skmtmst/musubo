@@ -82,6 +82,7 @@ export function TemplateEditFrame({
   }
   const effectiveAlsoSave = canSaveTemplate && alsoSave
   const content = (inDialog: boolean) => <PreviewFirst preview={typeof preview === 'function' ? preview(inDialog) : preview}>{typeof side === 'function' ? side(inDialog) : side}</PreviewFirst>
+  const hasPreview = Boolean(preview || side)
   const sideContent = content(false)
   const dialogContent = content(true)
   if (composerHost?.composer) return <Drawer open dirty={false} width="composer" viewportInset heightMode="viewport" title={title} titleAccessory={<span className={styles.composerTitleAccessories}><HelpTip label="この画面の使い方">テンプレートと同じ編集画面です。作ったものをこの吹き出しに入れます。</HelpTip><StatusBadge tone="neutral" dot={false}>{`吹き出し ${composerHost.composer.index + 1} に入ります`}</StatusBadge></span>} onClose={composerHost.onCancel} busy={composerHost.busy} footer={<div className={styles.composerFooter}>
@@ -102,10 +103,10 @@ export function TemplateEditFrame({
         help={description}
       />
       {band ? <div className={styles.bandRow}>{band}</div> : null}
-      <div className={tpl.asideToggle}><PreviewLauncher label="プレビューを見る">{dialogContent}</PreviewLauncher></div>
+      {hasPreview ? <div className={tpl.asideToggle}><PreviewLauncher label="プレビューを見る">{dialogContent}</PreviewLauncher></div> : null}
       <div className={tpl.split} data-template-region="body">
         <div className={tpl.createContent} data-template-region="content">{children}</div>
-        <PreviewAside className={styles.side} contentClassName={styles.sideContent} data-template-region="preview" data-preview-narrow="hidden">{sideContent}</PreviewAside>
+        {hasPreview ? <PreviewAside className={styles.side} contentClassName={styles.sideContent} data-template-region="preview" data-preview-narrow="hidden">{sideContent}</PreviewAside> : null}
       </div>
       {footerActions ? (
         <div className={tpl.footer} data-template-region="footer"><StickyBar actions={footerActions} status={status} info={footerInfo} /></div>

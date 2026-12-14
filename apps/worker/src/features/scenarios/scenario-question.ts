@@ -95,6 +95,12 @@ export function parseQuestion(raw: string | null | undefined): ScenarioQuestion 
   }
 }
 
+/** 初回の質問で実際に送る本文だけを解決する。選択後の返信は押した時点で読む。 */
+export function questionInterpolationContent(raw:string|null|undefined):string {
+  const question=parseQuestion(raw);
+  return question ? `${question.intro??''}\n${question.text}` : '';
+}
+
 /**
  * 押されたボタンがどの通のものかを指す参照。
  *

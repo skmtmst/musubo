@@ -73,7 +73,7 @@ describe('統括の情報欄・対応マーク', () => {
   it('店の情報欄一覧を使い、API未取得の使用先は—、閲覧のみは変更操作を隠す', async () => {
     mocks.role = 'staff'; render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
     await screen.findByText('愛犬のお名前')
-    const create = screen.getAllByRole('button', { name: '項目を作る' })
+    const create = screen.getAllByRole('button', { name: '情報欄のひな形を作る' })
     expect(create.every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
     fireEvent.click(create[0])
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -93,7 +93,7 @@ describe('統括の情報欄・対応マーク', () => {
     expect([...document.querySelectorAll('[title]')].some((element) => element.getAttribute('title')?.includes('友だち詳細'))).toBe(false)
   })
   it('情報欄の入力不足は欄で止め、作成APIを呼ばない', async () => {
-    render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />); await screen.findByText('愛犬のお名前'); fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0]); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />); await screen.findByText('愛犬のお名前'); fireEvent.click(screen.getAllByRole('button', { name: '情報欄のひな形を作る' })[0]); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     expect(screen.getByRole('textbox', { name: /項目名/ }).getAttribute('aria-invalid')).toBe('true'); expect(mocks.create).not.toHaveBeenCalled()
   })
   it('情報欄編集は読んだ版を送り、成功してから配る窓を開く', async () => {
@@ -118,7 +118,7 @@ describe('統括の情報欄・対応マーク', () => {
   it('作成の応答不明は同じ依頼を再確認し、入力を変えて二重作成しない', async () => {
     mocks.create.mockRejectedValueOnce(new Error('通信が切れました')).mockResolvedValue(field)
     render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
-    await screen.findByText('愛犬のお名前'); fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0])
+    await screen.findByText('愛犬のお名前'); fireEvent.click(screen.getAllByRole('button', { name: '情報欄のひな形を作る' })[0])
     fireEvent.change(screen.getByRole('textbox', { name: /項目名/ }), { target: { value: '新しい項目' } })
     fireEvent.change(screen.getByRole('textbox', { name: /差し込みの名前/ }), { target: { value: 'new_field' } })
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
@@ -179,7 +179,7 @@ it('情報欄のフォルダをその場で作ると、選んだ色を統括のA
   mocks.createFolder.mockResolvedValue(folder)
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   await screen.findByText('愛犬のお名前')
-  fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0])
+  fireEvent.click(screen.getAllByRole('button', { name: '情報欄のひな形を作る' })[0])
   const trigger = screen.getByRole('button', { name: '友だち情報欄のフォルダ' })
   fireEvent.click(trigger)
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
@@ -237,7 +237,7 @@ it('対応マークと友だち情報欄の数の帯を一覧型の共通枠に�
 it('友だち情報欄のひな形作成で種類のカードに上段の余計な空きを付けない', async () => {
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   await screen.findByText('愛犬のお名前')
-  fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0])
+  fireEvent.click(screen.getAllByRole('button', { name: '情報欄のひな形を作る' })[0])
   const textCard = screen.getByRole('radio', { name: '1行テキスト' }).closest('label')!
   expect(textCard.hasAttribute('data-top-icon')).toBe(true)
   expect(textCard.getAttribute('data-content-placement')).toBe('standard')
