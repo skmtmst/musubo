@@ -67,3 +67,11 @@ it.each([[true,true],[true,false],[false,true]])('イベントの見本にも満
  const slots=await(await fetch('/api/liff/events/sample-event/slots')).json();expect(slots.items.some((s:{remaining:number})=>s.remaining===0)).toBe(showFullSlots);
  const joined=await fetch('/api/liff/events/sample-event/bookings',{method:'POST',body:JSON.stringify({slot_id:'sample-full-slot'})});expect(joined.status).toBe(showFullSlots&&waitlistEnabled?200:403);if(joined.ok)expect(await joined.json()).toMatchObject({waitlisted:true,slot_id:'sample-full-slot'});
 });
+
+
+it('イベント編集の保存済み受付条件は、全体の見え方設定より優先する',async()=>{
+ const fetch=createPreviewTransport({...config,kind:'event',look:{...DEFAULT_CUSTOMER_LOOK,showFullSlots:false,waitlistEnabled:false},event:{name:'保存済みの教室',description:null,image_url:null,venue_name:null,requires_approval:1,waitlist_enabled:1,max_bookings_per_friend:1,slots:[{id:'saved-full',starts_at:'2099-01-01T01:00:00Z',ends_at:'2099-01-01T02:00:00Z',capacity:10,remaining:0}]}})
+ expect(await(await fetch('/api/liff/events/sample-event')).json()).toMatchObject({requires_approval:1,waitlist_enabled:1})
+ expect(await(await fetch('/api/liff/events/sample-event/slots')).json()).toMatchObject({items:[{id:'saved-full',remaining:0}]})
+ expect(await(await fetch('/api/liff/events/sample-event/bookings',{method:'POST',body:JSON.stringify({slot_id:'saved-full'})})).json()).toMatchObject({waitlisted:true})
+})

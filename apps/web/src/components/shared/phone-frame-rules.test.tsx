@@ -48,3 +48,9 @@ it('縦長の高さは指定した舞台の中だけへ引き継ぎ、既定の�
  const frames=[...container.querySelectorAll('[data-line-preview-part="device-frame"]')]
  expect(frames.map(frame=>frame.getAttribute('data-height-mode'))).toEqual(['standard','compact'])
 })
+
+
+it('明示した高さは舞台の高さより優先し、外側の既定は短いままにする',()=>{
+ const {container}=render(<><LiffPhoneHeightContext.Provider value="standard"><LiffPhoneFrame heightMode="compact">短い見本</LiffPhoneFrame></LiffPhoneHeightContext.Provider><LiffPhoneHeightContext.Provider value="compact"><LiffPhoneFrame heightMode="standard">縦長の見本</LiffPhoneFrame></LiffPhoneHeightContext.Provider><LiffPhoneFrame>既定の見本</LiffPhoneFrame></>)
+ expect([...container.querySelectorAll('[data-line-preview-part="device-frame"]')].map(frame=>frame.getAttribute('data-height-mode'))).toEqual(['compact','standard','compact'])
+})
