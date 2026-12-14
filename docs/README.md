@@ -2032,3 +2032,21 @@
 - [よく使う絞り込みメニューの自動検査登録の履歴](release-log/unreleased/530-kenta-ci-favorite-filters-guard.md) — 反映履歴、確認 2026-12-14。
 - [受信箱の経路の札の色をそろえた修正履歴](release-log/unreleased/531-kenta-inbox-channel-color.md) — 反映履歴、確認 2026-12-14。
 - [夜の列車（12/14）の反映履歴](release-log/unreleased/533-kenta-train-evening.md) — 反映履歴、確認 2026-12-14。
+
+- [アカウント追加の事前確認の題の折り方の修正履歴](release-log/unreleased/518-claude-accounts-new-title-wrap.md)
+
+- [はじめにやることのリッチメニュー公開の理由表示の修正履歴](release-log/unreleased/520-claude-guide-publish-menu-reason.md)
+
+- [Instagramの受信箱でDMを読み込む修正履歴](release-log/unreleased/534-claude-instagram-dm-pull.md) — 反映履歴、確認 2026-12-14。
+
+- [統括の残りの配る窓をそろえた変更履歴](release-log/unreleased/522-claude-hq-distribute-rest.md)
+
+- [統括のクーポン一覧の修正履歴](release-log/unreleased/523-claude-hq-coupons.md)
+
+- [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
+
+- [検証環境の版の指紋の修正履歴](release-log/unreleased/526-claude-staging-build-hashes.md)
+
+- [InstagramのDMの取り扱いをサイトに書いた修正履歴](release-log/unreleased/535-claude-instagram-dm-legal.md) — 反映履歴、確認 2026-12-14。
+
+- [Claudeの列車（12/15朝）の反映履歴](release-log/unreleased/538-claude-train-1215.md) — 反映履歴、確認 2026-12-15。

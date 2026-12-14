@@ -81,7 +81,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const alive = useRef(true)
   const sequence = useRef(0)
   usePageTitle(editor ? `${type === 'friend_field' ? '友だち情報欄' : '対応マーク'}のひな形を${editor === 'new' ? '作る' : '編集'}` : title)
-  usePageCrumbs(editor || distribution ? [{ label: title, href: `/hq/friend-attributes?tab=${tab}`, onSelect: () => { if (!busy && !uncertain) requestUnsavedAction(() => { setEditor(null); setDistribution(null) }) } }] : [{ label: 'ホーム', href: '/' }])
+  usePageCrumbs(editor ? [{ label: title, href: `/hq/friend-attributes?tab=${tab}`, onSelect: () => { if (!busy && !uncertain) requestUnsavedAction(() => setEditor(null)) } }] : [{ label: 'ホーム', href: '/' }])
   const load = useCallback(async () => {
     const request = ++sequence.current
     setStatus('loading')
@@ -217,7 +217,6 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     onRemoveFolder: (id) => { const folder = folders.find((row) => row.id === id) ?? null; folderDeleteTicket.current = folder ? {} : null; setDeletingFolder(folder) },
   }
   const notices = <>{role !== null && !canEdit ? <ReadOnlyNotice>閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice> : null}{error ? <Notice tone="danger" message={error} action={editor && editor !== 'new' ? <Button disabled={busy} onClick={() => open(editor.template.id)} busy={Boolean(busy)} busyLabel="処理中…">最新の内容を読み込む</Button> : undefined} /> : null}</>
-  if (distribution && !distribution.saved) return <SaveErrorScope errors={saveErrors}><AttributeDistribution key={distribution.detail.template.id} detail={distribution.detail} canEdit={canEdit} onClose={() => { setDistribution(null); void load() }} /></SaveErrorScope>
   if (editor && canEdit) {
     const current = editor === 'new' ? null : editor
     const input = restored?.input
@@ -238,7 +237,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const page = <SaveErrorScope errors={saveErrors}> <ListPage boardId={tab === 'fields' ? 'y0sapC' : 'Qgjmc'} headingSize="regular" title={title} help={description} explanationToggle={<PageExplanationToggle />}
     actions={type === 'mark' && canEdit ? <Button variant="primary" disabled={busy || status !== 'ready'} onClick={hostBase.onCreate}><Plus size={16} aria-hidden="true" />マークを作る</Button> : undefined}
     tabs={<AttributeTabs tab={tab} onSelect={onTab} />} stats={band} overlays={<>
-      {distribution?.saved ? <AttributeDistribution key={distribution.detail.template.id} detail={distribution.detail} canEdit={canEdit} saved onClose={() => { setDistribution(null); void load() }} /> : null}
+      {distribution ? <AttributeDistribution key={distribution.detail.template.id} detail={distribution.detail} canEdit={canEdit} saved={distribution.saved} onClose={() => { setDistribution(null); void load() }} /> : null}
       <ConfirmDialog open={!!deleting} title="ひな形を削除" deleteName={deleting?.row.name ?? ''} description={`「${deleting?.row.name ?? ''}」を削除します。配布済みのアカウントの情報と履歴は残ります。`} destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy) setDeleting(null) }} onConfirm={() => perform(async () => { if (!deleting) return; await api.remove(deleting.row.id, deleting.row.revision); setDeleting(null); await load() })}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: deleting?.row.name }} /></ConfirmDialog>
       <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={folderGuard.leaveTarget !== null} busy={busy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>
       <FolderEditorDialog open={folderDialog !== null} title={folderDialog === 'new' ? 'フォルダを追加' : 'フォルダを直す'}
