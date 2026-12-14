@@ -24,10 +24,17 @@ export function isZeroNumberText(text: string): boolean {
   return rest === '' || new RegExp(`^(?:${KPI_COUNT_UNITS}|頭|匹|台|ヶ月|マイル)$`).test(rest)
 }
 
-/** 帯の数を縮める計算に使う字数。細い区切りだけ詰め、ほかの文字は従来の1字基準を保つ。 */
+/** 帯の数を縮める計算に使う字数。数字にはさまれた細い区切りだけ詰め、二値の区切りや他の文字は従来の1字基準を保つ。 */
 export function kpiFitChars(text: string): number {
   let total = 0
-  for (const ch of text) total += /[.,:/ ]/.test(ch) ? 0.45 : 1
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!
+    const narrow = (ch === '.' || ch === ',' || ch === ':' || ch === '/' || ch === ' ')
+      && i > 0 && i + 1 < text.length
+      && text[i - 1]! >= '0' && text[i - 1]! <= '9'
+      && text[i + 1]! >= '0' && text[i + 1]! <= '9'
+    total += narrow ? 0.45 : 1
+  }
   return Math.max(1, Math.round(total * 100) / 100)
 }
 

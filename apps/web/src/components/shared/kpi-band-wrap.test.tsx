@@ -41,6 +41,8 @@ it('文字縮小の見積もりと札の折り返し見積もりを分け、ど�
   expect(kpiFitChars('01/13 11:00')).toBe(9.35)
   expect(kpiFitChars('¥123,456,789')).toBe(10.9)
   expect(kpiFitChars('1.9')).toBe(2.45)
+  expect(kpiFitChars('1,041 / 5,000')).toBe(11.9)
+  expect(kpiFitChars('9.8 → 9.2')).toBe(7.9)
   expect(kpiFitUnitPx('組・23人')).toBe(54)
 
   expect(px(kpiRowChars('2026/12/13'))).toBeGreaterThan(194.53)
