@@ -19,11 +19,13 @@
 .dot[data-tone='danger'] { background: var(--color-support-unread-dot); }
 .dot[data-tone='caution'] { background: var(--polish-status-caution-dot); }
 .dot[data-tone='neutral'] { background: var(--color-support-hold-dot); }
+.dot[data-tone='instagram'] { background: var(--polish-status-instagram-dot); }
 .pill[data-tone='info'], :root .pill.control[data-tone='info'] { background: var(--color-status-info-soft); color: var(--color-status-info); }
 .pill[data-tone='warning'], :root .pill.control[data-tone='warning'] { background: var(--color-support-progress-bg); color: var(--color-support-progress); }
 .pill[data-tone='success'], :root .pill.control[data-tone='success'] { background: var(--color-support-resolved-bg); color: var(--color-support-resolved); }
 .pill[data-tone='danger'], :root .pill.control[data-tone='danger'] { background: var(--color-support-unread-bg); color: var(--color-support-unread); }
 .pill[data-tone='neutral'], :root .pill.control[data-tone='neutral'] { background: var(--color-support-hold-bg); color: var(--color-support-hold); }
+.pill[data-tone='instagram'], :root .pill.control[data-tone='instagram'] { background: var(--polish-status-instagram-bg); color: var(--polish-status-instagram-ink); }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 単一選択の操作は Select に任せ、札の外形だけを共通にする。 */
 :root .pill.control {
@@ -57,6 +59,7 @@
 :root .pill[data-tone='danger'] { --status-dot: var(--polish-status-danger-dot); --status-bg: var(--polish-status-danger-bg); --status-ink: var(--polish-status-danger-ink); }
 :root .pill[data-tone='info'] { --status-dot: var(--polish-status-info-dot); --status-bg: var(--polish-status-info-bg); --status-ink: var(--polish-status-info-ink); }
 :root .pill[data-tone='neutral'] { --status-dot: var(--polish-status-neutral-dot); --status-bg: var(--polish-status-neutral-bg); --status-ink: var(--polish-status-neutral-ink); }
+:root .pill[data-tone='instagram'] { --status-dot: var(--polish-status-instagram-dot); --status-bg: var(--polish-status-instagram-bg); --status-ink: var(--polish-status-instagram-ink); }
 :root .pill .dot { width: var(--polish-status-dot-size); height: var(--polish-status-dot-size); flex-basis: var(--polish-status-dot-size); background: var(--status-dot); }
 :root .pill.control[data-tone] { border-radius: var(--radius-pill); background: var(--status-bg); color: var(--status-ink); }
 
