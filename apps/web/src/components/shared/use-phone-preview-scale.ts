@@ -4,6 +4,32 @@ import { phonePreviewHeight, phonePreviewNaturalHeight, phonePreviewScale, previ
 
 const pixels = (value: string) => /^\d+(?:\.\d+)?px$/.test(value) ? parseFloat(value) : null
 
+/** 影も含めて横の切り抜き端へ収める。見本自身の器からは影をはみ出してよい。 */
+function shadowWidthScale(node: HTMLElement, phone: HTMLElement, width: number, shadow: string) {
+  let left = 0, right = 0
+  for (const value of shadow.split(/,(?![^()]*\))/)) {
+    if (value.includes('inset')) continue
+    const [x = 0, , blur = 0, spread = 0] = value.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g)?.map(parseFloat) ?? []
+    const soft = Math.max(0, blur * 2 + spread)
+    left = Math.max(left, soft - x); right = Math.max(right, soft + x)
+  }
+  const available = (node.clientWidth || node.getBoundingClientRect().width) / width
+  let limit = available
+  const rect = phone.getBoundingClientRect(), center = (rect.left + rect.right) / 2
+  const unit = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth : 1
+  for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const css = getComputedStyle(parent)
+    if (!/(auto|scroll|hidden|clip)/.test(css.overflowX) || !parent.clientWidth) continue
+    const box = parent.getBoundingClientRect(), zoom = parent.offsetWidth ? box.width / parent.offsetWidth : 1
+    const scrolls = /auto|scroll/.test(css.overflowX) && parent.scrollWidth > parent.clientWidth
+    const start = box.left + (parent.clientLeft - (scrolls ? parent.scrollLeft : 0)) * zoom
+    const end = start + (scrolls ? parent.scrollWidth : parent.clientWidth) * zoom
+    limit = Math.min(limit, (center - start) / ((width / 2 + left) * unit), (end - center) / ((width / 2 + right) * unit))
+  }
+  // zoomの文字列化で端を越さないよう、小数6桁で内側へ丸める。
+  return Math.max(0, limit < available ? Math.floor(limit * 1e6) / 1e6 : limit)
+}
+
 /** 高さautoの親は壁にしない。枠が縮むたびに親も縮む循環を避ける。 */
 function heightBoundary(parent: HTMLElement): number | null {
   const rect = parent.getBoundingClientRect(), css = getComputedStyle(parent)
@@ -23,8 +49,8 @@ function heightBoundary(parent: HTMLElement): number | null {
   return null
 }
 
-/** LINE・LIFF共通。幅の倍率を保ち、中身に必要な分だけ縦へ伸ばす。 */
-export function usePhonePreviewScale(enabled: boolean) {
+/** LIFFは幅だけに合わせて本物の比率を保つ。トークは中身へ縦に伸ばす。 */
+export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixed' = 'content') {
   const ref = useRef<HTMLElement>(null)
   const [scale, setScale] = useState(1)
   const [height, setHeight] = useState<number>()
@@ -43,9 +69,18 @@ export function usePhonePreviewScale(enabled: boolean) {
       const phone = node.querySelector<HTMLElement>('[data-line-preview-part="device-frame"]')
       if (!phone || !phone.getBoundingClientRect().width) return
       const style = getComputedStyle(phone), rootStyle = getComputedStyle(node)
-      const width = parseFloat(style.width), minimum = parseFloat(rootStyle.getPropertyValue('--v8-line-phone-compact-height')) || 410
+      const width = parseFloat(style.width)
+      if (!Number.isFinite(width) || width <= 0) return
+      if (sizing === 'fixed') {
+        const next = Math.min(1, (node.clientWidth || node.getBoundingClientRect().width) / width)
+        setScale(current => Math.abs(current - next) < .001 ? current : next)
+        setHeight(undefined)
+        return
+      }
+      const widthScale = shadowWidthScale(node, phone, width, style.boxShadow)
+      const minimum = parseFloat(rootStyle.getPropertyValue('--v8-line-phone-compact-height')) || 410
       const preferred = parseFloat(rootStyle.getPropertyValue('--v8-line-preview-width')) || width
-      const roomWidth = Math.min(node.clientWidth || node.getBoundingClientRect().width, preferred)
+      const roomWidth = Math.min(widthScale * width, preferred)
       const top = phone.getBoundingClientRect().top
       const viewport = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight
       let bottom = viewport, clipBottom = Infinity
@@ -67,8 +102,8 @@ export function usePhonePreviewScale(enabled: boolean) {
       const next = phonePreviewScale(roomWidth, visible ? bottom - top - edge : minimum, width, minimum)
       if (growOnly && !visible) return
       setScale(current => {
-        const fitted = growOnly ? Math.max(current, next) : next
-        return Math.abs(current - fitted) < 0.001 ? current : fitted
+        const fitted = growOnly ? Math.min(widthScale, Math.max(current, next)) : next
+        return current <= fitted && Math.abs(current - fitted) < 0.001 ? current : fitted
       })
       // 一覧のカード・体験の固定舞台・親の高さに追従するiframeは従来の器を保つ。
       const canGrow = context?.matches('aside, [data-template-region="preview"], [role="dialog"]') && !node.closest('[data-style-experience]') && !node.querySelector('iframe')
@@ -129,6 +164,6 @@ export function usePhonePreviewScale(enabled: boolean) {
       window.visualViewport?.removeEventListener('resize', queue)
       document.removeEventListener('scroll', onScroll, true)
     }
-  }, [enabled])
+  }, [enabled, sizing])
   return { ref, scale, height }
 }
