@@ -4,6 +4,7 @@ import {afterEach,expect,test,vi} from 'vitest'
 import {cleanup,fireEvent,render,screen,within,waitFor} from '@testing-library/react'
 import {DEFAULT_CUSTOMER_LOOK} from '@line-crm/shared'
 import CustomerLookPreview from './customer-look-preview'
+import CustomerBookingPreview from './customer-booking-preview'
 import {OverlayDepthContext} from './overlay-utils'
 vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:null})}))
 afterEach(cleanup)
@@ -53,4 +54,18 @@ test('右欄には見出しと拡大と説明の口があり、窓内の見本�
  expect(screen.queryByRole('button',{name:'お客さまの見え方の説明'})).toBeNull()
  expect(screen.queryByText('操作できる見本です。予約や通知は送られません。')).toBeNull()
  expect(screen.getByRole('tablist',{name:'見本の画面'})).toBeTruthy()
+})
+
+test.each([0,1])('お客さまの見え方は右欄とプレビュー窓で本物の比率を選ぶ（深さ%s）',depth=>{
+ const {container}=render(<OverlayDepthContext.Provider value={depth}><CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店"/></OverlayDepthContext.Provider>)
+ const mode=()=>container.querySelector('[data-line-preview-part="device-frame"]')?.getAttribute('data-height-mode')
+ for(const name of ['予約','回答フォーム','予約の履歴','来店スタンプ']) {
+  fireEvent.click(screen.getByRole('tab',{name,exact:true}))
+  expect(mode()).toBe('standard')
+ }
+ })
+
+test('お客さまの見え方と並べても、予約の単独の見本は通常の器を使う',()=>{
+ const {container}=render(<><CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店"/><CustomerBookingPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店" accountId={null}/></>)
+ expect([...container.querySelectorAll('[data-line-preview-part="device-frame"]')].map(el=>el.getAttribute('data-height-mode'))).toEqual(['standard','compact'])
 })
