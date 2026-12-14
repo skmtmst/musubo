@@ -332,6 +332,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/hq-templates/console.tsx': 'components/shared/form-leave-guard.tsx',
   // 配る窓は選ぶだけで保存前の入力を持たない。プロジェクトの画面の番兵の中で開く。
   'v8/hq-banners/distribution.tsx': 'v8/hq-banners/project.tsx',
+  // 共通の配る窓。選ぶだけで保存前の入力を持たず、開く側（テンプレート・バナー・友だち情報欄と対応マーク）の画面の番兵の中で開く。
+  'v8/hq-templates/distribution-window.tsx': ['components/shared/form-leave-guard.tsx', 'v8/hq-banners/project.tsx', 'v8/hq-templates/attributes.tsx'],
 }
 
 /*

@@ -91,7 +91,9 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
           } catch (caught) {
             row.failed += 1
             row.reason = failureMessage(caught)
-            failedImages.current.set(image.id, new Set([...(failedImages.current.get(image.id) ?? []), accountId]))
+            const failed = failedImages.current.get(image.id) ?? new Set<string>()
+            failed.add(accountId)
+            failedImages.current.set(image.id, failed)
           }
         }
         done.set(accountId, row)
