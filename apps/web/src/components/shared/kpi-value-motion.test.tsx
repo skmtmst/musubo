@@ -365,3 +365,39 @@ it.each(['self-style', 'ancestor-class', 'resize'] as const)('aria-busy要素が
     vi.unstubAllGlobals()
   }
 })
+
+
+it('表示中の読み込み要素はサイズ通知だけで監視を張り直さず、非表示になったら演出を始める', () => {
+  let busyHidden = false
+  const observers: { callback: ResizeObserverCallback; observe: ReturnType<typeof vi.fn>; unobserve: ReturnType<typeof vi.fn> }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    observe = vi.fn()
+    unobserve = vi.fn()
+    disconnect = vi.fn()
+    constructor(public callback: ResizeObserverCallback) { observers.push(this) }
+  })
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    return this.hasAttribute('aria-busy') && busyHidden ? [] as unknown as DOMRectList : [{}] as unknown as DOMRectList
+  })
+  try {
+    const { container } = render(<main><section aria-busy="true">読み込み</section>{view()}</main>)
+    const busy = container.querySelector('[aria-busy="true"]')!
+    const watcher = observers.find(observer => observer.observe.mock.calls.some(([target]) => target === busy))!
+    expect(watcher).toBeDefined()
+    paint()
+    expect(numberOf(container)?.textContent).toBe('1,234')
+    expect(rollOf(container)).toBeNull()
+    for (let i = 0; i < 3; i++) act(() => { watcher.callback([], watcher as unknown as ResizeObserver) })
+    expect(watcher.observe).toHaveBeenCalledOnce()
+    expect(watcher.unobserve).not.toHaveBeenCalled()
+    expect(rollOf(container)).toBeNull()
+    busyHidden = true
+    act(() => { watcher.callback([], watcher as unknown as ResizeObserver) })
+    paint()
+    expect(watcher.unobserve).toHaveBeenCalledOnce()
+    expect(numberOf(container)?.textContent).toBe('1,234')
+    expect(rollOf(container)).not.toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

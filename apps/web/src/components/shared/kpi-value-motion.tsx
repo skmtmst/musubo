@@ -36,7 +36,7 @@ function useInitialContentReady() {
       watchedBlocker = next
       if (next) blockerSizes?.observe(next)
     }
-    const isReady = () => {
+    const isReady = (checkBlockerVisibility = false) => {
       const main = document.querySelector('main')
       if (!main) return true
       if (
@@ -45,6 +45,7 @@ function useInitialContentReady() {
         && main.contains(blocker)
         && blocker.matches(busySelector)
         && !blocker.closest(hiddenSelector)
+        && (!checkBlockerVisibility || visible(blocker))
       ) {
         return false
       }
@@ -65,8 +66,8 @@ function useInitialContentReady() {
     if (typeof ResizeObserver !== 'undefined') {
       blockerSizes = new ResizeObserver(() => {
         if (!blocker) return
-        watchBlocker(null)
-        if (!isReady()) return
+        // 同じ読込要素を通知の中で再監視すると、初回通知が再発して循環する。
+        if (!isReady(true)) return
         disconnectAll()
         setReady(true)
       })

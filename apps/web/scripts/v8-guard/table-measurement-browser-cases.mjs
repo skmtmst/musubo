@@ -149,12 +149,19 @@ test('実ブラウザで同じ列の異なる内側幅のタグ判定・外幅�
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
       try {
         await page.setContent(`<!doctype html><html data-theme="v8" lang="ja"><head><meta charset="utf-8"><style>${fixture.css}</style></head><body><div id="root"></div></body></html>`)
+        await page.evaluate(() => {
+          window.__measurementResizeErrors = []
+          window.addEventListener('error', event => {
+            if (event.message.includes('ResizeObserver loop')) window.__measurementResizeErrors.push(event.message)
+          })
+        })
         if (!withResizeObserver) {
           await page.evaluate(() => { delete window.ResizeObserver })
         }
         await page.addScriptTag({ content: fixture.js })
         await page.locator('#tags-table [data-tag-overflow]').first().waitFor()
         await nextFrames(page)
+        assert.deepEqual(await page.evaluate(() => window.__measurementResizeErrors), [], '読み込み中の要素を再監視して循環通知を出さない')
 
         const readTagHosts = () => page.locator('#tags-table [data-tag-overflow]').evaluateAll((hosts) =>
           hosts.map((host) => ({
