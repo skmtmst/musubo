@@ -4,12 +4,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import LinePreview from './line-preview'
 import LiffPhoneFrame from './liff-phone-frame'
 afterEach(cleanup)
-it.each([undefined, false, true])('compact=%sでもトークの短い器とLIFFの固定比率を分け、両方を中身ごと縮める', compact => {
+it.each([undefined, false, true])('compact=%sでも通常のトークとLIFFは短い器から中身ごと縮める', compact => {
   const { container } = render(<><LinePreview compact={compact}><p>長い会話</p></LinePreview><LiffPhoneFrame compact={compact}><p>回答内容</p></LiffPhoneFrame></>)
   const phones = [...container.querySelectorAll('[data-line-preview-part="device-frame"]')]
   expect(phones).toHaveLength(2)
   expect(phones[0].getAttribute('data-compact')).toBe('true')
-  expect(phones[1].hasAttribute('data-compact')).toBe(false)
+  expect(phones[1].getAttribute('data-height-mode')).toBe('compact')
   expect(phones.every(el => el.parentElement?.hasAttribute('data-phone-preview-scale'))).toBe(true)
 })
 
