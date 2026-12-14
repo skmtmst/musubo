@@ -1988,3 +1988,4 @@
 - [導入用DBの安全停止と手動復旧の案内](setup-d1-recovery-review-1213.md)
 - [導入用DBの安全停止の反映履歴](release-log/unreleased/0000-kenta-fix-mid-worker-18-1212.md)
 - [古い予約ページの移動案内](release-log/unreleased/0000-kenta-old-book-url-1212.md)
+- [イベント申込の必須質問・選択肢確認の修正履歴](release-log/unreleased/0000-kenta-w02-01.md) — 反映履歴、確認 2026-12-13。

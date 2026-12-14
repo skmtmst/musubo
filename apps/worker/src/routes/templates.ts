@@ -1,4 +1,4 @@
-import { prepareQuestionActions } from '../services/question-choice-actions.js';
+import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
 import { readCarouselOptions } from './template-carousel-input.js';
@@ -518,8 +518,12 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
     if (!options.ok) return inputError(c, { success: false, error: options.error }, 400, ["carouselActions","carouselTapLimitMode","carouselTapLimitText"]);
     const question = readQuestionPayload(body as unknown as Record<string, unknown>);
     if (!question.ok) return inputError(c, { success: false, error: question.error }, 422, ["messageContent"]);
-    const questionActionError = await prepareQuestionActions(c.env.DB, question.question, body.accountId ?? null);
-    if (questionActionError) return inputError(c, { success: false, error: questionActionError }, 422, ["question"]);
+    const createQuestionIssue = await prepareQuestionActionsDetail(c.env.DB, question.question, body.accountId ?? null);
+    if (createQuestionIssue) {
+      return createQuestionIssue.fields
+        ? c.json({ success: false, code: createQuestionIssue.code, error: createQuestionIssue.message, fields: createQuestionIssue.fields }, createQuestionIssue.status)
+        : inputError(c, { success: false, error: createQuestionIssue.message }, createQuestionIssue.status, ["question"]);
+    }
     if (question.question) question.questionJson = JSON.stringify(question.question);
     /*
      * カード型はバブルかカルーセルのJSONでないと保存しない。
@@ -638,8 +642,12 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
     if (!options.ok) return inputError(c, { success: false, error: options.error }, 400, ["carouselActions","carouselTapLimitMode","carouselTapLimitText"]);
     const question = readQuestionPayload(body as unknown as Record<string, unknown>);
     if (!question.ok) return inputError(c, { success: false, error: question.error }, 422, ["messageContent"]);
-    const questionActionError = await prepareQuestionActions(c.env.DB, question.question, existing.line_account_id ?? null);
-    if (questionActionError) return inputError(c, { success: false, error: questionActionError }, 422, ["question"]);
+    const updateQuestionIssue = await prepareQuestionActionsDetail(c.env.DB, question.question, existing.line_account_id ?? null);
+    if (updateQuestionIssue) {
+      return updateQuestionIssue.fields
+        ? c.json({ success: false, code: updateQuestionIssue.code, error: updateQuestionIssue.message, fields: updateQuestionIssue.fields }, updateQuestionIssue.status)
+        : inputError(c, { success: false, error: updateQuestionIssue.message }, updateQuestionIssue.status, ["question"]);
+    }
     if (question.question) question.questionJson = JSON.stringify(question.question);
     // 作成口と同じく、質問で上書きしないカード型だけ中身を見る。
     if (changesMessage && !question.question) {
@@ -804,8 +812,12 @@ templates.post('/api/templates/:id/publish', requireDeliveryAccess('templates'),
       const replay = await c.env.DB.prepare('SELECT published_version FROM template_publish_keys WHERE template_id=? AND idempotency_key=?')
         .bind(id, requestKey).first();
       if (!replay) {
-        const error = await prepareQuestionActions(c.env.DB, publishQuestion, existing.line_account_id, false);
-        if (error) return inputError(c, { success: false, error }, 422, ["question"]);
+        const publishIssue = await prepareQuestionActionsDetail(c.env.DB, publishQuestion, existing.line_account_id, false);
+        if (publishIssue) {
+          return publishIssue.fields
+            ? c.json({ success: false, code: publishIssue.code, error: publishIssue.message, fields: publishIssue.fields }, publishIssue.status)
+            : inputError(c, { success: false, error: publishIssue.message }, publishIssue.status, ["question"]);
+        }
       }
     }
     const staff = c.get('staff') as unknown as { id?: string };

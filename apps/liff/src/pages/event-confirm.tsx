@@ -1,7 +1,7 @@
 import { useCustomerWords } from '../components/customer-style-scope.js';
 import { useRequestGeneration } from '../lib/use-request-generation.js';
 import { TextInput, TextArea, ChoiceInput, FieldLabel, FieldCount, FormChoiceRow } from '../components/forms/controls.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, type EventDetail, type EventSlot } from '../lib/api.js';
 import { formatJstDeadline, formatJstEventSpan } from '../lib/datetime.js';
@@ -13,6 +13,7 @@ import Button from '../components/ui/button/index.js';
 import BottomBar from '../components/ui/bottom-bar.js';
 import PrivacyNote from '../components/ui/privacy-note.js';
 import LiffHeader from '../components/ui/liff-header.js';
+import FieldError from '../components/ui/field-error.js';
 import LiffLookScope from '../components/liff-look-scope.js';
 import { LiffInput, LiffTextArea } from '../components/forms/controls.js'
 
@@ -43,6 +44,7 @@ export default function EventConfirm() {
   const [note, setNote] = useState('');
   // カスタム質問への回答。質問id → 文字列、複数選択は文字列配列。
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   // 読み込みの失敗と送信の失敗は別に持つ。送信の失敗は入力を消さずその場に出す。
   const [loadFailed, setLoadFailed] = useState(false);
@@ -50,9 +52,19 @@ export default function EventConfirm() {
   const [slotMissing, setSlotMissing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Stable Idempotency-Key — regenerate would defeat the purpose if user
-  // taps twice. One key per Confirm-screen mount.
-  const idemKey = useMemo(() => nanoid(), []);
+  // 連打・通信確認の再試行では同じキーを保ち、400/422の入力不備で書き直す時だけ新しいキーへ進める。
+  const [idemKey, setIdemKey] = useState(() => nanoid());
+
+  function updateAnswer(questionId: string, nextValue: string | string[]) {
+    setAnswers((cur) => ({ ...cur, [questionId]: nextValue }));
+    setFieldErrors((cur) => {
+      if (!cur[questionId] && !cur[`answers.${questionId}`]) return cur;
+      const copy = { ...cur };
+      delete copy[questionId];
+      delete copy[`answers.${questionId}`];
+      return copy;
+    });
+  }
 
   useEffect(() => {
     if (!id || !slotId) return;
@@ -104,18 +116,28 @@ export default function EventConfirm() {
       return;
     }
     // 必須質問の未回答を送信前に止める。サーバ側でも同じ検査をしている。
-    const missing = (event?.questions ?? []).find((q) => {
-      if (!q.required) return false;
+    const missingErrors: Record<string, string> = {};
+    let firstMissingLabel: string | null = null;
+    for (const q of event?.questions ?? []) {
+      if (!q.required) continue;
       const a = answers[q.id];
-      return a == null || (typeof a === 'string' ? a.trim() === '' : a.length === 0);
-    });
-    if (missing) {
-      setSubmitError(`「${missing.label}」が未回答です`);
+      const empty = a == null || (typeof a === 'string' ? a.trim() === '' : a.length === 0 || a.every((x) => x.trim() === ''));
+      if (empty) {
+        if (!firstMissingLabel) firstMissingLabel = q.label;
+        missingErrors[`answers.${q.id}`] = q.type === 'radio' || q.type === 'checkbox'
+          ? 'この項目を選択してください。'
+          : 'この項目を入力してください。';
+      }
+    }
+    if (firstMissingLabel) {
+      setFieldErrors(missingErrors);
+      setSubmitError(`「${firstMissingLabel}」が未回答です`);
       return;
     }
     if (submitting) return;
     const generation = request.begin();
     setSubmitting(true);
+    setFieldErrors({});
     setSubmitError(null);
     try {
       const hasAnswers = Object.keys(answers).length > 0;
@@ -139,8 +161,15 @@ export default function EventConfirm() {
     } catch (err) {
       if (!request.isCurrent(generation)) return;
       logFailure('create-event-booking', err);
-      const e = err as { status?: number; body?: { error?: string } };
-      const code = e.body?.error;
+      const e = err as { status?: number; code?: string; body?: { error?: string }; fields?: Record<string, string> };
+      const code = e.body?.error ?? e.code;
+      const serverFields = e.fields && typeof e.fields === 'object' ? e.fields : {};
+      if (Object.keys(serverFields).length > 0) {
+        setFieldErrors(serverFields);
+      }
+      if (e.status === 400 || e.status === 422 || code === 'missing_required_answers' || code === 'invalid_answers') {
+        setIdemKey(nanoid());
+      }
       const msg = (() => {
         switch (code) {
           case 'waitlist_disabled': return 'この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。';
@@ -155,6 +184,7 @@ export default function EventConfirm() {
           case 'friend_not_found':
             return 'LINE 認証に失敗しました。一度 LINE のトークルームに戻り、友だち追加が完了していることを確認してから再度お試しください。';
           case 'missing_required_answers': return '未回答の必須項目があります。入力してからもう一度お試しください。';
+          case 'invalid_answers': return '質問への回答を確認してください。';
           case 'idempotent_in_progress': return '前回のリクエストを処理中です。少しお待ちください。';
           default: return '予約を送れませんでした。時間をおいて、もう一度お試しください。';
         }
@@ -231,6 +261,8 @@ export default function EventConfirm() {
           <div className="space-y-4">
             {(event.questions ?? []).map((q) => {
               const value = answers[q.id];
+              const qError = fieldErrors[`answers.${q.id}`] ?? fieldErrors[q.id] ?? null;
+              const qErrorId = qError ? `eq-error-${q.id}` : undefined;
               return (
                 <div key={q.id}>
                   <FieldLabel id={`eq-label-${q.id}`} htmlFor={q.type === 'text' || q.type === 'textarea' ? `eq-${q.id}` : undefined} required={q.required}>
@@ -240,27 +272,29 @@ export default function EventConfirm() {
                     <TextInput
                       id={`eq-${q.id}`} type="text"
                       aria-labelledby={`eq-label-${q.id}`}
+                      aria-describedby={qErrorId}
                       value={typeof value === 'string' ? value : ''}
-                      onChange={(e) => setAnswers((cur) => ({ ...cur, [q.id]: e.target.value }))}
+                      onChange={(e) => updateAnswer(q.id, e.target.value)}
                     />
                   )}
                   {q.type === 'textarea' && (
                     <TextArea
                       id={`eq-${q.id}`} aria-labelledby={`eq-label-${q.id}`}
+                      aria-describedby={qErrorId}
                       value={typeof value === 'string' ? value : ''}
-                      onChange={(e) => setAnswers((cur) => ({ ...cur, [q.id]: e.target.value }))}
+                      onChange={(e) => updateAnswer(q.id, e.target.value)}
                       rows={3}
                     />
                   )}
                   {q.type === 'radio' && (
-                    <div className="space-y-1" role="radiogroup" aria-labelledby={`eq-label-${q.id}`}>
+                    <div className="space-y-1" role="radiogroup" aria-labelledby={`eq-label-${q.id}`} aria-describedby={qErrorId}>
                       {(q.options ?? []).map((opt) => (
                         <FormChoiceRow key={opt} selected={value === opt}>
                           <ChoiceInput
                             type="radio"
                             name={`eq-${q.id}`}
                             checked={value === opt}
-                            onChange={() => setAnswers((cur) => ({ ...cur, [q.id]: opt }))}
+                            onChange={() => updateAnswer(q.id, opt)}
                           />
                           {opt}
                         </FormChoiceRow>
@@ -268,7 +302,7 @@ export default function EventConfirm() {
                     </div>
                   )}
                   {q.type === 'checkbox' && (
-                    <div className="space-y-1" role="group" aria-labelledby={`eq-label-${q.id}`}>
+                    <div className="space-y-1" role="group" aria-labelledby={`eq-label-${q.id}`} aria-describedby={qErrorId}>
                       {(q.options ?? []).map((opt) => {
                         const chosen = Array.isArray(value) ? value : [];
                         const checked = chosen.includes(opt);
@@ -278,16 +312,21 @@ export default function EventConfirm() {
                               type="checkbox"
                               checked={checked}
                               onChange={() =>
-                                setAnswers((cur) => ({
-                                  ...cur,
-                                  [q.id]: checked ? chosen.filter((x) => x !== opt) : [...chosen, opt],
-                                }))
+                                updateAnswer(
+                                  q.id,
+                                  checked ? chosen.filter((x) => x !== opt) : [...chosen, opt],
+                                )
                               }
                             />
                             {opt}
                           </FormChoiceRow>
                         );
                       })}
+                    </div>
+                  )}
+                  {qError && (
+                    <div id={qErrorId} className="mt-1">
+                      <FieldError>{qError}</FieldError>
                     </div>
                   )}
                 </div>
