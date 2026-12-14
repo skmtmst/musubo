@@ -1,0 +1,105 @@
+import type { D1Database } from '@cloudflare/workers-types';
+import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
+
+/**
+ * Meta の会話（Conversations API）から、受け取ったDMを取り込む。
+ *
+ * 受け口（Webhook）への通知は、アプリの審査が終わるまで届かないことがある。
+ * 受信箱を開いたときにここで読み込めば、通知を待たずに DM を出せる。
+ * 取り込む行は Webhook と同じ形・同じ番号で保存するので、あとから通知が届いても二重にならない。
+ */
+export const INSTAGRAM_DM_PULL_INTERVAL_MS = 60 * 1000;
+const MAX_THREADS = 20;
+const MAX_MESSAGES_PER_THREAD = 20;
+const MAX_TEXT = 20000;
+
+export type DmPullConnection = {
+  id: string;
+  line_account_id: string;
+  instagram_id: string;
+  user_token_encrypted: string;
+  expires_at: string;
+  scopes: string;
+};
+
+type MetaMessage = { id?: unknown; message?: unknown; created_time?: unknown; from?: { id?: unknown } | null };
+type MetaThread = { messages?: { data?: unknown } | null };
+
+const pulledAtKey = (connectionId: string) => `instagram.dm_pulled_at:${connectionId}`;
+
+/** 取り込んでよい接続か（DMの許可があり、期限が切れていない）。 */
+export function canPullInstagramDms(row: DmPullConnection, now = Date.now()): boolean {
+  return instagramCanMessage(row.scopes) && Date.parse(row.expires_at) > now;
+}
+
+/** 前回から間隔が空いていれば、今回の時刻を記録して true を返す。同時に開いても1回だけ通す。 */
+async function claimPull(db: D1Database, row: DmPullConnection, now: number): Promise<boolean> {
+  const since = new Date(now - INSTAGRAM_DM_PULL_INTERVAL_MS).toISOString();
+  const at = new Date(now).toISOString();
+  const result = await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES(?,?,?,?)
+    ON CONFLICT(line_account_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+    WHERE account_settings.value < ?`)
+    .bind(crypto.randomUUID(), row.line_account_id, pulledAtKey(row.id), at, since).run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** Meta の1件を、保存してよい受信DMの形にする。店側の送信や形の崩れたものは null。 */
+export function inboundFromMeta(message: MetaMessage, businessId: string): { id: string; sender: string; text: string; receivedAt: string } | null {
+  const id = message.id, text = message.message, sender = message.from?.id;
+  if (typeof id !== 'string' || !id || id.length > 512) return null;
+  if (typeof sender !== 'string' || !/^\d{1,24}$/.test(sender) || sender === businessId) return null;
+  if (typeof text !== 'string' || !text || text.length > MAX_TEXT) return null;
+  const time = typeof message.created_time === 'string' ? Date.parse(message.created_time) : NaN;
+  if (!Number.isFinite(time)) return null;
+  return { id, sender, text, receivedAt: new Date(time).toISOString() };
+}
+
+/**
+ * 1つの接続について、最近の会話から受信DMを取り込む。保存した件数を返す。
+ * 間隔内の2回目や、DMの許可が無い接続では何もしない。
+ */
+export async function pullInstagramDms(
+  db: D1Database,
+  cfg: InstagramConfig,
+  row: DmPullConnection,
+  now = Date.now(),
+): Promise<number> {
+  if (!canPullInstagramDms(row, now)) return 0;
+  if (!(await claimPull(db, row, now))) return 0;
+  const token = await decryptInstagramCredential(row.user_token_encrypted, cfg.encryptionKey);
+  const payload = await instagramGraph<{ data?: unknown }>(cfg, `${row.instagram_id}/conversations`, token, {
+    platform: 'instagram',
+    limit: String(MAX_THREADS),
+    fields: `messages.limit(${MAX_MESSAGES_PER_THREAD}){id,message,created_time,from}`,
+  });
+  const threads = Array.isArray(payload.data) ? (payload.data as MetaThread[]).slice(0, MAX_THREADS) : [];
+  const createdAt = new Date(now).toISOString();
+  let saved = 0;
+  for (const thread of threads) {
+    const messages = Array.isArray(thread?.messages?.data) ? (thread.messages!.data as MetaMessage[]).slice(0, MAX_MESSAGES_PER_THREAD) : [];
+    for (const message of messages) {
+      const inbound = message && typeof message === 'object' ? inboundFromMeta(message, row.instagram_id) : null;
+      if (!inbound) continue;
+      const result = await db.prepare(
+        'INSERT OR IGNORE INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      ).bind(inbound.id, row.line_account_id, row.id, row.instagram_id, inbound.sender, row.instagram_id, inbound.text, '[]', inbound.receivedAt, createdAt).run();
+      saved += result.meta.changes ?? 0;
+    }
+  }
+  return saved;
+}
+
+/** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、種類名だけを記録する。 */
+export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramConfig | null, lineAccountId: string): Promise<void> {
+  if (!cfg) return;
+  const rows = await db.prepare('SELECT id,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=?')
+    .bind(lineAccountId).all<DmPullConnection>();
+  for (const row of rows.results ?? []) {
+    try {
+      await pullInstagramDms(db, cfg, row);
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'instagram_dm_pull_failed';
+      console.warn(JSON.stringify({ event: 'instagram_dm_pull_failed', code }));
+    }
+  }
+}

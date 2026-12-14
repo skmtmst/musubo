@@ -7,6 +7,7 @@ import { instagramInboxList, instagramInboxCounts, instagramIncomingPreviewSql }
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { decryptInstagramCredential, InstagramError, instagramCanMessage, instagramConfig } from '../services/instagram.js';
+import { pullInstagramDmsForAccount } from '../services/instagram-dm-pull.js';
 
 const staleReservationMs = 2 * 60 * 1000;
 const unknownNotSentWaitMs = 5 * 60 * 1000;
@@ -293,6 +294,8 @@ async function verifyAbsentInMetaConversation(
 export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: Context<Env>) => Promise<string>): void {
   instagram.get('/api/instagram/inbox', requirePermission('/chats'), async c => {
     const id = await account(c);
+    // 審査が済むまで受け口へDMの通知が来ないことがあるので、開いたときに会話から読み込む（1分に1回まで）。
+    if (!c.req.query('cursor')) await pullInstagramDmsForAccount(c.env.DB, instagramConfig(c.env), id);
     const limit = 50;
     let beforeAt: string | undefined;
     let beforeId: string | undefined;
