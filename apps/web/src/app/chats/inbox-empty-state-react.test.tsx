@@ -526,3 +526,15 @@ test('すべてで店メールの接続確認に失敗した後、一覧の再�
   await eventually(() => expect(attempts).toBe(2))
   await eventually(() => expect(list().querySelector('[data-inbox-list-failure]')).toBeNull())
 })
+
+
+test('InstagramのDM権限不足を通常の空状態と区別し、権限未確認なら接続変更を止める', async () => {
+  fixture.params = new URLSearchParams('channel=instagram')
+  handler = url => url.pathname === '/api/instagram/inbox-status'
+    ? response({ success: true, data: { state: 'permission_required' } }) : base(url)
+  await act(async () => root.render(<ChatsPage />))
+  await eventually(() => expect(document.querySelector('[data-template-region="notice"] [role="status"]')).toBeTruthy())
+  expect(state('empty')).toBeNull()
+  const button = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Instagram の接続を確認する'))!
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
+})

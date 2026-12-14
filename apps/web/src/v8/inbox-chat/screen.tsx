@@ -33,7 +33,7 @@ import { useStoreEmailConnection } from './use-store-email-connection'
 import InboxConversation from './inbox-conversation-view';
 import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
-import { useInboxChannelTabs } from './inbox-channel-tabs';
+import { InstagramInboxPermissionNotice, useInboxChannelTabs } from './inbox-channel-tabs';
 import { savedViewFailureMessage } from './saved-view-failure';
 import { useInboxActions } from './use-inbox-actions';
 import { useInboxConversation } from './use-inbox-conversation';
@@ -793,9 +793,10 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     <SaveErrorScope errors={saveErrors}><div className="space-y-3">
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した内部メモ" onConfirm={confirmLeave} onCancel={cancelLeave} />
 
-      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice ? <>
+      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice || (channelTabs.requestedInstagram && channelTabs.connection === 'permission_required') ? <>
         {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
         {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
+        <InstagramInboxPermissionNotice state={channelTabs} />
       </> : null} narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
         <InboxList {...{
           unreadOnly, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setFilterOpen, filterOpen, setSavedViewsOpen,

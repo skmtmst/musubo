@@ -12,7 +12,7 @@ import { InboxChannelRow, InboxChannelRows } from '@/components/shared/inbox-lis
 import { InboxListHeader, InboxListHeadline, InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxPage, InboxListPane, InboxConversationPane } from '@/components/templates/inbox-page'
 import { PageTitle } from '@/components/templates/page-frame'
-import { InboxChannelTabs, useInboxChannelTabs } from './inbox-channel-tabs'
+import { InstagramInboxPermissionNotice, InboxChannelTabs, useInboxChannelTabs } from './inbox-channel-tabs'
 import { InboxChannelSetupGuide } from './inbox-empty-guide'
 import InstagramConversation from './instagram-conversation'
 import { useInboxPanel } from './use-inbox-panel'
@@ -56,7 +56,7 @@ function InstagramInboxForAccount({ accountId }: { accountId: string | null }) {
   const select = (row: InstagramInboxConversation) => {
     setSelected(row); const query = new URLSearchParams(params.toString()); query.set('igSender', row.friendId); query.set('igAccount', row.instagramId); query.delete('friend'); query.delete('friendId'); query.delete('thread'); query.delete('source'); router.replace(`/chats?${query}`)
   }
-  return <InboxPage boardId="eovoG" composed elementRef={panesRef} narrowMode={narrowDesktop ? chat ? 'detail' : 'list' : undefined} narrowBack={<Button onClick={back}>‹ 一覧を表示</Button>}>
+  return <InboxPage boardId="eovoG" notice={tabs.requestedInstagram && tabs.connection === 'permission_required' ? <InstagramInboxPermissionNotice state={tabs} /> : undefined} composed elementRef={panesRef} narrowMode={narrowDesktop ? chat ? 'detail' : 'list' : undefined} narrowBack={<Button onClick={back}>‹ 一覧を表示</Button>}>
     <InboxListPane selected={Boolean(chat)}>
       <InboxListHeader><InboxListHeadline><PageTitle>受信箱</PageTitle></InboxListHeadline><InboxChannelTabs state={tabs} /></InboxListHeader>
       <InboxChannelRows>

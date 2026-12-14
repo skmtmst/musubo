@@ -2,6 +2,7 @@
 import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import TextLink from '@/components/shared/text-link'
+import { canViewFeature } from '@/lib/staff-capability'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { Check, Plus, RefreshCw } from 'lucide-react'
@@ -704,6 +705,7 @@ export default function SnsSettingsPage() {
                 busyId={busyId}
                 onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
+                rowLink={(connection) => connection.state === 'connected' ? { href: '/chats?channel=instagram', label: '受信箱へ', lockedReason: role === 'viewer' ? '閲覧のみのため、この入口からは移動できません。受信箱から確認してください。' : canViewFeature('/chats', role) ? undefined : '受信箱を見る権限がありません' } : null}
               />
               {addNarrow('instagram')}
               {igState === 'connected' ? (
