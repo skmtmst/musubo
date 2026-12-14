@@ -6,7 +6,7 @@ import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
-import LiffPhoneFrame from '@/components/shared/liff-phone-frame'
+import LiffPhoneFrame,{LiffPhoneHeightContext} from '@/components/shared/liff-phone-frame'
 import MusuboMark from '@/components/shared/musubo-mark'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import ReservationBoard from '@/components/shared/reservation-board'
@@ -55,7 +55,11 @@ function relativeLabel(at: RelativeTime, base: Date) {
 
 /* ── 左：お客さまのスマホ ───────────────────────────────── */
 
-export function PhonePane({ phone, style, look, base }: { phone: PhoneScene; style: AccountStyle; look: StyleExperienceStyle; base: Date }) {
+type PhonePaneProps={phone:PhoneScene;style:AccountStyle;look:StyleExperienceStyle;base:Date}
+export function PhonePane(props:PhonePaneProps) {
+  return <LiffPhoneHeightContext.Provider value="compact"><PhoneSceneContent {...props}/></LiffPhoneHeightContext.Provider>
+}
+function PhoneSceneContent({phone,style,look,base}:PhonePaneProps) {
   switch (phone.part) {
     case 'seat-pick': {
       const data = phone.data
