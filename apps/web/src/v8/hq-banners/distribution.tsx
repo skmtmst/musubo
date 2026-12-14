@@ -137,7 +137,7 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
   }
 
   if (step === 'confirm') {
-    return <DistributionWindow dirty={false} title={title} step={step} onClose={close} lead="配った画像は登録メディアの「02_バナー」に入ります"
+    return <DistributionWindow dirty={false} title={title} step={step} onClose={close} lead="配った画像は登録メディアの「02_バナー」へ"
       actions={<>
         <Button variant="secondary" onClick={() => setStage('pick')}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
         <Button variant="primary" disabled={nothingToSend} disabledReason={nothingToSend ? '選んだアカウントには、もう配り終えています。' : undefined}
