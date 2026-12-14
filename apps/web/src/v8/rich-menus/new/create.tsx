@@ -965,7 +965,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /*
    * 予約公開は実行係（schedule executor）があとでLINEへ出す。
-   * 実機確認は任意なので、すぐ公開も予約も自前+LINEの検査だけ求める。
+   * すぐ公開も予約も、自前+LINEの検査だけ求める。
    * （確定内容は保存時点の下書きスナップショットとして固定される）
    */
   const scheduleGateOk =
