@@ -1,3 +1,5 @@
+import { storeEmailFilter } from '../services/account-email-filter.js';
+import { instagramInboxCounts } from '../services/instagram-inbox-list.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { type InboxSavedViewConditions } from '@line-crm/db';
 
@@ -114,66 +116,20 @@ export async function countInboxSavedViewMatches(
      )`,
   ).bind(input.staffId, ...bindings).first<{ count: number }>() : null;
 
-  const emailWhere: string[] = [];
-  const emailBindings: unknown[] = [];
-  if (conditions.statuses.length < 4) {
-    emailWhere.push(`t.status IN (${conditions.statuses.map(() => '?').join(', ')})`);
-    emailBindings.push(...conditions.statuses);
-  }
-  if (conditions.assignees.length > 0) {
-    const named = conditions.assignees.filter((id) => id !== 'unassigned').map(id => id.startsWith('staff:') ? id.slice(6) : id);
-    const clauses: string[] = [];
-    if (conditions.assignees.includes('unassigned')) clauses.push('t.assigned_staff_id IS NULL');
-    if (named.length > 0) {
-      clauses.push(`t.assigned_staff_id IN (${sqlIdSet(named).sql})`);
-      emailBindings.push(...(named.length ? sqlIdSet(named).binds : []));
-    }
-    emailWhere.push(`(${clauses.join(' OR ')})`);
-  }
-  if (conditions.query) {
-    // LIKE ではなく instr。D1 の LIKE 50バイト制限で長い検索語が500になっていた。
-    emailWhere.push(`(instr(lower(t.customer_email), lower(?)) > 0
-      OR instr(lower(t.customer_name), lower(?)) > 0
-      OR instr(lower(t.subject), lower(?)) > 0
-      OR EXISTS (
-      SELECT 1 FROM support_email_messages searched
-       WHERE searched.thread_id = t.id AND instr(lower(searched.body_text), lower(?)) > 0
-    ))`);
-    emailBindings.push(conditions.query, conditions.query, conditions.query, conditions.query);
-  }
-  if (conditions.unread === 'mine') {
-    emailWhere.push('(sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at)');
-  }
-  if (conditions.messageTypes.length > 0 && !conditions.messageTypes.includes('text')) {
-    emailWhere.push('0=1');
-  }
-  if (conditions.receivedFrom) {
-    emailWhere.push('t.last_incoming_at >= ?');
-    emailBindings.push(conditions.receivedFrom);
-  }
-  if (conditions.receivedTo) {
-    emailWhere.push('t.last_incoming_at <= ?');
-    emailBindings.push(conditions.receivedTo);
-  }
-  if (conditions.quickFilter === 'reply') {
-    emailWhere.push(`t.status = 'unread'`);
-  }
-  if (conditions.due === 'overdue' || conditions.quickFilter === 'overdue') {
-    emailWhere.push(`t.status = 'unread'`);
-    emailWhere.push(`t.last_incoming_at < datetime('now', '-1 hour')`);
-  }
-  const emailRow = input.conditions.channels.includes('email') && input.canSeeUnassigned
-    ? await db.prepare(
-      `SELECT COUNT(*) AS count FROM (
-         SELECT t.id
-           FROM support_email_threads t
-           LEFT JOIN inbox_staff_reads sr
-             ON sr.channel = 'email' AND sr.conversation_id = t.id AND sr.staff_id = ?
-          ${emailWhere.length > 0 ? `WHERE ${emailWhere.join(' AND ')}` : ''}
-          LIMIT 1001
-       )`,
-    ).bind(input.staffId, ...emailBindings).first<{ count: number }>()
-    : null;
-  const rawCount = Number(lineRow?.count ?? 0) + Number(emailRow?.count ?? 0);
+  const emailFilter = storeEmailFilter({ statuses:conditions.statuses,
+    matchUnassigned:conditions.assignees.length===0 || conditions.assignees.includes('unassigned'),query:conditions.query,
+    unreadOnly:conditions.unread==='mine',needsReply:conditions.quickFilter==='reply',
+    overdue:conditions.due==='overdue' || conditions.quickFilter==='overdue',from:conditions.receivedFrom,to:conditions.receivedTo });
+  const textMatches = conditions.messageTypes.length===0 || conditions.messageTypes.includes('text');
+  const emailRow = conditions.channels.includes('email') && textMatches ? await db.prepare(
+    `SELECT COUNT(*) count FROM (SELECT t.id ${emailFilter.sql} LIMIT 1001)`)
+    .bind(input.staffId,input.lineAccountId,...emailFilter.binds).first<{count:number}>() : null;
+  const instagram = conditions.channels.includes('instagram') && conditions.statuses.length===4
+    && (conditions.assignees.length===0 || conditions.assignees.includes('unassigned'))
+    && conditions.due!=='overdue' && conditions.quickFilter!=='overdue'
+    ? await instagramInboxCounts(db,{accounts:[input.lineAccountId],staffId:input.staffId,query:conditions.query,
+        unreadOnly:conditions.unread==='mine',from:conditions.receivedFrom ?? undefined,to:conditions.receivedTo ?? undefined,
+        messageTypes:conditions.messageTypes}) : {all:0,reply:0,overdue:0};
+  const rawCount = Number(lineRow?.count ?? 0) + Number(emailRow?.count ?? 0) + (conditions.quickFilter==='reply' ? instagram.reply : instagram.all);
   return { matchCount: Math.min(rawCount, 1000), matchCountCapped: rawCount > 1000 };
 }

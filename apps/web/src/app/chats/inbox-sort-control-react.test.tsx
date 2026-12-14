@@ -72,28 +72,18 @@ beforeEach(() => {
           lastMessageContent: '最古', lastMessageType: 'text', lastMessageDirection: 'incoming',
         },
       ]
-      const data = url.searchParams.get('sort') === 'latest'
-        ? [...rows].sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
-        : rows
-      return response({ success: true, data })
+      const combined = [
+        ...rows.map(row => ({ ...row, channel: 'line', lineAccountId: 'account-a' })),
+        { id: 'ig-new', channel: 'instagram', lineAccountId: 'account-a', instagramId: 'business', friendId: 'sender', friendName: 'IG新', status: 'resolved', isUnread: false, lastMessageAt: '2026-09-04T00:00:00.000Z', lastMessageContent: '見本', lastMessageDirection: 'incoming' },
+        ...[
+          { id: 'mail-old', friendName: 'メール未読古', isUnread: true, lastMessageAt: '2026-08-29T00:00:00.000Z' },
+          { id: 'mail-middle', friendName: 'メール中', isUnread: false, lastMessageAt: '2026-09-02T00:00:00.000Z' },
+        ].map(row => ({ ...row, channel: 'email', lineAccountId: 'account-a', connectionId: 'generation', threadId: row.id, emailSource: 'account', canReply: false, status: 'resolved', lastMessageContent: '見本', lastMessageDirection: 'incoming' })),
+      ]
+      const data = combined.sort((a, b) => (url.searchParams.get('sort') === 'unread_first' ? Number(b.isUnread) - Number(a.isUnread) : 0) || b.lastMessageAt.localeCompare(a.lastMessageAt))
+      return response({ success: true, data, nextCursor: null })
     }
-    if (url.pathname === '/api/support/inbox') {
-      return response({ success: true, data: {
-        // メールの口は並びの指定を持たず、未読が先で返す。
-        items: [{
-          id: 'email:unread-old', threadId: 'thread-unread-old', customerName: 'メール未読古',
-          customerIdentifier: 'old@example.test', subject: '古い未読', preview: '古い未読',
-          status: 'resolved', assignedStaffId: null, isUnread: true,
-          lastIncomingAt: '2026-08-29T00:00:00.000Z', lastMessageAt: '2026-08-29T00:00:00.000Z',
-        }, {
-          id: 'email:middle', threadId: 'thread-middle', customerName: 'メール中',
-          customerIdentifier: 'middle@example.test', subject: '中間', preview: '中間',
-          status: 'resolved', assignedStaffId: null, isUnread: false,
-          lastIncomingAt: '2026-09-02T00:00:00.000Z', lastMessageAt: '2026-09-02T00:00:00.000Z',
-        }],
-        summary: { total: 2 },
-      } })
-    }
+    if (url.pathname === '/api/account-email/account-a/connection') return response({ success: true, data: { status: 'connected', connectionId: 'generation', checkedAt: '2026-12-12T00:00:00Z', canReply: false } })
     if (url.pathname === '/api/operators') return response({ success: true, data: [] })
     if (url.pathname === '/api/chats/stats') {
       return response({ success: true, data: {
@@ -129,7 +119,7 @@ async function renderList() {
 
 const order = (list: HTMLElement) => {
   const rendered = list.textContent ?? ''
-  return ['LINE未読古', 'メール未読古', 'LINE新', 'メール中', 'LINE古'].sort((a, b) => rendered.indexOf(a) - rendered.indexOf(b))
+  return ['IG新', 'LINE未読古', 'メール未読古', 'LINE新', 'メール中', 'LINE古'].sort((a, b) => rendered.indexOf(a) - rendered.indexOf(b))
 }
 
 test('受信箱を開いたまま時間が進むと時刻だけを更新し、復帰時も現在に追いつく', async () => {
@@ -183,28 +173,28 @@ test('時計の更新前に新着が届いて再描画される時は現在の�
   expect(lineRow.textContent).toContain('たった今')
 })
 
-test('既定は未読が先・新しい順で、LINEとメールを統合する。口へは並びを送らない', async () => {
+test('すべての既定は新着順で、3媒体をサーバーの順に表示する', async () => {
   const list = await renderList()
   // 並びの1段は無い。選んだ並びは題の横の印の吹き出しで分かる。
   expect(list.querySelector('[data-inbox-sort="choice"]')).toBeNull()
   const control = document.querySelector<HTMLButtonElement>('button[aria-label="並び順"]')
-  expect(control?.getAttribute('title')).toBe('並び順：未読が先・新しい順')
-  // 古いが未読の行が、新しい既読より先に来る。既読同士は新しい順。
-  expect(order(list)).toEqual(['LINE未読古', 'メール未読古', 'LINE新', 'メール中', 'LINE古'])
-  expect(fixture.chatQueries.every((query) => !query.has('sort'))).toBe(true)
+  expect(control?.getAttribute('title')).toBe('並び順：新しい順')
+  // 既読・未読にかかわらず3経路を新しい順に表示する。
+  expect(order(list)).toEqual(['IG新', 'LINE新', 'メール中', 'LINE古', 'LINE未読古', 'メール未読古'])
+  expect(fixture.chatQueries.every((query) => query.get('sort') === 'latest' && query.get('channel') === 'all')).toBe(true)
 })
 
-test('「新しい順」を選ぶと URL の ?sort=latest に残す（ほかの指定は残す）', async () => {
+test('未読優先を選ぶとURLへ明示し、ほかの指定も残す', async () => {
   fixture.params = new URLSearchParams('from=dashboard')
   const replace = vi.spyOn(window.history, 'replaceState')
   const list = await renderList()
   const control = document.querySelector<HTMLButtonElement>('button[aria-label="並び順"]')!
   await act(async () => { control.click() })
-  const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === '新しい順')
+  const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === '未読が先・新しい順')
   expect(option).toBeTruthy()
   await act(async () => { option!.click() })
   const url = String(replace.mock.calls.at(-1)?.[2] ?? '')
-  expect(new URL(url, 'http://localhost').searchParams.get('sort')).toBe('latest')
+  expect(new URL(url, 'http://localhost').searchParams.get('sort')).toBe('unread_first')
   expect(new URL(url, 'http://localhost').searchParams.get('from')).toBe('dashboard')
 })
 
@@ -212,7 +202,7 @@ test('?sort=latest では未読を先にせず、LINEとメールを時刻だけ
   fixture.params = new URLSearchParams('sort=latest')
   const list = await renderList()
   expect(document.querySelector('button[aria-label="並び順"]')?.getAttribute('title')).toBe('並び順：新しい順')
-  expect(order(list)).toEqual(['LINE新', 'メール中', 'LINE古', 'LINE未読古', 'メール未読古'])
+  expect(order(list)).toEqual(['IG新', 'LINE新', 'メール中', 'LINE古', 'LINE未読古', 'メール未読古'])
   expect(fixture.chatQueries.length).toBeGreaterThan(0)
   expect(fixture.chatQueries.every((query) => query.get('sort') === 'latest' && !query.has('beforeUnread'))).toBe(true)
 })
@@ -221,7 +211,14 @@ test('メニューの選んだ並びに ✓ と選択中の印が付く', async 
   await renderList()
   const control = document.querySelector<HTMLButtonElement>('button[aria-label="並び順"]')!
   await act(async () => { control.click() })
-  const current = document.querySelector<HTMLElement>('[role="menuitem"][aria-label="未読が先・新しい順（選択中）"]')
+  const current = document.querySelector<HTMLElement>('[role="menuitem"][aria-label="新しい順（選択中）"]')
   expect(current?.textContent).toContain('✓')
-  expect(document.querySelector('[role="menuitem"][aria-label="新しい順"]')).not.toBeNull()
+  expect(document.querySelector('[role="menuitem"][aria-label="未読が先・新しい順"]')).not.toBeNull()
+})
+
+test('未読優先の明示指定では古い未読を先にし、3媒体の続きも同じ並びで読む', async () => {
+  fixture.params = new URLSearchParams('sort=unread_first')
+  const list = await renderList()
+  expect(order(list)).toEqual(['LINE未読古', 'メール未読古', 'IG新', 'LINE新', 'メール中', 'LINE古'])
+  expect(fixture.chatQueries.every(query => query.get('sort') === 'unread_first')).toBe(true)
 })

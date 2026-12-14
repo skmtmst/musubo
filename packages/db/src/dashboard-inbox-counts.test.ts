@@ -103,6 +103,12 @@ beforeEach(() => {
 });
 
 describe('getInboxStatusCounts（受信箱の対応状況の正本）', () => {
+  it('店舗受信箱の呼出しは所属なしLINEを許可しても共有メールを除外できる',async()=>{
+    const counts=await getInboxStatusCounts(db,{allowedAccountIds:['account-a'],includeUnassigned:true,includeSharedEmail:false});
+    expect(counts.email).toEqual({unanswered:0,inProgress:0,onHold:0,resolved:0});
+    expect(counts.line.unanswered).toBe(1);
+  });
+
   it('LINEだけの範囲ではMAILを数えない', async () => {
     const counts = await getInboxStatusCounts(db, { allowedAccountIds: ['account-a'], includeUnassigned: false });
     expect(counts.line).toEqual({ unanswered: 1, inProgress: 1, onHold: 1, resolved: 2 });

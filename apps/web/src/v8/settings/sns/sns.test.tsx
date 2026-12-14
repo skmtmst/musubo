@@ -62,6 +62,7 @@ vi.mock('@/lib/restaurant-google-api', () => ({
 
 vi.mock('@/lib/api', () => ({
   api: {
+    accountEmail: { connection: vi.fn(async () => ({ success: true, data: { status: 'disconnected', connectionId: null, address: null, mailbox: null, forwardingConfirmation: null, issue: null, checkedAt: null, canReply: false } })), issue: vi.fn(), verify: vi.fn(), disconnect: vi.fn() },
     instagram: {
       connection: fixture.igConnection,
       connections: fixture.igConnections,
@@ -98,6 +99,7 @@ vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: vi.fn(async () =
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => fixture.role.value,
   canManageRole: (role: string | null) => role === 'owner' || role === 'admin',
+  canAdministerRole: (role: string | null) => role === 'owner' || role === 'admin',
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({
@@ -1092,22 +1094,22 @@ describe('Instagram のログインから戻ったときの帯', () => {
 })
 
 describe('メール・SNS連携の題名とメールの枠', () => {
-  it('題を「メール・SNS連携」にし、メールの枠から準備中の窓を開ける', async () => {
+  it('題を「メール・SNS連携」にし、メールの枠から転送用アドレス発行へ進める', async () => {
     fixture.role.value = 'owner'
     setup('disconnected')
     expect(screen.getByRole('heading', { name: 'メール・SNS連携' })).toBeTruthy()
     const emailCard = within(screen.getByRole('region', { name: 'メール' }))
-    expect(emailCard.getByText('準備中')).toBeTruthy()
+    await emailCard.findByText('未接続')
     fireEvent.click(emailCard.getByRole('button', { name: 'メールをつなぐ' }))
-    expect(await screen.findByRole('dialog', { name: '現在準備中です' })).toBeTruthy()
-    expect(screen.getByText(/「メール連携」は、いま準備をしています/)).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'メールをつなぐ' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '転送用アドレスを発行する' })).toBeTruthy()
   })
 
   it('閲覧のみの人はメールをつなぐボタンを隠さず理由を添えて押せない形で出す', async () => {
     fixture.role.value = 'viewer'
     setup('disconnected')
     const emailCard = within(screen.getByRole('region', { name: 'メール' }))
-    const connect = emailCard.getByRole('button', { name: 'メールをつなぐ' })
+    const connect = await emailCard.findByRole('button', { name: 'メールをつなぐ' })
     expect(connect.getAttribute('aria-disabled')).toBe('true')
     expect(emailCard.getByText(LOCKED_REASON)).toBeTruthy()
   })

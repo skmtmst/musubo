@@ -125,7 +125,7 @@ describe('InboxChannelSetupGuide', () => {
   test('メール未設定も同じく案内と主ボタンを出し、閲覧のみは押せない表示にする', () => {
     const onOpenSettings = vi.fn()
     const view = render(<InboxChannelSetupGuide channel="email" staffRole="admin" onOpenSettings={onOpenSettings} />)
-    expect(screen.getByText('メールを設定すると、問い合わせメールをここで読んで返せます')).toBeTruthy()
+    expect(screen.getByText('メールを設定すると、店の問い合わせメールをここで読めます')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'メールを設定する' }))
     expect(onOpenSettings).toHaveBeenCalledWith('/settings/sns')
 
