@@ -555,7 +555,6 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
     previewAlt: 'クーポンの画像',
     value: imageSet ? imageUrl.trim() : null,
     accept: 'image/jpeg,image/png',
-    help: 'JPG・JPEG・PNG、10MB以下',
     maxBytes: 10 * 1024 * 1024,
     upload: !host && selectedAccountId ? async (file: File, progress: (percent: number) => void) => {
       const square = await squareOf({ file, name: file.name })
