@@ -1123,3 +1123,27 @@ it.each(['toString', 'constructor', '__proto__'])('未知のSNS接続の戻り�
   expect(await screen.findByText('Instagramとの接続を確認できませんでした。もう一度お試しください。')).toBeTruthy()
   expect(screen.getByText('Googleとの接続に失敗しました。もう一度お試しください。')).toBeTruthy()
 })
+
+
+describe('Instagram接続から受信箱を開く', () => {
+  it('接続済みの行からInstagramの受信箱へ進める', async () => {
+    setup('connected', CONNECTED)
+    const link = await igCard().findByRole('link', { name: '受信箱へ' })
+    expect(link.getAttribute('href')).toBe('/chats?channel=instagram')
+    expect(link.closest('[data-connection-id]')).not.toBeNull()
+  })
+  it('未接続には受信箱への入口を出さない', async () => {
+    setup('disconnected')
+    await igCard().findByText('未接続')
+    expect(igCard().queryByRole('link', { name: '受信箱へ' })).toBeNull()
+    expect(igCard().queryByRole('button', { name: '受信箱へ' })).toBeNull()
+  })
+  it.each(['viewer', 'staff', null])('権限がない%sには押せない入口と理由を出す', async role => {
+    fixture.role.value = role
+    setup('connected', CONNECTED)
+    const button = await igCard().findByRole('button', { name: '受信箱へ' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.getAttribute('aria-describedby')).toBeTruthy()
+    expect(igCard().queryByRole('link', { name: '受信箱へ' })).toBeNull()
+  })
+})

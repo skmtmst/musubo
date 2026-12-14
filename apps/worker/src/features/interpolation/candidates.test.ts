@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyLayout } from '@line-crm/shared';
+import { interpolationCandidates } from './candidates.js';
+import { getFriendFieldsForScope, listFormAnswerDefinitions } from '@line-crm/db';
+import { accountFeatureAvailability } from '../../services/feature-enforcement.js';
+vi.mock('@line-crm/db',async original=>({...await original<typeof import('@line-crm/db')>(),getFriendFieldsForScope:vi.fn(),listFormAnswerDefinitions:vi.fn()}));
+vi.mock('../../services/feature-enforcement.js',()=>({accountFeatureAvailability:vi.fn()}));
+const req={accountId:'account-a',surface:'chat' as const,media:'line' as const};
+const access={tenantId:'tenant-a',fields:true,forms:true,commonVars:true};
+let varRows: unknown[] = [];
+const db={prepare:vi.fn(()=>({bind:()=>({all:async()=>({results:varRows})})}))} as unknown as D1Database;
+beforeEach(()=>{
+  varRows=[];
+  vi.mocked(accountFeatureAvailability).mockResolvedValue({effectiveEnabled:true} as Awaited<ReturnType<typeof accountFeatureAvailability>>);
+  vi.mocked(getFriendFieldsForScope).mockResolvedValue([]);vi.mocked(listFormAnswerDefinitions).mockResolvedValue([]);
+});
+describe('候補と個人の実値を混同しない',()=>{
+  it('固定見本と定義を返し、実値の列を応答に含めない',async()=>{
+    vi.mocked(getFriendFieldsForScope).mockResolvedValue([{id:'field',field_key:'memo',name:'見本の欄',type:'text',default_value:'秘密の既定値'}] as Awaited<ReturnType<typeof getFriendFieldsForScope>>);
+    const res=await interpolationCandidates(db,req,access);
+    expect(res.candidates.find(c=>c.token==='{{field.memo}}')).toMatchObject({perRecipient:true,example:'見本の情報'});
+    expect(JSON.stringify(res)).not.toContain('秘密の既定値');
+  });
+  it('添付の候補は理由付きで文字として選べない',async()=>{
+    vi.mocked(getFriendFieldsForScope).mockResolvedValue([{id:'field',field_key:'photo',name:'見本写真',type:'image'}] as Awaited<ReturnType<typeof getFriendFieldsForScope>>);
+    expect((await interpolationCandidates(db,req,access)).candidates.find(c=>c.token==='{{field.photo}}')).toMatchObject({type:'attachment',example:null,disabledReason:{code:'attachment_only'}});
+  });
+  it('権限がなければ定義を読まない',async()=>{
+    await interpolationCandidates(db,req,{...access,fields:false,forms:false,commonVars:false});expect(getFriendFieldsForScope).not.toHaveBeenCalled();expect(listFormAnswerDefinitions).not.toHaveBeenCalled();
+  });
+  it('機能が止まっていれば定義を読まない',async()=>{
+    vi.mocked(accountFeatureAvailability).mockResolvedValue({effectiveEnabled:false} as Awaited<ReturnType<typeof accountFeatureAvailability>>);
+    await interpolationCandidates(db,req,access);expect(getFriendFieldsForScope).not.toHaveBeenCalled();expect(listFormAnswerDefinitions).not.toHaveBeenCalled();
+  });
+  it('他媒体では本人対応のない差し込みを選ばせない',async()=>{
+    const res=await interpolationCandidates(db,{...req,media:'instagram'},access);expect(res.candidates.every(c=>c.disabledReason?.code==='unsupported_media')).toBe(true);expect(res.capabilities).toEqual({dateOffset:false,daysUntil:false});
+  });
+  it('リマインダのdateの旧い意味を保つ',async()=>{
+    const res=await interpolationCandidates(db,{...req,surface:'reminder'},access);expect(res.candidates.find(c=>c.token==='{{date}}')?.category).toBe('reservation');expect(res.capabilities.dateOffset).toBe(false);
+  });
+  it('旧い不正IDのフォームがあっても候補API全体を落とさない',async()=>{
+    const layout=emptyLayout();layout.header=[{id:'bad id',name:'memo',label:'見本',kind:'input',type:'text'}];
+    vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-id',name:'見本フォーム',layout:JSON.stringify(layout)}]);
+    const res=await interpolationCandidates(db,req,access);
+    expect(res.candidates.some(c=>c.category==='form_answer')).toBe(false);
+  });
+  it('期限切れは選ばせず、使える代替値がある項目だけ残す',async()=>{
+    const row={id:'var-id',name:'見本',var_key:'hours',type:'text',status:'active',valid_from:null,valid_until:'2020-01-01T00:00:00Z',expiry_behavior:'stop',value_usable:1,fallback_usable:0};
+    varRows=[row];
+    expect((await interpolationCandidates(db,req,access)).candidates.find(c=>c.category==='common_var')?.disabledReason?.code).toBe('unavailable');
+    varRows=[{...row,expiry_behavior:'fallback',fallback_usable:1}];
+    expect((await interpolationCandidates(db,req,access)).candidates.find(c=>c.category==='common_var')?.disabledReason).toBeNull();
+  });
+  it('未接続の入力欄は押せる候補を出さない',async()=>{
+    const res=await interpolationCandidates(db,{...req,surface:'ec_auto_line'},access);
+    expect(res.candidates.every(c=>c.disabledReason !== null)).toBe(true);
+    expect(res.capabilities).toEqual({dateOffset:false,daysUntil:false});
+  });
+
+  it('予約の記法を共通情報から分け、予約機能停止時は選ばせない',async()=>{
+    const res=await interpolationCandidates(db,req,access);
+    expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.token.startsWith('{{reservation.'))).toBe(true);
+    vi.mocked(accountFeatureAvailability).mockImplementation(async(_db,_id,feature)=>({effectiveEnabled:feature!=='booking'&&feature!=='events'&&feature!=='restaurant_test'} as Awaited<ReturnType<typeof accountFeatureAvailability>>));
+    const stopped=await interpolationCandidates(db,req,access);
+    expect(stopped.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='feature_disabled')).toBe(true);
+  });
+
+  it('イベントだけ有効でも予約候補を使え、未接続の保存経路は開けない',async()=>{
+    vi.mocked(accountFeatureAvailability).mockImplementation(async(_db,_id,feature)=>({effectiveEnabled:feature==='events'} as Awaited<ReturnType<typeof accountFeatureAvailability>>));
+    for(const surface of ['chat','mobile_chat','chat_schedule','scenario_first_step','scenario_step','auto_reply'] as const) {
+      const connected=await interpolationCandidates(db,{...req,surface},access);
+      expect(connected.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason===null)).toBe(true);
+    }
+    for(const surface of ['broadcast','template','reminder','friend_add','form_reply','scenario_question'] as const) {
+      const res=await interpolationCandidates(db,{...req,surface},access);
+      expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='resolver_pending')).toBe(true);
+    }
+  });
+
+});
+
+it('D5の接続済み経路だけ回答と日付生成を開放する',async()=>{
+  const layout=emptyLayout();layout.header=[{id:'block-a',name:'answer',label:'見本の質問',kind:'input',type:'text'}];
+  vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-a',name:'見本フォーム',layout:JSON.stringify(layout)}]);
+  for(const surface of ['chat','mobile_chat','chat_schedule','scenario_first_step','scenario_step','auto_reply'] as const) {
+    const response=await interpolationCandidates(db,{...req,surface},access);
+    expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason).toBeNull();
+    expect(response.capabilities).toEqual({dateOffset:true,daysUntil:true});
+  }
+  for(const surface of ['broadcast','template','reminder','friend_add','form_reply','scenario_question'] as const) {
+    const response=await interpolationCandidates(db,{...req,surface},access);
+    expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason?.code).toBe('resolver_pending');
+  }
+});

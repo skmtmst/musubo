@@ -87,7 +87,7 @@ export const post__api_chats_id_send_1 = async (c: Context<Env, "/api/chats/:id/
       { kind: 'chat', id: friend.id },
     );
     if (rendered.unresolved.length > 0) {
-      return inputError(c, { success: false, ...unresolvedVariablesPayload(rendered.unresolved) }, 400, ["friend","messageType","content","liffId"]);
+      return inputError(c, { success: false, ...unresolvedVariablesPayload(rendered.unresolved,rendered.failures) }, 400, ["friend","messageType","content","liffId"]);
     }
 
     // 引用元の検証は外部送信より前に行う。別friend・別アカウント・取消済みを
@@ -400,7 +400,7 @@ export const post__api_chats_id_render_preview_2 = async (c: Context<Env, "/api/
     );
     return c.json({
       success: true,
-      data: { content: rendered.content, unresolved: rendered.unresolved },
+      data: { content: rendered.content, unresolved: rendered.unresolved,...(rendered.failures?{failures:rendered.failures}:{}) },
     });
   } catch (err) {
     throw err;

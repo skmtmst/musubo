@@ -114,6 +114,25 @@ describe('F10: 予約日時・Meet URLの差し込み', () => {
     expect(built.messageContent).not.toContain('{{');
   });
 
+  it('対象の相談IDを指定した通知は近い別相談へ切り替わらずdateも対象日時になる',async()=>{
+    testDb.raw.exec("INSERT INTO meet_consultations(id,external_event_id,friend_id,title,starts_at,ends_at,meet_url,status) VALUES('sample-other-meet','sample-other-event','friend-10a','別相談','2026-10-09T01:00:00Z','2026-10-09T02:00:00Z','https://meet.google.com/other-sample','confirmed')");
+    const built=await buildReminderStepMessage(testDb.db,stepRow('{{date}} {{reservation_datetime}} {{meet_url}} {{reservation.meet_url}}'),await friendRow(testDb.db,'friend-10a'),new Date('2026-10-08T00:00:00Z'),'reminder',
+      {reservation:{kind:'meet',id:'meet-1'},targetDate:STARTS_AT});
+    expect(built.messageContent).toContain('10月10日');
+    expect(built.messageContent.split(MEET_URL)).toHaveLength(3);
+    expect(built.messageContent).not.toContain('other-sample');
+  });
+  it('一般リマインダの対象日を実在する予約日時に見せない',async()=>{
+    await expect(buildReminderStepMessage(testDb.db,stepRow('{{reservation.reservation_datetime}}'),await friendRow(testDb.db,'friend-10b'),new Date('2026-10-08T00:00:00Z'),'reminder',{targetDate:STARTS_AT})).rejects.toMatchObject({failures:[{token:'reservation.reservation_datetime',reason:'reservation_unavailable'}]});
+  });
+  it('通知欄だけの旧予約札とdateも指定相談の日時で展開する',async()=>{
+    const built=await buildReminderStepMessage(testDb.db,stepRow('見本の本文'),await friendRow(testDb.db,'friend-10a'),new Date('2026-10-08T00:00:00Z'),'reminder',{reservation:{kind:'meet',id:'meet-1'},targetDate:STARTS_AT,altText:'{{date}} {{reservation_datetime}} {{meet_url}}'});
+    expect(built.altText).toContain('10月10日');expect(built.altText).toContain(MEET_URL);expect(built.altText).not.toContain('{{');
+  });
+  it('予約札なしの本文は指定したMeet行がなくても予約を読まない',async()=>{
+    const built=await buildReminderStepMessage(testDb.db,stepRow('見本のご案内'),await friendRow(testDb.db,'friend-10a'),new Date('2026-10-08T00:00:00Z'),'reminder',{reservation:{kind:'meet',id:'sample-deleted'}});
+    expect(built.messageContent).toBe('見本のご案内');
+  });
   it('予定が無い人には空で送りプレースホルダは残らない', async () => {
     const built = await buildReminderStepMessage(
       testDb.db,

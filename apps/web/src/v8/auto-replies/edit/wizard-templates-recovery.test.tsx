@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
 import type { useActionOptions } from '@/components/auto-replies/inline-action-list'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -66,7 +68,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   return {
     ...actual,
     api: {
-      ...actual.api,
+      ...actual.api, interpolation: { candidates: async (request: InterpolationCandidatesRequest) => interpolationFixture(request) },
       templates: {
         ...actual.api.templates,
         list: fixture.templatesList,

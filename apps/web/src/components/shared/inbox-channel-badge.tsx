@@ -5,8 +5,8 @@ import StatusBadge, { type StatusBadgeTone } from './status-badge'
 export type InboxChannel = import('@line-crm/shared').InboxChannel
 const CHANNEL: Record<InboxChannel, { label: string; tone: StatusBadgeTone }> = {
   line: { label: 'LINE', tone: 'success' },
-  instagram: { label: 'Instagram', tone: 'info' },
-  email: { label: 'メール', tone: 'warning' },
+  instagram: { label: 'Instagram', tone: 'instagram' },
+  email: { label: 'メール', tone: 'neutral' },
 }
 /** 経路の札だけの色を統一する。顧客タグは各タグの設定色を保つ。 */
 export default function InboxChannelBadge({ channel }: { channel: InboxChannel }) {
