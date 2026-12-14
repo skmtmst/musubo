@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import type { Hono, Context } from 'hono';
 import { subscribeLineAccountStop } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
@@ -307,7 +308,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
     // 一覧は待たせずに返し、読み込みは裏で続ける。読み込んだDMは次の読み直しで出る。
     if (!c.req.query('cursor')) {
       const pull = pullInstagramDmsForAccount(c.env.DB, instagramConfig(c.env), id)
-        .catch(() => console.warn(JSON.stringify({ event: 'instagram_dm_pull_failed', code: 'instagram_dm_pull_failed' })));
+        .catch(() => logger.warn('instagram_dm_pull_failed'));
       const background = backgroundContext(c);
       if (background) background.waitUntil(pull);
       else await pull;

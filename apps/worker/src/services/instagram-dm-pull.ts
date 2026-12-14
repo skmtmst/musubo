@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
 
 /**
@@ -90,7 +91,7 @@ export async function pullInstagramDms(
   return saved;
 }
 
-/** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、種類名だけを記録する。 */
+/** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、固定の名前だけを記録する。 */
 export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramConfig | null, lineAccountId: string): Promise<void> {
   if (!cfg) return;
   const rows = await db.prepare('SELECT id,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=?')
@@ -99,8 +100,9 @@ export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramC
     try {
       await pullInstagramDms(db, cfg, row);
     } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'instagram_dm_pull_failed';
-      console.warn(JSON.stringify({ event: 'instagram_dm_pull_failed', code }));
+      // 中身は記録しない。合鍵の失効だけは見分けられるよう、固定の名前を分ける。
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'meta_authorization_failed') logger.warn('instagram_dm_pull_failed.meta_authorization_failed');
+      else logger.warn('instagram_dm_pull_failed');
     }
   }
 }
