@@ -105,7 +105,7 @@ it.each(['readOnly', 'view_only', 'staff-no-key', 'read-proxy'])('%sは保存済
   expect(content.value).toBe('承りました'); expect(content.getAttribute('aria-disabled')).toBe('true'); expect(content.getAttribute('contenteditable')).toBe('false')
   expect((screen.getByRole('spinbutton', { name: 'あける時間（分）' }) as HTMLInputElement).value).toBe('60')
   expect((screen.getByRole('switch', { name: '同じ人へ続けて返さない' }) as HTMLButtonElement).disabled).toBe(true)
-  const insert = screen.getByRole('button', { name: '名前', exact: true })
+  const insert = screen.getByRole('button', { name: '項目を選ぶ', exact: true })
   expect(insert.getAttribute('aria-disabled')).toBe('true'); fireEvent.click(insert)
   expect(content.value).toBe('承りました')
   expect(screen.getByRole('button', { name: '行うことを足す' }).getAttribute('aria-disabled')).toBe('true')

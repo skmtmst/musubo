@@ -15,7 +15,11 @@ import { scenarioReferenceData } from './scenario-reference-data'
 import Button from '@/components/shared/button'
 import Disclosure from '@/components/shared/disclosure'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
-import { TextField, TextArea } from '@/components/shared/text-field'
+import { TextField } from '@/components/shared/text-field'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
+import { HqInterpolationIssues } from '@/components/shared/hq-interpolation-issues'
+import InterpolationInput, { useMessageInterpolation } from '@/components/shared/interpolation-input'
+import { MessageBody } from '@/components/shared/message-insert-row'
 import ActionList from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
@@ -274,7 +278,11 @@ export default function QuestionEditor({
   accountId,
 }: QuestionEditorProps) {
   const { selectedAccountId: contextAccountId } = useAccount()
+  const hq = useHqInterpolation()
   const selectedAccountId = accountId === undefined ? contextAccountId : accountId
+  const interpolationAccountId = hq ? hq.accountId : selectedAccountId
+  const localInterpolation = useMessageInterpolation(hq ? null : selectedAccountId, 'scenario_question')
+  const interpolation = hq?.interpolation ?? localInterpolation
   /* 見出しの文字と欄をつなぐための番号。同じ画面に複数置いても重ならない。 */
   const fieldBase = useId()
   const [referenceLoading, setReferenceLoading] = useState(true)
@@ -326,12 +334,12 @@ export default function QuestionEditor({
         <p className="text-ink-faint mt-0.5 mb-1.5 text-xs leading-relaxed">
           質問の前に、ふつうのテキストメッセージとして流れます。空なら送りません。名前などの差し込みが使えます。
         </p>
-        <SaveErrorField names={["intro","value.intro"]}><TextArea
+        <MessageBody><SaveErrorField names={["intro","value.intro"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} lockedReason={hq && !hq.accountId ? "配る先のお店を選んでから差し込みを選んでください。" : undefined} maxLength={4500}
           id={`${fieldBase}-intro`}
           rows={3}
           value={value.intro ?? ''}
-          onChange={(e) => onChange({ ...value, intro: e.target.value })}
-        /></SaveErrorField>
+          onValueChange={intro => onChange({ ...value, intro })}
+        /></SaveErrorField><HqInterpolationIssues value={[value.intro, ...value.choices.flatMap(choice => [choice.reply, choice.repeatReply])].filter(Boolean).join("\n")} /></MessageBody>
       </div>
 
       <div>
@@ -587,14 +595,14 @@ export default function QuestionEditor({
                     <label htmlFor={`${fieldBase}-choice-${index}-reply`} className="text-ink-secondary text-xs font-medium">選択時の返信</label>
                     <CharCount value={choice.reply ?? ''} max={4500} />
                   </div>
-                  <SaveErrorField names={[`choices.${index}.reply`,"reply","choice.reply"]}><TextArea
+                  <MessageBody><SaveErrorField names={[`choices.${index}.reply`,"reply","choice.reply"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} lockedReason={hq && !hq.accountId ? "配る先のお店を選んでから差し込みを選んでください。" : undefined} maxLength={4500}
                     id={`${fieldBase}-choice-${index}-reply`}
                     rows={3}
                     value={choice.reply ?? ''}
-                    onChange={(e) => setChoice(index, { reply: e.target.value })}
+                    onValueChange={reply => setChoice(index, { reply })}
                     placeholder="「〇〇」ですね。わかりました！"
                     className="mt-1.5"
-                  /></SaveErrorField>
+                  /></SaveErrorField></MessageBody>
                 </div>
 
                 </> : null}
@@ -629,14 +637,14 @@ export default function QuestionEditor({
                         <label htmlFor={`${fieldBase}-choice-${index}-repeat`} className="text-ink-secondary text-xs font-medium">二度押し時の返信</label>
                         <CharCount value={choice.repeatReply ?? ''} max={4500} />
                       </div>
-                      <SaveErrorField names={[`choices.${index}.repeatReply`,`choices.${index}.repeat_reply`,"repeatReply","choice.repeatReply","repeat_reply","choice.repeat_reply"]}><TextArea
+                      <MessageBody><SaveErrorField names={[`choices.${index}.repeatReply`,`choices.${index}.repeat_reply`,"repeatReply","choice.repeatReply","repeat_reply","choice.repeat_reply"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} lockedReason={hq && !hq.accountId ? "配る先のお店を選んでから差し込みを選んでください。" : undefined} maxLength={4500}
                         id={`${fieldBase}-choice-${index}-repeat`}
                         rows={3}
                         value={choice.repeatReply ?? ''}
-                        onChange={(e) => setChoice(index, { repeatReply: e.target.value })}
+                        onValueChange={repeatReply => setChoice(index, { repeatReply })}
                         placeholder="すでに押されています！"
                         className="mt-1.5"
-                      /></SaveErrorField>
+                      /></SaveErrorField></MessageBody>
                       <p className="text-ink-faint mt-1 text-xs leading-relaxed">
                         空欄なら「すでに押されています！」を返します。2度目はタグもシナリオも動かしません。
                       </p>
