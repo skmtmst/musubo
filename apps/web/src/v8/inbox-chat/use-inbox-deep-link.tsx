@@ -9,14 +9,15 @@ type Options = {
   setSelectedChatId: Dispatch<SetStateAction<string | null>>
   setSelectedThreadId: Dispatch<SetStateAction<string | null>>
   accountsLoading: boolean
+  emailConnectionLoading?: boolean
   emailInboxEnabled: boolean
   selectedAccountId: string | null
   router: ReturnType<typeof useRouter>
-  channel: "all" | "email" | "line"
+  channel: "all" | "email" | "line" | "instagram"
   savedViewParam: string
 }
 
-export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailInboxEnabled, selectedAccountId, router, channel, savedViewParam }: Options) {
+export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailConnectionLoading, emailInboxEnabled, selectedAccountId, router, channel, savedViewParam }: Options) {
 
   /**
    * URLで指定された会話が開けなかったときの案内。
@@ -51,16 +52,19 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
   // から送ってしまうため、ここで選択中アカウントへ固定する。
   useEffect(() => {
     const threadId = (params.get('thread') ?? '').trim()
+    if (!threadId) return
+    if (accountsLoading || emailConnectionLoading) return
+    deepLinkRequestIdRef.current += 1
+    deepLinkIdRef.current = null
+    const storeSource = params.get('source') === 'store'
+    setDeepLinkNotice(!storeSource ? '共有メールは統括の共有メールから開いてください。' : emailInboxEnabled ? '' : 'このアカウントではメールを接続していません。')
+    setSelectedChatId(null)
+    setSelectedThreadId(storeSource && emailInboxEnabled ? threadId : null)
+  }, [params, accountsLoading, emailConnectionLoading, emailInboxEnabled, setSelectedThreadId, setSelectedChatId])
+
+  useEffect(() => {
+    if ((params.get('thread') ?? '').trim()) return
     const rawFriend = (params.get('friend') ?? params.get('friendId') ?? '').trim()
-    if (threadId) {
-      if (accountsLoading) return
-      deepLinkRequestIdRef.current += 1
-      deepLinkIdRef.current = null
-      setDeepLinkNotice(emailInboxEnabled ? '' : 'このアカウントではメールを接続していません。')
-      setSelectedChatId(null)
-      setSelectedThreadId(emailInboxEnabled ? threadId : null)
-      return
-    }
     // URLに対象が無いときは何もしない。手で選んだ会話を消さない。
     if (!rawFriend) return
     const requestId = deepLinkRequestIdRef.current + 1
@@ -116,7 +120,7 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
       setSelectedChatId(rawFriend)
     })()
     return () => { cancelled = true }
-  }, [params, selectedAccountId, accountsLoading, emailInboxEnabled, setSelectedThreadId, setSelectedChatId])
+  }, [params, selectedAccountId, accountsLoading, setSelectedThreadId, setSelectedChatId])
 
   // 案内付きの空状態から一覧へ戻る。URLの指定も消さないと再読込で同じ指定が復活する。
   const clearDeepLink = () => {

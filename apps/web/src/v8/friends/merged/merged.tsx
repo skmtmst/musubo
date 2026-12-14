@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useDetailPanelUrl } from '@/components/shared/detail-panel';
 import { requestUnsavedAction } from '@/lib/unsaved-action';
 import { useListItemHref } from '@/components/shared/list-navigation';
@@ -184,19 +186,9 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
 <ListToolbar layout="stacked"
             search={{ label: '統合ユーザーを探す', value: u.q, onChange: u.setQ, placeholder: '名前・メール・電話で探す', width: 220 }}
             filters={<>
-              <SaveErrorField names={["uid","u.uid"]}><Select
-                aria-label="UID連携で絞り込む"
-                width={180}
-                value={u.uid}
-                onChange={u.setUid}
-                options={[
-                  { value: '', label: 'UID連携：すべて' },
-                  { value: 'linked', label: 'UID連携：連携済み' },
-                  { value: 'unlinked', label: 'UID連携：未連携・要確認' },
-                ]}
-              /></SaveErrorField>
+
               <SaveErrorField names={["MULTI_ACCOUNTS","account","u.account","_m_u_l_t_i__a_c_c_o_u_n_t_s"]}><EntitySelect
-                aria-label="所属アカウントで絞り込む"
+                kind="line_account" aria-label="所属アカウントで絞り込む"
                 valuePrefix="所属アカウント"
                 width={200}
                 value={u.onlyDups ? MULTI_ACCOUNTS : u.account}
@@ -217,13 +209,17 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
               /></SaveErrorField>
             </>}
             trailing={
-              <SaveErrorField names={["pageSize","u.pageSize","page_size","u.page_size"]}><Select
+              <><SaveErrorField names={["pageSize","u.pageSize","page_size","u.page_size"]}><Select
                 aria-label="表示件数"
                 size="page-size"
                 value={String(u.pageSize)}
                 onChange={(value) => u.setPageSize(Number(value))}
                 options={USERS_PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))}
-              /></SaveErrorField>
+              /></SaveErrorField><SaveErrorField names={["uid","u.uid"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "merged-state", label: "UID連携で絞り込む", defaultValue: "", value: u.uid, options: [
+                  { value: '', label: 'UID連携：すべて' },
+                  { value: 'linked', label: 'UID連携：連携済み' },
+                  { value: 'unlinked', label: 'UID連携：未連携・要確認' },
+                ], onChange: u.setUid })]} /></SaveErrorField></>
             }
           /></>}
       pagination={u.total > 0 && !u.error ? (

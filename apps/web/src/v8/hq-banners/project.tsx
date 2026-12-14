@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { OverlayDepthContext, scrollMotion } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard, type UnsavedLeaveTarget } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -13,7 +15,7 @@ import Checkbox from '@/components/shared/checkbox'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { accountAiFeaturesApi } from '@/lib/api/helpers/gap3'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -679,14 +681,14 @@ function ProjectInner() {
           aside={canManage ? <div ref={panelRef}>
             <GenerationPanel v8Layout accountSelector={<div className="flex flex-col gap-1.5">
               <span className="text-caption font-semibold text-ink">AI を使うアカウント</span>
-              {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect id={AI_ACCOUNT_FIELD_ID} aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} error={accountRequired && !aiAccountId ? AI_ACCOUNT_FIELD_ERROR : undefined} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); setAccountRequired(false); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
+              {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect id={AI_ACCOUNT_FIELD_ID} kind="line_account" aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} error={accountRequired && !aiAccountId ? AI_ACCOUNT_FIELD_ERROR : undefined} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); setAccountRequired(false); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
                 <Notice tone="danger" statusWord={false}>
                 {settingsAccounts.length > 0
                   ? 'AI を使える店舗のアカウントがありません。店舗の 設定 › 機能設定 で、AI の機能の状態を確かめてください。'
                   : 'AI を使える店舗のアカウントがありません。バナー生成に使えるのは、停止中でもアーカイブ済みでもない店舗のアカウントだけです（統括が止まっているときも使えません）。アカウント一覧で店舗の状態を確かめ、利用を再開するか、新しい店舗をつないでください。'}
                 </Notice>
                 <div className={styles.aiSettingsActions}>
-                  {settingsAccounts.length > 1 ? <EntitySelect size="full" aria-label="設定する店舗" noun="店舗" placeholder="店舗を選んでください" value={settingsAccountId} options={settingsAccounts.map(account => ({ value: account.id, label: account.displayName ?? account.name }))} onChange={setSettingsAccountId} /> : null}
+                  {settingsAccounts.length > 1 ? <EntitySelect size="full" kind="line_account" aria-label="設定する店舗" noun="店舗" placeholder="店舗を選んでください" value={settingsAccountId} options={settingsAccounts.map(account => ({ value: account.id, label: account.displayName ?? account.name }))} onChange={setSettingsAccountId} /> : null}
                   {settingsAccounts.length > 0 ? <Button variant="secondary" size="compact" disabled={!settingsTarget} disabledReason={!settingsTarget ? '店舗を選んでください' : undefined} onClick={() => { if (settingsTarget) guard.guarded(() => { setSelectedAccountId(settingsTarget); router.push('/settings#ai-features') }) }}>機能設定を開く</Button> : <Button href="/hq" variant="secondary" size="compact">アカウント一覧を確認</Button>}
                 </div>
               </> : <p className="text-caption text-ink-secondary">{accountReason}</p>}
@@ -703,16 +705,11 @@ function ProjectInner() {
               <span className={styles.hint}>画像を押すと詳細</span>
             </div>
             <div className={styles.galleryTools}>
-              <SegmentedControl<Filter>
-                aria-label="画像の絞り込み"
-                value={filter}
-                onChange={setFilter}
-                options={[
+              <FavoriteFiltersMenu groups={[favoriteFilterChoices<Filter>({ id: "project-state", label: "画像の絞り込み", defaultValue: "all", value: filter, options: [
                   { value: 'all', label: 'すべて', count: images.length },
                   { value: 'favorite', label: 'お気に入り', count: favoriteCount },
                   { value: 'delivered', label: '配布済み', count: deliveredCount },
-                ]}
-              />
+                ], onChange: setFilter })]} />
               {canManage ? <div className={styles.selectionTools}>
                 <SaveErrorField names={["length","visible.length","selectedImages","selected_images"]}><Checkbox checked={visible.length > 0 && visible.every((image) => selectedImages.includes(image.id))}
                   indeterminate={visible.some((image) => selectedImages.includes(image.id)) && !visible.every((image) => selectedImages.includes(image.id))}

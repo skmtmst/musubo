@@ -1,3 +1,5 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
+import { within } from '@testing-library/react'
 // @vitest-environment happy-dom
 import { createElement } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
@@ -65,8 +67,8 @@ describe('バナー生成の検索行（U017）', () => {
     navigation.query = 'tab=library'
     render(createElement(HqBannersListV8))
     const search = await screen.findByRole('searchbox', { name: 'テキスト・指示で探す' })
-    const chips = screen.getByRole('group', { name: '見るもので絞り込む' })
-    const shape = screen.getByRole('group', { name: '用途' })
+    const chips = screen.getByRole('button', { name: /^よく使う絞り込み/ })
+    const shape = screen.getByRole('button', { name: /^よく使う絞り込み/ })
     const searchSlot = search.closest('[data-toolbar-search]')
     const toolbar = search.closest('[data-list-toolbar]')
     expect(searchSlot).not.toBeNull()
@@ -75,6 +77,9 @@ describe('バナー生成の検索行（U017）', () => {
       expect(toolbar!.contains(control)).toBe(true)
       expect(searchSlot!.contains(control)).toBe(false)
     }
+    const menu = favoriteFiltersMenu()
+    expect(within(menu).getByText('見るもの')).toBeTruthy()
+    expect(within(menu).getByText('用途')).toBeTruthy()
     expect(screen.queryByText('並び：作成が新しい順')).toBeNull()
   })
 })

@@ -1,9 +1,11 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { BadgeCheck, CreditCard, Hourglass, Pause, Plus } from 'lucide-react'
+import { BadgeCheck, Building2, CreditCard, Hourglass, Pause, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api, type OpsTenantRow, type OpsTenantSummary } from '@/lib/api'
 import { formatDate, formatDateTime, PLAN_STATUS_LABEL, planLabel, tenantDetailHref, opsCall } from '@/components/ops/ops-ui'
@@ -13,7 +15,7 @@ import Dialog from '@/components/shared/dialog'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import ListState from '@/components/shared/list-state'
-import { OpsListPage, OpsListToolbar } from './list-page'
+import { OpsListPage } from './list-page'
 import { DataTable, TableHeadRow, Th, Td, Tr, NameCell, RowNameLink, DateCell } from '@/components/shared/table'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
@@ -149,12 +151,12 @@ export default function OpsTenantsV8() {
           <KpiCard presentation="cell" icon={<CreditCard size={16} aria-hidden="true" />} title="決済失敗" value={summary ? summary.pastDue : null} unit="社" detail={pastDue ? pastDue.name : 'Stripe で支払いが止まっている'} loading={kpiLoading} />
           <KpiCard presentation="cell" icon={<Pause size={16} aria-hidden="true" />} title="停止中" value={summary ? summary.suspended : null} unit="社" detail={suspended ? suspended.name : '運営が止めた契約先'} loading={kpiLoading} />
         </KpiBand>}
-        toolbar={<OpsListToolbar
+        toolbar={<ListToolbar singleRow
           search={{ value: q, onChange: setQ, placeholder: '統括名・メール・店舗名で探す', label: '契約先を探す' }}
-          filters={<SegmentedControl aria-label="契約の状態" fit="content" value={filter} onClear={() => setFilter('')} onChange={setFilter} options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices({ id: "tenants-state", label: "契約の状態", defaultValue: "", value: filter, options: [
             { value: '', label: 'すべて', count: loading || listLoadError ? undefined : rows.length },
             ...STATUS_FILTERS.map((f) => ({ value: f.key, label: f.label })),
-          ]} />}
+          ], onChange: setFilter })] }}
         />}
       >
         {loading && rows.length === 0 ? <ListState permissionScope="hq" kind="loading" title="契約先を読み込んでいます" />
@@ -186,7 +188,7 @@ export default function OpsTenantsV8() {
         open={creating}
         designWidth={520}
         designTop={240}
-        title="契約先を作る"
+        title="契約先を作る" headerIcon={<Building2 aria-hidden="true" />}
         confirmLabel="作る"
         cancelLabel="キャンセル"
         confirmIcon={<Plus size={16} aria-hidden="true" />}

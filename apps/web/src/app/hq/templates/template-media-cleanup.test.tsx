@@ -49,7 +49,7 @@ describe('R568 cancelled or replaced uploads are reclaimed', () => {
     let finishUpload!: (media: ReturnType<typeof png>) => void
     calls.uploadImage.mockReturnValue(new Promise(resolve => { finishUpload = resolve }))
     await startCreate('リッチメニュー画像を選ぶ')
-    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ'), { target: { files: [new File(['a'], 'a.png', { type: 'image/png' })] } })
+    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）'), { target: { files: [new File(['a'], 'a.png', { type: 'image/png' })] } })
     await waitFor(() => expect(calls.uploadImage).toHaveBeenCalled())
     // API開始だけでは操作できない。遅いアップロードを確実に再現する。
     expect((screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement).disabled).toBe(true)
@@ -69,7 +69,7 @@ describe('R568 cancelled or replaced uploads are reclaimed', () => {
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 2500, height: 1686, close: vi.fn() })))
     calls.uploadImage.mockResolvedValueOnce(png('a.png', KEY_A)).mockResolvedValueOnce(png('b.png', KEY_B))
     await startCreate('リッチメニュー画像を選ぶ')
-    const input = screen.getByLabelText('リッチメニュー画像を選ぶ')
+    const input = screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）')
     fireEvent.change(input, { target: { files: [new File(['a'], 'a.png', { type: 'image/png' })] } })
     await waitFor(() => expect(calls.uploadImage).toHaveBeenCalledTimes(1))
     await waitFor(() => expect((input as HTMLInputElement).disabled).toBe(false))

@@ -183,7 +183,7 @@ test('保存した4面を本番の公開用読取へ渡し、未公開と他店�
  expect(input.pages[0]!.areas.every(area=>typeof area.actionData.uri==='string')).toBe(true);
  expect(()=>validateRichMenuGroupForPublish(input)).not.toThrow();
  const id=String(areas()[0]!.form_id);f.raw.prepare("UPDATE form_accounts SET line_account_id='b' WHERE form_id=?").run(id);
- // 他店のフォームは止める。名前は出さない。
+ // 他店のフォームは止め、フォーム名も出さない。
  await expect(assemble()).rejects.toThrow(/^ボタンの先のページがまだ公開されていません/);
  const legacy=structuredClone(snapshot);legacy.pages![0]!.areas[0]!.formId=null;legacy.pages![0]!.areas[0]!.intent='form';legacy.pages![0]!.areas[0]!.actionData={formId:id};
  await expect(assembleRichMenuGroupInput(f.db,legacy,{liff_id:'liff-a'},{fallbackGroupId:menu().id})).rejects.toThrow(/^ボタンの先のページがまだ公開されていません/);

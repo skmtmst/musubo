@@ -1,3 +1,4 @@
+import MediaThumbnail from '@/components/shared/media-thumbnail'
 import { AreaIcon } from '@/components/rich-menus/canvas-editor'
 import { type Area } from '../../../components/rich-menus/area-types'
 import type { RichMenuTargetPreview } from '@/lib/api'
@@ -81,8 +82,7 @@ export function MenuContent({
       {imageUrl ? (
         /* 枠の比は大きさ（大 2500×1686・小 2500×843）で決める。画像が別の比・読み途中でも高さが潰れない。 */
         <div className={styles.previewMenuImage} data-rich-menu-size={size} style={{ aspectRatio: `${dims.width} / ${dims.height}` }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- 認証つきの管理用URL */}
-          <img width={dims.width} height={dims.height} src={imageUrl} alt="メニューの画像" />
+          <MediaThumbnail kind="image" size="compact" src={imageUrl} width={dims.width} height={dims.height} alt="メニューの画像" failedLabel="メニューの画像を表示できません" />
           {areaBoxes}
         </div>
       ) : (

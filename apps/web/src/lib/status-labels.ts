@@ -84,3 +84,17 @@ export const STATUS_WORDS = {
 
 /** 旧部品の公開名は維持し、言い換えの表は一つだけにする。本文には適用しない。 */
 export { statusLabel as normalizeStatusWord }
+
+export const ACCOUNT_EMAIL_CONNECTION_STATUS = {
+  disconnected: { label: '未接続', tone: 'neutral' },
+  setup: { label: '設定中', tone: 'warning' },
+  pending: { label: '受信確認待ち', tone: 'caution' },
+  connected: { label: '接続済み', tone: 'success' },
+  revoked: { label: '接続切れ', tone: 'neutral' },
+} as const satisfies Record<string, { label: string; tone: StatusTone | 'caution' }>
+
+/**
+ * 店舗のメール（転送用アドレス）への返信の案内。送信の手段と差出人を確かめるまで受信専用。
+ * 受信箱の返信欄の吹き出しと、設定のメールの枠で同じ言葉を使う。
+ */
+export const ACCOUNT_EMAIL_RECEIVE_ONLY_NOTE = '店のメールは受信専用です。返信はお使いのメールサービスかLINEから行ってください。'

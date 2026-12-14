@@ -183,7 +183,7 @@ it('自動配信の表で内容・状態・操作を確認できる', async () =
   expect(stopped.textContent).toContain('注文した会員')
   expect(stopped.textContent).toContain('停止中')
   expect(active.querySelector('a')?.getAttribute('href')).toBe('/nen-campaigns/edit?key=birthday_coupon')
-  expect(container.textContent).toContain('自動配信は開封を取れません')
+  expect(container.textContent).toContain('自動配信の開封は取得不可')
   await act(async () => { openRowMenu().click() })
   expect(findButtonByLabel('配信の文面を見る')).toBeTruthy()
   expect(findButtonByLabel('止める')).toBeTruthy()

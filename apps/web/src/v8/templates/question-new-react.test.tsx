@@ -217,13 +217,16 @@ it('20文字を超す既存のボタン名は消さずその欄へ案内し、�
   expect(templatesApi.create.mock.calls[0][0].question.choices[1].label).toBe('あ'.repeat(20))
 })
 
-it('必須不足は主保存を押せない形と読み上げ理由にし、下の帯に余計な行を増やさない', () => {
+/* 押せる保存（案 A）：必須不足でも押せ、押すまでは下の帯に行を増やさず、押しても送らない。 */
+it('必須不足でも主保存は押せ、押すまでは下の帯に行を増やさず、押しても送らずに「保存できません」を出す', () => {
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
-  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。')
-  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull()
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
   fireEvent.click(save);expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。テンプレート名・質問文を入れてください。')
+  expect(screen.getByLabelText('テンプレート名').getAttribute('aria-invalid')).toBe('true')
 })
 
 
@@ -362,4 +365,17 @@ it('選択肢に複数の共通アクションを設定して保存する', asyn
     { actionType: 'send_message', config: { content: '次の案内' }, onFailure: 'continue' },
   ] })
   expect(payload.question.choices[1].actions).toBeUndefined()
+})
+
+it('空欄の下書き保存は保存せず欄を示し、入力後は古い不足の案内を残さない', async () => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')).toBeTruthy()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '質問' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '続けますか？' } })
+  })
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
 })

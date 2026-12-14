@@ -257,3 +257,6 @@
 /* ：浮く面の影と薄い縁を共通化。 */
 :root .menu { border: 0; outline: 1px solid var(--surface-edge); outline-offset: -1px; box-shadow: var(--shadow-controls-pop); }
 :root .section { font-size: var(--text-micro); }
+
+/* 状態の件数。0も表示し、項目ごとに右端をそろえる。 */
+.count { flex: none; margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--color-ink-secondary); }

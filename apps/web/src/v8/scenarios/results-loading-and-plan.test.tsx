@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /*
  * ★V8 シナリオ配信結果（results.tsx）の読み込みと友だち別の配信予定の動きの試験。
  * API のクライアントは本物を通し、通信（fetch）だけを差し替える。
@@ -207,8 +208,7 @@ describe('購読一覧のページと絞り込み', () => {
   test('状態の絞り込みはサーバーへ渡す', async () => {
     render(<ScenarioResultsV8 />)
     await screen.findByText('見本 16')
-    fireEvent.click(screen.getByRole('button', { name: '購読の状態で絞り込む' }))
-    fireEvent.click(within(await screen.findByRole('option', { name: '止まっている' })).getByRole('button'))
+    await chooseFavoriteFilter('購読の状態：止まっている')
     await waitFor(() => expect(runsCalls().at(-1)?.search.get('status')).toBe('paused'))
   })
 })

@@ -626,3 +626,42 @@ describe('画面の押し口は共通部品を通す', () => {
     expect(scan(common)).toHaveLength(0)
   })
 })
+
+
+it('受信箱の既存顧客欄のimportは自作とせず、欄の定義と隣の自作は拾う', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-customer-'))
+  const file = 'apps/web/src/v8/demo/panel.tsx'
+  put(root, file, "import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'\nexport default function Panel() { return <FriendInfoSidebar /> }")
+  const audit = () => run({ code: root, only: ['customer-info'] }).code.a['customer-info']
+  expect(audit().some((hit: { line: number }) => hit.line === 1)).toBe(false)
+  put(root, file, "import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'\nexport function CustomerPanel() { return <div>顧客情報をすべて表示</div> }")
+  expect(audit().length).toBeGreaterThan(0)
+})
+
+it('実会話枠に委譲する入口をスマホ見本とせず、偽の枠・上書き・隣の自作を拒む', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-conversation-'))
+  const file = 'apps/web/src/v8/demo/panel.tsx'
+  const conversation = 'apps/web/src/v8/demo/conversation.tsx'
+  put(root, 'apps/web/src/components/templates/inbox-page.tsx', 'export function InboxConversationPane() { return <div /> }')
+  const proper = "import { InboxConversationPane } from '@/components/templates/inbox-page'\nexport default function Conversation() { return <InboxConversationPane selected /> }"
+  put(root, conversation, proper)
+  const entry = "import Conversation from './conversation'\nexport function InstagramTalk() { return <Conversation /> }"
+  put(root, file, entry)
+  const audit = () => run({ code: root, only: ['phone-preview'] }).code.a['phone-preview']
+  expect(audit()).toEqual([])
+  put(root, conversation, proper.replace("@/components/templates/inbox-page", './fake'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('<InboxConversationPane selected />', '<div />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('<InboxConversationPane selected />', '<InboxConversationPane selected className="phone" />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('Conversation()', 'Conversation({ InboxConversationPane })'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper)
+  put(root, file, entry.replace('<Conversation />', '<Conversation className="phone" />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, file, entry + '\nexport function OtherPhone() { return <div /> }')
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, file, entry)
+  expect(audit()).toEqual([])
+})

@@ -225,9 +225,9 @@ export default function LifetimeV8({
 
         {readonly ? null : (
           <div className={styles.lifeAdd}>
-            <button type="button" className={styles.textAction} disabled={drafts.length >= MAX_MILESTONES} title={drafts.length >= MAX_MILESTONES ? '節目は12個までです' : undefined} onClick={() => openEdit(drafts.length)}>
+            <Button type="button" variant="secondary" disabled={drafts.length >= MAX_MILESTONES} title={drafts.length >= MAX_MILESTONES ? '節目は12個までです' : undefined} onClick={() => openEdit(drafts.length)}>
               ＋ 節目を足す
-            </button>
+            </Button>
           </div>
         )}
       </Card>

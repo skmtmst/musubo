@@ -1,14 +1,18 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices, type FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
+
 /*
  * マイルの各タブで同じ形の部品（道具の段・よく使う絞り込み・件数・空と失敗の1枚）。
  * 形は一覧の型と共通部品に任せ、ここは並べ方だけを持つ。
  */
+
+
 import type { ReactNode } from 'react'
-import { Bookmark } from 'lucide-react'
+
 import ListState from '@/components/shared/list-state'
 import Button from '@/components/shared/button'
-import ListToolbar, { ListToolbarFrame, ListToolbarOptional } from '@/components/shared/list-toolbar'
+import ListToolbar, { ListToolbarFrame } from '@/components/shared/list-toolbar';
 import Notice from '@/components/shared/notice'
 import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import Select from '@/components/shared/select'
@@ -19,20 +23,16 @@ import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
 export const PAGE_SIZE_OPTIONS = PAGE_SIZE_SELECT_OPTIONS
 
 /** 道具の段の右：「よく使う絞り込み」（左に印）。 */
-export function SavedSelect({
-  value,
-  options,
-  onChange,
-}: {
+export function SavedSelect({ value, options, onChange, groups = [], defaultValue = '' }: {
   value: string
-  options: Array<{ value: string; label: string }>
+  options: Array<{ value: string; label: string; count?: number | string }>
   onChange: (value: string) => void
+  groups?: FavoriteFilterGroup[]
+  defaultValue?: string
 }) {
-  return (
-    <ListToolbarOptional label="保存した絞り込み">
-      <SaveErrorField names={["value"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} aria-label="よく使う絞り込み" value={value} options={options} onChange={onChange} /></SaveErrorField>
-    </ListToolbarOptional>
-  )
+  return <SaveErrorField names={["value"]}><FavoriteFiltersMenu groups={[
+    ...groups, favoriteFilterChoices({ id: 'saved', label: '保存した絞り込み', value, defaultValue, options: options.map(option => option.label === 'よく使う絞り込み' ? { ...option, label: '保存した絞り込みを外す' } : option), onChange }),
+  ]} /></SaveErrorField>
 }
 
 /** 道具の段の右端：1ページに出す件数（10・20・50）。 */

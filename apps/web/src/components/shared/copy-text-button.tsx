@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import Button from './button'
 import styles from './copy-text-button.module.css'
 
@@ -32,6 +32,7 @@ export default function CopyTextButton({
   disabled = false,
   variant = 'text',
   size,
+  onCopied,
   feedbackDurationMs = 1500,
 }: {
   /** クリップボードへ書き込む全文。表示用文字列ではなく取り出したい値。 */
@@ -45,10 +46,13 @@ export default function CopyTextButton({
   /** コードの下など、本文の操作は共通Buttonの形を使う。行内は文字操作のまま。 */
   variant?: 'text' | 'primary' | 'secondary'
   /** 本文の操作は共通Buttonの小さいリンクの形でそろえる。 */
-  size?: 'inline'
+  size?: 'inline' | 'standard'
+  /** コピーに成功した時だけ、呼び出し元の操作メニューを閉じる。 */
+  onCopied?: () => void
   /** 何をコピーするボタンか。一覧では行の名前を含めて特定できるようにする。 */
   'aria-label': string
 }) {
+  const idleIcon = icon === undefined && role !== 'menuitem' ? <Copy size={16} aria-hidden="true" /> : icon
   const [copiedValue, setCopiedValue] = useState(getValue ? '' : value)
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const timerRef = useRef<number | null>(null)
@@ -81,6 +85,7 @@ export default function CopyTextButton({
       setCopiedValue(text)
       if (generation !== generationRef.current) return
       setState('copied')
+      onCopied?.()
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
       timerRef.current = window.setTimeout(() => setState('idle'), feedbackDurationMs)
     } catch {
@@ -111,7 +116,7 @@ export default function CopyTextButton({
     )
   }
 
-  if (variant !== 'text' || size === 'inline') {
+  if (variant !== 'text' || size !== undefined) {
     return (
       <Button
         variant={variant}
@@ -124,7 +129,7 @@ export default function CopyTextButton({
         aria-label={ariaLabel}
         title={state === 'copied' ? 'コピーしました' : label}
       >
-        {state === 'copied' ? <Check size={16} aria-hidden /> : icon}
+        {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
         {state === 'copied' ? 'コピーしました' : label}
       </Button>
     )
@@ -149,7 +154,7 @@ export default function CopyTextButton({
           : 'text-action hover:underline'
       }`}
     >
-      {state === 'copied' ? <Check size={16} aria-hidden /> : icon}
+      {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
       {state === 'copied' ? 'コピーしました' : label}
     </button>
   )

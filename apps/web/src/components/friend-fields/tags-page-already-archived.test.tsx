@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * #708: 保管の確定直前にほかが保管したタグで、archive の 409 already_archived を
@@ -210,7 +212,7 @@ describe('R190 保管済みの行に同じ確認を繰り返さない', () => {
       data: [{ ...TAGS[0], status: 'archived' }],
     }))
     render(<><TagsList accountId="account-a" /><ToastHost /></>)
-    fireEvent.click(await screen.findByRole('button', { name: '保管' }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: '保管', exact: true }))
     expect((await screen.findAllByText('旧キャンペーン')).length).toBeGreaterThan(0)
     // 保管済みでも編集は「…」に残し、保管を繰り返す口は出さない。
     fireEvent.click(screen.getAllByRole('button', { name: 'タグ「旧キャンペーン」の操作' })[0])

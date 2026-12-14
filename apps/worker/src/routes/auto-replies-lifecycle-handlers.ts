@@ -163,6 +163,8 @@ export const post__api_auto_replies_1 = async (c: Context<Env, "/api/auto-replie
         priority: createInput.priority ?? 0,
         messageKinds: jsonText(createInput.messageKinds),
         receiveSources: ['line'],
+        replyDelaySeconds: createInput.replyDelaySeconds ?? null,
+        unmatchedAction: jsonText(createInput.unmatchedAction),
         friendConditions: jsonText(createInput.friendConditions),
         actions: jsonText(createInput.actions),
         responseWeekdays: jsonText(createInput.responseWeekdays),

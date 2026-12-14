@@ -66,10 +66,11 @@ test('確認の窓のあとだけ使用済みにし、失敗したら同じ操�
   const dialog = await screen.findByRole('dialog', { name: '使用済みにしますか？' });
   expect(within(dialog).getByText('お店の方に確認してから押してください。使用済みにすると元に戻せません。')).toBeTruthy();
   expect(fx.use).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'お店の方に確認しました' }));
   fx.use.mockRejectedValueOnce(new Error('timeout'));
-  fireEvent.click(within(dialog).getByRole('button', { name: '使用済みにする' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '使用を確定する' }));
   expect(await screen.findByRole('alert')).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole('button', { name: '使用済みにする' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '使用を確定する' }));
   expect(await screen.findByText('使用済みにしました')).toBeTruthy();
   expect(fx.use).toHaveBeenCalledTimes(2);
   expect(fx.use.mock.calls[0]).toEqual(fx.use.mock.calls[1]);
@@ -82,10 +83,11 @@ test('使えなかった理由はサーバの文をそのまま出す。確認�
   mount('/coupons?couponId=c1');
   fireEvent.click(await screen.findByRole('button', { name: '使用済みにする' }));
   const dialog = await screen.findByRole('dialog', { name: '使用済みにしますか？' });
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'お店の方に確認しました' }));
   fx.use.mockRejectedValueOnce(new LiffApiError(409, { success: false, error: 'クーポンの期限が切れています' }));
-  fireEvent.click(within(dialog).getByRole('button', { name: '使用済みにする' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '使用を確定する' }));
   expect((await screen.findByRole('alert')).textContent).toContain('クーポンの期限が切れています');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }));
   expect(screen.queryByText('使用済みにしました')).toBeNull();
 });
 
@@ -105,4 +107,47 @@ test('使用済み・期限切れ・開始前・無いクーポンはボタン�
   mount('/coupons?couponId=gone');
   expect(await screen.findByText('このクーポンは使えません')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '使用済みにする' })).toBeNull();
+});
+
+
+test('連続タップだけでは使用せず、スタッフ確認後の1回だけ記録する。開き直したら確認し直す', async () => {
+  mount('/coupons?couponId=c1');
+  fireEvent.click(await screen.findByRole('button', { name: '使用済みにする' }));
+  let dialog = await screen.findByRole('dialog', { name: '使用済みにしますか？' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '使用を確定する' }));
+  expect(fx.use).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'お店の方に確認しました' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }));
+  fireEvent.click(screen.getByRole('button', { name: '使用済みにする' }));
+  dialog = await screen.findByRole('dialog', { name: '使用済みにしますか？' });
+  expect((within(dialog).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  const confirm = within(dialog).getByRole('button', { name: '使用を確定する' });
+  expect((confirm as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(dialog).getByRole('checkbox'));
+  let finish!: (value: unknown) => void;
+  fx.use.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(confirm); fireEvent.click(confirm);
+  expect(fx.use).toHaveBeenCalledTimes(1);
+  finish({ message: 'クーポンの使用を記録しました', usedAt: '2026-12-04T13:20:07+09:00', coupon: coupon({ state: 'used' }) });
+  expect(await screen.findByText('使用済みにしました')).toBeTruthy();
+});
+
+test('店員の確認を外すと確定を止め、送信中は確認欄を変えられない', async () => {
+  fx.use.mockImplementationOnce(() => new Promise(() => {}));
+  mount('/coupons?couponId=c1');
+  fireEvent.click(await screen.findByRole('button', { name: '使用済みにする' }));
+  const dialog = await screen.findByRole('dialog', { name: '使用済みにしますか？' });
+  const check = within(dialog).getByRole('checkbox', { name: 'お店の方に確認しました' }) as HTMLInputElement;
+  const confirm = within(dialog).getByRole('button', { name: '使用を確定する' }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
+  expect(fx.use).not.toHaveBeenCalled();
+  fireEvent.click(check);
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(check);
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(check);
+  fireEvent.click(confirm);
+  expect(fx.use).toHaveBeenCalledTimes(1);
+  expect(check.disabled).toBe(true);
 });

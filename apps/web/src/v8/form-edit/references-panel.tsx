@@ -16,6 +16,7 @@ import Dialog from '@/components/shared/dialog'
 import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import Notice from '@/components/shared/notice'
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
@@ -211,7 +212,7 @@ function ImageReferenceDialog({ accountId, initialAlt, onClose, onConfirm }: { a
 }
 
 function StoreReferenceDialog({ accountId, initial, onClose, onConfirm }: { accountId: string | null; initial: Record<string, string>; onClose: () => void; onConfirm: (fields: Record<string, string>) => void }) {
-  const [variables, setVariables] = useState<Array<{ varKey: string; name: string }> | null>(null)
+  const [variables, setVariables] = useState<Array<{ varKey: string; name: string; folderId?: string | null }> | null>(null)
   const [failed, setFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [fields, setFields] = useState<Record<string, string>>(initial)
@@ -226,7 +227,7 @@ function StoreReferenceDialog({ accountId, initial, onClose, onConfirm }: { acco
         const res = await api.commonVars.list(accountId)
         if (!alive) return
         if (!res.success || !Array.isArray(res.data)) throw new Error('common vars unavailable')
-        setVariables(res.data.map((row) => ({ varKey: row.varKey, name: row.name })))
+        setVariables(res.data.map((row) => ({ varKey: row.varKey, name: row.name, folderId: row.folderId })))
       } catch {
         if (alive) setFailed(true)
       }
@@ -255,7 +256,7 @@ function StoreReferenceDialog({ accountId, initial, onClose, onConfirm }: { acco
       {variables ? <div className={styles.dialogBody}>{STORE_INFORMATION_FIELDS.map((field) => (
         <div key={field} className={styles.field}>
           <span className={styles.fieldLabel}>{FIELD_LABEL[field]}</span>
-          <Select aria-label={FIELD_LABEL[field]} value={fields[field] ?? ''} onChange={(value) => setFields((previous) => ({ ...previous, [field]: value }))} options={[{ value: '', label: '使わない' }, ...variables.map((row) => ({ value: row.varKey, label: `${row.name}（${row.varKey}）` }))]} />
+          <EntitySelect kind="common_var" accountId={accountId} aria-label={FIELD_LABEL[field]} value={fields[field] ?? ''} onChange={(value) => setFields((previous) => ({ ...previous, [field]: value }))} options={[{ value: '', label: '使わない' }, ...variables.map((row) => ({ ...entityOptionMetadata(row), value: row.varKey, label: `${row.name}（${row.varKey}）` }))]} />
         </div>
       ))}</div> : null}
     </Dialog>

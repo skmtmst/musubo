@@ -4,11 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import TextLink from '@/components/shared/text-link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, Mail, Plus, RefreshCw } from 'lucide-react'
+import { Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button, { openPendingExternalTab } from '@/components/shared/button'
+import { EmailConnectionCard } from './email-card'
 import Card from '@/components/shared/card'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -17,7 +18,6 @@ import Notice from '@/components/shared/notice'
 import { useManualHoursConnectConfirm } from '@/v8/restaurant/google/public/manual-hours-connect-confirm/index'
 import { MANUAL_HOURS_HREF } from '@/v8/settings/public/getting-started-steps/index'
 import StatusBadge from '@/components/shared/status-badge'
-import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { GOOGLE_CONNECTION_STATUS, INSTAGRAM_CONNECTION_STATUS } from '@/lib/status-labels'
 import { usePageTitle, usePageCrumbs } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
@@ -27,7 +27,7 @@ import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
 import { GoogleConnectionSettings } from '@/v8/restaurant/google'
 import { api } from '@/lib/api'
 import type { InstagramConnectionList } from '@/lib/api/features/settings'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
 import styles from './sns.module.css'
 import { formatDate, formatNumber } from '@/lib/format'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -74,10 +74,7 @@ const CAPABILITIES: Record<SnsService, string[]> = {
   instagram: ['DM を受信箱で読んで返せます', 'Googleビジネスの投稿を Instagram にも同時に出せます'],
 }
 
-const EMAIL_CAPABILITIES = [
-  'お店のメールアドレスに届いたメールを受信箱で読めます',
-  '添付ファイルを受信箱から保存できます',
-]
+
 
 /** 権限が足りないときに操作へ添える理由（F8）。 */
 const LOCKED_REASON = 'オーナーか管理者だけが接続を変更できます'
@@ -140,7 +137,6 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  const preparing = usePreparingDialog()
   usePageTitle('メール・SNS連携')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
   const router = useRouter()
@@ -756,39 +752,10 @@ export default function SnsSettingsPage() {
           )}
         </Card>
 
-        <Card id="email" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-email-title">
-          <div className={styles.cardHead}>
-            <span className={styles.mark} aria-hidden><Mail size={18} /></span>
-            <h2 id="sns-email-title" className={styles.cardTitle}>メール</h2>
-            <StatusBadge tone="neutral" dot={false}>{PREPARING_WORD}</StatusBadge>
-          </div>
-          {!accountId ? (
-            <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
-          ) : (
-            <>
-              <p className={styles.cardSub}>お店のメールアドレスに届くメールを受信箱で受け取れるようにします。</p>
-              <p className={styles.listTitle}>つなぐとできること</p>
-              <ul className={styles.checks}>
-                {EMAIL_CAPABILITIES.map((text) => <li key={text}><Check size={16} aria-hidden className={styles.checkMark} />{text}</li>)}
-              </ul>
-              <div className={styles.actions}>
-                <Button
-                  variant="secondary"
-                  onClick={() => preparing.open('メール連携')}
-                  lockedReason={canManage ? undefined : LOCKED_REASON}
-                >
-                  <Mail size={16} aria-hidden />
-                  メールをつなぐ
-                </Button>
-              </div>
-              <p className={styles.foot}>お店ごとの転送用アドレスは準備ができ次第ここから設定できます。</p>
-            </>
-          )}
-        </Card>
+        <EmailConnectionCard key={accountId ?? ''} accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} />
 
       </div>
 
-      {preparing.dialog}
 
       {visibleInstagramGuide ? (
         <InstagramConnectionGuide

@@ -112,3 +112,57 @@ describe('ColumnIntros の読み込み失敗・再読み込み・切替', () => 
     expect(screen.queryByRole('button', { name: 'もう一度読み込む' })).toBeNull()
   })
 })
+
+
+it('個別のコラムIDではその1件だけを編集し、他の紹介文は出さない', async () => {
+  state.columns.mockResolvedValue({ success: true, data: [sampleColumn, { ...sampleColumn, id: 'col-2', title: '別の特集' }] });
+  state.updateColumnMessage.mockResolvedValue({ success: true, data: { updatedAt: '2099-01-01' } });
+  render(<ColumnIntros columnId="col-2" />);
+  const input = await screen.findByRole('textbox', { name: '別の特集の紹介文' });
+  expect(screen.queryByRole('textbox', { name: '春のケア特集の紹介文' })).toBeNull();
+  expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  fireEvent.change(input, { target: { value: '新しい紹介文' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }));
+  await screen.findByText('この紹介文を保存しました');
+  expect(state.updateColumnMessage).toHaveBeenCalledWith('acc-1', 'col-2', '新しい紹介文', sampleColumn.updatedAt);
+});
+
+it('指定コラムがないときは全件編集に戻さない', async () => {
+  state.columns.mockResolvedValue({ success: true, data: [sampleColumn] });
+  render(<ColumnIntros columnId="missing" />);
+  await screen.findByText('指定したコラムが見つかりませんでした');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(state.updateColumnMessage).not.toHaveBeenCalled();
+});
+
+
+it('2ページ目の指定コラムも探し、途中の別コラムは編集しない', async () => {
+  state.columns.mockResolvedValueOnce({ success: true, data: [sampleColumn], pagination: { total: 2 } })
+    .mockResolvedValueOnce({ success: true, data: [{ ...sampleColumn, id: 'col-2', title: '次の特集' }], pagination: { total: 2 } });
+  render(<ColumnIntros columnId="col-2" />);
+  await screen.findByRole('textbox', { name: '次の特集の紹介文' });
+  expect(state.columns).toHaveBeenLastCalledWith('acc-1', { limit: 200, offset: 1 });
+  expect(screen.queryByRole('textbox', { name: '春のケア特集の紹介文' })).toBeNull();
+});
+
+it('コラムIDを切り替えると前の入力を破棄し、遅い応答を混ぜない', async () => {
+  let resolveOld!: (value: unknown) => void;
+  state.columns.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+    .mockResolvedValueOnce({ success: true, data: [{ ...sampleColumn, id: 'col-2', title: '次の特集' }] });
+  const view = render(<ColumnIntros columnId="col-1" />);
+  view.rerender(<ColumnIntros columnId="col-2" />);
+  await screen.findByRole('textbox', { name: '次の特集の紹介文' });
+  resolveOld({ success: true, data: [sampleColumn] });
+  await Promise.resolve();
+  expect(screen.queryByRole('textbox', { name: '春のケア特集の紹介文' })).toBeNull();
+});
+
+
+it('続きがあるのに空のページが返ると止まり、失敗から読み直せる', async () => {
+  state.columns.mockResolvedValueOnce({ success: true, data: [], pagination: { total: 2 } });
+  render(<ColumnIntros columnId="col-2" />);
+  await screen.findByText('コラムの紹介文を読み込めませんでした');
+  expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy();
+  expect(state.columns).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('textbox')).toBeNull();
+});

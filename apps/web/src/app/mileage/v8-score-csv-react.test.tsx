@@ -66,7 +66,7 @@ describe('V8 行動スコアのCSV書き出し', () => {
     }) as typeof document.createElement)
     render(<V8ScoreTab />)
     await waitFor(() => expect(screen.getByText('山田')).toBeTruthy())
-    const button = screen.getByRole('button', { name: 'この頁の行動スコアをCSVで書き出す' })
+    const button = screen.getByRole('button', { name: 'このページをCSVで書き出す' })
     expect((button as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(button)
     expect(anchorClick).toHaveBeenCalledOnce()

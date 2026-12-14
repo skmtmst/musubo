@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FriendDetail } from '@/lib/api'
@@ -6,9 +7,9 @@ import type { FriendDetailState } from './use-friend-detail'
 import type { FriendTimelineItem } from './timeline'
 import HistoryTab from './history-tab'
 
-vi.mock('@/components/shared/list-url-state', async () => {
+vi.mock('@/components/shared/list-url-state', async importOriginal => {
   const { useState } = await import('react')
-  return { useListUrlValue: (_key: string, initial: string) => useState(initial) }
+  return { ...await importOriginal<typeof import('@/components/shared/list-url-state')>(), useListUrlValue: (_key: string, initial: string) => useState(initial) }
 })
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
 vi.mock('next/link', () => ({ default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a> }))
@@ -50,15 +51,15 @@ describe('履歴の日付の区切り', () => {
     expect(summaries(screen.getByRole('table'))).toEqual(['先頭', '続き', '店頭から追加されました'])
     expect(screen.getByText('3 件')).toBeTruthy()
   })
-  it('種類の切り替えで日付の空見出しを残さず、受信と送信には追加記録を混ぜない', () => {
+  it('種類の切り替えで日付の空見出しを残さず、受信と送信には追加記録を混ぜない', async () => {
     render(<HistoryTab friend={friend} friendId="f" data={state([item('受信記録', '2026-08-14T21:00:00+09:00'), item('送信記録', '2026-08-13T21:00:00+09:00', 'message_sent'), item('システム記録', '2026-08-14T20:00:00+09:00', 'tag_change')])} />)
-    fireEvent.click(screen.getByRole('button', { name: '受信' }))
+    await chooseFavoriteFilter('受信')
     expect(summaries(screen.getByRole('table'))).toEqual(['受信記録'])
     expect(screen.getByText('1 件')).toBeTruthy()
     expect(dateRows(screen.getByRole('table')).length).toBe(1)
-    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    await chooseFavoriteFilter('送信')
     expect(summaries(screen.getByRole('table'))).toEqual(['送信記録'])
-    fireEvent.click(screen.getByRole('button', { name: 'システム通知' }))
+    await chooseFavoriteFilter('システム通知')
     expect(summaries(screen.getByRole('table'))).toEqual(['システム記録', '店頭から追加されました'])
     expect(dateRows(screen.getByRole('table')).length).toBe(1)
   })
