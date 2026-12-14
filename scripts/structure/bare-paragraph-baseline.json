@@ -720,18 +720,6 @@
     "reason": "DetailContent が値の文字サイズを指定"
   },
   {
-    "file": "apps/web/src/v8/hq-templates/attribute-distribution.tsx",
-    "fingerprint": "798e3e525e624cfd02fdd99816323bc4bd722dbc5c13b566d21e9ea82876d875",
-    "count": 1,
-    "reason": "共通Td: table.module.css の .cell font-size"
-  },
-  {
-    "file": "apps/web/src/v8/hq-templates/attribute-distribution.tsx",
-    "fingerprint": "7a151ab058dd82f24064382a82f0ba88609872d6785c6e187deb75adfbccc36e",
-    "count": 1,
-    "reason": "共通の表のセルが本文サイズを指定"
-  },
-  {
     "file": "apps/web/src/v8/hq-templates/tag-editor.tsx",
     "fingerprint": "870cd4a5ef0b34034362ebd8d9d60b4162da5b7686388c55f857ca023b36e600",
     "count": 1,
