@@ -38,6 +38,7 @@
 .caution { --status-dot: var(--polish-status-caution-dot); --status-bg: var(--polish-status-caution-bg); --status-ink: var(--polish-status-caution-ink); }
 .danger { --status-dot: var(--polish-status-danger-dot); --status-bg: var(--polish-status-danger-bg); --status-ink: var(--polish-status-danger-ink); }
 .neutral { --status-dot: var(--polish-status-neutral-dot); --status-bg: var(--polish-status-neutral-bg); --status-ink: var(--polish-status-neutral-ink); }
+.instagram { --status-dot: var(--polish-status-instagram-dot); --status-bg: var(--polish-status-instagram-bg); --status-ink: var(--polish-status-instagram-ink); }
 .badge[data-surface='white'] { background: var(--color-canvas); }
 .compact, .micro { font-size: var(--polish-text-support); }
 .annotation { padding: 0 var(--tpl-tag-name-gap); background: transparent; color: var(--color-ink-faint); font-size: var(--tpl-tag-note-size); font-weight: 500; line-height: var(--tpl-row-sub-lh); }

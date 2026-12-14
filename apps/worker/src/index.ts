@@ -1,3 +1,4 @@
+import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
 import { escapeHtml as escapeHtmlAttribute } from './lib/html-escape.js';
@@ -506,6 +507,7 @@ app.route('/', nenPets);
 app.route('/api/account-email/:accountId', accountEmail);
 app.route('/', supportInbox);
 app.route('/', searchConsole);
+app.route('/', interpolation);
 app.route('/', friendFields);
 app.route('/', friendAttributes);
 app.route('/', featureSettings);

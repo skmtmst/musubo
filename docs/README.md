@@ -16,6 +16,10 @@
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
 - [店メール受信の追加履歴](release-log/unreleased/0000-kenta-inbox-i2-1212.md)
+- [差し込み選択の対象欄](insertion-editor-surfaces-1212.md)
+- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8.md)
+- [本文編集の差し込み選択を共通化した履歴](release-log/unreleased/0000-kenta-insert-d7-1212.md)
+- [差し込みの共通選択部品の追加履歴](release-log/unreleased/0000-kenta-insert-d4-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 
 - [スマホの伸長の反映履歴](release-log/unreleased/0000-kenta-preview-grow-1212.md)。
@@ -1846,6 +1850,7 @@
 - [デザイン点検の統合時の反映履歴](release-log/unreleased/498-kenta-train-sweep-1212.md) — 反映履歴、確認 2026-12-12。
 - [F2 列車の反映履歴](release-log/unreleased/521-kenta-train-f2.md) — 反映履歴、確認 2026-12-13。
 - [受信箱の列車の反映履歴](release-log/unreleased/524-kenta-inbox-train.md) — 反映履歴、確認 2026-12-14。
+- [差し込みの列車の反映履歴](release-log/unreleased/529-kenta-train-insert.md) — 反映履歴、確認 2026-12-14。
 
 - [お客さまの予約カードの操作ボタンの変更履歴](release-log/unreleased/0000-kenta-liff-card-actions-1212.md) — 反映履歴、確認 2026-12-12。
 - [マイルのルール編集の補足と見本の直し](release-log/unreleased/498-kenta-mileage-rule-edit-1212.md) — 反映履歴、確認 2026-12-12。
@@ -1874,6 +1879,17 @@
 - [サロン分析の期間集計の反映履歴](release-log/unreleased/0000-kenta-salon-period-metrics.md)
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
+- [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
+- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
+- [差し込み候補の共通契約の反映履歴](release-log/unreleased/0000-kenta-insert-d1-1212.md)
+
+
+- [フォーム回答の安全な差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d2-1212.md)
+
+- [予約情報の差し込み統一の反映履歴](release-log/unreleased/0000-kenta-insert-d3-1212.md)
+
+- [受信箱の差し込み候補の所属店確認](release-log/unreleased/0000-kenta-inbox-store-scope-1212.md)
+- [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
 
 - [Instagram受信箱のAPI契約](api/instagram-inbox.md)
 - [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
@@ -1973,7 +1989,6 @@
 
 - [F2の画面と通知の修正](release-log/unreleased/0000-kenta-train-f2-1213.md) — 反映履歴、確認 2026-12-13。
 - [フォーム予約の空き枠表示と店舗ごとの確認の修正履歴](release-log/unreleased/0000-kenta-fix-small-worker-01-1212.md) — 反映履歴、確認 2026-12-12。
-- [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
 
 - [予約日時の保存修正](release-log/unreleased/0000-kenta-fix-gw10.md)
 
@@ -1995,14 +2010,47 @@
 - [Googleビジネスの投稿一覧の見出しと状態表示の修正](release-log/unreleased/0000-kenta-fix-ds112-1213.md)
 - [飲食店メニュー管理の一覧構成と変更予定価格の表示修正](release-log/unreleased/0000-kenta-fix-ds114-1213.md)
 - [端末見本の名前付けの反映履歴](release-log/unreleased/519-kenta-sample-frame-names.md)
-- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
 
 - [受信箱の対応済みの期限表示と件数の説明の修正履歴](release-log/unreleased/0000-kenta-inbox-u20.md) — 反映履歴、確認 2026-12-13。
+
+- [統括の差し込み編集口](insertion-hq-editors-1212.md)
+- [統括の差し込み編集の反映履歴](release-log/unreleased/0000-kenta-insert-d10-1212.md)
+
+
+
+
+- [配信・通知の差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d6.md)
+- [統括の店別差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d9-1213.md)
+- [テンプレート編集の空プレビュー修正（DS-056）](release-log/unreleased/0000-kenta-template-empty-preview-ds056-1212.md)
+- [テンプレートの編集・複製の修正](release-log/unreleased/0000-kenta-fix-gw17.md)
+
+- [差し込みと受信箱の修正履歴](release-log/unreleased/0000-kenta-train-insert-1214.md) — 反映履歴、確認 2026-12-13。
+
+
+
+- [テンプレート詳細の操作整理の反映履歴](release-log/unreleased/0000-kenta-fix-ds116.md)
+
+- [空の一覧と作成案内の修正履歴](release-log/unreleased/0000-kenta-fix-ds094-rest.md)
+- [運用画面の用語整理の反映履歴](release-log/unreleased/0000-kenta-fix-ds117-rest.md)
+
+
 - [画面の崩れの見張りの比べ方の修正履歴](release-log/unreleased/515-kenta-guard-no-worse.md)
 
 - [受信箱の保存失敗と契約検査の修正履歴](release-log/unreleased/0000-kenta-inbox-contract-fix.md) — 反映履歴、確認 2026-12-13。
 
+- [受信箱と差し込み編集の取り込み履歴](release-log/unreleased/0000-kenta-train-insert-inbox-merge.md)
+
+- [受信箱と統括テンプレートの共通化の履歴](release-log/unreleased/0000-kenta-insert-pattern-fix.md)
 - [受信箱の検査と既読権限の修正履歴](release-log/unreleased/0000-kenta-inbox-worker-checks.md) — 反映履歴、確認 2026-12-14。
 
+- [統括のクーポン参照の保存修正履歴](release-log/unreleased/0000-kenta-hq-coupon-reference-validation.md) — 反映履歴、確認 2026-12-14。
+
+- [差し込み候補のAPI説明の追記履歴](release-log/unreleased/0000-kenta-interpolation-openapi.md) — 反映履歴、確認 2026-12-14。
 - [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
+
+- [Instagram受信箱への入口と権限案内の修正履歴](release-log/unreleased/528-kenta-instagram-inbox-entry.md) — 反映履歴、確認 2026-12-14。
+- [差し込み編集と保存案内の統合修正](release-log/unreleased/0000-kenta-insert-on-inbox.md) — 反映履歴、確認 2026-12-14。
+- [よく使う絞り込みメニューの自動検査登録の履歴](release-log/unreleased/530-kenta-ci-favorite-filters-guard.md) — 反映履歴、確認 2026-12-14。
+- [受信箱の経路の札の色をそろえた修正履歴](release-log/unreleased/531-kenta-inbox-channel-color.md) — 反映履歴、確認 2026-12-14。
+- [夜の列車（12/14）の反映履歴](release-log/unreleased/533-kenta-train-evening.md) — 反映履歴、確認 2026-12-14。

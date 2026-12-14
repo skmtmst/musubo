@@ -62,11 +62,16 @@ const EMPTY: WebhookInteractionList = {
   },
 }
 
+function interactionEventWord(type: string): string {
+  const word = eventWord(type)
+  return word === type ? 'そのほかの出来事' : word
+}
+
 /** きっかけの言葉（古い点つきの種類も読む）。 */
 function triggerWord(item: WebhookInteraction): string {
   if (item.eventType === 'incoming_webhook.test') return `${item.webhookName}の受け取りを試した`
   if (item.direction === 'incoming') return `${item.webhookName}から受け取った`
-  return eventWord(item.eventType)
+  return interactionEventWord(item.eventType)
 }
 
 /*
@@ -587,7 +592,7 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
         <LogEntryCopy canCopy={canRetry} entry={{ occurredAt: item.startedAt, target: item.webhookName, status: state.label, reason: item.failureReason ?? item.responseLabel }} />
         <dl className={styles.dialogList}>
           <div className={styles.dialogRow}><dt>きっかけ</dt><dd>{dialogTrigger(item)}</dd></div>
-          <div className={styles.dialogRow}><dt>出来事の種類</dt><dd>{item.eventType}</dd></div>
+          <div className={styles.dialogRow}><dt>出来事の種類</dt><dd>{interactionEventWord(item.eventType)}</dd></div>
           <div className={styles.dialogRow}><dt>返事</dt><dd>{item.responseLabel}{item.responseStatus !== null ? `（相手の応答番号 ${item.responseStatus}）` : ''}</dd></div>
           {item.failureReason ? <div className={styles.dialogRow}><dt>失敗した理由</dt><dd className={styles.danger}>{item.failureReason}</dd></div> : null}
           <div className={styles.dialogRow}><dt>試した回数</dt><dd>{`${item.attemptCount} 回（1分・5分・30分あけて）`}</dd></div>
@@ -595,6 +600,7 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
           <div className={styles.dialogRow}><dt>記録の番号</dt><dd>{item.id}</dd></div>
           {techOpen ? (
             <>
+              <div className={styles.dialogRow}><dt>出来事の記号</dt><dd>{item.eventType}</dd></div>
               <div className={styles.dialogRow}><dt>状態の記号</dt><dd>{item.status}</dd></div>
               <div className={styles.dialogRow}><dt>やり直し元の記録</dt><dd>{item.retryOfId ?? emptyValue('unknown')}</dd></div>
             </>

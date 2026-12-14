@@ -98,6 +98,7 @@ export function validateCarousel(raw: unknown): CarouselError[] {
       });
     }
     actions.forEach((action, actionIndex) => {
+      if(action?.label && [...action.label].length>20)errors.push({column,message:`${column}枚目の${actionIndex+1}番目のボタンは20文字までです`});
       if (!action?.label?.trim()) {
         errors.push({
           column,

@@ -46,8 +46,8 @@ export type SnsConnectionListProps = {
   onReconnect?: (connection: SnsConnectionView) => void
   onSetPrimary?: (connection: SnsConnectionView) => void
   onDisconnect?: (connection: SnsConnectionView) => void
-  /** 行の中の移動先（Google の「営業時間へ」）。無い行は出さない。 */
-  rowLink?: (connection: SnsConnectionView) => { href: string; label: string } | null
+  /** 接続済みの行から関連画面へ移る入口。無い行は出さない。 */
+  rowLink?: (connection: SnsConnectionView) => { href: string; label: string; lockedReason?: string } | null
 }
 
 export default function SnsConnectionList({
@@ -152,7 +152,7 @@ export default function SnsConnectionList({
             ) : null}
             {link ? (
               <div className={styles.btnRow}>
-                <TextLink href={link.href}>{link.label}</TextLink>
+                {link.lockedReason ? <Button variant="text" size="inline" lockedReason={link.lockedReason}>{link.label}</Button> : <TextLink href={link.href}>{link.label}</TextLink>}
               </div>
             ) : null}
           </li>

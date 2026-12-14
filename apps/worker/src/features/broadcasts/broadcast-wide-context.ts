@@ -1,3 +1,4 @@
+import { commonVarKeysInContent } from '../../services/common-var-snapshot.js';
 import { type BroadcastRenderContext } from '../../services/render-message.js';
 
 /**
@@ -30,7 +31,7 @@ export async function broadcastWideContext(
   }
   // 共通情報は本文で使っているときだけ引く。使わない配信で毎回1クエリ増やさない。
   // snapshot の無い到達経路でも、消えた共通情報を空文字へ落とさず fail-closed にする。
-  if (/\{\{\s*var\./.test(content)) {
+  if (commonVarKeysInContent(content).length) {
     if (fixedVars) context.vars = fixedVars;
     else {
       const { resolveSendCommonVars } = await import('../../services/interpolation-context.js');

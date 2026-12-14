@@ -1,3 +1,5 @@
+import { countInterpolationTemplateCharacters } from '@line-crm/shared';
+import { validateTemplateMessage } from '../services/template-message-validation.js';
 import { logger } from '@line-crm/shared/server';
 import { resolveLineSender } from '../services/line-senders.js';
 import { GapError } from '../services/gap-common.js';
@@ -12,8 +14,7 @@ import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboun
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { inboxEventStatement, acquireInboxReplyLease, releaseInboxReplyLease } from '../services/inbox-events.js';
 import { fireEvent } from '../services/event-bus.js';
-import { findUnsupportedInterpolations } from '@line-crm/shared';
-import { renderChatMessageContent, unresolvedVariablesPayload } from '../services/manual-send-interpolation.js';
+import { renderChatMessageContent, unresolvedVariablesPayload, findUnsupportedChatInterpolations } from '../services/manual-send-interpolation.js';
 import { buildChatMessage, ChatAttachmentError } from '../services/chat-attachments.js';
 import { resolveOrCreateChat, resolveFriendAndAccessToken, QuotedMessageRow, resolveQuotedMessage, scheduledSendResponse } from './chats-definition.js';
 import type { Context } from 'hono';
@@ -108,10 +109,10 @@ export const post__api_chats_id_send_combined_1 = async (c: Context<Env, "/api/c
         { kind: 'chat', id: friend.id },
       );
       if (renderedText.unresolved.length > 0) {
-        return inputError(c, { success: false, ...unresolvedVariablesPayload(renderedText.unresolved) }, 400, ["friend","liffId"]);
+        return inputError(c, { success: false, ...unresolvedVariablesPayload(renderedText.unresolved,renderedText.failures) }, 400, ["friend","liffId"]);
       }
       // 上限は解決後の長さで判定する(展開で超え得る)。
-      if (renderedText.content.length > 5000) {
+      if ([...renderedText.content].length > 5000) {
         return inputError(c, { success: false, error: 'メッセージは5000文字以内で入力してください' }, 400, ["friend","liffId"]);
       }
       textParts.push(renderedText.content);
@@ -402,12 +403,14 @@ export const post__api_chats_id_schedule_2 = async (c: Context<Env, "/api/chats/
     const messageType = body?.messageType === undefined ? 'text' : body.messageType;
     if (typeof messageType !== 'string') return inputError(c, { success: false, error: 'messageType is not supported' }, 400, ["messageType"]);
     if (!content) return inputError(c, { success: false, error: 'content is required' }, 400, ["content"]);
-    if (messageType === 'text' && content.length > 5000) {
+    if (messageType === 'text' && countInterpolationTemplateCharacters(content) > 5000) {
       return inputError(c, { success: false, error: 'メッセージは5000文字以内で入力してください' }, 400, ["messageType","content"]);
     }
+    const validation=validateTemplateMessage(messageType,content);
+    if(!validation.ok)return inputError(c,{success:false,error:validation.error},400,['content']);
     // 送信時に解決される差し込み(name/field/var/date等)は予約へ通すが、
     // カタログに無い名前は将来も解決できないのでここで拒否する(予約行も作らない)。
-    const unsupported = findUnsupportedInterpolations(content);
+    const unsupported = findUnsupportedChatInterpolations(content);
     if (unsupported.length > 0) {
       return inputError(c, { success: false, ...unresolvedVariablesPayload(unsupported) }, 400, ["content"]);
     }
@@ -535,11 +538,13 @@ export const patch__api_chats_id_scheduled_scheduleId_4 = async (c: Context<Env,
       if (typeof body.content !== 'string' || !body.content) {
         return inputError(c, { success: false, error: 'content is required' }, 400, ["content"]);
       }
-      if (existing.message_type === 'text' && body.content.length > 5000) {
+      if (existing.message_type === 'text' && countInterpolationTemplateCharacters(body.content) > 5000) {
         return inputError(c, { success: false, error: 'メッセージは5000文字以内で入力してください' }, 400, ["content"]);
       }
+      const validation=validateTemplateMessage(existing.message_type,body.content);
+      if(!validation.ok)return inputError(c,{success:false,error:validation.error},400,['content']);
       // 予約作成と同じく、カタログに無い差し込み名はここで拒否する。
-      const unsupported = findUnsupportedInterpolations(body.content);
+      const unsupported = findUnsupportedChatInterpolations(body.content);
       if (unsupported.length > 0) {
         return inputError(c, { success: false, ...unresolvedVariablesPayload(unsupported) }, 400, ["content"]);
       }

@@ -92,4 +92,17 @@ describe('#548-7 会話詳細のメッセージは実応答の形で返る', () 
     testDb.raw.prepare("UPDATE friends SET real_name = NULL, metadata = '{}' WHERE id = ?").run('friend-shape');
     expect(await getDetail()).toMatchObject({ friendRealName: null, isAttention: false });
   });
+  it('受信箱だけの担当者も許可済みの会話の所属店を確認でき、別店は隠す',async()=>{
+    const actor:AuthenticatedStaff={id:'sample-chat-staff',name:'見本の担当',role:'staff',readOnly:false,tenantId:'tenant-1',assignedLineAccountId:'account-1',permissionKeys:['/chats']};
+    testDb.raw.exec("INSERT INTO staff_members(id,name,role,api_key,tenant_id,account_scope,permission_keys) VALUES('sample-chat-staff','見本の担当','staff','unused','tenant-1','accounts','[\"/chats\"]'); INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('sample-chat-staff','account-1','2026-12-12')");
+    const visible=await chatsApp(testDb.db,actor).request('/api/chats/friend-shape',{}, {DB:testDb.db} as Env['Bindings']);
+    expect(visible.status).toBe(200);
+    expect(await visible.json()).toMatchObject({data:{lineAccountId:'account-1'}});
+    testDb.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,is_active,tenant_id) VALUES('account-2','channel-2','見本の別店','unused','unused',1,'tenant-1')");
+    insertFriend(testDb.raw,'sample-other-store',{line_account_id:'account-2'});
+    const hidden=await chatsApp(testDb.db,actor).request('/api/chats/sample-other-store',{}, {DB:testDb.db} as Env['Bindings']);
+    expect(hidden.status).toBe(404);
+    expect(JSON.stringify(await hidden.json())).not.toContain('account-2');
+  });
+
 });

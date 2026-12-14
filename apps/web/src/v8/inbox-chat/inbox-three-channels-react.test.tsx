@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { accountEmailFixtures } from '@line-crm/shared'
+import { contrastRatio, installSharedStyles } from '@/components/shared/shared-style-test-support'
+import badgeStyles from '@/components/shared/status-badge.module.css'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
+import InstagramInbox from './instagram-inbox'
 import ChatsPage from './screen'
+import StoreEmailInbox from './store-email-inbox'
+let removeBadgeStyles: () => void
+beforeAll(async () => { removeBadgeStyles = await installSharedStyles([['status-badge', badgeStyles]]) })
+afterAll(() => removeBadgeStyles?.())
 const nav = vi.hoisted(() => ({ query: '', accountId: 'A', push: vi.fn(), replace: vi.fn() }))
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(nav.query), usePathname: () => '/chats', useRouter: () => ({ push: nav.push, replace: nav.replace }) }))
 vi.mock('./inbox-reply-composer', () => ({ default: ({ messageContent, setMessageContent }: { messageContent: string; setMessageContent: (value: string) => void }) => <textarea aria-label="LINE下書き" value={messageContent} onChange={event => setMessageContent(event.target.value)} /> }))
@@ -45,6 +52,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/api/chats/opaque' && method === 'GET') return success({ ...rows()[0], isAttention: false, notes: null, messages: [], total: 0, hasMoreMessages: false })
     if (url.pathname === '/api/instagram/inbox-status') return success({ state: 'ready' })
+    if (url.pathname === '/api/instagram/inbox') return success({ conversations: [{ id: 'ig-row', channel: 'instagram', lineAccountId: nav.accountId, instagramId: 'business', instagramUsername: 'shop', friendId: 'ig-sender', friendName: 'IG専用一覧の相手', lastMessageContent: '営業時間を確認したいです', lastMessageAt: new Date().toISOString(), lastMessageDirection: 'incoming', isUnread: true }], total: 1, nextCursor: null })
     if (url.pathname.endsWith('/connection') && url.pathname.includes('/account-email/')) return success(email.connected)
     if (url.pathname.endsWith('/inbox') && url.pathname.includes('/account-email/')) return success(email.inbox)
     if (url.pathname.includes('/account-email/') && url.pathname.includes('/threads/') && method === 'GET') return success(email.thread)
@@ -153,4 +161,55 @@ it('期限を使う店でも対応済みを急ぎの会話より後ろへ置き�
   fireEvent.click(await screen.findByRole('button', { name: '期限で絞り込む' }))
   fireEvent.click((await screen.findByRole('option', { name: /期限超過/ })).querySelector('button')!)
   await waitFor(() => expect(names()).toEqual(['chat-row-name-waiting']))
+})
+
+it('すべて・各経路タブ・専用一覧のどの場所でも経路の札を同じ色の組で描画する', async () => {
+  const view = render(<ChatsPage />)
+  await screen.findByRole('button', { name: 'メールの相手' })
+
+  const allLine = screen.getByLabelText('受信経路：LINE')
+  const allIg = screen.getByLabelText('受信経路：Instagram')
+  const allMail = screen.getByLabelText('受信経路：メール')
+  expect(allLine.getAttribute('data-tone')).toBe('success')
+  expect(allIg.getAttribute('data-tone')).toBe('instagram')
+  expect(allMail.getAttribute('data-tone')).toBe('neutral')
+
+  const baseColors = {
+    line: { color: getComputedStyle(allLine).color, bg: getComputedStyle(allLine).backgroundColor },
+    instagram: { color: getComputedStyle(allIg).color, bg: getComputedStyle(allIg).backgroundColor },
+    email: { color: getComputedStyle(allMail).color, bg: getComputedStyle(allMail).backgroundColor },
+  }
+  for (const pair of Object.values(baseColors)) {
+    expect(contrastRatio(pair.color, pair.bg)).toBeGreaterThanOrEqual(4.5)
+  }
+
+  for (const [channel, label, tone, expected] of [
+    ['line', '受信経路：LINE', 'success', baseColors.line],
+    ['instagram', '受信経路：Instagram', 'instagram', baseColors.instagram],
+    ['email', '受信経路：メール', 'neutral', baseColors.email],
+  ] as const) {
+    nav.query = `channel=${channel}`
+    view.rerender(<ChatsPage />)
+    const badge = await screen.findByLabelText(label)
+    expect(badge.getAttribute('data-tone')).toBe(tone)
+    expect(getComputedStyle(badge).color).toBe(expected.color)
+    expect(getComputedStyle(badge).backgroundColor).toBe(expected.bg)
+  }
+  view.unmount()
+
+  nav.query = 'channel=instagram'
+  const igView = render(<InstagramInbox />)
+  const igBadge = await screen.findByLabelText('受信経路：Instagram')
+  expect(igBadge.getAttribute('data-tone')).toBe('instagram')
+  expect(getComputedStyle(igBadge).color).toBe(baseColors.instagram.color)
+  expect(getComputedStyle(igBadge).backgroundColor).toBe(baseColors.instagram.bg)
+  igView.unmount()
+
+  nav.query = 'channel=email'
+  const mailView = render(<StoreEmailInbox />)
+  const mailBadge = await screen.findByLabelText('受信経路：メール')
+  expect(mailBadge.getAttribute('data-tone')).toBe('neutral')
+  expect(getComputedStyle(mailBadge).color).toBe(baseColors.email.color)
+  expect(getComputedStyle(mailBadge).backgroundColor).toBe(baseColors.email.bg)
+  mailView.unmount()
 })

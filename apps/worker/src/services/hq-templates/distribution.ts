@@ -14,7 +14,7 @@ import { parseTextOverrides } from './text-overrides.js';
 import { messageListFacts } from './message-list-facts.js';
 import { templateContentSummary } from './list-display.js';
 import { captureDistributionName, targetDistributionVersion } from './distribution-display.js';
-import { parseScenarioDefinition, scenarioSnapshot, inspectScenario, planScenario } from './scenario.js';
+import { mappedScenarioDefinition, parseScenarioDefinition, scenarioSnapshot, inspectScenario, planScenario } from './scenario.js';
 import {
   beginHqTemplateDistributionRun, getHqTemplate, listHqTemplateDisplaySources, HQ_TEMPLATE_TYPES, validRestaurantCoursesSql,
   type HqTemplate, type HqTemplatePreflight, type HqTemplatePreflightResolution,
@@ -191,6 +191,7 @@ export async function preflightDistribution(db: D1Database, authority: HqTemplat
   const statements: HqTemplateStatement[] = [], stores = [];
   for (const account of accounts) {
     const snapshot = catalogDefinition ? await catalogSnapshot(db,account.id,template.template_type as import('@line-crm/shared').HqCatalogTemplateType) : tagDefinition ? await tagSnapshot(db, account.id) : scenarioDefinition ? await scenarioSnapshot(db,account.id) : deliveryDefinition ? await deliverySnapshot(db,account.id,template.template_type as import('@line-crm/shared').HqDeliveryTemplateType) : null;
+    if(scenarioDefinition)await mappedScenarioDefinition(db,account.id,scenarioDefinition);
     if(deliveryDefinition) await validateDeliveryReferences(db,account.id,template.template_type as import('@line-crm/shared').HqDeliveryTemplateType,deliveryDefinition,Boolean(initial));
     let form: Awaited<ReturnType<typeof inspectFormTemplate>> | null = null;
     let formReferences: Awaited<ReturnType<typeof inspectFormTemplateReferences>> = [];
@@ -352,7 +353,7 @@ export async function distributeTemplate(db: D1Database, authority: HqTemplateAu
         }
         else if(isCatalogType(template.template_type)) plan = planCatalog(p.target_account_id,parseCatalogDefinition(template.template_type,definition),snapshot,template.template_type,selected,{templateId,versionId:p.template_version_id});
         else if(isDeliveryType(template.template_type)) plan = await planDelivery(db,p.target_account_id,await parseDeliveryDefinition(db,template.template_type,definition),snapshot,template.template_type,selected,p.initial_insert===1);
-        else if (template.template_type === 'scenario') plan = planScenario(p.target_account_id,parseScenarioDefinition(definition),snapshot,selected);
+        else if (template.template_type === 'scenario') plan = planScenario(p.target_account_id,await mappedScenarioDefinition(db,p.target_account_id,parseScenarioDefinition(definition)),snapshot,selected);
         else {
         const adapter = getHqTemplateAdapter('tag', { db, authority });
         const ok = <T>(result: HqTemplateAdapterResult<T>): T => { if (result.kind !== 'OK') throw new HqTemplateError('UNSUPPORTED', 422); return result.value; };

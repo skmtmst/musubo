@@ -1,3 +1,4 @@
+import { parseHqInterpolationMappings } from '@line-crm/shared';
 import type {MessageTemplateSourceMediaBinding} from './message-media-binding.js';
 export type {MessageTemplateSourceMediaBinding} from './message-media-binding.js';
 import type { MessageTemplateTargetSnapshot } from './message-target-snapshot.js';
@@ -70,6 +71,7 @@ export type MessageTemplatePreflightItem = Readonly<{
 export interface MessageTemplateAdapterDependencies {
   /** 初期投入は、実体の保存と同じトランザクションで未公開にする。 */
   initialDraft?: boolean;
+  mapInterpolationDefinition?: (definition: MessageTemplateDefinition, context: HqTemplateAdapterContext) => Promise<MessageTemplateDefinition>;
   stageSourceObject?: (media: MessageTemplateMediaDefinition, binding: MessageTemplateSourceMediaBinding) => Promise<HqMediaStreamSource>;
   /** 実行時のカード参照は、事前確認のスナップショットと照合する。 */
   cardTargets?: Readonly<Record<string, string>>;
@@ -274,7 +276,7 @@ export function parseMessageTemplateDefinition(value: unknown): MessageTemplateD
   let asset: MessageTemplateDefinition['asset'];
   if (root.asset !== undefined) {
     const value=object(root.asset),payload=object(value.payload);
-    if (!isBroadcastAssetKind(value.kind) || validateAssetPayload(value.kind,payload)) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
+    if (!isBroadcastAssetKind(value.kind) || validateAssetPayload(value.kind,payload,{template:true})) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
     if (card) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
     // 店の保存と同じ共有型・検査を使い、配布先でIDを取り直す。
     if(value.kind==='research' && payload.questions===undefined) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
@@ -309,6 +311,7 @@ export function parseMessageTemplateDefinition(value: unknown): MessageTemplateD
     ...(asset?{asset}:{}),
     ...(card?{card}:{}),
     schemaVersion: 1,
+    ...(root.interpolationMappings===undefined?{}:{interpolationMappings:parseHqInterpolationMappings(root.interpolationMappings)}),
     template: {
       id: requiredText(template.id, 100),
       name: requiredText(template.name, 255),
@@ -623,7 +626,7 @@ export async function planMessageTemplateDistribution(input: {
   dependencies: MessageTemplateAdapterDependencies;
 }): Promise<HqTemplateStoreAtomicCommitPlan> {
   const { context, source, snapshot, idMap, dependencies } = input;
-  const { definition } = source;
+  let { definition } = source;
   assertAuthorizedSource(source, context.tenantId, source.version.templateVersionId);
   if (snapshot.tenantId !== context.tenantId
     || snapshot.targetAccountId !== context.targetAccountId
@@ -775,6 +778,7 @@ export async function planMessageTemplateDistribution(input: {
   const rootResolution = requireResolution(rootItem, context.resolutions);
   const targetTemplateId = idMap[rootItem.sourceId]!;
   const rootName = resolved[0]?.aliasName ?? definition.template.name;
+  if(dependencies.mapInterpolationDefinition)definition=await dependencies.mapInterpolationDefinition(definition,context);
   let template = definition.template;
   if (definition.card) {
     for (const button of definition.card.buttons) if ((isLiffActionKind(button.action) || button.action === 'scenario') && !dependencies.cardTargets?.[`${button.action}:${button.value}`]) throw new TemplateHqTemplateError('REFERENCE_UNAVAILABLE', 422);

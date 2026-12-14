@@ -36,3 +36,9 @@ describe('差し込みの値で JSON が壊れない', () => {
     expect(renderBroadcastMessageContent('text', '{{name}}さん', { displayName: tricky })).toBe(`${tricky}さん`);
   });
 });
+
+it('一斉配信もJSONキーは原文のまま保ち、文字の値だけを展開する',()=>{
+  const input=JSON.stringify({'{{name}}':'{{name}}','ordinary':'{{field.memo}}'});
+  const rendered=renderBroadcastMessageContent('flex',input,{displayName:'見本 {{name}}',fields:{memo:'見本 {{field.literal}}'}});
+  expect(JSON.parse(rendered)).toEqual({'{{name}}':'見本 {{name}}',ordinary:'見本 {{field.literal}}'});
+});

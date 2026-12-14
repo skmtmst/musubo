@@ -608,7 +608,9 @@ async function executeAction(
       let logContent: string;
       if (resolvedType === 'flex') {
         const contents = JSON.parse(resolvedContent);
-        msg = { type: 'flex', altText: action.params.altText || extractFlexAltText(contents), contents };
+        const altText=action.params.altText?await expandSendCommonVars(db,action.params.altText,{kind:'automation',id:automationId??tplId??'send_message'},{lineAccountId:lineAccountId??null,friendId,messageType:'text'}):extractFlexAltText(contents);
+        if([...altText].length>400)throw new Error('通知に出る文章は400文字までです');
+        msg = { type: 'flex', altText, contents };
         logContent = JSON.stringify(contents);
       } else if (resolvedType === 'image') {
         // template に "originalContentUrl" / "previewImageUrl" を持つ JSON が入る前提。

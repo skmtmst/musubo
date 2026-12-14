@@ -354,6 +354,11 @@ describe('V8 NEN配信「配信を直す」（w5pwG）', () => {
     expect(button('配信内容を保存する')).toBeUndefined()
     expect(host.textContent).not.toContain('自分にテストを送る')
     expect([...document.querySelectorAll('button[disabled]')].map((b) => b.textContent)).toEqual([])
+    const insert = button('項目を選ぶ')!
+    expect(insert.getAttribute('aria-disabled')).toBe('true')
+    expect(insert.getAttribute('aria-describedby')).toBeTruthy()
+    await act(async () => { fireEvent.click(insert) })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(host.textContent).toContain('注文が届いた日から 10 日後')
   })
 })

@@ -10,6 +10,7 @@ const apiMock = vi.hoisted(() => ({
   loginUsers: vi.fn(),
   friends: vi.fn(),
   tags: vi.fn(),
+  candidates: vi.fn(),
 }))
 
 vi.mock('next/link', () => ({
@@ -35,6 +36,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     ...actual,
     api: {
       ...actual.api,
+      interpolation: { candidates: apiMock.candidates },
       nenCampaigns: { ...actual.api.nenCampaigns, settings: apiMock.settings, overview: apiMock.overview },
       forms: { ...actual.api.forms, list: apiMock.forms },
       friends: { ...actual.api.friends, list: apiMock.friends },
@@ -48,6 +50,7 @@ import NenCampaignEditV8 from '@/v8/nen-campaigns/edit'
 import MessageComposer from '@/components/shared/message-composer'
 
 beforeEach(() => {
+  apiMock.candidates.mockImplementation(async (request) => ({ success: true, data: { ...request, targetAccountIds: request.targetAccountIds ?? [request.accountId], capabilities: { dateOffset: true, daysUntil: true }, candidates: [{ id: 'name', token: '{{name}}', label: '名前', category: 'name', type: 'text', source: { kind: 'builtin', accountId: 'account-a' }, disabledReason: null, example: '見本のお名前', perRecipient: true }] } }))
   apiMock.settings.mockResolvedValue({
     success: true,
     data: [{
@@ -70,7 +73,7 @@ afterEach(() => {
 })
 
 describe('NEN配信の差し込み欄の共通利用', () => {
-  it('NEN配信編集と共通MessageComposerの両方で共通のInsertToolbarが描画され本文へ差し込める', async () => {
+  it('NEN配信編集と共通MessageComposerの両方で共通の選択窓から選んで本文へ差し込める', async () => {
     render(React.createElement(NenCampaignEditV8, { campaignKey: 'order_thanks' }))
     const body = await screen.findByLabelText('配信本文')
     await waitFor(() => expect(body.textContent).toContain('こんにちは'))
@@ -79,6 +82,7 @@ describe('NEN配信の差し込み欄の共通利用', () => {
     const insertBtn = insertRow!.querySelector('button') as HTMLButtonElement
     expect(insertBtn).not.toBeNull()
     fireEvent.click(insertBtn)
+    fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await waitFor(() => expect((body.textContent ?? '').length).toBeGreaterThan('こんにちは'.length))
     cleanup()
 
