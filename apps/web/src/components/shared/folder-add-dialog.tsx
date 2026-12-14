@@ -20,7 +20,6 @@ import { InlineDetailHoldingContext } from './use-inline-detail-guard'
 import { FOLDER_SELECT_COLORS, type Folder } from '@line-crm/shared'
 import FolderEditorDialog from './folder-editor-dialog'
 import { describeFolderFailure } from './folder-failure'
-import { folderDisplayColor } from './folder-dot'
 import { notifyToast } from './toast'
 
 /** フォルダの色。全画面で同じ8色を使う。 */
@@ -92,11 +91,11 @@ export default function FolderAddDialog({
   const selectedAccount = useOptionalAccount()
   const targetAccountId = accountId === undefined ? selectedAccount?.selectedAccountId : accountId
   const [name, setName] = useState(folder?.name ?? '')
-  const [color, setColor] = useState<string | null>((folder ? folderDisplayColor(folder) : FOLDER_SELECT_COLORS[0].value))
+  const [color, setColor] = useState<string | null>((folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [nameError, setNameError] = useState('')
-  const initialColor = folder ? folderDisplayColor(folder) : FOLDER_SELECT_COLORS[0].value
+  const initialColor = folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value
   const dirty = name !== (folder?.name ?? '') || color !== initialColor
   const guard = useUnsavedGuard({ dirty: dirty || saving, busy: saving, onDiscard: onClose, subject: 'フォルダの変更' })
   const depth = useContext(OverlayDepthContext)
@@ -151,7 +150,7 @@ export default function FolderAddDialog({
     allowClear
     placeholder={placeholder} busy={saving} error={error || undefined}
     confirmLockedReason={confirmLockedReason} confirmDisabled={confirmDisabled}
-    onCancel={onClose} onConfirm={() => void add()} confirmLabel={folder ? '保存する' : '追加する'}
+    onCancel={onClose} onConfirm={() => void add()} confirmLabel={folder ? '保存する' : 'フォルダを追加'}
   />
   <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
 

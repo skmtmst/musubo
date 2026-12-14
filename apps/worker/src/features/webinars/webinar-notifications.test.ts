@@ -174,8 +174,8 @@ describe('緊急停止と通知取得・送信の競合 (#745)', () => {
         expect(result.result).toMatchObject({ failed: 0, skipped: 0, heldByStop: 0 });
       }
       expect(counts).toEqual([20, 20, 20, 20, 20]);
-      // 送信直前の緊急停止判定で1件につき1問い合わせ増える。統括の停止状態は tick ごとの一括読込で取得する。
-      expect(queries).toEqual([302, 302, 302, 302, 302]);
+      // 送信直前に停止と予約・設定版を再検査する。統括の停止は tick ごとに一括取得する。
+      expect(queries).toEqual([322, 322, 322, 322, 322]);
       expect((await real.tick()).result.sent).toBe(0);
       expect(upstream).toHaveBeenCalledTimes(100);
       expect(new Set(upstream.mock.calls.map(([, init]) => new Headers(init?.headers).get('X-Line-Retry-Key'))).size).toBe(100);
@@ -408,6 +408,33 @@ describe('緊急停止と通知取得・送信の競合 (#745)', () => {
     expect(state(store)).toMatchObject({ status: 'queued', attempt_count: 0, lease_expires_at: null });
     expect(dispatch).not.toHaveBeenCalled();
     store.raw.close();
+  });
+
+  test.each(['claimed', 'before_dispatch', 'settings'] as const)('回の変更・設定保存と競合した取得済み通知は送らない：%s', async (phase) => {
+    const store = await fixture();
+    let changed = false;
+    let stopReads = 0;
+    const racedDb = intercept(store.db, async (sql, method, run) => {
+      const result = await run();
+      if (method === 'all' && sql.includes('SELECT states_json, active_incident_id')) stopReads++;
+      const changeNow = phase === 'claimed'
+        ? method === 'run' && sql.includes("SET status='claimed', attempt_count")
+        : method === 'all' && sql.includes('SELECT states_json, active_incident_id') && stopReads === 3;
+      if (!changed && changeNow) {
+        changed = true;
+        if (phase === 'settings') await saveWebinarNotificationSettings(store.db, 'webinar-1', { ...SETTINGS, dayBeforeTime: '19:00' }, NOW);
+        else await registerWebinarSession(store.db, 'webinar-1', 'friend-1', SESSION + 86400, NOW);
+      }
+      return result;
+    });
+    const dispatch = vi.fn(async () => new Response('{}', { status: 200 }));
+    try {
+      const result = await processWebinarNotificationJobs(racedDb, { ...deliveryOptions, proxyDispatch: dispatch });
+      expect(changed).toBe(true);
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(result.sent).toBe(0);
+      expect(store.raw.prepare(`SELECT COUNT(*) AS n FROM webinar_notification_jobs WHERE session_start_at=? AND status='claimed'`).get(SESSION)).toEqual({ n: 0 });
+    } finally { store.raw.close(); }
   });
 
   test('claim後の設定取得中に停止しても外部送信直前に止まり、解除後一度だけ届く', async () => {

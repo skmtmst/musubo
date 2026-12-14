@@ -72,7 +72,7 @@ export interface SavedSearchReference {
 }
 
 export const INBOX_SAVED_VIEW_STATUSES = ['unread', 'in_progress', 'on_hold', 'resolved'] as const;
-export const INBOX_SAVED_VIEW_CHANNELS = ['line', 'email'] as const;
+export const INBOX_SAVED_VIEW_CHANNELS = ['line', 'instagram', 'email'] as const;
 export const INBOX_SAVED_VIEW_SORTS = ['newest', 'waiting_desc'] as const;
 export const INBOX_SAVED_VIEW_DUE = ['all', 'overdue'] as const;
 export const INBOX_SAVED_VIEW_QUICK_FILTERS = ['all', 'reply', 'overdue'] as const;

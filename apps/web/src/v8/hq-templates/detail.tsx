@@ -1,5 +1,6 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 /*
@@ -120,12 +121,13 @@ export default function HqTemplateDetail({
   const tagColor = tagFolder ? folderDisplayColor(tagFolder) : folderColor
   const kindLabel = tag ? 'タグ' : KIND_TABS.find((tab) => tab.kind === kind)?.label ?? 'メッセージ'
   const content = 'template' in definition ? definition.template.messageContent : ''
+  const displayContent = 'template' in definition && definition.template.messageType !== 'text' ? contentExcerpt(definition.template.messageType, content, 200) : content
   const summary = row?.content_summary ?? null
   const distributedNames = row?.distributed_account_names ?? []
   const distributedCount = row?.distributed_account_count ?? received?.filter((item) => item.targetVersion.status !== 'undistributed').length ?? 0
   const more = row?.distributed_account_more ?? 0
   const words = insertions(content)
-  const text = kind === 'message' && content.trim() ? content : summary ? `［${kindLabel}］${summary}` : `［${kindLabel}］`
+  const text = kind === 'message' && displayContent.trim() ? displayContent : summary ? `［${kindLabel}］${summary}` : `［${kindLabel}］`
   const current = versions?.find((version) => version.is_current) ?? null
   const inUse = inUseVersionOf(versions)
   /* 更新後の未配布状態：現在の版がまだどこにも配られていない（配布先あり）か、古い版のままの配布先がある。 */
@@ -153,6 +155,8 @@ export default function HqTemplateDetail({
           title={`比べる（版${compare.from} → 版${compare.to}）`}
           before={definitionText(compare.result.from.definition)}
           after={definitionText(compare.result.to.definition)}
+          messageType={'template' in definition ? definition.template.messageType : undefined}
+          beforeType={(compare.result.from.definition as MessageTemplateDefinition | null)?.template?.messageType} afterType={(compare.result.to.definition as MessageTemplateDefinition | null)?.template?.messageType}
         />
       )
   ) : null
@@ -251,7 +255,7 @@ export default function HqTemplateDetail({
 
         <Card layout="vertical" contentPadding="var(--tpl-eds-card-pad)" gap="var(--tpl-eds-card-gap)" aria-label="本文">
           <CardHeader size="content" title={`${kind === 'message' ? '本文' : '中身'}${current?.is_draft && distributedCount > 0 ? '（下書き）' : ''}`} meta={kind === 'message' ? '{ } は差し込み。受け取る人ごとに変わります。' : summary ?? '中身の要約を読めませんでした'} action={canEdit ? <Button variant="secondary" onClick={onEdit} disabled={busy}><Pencil size={16} aria-hidden="true" />編集する</Button> : undefined} />
-          <div className={styles.bodyBox}>{tag ? <TagPill name={tag.name} color={tagColor} /> : kind === 'message' ? content : `［${kindLabel}］${summary ?? ''}`}</div>
+          <div className={styles.bodyBox}>{tag ? <TagPill name={tag.name} color={tagColor} /> : kind === 'message' ? displayContent : `［${kindLabel}］${summary ?? ''}`}</div>
         </Card>
 
         <Card layout="vertical" contentPadding="var(--tpl-eds-card-pad)" gap="var(--tpl-eds-card-gap)" aria-label="配った先">

@@ -92,7 +92,7 @@ describe('V8 たまる決めごとの「止めているのみ」', () => {
     await waitFor(() => expect(screen.getByText('動いている決めごと')).toBeTruthy())
     expect(screen.getByText('止めている決めごと')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
-    fireEvent.click(await screen.findByRole('button', { name: '止めているのみ' }))
+    fireEvent.click((await screen.findAllByRole('menuitem', { name: '止めているのみ' }))[0])
     await waitFor(() => expect(screen.queryByText('動いている決めごと')).toBeNull())
     expect(screen.getByText('止めている決めごと')).toBeTruthy()
   })

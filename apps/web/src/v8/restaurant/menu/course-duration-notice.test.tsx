@@ -127,16 +127,19 @@ describe('コース・単品の編集：所要時間が無いと予約に出な�
     return data
   }
 
-  it('所要時間が空のコースを開くと理由を注意で出し、選ぶと消えて今までどおり保存できる', async () => {
+  it('所要時間が空でも保存を押せ、欄を示して保存せず、所要時間を選ぶと保存できる', async () => {
     fixture.snapshot.mockResolvedValue({ data: withEmptyDuration() })
     nav.params = new URLSearchParams('id=m1')
     render(<MenuEditPage />)
     const reason = await screen.findByText(REASON)
     expect(reason.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('warn')
-    // 必須の判定と保存の止め方は今までどおり（理由は保存ボタンに付く）。
+    // 不足を確認する操作は押せるが、必須の所要時間を入れるまでは保存しない。
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    expect(save.getAttribute('aria-description')).toBe('所要時間を入力してください。')
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    expect(fixture.updateMenu).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。所要時間を入れてください。')
+    expect(screen.getByRole('button', { name: '所要時間' }).getAttribute('aria-invalid')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: '所要時間' }))
     fireEvent.click(within(screen.getByRole('option', { name: '2時間（120分）' })).getByRole('button'))
     expect(screen.queryByText(REASON)).toBeNull()

@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { isSaveConflict } from '@/components/shared/save-conflict'
@@ -40,7 +42,8 @@ import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS, type FriendAddRuleFolder } from '@line-crm/shared';
 import FolderPanel, { FolderPanelNote } from '@/components/shared/folder-panel';
 import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
-import SegmentedControl from '@/components/shared/segmented'
+import SearchField from '@/components/shared/search-field'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import { Tabs } from '@/components/shared/tabs';
@@ -83,7 +86,7 @@ const UNFILED = '__uncategorized'
 const READONLY_REASON = 'この操作にはオーナーか管理者の権限が要ります'
 const SINK_NOTE = '基本の追加URL・素のQR・検索など｜いちばん最後に動く・消せない'
 const ORDER_NOTE = '順番は上から見て、最初に当てはまった1つだけが動きます。行の左のつまみで入れ替えます。'
-const ROUTE_NOTICE = '経路が分かるのは「流入リンク」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。'
+const ROUTE_NOTICE = '経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。'
 
 /* 状態の札には印を付ける（選んでいないときも意味が読める）。 */
 const STATUS_CHIPS: Array<{ key: FriendAddRuleStatus; label: string; icon: typeof CircleCheck }> = [
@@ -163,7 +166,7 @@ function TableHead() {
     <thead>
       <TableHeadRow className={styles.headRow} data-table-layout="columns">
         <Th className={styles.colOrder}>順</Th>
-        <Th className={styles.colName}>設定（対象の流入リンク）</Th>
+        <Th className={styles.colName}>設定（対象の友だち追加URL）</Th>
         <Th className={styles.colSend}>最初に送るもの</Th>
         <Th className={styles.colStatus}>状態</Th>
         <Th className={styles.colRecent}>直近7日</Th>
@@ -226,7 +229,7 @@ function FriendAddList() {
   const depth = useContext(OverlayDepthContext)
   const closeFolder = () => { setFolderDialogOpen(false); setFolderName(''); setEditingFolder(null) }
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialogOpen && (folderName !== (editingFolder?.name ?? '') || folderColor !== (editingFolder ? folderDisplayColor(editingFolder) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
+    dirty: folderDialogOpen && (folderName !== (editingFolder?.name ?? '') || folderColor !== (editingFolder ? (editingFolder.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialogOpen && folderBusy,
     onDiscard: closeFolder,
   })
@@ -627,7 +630,7 @@ function FriendAddList() {
     {
       key: 'adds', icon: UserPlus, title: '直近7日の友だち追加', value: error || kpiLoading ? null : summary?.recentAdds ?? null, unit: '人',
       detail: summary ? `経路が取れた ${countText(summary.captured ?? null, '人')}` : error ? kpiErrorDetail : loading ? '読み込んでいます' : `経路が取れた ${emptyValue('unknown')}`,
-      help: '直近7日に友だち追加された人数と、そのうち流入リンクが分かった人数です。',
+      help: '直近7日に友だち追加された人数と、そのうち友だち追加URLが分かった人数です。',
     },
     {
       key: 'sent', icon: Send, title: '直近7日の送信', value: error || kpiLoading ? null : summary?.delivered ?? null, unit: '通',
@@ -638,7 +641,7 @@ function FriendAddList() {
       key: 'unknown', icon: CircleHelp, title: narrow ? '経路が不明' : '経路が分からなかった人', value: error || kpiLoading ? null : summary?.unknownRoute ?? null, unit: '人',
       /* 1152 では2行に折れる。行の高さを絵の18にそろえる（帯の高さを134に保つ）。 */
       detail: error ? kpiErrorDetail : loading ? '読み込んでいます' : <span className={styles.kpiDetail}>共通の案内が動いた</span>,
-      action: { label: '流入リンクを見る', href: '/inflow-links' },
+      action: { label: '友だち追加URLを見る', href: '/inflow-links' },
     },
   ]
 
@@ -648,24 +651,28 @@ function FriendAddList() {
   const folderRows = [
     { kind: 'all' as const, id: '', label: 'すべて', count: folderCountsReady ? (data?.total ?? items.length) : null },
     ...folders.map((entry) => ({ kind: entry.key === UNFILED ? 'unfiled' as const : 'folder' as const, id: entry.key, label: entry.name, color: entry.color, count: folderCountsReady ? entry.count : null,
-      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor(folderDisplayColor(entry)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderDialogOpen(true) } : undefined })),
+      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderDialogOpen(true) } : undefined })),
   ]
   const createButton = (
     <PermissionGatedButton allowed={canEdit} variant="primary" href="/friend-add-settings?view=new" className={styles.createButton}>
       <Plus size={16} aria-hidden="true" />初回案内を作る
     </PermissionGatedButton>
   )
-  const statusChips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={statusFilter}
-      onChange={selectStatus}
-      options={[
+  const searchBox = (
+    <div className={styles.searchBox}>
+      <SearchField
+        value={search}
+        onChange={next => { clearHighlight(); setSearch(next) }}
+        onClear={() => { clearHighlight(); setSearch('') }}
+        placeholder={narrow ? '設定名で探す' : '設定名・友だち追加URLで探す'}
+        aria-label="設定名・友だち追加URLで探す"
+      />
+    </div>
+  )
+  const statusChips = favoriteFilterChoices({ id: "statusChips", label: "状態で絞り込む", defaultValue: "", value: statusFilter, options: [
         { value: '', label: 'すべて' },
         ...STATUS_CHIPS.map((chip) => ({ value: chip.key, label: chip.label })),
-      ]}
-    />
-  )
+      ], onChange: selectStatus })
   const perPageBox = <PageSizeSelect value={perPage} onChange={changePerPage} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -676,7 +683,7 @@ function FriendAddList() {
   // 作る・フォルダは ListPage.folderNav だけが持つ。検索・状態・件数は共通の役目へ。
   const toolbar = <>
     {errorBand}
-    <ListToolbar search={{ value: search, onChange: next => { clearHighlight(); setSearch(next) }, placeholder: '設定名・流入リンクで探す', label: '設定名・流入リンクで探す' }} filters={statusChips} trailing={perPageBox} />
+    <ListToolbar searchSlot={searchBox} favoriteFilters={{ groups: [statusChips] }} trailing={perPageBox} />
   </>
 
   /* ===== 表の行 ===== */
@@ -850,8 +857,8 @@ function FriendAddList() {
       skeleton
       heightMode="content"
       toolbarSpacing="section"
-      help={<>{"友だち追加されたときに、来た経路（流入リンク）ごとに初回の案内を送り、タグ付けやシナリオを始めます。"}{ORDER_NOTE}{kpis.map(kpi => kpi.help ? <p key={kpi.key}>{kpi.title}：{kpi.help}</p> : null)}</>}
-      explanation="経路が分かるのは「流入リンク」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。"
+      help={<>{"友だち追加されたときに、来た経路（友だち追加URL）ごとに初回の案内を送り、タグ付けやシナリオを始めます。"}{ORDER_NOTE}{kpis.map(kpi => kpi.help ? <p key={kpi.key}>{kpi.title}：{kpi.help}</p> : null)}</>}
+      explanation="友だち追加された直後に、公開中のルールからあいさつやタグ付け、シナリオ開始を行います。数日後に順に送る内容はシナリオ配信で設定します。同じ友だち追加をきっかけにオートメーションも動かすと、それぞれから送られる場合があります。二重送信にならないか確認してください。経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。"
       boardId={canEdit ? 'MRhef' : 'LEwkJ'}
       headingSize="regular"
       title="友だち追加時の配信"
@@ -941,7 +948,7 @@ function FriendAddList() {
         <ConfirmDialog
           open={stopTarget !== null && stopScope?.generation === accountScope.current.generation}
           title={stopTarget ? `「${stopTarget.name}」を止める` : ''}
-          description="止めると、この流入リンクから来た人にはいちばん下の「経路が分からなかった人」の案内が動きます。"
+          description="止めると、この友だち追加URLから来た人にはいちばん下の「経路が分からなかった人」の案内が動きます。"
           confirmLabel="止める"
           busy={stopBusy}
           error={stopError}
@@ -975,7 +982,7 @@ function FriendAddList() {
         <FolderEditorDialog open={folderDialogOpen} title={editingFolder ? 'フォルダを直す' : 'フォルダを追加'}
           description="設定を分けてしまう箱です。"
           name={folderName} onNameChange={setFolderName} color={folderColor} onColorChange={setFolderColor} maxLength={50}
-          confirmLabel={editingFolder ? '保存する' : '追加する'} busy={folderBusy} error={folderError || undefined}
+          confirmLabel={editingFolder ? '保存する' : 'フォルダを追加'} busy={folderBusy} error={folderError || undefined}
           onCancel={closeFolder}
           onConfirm={() => createFolder()} />
         <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={folderGuard.leaveTarget !== null} busy={folderBusy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>

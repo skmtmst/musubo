@@ -24,6 +24,8 @@ describe('resolveLook', () => {
       headingFont: 'default',
       calendarMode: 'week-first',
       vacancyDots: true,
+      showFullSlots: true,
+      waitlistEnabled: true,
     });
   });
 
@@ -138,4 +140,7 @@ describe('lookStyleVars', () => {
       '--liff-font-heading': expect.stringContaining('Zen Maru Gothic'),
     });
   });
+});
+it.each([[true,true,true],[true,false,false],[false,true,false]])('満席と待ちの組み合わせ %s/%s', (full,wait,expected)=>{
+ expect(resolveLook({liff_show_full_slots:full,liff_waitlist_enabled:wait})).toMatchObject({showFullSlots:full,waitlistEnabled:expected});
 });

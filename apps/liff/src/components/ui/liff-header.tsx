@@ -56,7 +56,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
 
   return (
     <header className="sticky top-0 z-10 border-b border-liff-line bg-canvas">
-      <div className="mx-auto flex h-(--liff-header-h) w-full max-w-md items-center gap-2 px-3">
+      <div className="mx-auto flex min-h-(--liff-header-h) w-full max-w-md items-center gap-2 px-3">
         {onBack ? (
           <Button variant="icon" type="button" aria-label={backLabel} onClick={onBack}>
             <Icon name="x" className="h-5 w-5" />
@@ -70,7 +70,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
             <Icon name="x" className="h-5 w-5" />
           </Button>
         )}
-        <div className="flex min-w-0 flex-1 flex-col items-center">
+        <div className="flex min-w-0 flex-1 flex-col items-center py-1">
           <p className="max-w-full truncate text-[13px] font-bold text-ink">
             {title}
           </p>
@@ -82,7 +82,7 @@ export default function LiffHeader({ title, onBack, backLabel = '戻る', storeN
               {shopName}
             </p>
           )}
-          {failedKey === key && !shopName && <Button variant="link" type="button" onClick={() => { setFailedKey(null); setAttempt(n => n + 1); }}>店名を確認し直す</Button>}
+          {failedKey === key && !shopName && <Button variant="link" type="button" aria-label="店名を確認し直す" onClick={() => { setFailedKey(null); setAttempt(n => n + 1); }}>店名を再読込</Button>}
         </div>
         <span
           className="flex h-10 w-8 shrink-0 items-center justify-center text-ink"

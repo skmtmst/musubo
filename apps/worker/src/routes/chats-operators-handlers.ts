@@ -1,3 +1,7 @@
+import { followTimeSql } from '@line-crm/db';
+import { socialInboxCounts } from '../services/inbox-channel-list.js';
+import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
+import { verifyHqMailAccess } from '../lib/hq-mail-access.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { listChatAssignees } from '../services/chat-assignees.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
@@ -13,10 +17,15 @@ import type { Context } from 'hono';
 export const get__api_operators_1 = async (c: Context<Env, "/api/operators">) => {
   try {
     const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
-    const requested = c.req.query('lineAccountId');
+    const parsed = parseInboxAccountQuery(key=>c.req.query(key));
+    if (!parsed.ok) return c.json({success:false,error:'LINEアカウントを確認してください'},400);
+    const requested = parsed.accountId;
     if (requested && !scope.allowedAccountIds.includes(requested)) return c.json({success:false,error:'アカウントが見つかりません'}, 404);
-    if (c.req.query('channel') === 'email' && !scope.canSeeUnassigned) return c.json({success:false,error:'受信箱が見つかりません'}, 404);
-    const sharedInbox = c.req.query('channel') === 'email';
+    const sharedInbox = c.req.query('channel') === 'email' && !requested;
+    if (sharedInbox) {
+      const access = await verifyHqMailAccess(c.env.DB,c.get('staff'),'read');
+      if (!access.ok) return c.json({success:false,error:access.error},access.status);
+    }
     const accounts = requested ? [requested] : scope.allowedAccountIds;
     const items = await listChatAssignees(c.env.DB, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID, accounts, sharedInbox);
     return c.json({
@@ -37,11 +46,14 @@ export const get__api_chats_stats_5 = async (c: Context<Env, "/api/chats/stats">
     const { getVisibleLineAccountScope } = await import('../services/account-access.js');
     const staff = c.get('staff');
     const accountScope = await getVisibleLineAccountScope(c.env.DB, staff);
-    const requested = c.req.query('lineAccountId');
+    const parsed = parseInboxAccountQuery(key=>c.req.query(key));
+    if (!parsed.ok) return c.json({success:false,error:'LINEアカウントを確認してください'},400);
+    const requested = parsed.accountId;
     if (requested && !accountScope.allowedAccountIds.includes(requested)) return c.json({ success: false, error: '受信箱が見つかりません' }, 404);
     const stats = await getInboxStats(c.env.DB, staff?.id ?? null, {
       allowedAccountIds: requested ? [requested] : accountScope.allowedAccountIds,
       includeUnassigned: requested ? false : accountScope.canSeeUnassigned,
+      includeSharedEmail: false,
     });
     return c.json({ success: true as const, data: stats });
   } catch (err) {
@@ -53,14 +65,15 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
   try {
     const staff = c.get('staff');
     const status = c.req.query('status') ?? undefined;
-    const operatorId = c.req.query('operatorId') ?? undefined;
-    const assignee = c.req.query('assignee') ?? operatorId;
+    const assignee = c.req.query('operatorId') || c.req.query('assignee') || undefined;
     const unreadOnly = c.req.query('unreadOnly') === '1' || c.req.query('unreadOnly') === 'true';
     const channel = c.req.query('channel') || 'all';
-    if (channel !== 'all' && channel !== 'line' && channel !== 'email') {
+    if (channel !== 'all' && channel !== 'line' && channel !== 'email' && channel !== 'instagram') {
       return c.json({ success: false as const, error: 'invalid_channel' }, 400);
     }
-    const lineAccountId = c.req.query('lineAccountId') ?? undefined;
+    const parsedAccount = parseInboxAccountQuery(key=>c.req.query(key));
+    if (!parsedAccount.ok) return c.json({success:false,error:'LINEアカウントを確認してください'},400);
+    const lineAccountId = parsedAccount.accountId;
     const query = (c.req.query('q') ?? '').trim().slice(0, 200);
     const scope = await getVisibleLineAccountScope(c.env.DB, staff);
     if (lineAccountId && !scope.allowedAccountIds.includes(lineAccountId)) {
@@ -75,7 +88,7 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
     let line = { all: 0, reply: 0, overdue: 0 };
     let email = { all: 0, reply: 0, overdue: 0 };
 
-    if (channel !== 'email') {
+    if (channel === 'line' || channel === 'all') {
       // ── LINE 側。一覧クエリと同じ候補集合（messages_log ∪ chats）を
       // 同じ条件で数える。preview 用の集約は不要なので CTE 2本だけ。 ──
     const accountFilterBindings: string[] = [];
@@ -103,8 +116,8 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
         conditions.push(`COALESCE(c.status, 'resolved') = ?`);
         conditionBindings.push(status);
       }
-      if (operatorId) {
-        const filter = assigneeFilter('c', operatorId, true);
+      if (assignee) {
+        const filter = assigneeFilter('c', assignee, true);
         conditions.push(filter.sql);
         conditionBindings.push(...filter.binds);
       }
@@ -155,11 +168,11 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
           COUNT(*) AS all_count,
           SUM(CASE WHEN COALESCE(c.status, 'resolved') = 'unread' THEN 1 ELSE 0 END) AS reply_count,
           SUM(CASE WHEN COALESCE(c.status, 'resolved') = 'unread'
-                AND julianday(COALESCE((
-                  SELECT MAX(COALESCE(latest.line_event_at, latest.created_at)) FROM messages_log latest
+                AND COALESCE((
+                  SELECT MAX(${followTimeSql('COALESCE(latest.line_event_at, latest.created_at)')}) FROM messages_log latest
                   WHERE latest.friend_id = f.id
                     AND (latest.delivery_type IS NULL OR latest.delivery_type != 'test')
-                ), d.last_message_at)) <= julianday(?)
+                ), ${followTimeSql('d.last_message_at')}) <= julianday(?)
               THEN 1 ELSE 0 END) AS overdue_count
         FROM deduped d
         INNER JOIN friends f ON f.id = d.friend_id
@@ -181,76 +194,22 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
       };
     }
 
-    /*
-     * ── メール側。一覧（/api/support/inbox?channel=email）と同じ
-     * 表示条件（デフォルトテナントのみ・同じ検索・担当・未読）で数える。
-     * メールは LINE アカウントに所属しないため、選択中のアカウントが
-     * あっても数える（一覧と同じ）。 ──
-     */
-    if (channel !== 'line' && scope.canSeeUnassigned) {
-      const statusSql = !status || status === 'all'
-        ? '1=1'
-        : status === 'resolved'
-          ? `t.status = 'resolved'`
-          : status === 'unread' || status === 'in_progress' || status === 'on_hold'
-            ? 't.status = ?'
-            : `t.status != 'resolved'`;
-      // SQL 上の placeholder 順は overdue閾値（SELECT内）→ staff_id（join）→ 条件値。
-      const bindings: Array<string | number> = [];
-      if (status === 'unread' || status === 'in_progress' || status === 'on_hold') bindings.push(status);
-      let searchSql = '';
-      if (query) {
-        // LIKE ではなく instr。D1 の LIKE 50バイト制限で長い検索語が500になっていた。
-        searchSql = `AND (
-          instr(lower(t.customer_email), lower(?)) > 0
-          OR instr(lower(t.customer_name), lower(?)) > 0
-          OR instr(lower(t.subject), lower(?)) > 0
-          OR EXISTS (
-            SELECT 1 FROM support_email_messages searched
-            WHERE searched.thread_id = t.id AND instr(lower(searched.body_text), lower(?)) > 0
-          )
-        )`;
-        bindings.push(query, query, query, query);
-      }
-      if (assignee) {
-        if (assignee === 'unassigned') searchSql += ' AND t.assigned_staff_id IS NULL';
-        else {
-          searchSql += ' AND t.assigned_staff_id = ?';
-          bindings.push(assignee.startsWith('staff:') ? assignee.slice(6) : assignee);
-        }
-      }
-      if (unreadOnly) {
-        searchSql += ' AND (sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at)';
-      }
-      const emailCounts = await c.env.DB.prepare(
-        `SELECT COUNT(*) AS all_count,
-                SUM(CASE WHEN t.status = 'unread' THEN 1 ELSE 0 END) AS reply_count,
-                SUM(CASE WHEN t.status = 'unread'
-                      AND julianday(t.last_incoming_at) <= julianday(?)
-                    THEN 1 ELSE 0 END) AS overdue_count
-         FROM support_email_threads t
-         LEFT JOIN inbox_staff_reads sr
-           ON sr.channel = 'email'
-          AND sr.conversation_id = t.id
-          AND sr.staff_id = ?
-         WHERE ${statusSql} ${searchSql}`,
-      ).bind(overdueThreshold, staff.id, ...bindings)
-        .first<{ all_count: number | null; reply_count: number | null; overdue_count: number | null }>();
-      email = {
-        all: emailCounts?.all_count ?? 0,
-        reply: emailCounts?.reply_count ?? 0,
-        overdue: emailCounts?.overdue_count ?? 0,
-      };
-    }
+    const socials = await socialInboxCounts(c.env.DB, {
+      accounts:lineAccountId ? [lineAccountId] : scope.allowedAccountIds, staffId:staff.id,
+      status,assignee,query,unreadOnly,
+    },channel);
+    email = channel === 'email' || channel === 'all' ? socials.email : {all:0,reply:0,overdue:0};
+    const instagram = channel === 'instagram' || channel === 'all' ? socials.instagram : {all:0,reply:0,overdue:0};
 
     return c.json({
       success: true as const,
       data: {
-        all: line.all + email.all,
-        reply: line.reply + email.reply,
-        overdue: line.overdue + email.overdue,
+        all: line.all + email.all + instagram.all,
+        reply: line.reply + email.reply + instagram.reply,
+        overdue: line.overdue + email.overdue + instagram.overdue,
         line,
         email,
+        instagram,
       },
     });
   } catch (err) {

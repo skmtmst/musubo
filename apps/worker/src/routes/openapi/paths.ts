@@ -1,3 +1,5 @@
+import { accountEmailPaths } from './account-email-paths.js';
+import { instagramInboxPaths } from './instagram-inbox-paths.js';
 import { stagingQaPaths } from './staging-qa-paths.js';
 import { trackedLinkIdentityPaths } from './tracked-link-identity-paths.js';
 import { bookingPhotosPaths } from './booking-photos-paths.js';
@@ -84,6 +86,7 @@ import { webinarsPaths } from './webinars-paths.js';
 
 // 後の定義が先の定義を上書きする場合があるため、展開の優先順と挿入順を保つ。
 export const paths = {
+  ...accountEmailPaths,
   ...trackedLinkIdentityPaths,
   ...bookingPhotosPaths,
   ...stagingQaPaths,
@@ -103,6 +106,7 @@ export const paths = {
   ...archiveRestorePaths,
   ...formDocumentPaths,
   ...tabCountPaths,
+  ...instagramInboxPaths,
   ...tenantCompanyContactPaths,
   ...trafficPoolSavePaths,
   ...chatAttachmentPaths,

@@ -234,6 +234,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/account-settings', 'core', 'LINEアカウント共通設定'),
   exempt('/api/profile-refresh', 'system', 'LINEプロフィール同期'),
   exempt('/api/line-proxy', 'system', '監査付きLINE送信基盤'),
+  exempt('/api/account-email', 'core', '店舗の受信専用メール'),
   exempt('/api/support', 'core', '運用問い合わせ'),
   exempt('/api/line-webhook-events', 'system', 'Webhook監視'),
   exempt('/api/client-errors', 'system', 'クライアント障害監視'),

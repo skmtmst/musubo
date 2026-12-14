@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { type ResearchFormat, type ResearchQuestion, visualQuestions, assetInitial } from './asset-initial'
 export type { ResearchQuestion } from './asset-initial'
@@ -431,7 +431,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
   }
 
   const sendName = host ? host.accountName || '公式アカウント' : accounts.find((account) => account.id === selectedAccountId)?.name ?? '公式アカウント'
-  const inputReason = requiredInputReason([
+  const requiredInputs = [
     ...(standalone ? [] : [{ label: 'テンプレート名', value: name }]),
     ...(kind === 'coupon' ? [
       { label: 'クーポン名', value: (!standalone && Boolean(initialPayload && !initialPayload.title)) || couponTitle },
@@ -447,7 +447,13 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
       { label: `質問 ${index + 1} の本文`, value: question.text },
       { label: `質問 ${index + 1} の選択肢`, value: question.format === 'free' || question.choices.some(choice => Boolean(choice.trim())) },
     ])),
-  ])
+  ]
+  const inputReason = requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存：店・統括のリサーチ・クーポンの作る・編集は、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。閲覧のみ・保存中・保存済みは先に止める。
+   */
+  const missingReason = missingInputsReason(requiredInputs)
   const blocked = saved ? '保存しました。一覧へ戻ってください。' : null
   const busy = saving || publishing || Boolean(host?.busy)
   const imageSet = /^https?:\/\//.test(imageUrl.trim())
@@ -587,7 +593,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
-            <Button type="button" variant="primary" onClick={() => { if (publishedCoupon) setConfirmPublish(true); else void onPublish() }} disabled={busy || Boolean(blocked) || Boolean(inputReason) || !canMutate && !permissionReason} disabledReason={inputReason} lockedReason={permissionReason} title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
+            <Button type="button" variant="primary" onClick={() => { if (publishedCoupon) setConfirmPublish(true); else void onPublish() }} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason}
+              missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : publishedCoupon ? '変更を保存する' : '保存して公開'}
             </Button>

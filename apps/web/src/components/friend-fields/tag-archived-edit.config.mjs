@@ -31,7 +31,7 @@ export default defineConfig({
     baseURL: BASE,
   },
   webServer: {
-    command: `node ${fileURLToPath(new URL('./tag-archived-edit-server.mjs', import.meta.url))}`,
+    command: `node "${fileURLToPath(new URL('./tag-archived-edit-server.mjs', import.meta.url))}"`,
     url: `${BASE}/tags`,
     reuseExistingServer: false,
     timeout: 60_000,

@@ -606,6 +606,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     <SaveErrorScope errors={saveErrors}><CreatePage step={currentIndex}
       boardId={step === 'routes' && narrow ? 'xHpkS' : conflict ? 'h5rm8t' : STEPS[currentIndex].node}
       title="初回案内を作る"
+      explanation={<>この設定は{rule.friendKind === 'returning' ? 'ブロックを解除された直後' : '初めて友だち追加された直後'}に動きます。対象：{routeSummary}。送る内容：{firstSend}。{rule.friendKind === 'returning' ? '「配信なし」の場合は案内を送りません。オートメーションの「友だちになったとき」はブロック解除では動きません。' : '数日後に送る内容はシナリオ配信で設定します。オートメーションの「友だちになったとき」にも同じ送信を設定すると両方動く場合があります。'}有効にする前に内容を確認してください。</>}
       actions={canEdit && ruleId ? <RowMenu label="初回案内の操作" triggerProps={{ disabled: saving || enabling || duplicating }} items={[{ id: 'duplicate', label: '複製する', onSelect: () => requestUnsavedAction(() => void duplicateSaved()) }]} /> : undefined}
       steps={<Steps label="初回案内の作る手順" steps={stepperSteps} currentKey={step} readOnly={!canEdit} summaries={{ basic: rule.name, routes: routeSummary, message: firstSend, actions: `${formatNumber(definition.actions.length)}件のアクション` }} />}
       help={<>

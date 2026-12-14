@@ -192,7 +192,8 @@ describe('マイルの正本URLと各画面の実行契約', () => {
     render(React.createElement(MileageShell.Provider, {
       value: { tab: 'balances', readonly: false, narrow: false, counts: {}, setCount: () => {} },
     }, React.createElement(V8BalancesTab)))
-    expect(await screen.findByText('山田花子')).toBeTruthy()
+    const table = await screen.findByRole('table', { name: '友だちの残高' })
+    expect(await within(table).findByText('山田花子')).toBeTruthy()
     expect(mocks.friendsV6).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-1', limit: 20 }))
     expect(document.body.textContent).toContain('承認待ちのマイル変更')
     expect(document.body.textContent).toContain('ゴールド')

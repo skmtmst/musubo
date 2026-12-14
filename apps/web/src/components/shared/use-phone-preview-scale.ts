@@ -1,8 +1,34 @@
 'use client'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { phonePreviewScale } from './phone-preview-sizing'
+import { phonePreviewHeight, phonePreviewNaturalHeight, phonePreviewScale, previewFooterBoundary, previewTrailingHeight } from './phone-preview-sizing'
 
 const pixels = (value: string) => /^\d+(?:\.\d+)?px$/.test(value) ? parseFloat(value) : null
+
+/** 影も含めて横の切り抜き端へ収める。見本自身の器からは影をはみ出してよい。 */
+function shadowWidthScale(node: HTMLElement, phone: HTMLElement, width: number, shadow: string) {
+  let left = 0, right = 0
+  for (const value of shadow.split(/,(?![^()]*\))/)) {
+    if (value.includes('inset')) continue
+    const [x = 0, , blur = 0, spread = 0] = value.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g)?.map(parseFloat) ?? []
+    const soft = Math.max(0, blur * 2 + spread)
+    left = Math.max(left, soft - x); right = Math.max(right, soft + x)
+  }
+  const available = (node.clientWidth || node.getBoundingClientRect().width) / width
+  let limit = available
+  const rect = phone.getBoundingClientRect(), center = (rect.left + rect.right) / 2
+  const unit = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth : 1
+  for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const css = getComputedStyle(parent)
+    if (!/(auto|scroll|hidden|clip)/.test(css.overflowX) || !parent.clientWidth) continue
+    const box = parent.getBoundingClientRect(), zoom = parent.offsetWidth ? box.width / parent.offsetWidth : 1
+    const scrolls = /auto|scroll/.test(css.overflowX) && parent.scrollWidth > parent.clientWidth
+    const start = box.left + (parent.clientLeft - (scrolls ? parent.scrollLeft : 0)) * zoom
+    const end = start + (scrolls ? parent.scrollWidth : parent.clientWidth) * zoom
+    limit = Math.min(limit, (center - start) / ((width / 2 + left) * unit), (end - center) / ((width / 2 + right) * unit))
+  }
+  // zoomの文字列化で端を越さないよう、小数6桁で内側へ丸める。
+  return Math.max(0, limit < available ? Math.floor(limit * 1e6) / 1e6 : limit)
+}
 
 /** 高さautoの親は壁にしない。枠が縮むたびに親も縮む循環を避ける。 */
 function heightBoundary(parent: HTMLElement): number | null {
@@ -23,41 +49,77 @@ function heightBoundary(parent: HTMLElement): number | null {
   return null
 }
 
-/** LINE・LIFF共通。短い器と、その中の文字・画像・帯を同じ倍率で収める。 */
-export function usePhonePreviewScale(enabled: boolean) {
+/** LIFFは幅だけに合わせて本物の比率を保つ。トークは中身へ縦に伸ばす。 */
+export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixed' = 'content') {
   const ref = useRef<HTMLElement>(null)
   const [scale, setScale] = useState(1)
+  const [height, setHeight] = useState<number>()
   useLayoutEffect(() => {
-    if (!enabled) { setScale(1); return }
+    if (!enabled) { setScale(1); setHeight(undefined); return }
     const node = ref.current
     if (!node) return
     let frame = 0, pendingGrowOnly = true
+    let naturalHeight: number | undefined
+    const context = node.closest<HTMLElement>('[data-template-region="preview"], aside, [role="dialog"]') ?? node.parentElement
+    const content = node.querySelector<HTMLElement>('[data-phone-preview-content]')
+    const page = node.closest('[data-page-template="create"]')
+    const main = page?.querySelector<HTMLElement>('[data-template-region="content"]')
+    const footer = page?.querySelector<HTMLElement>('[data-template-region="footer"]')
     const measure = (growOnly = false) => {
       const phone = node.querySelector<HTMLElement>('[data-line-preview-part="device-frame"]')
       if (!phone || !phone.getBoundingClientRect().width) return
       const style = getComputedStyle(phone), rootStyle = getComputedStyle(node)
-      const width = parseFloat(style.width), height = parseFloat(style.height)
+      const width = parseFloat(style.width)
+      if (!Number.isFinite(width) || width <= 0) return
+      if (sizing === 'fixed') {
+        const next = Math.min(1, (node.clientWidth || node.getBoundingClientRect().width) / width)
+        setScale(current => Math.abs(current - next) < .001 ? current : next)
+        setHeight(undefined)
+        return
+      }
+      const widthScale = shadowWidthScale(node, phone, width, style.boxShadow)
+      const minimum = parseFloat(rootStyle.getPropertyValue('--v8-line-phone-compact-height')) || 410
       const preferred = parseFloat(rootStyle.getPropertyValue('--v8-line-preview-width')) || width
-      const roomWidth = Math.min(node.clientWidth || node.getBoundingClientRect().width, preferred)
+      const roomWidth = Math.min(widthScale * width, preferred)
       const top = phone.getBoundingClientRect().top
       const viewport = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight
-      let bottom = viewport
+      let bottom = viewport, clipBottom = Infinity
+      let trailingBoundary: Element | null = context
       for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
         const css = getComputedStyle(parent)
         if (/(auto|scroll|hidden|clip)/.test(css.overflowY) && parent.clientHeight > 0) {
           const limit = heightBoundary(parent)
-          if (limit !== null) bottom = Math.min(bottom, limit)
+          if (limit !== null) { bottom = Math.min(bottom, limit); clipBottom = Math.min(clipBottom, limit) }
+          // 本文の底はすでにフッターの手前。そこを越えて同じフッターを二度引かない。
+          if (parent.hasAttribute('data-window-body') || parent.hasAttribute('data-phone-preview-boundary')) {
+            if (trailingBoundary?.contains(parent)) trailingBoundary = parent
+          }
         }
       }
       const edge = parseFloat(rootStyle.getPropertyValue('--v8-line-preview-edge-gap')) || 12
       const visible = top >= 0 && top < bottom
       // 画面外の見本は幅だけ合わせる。ページを送るたびに米粒サイズへ潰さない。
-      const next = phonePreviewScale(roomWidth, visible ? bottom - top - edge : height, width, height)
+      const next = phonePreviewScale(roomWidth, visible ? bottom - top - edge : minimum, width, minimum)
       if (growOnly && !visible) return
       setScale(current => {
-        const fitted = growOnly ? Math.max(current, next) : next
-        return Math.abs(current - fitted) < 0.001 ? current : fitted
+        const fitted = growOnly ? Math.min(widthScale, Math.max(current, next)) : next
+        return current <= fitted && Math.abs(current - fitted) < 0.001 ? current : fitted
       })
+      // 一覧のカード・体験の固定舞台・親の高さに追従するiframeは従来の器を保つ。
+      const canGrow = context?.matches('aside, [data-template-region="preview"], [role="dialog"]') && !node.closest('[data-style-experience]') && !node.querySelector('iframe')
+      if (!context || !canGrow || !content) { setHeight(undefined); return }
+      const natural = growOnly && naturalHeight !== undefined ? naturalHeight : phonePreviewNaturalHeight(phone, content, minimum)
+      naturalHeight = natural
+      const trailing = previewTrailingHeight(node, trailingBoundary ?? context)
+      const shadow = style.boxShadow.split(/,(?![^()]*\))/).reduce((maximum, value) => {
+        if (value.includes('inset')) return maximum
+        const lengths = value.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g)?.map(parseFloat) ?? []
+        return Math.max(maximum, (lengths[1] || 0) + (lengths[2] || 0) * 2 + (lengths[3] || 0))
+      }, 0)
+      const growthBottom = Math.min(bottom, previewFooterBoundary(node, viewport))
+      const available = Math.min(growthBottom - edge - trailing, clipBottom - shadow * next) - top
+      const grown = phonePreviewHeight(minimum, natural, visible ? available : minimum * next, next)
+      setHeight(current => growOnly ? Math.max(current ?? minimum, grown) : current !== undefined && Math.abs(current - grown) < 1 ? current : grown)
     }
     const schedule = (growOnly: boolean) => {
       pendingGrowOnly = frame ? pendingGrowOnly && growOnly : growOnly
@@ -70,14 +132,25 @@ export function usePhonePreviewScale(enabled: boolean) {
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(queue)
     observer?.observe(node)
-    const context = node.closest('[role="dialog"], [data-template-region="preview"], aside') ?? node.parentElement
     if (context) observer?.observe(context)
+    if (content) { observer?.observe(content); for (const child of content.children) observer?.observe(child) }
+    if (main) for (const child of main.children) observer?.observe(child)
+    if (footer) observer?.observe(footer)
     // 固定高さの列でも、見本の上へ後から注意書きが足された時は位置を測り直す。
-    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(records => { if (records.some(record => !node.contains(record.target))) queue() })
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList' || record.type === 'characterData')) {
+        if (content) for (const child of content.children) observer?.observe(child)
+        if (main) for (const child of main.children) observer?.observe(child)
+        queue()
+      }
+    })
     if (context) mutations?.observe(context, { childList: true, characterData: true, subtree: true })
+    if (main) mutations?.observe(main, { childList: true, characterData: true, subtree: true })
     const dialog = node.closest('[role="dialog"]')
     dialog?.addEventListener('animationend', queue)
     dialog?.addEventListener('transitionend', queue)
+    document.fonts?.addEventListener('loadingdone', queue)
+    node.addEventListener('load', queue, true)
     window.addEventListener('resize', queue)
     window.visualViewport?.addEventListener('resize', queue)
     document.addEventListener('scroll', onScroll, { capture: true, passive: true })
@@ -85,10 +158,12 @@ export function usePhonePreviewScale(enabled: boolean) {
       cancelAnimationFrame(frame); observer?.disconnect(); mutations?.disconnect()
       dialog?.removeEventListener('animationend', queue)
       dialog?.removeEventListener('transitionend', queue)
+      document.fonts?.removeEventListener('loadingdone', queue)
+      node.removeEventListener('load', queue, true)
       window.removeEventListener('resize', queue)
       window.visualViewport?.removeEventListener('resize', queue)
       document.removeEventListener('scroll', onScroll, true)
     }
-  }, [enabled])
-  return { ref, scale }
+  }, [enabled, sizing])
+  return { ref, scale, height }
 }

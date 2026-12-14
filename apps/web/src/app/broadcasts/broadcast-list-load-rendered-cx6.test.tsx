@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -58,7 +60,7 @@ it('状態を変えたとき一覧だけを取り直し、タグとシナリオ�
   await waitFor(() => expect(fx.tags).toHaveBeenCalledTimes(1))
   expect(fx.scenarios).toHaveBeenCalledTimes(1)
   fx.list.mockClear()
-  fireEvent.click(screen.getByRole('button', { name: '予約中' }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^予約中/ }))
   await screen.findByText('条件に合うものがありません')
   await waitFor(() => expect(fx.list).toHaveBeenCalled())
   expect(fx.list).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'scheduled' }))

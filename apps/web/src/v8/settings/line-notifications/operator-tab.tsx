@@ -239,7 +239,7 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
         : state === 'forbidden' ? <ListState kind="forbidden" onRetry={() => void load({ userInitiated: true })} />
         : rules.length === 0 ? <ListState kind="empty" title="運用者へのお知らせがまだありません" action={<Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}>運用者へのお知らせを作る</Button>} />
         : visible.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合うお知らせはありません" description="検索語を変えてください。" action={<Button variant="secondary" onClick={() => setQuery('')}>検索を消す</Button>} />
-        : <DataTable label="運用者へのお知らせ" grid={{ columns: 'var(--tpl-rest3-op-cols)', compactColumns: 'minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) var(--tpl-sb-ln-col-count) var(--tpl-sb-ln-col-status) var(--tpl-ml-col-ops-wide)', padding: 'var(--tpl-rest3-run-row-pad)', headPadding: 'var(--tpl-rest3-op-head-pad)' }}>
+        : <DataTable label="運用者へのお知らせ" grid={{ columns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(96px, .6fr) 64px 40px 100px var(--tpl-ml-col-ops-wide)', compactColumns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(96px, .6fr) 40px 100px var(--tpl-ml-col-ops-wide)', padding: 'var(--tpl-rest3-run-row-pad)', headPadding: 'var(--tpl-rest3-op-head-pad)' }}>
           <thead>
             <TableHeadRow>
               <Th>お知らせ</Th>

@@ -24,6 +24,8 @@ import { api, ApiError, type AnalyticsFunnelRunResult } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { RangePickerV8, StatePill } from './common'
 import { downloadCsv, formatAnalyticsDate, formatAnalyticsDateTime, rangeFor, useRegisterExport } from './parts'
+import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
+import SectionHeader from '@/components/shared/section-header'
 import styles from './analytics.module.css'
 import { PERIOD_DAYS, useReportPeriod } from '@/components/shared/period-picker'
 import { Field } from '@/components/shared/form-controls'
@@ -310,7 +312,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
     ])
   }
   const exportReason = loading ? 'ファネルを読み込んでいます。' : listError || (!selected ? 'ファネルを選んでください。' : running ? '集計しています。' : runError || (noRun ? 'まだ集計していません。' : run ? '書き出せる段の集計結果がありません。' : '書き出す集計結果を確認しています。'))
-  useRegisterExport(exportFunnel, !result, exportReason)
+  useRegisterExport(exportFunnel, !result, exportReason, Boolean(listError || runError))
 
   /** 選んだ段の対象者を24時間の対象者として作り、その先（友だち一覧・配信）へ進む。 */
   const openAudience = async (to: 'friends' | 'broadcast') => {
@@ -362,9 +364,10 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
           void reloadFunnels(id)
         },
       }) : null}
-      {listError ? <ListState kind="error" error={listErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: listErrorCause })} title="ファネルを読み込めませんでした。" description={listErrorCause instanceof ApiError && (listErrorCause.status === 403 || listErrorCause.status === 429) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'} onRetry={() => setFunnelsReload((n) => n + 1)} />
+      {listError ? <ListState kind="error" density="compact" error={listErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: listErrorCause })} title="ファネルを読み込めませんでした。" description={listErrorCause instanceof ApiError && (listErrorCause.status === 403 || listErrorCause.status === 429) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'} onRetry={() => setFunnelsReload((n) => n + 1)} />
         : funnels.length === 0 ? <ListState kind="empty" title="ファネルがまだありません" description={canManage ? '段を2つ以上つないで、どこで離れているかを見られます。' : '段を2つ以上つないで、どこで離れているかを見られます。作成は統括・管理者へ依頼してください。'} action={<PermissionGatedButton allowed={canManage} need="manager" variant="secondary" onClick={() => requestUnsavedAction(() => setCreating(true))}><Plus size={16} aria-hidden="true" />ファネルを作る</PermissionGatedButton>} />
         : <>
+          <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={(range) => { setRange(range); setPicked(null) }} size="small" days={funnelDays} onChange={(days) => { setFunnelDays(days); setPicked(null); setRunning(false) }} /></ListToolbarRow></ListToolbarFrame>
           <div className={styles.controls}>
             <Field label="ファネル"><SaveErrorField names={["selected"]}><EntitySelect id="funnel-select" value={selected} onChange={(value) => { if (value !== selected) requestUnsavedAction(() => setSelected(value)) }} aria-label="ファネル" size="full" options={funnels.some((f) => f.status === 'active' || f.id === selected)
                 ? funnels.filter((f) => f.status === 'active' || f.id === selected).map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: f.status === 'active' ? f.name : `${f.name}（${f.status === 'stopped' ? '停止中' : '保管済み'}）` }))
@@ -373,9 +376,9 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
             {run ? <Field label="比較する条件"><SaveErrorField names={["groupKey","group_key"]}><Select id="funnel-group" value={groupKey} onChange={(value) => { setGroupKey(value); setPicked(null) }} aria-label="比較する条件" size="full" options={run.groups.map((group) => ({ value: group.key, label: `${group.label}（入口 ${formatNumber(group.entrants)}人）` }))} /></SaveErrorField></Field> : null}
             <span className={styles.spacer} />
             {<PermissionGatedButton allowed={canManage} variant="secondary" onClick={() => requestUnsavedAction(() => setCreating(true))}><Plus size={16} aria-hidden="true" />ファネルを作る</PermissionGatedButton>}
-            <Button variant="secondary" disabled={running} onClick={() => requestUnsavedAction(() => setRunReload((n) => n + 1))}><RefreshCw size={16} aria-hidden="true" />最新の結果をもう一度読む</Button>
           </div>
           <AggregationStatus state={running ? { kind: 'running', startedAt } : runError || run?.state === 'failed' ? { kind: 'failed', reason: runError || run?.stateReason || '集計できませんでした' } : run ? { kind: 'complete', dataAt: run.dataCutoffAt } : { kind: 'empty' }} onRun={() => requestUnsavedAction(() => void runNow())} canRun={canManage} disabled={selectedFunnel?.status !== 'active'} />
+          <SectionHeader title="保存済みの集計結果" description="再集計せず、保存されている結果だけを読み直します。" separation="section" wrap actions={<Button variant="secondary" disabled={running} onClick={() => requestUnsavedAction(() => setRunReload((n) => n + 1))}><RefreshCw size={16} aria-hidden="true" />保存済みの結果を読み直す</Button>} />
           {usageNotice ? <p className={styles.warnText} role="status">{usageNotice}</p> : null}
           {run && !measurable ? <p className={styles.warnText} role="status">{`${STATE_LABELS[run.state]}のため、この結果は判定不能です。人数や割合は実測値ではありません。${run.stateReason ? ` ${run.stateReason}` : ''}`}</p> : null}
           {run && run.state === 'partial' ? <p className={styles.warnText}>{run.stateReason ?? '一部の期間・種類のデータが無いため、実際より少なく数えている可能性があります。'}</p> : null}
@@ -420,7 +423,6 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
           {run ? <p className={styles.caption}>{`集計期間 ${formatAnalyticsDate(run.cohortFrom)}〜${formatAnalyticsDate(run.cohortTo)} ／ データ締切 ${formatAnalyticsDateTime(run.dataCutoffAt)}${run.versionNumber != null ? ` ／ 集計した定義版 ${run.versionNumber}` : ''}`}</p> : null}
           <Disclosure title="定義の操作と集計の詳細" size="compact">
             <div className={styles.toolbar}>
-              <RangePickerV8 customRange={customRange} onRangeChange={(range) => { setRange(range); setPicked(null) }} days={funnelDays} onChange={(days) => { setFunnelDays(days); setPicked(null); setRunning(false) }} />
               <PermissionGatedButton allowed={canRun} onClick={() => requestUnsavedAction(() => void runNow())} disabled={running || selectedFunnel?.status !== 'active'} variant="secondary" busy={running} busyLabel="再集計中">{`過去${funnelDays}日を再集計`}</PermissionGatedButton>
             </div>
             {selectedFunnel ? <p className={styles.caption}>{`${selectedFunnel.windowDays}日以内に通った人を数えます。${selectedFunnel.currentVersion ? ` 定義版 ${selectedFunnel.currentVersion.versionNumber}` : ' 現行定義の移行が必要です'}${selectedFunnel.status === 'stopped' ? ' 停止中です。再集計や対象者づくりはできません。' : ''}${selectedFunnel.status === 'archived' ? ' アーカイブです。過去の結果だけを見られます。' : ''}`}</p> : null}

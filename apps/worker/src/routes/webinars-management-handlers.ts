@@ -270,24 +270,21 @@ export const put__api_webinars_id_ctas_8 = async (c: Context<Env, "/api/webinars
       url: kind === 'url' ? url : null,
     });
   }
-  const forms = await Promise.all(
-    [...formIdsToCheck].map((fid) => getFormById(c.env.DB, fid)),
-  );
-  if (forms.some((f) => !f)) {
-    return inputError(c, { success: false, error: 'form_not_found' }, 400, ["ctas"]);
-  }
-  if (forms.some((f) => f && !f.is_active)) {
-    return inputError(c, { success: false, error: 'form_inactive' }, 400, ["ctas"]);
-  }
-  if (
-    formIdsToCheck.size > 0 &&
-    (!row.account_id || !(await Promise.all(
-      [...formIdsToCheck].map((formId) =>
-        formBelongsToLineAccount(c.env.DB, formId, row.account_id!),
-      ),
-    )).every(Boolean))
-  ) {
-    return inputError(c, { success: false, error: 'form_account_mismatch' }, 400, ["ctas"]);
+  if (formIdsToCheck.size > 0) {
+    if (!row.account_id) {
+      return inputError(c, { success: false, error: 'form_not_found' }, 400, ["ctas"]);
+    }
+    const ids = [...formIdsToCheck];
+    const [belongs, forms] = await Promise.all([
+      Promise.all(ids.map((formId) => formBelongsToLineAccount(c.env.DB, formId, row.account_id!))),
+      Promise.all(ids.map((fid) => getFormById(c.env.DB, fid))),
+    ]);
+    if (ids.some((_, index) => !belongs[index] || !forms[index])) {
+      return inputError(c, { success: false, error: 'form_not_found' }, 400, ["ctas"]);
+    }
+    if (forms.some((f) => f && !f.is_active)) {
+      return inputError(c, { success: false, error: 'form_inactive' }, 400, ["ctas"]);
+    }
   }
   const count = await replaceWebinarCtas(c.env.DB, id, cleaned, { expectedVersion, updatedBy: c.get('staff').id });
   if (count === null) return c.json({ success: false, error: 'version_conflict' }, 409);

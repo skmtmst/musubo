@@ -98,6 +98,34 @@ it('読込中・失敗でも通常の本文と同じ共通の段に収め、再�
   expect(container.firstElementChild?.className).toBe(layoutClass)
 })
 
+it('続きの読み込みに失敗しても1ページ目のお客さま一覧を残し、もう一度続きを読み込める', async () => {
+  const page2 = {
+    items: [{ id: 'f2', display_name: '見本 215', activity_count: 2, amount: 0, last_activity_at: '2026-08-03T01:00:00Z' }],
+    total: 88,
+    optedOutCount: 6,
+    nextCursor: null,
+  }
+  api.friends
+    .mockResolvedValueOnce({ success: true, data: FRIENDS })
+    .mockRejectedValueOnce(new Error('network error'))
+    .mockResolvedValueOnce({ success: true, data: page2 })
+
+  render(<SegmentsV8 accountId="a" canManage />)
+  await screen.findByText('全員 1,284 人')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'マス13 88 人' })) })
+  expect(await screen.findByText('見本 114')).toBeTruthy()
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'ほか 87 人を見る' })) })
+  // 2ページ目が失敗しても1ページ目の行は消えない
+  expect(screen.getByText('見本 114')).toBeTruthy()
+  expect(screen.getByText(/続きを読み込めませんでした/)).toBeTruthy()
+
+  // 同じボタンから続きだけを再試行できる
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'ほか 87 人を見る' })) })
+  expect(await screen.findByText('見本 215')).toBeTruthy()
+  expect(screen.getByText('見本 114')).toBeTruthy()
+})
+
 it.each([true, false])('RFMの説明は編集可否 %s に合わせる', async canManage => {
   render(<SegmentsV8 accountId="a" canManage={canManage} />)
   await screen.findByText('全員 1,284 人')

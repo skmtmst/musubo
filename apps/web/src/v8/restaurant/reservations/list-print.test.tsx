@@ -79,3 +79,15 @@ it('予約の一覧の印刷日時は年付き日時を使い、一覧の下に�
  expect(fixture.board?.formatListDateTime(startsAt)).toBe('2026/10/01 18:00')
  expect(container.textContent).not.toContain('顧客カルテ')
 })
+
+
+it('電話番号検索の印刷はAPIで全ページを絞り、表示ページ外の予約も残す', async () => {
+ const matched=[{id:'page-1',scopeId:'store',customerName:'見本の相手1',status:'confirmed'},{id:'page-2',scopeId:'store',customerName:'見本の相手2',status:'confirmed'}]
+ fixture.allPages.mockImplementation(async (_kind,_account,_from,_to,_store,filter) => filter?.search==='090-0000' ? matched : [...matched,{id:'other',customerName:'見本の別の相手',status:'cancelled'}])
+ render(<ListView view="list" rows={[]} total={31} tables={[]} page={1} period="all" status="confirmed" search="090-0000"
+  busy={false} canWrite={false} canImport={false} day={new Date()} onDay={vi.fn()} storeId="store" storeName="見本店"
+  onView={vi.fn()} onPeriod={vi.fn()} onStatus={vi.fn()} onPage={vi.fn()} onImport={vi.fn()}
+  onCreate={vi.fn()} onEdit={vi.fn()} onOpen={vi.fn()} onCancel={vi.fn()} onRestore={vi.fn()} />)
+ expect(await fixture.board!.loadPrintEntries()).toEqual(matched)
+ expect(fixture.allPages).toHaveBeenCalledWith('seats','account','1970-01-01T00:00:00Z','2100-01-01T00:00:00Z','store',{search:'090-0000',status:'confirmed'})
+})

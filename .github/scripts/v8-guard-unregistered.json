@@ -1,4 +1,11 @@
 {
   "description": "CI ワークフロー（required-pr-gate.yml / v8-nightly-guard.yml / v8-post-merge-guard.yml）に未登録の apps/web/scripts/v8-guard/*.test.mjs の理由つき一覧。新しい試験を追加して CI 登録もここへの記載も忘れた場合、.github/scripts/test-v8-guard-registry.py が PR の必須検査で検出する。",
-  "entries": []
+  "entries": [
+    {
+      "path": "apps/web/scripts/v8-guard/favorite-filters-layout.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "CI の分割表へ登録する（.github の持ち主が別PRで）",
+      "reason": "F2（#521）で追加した一覧の絞り込みメニューの見張り。手元のブラウザで3件合格を確認済み。必須検査の分割表（before-split・classification・original-steps・affected-before-shards）へそろえて登録する作業は .github の持ち主（Codex）が別PRで行う。"
+    }
+  ]
 }

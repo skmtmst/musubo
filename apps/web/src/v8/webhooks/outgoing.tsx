@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { RowNameLink, ActionCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import { moveOutgoingWebhookToFolder } from '@/lib/move-to-folder'
@@ -9,7 +11,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state'
 import Link, { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Bookmark, LayoutTemplate, Pause, Play, Plus, Send } from 'lucide-react'
+import { LayoutTemplate, Pause, Play, Plus, Send } from 'lucide-react';
 import type { Folder } from '@line-crm/shared'
 import { api, ApiError, type OutgoingWebhookOverview } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -28,7 +30,7 @@ import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
 import AccountRequiredState from '@/components/shared/account-required-state'
 import Select from '@/components/shared/select'
-import SegmentedControl from '@/components/shared/segmented'
+
 import PageSizeSelect from '@/components/shared/page-size-select'
 import Pagination from '@/components/shared/pagination'
 import ManagedFolderPanel, { folderDotFor, managedFolderOptions } from '@/components/shared/managed-folder-panel'
@@ -463,37 +465,23 @@ export default function WebhooksOutgoingV8() {
   const createButton = <Button variant="primary" lockedReason={management.reason} {...(canManage ? { href: '/webhooks/new' } : { disabled: true })}><Plus size={16} aria-hidden="true" />送り先を作る</Button>
 
   /* ===== 道具の段 ===== */
-  const chips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={chip}
-      onChange={setChip}
-      options={[
+  const chips = favoriteFilterChoices({ id: "chips", label: "状態で絞り込む", defaultValue: "", value: chip, options: [
         { value: '', label: 'すべて' },
         { value: 'active', label: '動いている', count: ready ? activeCount : undefined },
         { value: 'paused', label: '止めている', count: ready ? pausedCount : undefined },
-      ]}
-    />
-  )
+      ], onChange: setChip })
   /* 絵に並びの部品は無い。並びは「よく使う絞り込み」の中で選ぶ（機能は残す）。 */
-  const savedBox = (
-      <SaveErrorField names={["chip","sortKey","sort_key"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={chip}
-        onChange={(value) => {
-          if (value === 'sort-volume') setSortKey('volume')
-          else if (value === 'sort-name') setSortKey('name')
-          else setChip(value as SavedFilter)
-        }}
-        options={[
+  const savedBox = ((group) => ({ ...group, items: group.items.filter(item => item.id === 'failed' || item.id.startsWith('sort-')) }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: chip, options: [
           { value: '', label: 'よく使う絞り込み' },
           { value: 'active', label: '動いているのみ' },
           { value: 'paused', label: '止めているのみ' },
           { value: 'failed', label: '失敗あり' },
           { value: sortKey === 'volume' ? 'sort-name' : 'sort-volume', label: sortKey === 'volume' ? '名前順に並べる' : '送った回数が多い順に並べる' },
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => {
+          if (value === 'sort-volume') setSortKey('volume')
+          else if (value === 'sort-name') setSortKey('name')
+          else setChip(value as SavedFilter)
+        } }))
   const perPage = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -514,8 +502,8 @@ export default function WebhooksOutgoingV8() {
 
       <ListToolbar
         search={{ placeholder: 'つなぎ先で探す', label: 'つなぎ先で探す', width: 240, value: query, onChange: setQuery }}
-        filters={chips}
-        trailing={<>{savedBox}{perPage}</>}
+        favoriteFilters={{ groups: [chips, savedBox] }}
+        trailing={<>{perPage}</>}
       />
     </>
   )

@@ -160,6 +160,7 @@ function CompareInner() {
   }
 
   const sourceLabels = comparisonSourceLabels(detail ? [detail.left, detail.right].map((subject) => ({ id: subject.id, name: subject.label, source: subject.lineAccountName })) : [])
+  const columnLabels = comparisonSourceLabels(detail ? [detail.left, detail.right].map((subject) => ({ id: subject.id, name: [subject.label, subject.lineAccountName].filter(Boolean).join('・') })) : [])
   const sourceName = (friendId: string | undefined, fallback = '') => friendId ? sourceLabels[friendId] || fallback : fallback
   const sameField = (field: typeof profileCandidates[number]) => sameKnownValues([
     fieldOptions(field).find((option) => option.sourceFriendId === detail?.left.id)?.valuePreview,
@@ -181,7 +182,7 @@ function CompareInner() {
   return (
     <PageFrame kind="detail" heightMode="content" hasFooter={review.state === 'ready' && Boolean(detail)} boardId="fcg2D">
       <PageHeading title={detail ? `${detail.left.label} ↔ ${detail.right.label}` : '重複候補を比べて決める'}
-        help={<>{detail ? `確からしさ：${confidenceWord(detail.confidence.label)}${decisive ? `・根拠：${decisive.label}` : ''}` : '同じ人かどうかを、根拠を見て決めます'}</>} />
+        help={<>{detail ? `確からしさ：${confidenceWord(detail.confidence.label)}${decisive ? `・根拠：${decisive.label}` : ''}` : '同じ人かどうかを、根拠を見て決めます'}{canManage && detail?.canDecide ? <p className="text-body">判定はページのいちばん下で「別の人だった」「あとで決める（保留）」「同じ人として結び付ける」から選んでください。</p> : null}</>} />
 
       {!canManage ? <ReadOnlyNotice need="manager" /> : null}
       <div className={styles.body} data-template-region="body">
@@ -342,8 +343,8 @@ function CompareInner() {
                 <thead>
                   <TableHeadRow presentation="embedded">
                     <Th>項目</Th>
-                    <Th><TruncatedText value={sourceName(detail.left.id)} /></Th>
-                    <Th><TruncatedText value={sourceName(detail.right.id)} /></Th>
+                    <Th><TruncatedText value={columnLabels[detail.left.id]} /></Th>
+                    <Th><TruncatedText value={columnLabels[detail.right.id]} /></Th>
                     <Th>使う値</Th>
                   </TableHeadRow>
                 </thead>

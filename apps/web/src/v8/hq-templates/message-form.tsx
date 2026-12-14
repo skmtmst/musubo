@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { requiredText } from '@/lib/form-requirement'
 const FIELD_REQUIREMENTS = {
@@ -289,7 +291,7 @@ export default function MessageForm({
             <span className={styles.previewTime}>10:00</span>
             </div>
           ) : (
-            <LinePreviewMessage accountName="musubo" avatar={<MusuboMark />} time="10:00">{usesCard ? [card.title, card.body].filter(Boolean).join('\n') : current.messageContent}</LinePreviewMessage>
+            <LinePreviewMessage accountName="musubo" avatar={<MusuboMark />} time="10:00">{usesCard ? [card.title, card.body].filter(Boolean).join('\n') : current.messageType === 'flex' ? contentExcerpt('flex', current.messageContent, 160) : current.messageContent}</LinePreviewMessage>
           )}
         </LinePreview>
       </aside>

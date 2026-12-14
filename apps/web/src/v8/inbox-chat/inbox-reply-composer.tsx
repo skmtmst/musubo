@@ -1,5 +1,6 @@
 'use client'
 
+import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useInboxPreview } from './use-reservation-warning'
 import { InboxResolvedText, InboxUnresolvedNotice } from './send-preview'
 import { CHAT_INSERT_TOKENS } from './chat-inserts'
@@ -9,11 +10,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import TemplatePicker from '@/components/chats/template-picker';
 import Button from '@/components/shared/button';
+import { permissionLockReason, PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason';
+import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
+import { useOpsStatusVisible } from '@/lib/ops-status-access'
 import { canEditFeature } from '@/lib/staff-capability';
 import ConfirmDialog from '@/components/shared/confirm-dialog';
-import { InboxComposerActions, InboxComposerBottom, InboxComposerTools, InboxDraftCount, InboxDraftEditor, InboxInputBox, InboxToolButton } from '@/components/shared/inbox-composer';
-import { InboxFloatingPanel } from '@/components/shared/inbox-content';
+import { InboxComposerActions, InboxComposerBottom, InboxComposerModeSwitch, InboxComposerPanel, InboxComposerTools, InboxDraftCount, InboxDraftEditor, InboxInputBox, InboxToolButton } from '@/components/shared/inbox-composer';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import Notice from '@/components/shared/notice';
 import SegmentedControl from '@/components/shared/segmented';
@@ -26,12 +29,12 @@ import { ATTACH_NOTE, ATTACH_NOTE_TITLE, scheduledContentLabel } from '@/v8/inbo
 import chatStyles from '@/v8/inbox-chat/inbox-chat.module.css';
 import ScheduleSendDialog from '@/v8/inbox-chat/schedule-dialog';
 import OperationTargetSummary from '@/components/shared/operation-target-summary';
-import { Clock3, FileText, NotebookPen, Send, Settings2, X } from 'lucide-react';
+import { Clock3, FileText, Send, Settings2, X } from 'lucide-react';
 import type { Props as ConversationProps } from './inbox-conversation-view-types';
 import { MESSAGE_MAX_LENGTH, formatByteSize, formatJstScheduledAt, isoToJstDatetimeLocal } from './inbox-model';
 import { TextArea as SharedTextArea } from '@/components/shared/text-field'
-type Props = Pick<ConversationProps, 'dropOver' | 'setDropOver' | 'handlePickAttachment' | 'chatPollStalled' | 'setChatPollRetryKey' | 'setShowTemplatePicker' | 'showComposerOptions' | 'setShowComposerOptions' | 'showMemoEditor' | 'setShowMemoEditor' | 'sendMode' | 'setSendMode' | 'memoPopoverRef' | 'memoDraft' | 'setMemoDraft' | 'memoError' | 'closeMemoEditor' | 'handleSaveMemo' | 'memoSaving' | 'chatDetail' | 'quotedMessage' | 'setQuotedMessage' | 'pendingImage' | 'setImagePreviewOpen' | 'pendingImageMeta' | 'imageInputRef' | 'imageUploading' | 'clearPendingImage' | 'pendingAttachment' | 'sending' | 'scheduling' | 'clearPendingAttachment' | 'retryAttachment' | 'textareaRef' | 'tokenNames' | 'messageContent' | 'setMessageContent' | 'handleKeyDown' | 'isComposingRef' | 'messageOverLimit' | 'messageLength' | 'selectedChatId' | 'imageError' | 'staffRole' | 'selectedAccountId' | 'senderId' | 'setSenderId' | 'setShowSchedulePanel' | 'showSchedulePanel' | 'scheduledSends' | 'handleSendMessage' | 'scheduleInput' | 'setScheduleInput' | 'handleScheduleSend' | 'sendError' | 'error' | 'scheduledSendsFailed' | 'loadScheduledSends' | 'handleReschedule' | 'handleCancelScheduled' | 'showTemplatePicker' | 'setPendingPack' | 'pendingPack' | 'handleSendPack'>
-export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey, setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor, setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, closeMemoEditor, handleSaveMemo, memoSaving, chatDetail, quotedMessage, setQuotedMessage, pendingImage, setImagePreviewOpen, pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending, scheduling, clearPendingAttachment, retryAttachment, textareaRef, tokenNames, messageContent, setMessageContent, handleKeyDown, isComposingRef, messageOverLimit, messageLength, selectedChatId, imageError, staffRole, selectedAccountId, senderId, setSenderId, setShowSchedulePanel, showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput, handleScheduleSend, sendError, error, scheduledSendsFailed, loadScheduledSends, handleReschedule, handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack }: Props) {
+type Props = Pick<ConversationProps, 'dropOver' | 'setDropOver' | 'handlePickAttachment' | 'chatPollStalled' | 'setChatPollRetryKey' | 'setShowTemplatePicker' | 'showComposerOptions' | 'setShowComposerOptions' | 'showMemoEditor' | 'setShowMemoEditor' | 'sendMode' | 'setSendMode' | 'memoPopoverRef' | 'memoDraft' | 'setMemoDraft' | 'memoError' | 'memoConflictNotes' | 'closeMemoEditor' | 'handleSaveMemo' | 'memoSaving' | 'chatDetail' | 'quotedMessage' | 'setQuotedMessage' | 'pendingImage' | 'setImagePreviewOpen' | 'pendingImageMeta' | 'imageInputRef' | 'imageUploading' | 'clearPendingImage' | 'pendingAttachment' | 'sending' | 'scheduling' | 'clearPendingAttachment' | 'retryAttachment' | 'textareaRef' | 'tokenNames' | 'messageContent' | 'setMessageContent' | 'handleKeyDown' | 'isComposingRef' | 'messageOverLimit' | 'messageLength' | 'selectedChatId' | 'imageError' | 'staffRole' | 'selectedAccountId' | 'senderId' | 'setSenderId' | 'setShowSchedulePanel' | 'showSchedulePanel' | 'scheduledSends' | 'handleSendMessage' | 'scheduleInput' | 'setScheduleInput' | 'handleScheduleSend' | 'sendError' | 'error' | 'scheduledSendsFailed' | 'loadScheduledSends' | 'handleReschedule' | 'handleCancelScheduled' | 'showTemplatePicker' | 'setPendingPack' | 'pendingPack' | 'handleSendPack'>
+export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey, setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor, setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, memoConflictNotes = null, closeMemoEditor, handleSaveMemo, memoSaving, chatDetail, quotedMessage, setQuotedMessage, pendingImage, setImagePreviewOpen, pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending, scheduling, clearPendingAttachment, retryAttachment, textareaRef, tokenNames, messageContent, setMessageContent, handleKeyDown, isComposingRef, messageOverLimit, messageLength, selectedChatId, imageError, staffRole, selectedAccountId, senderId, setSenderId, setShowSchedulePanel, showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput, handleScheduleSend, sendError, error, scheduledSendsFailed, loadScheduledSends, handleReschedule, handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack }: Props) {
   const preview = useInboxPreview(selectedChatId, messageContent)
   const friendId = chatDetail?.id === selectedChatId ? chatDetail.friendId : null
   const scheduleContext = useRef({ accountId: selectedAccountId, chatId: selectedChatId, friendId, generation: 0 })
@@ -53,12 +56,19 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
     })
     return () => { active = false }
   }, [showSchedulePanel, scheduleScope, selectedChatId, friendId])
+  const impersonating = useOpsStatusVisible()
+  const canEditMemo = !impersonating && staffRole !== null && canEditFeature('/chats', staffRole)
+  const memoLockReason = impersonating ? PERMISSION_LOCK_REASON.impersonationMemo : staffRole === null ? undefined : permissionLockReason(staffRole, canEditMemo)
+  const memoScope = JSON.stringify([selectedAccountId, selectedChatId])
+  const { value: discardMemo, setValue: setDiscardMemo } = useListSnapshot(memoScope, false)
+  const { value: overwriteMemo, setValue: setOverwriteMemo } = useListSnapshot<{ revision: number; notes: string; draft: string } | null>(memoScope, null)
   const canInsertTemplate = staffRole !== null && canEditFeature('/chats', staffRole)
   const templateLockReason = usePermissionLockReason(canInsertTemplate)
   return (<InboxComposer
     data-inbox-v4="composer"
-    data-drop-over={dropOver ? '' : undefined}
+    data-drop-over={!showMemoEditor && dropOver ? '' : undefined}
     onDragOver={((event) => {
+      if (showMemoEditor) { event.preventDefault(); return }
       if (!Array.from(event.dataTransfer.types).includes('Files')) return
       event.preventDefault()
       event.dataTransfer.dropEffect = 'copy'
@@ -68,12 +78,30 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false)
     })}
     onDrop={((event) => {
+      if (showMemoEditor) { event.preventDefault(); return }
       if (!Array.from(event.dataTransfer.types).includes('Files')) return
       event.preventDefault()
       setDropOver(false)
       const file = event.dataTransfer.files?.[0]
       if (file) void handlePickAttachment(file)
     })}>
+    <InboxComposerModeSwitch memo={showMemoEditor} disabled={Boolean(memoSaving || sending || scheduling)} onChange={memo => { setDropOver?.(false); setShowMemoEditor(memo) }} />
+    {showMemoEditor ? <InboxInputBox mode="memo" ref={memoPopoverRef} id="inbox-compose-memo" role="tabpanel" aria-labelledby="inbox-compose-memo-tab" data-inbox-v6="internal-memo-popover">
+      <Notice tone="warn" message="お客さまには届きません" />
+      <label htmlFor="chat-internal-memo" className="sr-only">社内メモの本文</label>
+      <SaveErrorField names={["notes", "memo"]}><SharedTextArea id="chat-internal-memo" value={memoDraft} onChange={event => { if (canEditMemo && !readPermissionSessionSnapshot()?.impersonation) setMemoDraft(event.target.value) }} rows={4} readOnly={!canEditMemo} disabled={memoSaving} placeholder="例：次回返信時に配送先住所を確認する" /></SaveErrorField>
+      {memoConflictNotes !== null ? <Notice tone="warn" message="ほかの変更で社内メモが更新されています。保存前に最新のメモと下書きを確認してください。" /> : null}
+      {memoError ? <Notice tone="danger" message={memoError} /> : null}
+      <InboxComposerBottom>
+        <Button onClick={() => { if (memoDraft !== (chatDetail?.notes ?? '')) setDiscardMemo(true); else closeMemoEditor() }} disabled={memoSaving}>キャンセル</Button>
+        <Button variant="secondary" lockedReason={memoLockReason} onClick={() => { if (canEditMemo && !readPermissionSessionSnapshot()?.impersonation) { if (memoConflictNotes !== null) setOverwriteMemo({ revision: chatDetail!.revision, notes: memoConflictNotes, draft: memoDraft }); else void handleSaveMemo() } }} disabled={!canEditMemo || memoSaving || memoDraft === (chatDetail?.notes ?? '')} busy={memoSaving} busyLabel="保存中…">メモを残す</Button>
+      </InboxComposerBottom>
+      <ConfirmDialog open={overwriteMemo !== null} title="最新のメモを置き換えますか？" description="ほかの変更で保存されたメモを、今回の下書きで置き換えます。" confirmLabel="この下書きで保存する" cancelLabel="編集を続ける" primaryAction="cancel" busy={memoSaving} onCancel={() => setOverwriteMemo(null)} onConfirm={async () => { if (overwriteMemo) await handleSaveMemo(overwriteMemo); setOverwriteMemo(null) }}>
+        <Notice tone="warn" message={`最新の社内メモ：${overwriteMemo?.notes || 'なし'}`} />
+        <Notice tone="info" message={`今回の下書き：${overwriteMemo?.draft || 'なし'}`} />
+      </ConfirmDialog>
+      <ConfirmDialog open={discardMemo} title="入力を破棄しますか？" description="保存していない社内メモを破棄して返信に戻ります。" confirmLabel="破棄する" cancelLabel="編集を続ける" primaryAction="cancel" onCancel={() => setDiscardMemo(false)} onConfirm={() => { setDiscardMemo(false); closeMemoEditor() }} />
+    </InboxInputBox> : <InboxComposerPanel id="inbox-compose-reply" role="tabpanel" aria-labelledby="inbox-compose-reply-tab">
     {/* INBOX-12: 定期更新が連続失敗で止まったときの理由と再試行 */}
     {chatPollStalled && (
       <p className="text-danger mb-2 text-xs">
@@ -122,22 +150,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           送信の設定
         </InboxToolButton>
 
-        {/*
-                      設計 `B7CER8` は、開いている間このボタン自体が
-                      琥珀色に変わる。窓が上に出るので、どのボタンから出た窓
-                      なのかが分かる印が要る。
-                    */}
-        <InboxToolButton
-          variant="secondary"
-          size={'compact'}
-          data-active={showMemoEditor ? '' : undefined}
-          type="button"
-          data-inbox-v6="internal-memo-toggle"
-          onClick={() => setShowMemoEditor((current) => !current)}
-          aria-expanded={showMemoEditor}>
-          <NotebookPen aria-hidden="true" size={16} />
-          内部メモ
-        </InboxToolButton>
+
         {/* ★V8 B-6：［添付］の道具はやめ、入力欄の左下のクリップから選ぶ（M0393「7. 添付」）。v7 は今までの［画像］。 */}
         {(null)}
       </>
@@ -165,66 +178,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
       </div>
     )}
 
-    {/*
-                  設計 `B7CER8` の内部メモは**画面を覆う窓ではなく、
-                  「内部メモ」ボタンの上に出る紙**。トークを隠さずに、
-                  直前のやり取りを見ながら書けるようにするため。
-                */}
-    <InboxFloatingPanel open={showMemoEditor} placement="above"
-        role="dialog"
-        aria-labelledby="chat-internal-memo-title"
-        data-inbox-v6="internal-memo-popover"
-        ref={memoPopoverRef}
-      /*
-        INBOX-19: 紙はボタンの上へ伸びるため、高さの上限を
-        画面から差し引いておく。上限を超えた分は紙の中だけを
-        スクロールさせ、見出しと操作が画面上部へ欠けない
-        ようにする。
-      */
-      >
-        <div className="flex items-start justify-between gap-3">
-          <h2 id="chat-internal-memo-title" className="text-ink flex items-center gap-2 text-sm font-bold">
-            <NotebookPen aria-hidden="true" size={16} className="text-status-warn" />
-            内部メモを追加
-          </h2>
-          <span className="rounded-pill bg-status-warn-soft text-status-warn-deep text-micro shrink-0 px-2 py-0.5 font-semibold">
-            スタッフのみ
-          </span>
-        </div>
-        <p className="text-ink-faint mt-2 text-xs">
-          対応方針や引き継ぎ内容を入力してください。顧客には表示・送信されません。
-        </p>
-        <label htmlFor="chat-internal-memo" className="sr-only">内部メモの本文</label>
-        <SaveErrorField names={["notes", "memo"]}><SharedTextArea
-          id="chat-internal-memo"
-          value={memoDraft}
-          onChange={(event) => setMemoDraft(event.target.value)}
-          rows={4}
-          placeholder="例：次回返信時に配送先住所を確認する"
-          className="border-hairline focus:border-accent focus:ring-accent/15 rounded-control mt-3 w-full resize-y border bg-canvas px-3 py-2 text-sm leading-6 outline-none focus:ring-2"
-        />
-        </SaveErrorField>
-        {memoError && <p className="text-danger mt-1 text-xs">{memoError}</p>}
-        {/*
-                      INBOX-19: 説明は独立した行へ。操作と同じ flex 行に置くと、
-                      狭い幅で説明が1文字ずつ縦に割れ、紙全体が上へ伸びて
-                      見出しが画面外へ出ていた。
-                    */}
-        <p className="text-ink-faint mt-3 text-xs">この内容は社内メンバーだけが確認できます</p>
-        <div className="mt-3 flex items-center justify-end gap-2">
-          {/* 設計 `B7CER8` の2つは h36・角丸8・13px・600。共通ボタンと同値。 */}
-          <Button
-            onClick={closeMemoEditor}
-          >
-            キャンセル
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void handleSaveMemo()}
-            disabled={memoSaving || memoDraft === (chatDetail?.notes ?? '')} busy={memoSaving} busyLabel="保存中…">メモを保存する
-          </Button>
-        </div>
-      </InboxFloatingPanel>
+
 
     {/* N-025: 引用中のメッセージ。×で外す。 */}
     {quotedMessage && (
@@ -317,8 +271,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
 
     {sendError ? <Notice tone="danger" message={sendError} /> : null}
 
-    <InboxInputBox
-    >
+    <InboxInputBox>
       {/* 中段 */}
       {/*
                     INBOX-20: この入力欄に textareaRef を付ける。
@@ -366,6 +319,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
                     「送信」が送／信に割れていた。行自体を折り返せるようにし、
                     長い画像エラーが出ても右の操作を圧迫しない。
                   */}
+      {staffRole !== 'viewer' ? <SenderSelect accountId={selectedAccountId} value={senderId} onChange={setSenderId} disabled={sending} /> : null}
       <InboxComposerBottom
       >
         {/*
@@ -389,7 +343,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         )}
         <InboxComposerActions
         >
-          {staffRole !== 'viewer' ? <SenderSelect accountId={selectedAccountId} value={senderId} onChange={setSenderId} disabled={sending} /> : null}
           <InboxToolButton
             size={'compact'}
             data-inbox-v6="schedule-toggle"
@@ -479,5 +432,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         </ConfirmDialog>
       </InboxComposerBottom>
     </InboxInputBox>
+    </InboxComposerPanel>}
   </InboxComposer>)
 }

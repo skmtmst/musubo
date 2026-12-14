@@ -1,3 +1,5 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
+import { within } from '@testing-library/react'
 // @vitest-environment happy-dom
 /*
  * ★V8-B NEN配信（・・・）の骨格。
@@ -146,7 +148,7 @@ describe('NEN配信 V8', () => {
       expect(heads).toContain(head)
     }
     expect(screen.getByText('口コミのお願い')).toBeTruthy()
-    expect(screen.getByTitle('止めている配信だけ出します')).toBeTruthy()
+    expect(within(favoriteFiltersMenu()).getByTitle('止めている配信だけ出します')).toBeTruthy()
   })
 
   it('コラムは Jxmqh の印で表を出す', () => {

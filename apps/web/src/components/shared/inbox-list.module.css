@@ -2,6 +2,7 @@
 @layer components {
 .header { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-8); row-gap: var(--tpl-inbox-head-gap); padding: var(--tpl-inbox-head-pad-top) var(--tpl-inbox-head-pad-x) 0; }
 .headline { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--tpl-inbox-head-tools-gap); }
+.headlineTitle { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--space-8); }
 .headline > [data-page-title] { flex: 1; min-width: max-content; }
 .search { padding: var(--tpl-inbox-head-gap) var(--polish-space-section) 0; }
 .header > [data-segmented-control] { width: 100%; }
@@ -23,3 +24,12 @@ html:root .olderMessages { padding: var(--space-4) var(--polish-space-field); ba
 .name { --tpl-inbox-unread-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--polish-weight-body); }
 .name[data-unread] { font-weight: var(--tpl-inbox-unread-weight); }
 .attention { flex: none; color: var(--color-star-on-edge); fill: var(--color-star-on); stroke: var(--color-star-on-edge); }
+
+@layer components {
+.channelContent { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-8); align-items: flex-start; }
+.channelPreview { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-faint); font-size: var(--text-caption); }
+.channelAside { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; gap: var(--space-8); color: var(--color-ink-faint); font-size: var(--text-caption); }
+.channelRow { display: flex; align-items: flex-start; gap: var(--space-12); }
+.channelDivider { border-bottom: 1px solid var(--color-hairline); }
+.channelRows { flex: 1; min-height: 0; overflow-y: auto; }
+}

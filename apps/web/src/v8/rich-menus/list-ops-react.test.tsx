@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 /*
  * V8 リッチメニュー一覧の、検索・並び替え・複製・失敗の文・板の印の動きの試験。
  * - 検索は「メニュー名・ボタン名」で探し、道具の段は検索→絞り込み→並び順・件数の順
@@ -206,7 +207,7 @@ describe('検索と道具の段', () => {
     await view.findByText('秋の下書き')
     const order = [
       view.getByRole('searchbox', { name: 'メニュー名・ボタン名で探す' }),
-      view.container.querySelector('[aria-label="絞り込み"]'),
+      view.getByRole('button', { name: /^よく使う絞り込み/ }),
       view.getByRole('button', { name: '並び' }),
       view.getByRole('button', { name: '1ページに出す件数' }),
     ]
