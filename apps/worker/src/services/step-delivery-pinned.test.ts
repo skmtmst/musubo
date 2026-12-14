@@ -296,4 +296,17 @@ describe('processStepDeliveries の版固定（実D1）', () => {
       choiceIndex: 0,
     });
   });
+  it('質問つきflexの配信は控え本文を描画せず、選択後の札をまだ要求しない',async()=>{
+    const scenario=await createScenario(testDb.db,{name:'見本の質問',triggerType:'manual'});
+    const step=await createScenarioStep(testDb.db,{scenarioId:scenario.id,stepOrder:0,messageType:'flex',messageContent:'控え {{answer:sample-missing:block-missing}}'});
+    testDb.raw.prepare('UPDATE scenario_steps SET question_json=? WHERE id=?').run(JSON.stringify({intro:'見本の前文',text:'見本の質問',tapMode:'single',choices:[{label:'はい',behavior:'none',reply:'{{answer:sample-later:block-later}}'}]}),step.id);
+    insertFriend(testDb.raw,'friend-1',{line_user_id:'U-friend-1'});
+    await publishScenarioVersion(testDb.db,scenario.id,{staffId:null,idempotencyKey:'sample-cron-question-flex'});
+    await enrollFriendInScenario(testDb.db,'friend-1',scenario.id);
+    const {sent,client}=pushHarness();
+    await processStepDeliveries(testDb.db,client as never);
+    expect(JSON.stringify(sent)).toContain('見本の質問');
+    expect(JSON.stringify(sent)).not.toContain('sample-missing');
+  });
+
 });

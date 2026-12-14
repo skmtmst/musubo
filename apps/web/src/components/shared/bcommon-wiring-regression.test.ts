@@ -592,11 +592,13 @@ describe('共通部品の実画面配線と禁止スタイル契約', () => {
     })
   })
 
-  it('情報欄・対応マーク・保存した検索の各タブは共通ListStateとRowMenu(size=row)を接続して描画する', async () => {
+  it('情報欄・対応マーク・保存した検索の各タブは共通の空状態・権限の案内と行の操作を描画する', async () => {
     state.friendFieldsList.mockResolvedValueOnce({ success: true, data: [] })
     render(React.createElement(FieldsTab, { accountId: 'account-a', canEdit: true }))
     await waitFor(() => {
-      expect(document.querySelector('[data-list-state="empty"]')).not.toBeNull()
+      expect(document.querySelector('[data-empty-list="first"]')).not.toBeNull()
+      expect(screen.getByText('まだ情報欄がありません')).toBeTruthy()
+      expect(screen.getAllByRole('link', { name: '情報欄を作る' }).every(link => link.getAttribute('href') === '/tags/fields/new')).toBe(true)
     })
     cleanup()
 

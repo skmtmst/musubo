@@ -208,12 +208,15 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
     // 予約・追跡より先に行うので、拒否時はDBへ何も書かない。
     const { expandSendCommonVars, CommonVarResolutionFailedError } = await import('../services/interpolation-context.js');
     let resolvedContent = body.content;
+    let resolvedAltText=body.altText;
     try {
       resolvedContent = await expandSendCommonVars(
         db, body.content,
         { kind: 'friend_direct', id: friend.id },
-        { lineAccountId: friendAccountId, messageType },
+        { lineAccountId: friendAccountId, friendId:friend.id, messageType },
       );
+      if(resolvedAltText)resolvedAltText=await expandSendCommonVars(db,resolvedAltText,{kind:'friend_direct',id:friend.id},{lineAccountId:friendAccountId,friendId:friend.id,messageType:'text'});
+      if(resolvedAltText&&[...resolvedAltText].length>400)return inputError(c,{success:false,error:'通知に出る文章は400文字までです'},422,['altText']);
     } catch (error) {
       if (error instanceof CommonVarResolutionFailedError) {
         return inputError(c, {
@@ -231,7 +234,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
         friendId: friend.id,
         messageType,
         content: resolvedContent,
-        altText: body.altText,
+        altText: resolvedAltText,
         trackLinks: body.trackLinks !== false,
       }),
     );
@@ -335,7 +338,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       });
     }
 
-    const message = buildMessage(tracked.messageType, tracked.content, body.altText);
+    const message = buildMessage(tracked.messageType, tracked.content, resolvedAltText);
     try {
       await lineClient.pushMessage(friend.line_user_id, [message], idempotencyKey);
     } catch (sendError) {

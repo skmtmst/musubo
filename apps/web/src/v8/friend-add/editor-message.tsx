@@ -10,8 +10,8 @@ import Dialog from '@/components/shared/dialog';
 import { emptyValue } from '@/components/shared/empty-value';
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import { Field } from '@/components/shared/form-controls';
-import InsertTextField,{ type InsertTextFieldHandle } from '@/components/shared/insert-text-field';
-import MessageInsertRow,{ MessageBody,MessageInsertButton } from '@/components/shared/message-insert-row';
+import InterpolationInput from '@/components/shared/interpolation-input';
+import { MessageBody } from '@/components/shared/message-insert-row';
 import Notice from '@/components/shared/notice';
 import RadioCard,{ RadioCardGroup } from '@/components/shared/radio-card';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
@@ -21,7 +21,7 @@ import { type FriendAddRuleDefinition,type FriendAddRuleKind,type FriendAddRuleO
 import { formatNumber } from '@/lib/format';
 import { Ban,FileText,ListChecks,Pencil,Plus,Workflow } from 'lucide-react';
 import type { Dispatch,SetStateAction } from 'react';
-import { useRef,useState } from 'react';
+import { useState } from 'react';
 import { MESSAGE_LIMIT } from './editor-model';
 import styles from './editor.module.css';
 import { addTimeWindow,MESSAGE_TYPE_LABEL,removeTimeWindow,updateTimeWindow } from './flow';
@@ -37,7 +37,8 @@ export const MESSAGE_TABS: Array<{ key: FriendAddRuleDefinition['messageType'] |
   { key: 'none', label: '送らない', icon: Ban, enabled: false, reason: '送らない設定は「以前からの友だち」のときに選びます' },
 ]
 
-export function MessageStep({ definition, setDefinition, friendKind, scenarios, canEdit, scenarioError, tokenNames }: {
+export function MessageStep({ definition, setDefinition, friendKind, scenarios, canEdit, scenarioError, tokenNames, accountId = null }: {
+  accountId?: string | null
   tokenNames?: InsertTokenNames
   definition: FriendAddRuleDefinition
   setDefinition: Dispatch<SetStateAction<FriendAddRuleDefinition>>
@@ -46,21 +47,8 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
   canEdit: boolean
   scenarioError?: string
 }) {
-  const messageRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
-  const insertToken = (token: string) => {
-    const area = messageRef.current
-    if (!area) return
-    const start = area.selectionStart ?? definition.messageText.length
-    const end = area.selectionEnd ?? start
-    const next = definition.messageText.slice(0, start) + token + definition.messageText.slice(end)
-    setDefinition((current) => ({ ...current, messageText: next }))
-    requestAnimationFrame(() => {
-      area.focus()
-      area.setSelectionRange(start + token.length, start + token.length)
-    })
-  }
   if (friendKind === 'returning') {
-    return <ReturningMessage tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} scenarios={scenarios} canEdit={canEdit} scenarioError={scenarioError} />
+    return <ReturningMessage accountId={accountId} tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} scenarios={scenarios} canEdit={canEdit} scenarioError={scenarioError} />
   }
   const scheduled = definition.timeWindows != null && definition.timeWindows.length > 0
   const suppressOn = (definition.resendSuppressionHours ?? 24) > 0
@@ -93,8 +81,7 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
         </div>
         )}
         <MessageBody>
-          <SaveErrorField names={["messageText","definition.messageText","message_text","mine","definition.message_text"]}><InsertTextField tokenNames={tokenNames}
-            ref={messageRef}
+          <SaveErrorField names={["messageText","definition.messageText","message_text","mine","definition.message_text"]}><InterpolationInput accountId={accountId} surface="friend_add" permissionKey={String(canEdit)} count={`${formatNumber(definition.messageText.length)} / ${formatNumber(MESSAGE_LIMIT)}`} tokenNames={tokenNames}
             aria-label="最初に送るメッセージ"
             editorSize="message"
             maxLength={MESSAGE_LIMIT}
@@ -102,9 +89,6 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
             readOnly={!canEdit}
             onValueChange={(next) => setDefinition((current) => ({ ...current, messageText: next }))}
           /></SaveErrorField>
-          <MessageInsertRow readOnly={!canEdit} count={`${formatNumber(definition.messageText.length)} / ${formatNumber(MESSAGE_LIMIT)}`}>
-            {canEdit ? <MessageInsertButton kind="name" label="名前" onClick={() => insertToken('{{name}}')} /> : null}
-          </MessageInsertRow>
         </MessageBody>
         {scenarioError && canEdit ? (
           <div className={styles.field}>
@@ -245,7 +229,8 @@ export function ReadOnlyText({ id, label, value }: { id?: string; label: string;
   return <SaveErrorField names={["value"]}><TextField id={id} aria-label={label} value={value} readOnly aria-readonly="true" title={value} /></SaveErrorField>
 }
 
-export function ReturningMessage({ definition, setDefinition, scenarios, canEdit, scenarioError, tokenNames }: {
+export function ReturningMessage({ definition, setDefinition, scenarios, canEdit, scenarioError, tokenNames, accountId = null }: {
+  accountId?: string | null
   tokenNames?: InsertTokenNames
   definition: FriendAddRuleDefinition
   setDefinition: Dispatch<SetStateAction<FriendAddRuleDefinition>>
@@ -313,7 +298,7 @@ export function ReturningMessage({ definition, setDefinition, scenarios, canEdit
         )}
       </Card> : null}
       <Dialog open={messageOpen && mode === 'other' && canEdit} title="初回メッセージ" dirty={false} onCancel={() => setMessageOpen(false)} >
-        <Field label="最初に送るメッセージ"><MessageBody><SaveErrorField names={["messageText","definition.messageText","message_text"]}><InsertTextField tokenNames={tokenNames} editorSize="message" aria-label="最初に送るメッセージ" maxLength={MESSAGE_LIMIT} value={definition.messageText} onValueChange={(messageText) => setDefinition((current) => ({ ...current, messageText }))} /></SaveErrorField></MessageBody></Field>
+        <Field label="最初に送るメッセージ"><MessageBody><SaveErrorField names={["messageText","definition.messageText","message_text"]}><InterpolationInput accountId={accountId} surface="friend_add" permissionKey={String(canEdit)} tokenNames={tokenNames} editorSize="message" aria-label="最初に送るメッセージ" maxLength={MESSAGE_LIMIT} value={definition.messageText} onValueChange={(messageText) => setDefinition((current) => ({ ...current, messageText }))} /></SaveErrorField></MessageBody></Field>
       </Dialog>
     </>
   )

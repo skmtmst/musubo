@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
 /*
  * テンプレート編集画面を、実際に mount して確かめる。
@@ -190,6 +192,11 @@ async function fakeApi(input: string, init?: RequestInit): Promise<Response> {
   if (path === '/api/settings/features/visibility') {
     return jsonResponse({ success: true, data: { features: { friend_fields: true, common_vars: true } } })
   }
+  if (path === '/api/interpolation/candidates') {
+    const request = { ...Object.fromEntries(url.searchParams), targetAccountIds: url.searchParams.has('targetAccountIds') ? url.searchParams.getAll('targetAccountIds') : undefined } as unknown as InterpolationCandidatesRequest
+    const field = FIELD_OF[request.accountId as Account]
+    return field ? jsonResponse(interpolationFixture(request, [{ token: `{{field.${field.key}}}`, label: field.name, category: 'friend_field' }])) : jsonResponse({success:false},403)
+  }
   if (path === '/api/friend-fields' || path === '/api/common-vars') {
     const accountId = (url.searchParams.get('lineAccountId') ?? url.searchParams.get('accountId')) as Account
     const field = FIELD_OF[accountId]
@@ -316,7 +323,7 @@ const saveButton = () => findByText(container, 'button', '下書きを保存')
 const hasSaveButton = () => saveButton() !== null
 const nameValue = () => findById(container, 'te-name')?.value ?? null
 const insertOptions = async () => {
-  const trigger = findByText(container, 'button', '友だち情報')
+  const trigger = findByText(container, 'button', '項目を選ぶ')
   if (!trigger || isDisabled(trigger)) return ''
   await act(async () => { click(trigger) })
   const text = document.body.textContent ?? ''

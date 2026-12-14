@@ -59,7 +59,7 @@ describe('InboxEmptyGuide', () => {
   })
 
   test('開ける会話が読み込み済みに無い時は行き先を出さない', () => {
-    render(<InboxEmptyGuide {...base} chats={[]} unread={1} overdue={0} />)
+    render(<InboxEmptyGuide {...base} chats={[{ ...base.chats[0], status: 'resolved' }]} unread={1} overdue={0} />)
     expect(screen.getByText('未対応 1 件・期限超過 0 件')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
   })
@@ -78,7 +78,7 @@ describe('InboxEmptyGuide', () => {
     expect(withTarget).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます。さらに古い未返信は左の一覧で「メールの続きを読み込む」から確認できます。')
     expect(withTarget).not.toContain('「さらに読み込む」')
 
-    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[]} unread={3} overdue={0} hasMoreEmails />)
+    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[{ ...base.chats[0], status: 'resolved' }]} unread={3} overdue={0} hasMoreEmails />)
     const withoutTarget = screen.getByText(/読み込み済みの会話に未返信がありません/).textContent ?? ''
     expect(withoutTarget).toContain('左の一覧で「メールの続きを読み込む」を押して確認してください。')
     expect(withoutTarget).not.toContain('「さらに読み込む」')
@@ -90,7 +90,7 @@ describe('InboxEmptyGuide', () => {
     const withTarget = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
     expect(withTarget).toContain('左の一覧で「さらに読み込む」や「メールの続きを読み込む」から確認できます。')
 
-    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[]} unread={3} overdue={0} hasMoreChats hasMoreEmails />)
+    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[{ ...base.chats[0], status: 'resolved' }]} unread={3} overdue={0} hasMoreChats hasMoreEmails />)
     const withoutTarget = screen.getByText(/読み込み済みの会話に未返信がありません/).textContent ?? ''
     expect(withoutTarget).toContain('左の一覧で「さらに読み込む」や「メールの続きを読み込む」を押して確認してください。')
   })
@@ -146,4 +146,13 @@ describe('InboxChannelSetupGuide', () => {
     fireEvent.click(button)
     expect(onOpenSettings).not.toHaveBeenCalled()
   })
+})
+
+
+test('左の一覧が空なら、件数が残っていても共通の空表示にする', () => {
+  render(<InboxEmptyGuide {...base} chats={[]} unread={99} overdue={88} />)
+  expect(screen.getByText('会話を選ぶと、ここに表示されます')).toBeTruthy()
+  expect(screen.queryByText('対応が必要な会話があります')).toBeNull()
+  expect(screen.queryByText(/99|88/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
 })

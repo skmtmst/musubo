@@ -6,6 +6,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { chats } from './chats.js';
 import { supportInbox } from './support-inbox.js';
 import { instagram } from './instagram.js';
+import { featureEnforcementMiddleware } from '../middleware/feature-enforcement.js';
 
 let fixture: SqliteD1;
 const bindings = () => ({ DB: fixture.db }) as Env['Bindings'];
@@ -44,6 +45,7 @@ afterEach(() => fixture.raw.close());
 function app() {
   const target = new Hono<Env>();
   target.use('*', authMiddleware);
+  target.use('/api/*', featureEnforcementMiddleware);
   target.route('/', chats);
   target.route('/', supportInbox);
   target.route('/', instagram);
@@ -128,4 +130,22 @@ test.each([{ keys: [] }, { keys: ['/webhooks'] }])('受信箱の閲覧鍵がな�
   expect(reads()).toEqual(beforeReads);
   expect(fixture.raw.prepare('SELECT * FROM instagram_inbox_reads').all()).toEqual([]);
   expect(businessSnapshot()).toEqual(before);
+});
+
+
+test('外部連携オフでも受信箱の閲覧者は接続状態と一覧を読み、権限外の店と閲覧鍵なしは拒否する', async () => {
+  fixture.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('external-off','account-a','feature.external_integrations',?)").run(JSON.stringify({ enabled: false }));
+  const paths = ['/api/instagram/inbox-status', '/api/instagram/inbox'];
+  for (const path of paths) {
+    const allowed = await app().request(`${path}?lineAccountId=account-a`, { headers: { Authorization: 'Bearer fixture-read-key' } }, bindings());
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ success: true });
+    const outside = await app().request(`${path}?lineAccountId=account-b`, { headers: { Authorization: 'Bearer fixture-read-key' } }, bindings());
+    expect(outside.status).toBe(404);
+  }
+  fixture.raw.prepare("UPDATE staff_members SET view_permission_keys='[]' WHERE id='reader'").run();
+  for (const path of paths) {
+    const denied = await app().request(`${path}?lineAccountId=account-a`, { headers: { Authorization: 'Bearer fixture-read-key' } }, bindings());
+    expect(denied.status).toBe(403);
+  }
 });

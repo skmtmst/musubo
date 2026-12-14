@@ -1,6 +1,7 @@
+import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { restaurantWaitlistVariables } from '../../services/restaurant-followup-delivery-variables.js';
 import { readRestaurantAutomationDeliveryGate } from '../../services/restaurant-automation-delivery-gate.js';
-import { restaurantBookingVariables, substituteRestaurantBooking } from '../../services/restaurant-booking-context.js';
+import { restaurantBookingVariables } from '../../services/restaurant-booking-context.js';
 import { expandVariables } from '../../services/message-interpolation.js';
 import { resolveMetadata } from '../../services/step-metadata.js';
 import { resolveSendInterpolationExtra } from '../../services/interpolation-context.js';
@@ -391,27 +392,35 @@ async function sendMessageExecutor(
   // テンプレート/直接本文に {{var.*}} が書かれていても、この経路は従来
   // 差し込みを展開せず生のまま送っていた。消えた共通情報は fail-closed で
   // 止め、解決できるものは送信時点の値へ置き換える。
+  const trigger=context.inputEvent.type==='form_submitted'&&typeof context.inputEvent.formId==='string'&&typeof context.inputEvent.submissionId==='string'&&context.sourceEventId===context.inputEvent.submissionId
+    ?{triggerFormId:context.inputEvent.formId,triggerSubmissionId:context.inputEvent.submissionId}:{};
+  const interpolationSource={kind:'automation' as const,id:context.action.id,expectedAccountId:context.lineAccountId,...trigger};
   let content: string;
+  let altText=resolved.altText;
   try {
     const { expandSendCommonVars } = await import('../../services/interpolation-context.js');
     if(initialGate.source.restaurant){
-      const body=substituteRestaurantBooking(resolved.content,initialGate.source.context);
-      const vars={...restaurantBookingVariables(initialGate.source.context),...(initialGate.source.waitlistId?await restaurantWaitlistVariables(context.db,context.lineAccountId,initialGate.source.waitlistId):{})};
-      const scanned=body.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match);
+      const body=resolved.content;
+      const vars:Record<string,string>={...restaurantBookingVariables(initialGate.source.context),...(initialGate.source.waitlistId?await restaurantWaitlistVariables(context.db,context.lineAccountId,initialGate.source.waitlistId):{})};
+      const scanned=`${body}\n${altText??''}`.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match).replace(/\{\{\s*(reservation_datetime|meet_url)\s*\}\}/g,'');
       const fullFriend=await getFriendById(context.db,friend.id);
       if(!fullFriend)throw invalid('friend_not_found','対象の友だちが見つかりません');
-      const extra=await resolveSendInterpolationExtra(context.db,friend.id,scanned,{kind:'automation',id:context.action.id});
-      content=expandVariables(body,{...fullFriend,metadata:await resolveMetadata(context.db,fullFriend)},undefined,resolved.type,
-        {...extra,vars:{...extra.vars,...vars},deliveredAt:new Date(dependencies.now?.()??jstNow())});
+      const extra=await resolveSendInterpolationExtra(context.db,friend.id,scanned,{...interpolationSource,reservationFeature:'restaurant_test',reservationValues:{...vars,menu_name:vars.course_name}});
+      const recipient={...fullFriend,metadata:await resolveMetadata(context.db,fullFriend)};
+      const renderContext={...extra,vars:{...extra.vars,...vars},reservationAliases:{...extra.reservationAliases,reservation_datetime:vars.reservation_datetime,meet_url:''},deliveredAt:new Date(dependencies.now?.()??jstNow())};
+      content=expandVariables(body,recipient,undefined,resolved.type,renderContext);
+      if(altText)altText=expandVariables(altText,recipient,undefined,'text',renderContext);
     }else{
       content = await expandSendCommonVars(
         context.db, resolved.content,
-        { kind: 'automation', id: context.action.id },
-        { lineAccountId: context.lineAccountId, messageType: resolved.type },
+        interpolationSource,
+        { lineAccountId: context.lineAccountId, friendId:friend.id, messageType: resolved.type },
       );
+      if(altText)altText=await expandSendCommonVars(context.db,altText,interpolationSource,{lineAccountId:context.lineAccountId,friendId:friend.id,messageType:'text'});
     }
   } catch (error) {
     const { CommonVarResolutionFailedError } = await import('../../services/interpolation-context.js');
+    if(error instanceof RecipientInterpolationError)throw invalid('recipient_interpolation_unresolved',`差し込みを解決できません: ${error.failures.map(f=>`${f.token}:${f.reason}`).join(', ')}`);
     if (error instanceof CommonVarResolutionFailedError) {
       throw invalid(
         'common_var_unresolved',
@@ -420,7 +429,8 @@ async function sendMessageExecutor(
     }
     throw error;
   }
-  const message = strictMessage(resolved.type, content, resolved.altText);
+  if(altText&&[...altText].length>400)throw invalid('recipient_interpolation_unresolved','通知に出る文章は400文字までです');
+  const message = strictMessage(resolved.type, content, altText);
   const payload = JSON.stringify({ to: friend.line_user_id, messages: [message] });
   if (await reserveLineOperation(context, payload) === 'replay') {
     return { output: { replayed: true } };

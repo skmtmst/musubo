@@ -15,11 +15,13 @@ const GOOGLE_BLUE = '#4285F4'
 const GOOGLE_YELLOW = '#FBBC05'
 const GOOGLE_GREEN = '#34A853'
 
+export const INSTAGRAM_BRAND_COLOR = '#D6249F'
+
 const INSTAGRAM_GRADIENT_STOPS = [
   { offset: '0%', color: '#FDF497' },
   { offset: '5%', color: '#FDF497' },
   { offset: '45%', color: '#FD5949' },
-  { offset: '60%', color: '#D6249F' },
+  { offset: '60%', color: INSTAGRAM_BRAND_COLOR },
   { offset: '90%', color: '#285AEB' },
 ] as const
 

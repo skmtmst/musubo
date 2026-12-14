@@ -1,14 +1,14 @@
 'use client'
 
 import { RowNameLink } from '@/components/shared/table';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, List } from 'lucide-react';
 import { FolderDotName } from '@/components/shared/folder-dot';
+import EmptyList from '@/components/shared/empty-list'
 import ListState from '@/components/shared/list-state';
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
 import { useStaffRole } from '@/lib/staff-role';
 import { RowMenu } from '@/components/shared/row-actions';
 import ContextMenu from '@/components/shared/context-menu';
-import Button from '@/components/shared/button';
 import { ListPager } from '@/components/templates/list-page';
 import Pagination from '@/components/shared/pagination';
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
@@ -29,10 +29,8 @@ export default function FieldsTable({ canEdit, host, items, loaded, status, erro
     <ListState kind="forbidden" title="友だち情報欄を見る権限がありません" description={forbiddenMessageForRole(staffRole, host ? 'hq' : 'store', { error: errorCause })} onRetry={() => load({ userInitiated: true })} />
   ) : status === 'error' ? (
     <ListState kind="error" error={errorCause} title="友だち情報欄を読み込めませんでした" description={classifyApiFailure(errorCause) === 'rateLimited' ? undefined : (error || undefined)} onRetry={() => load({ userInitiated: true })} />
-  ) : ready && items.length === 0 ? (
-    <ListState kind="empty" title="まだ項目はありません" description="友だちに入力してもらう項目（誕生日・住まいなど）を作れます。" action={createButton(false)} />
-  ) : ready && visible.length === 0 ? (
-    <ListState kind="empty" emptyPreset="filtered" title="条件に合うものはありません" action={filterActive ? <Button type="button" onClick={() => { setQuery(''); setType('all'); setFolderFilter('') }}>条件を外す</Button> : undefined} />
+  ) : ready && (items.length === 0 || visible.length === 0) ? (
+    <EmptyList icon={<List aria-hidden="true" />} title="まだ情報欄がありません" description="友だちに入力してもらう項目（誕生日・住まいなど）を作れます。" action={createButton(false)} filtered={filterActive} onClearFilters={() => { setQuery(''); setType('all'); setFolderFilter('') }} />
   ) : (
     <DelayedSkeleton loading={!ready} skeleton={<div className={styles.skeleton} aria-busy="true" />}>
       <DataTable className={styles.table}>
