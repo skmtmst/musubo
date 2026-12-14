@@ -1,6 +1,7 @@
-/* LINE・LIFFの共通のスマホの寸法。すべての見本で一覧の引き出しと同じ短い枠を使う。 */
+/* LINEトークの高さと、LINE・LIFFに共通する幅・縁の寸法。 */
 :root {
   --v8-line-phone-width: 330px;
+  --v8-liff-phone-height: 690px;
   --v8-line-preview-width: 326px;
   --v8-line-phone-height: 410px;
   --v8-line-phone-compact-height: var(--v8-line-phone-height);
