@@ -35,8 +35,8 @@ it.each([['LINE', LinePreview], ['LIFF', LiffPhoneFrame]] as const)('%sの端末
  expect(device().hasAttribute('aria-label')).toBe(false)
 })
 
-it('短い体験の高さはその舞台の中だけへ引き継ぎ、通常の見本へ漏らさない',()=>{
- const {container}=render(<><LiffPhoneHeightContext.Provider value="compact"><LiffPhoneFrame>体験の見本</LiffPhoneFrame></LiffPhoneHeightContext.Provider><LiffPhoneFrame>通常の見本</LiffPhoneFrame></>)
+it('本物の比率の指定はその見本の中だけへ引き継ぎ、通常と体験の短い器へ漏らさない',()=>{
+ const {container}=render(<><LiffPhoneHeightContext.Provider value="standard"><LiffPhoneFrame>お客さまの見え方</LiffPhoneFrame><LiffPhoneFrame heightMode="compact">体験の見本</LiffPhoneFrame></LiffPhoneHeightContext.Provider><LiffPhoneFrame>通常の見本</LiffPhoneFrame></>)
  const frames=[...container.querySelectorAll('[data-line-preview-part="device-frame"]')]
- expect(frames.map(frame=>frame.getAttribute('data-height-mode'))).toEqual(['compact','standard'])
+ expect(frames.map(frame=>frame.getAttribute('data-height-mode'))).toEqual(['standard','compact','compact'])
 })
