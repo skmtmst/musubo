@@ -2023,3 +2023,5 @@
 
 - [差し込み候補のAPI説明の追記履歴](release-log/unreleased/0000-kenta-interpolation-openapi.md) — 反映履歴、確認 2026-12-14。
 - [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
+
+- [差し込み編集と保存案内の統合修正](release-log/unreleased/0000-kenta-insert-on-inbox.md) — 反映履歴、確認 2026-12-14。
