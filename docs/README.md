@@ -2048,3 +2048,5 @@
 - [検証環境の版の指紋の修正履歴](release-log/unreleased/526-claude-staging-build-hashes.md)
 
 - [InstagramのDMの取り扱いをサイトに書いた修正履歴](release-log/unreleased/535-claude-instagram-dm-legal.md) — 反映履歴、確認 2026-12-14。
+
+- [Claudeの列車（12/15朝）の反映履歴](release-log/unreleased/538-claude-train-1215.md) — 反映履歴、確認 2026-12-15。
