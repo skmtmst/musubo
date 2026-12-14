@@ -2034,3 +2034,5 @@
 - [夜の列車（12/14）の反映履歴](release-log/unreleased/533-kenta-train-evening.md) — 反映履歴、確認 2026-12-14。
 
 - [アカウント追加の事前確認の題の折り方の修正履歴](release-log/unreleased/518-claude-accounts-new-title-wrap.md)
+
+- [はじめにやることのリッチメニュー公開の理由表示の修正履歴](release-log/unreleased/520-claude-guide-publish-menu-reason.md)

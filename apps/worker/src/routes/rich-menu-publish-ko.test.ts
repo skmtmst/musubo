@@ -541,3 +541,30 @@ describe('K: LINE側との照合', () => {
     expect(run).toMatchObject({ m: 'unpublish', s: 'succeeded' });
   });
 });
+
+describe('ボタンの先のページが未公開なら、どのページかを返す', () => {
+  test('未公開のフォームにつながると409で、名前と開く先を返す。前のメニューのまま', async () => {
+    insertGroup('g1');
+    insertPage('g1', 'p1', 0);
+    sqlite.prepare(`INSERT INTO forms (id, name, fields) VALUES ('f-access', 'アクセス', '[]')`).run();
+    sqlite.prepare(`INSERT INTO form_accounts (form_id, line_account_id) VALUES ('f-access', 'acc-1')`).run();
+    // 初期セットのフォームは、お店が中身を入れて公開するまで公開版を持たない。
+    sqlite.prepare(`UPDATE forms SET is_active = 0, current_published_version_id = NULL WHERE id = 'f-access'`).run();
+    insertArea('p1', 'a1', { intent: 'form', actionData: {}, label: 'アクセス' });
+    sqlite.prepare(`UPDATE rich_menu_areas SET form_id = 'f-access' WHERE id = 'a1'`).run();
+    sqlite.prepare(`UPDATE line_accounts SET liff_id = 'liff-1' WHERE id = 'acc-1'`).run();
+    stubLine();
+
+    const res = await publish('ko-form-not-ready-1');
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string; code: string; data: unknown };
+    expect(body).toMatchObject({
+      code: 'RICH_MENU_FORM_NOT_READY',
+      error: 'ボタンの先のページ「アクセス」がまだ公開されていません。中身を入れて公開してから、もう一度公開してください。',
+      data: { formId: 'f-access', formName: 'アクセス' },
+    });
+    expect(groupStatus()).toBe('draft');
+    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string };
+    expect(run).toMatchObject({ s: 'failed', c: 'validation_failed' });
+  });
+});
