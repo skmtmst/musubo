@@ -142,3 +142,20 @@ describe('種類の判定', () => {
     expect(isBroadcastAssetKind('text')).toBe(false);
   });
 });
+
+it('札1文字で保存検査したカードも原文の安定IDを保持し、実値の検査は別に行う',()=>{
+  const token=`{{answer:${'form'.repeat(15)}:stable-block}}`;
+  const payload={cards:[{title:token,description:token,actionType:'message',actionLabel:token,actionText:token}]};
+  const source=convertBroadcastAsset('card_message','見本',payload,{template:true});
+  expect(source.ok).toBe(true);
+  if(source.ok)expect(source.message.messageContent).toContain(token);
+  expect(convertBroadcastAsset('card_message','見本',payload).ok).toBe(false);
+  expect(convertBroadcastAsset('card_message','見本',{cards:[{title:'見本',description:'見本',actionType:'message',actionLabel:'あ'.repeat(21),actionText:'見本'}]}).ok).toBe(false);
+});
+
+it('素材編集中の長い参照は札として検査し、送信時は実値の長さを調べる',()=>{
+  const token='{{answer:sample-form:sample-question}}';
+  const payload={baseSize:{width:1040,height:1040},tapAreas:[{x:0,y:0,width:100,height:100,actionType:'message',value:token.repeat(20)}]};
+  expect(validateAssetPayload('rich_message',{...payload,imageUrl:'https://example.invalid/sample.png'},{template:true})).toBeNull();
+  expect(validateAssetPayload('rich_message',{...payload,imageUrl:'https://example.invalid/sample.png'})).not.toBeNull();
+});

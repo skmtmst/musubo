@@ -10,13 +10,13 @@ import { findPickerDialog, pickEntities } from '@/components/shared/entity-picke
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const calls = vi.hoisted(() => Object.fromEntries(['context', 'list', 'listByKind', 'kindCounts', 'accounts', 'get', 'create', 'update', 'remove', 'duplicate', 'preflight', 'distribute', 'result', 'messageReferences', 'folderList', 'deleteImage', 'uploadRichMessageImage', 'uploadImage', 'listStats', 'versions', 'receivedVersions', 'compareVersions', 'restoreVersion'].map((key) => [key, vi.fn()])))
+const calls = vi.hoisted(() => Object.fromEntries(['candidates', 'context', 'list', 'listByKind', 'kindCounts', 'accounts', 'get', 'create', 'update', 'remove', 'duplicate', 'preflight', 'distribute', 'result', 'messageReferences', 'folderList', 'deleteImage', 'uploadRichMessageImage', 'uploadImage', 'listStats', 'versions', 'receivedVersions', 'compareVersions', 'restoreVersion'].map((key) => [key, vi.fn()])))
 const access = vi.hoisted(() => ({ canEdit: true }))
 const push = vi.hoisted(() => vi.fn())
 const selectAccount = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api,
+  return { ...actual, api: { ...actual.api, interpolation: { candidates: calls.candidates },
     lineAccounts: { ...actual.api.lineAccounts, list: vi.fn(async () => ({ success: true, data: [
       { id: 'a-1', name: '然 -NEN- 本店', folderId: 'direct' }, { id: 'a-2', name: '然 -NEN- 渋谷店', folderId: 'direct' },
     ] })) },
@@ -51,6 +51,7 @@ beforeEach(() => {
   Object.values(calls).forEach((mock) => mock.mockReset())
   window.history.replaceState(null, '', '/hq/templates')
   window.sessionStorage.clear()
+  calls.candidates.mockImplementation(async (request: import('@line-crm/shared').InterpolationCandidatesRequest) => ({ success: true, data: { ...request, targetAccountIds: request.targetAccountIds ?? [request.accountId], candidates: [], capabilities: { dateOffset: false, daysUntil: false } } }))
   calls.context.mockResolvedValue({ tenantId: 'tenant-a', actorId: 'owner' })
   calls.list.mockResolvedValue([listRow])
   calls.listByKind.mockResolvedValue([listRow])
@@ -67,6 +68,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('統括のテンプレートを作る（店の作る画面＋保存後に配り先を選ぶ）', () => {
+  it.each([
+    ['メッセージ', true], ['カルーセル', true], ['質問', true], ['リッチビデオ', true],
+    ['リッチメッセージ', false], ['クーポン', false], ['リサーチ', false],
+  ])('%sでは対応する編集口だけに差し込みの配布先を出す', async (label, supported) => {
+    render(<HqTemplatesV8 type="template" />)
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${label}(?: |$)`) }))
+    fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+    await screen.findByLabelText('テンプレート名')
+    expect(Boolean(screen.queryByRole('button', { name: '差し込みを使う配布先' }))).toBe(supported)
+  })
+
   it('リッチビデオの種類から店と同じ編集部品を統括で開ける', async () => {
     render(<HqTemplatesV8 type="template" />)
     fireEvent.click(await screen.findByRole('tab', { name: /リッチビデオ/ }))
@@ -124,6 +136,10 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     expect(screen.queryByText(/この形は新しく作れません/)).toBeNull()
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '予約前日' } })
     fireEvent.change(screen.getByLabelText('本文'), { target: { value: '{{name}}さん、明日です' } })
+    fireEvent.click(screen.getByRole('button', { name: '差し込みを使う配布先' }))
+    const destinations = await screen.findByRole('dialog', { name: '配る先のお店を選ぶ' })
+    fireEvent.click(within(destinations).getByRole('checkbox', { name: '然 -NEN- 本店' }))
+    fireEvent.click(within(destinations).getByRole('button', { name: /^選択する（/ }))
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(calls.create).toHaveBeenCalled())
     const [input, requestId] = calls.create.mock.calls[0]
@@ -131,7 +147,8 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     expect(input).toMatchObject({ type: 'template', name: '予約前日', folderId: null })
     expect(input.definition.template).toMatchObject({ name: '予約前日', messageType: 'text', messageContent: '{{name}}さん、明日です' })
     /* 保存のあとは「アカウントへ配る」。 */
-    expect(await screen.findByRole('checkbox', { name: /然 -NEN- 本店/ })).toBeTruthy()
+    const destination = await screen.findByRole('checkbox', { name: /然 -NEN- 本店/ })
+    await waitFor(() => expect((destination as HTMLInputElement).checked || destination.getAttribute('aria-checked') === 'true').toBe(true))
   })
 
   it.each([
@@ -407,10 +424,10 @@ describe('統括のテンプレートを直す（質問・クーポン：店の�
     await open(definition,'rich_video','統括の動画')
     expect(await screen.findByRole('heading',{name:'リッチビデオを作る'})).toBeTruthy()
     calls.update.mockRejectedValueOnce(new Error('保存できませんでした。もう一度お試しください。'))
-    fireEvent.change(screen.getByLabelText('通知に出る文'),{target:{value:'直した通知'}})
+    const notification = screen.getByRole('textbox', { name: '通知に出る文' }); notification.textContent = '直した通知'; fireEvent.input(notification)
     fireEvent.click(screen.getByRole('button',{name:'保存する'}))
     await screen.findByText('保存できませんでした。もう一度お試しください。')
-    expect(screen.getByDisplayValue('直した通知')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: '通知に出る文' }).textContent).toBe('直した通知')
     expect(screen.queryByRole('checkbox',{name:/然 -NEN- 本店/})).toBeNull()
     fireEvent.click(screen.getByRole('button',{name:'保存する'}))
     await waitFor(()=>expect(calls.update).toHaveBeenCalledTimes(2))

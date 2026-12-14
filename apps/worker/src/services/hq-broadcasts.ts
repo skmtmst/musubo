@@ -1,3 +1,5 @@
+import { assertRecipientInterpolationPlacement } from './interpolation-placement.js';
+import { validateHqReferenceSources, mapHqInterpolationReferences } from '../features/interpolation/index.js';
 import { hqAudienceSnapshot, HqAudienceConflict, type HqConfirmedAudience } from '../features/hq-broadcasts/hq-audience-confirmation/index.js';
 export { getHqBroadcastRun, expandAccountName, mappedHqContent, preflightHqBroadcast } from '../features/hq-broadcasts/preflight/index.js';
 import { assertHqDeliveryOptions, getHqBroadcastRun, expandAccountName, mappedHqContent, preflightHqBroadcast } from '../features/hq-broadcasts/preflight/index.js';
@@ -40,6 +42,7 @@ export async function hqBroadcastAuthority(db:D1Database,staff:AuthenticatedStaf
 }
 export async function prepareHqBroadcast(db:D1Database,tenantId:string,actorId:string,b:HqBroadcastInput, update?:{run:RunRow;expectedVersion:number}) {
   assertHqDeliveryOptions(b);
+  await validateHqReferenceSources(db,tenantId,{messageContent:b?.messageContent,messageBubbles:b?.messageBubbles,messageBubblesJson:b?.messageBubblesJson,messageOptions:b?.messageOptions,altText:b?.altText},b?.interpolationMappings);
   if(!b||typeof b.title!=='string'||!b.title.trim()||b.title.length>200||typeof b.messageContent!=='string'||(!b.messageContent.trim()&&!b.messageBubbles&&!b.messageBubblesJson)||b.messageContent.length>200000)throw new StampError('配信名と本文を確認してください', 400, ["title","messageContent","messageBubbles","messageBubblesJson"]);
   stampId(b.requestId);
   if(b.followupOfRunId!==undefined)stampId(b.followupOfRunId);
@@ -57,7 +60,7 @@ export async function prepareHqBroadcast(db:D1Database,tenantId:string,actorId:s
   if(!b.accountIds.length&&!b.accountTagIds.length)throw new StampError('対象店か分類を選んでください', 400, ["accountIds","accountTagIds"]);
   if(!b.audience||!['all','tag'].includes(b.audience.kind)||(b.audience.kind==='tag'&&(typeof b.audience.tagName!=='string'||!b.audience.tagName.trim()||b.audience.tagName.length>100)))throw new StampError('全員か、同じ名前のタグを選んでください', 400, ["audience"]);
   if(!['text','image','video','audio','flex','sticker','location','carousel','imagemap','rich_message','card_message','coupon','research'].includes(b.messageType))throw new StampError('本文の種類を確認してください', 400, ["messageType"]);
-  try {const content=mappedHqContent(b,'確認用の店名'),parts=parseBroadcastMessageParts({...b,...content});buildMessages(parts);if(unsupportedMessageVariables(parts).length)throw new Error();}
+  try {const content=mappedHqContent(b,'確認用の店名'),parts=parseBroadcastMessageParts({...b,...content});for(const p of parts)assertRecipientInterpolationPlacement(p.messageContent,p.messageType);buildMessages(parts);if(unsupportedMessageVariables(parts).length)throw new Error();}
   catch {throw new StampError('本文・差し込みの形式を確認してください', 400, ["messageContent"]);}
   const canonical=JSON.stringify(Object.fromEntries(Object.entries(b).sort(([a],[z])=>a.localeCompare(z)))),existing=await db.prepare('SELECT id,input_json FROM hq_broadcast_runs WHERE tenant_id=? AND request_id=?').bind(tenantId,b.requestId).first<{id:string;input_json:string}>();
   if(existing&&!update){if(existing.input_json!==canonical)throw new StampError('同じ実行の依頼で内容が変わっています',409);return getHqBroadcastRun(db,tenantId,existing.id);}
@@ -133,7 +136,8 @@ export async function dispatchHqBroadcast(db:D1Database,run:RunRow,actorId:strin
     const account=await getLineAccountById(db,p.accountId);
     if(!account||account.tenant_id!==run.tenant_id)throw new StampError('店舗を確認してください',409);
     const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,p.accountId,input,runtime ? {...runtime,copy:true} : undefined);
-    const content=mappedHqContent(materials,account.name,account.liff_id);
+    const mappedMaterials=await mapHqInterpolationReferences(db,run.tenant_id,p.accountId,materials,input.interpolationMappings);
+    const content=mappedHqContent(mappedMaterials,account.name,account.liff_id);
     const pin=await reservationCommonVarPin(db,{
       message_type:input.messageType,
       message_content:content.messageContent,
@@ -199,7 +203,7 @@ export async function dispatchHqBroadcast(db:D1Database,run:RunRow,actorId:strin
   }
   return readHqBroadcastResult(db,await getHqBroadcastRun(db,run.tenant_id,run.id));
 }
-const retryableWhere = `((s.state='failed' AND s.error_code IN ('line_http_429','stopped_before_dispatch')) OR ((b.stopped_at IS NOT NULL OR b.status='sent') AND s.state='claimed' AND s.dispatched_at IS NULL))`;
+const retryableWhere = `((s.state='failed' AND (s.error_code IN ('line_http_429','stopped_before_dispatch') OR (s.error_code='recipient_interpolation_unresolved' AND s.dispatched_at IS NULL))) OR ((b.stopped_at IS NOT NULL OR b.status='sent') AND s.state='claimed' AND s.dispatched_at IS NULL))`;
 const availableWhere = `EXISTS(SELECT 1 FROM friends f WHERE f.id=s.friend_id AND f.line_account_id=b.line_account_id
   AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND ${DELIVERY_CONSENT_ALLOWED_SQL})`;
 async function draftAudienceQuery(db:D1Database,broadcastId:string) {
@@ -214,7 +218,7 @@ async function retrySnapshot(db:D1Database,broadcastId:string) {
   const draft=await draftAudienceQuery(db,broadcastId);
   const rows=draft
     ? await db.prepare(`${draft.sql} ORDER BY f.id`).bind(...draft.bindings).all<{friend_id:string}>()
-    : await db.prepare(`SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND ${availableWhere} ORDER BY s.friend_id`).bind(broadcastId).all<{friend_id:string}>();
+    : await db.prepare(`SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND NOT EXISTS(SELECT 1 FROM messages_log ml WHERE ml.broadcast_id=s.broadcast_id AND ml.friend_id=s.friend_id AND ml.direction='outgoing' AND COALESCE(ml.delivery_type,'')<>'test') AND ${availableWhere} ORDER BY s.friend_id`).bind(broadcastId).all<{friend_id:string}>();
   const ids=rows.results.map(r=>r.friend_id), json=JSON.stringify(ids);
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(json));
   return {ids,json,token:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),draft};
@@ -223,7 +227,7 @@ async function retryCount(db:D1Database,broadcastId:string) {
   const draft=await draftAudienceQuery(db,broadcastId);
   const count=draft
     ? await db.prepare(`SELECT COUNT(*) AS n FROM (${draft.sql})`).bind(...draft.bindings).first<{n:number}>()
-    : await db.prepare(`SELECT COUNT(*) AS n FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND ${availableWhere}`).bind(broadcastId).first<{n:number}>();
+    : await db.prepare(`SELECT COUNT(*) AS n FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND NOT EXISTS(SELECT 1 FROM messages_log ml WHERE ml.broadcast_id=s.broadcast_id AND ml.friend_id=s.friend_id AND ml.direction='outgoing' AND COALESCE(ml.delivery_type,'')<>'test') AND ${availableWhere}`).bind(broadcastId).first<{n:number}>();
   return Number(count?.n??0);
 }
 export async function previewHqRetry(db:D1Database,run:RunRow,accountId:string) {
@@ -272,7 +276,7 @@ export async function retryHqBroadcastTarget(db:D1Database,run:RunRow,accountId:
     const snapshot=await retrySnapshot(db,broadcast.id);
     if(confirmation.count!==snapshot.ids.length||confirmation.token!==snapshot.token)throw new HqRetryConflict(snapshot.ids.length);
   }
-  const check=(await preflightHqBroadcast(db,run)).find(p=>p.accountId===accountId);if(check?.blockedReasons.length)throw new StampError('店舗の送信前確認に問題があります',409);
+  const check=(await preflightHqBroadcast(db,run,true,undefined,{accountId,broadcast})).find(p=>p.accountId===accountId);if(check?.blockedReasons.length)throw new StampError('店舗の送信前確認に問題があります',409);
   const beforeDelivery=confirmation&&broadcast.status==='sending'&&broadcast.stopped_at?await draftAudienceQuery(db,broadcast.id):null;
   if(broadcast.status==='draft'||beforeDelivery) {
     const retryAt=new Date().toISOString();
@@ -292,7 +296,7 @@ export async function retryHqBroadcastTarget(db:D1Database,run:RunRow,accountId:
         const update=db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1,send_attempt_no=send_attempt_no+1${pinSql}
           WHERE id=? AND status='draft' AND lock_version=? AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? AND state IN ('sent','unknown','claimed'))
           AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND status<>'cancelled')
-          AND ?=(SELECT COALESCE(json_group_array(friend_id),'[]') FROM (SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND ${availableWhere} ORDER BY s.friend_id))`)
+          AND ?=(SELECT COALESCE(json_group_array(friend_id),'[]') FROM (SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND NOT EXISTS(SELECT 1 FROM messages_log ml WHERE ml.broadcast_id=s.broadcast_id AND ml.friend_id=s.friend_id AND ml.direction='outgoing' AND COALESCE(ml.delivery_type,'')<>'test') AND ${availableWhere} ORDER BY s.friend_id))`)
           .bind(retryAt,...pinBinds,broadcast.id,version,broadcast.id,run.id,snapshot.json,broadcast.id);
         const reopen=db.prepare(`UPDATE broadcast_send_claims SET state='claimed',attempt_no=(SELECT send_attempt_no FROM broadcasts WHERE id=?),dispatched_at=NULL,settled_at=NULL,error_code=NULL
           WHERE broadcast_id=? AND friend_id IN (SELECT value FROM json_each(?))`).bind(broadcast.id,broadcast.id,snapshot.json);
@@ -331,7 +335,7 @@ export async function retryHqBroadcastTarget(db:D1Database,run:RunRow,accountId:
   const update=db.prepare(`UPDATE broadcasts SET send_attempt_no=send_attempt_no+1,status='sending',sent_at=NULL,stopped_at=NULL,stopped_by=NULL,
     batch_offset=0,batch_lock_at=NULL,lock_version=lock_version+1 WHERE id=? AND lock_version=? AND (status='sent' OR (status='sending' AND stopped_at IS NOT NULL))
     AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND status<>'cancelled')
-    AND ?=(SELECT COALESCE(json_group_array(friend_id),'[]') FROM (SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND ${availableWhere} ORDER BY s.friend_id))`)
+    AND ?=(SELECT COALESCE(json_group_array(friend_id),'[]') FROM (SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND NOT EXISTS(SELECT 1 FROM messages_log ml WHERE ml.broadcast_id=s.broadcast_id AND ml.friend_id=s.friend_id AND ml.direction='outgoing' AND COALESCE(ml.delivery_type,'')<>'test') AND ${availableWhere} ORDER BY s.friend_id))`)
     .bind(broadcast.id,version,run.id,snapshot.json,broadcast.id);
   const reopen=db.prepare(`UPDATE broadcast_send_claims SET state='claimed',attempt_no=(SELECT send_attempt_no FROM broadcasts WHERE id=?),dispatched_at=NULL,settled_at=NULL,error_code=NULL,updated_at=datetime('now')
     WHERE broadcast_id=? AND friend_id IN (SELECT value FROM json_each(?)) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND status='sending' AND stopped_at IS NULL)`)
@@ -352,6 +356,7 @@ export async function retryHqBroadcastTarget(db:D1Database,run:RunRow,accountId:
 export function classifyHqFailure(state:string,errorCode:string|null,count:number) {
  if(errorCode==='delivery_consent_suppressed')return {code:'consent_excluded',label:'配信を止めているため送りませんでした',count,retryable:false};
  if(state==='unknown')return {code:'delivery_unknown',label:'LINEの応答なし（届いたか確認が必要）',count,retryable:false};
+ if(state==='failed'&&errorCode==='recipient_interpolation_unresolved')return {code:'interpolation_missing',label:'差し込みに必要な情報を確認してから再送してください',count,retryable:true};
  if(errorCode==='line_http_429')return {code:'line_busy',label:'LINEが混雑しています',count,retryable:true};
  if(errorCode==='stopped_before_dispatch')return {code:'stopped',label:'送信前に停止しました',count,retryable:true};
  if(errorCode?.startsWith('common_var'))return {code:'store_information_missing',label:'店の共通情報が不足しています',count,retryable:false};

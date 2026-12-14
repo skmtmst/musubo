@@ -1,6 +1,6 @@
 'use client'
-import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast, notifySaved } from '@/components/shared/toast'
+import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { readStaffIdentity, effectiveStaffRole } from '@/lib/staff-identity-state'
 import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
@@ -16,6 +16,7 @@ import { useStaffRole } from '@/lib/staff-role';
 import { canEditFeature } from '@/lib/staff-capability';
 
 type Options = {
+  saveErrors?: Pick<ReturnType<typeof useSaveFormErrors>, 'capture'>
   selectedAccountId?: string | null
   chatDetail: ApiChatDetail | null
   selectedChatId: string | null
@@ -26,7 +27,7 @@ type Options = {
   setChats: Dispatch<SetStateAction<ChatListItem[]>>
 }
 
-export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats }: Options) {
+export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats, saveErrors: suppliedSaveErrors }: Options) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const memoSaveLockRef = useRef(false)
@@ -151,7 +152,7 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
       }
     } catch (memoSaveError) {
       if (currentScope.current.chatId === savingChatId && currentScope.current.accountId === savingAccountId) {
-        saveErrors.capture(memoSaveError)
+        (suppliedSaveErrors ?? saveErrors).capture(memoSaveError)
         setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
         if (memoSaveError instanceof ApiError && memoSaveError.status === 409) await loadChatDetail(savingChatId)
       } else {

@@ -1,9 +1,13 @@
+import { parseBroadcastCommonVarSnapshot, type SnapshotBroadcast } from '../../services/common-var-snapshot.js';
+import { validateLocalDefinitionReferences, validateQueuedHqDefinitionReferences } from '../../services/interpolation-definition-references.js';
+import { assertRecipientInterpolationPlacement } from '../../services/interpolation-placement.js';
+import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import type { HqBroadcastInput, HqBroadcastPreflight } from '@line-crm/shared';
 import { getLineAccountById, isOperationCapabilityStopped } from '@line-crm/db';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
 import { StampError, stampId } from '../../services/visit-stamps.js';
 import { fetchQuota } from '../broadcasts/broadcast-quota-guard/index.js';
-import { parseBroadcastMessageParts } from '../broadcasts/broadcast-message-set/index.js';
+import { combinedMessageContent, parseBroadcastMessageParts } from '../broadcasts/broadcast-message-set/index.js';
 import { resolveSendCommonVars } from '../../services/interpolation-context.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 import { resolveHqBroadcastAudience, countHqAudience } from './hq-broadcast-audience.js';
@@ -57,7 +61,7 @@ export function mappedHqContent(input:HqBroadcastInput,name:string,liffId?:strin
     altText:input.altText?expandHqVariables(input.altText,name,liffId):null};
 }
 
-export async function preflightHqBroadcast(db:D1Database,run:RunRow,persist=true,runtime?:HqMediaRuntime):Promise<HqBroadcastPreflight[]> {
+export async function preflightHqBroadcast(db:D1Database,run:RunRow,persist=true,runtime?:HqMediaRuntime,retry?:{accountId:string;broadcast:SnapshotBroadcast & {message_content:string;message_type:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}}):Promise<HqBroadcastPreflight[]> {
   const input=JSON.parse(run.input_json) as HqBroadcastInput,targets=(await db.prepare('SELECT * FROM hq_broadcast_targets WHERE run_id=? ORDER BY line_account_id').bind(run.id).all<Target>()).results;
   assertHqDeliveryOptions(input);
   const result:HqBroadcastPreflight[]=[];
@@ -80,7 +84,20 @@ export async function preflightHqBroadcast(db:D1Database,run:RunRow,persist=true
     // APIエラーも接続不明として人に返す。別の店舗の枠では補えない。
     if(remaining===null)reasons.push('今月の送信枠・LINE接続を確認できません');
     else if(audienceCount!==null&&audienceCount>remaining)reasons.push('今月の送信枠が足りません');
-    try {const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,t.line_account_id,input,runtime ? {...runtime,copy:false} : undefined),content=mappedHqContent(materials,account?.name??t.account_name,account?.liff_id),parts=parseBroadcastMessageParts({...materials,...content});for(const p of parts)await resolveSendCommonVars(db,t.line_account_id,p.messageContent,{kind:'broadcast',id:run.id});}
+    try {
+      if(retry?.accountId===t.line_account_id && parseBroadcastCommonVarSnapshot(retry.broadcast.common_var_snapshot)?.fixedAt!=='reservation' && retry.broadcast.common_var_snapshot) {
+        const child=retry.broadcast;
+        const parts=parseBroadcastMessageParts({messageType:child.message_type,messageContent:child.message_content,messageBubblesJson:child.message_bubbles_json,messageOptionsJson:child.message_options_json,altText:child.alt_text});
+        const snapshot=parseBroadcastCommonVarSnapshot(child.common_var_snapshot);
+        await validateQueuedHqDefinitionReferences(db,child.id,t.line_account_id,combinedMessageContent(parts));
+        for(const p of parts){assertRecipientInterpolationPlacement(p.messageContent,p.messageType);await validateLocalDefinitionReferences(db,t.line_account_id,combinedMessageContent([p]),snapshot?.accounts[t.line_account_id]);}
+      } else {
+        const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,t.line_account_id,input,runtime ? {...runtime,copy:false} : undefined);
+        const mappedMaterials=await mapHqInterpolationReferences(db,run.tenant_id,t.line_account_id,materials,input.interpolationMappings);
+        const content=mappedHqContent(mappedMaterials,account?.name??t.account_name,account?.liff_id),parts=parseBroadcastMessageParts({...materials,...content});
+        for(const p of parts){assertRecipientInterpolationPlacement(p.messageContent,p.messageType);await resolveSendCommonVars(db,t.line_account_id,p.messageContent,{kind:'broadcast',id:run.id});}
+      }
+    }
     catch(e) {reasons.push(e instanceof StampError?e.message:'店舗の共通情報を確認してください');}
     let afterAction:null|{versionId:string;name:string;versionNumber:number;actionCount:number}=null;
     try {const a=await hqAfterAction(db,input,t.line_account_id);if(a)afterAction={versionId:a.id,name:a.name,versionNumber:a.versionNumber,actionCount:a.actionCount};}catch(e){reasons.push(e instanceof StampError?e.message:'配信後の処理を確認してください');}
