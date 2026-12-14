@@ -6,9 +6,10 @@ import styles from './status-badge.module.css'
 
 /**
  * 札の色。warning＝橙（対応中・送信中など進んでいる途中）、caution＝黄（要確認・承認待ち）、
- * danger＝赤（未対応・失敗）、success＝緑（済み・正常・有効）、info＝青、neutral＝灰（保留・種類）。
+ * danger＝赤（未対応・失敗）、success＝緑（済み・正常・有効）、info＝青、neutral＝灰（保留・種類）、
+ * instagram＝Instagram公式ブランド色。
  */
-export type StatusBadgeTone = 'neutral' | 'info' | 'warning' | 'caution' | 'success' | 'danger'
+export type StatusBadgeTone = 'neutral' | 'info' | 'warning' | 'caution' | 'success' | 'danger' | 'instagram'
 
 /** 色だけに頼らず、必ず状態を文字で伝える共通バッジ。地の色のある札に色の点と字を載せる。 */
 export default function StatusBadge({

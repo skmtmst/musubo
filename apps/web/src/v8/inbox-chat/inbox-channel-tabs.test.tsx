@@ -24,6 +24,8 @@ vi.mock('@/contexts/account-context', () => ({
     refreshAccounts: vi.fn(),
   }),
 }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
+
 vi.mock('@/lib/api', () => ({ api: { instagram: { inboxStatus: state.inboxStatus } } }))
 
 beforeEach(() => {
@@ -128,4 +130,23 @@ it('旧いメール有効フラグでは未接続と決めず、専用APIで確�
   render(<InboxChannelTabs />)
   expect(screen.getByRole('tab', { name: 'メール' }).getAttribute('aria-selected')).toBe('true')
   expect(screen.queryByText('メールの接続状態を読み込めませんでした。')).toBeNull()
+})
+
+
+it('DM権限不足を知らせ、接続確認へ進める', async () => {
+  state.query = 'channel=instagram'
+  state.inboxStatus.mockResolvedValue({ success: true, data: { state: 'permission_required' } })
+  render(<InboxChannelTabs />)
+  const button = await screen.findByRole('button', { name: 'Instagram の接続を確認する' })
+  expect(button.closest('[role="status"], [role="alert"]')).not.toBeNull()
+  fireEvent.click(button)
+  expect(state.push).toHaveBeenCalledWith('/settings/sns#instagram')
+})
+
+it('権限拒否の応答でも通常の読込失敗にせず接続確認を案内する', async () => {
+  state.query = 'channel=instagram'
+  state.inboxStatus.mockRejectedValue({ status: 403 })
+  render(<InboxChannelTabs />)
+  expect(await screen.findByRole('button', { name: 'Instagram の接続を確認する' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '読み直す' })).toBeNull()
 })

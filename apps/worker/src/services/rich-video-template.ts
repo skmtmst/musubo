@@ -1,4 +1,5 @@
-import { validateImagemapMessage, validRichVideoUrl } from '@line-crm/shared';
+import { assertRecipientInterpolationPlacement, maskMessageTextPropertiesForValidation } from './interpolation-placement.js';
+import { validateImagemapMessage, validRichVideoUrl, maskInterpolationTokensForValidation } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { prepareImagemapImages } from './imagemap-images.js';
 import { checkKeyGate, checkMediaGate } from './file-scan.js';
@@ -9,9 +10,10 @@ export async function prepareRichVideoTemplate(env: Env['Bindings'], type: strin
   let payload: Record<string, unknown>;
   try { payload = JSON.parse(content); } catch { return content; }
   if (!payload?.video) return content;
+  assertRecipientInterpolationPlacement(content,type);
   const video = payload.video as Record<string, unknown>;
   // 変換前にも形を検査する。画像準備待ちのbaseUrlだけ仮の値を使う。
-  const error = validateImagemapMessage({ ...payload, baseUrl: payload.baseUrl || `${origin}/images/pending` });
+  const error = validateImagemapMessage(maskMessageTextPropertiesForValidation({ ...payload, baseUrl: payload.baseUrl || `${origin}/images/pending` },maskInterpolationTokensForValidation));
   if (error) throw new Error(error);
   for (const [field, mimeTypes, max] of [
     ['originalContentUrl', ['video/mp4'], 200 * 1024 * 1024],
@@ -37,7 +39,7 @@ export async function prepareRichVideoTemplate(env: Env['Bindings'], type: strin
   const prepared = await prepareImagemapImages(env, { imageUrl: video.previewImageUrl, tapAreas: [] }, accountId, origin);
   const baseSize = prepared.baseSize as {width:number;height:number};
   const next = { ...payload, baseUrl: prepared.baseUrl, baseSize, actions: [], video: { ...video, area: {x:0,y:0,width:1040,height:baseSize.height} } };
-  const preparedError = validateImagemapMessage(next);
+  const preparedError = validateImagemapMessage(maskMessageTextPropertiesForValidation(next,maskInterpolationTokensForValidation));
   if (preparedError) throw new Error(preparedError);
   return JSON.stringify(next);
 }

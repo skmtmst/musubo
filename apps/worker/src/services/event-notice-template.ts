@@ -21,7 +21,7 @@ export async function eventNoticeMessages(db: D1Database, input: {
   const bookingId = input.subject?.bookingId ?? input.bookingId;
   const booking = bookingId ? await db.prepare('SELECT party_size FROM event_bookings WHERE id=? AND line_account_id=?')
     .bind(bookingId, input.accountId).first<{ party_size: number }>() : null;
-  return bookingNoticeMessages(db, { accountId: input.accountId, to: input.to, kind, now: input.now,
+  return await bookingNoticeMessages(db, { reservationFeature:'events',accountId: input.accountId, to: input.to, kind, now: input.now,
     values: { reservation_datetime: input.ctx.startsAtJst, course_name: input.ctx.eventName, menu_name: input.ctx.eventName,
       guest_count: input.ctx.partySize !== undefined ? String(input.ctx.partySize) : booking ? String(booking.party_size) : '', reservation_url: input.ctx.offerUrl ?? bookingNoticeHistoryUrl(account?.liff_id, true) },
     fallback: input.fallback });

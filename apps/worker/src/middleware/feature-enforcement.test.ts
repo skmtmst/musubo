@@ -48,6 +48,8 @@ function testApp(handler = vi.fn((c) => c.json({ success: true }))) {
   app.post('/api/instagram/refresh', handler);
   app.delete('/api/instagram/connection', handler);
   app.get('/api/instagram/messages', handler);
+  for (const path of ['/api/instagram/inbox-status', '/api/instagram/inbox', '/api/instagram/conversations/customer']) app.get(path, handler);
+  for (const path of ['/api/instagram/conversations/customer/read', '/api/instagram/conversations/customer/resolve', '/api/instagram/messages/message/reply']) app.post(path, handler);
   app.get('/api/restaurant-test/google/connection', handler);
   app.get('/api/restaurant-test/google/connections', handler);
   app.post('/api/restaurant-test/google/connect/start', handler);
@@ -103,6 +105,27 @@ describe('featureEnforcementMiddleware', () => {
     expect(response.status).toBe(200);
     expect(handler).toHaveBeenCalledOnce();
     expect(mocks.accountFeatureAvailability).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['GET', '/api/instagram/inbox-status'], ['GET', '/api/instagram/inbox'],
+    ['GET', '/api/instagram/conversations/customer'], ['POST', '/api/instagram/conversations/customer/read'],
+    ['POST', '/api/instagram/conversations/customer/resolve'], ['POST', '/api/instagram/messages/message/reply'],
+  ])('%s %s は外部連携オフでも会話の権限確認へ進む', async (method, path) => {
+    mocks.getAccountSetting.mockResolvedValue(JSON.stringify({ enabled: false }));
+    const { app, handler } = testApp();
+    const response = await app.request(`${path}?lineAccountId=account-1`, { method }, env);
+    expect(response.status).toBe(200);
+    expect(handler).toHaveBeenCalledOnce();
+    expect(mocks.accountFeatureAvailability).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['/api/instagram/inbox', 'POST'], ['/api/instagram/inbox-status/extra', 'GET'],
+    ['/api/instagram/conversations/customer/extra', 'GET'], ['/api/instagram/conversations/customer/read', 'GET'],
+    ['/api/instagram/messages/message/reply', 'GET'], ['/api/instagram/messages', 'GET'],
+  ])('%s %s は受信箱専用口の例外に広げない', (path, method) => {
+    expect(routeClassification(path, method)).toEqual({ kind: 'feature', featureId: 'external_integrations' });
   });
 
   test('SNS接続一覧の設定扱いはGETの完全一致だけに限定する', () => {

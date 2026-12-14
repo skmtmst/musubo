@@ -341,7 +341,7 @@ export const post__api_friend_add_rules_id_test_send_8 = async (c: Context<Env, 
         c.env.DB,
         definition.messageText,
         { kind: 'test_send', id: row.id },
-        { lineAccountId: accountId },
+        { lineAccountId: accountId, friendId:friend.id, messageType:'text' },
       );
     } catch (error) {
       if (error instanceof CommonVarResolutionFailedError) {

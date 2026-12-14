@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
@@ -25,7 +27,7 @@ vi.mock('@/components/shell/page-chrome', () => ({usePageTitle: net.pageTitle}))
 vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({enabled: () => false, status: 'ready'}) }))
 vi.mock('@/components/auto-replies/inline-action-list', () => ({default: () => null, useActionOptions: () => ({tags:[],fields:[],marks:[],scenarios:[],vars:[]})}))
 vi.mock('@/components/shared/select', () => ({ default: ({value,onChange,options,...props}: {value: string; onChange: (value: string) => void; options: Array<{value: string; label: string}>; 'aria-label'?: string}) => <select aria-label={props['aria-label']} value={value} onChange={e=>onChange(e.target.value)}>{options.map((o)=><option key={o.value} value={o.value}>{o.label}</option>)}</select> }))
-vi.mock('@/lib/api', async importOriginal => {const actual = await importOriginal<typeof import('@/lib/api')>(); return {...actual,api:{autoReplies:{createDraft:net.createDraft,getDraft:net.getDraft,get:async()=>({success:true,data:{isActive:net.liveStatus==='published',lifecycleStatus:net.liveStatus}}),list:net.list,conflicts:net.conflicts,validateDraft:net.validateDraft,saveDraft:net.saveDraft,testDraft:net.testDraft,publishDraft:net.publishDraft},templates:{list:net.templates},folders:{list:net.folders},friends:{list:async()=>({success:true,data:{items:[{id:'synthetic-friend',displayName:'試験の友だち'}],total:1}})}}}})
+vi.mock('@/lib/api', async importOriginal => {const actual = await importOriginal<typeof import('@/lib/api')>(); return {...actual,api:{interpolation:{candidates:async(request: InterpolationCandidatesRequest)=>interpolationFixture(request)},autoReplies:{createDraft:net.createDraft,getDraft:net.getDraft,get:async()=>({success:true,data:{isActive:net.liveStatus==='published',lifecycleStatus:net.liveStatus}}),list:net.list,conflicts:net.conflicts,validateDraft:net.validateDraft,saveDraft:net.saveDraft,testDraft:net.testDraft,publishDraft:net.publishDraft},templates:{list:net.templates},folders:{list:net.folders},friends:{list:async()=>({success:true,data:{items:[{id:'synthetic-friend',displayName:'試験の友だち'}],total:1}})}}}})
 import Page from './wizard'
 import { ApiError } from '@/lib/api'
 import { MESSAGE_KIND_WORDS } from '../auto-reply-words'
@@ -280,12 +282,13 @@ it('優先順位は上から動く順で表示し、数値の直接入力欄を�
 it('返信文の入力上限を示し、本文の後ろの差し込み操作が保存する文に反映される', async () => {
   await mount('response', { responseContent: 'こんにちは' })
   const field = screen.getByRole('textbox', { name: '返す文' }) as HTMLTextAreaElement
-  const insert = screen.getByRole('button', { name: '名前', exact: true })
+  const insert = screen.getByRole('button', { name: '項目を選ぶ', exact: true })
   fireEvent.change(field, { target: { value: 'あ'.repeat(5001) } })
   expect(field.value).toBe('あ'.repeat(5000))
   fireEvent.change(field, { target: { value: 'こんにちは' } })
   expect(field.compareDocumentPosition(insert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(insert)
+  fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
   expect(field.value).toBe('こんにちは{{name}}')
   await save()
   expect(saved().responseContent).toBe('こんにちは{{name}}')

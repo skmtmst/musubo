@@ -23,8 +23,9 @@ import { useRouter,useSearchParams } from 'next/navigation';
 import { Suspense,useCallback,useEffect,useRef,useState } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
-import { InstagramTalk } from './instagram-inbox'
-import InboxLineCustomerInfo from './inbox-line-customer-info'
+import { ConnectedInstagramConversation } from './instagram-conversation'
+import FriendInfoSidebarBoundary from '@/components/chats/friend-info-sidebar-boundary'
+import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'
 import { useInstagramSelection } from './use-instagram-selection'
 import { accountEmailChatTarget } from './account-email-chat-target'
 import { inboxChatKey, isLineChat } from './inbox-channel-identity'
@@ -33,7 +34,7 @@ import { useStoreEmailConnection } from './use-store-email-connection'
 import InboxConversation from './inbox-conversation-view';
 import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
-import { useInboxChannelTabs } from './inbox-channel-tabs';
+import { InstagramInboxPermissionNotice, useInboxChannelTabs } from './inbox-channel-tabs';
 import { savedViewFailureMessage } from './saved-view-failure';
 import { useInboxActions } from './use-inbox-actions';
 import { useInboxConversation } from './use-inbox-conversation';
@@ -380,6 +381,9 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     unreadOnly,
     channel,
   })
+
+  // 接続を確認できない経路では、集計が返っても対応件数として案内しない。
+  const instagramCountsUnavailable = channel === 'instagram' && channelTabs.connection !== 'connected'
 
   const {
     saveDialogOpen,
@@ -786,16 +790,25 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
   })
 
   // 顧客情報は選択中の会話と同じ友だちを対象にする。
-  const lineContent = <InboxLineCustomerInfo accountId={selectedAccountId} friendId={activeFriendId} selectedChatId={selectedChatId} chatDetail={chatDetail} operators={operators}
-    onChatChanged={() => { if (selectedChatId) void loadChatDetail(selectedChatId); void loadChats() }} />
+  const currentLineChat = chatDetail?.id === selectedChatId ? chatDetail : null
+  const lineContent = <FriendInfoSidebarBoundary resetKey={`${selectedAccountId ?? ''}:${activeFriendId ?? ''}`}><FriendInfoSidebar
+    lastContactAt={currentLineChat?.lastMessageAt ?? null}
+    friendId={activeFriendId} accountId={selectedAccountId ?? undefined}
+    chatId={currentLineChat?.id ?? null} revision={currentLineChat?.revision}
+    operators={operators} operatorId={currentLineChat?.operatorId ?? null}
+    onChatChanged={() => { if (selectedChatId) void loadChatDetail(selectedChatId); void loadChats() }}
+    operatorName={chatDetail?.operatorId ? operators.find(operator => operator.id === chatDetail.operatorId)?.name ?? chatDetail.operatorName ?? '担当者不明' : null}
+    chatStatus={currentLineChat ? { status: currentLineChat.status, notes: currentLineChat.notes } : undefined}
+  /></FriendInfoSidebarBoundary>
 
   return (
     <SaveErrorScope errors={saveErrors}><div className="space-y-3">
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した内部メモ" onConfirm={confirmLeave} onCancel={cancelLeave} />
 
-      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice ? <>
+      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice || (channelTabs.requestedInstagram && channelTabs.connection === 'permission_required') ? <>
         {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
         {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
+        <InstagramInboxPermissionNotice state={channelTabs} />
       </> : null} narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
         <InboxList {...{
           unreadOnly, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setFilterOpen, filterOpen, setSavedViewsOpen,
@@ -812,7 +825,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
           channelTabs, unconfiguredChannel, channelSetupInList: !wideInfoPanel, staffRole,
         }} />
 
-        {instagram.visible ? <InstagramTalk key={instagram.key} chat={instagram.visible} onChanged={() => void loadChatsQuietly()} onRead={() => { if (instagram.visible) beginChatRead(inboxChatKey(instagram.visible))(true) }} onBack={instagram.clear} /> : visibleThreadId && selectedAccountId && storeConnectionId ? <StoreEmailThread
+        {instagram.visible ? <ConnectedInstagramConversation key={instagram.key} chat={instagram.visible} onChanged={() => void loadChatsQuietly()} onRead={() => { if (instagram.visible) beginChatRead(inboxChatKey(instagram.visible))(true) }} onBack={instagram.clear} /> : visibleThreadId && selectedAccountId && storeConnectionId ? <StoreEmailThread
           key={JSON.stringify([selectedAccountId, storeConnectionId, visibleThreadId])}
           item={emailItems.find(item => item.threadId === visibleThreadId) ?? { accountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }}
           onRead={() => beginChatRead(inboxChatKey({ id: '', channel: 'email', lineAccountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }))(true)} onBack={() => setSelectedThreadId(null)}
@@ -833,8 +846,8 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
           showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput,
           handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule,
           handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack,
-          imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled,
-          overdueTotal, chats, emailItems: [], hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
+          imagePreviewOpen, sendError, pendingMessages, quickCountsNow: instagramCountsUnavailable ? null : quickCountsNow, statusCountsNow: instagramCountsUnavailable ? null : statusCountsNow, slaEnabled,
+          overdueTotal: instagramCountsUnavailable ? null : overdueTotal, chats, emailItems: [], hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
           unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
         }} />}
 

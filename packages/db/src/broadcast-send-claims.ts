@@ -57,7 +57,7 @@ export const RETRYABLE_UNSENT_CLAIM_SQL = `(c.state='claimed' AND c.dispatched_a
     AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test')
   AND EXISTS (SELECT 1 FROM broadcasts b WHERE b.id=c.broadcast_id AND
     (b.status='sent' OR (b.status='sending' AND b.stopped_at IS NOT NULL))))`;
-const RETRYABLE_CLAIM = `((c.state='failed' AND c.error_code IN ('line_http_429','stopped_before_dispatch'))
+const RETRYABLE_CLAIM = `((c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))
   OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
 
 /**
@@ -371,7 +371,8 @@ export async function reopenFailedClaims(
           SET state = 'claimed', attempt_no = ?, dispatched_at = NULL,
               settled_at = NULL, error_code = NULL, updated_at = ?
         WHERE broadcast_id = ? AND state = 'failed'
-          AND error_code IN ('line_http_429', 'stopped_before_dispatch')`,
+          AND (error_code IN ('line_http_429', 'stopped_before_dispatch')
+            OR (error_code='recipient_interpolation_unresolved' AND dispatched_at IS NULL))`,
     )
     .bind(attemptNo, now, broadcastId)
     .run();
