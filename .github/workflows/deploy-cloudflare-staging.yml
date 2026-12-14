@@ -398,6 +398,26 @@ jobs:
           NEXT_PUBLIC_COMMERCE_LAW_URL: 'https://musubo.jp/legal/'
           NEXT_PUBLIC_CONTACT_URL: 'https://musubo.jp/contact/'
 
+      - name: Stamp the staging build hashes
+        # 公開用の組み立てと同じ数え方で、Worker・管理画面・LIFF の指紋を埋める。
+        # worker は埋める前の1回目の bundle。管理画面を組み立てない配備（worker だけ）は管理画面の指紋を埋めない。
+        if: env.DELIVERY_TARGET != 'admin'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ env.WORKER_API_TOKEN }}
+        run: |
+          worker_root="${{ steps.worker_source.outputs.root }}"
+          admin_root="${{ steps.admin_source.outputs.root }}"
+          identity_dir="$RUNNER_TEMP/staging-worker-identity"
+          rm -rf "$identity_dir"
+          (cd "$worker_root" && npx wrangler deploy --config apps/worker/wrangler.staging.toml --dry-run --outdir "$identity_dir")
+          admin_args=()
+          if [ "$DELIVERY_TARGET" = "all" ]; then admin_args=(--admin "$admin_root/apps/web/out"); fi
+          pnpm exec tsx apps/worker/scripts/stamp-staging-hashes.ts "$worker_root" \
+            --worker "$identity_dir/index.js" --liff "$worker_root/apps/worker/dist/client" "${admin_args[@]}" \
+            > "$RUNNER_TEMP/staging-build-hashes.json"
+          cat "$RUNNER_TEMP/staging-build-hashes.json"
+          jq -e '.worker | test("^sha256:[0-9a-f]{64}$")' "$RUNNER_TEMP/staging-build-hashes.json" > /dev/null
+
       - name: Recheck forward revisions before Worker publish
         if: env.DELIVERY_MODE == 'apply' && env.DELIVERY_TARGET != 'admin'
         run: node scripts/deploy/verify-staging-forward.mjs
