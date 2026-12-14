@@ -664,7 +664,7 @@ function FriendAddList() {
         value={search}
         onChange={next => { clearHighlight(); setSearch(next) }}
         onClear={() => { clearHighlight(); setSearch('') }}
-        placeholder={narrow ? '設定名で探す' : '設定名・友だち追加URLで探す'}
+        placeholder="設定名・友だち追加URLで探す"
         aria-label="設定名・友だち追加URLで探す"
       />
     </div>

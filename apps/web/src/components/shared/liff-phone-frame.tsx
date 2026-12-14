@@ -14,7 +14,7 @@ export default function LiffPhoneFrame({ size="compact",heightMode,showHeader=tr
   const scaled=usePhonePreviewScale(size!=="full", mode==='compact'?'content':'fixed')
   return <section ref={scaled.ref} role={role} className={styles.root} aria-label={label} data-liff-phone-frame>
     {caption ? <p className={styles.caption}>{caption}</p> : null}
-    <PhonePreviewScale enabled={size!=="full"} scale={scaled.scale}><div className={styles.phone} data-height-mode={mode} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-line-preview-part="device-frame" style={{ ...(accent ? { '--fe-phone-main': accent, '--v8-liff-primary': accent } : {}) } as CSSProperties}>
+    <PhonePreviewScale enabled={size!=="full"} scale={scaled.scale}><div className={styles.phone} data-size={size} data-height-mode={mode} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-line-preview-part="device-frame" style={{ height: scaled.height, ...(accent ? { '--fe-phone-main': accent, '--v8-liff-primary': accent } : {}) } as CSSProperties}>
       {/* 本物と同じ縦横比の器を、中身ごと縮める。 */}
       <div className={styles.screen}>
       <div className={styles.status}><span className={styles.time}>9:41</span><span className={styles.island} aria-hidden="true" /><span className={styles.statusIcons} aria-hidden="true"><Signal size={16} strokeWidth={1.8}/><Wifi size={16} strokeWidth={1.8}/><BatteryFull size={20} strokeWidth={1.8}/></span></div>

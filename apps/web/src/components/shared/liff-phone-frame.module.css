@@ -22,7 +22,7 @@
 }
 
 .phone[data-height-mode='compact'] { height: var(--v8-line-phone-compact-height); }
-.phone[data-height-mode='standard'] .home { position: static; flex: 0 0 20px; }
+.phone[data-size='full'] .home { position: static; flex: 0 0 20px; }
 
 /* 画面：白い地・角丸42。中身は画面の中に収める。 */
 .screen {
