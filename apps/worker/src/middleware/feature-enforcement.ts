@@ -266,6 +266,18 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
 /** 同じ prefix 内で公開経路と管理経路が分かれる例外。 */
 export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadata[] = [
   {
+    pattern: /^\/api\/instagram\/(?:inbox|inbox-status|conversations\/[^/]+)$/,
+    methods: ['GET'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: 'Instagramの会話閲覧は受信箱の会話基盤。routeで会話権限と店舗所属を確認する' },
+  },
+  {
+    pattern: /^\/api\/instagram\/(?:conversations\/[^/]+\/(?:read|resolve)|messages\/[^/]+\/reply)$/,
+    methods: ['POST'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: 'Instagramの本人既読・返信は受信箱の会話基盤。routeで店舗・閲覧・送信権限を確認する' },
+  },
+  {
     pattern: /^\/api\/(?:instagram|restaurant-test\/google)\/connections$/,
     methods: ['GET'],
     accountResolver: 'none',
