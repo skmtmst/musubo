@@ -1982,3 +1982,4 @@
 - [受信箱の検査と既読権限の修正履歴](release-log/unreleased/0000-kenta-inbox-worker-checks.md) — 反映履歴、確認 2026-12-14。
 
 - [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
+- [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
