@@ -1984,3 +1984,4 @@
 
 - [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
 - [導入用配布ファイルの展開先の安全確認](release-log/unreleased/0000-kenta-fix-mid-worker-16-1212.md)
+- [外部AI接続を作れる人の修正](release-log/unreleased/0000-kenta-fix-mid-worker-17-1212.md)
