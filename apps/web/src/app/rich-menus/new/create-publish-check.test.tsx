@@ -25,7 +25,7 @@ function context(overrides: Partial<Context> = {}): Context {
     accountId: null, aggregateOnly: false, areaActionSummary: () => '', audience: 'all',
     canOperate: true, checks: {
       self: { state: 'ok', message: null }, line: { state: 'yet', message: null },
-      device: { state: 'yet', at: null }, pages: { state: 'ok', count: 1, max: 10 },
+      pages: { state: 'ok', count: 1, max: 10 },
     },
     checksError: false, checksLoading: false, conditionEmpty: false, conditionUnsaved: false,
     done: null, endEnabled: false, goToStep: vi.fn(), group: null, host: undefined,
@@ -34,7 +34,7 @@ function context(overrides: Partial<Context> = {}): Context {
     pages: [], previewAreas: null, previewImageUrl: null,
     publishEffectNote: '個別に指定した人を除く、すべての友だちのトーク画面に出ます。既定のメニューが入れ替わります。',
     publishPlan: { mode: 'now', startsAt: '', endsAt: '', restoreGroupId: '' },
-    recording: false, recordSeen: vi.fn(async () => {}), renderHqPublish: () => <></>,
+    renderHqPublish: () => <></>,
     restoreMenus: [], setActivePageId: vi.fn(), setEndEnabled: vi.fn(), setSelectedAreaId: vi.fn(),
     size: 'large', staffRole: 'owner', targetPreview: null, totalAreaCount: 1,
     updatePublishPlan: vi.fn(), validateWithLine: vi.fn(async () => {}), validating: false,
@@ -56,28 +56,24 @@ describe('リッチメニューの公開前確認', () => {
     expect(state.validateWithLine).toHaveBeenCalledOnce()
   })
 
-  it('確認中・記録中の二度押しを防ぐ', async () => {
-    const state = context({ checksLoading: true, validating: true, recording: true })
+  it('確認中の二度押しを防ぐ', async () => {
+    const state = context({ checksLoading: true, validating: true })
     await act(async () => { root.render(renderPublishStep(state)) })
-    const busy = [...host.querySelectorAll('button')].filter(button => /確認中|記録中/.test(button.textContent ?? ''))
-    expect(busy).toHaveLength(3)
+    const busy = [...host.querySelectorAll('button')].filter(button => /確認中/.test(button.textContent ?? ''))
+    expect(busy).toHaveLength(2)
     for (const button of busy) {
       expect(button.disabled).toBe(true)
       await act(async () => { button.click() })
     }
     expect(state.loadChecks).not.toHaveBeenCalled()
     expect(state.validateWithLine).not.toHaveBeenCalled()
-    expect(state.recordSeen).not.toHaveBeenCalled()
   })
 
-  it('実機確認を記録し、確認済みならその結果を表示する', async () => {
-    const state = context()
-    await act(async () => { root.render(renderPublishStep(state)) })
-    expect(host.textContent).toContain('押さなくても公開できます')
-    await act(async () => { buttons('スマホで見た')[0].click() })
-    expect(state.recordSeen).toHaveBeenCalledOnce()
-    await act(async () => { root.render(renderPublishStep(context({ checks: { ...state.checks!, device: { state: 'ok', at: null } } }))) })
-    expect(host.textContent).toContain('スマホの実機で確認済みです')
+  it('実機で見た確認は出さない（2つの検査だけで公開できる）', async () => {
+    await act(async () => { root.render(renderPublishStep(context())) })
+    expect(host.textContent).toContain('2つそろうと公開できます')
+    expect(host.textContent).not.toContain('スマホの LINE で見た')
+    expect(buttons('スマホで見た')).toHaveLength(0)
   })
 
   it('取得失敗を未確認として示し、公開の影響を現在の段に表示する', async () => {

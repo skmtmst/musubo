@@ -19,7 +19,7 @@ import SectionHeader from '@/components/shared/section-header'
 import {
 type RichMenuTargetPreview
 } from '@/lib/api'
-import { formatDateTime,formatNumber } from '@/lib/format'
+import { formatNumber } from '@/lib/format'
 import type { RichMenuCreateHost } from '@/lib/rich-menu-create-host'
 import { RichMenuSchedules } from '@/v8/rich-menu-edit/public/schedules/index'
 import { RichMenuTestApply } from '@/v8/rich-menu-edit/public/test-apply/index'
@@ -34,7 +34,6 @@ CopyPlus,
 Info,
 RefreshCw,
 Repeat,
-Smartphone,
 Zap
 } from 'lucide-react'
 import type { Dispatch,JSX,SetStateAction } from 'react'
@@ -236,8 +235,6 @@ type RenderPublishStepContext = {
   previewImageUrl: string | null
   publishEffectNote: "個別に指定した人を除く、すべての友だちのトーク画面に出ます。既定のメニューが入れ替わります。" | "LINEへの登録だけでは、友だちのトーク画面は変わりません。「表示先」で出す相手を決めてください。" | "公開しても今は誰の画面にも出ません（0人）。条件を1つ以上足してください。" | "条件に当てはまる人の画面は、その人に関係する出来事のタイミングで順次切り替わります。すぐ全員に出るわけではありません。"
   publishPlan: PublishPlanInput
-  recording: boolean
-  recordSeen: () => Promise<void>
   renderHqPublish: () => JSX.Element
   restoreMenus: { id: string; name: string; }[]
   setActivePageId: Dispatch<SetStateAction<string | null>>
@@ -252,7 +249,7 @@ type RenderPublishStepContext = {
   validating: boolean
 }
 
-export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, recording, recordSeen, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
+export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
     if (host) return renderHqPublish()
     const timingIsScheduled = publishPlan.mode !== 'now'
     if (done) {
@@ -486,26 +483,11 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
                   </Button>
                 </span>
               </li>
-              <li className={styles.checkRow}>
-                <CheckIcon state={checks.device.state === 'ok' ? 'ok' : 'yet'} />
-                <div className={styles.checkBody}>
-                  <p className={styles.checkName}>スマホの LINE で見た<OptionalBadge /></p>
-                  <p className={styles.checkNote}>
-                    {checks.device.state === 'ok'
-                      ? `スマホの実機で確認済みです${checks.device.at ? `（${formatDateTime(checks.device.at)}）` : ''}。`
-                      : '押さなくても公開できます'}
-                    {!host && group && (canManageRole(staffRole))
-                      ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
-                  </p>
-                </div>
-                <span className={styles.checkAction}>
-                  <Button type="button" onClick={() => void recordSeen()} disabled={recording} busy={recording} busyLabel="記録中…">
-                    <Smartphone size={16} aria-hidden /> スマホで見た
-                  </Button>
-                </span>
-              </li>
             </ul>
           ) : null}
+          {/* 公開の前に、自分のLINEにだけ出して確かめる（任意）。 */}
+          {checks && !host && group && canManageRole(staffRole)
+            ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
         </Card>
         {/* 板 `F4gELj`：案内の帯は段の外（左の直下）。 */}
         <Notice tone="info" icon={<Repeat size={16} aria-hidden />}>

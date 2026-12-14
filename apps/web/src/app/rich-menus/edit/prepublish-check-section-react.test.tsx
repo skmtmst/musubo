@@ -117,7 +117,7 @@ afterEach(async () => {
 })
 
 describe('公開の前の確認', () => {
-  it('自前・LINE・実機の確認とページ数を出す', async () => {
+  it('自前・LINEの確認とページ数を出し、実機で見た確認は出さない', async () => {
     net.checkResult = unchecked()
     await act(async () => {
       root.render(<RichMenuCreateV8 editGroupId="g1" />)
@@ -127,24 +127,11 @@ describe('公開の前の確認', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('自前の検査')
     expect(text).toContain('LINE の検査')
-    expect(text).toContain('スマホの LINE で見た')
+    expect(text).not.toContain('スマホの LINE で見た')
     expect(screen.getByTitle('ページ数: 1 / 10')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '見直す' })).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'スマホで見た' })).toBeTruthy()
-  })
-
-  it('実機で見たを押すと確認済みになる', async () => {
-    net.checkResult = unchecked()
-    await act(async () => {
-      root.render(<RichMenuCreateV8 editGroupId="g1" />)
-    })
-    await flush()
-    expect(container.textContent).toContain('押さなくても公開できます')
-
-    await click('スマホで見た')
-    await flush()
-    expect(net.confirmDevice).toHaveBeenCalledExactlyOnceWith('g1')
-    expect(container.textContent).toContain('スマホの実機で確認済みです')
+    expect(screen.queryByRole('button', { name: 'スマホで見た' })).toBeNull()
+    expect(net.confirmDevice).not.toHaveBeenCalled()
   })
 
   it('LINEの検査を通すと結果が出る', async () => {

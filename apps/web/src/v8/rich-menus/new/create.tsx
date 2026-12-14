@@ -193,7 +193,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [checksLoading, setChecksLoading] = useState(false)
   const [checksError, setChecksError] = useState(false)
   const [validating, setValidating] = useState(false)
-  const [recording, setRecording] = useState(false)
   const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string }>>([])
 
   /* 候補・他メニュー・権限 */
@@ -880,7 +879,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         self: { state: data.selfCheck.ok ? 'ok' : 'ng', message: data.selfCheck.ok ? null : data.selfCheck.message },
         // LINEの検査結果は別口（validatePublish）で確かめた分だけ残す。
         line: prev?.line ?? { state: 'yet', message: null },
-        device: { state: data.deviceConfirmed ? 'ok' : 'yet', at: data.deviceConfirmedAt },
         pages: { state: data.pageCount <= data.maxPages ? 'ok' : 'ng', count: data.pageCount, max: data.maxPages },
       }))
       setChecksError(false)
@@ -956,25 +954,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       setError('LINEの検査を通せませんでした。しばらくおいてから、もう一度お試しください。') }
     } finally {
       setValidating(false)
-    }
-  }
-
-  async function recordSeen() {
-    if (!group || recording) return
-    setRecording(true)
-    setError(null)
-    try {
-      const res = await api.richMenuGroups.confirmDevice(group.id)
-      if (!res.success) throw new Error(res.error)
-      setChecks((prev) => (prev ? { ...prev, device: { state: 'ok', at: res.data.confirmedAt } } : prev))
-    } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-
-      setError('実機で見た記録を残せませんでした。もう一度お試しください。') }
-    } finally {
-      setRecording(false)
     }
   }
 
@@ -1450,7 +1429,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderHqPublish() { return renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }) }
 
   /* ======== 手順④：公開 ======== */
-  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, recording, recordSeen, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
+  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }

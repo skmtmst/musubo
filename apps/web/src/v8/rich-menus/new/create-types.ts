@@ -45,6 +45,5 @@ export type CheckState = 'ok' | 'ng' | 'yet'
 export type PrepublishState = {
   self: { state: 'ok' | 'ng'; message: string | null }
   line: { state: CheckState; message: string | null }
-  device: { state: 'ok' | 'yet'; at: string | null }
   pages: { state: 'ok' | 'ng'; count: number; max: number }
 }
