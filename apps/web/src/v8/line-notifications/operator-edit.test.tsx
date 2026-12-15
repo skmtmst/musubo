@@ -121,7 +121,7 @@ describe('運用者へのお知らせを なおす（hiBO8）', () => {
 
 test('狭い板の案内は開閉しても入力内容を保つ', async () => {
   await render()
-  const toggle = host?.querySelector<HTMLButtonElement>('button[aria-controls][aria-expanded]:not([data-screen-explanation-toggle])')
+  const toggle = Array.from(host?.querySelectorAll<HTMLButtonElement>('button[aria-controls][aria-expanded]') ?? []).find((b) => b.textContent?.trim() === '公開前の案内を開閉する')
   expect(toggle?.getAttribute('aria-expanded')).toBe('false')
   const aside = document.getElementById(toggle!.getAttribute('aria-controls')!)
   await act(async () => { toggle?.click() })
@@ -131,6 +131,13 @@ test('狭い板の案内は開閉しても入力内容を保つ', async () => {
   await act(async () => { toggle?.click() })
   expect(aside?.hasAttribute('data-expanded')).toBe(false)
   expect(host?.querySelector<HTMLInputElement>('#operator-name')?.value).toBe(rule.name)
+})
+
+test('設定の目次はほかの設定画面と同じ部品で包み、狭い板ではたためる', async () => {
+  await render()
+  const nav = host?.querySelector('nav[aria-label="この設定の目次"]')
+  expect(nav).not.toBeNull()
+  expect(nav?.querySelector('button[aria-haspopup="dialog"]')?.textContent).toContain('設定内の移動')
 })
 
 describe('欄で知らせて移る', () => {
