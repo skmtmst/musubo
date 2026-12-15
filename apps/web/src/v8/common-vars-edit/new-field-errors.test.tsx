@@ -35,7 +35,8 @@ let root: Root
 beforeEach(() => { document.documentElement.setAttribute('data-theme', 'v8'); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); create.mockReset() })
 afterEach(() => { act(() => root.unmount()); host.remove(); clearToastsForTest(); document.documentElement.removeAttribute('data-theme') })
 
-it('名前と差し込み名が空のまま保存して公開すると、口を呼ばず2つの欄が赤くなり、下の帯は出さず名前の欄へ移る', async () => {
+it('名前と差し込み名が空でも保存を押せて赤枠と不足理由を示し、直せば保存できる', async () => {
+  create.mockResolvedValue({ success: true, data: { id: 'sample' } })
   await act(async () => { root.render(<NewCommonVarV8 />) })
   for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve() })
   const value = document.getElementById('cv-value') as HTMLInputElement
@@ -45,6 +46,7 @@ it('名前と差し込み名が空のまま保存して公開すると、口を�
   await act(async () => { submit.click() })
   await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
   expect(create).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('保存できません。')
   const name = document.getElementById('cv-name') as HTMLInputElement
   expect(name.getAttribute('aria-invalid')).toBe('true')
   expect(document.getElementById('cv-key')?.getAttribute('aria-invalid')).toBe('true')
@@ -52,6 +54,12 @@ it('名前と差し込み名が空のまま保存して公開すると、口を�
   expect(host.textContent).toContain('差し込み名を入力してください')
   expect(host.querySelector('[class*="formError"]')).toBeNull()
   expect(document.activeElement).toBe(name)
+  await act(async () => { fireEvent.change(name, { target: { value: '営業時間' } }); fireEvent.change(document.getElementById('cv-key')!, { target: { value: 'shop_hours' } }) })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.getElementById('cv-key')?.getAttribute('aria-invalid')).not.toBe('true')
+  expect(host.textContent).not.toContain('保存できません。')
+  await act(async () => { submit.click() })
+  expect(create).toHaveBeenCalledOnce()
 })
 
 
@@ -113,4 +121,32 @@ it('はい・いいえで選び、保存には既存の真偽値を送る', asyn
   await act(async () => { save.click() })
   expect(create.mock.calls, document.body.textContent ?? '').toHaveLength(1)
   expect(create.mock.calls[0][0]).toMatchObject({ type: 'boolean', value: 'false' })
+})
+
+it('中身が任意の標準型は、空欄でも下書きを保存できる', async () => {
+  create.mockResolvedValue({ success: true, data: { id: 'sample' } })
+  await act(async () => { root.render(<NewCommonVarV8 />) })
+  await act(async () => { fireEvent.change(document.getElementById('cv-name')!, { target: { value: '任意の文字' } }); fireEvent.change(document.getElementById('cv-key')!, { target: { value: 'optional_text' } }) })
+  await act(async () => { (Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === '下書きを保存') as HTMLButtonElement).click() })
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ value: '', status: 'draft' }))
+  expect(host.textContent).not.toContain('保存できません。')
+})
+
+// 理由と欄の検査がずれた故障を作る。missingInput.onPress は保存へ進んではいけない。
+const missingReasonOverride = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('@/lib/required-input-reason', async original => {
+  const actual = await original<typeof import('@/lib/required-input-reason')>()
+  return { ...actual, missingInputsReason: (...args: Parameters<typeof actual.missingInputsReason>) => missingReasonOverride.value ?? actual.missingInputsReason(...args) }
+})
+beforeEach(() => { missingReasonOverride.value = null })
+
+it.each(['下書きを保存', '保存して公開'])('理由と検査がずれてもAPIを呼ばない（共通情報を作る：%s）', async label => {
+  create.mockResolvedValue({ success: true, data: { id: 'sample' } })
+  await act(async () => { root.render(<NewCommonVarV8 />) })
+  await act(async () => { fireEvent.change(document.getElementById('cv-key')!, { target: { value: 'valid_key' } }); fireEvent.change(document.getElementById('cv-value')!, { target: { value: '保存できる中身' } }) })
+  missingReasonOverride.value = '故障対照の不足理由です。'
+  await act(async () => { fireEvent.change(document.getElementById('cv-name')!, { target: { value: '保存できる名前' } }) })
+  await act(async () => { (Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === label) as HTMLButtonElement).click() })
+  expect(create).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('保存できません。故障対照の不足理由です。')
 })
