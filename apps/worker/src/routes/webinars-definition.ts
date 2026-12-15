@@ -495,7 +495,7 @@ export async function buildPublishValidation(c: Context<Env>, row: Webinar) {
         ? '日時指定の配信には配信枠を1件以上設定してください'
         : '配信方法と枠の組み合わせは正しいです',
     },
-    // 通知のテスト送信と公開ページの確認は公開の条件にしない（C05・2026-12-15 承認）。
+    // 通知のテスト送信と公開ページの確認は公開の条件にしない。
     // テストは画面の［テストを送る］でいつでもできる。
     {
       key: 'notification_duplicates',
