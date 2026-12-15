@@ -46,6 +46,8 @@ import { useAccount } from '@/contexts/account-context'
 import { ApiError,api,type FriendListItem } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -148,6 +150,7 @@ function AutoReplyWizardV8Inner() {
   const [saveDone, setSaveDone] = useState(false)
   const [error, setError] = useState('')
   const [inputIssue, setInputIssue] = useState<InputIssue | null>(null)
+  const [pendingKeyword, setPendingKeyword] = useState('')
   const [weekdayNotice, setWeekdayNotice] = useState('')
   const [showMoreKinds, setShowMoreKinds] = useState(false)
   const actionOptions = useActionOptions()
@@ -162,6 +165,11 @@ function AutoReplyWizardV8Inner() {
     setInputIssue(null)
     setForm((current) => ({ ...current, ...part }))
   }
+  useEffect(() => { setPendingKeyword('') }, [step])
+  const handlePendingKeyword = useCallback((value: string) => {
+    setPendingKeyword(value)
+    if (value.trim()) setInputIssue((current) => current?.field === 'wiz-keywords' ? null : current)
+  }, [])
   useEffect(() => {
     if (!inputIssue?.field || inputIssue.step !== step || loadState !== 'ready') return
     const target = document.getElementById(inputIssue.field)
@@ -178,7 +186,7 @@ function AutoReplyWizardV8Inner() {
       setError(issue.error)
       return
     }
-    setInputIssue(issue)
+    setInputIssue({ ...issue })
     if (issue.step !== step) {
       const query = new URLSearchParams()
       if (autoReplyId) query.set('id', autoReplyId)
@@ -396,13 +404,30 @@ function AutoReplyWizardV8Inner() {
    */
 
   /* ===== 保存 ===== */
-  const buildInput = useCallback(() => buildWizardInput({ accounts, form, matchedAccountId, selectedAccountId, templates }), [form, templates, matchedAccountId, selectedAccountId, accounts])
+  const formWithPending = useMemo((): WizardForm => {
+    const trimmed = pendingKeyword.trim()
+    if (!trimmed || form.keywordRules.some((r) => r.keyword.trim() === trimmed)) return form
+    return {
+      ...form,
+      keywordRules: [
+        ...form.keywordRules.filter((r) => r.keyword.trim() !== ''),
+        { keyword: trimmed, matchType: form.matchType, minLength: '', caseSensitive: true },
+      ],
+    }
+  }, [form, pendingKeyword])
+  const buildInput = useCallback(() => buildWizardInput({ accounts, form: formWithPending, matchedAccountId, selectedAccountId, templates }), [formWithPending, templates, matchedAccountId, selectedAccountId, accounts])
 
   /**
    * 下書きをサーバーへ保存する。新規はここで初めてルールを作る。
    * 返り値は保存したルールの id。失敗したら理由を出して null。
    */
-  const saveDraftNow = useCallback(() => saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }), [buildInput, autoReplyId, versionNumber, form, step, router, showInputIssue, saveErrors])
+  const saveDraftNow = useCallback(() => {
+    if (pendingKeyword.trim() && formWithPending !== form) {
+      setForm(formWithPending)
+      setPendingKeyword('')
+    }
+    return saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form: formWithPending, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber })
+  }, [buildInput, autoReplyId, versionNumber, form, formWithPending, pendingKeyword, step, router, showInputIssue, saveErrors])
 
   // 「最新を読み込んで続ける」。入力中の内容は最新の版で置き換わる。
   const inputFingerprint = JSON.stringify(form)
@@ -686,9 +711,52 @@ function AutoReplyWizardV8Inner() {
 
   /* ===== 手順ごとの内容 ===== */
   const effectiveKeywords = form.keywordRules.filter((r) => r.keyword.trim() !== '')
+  const effectiveKeywordsWithPending = formWithPending.keywordRules.filter((r) => r.keyword.trim() !== '')
   const selectedTemplate =
     form.mode === 'template' ? templates.find((t) => t.id === form.templateId) ?? null : null
   const imageContent = form.mode === 'inline-image' ? readLineImageContent(form.responseContent) : null
+  const hasTargetAccount = Boolean(matchedAccountId ?? selectedAccountId ?? accounts[0]?.id)
+  const responseRequirement =
+    form.mode === 'template'
+      ? [{ label: '返すテンプレート', value: Boolean(form.templateId) }]
+      : form.mode === 'inline-text'
+        ? [{ label: '返す文', value: form.responseContent }]
+        : form.mode === 'inline-flex'
+          ? [{ label: 'カードの内容', value: form.responseContent }]
+          : form.mode === 'inline-image'
+            ? [{ label: '返信する画像', value: Boolean(imageContent) }]
+            : []
+  const wizardMissingReason = !inputsDisabled && !saveConflict && hasTargetAccount
+    ? missingInputsReason([
+        { label: '反応する言葉', value: form.respondToAll || effectiveKeywordsWithPending.length > 0 },
+        { label: '受け取る場所', value: form.receiveSources.length > 0 },
+        { label: '反応する曜日', value: form.weekdays.length > 0 },
+        ...responseRequirement,
+      ])
+    : null
+  const rejectMissingWizardInputs = useCallback(() => {
+    setError('')
+    setSaveNotice('')
+    if (!form.respondToAll && effectiveKeywordsWithPending.length === 0) {
+      showInputIssue({ error: '反応する言葉を入れてください', field: 'wiz-keywords', step: 'trigger' })
+      return
+    }
+    if (form.receiveSources.length === 0) {
+      if (step !== 'trigger') goToStep('trigger')
+      setError('受信元を1つ以上選んでください')
+      focusFieldById('wiz-receive-source')
+      return
+    }
+    if (form.weekdays.length === 0) {
+      setWeekdayNotice('反応する曜日を1つ以上選んでください。')
+      if (step !== 'trigger') goToStep('trigger')
+      focusFieldById('wiz-weekday-first')
+      return
+    }
+    const built = buildInput()
+    if ('error' in built) showInputIssue(built)
+  }, [buildInput, effectiveKeywordsWithPending.length, form.receiveSources.length, form.respondToAll, form.weekdays.length, goToStep, showInputIssue, step])
+  const wizardMissingInput = useMemo(() => ({ reason: wizardMissingReason, onPress: rejectMissingWizardInputs }), [wizardMissingReason, rejectMissingWizardInputs])
   const flexContentIsJson = (() => {
     if (form.mode !== 'inline-flex' || !form.responseContent.trim()) return false
     try {
@@ -925,6 +993,7 @@ function AutoReplyWizardV8Inner() {
               }
               disabled={inputsDisabled || saving}
               lockedReason={lockedReason}
+              missingInput={wizardMissingInput}
               busy={saving}
               busyLabel="保存中…"
               done={saveDone}
@@ -949,6 +1018,7 @@ function AutoReplyWizardV8Inner() {
                 onClick={() => void publish()}
                 disabled={inputsDisabled || saving}
                 lockedReason={lockedReason}
+                missingInput={autoReplyId ? wizardMissingInput : undefined}
                 disabledReason={!inputsDisabled && !publishReady ? (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。') : undefined}
                 title={publishReady ? undefined : dirty
                   ? '変更を下書きに保存してから、テストと有効にする前の確認を完了してください。'
@@ -988,7 +1058,7 @@ function AutoReplyWizardV8Inner() {
           )}
 
           {step === 'trigger' && (
-            <WizardTriggerStep {...{ effectiveKeywords, fieldError, form, moreKindsButton, narrow, patch, setWeekdayNotice, showMoreKinds, weekdayNotice, disabled: inputsDisabled, lockedReason }} />
+            <WizardTriggerStep {...{ effectiveKeywords, fieldError, form, moreKindsButton, narrow, onPendingKeyword: handlePendingKeyword, patch, setWeekdayNotice, showMoreKinds, weekdayNotice, disabled: inputsDisabled, lockedReason }} />
           )}
 
           {step === 'response' && (

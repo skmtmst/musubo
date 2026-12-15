@@ -38,13 +38,14 @@ type WizardTriggerStepContext = {
   form: WizardForm
   moreKindsButton: JSX.Element | null
   narrow: boolean
+  onPendingKeyword?: (value: string) => void
   patch: (part: Partial<WizardForm>) => void
   setWeekdayNotice: Dispatch<SetStateAction<string>>
   showMoreKinds: boolean
   weekdayNotice: string
 }
 
-export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKeywords, fieldError, form, moreKindsButton, narrow, patch, setWeekdayNotice, showMoreKinds, weekdayNotice }: WizardTriggerStepContext) {
+export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKeywords, fieldError, form, moreKindsButton, narrow, onPendingKeyword, patch, setWeekdayNotice, showMoreKinds, weekdayNotice }: WizardTriggerStepContext) {
   return (<>
               <Card variant="form" gap="normal" className={`${styles.cardContent} ${styles.stepTrigger}`}>
                 <CardHeader size="stacked" title={<>1. どのメッセージに反応するか</>} meta={<>届いた言葉で決めます。</>} />
@@ -95,7 +96,9 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                         <SaveErrorField names={["value"]}><KeywordInput disabled={disabled} maxLength={200}
                           id="wiz-keywords" label="反応する言葉を足す" errorId="wiz-keywords-error"
                           error={fieldError('wiz-keywords')}
+                          onInput={(event) => onPendingKeyword?.((event.currentTarget as HTMLInputElement).value)}
                           onAdd={(word) => {
+                            onPendingKeyword?.('')
                             const trimmed = word.trim()
                             if (!trimmed) return
                             if (form.keywordRules.some((r) => r.keyword.trim() === trimmed)) return
@@ -177,7 +180,7 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                     {/* 受け取る場所（LINE・メール）は機能として残す。絵に場所が無いので題の行の右に小さく。 */}
                     <span className={styles.sourceInline} role="group" aria-label="受け取る場所">
                       受け取る場所
-                      <Checkbox disabled={disabled}
+                      <Checkbox id="wiz-receive-source" disabled={disabled}
                       checked={form.receiveSources.includes('line')}
                       onCheckedChange={(on) =>
                         patch({
@@ -250,7 +253,7 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                       const label = WEEKDAY_LABELS[index]
                       const on = form.weekdays.includes(index)
                       return (
-                        <button disabled={disabled}
+                        <button id={index === 1 ? 'wiz-weekday-first' : undefined} disabled={disabled}
                           key={label}
                           type="button"
                           className={styles.weekday}
