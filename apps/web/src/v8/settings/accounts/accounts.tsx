@@ -259,7 +259,7 @@ export default function AccountsV8() {
         {status === 'loading' ? (
           <ListState kind="loading" />
         ) : status === 'error' ? (
-          <ListState kind="error" onRetry={() => void load(false)} />
+          <ListState kind="error" onRetry={() => load(false)} />
         ) : shown.length === 0 ? (
           <div className={styles.table}>
             <ListState
