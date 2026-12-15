@@ -1,5 +1,5 @@
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
-import { prepareQuestionActions } from '../services/question-choice-actions.js';
+import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { hasDeliveryAccess } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -591,8 +591,12 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     if (!stepQuestion.ok) return inputError(c, { success: false, error: stepQuestion.error }, 400, ["question"]);
     const questionObject = parseQuestion(stepQuestion.json);
     if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
-      const questionActionError = await prepareQuestionActions(c.env.DB, questionObject, (await getScenarioById(c.env.DB, scenarioId))?.line_account_id ?? null);
-      if (questionActionError) return inputError(c, { success: false, error: questionActionError }, 422, ["question"]);
+      const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, (await getScenarioById(c.env.DB, scenarioId))?.line_account_id ?? null);
+      if (issue) {
+        return issue.fields
+          ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
+          : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
+      }
       stepQuestion.json = JSON.stringify(questionObject);
     }
     if (body.messageType === 'text' && body.messageContent.trim() === '' && stepQuestion.json === null) {

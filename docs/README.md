@@ -10,6 +10,8 @@
 - [選択部品の呼出し単位の調査表](picker-folders-inventory.tsv)
 - [統括の配る窓の修正履歴](release-log/unreleased/514-claude-hq-distribute-window.md)
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
+- [一覧列幅・標準ホーム・担当スタッフ割当表の表示修正履歴](release-log/unreleased/0000-kenta-shared-table-dashboard.md)
+- [業種ホームの5列の集計帯の段差修正履歴](release-log/unreleased/0000-kenta-fix-ds096-rest-1213.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
 - [店メール受信の追加履歴](release-log/unreleased/0000-kenta-inbox-i2-1212.md)
@@ -2026,6 +2028,12 @@
 
 - [差し込み候補のAPI説明の追記履歴](release-log/unreleased/0000-kenta-interpolation-openapi.md) — 反映履歴、確認 2026-12-14。
 - [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
+- [導入用配布ファイルの展開先の安全確認](release-log/unreleased/0000-kenta-fix-mid-worker-16-1212.md)
+- [外部AI接続を作れる人の修正](release-log/unreleased/0000-kenta-fix-mid-worker-17-1212.md)
+- [導入用DBの安全停止と手動復旧の案内](setup-d1-recovery-review-1213.md)
+- [導入用DBの安全停止の反映履歴](release-log/unreleased/0000-kenta-fix-mid-worker-18-1212.md)
+- [古い予約ページの移動案内](release-log/unreleased/0000-kenta-old-book-url-1212.md)
+- [イベント申込の必須質問・選択肢確認の修正履歴](release-log/unreleased/0000-kenta-w02-01.md) — 反映履歴、確認 2026-12-13。
 
 - [Instagram受信箱への入口と権限案内の修正履歴](release-log/unreleased/528-kenta-instagram-inbox-entry.md) — 反映履歴、確認 2026-12-14。
 - [差し込み編集と保存案内の統合修正](release-log/unreleased/0000-kenta-insert-on-inbox.md) — 反映履歴、確認 2026-12-14。
@@ -2052,3 +2060,4 @@
 - [Claudeの列車（12/15朝）の反映履歴](release-log/unreleased/538-claude-train-1215.md) — 反映履歴、確認 2026-12-15。
 
 - [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
+- [単品の列車（12/14）の反映履歴](release-log/unreleased/536-kenta-train-singles.md) — 反映履歴、確認 2026-12-14。

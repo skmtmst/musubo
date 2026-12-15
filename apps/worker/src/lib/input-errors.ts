@@ -191,6 +191,8 @@ export function inputErrorMessage(code: string, fallback = '入力内容を確�
     video_media_not_found: 'このアカウントで利用できる動画を選んでください',
     ambiguous_video_source: '動画の指定方法は1つにしてください',
     dst_gap: '夏時間への切り替えで存在しない時刻です。別の時刻を選んでください',
+    missing_required_answers: '未回答の必須項目があります。入力してからもう一度お試しください。',
+    invalid_answers: '質問への回答を確認してください。',
   };
   return Object.hasOwn(messages, code) ? messages[code]! : fallback;
 }
