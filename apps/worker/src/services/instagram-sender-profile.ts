@@ -1,0 +1,388 @@
+import type { D1Database } from '@cloudflare/workers-types';
+import { logger } from '@line-crm/shared/server';
+import {
+  decryptInstagramCredential,
+  instagramCanMessage,
+  instagramGraph,
+  type InstagramConfig,
+} from './instagram.js';
+
+/** 写真URLは期限付きのため、保存から24時間を目安に取り直す。 */
+export const INSTAGRAM_SENDER_PICTURE_TTL_MS = 24 * 60 * 60 * 1000;
+export const INSTAGRAM_DEFAULT_SENDER_NAME = 'Instagramユーザー';
+const MAX_PROFILE_FETCHES_PER_SYNC = 20;
+const MAX_USERNAME_LENGTH = 100;
+const MAX_DISPLAY_NAME_LENGTH = 200;
+const MAX_PICTURE_URL_LENGTH = 8192;
+
+export type SenderProfileHint = {
+  username?: string | null;
+  name?: string | null;
+};
+
+type ExistingSenderProfileRow = {
+  sender_id: string;
+  username: string | null;
+  name: string | null;
+  picture_url: string | null;
+  picture_fetched_at: string | null;
+};
+
+type FetchedSenderProfile = {
+  username: string | null;
+  name: string | null;
+  pictureUrl: string | null;
+};
+
+export type WebhookProfileConnection = {
+  line_account_id: string;
+  instagram_id: string;
+  user_token_encrypted: string;
+  expires_at: string;
+  scopes: string;
+};
+
+/** 先頭の @ を除いたユーザー名へ整える。空白や制御文字を含む値は受け付けない。 */
+export function normalizeInstagramSenderUsername(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/^[@\uff20]+/u, '').trim();
+  if (!cleaned || cleaned.length > MAX_USERNAME_LENGTH) return null;
+  if (/[\s\u0000-\u001f\u007f]/u.test(cleaned)) return null;
+  return cleaned;
+}
+
+export function normalizeInstagramSenderDisplayName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/gu, '').trim();
+  if (!cleaned || cleaned.length > MAX_DISPLAY_NAME_LENGTH) return null;
+  return cleaned;
+}
+
+/** 写真URLは https のみを許可し、認証情報付きのURLは保存しない。 */
+export function normalizeInstagramSenderPictureUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw || raw.length > MAX_PICTURE_URL_LENGTH) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/** 受信箱に出す送り主名。ユーザー名があれば @ユーザー名、無ければ表示名または既定名。 */
+export function formatInstagramSenderName(username: unknown, name?: unknown): string {
+  const normalizedUsername = normalizeInstagramSenderUsername(username);
+  if (normalizedUsername) return `@${normalizedUsername}`;
+  const normalizedName = normalizeInstagramSenderDisplayName(name);
+  return normalizedName ?? INSTAGRAM_DEFAULT_SENDER_NAME;
+}
+
+export function isInstagramSenderPictureFresh(
+  pictureFetchedAt: string | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!pictureFetchedAt) return false;
+  const fetchedMs = Date.parse(pictureFetchedAt);
+  return Number.isFinite(fetchedMs) && now - fetchedMs < INSTAGRAM_SENDER_PICTURE_TTL_MS;
+}
+
+function needsProfileRefresh(
+  existing: ExistingSenderProfileRow | null | undefined,
+  now: number,
+): boolean {
+  if (!existing) return true;
+  if (!isInstagramSenderPictureFresh(existing.picture_fetched_at, now)) return true;
+  if (!normalizeInstagramSenderUsername(existing.username) && !normalizeInstagramSenderDisplayName(existing.name)) {
+    return true;
+  }
+  return false;
+}
+
+function isGraphLookupSenderId(senderId: string, businessId: string): boolean {
+  return /^\d{1,24}$/.test(senderId) && senderId !== businessId;
+}
+
+function logProfileFetchFailure(error: unknown): void {
+  // 秘密値・顧客名・写真URL・クエリは記録せず、固定の種別名だけを残す。
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'meta_authorization_failed') {
+    logger.warn('instagram_sender_profile_fetch_failed.meta_authorization_failed');
+  } else {
+    logger.warn('instagram_sender_profile_fetch_failed');
+  }
+}
+
+/** Graph API から送り主のプロフィール（name, username, profile_pic）を取る。想定外の形や失敗は null。 */
+export async function fetchInstagramSenderProfile(
+  cfg: InstagramConfig,
+  senderId: string,
+  token: string,
+): Promise<FetchedSenderProfile | null> {
+  try {
+    const raw = await instagramGraph<Record<string, unknown>>(cfg, senderId, token, {
+      fields: 'name,username,profile_pic',
+    });
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const username = normalizeInstagramSenderUsername(raw.username);
+    const name = normalizeInstagramSenderDisplayName(raw.name);
+    const pictureUrl =
+      normalizeInstagramSenderPictureUrl(raw.profile_pic) ??
+      normalizeInstagramSenderPictureUrl(raw.profile_picture_url);
+    const sameId = typeof raw.id === 'string' && raw.id === senderId;
+    if (!username && !name && !pictureUrl && !sameId) return null;
+    return { username, name, pictureUrl };
+  } catch (error) {
+    logProfileFetchFailure(error);
+    return null;
+  }
+}
+
+async function upsertSenderHintRow(
+  db: D1Database,
+  lineAccountId: string,
+  instagramId: string,
+  senderId: string,
+  hint: SenderProfileHint,
+  nowIso: string,
+): Promise<void> {
+  const username = normalizeInstagramSenderUsername(hint.username);
+  const name = normalizeInstagramSenderDisplayName(hint.name);
+  if (!username && !name) return;
+  await db
+    .prepare(
+      `INSERT INTO instagram_sender_profiles
+         (line_account_id,instagram_id,sender_id,username,name,updated_at)
+       VALUES (?,?,?,?,?,?)
+       ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
+         username=COALESCE(excluded.username,instagram_sender_profiles.username),
+         name=COALESCE(excluded.name,instagram_sender_profiles.name),
+         updated_at=excluded.updated_at`,
+    )
+    .bind(lineAccountId, instagramId, senderId, username, name, nowIso)
+    .run();
+}
+
+async function upsertFetchedSenderRow(
+  db: D1Database,
+  lineAccountId: string,
+  instagramId: string,
+  senderId: string,
+  fetched: FetchedSenderProfile,
+  hint: SenderProfileHint | undefined,
+  nowIso: string,
+): Promise<void> {
+  const username = fetched.username ?? normalizeInstagramSenderUsername(hint?.username);
+  const name = fetched.name ?? normalizeInstagramSenderDisplayName(hint?.name);
+  await db
+    .prepare(
+      `INSERT INTO instagram_sender_profiles
+         (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?)
+       ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
+         username=COALESCE(excluded.username,instagram_sender_profiles.username),
+         name=COALESCE(excluded.name,instagram_sender_profiles.name),
+         picture_url=COALESCE(excluded.picture_url,instagram_sender_profiles.picture_url),
+         picture_fetched_at=excluded.picture_fetched_at,
+         updated_at=excluded.updated_at`,
+    )
+    .bind(lineAccountId, instagramId, senderId, username, name, fetched.pictureUrl, nowIso, nowIso)
+    .run();
+}
+
+async function loadExistingProfiles(
+  db: D1Database,
+  lineAccountId: string,
+  instagramId: string,
+  senderIds: string[],
+): Promise<Map<string, ExistingSenderProfileRow>> {
+  if (!senderIds.length) return new Map();
+  const rows = await db
+    .prepare(
+      `SELECT sender_id,username,name,picture_url,picture_fetched_at
+         FROM instagram_sender_profiles
+        WHERE line_account_id=? AND instagram_id=?
+          AND sender_id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(lineAccountId, instagramId, JSON.stringify(senderIds))
+    .all<ExistingSenderProfileRow>();
+  return new Map((rows.results ?? []).map((row) => [row.sender_id, row]));
+}
+
+async function findSendersNeedingBackfill(
+  db: D1Database,
+  lineAccountId: string,
+  instagramId: string,
+  staleBeforeIso: string,
+  limit: number,
+): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      `WITH senders AS (
+         SELECT sender_id, MAX(received_at) AS last_at
+           FROM instagram_messages
+          WHERE line_account_id=? AND instagram_id=?
+          GROUP BY sender_id
+         UNION ALL
+         SELECT sender_id, MAX(COALESCE(sent_at,created_at)) AS last_at
+           FROM instagram_outbound_messages
+          WHERE line_account_id=? AND instagram_id=?
+          GROUP BY sender_id
+       ), grouped AS (
+         SELECT sender_id, MAX(last_at) AS last_at
+           FROM senders
+          GROUP BY sender_id
+       )
+       SELECT g.sender_id
+         FROM grouped g
+         LEFT JOIN instagram_sender_profiles sp
+           ON sp.line_account_id=? AND sp.instagram_id=? AND sp.sender_id=g.sender_id
+        WHERE sp.sender_id IS NULL
+           OR sp.picture_fetched_at IS NULL
+           OR sp.picture_fetched_at<=?
+           OR ((sp.username IS NULL OR sp.username='') AND (sp.name IS NULL OR sp.name=''))
+        ORDER BY g.last_at DESC, g.sender_id DESC
+        LIMIT ?`,
+    )
+    .bind(
+      lineAccountId,
+      instagramId,
+      lineAccountId,
+      instagramId,
+      lineAccountId,
+      instagramId,
+      staleBeforeIso,
+      limit,
+    )
+    .all<{ sender_id: string }>();
+  return (rows.results ?? []).map((row) => row.sender_id);
+}
+
+/**
+ * 会話同期で見つかった送り主と、過去の未取得・写真期限切れの送り主をまとめて補完する。
+ * Graph API の失敗では前の保存値を消さず、同期全体も止めない。
+ */
+export async function syncSenderProfilesForConnection(
+  db: D1Database,
+  cfg: InstagramConfig,
+  input: {
+    lineAccountId: string;
+    instagramId: string;
+    token: string;
+    hints: ReadonlyMap<string, SenderProfileHint>;
+    now?: number;
+  },
+): Promise<void> {
+  const now = input.now ?? Date.now();
+  const nowIso = new Date(now).toISOString();
+  const staleBeforeIso = new Date(now - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
+
+  for (const [senderId, hint] of input.hints.entries()) {
+    if (!senderId || senderId === input.instagramId) continue;
+    await upsertSenderHintRow(db, input.lineAccountId, input.instagramId, senderId, hint, nowIso);
+  }
+
+  const backfill = await findSendersNeedingBackfill(
+    db,
+    input.lineAccountId,
+    input.instagramId,
+    staleBeforeIso,
+    MAX_PROFILE_FETCHES_PER_SYNC,
+  );
+  const candidateIds = Array.from(new Set([...input.hints.keys(), ...backfill])).filter((senderId) =>
+    isGraphLookupSenderId(senderId, input.instagramId),
+  );
+  if (!candidateIds.length) return;
+
+  const existingMap = await loadExistingProfiles(db, input.lineAccountId, input.instagramId, candidateIds);
+  let fetchedCount = 0;
+  for (const senderId of candidateIds) {
+    if (fetchedCount >= MAX_PROFILE_FETCHES_PER_SYNC) break;
+    const existing = existingMap.get(senderId);
+    if (!needsProfileRefresh(existing, now)) continue;
+    fetchedCount += 1;
+    const fetched = await fetchInstagramSenderProfile(cfg, senderId, input.token);
+    if (!fetched) continue;
+    await upsertFetchedSenderRow(
+      db,
+      input.lineAccountId,
+      input.instagramId,
+      senderId,
+      fetched,
+      input.hints.get(senderId),
+      nowIso,
+    );
+  }
+}
+
+/**
+ * Webhook でメッセージを受け取った送り主のユーザー名・写真を保存・更新する。
+ * 同じ統括の複数店舗で同じ Instagram を共有していても、Graph API へは送り主ごとに1回だけ問い合わせる。
+ */
+export async function syncSenderProfilesForWebhook(
+  db: D1Database,
+  cfg: InstagramConfig | null,
+  connections: readonly WebhookProfileConnection[],
+  hints: ReadonlyMap<string, SenderProfileHint>,
+  now = Date.now(),
+): Promise<void> {
+  if (!connections.length || !hints.size) return;
+  const nowIso = new Date(now).toISOString();
+
+  for (const conn of connections) {
+    for (const [senderId, hint] of hints.entries()) {
+      if (!senderId || senderId === conn.instagram_id) continue;
+      await upsertSenderHintRow(db, conn.line_account_id, conn.instagram_id, senderId, hint, nowIso);
+    }
+  }
+
+  if (!cfg) return;
+  const usable = connections.find(
+    (conn) => instagramCanMessage(conn.scopes) && Date.parse(conn.expires_at) > now,
+  );
+  if (!usable) return;
+
+  let token: string;
+  try {
+    token = await decryptInstagramCredential(usable.user_token_encrypted, cfg.encryptionKey);
+  } catch {
+    logger.warn('instagram_sender_profile_fetch_failed');
+    return;
+  }
+
+  const senderIds = Array.from(hints.keys()).filter((senderId) =>
+    isGraphLookupSenderId(senderId, usable.instagram_id),
+  );
+  if (!senderIds.length) return;
+
+  const existingByAccount = new Map<string, Map<string, ExistingSenderProfileRow>>();
+  for (const conn of connections) {
+    existingByAccount.set(
+      `${conn.line_account_id}:${conn.instagram_id}`,
+      await loadExistingProfiles(db, conn.line_account_id, conn.instagram_id, senderIds),
+    );
+  }
+
+  let fetchedCount = 0;
+  for (const senderId of senderIds) {
+    if (fetchedCount >= MAX_PROFILE_FETCHES_PER_SYNC) break;
+    const needsAny = connections.some((conn) => {
+      const existing = existingByAccount.get(`${conn.line_account_id}:${conn.instagram_id}`)?.get(senderId);
+      return needsProfileRefresh(existing, now);
+    });
+    if (!needsAny) continue;
+    fetchedCount += 1;
+    const fetched = await fetchInstagramSenderProfile(cfg, senderId, token);
+    if (!fetched) continue;
+    for (const conn of connections) {
+      await upsertFetchedSenderRow(
+        db,
+        conn.line_account_id,
+        conn.instagram_id,
+        senderId,
+        fetched,
+        hints.get(senderId),
+        nowIso,
+      );
+    }
+  }
+}

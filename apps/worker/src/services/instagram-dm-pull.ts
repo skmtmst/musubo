@@ -1,6 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
+import {
+  normalizeInstagramSenderDisplayName,
+  normalizeInstagramSenderUsername,
+  syncSenderProfilesForConnection,
+  type SenderProfileHint,
+} from './instagram-sender-profile.js';
 
 /**
  * Meta の会話（Conversations API）から、受け取ったDMを取り込む。
@@ -23,8 +29,9 @@ export type DmPullConnection = {
   scopes: string;
 };
 
-type MetaMessage = { id?: unknown; message?: unknown; created_time?: unknown; from?: { id?: unknown } | null };
-type MetaThread = { messages?: { data?: unknown } | null };
+type MetaSender = { id?: unknown; username?: unknown; name?: unknown } | null;
+type MetaMessage = { id?: unknown; message?: unknown; created_time?: unknown; from?: MetaSender };
+type MetaThread = { messages?: { data?: unknown } | null; participants?: { data?: unknown } | null };
 
 /** 最後に読み込んだ時刻の置き場。接続を解除したときにいっしょに消す。 */
 export const instagramDmPulledAtKey = (connectionId: string) => `instagram.dm_pulled_at:${connectionId}`;
@@ -56,6 +63,22 @@ export function inboundFromMeta(message: MetaMessage, businessId: string): { id:
   return { id, sender, text, receivedAt: new Date(time).toISOString() };
 }
 
+function collectSenderHint(
+  hints: Map<string, SenderProfileHint>,
+  from: MetaSender | undefined,
+  businessId: string,
+): void {
+  const senderId = from?.id;
+  if (typeof senderId !== 'string' || !/^\d{1,24}$/.test(senderId) || senderId === businessId) return;
+  const username = normalizeInstagramSenderUsername(from?.username);
+  const name = normalizeInstagramSenderDisplayName(from?.name);
+  const previous = hints.get(senderId);
+  hints.set(senderId, {
+    username: previous?.username ?? username,
+    name: previous?.name ?? name,
+  });
+}
+
 /**
  * 1つの接続について、最近の会話から受信DMを取り込む。保存した件数を返す。
  * 間隔内の2回目や、DMの許可が無い接続では何もしない。
@@ -76,10 +99,16 @@ export async function pullInstagramDms(
   });
   const threads = Array.isArray(payload.data) ? (payload.data as MetaThread[]).slice(0, MAX_THREADS) : [];
   const createdAt = new Date(now).toISOString();
+  const senderHints = new Map<string, SenderProfileHint>();
   let saved = 0;
   for (const thread of threads) {
+    const participants = Array.isArray(thread?.participants?.data) ? (thread.participants!.data as MetaSender[]) : [];
+    for (const participant of participants) {
+      if (participant && typeof participant === 'object') collectSenderHint(senderHints, participant, row.instagram_id);
+    }
     const messages = Array.isArray(thread?.messages?.data) ? (thread.messages!.data as MetaMessage[]).slice(0, MAX_MESSAGES_PER_THREAD) : [];
     for (const message of messages) {
+      if (message && typeof message === 'object') collectSenderHint(senderHints, message.from, row.instagram_id);
       const inbound = message && typeof message === 'object' ? inboundFromMeta(message, row.instagram_id) : null;
       if (!inbound) continue;
       const result = await db.prepare(
@@ -88,6 +117,13 @@ export async function pullInstagramDms(
       saved += result.meta.changes ?? 0;
     }
   }
+  await syncSenderProfilesForConnection(db, cfg, {
+    lineAccountId: row.line_account_id,
+    instagramId: row.instagram_id,
+    token,
+    hints: senderHints,
+    now,
+  });
   return saved;
 }
 

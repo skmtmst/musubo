@@ -19,6 +19,12 @@ import {
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { instagramDmPulledAtKey } from '../services/instagram-dm-pull.js';
+import {
+  normalizeInstagramSenderDisplayName,
+  normalizeInstagramSenderUsername,
+  syncSenderProfilesForWebhook,
+  type SenderProfileHint,
+} from '../services/instagram-sender-profile.js';
 import { registerInstagramInboxRoutes } from './instagram-inbox.js';
 import {
   InstagramError,
@@ -685,6 +691,9 @@ instagram.delete(
         "DELETE FROM instagram_inbox_reads WHERE line_account_id=? AND CASE WHEN json_valid(sender_id) THEN json_extract(sender_id,'$[0]') END=? AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)",
       ).bind(id, target.instagram_id, target.id, b.expectedVersion),
       c.env.DB.prepare(
+        'DELETE FROM instagram_sender_profiles WHERE line_account_id=? AND instagram_id=? AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)',
+      ).bind(id, target.instagram_id, target.id, b.expectedVersion),
+      c.env.DB.prepare(
         'DELETE FROM account_settings WHERE line_account_id=? AND key IN (?,?) AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)',
       ).bind(id, echoSubscriptionKey(target.id), instagramDmPulledAtKey(target.id), target.id, b.expectedVersion),
       c.env.DB.prepare(
@@ -849,13 +858,14 @@ instagram.post('/api/instagram/webhook', async (c) => {
     entry?: Array<{
       id: string;
       messaging?: Array<{
-        sender?: { id: string };
+        sender?: { id: string; username?: unknown; name?: unknown };
         recipient?: { id: string };
         timestamp?: number;
         message?: {
           mid?: string;
           text?: string;
           attachments?: Array<{ type?: unknown; payload?: { url?: unknown } }>;
+          from?: { username?: unknown; name?: unknown };
           is_echo?: boolean;
           is_deleted?: boolean;
         };
@@ -873,6 +883,7 @@ instagram.post('/api/instagram/webhook', async (c) => {
     !Array.isArray(payload.entry)
   )
     return c.json({ success: true });
+  const profileTasks: Promise<void>[] = [];
   for (const entry of payload.entry) {
     if (
       !entry ||
@@ -883,13 +894,16 @@ instagram.post('/api/instagram/webhook', async (c) => {
     // 受信は接続ごとに仕分ける。どの接続に届いたのかを `ig.id` で持ち、
     // 保存するメッセージにそのまま付ける（一覧と解除がこの列で1件ずつを見る）。
     const matches = await c.env.DB.prepare(
-      `SELECT ig.id connection_id,ig.line_account_id,ig.instagram_id,COALESCE(la.tenant_id,'${DEFAULT_TENANT_ID}') tenant_id FROM instagram_connections ig JOIN line_accounts la ON la.id=ig.line_account_id WHERE (ig.instagram_id=? OR ig.page_id=?) AND la.is_active=1 AND la.archived_at IS NULL AND ${activeTenantLineAccountSql('la.id')}`,
+      `SELECT ig.id connection_id,ig.line_account_id,ig.instagram_id,ig.user_token_encrypted,ig.expires_at,ig.scopes,COALESCE(la.tenant_id,'${DEFAULT_TENANT_ID}') tenant_id FROM instagram_connections ig JOIN line_accounts la ON la.id=ig.line_account_id WHERE (ig.instagram_id=? OR ig.page_id=?) AND la.is_active=1 AND la.archived_at IS NULL AND ${activeTenantLineAccountSql('la.id')}`,
     )
       .bind(entry.id, entry.id)
       .all<{
         connection_id: string;
         line_account_id: string;
         instagram_id: string;
+        user_token_encrypted: string;
+        expires_at: string;
+        scopes: string;
         tenant_id: string;
       }>();
     const rows = matches.results;
@@ -897,6 +911,7 @@ instagram.post('/api/instagram/webhook', async (c) => {
     // DBに不整合が生じても異なる統括間に受信内容を配らない。
     if (rows.some((row) => row.tenant_id !== rows[0].tenant_id))
       continue;
+    const senderHints = new Map<string, SenderProfileHint>();
     for (const row of rows) for (const event of entry.messaging ?? []) {
       const msg = event?.message;
       if (msg?.is_echo) {
@@ -991,7 +1006,36 @@ instagram.post('/api/instagram/webhook', async (c) => {
           new Date().toISOString(),
         )
         .run();
+      const prevHint = senderHints.get(event.sender.id);
+      const hintUsername =
+        normalizeInstagramSenderUsername(event.sender.username) ??
+        normalizeInstagramSenderUsername(msg.from?.username);
+      const hintName =
+        normalizeInstagramSenderDisplayName(event.sender.name) ??
+        normalizeInstagramSenderDisplayName(msg.from?.name);
+      senderHints.set(event.sender.id, {
+        username: prevHint?.username ?? hintUsername,
+        name: prevHint?.name ?? hintName,
+      });
     }
+    if (senderHints.size > 0) {
+      profileTasks.push(
+        syncSenderProfilesForWebhook(c.env.DB, instagramConfig(c.env), rows, senderHints).catch(() => {
+          logger.warn('instagram_sender_profile_fetch_failed');
+        }),
+      );
+    }
+  }
+  if (profileTasks.length > 0) {
+    const allProfiles = Promise.all(profileTasks);
+    let background: { waitUntil(promise: Promise<unknown>): void } | null = null;
+    try {
+      background = c.executionCtx;
+    } catch {
+      background = null;
+    }
+    if (background) background.waitUntil(allProfiles);
+    else await allProfiles;
   }
   return c.json({ success: true });
 });
