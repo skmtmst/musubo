@@ -78,14 +78,14 @@ function getTreeEntry(treeFile, source) {
 
 /** JSXの各呼出しを、祖先と同じTypeScriptのスコープ解決でimportへ結ぶ。 */
 export function importedJsxTags(file, source) {
-  if (!/\.tsx?$/.test(file)) return []
+  if (!file.endsWith('.tsx')) return []
   const treeFile = file.replaceAll('\\', '/')
   const entry = getTreeEntry(treeFile, source)
   const tags = []
   const visit = node => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const imported = resolveImportedJsxTag(treeFile, entry, node.tagName)
-      if (imported) tags.push({ tag: node.tagName.getText(entry.tree), offset: node.getStart(entry.tree), imported })
+      const imported = entry.imports[node.tagName.getText(entry.tree)] && resolveImportedJsxTag(treeFile, entry, node.tagName)
+      if (imported) tags.push({ tag: node.tagName.getText(entry.tree), offset: node.getStart(entry.tree), tagStart: node.tagName.getStart(entry.tree), imported })
     }
     ts.forEachChild(node, visit)
   }

@@ -31,7 +31,7 @@ import { tmpdir } from 'node:os'
 import { cssConsumerIndex, selectorTargetsNative, selectorIsCoordinateOverlay } from './pattern-css-evidence.mjs'
 import { clearSourceEvidence, sourceEvidence } from './pattern-source-evidence.mjs'
 
-import { componentFile, componentMatches, componentCalls } from './pattern-component-evidence.mjs'
+import { componentFile, componentMatches, componentCalls, createComponentScanCache } from './pattern-component-evidence.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_CATALOG = join(HERE, 'v8-pattern-catalog.json')
@@ -419,11 +419,12 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
     if (!signal._re) continue
     if (signal.ext && !rel.endsWith(signal.ext)) continue
     signal._re.lastIndex = 0
-    const matches = componentMatches(signal._re, content, bindings)
-    let matchIndex = 0, m
-    while ((m = matches[matchIndex++])) {
+    const nextMatch = componentMatches(signal._re, content, bindings)
+    let m
+    while ((m = nextMatch())) {
       if (m[0].length === 0) { signal._re.lastIndex += 1; continue }
-      const proof = sourceEvidence(rel, content, ['own-label', 'limit-text'].includes(signal.id) ? m.index + m[0].length - 1 : m.index, ['own-label', 'limit-text'].includes(signal.id) ? 1 : (m.actualLength ?? m[0].length))
+      const len = m.actualLength ?? m[0].length
+      const proof = sourceEvidence(rel, content, ['own-label', 'limit-text'].includes(signal.id) ? m.index + len - 1 : m.index, ['own-label', 'limit-text'].includes(signal.id) ? 1 : len)
       if (proof?.comment) continue
       // importは欄の定義ではない。呼出しと定義側のJSXは引き続き検査する。
       if (signal.id === 'two-panels' && proof?.importDeclaration) continue
@@ -592,13 +593,12 @@ export function scanPropOverrides(pattern, rel, content, codeRoot = null, read =
   const module = cssModuleOf(rel, content, codeRoot, read)
   const hits = []
   propOverride.lastIndex = 0
-  const matches = componentMatches(propOverride, content, bindings)
-  let matchIndex = 0, m
-  while ((m = matches[matchIndex++])) {
-    const actualTag = sourceEvidence(rel, content, m.index)?.tag ?? m[1]
-    const tagDelta = actualTag.length - m[1].length
-    const at = m.index + m[0].length + tagDelta - m[2].length - 1
-    const expr = propExpression(content, m.index + m[0].length + tagDelta)
+  const nextMatch = componentMatches(propOverride, content, bindings)
+  let m
+  while ((m = nextMatch())) {
+    const len = m.actualLength ?? m[0].length
+    const at = m.index + len - m[2].length - 1
+    const expr = propExpression(content, m.index + len)
     if (!overrideLooks(m[2], expr, module)) continue
     const line = lineAt(content, at + 1)
     // 行全体を比べると onOpen・detailKey・改行だけの変更も新規になる。
@@ -720,6 +720,7 @@ export function scanCode(catalog, codeRoot, patterns = catalog.patterns) {
   const c = Object.fromEntries([...patterns.map((p) => [p.id, []]), [NO_TYPE, []]])
   const usage = Object.fromEntries(patterns.map((p) => [p.id, { files: new Set(), features: new Set() }]))
   const cssConsumers = cssConsumerIndex(files, path => readFileSync(path, 'utf8'), codeRoot)
+  const componentMemo = createComponentScanCache()
   let scanned = 0
   for (const path of files) {
     clearSourceEvidence()
@@ -728,7 +729,7 @@ export function scanCode(catalog, codeRoot, patterns = catalog.patterns) {
     scanned += 1
     const content = readFileSync(path, 'utf8')
     const scope = scopeOf(rel)
-    const bindings = componentCalls(rel, content, codeRoot)
+    const bindings = componentCalls(rel, content, codeRoot, componentMemo)
     for (const pattern of patterns) {
       a[pattern.id].push(...scanCodeFile(pattern, rel, content, glob, codeRoot, cssConsumers.get(path), bindings))
       for (const hit of scanPropOverrides(pattern, rel, content, codeRoot, safeRead, bindings)) b[pattern.id].push({ ...hit, pattern: pattern.id })
