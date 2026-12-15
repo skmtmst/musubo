@@ -47,6 +47,28 @@ export function sourceEvidence(file, source, offset, length = 1) {
     return entry.printed.get(node)
   }
   const shapeProps = opening?.attributes.properties.filter(node => ts.isJsxAttribute(node) && ['className', 'style', 'role', 'aria-modal', 'aria-pressed'].includes(node.name.getText(entry.tree))) ?? []
+  const hasOverride = node => Boolean(node?.attributes.properties.some(prop => ts.isJsxSpreadAttribute(prop) || (ts.isJsxAttribute(prop) && ['className', 'style'].includes(prop.name.getText(entry.tree)))))
+  const bindsName = (binding, target) => {
+    if (!binding) return false
+    if (ts.isIdentifier(binding)) return binding.text === target
+    if (ts.isObjectBindingPattern(binding) || ts.isArrayBindingPattern(binding)) {
+      return binding.elements.some(element => !ts.isOmittedExpression(element) && bindsName(element.name, target))
+    }
+    return false
+  }
+  const isShadowed = target => [entry.tree, ...parents].some(scope =>
+    Boolean(scope.statements?.some(stmt =>
+      ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name?.text === target)
+      || (ts.isVariableStatement(stmt) && stmt.declarationList.declarations.some(decl => bindsName(decl.name, target)))))
+    || Boolean(scope.parameters?.some(param => bindsName(param.name, target)))
+    || ((ts.isFunctionExpression(scope) || ts.isClassExpression(scope)) && scope.name?.text === target))
+  const cleanEnclosingTags = !hasOverride(opening)
+    ? parents
+        .filter(node => node !== jsx && (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)))
+        .map(node => ts.isJsxElement(node) ? node.openingElement : node)
+        .filter(open => !hasOverride(open) && !isShadowed(open.tagName.getText(entry.tree)))
+        .map(open => open.tagName.getText(entry.tree))
+    : []
   const accessibleName = opening?.attributes.properties.find(node => ts.isJsxAttribute(node) && ['aria-label', 'aria-labelledby'].includes(node.name.getText(entry.tree)))
   const dialogIdentity = accessibleName ? digest(JSON.stringify([opening.tagName.getText(entry.tree), print(accessibleName)])) : undefined
   const descendantTags = []
@@ -145,6 +167,7 @@ export function sourceEvidence(file, source, offset, length = 1) {
     calls: parents.filter(ts.isCallExpression).map(node => node.expression.getText(entry.tree)),
     ancestorTags: parents.filter(node => ts.isJsxElement(node)).map(node => node.openingElement.tagName.getText(entry.tree)),
     enclosingTags: parents.filter(node => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)).map(node => (ts.isJsxElement(node) ? node.openingElement : node).tagName.getText(entry.tree)),
+    cleanEnclosingTags,
     visualPropCount: shapeProps.length,
     shapeIdentity: shape && digest(shape),
     dialogIdentity,

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -664,4 +664,33 @@ it('実会話枠に委譲する入口をスマホ見本とせず、偽の枠・�
   expect(audit().length).toBeGreaterThan(0)
   put(root, file, entry)
   expect(audit()).toEqual([])
+})
+
+it('受信箱の登録済み検索枠は通し、偽の枠・上書き・名前の横取り・隣の検索欄は拒む', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-search-'))
+  try {
+    const file = 'apps/web/src/v8/demo/inbox.tsx'
+    put(root, 'apps/web/src/components/shared/inbox-list.tsx', 'export function InboxListSearch() { return <div /> }')
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function SearchField() { return <div /> }')
+    const proper = "import { InboxListSearch } from '@/components/shared/inbox-list'\nimport SearchField from '@/components/shared/search-field'\nexport function Inbox() { return <InboxListSearch><SearchField aria-label=\"検索\" value=\"\" onChange={() => {}} /></InboxListSearch> }"
+    const audit = () => run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+    put(root, file, proper)
+    expect(audit()).toEqual([])
+    put(root, file, proper.replace("@/components/shared/inbox-list", './fake'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('Inbox()', 'Inbox({ InboxListSearch })'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, "import SearchField from '@/components/shared/search-field'\nconst InboxListSearch = 'div'\nexport function Inbox() { return <InboxListSearch><SearchField aria-label=\"検索\" value=\"\" onChange={() => {}} /></InboxListSearch> }")
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('<InboxListSearch>', '<InboxListSearch className="own">'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('<SearchField', '<SearchField className="own"'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('</InboxListSearch>', '</InboxListSearch><SearchField aria-label="隣" value="" onChange={() => {}} />').replace('<InboxListSearch>', '<><InboxListSearch>').replace(' /> }', ' /></> }'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper)
+    expect(audit()).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

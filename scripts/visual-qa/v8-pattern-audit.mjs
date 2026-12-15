@@ -255,6 +255,7 @@ export function compilePattern(pattern, catalog = { _global: { excludeFiles: [],
   const components = owner.components ?? []
   pattern._code = {
     inboxConversationOwners: { files: inboxOwner?.files ?? [], components: (inboxOwner?.components ?? []).filter(name => name === 'InboxConversationPane') },
+    inboxSearchOwners: { files: inboxOwner?.files ?? [], components: (inboxOwner?.components ?? []).filter(name => name === 'InboxListSearch') },
     choiceOwners: catalog.patterns?.find(p => p.id === 'action-list')?.owner?.code ?? { files: [], components: [] },
     headingOwners: catalog.patterns?.find(p => p.id === 'page-head')?.owner?.code ?? { files: [], components: [] },
     tableOwners: catalog.patterns?.find(p => p.id === 'table')?.owner?.code ?? { files: [], components: [] },
@@ -440,6 +441,9 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
       // searchSlot内の検索も正の道具列の中。実在する持ち主へのimportを照合し、隣の手書きは残す。
       if (signal.id === 'search-alone' && codeRoot && proof?.enclosingTags?.some(tag =>
         isRegisteredComponent(codeRoot, proof.imports?.[tag], pattern.owner?.code ?? { files: [], components: [] }))) continue
+      // 受信箱の左列の検索枠も正の持ち主。実在するimportを照合し、偽の枠・上書き・横取り・隣の手書きは残す。
+      if (signal.id === 'search-alone' && codeRoot && proof?.cleanEnclosingTags?.some(tag =>
+        isRegisteredComponent(codeRoot, proof.imports?.[tag], p.inboxSearchOwners, join(codeRoot, rel)))) continue
       // 題の型へ直接渡した説明の文字は、操作の手書きとは分ける。
       // help内のbuttonや偽の型は、この照合を通らない。
       if (signal.id === 'own-extra' && proof?.attribute === 'help' && proof.literalAttribute && codeRoot
