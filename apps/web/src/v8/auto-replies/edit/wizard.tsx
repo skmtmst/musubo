@@ -164,9 +164,39 @@ function AutoReplyWizardV8Inner() {
   const patch = (part: Partial<WizardForm>) => {
     if (!canEditWizardNow()) return
     setInputIssue(null)
+    if (part.respondToAll === true) setPendingKeyword('')
     setForm((current) => ({ ...current, ...part }))
   }
-  useEffect(() => { setPendingKeyword('') }, [step])
+  const formWithPending = useMemo((): WizardForm => {
+    const trimmed = pendingKeyword.trim()
+    if (!trimmed || form.respondToAll || form.keywordRules.some((r) => r.keyword.trim() === trimmed)) return form
+    return {
+      ...form,
+      keywordRules: [
+        ...form.keywordRules.filter((r) => r.keyword.trim() !== ''),
+        { keyword: trimmed, matchType: form.matchType, minLength: '', caseSensitive: true },
+      ],
+    }
+  }, [form, pendingKeyword])
+  const commitPendingKeyword = useCallback(() => {
+    if (!canEditWizardNow()) {
+      setPendingKeyword('')
+      return
+    }
+    if (pendingKeyword.trim() && formWithPending !== form) {
+      setForm(formWithPending)
+    }
+    setPendingKeyword('')
+  }, [form, formWithPending, pendingKeyword])
+  const prevStepRef = useRef(step)
+  useEffect(() => {
+    if (prevStepRef.current === 'trigger' && step !== 'trigger') {
+      commitPendingKeyword()
+    } else if (prevStepRef.current !== step) {
+      setPendingKeyword('')
+    }
+    prevStepRef.current = step
+  }, [step, commitPendingKeyword])
   const handlePendingKeyword = useCallback((value: string) => {
     setPendingKeyword(value)
     if (value.trim()) setInputIssue((current) => current?.field === 'wiz-keywords' ? null : current)
@@ -189,12 +219,13 @@ function AutoReplyWizardV8Inner() {
     }
     setInputIssue({ ...issue })
     if (issue.step !== step) {
+      commitPendingKeyword()
       const query = new URLSearchParams()
       if (autoReplyId) query.set('id', autoReplyId)
       query.set('step', issue.step)
       router.replace(`/auto-replies/edit?${query.toString()}`)
     }
-  }, [autoReplyId, router, step])
+  }, [autoReplyId, commitPendingKeyword, router, step])
   const dirty = JSON.stringify(form) !== savedSnapshotRef.current
 
   useEffect(() => {
@@ -405,17 +436,6 @@ function AutoReplyWizardV8Inner() {
    */
 
   /* ===== 保存 ===== */
-  const formWithPending = useMemo((): WizardForm => {
-    const trimmed = pendingKeyword.trim()
-    if (!trimmed || form.keywordRules.some((r) => r.keyword.trim() === trimmed)) return form
-    return {
-      ...form,
-      keywordRules: [
-        ...form.keywordRules.filter((r) => r.keyword.trim() !== ''),
-        { keyword: trimmed, matchType: form.matchType, minLength: '', caseSensitive: true },
-      ],
-    }
-  }, [form, pendingKeyword])
   const buildInput = useCallback(() => buildWizardInput({ accounts, form: formWithPending, matchedAccountId, selectedAccountId, templates }), [formWithPending, templates, matchedAccountId, selectedAccountId, accounts])
 
   /**
@@ -470,6 +490,7 @@ function AutoReplyWizardV8Inner() {
     setCompareTarget(null)
     setCompareError('')
     setError('')
+    setPendingKeyword('')
     await load()
     setSaveNotice('最新の内容を読み込みました')
   }, [load])
@@ -499,6 +520,7 @@ function AutoReplyWizardV8Inner() {
   /* ===== 手順の移動 ===== */
   const goToStep = useCallback(
     (next: WizardStep, ruleId?: string) => {
+      if (next !== step) commitPendingKeyword()
       const query = new URLSearchParams()
       // 保存直後は state が追いつく前のため、引数で渡された id を優先する。
       // id を URL に残さないと再読み込み時に下書きへ戻れなくなるため。
@@ -507,7 +529,7 @@ function AutoReplyWizardV8Inner() {
       query.set('step', next)
       router.replace(`/auto-replies/edit?${query.toString()}`)
     },
-    [autoReplyId, router],
+    [autoReplyId, commitPendingKeyword, router, step],
   )
 
   /** 「次へ」。手順4へ入る直前に下書きを保存し、重なりと試す相手を読む。 */
@@ -748,9 +770,7 @@ function AutoReplyWizardV8Inner() {
       return
     }
     if (form.receiveSources.length === 0) {
-      if (step !== 'trigger') goToStep('trigger')
-      setError('受信元を1つ以上選んでください')
-      focusFieldById('wiz-receive-source')
+      showInputIssue({ error: '受信元を1つ以上選んでください', field: 'wiz-receive-source', step: 'trigger' })
       return
     }
     if (form.weekdays.length === 0) {
@@ -851,6 +871,7 @@ function AutoReplyWizardV8Inner() {
     setSaveNotice('')
     setSaveDone(false)
     setInputIssue(null)
+    setPendingKeyword('')
     createKeyRef.current = crypto.randomUUID()
     publishKeyRef.current = crypto.randomUUID()
     stepDataRequested.current.clear()
@@ -1024,7 +1045,7 @@ function AutoReplyWizardV8Inner() {
                 onClick={() => void publish()}
                 disabled={inputsDisabled || saving}
                 lockedReason={lockedReason}
-                missingInput={wizardMissingInput}
+                missingInput={autoReplyId ? wizardMissingInput : undefined}
                 disabledReason={!inputsDisabled && !publishReady ? (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。') : undefined}
                 title={publishReady ? undefined : dirty
                   ? '変更を下書きに保存してから、テストと有効にする前の確認を完了してください。'
