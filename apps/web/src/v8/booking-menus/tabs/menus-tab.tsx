@@ -248,17 +248,18 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
   }
 
   const activeCount = menus.filter((menu) => menu.is_active).length
+  const createAction = <PermissionGatedButton allowed={canEdit} variant="primary" href="/booking/menus/new"><Plus size={16} aria-hidden="true" />予約メニューを作る</PermissionGatedButton>
 
   return (
     <SaveErrorScope errors={saveErrors}>
     <ListPageBody folders={<ManagedFolderPanel kind="booking_menu" accountId={accountId} folders={folderData.folders} controlRef={folderControl}
-      onChanged={async () => { await folderData.reload(); onReload() }} canManage={canManageFolders && canEdit} itemLabel="予約メニュー"
+      onChanged={async () => { await folderData.reload(); onReload() }} canManage={canManageFolders && canEdit} itemLabel="予約メニュー" createAction={createAction}
       activeId={folderFilter} onSelect={id => { setFolderFilter(id); setPage(1) }} allCount={menus.length} countOf={folder => menus.filter(menu => menu.folder_id === folder.id).length}
       unfiledCount={menus.filter(menu => !menu.folder_id).length} error={folderData.error} />}
       folderNav={{ rows: managedFolderNavRows('booking_menu', folderData.folders).map(row => {
         const index = folderData.folders.findIndex(folder => folder.id === row.id), folder = folderData.folders[index]
         return folder && canManageFolders && canEdit ? { ...row, count: menus.filter(menu => menu.folder_id === folder.id).length, onEdit: () => folderControl.current?.startEdit(folder), onDelete: () => folderControl.current?.startDelete(folder), ...(index > 0 ? { onMoveUp: () => folderControl.current?.moveUp?.(folder) } : {}), ...(index < folderData.folders.length - 1 ? { onMoveDown: () => folderControl.current?.moveDown?.(folder) } : {}) } : row
-      }), activeId: folderFilter, onSelect: id => { setFolderFilter(id); setPage(1) } }}>
+      }), activeId: folderFilter, onSelect: id => { setFolderFilter(id); setPage(1) }, createAction }}>
     <div className={styles.tabStack} data-design="Table">
       <ConfirmDialog open={deleteTarget !== null && deleteTarget.generation === scope.current.generation} title={`「${deleteTarget?.menu.name ?? ''}」を削除しますか？`} description="予約が付いているメニューは削除できません。" confirmLabel="削除する" destructive busy={deleting} error={deleteError} onConfirm={() => deleteMenu()} onCancel={() => { if (!deleting) setDeleteTarget(null) }}>{deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.accountId }]} /> : null}</ConfirmDialog>
       <Band tone="hint">上から並んだ順に、お客さまの画面に出ます。{canEdit ? 'つまみで並べ替えます。' : null}</Band>
@@ -272,8 +273,6 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
             onChange={(value) => { setQuery(value); setPage(1) }}
           />
         </div>
-        <span className={styles.toolbarSpacer} />
-        <PermissionGatedButton allowed={canEdit} variant="primary" href="/booking/menus/new"><Plus size={16} aria-hidden="true" />予約メニューを作る</PermissionGatedButton>
       </div>
 
       {reorderError ? <Notice tone="danger" className="mt-2" >{reorderError}</Notice> : null}

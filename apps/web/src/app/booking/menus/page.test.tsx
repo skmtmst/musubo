@@ -858,11 +858,11 @@ describe('R161 予約ルールの未保存変更はタブ移動で確認する',
   })
 })
 
-describe('監査 R91: メニューがあるときも見出しに作成の入口', () => {
-  test('1件ある一覧でも見出しに「＋ 予約メニューを作る」が出る', async () => {
+describe('メニューがあるときも作成の入口を保つ', () => {
+  test('1件ある一覧でもフォルダ列と折り畳み欄から作れる', async () => {
     /*
      * 以前は作成の入口が空状態の中にしかなく、1件あると
-     * 2つ目のメニューを足せなかった。見出しに常設する。
+     * 2つ目のメニューを足せなかった。フォルダ操作の欄に常設する。
      */
     fixture.listMenus = vi.fn(async () => ({
       menus: [{
@@ -892,7 +892,11 @@ describe('監査 R91: メニューがあるときも見出しに作成の入口'
       const rows = [...document.querySelectorAll<HTMLElement>('[data-reorder-id]')]
       expect(rows.some((row) => within(row).queryByText('カット'))).toBe(true)
     })
-    const entry = screen.getByRole('link', { name: /メニューを作る/ })
-    expect(entry.getAttribute('href')).toBe('/booking/menus/new')
+    const regions = document.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-template-region="collapsed-folders"]')
+    expect(regions).toHaveLength(2)
+    for (const region of regions) {
+      const entry = within(region).getByRole('link', { name: '予約メニューを作る' })
+      expect(entry.getAttribute('href')).toBe('/booking/menus/new')
+    }
   })
 })

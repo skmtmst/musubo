@@ -31,7 +31,9 @@ it('閲覧では案内と理由付きの作成操作を出し、作成を拒否�
   await screen.findByText('まだ予約メニューがありません')
   expect(screen.queryByRole('link', { name: /予約メニューを作る/ })).toBeNull()
   const controls = screen.getAllByRole('button', { name: /予約メニューを作る/ })
-  expect(controls).toHaveLength(2)
+  expect(controls).toHaveLength(3)
+  expect(controls.filter(control => control.closest('[data-template-region="folders"]'))).toHaveLength(1)
+  expect(controls.filter(control => control.closest('[data-template-region="collapsed-folders"]'))).toHaveLength(1)
   for (const control of controls) await expectPermissionLocked(control)
 })
 

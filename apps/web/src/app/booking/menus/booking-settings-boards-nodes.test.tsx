@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ tab: 'menus', editable: true, narrow: false }))
@@ -48,8 +48,12 @@ describe('予約設定の板と、型が渡す権限・見本', () => {
     expect(screen.queryByRole('link', { name: '予約メニューを作る' })).toBeNull()
     expect(screen.queryByRole('button', { name: /保存する/ })).toBeNull()
     cleanup(); state.editable = true; verifiedStaffRole('owner')
-    await draw()
-    await waitFor(() => expect(screen.getByRole('link', { name: '予約メニューを作る' })).toBeTruthy())
+    const editable = await draw()
+    await waitFor(() => {
+      const regions = editable.container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-template-region="collapsed-folders"]')
+      expect(regions).toHaveLength(2)
+      for (const region of regions) expect(within(region).getByRole('link', { name: '予約メニューを作る' }).getAttribute('href')).toBe('/booking/menus/new')
+    })
   })
 
   it('閲覧のみの受付枠には保存の帯を出さない', async () => {
