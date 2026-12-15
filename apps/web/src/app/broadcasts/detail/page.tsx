@@ -403,12 +403,11 @@ function BroadcastDetailInner() {
       if (!moved()) setApprovalBusy(false)
     }
   }
-  const handleApprovalCancel = () => void runApprovalAction(() => api.broadcasts.approval.cancel(id))
-  const handleApprovalRemind = () => void runApprovalAction(() => api.broadcasts.approval.remind(id))
+  const handleApprovalCancel = () => runApprovalAction(() => api.broadcasts.approval.cancel(id))
+  const handleApprovalRemind = () => runApprovalAction(() => api.broadcasts.approval.remind(id))
   const handleApprovalReject = (reason: string) =>
-    void runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
-  const handleApprovalApprove = () =>
-    void (async () => {
+    runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
+  const handleApprovalApprove = async () => {
       if (approvalBusy) return
       const target = approvalTargetKey()
       const moved = () => approvalTargetRef.current !== target
@@ -441,9 +440,8 @@ function BroadcastDetailInner() {
       } finally {
         if (!moved()) setApprovalBusy(false)
       }
-    })()
-  const handleApprovalRequest = () =>
-    void (async () => {
+    }
+  const handleApprovalRequest = async () => {
       if (approvalBusy) return
       if (!reApproverId) {
         setApprovalMessage('承認をお願いする人を選んでください')
@@ -472,7 +470,7 @@ function BroadcastDetailInner() {
       } finally {
         if (!moved()) setApprovalBusy(false)
       }
-    })()
+    }
   const approvalRequesterName = approvalState?.approval.requestedByStaffId
     ? (approvalCandidates.find((item) => item.id === approvalState.approval.requestedByStaffId)?.name ?? null)
     : null
@@ -538,7 +536,7 @@ function BroadcastDetailInner() {
             onCancel: handleApprovalCancel,
             onRemind: handleApprovalRemind,
             onReject: handleApprovalReject,
-            onApprove: () => void handleApprovalApprove(),
+            onApprove: handleApprovalApprove,
           }}
         />
       )}
