@@ -49,7 +49,7 @@ type FetchSenderProfileOutcome =
   | { status: 'failed' };
 
 export type SenderProfileExecutionBudget = {
-  deadlinePerfMs: number;
+  remainingMs: number;
   concurrency?: number;
   requestTimeoutMs?: number;
 };
@@ -60,7 +60,7 @@ export function createSenderProfileExecutionBudget(
   requestTimeoutMs = INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS,
 ): SenderProfileExecutionBudget {
   return {
-    deadlinePerfMs: performance.now() + budgetMs,
+    remainingMs: Math.max(0, budgetMs),
     concurrency,
     requestTimeoutMs,
   };
@@ -261,10 +261,10 @@ async function runBoundedSenderProfileFetches(
     onFailure: (senderId: string) => Promise<void>;
   },
 ): Promise<void> {
-  if (!senderIds.length) return;
-  const remainingMs = budget.deadlinePerfMs - performance.now();
-  if (remainingMs <= 0) return;
+  if (!senderIds.length || budget.remainingMs <= 0) return;
 
+  const batchStartedPerfMs = performance.now();
+  const batchDeadlinePerfMs = batchStartedPerfMs + budget.remainingMs;
   const concurrency = Math.max(
     1,
     Math.min(budget.concurrency ?? INSTAGRAM_SENDER_PROFILE_CONCURRENCY, senderIds.length),
@@ -273,13 +273,13 @@ async function runBoundedSenderProfileFetches(
   const budgetController = new AbortController();
   const budgetTimer = setTimeout(() => {
     budgetController.abort();
-  }, Math.ceil(remainingMs));
+  }, Math.ceil(budget.remainingMs));
 
   let cursor = 0;
   try {
     const workers = Array.from({ length: concurrency }, async () => {
       while (cursor < senderIds.length) {
-        if (budgetController.signal.aborted || performance.now() >= budget.deadlinePerfMs) {
+        if (budgetController.signal.aborted || performance.now() >= batchDeadlinePerfMs) {
           break;
         }
         const index = cursor;
@@ -291,7 +291,7 @@ async function runBoundedSenderProfileFetches(
           senderId,
           token,
           budgetController.signal,
-          budget.deadlinePerfMs,
+          batchDeadlinePerfMs,
           requestTimeoutMs,
         );
         if (outcome.status === 'ok') {
@@ -306,6 +306,8 @@ async function runBoundedSenderProfileFetches(
     await Promise.all(workers);
   } finally {
     clearTimeout(budgetTimer);
+    const elapsedMs = Math.max(0, performance.now() - batchStartedPerfMs);
+    budget.remainingMs = Math.max(0, budget.remainingMs - elapsedMs);
   }
 }
 
@@ -614,7 +616,7 @@ export async function syncSenderProfilesForWebhook(
   if (!targetsToFetch.length) return;
 
   const effectiveBudget = budget ?? createSenderProfileExecutionBudget();
-  if (effectiveBudget.deadlinePerfMs - performance.now() <= 0) return;
+  if (effectiveBudget.remainingMs <= 0) return;
 
   let token: string;
   try {

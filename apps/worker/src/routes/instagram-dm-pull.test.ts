@@ -805,4 +805,144 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     },
     25_000,
   );
+
+  it(
+    '複数接続で先頭の接続が空または上限いっぱいでも、後の接続の会話取得時間に食われずプロフィールを取得する',
+    async () => {
+      await seedConnection();
+      const token = await instagramService.encryptInstagramCredential(
+        'user_token_mock_2',
+        config.META_TOKEN_ENCRYPTION_KEY,
+      );
+      const future = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+      db.raw
+        .prepare(
+          `INSERT INTO instagram_connections
+             (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,expires_at,refreshed_at,connected_by,version,scopes,sort_order)
+           VALUES('igc-2','a1','21','21','Shop2','shop2',?,?,?,?,'admin-1',1,?,1)`,
+        )
+        .run(token, token, future, new Date().toISOString(), DM_SCOPES);
+
+      let phase: 'empty_first_slow_conv' | 'busy_first_conn' = 'empty_first_slow_conv';
+      const sleep = (ms: number, signal?: AbortSignal | null) =>
+        new Promise<void>((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+            return;
+          }
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+
+      const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/v24.0/20/conversations') {
+          if (phase === 'empty_first_slow_conv') {
+            return Response.json({ data: [] });
+          }
+          return Response.json({
+            data: [
+              {
+                messages: {
+                  data: Array.from({ length: 12 }, (_, idx) => ({
+                    id: `mid-conn1-${9501 + idx}`,
+                    message: '1店舗目への問い合わせ',
+                    created_time: '2026-12-14T12:05:00+0000',
+                    from: { id: String(9501 + idx) },
+                  })),
+                },
+              },
+            ],
+          });
+        }
+        if (url.pathname === '/v24.0/21/conversations') {
+          if (phase === 'empty_first_slow_conv') {
+            // 2番目の接続の会話一覧取得だけで2.1秒かかる状態
+            await sleep(2_100, init?.signal);
+            return Response.json({
+              data: [
+                {
+                  messages: {
+                    data: [
+                      {
+                        id: 'mid-conn2-9401',
+                        message: '2店舗目への問い合わせ',
+                        created_time: '2026-12-14T12:00:00+0000',
+                        from: { id: '9401' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+          }
+          return Response.json({
+            data: [
+              {
+                messages: {
+                  data: [
+                    {
+                      id: 'mid-conn2-9402',
+                      message: '2店舗目への追撃問い合わせ',
+                      created_time: '2026-12-14T12:06:00+0000',
+                      from: { id: '9402' },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        const senderId = url.pathname.split('/').pop() ?? '';
+        if (senderId.startsWith('95')) {
+          await sleep(800, init?.signal);
+        }
+        return Response.json({
+          id: senderId,
+          username: `multi_conn_${senderId}`,
+          profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      // 1. 先頭接続が空で、2番目の接続の会話取得に2.1秒かかってもプロフィールを取得できる
+      const res = await openInbox();
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        data: { conversations: Array<{ friendId: string; friendName: string; friendPictureUrl: string | null }> };
+      };
+      expect(body.data.conversations).toContainEqual(
+        expect.objectContaining({
+          friendId: '9401',
+          friendName: '@multi_conn_9401',
+          friendPictureUrl: 'https://cdn.example.test/9401.jpg',
+        }),
+      );
+
+      // 2. 先頭接続がプロフィール取得の時間上限（2秒）を使い切っても、2番目の接続にも順番が回る
+      phase = 'busy_first_conn';
+      db.raw
+        .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+        .run();
+      const secondRes = await openInbox();
+      expect(secondRes.status).toBe(200);
+      const secondBody = (await secondRes.json()) as {
+        data: { conversations: Array<{ friendId: string; friendName: string }> };
+      };
+      expect(secondBody.data.conversations).toContainEqual(
+        expect.objectContaining({
+          friendId: '9402',
+          friendName: '@multi_conn_9402',
+        }),
+      );
+    },
+    20_000,
+  );
 });
