@@ -2,6 +2,7 @@ import { captureDistributionName } from './distribution-display.js';
 import { beginHqTemplateDistributionRun, beginHqTemplateStoreResult, normalizeScopedTagName, type HqTemplateDistributionResult, type HqTemplatePreflight, type HqTemplatePreflightResolution, type HqTemplateStatement } from '@line-crm/db';
 
 import { requireHqTemplateAuthority, type HqTemplateAdapterContext, type HqTemplateAdapterInput, type HqTemplateAdapterResult, type HqTemplateAuthority, type HqTemplateStoreAtomicCommitPlan } from './contract.js';
+import { createFormFriendFieldPlanner, FormFriendFieldError } from './form-friend-fields.js';
 import { createFormHqTemplateAdapter, type FormReference, type FormTemplateDependencies } from './form.js';
 import { bindScenarioGraphRevision, loadScenarioReferenceGraph, readScenarioGraphRevision, remapScenarioJson, scenarioGraphSnapshotToken, scenarioGraphSourceGuardStatements, ScenarioGraphError, type ScenarioGraphReference, type ScenarioGraphRow } from './scenario-graph.js';
 
@@ -77,7 +78,7 @@ export function createFormReferenceResolver({ db, authority }: { db: D1Database;
     if (matches.length > 1 || (reference.kind === 'tag' && matches.some(row => row.status !== 'active'))) fail('REFERENCE_UNAVAILABLE');
     return { rows, match: matches[0] ?? null };
   };
-  const resolveTag = async (reference: FormReference, context: HqTemplateAdapterContext) => {
+  const resolveTag = async (reference: ScenarioGraphReference, context: HqTemplateAdapterContext) => {
     const key = formReferenceKey(reference.kind, reference.sourceId), cached = resolved.get(key);
     if (cached) return { ...cached, dbCommit: [] };
     const source = await db.prepare(`SELECT t.id,t.name,t.color,t.description,t.version,t.updated_at,t.line_account_id FROM tags t JOIN line_accounts a ON a.id=t.line_account_id WHERE t.id=? AND t.status='active' AND a.tenant_id=? AND a.is_active=1 AND a.archived_at IS NULL`).bind(reference.sourceId, authority.tenantId).first<{ id: string; name: string; color: string; description: string | null; version: number; updated_at: string | null; line_account_id: string }>();
@@ -99,7 +100,7 @@ export function createFormReferenceResolver({ db, authority }: { db: D1Database;
     resolved.set(key, { targetId, aliasName: match ? name : undefined });
     return { targetId, aliasName: match ? name : undefined, dbCommit: emitOnce([key], [sourceGuard, { sql: `INSERT INTO tags(id,name,normalized_name,color,description,line_account_id,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, bindings: [targetId, name, normalizeScopedTagName(name), source!.color, source!.description, context.targetAccountId, authority.actorId, authority.actorId] }]) };
   };
-  const resolveScenarioGraph = async (reference: FormReference, context: HqTemplateAdapterContext) => {
+  const resolveScenarioGraph = async (reference: ScenarioGraphReference, context: HqTemplateAdapterContext) => {
     const rootKey = formReferenceKey(reference.kind, reference.sourceId), cached = resolved.get(rootKey);
     await targetAccount(context);
     let graph;
@@ -189,10 +190,24 @@ export function createFormReferenceResolver({ db, authority }: { db: D1Database;
     const result = resolved.get(rootKey)!;
     return { ...result, dbCommit: emitOnce(allKeys, statements) };
   };
+  const planFriendField = createFormFriendFieldPlanner(db, authority);
+  /** 統括の友だち情報欄は、事前確認で選んだ作る／上書き／別名のとおり、フォームと同じ batch で作る。 */
+  const resolveFriendField = async (reference: FormReference, context: HqTemplateAdapterContext) => {
+    const key = formReferenceKey(reference.kind, reference.sourceId), cached = resolved.get(key);
+    if (cached) return { ...cached, dbCommit: [] };
+    await targetAccount(context);
+    const selection = formReferenceSelection(reference, context);
+    let planned;
+    try { planned = await planFriendField(context.targetAccountId, reference.sourceId, selection); }
+    catch (error) { if (error instanceof FormFriendFieldError) fail(error.code); throw error; }
+    resolved.set(key, { targetId: planned!.targetId, aliasName: planned!.aliasName, planned: true });
+    return { targetId: planned!.targetId, aliasName: planned!.aliasName, planned: true, dbCommit: emitOnce([key], planned!.statements) };
+  };
   return async (reference, context) => {
     if (requireHqTemplateAuthority(authority).kind !== 'AUTHORIZED' || context.tenantId !== authority.tenantId) fail('FORBIDDEN');
-    if (reference.kind === 'tag') return resolveTag(reference, context);
-    if (reference.kind === 'scenario') return resolveScenarioGraph(reference, context);
+    if (reference.kind === 'tag') return resolveTag({ kind: 'tag', sourceId: reference.sourceId }, context);
+    if (reference.kind === 'scenario') return resolveScenarioGraph({ kind: 'scenario', sourceId: reference.sourceId }, context);
+    if (reference.kind === 'friend_field') return resolveFriendField(reference, context);
     return fail('UNSUPPORTED_REFERENCE');
   };
 }

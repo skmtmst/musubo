@@ -70,7 +70,7 @@ import { useAttributeTab } from './attribute-tabs'
 import HqAttributes from './attributes'
 import { hostContentOf,hostDefinition } from './console-content'
 import styles from './console.module.css'
-import { choiceKey,contentSummary,definitionError,definitionForName,definitionName,failedStores,referenceCount,resolvedItems,uploadedKeysIn } from './definition'
+import { choiceKey,contentSummary,definitionError,definitionForName,definitionName,failedStores,hqFriendFieldOptions,referenceCount,sharedFriendFieldNote,resolvedItems,uploadedKeysIn } from './definition'
 import HqTemplateDetail from './detail'
 import { ALL_ACCOUNTS,DistributionFolderPanel,accountsInFolder,distributionFolderRows,useDistributionFolders } from './distribution-accounts'
 import DistributionWindowFlow from './distribution-window-flow'
@@ -1203,7 +1203,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         persistDraft(scope, 'form', 'form', { kind: 'form', ...content, folderId })
       },
       // 配った先で直せる参照先だけ（統括のタグのひな形）。友だち情報・テンプレート・リマインダは店ごとの ID なので選ばせない。
-      refs: { tags: referenceOptions('tag'), friendFields: [], scenarios: [], reminders: [], templates: [] },
+      refs: { tags: referenceOptions('tag'), friendFields: hqFriendFieldOptions(catalog), friendFieldsSaveOnly: true, scenarios: [], reminders: [], templates: [] },
       accountName: '公式アカウント',
       statusLine: formStatusLine(listRow, versions),
       distributedLine: formDistributedLine(listRow),
@@ -1310,7 +1310,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
                   onCanonicalSave={saveCanonicalDefinition}
                   onRichMenuNameChange={setName}
                   richMenuReferences={{ tags: referenceOptions('tag'), templates: referenceOptions('template'), forms: referenceOptions('form') }}
-                  formReferences={{ tags: referenceOptions('tag'), friendFields: [], scenarios: [], reminders: [], templates: [] }}
+                  formReferences={{ tags: referenceOptions('tag'), friendFields: hqFriendFieldOptions(catalog), friendFieldsSaveOnly: true, scenarios: [], reminders: [], templates: [] }}
                 />
               ) : <Notice tone="danger" >この種類のひな形は、ここでは編集できません。</Notice>}
               {!canonicalEditorOwnsSave ? uncertainNotice : null}
@@ -1365,7 +1365,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const accountOf = (id: string) => ({ id, name: accountName(accounts, id), folder: accountFolders.membership?.get(id)?.folder })
   /* 絵 gmJsh：一覧（詳細から開いたときは詳細）の上に窓を重ねる。フォルダから配るときだけ今のページ。 */
   if (!folderBatch) return <>{distributeFrom === 'detail' && detail ? renderDetail(detail) : renderList()}<DistributionWindowFlow title={`アカウントへ配る：${detail?.template.name ?? ''}`} titleContent={type === 'tag' ? <>アカウントへ配る：<TagPill name={name} color={tagColor} /></> : undefined}
-    stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} accounts={shownAccounts.map((account) => accountOf(account.id))} accountOf={accountOf}
+    stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} chooseNote={type === 'form' && detail ? sharedFriendFieldNote(detail.definition, hqFriendFieldOptions(catalog)) : undefined} accounts={shownAccounts.map((account) => accountOf(account.id))} accountOf={accountOf}
     selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
     folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
     collapsedFolders={collapsedFolderSelect}
@@ -1470,7 +1470,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
                   ...extraItems.map((item) => (
                     <tr key={choiceKey(account.id, item.sourceId)} className={styles.subRow}>
                       <td /><td><span className={styles.sub}>参照先：{item.itemKind === 'tag' ? <TagPill name={item.name} size="sm" /> : item.name}</span></td>
-                      <td><span className={styles.cell}>{item.itemKind === 'folder' ? 'タググループ' : item.itemKind === 'rich_menu' ? 'リッチメニュー' : item.itemKind === 'form' ? '回答フォーム' : item.itemKind === 'media' ? '登録メディア' : item.itemKind === 'template' ? 'テンプレート' : item.itemKind}</span></td>
+                      <td><span className={styles.cell}>{item.itemKind === 'folder' ? 'タググループ' : item.itemKind === 'rich_menu' ? 'リッチメニュー' : item.itemKind === 'form' ? '回答フォーム' : item.itemKind === 'media' ? '登録メディア' : item.itemKind === 'template' ? 'テンプレート' : item.itemKind === 'friend_field' ? '友だち情報欄' : item.itemKind}</span></td>
                       <td><span className={styles.cell}>{item.expectedRevision != null ? `版 ${item.expectedRevision}` : '新規'}</span></td>
                       <td><span className={styles.modePick}><SaveErrorField names={["choices"]}><Select aria-label={`${account.name} ${item.name}の配布方法`} size="full" disabled={busy || stage !== 'duplicates'} value={choices[choiceKey(account.id, item.sourceId)] ?? ''} onChange={(next) => setChoices((current) => ({ ...current, [choiceKey(account.id, item.sourceId)]: next as DistributionMode }))} options={[{ value: '', label: '選んでください' }, ...(item.operation === 'reuse' ? ['overwrite'] as const : ['overwrite', 'alias'] as const).filter((m) => item.allowedModes.includes(m)).map((m) => ({ value: m, label: item.operation === 'reuse' && m === 'overwrite' ? '既存を使う' : MODE_LABELS[m] }))]} /></SaveErrorField></span></td>
                     </tr>

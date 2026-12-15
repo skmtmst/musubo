@@ -20,4 +20,13 @@ describe('HQ form editor adapter', () => {
     editor.layout.sections[0].blocks.push({ id: 'q1', kind: 'input', type: 'text', name: 'answer', label: '回答', destinations: { friendFieldIds: ['field-1'] } })
     expect(hqFormPortableReferenceError(editor)).toContain('店舗固有')
   })
+
+  test('答えを保存する先は、統括の友だち情報欄だけ保存できる', () => {
+    const editor = hqFormDefinitionToEditor(definition())
+    editor.layout.sections[0].blocks.push({ id: 'q1', kind: 'input', type: 'text', name: 'answer', label: '回答', destinations: { friendFieldIds: ['hq-field'] } })
+    expect(hqFormPortableReferenceError(editor, new Set(['hq-field']))).toBeNull()
+    expect(hqFormPortableReferenceError(editor, new Set(['other']))).toContain('店舗固有')
+    editor.layout.sections[0].blocks.push({ id: 'q2', kind: 'input', type: 'radio', name: 'pick', label: '選ぶ', choiceMode: 'friendField', choiceFriendFieldId: 'hq-field', choices: [{ id: 'o', label: 'o' }] })
+    expect(hqFormPortableReferenceError(editor, new Set(['hq-field']))).toContain('店舗固有')
+  })
 })

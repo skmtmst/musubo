@@ -64,11 +64,38 @@ export function definitionError(type: TemplateType, definition: TemplateDefiniti
   return null
 }
 
+/** 回答フォームの「答えを保存する先」に入っている統括の友だち情報欄の ID（重なりなし・出てきた順）。 */
+export function formFriendFieldIds(definition: TemplateDefinition): string[] {
+  if (!('form' in definition)) return []
+  const ids: string[] = []
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(visit); return }
+    if (!value || typeof value !== 'object') return
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'friendFieldIds' && Array.isArray(child)) { for (const id of child) if (typeof id === 'string' && !ids.includes(id)) ids.push(id) }
+      else visit(child)
+    }
+  }
+  visit(definition.form.layout)
+  return ids
+}
+
+/** 回答フォームの「答えを保存する先」に出す統括の友だち情報欄。配る店で店の項目に置き換わる。 */
+export function hqFriendFieldOptions(catalog: readonly { id: string; name: string; template_type: string }[] | null): { id: string; name: string; ecIsMaster: boolean }[] {
+  return (catalog ?? []).filter((item) => String(item.template_type) === 'friend_field').map((item) => ({ id: item.id, name: item.name, ecIsMaster: false }))
+}
+
+/** 配る窓の「選ぶ」に出す1行。回答フォームが保存先に使う統括の友だち情報欄が無ければ出さない。 */
+export function sharedFriendFieldNote(definition: TemplateDefinition, options: readonly { id: string; name: string }[]): string | undefined {
+  const names = formFriendFieldIds(definition).map((id) => options.find((field) => field.id === id)?.name ?? '（消えた情報欄）')
+  return names.length ? `一緒に配る友だち情報欄：${names.join('・')}（ない店には作る）` : undefined
+}
+
 export function referenceCount(type: TemplateType, definition: TemplateDefinition): number {
   if (type === 'tag' && 'tag' in definition) return definition.folders.length
   if (type === 'template' && 'template' in definition) return definition.media.length
   if (type === 'rich_menu' && 'richMenu' in definition) return definition.richMenu.pages.reduce((sum, page) => sum + page.areas.reduce((count, area) => count + (area.formId ? 1 : 0) + (area.templateId ? 1 : 0) + (area.scenarioId ? 1 : 0) + (area.tagIds?.length ?? 0), 0), 0)
-  if (type === 'form' && 'form' in definition) return Number(Boolean(definition.form.on_submit_tag_id)) + Number(Boolean(definition.form.on_submit_scenario_id))
+  if (type === 'form' && 'form' in definition) return Number(Boolean(definition.form.on_submit_tag_id)) + Number(Boolean(definition.form.on_submit_scenario_id)) + formFriendFieldIds(definition).length
   return 0
 }
 
