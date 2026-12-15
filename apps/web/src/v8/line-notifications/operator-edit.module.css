@@ -139,3 +139,7 @@
 
 .formError, .formErrorNoticePlacement { margin: 0; }
 .roBand { }
+
+/* 受け取るスタッフの箱：幅が足りないときは見出しの右の操作を下の行へ回し、重ならないようにする。 */
+.recipientsCard [data-design-node="t0jk8p"] { flex-wrap: wrap; row-gap: var(--space-4); }
+.recipientsCard [data-design-node="t0jk8p"] > :first-child { flex: 1 1 auto; }
