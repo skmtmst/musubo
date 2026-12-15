@@ -19,8 +19,8 @@ import { useEntityFolders } from '@/components/shared/entity-picker-data'
 export type CouponSettingsValue = { couponEnabled: boolean; couponAssetId: string | null; couponAudience: 'new_friends' | 'all_friends' }
 
 /** 作成と編集で同じ設定を使う。未公開・期限外・別の店の候補は渡さない。 */
-export default function CouponSettings({ accountId, value, onChange, onOptionsLoaded, disabled = false }: {
-  accountId?: string | null; value: CouponSettingsValue; onChange: (next: CouponSettingsValue) => void; onOptionsLoaded?: (items: BroadcastMessageAsset[]) => void; disabled?: boolean
+export default function CouponSettings({ accountId, value, onChange, onOptionsLoaded, disabled = false, error }: {
+  accountId?: string | null; value: CouponSettingsValue; onChange: (next: CouponSettingsValue) => void; onOptionsLoaded?: (items: BroadcastMessageAsset[]) => void; disabled?: boolean; error?: string
 }) {
   const [open, setOpen] = useState(false)
   const { folders, failed: foldersFailed, load: loadFolders } = useEntityFolders('broadcast_asset', accountId)
@@ -59,8 +59,8 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
       {value.couponEnabled ? <StatusBadge tone="warning" dot={false} size="compact"><Ticket size={16} aria-hidden="true" />クーポン付き QR</StatusBadge> : null}
     </div>
     {value.couponEnabled ? <>
-      <Field label="渡すクーポン" required note={selected ? undefined : '公開中で、利用期間内のクーポンを選んでください。'}>
-        <EntityPickerSummary label="渡すクーポン" noun="クーポン" icon={Ticket} valuePrefix="クーポン"
+      <Field label="渡すクーポン" required error={error} note={selected ? undefined : '公開中で、利用期間内のクーポンを選んでください。'}>
+        <EntityPickerSummary id="route-coupon" invalid={Boolean(error)} label="渡すクーポン" noun="クーポン" icon={Ticket} valuePrefix="クーポン"
           name={selected?.name} meta={selected ? `${String(payload?.description ?? '')}・期限 ${String(payload?.endsAt ?? '')}` : undefined}
           ariaLabel={selected ? 'クーポンを変更する' : 'クーポンを選択する'} disabled={disabled || !accountId} onOpen={() => setOpen(true)} />
       </Field>
