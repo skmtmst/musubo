@@ -2054,3 +2054,5 @@
 - [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
 
 - [公開前の検査をなくした反映履歴（C05）](release-log/unreleased/541-claude-c05-precheck-remove.md) — 反映履歴、確認 2026-12-15。
+
+- [統括の友だち情報欄の差し込み名生成と回答フォーム連携の修正履歴](release-log/unreleased/0000-kenta-hq-tag-field.md) — 反映履歴、確認 2026-12-15。
