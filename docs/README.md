@@ -2050,3 +2050,5 @@
 - [InstagramのDMの取り扱いをサイトに書いた修正履歴](release-log/unreleased/535-claude-instagram-dm-legal.md) — 反映履歴、確認 2026-12-14。
 
 - [Claudeの列車（12/15朝）の反映履歴](release-log/unreleased/538-claude-train-1215.md) — 反映履歴、確認 2026-12-15。
+
+- [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
