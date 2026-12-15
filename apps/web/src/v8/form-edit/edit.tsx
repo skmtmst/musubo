@@ -669,7 +669,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     }
     if (host) {
       /* 店にだけある友だち情報・テンプレート・リマインダ・画像は、ひな形に入れられない（配った先の ID に直せない）。 */
-      const portableError = hqFormPortableReferenceError({ name, description, layout, onSubmitTagId, onSubmitScenarioId: '', saveToMetadata: true })
+      const portableError = hqFormPortableReferenceError({ name, description, layout, onSubmitTagId, onSubmitScenarioId: '', saveToMetadata: true }, new Set(host.refs.friendFields.map((field) => field.id)))
       return portableError ? { message: portableError } : null
     }
     if (contentRevisionRef.current === null && !(draftToken && !id)) return { message: '読み込みが終わっていません。少し待ってから、もう一度お試しください' }

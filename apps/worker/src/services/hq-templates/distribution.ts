@@ -195,6 +195,8 @@ export async function preflightDistribution(db: D1Database, authority: HqTemplat
   if(deliveryDefinition && (1+(deliveryDefinition.references?.length??0))*accountIds.length>270) throw new HqTemplateError('INVALID_ACCOUNTS');
   const preflightId = crypto.randomUUID(), expiresAt = new Date(Date.now() + (template.template_type==='booking_menu'?30:15) * 60_000).toISOString();
   const statements: HqTemplateStatement[] = [], stores = [];
+  // 同じ差し込み名の友だち情報欄を、複数の店で新しく作らないように店をまたいで覚えておく。
+  const reservedFieldKeys = new Set<string>();
   for (const account of accounts) {
     const snapshot = catalogDefinition ? await catalogSnapshot(db,account.id,template.template_type as import('@line-crm/shared').HqCatalogTemplateType) : tagDefinition ? await tagSnapshot(db, account.id) : scenarioDefinition ? await scenarioSnapshot(db,account.id) : deliveryDefinition ? await deliverySnapshot(db,account.id,template.template_type as import('@line-crm/shared').HqDeliveryTemplateType) : null;
     if(scenarioDefinition)await mappedScenarioDefinition(db,account.id,scenarioDefinition);
@@ -204,7 +206,7 @@ export async function preflightDistribution(db: D1Database, authority: HqTemplat
     if (template.template_type === 'form') {
       try {
         form = await inspectFormTemplate(db, authority, account.id, input);
-        formReferences = await inspectFormTemplateReferences(db, authority, account.id, input, form.snapshot);
+        formReferences = await inspectFormTemplateReferences(db, authority, account.id, input, form.snapshot, reservedFieldKeys);
       } catch (error) {
         if (!(error instanceof FormTemplateError)) throw error;
         if (error.code === 'PUBLIC_IMAGE_REFERENCE_UNSUPPORTED' || error.code === 'FORM_STORE_REFERENCE_UNAVAILABLE') throw new HqTemplateError(error.code, 422, ['definition']);
