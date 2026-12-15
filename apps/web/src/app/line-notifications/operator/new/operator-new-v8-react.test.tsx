@@ -115,7 +115,14 @@ test('新しい作成画面（gjUz3）が出る', async () => {
   expect(host?.textContent).toContain('お店の人にはこう届きます')
 })
 
-test('公開の前に確認の窓（sDXNy）で宛先と届く人数を確かめる', async () => {
+test('公開は確かめの窓を出さず、下書きを保存してから公開を1回だけ呼ぶ（C05）', async () => {
+  const calls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('recipients-preview')) return response({ success: true, data: recipientsData })
+    if (url.includes('/api/line-notifications/operator-rules')) { calls.push(`${init?.method ?? 'GET'} ${url.includes('/publish') ? 'publish' : 'save'}`); return response({ success: true, data: { id: 'rule-1', version: 1 } }) }
+    return response({ success: false, error: 'not mocked' }, 500)
+  }))
   await renderPage()
   const publishButton = (Array.from(host?.querySelectorAll('button') ?? [])
     .find((button) => button.textContent?.includes('運用者へのお知らせを公開')) ?? querySupplementaryPageAction('運用者へのお知らせを公開'))
@@ -126,13 +133,8 @@ test('公開の前に確認の窓（sDXNy）で宛先と届く人数を確かめ
       await new Promise((resolve) => setTimeout(resolve, 0))
     }
   })
-  /* 確認の窓は body 直下に出る（ポータル）。 */
-  expect(document.body.textContent).toContain('このお知らせを公開しますか？')
-  expect(document.body.textContent).toContain('LINE が届く人')
-  const confirmButton = (Array.from(document.body.querySelectorAll('button'))
-    .find((button) => button.textContent?.includes('人に LINE で送る')) ?? querySupplementaryPageAction('人に LINE で送る'))
-  expect(confirmButton).toBeDefined()
-  expect(confirmButton?.textContent).toContain('2 人')
+  expect(document.body.textContent).not.toContain('このお知らせを公開しますか？')
+  expect(calls).toEqual(['POST save', 'POST publish'])
 })
 
 test('staff では閲覧のみの帯が出て、保存・公開・テスト送信のボタンは置かない（2026-10-06 オーナー決定）', async () => {
@@ -178,7 +180,7 @@ test('選んだスタッフでチームを作り、保存する通知の条件�
   expect(saved.at(-1)?.body).toMatchObject({conditions:{teamId:'team-1',recipientType:'team'}})
 })
 
-test('作るときはチームがあれば最初のチームを選び、スタッフの箱を出さない（絵 gjUz3）。確認の窓の宛先はチーム名（sDXNy）', async () => {
+test('作るときはチームがあれば最初のチームを選び、スタッフの箱を出さない（絵 gjUz3）。公開ではチームの宛先で保存する', async () => {
   const saved: Array<Record<string, unknown>> = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -197,6 +199,5 @@ test('作るときはチームがあれば最初のチームを選び、スタ�
     for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0))
   })
   expect(saved.at(-1)).toMatchObject({ conditions: { recipientType: 'team', teamId: 'team-n', recipientIds: ['sato', 'tanaka'] } })
-  expect(document.body.textContent).toContain('チーム「中目黒店」2 人')
-  expect(document.body.textContent).toContain('1 人（1 人は LINE 未登録）')
+  expect(document.body.textContent).not.toContain('このお知らせを公開しますか？')
 })

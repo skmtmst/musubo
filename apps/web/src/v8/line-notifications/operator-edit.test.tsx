@@ -150,85 +150,54 @@ describe('欄で知らせて移る', () => {
   })
 })
 
-describe('公開前の確認の窓（sDXNy）', () => {
-  test('役割を読めなければ宛先を保ったまま窓内で読み直せる', async () => {
-    search.value = ''
+describe('公開は確かめの窓を出さずに1回で行う（C05）', () => {
+  test('［運用者へのお知らせを公開］を押すと、窓を出さずに下書きを保存して公開を1回だけ呼ぶ', async () => {
     const mock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
     const original = mock.getMockImplementation()!
-    let calls = 0
+    const publishCalls: string[] = []
     mock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith('/api/staff') && ++calls === 1) return Promise.reject(new Error('offline'))
+      if (String(input).includes('/publish')) { publishCalls.push(String(input)); return Promise.resolve(json({ success: true, data: { ...rule, version: 4 } })) }
       return original(input, init)
     })
     await render()
     const publish = [...host!.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開'))!
-    await act(async () => { publish.click() })
-    const retry = await screen.findByRole('button', { name: '役割を読み直す' })
-    expect(document.body.textContent).toContain('受け取る人の役割を読み込めませんでした。')
-    expect(document.body.textContent).toContain('見本 18')
-    await act(async () => { retry.click() })
-    await screen.findByText('管理者')
-    expect(calls).toBe(2)
-    expect(screen.queryByRole('button', { name: '役割を読み直す' })).toBeNull()
-  })
-  test('閉じた確認窓の遅い失敗を次の確認窓に出さない', async () => {
-    search.value = ''
-    const mock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
-    const original = mock.getMockImplementation()!
-    let rejectOld!: (error: Error) => void
-    let calls = 0
-    mock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith('/api/staff') && ++calls === 1) return new Promise((_resolve, reject) => { rejectOld = reject })
-      return original(input, init)
-    })
-    await render()
-    const publish = [...host!.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開'))!
-    await act(async () => { publish.click() })
-    await screen.findByRole('button', { name: '戻って直す' })
-    await act(async () => { screen.getByRole('button', { name: '戻って直す' }).click() })
-    const again = [...host!.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開'))!
-    await act(async () => { again.click() })
-    await screen.findByText('管理者')
-    await act(async () => { rejectOld(new Error('old failure')) })
-    expect(screen.queryByRole('button', { name: '役割を読み直す' })).toBeNull()
-  })
-  test('アカウントを切り替えたら古い公開確認は使えない', async () => {
-    search.value = ''
-    await render()
-    const publish = [...host.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開'))!
     await act(async () => { publish.click(); for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)) })
-    expect(document.body.querySelector('[data-design-node="sDXNy"]')).not.toBeNull()
-    selectedAccount.id = 'account-b'
-    await act(async () => { root.render(<OperatorEditV8 />); await Promise.resolve() })
     expect(document.body.querySelector('[data-design-node="sDXNy"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('このお知らせを公開しますか？')
+    expect(publishCalls).toHaveLength(1)
+    expect(publishCalls[0]).toContain('rule-9')
   })
-  test('要約は題と値の2列、宛先の行は名前・役割・札。ボタンは届く人数を言う', async () => {
-    search.value = ''
-    await render()
-    const publish = Array.from(host?.querySelectorAll('button') ?? []).find((b) => b.textContent?.includes('運用者へのお知らせを公開'))
-    await act(async () => {
-      ;(publish as HTMLButtonElement).click()
-      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0))
+  test('公開している間はボタンが押せず、続けて押しても公開は1回だけ', async () => {
+    const mock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    const original = mock.getMockImplementation()!
+    let resolve!: (value: Response) => void
+    let publishCalls = 0
+    mock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/publish')) { publishCalls++; return new Promise<Response>(r => { resolve = r }) }
+      return original(input, init)
     })
-    const dialog = document.body.querySelector('[data-design-node="sDXNy"]')
-    expect(dialog).not.toBeNull()
-    expect(dialog?.textContent).toContain('LINEアカウント')
-    expect(dialog?.textContent).toContain('環境')
-    const lines = Array.from(dialog?.querySelectorAll('p[class*=confirmLine]') ?? []).map((p) => Array.from(p.children).map((c) => c.textContent))
-    expect(lines).toEqual([
-      ['お知らせ', '新しい予約が入りました'],
-      ['宛先', '選んだスタッフ 3 人'],
-      ['LINE が届く人', '2 人（1 人は LINE 未登録）'],
-    ])
-    const rows = Array.from(dialog?.querySelectorAll('table[aria-label="受け取る人"] tbody tr') ?? []).map((li) => Array.from(li.children).map((c) => c.textContent))
-    expect(rows).toEqual([
-      ['見本 18', '管理者', 'LINE'],
-      ['見本 139', 'スタッフ', '画面だけ'],
-      ['見本 118', '—', 'LINE'],
-    ])
-    expect(dialog?.textContent).toContain('LINE 未登録の人には、管理画面のお知らせだけで届きます。')
-    const send = Array.from(dialog?.querySelectorAll('button') ?? []).find((b) => b.textContent?.includes('公開して'))
-    expect(send?.textContent).toBe('公開して 2 人に LINE で送る')
+    await render()
+    const find = () => [...host!.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開') || b.textContent?.includes('公開中') || b.getAttribute('aria-busy') === 'true')!
+    await act(async () => { find().click(); for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)) })
+    await act(async () => { find().click(); for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)) })
+    expect(publishCalls).toBe(1)
+    await act(async () => resolve(json({ success: true, data: { ...rule, version: 4 } })))
+  })
+  test('受け取る人が0人なら公開を呼ばず、理由を赤字で出す', async () => {
+    const mock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    const original = mock.getMockImplementation()!
+    let publishCalls = 0
+    mock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/publish')) { publishCalls++; return Promise.resolve(json({ success: true, data: rule })) }
+      if (url.includes('/operator-rules/rule-9')) return Promise.resolve(json({ success: true, data: { ...rule, conditions: { ...rule.conditions, recipientIds: [] } } }))
+      return original(input, init)
+    })
+    await render()
+    const publish = [...host!.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開'))!
+    await act(async () => { publish.click(); for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)) })
+    expect(publishCalls).toBe(0)
+    expect(document.body.textContent).toContain('受け取る人を1人以上選んでください。')
   })
 })
 
@@ -267,31 +236,6 @@ test('宛先をすべて解除した保存は止め、欄の理由と赤枠を�
   expect([...host!.querySelectorAll('[role="alert"]')].filter(node => node.textContent === '受け取るスタッフを1人以上選んでください。')).toHaveLength(1)
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
 })
-
-test('お知らせの公開中は窓の×・Esc・戻って直すを止める', async () => {
-  search.value = ''
-  const previousFetch = globalThis.fetch
-  let resolve!: (value: Response) => void
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/publish')
-    ? new Promise<Response>(r => { resolve = r }) : previousFetch(input, init))
-  await render()
-  await act(async () => {
-    const publish = [...host!.querySelectorAll('button')].find(b => b.textContent?.includes('運用者へのお知らせを公開'))!
-    publish.click()
-    for (let i = 0; i < 10; i++) await Promise.resolve()
-  })
-  await act(async () => {
-    const send = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('公開して 2 人'))!
-    send.click()
-    for (let i = 0; i < 10; i++) await Promise.resolve()
-  })
-  const dialog = document.querySelector('[data-design-node="sDXNy"]')!
-  expect(dialog.querySelector('button[aria-label="閉じる"]')?.hasAttribute('disabled')).toBe(true)
-  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-  expect(document.querySelector('[data-design-node="sDXNy"]')).toBeTruthy()
-  await act(async () => resolve(json({ success: true, data: rule })))
-})
-
 
 test('送る時間を切り替えると、案内もその送信条件へ切り替わる', async () => {
   await render()
