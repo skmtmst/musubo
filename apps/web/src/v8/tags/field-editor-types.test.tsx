@@ -44,7 +44,6 @@ describe('種類に合う選択肢だけ表示する', () => {
       expect((screen.getByRole('textbox', { name: '既定値', exact: true }) as HTMLInputElement).disabled).toBe(false)
     }
     fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試験の項目' } })
-    fireEvent.change(screen.getByLabelText('差し込みの名前（英字）'), { target: { value: 'trial' } })
     if (choiceTypes.includes(type)) fireEvent.change(screen.getByRole('textbox', { name: '選択肢 1' }), { target: { value: '選択肢A' } })
     fireEvent.click(screen.getByRole('button', { name: '項目を作る' }))
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type, options: choiceTypes.includes(type) ? ['選択肢A'] : null, defaultValue: null }), expect.any(String))
@@ -62,7 +61,6 @@ describe('種類に合う選択肢だけ表示する', () => {
   it('種類を変えると古い既定値を消し、隠れた選択肢は送らない', () => {
     const submit = setup()
     fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試験の項目' } })
-    fireEvent.change(screen.getByLabelText('差し込みの名前（英字）'), { target: { value: 'trial' } })
     choose('multi_select')
     fireEvent.change(screen.getByRole('textbox', { name: '選択肢 1' }), { target: { value: '選択肢A' } })
     fireEvent.click(screen.getByRole('checkbox', { name: '選択肢A' }))
@@ -94,7 +92,6 @@ it('残りの種類も同じカードで広げ、選択後に閉じても選択�
 it('同じ種類のカードをもう一度押しても入力済みの既定値を消さない', () => {
   const submit = setup()
   fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試験の項目' } })
-  fireEvent.change(screen.getByLabelText('差し込みの名前（英字）'), { target: { value: 'trial' } })
   fireEvent.change(screen.getByRole('textbox', { name: '既定値', exact: true }), { target: { value: '残す値' } })
   fireEvent.click(screen.getByRole('radio', { name: '1行テキスト', exact: true }).closest('label')!)
   fireEvent.click(screen.getByRole('button', { name: '項目を作る' }))
@@ -105,7 +102,6 @@ it('同じ種類のカードをもう一度押しても入力済みの既定値�
 it('選択肢不足の理由は、選択式をやめたら消えて保存できる', () => {
   const submit = setup()
   fireEvent.change(screen.getByLabelText('項目名'), { target: { value: '試験の項目' } })
-  fireEvent.change(screen.getByLabelText('差し込みの名前（英字）'), { target: { value: 'trial' } })
   choose('select')
   fireEvent.click(screen.getByRole('button', { name: '項目を作る' }))
   expect(screen.getByText('選択肢を1つ以上入力してください')).toBeTruthy()
