@@ -2052,3 +2052,5 @@
 - [Claudeの列車（12/15朝）の反映履歴](release-log/unreleased/538-claude-train-1215.md) — 反映履歴、確認 2026-12-15。
 
 - [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
+
+- [メッセージ編集画面のスマホ見本の差し込み表示をそろえた修正履歴](release-log/unreleased/0000-kenta-preview-sample-tokens.md) — 反映履歴、確認 2026-12-15。
