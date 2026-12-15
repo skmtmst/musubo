@@ -2090,3 +2090,4 @@
 - [繰上げ案内の開始日時の補完](release-log/unreleased/0000-kenta-fix-w02-04-low1.md)
 
 - [繰上げ承諾の保留席の回収](release-log/unreleased/0000-kenta-fix-w02-04-low2.md)
+- [一覧画面の操作欄を1行にそろえた修正履歴](release-log/unreleased/0000-kenta-hq-home-toolbar.md) — 反映履歴、確認 2026-12-15。

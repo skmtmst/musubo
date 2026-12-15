@@ -93,7 +93,7 @@ describe('統括の一括配信の一覧（U4Eep0）', () => {
     expect(screen.getByRole('link', { name: '最初の一括配信を作る' }).getAttribute('href')).toBe('/hq/broadcasts/new')
     const folders = document.querySelector('aside[aria-label="フォルダ"]') as HTMLElement
     expect(within(folders).getByRole('link', { name: '配信を作る' }).getAttribute('href')).toBe('/hq/broadcasts/new')
-    expect(document.querySelector('[data-toolbar-leading] a[href="/hq/broadcasts/new"]')).toBeTruthy()
+    expect(document.querySelector('[data-narrow-heading-create] a[href="/hq/broadcasts/new"]')).toBeTruthy()
     cleanup()
     hq.list.mockResolvedValue({ data: [run('r1', 'ある配信', [target('a', 'sent', 100, 50)])] })
     render(<HqBroadcastList />)
