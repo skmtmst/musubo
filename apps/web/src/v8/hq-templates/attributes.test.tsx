@@ -120,9 +120,10 @@ describe('統括の情報欄・対応マーク', () => {
     render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
     await screen.findByText('愛犬のお名前'); fireEvent.click(screen.getAllByRole('button', { name: '情報欄のひな形を作る' })[0])
     fireEvent.change(screen.getByRole('textbox', { name: /項目名/ }), { target: { value: '新しい項目' } })
-    fireEvent.change(screen.getByRole('textbox', { name: /差し込みの名前/ }), { target: { value: 'new_field' } })
+    expect(screen.queryByRole('textbox', { name: /差し込みの名前/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await screen.findByText('通信が切れました')
+    expect(JSON.stringify(mocks.create.mock.calls[0])).toMatch(/"fieldKey":"f_[a-z0-9]{6}"/)
     expect((screen.getByRole('textbox', { name: /項目名/ }) as HTMLInputElement).disabled).toBe(true)
     const first = mocks.create.mock.calls[0]
     fireEvent.click(screen.getByRole('button', { name: '前回の保存を再確認' }))
