@@ -417,11 +417,11 @@ function EditInner() {
   const wizardChrome = (key: StepKey, primary?: ReactNode): WizardChrome => {
     const nextLabel = nextLabelOf(key)
     const label = nextLabel && unsaved.has(key) && savable.has(key) ? `保存して${nextLabel}` : nextLabel
-    const footerWithDraft = (draft: ReactNode) => <>
+    const footerWithDraft = (draft: ReactNode, missingInput?: { reason?: string | null; onPress: () => void }) => <>
       <Button href="/webinars">キャンセル</Button>
       {readOnly ? null : draft}
       {primary ?? (label ? (
-        <Button variant="primary" disabled={savingForNav !== false} onClick={() => void handleNext(key)} busy={savingForNav === 'next'}>
+        <Button variant="primary" disabled={savingForNav !== false} missingInput={missingInput} onClick={() => void handleNext(key)} busy={savingForNav === 'next'}>
           {label}<ArrowRight size={16} aria-hidden="true" />
         </Button>
       ) : null)}

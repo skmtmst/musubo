@@ -144,7 +144,7 @@ describe('V8 友だち追加URLを作る', () => {
     expect(document.activeElement).toBe(name)
     expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: scrollMotion() })
     expect(name.getAttribute('aria-describedby')?.split(' ')).toContain(screen.getByText('リンク名を入力してください').id)
-    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(screen.getByText('保存できません。リンク名・URLに出る識別子を入れてください。')).toBeTruthy()
     expect(posted).toHaveLength(0)
     fireEvent.change(name, { target: { value: 'autumn' } })
     await flush()

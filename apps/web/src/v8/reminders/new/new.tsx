@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -198,6 +199,16 @@ export default function NewReminderV8() {
     (value.triggerType === 'friend_field' && fieldsState !== 'ready') ||
     (value.triggerType === 'event' && eventsState !== 'ready')
 
+  const saveMissingInput = { reason: accountLoading || !selectedAccountId ? null : missingInputsReason([
+    { label: 'リマインダ名', value: value.name },
+    { label: '基準日に使う友だち情報欄', value: value.triggerType !== 'friend_field' || Boolean(value.triggerFieldId) },
+    { label: '基準日にするイベント', value: value.triggerType !== 'event' || Boolean(value.triggerEventId) },
+   ]), onPress: () => {
+    setError('')
+    saveErrors.apply({ name: !value.name.trim() ? 'リマインダ名を入力してください' : null,
+      triggerFieldId: value.triggerType === 'friend_field' && !value.triggerFieldId ? '基準日に使う友だち情報欄を選んでください' : null,
+      triggerEventId: value.triggerType === 'event' && !value.triggerEventId ? '基準日にするイベントを選んでください' : null })
+  } }
   function validate(): string | null {
     if (accountLoading || !selectedAccountId) return 'LINEアカウントを選んでください'
     if (!value.name.trim()) return 'リマインダ名を入力してください'
@@ -373,6 +384,8 @@ export default function NewReminderV8() {
         onCancel={() => router.push('/reminders')}
         cancelDisabled={saving === 'saving'}
         onDraft={() => void save().then((id) => { if (id) autosave.markSaved() })}
+        draftMissingInput={saveMissingInput}
+        nextMissingInput={saveMissingInput}
         draftBusy={saving === 'saving'}
         nextLabel="次へ：対象者と止める条件"
         nextIcon={<ArrowRight size={16} aria-hidden="true" />}
