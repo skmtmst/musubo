@@ -230,7 +230,7 @@ export function CustomerBookingCard({ state, menus, selfId, readOnly, accountId 
         : '時間未設定'
       return { id: menu.id, folderId: menu.folder_id ?? null, name: `${menu.name}${menu.is_active ? '' : '（受付停止中）'}`, meta: `${durationLabel}・¥${formatNumber(menu.base_price)}` }
     }),
-    ...values.addonMenuIds.filter((id) => !candidates.some((menu) => menu.id === id)).map((id) => ({ id, name: '使えなくなったメニュー', disabled: true })),
+    ...values.addonMenuIds.filter((id) => !candidates.some((menu) => menu.id === id)).map((id) => ({ id, folderId: null, name: '使えなくなったメニュー', disabled: true })),
   ]
   const addonNames = values.addonMenuIds.map((id) => menus.find((menu) => menu.id === id)?.name ?? '使えなくなったメニュー')
   const title = <span className={styles.titleWithMark}>お客さまの予約のしかた<HelpTip label="お客さまの予約のしかたの説明">お客さまが LINE の予約画面で選べることを決めます。繰り返しは毎週・隔週・毎月第 n 曜日から、同じ時間で続けて予約できます。人数を2人以上にすると、お連れさまの分も一緒に予約できます。追加メニューは、このメニューに足して選べるメニューです（料金と時間が足されます）。</HelpTip></span>
