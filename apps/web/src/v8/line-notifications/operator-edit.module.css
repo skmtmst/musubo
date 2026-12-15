@@ -107,15 +107,6 @@
   width: 100%;
 }
 
-.careList {
-  margin: 0;
-  padding: 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-micro);
-  line-height: var(--tpl-hb2-op-lh);
-  list-style: none;
-}
-
 .linkRow {
   display: flex;
   flex-wrap: wrap;
@@ -128,59 +119,6 @@
 .formError {
   color: var(--color-danger);
   font-size: var(--text-label);
-}
-
-/* 公開前の確認の窓（板 ）：要約の帯（題150・値）→ 宛先の行（名前200・役割・札）→ 注記 → 線の下に右寄せのボタン。 */
-.confirmBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-wa-op-dlg-gap);
-  width: 100%;
-}
-
-.confirmSummary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-wa-op-sum-gap);
-  padding: var(--tpl-wa-op-sum-pad);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-pearl);
-  font-size: var(--text-label);
-  line-height: var(--tpl-wa-op-sum-lh);
-}
-
-.confirmLine {
-  display: flex;
-  gap: var(--tpl-wa-op-col-gap);
-  margin: 0;
-  font-size: var(--text-label);
-}
-
-.confirmLabel {
-  flex: 0 0 var(--tpl-wa-op-sum-label-w);
-  color: var(--color-ink-secondary);
-}
-
-.confirmValue {
-  min-width: 0;
-  font-weight: 600;
-}
-
-.confirmNote {
-  margin: 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  line-height: var(--tpl-wa-op-sum-lh);
-}
-
-.confirmActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--tpl-wa-op-col-gap);
-  padding: var(--tpl-wa-op-foot-pad);
-  border-top: 1px solid var(--color-hairline);
 }
 
 /* 保存で落ちた欄。枠を危険の色にする。 */
