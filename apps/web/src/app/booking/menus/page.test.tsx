@@ -892,7 +892,7 @@ describe('メニューがあるときも作成の入口を保つ', () => {
       const rows = [...document.querySelectorAll<HTMLElement>('[data-reorder-id]')]
       expect(rows.some((row) => within(row).queryByText('カット'))).toBe(true)
     })
-    const regions = document.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-template-region="collapsed-folders"]')
+    const regions = document.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-toolbar-leading]')
     expect(regions).toHaveLength(2)
     for (const region of regions) {
       const entry = within(region).getByRole('link', { name: '予約メニューを作る' })

@@ -8,6 +8,8 @@ import { CustomerBookingCard, useMenuCustomerBooking } from './customer-booking'
 import { MenusTabV8 } from './tabs/menus-tab'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
+import { expectLockedFolderMenu, expectPermissionLocked } from '@/test-utils/permission-locked-control'
+import { resetListUrlState } from '@/components/shared/list-url-state'
 
 const network = vi.hoisted(() => ({ folders: vi.fn() }))
 vi.mock('@/lib/api', async original => {
@@ -23,6 +25,7 @@ const menus: BookingMenu[] = [
 ]
 beforeEach(() => {
   verifiedStaffRole('owner')
+  resetListUrlState()
   window.history.replaceState(null, '', '/')
   network.folders.mockResolvedValue({ success: true, data: [{ id: 'regular', kind: 'booking_menu', name: '定番', displayOrder: 0, color: '#2563eb', itemCount: 1 }], unfiledCount: 1 })
 })
@@ -33,6 +36,36 @@ function Addons({ readOnly = false }: { readOnly?: boolean }) {
 }
 
 describe('予約メニューと追加メニューの選ぶ窓', () => {
+  it('案内・検索・表の余白を一覧型の口でそろえる', async () => {
+    render(<MenusTabV8 accountId="a" menus={menus} status="ready" error={null} canEdit menuCount={2} onReload={() => {}} onOpenStaff={() => {}} />)
+    await screen.findByTitle('定番')
+    expect(screen.getByText(/上から並んだ順に/).closest('[data-template-region="notice"]')).toBeTruthy()
+    expect(screen.getByRole('searchbox', { name: 'メニュー名で探す' }).closest('[data-template-region="toolbar"]')).toBeTruthy()
+    expect(screen.getByRole('table', { name: '予約メニュー' }).closest('[data-template-region="content"]')?.getAttribute('data-content-inset')).toBe('true')
+  })
+  it.each(['folder', 'search'])('絞り込み中は表示件数と並び替えできない理由をそろえる（%s）', async filter => {
+    render(<MenusTabV8 accountId="a" menus={menus} status="ready" error={null} canEdit menuCount={2} onReload={() => {}} onOpenStaff={() => {}} />)
+    await screen.findByTitle('定番')
+    if (filter === 'folder') fireEvent.click(screen.getByTitle('定番'))
+    else fireEvent.change(screen.getByRole('searchbox', { name: 'メニュー名で探す' }), { target: { value: '定番' } })
+    expect(await screen.findByText('表示中 1 件 / 全 2 件')).toBeTruthy()
+    expect(screen.getByText(/絞り込みを外すと並べ替えられます/)).toBeTruthy()
+    expect(screen.queryByText(/つまみで並べ替えます/)).toBeNull()
+    fireEvent.click(screen.getByTitle('すべて'))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'メニュー名で探す' }), { target: { value: '' } })
+    expect(await screen.findByText('2 件・出しているもの 2')).toBeTruthy()
+    expect(screen.getByText(/つまみで並べ替えます/)).toBeTruthy()
+  })
+  it('閲覧のみでも広い列と畳んだ欄のフォルダ操作を残し、理由を示して書き込みを拒む', async () => {
+    verifiedStaffRole('viewer')
+    render(<MenusTabV8 accountId="a" menus={menus} status="ready" error={null} canEdit={false} menuCount={2} onReload={() => {}} onOpenStaff={() => {}} />)
+    fireEvent.click(await screen.findByTitle('定番'))
+    const actions = screen.getAllByRole('button', { name: 'フォルダ「定番」の操作' })
+    expect(actions).toHaveLength(2)
+    for (const action of actions) await expectLockedFolderMenu(action)
+    await expectPermissionLocked(screen.getByRole('button', { name: 'フォルダを追加' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
   it.each([true, false])('作る操作をフォルダ列と折り畳み欄へ置き、編集可否を保つ（%s）', async canEdit => {
     verifiedStaffRole(canEdit ? 'owner' : 'viewer')
     render(<MenusTabV8 accountId="a" menus={menus} status="ready" error={null} canEdit={canEdit} menuCount={2} onReload={() => {}} onOpenStaff={() => {}} />)
@@ -40,7 +73,7 @@ describe('予約メニューと追加メニューの選ぶ窓', () => {
     const actions = screen.getAllByRole(canEdit ? 'link' : 'button', { name: '予約メニューを作る' })
     expect(actions).toHaveLength(2)
     expect(actions.some(action => action.closest('[data-template-region="folders"]'))).toBe(true)
-    expect(actions.some(action => action.closest('[data-template-region="collapsed-folders"]'))).toBe(true)
+    expect(actions.some(action => action.closest('[data-toolbar-leading]'))).toBe(true)
     for (const action of actions) {
       expect(action.getAttribute('href')).toBe(canEdit ? '/booking/menus/new' : null)
       expect(action.getAttribute('aria-disabled')).toBe(canEdit ? null : 'true')

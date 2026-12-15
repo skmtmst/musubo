@@ -50,7 +50,7 @@ describe('予約設定の板と、型が渡す権限・見本', () => {
     cleanup(); state.editable = true; verifiedStaffRole('owner')
     const editable = await draw()
     await waitFor(() => {
-      const regions = editable.container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-template-region="collapsed-folders"]')
+      const regions = editable.container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-toolbar-leading]')
       expect(regions).toHaveLength(2)
       for (const region of regions) expect(within(region).getByRole('link', { name: '予約メニューを作る' }).getAttribute('href')).toBe('/booking/menus/new')
     })

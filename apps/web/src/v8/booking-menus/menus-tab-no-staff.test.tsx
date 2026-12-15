@@ -37,7 +37,7 @@ it('担当がいない公開中のメニューは黄の札で理由を言い、�
 
 it('閲覧のみではフォルダ列・折り畳み欄・空の一覧の作成入口を止める', () => {
   const { container } = render(<MenusTabV8 accountId="a" status="ready" error={null} menuCount={0} canEdit={false} onReload={() => {}} onOpenStaff={() => {}} menus={[]} />)
-  const regions = [...container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-template-region="collapsed-folders"]')]
+  const regions = [...container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-toolbar-leading]')]
   expect(regions).toHaveLength(2)
   const controls = [...regions.map(region => within(region).getByRole('button', { name: '予約メニューを作る' })), screen.getByRole('button', { name: '最初の予約メニューを作る' })]
   for (const b of controls as HTMLButtonElement[]) {
