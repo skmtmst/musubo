@@ -412,9 +412,10 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     expect(warnLogs.join('\n')).not.toContain('token_or_url_leak');
     expect(warnLogs.join('\n')).not.toContain('user_token_mock');
 
-    // 4. 次の取り込みで成功すれば新しい写真URLと保存時刻に更新される
+    // 4. 再試行の待ち時間を過ぎた次の取り込みで成功すれば、新しい写真URLと保存時刻に更新される
     failProfile = false;
     picUrl = 'https://cdn.example.test/new-avatar.jpg?sig=fresh_2';
+    db.raw.prepare("UPDATE instagram_sender_profiles SET last_failed_at='2020-01-01T00:00:00.000Z' WHERE sender_id='8001'").run();
     db.raw.prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'").run();
     const refreshed = await openInbox();
     const refreshedRows = ((await refreshed.json()) as {
@@ -579,5 +580,75 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     expect(
       db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_sender_profiles').get(),
     ).toEqual({ n: 0 });
+  });
+
+  it('新しい順の20人が取得に失敗し続けても、失敗時刻を記録して再試行を待たせ21人目以降の古い会話へ順番を回す', async () => {
+    await seedConnection();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const baseMs = Date.now();
+    const insertMsg = db.raw.prepare(
+      `INSERT INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at)
+       VALUES(?,'a1','igc-1','20',?,'20','過去のDM','[]',?,?)`,
+    );
+    // 7001..7020 が新しい20人（常に失敗）、7021..7025 が古い5人（成功）
+    for (let i = 1; i <= 25; i++) {
+      const senderId = String(7000 + i);
+      const at = new Date(baseMs - i * 60_000).toISOString();
+      insertMsg.run(`m-${senderId}`, senderId, at, at);
+    }
+
+    const failingSet = new Set(Array.from({ length: 20 }, (_, idx) => String(7001 + idx)));
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/conversations')) {
+        return Response.json({ data: [] });
+      }
+      const senderId = url.pathname.split('/').pop() ?? '';
+      if (failingSet.has(senderId)) {
+        return new Response('{"error":{"code":100}}', { status: 404 });
+      }
+      return Response.json({
+        id: senderId,
+        username: `older_${senderId}`,
+        profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1回目の取り込み：新しい20人が試されて失敗する
+    expect((await openInbox()).status).toBe(200);
+
+    // 2回目の取り込み（1分間隔経過後）：失敗直後の20人を飛ばし、21〜25人目の古い会話が埋まる
+    db.raw
+      .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+      .run();
+    const second = await openInbox();
+    expect(second.status).toBe(200);
+    const body = (await second.json()) as {
+      data: { conversations: Array<{ friendId: string; friendName: string; friendPictureUrl: string | null }> };
+    };
+    const olderRows = body.data.conversations.filter((row) => Number(row.friendId) >= 7021);
+    expect(olderRows).toHaveLength(5);
+    expect(olderRows.map((row) => row.friendName)).toEqual([
+      '@older_7021',
+      '@older_7022',
+      '@older_7023',
+      '@older_7024',
+      '@older_7025',
+    ]);
+
+    // 再試行の待ち時間が過ぎた後は、一時的に失敗していた相手も回復すれば取得される
+    failingSet.delete('7001');
+    db.raw
+      .prepare("UPDATE instagram_sender_profiles SET last_failed_at='2020-01-01T00:00:00.000Z' WHERE sender_id='7001'")
+      .run();
+    db.raw
+      .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+      .run();
+    const third = await openInbox();
+    const thirdBody = (await third.json()) as {
+      data: { conversations: Array<{ friendId: string; friendName: string }> };
+    };
+    expect(thirdBody.data.conversations.find((row) => row.friendId === '7001')?.friendName).toBe('@older_7001');
   });
 });

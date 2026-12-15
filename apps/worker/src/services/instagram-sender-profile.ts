@@ -10,6 +10,8 @@ import {
 
 /** 写真URLは期限付きのため、保存から24時間を目安に取り直す。 */
 export const INSTAGRAM_SENDER_PICTURE_TTL_MS = 24 * 60 * 60 * 1000;
+/** 取得に失敗した送り主はしばらく待ってから試し直し、後ろの古い会話へ順番を回す。 */
+export const INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
 const INSTAGRAM_SENDER_PROFILE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const INSTAGRAM_DEFAULT_SENDER_NAME = 'Instagramユーザー';
 const MAX_PROFILE_FETCHES_PER_SYNC = 20;
@@ -28,6 +30,7 @@ type ExistingSenderProfileRow = {
   name: string | null;
   picture_url: string | null;
   picture_fetched_at: string | null;
+  last_failed_at: string | null;
 };
 
 type FetchedSenderProfile = {
@@ -115,11 +118,21 @@ export function isInstagramSenderPictureFresh(
   return Number.isFinite(fetchedMs) && now - fetchedMs < INSTAGRAM_SENDER_PICTURE_TTL_MS;
 }
 
+export function isInstagramSenderProfileRetryCoolingDown(
+  lastFailedAt: string | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!lastFailedAt) return false;
+  const failedMs = Date.parse(lastFailedAt);
+  return Number.isFinite(failedMs) && now - failedMs < INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS;
+}
+
 function needsProfileRefresh(
   existing: ExistingSenderProfileRow | null | undefined,
   now: number,
 ): boolean {
   if (!existing) return true;
+  if (isInstagramSenderProfileRetryCoolingDown(existing.last_failed_at, now)) return false;
   if (!isInstagramSenderPictureFresh(existing.picture_fetched_at, now)) return true;
   if (!normalizeInstagramSenderUsername(existing.username) && !normalizeInstagramSenderDisplayName(existing.name)) {
     return true;
@@ -211,14 +224,15 @@ async function upsertFetchedSenderRow(
   await db
     .prepare(
       `INSERT INTO instagram_sender_profiles
-         (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,updated_at)
-       SELECT ?,?,?,?,?,?,?,?
+         (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,last_failed_at,updated_at)
+       SELECT ?,?,?,?,?,?,?,NULL,?
         WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          username=COALESCE(excluded.username,instagram_sender_profiles.username),
          name=COALESCE(excluded.name,instagram_sender_profiles.name),
          picture_url=COALESCE(excluded.picture_url,instagram_sender_profiles.picture_url),
          picture_fetched_at=excluded.picture_fetched_at,
+         last_failed_at=NULL,
          updated_at=excluded.updated_at`,
     )
     .bind(
@@ -235,6 +249,32 @@ async function upsertFetchedSenderRow(
     .run();
 }
 
+async function recordSenderProfileFailureRow(
+  db: D1Database,
+  target: SenderProfileWriteTarget,
+  senderId: string,
+  nowIso: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO instagram_sender_profiles
+         (line_account_id,instagram_id,sender_id,last_failed_at,updated_at)
+       SELECT ?,?,?,?,?
+        WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
+       ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
+         last_failed_at=excluded.last_failed_at`,
+    )
+    .bind(
+      target.lineAccountId,
+      target.instagramId,
+      senderId,
+      nowIso,
+      nowIso,
+      ...activeConnectionGuardBinds(target),
+    )
+    .run();
+}
+
 async function loadExistingProfiles(
   db: D1Database,
   lineAccountId: string,
@@ -244,7 +284,7 @@ async function loadExistingProfiles(
   if (!senderIds.length) return new Map();
   const rows = await db
     .prepare(
-      `SELECT sender_id,username,name,picture_url,picture_fetched_at
+      `SELECT sender_id,username,name,picture_url,picture_fetched_at,last_failed_at
          FROM instagram_sender_profiles
         WHERE line_account_id=? AND instagram_id=?
           AND sender_id IN (SELECT value FROM json_each(?))`,
@@ -260,6 +300,7 @@ async function findSendersNeedingBackfill(
   instagramId: string,
   retentionCutoffIso: string,
   staleBeforeIso: string,
+  retryBeforeIso: string,
   limit: number,
 ): Promise<string[]> {
   const rows = await db
@@ -283,11 +324,14 @@ async function findSendersNeedingBackfill(
          FROM grouped g
          LEFT JOIN instagram_sender_profiles sp
            ON sp.line_account_id=? AND sp.instagram_id=? AND sp.sender_id=g.sender_id
-        WHERE sp.sender_id IS NULL
-           OR sp.picture_fetched_at IS NULL
-           OR sp.picture_fetched_at<=?
-           OR ((sp.username IS NULL OR sp.username='') AND (sp.name IS NULL OR sp.name=''))
-        ORDER BY g.last_at DESC, g.sender_id DESC
+        WHERE (sp.last_failed_at IS NULL OR sp.last_failed_at<=?)
+          AND (
+            sp.sender_id IS NULL
+            OR sp.picture_fetched_at IS NULL
+            OR sp.picture_fetched_at<=?
+            OR ((sp.username IS NULL OR sp.username='') AND (sp.name IS NULL OR sp.name=''))
+          )
+        ORDER BY (sp.last_failed_at IS NOT NULL) ASC, sp.last_failed_at ASC, g.last_at DESC, g.sender_id DESC
         LIMIT ?`,
     )
     .bind(
@@ -299,6 +343,7 @@ async function findSendersNeedingBackfill(
       retentionCutoffIso,
       lineAccountId,
       instagramId,
+      retryBeforeIso,
       staleBeforeIso,
       limit,
     )
@@ -327,6 +372,7 @@ export async function syncSenderProfilesForConnection(
   const nowIso = new Date(now).toISOString();
   const retentionCutoffIso = new Date(now - INSTAGRAM_SENDER_PROFILE_RETENTION_MS).toISOString();
   const staleBeforeIso = new Date(now - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
+  const retryBeforeIso = new Date(now - INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS).toISOString();
   const writeTarget: SenderProfileWriteTarget = {
     connectionId: input.connectionId,
     connectionVersion: input.connectionVersion,
@@ -345,6 +391,7 @@ export async function syncSenderProfilesForConnection(
     input.instagramId,
     retentionCutoffIso,
     staleBeforeIso,
+    retryBeforeIso,
     MAX_PROFILE_FETCHES_PER_SYNC,
   );
   const candidateIds = Array.from(new Set([...input.hints.keys(), ...backfill])).filter((senderId) =>
@@ -360,7 +407,10 @@ export async function syncSenderProfilesForConnection(
     if (!needsProfileRefresh(existing, now)) continue;
     fetchedCount += 1;
     const fetched = await fetchInstagramSenderProfile(cfg, senderId, input.token);
-    if (!fetched) continue;
+    if (!fetched) {
+      await recordSenderProfileFailureRow(db, writeTarget, senderId, nowIso);
+      continue;
+    }
     await upsertFetchedSenderRow(
       db,
       writeTarget,
@@ -437,7 +487,12 @@ export async function syncSenderProfilesForWebhook(
     if (!needsAny) continue;
     fetchedCount += 1;
     const fetched = await fetchInstagramSenderProfile(cfg, senderId, token);
-    if (!fetched) continue;
+    if (!fetched) {
+      for (const conn of connections) {
+        await recordSenderProfileFailureRow(db, toTarget(conn), senderId, nowIso);
+      }
+      continue;
+    }
     for (const conn of connections) {
       await upsertFetchedSenderRow(
         db,

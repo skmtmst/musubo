@@ -4899,6 +4899,7 @@ CREATE TABLE instagram_sender_profiles (
   name TEXT,
   picture_url TEXT,
   picture_fetched_at TEXT,
+  last_failed_at TEXT,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (line_account_id, instagram_id, sender_id)
 );
@@ -11249,7 +11250,7 @@ CREATE UNIQUE INDEX idx_instagram_outbound_pending ON instagram_outbound_message
 CREATE INDEX idx_instagram_outbound_retention ON instagram_outbound_messages(status,created_at);
 
 CREATE INDEX idx_instagram_sender_profiles_refresh
-  ON instagram_sender_profiles(line_account_id, instagram_id, picture_fetched_at);
+  ON instagram_sender_profiles(line_account_id, instagram_id, picture_fetched_at, last_failed_at);
 
 CREATE INDEX idx_integration_api_tokens_account
   ON integration_api_tokens (line_account_id, revoked_at);
