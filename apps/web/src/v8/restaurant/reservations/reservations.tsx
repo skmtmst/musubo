@@ -423,7 +423,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       ) : null}
       {view === 'today' ? dayError !== null ? <ListState kind="error" title="予約を読み込めませんでした" error={dayError} onRetry={()=>setDayRetry(n=>n+1)}/> : todayRows === null ? <ListState kind="loading"/> : (
         <TodayView initialAxis={todayAxis}
-          onView={onView} onReload={()=>void reload()} storeId={storeId} storeName={store?.name}
+          onView={onView} onReload={()=>reload()} storeId={storeId} storeName={store?.name}
           rows={rows}
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
           tables={tables}
@@ -462,8 +462,8 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           onCreate={() => onCreate({ date: toYmd(day) })}
           onOpen={setDetailId}
           onCancel={setCancelId}
-          onRestore={(id) => { void save(() => restoreReservation(id), '予約を有効に戻しました。') }}
-          onAttendance={(id, action) => { void rowAttendance(id, action) }}
+          onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。')}
+          onAttendance={(id, action) => rowAttendance(id, action)}
         />
       )}
       {rowCheckoutCurrent ? <CheckoutDialog
@@ -535,9 +535,9 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           return { saved }
         }}
         onCancelReservation={(id) => { setOpenId(''); setCancelId(id) }}
-        onRestore={(id) => {
-          void save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setOpenId('') })
-        }}
+        onRestore={(id) =>
+          save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setOpenId('') })
+        }
       />
       <CancelReservationDialog
         reservation={cancelling}
@@ -596,7 +596,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         onClose={() => setShowImport(false)}
         onSubmit={(body) => {
           if (!store || newLock) return
-          void save(() => restaurantTestApi.importReservation(accountId, {
+          return save(() => restaurantTestApi.importReservation(accountId, {
             storeId: store.id, provider: body.provider, eventId: `ui-${Date.now()}`,
             reservation: {
               externalId: body.externalId, customerName: body.customerName, guestCount: body.guestCount, startsAt: body.startsAt,
@@ -616,7 +616,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         canManage={canImport}
         snapshotReady={snapshotReady}
         mutate={mutate}
-        onReload={() => { setDayRetry(n => n + 1); void reload() }}
+        onReload={() => { setDayRetry(n => n + 1); return reload() }}
         onClose={() => setStopTableId('')}
         onStopped={() => { setDayRetry(n => n + 1) }}
       />

@@ -107,8 +107,18 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const waitingForReload = unread?.scope === scope && unread.version === (reservation?.customer_version ?? 1)
   const attempt = useRef(0)
   const working = useRef(false)
+  const restoring = useRef(false)
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  const runRestore = (targetId: string) => {
+    if (!canWrite || busy || waitingForReload || working.current || restoring.current) return
+    const res = onRestore(targetId)
+    if (res && typeof (res as Promise<unknown>).finally === 'function') {
+      restoring.current = true
+      return (res as Promise<unknown>).catch(() => undefined).finally(() => { restoring.current = false })
+    }
+    return res
+  }
   const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount:number;requestId:string}) => {
     if (!onAttendance || !canWrite || busy || waitingForReload || working.current || !active.current || currentScope.current !== scope) return
     const sequence = ++attempt.current
@@ -183,7 +193,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     actions={{
       primary: quickAttendance[0] ? buttonFor(quickAttendance[0]) : null,
       secondary: quickAttendance[1] ? buttonFor(quickAttendance[1]) : null,
-      menuItems: [...undoAttendance.map(item => ({...item, allowed: canWrite})), {id: 'edit-reservation', label: '内容を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}, ...(!inactive ? [{id: 'change-table', label: '卓を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}] : []), {id: 'cancel-reservation', label: inactive ? '予約を有効に戻す' : '取り消す', tone: inactive ? 'default' : 'danger', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (!canWrite) return; if (inactive) onRestore(reservation.id); else onCancel(reservation.id) }}],
+      menuItems: [...undoAttendance.map(item => ({...item, allowed: canWrite})), {id: 'edit-reservation', label: '内容を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}, ...(!inactive ? [{id: 'change-table', label: '卓を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}] : []), {id: 'cancel-reservation', label: inactive ? '予約を有効に戻す' : '取り消す', tone: inactive ? 'default' : 'danger', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (!canWrite) return; if (inactive) return runRestore(reservation.id); onCancel(reservation.id) }}],
     }}>
     <DetailField label="状態">{currentStatus}</DetailField>
     {reservation.departed_at ? <DetailField label="お会計（税込）">{reservation.checkout_amount==null?'—':polishFormatYen(reservation.checkout_amount)}</DetailField> : null}
@@ -210,7 +220,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
           {modalMenu.length ? <RowActions subjectName={reservation.customer_name} menuItems={modalMenu} /> : null}
           {quickButton ? buttonFor(quickButton) : null}
           {inactive ? (
-            <Button type="button" variant="primary" busyLabel="処理中…" widthReserve="idle" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason} onClick={() => (canWrite ? onRestore(reservation.id) : undefined)}>予約を有効に戻す</Button>
+            <Button type="button" variant="primary" busyLabel="処理中…" widthReserve="idle" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason} onClick={() => runRestore(reservation.id)}>予約を有効に戻す</Button>
           ) : (
             <Button type="button" variant="primary" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason} onClick={() => { if (canWrite) onEdit(reservation.id) }}>
               <Pencil size={16} aria-hidden="true" />内容を変更する

@@ -26,20 +26,22 @@ export function CheckoutDialog({ description, canWrite, onClose, onSave, onReloa
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[])
  const allowed=useRef(canWrite);allowed.current=canWrite
  const conflict=isSaveConflict(error)
- const save=async()=>{
+ const save=()=>{
   if(!active.current||!allowed.current||working.current||conflict)return
   if(!/^\d+$/.test(amount)||!Number.isSafeInteger(Number(amount))||Number(amount)>100000000){setInvalid('0〜100,000,000円の整数を入れてください。');return}
   const value=Number(amount)
   if(!operation.current||operation.current.amount!==value)operation.current={amount:value,id:crypto.randomUUID()}
   working.current=true;setBusy(true);setError(null);setInvalid('');saveErrors.reset()
-  try {
-   const result=await onSave(value,operation.current.id)
-   if(result&&typeof result==='object'&&'error' in result)throw result.error
-   if(result&&typeof result==='object'&&'savedButUnread' in result&&result.savedButUnread){setError(new ApiError(409,'保存しました。最新の予約を読み直してください。'));return}
-   if(active.current)onClose()
-  }catch(caught){if(!saveErrors.capture(caught))setError(caught)}finally{working.current=false;setBusy(false)}
+  return (async()=>{
+   try {
+    const result=await onSave(value,operation.current!.id)
+    if(result&&typeof result==='object'&&'error' in result)throw result.error
+    if(result&&typeof result==='object'&&'savedButUnread' in result&&result.savedButUnread){setError(new ApiError(409,'保存しました。最新の予約を読み直してください。'));return}
+    if(active.current)onClose()
+   }catch(caught){if(!saveErrors.capture(caught))setError(caught)}finally{working.current=false;setBusy(false)}
+  })()
  }
- return <SaveErrorScope errors={saveErrors}><Dialog open contentLayout="form" title="退店にしますか？" description={description} designWidth={480} busy={busy} confirmLabel="退店にする" confirmDisabled={!canWrite||conflict} onCancel={()=>{if(!working.current)onClose()}} onConfirm={()=>void save()}>
+ return <SaveErrorScope errors={saveErrors}><Dialog open contentLayout="form" title="退店にしますか？" description={description} designWidth={480} busy={busy} confirmLabel="退店にする" confirmDisabled={!canWrite||conflict} onCancel={()=>{if(!working.current)onClose()}} onConfirm={()=>save()}>
   <Field label="お会計の金額（税込）" required error={invalid} note="分析と来店スタンプに使います。">
    <SaveErrorField names={['checkoutAmount','checkout_amount']}><AffixedTextField layout="field" startAdornment="¥" inputMode="numeric" value={amount} disabled={busy||!canWrite||conflict} onChange={event=>{setAmount(event.target.value);setInvalid('')}} placeholder="例：8600" /></SaveErrorField>
   </Field>
