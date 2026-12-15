@@ -86,6 +86,7 @@ export function SetupChip() {
   return (
     <Link
       href="/getting-started"
+      prefetch={false}
       className={styles.chip}
       data-setup-chip="open"
       aria-label={`${count}。${label}を開く`}
