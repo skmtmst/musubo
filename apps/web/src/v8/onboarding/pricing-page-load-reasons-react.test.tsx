@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
 import MusuboOnboardingPricingPage from '@/app/hq/onboarding/pricing/page'
+import type { MusuboOnboardingPricingState } from '@/lib/api/features/musubo-onboarding-pricing'
 
 /*
  * 統括の料金まわりの読み込み失敗。どの失敗も「表示できませんでした＋もう一度」に
@@ -89,7 +90,7 @@ describe('利用料金の選択を開いたとき', () => {
 
   it('通信の失敗はページを読み込み直さず、その場で読み直せる', async () => {
     calls.pricing.get.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ success: true, data: {
-      condition: { name: '通常条件', trialPeriod: { unit: 'days', value: 30 }, lineBasicDiscountPercent: 0, schedule: DEFAULT_MUSUBO_PRICE_SCHEDULE }, selection: null, consentedAt: null, status: 'pending', quoteId: null } })
+      condition: { name: '通常条件', trialPeriod: { unit: 'days', value: 30 }, lineBasicDiscountPercent: 0, schedule: DEFAULT_MUSUBO_PRICE_SCHEDULE, discountEndsOn: null }, selection: null, consentedAt: null, status: 'awaiting_first_line', quoteId: null } satisfies MusuboOnboardingPricingState })
     await render(<MusuboOnboardingPricingPage />)
     await act(async () => { button('もう一度読み込む')!.click() })
     expect(calls.pricing.get).toHaveBeenCalledTimes(2)
@@ -97,7 +98,7 @@ describe('利用料金の選択を開いたとき', () => {
   })
   it('お見積もりが出ている時は、見積もりの画面へ移る間も読み込み中のままにし、失敗を出さない', async () => {
     calls.pricing.get.mockResolvedValue({ success: true, data: {
-      condition: { name: '通常条件', trialPeriod: { unit: 'days', value: 30 }, lineBasicDiscountPercent: 0, schedule: DEFAULT_MUSUBO_PRICE_SCHEDULE }, selection: null, consentedAt: null, status: 'pending', quoteId: 'quote-one' } })
+      condition: { name: '通常条件', trialPeriod: { unit: 'days', value: 30 }, lineBasicDiscountPercent: 0, schedule: DEFAULT_MUSUBO_PRICE_SCHEDULE, discountEndsOn: null }, selection: null, consentedAt: null, status: 'awaiting_first_line', quoteId: 'quote-one' } satisfies MusuboOnboardingPricingState })
     await render(<MusuboOnboardingPricingPage />)
     expect(nav.replace).toHaveBeenCalledWith('/hq/onboarding/quotes?id=quote-one')
     expect(host.textContent).not.toContain('読み込めませんでした')

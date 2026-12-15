@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ListState from '@/components/shared/list-state'
 import { api } from '@/lib/api'
-import { staffIdentityGeneration } from '@/lib/staff-identity-state'
+import { forgetStaffIdentity, staffIdentityGeneration } from '@/lib/staff-identity-state'
 import { useStaffIdentityLoad } from '@/lib/staff-role'
 import { isPricingConditionReady } from '@/v8/onboarding/pricing-condition-ready'
 import { notifySaved } from '@/components/shared/toast'
@@ -65,7 +65,10 @@ export default function MusuboOnboardingPricingPage() {
   }, [router, reloadCount, scope, generation])
   const retryLoad = () => { setFailure(null); setLoading(true); setReloadCount(count => count + 1) }
   const state = loaded?.scope === scope ? loaded.data : null
-  if (identityFailed) return <PricingLoadFailure error={null} onRetry={retryIdentity} />
+  if (identityFailed || (identity && !scope)) return <PricingLoadFailure error={null} onRetry={() => {
+    forgetStaffIdentity()
+    retryIdentity()
+  }} />
   if (!scope || loading || (!state && !error)) return <ListState kind="loading" title="利用料金を読み込んでいます" />
   if (error || !state) return <PricingLoadFailure error={error} onRetry={retryLoad} />
   const key = registrationStorageKey(pricingDraftKey, identity)
