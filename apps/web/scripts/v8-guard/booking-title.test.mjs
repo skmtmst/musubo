@@ -61,19 +61,25 @@ function menuListAlignment() {
   const main = table?.closest('[data-template-region="content"]')?.parentElement
   const notice = [...document.querySelectorAll('[data-design-part="notice"]')].find(el => el.textContent.includes('上から並んだ順に'))
   const search = document.querySelector('input[aria-label="メニュー名で探す"]')
+  const toolbar = search?.closest('[data-template-region="toolbar"]') ?? search?.parentElement?.parentElement
   const card = table?.closest('[data-design-part="card"]')
   const tabs = document.querySelector('[role="tablist"][aria-label="予約設定のタブ"]')
-  if (![main, notice, search, card, tabs].every(Boolean)) throw new Error('予約メニューの案内・検索・一覧・タブを全て測定する')
+  if (![main, notice, search, toolbar, card, tabs].every(Boolean)) throw new Error('予約メニューの案内・検索・道具の枠・一覧・タブを全て測定する')
   const preceding = [tabs, ...[...document.querySelectorAll('button')].filter(el => el.textContent.trim() === 'LINEでの見え方を見る')].filter(el => el.getBoundingClientRect().width > 0)
   const leading = main.querySelector('[data-toolbar-leading]')
   const visibleLeading = leading?.getBoundingClientRect().width > 0 ? box(leading) : null
-  return { main: box(main), notice: box(notice), search: box(search), card: box(card), previousBottom: Math.max(...preceding.map(el => box(el).bottom)), leading: visibleLeading }
+  return { main: box(main), notice: box(notice), toolbar: box(toolbar), search: box(search.parentElement), card: box(card), previousBottom: Math.max(...preceding.map(el => box(el).bottom)), leading: visibleLeading }
 }
 function assertMenuListAlignment(facts) {
-  for (const key of ['notice', 'search', 'card']) assert.ok(Math.abs(facts[key].left - facts.main.left - 24) <= 1, `${key}を列の線から24px内側へそろえる: ${JSON.stringify(facts)}`)
+  for (const key of ['notice', 'toolbar', 'card']) assert.ok(Math.abs(facts[key].left - facts.main.left - 24) <= 1, `${key}を列の線から24px内側へそろえる: ${JSON.stringify(facts)}`)
+  assert.ok(facts.search.left >= facts.notice.left - 1 && facts.search.right <= facts.notice.right + 1, '検索の枠を道具と同じ内側へ収める')
   const gap = facts.notice.top - facts.previousBottom
   assert.ok(gap >= 7 && gap <= 17, `直前の表示面から案内を共通の8〜16pxで離す: ${gap}`)
-  if (facts.leading) assert.ok(Math.abs(facts.leading.left - facts.notice.left) <= 1, '畳んだ作成・フォルダ操作を案内と同じ左端に置く')
+  if (facts.leading) {
+    assert.ok(Math.abs(facts.leading.left - facts.notice.left) <= 1, '畳んだ作成・フォルダ操作を案内と同じ左端に置く')
+    if (Math.abs(facts.search.top - facts.leading.top) <= 1) assert.ok(Math.abs(facts.search.left - facts.leading.right - 8) <= 1, '同じ段の検索は操作欄の右へ共通の8pxで置く')
+    else assert.ok(Math.abs(facts.search.left - facts.notice.left) <= 1, '折り返した検索は案内と同じ左端へそろえる')
+  } else assert.ok(Math.abs(facts.search.left - facts.notice.left) <= 1, '広い幅の検索の枠を案内と同じ左端に置く')
 }
 for (const width of [1440, 1152]) test(`予約メニューの案内・道具・表の余白と左端をそろえる ${width}`, async () => {
   const browser = await connectGuardBrowser()
