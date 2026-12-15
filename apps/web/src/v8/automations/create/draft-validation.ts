@@ -1,5 +1,6 @@
 import type { ActionDraft } from './action-draft'
 import type { SegmentCondition } from '@/lib/segment-condition'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { hasUnknownCondition, UNKNOWN_CONDITION_REASON } from './draft-conditions'
 import { b244Requirements } from './draft-model'
 import { normalizeFriendIds, normalizeWeekdays } from './trigger-helpers'
@@ -9,6 +10,56 @@ export interface AutomationInputProblem {
   target: string
   message: string
   actionKey?: number
+}
+
+export function missingAutomationInputsReason({
+  name,
+  isDraft,
+  eventType,
+  triggerConfig,
+  actions,
+  forPublish = true,
+}: {
+  name: string
+  isDraft: boolean
+  eventType: string
+  triggerConfig: Record<string, unknown>
+  actions: ActionDraft[]
+  forPublish?: boolean
+}): string | null {
+  const inputs: Array<{ label: string; value: string | boolean }> = [
+    { label: isDraft ? 'ルール名' : '名前', value: name },
+  ]
+  if (forPublish && eventType === 'tag_change') {
+    inputs.push({ label: 'きっかけのタグ', value: String(triggerConfig.tagId ?? '') })
+  }
+  if (eventType === 'datetime') {
+    inputs.push({ label: '実行日時', value: String(triggerConfig.at ?? '') })
+  }
+  if (eventType === 'daily' || eventType === 'weekly') {
+    inputs.push({ label: '実行時刻', value: String(triggerConfig.time ?? '') })
+  }
+  if (eventType === 'weekly') {
+    inputs.push({ label: '曜日', value: normalizeWeekdays(triggerConfig.weekdays).length > 0 })
+  }
+  if (eventType === 'datetime' || eventType === 'daily' || eventType === 'weekly') {
+    inputs.push({ label: '対象の友だち', value: normalizeFriendIds(triggerConfig.friendIds).length > 0 })
+  }
+  inputs.push({ label: 'すること', value: actions.length > 0 })
+  const seenMissingActions = new Set<string>()
+  const pushMissingAction = (label: string, present: string | boolean) => {
+    const missing = typeof present === 'string' ? !present.trim() : !present
+    if (!missing || seenMissingActions.has(label)) return
+    seenMissingActions.add(label)
+    inputs.push({ label, value: false })
+  }
+  for (const row of actions) {
+    if (forPublish && row.type === 'add_tag') pushMissingAction('付けるタグ', Boolean(row.tagId))
+    if (row.type === 'start_scenario') pushMissingAction('始めるシナリオ', Boolean(row.scenarioId))
+    if (row.type === 'common_action') pushMissingAction('使う共通アクション', Boolean(row.commonActionId))
+    if (row.type === 'send_message') pushMissingAction('送る文面', row.message)
+  }
+  return missingInputsReason(inputs)
 }
 
 /** 下書きでは未選択のタグを残せるが、公開前には必ず選ぶ。 */

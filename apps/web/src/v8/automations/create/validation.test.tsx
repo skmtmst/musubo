@@ -1,4 +1,5 @@
 import { getPageAction } from '@/test-utils/page-action'
+import { pickAutomationTag } from '@/test-utils/automation-v8-interactions'
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -23,13 +24,14 @@ vi.mock('@/components/automations/use-common-action-permission', () => ({ useCan
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/api', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, automations: {
+  return { ...actual, api: { ...actual.api, tags: { ...actual.api.tags, list: vi.fn().mockResolvedValue({ success: true, data: [{ id: 'tag', name: '予約希望' }] }) }, tagGroups: { ...actual.api.tagGroups, list: vi.fn().mockResolvedValue({ success: true, data: [] }) }, automations: {
     ...actual.api.automations,
     createDraftFromTemplate: createDraft,
     updateDraft,
     list: listExisting,
     draftResources: resources,
     getDraft,
+    audiencePreview: vi.fn().mockResolvedValue({ success: true, data: { matched: 0, total: 0 } }),
   } } }
 })
 
@@ -237,4 +239,81 @@ it('タグ未選択の途中でも下書きだけ保存できる', async () => {
   fireEvent.click(getPageAction({ name: '下書きを保存' }))
   await waitFor(() => expect(updateDraft).toHaveBeenCalledWith('draft-partial', 'account', expect.objectContaining({ actions: [expect.objectContaining({ type: 'add_tag', params: expect.objectContaining({ tagId: '' }) })] })))
   expect(screen.queryByRole('dialog', { name: 'この内容で動かし始めますか' })).toBeNull()
+})
+
+it('作成で入力不足のまま保存や公開を押すと保存できません＋赤枠＋欄へ移り、入力すると消えて保存できる', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  createDraft.mockResolvedValueOnce({ success: true, data: { id: 'draft-ok', draftVersionId: 'v1' } })
+  updateDraft.mockResolvedValueOnce({ success: true, data: { draftVersionId: 'v2' } })
+  getDraft.mockResolvedValueOnce({
+    success: true,
+    data: {
+      id: 'draft-ok', draftVersionId: 'v2', name: '予約のお礼', description: null,
+      eventType: 'friend_add', triggerConfig: {}, conditions: {},
+      actions: [{ id: 'a1', type: 'add_tag', params: { tagId: 'tag' }, onFailure: 'stop' }],
+    },
+  })
+  render(<NewAutomationV8 />)
+  await waitFor(() => expect(resources).toHaveBeenCalledTimes(1))
+
+  fireEvent.click(screen.getByRole('button', { name: 'つくって動かす', exact: true }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。名前・付けるタグを入れてください。')
+  const name = screen.getByRole('textbox', { name: '名前', exact: true })
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  expect(createDraft).not.toHaveBeenCalled()
+
+  fireEvent.change(name, { target: { value: '予約のお礼' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。付けるタグを入れてください。')
+
+  fireEvent.click(screen.getByRole('button', { name: 'つくって動かす', exact: true }))
+  const tagButton = await screen.findByRole('button', { name: '自動化で付けるタグ：選択する' })
+  await waitFor(() => expect(document.activeElement).toBe(tagButton))
+  expect(tagButton.getAttribute('aria-invalid')).toBe('true')
+
+  await pickAutomationTag('予約希望')
+  expect(tagButton.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  fireEvent.click(getPageAction({ name: '下書きを保存' }))
+  await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1))
+})
+
+it('下書きを仕上げる編集画面でもルール名を空にして下書き保存を押すと保存できません＋赤枠＋欄へ移り、入力後に消えて保存できる', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  window.history.replaceState(null, '', '/automations/drafts?id=edit-draft')
+  getDraft.mockResolvedValueOnce({
+    success: true,
+    data: {
+      id: 'edit-draft', draftVersionId: 'v1', name: '元のルール名', description: null,
+      eventType: 'friend_add', triggerConfig: {}, conditions: {},
+      actions: [{ id: 'a1', type: 'add_tag', params: { tagId: 'tag' }, onFailure: 'stop' }],
+    },
+  }).mockResolvedValueOnce({
+    success: true,
+    data: {
+      id: 'edit-draft', draftVersionId: 'v2', name: '直したルール名', description: null,
+      eventType: 'friend_add', triggerConfig: {}, conditions: {},
+      actions: [{ id: 'a1', type: 'add_tag', params: { tagId: 'tag' }, onFailure: 'stop' }],
+    },
+  })
+  updateDraft.mockResolvedValueOnce({ success: true, data: { draftVersionId: 'v2' } })
+  render(<NewAutomationV8 draftId="edit-draft" chrome="draft" />)
+  const name = await screen.findByRole('textbox', { name: 'ルール名', exact: true }) as HTMLInputElement
+  await waitFor(() => expect(name.value).toBe('元のルール名'))
+
+  fireEvent.change(name, { target: { value: '   ' } })
+  fireEvent.click(getPageAction({ name: '下書きを保存' }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。ルール名を入れてください。')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  expect(updateDraft).not.toHaveBeenCalled()
+
+  fireEvent.change(name, { target: { value: '直したルール名' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  fireEvent.click(getPageAction({ name: '下書きを保存' }))
+  await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1))
 })
