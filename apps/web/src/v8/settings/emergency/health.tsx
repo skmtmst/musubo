@@ -168,6 +168,7 @@ export function OpenAlerts({
   alerts,
   failed,
   busyId,
+  busyAction,
   canManage,
   onAcknowledge,
   onRetry,
@@ -175,6 +176,7 @@ export function OpenAlerts({
   alerts: OperationAlert[]
   failed: boolean
   busyId: string | null
+  busyAction?: 'ack' | 'retry' | null
   canManage: boolean
   onAcknowledge: (alert: OperationAlert, note: string) => Promise<void>
   onRetry: (alert: OperationAlert) => Promise<void>
@@ -223,15 +225,15 @@ export function OpenAlerts({
                 {alert.status === 'acknowledged' ? <StatusBadge tone="info">確認済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
                 {response ? <Link href={response.href} className={styles.srOnly}>対象画面へ</Link> : null}
                 {canManage && alert.status === 'open' ? (
-                  <Button variant="secondary" disabled={busy} busy={busy} onClick={() => {
+                  <Button variant="secondary" disabled={busy} busy={busy && busyAction !== 'retry'} widthReserve="idle" onClick={() => {
                     if (openNoteId !== alert.id) { setOpenNoteId(alert.id); return }
-                    void onAcknowledge(alert, notes[alert.id] ?? '')
+                    return onAcknowledge(alert, notes[alert.id] ?? '')
                   }}>
                     {openNoteId === alert.id ? '確認済みを記録する' : '確認済みにする'}
                   </Button>
                 ) : null}
                 {canManage ? (
-                  <Button variant="secondary" disabled={busy || !canRetry} title={canRetry ? undefined : 'やり直せる通知はありません'}  onClick={() => void onRetry(alert)}>
+                  <Button variant="secondary" disabled={busy || !canRetry} busy={busy && busyAction === 'retry'} busyLabel="送信中…" widthReserve="idle" title={canRetry ? undefined : 'やり直せる通知はありません'} onClick={() => onRetry(alert)}>
                     {alert.notification.unconfigured > 0 ? '通知先を再確認する' : '通知をやり直す'}
                   </Button>
                 ) : null}
@@ -438,7 +440,9 @@ export function HealthPanelV8({
   }, [accountId, applySnapshot, blankChecks, onManualRunSettled])
 
   useEffect(() => {
+    alertBusyRef.current = false
     setAlertBusyId(null)
+    setAlertBusyAction(null)
     setAlertNotice(null)
   }, [accountId])
 
@@ -481,10 +485,14 @@ export function HealthPanelV8({
           ? { tone: 'warn', title: '全体の状態：未確認', body: '前回の確認結果が期限切れです。自動確認が止まっている可能性があります。「いますぐ確かめる」で確かめ直してください。' }
           : { tone: 'info', title: '全体の状態：未確認', body: 'まだ確認できていない項目があります。時間をおいて確かめ直してください。' }
 
+  const [alertBusyAction, setAlertBusyAction] = useState<'ack' | 'retry' | null>(null)
+  const alertBusyRef = useRef(false)
   const acknowledgeAlert = useCallback(async (alert: OperationAlert, note: string) => {
-    if (!accountId) return
+    if (!accountId || alertBusyRef.current) return
     const requestedAccountId = accountId
+    alertBusyRef.current = true
     setAlertBusyId(alert.id)
+    setAlertBusyAction('ack')
     try {
       const response = await api.operations.acknowledgeAlert(alert.id, { lineAccountId: accountId, expectedVersion: alert.version, note })
       if (!response.success) throw new Error(response.error)
@@ -495,14 +503,20 @@ export function HealthPanelV8({
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を確認済みにできませんでした。最新の状態を読み直してください。') })
     } finally {
-      if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
+      alertBusyRef.current = false
+      if (requestedAccountId === currentAccountIdRef.current) {
+        setAlertBusyId(null)
+        setAlertBusyAction(null)
+      }
     }
   }, [accountId])
 
   const retryAlertNotifications = useCallback(async (alert: OperationAlert) => {
-    if (!accountId) return
+    if (!accountId || alertBusyRef.current) return
     const requestedAccountId = accountId
+    alertBusyRef.current = true
     setAlertBusyId(alert.id)
+    setAlertBusyAction('retry')
     try {
       const response = await api.operations.retryAlertNotifications(alert.id, accountId)
       if (!response.success) throw new Error(response.error)
@@ -513,7 +527,11 @@ export function HealthPanelV8({
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlertNotice({ tone: 'danger', text: operationFailureText(error, '通知を再送待ちへ戻せませんでした。') })
     } finally {
-      if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
+      alertBusyRef.current = false
+      if (requestedAccountId === currentAccountIdRef.current) {
+        setAlertBusyId(null)
+        setAlertBusyAction(null)
+      }
     }
   }, [accountId, load])
 
@@ -540,11 +558,12 @@ export function HealthPanelV8({
           alerts={openAlerts}
           failed={alertsFailed}
           busyId={alertBusyId}
+          busyAction={alertBusyAction}
           canManage={canManage}
           onAcknowledge={acknowledgeAlert}
           onRetry={retryAlertNotifications}
         />
-        {canManage && accountId && lineReceiptsFailed ? <Notice tone="danger" action={<Button variant="secondary" onClick={() => void loadLineReceipts()}>読み直す</Button>}>LINE受信の失敗を読み込めませんでした。失敗なしとは扱いません。</Notice> : null}
+        {canManage && accountId && lineReceiptsFailed ? <Notice tone="danger" action={<Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadLineReceipts()}>読み直す</Button>}>LINE受信の失敗を読み込めませんでした。失敗なしとは扱いません。</Notice> : null}
         {canManage && !lineReceiptsFailed && lineReceipts.some((item) => item.lineAccountId === accountId) ? (
           <section className={styles.alerts} aria-label="LINE受信の失敗">
             <h2 className={styles.alertsTitle}>LINE受信の失敗</h2>
@@ -554,7 +573,7 @@ export function HealthPanelV8({
                   <div className={styles.alertLine}>
                     <StatusBadge tone={item.recoveryStatus === 'needs_review' ? 'caution' : 'warning'}>{item.recoveryStatus === 'needs_review' ? '要確認' : '未完了'}</StatusBadge>
                     <p className={styles.alertText} title={item.webhookEventId}>受信：{formatOperationDate(item.receivedAt)}</p>
-                    {item.canRetry === true && item.recoveryStatus !== 'needs_review' ? <Button variant="secondary" disabled={lineRetryId !== null} busy={lineRetryId === item.webhookEventId} onClick={() => void retryLineReceipt(item)}>やり直す</Button> : null}
+                    {item.canRetry === true && item.recoveryStatus !== 'needs_review' ? <Button variant="secondary" widthReserve="idle" disabled={lineRetryId !== null} busy={lineRetryId === item.webhookEventId} onClick={() => retryLineReceipt(item)}>やり直す</Button> : null}
                   </div>
                   <Notice tone="warn">
                     {item.recoveryReason ?? (item.canRetry ? '保存済みの受信から、やり直せる工程が残っています。' : 'やり直せる工程を確認できません。受信と処理の履歴を照らしてください。')}
