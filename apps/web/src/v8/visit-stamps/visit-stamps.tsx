@@ -369,13 +369,15 @@ function VisitStampsScreen() {
     return () => { live = false }
   }, [paper, log, friendById])
 
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState<{ id: string; kind: 'approve' | 'reject' | 'reverse' } | { kind: 'grant' } | null>(null)
+  const busyLock = useRef(false)
   const [rejecting, setRejecting] = useState<{ row: PaperRow; epoch: number; accountId: string | null; friendName: string | null } | null>(null)
   const [dialogError, setDialogError] = useState('')
   const [photo, setPhoto] = useState<PaperRow | null>(null)
   const review = async (row: PaperRow, action: 'approve' | 'reject', reason: string) => {
-    if (busy) return
-    setBusy(row.id); setDialogError('')
+    if (busy || busyLock.current) return
+    busyLock.current = true
+    setBusy({ id: row.id, kind: action }); setDialogError('')
     try {
       await visitStampsApi.reviewPaper(row.id, action, reason)
       notifyToast(action === 'approve' ? `${row.stamps} 個をカードに足しました。お客さまに LINE でお知らせします。` : '申請を却下しました。')
@@ -390,7 +392,7 @@ function VisitStampsScreen() {
 
       if (action === 'reject') { if (!fieldFailure) setDialogError(text); } else notifyToast(text, { tone: 'error' })
       await loadPaper()
-    } finally { setBusy('') }
+    } finally { busyLock.current = false; setBusy(null) }
   }
 
   /* ── 店で手入力 ── */
@@ -414,8 +416,9 @@ function VisitStampsScreen() {
     return () => { live = false }
   }, [friendId, friendById])
   const grant = async () => {
-    if (!card || !selectedAccountId || !friendId) return
-    setBusy('grant')
+    if (!card || !selectedAccountId || !friendId || busy || busyLock.current) return
+    busyLock.current = true
+    setBusy({ kind: 'grant' })
     try {
       await visitStampsApi.grant(card.id, {
         accountId: selectedAccountId, friendId, count, reason: manualReasonText(reason, memo),
@@ -430,14 +433,16 @@ function VisitStampsScreen() {
 
       { if (!fieldFailure)
       notifyToast(message(caught, '押印を足せませんでした。'), { tone: 'error' }) }
-    } finally { setBusy('') }
+    } finally { busyLock.current = false; setBusy(null) }
   }
 
   /* ── ④ の行（取り消しは元の行にまとめる） ── */
   const rows = useMemo(() => historyRows(log?.items ?? [], staffName), [log, staffName])
   const [reversing, setReversing] = useState<{ id: string; epoch: number; accountId: string | null; friendName: string | null } | null>(null)
   const reverse = async (entryId: string, why: string) => {
-    setBusy(entryId); setDialogError('')
+    if (busy || busyLock.current) return
+    busyLock.current = true
+    setBusy({ id: entryId, kind: 'reverse' }); setDialogError('')
     try {
       await visitStampsApi.reverse(entryId, why)
       notifyToast('記録を取り消しました。')
@@ -445,7 +450,7 @@ function VisitStampsScreen() {
       await loadLog()
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
- { if (!fieldFailure) setDialogError(message(caught, '取り消せませんでした。')) } } finally { setBusy('') }
+ { if (!fieldFailure) setDialogError(message(caught, '取り消せませんでした。')) } } finally { busyLock.current = false; setBusy(null) }
   }
 
   /* ── 下書きを変える窓 ── */
@@ -757,8 +762,8 @@ function VisitStampsScreen() {
                                     {row.status === 'pending' && canStamp ? (
                                       <>
                                         {/* 109: 承認は主（右）、却下は危険副ボタン。並びは［却下］［承認］。 */}
-                                        <Button size="compact" variant="danger-outline" disabled={!!busy} onClick={() => { if (paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
-                                        <Button size="compact" variant="primary" disabled={!!busy} onClick={() => review(row, 'approve', '紙のカードの写真を確認しました')} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={busy === row.id} busyLabel="処理中…" widthReserve="idle"><Check size={16} aria-hidden="true" />承認</Button>
+                                        <Button size="compact" variant="danger-outline" disabled={busy !== null} onClick={() => { if (paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
+                                        <Button size="compact" variant="primary" disabled={busy !== null} onClick={() => review(row, 'approve', '紙のカードの写真を確認しました')} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={busy?.kind === 'approve' && busy.id === row.id} busyLabel="処理中…" widthReserve="idle"><Check size={16} aria-hidden="true" />承認</Button>
                                       </>
                                     ) : null}
                                     <RowActions subjectName={`${withHonorific(names.name)}の申請`} menuItems={[
@@ -830,7 +835,7 @@ function VisitStampsScreen() {
                       </div>
                       <Field label="メモ"><SaveErrorField names={["memo"]}><TextField value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} placeholder="例：レシートを確認済み" /></SaveErrorField></Field>
                       <span className={styles.addLine}>
-                        <Button disabled={!friendId || busy === 'grant'} onClick={() => void grant()} title={friendId ? undefined : '先に友だちを選んでください'} busy={Boolean(busy === 'grant')} busyLabel="処理中…"><Stamp size={16} aria-hidden="true" />押印を足す</Button>
+                        <Button disabled={!friendId || busy?.kind === 'grant'} onClick={() => void grant()} title={friendId ? undefined : '先に友だちを選んでください'} busy={busy?.kind === 'grant'} busyLabel="処理中…"><Stamp size={16} aria-hidden="true" />押印を足す</Button>
                       </span>
                     </>
               ) : null}
@@ -866,9 +871,9 @@ function VisitStampsScreen() {
       <RankDialog open={rankOpen} settings={settings} onClose={() => setRankOpen(false)} onSave={(rankMultipliers) => { set({ rankMultipliers }); setRankOpen(false) }} />
       <StoresDialog open={storesOpen} accounts={accounts.map((a) => ({ id: a.id, name: a.displayName || a.name }))} value={accountIds} onClose={() => setStoresOpen(false)} onSave={(ids) => { if (!allowDraftEdit()) return; setAccountIds(ids); setStoresOpen(false) }} />
       <PinDialog open={pinOpen} staff={staff.filter((s) => s.role !== 'viewer')} busy={pinBusy} error={dialogError || undefined} onClose={() => setPinOpen(false)} onSave={(id, pin) => void savePin(id, pin)} />
-      <ReasonDialog open={!!rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp} target={rejecting ? { accountId: rejecting.accountId, accountName: accounts.find(a => a.id === rejecting.accountId)?.name, friendName: rejecting.friendName } : undefined} title="申請を却下する" description="却下するとカードには足しません。お客さまはもう一度申請できます。" confirmLabel="却下する" busy={!!busy} error={dialogError || undefined}
+      <ReasonDialog open={!!rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp} target={rejecting ? { accountId: rejecting.accountId, accountName: accounts.find(a => a.id === rejecting.accountId)?.name, friendName: rejecting.friendName } : undefined} title="申請を却下する" description="却下するとカードには足しません。お客さまはもう一度申請できます。" confirmLabel="却下する" busy={Boolean(rejecting && busy?.kind === 'reject' && busy.id === rejecting.row.id)} error={dialogError || undefined}
         onClose={() => setRejecting(null)} onConfirm={(why) => { if (rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp) void review(rejecting.row, 'reject', why) }} />
-      <ReasonDialog open={!!reversing && reversing.epoch === confirmScope.current.epoch && canManage} target={reversing ? { accountId: reversing.accountId, accountName: accounts.find(a => a.id === reversing.accountId)?.name, friendName: reversing.friendName } : undefined} title="記録を取り消す" description="スタンプの数を元に戻します。取り消したことも記録に残ります。" confirmLabel="取り消す" busy={!!busy} error={dialogError || undefined}
+      <ReasonDialog open={!!reversing && reversing.epoch === confirmScope.current.epoch && canManage} target={reversing ? { accountId: reversing.accountId, accountName: accounts.find(a => a.id === reversing.accountId)?.name, friendName: reversing.friendName } : undefined} title="記録を取り消す" description="スタンプの数を元に戻します。取り消したことも記録に残ります。" confirmLabel="取り消す" busy={Boolean(reversing && busy?.kind === 'reverse' && busy.id === reversing.id)} error={dialogError || undefined}
         onClose={() => setReversing(null)} onConfirm={(why) => { if (reversing && reversing.epoch === confirmScope.current.epoch && canManage) void reverse(reversing.id, why) }} />
       {saveConflict.conflict ? <SaveConflictBand title="ほかの人が来店スタンプを先に保存しました" compareBusy={saveConflict.compareBusy} onCompare={saveConflict.compare} onReload={saveConflict.reloadLatest} /> : null}
       <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} onCancel={saveConflict.closeCompare} onReload={saveConflict.reloadLatest} lines={saveConflict.latest ? [{ text: `名前：入力 ${name} ／ 最新 ${saveConflict.latest.name}` }, { text: `設定：入力 ${JSON.stringify(settings)} ／ 最新 ${JSON.stringify(saveConflict.latest.settings)}` }, { text: `店舗：入力 ${accountIds.join('・')} ／ 最新 ${saveConflict.latest.accountIds.join('・')}` }] : null} />

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
@@ -159,6 +159,7 @@ describe('来店スタンプのボタン処理中スピナーと連動防止', (
     render(<VisitStampsV8 />)
     const row1Approve = await screen.findByRole('button', { name: '佐藤 みさきさんの 7個を承認' })
     const row2Approve = await screen.findByRole('button', { name: '鈴木 けんじさんの 3個を承認' })
+    const [row1Reject, row2Reject] = screen.getAllByRole('button', { name: '却下' })
 
     fireEvent.click(row1Approve)
     fireEvent.click(row1Approve)
@@ -166,11 +167,17 @@ describe('来店スタンプのボタン処理中スピナーと連動防止', (
     expect(fx.reviewPaper).toHaveBeenCalledTimes(1)
     expect(row1Approve.getAttribute('aria-busy')).toBe('true')
     expect(row1Approve.textContent).toContain('処理中…')
+    // 承認中、同じ行の「却下」は押せない状態になるが、スピナーは回らない
+    expect((row1Reject as HTMLButtonElement).disabled).toBe(true)
+    expect(row1Reject.getAttribute('aria-busy')).toBeNull()
+    expect(row1Reject.textContent).toBe('却下')
     // 2行目は押せない状態にはなるが、スピナーは連動して回らない
     expect((row2Approve as HTMLButtonElement).disabled).toBe(true)
     expect(row2Approve.getAttribute('aria-busy')).toBeNull()
     expect(row2Approve.textContent).toContain('承認')
     expect(row2Approve.textContent).not.toContain('処理中…')
+    expect((row2Reject as HTMLButtonElement).disabled).toBe(true)
+    expect(row2Reject.getAttribute('aria-busy')).toBeNull()
 
     await act(async () => {
       hold.reject(new Error('通信エラー'))
@@ -180,7 +187,50 @@ describe('来店スタンプのボタン処理中スピナーと連動防止', (
     await waitFor(() => {
       expect(row1Approve.getAttribute('aria-busy')).toBeNull()
       expect((row1Approve as HTMLButtonElement).disabled).toBe(false)
+      expect((row1Reject as HTMLButtonElement).disabled).toBe(false)
       expect(row1Approve.textContent).toContain('承認')
+    })
+  })
+
+  it('紙のカード移行申請で「却下する」の通信中に同じ行の「承認」が連動して回らず、承認中も「却下」が回らない', async () => {
+    const holdReject = deferred<{ success: boolean; data: { id: string; status: string } }>()
+    fx.reviewPaper.mockReturnValueOnce(holdReject.promise)
+
+    render(<VisitStampsV8 />)
+    const row1Approve = await screen.findByRole('button', { name: '佐藤 みさきさんの 7個を承認' })
+    const [row1Reject] = screen.getAllByRole('button', { name: '却下' })
+
+    fireEvent.click(row1Reject)
+    const dialog = await screen.findByRole('alertdialog', { name: '申請を却下する' })
+    const reasonInput = within(dialog).getByLabelText(/理由/)
+    fireEvent.change(reasonInput, { target: { value: '写真の数と合わないため' } })
+
+    const confirmRejectBtn = within(dialog).getByRole('button', { name: '却下する' })
+    fireEvent.click(confirmRejectBtn)
+    fireEvent.click(confirmRejectBtn)
+
+    expect(fx.reviewPaper).toHaveBeenCalledTimes(1)
+    expect(fx.reviewPaper).toHaveBeenCalledWith('p1', 'reject', '写真の数と合わないため')
+    // 押したダイアログの「却下する」だけがスピナー表示になる
+    expect(confirmRejectBtn.getAttribute('aria-busy')).toBe('true')
+    // 押していない同じ行の「承認」や行内の「却下」は連動して回らない
+    expect((row1Approve as HTMLButtonElement).disabled).toBe(true)
+    expect(row1Approve.getAttribute('aria-busy')).toBeNull()
+    expect(row1Approve.textContent).toContain('承認')
+    expect(row1Approve.textContent).not.toContain('処理中…')
+    expect((row1Reject as HTMLButtonElement).disabled).toBe(true)
+    expect(row1Reject.getAttribute('aria-busy')).toBeNull()
+
+    await act(async () => {
+      holdReject.reject(new Error('通信エラー'))
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(confirmRejectBtn.getAttribute('aria-busy')).toBeNull()
+      expect((confirmRejectBtn as HTMLButtonElement).disabled).toBe(false)
+      expect(row1Approve.getAttribute('aria-busy')).toBeNull()
+      expect((row1Approve as HTMLButtonElement).disabled).toBe(false)
     })
   })
 })
