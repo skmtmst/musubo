@@ -182,7 +182,6 @@ function logProfileFetchFailure(error: unknown): void {
 
 function parseFetchedSenderProfile(
   raw: Record<string, unknown> | null | undefined,
-  senderId: string,
 ): FetchedSenderProfile | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const username = normalizeInstagramSenderUsername(raw.username);
@@ -190,8 +189,7 @@ function parseFetchedSenderProfile(
   const pictureUrl =
     normalizeInstagramSenderPictureUrl(raw.profile_pic) ??
     normalizeInstagramSenderPictureUrl(raw.profile_picture_url);
-  const sameId = typeof raw.id === 'string' && raw.id === senderId;
-  if (!username && !name && !pictureUrl && !sameId) return null;
+  if (!username && !name && !pictureUrl) return null;
   return { username, name, pictureUrl };
 }
 
@@ -211,7 +209,7 @@ export async function fetchInstagramSenderProfile(
       'graph',
       { timeoutMs: INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS },
     );
-    return parseFetchedSenderProfile(raw, senderId);
+    return parseFetchedSenderProfile(raw);
   } catch (error) {
     logProfileFetchFailure(error);
     return null;
@@ -239,7 +237,7 @@ async function fetchSenderProfileWithBudget(
       'graph',
       { signal: budgetSignal, timeoutMs: requestTimeoutMs },
     );
-    const parsed = parseFetchedSenderProfile(raw, senderId);
+    const parsed = parseFetchedSenderProfile(raw);
     if (!parsed) return { status: 'failed' };
     return { status: 'ok', profile: parsed };
   } catch (error) {
@@ -354,18 +352,24 @@ async function upsertFetchedSenderRow(
 ): Promise<void> {
   const username = fetched.username ?? normalizeInstagramSenderUsername(hint?.username);
   const name = fetched.name ?? normalizeInstagramSenderDisplayName(hint?.name);
+  const missingIdentityCooldownAt = !username && !name ? nowIso : null;
   await db
     .prepare(
       `INSERT INTO instagram_sender_profiles
          (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,last_failed_at,updated_at)
-       SELECT ?,?,?,?,?,?,?,NULL,?
+       SELECT ?,?,?,?,?,?,?,?,?
         WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          username=COALESCE(excluded.username,instagram_sender_profiles.username),
          name=COALESCE(excluded.name,instagram_sender_profiles.name),
          picture_url=COALESCE(excluded.picture_url,instagram_sender_profiles.picture_url),
          picture_fetched_at=excluded.picture_fetched_at,
-         last_failed_at=NULL,
+         last_failed_at=CASE
+           WHEN COALESCE(excluded.username,instagram_sender_profiles.username) IS NULL
+            AND COALESCE(excluded.name,instagram_sender_profiles.name) IS NULL
+           THEN ?
+           ELSE NULL
+         END,
          updated_at=excluded.updated_at`,
     )
     .bind(
@@ -376,8 +380,10 @@ async function upsertFetchedSenderRow(
       name,
       fetched.pictureUrl,
       nowIso,
+      missingIdentityCooldownAt,
       nowIso,
       ...activeConnectionGuardBinds(target),
+      nowIso,
     )
     .run();
 }

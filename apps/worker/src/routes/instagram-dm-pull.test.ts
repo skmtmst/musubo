@@ -945,4 +945,86 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     },
     20_000,
   );
+
+  it('Graph APIが id だけ（名前・写真なし）や名前なし応答を返す20人が続いても、待ち時間を付けて21人目以降を埋める', async () => {
+    await seedConnection();
+    const baseMs = Date.now();
+    const insertMsg = db.raw.prepare(
+      `INSERT INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at)
+       VALUES(?,'a1','igc-1','20',?,'20','名前なし応答の確認','[]',?,?)`,
+    );
+    for (let i = 1; i <= 25; i++) {
+      const senderId = String(8000 + i);
+      const at = new Date(baseMs - i * 60_000).toISOString();
+      insertMsg.run(`m-${senderId}`, senderId, at, at);
+    }
+
+    const callCountBySender = new Map<string, number>();
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/conversations')) {
+        return Response.json({ data: [] });
+      }
+      const senderId = url.pathname.split('/').pop() ?? '';
+      callCountBySender.set(senderId, (callCountBySender.get(senderId) ?? 0) + 1);
+      const num = Number(senderId);
+      if (num >= 8001 && num <= 8015) {
+        // id だけが返り、名前も写真も無い応答
+        return Response.json({ id: senderId });
+      }
+      if (num >= 8016 && num <= 8020) {
+        // 写真だけ返り、名前が無い応答
+        return Response.json({
+          id: senderId,
+          profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+        });
+      }
+      return Response.json({
+        id: senderId,
+        username: `backfill_${senderId}`,
+        profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1回目の同期：新しい20人（8001..8020）を問い合わせる
+    expect((await openInbox()).status).toBe(200);
+
+    // 2回目の同期：名前が取れなかった20人は待ち時間に入り、21〜25人目が埋まる
+    db.raw
+      .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+      .run();
+    const second = await openInbox();
+    expect(second.status).toBe(200);
+    const body = (await second.json()) as {
+      data: { conversations: Array<{ friendId: string; friendName: string; friendPictureUrl: string | null }> };
+    };
+
+    const byId = new Map(body.data.conversations.map((row) => [row.friendId, row]));
+    for (let i = 1; i <= 15; i++) {
+      const senderId = String(8000 + i);
+      expect(byId.get(senderId)).toMatchObject({
+        friendName: 'Instagramユーザー',
+        friendPictureUrl: null,
+      });
+      expect(callCountBySender.get(senderId)).toBe(1);
+    }
+    for (let i = 16; i <= 20; i++) {
+      const senderId = String(8000 + i);
+      expect(byId.get(senderId)).toMatchObject({
+        friendName: 'Instagramユーザー',
+        friendPictureUrl: `https://cdn.example.test/${senderId}.jpg`,
+      });
+      expect(callCountBySender.get(senderId)).toBe(1);
+    }
+    expect(
+      [8021, 8022, 8023, 8024, 8025].map((num) => byId.get(String(num))?.friendName),
+    ).toEqual([
+      '@backfill_8021',
+      '@backfill_8022',
+      '@backfill_8023',
+      '@backfill_8024',
+      '@backfill_8025',
+    ]);
+  });
 });
