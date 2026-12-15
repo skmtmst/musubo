@@ -541,7 +541,7 @@ function OperatorEditInner() {
                     <Button variant="secondary" onClick={loadTeams}>チームをもう一度読み込む</Button>
                   </div>
                 ) : null) : (
-                <Card variant="form">
+                <Card variant="form" className={styles.recipientsCard}>
                   <CardHeader size="stacked" headingLevel={3} title="受け取るスタッフ" action={
                     canWrite && items.length > 0 && !teamFormOpen ? (
                       <Button type="button" variant="text" onClick={() => setTeamFormOpen(true)}>
