@@ -88,7 +88,7 @@ export default function SeatWaitlistPage() {
   if (stores.error) body = <ListState kind="error" error={stores.error} retrying={stores.loading} onRetry={stores.reload} action={canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : undefined} description={!canWrite && role !== null ? '読み直しても解決しない場合は管理者にお問い合わせください。' : undefined} />
   else if (stores.missing) body = <ListState kind="empty" emptyPreset="readonly" title="指定された店舗を確認できません" description="アカウントと店舗を確かめて、もう一度開いてください。" />
   else if (stores.empty) body = <ListState kind="empty" emptyPreset="readonly" title="店舗が登録されていません" description="統括から店舗を登録してください。" />
-  else if (!entries) body = load.error ? <ListState kind="error" title="キャンセル待ちを読み込めませんでした" error={load.error} retrying={load.loading} onRetry={() => void load.reload()} /> : <ListState kind="loading" />
+  else if (!entries) body = load.error ? <ListState kind="error" title="キャンセル待ちを読み込めませんでした" error={load.error} retrying={load.loading} onRetry={() => load.reload()} /> : <ListState kind="loading" />
   else if (entries.length === 0) body = <ListState kind="empty" emptyPreset="readonly" title="キャンセル待ちはありません" description="満席の時間に空きを待つお客さまがいると、ここに並びます。" />
   else if (filtered.length === 0) body = <ListState kind="empty" emptyPreset="filtered" action={<Button onClick={() => setUrl({ status: 'all', q: '' })}>絞り込みを外す</Button>} />
   else body = (
@@ -151,7 +151,7 @@ export default function SeatWaitlistPage() {
     >
       {entries && load.error ? (
         <Notice tone="danger" message="キャンセル待ちを読み込めませんでした。表示は前に読めた内容です。"
-          action={<Button size="inline" disabled={load.loading} busy={load.loading} onClick={() => void load.reload()}>もう一度読み込む</Button>} />
+          action={<Button size="inline" widthReserve="idle" disabled={load.loading} busy={load.loading} onClick={() => load.reload()}>もう一度読み込む</Button>} />
       ) : null}
       {entries && load.truncated ? (
         <Notice tone="warn" message={`キャンセル待ちが多いため、状態ごとに希望の日時の古い順で${SEAT_WAITLIST_SERVER_LIMIT}件までを出しています。数の帯と一覧に入っていない待ちがあります。`} />
