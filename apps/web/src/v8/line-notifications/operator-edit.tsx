@@ -21,6 +21,7 @@ import { TextField } from '@/components/shared/text-field'
 import FormSection from '@/components/shared/form-section'
 import ListState from '@/components/shared/list-state'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
+import SettingsNavigation from '@/components/templates/settings-navigation'
 import { useAccount } from '@/contexts/account-context'
 import { ApiError, api, type OperatorRecipientPreview } from '@/lib/api'
 import { describeApiFailure, isForbidden, isForbiddenOrRateLimited, loadFailureNotice, permissionDeniedMessage } from '@/components/shared/api-error-message'
@@ -452,7 +453,7 @@ function OperatorEditInner() {
       <PageHeading title={title} help={description} />
 
       <div className={styles.body}>
-        <SettingsInnerNav inline />
+        <SettingsNavigation><SettingsInnerNav inline /></SettingsNavigation>
         <div className={styles.content}>
           {canWrite ? null : (
             <div className={styles.roBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>

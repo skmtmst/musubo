@@ -2055,4 +2055,8 @@
 
 - [公開前の検査をなくした反映履歴（C05）](release-log/unreleased/541-claude-c05-precheck-remove.md) — 反映履歴、確認 2026-12-15。
 
-- [統括の友だち情報欄の差し込み名生成と回答フォーム連携の修正履歴](release-log/unreleased/0000-kenta-hq-tag-field.md) — 反映履歴、確認 2026-12-15。
+- [スマホ幅の崩れ2件を直した反映履歴](release-log/unreleased/542-claude-mobile-narrow-fix.md) — 反映履歴、確認 2026-12-15。
+
+- [友だち情報欄の差し込みの名前を自動にした反映履歴](release-log/unreleased/543-claude-t03-field-key-auto.md) — 反映履歴、確認 2026-12-15。
+
+- [統括の回答フォームと統括の友だち情報欄の保存先連携の修正履歴](release-log/unreleased/0000-kenta-hq-tag-field.md) — 反映履歴、確認 2026-12-15。
