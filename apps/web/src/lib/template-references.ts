@@ -18,7 +18,14 @@ export async function loadTemplateReferences(accountId: string): Promise<Templat
     api.friendFields.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).catch(emptyOnDisabled),
     api.commonVars.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).catch(emptyOnDisabled),
   ])
-  if (!fieldResponse.success || !varResponse.success) throw new Error('差し込み項目を読み込めませんでした')
+  if (
+    !fieldResponse.success
+    || !Array.isArray(fieldResponse.data)
+    || !varResponse.success
+    || !Array.isArray(varResponse.data)
+  ) {
+    throw new Error('差し込み項目を読み込めませんでした')
+  }
   return {
     friendFields: fieldResponse.data.filter((field) => field.canInsertText !== false),
     commonVars: varResponse.data,

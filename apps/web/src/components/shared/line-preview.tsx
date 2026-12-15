@@ -171,12 +171,13 @@ export function LinePreviewSampleNote({ children }: { children: ReactNode }) {
 }
 
 /** cfVyj の商品カード。操作は必ず呼び出し側から渡す。 */
-export function LinePreviewCard({ imageUrl, title, description, price, time, actions }: {
+export function LinePreviewCard({ imageUrl, title, description, price, time, actions, tokenNames }: {
   imageUrl: string; title: string; description: string; price: string; time: string;
   actions: Array<{ label: string; onClick: () => void; secondary?: boolean }>
+  tokenNames?: InsertTokenNames
 }) {
-  const sampleTitle = fillPreviewSample(title).text
-  const sampleDescription = fillPreviewSample(description).text
+  const sampleTitle = fillPreviewSample(title, tokenNames).text
+  const sampleDescription = fillPreviewSample(description, tokenNames).text
   return <div className={styles.cardRow}>
     <div className={styles.productCard}>
       <div className={styles.productImage} role="img" aria-label={sampleTitle} style={{ backgroundImage: `url(${JSON.stringify(imageUrl)})` }} />
@@ -185,7 +186,7 @@ export function LinePreviewCard({ imageUrl, title, description, price, time, act
         <span className={styles.productDescription}>{sampleDescription}</span>
         <span className={styles.priceRow}><span className={styles.price}>{price}</span><span className={styles.tax}>税込</span></span>
       </div>
-      {actions.map(action => <button key={action.label} type="button" className={`${styles.productAction} ${action.secondary ? styles.secondaryAction : ''}`} onClick={action.onClick}>{fillPreviewSample(action.label).text}</button>)}
+      {actions.map(action => <button key={action.label} type="button" className={`${styles.productAction} ${action.secondary ? styles.secondaryAction : ''}`} onClick={action.onClick}>{fillPreviewSample(action.label, tokenNames).text}</button>)}
     </div>
     <span className={styles.messageTime}>{time}</span>
   </div>
@@ -195,18 +196,18 @@ export function LinePreviewCard({ imageUrl, title, description, price, time, act
  * カルーセル：写真・題・短い文・押す所のカードを横に並べ、はみ出した分は横へ送る。
  * 見本なので押す所は押せない文字にする。写真が無いカードは画像欄を省く。
  */
-export function LinePreviewCarousel({ columns, time }: {
-  columns: Array<{ title: string; text: string; imageUrl?: string | null; actions: string[] }>; time?: string
+export function LinePreviewCarousel({ columns, time, tokenNames }: {
+  columns: Array<{ title: string; text: string; imageUrl?: string | null; actions: string[] }>; time?: string; tokenNames?: InsertTokenNames
 }) {
   return <div className={styles.cardRow}>
     <div className={styles.carouselTrack}>
       {columns.map((column, index) => <div key={index} className={`${styles.productCard} ${styles.carouselCard}`}>
-        {column.imageUrl ? <div className={styles.productImage} role="img" aria-label={fillPreviewSample(column.title || 'カードの写真').text} style={{ backgroundImage: `url(${JSON.stringify(column.imageUrl)})` }} /> : null}
+        {column.imageUrl ? <div className={styles.productImage} role="img" aria-label={fillPreviewSample(column.title || 'カードの写真', tokenNames).text} style={{ backgroundImage: `url(${JSON.stringify(column.imageUrl)})` }} /> : null}
         <div className={styles.productCopy}>
-          {column.title ? <span className={styles.productTitle} title={fillPreviewSample(column.title).text}>{fillPreviewSample(column.title).text}</span> : null}
-          {column.text ? <span className={styles.productDescription} title={fillPreviewSample(column.text).text}>{fillPreviewSample(column.text).text}</span> : null}
+          {column.title ? <span className={styles.productTitle} title={fillPreviewSample(column.title, tokenNames).text}>{fillPreviewSample(column.title, tokenNames).text}</span> : null}
+          {column.text ? <span className={styles.productDescription} title={fillPreviewSample(column.text, tokenNames).text}>{fillPreviewSample(column.text, tokenNames).text}</span> : null}
         </div>
-        {column.actions.map((label) => <span key={label} className={styles.productAction}>{fillPreviewSample(label).text}</span>)}
+        {column.actions.map((label) => <span key={label} className={styles.productAction}>{fillPreviewSample(label, tokenNames).text}</span>)}
       </div>)}
     </div>
     {time ? <span className={styles.messageTime}>{time}</span> : null}
@@ -242,17 +243,17 @@ function TemplatePreview({ value, maxWidth }: { value: Record<string, unknown>; 
   </div>
 }
 
-export function LinePreviewFlex({ content, maxWidth }: { content: string; maxWidth?: number }) {
+export function LinePreviewFlex({ content, maxWidth, tokenNames }: { content: string; maxWidth?: number; tokenNames?: InsertTokenNames }) {
   try {
-    const parsed = sampleFlexText(JSON.parse(content)) as Record<string, unknown> | null
+    const parsed = sampleFlexText(JSON.parse(content), tokenNames) as Record<string, unknown> | null
     const template = parsed?.type === 'template' && parsed.template && typeof parsed.template === 'object' ? parsed.template as Record<string, unknown> : parsed
     if (template && (template.type === 'buttons' || template.type === 'confirm' || ((template.type === 'carousel' || template.type === 'image_carousel') && Array.isArray(template.columns)))) return <TemplatePreview value={template} maxWidth={maxWidth} />
   } catch { /* FlexPreview は不正な JSON を案内する。 */ }
-  return <FlexPreview content={content} maxWidth={maxWidth} sample />
+  return <FlexPreview content={content} maxWidth={maxWidth} sample tokenNames={tokenNames} />
 }
 
 /** 別の Flex として送る追加ボタンを、同じ送信データから表示する。 */
-export function LinePreviewButtons({ buttons, time }: { buttons: Array<{ label: string; value: string; type?: string }>; time?: string }) {
+export function LinePreviewButtons({ buttons, time, tokenNames }: { buttons: Array<{ label: string; value: string; type?: string }>; time?: string; tokenNames?: InsertTokenNames }) {
   if (!buttons.length) return null
-  return <div style={{ paddingLeft: 40, display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)' }}><LinePreviewFlex maxWidth={210} content={JSON.stringify(broadcastButtonsFlex(buttons))} />{time ? <span className={styles.messageTime}>{time}</span> : null}</div>
+  return <div style={{ paddingLeft: 40, display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)' }}><LinePreviewFlex maxWidth={210} content={JSON.stringify(broadcastButtonsFlex(buttons))} tokenNames={tokenNames} />{time ? <span className={styles.messageTime}>{time}</span> : null}</div>
 }

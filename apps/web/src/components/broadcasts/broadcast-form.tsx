@@ -1,10 +1,9 @@
 'use client'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
-
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useEntityFolders } from '@/components/shared/entity-picker-data'
 import { useBroadcastStepUp } from './step-up-operation'
-
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { BroadcastLengthNotice } from './broadcast-length-notice'
 
@@ -107,6 +106,7 @@ export default function BroadcastForm({
   const saveErrors = useSaveFormErrors()
   const stepUp = useBroadcastStepUp()
   const { selectedAccountId, selectedAccount, loading: accountLoading } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   useEffect(() => stepUp.cancel, [selectedAccountId, stepUp.cancel])
   /*
    * テスト送信と本番予約で同じ下書きを使う。
@@ -1400,7 +1400,7 @@ export default function BroadcastForm({
               ); const asset = assets.find((row) => `asset:${row.id}` === item?.id
               ); const bubble = template ? messageTemplateToBubble (template
               ) : asset ? contentTemplateToBubble(asset) : null; return bubble ?
-            <LinePreview accountName={selectedAccount?.name}><BubblePreview bubble={bubble} accountName={selectedAccount?.name}/>
+            <LinePreview accountName={selectedAccount?.name}><BubblePreview bubble={bubble} accountName={selectedAccount?.name} tokenNames={tokenNames}/>
           </LinePreview> : null }}
             onCancel={() => setShowTemplatePicker(false)}
             onConfirm={(id) => { const asset = assets.find((row) => `asset:${row.id}` === id); if (asset) { placeTemplateBubble(contentTemplateToBubble(asset)); setShowTemplatePicker(false); return }; const template = messageTemplates.find((row) => row.id === id); if (template) void applyTemplate(template) }} />
@@ -1448,7 +1448,7 @@ export default function BroadcastForm({
     </div>
     <BroadcastLengthNotice visible={shows('message')} notice={lengthNotice} />
       </StepContent>
-      <BroadcastPreviewRail reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason }} />
+      <BroadcastPreviewRail reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }} />
     </CreateColumns>
 
     <StickyBar className={styles.footer} status={currentStep && footerReason ? <span id="broadcast-footer-reason" role="note">{footerReason}</span> : undefined} leadAction={currentStepIndex > 0 ? <Button type="button" disabled={saving || composerBusy} onClick={() => goToStep(stepOrder[currentStepIndex - 1])}><ArrowLeft size={16} aria-hidden />{currentStep === 'schedule' ? 'メッセージ' : progressSteps[currentStepIndex - 1].label}へ戻る</Button> : null} actions={(
