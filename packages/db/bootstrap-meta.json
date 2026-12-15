@@ -699,7 +699,8 @@
     "806_restaurant_media_verifications.sql",
     "808_account_email_inbox.sql",
     "809_instagram_inbox.sql",
-    "810_hq_distribution_target_asset.sql"
+    "810_hq_distribution_target_asset.sql",
+    "812_instagram_sender_profiles.sql"
   ],
-  "migrationCount": 700
+  "migrationCount": 701
 }
