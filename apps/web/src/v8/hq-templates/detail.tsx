@@ -11,7 +11,7 @@ import { PreviewFirst } from '@/components/templates/preview-first'
  * 配った先ごとの版（版3（いまの版）／新しい版を未配布）・版の履歴（比べる・この版に戻す）・今月送った数は API-18。
  * 読み書き（読み込み・複製・配る・版を比べる・戻す）は呼ぶ側（console.tsx）。ここは見せ方と押した知らせだけ。
  */
-import { useRef, useState } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { ArrowLeft, ChevronDown, CircleAlert, Copy, GitCompare, LogIn, Pencil, RotateCcw, Send, Upload } from 'lucide-react'
 import type { HqTemplateReceivedVersion, HqTemplateVersionComparison, HqTemplateVersionDisplay, MessageTemplateDefinition } from '@line-crm/shared'
 import { templateKind } from '@line-crm/shared'
@@ -97,7 +97,7 @@ export default function HqTemplateDetail({
   versionsError: boolean
   /** 配った先ごとの版（API-18）。null は読み込み中か読めなかった（その時は一覧の名前で出す）。 */
   received: HqTemplateReceivedVersion[] | null
-  onReloadVersions: () => void
+  onReloadVersions: () => unknown
   onCompare: (from: number, to: number) => Promise<HqTemplateVersionComparison>
   onRestore: (version: number) => Promise<void>
   onBack: () => void
@@ -113,6 +113,8 @@ export default function HqTemplateDetail({
   const compareRequest = useRef(0)
   const [restoreTarget, setRestoreTarget] = useState<number | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const [enteringAccountId, setEnteringAccountId] = useState<string | null>(null)
+  const [entering, startEntering] = useTransition()
   const [restoreError, setRestoreError] = useState('')
 
   const definition = detail.definition as MessageTemplateDefinition
@@ -202,7 +204,7 @@ export default function HqTemplateDetail({
   }
   const shortName = (name: string) => name.replace(/^然\s*-NEN-\s*/, '')
   const enterButton = (accountId: string | null) => accountId
-    ? <Button variant="text" onClick={() => onEnterAccount(accountId)} aria-label="このアカウントへ入る"><LogIn size={16} aria-hidden="true" />入る</Button>
+    ? <Button variant="text" busy={entering && enteringAccountId === accountId} busyLabel="移動中…" widthReserve="idle" onClick={() => { setEnteringAccountId(accountId); startEntering(() => onEnterAccount(accountId)) }} aria-label="このアカウントへ入る"><LogIn size={16} aria-hidden="true" />入る</Button>
     : <span className={styles.ghostSpacer} aria-hidden="true" />
   const creator = (version: HqTemplateVersionDisplay) => `${version.creator_name ?? emptyValue('unknown')}・${stamp(version.created_at)}`
   const sortedVersions = [...(versions ?? [])].sort((a, b) => b.version - a.version)
@@ -298,7 +300,7 @@ export default function HqTemplateDetail({
           {versions === null && !versionsError ? <DetailLoading /> : versionsError ? (
             <div className={styles.versionError}>
               <p className={styles.errorText}>版の履歴を読み込めませんでした。もう一度お試しください。</p>
-              <Button variant="secondary" onClick={onReloadVersions}>もう一度読み込む</Button>
+              <Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReloadVersions}>もう一度読み込む</Button>
             </div>
           ) : (
             <>
