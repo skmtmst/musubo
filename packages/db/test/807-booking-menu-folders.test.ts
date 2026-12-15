@@ -5,21 +5,29 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const bootstrap = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/807_booking_menu_folders.sql', import.meta.url), 'utf8');
 let previousSchema: Buffer;
+let mainlineSchema: Buffer;
+const directory = new URL('../migrations/', import.meta.url);
+const laterMigrations = readdirSync(directory).filter(name => name.endsWith('.sql') && Number(name.split('_')[0]) > 807)
+  .sort((a, b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b));
+function applyLaterMigrations(db: Database.Database) {
+  for (const name of laterMigrations) db.exec(readFileSync(new URL(name, directory), 'utf8'));
+}
 beforeAll(() => {
   const raw = new Database(':memory:');
   try {
     raw.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-    const directory = new URL('../migrations/', import.meta.url);
     for (const name of readdirSync(directory).filter(name => name.endsWith('.sql') && Number(name.split('_')[0]) < 807).sort((a,b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b))) {
       for (const statement of readFileSync(new URL(name, directory), 'utf8').split(/;\s*(?:\r?\n|$)/).map(sql => sql.trim()).filter(Boolean)) {
         try { raw.exec(statement); } catch (error) { if (!/duplicate column name|already exists/i.test(String(error))) throw error; }
       }
     }
     previousSchema = raw.serialize();
+    applyLaterMigrations(raw);
+    mainlineSchema = raw.serialize();
   } finally { raw.close(); }
 });
 function database(before = true) {
-  const db = new Database(before ? previousSchema : ':memory:');
+  const db = new Database(before ? mainlineSchema : ':memory:');
   if (!before) db.exec(bootstrap);
   db.pragma('foreign_keys=ON');
   db.pragma('recursive_triggers=ON');
@@ -55,7 +63,7 @@ describe('807 予約メニューの共通フォルダ', () => {
       expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
     } finally { db.close(); }
   });
-  it('空の旧DBからの移行とbootstrapが同じ表・索引・トリガーになる', () => {
+  it('最新本線のDBからの移行とbootstrapが同じ表・索引・トリガーになる', () => {
     const db = database(), fresh = database(false);
     try {
       migrate(db);
@@ -66,6 +74,20 @@ describe('807 予約メニューの共通フォルダ', () => {
       const schema = (target: Database.Database) => target.prepare("SELECT type,name,sql FROM sqlite_schema WHERE type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name").all();
       expect(schema(db)).toEqual(schema(fresh));
     } finally { db.close(); fresh.close(); }
+  });
+  it('番号順に適用しても最新本線の後に適用しても同じスキーマになる', () => {
+    const ordered = new Database(previousSchema), current = database();
+    try {
+      ordered.pragma('foreign_keys=ON');
+      ordered.pragma('recursive_triggers=ON');
+      migrate(ordered);
+      applyLaterMigrations(ordered);
+      migrate(current);
+      const schema = (target: Database.Database) => target.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name").all();
+      expect(schema(ordered)).toEqual(schema(current));
+      expect(ordered.pragma('foreign_key_check')).toEqual([]);
+      expect(current.pragma('foreign_key_check')).toEqual([]);
+    } finally { ordered.close(); current.close(); }
   });
   it.each(['reference', 'trigger'])('未知の%sがあれば変更前に止まり元データを残す', variant => {
     const db = database();
