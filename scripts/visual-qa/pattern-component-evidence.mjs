@@ -1,0 +1,97 @@
+import ts from 'typescript'
+import { readFileSync, existsSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { importedJsxTags } from './pattern-source-evidence.mjs'
+
+/** 名前だけで通さず、再公開をたどって登録済みの実ファイルに照合する。 */
+export function componentFile(codeRoot, imported, fromFile) {
+  if (!imported) return null
+  const stem = imported.path.startsWith('@/') ? join(codeRoot, 'apps/web/src', imported.path.slice(2))
+    : fromFile && imported.path.startsWith('.') ? resolve(dirname(fromFile), imported.path.replace(/\.js$/, '')) : null
+  if (!stem || relative(codeRoot, stem).startsWith('..')) return null
+  return [stem, `${stem}.tsx`, `${stem}.ts`, join(stem, 'index.tsx'), join(stem, 'index.ts')].find(path => existsSync(path) && statSync(path).isFile())
+}
+
+/** 再公開の別名も終点の宣言名へ戻す。外部パッケージや循環は証拠にしない。 */
+function importedComponentName(codeRoot, imported, fromFile, seen = new Set()) {
+  const file = componentFile(codeRoot, imported, fromFile)
+  if (!file || seen.has(`${file}:${imported.name}`)) return null
+  seen.add(`${file}:${imported.name}`)
+  const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const localName = name => {
+    for (const node of tree.statements) {
+      if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) || !node.importClause || node.importClause.isTypeOnly) continue
+      const clause = node.importClause
+      if (clause.name?.text === name) return importedComponentName(codeRoot, { path: node.moduleSpecifier.text, name: 'default' }, file, seen)
+      if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+        const binding = clause.namedBindings.elements.find(item => !item.isTypeOnly && item.name.text === name)
+        if (binding) return importedComponentName(codeRoot, { path: node.moduleSpecifier.text, name: binding.propertyName?.text ?? binding.name.text }, file, seen)
+      }
+    }
+    return name
+  }
+  for (const node of tree.statements) {
+    if (ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly && node.exportClause && ts.isNamedExports(node.exportClause)) {
+      const binding = node.exportClause.elements.find(item => !item.isTypeOnly && item.name.text === imported.name)
+      if (binding) return localName(binding.propertyName?.text ?? binding.name.text)
+    }
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      if (node.isTypeOnly) continue
+      if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+        const binding = node.exportClause.elements.find(item => !item.isTypeOnly && item.name.text === imported.name)
+        if (binding) return importedComponentName(codeRoot, { path: node.moduleSpecifier.text, name: binding.propertyName?.text ?? binding.name.text }, file, seen)
+      } else if (!node.exportClause && imported.name !== 'default') {
+        const name = importedComponentName(codeRoot, { path: node.moduleSpecifier.text, name: imported.name }, file, seen)
+        if (name) return name
+      }
+    }
+    if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression) && imported.name === 'default') return localName(node.expression.text)
+    if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) {
+      if (imported.name === 'default' && node.modifiers?.some(item => item.kind === ts.SyntaxKind.DefaultKeyword)) return node.name?.text ?? null
+      if (node.name?.text === imported.name && node.modifiers?.some(item => item.kind === ts.SyntaxKind.ExportKeyword)) return imported.name
+    }
+    if (ts.isVariableStatement(node) && node.modifiers?.some(item => item.kind === ts.SyntaxKind.ExportKeyword)
+      && node.declarationList.declarations.some(item => ts.isIdentifier(item.name) && item.name.text === imported.name)) return imported.name
+  }
+  return null
+}
+
+/** 元の文字列検出を保持し、束縛を解決できたJSX別名だけを追加する。 */
+export function componentMatches(regex, content, calls = []) {
+  const matches = new Map()
+  regex.lastIndex = 0
+  for (const match of content.matchAll(new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : regex.flags + 'g'))) matches.set(match.index, match)
+  const replacements = calls.filter(call => call.name && call.name !== call.tag)
+  if (!replacements.length) return [...matches.values()]
+  let canonical = '', cursor = 0
+  const spans = []
+  for (const call of replacements) {
+    const start = call.offset + 1
+    canonical += content.slice(cursor, start)
+    spans.push({ original: start, start: canonical.length, end: canonical.length + call.name.length, length: call.tag.length })
+    canonical += call.name
+    cursor = start + call.tag.length
+  }
+  canonical += content.slice(cursor)
+  const originalOffset = offset => {
+    let delta = 0
+    for (const span of spans) {
+      if (offset < span.start) break
+      if (offset < span.end) return span.original + Math.min(offset - span.start, span.length)
+      delta += span.length - (span.end - span.start)
+    }
+    return offset + delta
+  }
+  for (const match of canonical.matchAll(new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : regex.flags + 'g'))) {
+    const index = originalOffset(match.index)
+    if (matches.has(index)) continue
+    match.actualLength = originalOffset(match.index + match[0].length) - index
+    match.index = index
+    matches.set(index, match)
+  }
+  return [...matches.values()].sort((a, b) => a.index - b.index)
+}
+
+export function componentCalls(rel, content, codeRoot) {
+  return importedJsxTags(rel, content).map(call => ({ ...call, name: importedComponentName(codeRoot, call.imported, join(codeRoot, rel)) }))
+}

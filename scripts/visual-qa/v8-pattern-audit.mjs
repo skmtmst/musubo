@@ -20,7 +20,7 @@
  *
  * 出力：<out>/pattern-audit.json と <out>/pattern-audit.md。数は「候補」なので、直す前に目で確かめる。
  */
-import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import ts from 'typescript'
 import { dirname, join, relative, resolve, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,17 +31,10 @@ import { tmpdir } from 'node:os'
 import { cssConsumerIndex, selectorTargetsNative, selectorIsCoordinateOverlay } from './pattern-css-evidence.mjs'
 import { clearSourceEvidence, sourceEvidence } from './pattern-source-evidence.mjs'
 
+import { componentFile, componentMatches, componentCalls } from './pattern-component-evidence.mjs'
+
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_CATALOG = join(HERE, 'v8-pattern-catalog.json')
-
-/** 名前だけで通さず、再公開をたどって登録済みの実ファイルに照合する。 */
-function componentFile(codeRoot, imported, fromFile) {
-  if (!imported) return null
-  const stem = imported.path.startsWith('@/') ? join(codeRoot, 'apps/web/src', imported.path.slice(2))
-    : fromFile && imported.path.startsWith('.') ? resolve(dirname(fromFile), imported.path.replace(/\.js$/, '')) : null
-  if (!stem || relative(codeRoot, stem).startsWith('..')) return null
-  return [stem, `${stem}.tsx`, `${stem}.ts`, join(stem, 'index.tsx'), join(stem, 'index.ts')].find(path => existsSync(path) && statSync(path).isFile())
-}
 
 function nonInteractiveAttributes(opening, allowRef = false) {
   return opening.attributes.properties.every(attribute => ts.isJsxAttribute(attribute)
@@ -397,9 +390,10 @@ export function cssRules(content) {
 }
 
 /** (a) 1つのファイルに型の目印を当てる。 */
-export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] }, codeRoot = null, consumers = null) {
+export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] }, codeRoot = null, consumers = null, bindings = null) {
   const p = pattern._code
   if (p.excludeFiles.some((re) => re.test(rel))) return []
+  bindings ??= codeRoot ? componentCalls(rel, content, codeRoot) : []
   const usesCanonical = p.canonicalUse ? p.canonicalUse.test(content) : false
   const lines = content.split('\n')
   const hits = []
@@ -425,10 +419,11 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
     if (!signal._re) continue
     if (signal.ext && !rel.endsWith(signal.ext)) continue
     signal._re.lastIndex = 0
-    let m
-    while ((m = signal._re.exec(content))) {
+    const matches = componentMatches(signal._re, content, bindings)
+    let matchIndex = 0, m
+    while ((m = matches[matchIndex++])) {
       if (m[0].length === 0) { signal._re.lastIndex += 1; continue }
-      const proof = sourceEvidence(rel, content, ['own-label', 'limit-text'].includes(signal.id) ? m.index + m[0].length - 1 : m.index, ['own-label', 'limit-text'].includes(signal.id) ? 1 : m[0].length)
+      const proof = sourceEvidence(rel, content, ['own-label', 'limit-text'].includes(signal.id) ? m.index + m[0].length - 1 : m.index, ['own-label', 'limit-text'].includes(signal.id) ? 1 : (m.actualLength ?? m[0].length))
       if (proof?.comment) continue
       // importは欄の定義ではない。呼出しと定義側のJSXは引き続き検査する。
       if (signal.id === 'two-panels' && proof?.importDeclaration) continue
@@ -588,18 +583,22 @@ function classLookRules(expr, module) {
 }
 
 /** (b) JSX：持ち主の部品に見た目の className / style を渡している所（幅・余白・並びだけのものは数えない）。 */
-export function scanPropOverrides(pattern, rel, content, codeRoot = null, read = safeRead) {
+export function scanPropOverrides(pattern, rel, content, codeRoot = null, read = safeRead, bindings = null) {
   const p = pattern._code
   const propOverride = rel.startsWith('apps/liff/') && pattern.owner?.liff ? pattern._liffPropOverride : p.propOverride
   if (!propOverride || !/\.tsx$/.test(rel) || isOwnerSide(scopeOf(rel))) return []
+  bindings ??= codeRoot ? componentCalls(rel, content, codeRoot) : []
   const lines = content.split('\n')
   const module = cssModuleOf(rel, content, codeRoot, read)
   const hits = []
   propOverride.lastIndex = 0
-  let m
-  while ((m = propOverride.exec(content))) {
-    const at = m.index + m[0].length - m[2].length - 1
-    const expr = propExpression(content, m.index + m[0].length)
+  const matches = componentMatches(propOverride, content, bindings)
+  let matchIndex = 0, m
+  while ((m = matches[matchIndex++])) {
+    const actualTag = sourceEvidence(rel, content, m.index)?.tag ?? m[1]
+    const tagDelta = actualTag.length - m[1].length
+    const at = m.index + m[0].length + tagDelta - m[2].length - 1
+    const expr = propExpression(content, m.index + m[0].length + tagDelta)
     if (!overrideLooks(m[2], expr, module)) continue
     const line = lineAt(content, at + 1)
     // 行全体を比べると onOpen・detailKey・改行だけの変更も新規になる。
@@ -729,9 +728,10 @@ export function scanCode(catalog, codeRoot, patterns = catalog.patterns) {
     scanned += 1
     const content = readFileSync(path, 'utf8')
     const scope = scopeOf(rel)
+    const bindings = componentCalls(rel, content, codeRoot)
     for (const pattern of patterns) {
-      a[pattern.id].push(...scanCodeFile(pattern, rel, content, glob, codeRoot, cssConsumers.get(path)))
-      for (const hit of scanPropOverrides(pattern, rel, content, codeRoot)) b[pattern.id].push({ ...hit, pattern: pattern.id })
+      a[pattern.id].push(...scanCodeFile(pattern, rel, content, glob, codeRoot, cssConsumers.get(path), bindings))
+      for (const hit of scanPropOverrides(pattern, rel, content, codeRoot, safeRead, bindings)) b[pattern.id].push({ ...hit, pattern: pattern.id })
       if (!isOwnerSide(scope) && /\.tsx?$/.test(rel) && pattern._code.canonicalUse?.test(content)) {
         usage[pattern.id].files.add(rel)
         usage[pattern.id].features.add(featureOf(rel))

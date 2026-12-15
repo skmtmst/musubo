@@ -52,10 +52,7 @@ function resolveImportedJsxTag(treeFile, entry, tagNameNode) {
   return null
 }
 
-/** 検索に当たった文字が、JSX・コメント・単なる検索文字列のどれかを調べる。 */
-export function sourceEvidence(file, source, offset, length = 1) {
-  if (file.endsWith('.css')) return null
-  const treeFile = file.replaceAll('\\', '/')
+function getTreeEntry(treeFile, source) {
   let entry = trees.get(treeFile)
   if (!entry || entry.source !== source) {
     const tree = ts.createSourceFile(treeFile, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -76,6 +73,31 @@ export function sourceEvidence(file, source, offset, length = 1) {
     entry = { source, tree, comments, imports, checker: null, printed: new WeakMap(), hashes: new WeakMap(), shapes: new WeakMap() }
     trees.set(treeFile, entry)
   }
+  return entry
+}
+
+/** JSXの各呼出しを、祖先と同じTypeScriptのスコープ解決でimportへ結ぶ。 */
+export function importedJsxTags(file, source) {
+  if (!/\.tsx?$/.test(file)) return []
+  const treeFile = file.replaceAll('\\', '/')
+  const entry = getTreeEntry(treeFile, source)
+  const tags = []
+  const visit = node => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const imported = resolveImportedJsxTag(treeFile, entry, node.tagName)
+      if (imported) tags.push({ tag: node.tagName.getText(entry.tree), offset: node.getStart(entry.tree), imported })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(entry.tree)
+  return tags
+}
+
+/** 検索に当たった文字が、JSX・コメント・単なる検索文字列のどれかを調べる。 */
+export function sourceEvidence(file, source, offset, length = 1) {
+  if (file.endsWith('.css')) return null
+  const treeFile = file.replaceAll('\\', '/')
+  const entry = getTreeEntry(treeFile, source)
   if (entry.comments.some(([start, end]) => (offset >= start && offset < end) || (offset + length - 1 >= start && offset + length - 1 < end))) return { comment: true }
   const parents = []
   const walk = node => {
