@@ -19,14 +19,13 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { requestUnsavedAction } from '@/lib/unsaved-action';
 import { AttributeKindGuide, DuplicateNameNote, findDuplicateNames } from '@/components/friend-fields/attribute-kind-guide';
 import DefaultValueInput from '@/components/friend-fields/default-value-input'
-import { sameLabels, storedDefaultLabels, suggestKey } from './field-model';
+import { autoKey, randomKeyTail, sameLabels, storedDefaultLabels } from './field-model';
 import styles from './create.module.css'
 import { formatNumber } from '@/lib/format'
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { ToggleField } from '@/components/shared/toggle'
 
 const nameRequirement = requiredText('項目名を入力してください')
-const keyRequirement = requiredText('差し込みの名前を入力してください')
 const ecPathRequirement = requiredText('EC側の項目名を入力してください')
 
 /* 種類・選択肢・既定値の順に、共通のカードと欄を並べる。 */
@@ -141,8 +140,16 @@ export default function FieldEditor({
   /* 編集では保存済みの既定値を選択肢名へ戻して持つ。 */
   const stored = field ? storedDefaultLabels(field) : { single: '', multi: [] }
   const [name, setName] = useState(field?.name ?? '')
-  const [fieldKey, setFieldKey] = useState(host && field ? field.fieldKey : '')
-  const [keyTouched, setKeyTouched] = useState(false)
+  /*
+   * 差し込みの名前を作るときに人が入れない。店はサーバーが付け、
+   * 統括のひな形はここで付ける（配るときに店ごとに重ならない名前へ直る）。
+   */
+  const [keyTail] = useState(randomKeyTail)
+  const fieldKey = useMemo(() => {
+    if (mode !== 'create') return field?.fieldKey ?? ''
+    if (!host) return ''
+    return autoKey(name, new Set(siblings.map((item) => item.fieldKey)), keyTail)
+  }, [mode, field?.fieldKey, host, name, siblings, keyTail])
   const [type, setType] = useState<FriendFieldType>(field?.type ?? 'text')
   const [showMoreTypes, setShowMoreTypes] = useState(false)
   const [options, setOptions] = useState<string[]>(field?.options ?? [])
@@ -166,19 +173,14 @@ export default function FieldEditor({
   }
   const fieldError = (key: string) => validationTarget === key && validationError
     ? <p className={styles.fieldError} role="alert" id={`ff-error-${key}`}>{validationError}</p> : null
-  useEffect(() => { setValidationError(''); setValidationTarget('') }, [name, fieldKey, type, options, defaultValue, defaultOptions, ecFieldPath])
+  useEffect(() => { setValidationError(''); setValidationTarget('') }, [name, type, options, defaultValue, defaultOptions, ecFieldPath])
 
   const optionList = useMemo(() => options.map((value) => value.trim()).filter(Boolean), [options])
   const nameDuplicates = useMemo(() => findDuplicateNames(siblings, name, field?.id ?? null), [siblings, name, field?.id])
-  const keyOwners = useMemo(() => {
-    const key = fieldKey.trim()
-    if (!key) return []
-    return siblings.filter((item) => item.fieldKey === key && item.id !== field?.id).map((item) => item.name)
-  }, [siblings, fieldKey, field?.id])
 
   /* 未保存の番兵：作るは何か入れたら、編集は読み込んだ項目と違えば。 */
   const dirty = mode === 'create'
-    ? Boolean(name || fieldKey || keyTouched || type !== 'text' || optionList.length > 0 || defaultValue || defaultOptions.length > 0
+    ? Boolean(name || type !== 'text' || optionList.length > 0 || defaultValue || defaultOptions.length > 0
       || isPersonal || !isStarred || ecIsMaster || ecFieldPath || folderId)
     : field !== null && !locked && (
       name !== field.name
@@ -227,7 +229,6 @@ export default function FieldEditor({
   const optionsActive = NEEDS_OPTIONS.has(effectiveType) && !locked
   const optionsDisabledReason = locked ? 'この情報欄は編集できません' : !optionsActive ? '種類が選択肢の項目のときに追加できます' : undefined
   const destination = folders.find((folder) => folder.id === folderId)?.name ?? '未分類'
-  const shownKey = mode === 'create' ? (fieldKey.trim() || 'pet_name') : (field?.fieldKey ?? '')
 
   const selectType = (next: FriendFieldType) => {
     if (typeLocked || next === effectiveType) return
@@ -241,7 +242,6 @@ export default function FieldEditor({
     if (saving || folderCreating) return
     if (mode === 'create' && !siblingsReady) return
     if (nameRequirement.check(name)) return failField('name', nameRequirement.check(name)!)
-    if (mode === 'create' && keyRequirement.check(fieldKey)) return failField('key', keyRequirement.check(fieldKey)!)
     if (NEEDS_OPTIONS.has(effectiveType) && optionList.length === 0) return failField('options', '選択肢を1つ以上入力してください')
     if (ecIsMaster && ecPathRequirement.check(ecFieldPath)) return failField('ec', ecPathRequirement.check(ecFieldPath)!)
     /* 選択肢から外れた既定値は送る前に止める。 */
@@ -256,8 +256,6 @@ export default function FieldEditor({
     if (effectiveType === 'select' && defaultValue && !optionList.includes(defaultValue)) {
       return failField('default', `既定値の「${defaultValue}」は選択肢にありません。選択肢か既定値を直してください`)
     }
-    if (mode === 'create' && !/^[a-z][a-z0-9_]{0,31}$/.test(fieldKey.trim())) return failField('key', '差し込みの名前は英小文字で始まる英数字と _ の32文字以内にしてください')
-    if (keyOwners.length) return failField('key', 'この差し込みの名前はすでに使われています')
     setValidationTarget(''); setValidationError('')
     const save = () => onSubmit(draftValues, idempotencyKeyRef.current)
     if (folderDraftGuard.current) folderDraftGuard.current(save)
@@ -396,31 +394,16 @@ export default function FieldEditor({
               disabled={locked || saving}
               aria-required="true"
               placeholder="例：愛犬のお名前"
-              onChange={(event) => { setName(event.target.value); if (mode === 'create' && !keyTouched) setFieldKey(suggestKey(event.target.value)) }}
+              onChange={(event) => setName(event.target.value)}
             /></SaveErrorField>
 {fieldError('name')}
 <DuplicateNameNote duplicates={nameDuplicates} kindLabel="項目" /></Field>
-          <div  data-field="key"><Field readOnly={mode !== 'create'} requirement={mode === 'create' ? keyRequirement : undefined} label={<span id="ff-key">{mode === 'create' ? '差し込みの名前（英字）' : '差し込みの名前（変えられません）'}</span>}>
-
+          {mode === 'edit' ? <div data-field="key"><Field readOnly label={<span id="ff-key">差し込みの名前（変えられません）</span>}>
             <span className={styles.keyRow}>
-              {mode === 'create' ? (
-                <SaveErrorField names={["fieldKey","keyTouched","field_key","key_touched"]}><AffixedTextField monospace startAdornment="{{field." endAdornment="}}"
-                  ref={(element) => { validationRefs.current.key = element }}
-                  invalid={validationTarget === 'key' && Boolean(validationError)}
-                  aria-describedby={validationTarget === 'key' && validationError ? 'ff-error-key' : undefined}
-                  value={fieldKey}
-                  aria-labelledby="ff-key"
-                  aria-required="true"
-                  placeholder="pet_name"
-                  onChange={(event) => { setKeyTouched(true); setFieldKey(event.target.value) }}
-                /></SaveErrorField>
-              ) : <AffixedTextField monospace startAdornment="{{field." endAdornment="}}" readOnly value={field?.fieldKey ?? ''} aria-labelledby="ff-key" />}
+              <AffixedTextField monospace startAdornment="{{field." endAdornment="}}" readOnly value={field?.fieldKey ?? ''} aria-labelledby="ff-key" />
             </span>
-            {fieldError('key')}
-            {keyOwners.length > 0
-              ? <p className={styles.fieldError}>{`この差し込みの名前はすでに「${keyOwners[0]}」で使われています。別の名前にしてください。`}</p>
-              : <p className={styles.keyNote}>{`メッセージに {{field.${shownKey}}} と書くと、その人の値に置き換わります`}</p>}
-          </Field></div>
+            <p className={styles.keyNote}>{`メッセージに {{field.${field?.fieldKey ?? ''}}} と書くと、その人の値に置き換わります`}</p>
+          </Field></div> : null}
           <div ><Field label={<span>フォルダ</span>}>
 
             {foldersState === 'error' ? (

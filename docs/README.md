@@ -2054,3 +2054,11 @@
 - [Claudeの列車（12/15朝）の反映履歴](release-log/unreleased/538-claude-train-1215.md) — 反映履歴、確認 2026-12-15。
 
 - [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
+
+- [公開前の検査をなくした反映履歴（C05）](release-log/unreleased/541-claude-c05-precheck-remove.md) — 反映履歴、確認 2026-12-15。
+
+- [スマホ幅の崩れ2件を直した反映履歴](release-log/unreleased/542-claude-mobile-narrow-fix.md) — 反映履歴、確認 2026-12-15。
+
+- [友だち情報欄の差し込みの名前を自動にした反映履歴](release-log/unreleased/543-claude-t03-field-key-auto.md) — 反映履歴、確認 2026-12-15。
+
+- [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。

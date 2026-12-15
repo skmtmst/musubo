@@ -1656,14 +1656,14 @@ describe('admin CRUD', () => {
     );
   });
 
-  test('GET publish-validation — 公開ページ・通知・重複を検査する', async () => {
+  test('GET publish-validation — テストをしていなくても止めず、重複は検査する（C05）', async () => {
     dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
     dbMocks.getWebinarEditorSettings.mockResolvedValue({
       webinar_id: 'w1', version: 4, delivery_kind: 'scheduled',
       viewing_condition_json: '{}', public_description: '', registration_form_id: 'form-1',
-      notification_messages_json: '{}', notification_test_json: '{"status":"passed"}',
+      notification_messages_json: '{}', notification_test_json: null,
       action_template_body: '', missing_result_policy: 'escalate',
-      public_page_test_json: '{"status":"passed"}', published_version: null, published_at: null,
+      public_page_test_json: null, published_version: null, published_at: null,
       created_at: 'x', updated_at: 'x',
     });
     dbMocks.getFormById.mockResolvedValue({ id: 'form-1', name: '申込フォーム', is_active: 1, fields: '[]' });
@@ -1675,9 +1675,9 @@ describe('admin CRUD', () => {
 
     expect(res.status).toBe(200);
     expect(body.data.blockers).toEqual([]);
+    expect(body.data.checks.map((check) => check.key)).not.toContain('public_page_test');
+    expect(body.data.checks.map((check) => check.key)).not.toContain('notification_test');
     expect(body.data.checks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: 'public_page_test', status: 'passed' }),
-      expect.objectContaining({ key: 'notification_test', status: 'passed' }),
       expect.objectContaining({ key: 'notification_duplicates', status: 'passed' }),
     ]));
   });

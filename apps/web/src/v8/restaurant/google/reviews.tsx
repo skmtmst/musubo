@@ -19,7 +19,6 @@ import SectionHeader from '@/components/shared/section-header'
 import Button from '@/components/shared/button'
 import { GridTable, GridHeadRow, GridRow, GridCell, type GridTableDesign } from '@/components/shared/grid-table'
 import { TextArea } from '@/components/shared/text-field'
-import Checkbox from '@/components/shared/checkbox'
 import IconButton from '@/components/shared/icon-button'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -242,7 +241,6 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
   const [actionError, setActionError] = useState('')
   const [saved, setSaved] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const [checked, setChecked] = useState(false)
   const [conflict, setConflict] = useState<string | null>(null)
   const [done, setDone] = useState<{ comment: string } | null>(null)
   // 未保存の下書きがあるまま一覧や他画面へ移ろうとしたら止める（今の画面と同じ）。
@@ -368,14 +366,12 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
             <p className={styles.muted}>{`元の口コミ：${review.comment ?? '（本文なし・評価のみ）'}`}</p>
           </Card>
         </div>
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" className={styles.sideColumn} aria-label="公開前の確認">
-          <SectionHeader size="small" title="公開前の確認" />
-          <SaveErrorField names={["checked"]}><Checkbox checked={checked} onCheckedChange={setChecked}>返信先・内容・個人情報の有無を確認しました</Checkbox></SaveErrorField>
-          <p className={styles.checklist}>{'・予約内容や来店履歴などを追記していません\n・返信は店舗を代表して公開されます\n・通信結果が不明な場合はGoogle側を先に確認します'}</p>
+        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" className={styles.sideColumn} aria-label="返信する">
+          <SectionHeader size="small" title="返信する" />
           {!data.writeEnabled ? <Notice tone="warn">この環境ではGoogleへの返信が許可されていません。内容の確認まではできます。</Notice> : null}
           {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
           <Button onClick={() => setConfirming(false)} disabled={busy !== null} className={styles.fullButton}>修正する</Button>
-          <Button variant="primary" onClick={() => void publish()} disabled={!checked || busy !== null || !data.writeEnabled} lockedReason={data.writeEnabled ? undefined : '検証環境ではGoogleへ送信できません。'} busy={busy === 'publish'} busyLabel="送信中…" className={styles.fullButton}>この内容で返信する</Button>
+          <Button variant="primary" onClick={() => void publish()} disabled={busy !== null || !data.writeEnabled} lockedReason={data.writeEnabled ? undefined : '検証環境ではGoogleへ送信できません。'} busy={busy === 'publish'} busyLabel="送信中…" className={styles.fullButton}>この内容で返信する</Button>
         </Card>
       </div></SaveErrorScope>
     )
@@ -423,7 +419,7 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
             <div className={styles.draftTools}>
               <span className={styles.spacer} aria-hidden="true" />
               <Button onClick={() => void save()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || textLength === 0 || textLength > 4096} busy={busy === 'save'}>下書きを保存</Button>
-              <Button variant="primary" lockedReason={lockedReason || publishReason} onClick={() => { if (canOpenConfirm) { setChecked(false); setActionError(''); setConfirming(true) } }} disabled={!canOpenConfirm}>返信する</Button>
+              <Button variant="primary" lockedReason={lockedReason || publishReason} onClick={() => { if (canOpenConfirm) { setActionError(''); setConfirming(true) } }} disabled={!canOpenConfirm}>返信する</Button>
             </div>
             {saved ? <p className={styles.saved} role="status">{saved}</p> : null}
           </Card>

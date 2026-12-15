@@ -265,10 +265,6 @@ function EditCommonActionInner() {
             <CardHeader title="保存しても利用先は変わりません" />
             <p className="text-ink-secondary mt-2 text-sm leading-6">下書きを保存したあと、版の画面で公開します。さらに利用先ごとの更新が必要です。</p>
           </Card>
-          <Card spacing="normal">
-            <CardHeader title="公開前の確認" />
-            <p className="text-ink-secondary mt-2 text-sm leading-6">参照先、失敗時の動き、処理の順番が正しいかを確認してください。循環や使えない参照は公開時に止まります。</p>
-          </Card>
         </>} hidePreviewWhenNarrow
     >
         <div className="space-y-4">
