@@ -40,7 +40,7 @@ import ListState from '@/components/shared/list-state';
 import { Tabs } from '@/components/shared/tabs';
 import { TextArea } from '@/components/shared/text-field';
 import { EVENT_CANCEL_DEADLINE_OPTIONS, EVENT_DEFAULT_DRAFT, EVENT_DESCRIPTION_MAX_LENGTH, EVENT_ENTRY_CUTOFF_OPTIONS, EVENT_NAME_MAX_LENGTH, deadlineOptionsWithSaved, deadlineSelectValue, parseDeadlineSelect } from '@/components/events/event-draft-shared';
-import { eventOperationAccounts } from '@/components/events/event-draft-shared';
+import { eventOperationAccounts, resolveEventMultiAccountIds } from '@/components/events/event-draft-shared';
 
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
@@ -228,12 +228,8 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   }, [tab, focusTick])
 
   const currentTargetType = draft.target_type ?? 'single'
-  const rawAccountIds: string[] = Array.isArray(draft.account_ids)
-    ? draft.account_ids
-    : typeof draft.account_ids === 'string'
-      ? (() => { try { return JSON.parse(draft.account_ids) as string[] } catch { return [] } })()
-      : []
-  const hasTargetAccounts = currentTargetType !== 'multi-account-dedup' || Boolean(accountId) || rawAccountIds.length > 0
+  const hasTargetAccounts = currentTargetType !== 'multi-account-dedup' || Boolean(accountId)
+    || Boolean(resolveEventMultiAccountIds(draft, accountId)?.some((id) => id.length > 0))
   const missingReason = missingInputsReason([
     { label: 'イベント名', value: draft.name },
     { label: '対象アカウント', value: hasTargetAccounts },
