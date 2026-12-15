@@ -250,12 +250,13 @@ describe('Issue #674 ウェビナー編集の実挙動', () => {
 
     const view = await mount(<EditWebinarPage />)
     expect(view.container.textContent).toContain('公開前の確認を読み込めませんでした。このままでは公開できません。')
-    expect(view.container.textContent).not.toContain('必要なものはそろっています。')
+    const publishButton = () => [...view.container.ownerDocument.querySelectorAll('button')].find(button => button.textContent === 'この版を公開') as HTMLButtonElement
+    expect(publishButton().disabled).toBe(true)
 
     await clickButton(view.container, 'もう一度読み込む')
 
     expect(apiMocks.publishValidation).toHaveBeenCalledTimes(2)
-    expect(view.container.textContent).toContain('必要なものはそろっています。')
+    expect(publishButton().disabled).toBe(false)
     expect(view.container.textContent).not.toContain('公開前の確認を読み込めませんでした。')
   })
 
