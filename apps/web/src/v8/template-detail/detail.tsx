@@ -352,7 +352,7 @@ export default function TemplateDetailV8() {
     return <SaveErrorScope errors={saveErrors}><TargetMissing kind="not-found" title="このテンプレートは見つかりません" description="削除されたか、別の LINE アカウントのものです。一覧から選び直してください。" backHref="/templates" backLabel="テンプレートの一覧へ戻る" /></SaveErrorScope>
   }
   if (error || (!loading && !template)) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="テンプレートを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void reload()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="テンプレートを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => reload()} /></SaveErrorScope>
   }
 
   const backLink = <></>
@@ -494,7 +494,7 @@ export default function TemplateDetailV8() {
           {versions === null && !versionsError ? <DetailLoading /> : versionsError ? (
             <div className={styles.versionError}>
               <p className={styles.errorText}>{versionsError}</p>
-              <Button variant="secondary" onClick={() => loadVersions()} busyLabel="処理中…">もう一度読み込む</Button>
+              <Button variant="secondary" onClick={() => loadVersions()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
             </div>
           ) : (
             <>

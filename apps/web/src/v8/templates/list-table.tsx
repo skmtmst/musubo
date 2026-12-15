@@ -101,7 +101,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
     <ListState kind="error" title={view === 'forbidden' ? (failure?.title ?? '見る権限がありません') : 'テンプレートを読み込めませんでした'} description={view === 'forbidden'
           ? (failure?.description ?? '')
           : '登録したテンプレートは消えていません。数の帯は「—」、道具はそのまま使えます（条件を変えてから試し直せる）。'} data-design-node="susGP" action={<>{view === 'error' && (
-        <Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>
+        <Button type="button" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
       )}</>} />
   ) : filteredTemplates.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */

@@ -77,7 +77,7 @@ export default function StaffAssetList({ kind }: { kind: BroadcastAssetKind }) {
     return <ListState kind="loading" title={`${meta.title}を読み込んでいます`} />
   }
   if (state === 'error') {
-    return <ListState kind="error" title={`${meta.title}を読み込めませんでした`} error={errorCause ?? undefined} onRetry={() => void load(true)} retrying={retrying} />
+    return <ListState kind="error" title={`${meta.title}を読み込めませんでした`} error={errorCause ?? undefined} onRetry={() => load(true)} retrying={retrying} />
   }
   if (items.length === 0) {
     return <ListState kind="empty" title={`まだ${meta.singular}テンプレートがありません。`} emptyPreset="readonly" />
