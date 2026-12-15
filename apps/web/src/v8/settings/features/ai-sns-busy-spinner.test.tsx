@@ -7,6 +7,7 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 const mocks = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
   return {
+    accountId: 'acc-1' as string | null,
     aiGet: vi.fn(),
     aiSave: vi.fn(),
     getCustomerLook: vi.fn(),
@@ -20,7 +21,13 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '本店LINE' }] }),
+  useAccount: () => ({
+    selectedAccountId: mocks.accountId,
+    accounts: [
+      { id: 'acc-1', name: '本店LINE' },
+      { id: 'acc-2', name: '支店LINE' },
+    ],
+  }),
 }))
 vi.mock('@/lib/staff-role', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/staff-role')>()
@@ -62,6 +69,7 @@ const item = (feature: 'banner' | 'google_review', enabled = false, version = 0)
 })
 
 beforeEach(() => {
+  mocks.accountId = 'acc-1'
   mocks.aiGet.mockReset().mockResolvedValue({
     success: true,
     data: { items: [item('banner'), item('google_review')], disclosure: '同意文', disclosureVersion: 'v1' },
@@ -187,5 +195,50 @@ describe('AI機能同意・お客さま画面デザイン・SNS接続一覧の�
     await waitFor(() => {
       expect(primary2.getAttribute('aria-busy')).not.toBe('true')
     })
+  })
+
+  it('お客さま画面デザインで店Aの競合後に「最新を読み直す」の通信中に店Bへ切り替えると読み直し状態が戻り、店Bの「保存する」「キャンセル」が押せて古い通信完了も店Bに触らない', async () => {
+    mocks.saveCustomerLook.mockRejectedValueOnce(new ApiError(409, 'conflict', 'version_conflict'))
+    const { rerender } = render(<CustomerLookScreen />)
+
+    const toggleA = await screen.findByRole('switch', { name: /満席の日・満席の時間を表示する/ })
+    fireEvent.click(toggleA)
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+
+    const reloadBtnA = await screen.findByRole('button', { name: '最新を読み直す' })
+    let rejectReloadA!: (reason?: unknown) => void
+    mocks.getCustomerLook.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { rejectReloadA = reject }),
+    )
+
+    fireEvent.click(reloadBtnA)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /最新を読み直す|読み込んでいます/ }).getAttribute('aria-busy')).toBe('true')
+    })
+
+    // 店Aの「最新を読み直す」がまだ終わっていない状態で店B（acc-2）へ切り替える
+    mocks.accountId = 'acc-2'
+    mocks.getCustomerLook.mockResolvedValueOnce({
+      success: true,
+      data: { look: DEFAULT_CUSTOMER_LOOK, version: 5 },
+    })
+    rerender(<CustomerLookScreen />)
+
+    const toggleB = await screen.findByRole('switch', { name: /満席の日・満席の時間を表示する/ })
+    fireEvent.click(toggleB)
+
+    const saveBtnB = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    const cancelBtnB = screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement
+    expect(saveBtnB.disabled).toBe(false)
+    expect(saveBtnB.getAttribute('aria-busy')).not.toBe('true')
+    expect(cancelBtnB.disabled).toBe(false)
+
+    // 後から店Aの古い読み直し通信が失敗して終わっても、店Bのエラーやボタン状態に影響しない
+    await act(async () => {
+      rejectReloadA(new Error('stale store A failure'))
+    })
+    expect(screen.queryByText(/stale store A failure|最新のデザインを読み込めませんでした/)).toBeNull()
+    expect((screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

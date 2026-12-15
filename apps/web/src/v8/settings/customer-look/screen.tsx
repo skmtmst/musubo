@@ -34,15 +34,17 @@ export default function CustomerLookScreen() {
  const permissionReason=usePermissionLockReason(canEditRole,'manager');const canEdit=canEditRole&&!permissionReason
  const [saved,setSaved]=useState<CustomerLook | null>(null),[draft,setDraft]=useState<CustomerLook>({...DEFAULT_CUSTOMER_LOOK})
  const [version,setVersion]=useState(0),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading'),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[saving,setSaving]=useState(false),[reloadingLatest,setReloadingLatest]=useState(false),[retry,setRetry]=useState(0)
- const reloadingLatestRef=useRef(false)
+ const reloadGenerationRef=useRef<number|null>(null)
+ const activeAccountRef=useRef(selectedAccountId)
+ activeAccountRef.current=selectedAccountId
  const {conflict,mark:markConflict,clear:clearConflict}=useSaveConflict({contextKey:selectedAccountId??'',fetchLatest:async()=>{if(!selectedAccountId)return null;const result=await api.accountSettings.getCustomerLook(selectedAccountId);if(!result.success)throw new Error(result.error);return result.data},reload:()=>reloadLatest()})
  const saveErrors=useSaveFormErrors()
  const generation=useRef(0)
  const loadingRef=useRef(false)
- useEffect(()=>{const request=++generation.current;loadingRef.current=Boolean(selectedAccountId);setStatus('loading');setSaved(null);setError('');setLoadError('');setSaving(false);clearConflict()
+ useEffect(()=>{const request=++generation.current;loadingRef.current=Boolean(selectedAccountId);reloadGenerationRef.current=null;setReloadingLatest(false);setStatus('loading');setSaved(null);setError('');setLoadError('');setSaving(false);clearConflict()
   if(!selectedAccountId)return
   api.accountSettings.getCustomerLook(selectedAccountId).then(result=>{if(request!==generation.current)return;loadingRef.current=false;if(!result.success)throw new Error(result.error);setSaved(result.data.look);setDraft(result.data.look);setVersion(result.data.version);setStatus('ready')}).catch((failure)=>{if(request===generation.current){loadingRef.current=false;setStatus('error');setLoadError(japaneseDetailOf(failure)||'通信を確認して、もう一度読み込んでください。')}})
-  return()=>{generation.current++;loadingRef.current=false}
+  return()=>{generation.current++;loadingRef.current=false;reloadGenerationRef.current=null}
  },[selectedAccountId,retry])
  const retryLoad=()=>{if(loadingRef.current)return;setRetry(current=>current+1)}
  const effective=(look:CustomerLook)=>({preset:look.preset,primaryColor:look.primaryColor,backgroundColor:look.backgroundColor,headingFont:look.headingFont,showFullSlots:look.showFullSlots!==false,waitlistEnabled:look.showFullSlots!==false&&look.waitlistEnabled!==false})
@@ -59,11 +61,11 @@ export default function CustomerLookScreen() {
   finally{if(request===generation.current)setSaving(false)}
  }
  const reloadLatest=async()=>{
-  if(saving||reloadingLatestRef.current||!selectedAccountId)return
-  const request=generation.current;reloadingLatestRef.current=true;setReloadingLatest(true)
-  try{const result=await api.accountSettings.getCustomerLook(selectedAccountId);if(request!==generation.current)return;if(!result.success)throw new Error(result.error);setSaved(result.data.look);setVersion(result.data.version);clearConflict();setError('');saveErrors.reset()}
-  catch(failure){if(request===generation.current)setError(japaneseDetailOf(failure)||'最新のデザインを読み込めませんでした')}
-  finally{reloadingLatestRef.current=false;if(request===generation.current)setReloadingLatest(false)}
+  if(saving||reloadGenerationRef.current===generation.current||!selectedAccountId)return
+  const request=generation.current;const accountId=selectedAccountId;reloadGenerationRef.current=request;setReloadingLatest(true)
+  try{const result=await api.accountSettings.getCustomerLook(accountId);if(request!==generation.current||accountId!==activeAccountRef.current)return;if(!result.success)throw new Error(result.error);setSaved(result.data.look);setVersion(result.data.version);clearConflict();setError('');saveErrors.reset()}
+  catch(failure){if(request===generation.current&&accountId===activeAccountRef.current)setError(japaneseDetailOf(failure)||'最新のデザインを読み込めませんでした')}
+  finally{if(reloadGenerationRef.current===request)reloadGenerationRef.current=null;if(request===generation.current&&accountId===activeAccountRef.current)setReloadingLatest(false)}
  }
  return <SaveErrorScope errors={saveErrors}><SettingsPage title="お客さまの画面のデザイン" layout="customer-look" navigation={<SettingsInnerNav inline/>}
   help={canEdit ? '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインを決めます。型を選ぶと右の見本が変わり、保存するとお客さまの画面に反映されます。' : '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインです。'}
