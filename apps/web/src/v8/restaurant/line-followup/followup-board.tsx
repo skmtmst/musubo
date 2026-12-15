@@ -1,6 +1,6 @@
 'use client'
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
-import type { RestaurantFollowupTrigger,RestaurantReservationForm } from '@line-crm/shared'
+import { RESTAURANT_RESERVATION_FIELD_IDS, type RestaurantFollowupTrigger,type RestaurantReservationForm } from '@line-crm/shared'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
@@ -34,7 +34,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  const [snapshot,setSnapshot]=useState<FollowupBoardSnapshot|null>(null),[rows,setRows]=useState<FollowupCardModel[]>([]),[form,setForm]=useState<RestaurantReservationForm|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[loadError,setLoadError]=useState<unknown>(null),[busy,setBusy]=useState(false)
  const [editor,setEditor]=useState<{row:FollowupCardModel;initialDraft?:FollowupDraftContent}|null>(null),[formEditor,setFormEditor]=useState(false),[test,setTest]=useState<RestaurantFollowupTrigger|null>(null),[progress,setProgress]=useState<Progress[]|null>(null),[notUsing,setNotUsing]=useState(false)
  const saveErrors=useSaveFormErrors(),fieldFailure=useRef<{error:unknown;row?:FollowupCardModel}|null>(null)
- const errorFields=['messageBubbles','timing','timing.offsetMinutes','timing.offsetDays','timing.sendAtTime','definition','title','definition.title','completionMessage','definition.completionMessage',...Array.from({length:5},(_,i)=>`messageBubbles.${i}.content.text`),...Array.from({length:6},(_,i)=>`definition.fields.${i}.label`)]
+ const errorFields=['messageBubbles','timing','timing.offsetMinutes','timing.offsetDays','timing.sendAtTime','definition','title','definition.title','completionMessage','definition.completionMessage',...Array.from({length:5},(_,i)=>`messageBubbles.${i}.content.text`),...Array.from({length:RESTAURANT_RESERVATION_FIELD_IDS.length},(_,i)=>`definition.fields.${i}.label`)]
  useEffect(()=>{
   if(!(editor||formEditor)||!fieldFailure.current)return
   const failure=fieldFailure.current;let next=0
