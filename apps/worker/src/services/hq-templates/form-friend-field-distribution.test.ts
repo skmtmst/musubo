@@ -282,6 +282,209 @@ describe('統括回答フォームの友だち情報欄保存先の配布と回�
     }
   });
 
+  test('店に同型の別名欄が1つだけある場合は流用せず新規作成し、field_keyと種類が同じ時だけ再利用し、同key異種は別keyで新規作成する', async () => {
+    // store-a: 同じ文字型だが別名・別 key の欄「メモ」が1つだけある（ここへ保存してはいけない）
+    fixture.raw
+      .prepare(
+        "INSERT INTO friend_fields(id,name,field_key,type,status,ec_is_master) VALUES ('store-a-memo','メモ','memo','text','active',0)",
+      )
+      .run();
+    fixture.raw
+      .prepare(
+        "INSERT INTO friend_field_scopes(field_id,tenant_id,line_account_id,created_at) VALUES ('store-a-memo','tenant-a','store-a','2026-12-15T00:00:00Z')",
+      )
+      .run();
+    insertFriend(fixture.raw, 'friend-store-a', { line_account_id: 'store-a' });
+    fixture.raw
+      .prepare(
+        "INSERT INTO friend_field_values(friend_id,field_id,value,updated_by) VALUES ('friend-store-a','store-a-memo','既存メモ','staff')",
+      )
+      .run();
+
+    // store-b: field_key と種類が一致する欄、同 key 異種の欄、表示名だけ同じで key が違う欄を用意する
+    fixture.raw
+      .prepare(
+        "INSERT INTO friend_fields(id,name,field_key,type,status,ec_is_master) VALUES ('store-b-same-key','わんちゃん区分','pet_tag','text','active',0),('store-b-diff-type','ペット管理番号','pet_name','number','active',0),('store-b-same-name-diff-key','備考欄','custom_note_key','textarea','active',0)",
+      )
+      .run();
+    fixture.raw
+      .prepare(
+        "INSERT INTO friend_field_scopes(field_id,tenant_id,line_account_id,created_at) VALUES ('store-b-same-key','tenant-a','store-b','2026-12-15T00:00:00Z'),('store-b-diff-type','tenant-a','store-b','2026-12-15T00:00:00Z'),('store-b-same-name-diff-key','tenant-a','store-b','2026-12-15T00:00:00Z')",
+      )
+      .run();
+    insertFriend(fixture.raw, 'friend-store-b', { line_account_id: 'store-b' });
+
+    const petNameField = await createHqFriendField(authority, {
+      name: '愛犬のお名前',
+      fieldKey: 'pet_name',
+      type: 'text',
+    });
+    const petTagField = await createHqFriendField(authority, {
+      name: 'ペット区分',
+      fieldKey: 'pet_tag',
+      type: 'text',
+    });
+    const noteField = await createHqFriendField(authority, {
+      name: '備考欄',
+      fieldKey: 'hq_note',
+      type: 'textarea',
+    });
+
+    const layout = emptyLayout();
+    layout.sections[0]!.blocks = [
+      {
+        id: 'q-pet-name',
+        kind: 'input',
+        type: 'text',
+        name: 'pet_name_answer',
+        label: '愛犬のお名前',
+        destinations: { friendFieldIds: [`field_ref:${petNameField.template.id}`] },
+      },
+      {
+        id: 'q-pet-tag',
+        kind: 'input',
+        type: 'text',
+        name: 'pet_tag_answer',
+        label: 'ペット区分',
+        destinations: { friendFieldIds: [`field_ref:${petTagField.template.id}`] },
+      },
+      {
+        id: 'q-note',
+        kind: 'input',
+        type: 'textarea',
+        name: 'note_answer',
+        label: '備考欄',
+        destinations: { friendFieldIds: [`field_ref:${noteField.template.id}`] },
+      },
+    ];
+
+    const formTemplate = await saveTemplate(fixture.db, authority, {
+      type: 'form',
+      name: '店舗項目解決の確認フォーム',
+      requestId: crypto.randomUUID(),
+      definition: {
+        schemaVersion: 1,
+        form: {
+          name: '店舗項目解決の確認フォーム',
+          description: null,
+          fields: [
+            { name: 'pet_name_answer', label: '愛犬のお名前', type: 'text' },
+            { name: 'pet_tag_answer', label: 'ペット区分', type: 'text' },
+            { name: 'note_answer', label: '備考欄', type: 'textarea' },
+          ],
+          layout,
+          on_submit_tag_id: null,
+          on_submit_scenario_id: null,
+          save_to_metadata: true,
+        },
+      },
+    });
+
+    const preflight = await preflightDistribution(fixture.db, authority, formTemplate.template.id, ['store-a', 'store-b']);
+    const distributed = await distributeTemplate(
+      fixture.db,
+      authority,
+      formTemplate.template.id,
+      preflight.preflightId,
+      preflight.stores.flatMap((store) =>
+        store.items.map((item) => ({ accountId: store.accountId, sourceId: item.sourceId, mode: 'create' as const })),
+      ),
+    );
+    expect(distributed.status).toBe('completed');
+    expect(distributed.stores.every((store) => store.status === 'succeeded')).toBe(true);
+
+    // 1. store-a: 「メモ」には結び付かず、新しく作られた欄へ保存され、「メモ」の既存値は保たれる
+    const storeAForm = fixture.raw
+      .prepare("SELECT f.id, f.layout FROM forms f JOIN form_accounts fa ON fa.form_id = f.id WHERE fa.line_account_id = 'store-a'")
+      .get() as { id: string; layout: string };
+    const storeALayout = JSON.parse(storeAForm.layout);
+    const storeAPetNameFieldId = storeALayout.sections[0].blocks[0].destinations.friendFieldIds[0] as string;
+    const storeAPetTagFieldId = storeALayout.sections[0].blocks[1].destinations.friendFieldIds[0] as string;
+    expect(storeAPetNameFieldId).not.toBe('store-a-memo');
+    expect(storeAPetTagFieldId).not.toBe('store-a-memo');
+
+    const storeACreatedPetName = fixture.raw
+      .prepare('SELECT name, field_key, type FROM friend_fields WHERE id = ?')
+      .get(storeAPetNameFieldId) as { name: string; field_key: string; type: string };
+    expect(storeACreatedPetName).toEqual({
+      name: '愛犬のお名前',
+      field_key: 'pet_name_2',
+      type: 'text',
+    });
+
+    const effectA = await applyFormLayoutEffects({
+      db: fixture.db,
+      layout: storeALayout,
+      friendId: 'friend-store-a',
+      formId: storeAForm.id,
+      answers: { pet_name_answer: 'コタロウ', pet_tag_answer: '小型犬' },
+    });
+    expect(effectA.failedEffects).toEqual([]);
+    expect(
+      fixture.raw
+        .prepare("SELECT value FROM friend_field_values WHERE friend_id = 'friend-store-a' AND field_id = 'store-a-memo'")
+        .get(),
+    ).toEqual({ value: '既存メモ' });
+    expect(
+      fixture.raw
+        .prepare("SELECT value FROM friend_field_values WHERE friend_id = 'friend-store-a' AND field_id = ?")
+        .get(storeAPetNameFieldId),
+    ).toEqual({ value: 'コタロウ' });
+
+    // 2. store-b: field_key と種類が同じ store-b-same-key は再利用され、
+    // 種類が違う store-b-diff-type（pet_name / number）は上書きも流用もせず別 key で新規作成される
+    const storeBForm = fixture.raw
+      .prepare("SELECT f.id, f.layout FROM forms f JOIN form_accounts fa ON fa.form_id = f.id WHERE fa.line_account_id = 'store-b'")
+      .get() as { id: string; layout: string };
+    const storeBLayout = JSON.parse(storeBForm.layout);
+    const storeBPetNameFieldId = storeBLayout.sections[0].blocks[0].destinations.friendFieldIds[0] as string;
+    const storeBPetTagFieldId = storeBLayout.sections[0].blocks[1].destinations.friendFieldIds[0] as string;
+    const storeBNoteFieldId = storeBLayout.sections[0].blocks[2].destinations.friendFieldIds[0] as string;
+
+    expect(storeBPetTagFieldId).toBe('store-b-same-key');
+    expect(storeBPetNameFieldId).not.toBe('store-b-diff-type');
+    expect(storeBNoteFieldId).not.toBe('store-b-same-name-diff-key');
+
+    expect(
+      fixture.raw
+        .prepare("SELECT name, field_key, type FROM friend_fields WHERE id = 'store-b-diff-type'")
+        .get(),
+    ).toEqual({ name: 'ペット管理番号', field_key: 'pet_name', type: 'number' });
+
+    const storeBCreatedPetName = fixture.raw
+      .prepare('SELECT name, field_key, type FROM friend_fields WHERE id = ?')
+      .get(storeBPetNameFieldId) as { name: string; field_key: string; type: string };
+    expect(storeBCreatedPetName).toEqual({
+      name: '愛犬のお名前',
+      field_key: 'pet_name_3',
+      type: 'text',
+    });
+
+    const effectB = await applyFormLayoutEffects({
+      db: fixture.db,
+      layout: storeBLayout,
+      friendId: 'friend-store-b',
+      formId: storeBForm.id,
+      answers: { pet_name_answer: 'ハナ', pet_tag_answer: '中型犬' },
+    });
+    expect(effectB.failedEffects).toEqual([]);
+    expect(
+      fixture.raw
+        .prepare("SELECT value FROM friend_field_values WHERE friend_id = 'friend-store-b' AND field_id = 'store-b-same-key'")
+        .get(),
+    ).toEqual({ value: '中型犬' });
+    expect(
+      fixture.raw
+        .prepare("SELECT value FROM friend_field_values WHERE friend_id = 'friend-store-b' AND field_id = ?")
+        .get(storeBPetNameFieldId),
+    ).toEqual({ value: 'ハナ' });
+    expect(
+      fixture.raw
+        .prepare("SELECT value FROM friend_field_values WHERE friend_id = 'friend-store-b' AND field_id = 'store-b-diff-type'")
+        .get(),
+    ).toBeUndefined();
+  });
+
   test('別テナント・未存在・EC正・生の店舗項目IDは保存または配布前確認で安全に拒む', async () => {
     const foreignField = await createHqFriendField(foreignAuthority, {
       name: '他社項目',

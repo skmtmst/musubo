@@ -128,30 +128,29 @@ export async function planHqFormFriendFields(options: {
        LIMIT 1`,
     ).bind(authority.tenantId, source.id, accountId).first<{ target_id: string }>();
 
+    const isReusableStoreField = (row: (typeof storeFields)[number]) =>
+      row.status === 'active' && row.ec_is_master === 0 && row.type === def.field.type;
+
     const distributedMatch = distributed?.target_id
-      ? storeFields.find((row) => row.id === distributed.target_id)
+      ? storeFields.find((row) => row.id === distributed.target_id && isReusableStoreField(row))
       : undefined;
 
-    let matchedRow = distributedMatch;
-    if (!matchedRow) {
-      const candidates = storeFields.filter(
-        (row) => row.field_key === def.field.fieldKey || normalizeScopedTagName(row.name) === normalizeScopedTagName(def.field.name),
-      );
-      if (candidates.length > 1) throw new HqFormFieldReferenceError('SELECTION_REQUIRED');
-      matchedRow = candidates[0];
-    }
+    const exactKeyMatch = distributedMatch
+      ? undefined
+      : storeFields.find((row) => row.field_key === def.field.fieldKey && isReusableStoreField(row));
+
+    const matchedRow = distributedMatch ?? exactKeyMatch;
 
     if (matchedRow) {
-      if (matchedRow.status !== 'active' || matchedRow.ec_is_master !== 0 || matchedRow.type !== def.field.type) {
-        throw new HqFormFieldReferenceError('REFERENCE_UNAVAILABLE');
-      }
       targetIds.set(source.id, matchedRow.id);
       if (allocateCommit) {
         dbCommit.push(
           sourceGuard,
           guard(
-            `EXISTS(SELECT 1 FROM friend_fields f JOIN friend_field_scopes s ON s.field_id=f.id WHERE f.id=? AND f.status='active' AND f.ec_is_master=0 AND COALESCE(f.type_v8,f.type_v6,f.type)=? AND COALESCE(s.tenant_id,?)=? AND (s.line_account_id=? OR s.line_account_id IS NULL))`,
-            [matchedRow.id, def.field.type, DEFAULT_TENANT_ID, authority.tenantId, accountId],
+            `EXISTS(SELECT 1 FROM friend_fields f JOIN friend_field_scopes s ON s.field_id=f.id WHERE f.id=? AND f.status='active' AND f.ec_is_master=0 AND COALESCE(f.type_v8,f.type_v6,f.type)=?${exactKeyMatch ? ' AND f.field_key=?' : ''} AND COALESCE(s.tenant_id,?)=? AND (s.line_account_id=? OR s.line_account_id IS NULL))`,
+            exactKeyMatch
+              ? [matchedRow.id, def.field.type, def.field.fieldKey, DEFAULT_TENANT_ID, authority.tenantId, accountId]
+              : [matchedRow.id, def.field.type, DEFAULT_TENANT_ID, authority.tenantId, accountId],
           ),
         );
       }
