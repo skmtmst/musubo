@@ -226,6 +226,12 @@
   flex: 0 0 var(--tpl-rt-side-w);
 }
 
+/* 狭い板では返信の確かめを縦に並べ、右の列を本文の下へ回す（重ならないように）。 */
+@container v8-page (max-width: 1099px) {
+  .split { flex-direction: column; align-items: stretch; }
+  .sideColumn { flex: 0 0 auto; }
+}
+
 .reviewMeta {
   display: flex;
   align-items: center;
