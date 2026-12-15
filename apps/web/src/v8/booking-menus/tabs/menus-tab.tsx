@@ -86,7 +86,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
     try {
       await bookingApi.deleteMenu(deleteTarget.accountId, deleteTarget.menu.id)
       if (!alive.current || deleteTarget.generation !== scope.current.generation) return
-      setDeleteTarget(null); onReload(); notifyToast('予約メニューを削除しました')
+      setDeleteTarget(null); onReload(); void folderData.reload(); notifyToast('予約メニューを削除しました')
     } catch (cause) {
       if (!alive.current || deleteTarget.generation !== scope.current.generation) return
       setDeleteError(cause instanceof Error && 'status' in cause && cause.status === 409
@@ -420,6 +420,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
           onReverted={(version) => {
             setHistoryTarget((current) => current && current.id === historyTarget.id ? { ...current, version } : current)
             onReload()
+            void folderData.reload()
           }}
           onClose={() => setHistoryTarget(null)}
         />
