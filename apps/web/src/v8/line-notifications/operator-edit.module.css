@@ -10,6 +10,12 @@
   min-width: 0;
 }
 
+/* 狭い板では設定の目次を上にたたみ、本文を全幅にする（設定のほかの画面と同じ）。 */
+@container v8-page (max-width: 1099px) {
+  .body { flex-direction: column; }
+  .body > nav { padding-inline: var(--tpl-head-pad-side); box-sizing: border-box; }
+}
+
 .content {
   display: flex;
   flex: 1 1 0;
