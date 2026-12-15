@@ -21,13 +21,50 @@ const content = { name: '見本メニュー', category_label: '既存カテゴ�
 beforeEach(() => {
   testDb = createTestD1({ foreignKeys: true });
   testDb.raw.exec(`INSERT INTO tenants(id,name) VALUES('tenant-a','見本A'),('tenant-b','見本B');
-    INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id) VALUES('a','見本A','a','s','t','tenant-a'),('b','見本B','b','s','t','tenant-b');
-    INSERT INTO folders(id,kind,name,account_id) VALUES('folder-a','booking_menu','予約','a'),('folder-a2','booking_menu','追加','a'),('folder-b','booking_menu','別店','b'),('template','template','別種類','a');
-    INSERT INTO menus(id,line_account_id,name,category_label,duration_minutes,base_price,folder_id) VALUES('menu-a','a','見本A','既存カテゴリ',60,1000,'folder-a'),('menu-b','b','見本B','既存カテゴリ',30,2000,'folder-b');`);
+    INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id) VALUES('a','見本A','a','s','t','tenant-a'),('b','見本B','b','s','t','tenant-b'),('c','同じ会社の別店','c','s','t','tenant-a');
+    INSERT INTO folders(id,kind,name,account_id) VALUES('folder-a','booking_menu','予約','a'),('folder-a2','booking_menu','追加','a'),('folder-b','booking_menu','別店','b'),('folder-c','booking_menu','同社の別店','c'),('template','template','別種類','a');
+    INSERT INTO menus(id,line_account_id,name,category_label,duration_minutes,base_price,folder_id) VALUES('menu-a','a','見本A','既存カテゴリ',60,1000,'folder-a'),('menu-b','b','見本B','既存カテゴリ',30,2000,'folder-b'),('menu-c','c','同社の別店メニュー','分類を保持',30,1500,'folder-c');`);
 });
 afterEach(() => testDb.raw.close());
 
 describe('予約メニューのフォルダAPI', () => {
+  it('同じテナントの別店舗でも一覧・割当・削除の店舗境界を守る', async () => {
+    for (const [account, ownFolder, otherFolder] of [['a', 'folder-a', 'folder-c'], ['c', 'folder-c', 'folder-a']]) {
+      const response = await appFor().request(`/api/folders?kind=booking_menu&account_id=${account}`);
+      expect(response.status).toBe(200);
+      const body = await response.json<{data:Array<{id:string}>}>();
+      expect(body.data.some(folder => folder.id === ownFolder)).toBe(true);
+      expect(body.data.some(folder => folder.id === otherFolder)).toBe(false);
+    }
+    const before = testDb.raw.prepare("SELECT * FROM menus WHERE id='menu-a'").get();
+    expect((await request('PATCH', '/menu-a', { folder_id: 'folder-c', expectedVersion: 1 })).status).toBe(400);
+    expect(testDb.raw.prepare("SELECT * FROM menus WHERE id='menu-a'").get()).toEqual(before);
+    expect((await request('PATCH', '/menu-c', { folder_id: 'folder-a', expectedVersion: 1 })).status).toBe(404);
+    expect((await appFor().request('/api/folders/folder-c?account_id=a', { method: 'DELETE' })).status).toBe(404);
+    expect(testDb.raw.prepare("SELECT folder_id FROM menus WHERE id='menu-c'").get()).toEqual({ folder_id: 'folder-c' });
+    expect(testDb.raw.prepare("SELECT id FROM folders WHERE id='folder-c'").get()).toEqual({ id: 'folder-c' });
+  });
+  it('ソフト削除したメニューをフォルダ・未分類の件数から除き、別店舗も数えない', async () => {
+    testDb.raw.exec(`UPDATE menus SET deleted_at='2026-12-15T00:00:00Z' WHERE id='menu-a';
+      INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price,deleted_at) VALUES('live-unfiled','a','未分類',30,1000,NULL),('dead-unfiled','a','削除済み',30,1000,'2026-12-15T00:00:00Z');`);
+    const response = await appFor().request('/api/folders?kind=booking_menu&account_id=a');
+    expect(response.status).toBe(200);
+    const body = await response.json<{data:Array<{id:string;itemCount:number}>;unfiledCount:number}>();
+    expect(body.data.find(folder => folder.id === 'folder-a')?.itemCount).toBe(0);
+    expect(body.unfiledCount).toBe(1);
+    expect(body.data.some(folder => folder.id === 'folder-c')).toBe(false);
+    expect(testDb.raw.prepare("SELECT deleted_at FROM menus WHERE id='menu-a'").get()).toEqual({ deleted_at: '2026-12-15T00:00:00Z' });
+  });
+  it('フォルダ削除APIでメニューを消さず未分類へ戻し、既存カテゴリを保持する', async () => {
+    const folder = testDb.raw.prepare("SELECT revision FROM folders WHERE id='folder-a'").get() as { revision: number };
+    const response = await appFor().request(`/api/folders/folder-a?account_id=a&expectedRevision=${folder.revision}`, { method: 'DELETE' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true });
+    expect(testDb.raw.prepare("SELECT folder_id,category_label,deleted_at FROM menus WHERE id='menu-a'").get()).toEqual({ folder_id: null, category_label: '既存カテゴリ', deleted_at: null });
+    expect(testDb.raw.prepare("SELECT id FROM folders WHERE id='folder-a'").get()).toBeUndefined();
+    const list = await request('GET', '');
+    expect((await list.json<{menus:Array<{id:string;folder_id:string|null}>}>()).menus).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'menu-a', folder_id: null })]));
+  });
   it('作成・一覧・版に所属を返し、カテゴリを維持する', async () => {
     const response = await request('POST', '', { ...content, folder_id: 'folder-a' });
     expect(response.status).toBe(201);
