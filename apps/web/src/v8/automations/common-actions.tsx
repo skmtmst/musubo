@@ -285,7 +285,7 @@ export default function CommonActionsV8() {
         kind="error"
         title="共通アクションを読み込めませんでした"
         description="登録した内容は消えていません。通信を確かめて、もう一度お試しください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else if (items.length === 0) {
@@ -383,7 +383,7 @@ export default function CommonActionsV8() {
         {viewerOnly ? <ViewerBand /> : null}
         <AutomationBand label="共通アクションの数の帯" cells={cells} />
       </>}
-      folders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void loadFolders()}/>:<>
+      folders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:<>
         {createButton}
         {/* 共通のフォルダの列（種類 common_action）。一覧の口がフォルダで絞れるまでは件数を出さず、未分類に全部を数える。 */}
         <ManagedFolderPanel

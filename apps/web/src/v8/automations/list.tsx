@@ -551,7 +551,7 @@ export default function AutomationListV8() {
         kind="error"
         title="ルールを読み込めませんでした"
         description="ルールは消えていません。通信を確かめて、もう一度お試しください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else if (paged.length === 0) {
@@ -655,7 +655,7 @@ export default function AutomationListV8() {
         {viewerOnly ? <ViewerBand /> : null}
         <AutomationBand label="ルールの数の帯" cells={cells} />
       </>}
-      folders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void loadFolders()}/>:<>
+      folders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:<>
         {createButton(true)}
         {/* 共通のフォルダの列（種類 automation）。ルールの一覧がフォルダを返すまでは、件数を出さずルールは未分類に数える。 */}
         <ManagedFolderPanel
@@ -675,7 +675,7 @@ export default function AutomationListV8() {
           placeholder="例： 予約・購入"
         />
       </>}
-      collapsedFolders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void loadFolders()}/>:<>{createButton(false)}{folderSelect}</>}
+      collapsedFolders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:<>{createButton(false)}{folderSelect}</>}
       toolbar={wideToolbar}
       pagination={pager}
       overlays={<>
