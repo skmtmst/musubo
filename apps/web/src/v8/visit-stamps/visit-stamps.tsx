@@ -374,6 +374,7 @@ function VisitStampsScreen() {
   const [dialogError, setDialogError] = useState('')
   const [photo, setPhoto] = useState<PaperRow | null>(null)
   const review = async (row: PaperRow, action: 'approve' | 'reject', reason: string) => {
+    if (busy) return
     setBusy(row.id); setDialogError('')
     try {
       await visitStampsApi.reviewPaper(row.id, action, reason)
@@ -486,7 +487,7 @@ function VisitStampsScreen() {
     return <SaveErrorScope errors={saveErrors}><PageFrame kind="visit-stamps" boardId={STAMP_TABS.find(t => t.key === tab)?.board}>
       <PageHeading headingSize="regular" title="来店スタンプ" />
       {stampTabs}
-      <div className={tpl.split} data-template-region="body" role="tabpanel" id={`visit-stamp-panel-${tab}`} aria-labelledby={`visit-stamp-tab-${tab}`}>{loadError ? <ListState kind="error" error={loadError} onRetry={() => void loadCards()} /> : <ListState kind="loading" />}</div>
+      <div className={tpl.split} data-template-region="body" role="tabpanel" id={`visit-stamp-panel-${tab}`} aria-labelledby={`visit-stamp-tab-${tab}`}>{loadError ? <ListState kind="error" error={loadError} onRetry={() => loadCards()} /> : <ListState kind="loading" />}</div>
     </PageFrame></SaveErrorScope>
   }
 
@@ -714,7 +715,7 @@ function VisitStampsScreen() {
           {tab === 'paper' ? (
             <Card as="section" variant="form" className={styles.section} aria-label="紙のカードからの移行の申請">
               <SectionTitle help="お客さまが LINE から送った紙のスタンプカードの写真です。写真の押印数を確かめて［承認］すると、その数をカードに足します。承認は1回だけで、同じ申請を2回は足しません。">紙のカードからの移行の申請</SectionTitle>
-              {paperError && paper === null ? <ListState kind="error" error={paperError} onRetry={() => void loadPaper()} />
+              {paperError && paper === null ? <ListState kind="error" error={paperError} onRetry={() => loadPaper()} />
                 : paper === null ? <ListState kind="loading" />
                   : paper.length === 0 ? <p className={styles.empty}>まだ申請はありません。お客さまが LINE の来店スタンプから［紙のカードを移す］を押すと、ここに出ます。</p>
                     : (
@@ -757,7 +758,7 @@ function VisitStampsScreen() {
                                       <>
                                         {/* 109: 承認は主（右）、却下は危険副ボタン。並びは［却下］［承認］。 */}
                                         <Button size="compact" variant="danger-outline" disabled={!!busy} onClick={() => { if (paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
-                                        <Button size="compact" variant="primary" disabled={!!busy} onClick={() => void review(row, 'approve', '紙のカードの写真を確認しました')} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={Boolean(busy)} busyLabel="処理中…"><Check size={16} aria-hidden="true" />承認</Button>
+                                        <Button size="compact" variant="primary" disabled={!!busy} onClick={() => review(row, 'approve', '紙のカードの写真を確認しました')} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={busy === row.id} busyLabel="処理中…" widthReserve="idle"><Check size={16} aria-hidden="true" />承認</Button>
                                       </>
                                     ) : null}
                                     <RowActions subjectName={`${withHonorific(names.name)}の申請`} menuItems={[
@@ -790,7 +791,7 @@ function VisitStampsScreen() {
                     </ListToolbarEnd>
                   </ListToolbarRow>
                 ) : null}
-                {logError && log === null ? <ListState kind="error" error={logError} onRetry={() => void loadLog()} />
+                {logError && log === null ? <ListState kind="error" error={logError} onRetry={() => loadLog()} />
                   : log === null ? <ListState kind="loading" />
                     : rows.length === 0 ? <ListEmptyMessage>この店の記録はまだありません。来店・会計で押したり、店で手入力したりすると、ここに出ます。</ListEmptyMessage>
                         : (
