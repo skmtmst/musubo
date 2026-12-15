@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ListToolbar, { ListToolbarFrame, ListToolbarLeading, ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd, ListToolbarSort } from './list-toolbar'
+import EntitySelect from './entity-select'
 import PageSizeSelect from './page-size-select'
 import { RowMenu } from './row-actions'
 import Select from './select'
@@ -294,4 +295,39 @@ it('ListPage の narrow-heading は狭幅用の見出し操作を持ち、道具
   expect(toolbar.textContent).toContain('フォルダ：すべて')
   fireEvent.click(screen.getByRole('button', { name: 'メッセージを作る' }))
   expect(create).toHaveBeenCalledOnce()
+})
+
+it('1行指定の枠では右端の群の幅変化も監視し、直接並べた上限幅つき実体選択欄と内容幅の選択欄を両立する', () => {
+  const { container } = render(
+    <ListToolbarFrame singleRow data-control-row>
+      <EntitySelect
+        compact
+        width={152}
+        aria-label="担当"
+        valuePrefix="担当："
+        value="all"
+        onChange={() => {}}
+        options={[{ value: 'all', label: 'すべて' }]}
+      />
+      <ListToolbarEnd>
+        <Select
+          size="content"
+          label="比べる"
+          aria-label="比べる"
+          value="last_week"
+          onChange={() => {}}
+          options={[
+            { value: 'last_week', label: '先週の同じ曜日' },
+            { value: 'previous', label: '前の期間' },
+          ]}
+        />
+      </ListToolbarEnd>
+    </ListToolbarFrame>,
+  )
+  const staff = screen.getByRole('button', { name: '担当' }).closest('[data-entity-picker-field]')!.parentElement!.closest('[data-entity-picker-field]') as HTMLElement
+  expect(staff.style.width).toBe('152px')
+  const compareRoot = screen.getByRole('button', { name: '比べる' }).parentElement as HTMLElement
+  expect(compareRoot.style.width).toBe('')
+  expect(compareRoot.className).toContain('content')
+  expect(container.querySelector('[data-list-toolbar][data-toolbar-single-row]')).not.toBeNull()
 })

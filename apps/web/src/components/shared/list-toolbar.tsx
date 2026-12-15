@@ -82,7 +82,7 @@ function useToolbarFit() {
     const observe = () => {
       observer.disconnect()
       observer.observe(toolbar)
-      for (const tool of toolbar.querySelectorAll<HTMLElement>('[data-toolbar-search], [data-toolbar-tool], [data-list-sort], [data-filter-width], button[aria-haspopup="listbox"]')) observer.observe(tool)
+      for (const tool of toolbar.querySelectorAll<HTMLElement>('[data-toolbar-search], [data-toolbar-tool], [data-toolbar-end], [data-list-sort], [data-filter-width], button[aria-haspopup="listbox"]')) observer.observe(tool)
       measure()
     }
     const mutations = new MutationObserver(observe)
