@@ -94,7 +94,8 @@ export type WebhookProfileConnection = {
   scopes: string;
 };
 
-const ACTIVE_CONNECTION_GUARD_SQL = `EXISTS (
+function activeConnectionGuardSql(): string {
+  return `EXISTS (
   SELECT 1
     FROM instagram_connections ic
     JOIN line_accounts la ON la.id = ic.line_account_id
@@ -106,6 +107,7 @@ const ACTIVE_CONNECTION_GUARD_SQL = `EXISTS (
      AND la.archived_at IS NULL
      AND ${activeTenantLineAccountSql('la.id')}
 )`;
+}
 
 function activeConnectionGuardBinds(target: SenderProfileWriteTarget): [string, number, string, string] {
   return [target.connectionId, target.connectionVersion, target.lineAccountId, target.instagramId];
@@ -335,7 +337,7 @@ async function upsertSenderHintRow(
       `INSERT INTO instagram_sender_profiles
          (line_account_id,instagram_id,sender_id,username,name,updated_at)
        SELECT ?,?,?,?,?,?
-        WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
+        WHERE ${activeConnectionGuardSql()}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          username=COALESCE(excluded.username,instagram_sender_profiles.username),
          name=COALESCE(excluded.name,instagram_sender_profiles.name),
@@ -369,7 +371,7 @@ async function upsertFetchedSenderRow(
       `INSERT INTO instagram_sender_profiles
          (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,last_failed_at,updated_at)
        SELECT ?,?,?,?,?,?,?,?,?
-        WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
+        WHERE ${activeConnectionGuardSql()}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          username=COALESCE(excluded.username,instagram_sender_profiles.username),
          name=COALESCE(excluded.name,instagram_sender_profiles.name),
@@ -410,7 +412,7 @@ async function recordSenderProfileFailureRow(
       `INSERT INTO instagram_sender_profiles
          (line_account_id,instagram_id,sender_id,last_failed_at,updated_at)
        SELECT ?,?,?,?,?
-        WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
+        WHERE ${activeConnectionGuardSql()}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          last_failed_at=excluded.last_failed_at`,
     )
