@@ -25,7 +25,8 @@
 - ③CTA：`ctas`／`saveCtas`、申込フォームの候補 `/api/forms?account_id=`、申込フォームの保存 `saveEditor({ registrationFormId, expectedUpdatedAt })`。
   409（版の食い違い）は同時編集の帯（pvimJ）：「違いを比べる」（最新の editor と ctas を読み直して並べる）・「最新を読み込んで続ける」。
 - ④通知：`notifications`／`saveNotifications`、視聴後の動き `actions`／`saveActions`、本文・取れないとき `saveEditor({ actionTemplateBody, missingResultPolicy })`、テスト `testNotifications`。
-- ⑤確認：`publishValidation`、ページのテスト `testPublicPage`、通知のテスト `testNotifications`、公開 `publish` → `/webinars/published?id=`。
+- ⑤確認：`publishValidation`（公開に要るものを読むだけ。一覧は出さない・C05）、通知のテスト `testNotifications`（右の［テストを送る］）、公開 `publish` → `/webinars/published?id=`。
+  ［この版を公開］は読み込み中と閲覧のみのとき以外は押せる。足りない物（動画・申込フォーム・案内ボタン・配信枠・通知の重なり・参照先）があれば、押したときに「このままでは公開できません：…」を赤字で出す。通知のテスト送信と公開ページの確認は公開の条件にしない（2026-12-15 承認）。
 - 参加者：`participants`（50件ずつ・`nextCursor` で続き・分類で絞り込み）、CSV `participantsCsvUrl`。
 - 分析：CSV の権限を `participants(limit 1)` で確かめてから CSV の口を出す。視聴者コメント `userComments`。
 - コメント演出：`comments`／`saveComments`（秒の順に並べて保存・200件まで・JSON の貼り付け）。

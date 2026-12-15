@@ -290,14 +290,6 @@
   font-size: var(--text-caption);
 }
 
-.checklist {
-  margin: 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  line-height: var(--tpl-rt-draft-lh);
-  white-space: pre-line;
-}
-
 /* 投稿の一覧：本文と状態札の並び。 */
 .postContentCell {
   display: flex;

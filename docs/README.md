@@ -2093,3 +2093,5 @@
 - [繰上げ承諾の保留席の回収](release-log/unreleased/0000-kenta-fix-w02-04-low2.md)
 - [一覧画面の操作欄を1行にそろえた修正履歴](release-log/unreleased/0000-kenta-hq-home-toolbar.md) — 反映履歴、確認 2026-12-15。
 - [文書の列車（12/15）の反映履歴](release-log/unreleased/0000-kenta-train-docs-1215.md) — 反映履歴、確認 2026-12-15。
+
+- [公開前の検査をなくした反映履歴（C05）](release-log/unreleased/541-claude-c05-precheck-remove.md) — 反映履歴、確認 2026-12-15。
