@@ -114,7 +114,7 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
               <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={`${step.label}（${actionLabel}）`}>{actionLabel}</TextLink>
             ) : (
               /* まだの段はどれも、この行からその段のガイドを始める。 */
-              <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={`${step.label}を${actionLabel}`} onClick={(event) => {
+              <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={step.label.endsWith(actionLabel) ? step.label : `${step.label}を${actionLabel}`} onClick={(event) => {
                 if (firstMessageInline && step.key === 'firstMessage' && guide?.startAt) {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                   event.preventDefault()
