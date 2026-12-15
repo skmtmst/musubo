@@ -734,15 +734,19 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
    * 段の見出しに番号を付ける。戻る先・キャンセルは見本の一覧。
    */
   const isDraft = chrome === 'draft'
-  const canCheckMissing = canEdit && !blockedReason && !conflict && Boolean(selectedAccountId) && !conditionUnreadable
+  const canCheckMissing = canEdit && !blockedReason && !conflict && Boolean(selectedAccountId)
   const draftMissingReason = canCheckMissing
-    ? missingAutomationInputsReason({ name, isDraft, eventType, triggerConfig, actions, forPublish: false })
+    ? missingAutomationInputsReason({ name, isDraft, eventType, triggerConfig, conditionUnreadable, actions, forPublish: false })
     : null
   const publishMissingReason = canCheckMissing && !unknownCondition
-    ? missingAutomationInputsReason({ name, isDraft, eventType, triggerConfig, actions, forPublish: true })
+    ? missingAutomationInputsReason({ name, isDraft, eventType, triggerConfig, conditionUnreadable, actions, forPublish: true })
     : null
-  const draftMissingInput = { reason: draftMissingReason, onPress: () => { setNotice(''); validate(false) } }
-  const publishMissingInput = { reason: publishMissingReason, onPress: () => { setNotice(''); validate(true) } }
+  const revealMissingAutomationInputs = (forPublish: boolean) => {
+    setNotice('')
+    validate(forPublish)
+  }
+  const draftMissingInput = { reason: draftMissingReason, onPress: () => revealMissingAutomationInputs(false) }
+  const publishMissingInput = { reason: publishMissingReason, onPress: () => revealMissingAutomationInputs(true) }
   const backHref = isDraft ? '/automations?tab=templates' : '/automations'
   const sourceBand = isDraft && resumeStatus === 'ready' ? (
     <Notice tone="info" role="note" icon={<FilePen size={16} aria-hidden="true" />}>

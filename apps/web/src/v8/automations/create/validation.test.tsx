@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const createDraft = vi.hoisted(() => vi.fn())
 const updateDraft = vi.hoisted(() => vi.fn())
+const publishDraft = vi.hoisted(() => vi.fn())
 const resources = vi.hoisted(() => vi.fn())
 const getDraft = vi.hoisted(() => vi.fn())
 const summaries = vi.hoisted(() => vi.fn())
@@ -28,6 +29,7 @@ vi.mock('@/lib/api', async importOriginal => {
     ...actual.api.automations,
     createDraftFromTemplate: createDraft,
     updateDraft,
+    publishDraft,
     list: listExisting,
     draftResources: resources,
     getDraft,
@@ -280,6 +282,25 @@ it('作成で入力不足のまま保存や公開を押すと保存できませ�
   await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1))
 })
 
+it('新規作成で不足理由があるときは下書き保存を押しても公開を押してもAPIが1回も呼ばれず確認窓も開かない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  render(<NewAutomationV8 />)
+  await waitFor(() => expect(resources).toHaveBeenCalledTimes(1))
+
+  fireEvent.click(getPageAction({ name: '下書きを保存' }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。名前を入れてください。')
+  expect(createDraft).not.toHaveBeenCalled()
+  expect(updateDraft).not.toHaveBeenCalled()
+  expect(publishDraft).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'つくって動かす', exact: true }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。名前・付けるタグを入れてください。')
+  expect(screen.queryByRole('dialog', { name: 'この内容で動かし始めますか' })).toBeNull()
+  expect(createDraft).not.toHaveBeenCalled()
+  expect(updateDraft).not.toHaveBeenCalled()
+  expect(publishDraft).not.toHaveBeenCalled()
+})
+
 it('下書きを仕上げる編集画面でもルール名を空にして下書き保存を押すと保存できません＋赤枠＋欄へ移り、入力後に消えて保存できる', async () => {
   Element.prototype.scrollIntoView = vi.fn()
   window.history.replaceState(null, '', '/automations/drafts?id=edit-draft')
@@ -316,4 +337,33 @@ it('下書きを仕上げる編集画面でもルール名を空にして下書�
 
   fireEvent.click(getPageAction({ name: '下書きを保存' }))
   await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1))
+})
+
+it('作成・下書き編集で不足理由があるときは下書き保存を押しても公開を押してもAPIが1回も呼ばれず確認窓も開かない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  getDraft.mockResolvedValueOnce({
+    success: true,
+    data: {
+      id: 'incomplete-notify', draftVersionId: 'v1', name: '', description: null,
+      eventType: 'tag_change', triggerConfig: {}, conditions: {},
+      actions: [{ id: 'a1', type: 'notify_staff', params: {}, onFailure: 'stop' }],
+    },
+  })
+  window.history.replaceState(null, '', '/automations/drafts?id=incomplete-notify')
+  render(<NewAutomationV8 draftId="incomplete-notify" chrome="draft" />)
+  const name = await screen.findByRole('textbox', { name: 'ルール名', exact: true })
+
+  fireEvent.click(getPageAction({ name: '下書きを保存' }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。ルール名・担当へ知らせる設定を入れてください。')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(createDraft).not.toHaveBeenCalled()
+  expect(updateDraft).not.toHaveBeenCalled()
+  expect(publishDraft).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'つくって動かす', exact: true }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。ルール名・きっかけのタグ・担当へ知らせる設定を入れてください。')
+  expect(screen.queryByRole('dialog', { name: 'この内容で動かし始めますか' })).toBeNull()
+  expect(createDraft).not.toHaveBeenCalled()
+  expect(updateDraft).not.toHaveBeenCalled()
+  expect(publishDraft).not.toHaveBeenCalled()
 })

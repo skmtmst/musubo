@@ -17,6 +17,7 @@ export function missingAutomationInputsReason({
   isDraft,
   eventType,
   triggerConfig,
+  conditionUnreadable = false,
   actions,
   forPublish = true,
 }: {
@@ -24,6 +25,7 @@ export function missingAutomationInputsReason({
   isDraft: boolean
   eventType: string
   triggerConfig: Record<string, unknown>
+  conditionUnreadable?: boolean
   actions: ActionDraft[]
   forPublish?: boolean
 }): string | null {
@@ -32,6 +34,9 @@ export function missingAutomationInputsReason({
   ]
   if (forPublish && eventType === 'tag_change') {
     inputs.push({ label: 'きっかけのタグ', value: String(triggerConfig.tagId ?? '') })
+  }
+  if (conditionUnreadable) {
+    inputs.push({ label: 'だれに動かすかの条件', value: false })
   }
   if (eventType === 'datetime') {
     inputs.push({ label: '実行日時', value: String(triggerConfig.at ?? '') })
@@ -54,10 +59,26 @@ export function missingAutomationInputsReason({
     inputs.push({ label, value: false })
   }
   for (const row of actions) {
+    if (row.type === 'wait') {
+      if (row.kept?.mode === 'next_day') {
+        pushMissingAction('翌日の時刻', String(row.kept.sendAtTime ?? ''))
+      } else if (row.kept !== undefined) {
+        const rawWait = row.kept.durationMinutes ?? row.kept.minutes
+        if (rawWait === '' || rawWait === 0 || rawWait == null) {
+          pushMissingAction('待つ時間', false)
+        }
+      }
+    }
     if (forPublish && row.type === 'add_tag') pushMissingAction('付けるタグ', Boolean(row.tagId))
     if (row.type === 'start_scenario') pushMissingAction('始めるシナリオ', Boolean(row.scenarioId))
     if (row.type === 'common_action') pushMissingAction('使う共通アクション', Boolean(row.commonActionId))
     if (row.type === 'send_message') pushMissingAction('送る文面', row.message)
+    if (row.type === 'notify_staff') {
+      pushMissingAction(
+        '担当へ知らせる設定',
+        Boolean(String(row.kept?.notificationRuleId ?? '').trim() && String(row.kept?.message ?? '').trim()),
+      )
+    }
   }
   return missingInputsReason(inputs)
 }
