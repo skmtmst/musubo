@@ -5,13 +5,60 @@ const printer = ts.createPrinter({ removeComments: true })
 const digest = value => createHash('sha256').update(value).digest('hex')
 const trees = new Map()
 const visualProps = new Set(['className', 'style', 'variant', 'tone', 'size', 'appearance', 'presentation', 'density', 'role', 'aria-modal', 'aria-pressed'])
+const pathOverrideProps = new Set([...visualProps, 'width', 'height', 'hidden', 'inert', 'slot', 'popover', 'ref'])
+
+function getEntryChecker(treeFile, entry) {
+  if (!entry.checker) {
+    const host = {
+      getSourceFile: name => name === treeFile ? entry.tree : undefined,
+      writeFile: () => {},
+      getDefaultLibFileName: () => 'lib.d.ts',
+      useCaseSensitiveFileNames: () => true,
+      getCanonicalFileName: value => value,
+      getCurrentDirectory: () => '',
+      getNewLine: () => '\n',
+      fileExists: name => name === treeFile,
+      readFile: () => undefined,
+    }
+    entry.checker = ts.createProgram([treeFile], {
+      noLib: true,
+      noResolve: true,
+      jsx: ts.JsxEmit.Preserve,
+      target: ts.ScriptTarget.Latest,
+    }, host).getTypeChecker()
+  }
+  return entry.checker
+}
+
+function resolveImportedJsxTag(treeFile, entry, tagNameNode) {
+  if (!ts.isIdentifier(tagNameNode) || !/^[A-Z]/.test(tagNameNode.text)) return null
+  const symbol = getEntryChecker(treeFile, entry).getSymbolAtLocation(tagNameNode)
+  if (!symbol?.declarations || symbol.declarations.length !== 1) return null
+  const decl = symbol.declarations[0]
+  if (ts.isImportSpecifier(decl)) {
+    if (decl.isTypeOnly) return null
+    const clause = decl.parent?.parent
+    const imp = clause?.parent
+    if (!clause || !ts.isImportClause(clause) || clause.isTypeOnly) return null
+    if (!imp || !ts.isImportDeclaration(imp) || !ts.isStringLiteral(imp.moduleSpecifier)) return null
+    return { path: imp.moduleSpecifier.text, name: decl.propertyName?.text ?? decl.name.text }
+  }
+  if (ts.isImportClause(decl)) {
+    if (decl.isTypeOnly || !decl.name) return null
+    const imp = decl.parent
+    if (!imp || !ts.isImportDeclaration(imp) || !ts.isStringLiteral(imp.moduleSpecifier)) return null
+    return { path: imp.moduleSpecifier.text, name: 'default' }
+  }
+  return null
+}
 
 /** 検索に当たった文字が、JSX・コメント・単なる検索文字列のどれかを調べる。 */
 export function sourceEvidence(file, source, offset, length = 1) {
   if (file.endsWith('.css')) return null
-  let entry = trees.get(file)
+  const treeFile = file.replaceAll('\\', '/')
+  let entry = trees.get(treeFile)
   if (!entry || entry.source !== source) {
-    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const tree = ts.createSourceFile(treeFile, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const comments = []
     const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.JSX, source)
     for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
@@ -26,8 +73,8 @@ export function sourceEvidence(file, source, offset, length = 1) {
         for (const binding of node.importClause.namedBindings.elements) imports[binding.name.text] = { path, name: binding.propertyName?.text ?? binding.name.text }
       }
     }
-    entry = { source, tree, comments, imports, printed: new WeakMap(), hashes: new WeakMap(), shapes: new WeakMap() }
-    trees.set(file, entry)
+    entry = { source, tree, comments, imports, checker: null, printed: new WeakMap(), hashes: new WeakMap(), shapes: new WeakMap() }
+    trees.set(treeFile, entry)
   }
   if (entry.comments.some(([start, end]) => (offset >= start && offset < end) || (offset + length - 1 >= start && offset + length - 1 < end))) return { comment: true }
   const parents = []
@@ -47,28 +94,30 @@ export function sourceEvidence(file, source, offset, length = 1) {
     return entry.printed.get(node)
   }
   const shapeProps = opening?.attributes.properties.filter(node => ts.isJsxAttribute(node) && ['className', 'style', 'role', 'aria-modal', 'aria-pressed'].includes(node.name.getText(entry.tree))) ?? []
-  const hasOverride = node => Boolean(node?.attributes.properties.some(prop => ts.isJsxSpreadAttribute(prop) || (ts.isJsxAttribute(prop) && ['className', 'style'].includes(prop.name.getText(entry.tree)))))
-  const bindsName = (binding, target) => {
-    if (!binding) return false
-    if (ts.isIdentifier(binding)) return binding.text === target
-    if (ts.isObjectBindingPattern(binding) || ts.isArrayBindingPattern(binding)) {
-      return binding.elements.some(element => !ts.isOmittedExpression(element) && bindsName(element.name, target))
+  const hasPathOverride = node => Boolean(node?.attributes.properties.some(prop =>
+    ts.isJsxSpreadAttribute(prop)
+    || (ts.isJsxAttribute(prop) && pathOverrideProps.has(prop.name.getText(entry.tree)))))
+  const isTransparentSlotStep = (node, next) =>
+    ts.isJsxFragment(node)
+    || ts.isJsxExpression(node)
+    || ts.isParenthesizedExpression(node)
+    || (ts.isConditionalExpression(node) && next !== node.condition)
+    || (ts.isBinaryExpression(node)
+      && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind)
+      && next === node.right)
+  const cleanEnclosingImports = []
+  const jsxIndex = jsx ? parents.lastIndexOf(jsx) : -1
+  if (jsxIndex > 0 && !hasPathOverride(opening) && !parents.some(ts.isWithStatement)) {
+    for (let i = jsxIndex - 1; i >= 0; i -= 1) {
+      const ancestor = parents[i]
+      if (isTransparentSlotStep(ancestor, parents[i + 1])) continue
+      if (ts.isJsxElement(ancestor) && parents[i + 1] !== ancestor.openingElement && !hasPathOverride(ancestor.openingElement)) {
+        const imported = resolveImportedJsxTag(treeFile, entry, ancestor.openingElement.tagName)
+        if (imported) cleanEnclosingImports.push(imported)
+      }
+      break
     }
-    return false
   }
-  const isShadowed = target => [entry.tree, ...parents].some(scope =>
-    Boolean(scope.statements?.some(stmt =>
-      ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name?.text === target)
-      || (ts.isVariableStatement(stmt) && stmt.declarationList.declarations.some(decl => bindsName(decl.name, target)))))
-    || Boolean(scope.parameters?.some(param => bindsName(param.name, target)))
-    || ((ts.isFunctionExpression(scope) || ts.isClassExpression(scope)) && scope.name?.text === target))
-  const cleanEnclosingTags = !hasOverride(opening)
-    ? parents
-        .filter(node => node !== jsx && (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)))
-        .map(node => ts.isJsxElement(node) ? node.openingElement : node)
-        .filter(open => !hasOverride(open) && !isShadowed(open.tagName.getText(entry.tree)))
-        .map(open => open.tagName.getText(entry.tree))
-    : []
   const accessibleName = opening?.attributes.properties.find(node => ts.isJsxAttribute(node) && ['aria-label', 'aria-labelledby'].includes(node.name.getText(entry.tree)))
   const dialogIdentity = accessibleName ? digest(JSON.stringify([opening.tagName.getText(entry.tree), print(accessibleName)])) : undefined
   const descendantTags = []
@@ -167,7 +216,7 @@ export function sourceEvidence(file, source, offset, length = 1) {
     calls: parents.filter(ts.isCallExpression).map(node => node.expression.getText(entry.tree)),
     ancestorTags: parents.filter(node => ts.isJsxElement(node)).map(node => node.openingElement.tagName.getText(entry.tree)),
     enclosingTags: parents.filter(node => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)).map(node => (ts.isJsxElement(node) ? node.openingElement : node).tagName.getText(entry.tree)),
-    cleanEnclosingTags,
+    cleanEnclosingImports,
     visualPropCount: shapeProps.length,
     shapeIdentity: shape && digest(shape),
     dialogIdentity,
