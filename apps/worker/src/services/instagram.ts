@@ -798,24 +798,27 @@ export async function purgeInstagramTransientData(
         ...minimizeParams,
       ),
     db.prepare('DELETE FROM instagram_inbox_reads WHERE last_read_at<?').bind(cutoff),
+    // 二重送信防止の未解決記録と送り主プロフィールの保持期限は分け、90日を超えたプロフィールは必ず消す。
     db
       .prepare(
         `DELETE FROM instagram_sender_profiles
           WHERE updated_at < ?
-            AND NOT EXISTS (
-              SELECT 1 FROM instagram_messages m
-               WHERE m.line_account_id = instagram_sender_profiles.line_account_id
-                 AND m.instagram_id = instagram_sender_profiles.instagram_id
-                 AND m.sender_id = instagram_sender_profiles.sender_id
-                 AND m.created_at >= ?
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM instagram_outbound_messages o
-               WHERE o.line_account_id = instagram_sender_profiles.line_account_id
-                 AND o.instagram_id = instagram_sender_profiles.instagram_id
-                 AND o.sender_id = instagram_sender_profiles.sender_id
-                 AND (o.created_at >= ? OR o.status IN ('pending', 'unknown', 'not_sent_confirmed'))
-            )`,
+             OR (
+               NOT EXISTS (
+                 SELECT 1 FROM instagram_messages m
+                  WHERE m.line_account_id = instagram_sender_profiles.line_account_id
+                    AND m.instagram_id = instagram_sender_profiles.instagram_id
+                    AND m.sender_id = instagram_sender_profiles.sender_id
+                    AND m.created_at >= ?
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM instagram_outbound_messages o
+                  WHERE o.line_account_id = instagram_sender_profiles.line_account_id
+                    AND o.instagram_id = instagram_sender_profiles.instagram_id
+                    AND o.sender_id = instagram_sender_profiles.sender_id
+                    AND o.created_at >= ?
+               )
+             )`,
       )
       .bind(cutoff, cutoff, cutoff),
   ]);

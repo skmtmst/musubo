@@ -10,6 +10,7 @@ import {
 
 /** 写真URLは期限付きのため、保存から24時間を目安に取り直す。 */
 export const INSTAGRAM_SENDER_PICTURE_TTL_MS = 24 * 60 * 60 * 1000;
+const INSTAGRAM_SENDER_PROFILE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const INSTAGRAM_DEFAULT_SENDER_NAME = 'Instagramユーザー';
 const MAX_PROFILE_FETCHES_PER_SYNC = 20;
 const MAX_USERNAME_LENGTH = 100;
@@ -257,6 +258,7 @@ async function findSendersNeedingBackfill(
   db: D1Database,
   lineAccountId: string,
   instagramId: string,
+  retentionCutoffIso: string,
   staleBeforeIso: string,
   limit: number,
 ): Promise<string[]> {
@@ -265,12 +267,12 @@ async function findSendersNeedingBackfill(
       `WITH senders AS (
          SELECT sender_id, MAX(received_at) AS last_at
            FROM instagram_messages
-          WHERE line_account_id=? AND instagram_id=?
+          WHERE line_account_id=? AND instagram_id=? AND created_at>=?
           GROUP BY sender_id
          UNION ALL
          SELECT sender_id, MAX(COALESCE(sent_at,created_at)) AS last_at
            FROM instagram_outbound_messages
-          WHERE line_account_id=? AND instagram_id=?
+          WHERE line_account_id=? AND instagram_id=? AND created_at>=?
           GROUP BY sender_id
        ), grouped AS (
          SELECT sender_id, MAX(last_at) AS last_at
@@ -291,8 +293,10 @@ async function findSendersNeedingBackfill(
     .bind(
       lineAccountId,
       instagramId,
+      retentionCutoffIso,
       lineAccountId,
       instagramId,
+      retentionCutoffIso,
       lineAccountId,
       instagramId,
       staleBeforeIso,
@@ -321,6 +325,7 @@ export async function syncSenderProfilesForConnection(
 ): Promise<void> {
   const now = input.now ?? Date.now();
   const nowIso = new Date(now).toISOString();
+  const retentionCutoffIso = new Date(now - INSTAGRAM_SENDER_PROFILE_RETENTION_MS).toISOString();
   const staleBeforeIso = new Date(now - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
   const writeTarget: SenderProfileWriteTarget = {
     connectionId: input.connectionId,
@@ -338,6 +343,7 @@ export async function syncSenderProfilesForConnection(
     db,
     input.lineAccountId,
     input.instagramId,
+    retentionCutoffIso,
     staleBeforeIso,
     MAX_PROFILE_FETCHES_PER_SYNC,
   );
