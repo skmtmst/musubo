@@ -6,6 +6,7 @@ import { bookingMakeupApi } from '@/lib/api/helpers/gap2'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
@@ -123,10 +124,17 @@ function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, on
   const candidateOptions = classes.map(item => ({ value: item.id, label: item.name, ...entityOptionMetadata(item) }))
   const missingOptions = rule.targetIds.filter(id => !candidateOptions.some(item => item.value === id)).map(id => ({ value: id, label: '利用できないクラス（選び直してください）', disabled: true }))
   const dirty = JSON.stringify(rule) !== JSON.stringify(saved) || Object.entries(numbers).some(([key, value]) => value !== String(saved[key as keyof typeof numbers]))
+  const missingReason = missingInputsReason([
+    { label: '欠席連絡の締め切り', value: numbers.cutoffHours },
+    { label: '振替の期限', value: numbers.validDays },
+    { label: '1か月に渡す上限', value: numbers.monthlyCap },
+    { label: '指定のクラス', value: rule.target !== 'list' || rule.targetIds.length > 0 },
+  ])
   useEffect(() => { onEditState({ dirty, busy: saving }) }, [dirty, saving, onEditState])
   useEffect(() => () => { onEditState({ dirty: false, busy: false }) }, [onEditState])
   return <SaveErrorScope errors={saveErrors}><Dialog open title="振替の決まりを編集" onCancel={onCancel} onConfirm={() => void save()} confirmLabel="保存する" busyLabel="保存中…" busy={saving} dirty={dirty}
-    confirmLockedReason={lockedReason} confirmDisabled={!allowed || Boolean(conflict.conflict) || rule.target === 'list' && (loading || loadError)} error={error}>
+    confirmLockedReason={lockedReason} confirmDisabled={!allowed || Boolean(conflict.conflict) || rule.target === 'list' && (loading || loadError)}
+    confirmMissingInput={{ reason: missingReason, onPress: () => { fields.submit() } }} error={error}>
     {conflict.conflict ? <SaveConflictBand title="ほかの人が先にクラスを保存しました" compareBusy={conflict.compareBusy} onCompare={() => void conflict.compare()} onReload={() => void conflict.reloadLatest()} /> : null}
     <SaveErrorField names={["enabled", "rule.enabled"]}><ToggleField checked={rule.enabled} disabled={!allowed || saving} onChange={enabled => setRule(value => ({ ...value, enabled }))}>振替を使う</ToggleField></SaveErrorField>
     {(Object.keys(ranges) as Array<keyof typeof ranges>).map(key => <Field key={key} label={ranges[key][2]} error={fields.error(key)} required>
@@ -135,7 +143,7 @@ function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, on
     </Field>)}
     <Field label="振替先"><SaveErrorField names={["target", "rule.target"]}><Select aria-label="振替先" value={rule.target} disabled={!allowed || saving} options={[{ value: 'same_kind', label: '同じクラスの種類' }, { value: 'list', label: '指定のクラス' }]}
       onChange={target => setRule(value => ({ ...value, target: target as EventMakeupRule['target'] }))} /></SaveErrorField></Field>
-    {rule.target === 'list' ? <Field label="指定のクラス" required error={fields.error('targetIds')}>
+    {rule.target === 'list' ? <Field label="指定のクラス" required error={fields.error('targetIds')} errorFrame={Boolean(fields.error('targetIds'))}>
       <div {...fields.bind('targetIds')}><SaveErrorField names={["targetIds", "rule.targetIds"]}><EntitySelect aria-label="指定のクラス" kind="event" noun="クラス" values={rule.targetIds} options={[...candidateOptions, ...missingOptions]} loading={loading}
         disabled={!allowed || saving || loading || loadError} onChange={targetIds => setRule(value => ({ ...value, targetIds }))} /></SaveErrorField></div>
     </Field> : null}

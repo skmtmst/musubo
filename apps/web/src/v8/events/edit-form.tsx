@@ -49,6 +49,7 @@ import { AddSlotDialog, EditSlotDialog } from "./edit-form-gap-parts"
 
 import { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
 import { formatNumber } from '@/lib/format'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { ToggleField } from '@/components/shared/toggle'
 import { MakeupRuleSection } from './makeup-rule-section'
 export { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
@@ -68,6 +69,12 @@ const APPROVAL_DEADLINE_OPTIONS = [
   { value: '72', label: '申込から72時間' },
 ]
 
+function checkEventName(value: string): string | null {
+  if (!value.trim()) return 'イベント名は必須です'
+  if (value.length > EVENT_NAME_MAX_LENGTH) return 'イベント名は255字以内で入力してください'
+  return null
+}
+
 export interface EventFormProps {
   accountId: string
   eventId: string | null
@@ -85,6 +92,10 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const [savedDraft, setSavedDraft] = useState<EventDetail>(DEFAULT_DRAFT)
   const [slots, setSlots] = useState<EventSlot[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [targetAccountError, setTargetAccountError] = useState<string | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const focusPendingId = useRef<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
   const role = useStaffRole()
@@ -181,6 +192,8 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
         // 読み直しは書きかけの起点にもなるので写しも揃える。
         setDraft(toEventDraft(ev))
         setSavedDraft(toEventDraft(ev))
+        setNameError(null)
+        setTargetAccountError(null)
         setSlots(slotsRes.items)
       } catch (e) {
         // 生の `API error: 404` を主文にしない。消えたものと通信の失敗を言い分ける。
@@ -203,7 +216,55 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
     setDraft((d) => ({ ...d, [key]: value }))
   }
 
+  useEffect(() => {
+    const targetId = focusPendingId.current
+    if (!targetId || tab !== 'overview') return
+    const parent = document.getElementById(targetId)
+    const control = parent?.matches('input,textarea,select,button') ? parent : parent?.querySelector<HTMLElement>('button,input,select,[tabindex]') ?? parent
+    if (!control) return
+    focusPendingId.current = null
+    control.focus()
+    control.scrollIntoView?.({ block: 'center' })
+  }, [tab, focusTick])
+
+  const currentTargetType = draft.target_type ?? 'single'
+  const rawAccountIds: string[] = Array.isArray(draft.account_ids)
+    ? draft.account_ids
+    : typeof draft.account_ids === 'string'
+      ? (() => { try { return JSON.parse(draft.account_ids) as string[] } catch { return [] } })()
+      : []
+  const hasTargetAccounts = currentTargetType !== 'multi-account-dedup' || Boolean(accountId) || rawAccountIds.length > 0
+  const missingReason = missingInputsReason([
+    { label: 'イベント名', value: draft.name },
+    { label: '対象アカウント', value: hasTargetAccounts },
+  ])
+  const revealMissingInputs = () => {
+    setError(null)
+    const missingName = !draft.name.trim()
+    const missingTarget = !hasTargetAccounts
+    setNameError(missingName ? 'イベント名は必須です' : null)
+    setTargetAccountError(missingTarget ? '複数アカウント横断の場合は対象アカウントを 1 件以上選んでください' : null)
+    const targetId = missingName ? 'ev-edit-name' : missingTarget ? 'ev-edit-target-accounts' : null
+    if (!targetId) return
+    if (tab !== 'overview') setTab('overview')
+    focusPendingId.current = targetId
+    setFocusTick((tick) => tick + 1)
+    if (tab === 'overview') {
+      const parent = document.getElementById(targetId)
+      const control = parent?.matches('input,textarea,select,button') ? parent : parent?.querySelector<HTMLElement>('button,input,select,[tabindex]') ?? parent
+      if (control) {
+        focusPendingId.current = null
+        control.focus()
+        control.scrollIntoView?.({ block: 'center' })
+      }
+    }
+  }
+
   async function save() {
+    if (!draft.name.trim() || !hasTargetAccounts) {
+      revealMissingInputs()
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -342,7 +403,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
       label: item.label, current: tab === item.key, disabled: item.key !== 'overview' && !eventId,
       onClick: () => { if (item.key === 'overview' || eventId) setTab(item.key) },
     }))} />
-    {tab === 'overview' ? <OverviewTab draft={draft} update={update} accounts={accounts} currentAccountId={accountId}
+    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
         <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
@@ -358,7 +419,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
       ? eventId ? undefined : '保存するとイベントが作成され、予約枠タブに進みます'
       : undefined} actions={<>
-        <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving} busyLabel="保存中…">
+        <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving} busyLabel="保存中…" missingInput={{ reason: missingReason, onPress: revealMissingInputs }}>
           {tab === 'overview' && !eventId ? 'イベントを作る' : TABS.find((item) => item.key === tab)?.saveLabel ?? '保存する'}
         </Button>
       </>} /> : null}
@@ -375,25 +436,26 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
 function OverviewTab({
   draft,
   update,
+  nameError,
+  onNameErrorChange,
+  targetAccountError,
+  onTargetAccountErrorClear,
   accounts,
   currentAccountId,
   afterBasics,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
+  nameError: string | null
+  onNameErrorChange: (next: string | null) => void
+  targetAccountError: string | null
+  onTargetAccountErrorClear: () => void
   accounts: Array<{ id: string; name: string; country: string | null; isActive: boolean }>
   currentAccountId: string
   /** 絵 XFRyO：「基本」のすぐ下に置く段（お支払い）。 */
   afterBasics?: React.ReactNode
 }) {
   const descLen = (draft.description ?? '').length
-  /* 保存前に欄を離れたとき出す直し方（文は保存時と同じ）。 */
-  const [nameError, setNameError] = useState<string | null>(null)
-  function checkName(value: string): string | null {
-    if (!value.trim()) return 'イベント名は必須です'
-    if (value.length > EVENT_NAME_MAX_LENGTH) return 'イベント名は255字以内で入力してください'
-    return null
-  }
   const targetType = draft.target_type ?? 'single'
   const accountIds: string[] = Array.isArray(draft.account_ids)
     ? draft.account_ids
@@ -404,15 +466,16 @@ function OverviewTab({
   return (
     <>
       <FormSection id="ev-form-overview" title="基本">
-      <Field label="イベント名" required error={nameError}>
+      <Field label="イベント名" htmlFor="ev-edit-name" required error={nameError}>
         <SaveErrorField names={["name"]}><TextInput
+          id="ev-edit-name"
           type="text"
           value={draft.name}
           onChange={(e) => {
             update('name', e.target.value)
-            if (nameError !== null) setNameError(checkName(e.target.value))
+            if (nameError !== null) onNameErrorChange(checkEventName(e.target.value))
           }}
-          onBlur={() => setNameError(checkName(draft.name))}
+          onBlur={() => onNameErrorChange(checkEventName(draft.name))}
           maxLength={EVENT_NAME_MAX_LENGTH}
           placeholder="例: 第1回 AAA 説明会"
         /></SaveErrorField>
@@ -486,7 +549,7 @@ function OverviewTab({
       </Field>
 
         <RadioCardGroup legend="公開するアカウント">
-          <RadioCard name="event-target-type" value="single" checked={targetType === 'single'} onChange={() => update('target_type', 'single')} title="単一アカウント" note="1 つの LINE アカウントで運用" />
+          <RadioCard name="event-target-type" value="single" checked={targetType === 'single'} onChange={() => { update('target_type', 'single'); onTargetAccountErrorClear() }} title="単一アカウント" note="1 つの LINE アカウントで運用" />
           <RadioCard name="event-target-type" value="multi-account-dedup" checked={targetType === 'multi-account-dedup'} title="複数アカウント横断" note="重複なし配信に対応"
             onChange={() => {
               update('target_type', 'multi-account-dedup')
@@ -505,11 +568,11 @@ function OverviewTab({
         </RadioCardGroup>
 
         {targetType === 'multi-account-dedup' && (
-          <Field label="対象アカウント（重複なし配信）" note={`${formatNumber(accountIds.length)} 件選択中`}>
+          <Field label="対象アカウント（重複なし配信）" note={`${formatNumber(accountIds.length)} 件選択中`} error={targetAccountError} errorFrame={Boolean(targetAccountError)}>
             {activeAccounts.length === 0 && (
               <Notice tone="info" message="アクティブなアカウントがありません" />
             )}
-            <EntitySelect kind="line_account" aria-label="対象アカウント（重複なし配信）" noun="アカウント" values={[...new Set([...accountIds, ...(currentAccountId ? [currentAccountId] : [])])]} onChange={(ids) => update('account_ids', [...new Set([...ids, ...(currentAccountId ? [currentAccountId] : [])])] as unknown as EventDetail['account_ids'])} options={activeAccounts.map((a) => ({ value: a.id, label: `${a.country ? a.country + ' ' : ''}${a.name}`, locked: a.id === currentAccountId, description: a.id === currentAccountId ? '今のアカウント・必須' : undefined }))} />
+            <div id="ev-edit-target-accounts"><EntitySelect kind="line_account" aria-label="対象アカウント（重複なし配信）" noun="アカウント" values={[...new Set([...accountIds, ...(currentAccountId ? [currentAccountId] : [])])]} onChange={(ids) => { const next = [...new Set([...ids, ...(currentAccountId ? [currentAccountId] : [])])]; update('account_ids', next as unknown as EventDetail['account_ids']); if (next.length > 0) onTargetAccountErrorClear() }} options={activeAccounts.map((a) => ({ value: a.id, label: `${a.country ? a.country + ' ' : ''}${a.name}`, locked: a.id === currentAccountId, description: a.id === currentAccountId ? '今のアカウント・必須' : undefined }))} /></div>
           </Field>
         )}
       </FormSection>
