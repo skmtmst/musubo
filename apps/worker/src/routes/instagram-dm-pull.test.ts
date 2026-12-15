@@ -1333,4 +1333,122 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     },
     15_000,
   );
+
+  it('古い写真取得日時と新しい失敗日時が両方ある接続では新しいほうを最終試行日時として扱い、先頭に居座らせない', async () => {
+    await seedConnection();
+    const token = await instagramService.encryptInstagramCredential(
+      'user_token_order',
+      config.META_TOKEN_ENCRYPTION_KEY,
+    );
+    const baseMs = Date.now();
+    const future = new Date(baseMs + 30 * 86400 * 1000).toISOString();
+    const nowIso = new Date(baseMs).toISOString();
+    const insertConn = db.raw.prepare(
+      `INSERT INTO instagram_connections
+         (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,expires_at,refreshed_at,connected_by,version,scopes,sort_order)
+       VALUES (?,'a1',?,?,?,?,?,?,?,?,'admin-1',1,?,?)`,
+    );
+    insertConn.run('igc-2', '21', '21', 'Shop2', 'shop_2', token, token, future, nowIso, DM_SCOPES, 1);
+    insertConn.run('igc-3', '22', '22', 'Shop3', 'shop_3', token, token, future, nowIso, DM_SCOPES, 2);
+
+    const fiveDaysAgoIso = new Date(baseMs - 5 * 86400 * 1000).toISOString();
+    const oneDayAgoIso = new Date(baseMs - 1 * 86400 * 1000).toISOString();
+    const oneMinuteAgoIso = new Date(baseMs - 60_000).toISOString();
+
+    const insertProfile = db.raw.prepare(
+      `INSERT INTO instagram_sender_profiles
+         (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,last_failed_at,updated_at)
+       VALUES ('a1',?,?,?,?,?,?,?,?)`,
+    );
+    // 接続1（20）：写真は5日前だが、1分前に再取得失敗したばかり（最終試行＝1分前）
+    insertProfile.run(
+      '20',
+      '9700',
+      'old_pic_recent_fail',
+      null,
+      'https://cdn.example.test/9700.jpg',
+      fiveDaysAgoIso,
+      oneMinuteAgoIso,
+      fiveDaysAgoIso,
+    );
+    // 接続2（21）：最終試行は1日前（失敗なし）
+    insertProfile.run(
+      '21',
+      '9800',
+      'one_day_ago_ok',
+      null,
+      'https://cdn.example.test/9800.jpg',
+      oneDayAgoIso,
+      null,
+      oneDayAgoIso,
+    );
+    // 接続3（22）：ヒント行のみ（picture_fetched_at も last_failed_at も NULL ＝ 外部APIは未試行）
+    insertProfile.run('22', '9900', 'hint_only_untried', null, null, null, null, nowIso);
+
+    const insertMsg = db.raw.prepare(
+      `INSERT INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at)
+       VALUES(?,'a1',?,?,?,?, '順序確認', '[]', ?, ?)`,
+    );
+    insertMsg.run('m-9701', 'igc-1', '20', '9701', '20', nowIso, nowIso);
+    insertMsg.run('m-9801', 'igc-2', '21', '9801', '21', nowIso, nowIso);
+    insertMsg.run('m-9901', 'igc-3', '22', '9901', '22', nowIso, nowIso);
+
+    const realPerfNow = performance.now.bind(performance);
+    let simulatedOffsetMs = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => realPerfNow() + simulatedOffsetMs);
+
+    const requestedSenders: string[] = [];
+    const waitWithAbort = (ms: number, signal?: AbortSignal | null) =>
+      new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/v24.0/20/conversations') {
+          // 残り時間を約0.9秒に絞り、遅い接続1が先頭に来ると後ろの接続まで回らない条件にする
+          simulatedOffsetMs += 24_100;
+          return Response.json({ data: [] });
+        }
+        if (url.pathname.endsWith('/conversations')) {
+          return Response.json({ data: [] });
+        }
+        const senderId = url.pathname.split('/').pop() ?? '';
+        requestedSenders.push(senderId);
+        if (senderId === '9701') {
+          await waitWithAbort(1_200, init?.signal);
+        }
+        return Response.json({
+          id: senderId,
+          username: `ordered_${senderId}`,
+          profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+        });
+      }),
+    );
+
+    const res = await openInbox();
+    expect(res.status).toBe(200);
+    // 未試行の接続3（9901）→ 1日前の接続2（9801）→ 1分前に失敗した接続1（9701）の順に試されること
+    expect(requestedSenders.slice(0, 2)).toEqual(['9901', '9801']);
+
+    const body = (await res.json()) as {
+      data: { conversations: Array<{ friendId: string; friendName: string }> };
+    };
+    expect(body.data.conversations.find((r) => r.friendId === '9901')?.friendName).toBe('@ordered_9901');
+    expect(body.data.conversations.find((r) => r.friendId === '9801')?.friendName).toBe('@ordered_9801');
+  });
 });

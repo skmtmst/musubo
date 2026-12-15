@@ -508,13 +508,16 @@ async function loadLastProfileAttemptAt(
 ): Promise<string | null> {
   const row = await db
     .prepare(
-      `SELECT MAX(COALESCE(picture_fetched_at, last_failed_at)) AS last_attempt_at
+      `SELECT NULLIF(
+         MAX(MAX(COALESCE(picture_fetched_at, ''), COALESCE(last_failed_at, ''))),
+         ''
+       ) AS last_attempt_at
          FROM instagram_sender_profiles
         WHERE line_account_id=? AND instagram_id=?`,
     )
     .bind(lineAccountId, instagramId)
     .first<{ last_attempt_at: string | null }>();
-  return row?.last_attempt_at ?? null;
+  return row?.last_attempt_at || null;
 }
 
 /**
