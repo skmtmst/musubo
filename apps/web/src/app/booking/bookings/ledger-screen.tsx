@@ -266,7 +266,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
             // それ以外は画面の文のまま。
             description={isForbiddenOrRateLimited(loadError) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'}
             error={calendarStatus === 'error' ? calendarLoad.error : loadError ?? undefined}
-            onRetry={() => { setError(''); setCalendarSeq((n) => n + 1); void load() }}
+            onRetry={() => { setError(''); setCalendarSeq((n) => n + 1); return load() }}
           />
         ) : (
           <ReservationBoard singleRowToolbar breaks={view === 'day' ? staffBreaks : undefined} timeDirection={view === 'day' ? 'vertical' : undefined} printContext={`${selectedAccount?.name??selectedAccountId??'予約管理'} ／ ${sourceFilterText(sourceFilter)}`} kind="people" dates={Array.from({length:view==='week'?7:1},(_,i)=>moveDay(calendarFrom,i))}
@@ -461,7 +461,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                 // それ以外は画面の文のまま。
                 description={isForbiddenOrRateLimited(loadError) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'}
                 error={loadError ?? undefined}
-                onRetry={() => void load()}
+                onRetry={() => load()}
               />
             </div>
           ) : shown.length === 0 ? (

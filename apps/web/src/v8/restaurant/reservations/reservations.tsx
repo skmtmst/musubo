@@ -471,7 +471,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         description={`${withHonorific(rowCheckoutCurrent.customer_name)}・${rowCheckoutCurrent.guest_count}名`}
         canWrite={canWrite && !busy}
         onClose={() => { if (attendanceScope.current === scope) setRowCheckout(null) }}
-        onReload={() => { setRowCheckout(null); void reload() }}
+        onReload={() => { setRowCheckout(null); return reload() }}
         onSave={async (checkoutAmount, requestId) => {
           if (attendanceScope.current !== scope) throw new ApiError(409, '最新の予約を読み直してください。')
           return rowAttendance(rowCheckoutCurrent.id, 'depart', { checkoutAmount, requestId })
@@ -480,7 +480,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       <ReservationListDetailDrawer
         accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null}
         operationScope={scope}
-        onReload={() => { setDayRetry((n) => n + 1); void reload() }}
+        onReload={() => { setDayRetry((n) => n + 1); return reload() }}
         onAttendance={attendance}
         reservation={view !== 'today' ? detailed : null}
         accountId={accountId}
@@ -490,14 +490,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         canWrite={canWrite}
         onClose={() => setDetailId('')}
         onCancel={(id) => { setDetailId(''); setCancelId(id) }}
-        onRestore={(id) => {
-          void save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setDetailId('') })
-        }}
+        onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setDetailId('') })}
         onEdit={(id) => { setDetailId(''); setOpenId(id) }}
       />
       <ReservationDetailDialog
         operationScope={scope}
-        onReload={() => { setDayRetry(n => n + 1); void reload() }}
+        onReload={() => { setDayRetry(n => n + 1); return reload() }}
         onAttendance={attendance}
         reservation={view==='today'?detailed:null}
         accountId={accountId}
@@ -507,9 +505,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         canWrite={canWrite}
         onClose={() => setDetailId('')}
         onCancel={(id) => { setDetailId(''); setCancelId(id) }}
-        onRestore={(id) => {
-          void save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setDetailId('') })
-        }}
+        onRestore={(id) => save(() => restoreReservation(id), '予約を有効に戻しました。').then((ok) => { if (ok) setDetailId('') })}
         onEdit={(id) => { setDetailId(''); setOpenId(id) }}
       />
       <EditReservationDialog

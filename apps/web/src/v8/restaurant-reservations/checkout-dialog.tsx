@@ -13,7 +13,7 @@ import { ApiError } from '@/lib/api'
 /** 退店の入口を共用し、応答が失われても同じ依頼ID・金額で再送する。 */
 export function CheckoutDialog({ description, canWrite, onClose, onSave, onReload }: {
  description:string; canWrite:boolean; onClose:()=>void
- onSave:(amount:number,requestId:string)=>Promise<unknown>; onReload?:()=>void
+ onSave:(amount:number,requestId:string)=>Promise<unknown>; onReload?:()=>void|Promise<unknown>
 }) {
  const saveErrors=useSaveFormErrors()
  const [amount,setAmount]=useState('')
@@ -43,6 +43,6 @@ export function CheckoutDialog({ description, canWrite, onClose, onSave, onReloa
   <Field label="お会計の金額（税込）" required error={invalid} note="分析と来店スタンプに使います。">
    <SaveErrorField names={['checkoutAmount','checkout_amount']}><AffixedTextField layout="field" startAdornment="¥" inputMode="numeric" value={amount} disabled={busy||!canWrite||conflict} onChange={event=>{setAmount(event.target.value);setInvalid('')}} placeholder="例：8600" /></SaveErrorField>
   </Field>
-  {error?<Notice tone="danger" role="alert" message={describeApiFailure(error,'退店の記録')} action={onReload?<Button size="compact" onClick={onReload}>読み直す</Button>:undefined}/>:null}
+  {error?<Notice tone="danger" role="alert" message={describeApiFailure(error,'退店の記録')} action={onReload?<Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>読み直す</Button>:undefined}/>:null}
  </Dialog></SaveErrorScope>
 }

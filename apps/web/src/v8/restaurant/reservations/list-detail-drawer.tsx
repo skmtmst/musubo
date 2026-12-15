@@ -86,10 +86,10 @@ export default function ReservationListDetailDrawer({
   canWrite: boolean
   onClose: () => void
   onCancel: (id: string) => void
-  onRestore: (id: string) => void
+  onRestore: (id: string) => void | Promise<unknown>
   onEdit: (id: string) => void
   onAttendance?: (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?: { checkoutAmount: number; requestId: string }) => unknown
-  onReload?: () => void
+  onReload?: () => void | Promise<unknown>
   operationScope?: object
 }) {
   const role = useStaffRole()
@@ -214,7 +214,7 @@ export default function ReservationListDetailDrawer({
       tone="danger"
       role="alert"
       message={conflict ? 'ほかの操作で予約が変わりました。読み直してから、もう一度選んでください。' : describeApiFailure(failure.error, '来店・退店の記録')}
-      action={onReload ? <Button type="button" variant="secondary" size="compact" onClick={onReload}>読み直す</Button> : undefined}
+      action={onReload ? <Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>読み直す</Button> : undefined}
     />
   ) : null
   const unreadNotice = waitingForReload ? (
@@ -222,7 +222,7 @@ export default function ReservationListDetailDrawer({
       tone="warn"
       role="alert"
       message="保存しましたが、最新の予約を読み込めませんでした。読み直してから続けてください。"
-      action={onReload ? <Button type="button" variant="secondary" size="compact" onClick={onReload}>読み直す</Button> : undefined}
+      action={onReload ? <Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>読み直す</Button> : undefined}
     />
   ) : null
   const stampStatus = stampNotice?.scope === scope ? <Notice tone="info" role="status" message={stampNotice.message} /> : null
@@ -230,14 +230,14 @@ export default function ReservationListDetailDrawer({
 
   const attendanceItems = onAttendance && !inactive && !reservation.hold_expires_at
     ? reservation.departed_at
-      ? [{ id: 'undo-depart', label: '退店を訂正する', disabled: busy, onSelect: () => { void performAttendance('undo_departure') } }]
+      ? [{ id: 'undo-depart', label: '退店を訂正する', disabled: busy, onSelect: () => performAttendance('undo_departure') }]
       : ['visited', 'seated'].includes(reservation.status) || Boolean(reservation.arrived_at)
         ? [
             { id: 'depart', label: '退店にする', disabled: busy, onSelect: () => { if (canWrite && !busy && !waitingForReload) setCheckoutOpen(scope) } },
-            { id: 'undo-visit', label: '来店を取り消す', disabled: busy, onSelect: () => { void performAttendance('undo_visit') } },
+            { id: 'undo-visit', label: '来店を取り消す', disabled: busy, onSelect: () => performAttendance('undo_visit') },
           ]
         : [
-            { id: 'visit', label: '来店にする', disabled: busy, onSelect: () => { void performAttendance('visited') } },
+            { id: 'visit', label: '来店にする', disabled: busy, onSelect: () => performAttendance('visited') },
             {
               id: 'no-show',
               label: '無断にする',
@@ -257,8 +257,10 @@ export default function ReservationListDetailDrawer({
   const noShowReason = reservation.status === 'pending' ? '承認してから無断にしてください。' : undefined
   const buttonFor = (item: (typeof attendanceItems)[number]) => (
     <Button
-      key={item.id}
+      key={`${reservation.id}:${item.id}`}
       type="button"
+      busyLabel="処理中…"
+      widthReserve="idle"
       disabled={busy || waitingForReload || !canWrite}
       lockedReason={permissionReason ?? (item.id === 'no-show' ? noShowReason : undefined)}
       onClick={item.onSelect}
