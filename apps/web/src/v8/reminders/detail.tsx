@@ -53,6 +53,7 @@ import { Tabs } from '@/components/shared/tabs';
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { reminderTriggerLabel, reminderStopSummary } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import SheetDialog from './sheet-dialog'
 import styles from './detail.module.css'
 import { csvFileName } from '@/lib/csv-file-name';
@@ -202,6 +203,8 @@ function ReminderDetailV8() {
   const [asideExpanded, setAsideExpanded] = useState(false)
   const [data, setData] = useState<ReminderDeliveryRunsResponse | null>(null)
   const [reminder, setReminder] = useState<(Reminder & { steps?: ReminderStep[] }) | null>(null)
+  const hasStepToken = Boolean(data?.steps?.[0]?.messageContent?.includes('{{'))
+  const tokenNames = useInsertTokenNames(hasStepToken ? selectedAccountId : null)
   const [planned, setPlanned] = useState<ReminderDeliveryRun[]>([])
   const [plannedTotal, setPlannedTotal] = useState(0)
   const [plannedLoaded, setPlannedLoaded] = useState(false)
@@ -530,8 +533,8 @@ function ReminderDetailV8() {
               empty={!firstStep}
             >
               {firstStep ? (
-                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
-                  {fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません').text}
+                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime} tokenNames={tokenNames}>
+                  {(firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません'}
                 </LinePreviewMessage>
               ) : null}
             </LinePreview>

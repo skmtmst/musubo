@@ -463,6 +463,7 @@ export function ScenarioStepForm({
           kindState={kindState}
           audienceLabel={describeStepAudience(stepForm.targetCondition, tags)}
           afterSend={stepForm.afterSend}
+          tokenNames={tokenNames}
         />
 
         <div className="bg-canvas content-card rounded-card border p-4">

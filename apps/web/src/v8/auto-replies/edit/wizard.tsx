@@ -25,7 +25,8 @@ MESSAGE_KIND_WORDS
 } from '@/v8/auto-replies/auto-reply-words'
 import { canPublish,publishGates } from '@/v8/auto-replies/publish/publish-flow'
 import { useActionOptions } from '@/components/auto-replies/inline-action-list'
-import { renderPreviewBody } from '@/components/scenarios/step-preview'
+import { referenceTokenNames } from '@/components/shared/insert-tokens'
+import { useInsertReferences } from '@/lib/use-insert-token-names'
 import { describeApiFailure, loadFailureCopy } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import { CardHeader } from '@/components/shared/card'
@@ -107,6 +108,8 @@ function AutoReplyWizardV8Inner() {
   const [matchedLast28Days, setMatchedLast28Days] = useState<number | null>(null)
   const [wasPublished, setWasPublished] = useState(false)
   const [matchedAccountId, setMatchedAccountId] = useState<string | null>(null)
+  const { references: insertReferences } = useInsertReferences(matchedAccountId ?? selectedAccountId)
+  const tokenNames = referenceTokenNames(insertReferences)
 
   const [form, setForm] = useState<WizardForm>(EMPTY_FORM)
   const formFingerprintRef = useRef(JSON.stringify(form))
@@ -710,11 +713,11 @@ function AutoReplyWizardV8Inner() {
           : 'テンプレートを選ぶと、ここに内容が出ます。'
         : form.mode === 'inline-image'
           ? '画像を返します。'
-          : form.mode === 'inline-flex'
-            ? flexContentIsJson
-              ? contentExcerpt('flex', form.responseContent, 160)
-              : 'カードの内容（JSON）を読めていません。'
-            : form.responseContent ? renderPreviewBody(form.responseContent) : '返す内容を入れると、ここに出ます。'
+            : form.mode === 'inline-flex'
+              ? flexContentIsJson
+                ? contentExcerpt('flex', form.responseContent, 160)
+                : 'カードの内容（JSON）を読めていません。'
+              : form.responseContent || '返す内容を入れると、ここに出ます。'
 
   /** 手順②の右の列の試し：いまの言葉と合い方で、例の文に当たるか。 */
   const triggerSamples = (() => {
@@ -892,7 +895,7 @@ function AutoReplyWizardV8Inner() {
   ) : null
 
   // 1152 の板では右の列にスマホを置かず、上の「LINEでの見え方を見る」から窓で開く。
-  const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, triggerSamples, conflictsReadable }, withPhone)
+  const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, tokenNames, triggerSamples, conflictsReadable }, withPhone)
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} saveDirty={dirty} saveGuide={!inputsDisabled} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} explanation={<>有効なときに、{form.respondToAll ? 'メッセージ' : '設定したキーワードに合うメッセージ'}を受け取ると、曜日・時間帯などの条件に従って動きます。返信の種類：{({ silent: '返信しない', 'inline-text': 'テキスト', template: 'テンプレート', 'inline-flex': 'カード', 'inline-image': '画像' })[form.mode]}。送る内容は返信の設定で確認してください。最初のあいさつは友だち追加時の配信で設定します。オートメーションにもメッセージ受信の処理を設定すると、それぞれ動くため二重送信に注意してください。</>} help={<>

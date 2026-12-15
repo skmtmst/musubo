@@ -19,6 +19,7 @@ import ConditionBuilder from '@/components/shared/condition-builder';
 import Dialog from '@/components/shared/dialog';
 import { SingleOperatorFields } from '@/components/broadcasts/broadcast-approval';
 import { BubblePreview } from '@/components/broadcasts/broadcast-form';
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts';
 import { TARGET_MODES } from '@/lib/broadcast-audience';
 import { pruneCondition } from '@/lib/segment-condition';
 import { HqApprovalBlock, HqTestSendDialog, approvalGate, useHqApproval } from './approval';
@@ -855,7 +856,7 @@ export default function HqBroadcastCreate() {
               <LinePreview compact={compact} accountName={exampleStore} caption={when === 'now' ? '今日' : sendWhenLabel} note={`${exampleStore}の例です。差し込みはアカウントごとに変わります（予約ページは省いて見せています）。`}
                 empty={previewBubbles.every((item) => !item) ? 'メッセージは「メッセージを作成」で作ります' : false}>
                 <div className="flex flex-col gap-3 text-ink">
-                  {previewBubbles.map((item, index) => (item ? <BubblePreview key={bubbles[index].id} bubble={item} accountName={exampleStore} composer={step === 'message'} /> : null))}
+                  {previewBubbles.map((item, index) => (item ? <BubblePreview key={bubbles[index].id} bubble={item} accountName={exampleStore} composer={step === 'message'} tokenNames={HQ_FIXED_TOKEN_NAMES} /> : null))}
                 </div>
               </LinePreview>
               <p className={formStyles.previewCaption}>PC の LINE では見え方が少し変わります</p>
@@ -1292,7 +1293,7 @@ export default function HqBroadcastCreate() {
         onBroadcast={duplicate}
         renderBroadcast={(source) => bubblesFromInput(source.input).map((item) => {
           const bubble = previewBubbleOf(item, item.body)
-          return bubble ? <BubblePreview key={item.id} bubble={bubble} /> : null
+          return bubble ? <BubblePreview key={item.id} bubble={bubble} tokenNames={HQ_FIXED_TOKEN_NAMES} /> : null
         })}
         onClose={() => { setBasicPicker(null); requestAnimationFrame(() => basicPickerTrigger.current?.focus()) }} /> : null}
       {accountPickerOpen && stores && canManage ? <BroadcastAccountPicker accounts={stores} folders={folders} foldersFailed={foldersFailed} initialIds={accountIds} initialFolder={params.get('folder') ?? undefined}

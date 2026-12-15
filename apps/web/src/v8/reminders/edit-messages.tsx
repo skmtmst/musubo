@@ -25,6 +25,7 @@ import { useAccount } from '@/contexts/account-context'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import {
+type CommonVar,
 type FriendField,
 type ReminderDraftSettings,
 type ReminderDraftStep
@@ -74,10 +75,12 @@ export function MessagesStageV8({
   const { selectedAccount, selectedAccountId } = useAccount()
   const [selectedStepId, setSelectedStepId] = useState<string | null>(settings.steps[0]?.stableStepId ?? null)
   const [loadedFields, setLoadedFields] = useState<{ accountId: string; items: FriendField[] } | null>(null)
+  const [loadedVars, setLoadedVars] = useState<{ accountId: string; items: CommonVar[] } | null>(null)
   const [fieldsErrorAccount, setFieldsErrorAccount] = useState<string | null>(null)
   const [fieldsAttempt, setFieldsAttempt] = useState(0)
   const fields = loadedFields?.accountId === selectedAccountId ? loadedFields.items : []
-  const tokenNames = referenceTokenNames({ friendFields: fields, commonVars: [] })
+  const vars = loadedVars?.accountId === selectedAccountId ? loadedVars.items : []
+  const tokenNames = referenceTokenNames({ friendFields: fields, commonVars: vars })
   const [phoneOpen, setPhoneOpen] = useState(false)
   const bodyRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
   const sampleBase = useRef<Date>(sampleBaseDate())
@@ -95,6 +98,21 @@ export function MessagesStageV8({
       if (!res.success || !Array.isArray(res.data)) throw new Error('friend_fields_unavailable')
       if (active) setLoadedFields({ accountId, items: res.data })
     }).catch(() => { if (active) { setLoadedFields(null); setFieldsErrorAccount(accountId) } })
+    return () => { active = false }
+  }, [selectedAccountId, fieldsAttempt])
+
+  useEffect(() => {
+    if (!selectedAccountId || !api.commonVars?.list) {
+      setLoadedVars(null)
+      return
+    }
+    const accountId = selectedAccountId
+    let active = true
+    void api.commonVars.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).then((res) => {
+      if (active && res?.success && Array.isArray(res.data)) setLoadedVars({ accountId, items: res.data })
+    }).catch(() => {
+      if (active) setLoadedVars(null)
+    })
     return () => { active = false }
   }, [selectedAccountId, fieldsAttempt])
 
@@ -151,7 +169,7 @@ export function MessagesStageV8({
       chip={selectedStep ? formatMd(exampleSendAt(selectedStep, settings.deliveryMode, sampleBase.current)) : '通知はまだありません'}
       empty={!selectedStep}
       hasSampledBody={Boolean(selectedStep?.messageContent.trim())}
-      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160)).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
+      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160), tokenNames).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
     />
   )
 
