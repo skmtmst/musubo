@@ -12,9 +12,10 @@ import {
 export const INSTAGRAM_SENDER_PICTURE_TTL_MS = 24 * 60 * 60 * 1000;
 /** 取得に失敗した送り主はしばらく待ってから試し直し、後ろの古い会話へ順番を回す。 */
 export const INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
-/** 外部API呼び出しの同時実行上限と、1回の同期・Webhookあたりの全体時間上限。 */
+/** 外部API呼び出しの同時実行上限と、1接続・1同期全体の時間上限。 */
 export const INSTAGRAM_SENDER_PROFILE_CONCURRENCY = 4;
 export const INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS = 2_000;
+export const INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS = 8_000;
 export const INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS = 1_500;
 const INSTAGRAM_SENDER_PROFILE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const INSTAGRAM_DEFAULT_SENDER_NAME = 'Instagramユーザー';
@@ -71,6 +72,15 @@ export type SenderProfileWriteTarget = {
   connectionVersion: number;
   lineAccountId: string;
   instagramId: string;
+};
+
+export type ConnectionSenderProfileSyncInput = {
+  connectionId: string;
+  connectionVersion: number;
+  lineAccountId: string;
+  instagramId: string;
+  token: string;
+  hints: ReadonlyMap<string, SenderProfileHint>;
 };
 
 export type WebhookProfileConnection = {
@@ -490,6 +500,160 @@ async function findSendersNeedingBackfill(
   return (rows.results ?? []).map((row) => row.sender_id);
 }
 
+async function loadLastProfileAttemptAt(
+  db: D1Database,
+  lineAccountId: string,
+  instagramId: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT MAX(COALESCE(picture_fetched_at, last_failed_at)) AS last_attempt_at
+         FROM instagram_sender_profiles
+        WHERE line_account_id=? AND instagram_id=?`,
+    )
+    .bind(lineAccountId, instagramId)
+    .first<{ last_attempt_at: string | null }>();
+  return row?.last_attempt_at ?? null;
+}
+
+/**
+ * 複数接続の送り主プロフィールを、1回の同期全体の上限（目安8秒）と接続ごとの上限（2秒）の中で補完する。
+ * 前回取り残した接続（未取得または最終試行が古い接続）から先に1波ずつ順番を回す。
+ */
+export async function syncSenderProfilesForConnections(
+  db: D1Database,
+  cfg: InstagramConfig,
+  inputs: readonly ConnectionSenderProfileSyncInput[],
+  options?: {
+    now?: number;
+    accountBudgetMs?: number;
+    perConnectionBudgetMs?: number;
+  },
+): Promise<void> {
+  if (!inputs.length) return;
+  const baseNow = options?.now ?? Date.now();
+  const baseNowIso = new Date(baseNow).toISOString();
+  const retentionCutoffIso = new Date(baseNow - INSTAGRAM_SENDER_PROFILE_RETENTION_MS).toISOString();
+  const staleBeforeIso = new Date(baseNow - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
+  const retryBeforeIso = new Date(baseNow - INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS).toISOString();
+  const perConnectionLimitMs = options?.perConnectionBudgetMs ?? INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS;
+
+  type ConnectionFetchQueue = {
+    input: ConnectionSenderProfileSyncInput;
+    writeTarget: SenderProfileWriteTarget;
+    targetsToFetch: string[];
+    lastAttemptAt: string | null;
+    orderIndex: number;
+    cursor: number;
+    remainingConnMs: number;
+  };
+
+  const queues: ConnectionFetchQueue[] = [];
+  for (let idx = 0; idx < inputs.length; idx++) {
+    const item = inputs[idx];
+    if (!item) continue;
+    const writeTarget: SenderProfileWriteTarget = {
+      connectionId: item.connectionId,
+      connectionVersion: item.connectionVersion,
+      lineAccountId: item.lineAccountId,
+      instagramId: item.instagramId,
+    };
+
+    for (const [senderId, hint] of item.hints.entries()) {
+      if (!senderId || senderId === item.instagramId) continue;
+      await upsertSenderHintRow(db, writeTarget, senderId, hint, baseNowIso);
+    }
+
+    const backfill = await findSendersNeedingBackfill(
+      db,
+      item.lineAccountId,
+      item.instagramId,
+      retentionCutoffIso,
+      staleBeforeIso,
+      retryBeforeIso,
+      MAX_PROFILE_FETCHES_PER_SYNC,
+    );
+    const candidateIds = Array.from(new Set([...item.hints.keys(), ...backfill])).filter((senderId) =>
+      isGraphLookupSenderId(senderId, item.instagramId),
+    );
+    if (!candidateIds.length) continue;
+
+    const existingMap = await loadExistingProfiles(db, item.lineAccountId, item.instagramId, candidateIds);
+    const targetsToFetch = candidateIds
+      .filter((senderId) => needsProfileRefresh(existingMap.get(senderId), baseNow))
+      .slice(0, MAX_PROFILE_FETCHES_PER_SYNC);
+    if (!targetsToFetch.length) continue;
+
+    const lastAttemptAt = await loadLastProfileAttemptAt(db, item.lineAccountId, item.instagramId);
+    queues.push({
+      input: item,
+      writeTarget,
+      targetsToFetch,
+      lastAttemptAt,
+      orderIndex: idx,
+      cursor: 0,
+      remainingConnMs: perConnectionLimitMs,
+    });
+  }
+
+  if (!queues.length) return;
+
+  queues.sort((a, b) => {
+    const aTried = a.lastAttemptAt !== null ? 1 : 0;
+    const bTried = b.lastAttemptAt !== null ? 1 : 0;
+    if (aTried !== bTried) return aTried - bTried;
+    if (a.lastAttemptAt !== null && b.lastAttemptAt !== null && a.lastAttemptAt !== b.lastAttemptAt) {
+      return a.lastAttemptAt < b.lastAttemptAt ? -1 : 1;
+    }
+    return a.orderIndex - b.orderIndex;
+  });
+
+  const accountBudget = createSenderProfileExecutionBudget(
+    options?.accountBudgetMs ?? INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
+  );
+
+  while (accountBudget.remainingMs > 0) {
+    let progressed = false;
+    for (const q of queues) {
+      if (accountBudget.remainingMs <= 0) break;
+      if (q.cursor >= q.targetsToFetch.length || q.remainingConnMs <= 0) continue;
+
+      const wave = q.targetsToFetch.slice(
+        q.cursor,
+        q.cursor + INSTAGRAM_SENDER_PROFILE_CONCURRENCY,
+      );
+      if (!wave.length) continue;
+      q.cursor += wave.length;
+      progressed = true;
+
+      const allowedMs = Math.min(q.remainingConnMs, accountBudget.remainingMs);
+      const waveBudget = createSenderProfileExecutionBudget(allowedMs);
+      await runBoundedSenderProfileFetches(cfg, q.input.token, wave, waveBudget, {
+        onSuccess: async (senderId, fetched) => {
+          const stampIso = options?.now !== undefined ? baseNowIso : new Date().toISOString();
+          await upsertFetchedSenderRow(
+            db,
+            q.writeTarget,
+            senderId,
+            fetched,
+            q.input.hints.get(senderId),
+            stampIso,
+          );
+        },
+        onFailure: async (senderId) => {
+          const stampIso = options?.now !== undefined ? baseNowIso : new Date().toISOString();
+          await recordSenderProfileFailureRow(db, q.writeTarget, senderId, stampIso);
+        },
+      });
+
+      const usedMs = Math.max(0, allowedMs - waveBudget.remainingMs);
+      q.remainingConnMs = Math.max(0, q.remainingConnMs - usedMs);
+      accountBudget.remainingMs = Math.max(0, accountBudget.remainingMs - usedMs);
+    }
+    if (!progressed) break;
+  }
+}
+
 /**
  * 会話同期で見つかった送り主と、過去の未取得・写真期限切れの送り主をまとめて補完する。
  * Graph API の失敗では前の保存値を消さず、同期全体も止めない。
@@ -508,58 +672,11 @@ export async function syncSenderProfilesForConnection(
     budget?: SenderProfileExecutionBudget;
   },
 ): Promise<void> {
-  const now = input.now ?? Date.now();
-  const nowIso = new Date(now).toISOString();
-  const retentionCutoffIso = new Date(now - INSTAGRAM_SENDER_PROFILE_RETENTION_MS).toISOString();
-  const staleBeforeIso = new Date(now - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
-  const retryBeforeIso = new Date(now - INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS).toISOString();
-  const writeTarget: SenderProfileWriteTarget = {
-    connectionId: input.connectionId,
-    connectionVersion: input.connectionVersion,
-    lineAccountId: input.lineAccountId,
-    instagramId: input.instagramId,
-  };
-
-  for (const [senderId, hint] of input.hints.entries()) {
-    if (!senderId || senderId === input.instagramId) continue;
-    await upsertSenderHintRow(db, writeTarget, senderId, hint, nowIso);
-  }
-
-  const backfill = await findSendersNeedingBackfill(
-    db,
-    input.lineAccountId,
-    input.instagramId,
-    retentionCutoffIso,
-    staleBeforeIso,
-    retryBeforeIso,
-    MAX_PROFILE_FETCHES_PER_SYNC,
-  );
-  const candidateIds = Array.from(new Set([...input.hints.keys(), ...backfill])).filter((senderId) =>
-    isGraphLookupSenderId(senderId, input.instagramId),
-  );
-  if (!candidateIds.length) return;
-
-  const existingMap = await loadExistingProfiles(db, input.lineAccountId, input.instagramId, candidateIds);
-  const targetsToFetch = candidateIds
-    .filter((senderId) => needsProfileRefresh(existingMap.get(senderId), now))
-    .slice(0, MAX_PROFILE_FETCHES_PER_SYNC);
-  if (!targetsToFetch.length) return;
-
-  const budget = input.budget ?? createSenderProfileExecutionBudget();
-  await runBoundedSenderProfileFetches(cfg, input.token, targetsToFetch, budget, {
-    onSuccess: async (senderId, fetched) => {
-      await upsertFetchedSenderRow(
-        db,
-        writeTarget,
-        senderId,
-        fetched,
-        input.hints.get(senderId),
-        nowIso,
-      );
-    },
-    onFailure: async (senderId) => {
-      await recordSenderProfileFailureRow(db, writeTarget, senderId, nowIso);
-    },
+  const perConnectionBudgetMs = input.budget?.remainingMs ?? INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS;
+  await syncSenderProfilesForConnections(db, cfg, [input], {
+    now: input.now,
+    accountBudgetMs: perConnectionBudgetMs,
+    perConnectionBudgetMs,
   });
 }
 

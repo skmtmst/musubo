@@ -1027,4 +1027,136 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
       '@backfill_8025',
     ]);
   });
+
+  it(
+    '16接続・各12人・応答0.8秒でも1回の同期のプロフィール取得は全体時間上限内に収まり、2〜3回の同期で全接続へ順番が回る',
+    async () => {
+      const token = await instagramService.encryptInstagramCredential(
+        'user_token_many',
+        config.META_TOKEN_ENCRYPTION_KEY,
+      );
+      const future = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+      const nowIso = new Date().toISOString();
+      const insertConn = db.raw.prepare(
+        `INSERT INTO instagram_connections
+           (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,expires_at,refreshed_at,connected_by,version,scopes,sort_order)
+         VALUES (?,'a1',?,?,?,?,?,?,?,?,'admin-1',1,?,?)`,
+      );
+      for (let c = 1; c <= 16; c++) {
+        const igId = String(200 + c);
+        insertConn.run(
+          `igc-many-${c}`,
+          igId,
+          igId,
+          `Shop${c}`,
+          `shop_${c}`,
+          token,
+          token,
+          future,
+          nowIso,
+          DM_SCOPES,
+          c,
+        );
+      }
+
+      let syncTurn = 0;
+      let inFlight = 0;
+      let peakInFlight = 0;
+      const waitWithAbort = (ms: number, signal?: AbortSignal | null) =>
+        new Promise<void>((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+            return;
+          }
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+
+      const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const convMatch = /^\/v24\.0\/(\d+)\/conversations$/.exec(url.pathname);
+        if (convMatch) {
+          if (syncTurn > 1) {
+            return Response.json({ data: [] });
+          }
+          const igNum = Number(convMatch[1]);
+          return Response.json({
+            data: [
+              {
+                messages: {
+                  data: Array.from({ length: 12 }, (_, idx) => {
+                    const senderId = String(igNum * 1_000 + idx + 1);
+                    return {
+                      id: `mid-${igNum}-${idx + 1}`,
+                      message: '在庫確認',
+                      created_time: '2026-12-14T12:00:00+0000',
+                      from: { id: senderId },
+                    };
+                  }),
+                },
+              },
+            ],
+          });
+        }
+        const senderId = url.pathname.split('/').pop() ?? '';
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await waitWithAbort(800, init?.signal);
+          return Response.json({
+            id: senderId,
+            username: `many_${senderId}`,
+            profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+          });
+        } finally {
+          inFlight -= 1;
+        }
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      let resolvedConnectionCount = 0;
+      while (syncTurn < 3 && resolvedConnectionCount < 16) {
+        if (syncTurn > 0) {
+          db.raw
+            .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+            .run();
+        }
+        syncTurn += 1;
+        const startedAt = performance.now();
+        const res = await openInbox();
+        const elapsedMs = performance.now() - startedAt;
+        expect(res.status).toBe(200);
+        expect(elapsedMs).toBeLessThan(10_500);
+
+        if (syncTurn === 1) {
+          // 会話の取り込み自体は16接続すべて（192件）完了している
+          expect(
+            db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_messages').get(),
+          ).toEqual({ n: 16 * 12 });
+        }
+
+        resolvedConnectionCount = (
+          db.raw
+            .prepare(
+              'SELECT COUNT(DISTINCT instagram_id) AS n FROM instagram_sender_profiles WHERE username IS NOT NULL',
+            )
+            .get() as { n: number }
+        ).n;
+      }
+
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(4);
+      expect(syncTurn).toBeGreaterThanOrEqual(2);
+      expect(syncTurn).toBeLessThanOrEqual(3);
+      expect(resolvedConnectionCount).toBe(16);
+    },
+    45_000,
+  );
 });
