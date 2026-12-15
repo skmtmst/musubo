@@ -141,6 +141,26 @@ it('途中で代理ログインへ切り替わると、開いている窓から�
   expect(mocks.save).not.toHaveBeenCalled()
 })
 
+it('必須の数を空にして保存するを押すと保存できません＋赤枠＋不足欄へ移り、入力すると消えて保存できる', async () => {
+  render(view())
+  const dialog = await open()
+  const validDays = dialog.getByLabelText('振替の期限') as HTMLInputElement
+  fireEvent.change(validDays, { target: { value: '' } })
+
+  fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。振替の期限を入れてください。')
+  await waitFor(() => expect(document.activeElement).toBe(validDays))
+  expect(validDays.getAttribute('aria-invalid')).toBe('true')
+  expect(mocks.save).not.toHaveBeenCalled()
+
+  fireEvent.change(validDays, { target: { value: '45' } })
+  expect(validDays.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledWith('a', 'class-a', { ...initial, validDays: 45 }, 4))
+})
+
 it('別の店が持つクラスは変更できず、所有元のアカウントを案内する', () => {
   render(view({ ...event(), line_account_id: 'b' }))
   fireEvent.click(screen.getByRole('button', { name: '振替の決まりを編集する' }))

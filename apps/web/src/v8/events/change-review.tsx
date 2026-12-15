@@ -22,6 +22,7 @@ import { Field } from '@/components/shared/form-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 /*
  * ★V8 イベント予約「変更の確認」（Pencil 、確かめる窓 ）。
@@ -195,6 +196,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
   const confirmedCount = validCount(preview?.total_confirmed)
   const waitingCount = validCount(preview?.total_waiting)
   const canApply = Boolean(preview && !preview.blocked && !applyBusy && !startError && !endError && !capacityError && !anySlotHasError)
+  const missingReason = canApply && isPublished ? missingInputsReason([{ label: '変える理由', value: reason }]) : null
   const requestConfirm = () => {
     if (!canApply) return
     if (reasonMissing) {
@@ -268,6 +270,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
             disabled={!canApply}
             busy={applyBusy}
             busyLabel="変えています…"
+            missingInput={{ reason: missingReason, onPress: requestConfirm }}
             title={!preview ? '日時・定員・受付を変えると押せます' : reasonMissing ? '押すと変える理由の欄へ移ります' : undefined}
             onClick={requestConfirm}
           >
@@ -344,6 +347,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
             <div className={styles.field}><Field label="定員" htmlFor="ev-cr-cap"><SaveErrorField names={["capacity","activeEdit.capacity","active_edit.capacity"]}><NumberInput numericText
                 id="ev-cr-cap"
                 inputMode="numeric"
+                invalid={Boolean(capacityError)}
                 aria-invalid={Boolean(capacityError) || undefined}
                 aria-describedby={capacityError ? 'ev-cr-cap-error' : undefined}
                 value={activeEdit.capacity}
@@ -362,6 +366,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
           </SettingsFormRow>
           <div className={styles.field}><Field label="変える理由" htmlFor="ev-cr-reason"><SaveErrorField names={["reason"]}><TextField
               id="ev-cr-reason"
+              invalid={Boolean(reasonError)}
               aria-invalid={Boolean(reasonError) || undefined}
               aria-describedby={reasonError ? 'ev-cr-reason-error' : undefined}
               value={reason}

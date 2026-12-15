@@ -49,6 +49,7 @@ import { AddSlotDialog, EditSlotDialog } from "./edit-form-gap-parts"
 
 import { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
 import { formatNumber } from '@/lib/format'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { ToggleField } from '@/components/shared/toggle'
 import { MakeupRuleSection } from './makeup-rule-section'
 export { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
@@ -68,6 +69,12 @@ const APPROVAL_DEADLINE_OPTIONS = [
   { value: '72', label: '申込から72時間' },
 ]
 
+function checkEventName(value: string): string | null {
+  if (!value.trim()) return 'イベント名は必須です'
+  if (value.length > EVENT_NAME_MAX_LENGTH) return 'イベント名は255字以内で入力してください'
+  return null
+}
+
 export interface EventFormProps {
   accountId: string
   eventId: string | null
@@ -85,6 +92,9 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const [savedDraft, setSavedDraft] = useState<EventDetail>(DEFAULT_DRAFT)
   const [slots, setSlots] = useState<EventSlot[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const focusNamePending = useRef(false)
   const [saving, setSaving] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
   const role = useStaffRole()
@@ -181,6 +191,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
         // 読み直しは書きかけの起点にもなるので写しも揃える。
         setDraft(toEventDraft(ev))
         setSavedDraft(toEventDraft(ev))
+        setNameError(null)
         setSlots(slotsRes.items)
       } catch (e) {
         // 生の `API error: 404` を主文にしない。消えたものと通信の失敗を言い分ける。
@@ -203,7 +214,37 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
     setDraft((d) => ({ ...d, [key]: value }))
   }
 
+  useEffect(() => {
+    if (!focusNamePending.current || tab !== 'overview') return
+    const control = document.getElementById('ev-edit-name')
+    if (!control) return
+    focusNamePending.current = false
+    control.focus()
+    control.scrollIntoView?.({ block: 'center' })
+  }, [tab, focusTick])
+
+  const missingReason = missingInputsReason([{ label: 'イベント名', value: draft.name }])
+  const revealMissingName = () => {
+    setError(null)
+    setNameError('イベント名は必須です')
+    if (tab !== 'overview') setTab('overview')
+    focusNamePending.current = true
+    setFocusTick((tick) => tick + 1)
+    if (tab === 'overview') {
+      const control = document.getElementById('ev-edit-name')
+      if (control) {
+        focusNamePending.current = false
+        control.focus()
+        control.scrollIntoView?.({ block: 'center' })
+      }
+    }
+  }
+
   async function save() {
+    if (!draft.name.trim()) {
+      revealMissingName()
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -342,7 +383,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
       label: item.label, current: tab === item.key, disabled: item.key !== 'overview' && !eventId,
       onClick: () => { if (item.key === 'overview' || eventId) setTab(item.key) },
     }))} />
-    {tab === 'overview' ? <OverviewTab draft={draft} update={update} accounts={accounts} currentAccountId={accountId}
+    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} accounts={accounts} currentAccountId={accountId}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
         <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
@@ -358,7 +399,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
       ? eventId ? undefined : '保存するとイベントが作成され、予約枠タブに進みます'
       : undefined} actions={<>
-        <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving} busyLabel="保存中…">
+        <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving} busyLabel="保存中…" missingInput={{ reason: missingReason, onPress: revealMissingName }}>
           {tab === 'overview' && !eventId ? 'イベントを作る' : TABS.find((item) => item.key === tab)?.saveLabel ?? '保存する'}
         </Button>
       </>} /> : null}
@@ -375,25 +416,22 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
 function OverviewTab({
   draft,
   update,
+  nameError,
+  onNameErrorChange,
   accounts,
   currentAccountId,
   afterBasics,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
+  nameError: string | null
+  onNameErrorChange: (next: string | null) => void
   accounts: Array<{ id: string; name: string; country: string | null; isActive: boolean }>
   currentAccountId: string
   /** 絵 XFRyO：「基本」のすぐ下に置く段（お支払い）。 */
   afterBasics?: React.ReactNode
 }) {
   const descLen = (draft.description ?? '').length
-  /* 保存前に欄を離れたとき出す直し方（文は保存時と同じ）。 */
-  const [nameError, setNameError] = useState<string | null>(null)
-  function checkName(value: string): string | null {
-    if (!value.trim()) return 'イベント名は必須です'
-    if (value.length > EVENT_NAME_MAX_LENGTH) return 'イベント名は255字以内で入力してください'
-    return null
-  }
   const targetType = draft.target_type ?? 'single'
   const accountIds: string[] = Array.isArray(draft.account_ids)
     ? draft.account_ids
@@ -404,15 +442,16 @@ function OverviewTab({
   return (
     <>
       <FormSection id="ev-form-overview" title="基本">
-      <Field label="イベント名" required error={nameError}>
+      <Field label="イベント名" htmlFor="ev-edit-name" required error={nameError}>
         <SaveErrorField names={["name"]}><TextInput
+          id="ev-edit-name"
           type="text"
           value={draft.name}
           onChange={(e) => {
             update('name', e.target.value)
-            if (nameError !== null) setNameError(checkName(e.target.value))
+            if (nameError !== null) onNameErrorChange(checkEventName(e.target.value))
           }}
-          onBlur={() => setNameError(checkName(draft.name))}
+          onBlur={() => onNameErrorChange(checkEventName(draft.name))}
           maxLength={EVENT_NAME_MAX_LENGTH}
           placeholder="例: 第1回 AAA 説明会"
         /></SaveErrorField>
