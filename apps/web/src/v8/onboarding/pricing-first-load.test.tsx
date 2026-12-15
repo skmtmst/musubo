@@ -103,7 +103,9 @@ it('取得後も同意するまで進めず、同意後は同じ選択を保存�
   await render()
   expect(host.textContent).toContain('月 ¥5,900')
   const next = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.includes('カード登録へ進む'))!
-  expect(next.disabled).toBe(true)
+  await act(async () => { next.click() })
+  expect(fixture.accept).not.toHaveBeenCalled()
+  expect(fixture.router.push).not.toHaveBeenCalled()
   await act(async () => { host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click() })
   await act(async () => { next.click() })
   expect(fixture.accept).toHaveBeenCalledWith({ lineCount: 1, friendCountExcludingBlocked: 2800,
