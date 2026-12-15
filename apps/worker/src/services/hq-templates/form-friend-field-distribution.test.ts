@@ -485,6 +485,97 @@ describe('統括回答フォームの友だち情報欄保存先の配布と回�
     ).toBeUndefined();
   });
 
+  test('自動採番されたf_付きの差し込み名を持つ統括欄でも配布先で整合し、20件の連番を使い切った場合はf_形式へ退避する', async () => {
+    const autoNamedField = await createHqFriendField(authority, {
+      name: '日本語だけの項目',
+      fieldKey: 'f_ab12cd',
+      type: 'text',
+    });
+    const exhaustedField = await createHqFriendField(authority, {
+      name: '連番上限の確認項目',
+      fieldKey: 'exhausted_key',
+      type: 'text',
+    });
+
+    for (let n = 1; n <= 20; n += 1) {
+      const occupiedKey = n === 1 ? 'exhausted_key' : `exhausted_key_${n}`;
+      fixture.raw
+        .prepare("INSERT INTO friend_fields(id,name,field_key,type,status,ec_is_master) VALUES (?,?,'" + occupiedKey + "','text','active',0)")
+        .run(`occupied-${n}`, `使用済み_${n}`);
+    }
+
+    const layout = emptyLayout();
+    layout.sections[0]!.blocks = [
+      {
+        id: 'q-auto',
+        kind: 'input',
+        type: 'text',
+        name: 'auto_answer',
+        label: '日本語だけの項目',
+        destinations: { friendFieldIds: [`field_ref:${autoNamedField.template.id}`] },
+      },
+      {
+        id: 'q-exhausted',
+        kind: 'input',
+        type: 'text',
+        name: 'exhausted_answer',
+        label: '連番上限の確認項目',
+        destinations: { friendFieldIds: [`field_ref:${exhaustedField.template.id}`] },
+      },
+    ];
+
+    const formTemplate = await saveTemplate(fixture.db, authority, {
+      type: 'form',
+      name: '自動採番キー整合の確認フォーム',
+      requestId: crypto.randomUUID(),
+      definition: {
+        schemaVersion: 1,
+        form: {
+          name: '自動採番キー整合の確認フォーム',
+          description: null,
+          fields: [
+            { name: 'auto_answer', label: '日本語だけの項目', type: 'text' },
+            { name: 'exhausted_answer', label: '連番上限の確認項目', type: 'text' },
+          ],
+          layout,
+          on_submit_tag_id: null,
+          on_submit_scenario_id: null,
+          save_to_metadata: true,
+        },
+      },
+    });
+
+    const preflight = await preflightDistribution(fixture.db, authority, formTemplate.template.id, ['store-a', 'store-b']);
+    const distributed = await distributeTemplate(
+      fixture.db,
+      authority,
+      formTemplate.template.id,
+      preflight.preflightId,
+      preflight.stores.flatMap((store) =>
+        store.items.map((item) => ({ accountId: store.accountId, sourceId: item.sourceId, mode: 'create' as const })),
+      ),
+    );
+    expect(distributed.status).toBe('completed');
+    expect(distributed.stores.every((store) => store.status === 'succeeded')).toBe(true);
+
+    const storeAForm = fixture.raw
+      .prepare("SELECT f.layout FROM forms f JOIN form_accounts fa ON fa.form_id = f.id WHERE fa.line_account_id = 'store-a'")
+      .get() as { layout: string };
+    const storeBForm = fixture.raw
+      .prepare("SELECT f.layout FROM forms f JOIN form_accounts fa ON fa.form_id = f.id WHERE fa.line_account_id = 'store-b'")
+      .get() as { layout: string };
+    const storeABlocks = JSON.parse(storeAForm.layout).sections[0].blocks;
+    const storeBBlocks = JSON.parse(storeBForm.layout).sections[0].blocks;
+
+    const keyOf = (fieldId: string) =>
+      (fixture.raw.prepare('SELECT field_key FROM friend_fields WHERE id = ?').get(fieldId) as { field_key: string }).field_key;
+
+    expect(keyOf(storeABlocks[0].destinations.friendFieldIds[0])).toBe('f_ab12cd');
+    expect(keyOf(storeBBlocks[0].destinations.friendFieldIds[0])).toBe('f_ab12cd_2');
+    expect(keyOf(storeABlocks[1].destinations.friendFieldIds[0])).toMatch(/^f_[a-z0-9]{6}$/);
+    expect(keyOf(storeBBlocks[1].destinations.friendFieldIds[0])).toMatch(/^f_[a-z0-9]{6}$/);
+  });
+
   test('別テナント・未存在・EC正・生の店舗項目IDは保存または配布前確認で安全に拒む', async () => {
     const foreignField = await createHqFriendField(foreignAuthority, {
       name: '他社項目',

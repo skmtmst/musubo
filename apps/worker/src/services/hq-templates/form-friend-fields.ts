@@ -71,19 +71,43 @@ export async function loadHqFormFriendFields(
   return loaded;
 }
 
-function allocateAvailableFieldKey(baseKey: string, occupied: Set<string>): string {
-  if (!occupied.has(baseKey) && validateFieldKey(baseKey).ok) {
-    occupied.add(baseKey);
-    return baseKey;
-  }
-  for (let n = 2; n < 10000; n += 1) {
-    const suffix = `_${n}`;
-    const stem = baseKey.slice(0, 32 - suffix.length).replace(/_+$/, '') || 'field';
-    const candidate = `${stem}${suffix}`;
+function asciiFieldKey(value: string): string {
+  const ascii = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!ascii || !/^[a-z]/.test(ascii)) return '';
+  return ascii.slice(0, 32).replace(/_+$/, '');
+}
+
+function allocateAvailableFieldKey(baseKey: string, name: string, occupied: Set<string>): string {
+  const tryClaim = (candidate: string): string | null => {
     if (!occupied.has(candidate) && validateFieldKey(candidate).ok) {
       occupied.add(candidate);
       return candidate;
     }
+    return null;
+  };
+
+  const base = asciiFieldKey(baseKey) || asciiFieldKey(name);
+  if (base) {
+    for (let n = 1; n <= 20; n += 1) {
+      const suffix = n === 1 ? '' : `_${n}`;
+      const candidate = `${base.slice(0, 32 - suffix.length).replace(/_+$/, '')}${suffix}`;
+      const claimed = tryClaim(candidate);
+      if (claimed) return claimed;
+    }
+  }
+
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    const candidate = `f_${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')}`;
+    const claimed = tryClaim(candidate);
+    if (claimed) return claimed;
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = `f_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const claimed = tryClaim(candidate);
+    if (claimed) return claimed;
   }
   throw new HqFormFieldReferenceError('SELECTION_REQUIRED');
 }
@@ -183,7 +207,7 @@ export async function planHqFormFriendFields(options: {
       const rows = (await db.prepare('SELECT field_key FROM friend_fields ORDER BY field_key').all<{ field_key: string }>()).results;
       occupiedKeys = new Set(rows.map((row) => row.field_key));
     }
-    const key = allocateAvailableFieldKey(def.field.fieldKey, occupiedKeys);
+    const key = allocateAvailableFieldKey(def.field.fieldKey, def.field.name, occupiedKeys);
     const createdFieldId = crypto.randomUUID();
     targetIds.set(source.id, createdFieldId);
 
