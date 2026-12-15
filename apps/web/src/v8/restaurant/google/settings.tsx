@@ -147,7 +147,7 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
         {(
           <div className={styles.buttonRow}>
             {/* 開店準備ガイド⑤の手順1/2（枠14 Nm43L）の光らせる先。 */}
-            <Button data-guide-anchor="hours.googleConnect" lockedReason={lockedReason} variant="primary" onClick={() => void manualHoursConfirm.confirmThenConnect(() => void startConnect())} disabled={!canManage || busy || !data.oauthConfigured} busy={Boolean(busy)} busyLabel="処理中…"><Link2 aria-hidden className={styles.icon16} />接続する</Button>
+            <Button data-guide-anchor="hours.googleConnect" lockedReason={lockedReason} variant="primary" widthReserve="idle" onClick={() => manualHoursConfirm.confirmThenConnect(() => startConnect())} disabled={!canManage || busy || !data.oauthConfigured} busy={Boolean(busy)} busyLabel="処理中…"><Link2 aria-hidden className={styles.icon16} />接続する</Button>
           </div>
         )}
         {manualHoursConfirm.dialog}
@@ -185,8 +185,8 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
           <div className={styles.buttonRowEnd}>
             <Button lockedReason={lockedReason} onClick={openDisconnect} disabled={!canManage || busy}>接続を取り消す</Button>
 
-            <Button lockedReason={lockedReason} onClick={() => void startConnect()} disabled={!canManage || busy} busy={Boolean(busy)} busyLabel="処理中…">別のGoogleアカウントでやり直す</Button>
-            <Button lockedReason={lockedReason} variant="primary" onClick={() => { if (!canManage || busy) return; setActionError(''); if (switchingLocation) { setConfirmation({ accountId, generation: scope.current.generation, connectionId: connection.id, revision: connection.confirmationRevision, locationName: selectedLocation, locationTitle: data.candidates.find(candidate => candidate.locationName === selectedLocation)?.locationTitle, previousTitle }); setConfirmSwitch(true) } else void selectLocation() }} disabled={!canManage || busy || !selectedLocation} busy={Boolean(busy)} busyLabel="処理中…">
+            <Button lockedReason={lockedReason} widthReserve="idle" onClick={() => startConnect()} disabled={!canManage || busy} busyLabel="処理中…">別のGoogleアカウントでやり直す</Button>
+            <Button lockedReason={lockedReason} variant="primary" widthReserve="idle" onClick={() => { if (!canManage || busy) return; setActionError(''); if (switchingLocation) { setConfirmation({ accountId, generation: scope.current.generation, connectionId: connection.id, revision: connection.confirmationRevision, locationName: selectedLocation, locationTitle: data.candidates.find(candidate => candidate.locationName === selectedLocation)?.locationTitle, previousTitle }); setConfirmSwitch(true); return } return selectLocation() }} disabled={!canManage || busy || !selectedLocation} busyLabel="処理中…">
               {switchingLocation ? 'この店舗に切り替える' : 'この店舗を接続する'}
             </Button>
           </div>
@@ -223,7 +223,7 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
           <div className={styles.buttonRowEnd}>
             <Button lockedReason={lockedReason} variant="danger-outline" onClick={openDisconnect} disabled={!canManage || busy}>接続を解除する</Button>
 
-            <Button lockedReason={lockedReason} onClick={() => void startConnect()} disabled={!canManage || busy} busy={Boolean(busy)} busyLabel="処理中…"><RefreshCw aria-hidden className={styles.icon16} />つなぎ直す</Button>
+            <Button lockedReason={lockedReason} widthReserve="idle" onClick={() => startConnect()} disabled={!canManage || busy} busy={Boolean(busy)} busyLabel="処理中…"><RefreshCw aria-hidden className={styles.icon16} />つなぎ直す</Button>
           </div>
         )}
       </div>
