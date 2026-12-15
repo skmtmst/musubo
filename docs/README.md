@@ -2032,4 +2032,4 @@
 - [よく使う絞り込みメニューの自動検査登録の履歴](release-log/unreleased/530-kenta-ci-favorite-filters-guard.md) — 反映履歴、確認 2026-12-14。
 - [受信箱の経路の札の色をそろえた修正履歴](release-log/unreleased/531-kenta-inbox-channel-color.md) — 反映履歴、確認 2026-12-14。
 - [夜の列車（12/14）の反映履歴](release-log/unreleased/533-kenta-train-evening.md) — 反映履歴、確認 2026-12-14。
-- [リマインダ・テンプレート・一斉配信の差し込み修正履歴](release-log/unreleased/0000-kenta-interpolation-paths.md) — 反映履歴、確認 2026-12-15。
+- [リマインダ・テンプレート・一斉配信の差し込み修正履歴](release-log/unreleased/540-kenta-interpolation-paths.md) — 反映履歴、確認 2026-12-15。
