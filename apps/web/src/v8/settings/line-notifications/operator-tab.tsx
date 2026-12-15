@@ -147,21 +147,22 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
       .sort((a, b) => b.occurredToday - a.occurredToday)
   }, [query, rules])
 
+  const busyRef = useRef(false)
   const run = async (rule: OperatorNotificationRule, action: () => Promise<unknown>, done: string, failed: string) => {
-    if (!canChange || !lineAccountId || busy) return
-    setBusy(rule.id); setNotice(null)
+    if (!canChange || !lineAccountId || busy || busyRef.current) return
+    busyRef.current = true; setBusy(rule.id); setNotice(null)
     try {
       await action()
       setNotice({ text: done, error: false })
       await load()
     } catch (error) {
       setNotice({ text: japaneseDetailOf(error) || failed, error: true })
-    } finally { setBusy(null) }
+    } finally { busyRef.current = false; setBusy(null) }
   }
 
   const testSend = async (rule: OperatorNotificationRule) => {
-    if (!canChange || !lineAccountId || busy) return
-    setBusy(rule.id); setNotice(null)
+    if (!canChange || !lineAccountId || busy || busyRef.current) return
+    busyRef.current = true; setBusy(rule.id); setNotice(null)
     try {
       const result = await api.lineNotifications.operatorRules.test(rule.id, lineAccountId)
       if (!result.success) throw new Error(result.error)
@@ -169,7 +170,7 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
       await load()
     } catch (error) {
       setNotice({ text: japaneseDetailOf(error) || 'テスト送信できませんでした。', error: true })
-    } finally { setBusy(null) }
+    } finally { busyRef.current = false; setBusy(null) }
   }
 
   const closeExport = () => { if (busy === 'csv') return; setExportError(''); setExportReasonError(''); onExportClose() }
@@ -235,8 +236,8 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
     <section className={styles.table} data-design-node="DpxOK" data-list-state={listState}>
       {!lineAccountId ? <ListState kind="empty" title="LINEアカウントを選択してください" description="選択したアカウントごとに分けて管理します。" />
         : state === 'loading' ? <ListState kind="loading" title="運用者へのお知らせを読み込んでいます" />
-        : state === 'error' ? <ListState kind="error" title="運用者へのお知らせを表示できませんでした" onRetry={() => void load({ userInitiated: true })} />
-        : state === 'forbidden' ? <ListState kind="forbidden" onRetry={() => void load({ userInitiated: true })} />
+        : state === 'error' ? <ListState kind="error" title="運用者へのお知らせを表示できませんでした" onRetry={() => load({ userInitiated: true })} />
+        : state === 'forbidden' ? <ListState kind="forbidden" onRetry={() => load({ userInitiated: true })} />
         : rules.length === 0 ? <ListState kind="empty" title="運用者へのお知らせがまだありません" action={<Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}>運用者へのお知らせを作る</Button>} />
         : visible.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合うお知らせはありません" description="検索語を変えてください。" action={<Button variant="secondary" onClick={() => setQuery('')}>検索を消す</Button>} />
         : <DataTable label="運用者へのお知らせ" grid={{ columns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(96px, .6fr) 64px 40px 100px var(--tpl-ml-col-ops-wide)', compactColumns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(96px, .6fr) 40px 100px var(--tpl-ml-col-ops-wide)', padding: 'var(--tpl-rest3-run-row-pad)', headPadding: 'var(--tpl-rest3-op-head-pad)' }}>
@@ -270,7 +271,7 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
                 <Td><StatusBadge tone={published ? 'success' : 'neutral'}>{published ? '出している' : '停止中'}</StatusBadge></Td>
                 <Td className={styles.opActions}>
                   <>
-                    <Button variant="secondary" onClick={() => void testSend(rule)} disabled={busy === rule.id || !canChange} lockedReason={manageLockReason}>自分にテスト</Button>
+                    <Button variant="secondary" busy={busy === rule.id} busyLabel="送信中…" widthReserve="idle" onClick={() => testSend(rule)} disabled={busy !== null || !canChange} lockedReason={manageLockReason}>自分にテスト</Button>
                     <RowMenu
                       label={`${rule.name}の操作`}
                       open={openMenuId === rule.id}
