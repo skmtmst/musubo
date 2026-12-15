@@ -220,7 +220,7 @@ function PoolCreateBody() {
             {pickerOpen ? (
               <div className={styles.picker}>
                 <span className={styles.pickerSelect}>
-                  <SaveErrorField names={["pickerValue","picker_value"]}><EntitySelect value={pickerValue} onChange={setPickerValue} aria-label="足すアカウント" size="full" options={addableAccounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name }))} /></SaveErrorField>
+                  <SaveErrorField names={["pickerValue","picker_value"]}><EntitySelect value={pickerValue} onChange={setPickerValue} kind="line_account" aria-label="足すアカウント" size="full" options={addableAccounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name }))} /></SaveErrorField>
                 </span>
                 <Button type="button" onClick={addAccount} disabled={!pickerValue}>追加</Button>
               </div>

@@ -250,6 +250,12 @@ try {
       if (!url.pathname.startsWith('/api/')) return route.continue();
       let data;
       if (url.pathname === '/api/liff/config') data = { success: true, data: { accountName: '見本 ビストロ', botBasicId: '@fixture', accountId: 'fixture-account', customerLook: { preset: 'line' } } };
+      else if (req.method() === 'GET' && url.pathname === '/api/liff/booking/settings') data = {
+        success: true, liff_date_view: 'list', booking_window_days: 60,
+        liff_show_full_slots: true, liff_waitlist_enabled: true,
+        liff_theme: 'line', shop_primary_color: null, shop_background_color: null, shop_heading_font: 'default',
+        approval_mode: 'automatic', cancel_deadline_minutes_before: 120,
+      };
       else if (url.pathname === '/api/liff/customer-look') data = { success: true, data: { settings: { liff_theme: 'line' } } };
       else if (url.pathname === '/api/liff/link') data = { success: true, data: { userId: 'friend-fixture' } };
       else if (url.pathname === '/api/uuid') data = { success: true, data: { uuid: 'fixture-uuid' } };

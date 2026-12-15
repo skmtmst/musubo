@@ -149,6 +149,18 @@ export const settingsMethods = {
       ),
   },
   instagram: {
+    inbox: (accountId: string, cursor?: string) =>
+      fetchApi<ApiResponse<import('@line-crm/shared').InstagramInboxPage>>(`/api/instagram/inbox?${instagramParams(accountId, null, cursor ? { cursor } : undefined)}`),
+    inboxStatus: (accountId: string) =>
+      fetchApi<ApiResponse<{ state: import('@line-crm/shared').InstagramReplyState }>>(`/api/instagram/inbox-status?${instagramParams(accountId)}`),
+    conversation: (accountId: string, senderId: string, instagramId: string) =>
+      fetchApi<ApiResponse<import('@line-crm/shared').InstagramConversationDetail>>(`/api/instagram/conversations/${encodeURIComponent(senderId)}?${instagramParams(accountId, null, { instagramId })}`),
+    markConversationRead: (accountId: string, senderId: string, instagramId: string) =>
+      fetchApi(`/api/instagram/conversations/${encodeURIComponent(senderId)}/read?${instagramParams(accountId, null, { instagramId })}`, { method: 'POST' }),
+    resolveReply: (accountId: string, senderId: string, instagramId: string, key: string, outcome: 'sent' | 'not_sent', reason?: string) =>
+      fetchApi<ApiResponse<{ outcome?: 'sent' | 'not_sent'; message?: string }>>(`/api/instagram/conversations/${encodeURIComponent(senderId)}/resolve?${instagramParams(accountId, null, { instagramId })}`, { method: 'POST', body: JSON.stringify({ key, outcome, reason }) }),
+    sendReply: (accountId: string, messageId: string, text: string, key: string) =>
+      fetchApi<ApiResponse<import('@line-crm/shared').InstagramReplyResult>>(`/api/instagram/messages/${encodeURIComponent(messageId)}/reply?${instagramParams(accountId)}`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ text }) }),
     // connectionId は操作する接続そのものの id。省略すると既定の1件が相手になるため、
     // 接続が2つ以上あるときは画面で選んだ行の id を必ず渡す。
     connection: (accountId:string,connectionId?:string|null)=>fetchApi<ApiResponse<import('@line-crm/shared').InstagramConnectionStatus>>(`/api/instagram/connection?${instagramParams(accountId,connectionId)}`),

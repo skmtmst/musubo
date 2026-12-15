@@ -253,3 +253,22 @@ it('閲覧のみでも担当通知の届け先の説明を出す',async()=>{
  expect(screen.getByText('お客さまには届きません。')).toBeTruthy()
  expect(api.saveInventoryRules).not.toHaveBeenCalled()
 })
+
+it('止める基準の空欄は保存を押すと欄を示し、保存確認や通信へ進まない', async () => {
+  render(<RulesBoard {...props} />)
+  await screen.findByRole('spinbutton')
+  fireEvent.change(threshold(), { target: { value: '' } })
+  const save = screen.getByRole('button', { name: 'ルールを保存する' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  expect(screen.getByText(/保存できません/)).toBeTruthy()
+  expect(threshold().getAttribute('aria-invalid')).toBe('true')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(api.saveInventoryRules).not.toHaveBeenCalled()
+  await waitFor(() => expect(document.activeElement).toBe(threshold()))
+  fireEvent.change(threshold(), { target: { value: '4' } })
+  expect(screen.queryByText(/保存できません/)).toBeNull()
+  fireEvent.click(save)
+  expect(await screen.findByRole('dialog', { name: '自動調整のルールを保存しますか？' })).toBeTruthy()
+  expect(api.saveInventoryRules).not.toHaveBeenCalled()
+})

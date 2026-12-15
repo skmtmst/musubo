@@ -1,8 +1,11 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import { knownValue } from '@/lib/known-value'
 
 import { isConflictResponse } from '@/components/shared/save-conflict'
-import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import LogEntryDetails, { type LogEntryFacts } from '@/components/shared/log-entry-details'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
@@ -13,7 +16,7 @@ import { jstMonthStart, jstDateOffset } from '@/lib/jst-datetime'
 
 
 import ListDateTime from '@/components/shared/list-date-time'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { RowNameLink } from '@/components/shared/table';
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -158,9 +161,6 @@ export function periodFrom(period: PeriodKey, now: Date): string | null {
   if (period === 'last30') return jstDateOffset(-29, now)
   return null
 }
-
-
-
 
 
 /** サーバー（auto-reply-runs）が決まった言葉で返す失敗の理由だけを出す。それ以外（生のエラー・顧客の本文）は出さない。 */
@@ -545,7 +545,7 @@ export default function AutoReplyRunsV8() {
           ) : null} </>} >止まった行の理由を確認してください。「要確認」の行は届いたか分からないため、送り直しません。</Notice>
       ) : null}
 
-      <Card padding="none" aria-label="実行の記録">
+      <ListTableSection aria-label="実行の記録">
         <ListToolbarFrame><ListToolbarRow>
 
             <SearchField
@@ -556,7 +556,7 @@ export default function AutoReplyRunsV8() {
               onClear={() => setSearch('')}
             />
 
-          <SegmentedControl aria-label="結果で絞り込む" value={filter} onChange={setFilter} options={chips.map(chip=>({value:chip.key,label:chip.label,count:chipCounts[chip.key] ?? undefined,ariaLabel:`${chip.label}${chipCounts[chip.key] === null ? '' : ` ${chipCounts[chip.key]}件`}（このページ）`}))} />
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "runs-state", label: "結果で絞り込む", defaultValue: "all", value: filter, options: chips.map(chip=>({value:chip.key,label:chip.label,count:chipCounts[chip.key] ?? undefined,ariaLabel:`${chip.label}${chipCounts[chip.key] === null ? '' : ` ${chipCounts[chip.key]}件`}（このページ）`})), onChange: setFilter })]} /></ListToolbarEnd>
 
           {period === 'custom' ? (
             <>
@@ -639,7 +639,7 @@ export default function AutoReplyRunsV8() {
             </tbody>
           </DataTable>
         )}
-        {!loading && !error && items.length > 0 ? (
+        {!loading && !error ? (
           <div className={styles.pager}>
             <Pagination
               page={page}
@@ -650,7 +650,7 @@ export default function AutoReplyRunsV8() {
             />
           </div>
         ) : null}
-      </Card>
+      </ListTableSection>
 
       <DashboardColumns layout="cards">{[
         <CreateSummaryCard key="triggers" title="言葉ごとの当たった回数" variant="record" rows={data ? data.triggerBreakdown.map(item => ({ key: item.trigger, label: item.trigger, value: `${formatNumber(item.count)} 回${item.share === null ? '' : `（${(item.share * 100).toFixed(1)}%）`}` })) : []}>

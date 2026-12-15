@@ -237,13 +237,23 @@ test('短いスマホはノートPCの高さに収まり、右の業務画面の
     for (const [width, height] of [[1280, 800], [1440, 900], [1152, 720], [1920, 900]]) {
       await mount(page, width, 'style=restaurant', height)
       await page.waitForTimeout(150)
-      const geometry = await page.evaluate(() => {
+      const measureGeometry = () => page.evaluate(() => {
         const phone = document.querySelector('[data-line-preview-part="device-frame"]').getBoundingClientRect()
         const pane = document.querySelector('[data-pane="dashboard"]').parentElement.parentElement.getBoundingClientRect()
         const screens = [...document.querySelectorAll('[data-pane="dashboard"], [data-pane="board"]')].map(el => el.getBoundingClientRect().bottom)
         return { top: phone.top, bottom: phone.bottom, phoneHeight: phone.height, paneBottom: pane.bottom, screens }
       })
-      assert.ok(geometry.top >= 0 && geometry.bottom <= height && geometry.phoneHeight <= 410, JSON.stringify(geometry))
+      const geometry=await measureGeometry()
+      const assertCompact = sample => assert.ok(sample.top >= 0 && sample.bottom <= height && sample.phoneHeight <= 410, JSON.stringify(sample))
+      assertCompact(geometry)
+      const phone=page.locator('[data-line-preview-part="device-frame"]')
+      await phone.evaluate(el=>{el.style.height='690px'})
+      await page.waitForTimeout(100)
+      const broken=await measureGeometry()
+      assert.throws(()=>assertCompact(broken), '体験の短い器を長くする故障を検出する')
+      await phone.evaluate(el=>{el.style.height=''})
+      await page.waitForTimeout(100)
+      assertCompact(await measureGeometry())
       assert.ok(geometry.screens.every(bottom => bottom <= geometry.paneBottom + 1), JSON.stringify(geometry))
       if (shotDir) await page.screenshot({ path: join(shotDir, `short-phone-${width}x${height}.png`), fullPage: true })
     }

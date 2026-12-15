@@ -1,3 +1,8 @@
+import { writeInboxMockResponse } from './mock-inbox-response.mjs'
+import { installMockServerEvents } from './mock-server-events.mjs'
+import { lengthen } from './mock-long-data.mjs'
+import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
@@ -53,6 +58,8 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { mockBookingAvailability } from './mock-booking-availability.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -2892,6 +2899,7 @@ function gapuiCWrite(method, pathname, query) {
 }
 
 function bodyFor(method, pathname, query = new URLSearchParams()) {
+  { const channels = inboxChannelsMock(method, pathname, query); if (channels) return channels }
   { const guide = gettingStartedGuideRead(method, pathname, query); if (guide) return guide }
   { const musuboFlow = musuboFlowRead(method, pathname); if (musuboFlow) return musuboFlow }
   { const followup = restaurantFollowupRead(method, pathname); if (followup) return followup }
@@ -4936,11 +4944,11 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       `statusConfig[item.status].className` で落ちて**画面ごと真っ白**に
       なった。片方の画面のために形を変えると、もう片方が黙って壊れる。
 
-      行は設計 `vUXKb` の表そのまま。**総数は5件**にしてページ送りを出す。
-      1ページに収まる数で返すと、ページ送りが描かれず、そこを見張れない。
+      行は設計 `vUXKb` の表そのまま。**総数は5件**にしてページ送りを出す（1ページに収まる数だとページ送りが描かれず見張れない）。
     */
     if (query.get('channel') === 'email') {
-      return { success: true, data: { items: SUPPORT_EMAIL_ITEMS } }
+      const status = query.get('status') || 'open'
+      return { success: true, data: { items: SUPPORT_EMAIL_ITEMS.filter(item => status === 'all' || (status === 'open' ? item.status !== 'resolved' : item.status === status)) } }
     }
     return {
       success: true,
@@ -6510,28 +6518,6 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
  * id・状態・種類などの値には触らない（画面の分岐を変えないため）。
  */
 const LONG_DATA = process.env.VISUAL_QA_LONG === '1'
-const LONG_TEXT_KEYS = new Set(['displayName', 'name', 'title', 'description', 'realName', 'content', 'label', 'subject'])
-const LONG_URL_KEYS = new Set(['url', 'originalUrl', 'linkUrl'])
-function lengthen(value, key = '') {
-  if (Array.isArray(value)) {
-    const items = value.map((v) => lengthen(v))
-    if (key === 'tags' && items.length > 0 && items.length < 10) {
-      return Array.from({ length: 10 }, (_, i) => {
-        const base = items[i % items.length]
-        return typeof base === 'object' && base ? { ...base, id: `${base.id ?? 'tag'}-long-${i}` } : base
-      })
-    }
-    return items
-  }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, lengthen(v, k)]))
-  }
-  if (typeof value === 'string') {
-    if (LONG_TEXT_KEYS.has(key) && value.length > 0 && value.length <= 40) return `${value}（とても長い名前のサンプルです・全角で三十文字を超えます）`
-    if (LONG_URL_KEYS.has(key) && /^https?:\/\//.test(value)) return `${value}${value.includes('?') ? '&' : '?'}utm_source=line&utm_medium=message&utm_campaign=autumn-new-products-2026-very-long-campaign-name`
-  }
-  return value
-}
 
 
 const server = createServer((req, res) => {
@@ -6553,6 +6539,10 @@ const server = createServer((req, res) => {
     res.writeHead(204).end()
     return
   }
+  if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
+
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams))) return
+
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
     let raw = ''
@@ -7816,17 +7806,7 @@ const server = createServer((req, res) => {
     「空き枠を読み込めませんでした」になり、速度測定が止まる。
   */
   if (url.pathname === '/api/booking/admin/availability') {
-    const availability = url.searchParams.get('apply_store_rules') === '1'
-      ? BOOKING_AVAILABILITY_STORE_VIEW
-      : (url.searchParams.get('from') ?? '') >= '2026-10-01'
-        ? BOOKING_AVAILABILITY_OCT
-        : BOOKING_AVAILABILITY
-    const menuIdsParam = url.searchParams.get('menu_ids')
-    const body = menuIdsParam === null
-      ? availability
-      : { by_menu: [...new Set(menuIdsParam.split(',').map((id) => id.trim()).filter(Boolean))]
-        .map((menu_id) => ({ menu_id, ...availability })) }
-    res.writeHead(200).end(JSON.stringify(body))
+    res.writeHead(200).end(JSON.stringify(mockBookingAvailability(url.searchParams, {default:BOOKING_AVAILABILITY, rules:BOOKING_AVAILABILITY_STORE_VIEW, october:BOOKING_AVAILABILITY_OCT})))
     return
   }
   if (url.pathname in RAW) {
@@ -7848,25 +7828,7 @@ const server = createServer((req, res) => {
  * 画像比較は24件を並べて走らせるので、途中で1回でも落ちると、そこから先の
  * 画面が全部ログインへ飛ぶ。そして「ログイン画面を撮って通過」になる。
  */
-server.on('clientError', (_error, socket) => {
-  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
-})
-server.on('error', (error) => {
-  /*
-   * **ポートが埋まっているときは止まる。**
-   *
-   * ここで握ると、古いモックが動いたまま新しいほうが「起動した」顔をする。
-   * そのままでは変更が反映されず、不具合を見落とす。
-   */
-  if (error.code === 'EADDRINUSE') {
-    console.error(`[visual-qa] ${HOST}:${PORT} は使用中。先に動いているモックを止める。`)
-    process.exit(1)
-  }
-  console.error('[visual-qa] サーバーの取りこぼし:', error.message)
-})
-process.on('uncaughtException', (error) => {
-  console.error('[visual-qa] 落ちずに続ける:', error.message)
-})
+installMockServerEvents(server, HOST, PORT)
 
 server.listen(PORT, HOST, () => {
   console.log(`[visual-qa] mock API on http://${HOST}:${PORT}（固定の画面確認結果以外の更新は405）`)

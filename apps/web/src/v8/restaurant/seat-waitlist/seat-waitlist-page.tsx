@@ -1,4 +1,7 @@
 'use client'
+import {useCustomerLook} from '@/components/shared/use-customer-look'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import type { ReactNode } from 'react'
 import { withHonorific } from '@line-crm/shared'
 import Button from '@/components/shared/button'
@@ -14,7 +17,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES, pageSizeOptions } from '@/components/sha
 import { lockUnless } from '@/components/shared/permission-lock'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { RowMenu } from '@/components/shared/row-actions'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import { ActionCell, DataTable, NameCell, StatusCell, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
@@ -55,6 +58,8 @@ export default function SeatWaitlistPage() {
   const writeLock = role === null ? undefined : lockUnless(canWrite)
   const [url, setUrl] = useListUrlState(URL_DEFAULTS)
   const stores = useWaitlistStore(accountId, url.store)
+  const {look:customerLook}=useCustomerLook(stores.store?.line_account_id??null)
+  const waitlistDisabled=!!stores.store&&(customerLook?.waitlistEnabled===false||customerLook?.showFullSlots===false)
   const storeId = stores.storeId
   const load = useSeatWaitlist(accountId, storeId, LISTED_STATUSES, Boolean(accountId && storeId))
   const cancel = useSeatWaitlistCancel({ accountId, storeId, storeName: stores.store?.name, scope: load.scope, reload: load.reload })
@@ -137,8 +142,7 @@ export default function SeatWaitlistPage() {
       toolbar={
         <ListToolbar
           search={{ placeholder: '名前・電話番号で探す', value: url.q, onChange: (q) => setUrl({ q }) }}
-          filters={<SegmentedControl aria-label="状態" value={view} onChange={(status) => setUrl({ status })}
-            options={SEAT_WAITLIST_VIEWS.map((value) => ({ value, label: VIEW_LABEL[value] }))} />}
+          favoriteFilters={{ groups: [favoriteFilterChoices({ id: "seat-waitlist-page-state", label: "状態", defaultValue: "all", value: view, options: SEAT_WAITLIST_VIEWS.map((value) => ({ value, label: VIEW_LABEL[value] })), onChange: (status) => setUrl({ status }) })] }}
           trailing={<Select size="page-size" aria-label="表示件数" value={String(size)} options={pageSizeOptions(PAGE_SIZES)} onChange={(next) => setUrl({ size: next })} />}
         />
       }
@@ -152,6 +156,7 @@ export default function SeatWaitlistPage() {
       {entries && load.truncated ? (
         <Notice tone="warn" message={`キャンセル待ちが多いため、状態ごとに希望の日時の古い順で${SEAT_WAITLIST_SERVER_LIMIT}件までを出しています。数の帯と一覧に入っていない待ちがあります。`} />
       ) : null}
+      {waitlistDisabled?<Notice tone="info">この店では使っていません。登録済みのキャンセル待ちは残り、空きが出たときのお知らせは続きます。</Notice>:null}
       {body}
     </ListPage>
   )

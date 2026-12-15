@@ -1,3 +1,4 @@
+import type { BroadcastBubble } from '@line-crm/shared'
 /*
  * ★V8 テンプレートの詳細で使う計算（画面から切り出して試験で確かめる）。
  * src/v8 からは @/app を読めないので、今の画面（app/templates）の
@@ -20,10 +21,11 @@ export interface TemplateVersionItem {
   status: 'in_use' | 'reserved' | 'past'
   messageType?: string
   messageContent: string
+  messageBubbles?: BroadcastBubble[] | null
   carouselActions?: unknown | null
   carouselTapLimitMode?: string | null
   carouselTapLimitText?: string | null
-  question?: unknown | null
+  question?: TemplateDetailData['question']
   effectiveFrom: string | null
   createdAt: string
   /** 公開した人の今の名簿名（API 組5）。旧い版・不明・別組織は null。 */

@@ -116,6 +116,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const [failed, setFailed] = useState(false)
   const [channelsError, setChannelsError] = useState('')
   const [addressesError, setAddressesError] = useState('')
+  /* 発行した直後の答え。直後の読み直しがまだ古い一覧を返しても、発行したアドレスを出す。 */
+  const [issued, setIssued] = useState<{ storeId: string; id: string; address: string } | null>(null)
   const [emailsError, setEmailsError] = useState('')
   const [loading, setLoading] = useState(true)
   const loadingRef = useRef(false)
@@ -197,14 +199,18 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
     setReload((n) => n + 1)
   }
 
-  const address = addresses?.[0]?.address ?? null
+  const pendingIssued = issued && issued.storeId === storeId && !addresses?.some((row) => row.id === issued.id) ? issued.address : null
+  const address = pendingIssued ?? addresses?.[0]?.address ?? null
 
 
   const issue = () => {
     if (!canEdit || busy) return
     setBusy(true)
     void restaurantTestApi.issueIntakeAddress(accountId, storeId)
-      .then(() => { setMessage({ tone: 'success', text: '取り込みアドレスを発行しました。' }); setReload((n) => n + 1) })
+      .then((res) => {
+        if (res?.data?.address) setIssued({ storeId, id: res.data.id, address: res.data.address })
+        setMessage({ tone: 'success', text: '取り込みアドレスを発行しました。' }); setReload((n) => n + 1)
+      })
       .catch(() => setMessage({ tone: 'error', text: '取り込みアドレスを発行できませんでした。' }))
       .finally(() => setBusy(false))
   }

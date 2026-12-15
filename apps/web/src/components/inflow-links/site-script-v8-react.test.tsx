@@ -11,7 +11,7 @@ vi.hoisted(() => {
 import InflowLinksPage from '@/app/inflow-links/page'
 
 /*
- * ★V8-B サイトスクリプト（板 ）の契約。
+ * ★V8-B Webサイト計測タグ（板 ）の契約。
  * `<html data-theme="v8">` の下でだけ新しい画面に切り替わることを
  * 実DOMで固定する。互換経路では従来のタブが出ることも固定する。
  */
@@ -119,14 +119,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('v8 のサイトスクリプトでは Pencil XjOte に切り替わる', async () => {
+test('v8 のWebサイト計測タグでは Pencil XjOte に切り替わる', async () => {
   document.documentElement.dataset.theme = 'v8'
   await act(async () => root.render(<InflowLinksPage />))
   await settle()
   await eventually(() => {
     expect(host.querySelector('[data-design-node="XjOte"]')).toBeTruthy()
   })
-  expect(host.textContent).toContain('サイトスクリプト')
+  expect(host.textContent).toContain('Webサイト計測タグ')
   expect(host.textContent).toContain('貼りかたが分からないときは')
   expect(host.textContent).toContain('成果を数えるサイト')
   expect(host.textContent).toContain('然 公式サイト')

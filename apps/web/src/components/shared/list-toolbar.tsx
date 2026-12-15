@@ -11,6 +11,9 @@ import { FilterPopover } from './filter-popover'
 import { RowMenu } from './row-actions'
 import PageSizeSelect from './page-size-select'
 import styles from './list-toolbar.module.css'
+import FavoriteFiltersMenu, { type FavoriteFiltersMenuProps } from './favorite-filters-menu'
+export { default as FavoriteFiltersMenu, favoriteFilterChoices, favoriteFilterActions } from './favorite-filters-menu'
+export type { FavoriteFilterGroup, FavoriteFilterItem, FavoriteFiltersMenuProps } from './favorite-filters-menu'
 import { toolbarContentFit, fitToolbarWrap, measureToolbarOptionalWidth, fitToolbarOptionalWidth, fitToolbarOverflowPanel, observeToolbarContent } from './list-toolbar-fit.mjs'
 import { formatNumber } from '@/lib/format'
 
@@ -167,8 +170,10 @@ export default function ListToolbar({
   layout = 'band',
   singleRow = false,
   preserveFilterChips = false,
+  favoriteFilters,
 }: {
   sort?: ListToolbarSortProps
+  favoriteFilters?: FavoriteFiltersMenuProps
   search?: ListToolbarSearch
   /** 既存の検索フォームの動きを保って共通の段へ移す口。 */
   searchSlot?: ReactNode
@@ -208,11 +213,11 @@ export default function ListToolbar({
           updateMode={search.updateMode}
         /></div> : searchSlot ? <div className={styles.search} data-toolbar-search>{searchSlot}</div> : null}
       </div>
-      {filters || secondary || actions || trailing || sort || trailingAccessory ? (
+      {filters || secondary || actions || trailing || sort || trailingAccessory || favoriteFilters ? (
         <div className={styles.row2} data-toolbar-row>
           {filters || secondary ? <div className={styles.filters} data-toolbar-tools>{compactFilterGroups(filters, preserveFilterChips)}{secondary}</div> : null}
           {actions ? <span className={styles.actions} data-toolbar-actions>{actions}</span> : null}
-          {trailing || sort || trailingAccessory ? <div className={styles.trailing} data-toolbar-tools data-toolbar-trailing data-toolbar-end>{orderedTrailingTools(<>{sort ? <ListToolbarSort {...sort} /> : null}{compactFilterGroups(trailing)}</>, trailingAccessory)}</div> : null}
+          {trailing || sort || trailingAccessory || favoriteFilters ? <div className={styles.trailing} data-toolbar-tools data-toolbar-trailing data-toolbar-end>{orderedTrailingTools(<>{favoriteFilters ? <FavoriteFiltersMenu {...favoriteFilters} /> : null}{sort ? <ListToolbarSort {...sort} /> : null}{compactFilterGroups(trailing)}</>, trailingAccessory)}</div> : null}
         </div>
       ) : null}
     </div>
@@ -358,6 +363,19 @@ export function ListToolbarSort(props: ListToolbarSortProps) {
   return <span data-list-sort><Select {...props} options={options} size="content" width={undefined} treatment="box" label="並び" aria-label="並び" /></span>
 }
 
+/** 同じ一覧の状態絞り込みは、札と狭幅の選ぶ欄を共通の形で使う。 */
+export function ListFilterChoices<T extends string>({ options, value, onChange, disabled, 'aria-label': label }: {
+  options: { value: T; label: ReactNode; count?: number | string; disabled?: boolean; title?: string }[]
+  value: T; onChange: (value: T) => void; disabled?: boolean; 'aria-label': string
+}) {
+  return <ListFilterActions label={label} items={options.map(option => ({ label: option.label, count: option.count, disabled: disabled || option.disabled, title: option.title, current: option.value === value, onClick: () => onChange(option.value) }))} />
+}
+
+/** 複数の既存条件をまとめて選ぶ一覧でも、同じ絞り込みの形を使う。 */
+export function ListFilterActions({ label, items }: { label: string; items: { label: ReactNode; count?: number | string; disabled?: boolean; title?: string; current: boolean; onClick: () => void }[] }) {
+  return <ResponsiveFilterChips label={label}>{items.map((item, index) => <FilterChip key={index} selected={item.current} count={item.count} disabled={item.disabled} title={item.title} onChange={item.onClick}>{item.label}</FilterChip>)}</ResponsiveFilterChips>
+}
+
 /** /192/205：入らない札と狭い列だけを選ぶ欄へ畳む。 */
 type ToolbarControlProps = { iconOnly?: boolean; size?: string; width?: number; pageSizeControl?: boolean }
 
@@ -446,4 +464,9 @@ export function ResponsiveFilterChips({ children, label = '状態', preserveChip
       options={[...(allIndex >= 0 ? [] : [{ value: 'all', label: 'すべて', disabled: selected.length > 1 }]), ...(selected.length > 1 ? [{ value: 'multiple', label: `${formatNumber(selected.length)}件の条件`, disabled: true }] : []), ...chips.map((child,index) => ({ value: String(index), label: text(child.props.children), disabled: child.props.disabled }))]}
       onChange={next => { if (next === 'all') { if (selected.length === 1) chips[selected[0]].props.onChange(false) } else { const chip = chips[Number(next)]; chip?.props.onChange(!chip.props.selected) } }} /></span> : null}
   </span>
+}
+
+/** ラベル付きの欄と、その隣の操作の下端をそろえる共通の段。 */
+export function ListToolbarFieldRow({ children }: { children: ReactNode }) {
+  return <div className={styles.fieldRow} data-shared-part="list-toolbar">{children}</div>
 }

@@ -1,5 +1,9 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import RouteNameField from '../name-field'
+
 import { PreviewFirst } from '@/components/templates/preview-first'
 import FolderSelect from '@/components/shared/folder-select'
 
@@ -323,7 +327,7 @@ function InflowCreate() {
   const tagName = tags.find((tag) => tag.id === tagId)?.name ?? null
   const scenarioName = scenarios.find((scenario) => scenario.id === scenarioId)?.name ?? null
   const introTemplate = templates.find((template) => template.id === introTemplateId) ?? null
-  const previewMessage = introTemplate?.messageContent || 'はじめまして。友だち追加ありがとうございます。'
+  const previewMessage = (introTemplate ? (introTemplate.messageType === 'text' ? introTemplate.messageContent : contentExcerpt(introTemplate.messageType, introTemplate.messageContent, 160)) : '') || 'はじめまして。友だち追加ありがとうございます。'
 
   /* 違いを比べる：左は今の入力、右は保存されている値（どちらも実データ）。違う項目だけを並べる。 */
   const resolveCandidate = (id: string | null, names: Map<string, string>, empty: string): string => {
@@ -334,7 +338,7 @@ function InflowCreate() {
   const scenarioNames = new Map(scenarios.map((scenario) => [scenario.id, scenario.name] as const))
   const templateNames = new Map(templates.map((template) => [template.id, template.name] as const))
   const poolNames = new Map(pools.map((pool) => [pool.id, pool.name] as const))
-  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け'
+  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける'
   const afterAdd = (tag: string | null, intro: string | null, scenario: string | null) =>
     [tag ? `タグ「${tag}」` : null, intro ? `テンプレート「${intro}」` : null, scenario ? `シナリオ「${scenario}」` : null]
       .filter(Boolean).join('＋') || '何もしない'
@@ -357,7 +361,7 @@ function InflowCreate() {
     {
       label: '追加先',
       mine: poolName,
-      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け',
+      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける',
     },
     { label: 'クーポン', mine: describeCoupon(coupon.couponEnabled, coupon.couponAssetId, coupon.couponAudience), saved: describeCoupon(conflict.couponEnabled, conflict.couponAssetId, conflict.couponAudience),
       different: coupon.couponEnabled !== Boolean(conflict.couponEnabled) || (coupon.couponEnabled && (coupon.couponAssetId !== conflict.couponAssetId || coupon.couponAudience !== (conflict.couponAudience ?? 'new_friends'))) },
@@ -424,21 +428,13 @@ function InflowCreate() {
       <Card variant="form" gap="normal" aria-labelledby="ir-new-where">
         <CardHeader size="stacked" titleId="ir-new-where" title={<>どこに置くリンクですか</>} meta={<>名前は一覧で見分けるため。お客さまには見えません</>} />
         <SettingsFormRow layout="name-folder">
-          <div className={styles.field}><Field label="名前" requirement={FIELD_REQUIREMENTS.name}><SaveErrorField names={["name","mine"]}><TextField
-              id="ir-name"
-              type="text"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                setFieldErrors((previous) => ({ ...previous, 'ir-name': '' }))
-                if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors((previous) => ({ ...previous, 'ir-ref': '' })) }
-                if (saveError) setSaveError(null)
-              }}
-              placeholder="夏のInstagram投稿"
-              aria-invalid={Boolean(fieldErrors['ir-name'])}
-              aria-describedby={fieldErrors['ir-name'] ? 'ir-name-error' : undefined}
-            /></SaveErrorField>
-<FieldError id="ir-name-error">{fieldErrors['ir-name']}</FieldError></Field></div>
+          <RouteNameField id="ir-name" value={name} error={fieldErrors['ir-name']} names={['name', 'mine']}
+            onChange={event => {
+              setName(event.target.value)
+              setFieldErrors(previous => ({ ...previous, 'ir-name': '' }))
+              if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
+              if (saveError) setSaveError(null)
+            }} placeholder="夏のInstagram投稿" />
           <div className={styles.field}>
             <Field label="フォルダ">
             <SaveErrorField names={["genre"]}><FolderSelect
@@ -501,7 +497,7 @@ function InflowCreate() {
             aria-label="友だちの追加先アカウント"
             size="full"
             options={[
-              { value: '', label: 'メインプールで自動振り分け' },
+              { value: '', label: '既定のアカウントグループで振り分ける' },
               ...pools.map((pool) => ({ ...entityOptionMetadata(pool), value: pool.id, label: pool.name })),
             ]}
           /></SaveErrorField>

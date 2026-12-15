@@ -21,7 +21,50 @@ export default function scanOwnerRules() {
     }
     return parts.join(' > ')
   }
-  const add = (kind, el, measure, text = '', other) => findings.push({kind,target:selector(el),text:text.replace(/\s+/g,' ').slice(0,120),measure,...(other?{other:selector(other)}:{})})
+  const words = value => (value ?? '').trim().replace(/\s+/g, ' ')
+  const accessibleName = el => words(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')?.split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' '))
+  const namedTarget = el => {
+    const testId = el.getAttribute('data-testid')
+    if (testId) return ['testid', testId]
+    const name = accessibleName(el)
+    return name ? ['name', el.tagName, el.getAttribute('role'), name] : null
+  }
+  let visibleElements
+  const allVisible = () => visibleElements ??= [...document.querySelectorAll('*')].filter(visible)
+  let comparisonAmbiguous = false
+  const unique = (el, candidates, key) => {
+    const value = key(el)
+    const count = value ? candidates.filter(candidate => JSON.stringify(key(candidate)) === JSON.stringify(value)).length : 0
+    comparisonAmbiguous ||= count > 1
+    return count === 1 ? value : null
+  }
+  const comparisonKey = (kind, el, other) => {
+    let target
+    if (kind === 'heading-primary-count' || kind === 'heading-secondary-count') {
+      // 見出しの検出範囲rootと同じ範囲で候補を数える。外の窓の見出しは別対象。
+      const title = actions => words(actions.closest('[data-template-region="heading"]')?.querySelector('h1,h2,[data-page-title]')?.textContent)
+      target = unique(el, [...root.querySelectorAll('[data-page-heading-actions]')].filter(visible), actions => title(actions) ? ['heading-actions', title(actions)] : null)
+    } else if (kind === 'table-unused-space') {
+      // 全文を使い、同じ文の別行・別表や正常な行も含めて重複を拒む。
+      const candidates = [...root.querySelectorAll('table *,[role="table"] *')].filter(node => visible(node) && css(node).textOverflow === 'ellipsis')
+      target = unique(el, candidates, node => words(node.textContent) ? ['table-clipped-text', words(node.textContent)] : null)
+    } else if (['shadow-clip', 'scroll-window-clip', 'boxclip', 'card-control-overflow'].includes(kind)) {
+      target = unique(el, allVisible(), namedTarget)
+      // 切り抜く側も同じ物と確認する。名前のない任意の祖先は推測しない。
+      if (target && other) {
+        const clip = unique(other, allVisible(), namedTarget)
+          ?? (other === el.parentElement && el.matches('[role="dialog"],[role="alertdialog"]') && other.matches('[role="presentation"]') ? ['dialog-container', target] : null)
+        target = clip ? [target, 'clipped-by', clip] : null
+      }
+    } else return undefined
+    return target ? JSON.stringify(target) : null
+  }
+  const add = (kind, el, measure, text = '', other) => {
+    comparisonAmbiguous = false
+    const key = comparisonKey(kind, el, other)
+    findings.push({ kind, target: selector(el), text: text.replace(/\s+/g, ' ').slice(0, 120), measure,
+      ...(other ? { other: selector(other) } : {}), ...(key !== undefined ? { comparisonKey: key, ...(comparisonAmbiguous ? { comparisonAmbiguous: true } : {}) } : {}) })
+  }
   const hasBorder = c => ['Top','Right','Bottom','Left'].every(side => c[`border${side}Style`] !== 'none' && parseFloat(c[`border${side}Width`]) > 0) || c.boxShadow !== 'none'
   // 小窓・吹き出し・通知はmainの外へ描かれる。面の検査はその口にも届かせる。
   const portals = [...document.querySelectorAll('[role="dialog"],[role="tooltip"],[aria-label="知らせ"]')]

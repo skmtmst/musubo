@@ -78,6 +78,31 @@ describe('リマインダ配信の実行記録', () => {
     } finally { raw.close(); vi.useRealTimers() }
   })
 
+  it('本人の差し込みが解決不能なら実送信せず自動再試行を止める',async()=>{
+    const {db,raw}=createTestD1();seedReminder(raw);
+    raw.exec("UPDATE reminder_steps SET message_content='{{reservation.meet_url}}' WHERE id='step-1'");
+    const send=vi.fn(async()=>({requestId:'sample-request'})),client=makeClient(send);
+    await processReminderDeliveries(db,client,{now:new Date('2026-08-28T09:00:00Z'),pause:noPause,resolveClient:async()=>client});
+    expect(send).not.toHaveBeenCalled();
+    expect(raw.prepare('SELECT status,last_error_code,next_retry_at FROM reminder_delivery_runs').get()).toEqual({status:'permanent_failed',last_error_code:'recipient_interpolation_unresolved',next_retry_at:null});
+    raw.close();
+  });
+
+  it('予約登録から作られたリマインダはその予約のメニューを使う',async()=>{
+    const {db,raw}=createTestD1();seedReminder(raw);
+    raw.exec(`INSERT INTO staff(id,line_account_id,name,display_name) VALUES('sample-staff','account-1','見本の担当','見本の担当');
+      INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('sample-menu','account-1','見本の対象メニュー',60,0);
+      INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+        VALUES('sample-booking','account-1','friend-1','sample-staff','sample-menu','2026-08-28T10:00:00.000Z','2026-08-28T11:00:00.000Z','2026-08-28T11:00:00.000Z','confirmed',0,'2026-08-01');
+      UPDATE friend_reminders SET source_kind='booking',source_id='sample-booking';
+      UPDATE reminder_steps SET message_content='{{reservation.menu_name}}' WHERE id='step-1';`);
+    const push=vi.fn(async()=>({requestId:'sample-request'})),client={pushMessageWithRequestId:push} as unknown as LineClient;
+    await processReminderDeliveries(db,client,{now:new Date('2026-08-28T09:00:00Z'),pause:noPause,resolveClient:async()=>client});
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push.mock.calls[0]).toEqual(expect.arrayContaining([[{type:'text',text:'見本の対象メニュー'}]]));
+    raw.close();
+  });
+
   it.each(['cron','manual','queued','expired_manual','exhausted_manual'])('holds an ambiguous historical reminder via %s without another request',async mode=>{
     const {db,raw}=createTestD1();seedReminder(raw);let sends=0;
     const client=makeClient(async()=>{sends++;throw Object.assign(new Error('rejected'),{status:429});});

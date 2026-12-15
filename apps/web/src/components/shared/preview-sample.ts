@@ -15,13 +15,15 @@ export const PREVIEW_SAMPLE = {
   url: 'https://example.com/sample',
   field: '見本の登録値',
   other: '見本の値',
+  awardedMiles: '100',
+  balance: '1,250',
 } as const
 
 export type PreviewSampleKind = 'name' | 'date' | 'other'
 
 const DOUBLE = /\{\{\s*([^{}]+?)\s*\}\}/g
-/** 古い書き方は日本語の名前だけを拾う（JSON などの波かっこは触らない）。 */
-const SINGLE = /\{([぀-ヿ一-鿿々ー・]+)\}/g
+/** 古い書き方は日本語の名前とマイル通知の既知の名前だけを拾う（JSON などの波かっこは触らない）。 */
+const SINGLE = /\{([぀-ヿ一-鿿々ー・]+|awardedMiles|balance)\}/g
 
 function lookupTokenName(
   source: ReadonlyMap<string, string> | Record<string, string> | undefined,
@@ -34,6 +36,8 @@ function lookupTokenName(
 
 function sampleFor(key: string, tokenNames?: InsertTokenNames): { value: string; kind: PreviewSampleKind } {
   const k = key.trim()
+  if (k === 'awardedMiles') return { value: PREVIEW_SAMPLE.awardedMiles, kind: 'other' }
+  if (k === 'balance') return { value: PREVIEW_SAMPLE.balance, kind: 'other' }
   if (k === 'name' || k === 'friend.name' || k === '名前' || k === 'お名前' || k === '友だちの名前') return { value: PREVIEW_SAMPLE.name, kind: 'name' }
   if (k === 'reservation_datetime' || k === 'var.reservation_datetime' || k === '予約日時' || k === '日時') return { value: PREVIEW_SAMPLE.dateTime, kind: 'date' }
   if (k === 'date' || k.startsWith('date:') || k.startsWith('date+') || k === '日付' || k === '予約日' || k === '来店日') return { value: PREVIEW_SAMPLE.date, kind: 'date' }

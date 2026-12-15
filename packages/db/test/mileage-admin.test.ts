@@ -260,4 +260,19 @@ describe('mileage admin read models', () => {
       executedByStaffId: 'staff-1', executedByStaffName: '担当者', notifyFriend: true,
     })).rejects.toMatchObject({ code: 'idempotency_conflict' });
   });
+
+  it('counts unassignedLegacyCount only for legacy rules belonging to the requested line account', async () => {
+    sqlite.exec(`
+      INSERT INTO mileage_rules
+        (id, program_id, name, event_type, source, amount, initial_status, line_account_id, is_active, created_at, updated_at)
+      VALUES
+        ('legacy-account-1', 'default', '店A旧ルール', 'message_received', 'line', 10, 'available', 'account-1', 1, datetime('now'), datetime('now')),
+        ('legacy-account-2a', 'default', '店B旧ルール1', 'message_received', 'line', 10, 'available', 'account-2', 1, datetime('now'), datetime('now')),
+        ('legacy-account-2b', 'default', '店B旧ルール2', 'link_clicked', 'tracked_link', 20, 'available', 'account-2', 1, datetime('now'), datetime('now'));
+    `);
+    const acc1 = await getMileageEarningRulesV6(db, { lineAccountId: 'account-1', limit: 20, offset: 0 });
+    const acc2 = await getMileageEarningRulesV6(db, { lineAccountId: 'account-2', limit: 20, offset: 0 });
+    expect(acc1.unassignedLegacyCount).toBe(1);
+    expect(acc2.unassignedLegacyCount).toBe(2);
+  });
 });

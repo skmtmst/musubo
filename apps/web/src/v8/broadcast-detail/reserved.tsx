@@ -6,7 +6,7 @@ import { PreviewFirst } from '@/components/templates/preview-first'
  * 一斉配信の予約完了画面。
  *
  * 白い板いっぱいに 板の頭（← 一覧へ・題＋札・1行の説明）→
- * 左（「できた」の箱：5行の内容・Slack の帯・真ん中のボタン → 送る前に確かめること）と
+ * 左（「できた」の箱：5行の内容・進み具合の確認案内・真ん中のボタン → 送る前に確かめること）と
  * 右の欄（次にできること → メッセージのスマホ）。
  * 予約の読み込み・取消・複製・テスト送信の中身は入口（app/broadcasts/reserved/page.tsx）が持つ。
  */
@@ -42,7 +42,6 @@ export interface ReservedProps {
   /** 承認待ちのときの承認者名（「承認：名前」）。取れなければ null。 */
   approverName: string | null
   accountName: string
-  notificationText: string
   /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   testSend: () => void
@@ -68,7 +67,6 @@ export default function Reserved({
   audienceLabel,
   approverName,
   accountName,
-  notificationText,
   canEdit,
   testSend,
   duplicate,
@@ -143,7 +141,7 @@ export default function Reserved({
       summary={summary} summaryLabel="次にできることとメッセージ"
       summaryPreview={{ label: '次の操作とメッセージを見る', title: '次にできることとメッセージ' }}>
       <CreateSummaryCard variant="completion" completionIcon={<CalendarCheck />} title="一斉配信を予約しました" description="送る前にもう一度、対象の人数を数え直します" rows={rows}>
-        <Notice tone="info" message={notificationText || '配信の開始・完了・エラーは、Slack の同じスレッドへ知らせます。'} />
+        <Notice tone="info" message={'配信の進み具合は「予約の内容を見る」から確認できます。'} />
         <div className={styles.doneButtons}><Button variant="primary" href={`/broadcasts/detail?id=${encodeURIComponent(broadcast.id)}`}><Eye aria-hidden="true" />予約の内容を見る</Button></div>
       </CreateSummaryCard>
       <Notice tone="warn" heading="送る前に確かめること">{warnings.map((message,index) => <span key={index}>{`・${message}`}{index < warnings.length - 1 ? <br /> : null}</span>)}</Notice>

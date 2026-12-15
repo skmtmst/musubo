@@ -12,7 +12,7 @@ type Options = {
   debouncedNameQuery: string
   assigneeFilter: string
   unreadOnly: boolean
-  channel: "email" | "all" | "line"
+  channel: "email" | "all" | "line" | "instagram"
 }
 
 export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, channel }: Options) {

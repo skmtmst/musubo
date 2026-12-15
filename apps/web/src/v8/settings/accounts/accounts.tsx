@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import { tokenExpiryNotice, tokenExpirySummary, tokenExpiryBreakdown, tokenExpiryBreakdownText } from '@/lib/line-account-state'
@@ -21,7 +23,7 @@ import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { TextArea } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -249,12 +251,7 @@ export default function AccountsV8() {
             onClear={() => setQuery('')}
           />
           <div className={styles.filters}>
-            <SegmentedControl<AccountFilter>
-              aria-label="状態で絞り込む"
-              value={filter}
-              onChange={setFilter}
-              options={ACCOUNT_FILTERS.map((item) => ({ value: item.value, label: item.label, count: filterCount(item.value) }))}
-            />
+            <FavoriteFiltersMenu groups={[favoriteFilterChoices<AccountFilter>({ id: "accounts-state", label: "状態で絞り込む", defaultValue: "all", value: filter, options: ACCOUNT_FILTERS.map((item) => ({ value: item.value, label: item.label, count: filterCount(item.value) })), onChange: setFilter })]} />
           </div>
         </div>
 
@@ -309,7 +306,7 @@ export default function AccountsV8() {
                   </Td>
                   <Td className={`${styles.colFriends} ${friends === '—' ? styles.faint : ''}`}>{friends}</Td>
                   <Td className={`${styles.colDefault} ${account.isDefault ? '' : styles.faint}`}>
-                    {account.isDefault ? <span aria-label="既定のアカウント">★</span> : emptyValue('unknown')}
+                    {account.isDefault ? <StatusBadge aria-label="既定のアカウント" tone="neutral" dot={false}>既定</StatusBadge> : emptyValue('unknown')}
                   </Td>
                   <Td className={`${styles.colParent} ${parent === '—' ? styles.faint : ''}`} title={parent}>{parent}</Td>
                   <Td className={styles.colMenu}><div className={styles.menuBox}>

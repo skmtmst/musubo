@@ -4,7 +4,6 @@ import { knownValue } from '@/lib/known-value'
 
 import Card, { CardHeader } from '@/components/shared/card'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import Link from '@/components/shared/list-navigation'
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import type { FriendField, FriendFieldType } from '@line-crm/shared';
@@ -221,6 +220,8 @@ function FieldMigrate() {
   /** 対象の入力を変えたら、確認結果は今の条件のものではなくなる。 */
   const resetConfirmation = () => {
     gateRef.current.invalidate()
+    // 古い要求の finally は無効になるため、入力変更の時点で確認中も解除する。
+    setChecking(false)
     setPreview(null)
     setIdempotencyKey(null)
     setRun(null)
@@ -585,7 +586,7 @@ function FieldMigrate() {
 
             <p className={styles.cardNote}>{`${target.name}（{{field.${target.fieldKey}}}・${knownValue(FIELD_TYPE_WORDS, target.type, '種類を確認できません')}）`}</p>
             <span>
-              <Button type="button" variant="text" onClick={() => { setCreatedTarget(null); setExistingTargetId(''); resetConfirmation() }}>別の項目を選び直す</Button>
+              <Button type="button" variant="text" disabled={running || (executedRunId !== null && !run)} onClick={() => { setCreatedTarget(null); setExistingTargetId(''); resetConfirmation() }}>別の項目を選び直す</Button>
             </span>
           </Field></div>
         ) : (
@@ -608,7 +609,7 @@ function FieldMigrate() {
                   <SaveErrorField names={["existingTargetId","targetFieldId","existing_target_id"]}><EntitySelect
                     value={existingTargetId}
                     onChange={(value) => { setExistingTargetId(value); resetConfirmation() }}
-                    aria-label="移行先の既存項目"
+                    kind="friend_field" aria-label="移行先の既存項目"
                     size="full"
                     options={[
                       { value: '', label: '項目を選ぶ' },

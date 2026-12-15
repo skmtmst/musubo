@@ -287,6 +287,8 @@ export default function MenuFormV8() {
       Boolean(menu.intake_question), menu.intake_question ?? '', menu.auto_tag_id,
       [...ids].sort().join(','), resourceSignature((menu.assigned_resources ?? []).map((item) => item.resourceId), Object.fromEntries((menu.assigned_resources ?? []).map((item) => [item.resourceId, String(item.quantity)]))),
       optionalHit,
+      (menu as BookingMenu & { audience_mode?: AudienceMode }).audience_mode ?? 'all',
+      [...new Set(storedStringList((menu as BookingMenu & { audience_tag_ids_json?: string | null }).audience_tag_ids_json))].sort().join(','),
     ])
   }, [loadCustomerBooking])
 
@@ -476,6 +478,7 @@ export default function MenuFormV8() {
     bufferAfterMinutes, ownRules, windowDays, cutoffHours, cancelDeadlineHours,
     askQuestion, intakeQuestion, autoTagId,
     [...assigned].sort().join(','), resourceSignature(resourceIds, resourceQuantities), noAssign,
+    audienceMode, [...new Set(audienceTagIds)].sort().join(','),
   ])
   /* お支払い（いつもの方法／このメニューだけ変える）。メニューを保存したあとに口へ書く。 */
   const payment = useMenuPayment('booking', selectedAccountId, editTarget?.id ?? null)
@@ -487,7 +490,8 @@ export default function MenuFormV8() {
       name || effectiveCategory || description || durationMinutes !== '60' ||
       bufferAfterMinutes !== '0' || basePrice || concurrentCapacity !== '1' ||
       windowDays || cutoffHours || cancelDeadlineHours || intakeQuestion ||
-      assigned.size > 0 || autoTagId || resourceIds.size > 0
+      assigned.size > 0 || autoTagId || resourceIds.size > 0 ||
+      audienceMode !== 'all' || audienceTagIds.length > 0
     ))
   const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty })
 
@@ -977,7 +981,7 @@ export default function MenuFormV8() {
 </PreviewFirst>
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false}
+    <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false} saveDirty={dirty} saveGuide={canEdit}
         noticeSpacing="band"
         status={conflict ? 'ほかの人の変更を確かめてから保存してください' : undefined}
         footerActions={(
@@ -1073,7 +1077,7 @@ export default function MenuFormV8() {
               /></SaveErrorField></Field>
             <SettingsFormRow layout="columns" columns={3} keepColumns>
               <Field label="かかる時間" requirement={menuDurationRequirement}>
-                <SaveErrorField names={["durationMinutes","duration_minutes"]}><NumberInput unit="分"
+                <SaveErrorField names={["durationMinutes","duration_minutes"]}><NumberInput short unit="分"
                   type="number"
                   min={1}
                   value={durationMinutes}
@@ -1178,13 +1182,13 @@ export default function MenuFormV8() {
             {ownRules ? (
               <SettingsFormRow layout="columns" columns={3} keepColumns>
                 <Field label="先の予約が取れる範囲">
-                  <SaveErrorField names={["windowDays","window_days"]}><NumberInput unit="日先まで" type="number" min={1} value={windowDays} onChange={(e) => setWindowDays(e.target.value)} aria-label="先の予約が取れる範囲（日）" /></SaveErrorField>
+                  <SaveErrorField names={["windowDays","window_days"]}><NumberInput short unit="日先まで" type="number" min={1} value={windowDays} onChange={(e) => setWindowDays(e.target.value)} aria-label="先の予約が取れる範囲（日）" /></SaveErrorField>
                 </Field>
                 <Field label="受付の締め切り">
-                  <SaveErrorField names={["cutoffHours","cutoff_hours"]}><NumberInput unit="時間前" type="number" min={1} value={cutoffHours} onChange={(e) => setCutoffHours(e.target.value)} aria-label="受付の締め切り（時間前）" /></SaveErrorField>
+                  <SaveErrorField names={["cutoffHours","cutoff_hours"]}><NumberInput short unit="時間前" type="number" min={1} value={cutoffHours} onChange={(e) => setCutoffHours(e.target.value)} aria-label="受付の締め切り（時間前）" /></SaveErrorField>
                 </Field>
                 <Field label="キャンセルの期限">
-                  <SaveErrorField names={["cancelDeadlineHours","cancel_deadline_hours"]}><NumberInput unit="時間前" type="number" min={1} value={cancelDeadlineHours} onChange={(e) => setCancelDeadlineHours(e.target.value)} aria-label="キャンセルの期限（時間前）" /></SaveErrorField>
+                  <SaveErrorField names={["cancelDeadlineHours","cancel_deadline_hours"]}><NumberInput short unit="時間前" type="number" min={1} value={cancelDeadlineHours} onChange={(e) => setCancelDeadlineHours(e.target.value)} aria-label="キャンセルの期限（時間前）" /></SaveErrorField>
                 </Field>
               </SettingsFormRow>
             ) : (
@@ -1226,7 +1230,7 @@ export default function MenuFormV8() {
               <CardHeader size="stacked" headingLevel={3} title="受け方" />
               <div className={styles.fieldStack}>
                 <Field label="同時に受けられる件数">
-                    <SaveErrorField names={["concurrentCapacity","concurrent_capacity"]}><NumberInput unit="件"
+                    <SaveErrorField names={["concurrentCapacity","concurrent_capacity"]}><NumberInput short unit="件"
                       type="number"
                       min={1}
                       value={concurrentCapacity}
@@ -1234,7 +1238,7 @@ export default function MenuFormV8() {
                       aria-label="同時に受けられる件数"
                     /></SaveErrorField></Field>
                 <Field label="後の空き時間（片付け・移動）">
-                    <SaveErrorField names={["bufferAfterMinutes","buffer_after_minutes"]}><NumberInput unit="分"
+                    <SaveErrorField names={["bufferAfterMinutes","buffer_after_minutes"]}><NumberInput short unit="分"
                       type="number"
                       min={0}
                       value={bufferAfterMinutes}

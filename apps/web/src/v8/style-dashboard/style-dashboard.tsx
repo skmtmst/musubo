@@ -127,7 +127,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const setupRest = setupSummary(setup.data, !canManageRole(role))
   const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload)
   const { qrRequested } = wizard
-  const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested })
+  const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested, defaultFolded: true })
   /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「開店準備 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
     accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
@@ -151,6 +151,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   )
 
   const staffOptions = [{ value: 'all', label: 'すべて' }, ...(today?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]
+  const salonPeriodAnalytics = style === 'salon' && tab === 'analytics' && subTab !== 'payments'
   const filters = tab === 'analytics' ? (
     <div className={styles.filters}>
       <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
@@ -212,7 +213,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   } else if (!today) {
     body = failed ? <ListState kind="error" title="ダッシュボードを読み込めませんでした" onRetry={() => void reload()} /> : <ListState kind="loading" loadingShape="cards" />
   } else if (tab === 'analytics') {
-    body = <StyleAnalyticsView data={analytics} error={analyticsFailed} onTab={(t) => setParam({ sub: t })} onRetry={() => void loadAnalytics()} onRowOpen={() => router.push(cfg.links.bookings)} />
+    body = <StyleAnalyticsView fullWidthKpis={salonPeriodAnalytics} data={analytics} error={analyticsFailed} onTab={(t) => setParam({ sub: t })} onRetry={() => void loadAnalytics()} onRowOpen={() => router.push(cfg.links.bookings)} />
   } else if (style === 'consult' && tab === 'bookings') {
     // 結果待ち（OJ4Vu）：実施した面談のうち、結果をまだ付けていない物。押すと結果を付ける窓。
     // 右の列は1枚目と同じ開閉（狭い板ではタブの段の［今日の確認を見る］で開く）。
@@ -345,10 +346,10 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         {role !== null && (start.summary || start.error || setupRest || setup.error || !canManageRole(role)) ? <FirstStepsCard styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />} onRetry={start.reload} summary={start.summary} keepVisible={shouldKeepFirstStepsVisible(start, setup)} folded={start.folded} onToggle={start.toggle} readOnly={role === 'viewer'} role={role} guide={start.guide} firstMessageInline={style === 'restaurant'}
           onRecheck={start.watchExpired ? start.rewatch : undefined}
           feedback={<>{start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
-            {setup.error && canManageRole(role) ? <ListState kind="error" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}</>} /> : null}
+            {setup.error && canManageRole(role) ? <ListState kind="error" density="compact" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}</>} /> : null}
         {metricSelectionFallback ? <Notice tone="info" action={<Button onClick={reloadPresentation}>表示設定を読み直す</Button>}>保存した表示設定を確認できないため、業種の初期表示にしています。</Notice> : null}
         </>} controls={restaurantListTab ? undefined : <div className={styles.head}>{subtitle ? <DashboardSubtitle>{subtitle}</DashboardSubtitle> : null}{filters}</div>}>
-        {restaurantListTab || (today && today.kpis.length === 0) ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>
+        {salonPeriodAnalytics || restaurantListTab || (today && today.kpis.length === 0) ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>
           {(today?.kpis ?? []).map((kpi) => <Kpi key={kpi.id} kpi={kpi} onPreparing={openPayment} />)}
         </KpiBand>}
         </DashboardTop>

@@ -226,6 +226,7 @@ describe('event waitlist and applicants', () => {
   test('繰上げURLを本人が承諾すると、回答内容を保った確定予約へ一度だけ変換する', async () => {
     const token = 'valid-offer-token-123456789012345678901234567890';
     await seedOffered(token);
+    sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
     sqlite.prepare(`UPDATE events SET max_bookings_per_friend = NULL WHERE id = 'event-a'`).run();
     const now = new Date('2099-06-01T00:00:00.000Z');
 
@@ -252,6 +253,8 @@ describe('event waitlist and applicants', () => {
       .toEqual({ count: 1 });
     expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM workflow_steps WHERE process_kind='booking_line_delivery'
       AND subject_id='event-waitlist-accept:event-waitlist:wait-a'`).get()).toEqual({count:1});
+    await expect(acceptEventWaitlistOffer(db, { token, callerLineUserId: 'Ub', now: new Date('2099-06-01T04:00:00.000Z') }))
+      .resolves.toMatchObject({ kind: 'accepted', newlyConverted: false, bookingId: 'event-waitlist:wait-a' });
   });
 
   test('移行済み待機者はイベントと枠の編集後に繰り上げても旧snapshotで案内・予約する', async () => {
@@ -320,7 +323,7 @@ describe('event waitlist and applicants', () => {
     await seedOffered(token);
     const before = sqlite.prepare(`SELECT * FROM event_waitlist`).all();
     expect(await getEventWaitlistOffer(db, {
-      token, callerLineUserId: 'Ub', now: new Date('2099-06-01T23:59:00.000Z'),
+      token, callerLineUserId: 'Ub', now: new Date('2099-06-01T00:59:00.000Z'),
     })).toMatchObject({
       waitlistId: 'wait-a', slotId: 'slot-a', eventName: 'しつけ教室',
       startsAt: '2099-06-01T01:00:00.000Z', endsAt: '2099-06-01T03:00:00.000Z',
@@ -441,6 +444,50 @@ describe('event waitlist and applicants', () => {
       .toEqual({ count: 0 });
   });
 
+  test.each(['2099-06-01T01:00:00.000Z', '2099-06-01T04:00:00.000Z'])('開催開始以降は、長い回答期限が残っていても確定しない：%s', async (now) => {
+    const token = 'started-offer-token-12345678901234567890123456789';
+    await seedOffered(token);
+    await expect(acceptEventWaitlistOffer(db, { token, callerLineUserId: 'Ub', now: new Date(now) }))
+      .resolves.toMatchObject({ kind: 'expired' });
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM event_bookings').get()).toEqual({ n: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE process_kind='booking_line_delivery'").get()).toEqual({ n: 0 });
+  });
+
+  test('既存の長い案内期限でも、開催開始後の読取では承諾できない', async () => {
+    const token = 'started-detail-token-12345678901234567890123456789';
+    await seedOffered(token);
+    const detail = await getEventWaitlistOffer(db, { token, callerLineUserId: 'Ub', now: new Date('2099-06-01T01:00:00.000Z') });
+    expect(detail).toMatchObject({ canAccept: false, remainingSeconds: 0 });
+  });
+
+  test('24時間より前に開催する案内は、開催開始までに回答期限を切る', async () => {
+    seedWaitlist();
+    const sender = vi.fn<EventWaitlistOfferSender>().mockResolvedValue(undefined);
+    const result = await promoteEventWaitlist(db, {
+      occurrenceId: 'slot-a', lineAccountId: 'account-a', now: new Date('2099-06-01T00:00:00.000Z'), sender,
+    });
+    expect(result.kind).toBe('promoted');
+    expect(sender.mock.calls[0][0].expiresAt).toBe('2099-06-01T01:00:00.000Z');
+    expect(sqlite.prepare("SELECT offer_expires_at FROM event_waitlist WHERE id='wait-a'").get())
+      .toEqual({ offer_expires_at: '2099-06-01T01:00:00.000Z' });
+  });
+
+  test('事前読取の後に開催を過去へ変更しても、確定のSQLで止める', async () => {
+    const token = 'raced-start-token-12345678901234567890123456789';
+    await seedOffered(token);
+    let changed = false;
+    const raced = asD1(sqlite, async (sql) => {
+      if (!changed && sql.includes("SET status = 'accepted'")) {
+        changed = true;
+        sqlite.prepare("UPDATE event_slots SET starts_at='2099-05-31T23:00:00.000Z' WHERE id='slot-a'").run();
+      }
+    });
+    expect(await acceptEventWaitlistOffer(raced, { token, callerLineUserId: 'Ub', now: new Date('2099-06-01T00:00:00.000Z') }))
+      .toEqual({ kind: 'unavailable' });
+    expect(changed).toBe(true);
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM event_bookings').get()).toEqual({ n: 0 });
+  });
+
   test('期限切れの繰上げURLは失効させ、次の候補を案内するjobを残す', async () => {
     const token = 'expired-offer-token-12345678901234567890123456789';
     await seedOffered(token, '2099-05-31T23:59:59.000Z');
@@ -467,6 +514,7 @@ describe('event waitlist and applicants', () => {
   test('normal / conflict: 先頭へ24時間だけ保留し、同じ版では二重に繰り上げない', async () => {
     seedBooking();
     seedWaitlist();
+    sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
     const sender = vi.fn<EventWaitlistOfferSender>().mockResolvedValue(undefined);
     const now = new Date('2026-09-07T00:00:00.000Z');
     const promoted = await promoteEventWaitlist(db, {

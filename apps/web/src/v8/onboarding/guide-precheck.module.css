@@ -1,4 +1,6 @@
-/* 事前確認（A01）。質問を上から4つ積む。 */
-.body { display: flex; flex-direction: column; gap: var(--space-16); }
+/* 事前確認（A01）。質問を上から4つ積む。窓の幅いっぱいに2列（Pen F7hTH②）。 */
+.body { display: flex; flex-direction: column; gap: var(--space-16); align-self: stretch; width: 100%; min-width: 0; }
+/* 4つの質問のまとまりの題（Pen F7hTH②「使うものを教えてください ？」）。 */
+.questionsTitle { display: flex; align-items: center; gap: var(--space-4); margin: 0; font-size: var(--text-body); font-weight: 500; color: var(--color-ink); }
 .question { display: flex; flex-direction: column; gap: var(--space-8); }
 .choices { width: 100%; }

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import ListDateTime from '@/components/shared/list-date-time'
@@ -9,7 +11,6 @@ import MessagePhonePreview from '@/components/shared/message-phone-preview';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, ListToolbarEnd, ListToolbarOptional } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
-
 
 
 import SharedStatusBadge from '@/components/shared/status-badge'
@@ -48,7 +49,7 @@ import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import DateField from '@/components/shared/date-field'
 import SearchField from '@/components/shared/search-field'
-import SegmentedControl from '@/components/shared/segmented'
+
 import FilterChip from '@/components/shared/filter-chip'
 import { FilterPopover } from '@/components/shared/filter-popover'
 import { useRowLeaving } from '@/lib/use-row-leaving'
@@ -68,6 +69,7 @@ import QuickSendV8 from './quick-send'
 import styles from './list.module.css'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
+import { missingInputsReason } from '@/lib/required-input-reason';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -339,7 +341,6 @@ export default function BroadcastListV8() {
       }).catch(() => undefined)
     })
   }, [broadcasts, insights])
-
 
 
   const moveFolderOrder = async (index: number, direction: -1 | 1) => {
@@ -954,11 +955,8 @@ export default function BroadcastListV8() {
     </div>
   )
 
-  const statusChips = (
-    <SegmentedControl aria-label="状態" value={statusFilter} onChange={setStatusFilter}
-      options={STATUS_CHIPS.map(chip => ({ value: chip.key, label: chip.label,
-        count: chipCount(statusCounts, chip.key) ?? undefined }))} />
-  )
+  const statusChips = favoriteFilterChoices({ id: "statusChips", label: "状態", defaultValue: "all", value: statusFilter, options: STATUS_CHIPS.map(chip => ({ value: chip.key, label: chip.label,
+        count: chipCount(statusCounts, chip.key) ?? undefined })), onChange: setStatusFilter })
 
   const pageSizeBox = (
     <div className={styles.pageSizeBox}>
@@ -989,8 +987,7 @@ export default function BroadcastListV8() {
         <ListToolbarOptional collapse="overflow" label="配信日・検索条件">{dateBox}<ListToolbarEnd>{savedSearchBox}</ListToolbarEnd></ListToolbarOptional>
       </ListToolbarRow>
       <ListToolbarRow>
-        {statusChips}
-        <ListToolbarEnd>{sortButton}{pageSizeBox}</ListToolbarEnd>
+        <ListToolbarEnd><FavoriteFiltersMenu groups={[statusChips]} />{sortButton}{pageSizeBox}</ListToolbarEnd>
       </ListToolbarRow>
       {savedViewOpen ? (
         <div className={styles.saveRow}>
@@ -1002,7 +999,7 @@ export default function BroadcastListV8() {
             onChange={(event) => setSavedViewName(event.target.value)}
             className={styles.saveInput}
           /></SaveErrorField>
-          <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || !savedViewName.trim() || savedViewBusy} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
+          <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || savedViewBusy} missingInput={{ reason: missingInputsReason([{ label: '保存する検索の名前', value: savedViewName }]), onPress: () => { setSavedViewError(''); saveErrors.apply({ savedViewName: '保存する検索の名前を入力してください。' }) } }} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
           <Button type="button" onClick={() => setSavedViewOpen(false)}>閉じる</Button>
         </div>
       ) : null}

@@ -1,5 +1,8 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
+/* 選ぶ情報カードもボタンの意味を保ち、面と余白は通常のカードへ任せる。 */
+.card:where(button) { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
+
 .card {
 
   border-radius: var(--radius-card);

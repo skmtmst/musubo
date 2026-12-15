@@ -131,6 +131,7 @@ it('続けて保存を押しても editor の保存は1回だけ', async () => {
 it.each([
   ['form_inactive_or_missing', 'フォームが無効か見つかりません。'],
   ['form_account_mismatch', '別のアカウントのフォームは使えません。'],
+  ['form_not_found', 'このフォームは使えません。一覧を読み直して選び直してください。'],
 ])('%s で断られたら理由を出し、候補を取り直す', async (code, reason) => {
   apiMocks.saveEditor.mockRejectedValueOnce(new ApiError(400, 'rejected', code))
   const { host } = render()

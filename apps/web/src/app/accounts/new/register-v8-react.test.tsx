@@ -156,7 +156,8 @@ describe('V8 登録ウィザードの gated 進行', () => {
     clearPrecheck()
     const button = screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    expect(screen.getByText('あと4つ入力すると押せます')).toBeTruthy()
+    // A07 v02（12/12 承認）：理由の文は固定の「4つの入力が済むと押せます」。
+    expect(screen.getByText('4つの入力が済むと押せます')).toBeTruthy()
     nextStep()
     expect(screen.getByText('チャネルIDを入力してください。')).toBeTruthy()
     expect(screen.getByText('チャネルシークレットを入力してください。')).toBeTruthy()
@@ -431,7 +432,9 @@ describe('V8 登録ウィザードの gated 進行', () => {
     expect(shownPanel()).toBe('プロバイダーID')
     back('Messaging APIを変更する')
     expect(shownPanel()).toBe('Messaging APIのチャネルIDとチャネルシークレット')
-    back('戻る')
+    // A07 v02（12/12 承認）：最初の項目に［戻る］は無い。事前確認へは手順の帯から戻る。
+    expect(screen.queryByRole('button', { name: '戻る' })).toBeNull()
+    fireEvent.click(within(screen.getByRole('navigation', { name: '登録の進捗' })).getByRole('button', { name: /事前確認/ }))
     expect(shownNode()).toBe('UoKDa')
   })
 

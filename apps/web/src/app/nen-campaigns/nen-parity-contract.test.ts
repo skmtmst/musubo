@@ -143,7 +143,7 @@ afterEach(() => {
 describe('V8 NEN配信の取得と操作の振る舞い', () => {
   it('自動配信タブで今月・先月・開封・届かなかった数と開封不可の注記、誕生日クーポン案内を出す', () => {
     render(React.createElement(NenCampaignsList, listProps({ tab: 'auto', couponOpen: true })))
-    for (const label of ['今月送った', '先月', '開封', '自動配信は開封を取れません', '誕生日は3日前の10:00に送ります']) {
+    for (const label of ['今月送った', '先月', '開封', '自動配信の開封は取得不可', '誕生日は3日前の10:00に送ります']) {
       expect(document.body.textContent).toContain(label)
     }
     const helpBtn = document.querySelector('[aria-label*="今月送った"]')

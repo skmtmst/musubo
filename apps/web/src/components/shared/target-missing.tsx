@@ -37,6 +37,7 @@ const ICONS = {
 } as const
 
 export type TargetMissingProps = {
+  density?: 'compact'
   permissionScope?: PermissionScope
   kind: TargetMissingKind
   /** 「何が」＋「どうなっているか」の1文。 */
@@ -86,6 +87,7 @@ export function InlineLoadFailure({ title, description, onRetry, retrying, 'data
 
 export default function TargetMissing({
   kind,
+  density,
   permissionScope = 'store',
   title,
   pageHeading = false,
@@ -138,6 +140,7 @@ export default function TargetMissing({
     <div
       className={styles.root}
       data-target-missing={kind}
+      data-density={density}
       // 読み込めなかったことだけ、その場で読ませる。
       role={kind === 'error' ? 'alert' : undefined}
     >

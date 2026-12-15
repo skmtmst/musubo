@@ -442,7 +442,8 @@ describe('統括の接続問題：分かっている数と未確認を分ける'
     if (detail) expect(card.textContent).toContain(detail)
     else expect(card.textContent).not.toContain('未確認')
     expect(card.querySelector('[data-kpi-badge="warning"]') !== null).toBe(warning)
-    expect(screen.getByRole('button', { name: new RegExp(`^要確認\\s*${tab}$`) })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    expect(screen.getByRole('menuitem', { name: new RegExp(`^要確認\\s*${tab}$`) })).toBeTruthy()
   })
 
   it('attention の一部が欠けても接続状態からアカウント数を数える', async () => {
@@ -467,7 +468,8 @@ describe('統括の接続問題：分かっている数と未確認を分ける'
     const card = [...document.querySelectorAll('[data-kpi-presentation]:not([data-kpi-strip])')][3]
     await waitFor(() => expect(card.textContent).toContain('未確認 1'))
     expect(card.querySelector('[data-kpi-number]')?.textContent).toBe('1')
-    expect(screen.getByRole('button', { name: /要確認.*1/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    expect(screen.getByRole('menuitem', { name: /要確認.*1/ })).toBeTruthy()
   })
 })
 

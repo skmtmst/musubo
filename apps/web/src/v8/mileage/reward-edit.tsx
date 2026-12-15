@@ -58,7 +58,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
  * 最後の「そのほか（任意）」の段にまとめ、欄の説明は「？」へ入れる。
  */
 
-type CommonActionOption = { id: string; label: string }
+type CommonActionOption = { id: string; label: string; folderId?: string | null }
 
 const KINDS: ReadonlyArray<{ value: MileageRewardKind; label: string; note: string }> = [
   { value: 'coupon', label: 'クーポンを渡す', note: '引換コードを配ります。交換後の動きを選ばなくても出せます' },
@@ -221,7 +221,7 @@ function RewardEditorInner() {
       if (!response.success) throw new Error(response.error)
       if (!cancelled) setCommonActions(response.data.commonActions.map((item) => ({
         id: item.currentPublishedVersionId,
-        label: `${item.name}（公開中の第${item.version}版）`,
+        label: `${item.name}（公開中の第${item.version}版）`, folderId: item.folderId,
       })))
     }).catch(() => {
       if (!cancelled) setCommonActionsFailed(true)

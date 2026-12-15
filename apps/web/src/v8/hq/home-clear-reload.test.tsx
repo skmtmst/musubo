@@ -4,7 +4,7 @@
  * - 214：「条件を外す」はフォルダの選択も外す（フォルダだけ残って空のまま、にしない）
  */
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
@@ -68,7 +68,7 @@ test('215：保存のあとの読み直しが失敗したら知らせ、読み�
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '九州')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  const save = [...document.querySelectorAll('[role="dialog"] button, [role="alertdialog"] button')].find((b) => /追加|保存/.test(b.textContent ?? '') && !(b.textContent ?? '').includes('フォルダを追加')) as HTMLButtonElement
+  const save = [...document.querySelectorAll('[role="dialog"] button, [role="alertdialog"] button')].find((b) => /追加|保存/.test(b.textContent ?? '')) as HTMLButtonElement
   await act(async () => { save.click() })
   await waitFor(() => expect(screen.getByText('保存はできましたが、一覧を読み直せませんでした。')).toBeTruthy())
 })
@@ -79,17 +79,16 @@ test('アカウントのフォルダは名前の横から色を選び、新し�
   await screen.findAllByText('銀座店')
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))
   const input = screen.getByRole('textbox', { name: 'フォルダの名前' })
-  const colorButton = screen.getByRole('button', { name: 'フォルダの色：緑' })
+  const colorButton = screen.getByRole('radiogroup', { name: 'フォルダの色' })
   expect(input.closest('[data-folder-name-color]')!.contains(colorButton)).toBe(true)
   fireEvent.change(input, { target: { value: '九州' } })
-  fireEvent.click(colorButton)
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '追加する' })) })
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'フォルダを追加' })) })
   expect(api.lineAccountFolders.create).toHaveBeenCalledWith({ name: '九州', color: '#ef4444' })
   await waitFor(() => expect(document.querySelector('#hq-account-folder-name')).toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダの名前' }), { target: { value: '沖縄' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '追加する' })) })
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'フォルダを追加' })) })
   expect(api.lineAccountFolders.create).toHaveBeenCalledWith({ name: '沖縄', color: '#16a34a' })
 })
 
@@ -100,8 +99,7 @@ test('フォルダの「色を変える」から既存色を変えて保存し�
   fireEvent.click(screen.getByRole('button', { name: 'フォルダ「関西」の操作' }))
   fireEvent.click(screen.getByRole('menuitem', { name: '色を変更する' }))
   expect(screen.getByRole('textbox', { name: 'フォルダの名前' }).getAttribute('value')).toBe('関西')
-  /* 色の無いフォルダは既定色から始まり、「色なし」は選べない。 */
-  fireEvent.click(screen.getByRole('button', { name: /^フォルダの色：/ }))
+  /* 色の無いフォルダは未選択のままで、「色なし」の選択肢は追加しない。 */
   expect(screen.queryByRole('radio', { name: '色なし' })).toBeNull()
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))
   vi.mocked(api.lineAccountFolders.list).mockResolvedValue({ success: true, data: { folders: [{ id: 'f1', kind: 'line_account', name: '関西', parentId: null, color: '#ef4444', displayOrder: 1, createdAt: '', updatedAt: '' }], total: 1, unclassifiedCount: 1 } })
@@ -137,7 +135,7 @@ test('同名フォルダを拒否したら名前欄に理由を出し、直す�
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))
   const input = screen.getByRole('textbox', { name: 'フォルダの名前' })
   fireEvent.change(input, { target: { value: '関西' } })
-  fireEvent.click(screen.getByRole('button', { name: '追加する' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'フォルダを追加' }))
   await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'))
   expect(screen.getByText('同じ名前のフォルダがあります')).toBeTruthy()
   fireEvent.change(input, { target: { value: '九州' } })

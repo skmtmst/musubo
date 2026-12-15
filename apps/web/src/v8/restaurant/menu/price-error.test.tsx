@@ -101,8 +101,13 @@ for (const mode of ['create', 'edit'] as const) {
         expect((screen.getByLabelText('メニュー名') as HTMLInputElement).value).toBe(name)
         expect(saveButton().disabled).toBe(false)
       }
+      /* 押せる保存（案 A）：値段を空にすると押せるが保存せず、「保存できません」を出す（負数の理由は消えたまま）。 */
       changePrice(price, '')
-      expect(saveButton().disabled).toBe(true)
+      expect(saveButton().disabled).toBe(false)
+      fireEvent.click(saveButton())
+      expect(fixture.createMenu).not.toHaveBeenCalled()
+      expect(fixture.updateMenu).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toMatch(/^保存できません。(1名の値段|値段)を入れてください。$/)
       expect(screen.queryByText(reason)).toBeNull()
     })
   }

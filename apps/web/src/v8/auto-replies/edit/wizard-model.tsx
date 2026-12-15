@@ -330,6 +330,8 @@ export interface RuleRow {
   keyword: string
   activeFrom: string | null
   activeUntil: string | null
+  lineAccountId?: string | null
+  respondToAll?: boolean
 }
 
 export function displayName(rule: { name?: string | null; keyword?: string }): string {

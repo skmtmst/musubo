@@ -5,7 +5,8 @@ import type { RankProgram, RankTier } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import Dialog from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
@@ -357,14 +358,10 @@ export default function RanksTab() {
           </div>
           {program && !readonly ? (
             <div className={styles.settings}>
-              <span className={styles.settingsLabel}>数える物</span>
-              <Select aria-label="数える物" value={program.metric} options={METRIC_OPTIONS} onChange={(value) => saveProgram({ metric: value as RankProgram['metric'] })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>期間</span>
-              <Toggle checked={program.notifyUpgrade} label="上がったときに知らせる" onChange={(checked) => saveProgram({ notifyUpgrade: checked })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>上がったときに知らせる</span>
-              <Toggle checked={program.notifyDowngrade} label="下がる前に知らせる" onChange={(checked) => saveProgram({ notifyDowngrade: checked })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>下がる前に知らせる</span>
-              <Select aria-label="数える期間" value={String(program.windowMonths)} options={Array.from(new Set([...WINDOW_OPTIONS, program.windowMonths])).sort((a, b) => a - b).map((value) => ({ value: String(value), label: windowLabel(value) }))} onChange={(value) => saveProgram({ windowMonths: Number(value) })} disabled={busy || reviewRequired} />
+              <Field label="数える物" optional={false} size="compact"><Select aria-label="数える物" value={program.metric} options={METRIC_OPTIONS} onChange={(value) => saveProgram({ metric: value as RankProgram['metric'] })} disabled={busy || reviewRequired} /></Field>
+              <Field label="期間" optional={false} size="compact"><Select aria-label="数える期間" value={String(program.windowMonths)} options={Array.from(new Set([...WINDOW_OPTIONS, program.windowMonths])).sort((a, b) => a - b).map((value) => ({ value: String(value), label: windowLabel(value) }))} onChange={(value) => saveProgram({ windowMonths: Number(value) })} disabled={busy || reviewRequired} /></Field>
+              <Field label="上がったときに知らせる" optional={false} size="compact"><Toggle checked={program.notifyUpgrade} label="上がったときに知らせる" onChange={(checked) => saveProgram({ notifyUpgrade: checked })} disabled={busy || reviewRequired} /></Field>
+              <Field label="下がる前に知らせる" optional={false} size="compact"><Toggle checked={program.notifyDowngrade} label="下がる前に知らせる" onChange={(checked) => saveProgram({ notifyDowngrade: checked })} disabled={busy || reviewRequired} /></Field>
             </div>
           ) : null}
           {tiers.length === 0 ? (
@@ -523,8 +520,8 @@ function TierDialog({ tier, program, prev, next, isFirst, busy, error, blocked, 
   }
 
   return (
-    <Dialog open contentLayout="form" title={tier ? 'ランクを編集する' : 'ランクを足す'} confirmLabel="保存する" busy={busy} error={error} confirmRetry={Boolean(error)} confirmDisabled={blocked} confirmDisabledReason="閉じて最新の段を確認し、編集する段を選び直してください。" onConfirm={submit} onCancel={onCancel}>
-      <div className={styles.dialogBody}>
+    <Dialog open contentLayout="form" designWidth={960} title={tier ? 'ランクを編集する' : 'ランクを足す'} confirmLabel="保存する" busy={busy} error={error} confirmRetry={Boolean(error)} confirmDisabled={blocked} confirmDisabledReason="閉じて最新の段を確認し、編集する段を選び直してください。" onConfirm={submit} onCancel={onCancel}>
+      <div className={styles.dialogBody}><DialogColumns summary={<DialogFormRow>
         <Field label="名前" required error={errors.name}><TextField aria-label="名前" value={name} maxLength={30} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="上がる条件" required error={errors.threshold} note={isFirst ? '最初の段は、友だちになったら入ります。' : `${windowLabel(program.windowMonths)}の ${METRIC_OPTIONS.find((item) => item.value === program.metric)?.label ?? ''}`}>
           <NumberField short aria-label="上がる条件" value={threshold} unit={METRIC_UNIT[program.metric]} min={0} disabled={isFirst} onChange={(event) => setThreshold(event.target.value)} />
@@ -532,11 +529,14 @@ function TierDialog({ tier, program, prev, next, isFirst, busy, error, blocked, 
         <Field label="特典（マイルの倍率）" error={errors.multiplier} note="1 は特典なし。上の段ほど大きくします（1〜3）。">
           <NumberField short aria-label="特典（マイルの倍率）" value={multiplier} unit="倍" min={1} max={3} step={0.1} onChange={(event) => setMultiplier(event.target.value)} />
         </Field>
-        <Field label="特典の説明" note="1 行に 1 つ。お客さまの会員証に出ます（10 個まで）。"><TextArea aria-label="特典の説明" value={benefits} rows={3} onChange={(event) => setBenefits(event.target.value)} /></Field>
         <Field label="クーポンコード" note="上がったときのお知らせに添えます。"><TextField aria-label="クーポンコード" value={coupon} maxLength={100} onChange={(event) => setCoupon(event.target.value)} /></Field>
-        <Field label="上がったときのお知らせ" note="1 行が 1 通。空のままなら、決まった文を使います。"><TextArea aria-label="上がったときのお知らせ" value={upText} rows={3} onChange={(event) => setUpText(event.target.value)} /></Field>
-        <Field label="下がる前のお知らせ" note="下がる 14 日前に。空のままなら、決まった文を使います。"><TextArea aria-label="下がる前のお知らせ" value={downText} rows={3} onChange={(event) => setDownText(event.target.value)} /></Field>
-      </div>
+      </DialogFormRow>}>
+        <DialogFormRow>
+          <Field label="特典の説明" note="1 行に 1 つ。お客さまの会員証に出ます（10 個まで）。"><TextArea aria-label="特典の説明" value={benefits} rows={3} onChange={(event) => setBenefits(event.target.value)} /></Field>
+          <Field label="上がったときのお知らせ" note="1 行が 1 通。空のままなら、決まった文を使います。"><TextArea aria-label="上がったときのお知らせ" value={upText} rows={3} onChange={(event) => setUpText(event.target.value)} /></Field>
+          <Field label="下がる前のお知らせ" note="下がる 14 日前に。空のままなら、決まった文を使います。"><TextArea aria-label="下がる前のお知らせ" value={downText} rows={3} onChange={(event) => setDownText(event.target.value)} /></Field>
+        </DialogFormRow>
+      </DialogColumns></div>
     </Dialog>
   )
 }

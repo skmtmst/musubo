@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { BasicsStageV8 } from './edit-basics'
@@ -688,7 +690,7 @@ export function TargetStageV8({
             chip={firstStep ? '1通目の通知' : '通知は手順3で作ります'}
             empty={!firstStep}
             hasSampledBody={Boolean(firstStep?.messageContent.trim())}
-            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
+            message={firstStep ? fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません').text : undefined}
           /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import type { MusuboIndividualQuote } from '@line-crm/shared'
-import ListState from '@/components/shared/list-state'
+import PagePending from '@/components/templates/page-pending'
 import { api } from '@/lib/api'
 import IndividualQuoteReview from '@/v8/onboarding/individual-quote-review'
 import QuoteLoadFailure, { QuoteLinkMissing } from '@/v8/onboarding/quote-load-failure'
@@ -40,7 +40,7 @@ function IndividualQuoteReviewContent() {
   }, [id, reloadCount])
 
   if (!id) return <QuoteLinkMissing />
-  if (state === 'loading') return <ListState kind="loading" title="お見積もりを確認しています" />
+  if (state === 'loading') return <PagePending title="お見積もり" loadingTitle="お見積もりを確認しています" />
   if (state === 'error' || !view) return <QuoteLoadFailure error={failure} title="お見積もりを表示できませんでした"
     onRetry={() => { setFailure(null); setState('loading'); setReloadCount(count => count + 1) }} />
 
@@ -66,7 +66,7 @@ function IndividualQuoteReviewContent() {
 }
 
 export default function IndividualQuoteReviewPage() {
-  return <Suspense fallback={<ListState kind="loading" title="お見積もりを確認しています" />}>
+  return <Suspense fallback={<PagePending title="お見積もり" loadingTitle="お見積もりを確認しています" />}>
     <IndividualQuoteReviewEntry />
   </Suspense>
 }

@@ -31,6 +31,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { DetailLoading } from '@/components/templates/detail-page'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
+import StickyBar from '@/components/shared/sticky-bar'
 
 /*
  * ★V8 お問い合わせのやり取り（Pencil ）。
@@ -97,8 +98,18 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
   const [senderError, setSenderError] = useState(false)
   const [auxLoading, setAuxLoading] = useState(false)
   const [body, setBody] = useState('')
+  const [attempted, setAttempted] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [sending, setSending] = useState(false)
+  const [readingAttachment, setReadingAttachment] = useState(false)
+  const attachmentRead = useRef({ active: true, busy: false, count: 0, sending: false, canReply })
+  attachmentRead.current.count = attachments.length
+  attachmentRead.current.canReply = canReply
+  useEffect(() => {
+    const state = attachmentRead.current
+    state.active = true
+    return () => { state.active = false }
+  }, [])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const loadSeqRef = useRef(0)
@@ -112,8 +123,8 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
 
   /* WEB212：続きの本文・添付を書きかけのまま離れるときは確かめる（新しい問い合わせと同じ）。 */
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
-    dirty: body.trim() !== '' || attachments.length > 0,
-    busy: sending,
+    dirty: body.trim() !== '' || attachments.length > 0 || readingAttachment,
+    busy: sending || readingAttachment,
   })
 
   const idMissing = id === null
@@ -181,6 +192,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
   }, [])
 
   useEffect(() => {
+    setAttempted(false)
     if (!id) return
     void load(id, { force: true })
     void loadAux({ force: true })
@@ -193,20 +205,33 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
   }, [id, load, loadAux])
 
   const addFile = async (file: File | undefined) => {
-    if (!file) return
-    const reason = validateSupportAttachment(file, attachments.length)
+    const state = attachmentRead.current
+    if (!file || !state.canReply || state.sending || state.busy || !state.active) return
+    const reason = validateSupportAttachment(file, state.count)
     if (reason) { setError(reason); return }
     setError('')
+    attachmentRead.current.busy = true
+    setReadingAttachment(true)
     try {
       const data = await readFileAsBase64(file)
-      setAttachments((prev) => [...prev, { name: file.name, mimeType: file.type, data, size: file.size, previewUrl: URL.createObjectURL(file) }])
+      if (!state.active || !state.canReply || state.sending) return
+      const currentReason = validateSupportAttachment(file, state.count)
+      if (currentReason) { setError(currentReason); return }
+      const previewUrl = URL.createObjectURL(file)
+      state.count++
+      setAttachments((prev) => [...prev, { name: file.name, mimeType: file.type, data, size: file.size, previewUrl }])
     } catch {
-      setError('画像を読み取れませんでした')
+      if (attachmentRead.current.active) setError('画像を読み取れませんでした')
     } finally {
+      attachmentRead.current.busy = false
+      if (attachmentRead.current.active) setReadingAttachment(false)
     }
   }
 
   const removeAttachment = (index: number) => {
+    const state = attachmentRead.current
+    if (state.sending || state.busy || !state.canReply || !state.active) return
+    if (index >= 0 && index < state.count) state.count--
     setAttachments((prev) => {
       const target = prev[index]
       if (target) URL.revokeObjectURL(target.previewUrl)
@@ -218,21 +243,27 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
 
   const send = async () => {
     if (!canReply) return
-    if (!id || blocked || sending) return
+    if (!id || sending || attachmentRead.current.busy || attachmentRead.current.sending) return
+    setAttempted(true)
+    if (blocked) { setError(`保存できません。${blocked}`); return }
+    attachmentRead.current.sending = true
     setSending(true)
     setError('')
     setNotice('')
     try {
       const res = await api.hqSupport.followUp(id, { body: body.trim(), attachments: attachments.map((a) => ({ mimeType: a.mimeType, data: a.data })) })
       if (!res.success) throw new Error(res.error)
+      setAttempted(false)
       setBody('')
       attachments.forEach((a) => URL.revokeObjectURL(a.previewUrl))
+      attachmentRead.current.count = 0
       setAttachments([])
       setNotice(sentNotice(hasSenderEmail))
       await load(id, { force: true })
     } catch (caught) {
       setError(describeApiFailure(caught, '送信', { scope: 'hq' }))
     } finally {
+      attachmentRead.current.sending = false
       setSending(false)
     }
   }
@@ -276,7 +307,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                 ))}
               </ol>
 
-              {canReply ? <div className={styles.compose}><Field label="続きを送る" htmlFor={`${uid}-body`}><SaveErrorField names={["body"]}><TextArea
+              {canReply ? <div className={styles.compose}><Field label="続きを送る" htmlFor={`${uid}-body`} required error={attempted ? blocked : undefined}><SaveErrorField names={["body"]}><TextArea
                   id={`${uid}-body`}
                   value={body}
                   onChange={(event) => { setBody(event.target.value); setNotice('') }}
@@ -284,14 +315,14 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                   maxLength={SUPPORT_BODY_MAX}
                   disabled={sending}
                   className={styles.textarea}
-                /></SaveErrorField>
+                /></SaveErrorField></Field>
 {attachments.length > 0 ? (
                   <ul className={styles.thumbs}>
                     {attachments.map((a, i) => (
                       <li key={`${a.name}-${i}`} className={styles.thumb}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img width={112} height={80} src={a.previewUrl} alt={a.name} className={styles.thumbImage} />
-                        <button type="button" onClick={() => removeAttachment(i)} aria-label={`${a.name} を外す`} className={styles.thumbRemove}>
+                        <button type="button" onClick={() => removeAttachment(i)} disabled={sending || readingAttachment} aria-label={`${a.name} を外す`} className={styles.thumbRemove}>
                           <X aria-hidden="true" className={styles.smallIcon} />
                         </button>
                       </li>
@@ -299,26 +330,22 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                   </ul>
                 ) : null}
 {attachments.length < SUPPORT_ATTACHMENT_MAX ? (
-                <div className={styles.attachSlot}>
-                  <ImageFrame
+                <div>
+                  <ImageFrame presentation="attachment"
 
                     title="画像を添える"
                     accept="image/png,image/jpeg"
                     maxBytes={5 * 1024 * 1024} help={`${SUPPORT_ATTACHMENT_MAX}枚まで`}
-                    disabled={sending}
+                    disabled={sending || readingAttachment}
                     onFile={(file) => void addFile(file)}
                   />
                 </div>
               ) : null}
-<div className={styles.composeRow}>
-                  <span className={styles.spacer} />
-                  <span className={styles.sendNote}>{blocked && body ? <span className={styles.warn}>{blocked}</span> : SEND_NOTE}</span>
-                  <Button variant="primary" title={sending ? '送信しています' : blocked || (!detail ? 'お問い合わせを読み込んでいます' : undefined)} onClick={() => void send()} disabled={sending || Boolean(blocked) || !detail} busy={sending} busyLabel="送信中…">
-                    <Send aria-hidden="true" className={styles.buttonIcon} />送る
-                  </Button>
-                </div>
+<StickyBar status={SEND_NOTE} actions={<Button variant="primary" onClick={() => void send()} disabled={sending || readingAttachment || !detail} busy={sending || readingAttachment} busyLabel={readingAttachment ? '画像読込中…' : '送信中…'}>
+                  <Send aria-hidden="true" className={styles.buttonIcon} />送る
+                </Button>} />
 {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
-{error ? <Notice tone="danger" >{error}</Notice> : null}</Field></div> : <ReadOnlyNotice />}
+{error ? <Notice tone="danger" >{error}</Notice> : null}</div> : <ReadOnlyNotice />}
             </>
           )}
         </div>
@@ -357,7 +384,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
           </CreateSummaryCard>
         </aside> : null}
       </PageContent>
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="書きかけの続き" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog open={leaveTarget !== null} subject="書きかけの続き" busy={sending || readingAttachment} onConfirm={confirmLeave} onCancel={cancelLeave} />
     </ListPage>
   )
 }

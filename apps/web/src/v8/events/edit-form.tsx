@@ -18,7 +18,8 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
-import Dialog from '@/components/shared/dialog';
+import Dialog, { DialogColumns } from '@/components/shared/dialog';
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import Button from '@/components/shared/button';
 import CopyTextButton from '@/components/shared/copy-text-button';
 import SelectionButton from '@/components/shared/selection-button';
@@ -505,7 +506,7 @@ function OverviewTab({
             {activeAccounts.length === 0 && (
               <Notice tone="info" message="アクティブなアカウントがありません" />
             )}
-            <EntitySelect aria-label="対象アカウント（重複なし配信）" noun="アカウント" values={[...new Set([...accountIds, ...(currentAccountId ? [currentAccountId] : [])])]} onChange={(ids) => update('account_ids', [...new Set([...ids, ...(currentAccountId ? [currentAccountId] : [])])] as unknown as EventDetail['account_ids'])} options={activeAccounts.map((a) => ({ value: a.id, label: `${a.country ? a.country + ' ' : ''}${a.name}`, locked: a.id === currentAccountId, description: a.id === currentAccountId ? '今のアカウント・必須' : undefined }))} />
+            <EntitySelect kind="line_account" aria-label="対象アカウント（重複なし配信）" noun="アカウント" values={[...new Set([...accountIds, ...(currentAccountId ? [currentAccountId] : [])])]} onChange={(ids) => update('account_ids', [...new Set([...ids, ...(currentAccountId ? [currentAccountId] : [])])] as unknown as EventDetail['account_ids'])} options={activeAccounts.map((a) => ({ value: a.id, label: `${a.country ? a.country + ' ' : ''}${a.name}`, locked: a.id === currentAccountId, description: a.id === currentAccountId ? '今のアカウント・必須' : undefined }))} />
           </Field>
         )}
       </FormSection>
@@ -885,30 +886,36 @@ export function BulkSlotDialog({
     }
   }
 
-  return <SaveErrorScope errors={saveErrors}><Dialog open title="予約枠の一括追加" onCancel={onClose} onConfirm={submit} confirmLabel="生成" cancelLabel="キャンセル" busy={busy} error={err ?? undefined}>
-    <Field label="開始日"><SaveErrorField names={["start","start_date"]}><DateField value={start} onChange={setStart} aria-label="開始日" /></SaveErrorField></Field>
-    <Field label="終了日"><SaveErrorField names={["end","end_date"]}><DateField value={end} onChange={setEnd} aria-label="終了日" /></SaveErrorField></Field>
-    <Field label="曜日">
-      <div role="group" aria-label="枠を作る曜日">
-        {['日', '月', '火', '水', '木', '金', '土'].map((day, index) => <SelectionButton key={index}
-          selected={weekdays.includes(index)} onClick={() => toggleWeekday(index)}>{day}</SelectionButton>)}
-      </div>
-    </Field>
-    <ToggleField checked={divideBand} onChange={setDivideBand}>時間帯を同じ長さの枠に分ける</ToggleField>
-    {divideBand ? <FormSection id="ev-form-time-band" title="同じ長さの枠">
-      <Field label="時間帯の開始"><SaveErrorField names={["bandStart","band_start"]}><TimeField value={bandStart} onChange={setBandStart} aria-label="時間帯の開始" /></SaveErrorField></Field>
-      <Field label="時間帯の終了"><SaveErrorField names={["bandEnd","band_end"]}><TimeField value={bandEnd} onChange={setBandEnd} aria-label="時間帯の終了" /></SaveErrorField></Field>
-      <Field label="1枠の長さ"><Select aria-label="1枠の長さ" value={String(slotMinutes)} onChange={(value) => setSlotMinutes(Number(value))}
-        options={[30, 45, 60, 90, 120].map((minutes) => ({ value: String(minutes), label: `${minutes}分` }))} /></Field>
-    </FormSection> : <>
-    {patterns.map((pattern, index) => <FormSection key={index} id={`ev-form-pattern-${index}`} title={`${index + 1}件目の時刻パターン`}
-      action={patterns.length > 1 ? <Button variant="text" textTone="danger" aria-label={`${index + 1}件目のパターンを削除`} title={`${index + 1}件目のパターンを削除`} onClick={() => setPatterns((items) => items.filter((_, position) => position !== index))}><X size={16} aria-hidden="true" /></Button> : null}>
-      <Field label="開始"><TimeField value={pattern.start} aria-label={`${index + 1}件目の開始`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, start: value } : item))} /></Field>
-      <Field label="終了"><TimeField value={pattern.end} aria-label={`${index + 1}件目の終了`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, end: value } : item))} /></Field>
-    </FormSection>)}
-    <Button onClick={() => setPatterns((items) => [...items, { start: '14:00', end: '15:00' }])}>＋ パターンを追加する</Button>
-    </>}
-    <Field label="定員（各枠共通・空欄=無制限）"><SaveErrorField names={["capacity"]}><TextInput type="number" min={1} value={capacity} onChange={(event) => setCapacity(event.target.value)} /></SaveErrorField></Field>
+  return <SaveErrorScope errors={saveErrors}><Dialog open size="wide" contentLayout="form" title="予約枠の一括追加" onCancel={onClose} onConfirm={submit} confirmLabel="生成" cancelLabel="キャンセル" busy={busy} error={err ?? undefined}>
+    <DialogColumns summary={<DialogFormRow>
+      <Field label="開始日"><SaveErrorField names={["start", "start_date"]}><DateField value={start} onChange={setStart} aria-label="開始日" /></SaveErrorField></Field>
+      <Field label="終了日"><SaveErrorField names={["end", "end_date"]}><DateField value={end} onChange={setEnd} aria-label="終了日" /></SaveErrorField></Field>
+      <Field label="曜日">
+        <div role="group" aria-label="枠を作る曜日">
+          {['日', '月', '火', '水', '木', '金', '土'].map((day, index) => <SelectionButton key={index}
+            selected={weekdays.includes(index)} onClick={() => toggleWeekday(index)}>{day}</SelectionButton>)}
+        </div>
+      </Field>
+      <ToggleField checked={divideBand} onChange={setDivideBand}>時間帯を同じ長さの枠に分ける</ToggleField>
+      <Field label="定員（各枠共通・空欄=無制限）"><SaveErrorField names={["capacity"]}><TextInput type="number" min={1} value={capacity} onChange={(event) => setCapacity(event.target.value)} /></SaveErrorField></Field>
+    </DialogFormRow>}>
+      <DialogFormRow>
+        {divideBand ? <FormSection id="ev-form-time-band" title="同じ長さの枠">
+          <Field label="時間帯の開始"><SaveErrorField names={["bandStart", "band_start"]}><TimeField value={bandStart} onChange={setBandStart} aria-label="時間帯の開始" /></SaveErrorField></Field>
+          <Field label="時間帯の終了"><SaveErrorField names={["bandEnd", "band_end"]}><TimeField value={bandEnd} onChange={setBandEnd} aria-label="時間帯の終了" /></SaveErrorField></Field>
+          <Field label="1枠の長さ"><Select aria-label="1枠の長さ" value={String(slotMinutes)} onChange={(value) => setSlotMinutes(Number(value))}
+            options={[30, 45, 60, 90, 120].map((minutes) => ({ value: String(minutes), label: `${minutes}分` }))} /></Field>
+        </FormSection> : <>
+          {patterns.map((pattern, index) => <FormSection key={index} id={`ev-form-pattern-${index}`} title={`${index + 1}件目の時刻パターン`}
+            action={patterns.length > 1 ? <Button variant="text" textTone="danger" aria-label={`${index + 1}件目のパターンを削除`} title={`${index + 1}件目のパターンを削除`} onClick={() => setPatterns((items) => items.filter((_, position) => position !== index))}><X size={16} aria-hidden="true" /></Button> : null}>
+            <Field label="開始"><TimeField value={pattern.start} aria-label={`${index + 1}件目の開始`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, start: value } : item))} /></Field>
+            <Field label="終了"><TimeField value={pattern.end} aria-label={`${index + 1}件目の終了`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, end: value } : item))} /></Field>
+          </FormSection>)}
+          <Button onClick={() => setPatterns((items) => [...items, { start: '14:00', end: '15:00' }])}>＋ パターンを追加する</Button>
+        </>}
+
+      </DialogFormRow>
+    </DialogColumns>
   </Dialog></SaveErrorScope>
 }
 

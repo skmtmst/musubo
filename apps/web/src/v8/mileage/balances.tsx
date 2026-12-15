@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { type FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { isOwnerRole, useStaffRole } from '@/lib/staff-role'
 import { ListToolbarFrame } from '@/components/shared/list-toolbar'
@@ -10,7 +12,7 @@ import { useListUrlValue } from '@/components/shared/list-url-state'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, CircleDot, Clock3, Download, RefreshCw, TrendingDown, TrendingUp, Undo2, Users, Wallet } from 'lucide-react'
+import { Check, Download, RefreshCw, TrendingDown, TrendingUp, Undo2, Users, Wallet } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import {
@@ -25,11 +27,12 @@ import { csvCell } from '@/lib/presentation'
 import Button from '@/components/shared/button'
 
 import Dialog from '@/components/shared/dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { CardActionRow } from '@/components/shared/card'
 import Pagination from '@/components/shared/pagination'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import {
@@ -40,7 +43,7 @@ import {
   mileagePaginationTotal,
 } from './display'
 import { MILEAGE_TABLE_LAYOUT, MileageFrame, useMileageShell } from './frame'
-import { MileageToolbar, PerPageSelect, RetryButton, SavedSelect, StateCard, ToolbarNotices } from './parts'
+import { MileageToolbar, PerPageSelect, RetryButton, StateCard, ToolbarNotices } from './parts'
 import styles from './mileage.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import BalanceRowMenu from './balance-row-menu'
@@ -251,7 +254,6 @@ export default function BalancesTab() {
   }, [searchInput])
 
 
-
   const loadApprovals = useCallback(async () => {
     const requestScope = scope.current.generation
     if (!selectedAccountId) {
@@ -412,23 +414,19 @@ export default function BalancesTab() {
     </KpiBand>
   )
 
-  /* 承認待ちの板（黄の地）。案内の帯のすぐ下・道具の段の上。 */
+  /* 承認待ちは共通の白い注意帯と、箱を重ねない表で示す。 */
   const approval = approvalRequests && approvalRequests.length > 0 ? (
-    <section className={styles.approval} aria-label="承認待ちのマイル変更">
-      <p className={styles.approvalTitle}>{`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}</p>
+    <>
       {approvalError ? <Notice tone="danger" message={approvalError} /> : null}
-      {approvalRequests.map((request) => (
-        <div key={request.id} className={styles.approvalRow}>
-          <div className={styles.approvalText}>
-            <span className={styles.approvalName}>
-              {`${request.friend_display_name ?? request.friend_id} に ${request.direction === 'increase' ? '+' : '−'}${formatNumber(request.amount)} マイル`}
-            </span>
-            <span className={styles.approvalSub} title={request.reason}>
-              {`${request.reason}・申請 ${request.requested_by_staff_name}（${formatMileageShortDateTime(request.created_at)}）`}
-            </span>
-          </div>
-          {canDecide.current ? (
-            <>
+      <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading={`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}>
+        <DataTable label="承認待ちの変更一覧" columnWeights={[1, 0.9, 1.1, 2]}>
+          <thead><TableHeadRow><Th>友だち</Th><Th align="right">変更</Th><Th>理由・申請</Th><Th>操作</Th></TableHeadRow></thead>
+          <tbody>{approvalRequests.map((request) => (
+            <Tr key={request.id}>
+              <Td><TruncatedText value={request.friend_display_name ?? request.friend_id} /></Td>
+              <Td align="right">{`${request.direction === 'increase' ? '+' : '−'}${formatNumber(request.amount)} マイル`}</Td>
+              <Td><TruncatedText value={request.reason} /><TruncatedText value={`申請 ${request.requested_by_staff_name}（${formatMileageShortDateTime(request.created_at)}）`} /></Td>
+              <Td>{canDecide.current ? <CardActionRow>
               <Button
                 variant="secondary"
                 disabled={approvalBusyId !== null}
@@ -443,43 +441,21 @@ export default function BalancesTab() {
               >
                 <Check size={16} aria-hidden="true" /> 承認する
               </Button>
-            </>
-          ) : (
-            <span className={styles.approvalSub}>{ecSource ? 'EC管理のため保留しています' : overview?.balanceSource !== 'musubo' ? '管理元を確認できていません' : 'オーナーが対応します'}</span>
-          )}
-        </div>
-      ))}
-      <p className={styles.approvalNote}>{ecSource ? '切り替え前の依頼をそのまま表示しています。' : '5,000 マイル以上の変更は、申請した人とは別のオーナーが承認するまで付きません。'}</p>
-    </section>
+              </CardActionRow> : <span className={styles.approvalSub}>{ecSource ? 'EC管理のため保留しています' : overview?.balanceSource !== 'musubo' ? '管理元を確認できていません' : 'オーナーが対応します'}</span>}</Td>
+            </Tr>
+          ))}</tbody>
+        </DataTable>
+        <p className={styles.approvalNote}>{ecSource ? '切り替え前の依頼をそのまま表示しています。' : '5,000 マイル以上の変更は、申請した人とは別のオーナーが承認するまで付きません。'}</p>
+      </Notice>
+    </>
   ) : approvalFailed ? (
-    <section className={styles.approval} aria-label="承認待ちのマイル変更">
-      <p className={styles.approvalTitle}>承認待ちのマイル変更</p>
-      <p className={styles.approvalNote}>承認待ちを読み込めませんでした。依頼があるか分からない状態です。</p>
-      <div>
-        <Button onClick={() => void loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…">もう一度読み込む</Button>
-      </div>
-    </section>
+    <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading="承認待ちのマイル変更" message="承認待ちを読み込めませんでした。依頼があるか分からない状態です。" action={<Button variant="secondary" onClick={() => void loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…">もう一度読み込む</Button>} />
   ) : null
 
-  const chips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={withBalanceOnly}
-        icon={<CircleDot size={16} aria-hidden="true" />}
-        onChange={(selected) => { setOffset(0); setWithBalanceOnly(selected) }}
-      >
-        {`残高あり ${summary === null ? emptyValue('unknown') : formatMileageNumber(summary.withBalanceCount)}`}
-      </FilterChip>
-      {!ecSource ? <FilterChip
-        selected={pendingOnly}
-        icon={<Clock3 size={16} aria-hidden="true" />}
-        onChange={(selected) => { setOffset(0); setPendingOnly(selected) }}
-      >
-        {/* 件数は全件を読み切ったときだけ確か（読んだ頁の中だけの数と混ぜない）。 */}
-        {chipActive ? `確定待ちあり ${formatMileageNumber(pendingCount)}` : '確定待ちあり'}
-      </FilterChip> : null}
-    </div>
-  )
+  const chips: FavoriteFilterGroup = { id: 'status', heading: '状態', items: [
+    { id: 'balance', label: '残高あり', count: summary?.withBalanceCount, selected: withBalanceOnly, onSelect: () => { setOffset(0); setWithBalanceOnly(!withBalanceOnly) } },
+    ...(!ecSource ? [{ id: 'pending', label: '確定待ちあり', count: chipActive ? pendingCount : undefined, selected: pendingOnly, onSelect: () => { setOffset(0); setPendingOnly(!pendingOnly) } }] : []),
+  ] }
 
   const toolbar = (
     <ListToolbarFrame>
@@ -495,21 +471,11 @@ export default function BalancesTab() {
             if (!value) { setSearch(''); setOffset(0) }
           },
         }}
-        chips={chips}
+        chips={undefined}
         trailing={<>
-          <SavedSelect
-            value={withBalanceOnly ? 'with-balance' : pendingOnly && !ecSource ? 'pending' : 'default'}
-            options={[
-              { value: 'default', label: 'よく使う絞り込み' },
-              { value: 'with-balance', label: '残高ありのみ' },
-              ...(!ecSource ? [{ value: 'pending', label: '確定待ちありのみ' }] : []),
-            ]}
-            onChange={(value) => {
-              setOffset(0)
-              setWithBalanceOnly(value === 'with-balance')
-              setPendingOnly(value === 'pending')
-            }}
-          />
+          <FavoriteFiltersMenu groups={[chips]} onClearAll={withBalanceOnly || pendingOnly ? () => {
+            setOffset(0); setWithBalanceOnly(false); setPendingOnly(false)
+          } : undefined} />
           <PerPageSelect value={pageSize} onChange={(next) => { setOffset(0); setPageSize(next) }} />
           {/* 絵 CJlf4：件数の右に表の読み方の「？」。 */}
           <HelpTip label="表の読み方">いまの残高は使えるマイルです。「保留」は確定待ちの分です。消える予定は30日以内に期限を迎える分、最終行動は最後にマイルが動いた日です。</HelpTip>
@@ -520,7 +486,7 @@ export default function BalancesTab() {
 
   const table = (
     <div className={styles.tableWrap}>
-      <DataTable columnLayout={MILEAGE_TABLE_LAYOUT} columnSizing="controls">
+      <DataTable label="友だちの残高" columnLayout={MILEAGE_TABLE_LAYOUT} columnSizing="controls">
         <thead>
           <TableHeadRow data-table-layout="columns">
             <Th grow>友だち</Th>
@@ -607,8 +573,8 @@ export default function BalancesTab() {
         <Button onClick={() => void reloadAll()} disabled={loading}>
           <RefreshCw size={16} aria-hidden="true" /> 残高を再読み込み
         </Button>
-        <Button onClick={exportCsv} disabled={members.length === 0}>
-          <Download size={16} aria-hidden="true" /> この頁の残高を CSV
+        <Button variant="secondary" onClick={exportCsv} disabled={members.length === 0}>
+          <Download size={16} aria-hidden="true" /> このページをCSVで書き出す
         </Button>
       </div>}
       stats={stats}

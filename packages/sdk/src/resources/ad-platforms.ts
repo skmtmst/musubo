@@ -1,3 +1,4 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
 import type { ApiResponse } from '../types.js'
 
@@ -41,40 +42,56 @@ export interface UpdateAdPlatformInput {
 }
 
 export class AdPlatformsResource {
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly defaultAccountId?: string,
+  ) {}
 
-  async list(): Promise<AdPlatform[]> {
-    const res = await this.http.get<ApiResponse<AdPlatform[]>>('/api/ad-platforms')
+  async list(params?: { accountId?: string }): Promise<AdPlatform[]> {
+    const accountId = params?.accountId ?? this.defaultAccountId
+    const query = accountId ? `?lineAccountId=${encodeURIComponent(accountId)}` : ''
+    const res = await this.http.get<ApiResponse<AdPlatform[]>>(`/api/ad-platforms${query}`)
     return res.data
   }
 
-  async create(input: CreateAdPlatformInput): Promise<AdPlatform> {
-    const res = await this.http.post<ApiResponse<AdPlatform>>('/api/ad-platforms', input)
+  async create(input: Omit<CreateAdPlatformInput, 'lineAccountId'> & { lineAccountId?: string }): Promise<AdPlatform> {
+    const body = {
+      ...input,
+      ...(input.lineAccountId === undefined && this.defaultAccountId ? { lineAccountId: this.defaultAccountId } : {}),
+    }
+    const res = await this.http.post<ApiResponse<AdPlatform>>('/api/ad-platforms', body)
     return res.data
   }
 
   async update(id: string, input: UpdateAdPlatformInput): Promise<AdPlatform> {
-    const res = await this.http.put<ApiResponse<AdPlatform>>(`/api/ad-platforms/${id}`, input)
+    const res = await this.http.put<ApiResponse<AdPlatform>>(`/api/ad-platforms/${encodePathSegment(id)}`, input)
     return res.data
   }
 
   async delete(id: string): Promise<void> {
-    await this.http.delete(`/api/ad-platforms/${id}`)
+    await this.http.delete(`/api/ad-platforms/${encodePathSegment(id)}`)
   }
 
   async getLogs(id: string, limit?: number): Promise<AdConversionLog[]> {
     const path = limit
-      ? `/api/ad-platforms/${id}/logs?limit=${limit}`
-      : `/api/ad-platforms/${id}/logs`
+      ? `/api/ad-platforms/${encodePathSegment(id)}/logs?limit=${limit}`
+      : `/api/ad-platforms/${encodePathSegment(id)}/logs`
     const res = await this.http.get<ApiResponse<AdConversionLog[]>>(path)
     return res.data
   }
 
-  async test(platform: string, eventName: string, friendId?: string): Promise<{ message: string }> {
+  async test(
+    platform: string,
+    eventName: string,
+    friendId?: string,
+    params?: { accountId?: string },
+  ): Promise<{ message: string }> {
+    const lineAccountId = params?.accountId ?? this.defaultAccountId
     const res = await this.http.post<ApiResponse<{ message: string }>>('/api/ad-platforms/test', {
       platform,
       eventName,
       friendId,
+      ...(lineAccountId ? { lineAccountId } : {}),
     })
     return res.data
   }

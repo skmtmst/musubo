@@ -28,4 +28,13 @@ describe('auto-replies/auto-reply-order の NaN 優先度・欠損 createdAt 保
       { id: 'a', priority: 1 },
     ])
   })
+
+  it('個別店舗ルールを共通ルールより先に、同優先度ではキーワード応答を一律応答より先に並べる', () => {
+    const ordered = inEvaluationOrder([
+      { id: 'global-early', priority: 1, createdAt: '2026-01-01T00:00:00Z', lineAccountId: null, respondToAll: false },
+      { id: 'store-all', priority: 5, createdAt: '2026-01-01T00:00:00Z', lineAccountId: 'acc-1', respondToAll: true },
+      { id: 'store-keyword', priority: 5, createdAt: '2026-01-02T00:00:00Z', lineAccountId: 'acc-1', respondToAll: false },
+    ] as OrderedRule[])
+    expect(ordered.map((r) => r.id)).toEqual(['store-keyword', 'store-all', 'global-early'])
+  })
 })

@@ -235,7 +235,7 @@ export function renderAutoReplyList({ activeAccountName, allOnPageSelected, canE
                     </span>
                   </Td>
                   {!narrow && (
-                    <Td
+                    <Td align="right"
                       className={styles.countCell}
                       title={`今月 ${periodCount === null ? emptyValue('unknown') : formatNumber(periodCount)}回 ／ 累計 ${totalCount === null ? emptyValue('unknown') : formatNumber(totalCount)}回`}
                     >

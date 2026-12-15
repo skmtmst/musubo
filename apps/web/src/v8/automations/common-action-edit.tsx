@@ -1,5 +1,7 @@
 'use client'
 
+import CommonActionDetailsFields from './common-action-details-fields'
+
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
@@ -270,13 +272,7 @@ function EditCommonActionInner() {
         </>} hidePreviewWhenNarrow
     >
         <div className="space-y-4">
-          <Card spacing="normal">
-            <CardHeader title="名前と説明" />
-            <div className="mt-4 space-y-4">
-              <Field label="共通アクション名"><SaveErrorField names={["name"]}><TextField value={name} onChange={(event) => setName(event.target.value)} maxLength={120} className="mt-1" /></SaveErrorField></Field>
-              <Field label="説明"><SaveErrorField names={["description"]}><TextArea value={description} onChange={(event) => setDescription(event.target.value)} rows={3} className="mt-1" /></SaveErrorField></Field>
-            </div>
-          </Card>
+          <CommonActionDetailsFields name={name} description={description} onNameChange={setName} onDescriptionChange={setDescription} />
           <section>
             <h2 className="text-ink mb-3 font-semibold">順番に動かす処理</h2>
             {/* 監査 R474: 分岐の位置を保ち、通常処理の編集で順序を変えない。番号は実行順。 */}

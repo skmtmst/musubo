@@ -414,13 +414,13 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
 
       <Card variant="form" aria-labelledby="er-new-who">
         <CardHeader size="stacked" titleId="er-new-who" title="受け取る人・使えるまで" />
-        <SaveErrorField names={["beneficiary"]}><RadioCardGroup legend="受け取る人" className={styles.choiceRow}>
+        <SaveErrorField names={["beneficiary"]}><RadioCardGroup legend="受け取る人" legendVisible className={styles.choiceRow}>
           <RadioCard name="beneficiary" value="actor" checked={beneficiary === 'actor'} onChange={() => setBeneficiary('actor')}
             icon={<User size={16} />} title="行動した本人" note="そのまま本人の残高に" />
           <RadioCard name="beneficiary" value="referrer" checked={beneficiary === 'referrer'} onChange={() => setBeneficiary('referrer')}
             icon={<Share2 size={16} />} title="紹介した人" note="この人を紹介した相手に" />
         </RadioCardGroup></SaveErrorField>
-        <SaveErrorField names={["initial-status","initialStatus"]}><RadioCardGroup legend="使えるまで" className={styles.choiceRow}>
+        <SaveErrorField names={["initial-status","initialStatus"]}><RadioCardGroup legend="使えるまで" legendVisible className={styles.choiceRow}>
           <RadioCard name="initial-status" value="available" checked={initialStatus === 'available'} onChange={() => setInitialStatus('available')}
             icon={<Zap size={16} />} title="すぐ使える" note="その場で残高に入る" />
           <RadioCard name="initial-status" value="pending" checked={initialStatus === 'pending'} onChange={() => setInitialStatus('pending')}

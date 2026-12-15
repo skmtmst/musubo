@@ -178,3 +178,18 @@ it('閲覧のみの人は行の「開く」を押せず理由を残す', () => {
   expect(startAt).not.toHaveBeenCalled()
   expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('管理者')
 })
+
+
+it('ダッシュボードの既定は保存した開閉より後に適用し、別の入口の既定は変えない', () => {
+  expect(readFirstStepsFolded('fresh', true)).toBe(true)
+  expect(readFirstStepsFolded('fresh')).toBe(false)
+  localStorage.setItem(firstStepsStorageKey('expanded'), '0')
+  localStorage.setItem(firstStepsLegacyDismissedKey('expanded'), '1')
+  expect(readFirstStepsFolded('expanded', true)).toBe(false)
+  localStorage.setItem(firstStepsStorageKey('folded'), '1')
+  expect(readFirstStepsFolded('folded', false)).toBe(true)
+  localStorage.setItem(firstStepsLegacyDismissedKey('legacy'), '1')
+  expect(readFirstStepsFolded('legacy', false)).toBe(true)
+  vi.spyOn(localStorage, 'getItem').mockImplementationOnce(() => { throw new Error('storage unavailable') })
+  expect(readFirstStepsFolded('fresh', true)).toBe(true)
+})

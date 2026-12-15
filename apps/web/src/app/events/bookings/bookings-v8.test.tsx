@@ -232,10 +232,10 @@ describe('V8-B 申込者（Mu8qW）', () => {
     await act(async () => { details.querySelector<HTMLButtonElement>('[aria-label="次のページ"]')!.click() })
     await flush()
     expect(listBookings).toHaveBeenLastCalledWith('acc-1', 'e1', expect.objectContaining({ page: 2 }))
-    await act(async () => { details.querySelector<HTMLButtonElement>('button[aria-label="申込記録の状態"]')!.click() })
+    await act(async () => { details.querySelector<HTMLButtonElement>('button[aria-label^="よく使う絞り込み"]')!.click() })
     await flush()
-    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((element) => element.textContent?.trim() === '無断')!
-    await act(async () => { option.querySelector('button')!.click() })
+    const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((element) => element.textContent?.trim() === '無断')!
+    await act(async () => { option.click() })
     await flush()
     expect(listBookings).toHaveBeenLastCalledWith('acc-1', 'e1', { status: 'no_show', slot_id: 'slot-1', page: 1, limit: 20 })
     expect(getBookingSummary).toHaveBeenCalledTimes(1)

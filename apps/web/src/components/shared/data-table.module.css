@@ -624,3 +624,7 @@ html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-
   html:root .frame[data-mobile-scroll] { overflow-x: auto; }
   html:root .frame[data-mobile-scroll] .table { min-width: var(--table-mobile-min-width); }
 }
+
+/* 一覧の表は白い板に直接置く。詳細内の表のまとまりは保つ。 */
+:root :global([data-list-skeleton]) .frame,
+:root :global([data-list-table-section]) .frame { box-shadow: none; }

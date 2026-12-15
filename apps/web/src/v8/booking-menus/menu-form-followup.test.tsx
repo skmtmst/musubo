@@ -226,3 +226,21 @@ it('不正な会議URLがあるとメニュー本体も保存せず直し方を�
  expect(nav.push).not.toHaveBeenCalled()
  expect(screen.getAllByText(/https:\/\/ で始まる URL/).length).toBeGreaterThan(0)
 })
+
+it('見せる相手だけを変更して離脱しようとしたときも未保存確認を出す', async () => {
+  const { verifiedStaffRole } = await import('@/test-utils/verified-staff-role')
+  const { forgetStaffIdentity } = await import('@/lib/staff-identity-state')
+  verifiedStaffRole('owner')
+  try {
+    nav.menu = 'm1'
+    net.menus = [menu({ id: 'm1', audience_mode: 'all', audience_tag_ids_json: null })]
+    render(<MenuFormV8 />)
+    await settle()
+    fireEvent.click(screen.getByRole('radio', { name: 'タグが付いた人だけに見せる' }))
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+    expect(screen.getByText('保存していない変更があります')).toBeTruthy()
+    expect(nav.push).not.toHaveBeenCalled()
+  } finally {
+    forgetStaffIdentity()
+  }
+})

@@ -49,14 +49,33 @@ const CROSS_AUTO_POLL_MIN_MS = 6 * 60_000
 const CROSS_AUTO_POLL_MARGIN_MS = 3 * 60_000
 const CROSS_AUTO_POLL_MAX_MS = 15 * 60_000
 const CROSS_POLL_ERROR_BACKOFF_MS = 10_000
-// 同じタブ・同じアカウントなら実行中の集計へ戻れるよう、run ID と作成時刻だけを控える（1日で捨てる）。
+// 同じタブ・同じアカウントなら実行中の集計へ戻れるよう、run ID・作成時刻・選んだ単位と軸を控える（1日で捨てる）。
 const CROSS_RUN_STORAGE_PREFIX = 'lh:analytics:cross-run:v1:'
 const CROSS_STORED_RUN_TTL_MS = 24 * 60 * 60_000
-type StoredCrossRun = { id: string; createdAt: number }
+type StoredCrossAxes = { row: string; column: string; unit: string }
+type StoredCrossRun = {
+  id: string
+  createdAt: number
+  measureKind?: 'unique_friends' | 'events'
+  measureEventType?: string
+  rowAxis?: string
+  columnAxis?: string
+  resultAxes?: StoredCrossAxes
+}
 const storageKey = (accountId: string) => `${CROSS_RUN_STORAGE_PREFIX}${encodeURIComponent(accountId)}`
+function validStoredCrossAxes(value: unknown): value is StoredCrossAxes {
+  if (!value || typeof value !== 'object') return false
+  const axes = value as Partial<StoredCrossAxes>
+  return typeof axes.row === 'string' && typeof axes.column === 'string' && typeof axes.unit === 'string'
+}
 function validStoredCrossRun(value: unknown, now = Date.now()): value is StoredCrossRun {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<StoredCrossRun>
+  if (candidate.measureKind !== undefined && candidate.measureKind !== 'unique_friends' && candidate.measureKind !== 'events') return false
+  if (candidate.measureEventType !== undefined && typeof candidate.measureEventType !== 'string') return false
+  if (candidate.rowAxis !== undefined && typeof candidate.rowAxis !== 'string') return false
+  if (candidate.columnAxis !== undefined && typeof candidate.columnAxis !== 'string') return false
+  if (candidate.resultAxes !== undefined && !validStoredCrossAxes(candidate.resultAxes)) return false
   return typeof candidate.id === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(candidate.id)
     && typeof candidate.createdAt === 'number' && Number.isFinite(candidate.createdAt)
     && candidate.createdAt > 0 && candidate.createdAt <= now && now - candidate.createdAt <= CROSS_STORED_RUN_TTL_MS
@@ -147,7 +166,18 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   // 同じアカウントの実行中の集計だけを、hydration の後に一度だけ復元する。
   useEffect(() => {
     const stored = readStoredCrossRun(accountId)
-    if (stored) { setStartedAt(new Date(stored.createdAt).toISOString()); setCrossRunId(stored.id); setCrossResultId(stored.id); setLoading(true); setRestoredCrossRun(true) }
+    if (stored) {
+      setStartedAt(new Date(stored.createdAt).toISOString())
+      setCrossRunId(stored.id)
+      setCrossResultId(stored.id)
+      if (stored.measureKind) setMeasureKind(stored.measureKind)
+      if (stored.measureEventType) setMeasureEventType(stored.measureEventType)
+      if (stored.rowAxis) setRowAxis(stored.rowAxis)
+      if (stored.columnAxis) setColumnAxis(stored.columnAxis)
+      if (stored.resultAxes) setResultAxes(stored.resultAxes)
+      setLoading(true)
+      setRestoredCrossRun(true)
+    }
     setCrossStorageRestored(true)
   }, [accountId])
   useEffect(() => {
@@ -254,7 +284,8 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     setStartedAt(new Date().toISOString())
     const generation = viewGeneration.current
     setLoading(true); setError(''); setPickedKey(null); setCrossResult(null); setCrossQueue(null); setCrossAutoStopped(false); setRestoredCrossRun(false)
-    setResultAxes({ row: axisLabel(rowAxis), column: axisLabel(columnAxis), unit: measureKind === 'events' ? '回' : '人' })
+    const axes = { row: axisLabel(rowAxis), column: axisLabel(columnAxis), unit: measureKind === 'events' ? '回' : '人' }
+    setResultAxes(axes)
     const now = new Date()
     const from = new Date(now.getTime() - crossDays * 24 * 3600_000)
     try {
@@ -268,7 +299,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
       })
       if (!response.success) throw new Error(response.error)
       if (viewGeneration.current !== generation) return
-      saveStoredCrossRun(accountId, { id: response.data.id, createdAt: Date.now() })
+      saveStoredCrossRun(accountId, { id: response.data.id, createdAt: Date.now(), measureKind, measureEventType, rowAxis, columnAxis, resultAxes: axes })
       setCrossResultId(response.data.id)
       setCrossRunId(response.data.id)
     } catch (caught) {
@@ -335,7 +366,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     ])
   }
   const exportReason = fieldsLoading ? '友だち情報欄を読み込んでいます。' : fieldsError || error || (loading ? (crossQueue?.state === 'running' ? '集計しています。' : '集計の完了を待っています。') : crossRunId ? (crossAutoStopped ? '集計結果をもう一度確認してください。' : '集計の完了を待っています。') : '集計してから書き出してください。')
-  useRegisterExport(exportCross, !crossResult, exportReason)
+  useRegisterExport(exportCross, !crossResult, exportReason, Boolean(fieldsError || error))
 
   const openAudience = async (to: 'friends' | 'broadcast') => {
     if (!picked || !crossResultId) return
@@ -368,7 +399,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   </KpiBand></ListPageStats>
 
   if (fieldsLoading) return <SaveErrorScope errors={saveErrors}><>{kpis}<div className={styles.body} data-gap="tab"><ListState kind="loading" title="友だち情報欄を読み込んでいます" /></div></></SaveErrorScope>
-  if (fieldsError) return <SaveErrorScope errors={saveErrors}><>{kpis}<div className={styles.body} data-gap="tab"><ListState kind="error" title="友だち情報欄を読み込めませんでした。" description="通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。" onRetry={() => setFieldsReload((n) => n + 1)} /></div></></SaveErrorScope>
+  if (fieldsError) return <SaveErrorScope errors={saveErrors}><>{kpis}<div className={styles.body} data-gap="tab"><ListState kind="error" density="compact" title="友だち情報欄を読み込めませんでした。" description="通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。" onRetry={() => setFieldsReload((n) => n + 1)} /></div></></SaveErrorScope>
 
   const axisOptions = (kinds: readonly string[]) => [
     ...kinds.map((kind) => ({ value: kind, label: AXIS_LABELS[kind] })),
@@ -384,7 +415,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
         {measureKind === 'events' ? <Field label="数えるイベント"><SaveErrorField names={["measureEventType","eventType","measure_event_type"]}><Select id="cross-measure-event" value={measureEventType} onChange={setMeasureEventType} aria-label="数えるイベント" size="full" options={MEASURE_EVENTS} /></SaveErrorField></Field> : null}
         <Field label="たての軸"><SaveErrorField names={["rowAxis","row_axis"]}><EntitySelect aria-label="たての軸" value={rowAxis} onChange={setRowAxis} size="full" options={axisOptions(ROW_AXES)} /></SaveErrorField></Field>
         <Field label="よこの軸"><SaveErrorField names={["columnAxis","column_axis"]}><EntitySelect id="cross-field" aria-label="よこの軸" value={columnAxis} onChange={setColumnAxis} size="full" options={axisOptions(COLUMN_AXES)} /></SaveErrorField></Field>
-        <SaveErrorField names={["crossDays","cross_days"]}><PeriodPicker days={crossDays} onChange={setCrossDays} customRange={customRange} onRangeChange={setRange} /></SaveErrorField>
+        <SaveErrorField names={["crossDays","cross_days"]}><PeriodPicker size="small" days={crossDays} onChange={setCrossDays} customRange={customRange} onRangeChange={setRange} /></SaveErrorField>
         <ListToolbarEnd>
         {crossResult && crossResultId && canManage && renderSave ? <span title="条件の定義と、いま表示している結果を別々に固定して残します">{renderSave({ sourceResultId: crossResultId, defaultName: `クロス分析 ${resultAxes?.row ?? ''} × ${resultAxes?.column ?? ''}` })}</span> : null}
         </ListToolbarEnd>

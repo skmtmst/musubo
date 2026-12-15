@@ -234,6 +234,7 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
   line-height: var(--tpl-band-unit-lh); letter-spacing: 0;
 }
 :root .detail {
+  flex-shrink: 0;
   display: flex; align-items: center; width: 100%; min-height: 0; gap: 0;
   color: var(--color-ink-faint); font-size: 12px; font-weight: var(--font-weight-ui); line-height: 18px;
 }
@@ -276,6 +277,8 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
  * 管理画面 には効かない（すべて data-theme v8 限定）。
  */
 :root .strip[data-kpi-presentation='band'] {
+  flex-shrink: 0;
+  min-height: min-content;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);

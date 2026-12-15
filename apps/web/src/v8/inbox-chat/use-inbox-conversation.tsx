@@ -1,4 +1,5 @@
 'use client'
+import { isLineChat } from './inbox-channel-identity'
 import { api,type ChatListItem } from '@/lib/api';
 import type { Dispatch,RefObject,SetStateAction } from 'react';
 import { useCallback,useEffect,useRef,useState } from 'react';
@@ -136,7 +137,7 @@ export function useInboxConversation({ sendLockRef, CHAT_MESSAGE_PAGE_SIZE, sele
 
   const refreshChatDetailQuietly = useCallback(async (): Promise<boolean> => {
     const chatId = selectedChatIdRef.current
-    if (!chatId || sendLockRef.current) return true
+    if (!selectedChatId || !chatId || sendLockRef.current) return true
     const requestId = ++detailPollSeqRef.current
     const accountId = detailAccountRef.current
     try {
@@ -167,7 +168,7 @@ export function useInboxConversation({ sendLockRef, CHAT_MESSAGE_PAGE_SIZE, sele
     } catch {
       return false
     }
-  }, [detailAccountRef, selectedChatIdRef, sendLockRef, CHAT_MESSAGE_PAGE_SIZE])
+  }, [detailAccountRef, selectedChatIdRef, selectedChatId, sendLockRef, CHAT_MESSAGE_PAGE_SIZE])
 
   useEffect(() => {
     if (selectedChatId) {
@@ -187,15 +188,15 @@ export function useInboxConversation({ sendLockRef, CHAT_MESSAGE_PAGE_SIZE, sele
   // does not include it. Returning `prev` unchanged when already present
   // avoids any update loop.
   useEffect(() => {
-    if (!chatDetail) return
+    if (!chatDetail || !selectedChatId) return
     setChats((prev) => {
-      if (prev.some((c) => c.id === chatDetail.id)) return prev
+      if (prev.some((c) => isLineChat(c) && c.id === chatDetail.id)) return prev
       // /api/chats/:id may not populate the lastMessage* fields; derive
       // from the messages array as a fallback so the sidebar preview is
       // not stuck on "(まだメッセージなし)".
       const lastMsg = chatDetail.messages?.[chatDetail.messages.length - 1]
       const entry: Chat = {
-        id: chatDetail.id,
+        id: chatDetail.id, channel: 'line', lineAccountId: selectedAccountId,
         friendId: chatDetail.friendId,
         friendName: chatDetail.friendName,
         friendPictureUrl: chatDetail.friendPictureUrl,
@@ -213,7 +214,7 @@ export function useInboxConversation({ sendLockRef, CHAT_MESSAGE_PAGE_SIZE, sele
       }
       return [entry, ...prev]
     })
-  }, [chatDetail, chats, setChats])
+  }, [chatDetail, chats, setChats, selectedChatId, selectedAccountId])
   // 切替直後の描画も旧宛先を出さない。効果の完了を待って隠すと1描画だけ混ざる。
   const currentDetail = chatDetail?.id === selectedChatId && detailAccountRef.current === selectedAccountId ? chatDetail : null
   return { chatDetail: currentDetail, setChatDetail, detailLoading, setDetailLoading, messagesHasMore, setMessagesHasMore, loadingOlderMessages, loadChatDetail, loadOlderMessages, refreshChatDetailQuietly }

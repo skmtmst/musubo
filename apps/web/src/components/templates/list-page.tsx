@@ -35,6 +35,8 @@ export interface ListPageBodyProps {
   skeleton?: boolean
   readOnly?: boolean | 'hq'
   readOnlyNeed?: PageHeadingProps['readOnlyNeed']
+  /** 主一覧を取得できないときの本文。見出しを残し、集計・フォルダの重複案内を出さない。 */
+  failure?: ReactNode
   stats?: ReactNode
   folders?: ReactNode
   /** 狭い板でも同じフォルダ選択・作る操作へ到達できる口。渡すと folderNav より優先する。 */
@@ -100,7 +102,7 @@ export function ListPageStats({ children }: { children: ReactNode }) {
 }
 
 /** 状態・取得処理を持つ子コンポーネントから使う、一覧型の本文。 */
-export function ListPageBody({ readOnly, readOnlyNeed, skeleton, stats, folders, collapsedFolders, folderNav, folderInset, folderWidth, contentInset, contentSurface, tableInset, fillWidth, dialogLayout, notice, toolbar, toolbarRowGap, toolbarSpacing, noticeSpacing, explanation, explanationInset = 'notice', listHelp, listHelpPlacement, children, pagination, overlays }: ListPageBodyProps) {
+export function ListPageBody({ readOnly, readOnlyNeed, skeleton, failure, stats, folders, collapsedFolders, folderNav, folderInset, folderWidth, contentInset, contentSurface, tableInset, fillWidth, dialogLayout, notice, toolbar, toolbarRowGap, toolbarSpacing, noticeSpacing, explanation, explanationInset = 'notice', listHelp, listHelpPlacement, children, pagination, overlays }: ListPageBodyProps) {
   const [folderActions, setFolderActions] = useState<FolderNarrowAction[]>([])
   const registerFolderAction = useCallback((action: FolderNarrowAction) => {
     setFolderActions(current => [...current.filter(item => item.key !== action.key), action])
@@ -115,6 +117,11 @@ export function ListPageBody({ readOnly, readOnlyNeed, skeleton, stats, folders,
   const collapsed = collapsedContent ? <FolderNarrowActionsContext.Provider value={availableFolderActions}>{collapsedContent}</FolderNarrowActionsContext.Provider> : null
   const help = listHelp ? <HelpTip label="一覧の操作の説明">{listHelp}</HelpTip> : null
   const helpAtEnd = listHelpPlacement === 'end' && Boolean(toolbar)
+  if (failure) return <div className={styles.listBody}>
+    {readOnly ? <ReadOnlyNotice scope={readOnly === 'hq' ? 'hq' : 'store'} need={readOnlyNeed} /> : null}
+    <div className={styles.content} data-template-region="content">{failure}</div>
+    {overlays}
+  </div>
   return <FolderNarrowContext.Provider value={registerFolderAction}><ListFolderContext.Provider value={hasFolders}><div className={styles.listBody} data-list-folders={hasFolders} data-list-skeleton={skeleton ? 'templates' : undefined} data-dialog-layout={dialogLayout || undefined} data-table-inset={tableInset || undefined} style={fillWidth ? { width: '100%' } : undefined}>
     {readOnly ? <ReadOnlyNotice scope={readOnly === 'hq' ? 'hq' : 'store'} need={readOnlyNeed} /> : null}
     {stats ? <ListPageStats>{stats}</ListPageStats> : null}
@@ -180,4 +187,9 @@ export function ListPageCards({ children, columns = 3, narrowColumns, inset }: {
 /** カードなどの本文の余白と段の間を一覧型が持つ。 */
 export function ListPageSection({ children, inset, ...props }: { children: ReactNode; inset?: 'parent' } & Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'>) {
   return <div {...props} className={styles.listSection} data-section-inset={inset}>{children}</div>
+}
+
+/** 履歴の表・道具・ページ送りを、カードの枠を足さずにまとめる。 */
+export function ListTableSection({ children, ...props }: { children: ReactNode } & Omit<HTMLAttributes<HTMLElement>, 'className' | 'style'>) {
+  return <section {...props} className={styles.listTableSection} data-list-table-section>{children}</section>
 }

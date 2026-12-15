@@ -318,7 +318,9 @@ describe('m22d 同じ件数は1画面に1か所', () => {
     })
     await renderPage(React.createElement(OpsAuditPage))
     expectNoDuplicateCounts()
-    expect(host.querySelector('[title="2件中 1〜2件を表示"]')).not.toBeNull()
+    const summaries = host.querySelectorAll('[data-pagination-summary]')
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0].textContent).toBe('2件中 1〜2件')
   })
 
   it('ops/dashboard はプラン別の行を割合だけにする', async () => {

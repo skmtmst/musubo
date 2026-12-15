@@ -18,7 +18,8 @@ import RadioCard, {RadioCardGroup} from '@/components/shared/radio-card'
 import CustomerDesignPicker from '@/components/shared/customer-design-picker'
 import ColorWell from '@/components/shared/color-well'
 import DateTimeField from '@/components/shared/date-time-field'
-import Dialog from '@/components/shared/dialog'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import Select from '@/components/shared/select'
 import Toggle, { ToggleField } from '@/components/shared/toggle'
@@ -244,7 +245,7 @@ export function AppearanceTab(props: Props) {
               title="背景の画像を追加"
               previewAlt="背景の画像"
               value={theme.backgroundImageUrl || null}
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp" maxBytes={10 * 1024 * 1024}
               upload={props.accountId ? async (file, progress) => (await uploadToMediaLibrary(file, props.accountId as string, 'image', progress)).url : undefined}
               onChange={patchBackground}
               onMediaPick={() => setPickerFor('background')}
@@ -276,18 +277,30 @@ export function AppearanceTab(props: Props) {
       </Card>
 
       {/* 3欄は親のフォームへ即時反映済み。窓を閉じても入力を捨てない。 */}
-      <Dialog open={linkOpen} dirty={false} title="リンクの見え方" description="LINEやSNSにこのフォームのURLを貼ったときに出るカードです。空のままなら自動で作ります。" confirmLabel="閉じる" onConfirm={() => setLinkOpen(false)} onCancel={() => setLinkOpen(false)}>
-        <div className={styles.dialogFields}>
-          <div className={styles.field}><Field label="カードの見出し" htmlFor="fe-og-title"><SaveErrorField names={["ogTitle","props.ogTitle","og_title","props.og_title"]}><TextField id="fe-og-title" maxLength={80} value={props.ogTitle} onChange={(e) => props.onChangeOgTitle(e.target.value)} /></SaveErrorField></Field></div>
-          <div className={styles.field}><Field label="カードの説明" htmlFor="fe-og-desc"><SaveErrorField names={["ogDescription","props.ogDescription","og_description","props.og_description"]}><TextArea id="fe-og-desc" rows={3} maxLength={200} value={props.ogDescription} onChange={(e) => props.onChangeOgDescription(e.target.value)} /></SaveErrorField></Field></div>
-          <div className={styles.field}>
+      <Dialog open={linkOpen} dirty={false} size="wide" contentLayout="form" title="リンクの見え方" description="LINEやSNSにこのフォームのURLを貼ったときに出るカードです。空のままなら自動で作ります。" confirmLabel="閉じる" onConfirm={() => setLinkOpen(false)} onCancel={() => setLinkOpen(false)}>
+        <DialogColumns summary={<DialogFormRow>
+          <div className={styles.field}><Field label="カードの見出し" htmlFor="fe-og-title"><SaveErrorField names={["ogTitle", "props.ogTitle", "og_title", "props.og_title"]}><TextField id="fe-og-title" maxLength={80} value={props.ogTitle} onChange={(e) => props.onChangeOgTitle(e.target.value)} /></SaveErrorField></Field></div>
+          <div className={styles.field}><Field label="カードの説明" htmlFor="fe-og-desc"><SaveErrorField names={["ogDescription", "props.ogDescription", "og_description", "props.og_description"]}><TextArea id="fe-og-desc" rows={3} maxLength={200} value={props.ogDescription} onChange={(e) => props.onChangeOgDescription(e.target.value)} /></SaveErrorField></Field></div>
+
+          <div className={styles.tight}>
+            <Button onClick={() => {
+              const initial = initialAppearance.current
+              onChangeOptions({ theme: { ...initial.theme } })
+              props.onChangeOgTitle(initial.ogTitle)
+              props.onChangeOgDescription(initial.ogDescription)
+              props.onChangeOgImageUrl(initial.ogImageUrl)
+            }}>元に戻す</Button>
+            <Button onClick={() => onChangeOptions({ theme: { ...FORM_THEME_DEFAULT } })} title="色・書体・角の丸み・背景を初期設定に戻します">初期設定に戻す</Button>
+          </div>
+        </DialogFormRow>}>
+          <DialogFormRow>          <div className={styles.field}>
             <span className={styles.fieldLabel}>カードの画像</span>
-            <SaveErrorField names={["ogImageUrl","props.ogImageUrl","og_image_url","props.og_image_url"]}><ImageFrame
+            <SaveErrorField names={["ogImageUrl", "props.ogImageUrl", "og_image_url", "props.og_image_url"]}><ImageFrame
               id="fe-og-image"
               title="カードの画像を追加"
               previewAlt="カードの画像"
               value={props.ogImageUrl || null}
-              accept="image/jpeg,image/png"
+              accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024}
               error={ogImageError || undefined}
               upload={props.accountId ? async (file, progress) => (await uploadToMediaLibrary(file, props.accountId as string, 'image', progress)).url : undefined}
               onChange={(url) => props.onChangeOgImageUrl(url ?? '')}
@@ -295,17 +308,8 @@ export function AppearanceTab(props: Props) {
               dropsToLibrary={Boolean(props.accountId)}
             /></SaveErrorField>
           </div>
-        </div>
-        <div className={styles.tight}>
-          <Button onClick={() => {
-            const initial = initialAppearance.current
-            onChangeOptions({ theme: { ...initial.theme } })
-            props.onChangeOgTitle(initial.ogTitle)
-            props.onChangeOgDescription(initial.ogDescription)
-            props.onChangeOgImageUrl(initial.ogImageUrl)
-          }}>元に戻す</Button>
-          <Button onClick={() => onChangeOptions({ theme: { ...FORM_THEME_DEFAULT } })} title="色・書体・角の丸み・背景を初期設定に戻します">初期設定に戻す</Button>
-        </div>
+          </DialogFormRow>
+        </DialogColumns>
       </Dialog>
 
       <MediaPickerDialog
