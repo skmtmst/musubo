@@ -33,7 +33,8 @@ export default function CustomerLookScreen() {
  const accountName=(selectedAccount?.id===selectedAccountId?selectedAccount?.name:accounts.find(account=>account.id===selectedAccountId)?.name)?.trim()||'店名未取得'
  const permissionReason=usePermissionLockReason(canEditRole,'manager');const canEdit=canEditRole&&!permissionReason
  const [saved,setSaved]=useState<CustomerLook | null>(null),[draft,setDraft]=useState<CustomerLook>({...DEFAULT_CUSTOMER_LOOK})
- const [version,setVersion]=useState(0),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading'),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[saving,setSaving]=useState(false),[retry,setRetry]=useState(0)
+ const [version,setVersion]=useState(0),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading'),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[saving,setSaving]=useState(false),[reloadingLatest,setReloadingLatest]=useState(false),[retry,setRetry]=useState(0)
+ const reloadingLatestRef=useRef(false)
  const {conflict,mark:markConflict,clear:clearConflict}=useSaveConflict({contextKey:selectedAccountId??'',fetchLatest:async()=>{if(!selectedAccountId)return null;const result=await api.accountSettings.getCustomerLook(selectedAccountId);if(!result.success)throw new Error(result.error);return result.data},reload:()=>reloadLatest()})
  const saveErrors=useSaveFormErrors()
  const generation=useRef(0)
@@ -58,18 +59,18 @@ export default function CustomerLookScreen() {
   finally{if(request===generation.current)setSaving(false)}
  }
  const reloadLatest=async()=>{
-  if(saving||!selectedAccountId)return
-  const request=generation.current;setSaving(true)
+  if(saving||reloadingLatestRef.current||!selectedAccountId)return
+  const request=generation.current;reloadingLatestRef.current=true;setReloadingLatest(true)
   try{const result=await api.accountSettings.getCustomerLook(selectedAccountId);if(request!==generation.current)return;if(!result.success)throw new Error(result.error);setSaved(result.data.look);setVersion(result.data.version);clearConflict();setError('');saveErrors.reset()}
   catch(failure){if(request===generation.current)setError(japaneseDetailOf(failure)||'最新のデザインを読み込めませんでした')}
-  finally{if(request===generation.current)setSaving(false)}
+  finally{reloadingLatestRef.current=false;if(request===generation.current)setReloadingLatest(false)}
  }
  return <SaveErrorScope errors={saveErrors}><SettingsPage title="お客さまの画面のデザイン" layout="customer-look" navigation={<SettingsInnerNav inline/>}
   help={canEdit ? '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインを決めます。型を選ぶと右の見本が変わり、保存するとお客さまの画面に反映されます。' : '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインです。'}
   notice={status==='ready'&&role!==null&&!canEdit?<ReadOnlyNotice need="manager"/>:undefined}
   preview={status==='ready'?<CustomerLookPreview accountId={selectedAccountId} look={draft} accountName={accountName}/>:undefined}
-  saveStatus={status==='ready'&&error?<><FieldError id="customer-look-save-error">{error}</FieldError>{conflict?<Button disabled={saving} onClick={()=>void reloadLatest()}>最新を読み直す</Button>:null}</>:undefined}
-  saveActions={status==='ready'&&(dirty||saving||!canEdit)?<>{dirty||saving?<Button disabled={saving||!dirty} disabledReason={saving ? '保存しています' : !dirty ? '変更していません' : undefined} onClick={()=>guard.guarded(()=>{if(saved)setDraft(saved);setError('')})}>キャンセル</Button>:null}<Button variant="primary" lockedReason={permissionReason} disabled={!canEdit||!dirty||!!conflict} disabledReason={permissionReason||role===null?undefined:conflict ? '最新のデザインを読み直してから保存してください' : !dirty ? '変更していません' : undefined} busy={saving} onClick={()=>save()}>保存する</Button></>:undefined}>
+  saveStatus={status==='ready'&&error?<><FieldError id="customer-look-save-error">{error}</FieldError>{conflict?<Button busy={reloadingLatest} busyLabel="読み込んでいます…" widthReserve="idle" disabled={saving||reloadingLatest} onClick={()=>reloadLatest()}>最新を読み直す</Button>:null}</>:undefined}
+  saveActions={status==='ready'&&(dirty||saving||!canEdit)?<>{dirty||saving?<Button disabled={saving||reloadingLatest||!dirty} disabledReason={saving ? '保存しています' : !dirty ? '変更していません' : undefined} onClick={()=>guard.guarded(()=>{if(saved)setDraft(saved);setError('')})}>キャンセル</Button>:null}<Button variant="primary" lockedReason={permissionReason} disabled={!canEdit||!dirty||!!conflict||reloadingLatest} disabledReason={permissionReason||role===null?undefined:conflict ? '最新のデザインを読み直してから保存してください' : !dirty ? '変更していません' : undefined} busy={saving} onClick={()=>save()}>保存する</Button></>:undefined}>
    {!selectedAccountId?<ListState kind="empty" title="店を選んでください"/>:status==='loading'?<ListState kind="loading" title="デザインを読み込んでいます"/>:status==='error'?<ListState kind="error" title="デザインを読み込めませんでした" description={loadError || '通信を確認して、もう一度読み込んでください。'} onRetry={retryLoad}/>:<>
     <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="デザインの型" description={canEdit ? "型を押すと、右の見本がすぐ変わります" : "予約・回答フォームなどに使われるデザインです"}/>
      <CustomerDesignPicker value={draft.preset} columns={2} readOnly={!canEdit||saving} onChange={preset=>patch({preset})}/>
