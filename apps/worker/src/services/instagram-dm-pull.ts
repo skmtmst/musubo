@@ -22,6 +22,7 @@ const MAX_TEXT = 20000;
 
 export type DmPullConnection = {
   id: string;
+  version: number;
   line_account_id: string;
   instagram_id: string;
   user_token_encrypted: string;
@@ -118,6 +119,8 @@ export async function pullInstagramDms(
     }
   }
   await syncSenderProfilesForConnection(db, cfg, {
+    connectionId: row.id,
+    connectionVersion: row.version,
     lineAccountId: row.line_account_id,
     instagramId: row.instagram_id,
     token,
@@ -130,7 +133,7 @@ export async function pullInstagramDms(
 /** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、固定の名前だけを記録する。 */
 export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramConfig | null, lineAccountId: string): Promise<void> {
   if (!cfg) return;
-  const rows = await db.prepare('SELECT id,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=?')
+  const rows = await db.prepare('SELECT id,version,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=?')
     .bind(lineAccountId).all<DmPullConnection>();
   for (const row of rows.results ?? []) {
     try {

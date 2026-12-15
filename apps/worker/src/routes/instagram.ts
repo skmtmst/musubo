@@ -894,11 +894,12 @@ instagram.post('/api/instagram/webhook', async (c) => {
     // 受信は接続ごとに仕分ける。どの接続に届いたのかを `ig.id` で持ち、
     // 保存するメッセージにそのまま付ける（一覧と解除がこの列で1件ずつを見る）。
     const matches = await c.env.DB.prepare(
-      `SELECT ig.id connection_id,ig.line_account_id,ig.instagram_id,ig.user_token_encrypted,ig.expires_at,ig.scopes,COALESCE(la.tenant_id,'${DEFAULT_TENANT_ID}') tenant_id FROM instagram_connections ig JOIN line_accounts la ON la.id=ig.line_account_id WHERE (ig.instagram_id=? OR ig.page_id=?) AND la.is_active=1 AND la.archived_at IS NULL AND ${activeTenantLineAccountSql('la.id')}`,
+      `SELECT ig.id connection_id,ig.version,ig.line_account_id,ig.instagram_id,ig.user_token_encrypted,ig.expires_at,ig.scopes,COALESCE(la.tenant_id,'${DEFAULT_TENANT_ID}') tenant_id FROM instagram_connections ig JOIN line_accounts la ON la.id=ig.line_account_id WHERE (ig.instagram_id=? OR ig.page_id=?) AND la.is_active=1 AND la.archived_at IS NULL AND ${activeTenantLineAccountSql('la.id')}`,
     )
       .bind(entry.id, entry.id)
       .all<{
         connection_id: string;
+        version: number;
         line_account_id: string;
         instagram_id: string;
         user_token_encrypted: string;

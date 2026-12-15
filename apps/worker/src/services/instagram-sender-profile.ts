@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
+import { activeTenantLineAccountSql } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import {
   decryptInstagramCredential,
@@ -34,13 +35,39 @@ type FetchedSenderProfile = {
   pictureUrl: string | null;
 };
 
+export type SenderProfileWriteTarget = {
+  connectionId: string;
+  connectionVersion: number;
+  lineAccountId: string;
+  instagramId: string;
+};
+
 export type WebhookProfileConnection = {
+  connection_id: string;
+  version: number;
   line_account_id: string;
   instagram_id: string;
   user_token_encrypted: string;
   expires_at: string;
   scopes: string;
 };
+
+const ACTIVE_CONNECTION_GUARD_SQL = `EXISTS (
+  SELECT 1
+    FROM instagram_connections ic
+    JOIN line_accounts la ON la.id = ic.line_account_id
+   WHERE ic.id = ?
+     AND ic.version = ?
+     AND ic.line_account_id = ?
+     AND ic.instagram_id = ?
+     AND la.is_active = 1
+     AND la.archived_at IS NULL
+     AND ${activeTenantLineAccountSql('la.id')}
+)`;
+
+function activeConnectionGuardBinds(target: SenderProfileWriteTarget): [string, number, string, string] {
+  return [target.connectionId, target.connectionVersion, target.lineAccountId, target.instagramId];
+}
 
 /** 先頭の @ を除いたユーザー名へ整える。空白や制御文字を含む値は受け付けない。 */
 export function normalizeInstagramSenderUsername(raw: unknown): string | null {
@@ -139,8 +166,7 @@ export async function fetchInstagramSenderProfile(
 
 async function upsertSenderHintRow(
   db: D1Database,
-  lineAccountId: string,
-  instagramId: string,
+  target: SenderProfileWriteTarget,
   senderId: string,
   hint: SenderProfileHint,
   nowIso: string,
@@ -152,20 +178,28 @@ async function upsertSenderHintRow(
     .prepare(
       `INSERT INTO instagram_sender_profiles
          (line_account_id,instagram_id,sender_id,username,name,updated_at)
-       VALUES (?,?,?,?,?,?)
+       SELECT ?,?,?,?,?,?
+        WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          username=COALESCE(excluded.username,instagram_sender_profiles.username),
          name=COALESCE(excluded.name,instagram_sender_profiles.name),
          updated_at=excluded.updated_at`,
     )
-    .bind(lineAccountId, instagramId, senderId, username, name, nowIso)
+    .bind(
+      target.lineAccountId,
+      target.instagramId,
+      senderId,
+      username,
+      name,
+      nowIso,
+      ...activeConnectionGuardBinds(target),
+    )
     .run();
 }
 
 async function upsertFetchedSenderRow(
   db: D1Database,
-  lineAccountId: string,
-  instagramId: string,
+  target: SenderProfileWriteTarget,
   senderId: string,
   fetched: FetchedSenderProfile,
   hint: SenderProfileHint | undefined,
@@ -177,7 +211,8 @@ async function upsertFetchedSenderRow(
     .prepare(
       `INSERT INTO instagram_sender_profiles
          (line_account_id,instagram_id,sender_id,username,name,picture_url,picture_fetched_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?)
+       SELECT ?,?,?,?,?,?,?,?
+        WHERE ${ACTIVE_CONNECTION_GUARD_SQL}
        ON CONFLICT(line_account_id,instagram_id,sender_id) DO UPDATE SET
          username=COALESCE(excluded.username,instagram_sender_profiles.username),
          name=COALESCE(excluded.name,instagram_sender_profiles.name),
@@ -185,7 +220,17 @@ async function upsertFetchedSenderRow(
          picture_fetched_at=excluded.picture_fetched_at,
          updated_at=excluded.updated_at`,
     )
-    .bind(lineAccountId, instagramId, senderId, username, name, fetched.pictureUrl, nowIso, nowIso)
+    .bind(
+      target.lineAccountId,
+      target.instagramId,
+      senderId,
+      username,
+      name,
+      fetched.pictureUrl,
+      nowIso,
+      nowIso,
+      ...activeConnectionGuardBinds(target),
+    )
     .run();
 }
 
@@ -265,6 +310,8 @@ export async function syncSenderProfilesForConnection(
   db: D1Database,
   cfg: InstagramConfig,
   input: {
+    connectionId: string;
+    connectionVersion: number;
     lineAccountId: string;
     instagramId: string;
     token: string;
@@ -275,10 +322,16 @@ export async function syncSenderProfilesForConnection(
   const now = input.now ?? Date.now();
   const nowIso = new Date(now).toISOString();
   const staleBeforeIso = new Date(now - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
+  const writeTarget: SenderProfileWriteTarget = {
+    connectionId: input.connectionId,
+    connectionVersion: input.connectionVersion,
+    lineAccountId: input.lineAccountId,
+    instagramId: input.instagramId,
+  };
 
   for (const [senderId, hint] of input.hints.entries()) {
     if (!senderId || senderId === input.instagramId) continue;
-    await upsertSenderHintRow(db, input.lineAccountId, input.instagramId, senderId, hint, nowIso);
+    await upsertSenderHintRow(db, writeTarget, senderId, hint, nowIso);
   }
 
   const backfill = await findSendersNeedingBackfill(
@@ -304,8 +357,7 @@ export async function syncSenderProfilesForConnection(
     if (!fetched) continue;
     await upsertFetchedSenderRow(
       db,
-      input.lineAccountId,
-      input.instagramId,
+      writeTarget,
       senderId,
       fetched,
       input.hints.get(senderId),
@@ -327,11 +379,18 @@ export async function syncSenderProfilesForWebhook(
 ): Promise<void> {
   if (!connections.length || !hints.size) return;
   const nowIso = new Date(now).toISOString();
+  const toTarget = (conn: WebhookProfileConnection): SenderProfileWriteTarget => ({
+    connectionId: conn.connection_id,
+    connectionVersion: conn.version,
+    lineAccountId: conn.line_account_id,
+    instagramId: conn.instagram_id,
+  });
 
   for (const conn of connections) {
+    const target = toTarget(conn);
     for (const [senderId, hint] of hints.entries()) {
       if (!senderId || senderId === conn.instagram_id) continue;
-      await upsertSenderHintRow(db, conn.line_account_id, conn.instagram_id, senderId, hint, nowIso);
+      await upsertSenderHintRow(db, target, senderId, hint, nowIso);
     }
   }
 
@@ -376,8 +435,7 @@ export async function syncSenderProfilesForWebhook(
     for (const conn of connections) {
       await upsertFetchedSenderRow(
         db,
-        conn.line_account_id,
-        conn.instagram_id,
+        toTarget(conn),
         senderId,
         fetched,
         hints.get(senderId),

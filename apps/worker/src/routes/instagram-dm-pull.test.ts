@@ -491,4 +491,93 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
       }),
     ]);
   });
+
+  it('プロフィール取得の最中に接続解除・世代更新・アカウント無効化が起きた場合は、送り主情報を書き戻さない', async () => {
+    await seedConnection();
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v24.0/20/conversations') {
+        return Response.json({
+          data: [
+            {
+              messages: {
+                data: [
+                  {
+                    id: 'mid-race-1',
+                    message: '解除直前のDM',
+                    created_time: '2026-12-14T12:00:00+0000',
+                    from: { id: '9200', username: 'before_disconnect' },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/v24.0/9200') {
+        const disconnectRes = await app().request('/api/instagram/connection?lineAccountId=a1', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expectedVersion: 1 }),
+        });
+        expect(disconnectRes.status).toBe(200);
+        return Response.json({
+          id: '9200',
+          name: '解除後の遅延応答',
+          username: 'resurrected_sender',
+          profile_pic: 'https://cdn.example.test/resurrected.jpg',
+        });
+      }
+      if (url.pathname === '/v24.0/9201') {
+        // Webhook取得中に接続が更新されてversionが進み、既存プロフィールが消去された状態
+        db.raw.prepare('DELETE FROM instagram_sender_profiles').run();
+        db.raw.prepare("UPDATE instagram_connections SET version = version + 1 WHERE id = 'igc-1'").run();
+        return Response.json({
+          id: '9201',
+          username: 'stale_version_sender',
+          profile_pic: 'https://cdn.example.test/stale.jpg',
+        });
+      }
+      if (url.pathname === '/v24.0/9202') {
+        // Webhook取得中にLINEアカウントが停止された状態
+        db.raw.prepare('DELETE FROM instagram_sender_profiles').run();
+        db.raw.prepare("UPDATE line_accounts SET is_active = 0 WHERE id = 'a1'").run();
+        return Response.json({
+          id: '9202',
+          username: 'inactive_account_sender',
+          profile_pic: 'https://cdn.example.test/inactive.jpg',
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. 同期取得中の接続解除
+    const res = await openInbox();
+    expect(res.status).toBe(200);
+    expect(
+      db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_sender_profiles').get(),
+    ).toEqual({ n: 0 });
+
+    // 2. Webhook取得中の世代更新
+    await seedConnection();
+    const whVersion = await postWebhook({
+      object: 'instagram',
+      entry: [{ id: '20', messaging: [{ sender: { id: '9201' }, recipient: { id: '20' }, timestamp: Date.now(), message: { mid: 'wh-race-v', text: '世代競合' } }] }],
+    });
+    expect(whVersion.status).toBe(200);
+    expect(
+      db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_sender_profiles').get(),
+    ).toEqual({ n: 0 });
+
+    // 3. Webhook取得中のアカウント停止
+    const whInactive = await postWebhook({
+      object: 'instagram',
+      entry: [{ id: '20', messaging: [{ sender: { id: '9202' }, recipient: { id: '20' }, timestamp: Date.now(), message: { mid: 'wh-race-a', text: '停止競合' } }] }],
+    });
+    expect(whInactive.status).toBe(200);
+    expect(
+      db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_sender_profiles').get(),
+    ).toEqual({ n: 0 });
+  });
 });
