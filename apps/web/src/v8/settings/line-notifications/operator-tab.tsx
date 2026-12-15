@@ -90,7 +90,7 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
   const [summary, setSummary] = useState<OperatorNotificationSummary | null>(null)
   const [state, setState] = useState<LoadState>('loading')
   const [query, setQuery] = useListUrlValue('q', '')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busy, setBusy] = useState<{ id: string; kind: 'test' | 'publish' | 'stop' } | { kind: 'csv' } | null>(null)
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null)
   const [exportReason, setExportReason] = useState('')
   const [exportError, setExportError] = useState('')
@@ -147,45 +147,64 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
       .sort((a, b) => b.occurredToday - a.occurredToday)
   }, [query, rules])
 
-  const busyRef = useRef(false)
-  const run = async (rule: OperatorNotificationRule, action: () => Promise<unknown>, done: string, failed: string) => {
-    if (!canChange || !lineAccountId || busy || busyRef.current) return
-    busyRef.current = true; setBusy(rule.id); setNotice(null)
+  const busyRef = useRef<number | null>(null)
+  const opScopeRef = useRef(0)
+  useEffect(() => {
+    opScopeRef.current += 1
+    busyRef.current = null
+    setBusy(null)
+  }, [lineAccountId])
+
+  const run = async (rule: OperatorNotificationRule, kind: 'publish' | 'stop', action: () => Promise<unknown>, done: string, failed: string) => {
+    if (!canChange || !lineAccountId || busy || busyRef.current === opScopeRef.current) return
+    const scope = opScopeRef.current
+    busyRef.current = scope; setBusy({ id: rule.id, kind }); setNotice(null)
     try {
       await action()
+      if (scope !== opScopeRef.current) return
       setNotice({ text: done, error: false })
       await load()
     } catch (error) {
-      setNotice({ text: japaneseDetailOf(error) || failed, error: true })
-    } finally { busyRef.current = false; setBusy(null) }
+      if (scope === opScopeRef.current) setNotice({ text: japaneseDetailOf(error) || failed, error: true })
+    } finally {
+      if (busyRef.current === scope) busyRef.current = null
+      if (scope === opScopeRef.current) setBusy(null)
+    }
   }
 
   const testSend = async (rule: OperatorNotificationRule) => {
-    if (!canChange || !lineAccountId || busy || busyRef.current) return
-    busyRef.current = true; setBusy(rule.id); setNotice(null)
+    if (!canChange || !lineAccountId || busy || busyRef.current === opScopeRef.current) return
+    const scope = opScopeRef.current
+    busyRef.current = scope; setBusy({ id: rule.id, kind: 'test' }); setNotice(null)
     try {
       const result = await api.lineNotifications.operatorRules.test(rule.id, lineAccountId)
+      if (scope !== opScopeRef.current) return
       if (!result.success) throw new Error(result.error)
       setNotice({ text: result.data.accepted > 0 ? '自分へのテスト送信を受け付けました。' : '受け取れる通知方法がありません。受信設定を確認してください。', error: result.data.accepted === 0 })
       await load()
     } catch (error) {
-      setNotice({ text: japaneseDetailOf(error) || 'テスト送信できませんでした。', error: true })
-    } finally { busyRef.current = false; setBusy(null) }
+      if (scope === opScopeRef.current) setNotice({ text: japaneseDetailOf(error) || 'テスト送信できませんでした。', error: true })
+    } finally {
+      if (busyRef.current === scope) busyRef.current = null
+      if (scope === opScopeRef.current) setBusy(null)
+    }
   }
 
-  const closeExport = () => { if (busy === 'csv') return; setExportError(''); setExportReasonError(''); onExportClose() }
+  const closeExport = () => { if (busy?.kind === 'csv') return; setExportError(''); setExportReasonError(''); onExportClose() }
   const exportCsv = async () => {
-    if (!canChange || !lineAccountId || busy) return
+    if (!canChange || !lineAccountId || busy || busyRef.current === opScopeRef.current) return
     if ((FIELD_REQUIREMENTS.exportReason.check(exportReason) !== null)) {
       setExportReasonError('書き出す理由を入れてください。')
       exportReasonRef.current?.focus()
       exportReasonRef.current?.scrollIntoView?.({ block: 'center' })
       return
     }
+    const scope = opScopeRef.current
     setExportReasonError('')
-    setBusy('csv'); setNotice(null); setExportError('')
+    busyRef.current = scope; setBusy({ kind: 'csv' }); setNotice(null); setExportError('')
     try {
       const blob = await api.lineNotifications.operatorRules.exportCsv(lineAccountId, exportReason.trim())
+      if (scope !== opScopeRef.current) return
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -196,8 +215,11 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
       setExportReason('')
       onExportClose()
     } catch (error) {
-      setExportError(japaneseDetailOf(error) || 'CSVを書き出せませんでした。')
-    } finally { setBusy(null) }
+      if (scope === opScopeRef.current) setExportError(japaneseDetailOf(error) || 'CSVを書き出せませんでした。')
+    } finally {
+      if (busyRef.current === scope) busyRef.current = null
+      if (scope === opScopeRef.current) setBusy(null)
+    }
   }
 
   const ready = state === 'ready'
@@ -271,14 +293,14 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
                 <Td><StatusBadge tone={published ? 'success' : 'neutral'}>{published ? '出している' : '停止中'}</StatusBadge></Td>
                 <Td className={styles.opActions}>
                   <>
-                    <Button variant="secondary" busy={busy === rule.id} busyLabel="送信中…" widthReserve="idle" onClick={() => testSend(rule)} disabled={busy !== null || !canChange} lockedReason={manageLockReason}>自分にテスト</Button>
+                    <Button variant="secondary" busy={busy?.kind === 'test' && busy.id === rule.id} busyLabel="送信中…" widthReserve="idle" onClick={() => testSend(rule)} disabled={busy !== null || !canChange} lockedReason={manageLockReason}>自分にテスト</Button>
                     <RowMenu
                       label={`${rule.name}の操作`}
                       open={openMenuId === rule.id}
                       onOpenChange={(next) => setOpenMenuId(next ? rule.id : null)}
                       items={rule.status === 'draft'
-                        ? [{ id: 'publish', label: '公開', lockedReason: manageLockReason, disabled: !canChange || busy === rule.id || rule.recipientCount === 0, disabledReason: rule.recipientCount === 0 ? '受け取る人を決めてください' : undefined, onSelect: () => { setOpenMenuId(null); void run(rule, () => api.lineNotifications.operatorRules.publish(rule.id, lineAccountId), `「${rule.name}」を公開しました。`, '公開できませんでした。') } }]
-                        : [{ id: 'stop', label: '止める', lockedReason: manageLockReason, disabled: !canChange || busy === rule.id, onSelect: () => { setOpenMenuId(null); void run(rule, () => api.lineNotifications.operatorRules.stop(rule.id, lineAccountId), `「${rule.name}」を止めました。`, '停止できませんでした。') } }]}
+                        ? [{ id: 'publish', label: '公開', lockedReason: manageLockReason, disabled: !canChange || busy !== null || rule.recipientCount === 0, disabledReason: rule.recipientCount === 0 ? '受け取る人を決めてください' : undefined, onSelect: () => { setOpenMenuId(null); void run(rule, 'publish', () => api.lineNotifications.operatorRules.publish(rule.id, lineAccountId), `「${rule.name}」を公開しました。`, '公開できませんでした。') } }]
+                        : [{ id: 'stop', label: '止める', lockedReason: manageLockReason, disabled: !canChange || busy !== null, onSelect: () => { setOpenMenuId(null); void run(rule, 'stop', () => api.lineNotifications.operatorRules.stop(rule.id, lineAccountId), `「${rule.name}」を止めました。`, '停止できませんでした。') } }]}
                     />
                   </>
                 </Td>
@@ -294,7 +316,7 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
       title="CSVで書き出す理由"
       description="個人情報を含むため、確認した目的を記録します。"
       confirmLabel="書き出す"
-      busy={busy === 'csv'}
+      busy={busy?.kind === 'csv'}
       error={exportError || undefined}
       onConfirm={() => exportCsv()}
       onCancel={closeExport}

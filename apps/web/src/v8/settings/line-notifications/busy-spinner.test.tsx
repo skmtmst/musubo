@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => {
   return {
     listOperator: vi.fn(),
     testOperator: vi.fn(),
+    stopOperator: vi.fn(),
+    publishOperator: vi.fn(),
     runsPage: vi.fn(),
     retryDelivery: vi.fn(),
     fetchApi: vi.fn(),
@@ -44,6 +46,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
           ...actual.api.lineNotifications.operatorRules,
           list: mocks.listOperator,
           test: mocks.testOperator,
+          stop: mocks.stopOperator,
+          publish: mocks.publishOperator,
         },
         deliveries: mocks.runsPage,
         notificationRuns: mocks.runsPage,
@@ -93,6 +97,8 @@ beforeEach(() => {
     },
   })
   mocks.testOperator.mockReset()
+  mocks.stopOperator.mockReset()
+  mocks.publishOperator.mockReset()
   mocks.runsPage.mockReset().mockResolvedValue({
     success: true,
     data: {
@@ -191,6 +197,74 @@ describe('設定・LINE通知の処理中スピナー・二度押し防止・連
 
     await act(async () => {
       resolveRetry({ success: true, data: { accepted: true } })
+    })
+  })
+
+  it('運用者タブで「止める」や「公開」の通信中に、押していない同じ行の「自分にテスト」が連動して回らず「送信中…」にならない', async () => {
+    mocks.listOperator.mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          ...RULES,
+          {
+            id: 'op-3',
+            name: '新着予約のお知らせ',
+            eventType: 'booking.created',
+            status: 'draft',
+            recipientCount: 2,
+            occurredToday: 0,
+            conditions: { recipientLabel: '受付', scheduleLabel: 'いつでも', importance: 'normal' },
+          },
+        ],
+        summary: { total: 3, published: 2, stopped: 1, missingRecipients: 0, recipients: 3, acceptedToday: 6, excludedToday: 0 },
+      },
+    })
+
+    let resolveStop!: (value: unknown) => void
+    mocks.stopOperator.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveStop = resolve }),
+    )
+    let resolvePublish!: (value: unknown) => void
+    mocks.publishOperator.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePublish = resolve }),
+    )
+
+    render(<OperatorTab lineAccountId="acc-1" canManage exportOpen={false} onExportClose={() => {}} />)
+    await screen.findByText('大口注文のお知らせ')
+
+    // 1. 「止める」の通信中、同じ行（op-1）の「自分にテスト」が連動回転しないことを確かめる
+    const row1 = document.querySelector('tr[data-row-id="op-1"]') as HTMLElement
+    fireEvent.click(within(row1).getByRole('button', { name: '大口注文のお知らせの操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+
+    expect(mocks.stopOperator).toHaveBeenCalledTimes(1)
+    expect(mocks.stopOperator).toHaveBeenCalledWith('op-1', 'acc-1')
+
+    const row1TestBtn = within(row1).getByRole('button', { name: /自分にテスト|送信中/ }) as HTMLButtonElement
+    expect(row1TestBtn.disabled).toBe(true)
+    expect(row1TestBtn.getAttribute('aria-busy')).not.toBe('true')
+    expect(row1TestBtn.textContent).toBe('自分にテスト')
+
+    await act(async () => {
+      resolveStop({ success: true, data: { id: 'op-1', status: 'draft' } })
+    })
+    await screen.findByText('新着予約のお知らせ')
+
+    // 2. 「公開」の通信中、同じ行（op-3）の「自分にテスト」が連動回転しないことも確かめる
+    const row3 = document.querySelector('tr[data-row-id="op-3"]') as HTMLElement
+    fireEvent.click(within(row3).getByRole('button', { name: '新着予約のお知らせの操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '公開' }))
+
+    expect(mocks.publishOperator).toHaveBeenCalledTimes(1)
+    expect(mocks.publishOperator).toHaveBeenCalledWith('op-3', 'acc-1')
+
+    const row3TestBtn = within(row3).getByRole('button', { name: /自分にテスト|送信中/ }) as HTMLButtonElement
+    expect(row3TestBtn.disabled).toBe(true)
+    expect(row3TestBtn.getAttribute('aria-busy')).not.toBe('true')
+    expect(row3TestBtn.textContent).toBe('自分にテスト')
+
+    await act(async () => {
+      resolvePublish({ success: true, data: { id: 'op-3', status: 'published' } })
     })
   })
 })
