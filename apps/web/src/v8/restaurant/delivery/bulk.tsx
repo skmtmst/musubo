@@ -15,12 +15,13 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
  * サービスから返った文はそのまま出さない（日本語の案内と品名だけを出す）。
  */
 
+
 import { Ban, Pause, RotateCcw } from 'lucide-react'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Checkbox from '@/components/shared/checkbox'
-import FilterChip from '@/components/shared/filter-chip'
+
 import ListState from '@/components/shared/list-state'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
@@ -149,11 +150,9 @@ export default function SoldOutBoard({
       {/* 探す欄と「品切れ中のみ」は道具の段に置く（板の頭の右には置かない）。 */}
       <ListToolbar
         search={{ placeholder: '商品名で探す', label: '商品名で探す', value: query, onChange: onQueryChange }}
-        filters={(
-          <FilterChip selected={soldOutOnly} disabled={loading && items.length === 0} count={soldOutCount} onChange={onSoldOutOnlyChange}>
-            品切れ中のみ
-          </FilterChip>
-        )}
+        favoriteFilters={{ groups: [{ id: 'stock', heading: '在庫', items: [
+          { id: 'sold-out', label: '品切れ中のみ', count: soldOutCount, selected: soldOutOnly, disabled: loading && items.length === 0, onSelect: () => onSoldOutOnlyChange(!soldOutOnly) },
+        ] }] }}
         trailing={<PageSizeSelect value={perPage} onChange={onPerPage} />}
       />
       {loading && items.length === 0 && !error ? (

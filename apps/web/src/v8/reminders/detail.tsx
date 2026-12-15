@@ -1,6 +1,8 @@
 'use client'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { knownValue } from '@/lib/known-value'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
@@ -39,14 +41,14 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import DateTimeField from '@/components/shared/date-time-field'
-import SegmentedControl from '@/components/shared/segmented'
+
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview';
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
-import Select from '@/components/shared/select'
+
 import { Tabs } from '@/components/shared/tabs';
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { reminderTriggerLabel, reminderStopSummary } from '@/components/reminders/reminder-labels'
@@ -913,7 +915,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
             }
           }}
         />
-        <SaveErrorField names={["status"]}><Select aria-label="結果で絞り込む" label="結果" value={status} onChange={(value) => { setStatus(value as '' | ReminderDeliveryRunStatus); setPage(1) }} options={RUN_STATUS_OPTIONS} /></SaveErrorField>
+        <SaveErrorField names={["status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "detail-state", label: "結果で絞り込む", defaultValue: "", value: status, options: RUN_STATUS_OPTIONS, onChange: (value) => { setStatus(value as '' | ReminderDeliveryRunStatus); setPage(1) } })]} /></SaveErrorField>
         <Button onClick={() => { setAppliedSearch(search.trim()); setPage(1) }}>探す</Button>
       </div>
       {state === 'loading' ? (
@@ -1101,17 +1103,12 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
             onChange={(value) => { setSearch(value); setPage(1) }}
             onClear={() => { setSearch(''); setPage(1) }}
           /></ListToolbarSearchSlot>
-          <SegmentedControl
-            aria-label="登録者の状態で絞り込む"
-            value={filter}
-            onChange={(next) => { setFilter(next); setPage(1) }}
-            options={[
+
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "detail-state", label: "登録者の状態で絞り込む", defaultValue: "all", value: filter, options: [
               { value: 'all', label: 'すべて' },
               { value: 'active', label: '有効', count: activeCount },
               { value: 'cancelled', label: '取消済み', count: cancelledCount },
-            ]}
-          />
-          <ListToolbarEnd>
+            ], onChange: (next) => { setFilter(next); setPage(1) } })]} />
           <PageSizeSelect value={pageSize} options={[10, 20, 50]} onChange={(value) => { setPageSize(value); setPage(1) }} />
           </ListToolbarEnd>
         </ListToolbarRow></ListToolbarFrame>

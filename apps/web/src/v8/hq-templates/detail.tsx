@@ -26,7 +26,8 @@ import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { DetailPage } from '@/components/templates/detail-page'
 import { ChangeBox } from '@/v8/template-detail/public/detail/index'
 import type { HqAccount, HqTemplateListItem, TemplateDetail } from '@/lib/hq-templates-api'
-import { KIND_TABS, sentLabel } from './store-list'
+import { sentLabel } from './store-list'
+import { KIND_LABEL } from './store-list-options'
 import styles from '../template-detail/detail.module.css'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -119,7 +120,7 @@ export default function HqTemplateDetail({
   const tag = 'tag' in detail.definition ? detail.definition.tag : null
   const tagFolder = tag && 'folders' in detail.definition ? detail.definition.folders.find((folder) => folder.id === tag.folderId) : null
   const tagColor = tagFolder ? folderDisplayColor(tagFolder) : folderColor
-  const kindLabel = tag ? 'タグ' : KIND_TABS.find((tab) => tab.kind === kind)?.label ?? 'メッセージ'
+  const kindLabel = tag ? 'タグ' : KIND_LABEL[kind] ?? 'メッセージ'
   const content = 'template' in definition ? definition.template.messageContent : ''
   const displayContent = 'template' in definition && definition.template.messageType !== 'text' ? contentExcerpt(definition.template.messageType, content, 200) : content
   const summary = row?.content_summary ?? null

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { normalizePhone, phoneProblem, type RestaurantReservationAllergy, type RestaurantOpeningDay } from '@line-crm/shared'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -428,12 +429,18 @@ export default function ReservationCreateDialog({
 
   const describedBy = (key: string) => (fields.invalid(key) ? `rc-${key}-error` : undefined)
 
-  const inputReason = phoneReservationInputReason([
+  const requiredInputs = [
     { label: '日にち', value: date },
     { label: '時間', value: time },
-    { label: '人数', value: parsedGuests !== null ? String(parsedGuests) : '' },
+    { label: '人数', value: guestsInput },
     { label: 'お名前', value: name },
-  ])
+  ]
+  const inputReason = phoneReservationInputReason(requiredInputs)
+  /*
+   * 押せる保存：必須が空でも［予約を入れる］を押せ、押すと入れずに足りない欄を赤くして移り、
+   * 「保存できません。〜を入れてください。」を出す。営業時間・コース・休み・空き時間・卓・権限は今までどおり押せない形。
+   */
+  const confirmMissingInput = { reason: inputReason ? missingInputsReason(requiredInputs) : null, onPress: () => { fields.submit() } }
 
   const chooseFriend = (item: MatchedFriend | null) => {
     setNotifyTarget(null)
@@ -536,12 +543,16 @@ export default function ReservationCreateDialog({
   }
 
   const timeReason = time && hours && !validTime ? '営業時間内の時間を選んでください。' : undefined
+  const guestsInvalid = Boolean(guestsInput.trim()) && parsedGuests === null
+  const guestsReason = guestsInvalid && !fields.error('guests')
+    ? `人数は1〜${MAX_GUESTS}名の整数で入れてください。`
+    : undefined
   const tableFieldHasMessage = Boolean(tableConflictMessage || fields.error('table'))
   const tableReason = tableFieldHasMessage
     ? undefined
     : tableId !== 'auto' && dayReady && time && parsedGuests && !explicitTableValid
       ? '選んだ卓はこの時間・人数では使えません。'
-      : !chosenTable
+      : parsedGuests !== null && !chosenTable
         ? 'この時間に人数が入る空いた卓がありません。'
         : undefined
 
@@ -551,18 +562,18 @@ export default function ReservationCreateDialog({
       ? 'コースを選び直してください。'
     : closedDay
       ? 'この曜日は休みです。'
-      : inputReason || (!dayReady || !hours ? '営業時間と予約を確認しています。' : timeReason || tableReason)
+      : (!dayReady || !hours ? '営業時間と予約を確認しています。' : timeReason || guestsReason || tableReason)
 
+  /* 営業時間の失敗・休み・選んだ日の読み込み中・営業時間外の時間・人数の形式範囲外・コース・卓は今までどおり押せない形。日付・時間・人数などが空なら不足として押せる。 */
   const confirmDisabled = canWrite && (
     hoursFailure === scopeKey
     || (hoursReady && hours === null)
     || closedDay
-    || !dayReady
-    || !hours
-    || !validTime
+    || (Boolean(date) && (!dayReady || !hours))
+    || (Boolean(time) && !validTime)
+    || guestsInvalid
     || Boolean(courseId && !course)
-    || Boolean(inputReason)
-    || !chosenTable
+    || (!inputReason && !guestsInvalid && !chosenTable)
   )
 
   return (
@@ -582,6 +593,7 @@ export default function ReservationCreateDialog({
         confirmDisabled={confirmDisabled}
         confirmDisabledReason={disabledReason}
         confirmLockedReason={effectiveLock}
+        confirmMissingInput={confirmMissingInput}
       >
         <form className={styles.form} onSubmit={onFormSubmit} noValidate>
           <div className={styles.field}>

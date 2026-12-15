@@ -1,5 +1,6 @@
 'use client'
 import { actionIncompleteReason } from '@/components/auto-replies/action-completeness'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { isEditableQuestion, choiceActionText, choiceActionIcon } from './question-choice-summary'
 import { fillPreviewSample, PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
@@ -213,7 +214,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
 
   const save = async (questionStatus: 'draft' | 'published', confirmedVersion?: { expectedVersion: number; expectedDraftRevision: number }, onSaved?: () => void): Promise<boolean> => {
     if (host) {
-      if (fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return false }
+      if (fields.submit().length > 0) { setError(''); return false }
       setError('')
       disarm()
       host.onSave({ kind: 'question', name: name.trim(), question: question as unknown as Record<string, unknown>, messageContent: question.intro?.trim() || question.text }, questionStatus === 'published')
@@ -221,7 +222,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     }
     if (loadFailed) { setError('質問テンプレートを読み込めませんでした。もう一度読み込んでください。'); return false }
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください。'); return false }
-    if (fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return false }
+    if (fields.submit().length > 0) { setError(''); return false }
     setSaving(true)
     setError('')
     const generation = scope.current.generation
@@ -269,7 +270,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const onSaveDraft = async () => { if (await save('draft')) leaveToList() }
   /* 使われている質問を公開すると利用先へ新しい内容が届くので、使用先があれば確認の窓を挟む。 */
   const onPublish = async () => {
-    if (fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return }
+    setError('')
+    if (fields.submit().length > 0) return
     if (id && templateAccountId && templateAccountId !== selectedAccountId) return
     if (id && usageCount > 0) {
       const version = editVersion.current
@@ -309,7 +311,19 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     )
   }
 
-  const publishReason = (!host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined)
+  const requiredInputs = [
+    { label: 'テンプレート名', value: name },
+    { label: '質問文', value: question.text },
+    ...question.choices.map((choice, index) => ({ label: `選択肢 ${index + 1} のボタンの文字`, value: choice.label })),
+  ]
+  const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
+  const accountReason = !host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined
+  /*
+   * 押せる保存：店・統括の質問の作る・編集は、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。アカウント違いは今までどおり押せない形と理由。
+   */
+  const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
+  const publishReason = accountReason
   const busy = saving || publishing || Boolean(host?.busy)
   const previewAccountName = host ? host.accountName : accounts.find((account) => account.id === (id ? templateAccountId : selectedAccountId))?.name
   const phone = (
@@ -345,8 +359,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         footerActions={(
           <>
             <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
-            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={saving && !publishing}>下書きを保存</Button>
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >

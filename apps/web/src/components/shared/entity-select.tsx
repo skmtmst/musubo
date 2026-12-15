@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic'
 import { useId } from 'react'
 import type { ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
 import { EntityPickerField, type EntityPickerFolder } from './entity-picker'
 import { ENTITY_KINDS, useMaybeAccount, type EntityKind } from './entity-picker-data'
 
@@ -42,6 +43,7 @@ export function entityOptionMetadata(row: object): Pick<EntitySelectOption, 'fol
 }
 
 type CommonProps = {
+  windowIcon?: LucideIcon
   'aria-label': string
   'aria-describedby'?: string
   options: EntitySelectOption[]
@@ -109,7 +111,7 @@ export default function EntitySelect(props: EntitySelectProps) {
   ].map((folder) => [folder.id, folder])).values()]
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
   const common = {
-    kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
+    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
     disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     confirmLabel: props.confirmLabel, placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
     state: loading ? <p role="status">読み込んでいます。</p> : undefined,

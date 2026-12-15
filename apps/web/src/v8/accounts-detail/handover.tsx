@@ -16,6 +16,7 @@ import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import StickyBar from '@/components/shared/sticky-bar'
+import { FormSaveStatus, formSaveHelp } from '@/components/shared/form-save-status'
 import { DataTable, TableHeadRow, Th, Tr, Td, TableStateRow } from '@/components/shared/table'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -396,7 +397,7 @@ export default function AccountHandoverV8() {
 
   const frame = (title: string, description: string | undefined, children: ReactNode) => (
     <div className={styles.screen}>
-      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} help={description} navigation={<SettingsInnerNav inline />}>
+      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} statusNote={canManage && handover ? <FormSaveStatus dirty={Object.keys(decisionEdits).length > 0} location="comparison-table" /> : undefined} help={<>{description}{canManage && handover ? <p className="text-body">{formSaveHelp('comparison-table')}</p> : null}</>} navigation={<SettingsInnerNav inline />}>
         {children}
       </SettingsPage>
       {stepUpPrompt}
@@ -521,7 +522,7 @@ export default function AccountHandoverV8() {
           <p className={styles.boxHead}>
             <span className={styles.boxLabel}>事前確認の結果</span>
             {canManage ? (
-              <Button type="button" variant="text" textTone="ink" presentation="account-inline" aria-expanded={declaredOpen} onClick={() => setDeclaredOpen((open) => !open)}>
+              <Button type="button" variant="secondary" aria-expanded={declaredOpen} onClick={() => setDeclaredOpen((open) => !open)}>
                 {handover.declaredFriendTotal != null ? `申告 ${formatNumber(handover.declaredFriendTotal)} 人` : '申告の数を入れる'}
               </Button>
             ) : handover.declaredFriendTotal != null ? (

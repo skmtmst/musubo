@@ -645,6 +645,7 @@ button.stepTitle:hover {
 
 .dupActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: var(--tpl-sd-add-gap);
 }

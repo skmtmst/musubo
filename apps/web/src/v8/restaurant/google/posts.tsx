@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 import { lockMenuItems } from '@/components/shared/permission-lock'
@@ -334,9 +336,9 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
     <>
       <ListToolbarFrame>
         <ListToolbarRow>
-          <Select label="状態" aria-label="状態で絞り込み" value={filter} onChange={(value) => { setFilter(value as GooglePostFilter); setPage(1) }} options={FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 }))} />
+
           <Select label="種類" aria-label="種類で絞り込み" value={kind} onChange={(value) => { setKind(value as typeof kind); setPage(1) }} options={[{ value: 'all', label: 'すべて' }, ...(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))]} />
-          <ListToolbarEnd>
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "posts-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 })), onChange: (value) => { setFilter(value as GooglePostFilter); setPage(1) } })]} />
             <Button key={accountId} onClick={() => void sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="確認中…"><RefreshCw aria-hidden className={styles.icon16} />Googleの状態を確認する</Button>
             <Button variant="primary" disabled={!canSync} lockedReason={lockedReason} onClick={() => { if (canSync) go({ tab: 'posts', view: 'new', kind: 'standard' }) }}><Plus aria-hidden className={styles.icon16} />投稿を作る</Button>
             <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />

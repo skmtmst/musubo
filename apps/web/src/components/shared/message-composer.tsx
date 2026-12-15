@@ -11,7 +11,7 @@ import HelpTip from './help-tip'
 import IconButton from './icon-button'
 import InsertTextField, { InsertText, type InsertTextFieldHandle, type InsertTextFieldProps } from './insert-text-field'
 import { MessageBody } from './message-insert-row'
-import InsertToolbar from '@/components/scenarios/insert-toolbar'
+import InterpolationInput, { useMessageInterpolation } from '@/components/shared/interpolation-input'
 import { MAX_BUBBLES, MAX_TEXT_LENGTH, messageLengthLabel } from '@/components/broadcasts/message-limits'
 import MessageKindFields, { emptyMessageKindState, type MessageKind, type MessageKindState } from '@/components/scenarios/message-kind-fields'
 import ComposerMedia from './message-composer-media'
@@ -43,6 +43,7 @@ export function composerSummary(bubble: BroadcastBubble): string {
 }
 
 export interface MessageComposerProps {
+  surface?: import('@line-crm/shared').InterpolationSurface
   bubbles: BroadcastBubble[]
   accountId: string | null
   onChange: (index: number, bubble: BroadcastBubble) => void
@@ -75,13 +76,13 @@ export interface MessageComposerProps {
   templateDisabledReason?: string
 }
 
-function ComposerText({ bubble, index, onChange, inserts, extraTokens, tokenNames }: Pick<MessageComposerProps, 'inserts' | 'extraTokens'> & { tokenNames: InsertTextFieldProps['tokenNames'] } & { bubble: BroadcastBubble; index: number; onChange: (next: BroadcastBubble) => void }) {
+function ComposerText({ bubble, index, onChange, inserts, extraTokens, tokenNames, accountId, busy, surface, interpolation }: Pick<MessageComposerProps, 'inserts' | 'extraTokens' | 'accountId' | 'busy' | 'surface'> & { interpolation: ReturnType<typeof useMessageInterpolation> } & { tokenNames: InsertTextFieldProps['tokenNames'] } & { bubble: BroadcastBubble; index: number; onChange: (next: BroadcastBubble) => void }) {
   const ref = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
   const value = String(bubble.content.text ?? '')
   const change = (text: string) => onChange({ ...bubble, content: { ...bubble.content, text } })
   return <MessageBody>
-    <InsertTextField tokenNames={tokenNames} ref={ref} aria-label={index ? `${index + 1}通目の本文` : '本文'} placeholder="テキストを入力" maxLength={MAX_TEXT_LENGTH} value={value} onValueChange={change} extraTokens={extraTokens} className={styles.text} />
-    {inserts ? inserts(ref, value, change) : <InsertToolbar compact targetRef={ref} value={value} onChange={change} count={messageLengthLabel(value.length)} />}
+    {inserts ? <><InsertTextField tokenNames={tokenNames} ref={ref} aria-label={index ? `${index + 1}通目の本文` : '本文'} placeholder="テキストを入力" maxLength={MAX_TEXT_LENGTH} value={value} onValueChange={change} extraTokens={extraTokens} className={styles.text} />
+    {inserts(ref, value, change)}</> : <InterpolationInput surface={surface ?? 'broadcast'} interpolation={interpolation} accountId={accountId} tokenNames={tokenNames} ref={ref} aria-label={index ? `${index + 1}通目の本文` : '本文'} placeholder="テキストを入力" maxLength={MAX_TEXT_LENGTH} value={value} onValueChange={change} extraTokens={extraTokens} className={styles.text} count={messageLengthLabel(value.length)} disabled={busy} />}
   </MessageBody>
 
 }
@@ -89,7 +90,9 @@ function ComposerText({ bubble, index, onChange, inserts, extraTokens, tokenName
 /** G-9。吹き出しの枠・タブ・本文・素材・作成の入口は統括と店で同じ部品。 */
 export default function MessageComposer(props: MessageComposerProps) {
   const { bubbles, accountId, onChange, onMove, onDelete, onAdd, onPickTemplate, onSaveTemplate, onCompose, unavailable = {}, busy = false } = props
+  const interpolation = useMessageInterpolation(props.inserts ? null : accountId, props.surface ?? 'broadcast')
   const tokenNames = useInsertTokenNames(accountId)
+  const summaryTokens = [...(props.extraTokens ?? []), ...interpolation.tokens]
   const busyReason = busy ? '処理中です。完了してから操作してください。' : undefined
   return <section className={styles.root} data-message-composer data-bubbles-only={props.bubblesOnly || undefined}>
     {props.bubblesOnly ? null : <div className={styles.heading}>
@@ -106,7 +109,7 @@ export default function MessageComposer(props: MessageComposerProps) {
       const KindIcon = KIND_ICONS[bubble.type] ?? MessageSquare
       return <Card key={bubble.id} className={styles.bubble} padding="rows" overflow="hidden" aria-label={`${index + 1}通目の吹き出し`}>
         <div className={styles.header}>
-          <span className={styles.number}>{index + 1}</span><span className={styles.kind}><KindIcon size={16} aria-hidden />{composerLabel(bubble.type)}</span><span className={styles.summary} title={composerSummary(bubble)}>{/* 本文は途中で切らずに渡し、欄の幅で「…」にする。差し込みは札で見せる（k0TPPS）。 */}{bubble.type === 'text' && String(bubble.content.text ?? '').trim() ? <InsertText tokenNames={tokenNames} value={String(bubble.content.text ?? '').trim().replace(/\s+/g, ' ')} extraTokens={props.extraTokens} /> : composerSummary(bubble)}</span><ErrorCountBadge count={props.bubbleErrors?.[index] ? 1 : 0} label={`${index + 1}通目`} />
+          <span className={styles.number}>{index + 1}</span><span className={styles.kind}><KindIcon size={16} aria-hidden />{composerLabel(bubble.type)}</span><span className={styles.summary} title={composerSummary(bubble)}>{/* 本文は途中で切らずに渡し、欄の幅で「…」にする。差し込みは札で見せる（k0TPPS）。 */}{bubble.type === 'text' && String(bubble.content.text ?? '').trim() ? <InsertText tokenNames={tokenNames} value={String(bubble.content.text ?? '').trim().replace(/\s+/g, ' ')} extraTokens={summaryTokens} /> : composerSummary(bubble)}</span><ErrorCountBadge count={props.bubbleErrors?.[index] ? 1 : 0} label={`${index + 1}通目`} />
           <div className={styles.controls}><IconButton size="row" aria-label={`${index + 1}通目を上へ移動`} disabled={busy || index === 0} title={busyReason ?? (index === 0 ? '最初のメッセージです。' : undefined)} onClick={() => onMove(index, -1)}><ArrowUp size={16} aria-hidden /></IconButton><IconButton size="row" aria-label={`${index + 1}通目を下へ移動`} disabled={busy || index === bubbles.length - 1} title={busyReason ?? (index === bubbles.length - 1 ? '最後のメッセージです。' : undefined)} onClick={() => onMove(index, 1)}><ArrowDown size={16} aria-hidden /></IconButton><IconButton size="row" aria-label={`${index + 1}通目を削除する`} disabled={busy || bubbles.length === 1} title={busyReason ?? (bubbles.length === 1 ? 'メッセージは1通以上必要です。' : undefined)} onClick={() => onDelete(index)}><Trash2 size={16} aria-hidden /></IconButton></div>
         </div>
         <div className={styles.tabs} role="tablist" aria-label={`${index + 1}通目のメッセージ形式`} onKeyDown={(event) => {
@@ -122,7 +125,7 @@ export default function MessageComposer(props: MessageComposerProps) {
         </div>
         <div className={styles.content} {...props.bubbleFieldProps?.(index)} data-invalid={props.bubbleErrors?.[index] ? '' : undefined} aria-describedby={props.bubbleErrors?.[index] ? `composer-bubble-${bubble.id}-error` : undefined}>
           {activeType === null ? <p role="note">この種類は形式のタブから選べません。内容を確認してください。</p> : null}
-          {reason ? <p role="note">{reason}</p> : bubble.type === 'text' ? <ComposerText tokenNames={tokenNames} bubble={bubble} index={index} onChange={(next) => onChange(index, next)} inserts={props.inserts} extraTokens={props.extraTokens} />
+          {reason ? <p role="note">{reason}</p> : bubble.type === 'text' ? <ComposerText surface={props.surface} interpolation={interpolation} accountId={accountId} busy={busy} tokenNames={tokenNames} bubble={bubble} index={index} onChange={(next) => onChange(index, next)} inserts={props.inserts} extraTokens={props.extraTokens} />
             : ['image', 'video', 'audio'].includes(bubble.type) ? <ComposerMedia key={`${bubble.id}-${bubble.type}-${accountId}`} bubble={bubble} accountId={accountId} disabled={busy} onBusyChange={props.onBusyChange} onChange={(content) => onChange(index, { ...bubble, content })} />
             : bubble.type === 'sticker' || bubble.type === 'location' ? <MessageKindFields kind={bubble.type as MessageKind} value={(bubble.content.state as MessageKindState) ?? emptyMessageKindState()} onChange={(state) => onChange(index, { ...bubble, content: { ...bubble.content, state } })} composer />
             : composed ? name ? <div className={styles.made}>

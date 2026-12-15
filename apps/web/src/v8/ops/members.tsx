@@ -1,5 +1,8 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import { ListToolbarEnd } from '@/components/shared/list-toolbar'
+
 import { requiredText } from '@/lib/form-requirement'
 const inviteEmailRequirement = requiredText('招待する人のメールアドレスを入れてください')
 import { useUrlTab } from '@/lib/use-url-tab'
@@ -29,7 +32,6 @@ import { GridTable, GridHeadRow, GridRow, GridCell, GridNameCell } from '@/compo
 import TruncatedText from '@/components/shared/truncated-text'
 import { RowActions } from '@/components/shared/row-actions'
 import { SelfSecurity } from '@/v8/settings/staff'
-import SegmentedControl from '@/components/shared/segmented'
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
@@ -215,7 +217,7 @@ export default function OpsMembersV8() {
           {tab === 'info' ? <div className={parts.stack}><NoticeLineAccountCard /></div> : <>
             <ListToolbarFrame singleRow><ListToolbarRow>
               <SearchField aria-label="名前・メールで探す" placeholder="名前・メールで探す" value={query} onChange={value => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
-              <SegmentedControl aria-label="利用状態で絞り込む" fit="content" value={filter} onChange={value => { setFilter(value); setPage(1) }} options={[{ value: 'active', label: '有効', count: countsReady ? active : undefined }, { value: 'suspended', label: '止めた', count: countsReady ? suspended : undefined }, { value: 'all', label: 'すべて' }]} />
+              <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "members-state", label: "利用状態で絞り込む", defaultValue: "all", value: filter, options: [{ value: 'active', label: '有効', count: countsReady ? active : undefined }, { value: 'suspended', label: '止めた', count: countsReady ? suspended : undefined }, { value: 'all', label: 'すべて' }], onChange: value => { setFilter(value); setPage(1) } })]} /></ListToolbarEnd>
               <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => setInviteOpen(true)}><UserPlus aria-hidden="true" />招待する</Button>
             </ListToolbarRow></ListToolbarFrame>
             {notice ? <p role="status" className={parts.status}>{notice}</p> : null}
@@ -251,7 +253,7 @@ export default function OpsMembersV8() {
                     <GridCell role="columnheader">二段階認証</GridCell>
                     <GridCell role="columnheader">状態</GridCell>
                     <GridCell role="columnheader">最終ログイン</GridCell>
-                    <GridCell role="columnheader">操作</GridCell>
+                    <GridCell role="columnheader" actionHeader>操作</GridCell>
                   </GridHeadRow>
                   {visible.map((m) => {
                     const self = m.staffId === me
@@ -278,7 +280,7 @@ export default function OpsMembersV8() {
         </div>
         {tab === 'members' ? <aside className={styles.securityAside}><SelfSecurity loginPath="/ops/login" /></aside> : null}
       </div>
-      <Dialog contentLayout="form" open={inviteOpen} title="運営メンバーを招待" confirmLabel="招待メールを送る" busy={busy} error={error} onConfirm={() => void invite()} onCancel={() => { if (!busy) setInviteOpen(false) }}>
+      <Dialog contentLayout="form" open={inviteOpen} title="運営メンバーを招待" headerIcon={<UserPlus aria-hidden="true" />} confirmLabel="招待メールを送る" busy={busy} error={error} onConfirm={() => void invite()} onCancel={() => { if (!busy) setInviteOpen(false) }}>
         <Field label="招待する人のメールアドレス" requirement={inviteEmailRequirement} error={inviteError}>
           <SaveErrorField names={["email"]}><TextField type="email" value={email} onChange={event => { setEmail(event.target.value); setInviteError(null) }} placeholder="招待する人のメールアドレス" aria-label="招待する人のメールアドレス" autoComplete="off" disabled={busy || access !== 'writer'} /></SaveErrorField>
         </Field>

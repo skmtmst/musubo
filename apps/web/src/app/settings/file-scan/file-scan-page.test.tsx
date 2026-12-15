@@ -208,7 +208,8 @@ describe('ファイルの安全確認の設定画面', () => {
     expect(screen.getByText('見本')).toBeTruthy()
     expect(screen.getByText('危険な仕掛けが見つかりました')).toBeTruthy()
     // ★V8 ：件数は札「しまったファイル N」に出す。
-    expect(screen.getByRole('button', { name: /^しまったファイル \d+$/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    expect(screen.getByRole('menuitem', { name: /^しまったファイル \d+$/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: '使えるように戻す' })).toBeTruthy()
     // 消すは「…」の中の危ない操作として入る。
     expect(screen.getByRole('button', { name: 'invoice.pdfのその他操作' })).toBeTruthy()

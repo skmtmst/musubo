@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-options'
 
 /*
@@ -8,6 +10,8 @@ import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-optio
  * したこと・期間・件数。表：日時・接続・したこと（読んだ／下書きを作った／送る依頼〔承認待ち〕／断った）・対象。
  * 送る依頼の行は「…」に［承認へ進む］、下書きの行は［下書きを開く］。範囲外の依頼は「断った」で残る。
  */
+
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { History } from 'lucide-react'
 import Button from '@/components/shared/button'
@@ -145,9 +149,9 @@ export default function McpLogV8() {
         : undefined}
       stats={permissions.viewer ? <ReadOnlyNotice role="status" /> : undefined}
       toolbar={<ListToolbarFrame><ListToolbarRow>
-        <Select size="content" aria-label="したこと" value={url.what} options={CALL_FILTER_OPTIONS} onChange={(what) => setUrl({ what, page: '1' })} />
+
         <Select size="content" aria-label="期間" value={String(days)} options={PERIOD_OPTIONS} onChange={(next) => setUrl({ days: next, page: '1' })} />
-        <ListToolbarEnd>
+        <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "log-state", label: "したこと", defaultValue: "", value: url.what, options: CALL_FILTER_OPTIONS, onChange: (what) => setUrl({ what, page: '1' }) })]} />
           <Select size="page-size" aria-label="表示件数" value={String(size)} options={pageSizeOptions(PAGE_SIZES)} onChange={(next) => setUrl({ size: next, page: '1' })} />
         </ListToolbarEnd>
       </ListToolbarRow></ListToolbarFrame>}

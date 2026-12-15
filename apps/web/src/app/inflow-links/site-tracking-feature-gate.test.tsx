@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
  * #859: site_tracking が流入計測の画面と一致することを本物のReactで見る。
- * - off で「サイトスクリプト」タブが出ない
+ * - off で「Webサイト計測タグ」タブが出ない
  * - ?tab=script の直URLでも本文へ進まず停止画面を出す
  * - on なら従来どおりタブが出て計測APIを呼ぶ
  */
@@ -75,14 +75,14 @@ describe('site_tracking の画面ゲート(#859)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('onのときサイトスクリプトのタブが出て、?tab=script で計測APIを呼ぶ', async () => {
+  it('onのときWebサイト計測タグのタブが出て、?tab=script で計測APIを呼ぶ', async () => {
     currentParams = 'tab=script'
     await act(async () => {
       root.render(<InflowLinksPage />)
     })
     await settle(200)
 
-    expect(host.textContent).toContain('サイトスクリプト')
+    expect(host.textContent).toContain('Webサイト計測タグ')
     expect(host.querySelector('[data-feature-disabled]')).toBeNull()
     expect(fetchUrls.some((u) => u.includes('/api/site/summary'))).toBe(true)
   })
@@ -142,14 +142,14 @@ describe('site_tracking の画面ゲート(#859)', () => {
     expect(host.textContent).not.toContain('key-one')
   })
 
-  it('offのときサイトスクリプトのタブが消え、他のタブは残る', async () => {
+  it('offのときWebサイト計測タグのタブが消え、他のタブは残る', async () => {
     stubFetch({ site_tracking: false, inflow_tracking: true })
     await act(async () => {
       root.render(<InflowLinksPage />)
     })
     await settle(200)
 
-    expect(host.textContent).not.toContain('サイトスクリプト')
+    expect(host.textContent).not.toContain('Webサイト計測タグ')
     expect(host.textContent).toContain('友だち追加URL')
     expect(host.textContent).toContain('広告とのつなぎ')
   })
@@ -181,7 +181,7 @@ it('機能設定を取得できなくても画面名と再試行が残り、再�
   }))
   await act(async () => { root.render(<InflowLinksPage />) })
   await settle(200)
-  expect(host.textContent).toContain('サイトスクリプト')
+  expect(host.textContent).toContain('Webサイト計測タグ')
   expect(fetchUrls.some(url => url.includes('/api/site/summary'))).toBe(false)
   const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('もう一度読み込む'))
   expect(retry).toBeTruthy()

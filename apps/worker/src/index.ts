@@ -1,3 +1,4 @@
+import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
 import { escapeHtml as escapeHtmlAttribute } from './lib/html-escape.js';
@@ -172,6 +173,7 @@ import { nenMembers } from './routes/nen-members.js';
 import { nenRanks } from './routes/nen-ranks.js';
 import { nenPets } from './routes/nen-pets.js';
 import { nenPhotoOperations } from './routes/nen-photo-operations.js';
+import { accountEmail } from './routes/account-email.js';
 import { supportInbox } from './routes/support-inbox.js';
 import { searchConsole } from './routes/search-console.js';
 import { friendFields } from './routes/friend-fields.js';
@@ -315,7 +317,16 @@ app.use('*', timingMiddleware('tenant', tenantScopeMiddleware));
 // Account-limited members cannot access tenant-wide management endpoints.
 app.use('/api/hq/*', async (c, next) => {
   const actor = c.get('staff');
-  if (actor.id === 'env-owner') return next();
+  // Public routes (billing webhook) authenticate within their own handler.
+  if (!actor || actor.id === 'env-owner') return next();
+  // These personal reads/acknowledgements are also allowed by the staff permission policy.
+  const path = c.req.path;
+  if ((c.req.method === 'GET' && [
+    '/api/hq/notices', '/api/hq/notices/line-registration',
+    '/api/hq/notices/line-registration/status', '/api/hq/support/summary',
+  ].includes(path)) || (c.req.method === 'POST' && /^\/api\/hq\/notices\/[^/]+\/read$/.test(path))) {
+    return next();
+  }
   const member = await getStaffById(c.env.DB, actor.id);
   if (!member?.is_active || member.account_scope !== 'all') {
     return c.json({ success: false, error: '統括の権限が必要です' }, 403);
@@ -395,8 +406,6 @@ app.route('/', couponRoutes);
 app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
-
-app.use('*', timingHandler());
 
 
 app.route('/', webhooks);
@@ -495,8 +504,10 @@ app.route('/', photoSafetyRechecks);
 app.route('/', nenMembers);
 app.route('/', nenRanks);
 app.route('/', nenPets);
+app.route('/api/account-email/:accountId', accountEmail);
 app.route('/', supportInbox);
 app.route('/', searchConsole);
+app.route('/', interpolation);
 app.route('/', friendFields);
 app.route('/', friendAttributes);
 app.route('/', featureSettings);

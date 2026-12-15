@@ -7,6 +7,7 @@ import { extname, join, resolve } from 'node:path'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
 import { verifyScenarioNarrowContainer, withBuiltAdminServer } from '../../../../scripts/visual-qa/scenario-narrow-container.mjs'
+import { verifyCustomerLookPhoneFit, verifyLiffConsumers, verifyPhoneShadowRoom } from './liff-phone-fit-browser.mjs'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 
@@ -127,8 +128,13 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
   }
 })
 
-test('シナリオ作成と共通型の実画面でコンテナ幅と画面幅に応じた右欄折りたたみ・種類折り返し・縦積みを保つ', async () => {
-  await withBuiltAdminServer(root, verifyScenarioNarrowContainer)
+test('共通型の右欄を幅に応じて畳み、LIFFの全体縮小・拡大窓の操作と焦点復帰を保つ', async () => {
+  await withBuiltAdminServer(root, async (browser, baseUrl) => {
+    await verifyScenarioNarrowContainer(browser, baseUrl)
+    await verifyCustomerLookPhoneFit(browser, baseUrl)
+    await verifyLiffConsumers(browser, baseUrl)
+    await verifyPhoneShadowRoom(browser, baseUrl)
+  })
 })
 
 test('静的配信サーバーはブラウザ接続失敗時と終了失敗時でも必ず閉じられる', async () => {

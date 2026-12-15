@@ -13,6 +13,7 @@ import { SaveConflictBand } from '@/components/shared/save-conflict'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+import TriggerOverlapNotice from './trigger-overlap-notice'
 import { CreatePage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { api, type AutomationDraftAction, type AutomationDraftCommonActionVersionDetail, type AutomationDraftDetail } from '@/lib/api'
@@ -118,6 +119,7 @@ export function NewAutomationV8({
   const [notice, setNotice] = useState('')
   const [existingAutomations, setExistingAutomations] = useState<Automation[]>([])
   const [existingError,setExistingError]=useState(false)
+  const [existingAccountId, setExistingAccountId] = useState<string | null>(null)
   const [existingRetry,setExistingRetry]=useState(0)
   /*
    * DETAIL-13: 「再開」は `?draft=<番号>` で明示した下書きだけ。
@@ -211,7 +213,7 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
     selectedAccountRef, chrome, setTagsLoading,
     setTagsFailed, selectedAccountId, setTags,
     setScenarios, setCommonActions, setExistingAutomations,
-    setExistingError, existingRetry, setResumeTarget,
+    setExistingError, setExistingAccountId, existingRetry, setResumeTarget,
     setStoredDraftHint, previousAccountRef, accountSwitchPendingRef,
     setError, setInputError, setTestConfirmation,
     refreshTestRun: (record, accountId) => refreshTestRun(record, accountId), setNotice, resumeTarget,
@@ -760,6 +762,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
       /* 競合の帯は板の頭の下・左右の列の上に、板いっぱいで出す（型の頭と本文の間の段）。 */
       /* 見本の帯は頭の中、題のすぐ下（絵では頭の線より上）。 */
       subtitle={sourceBand ?? undefined}
+      explanation={<>このルールを文章にすると：{ruleSentence}友だち追加時の配信は最初のあいさつ、友だち追加URLは追加した入口の区別、シナリオ配信は決めた順番と日時で送る機能、自動応答は受け取った言葉への返信です。オートメーションはきっかけと条件を組み合わせます。同じきっかけを複数の機能に設定すると、それぞれ動くため二重送信に注意してください。</>}
       notice={<>{conflictBand}{savedDraft?.followupManagement?<Notice tone="info" action={<Button href={savedDraft.followupManagement.path}>来店フォローを見る →</Button>}>来店フォロー（{savedDraft.followupManagement.storeName}）で管理しています。{savedDraft.followupManagement.reason??'承認された内容で送っています。'}変更後は来店フォローでテスト送信と承認をやり直してください。</Notice>:null}</>}
       noticeSpacing="band"
       previewLabel="設定内容を見る"
@@ -797,7 +800,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
             </>
           ) : null}
         </>
-      )} dirty={false}
+      )} dirty={false} saveDirty={currentFingerprint !== (savedFingerprint ?? initialFingerprint.current)} saveGuide={canManage !== false}
     >
       {canManage === false ? (
         <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。オートメーションを作る操作はオーナーか管理者に頼んでください。</ReadOnlyNotice></div>
@@ -817,6 +820,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
         </Notice>
       ) : null}
 <AutomationFields
+        triggerOverlapNotice={<TriggerOverlapNotice accountId={selectedAccountId} eventType={eventType} automationStatus={existingAccountId !== selectedAccountId ? 'loading' : existingError ? 'error' : 'ready'} onRetryAutomations={() => setExistingRetry(value => value + 1)} automationCount={existingError || existingAccountId !== selectedAccountId ? null : existingAutomations.filter(item => item.eventType === eventType && item.isActive && item.id !== publishedRuleId).length} />}
         isDraft={isDraft}
         inputError={inputError}
         name={name}

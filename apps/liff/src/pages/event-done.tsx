@@ -2,7 +2,7 @@ import { useCustomerWords } from '../components/customer-style-scope.js';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import liff from '@line/liff';
-import { api, type EventWaitlistMine } from '../lib/api.js';
+import { api, type EventBookingMine, type EventWaitlistMine } from '../lib/api.js';
 import { formatJstEventAt, formatJstEventSpan } from '../lib/datetime.js';
 import { logFailure } from '../lib/user-message.js';
 import LiffHeader from '../components/ui/liff-header.js';
@@ -31,22 +31,52 @@ export default function EventDone() {
   const status = search.get('status') ?? '';
   const startsAt = search.get('startsAt') ?? '';
   const endsAt = search.get('endsAt') ?? '';
+  const bookingId = (search.get('bookingId') ?? '').trim();
+  const [bookingResult, setBookingResult] = useState<{ key: string; item: EventBookingMine | null; failed: boolean } | null>(null);
+  const [bookingRetry, setBookingRetry] = useState(0);
   const validStart = startsAt !== '' && Number.isFinite(Date.parse(startsAt));
   const validEnd = endsAt !== '' && Number.isFinite(Date.parse(endsAt));
 
   const isWaitlisted = status === 'waitlisted';
   const isPending = status === 'requested';
   const isConfirmed = status === 'confirmed';
+  const validSpan = validStart && validEnd && Date.parse(endsAt) >= Date.parse(startsAt);
+  const shouldLoadBooking = Boolean(id && bookingId && (isPending || isConfirmed) && !validSpan);
+  const bookingKey = JSON.stringify([id, bookingId, status, startsAt, endsAt, bookingRetry]);
+  const currentBooking = bookingResult?.key === bookingKey ? bookingResult : null;
+  const booking = currentBooking?.item ?? null;
+  const bookingFailed = shouldLoadBooking && currentBooking?.failed === true;
+  const bookingLoading = shouldLoadBooking && currentBooking === null;
+
+  // 古い完了URLや再読み込みでも、指定された自分の予約だけから日時を復元する。
+  useEffect(() => {
+    if (!shouldLoadBooking) return;
+    let alive = true;
+    api.myEventBookings('upcoming')
+      .then(({ items }) => {
+        if (!alive) return;
+        const mine = Array.isArray(items) ? items.find((item) => item.id === bookingId && item.event_id === id && item.source !== 'waitlist') : null;
+        const item = mine && Number.isFinite(Date.parse(mine.slot_starts_at)) ? mine : null;
+        setBookingResult({ key: bookingKey, item, failed: !item });
+      })
+      .catch((error) => {
+        if (!alive) return;
+        logFailure('event-done-booking', error);
+        setBookingResult({ key: bookingKey, item: null, failed: true });
+      });
+    return () => { alive = false; };
+  }, [id, bookingId, shouldLoadBooking, bookingKey]);
 
   // 箱の「イベント」の行に出す名前。読めなければ行ごと出さない。
-  const [eventName, setEventName] = useState<string | null>(null);
+  const [eventInfo, setEventInfo] = useState<{ id: string; name: string } | null>(null);
+  const eventName = eventInfo && eventInfo.id === id ? eventInfo.name : null;
   useEffect(() => {
     if (!id) return;
     let alive = true;
     api
       .getEvent(id)
       .then((e) => {
-        if (alive) setEventName(e.name);
+        if (alive) setEventInfo({ id: id!, name: e.name });
       })
       .catch((e) => logFailure('event-done-name', e));
     return () => {
@@ -56,7 +86,9 @@ export default function EventDone() {
 
   // キャンセル待ちの自分の行 (順番・やめる)。読めなければ出さない。
   const waitSlot = search.get('waitSlot') ?? '';
-  const [waitEntry, setWaitEntry] = useState<EventWaitlistMine | null>(null);
+  const [waitResult, setWaitResult] = useState<{ key: string; item: EventWaitlistMine | null } | null>(null);
+  const waitKey = JSON.stringify([id, isWaitlisted, waitSlot, startsAt]);
+  const waitEntry = waitResult?.key === waitKey ? waitResult.item : null;
   const [askLeave, setAskLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
@@ -72,17 +104,19 @@ export default function EventDone() {
             w.status === 'waiting' &&
             (waitSlot ? w.slot_id === waitSlot : startsAt !== '' && Date.parse(w.slot_starts_at) === Date.parse(startsAt)),
         );
-        if (alive) setWaitEntry(mine ?? null);
+        if (alive) setWaitResult({ key: waitKey, item: mine ?? null });
       })
       .catch((e) => logFailure('event-done-waitlist', e));
     return () => {
       alive = false;
     };
-  }, [id, isWaitlisted, waitSlot, startsAt]);
+  }, [id, isWaitlisted, waitSlot, startsAt, waitKey]);
 
-  const fallbackStart = waitEntry?.slot_starts_at ?? '';
-  const displayStart = validStart ? startsAt : Number.isFinite(Date.parse(fallbackStart)) ? fallbackStart : '';
-  const eventDateTime = displayStart ? (validEnd ? formatJstEventSpan(displayStart, endsAt) : formatJstEventAt(displayStart)) : '—';
+  const fallbackStart = isWaitlisted ? waitEntry?.slot_starts_at ?? '' : booking?.slot_starts_at ?? '';
+  const displayStart = booking ? booking.slot_starts_at : validStart ? startsAt : Number.isFinite(Date.parse(fallbackStart)) ? fallbackStart : '';
+  const displayEnd = booking ? booking.slot_ends_at : endsAt;
+  const hasEnd = Number.isFinite(Date.parse(displayEnd)) && Date.parse(displayEnd) >= Date.parse(displayStart);
+  const eventDateTime = displayStart ? (hasEnd ? formatJstEventSpan(displayStart, displayEnd) : formatJstEventAt(displayStart)) : '';
   const multilineDateTime = eventDateTime.includes(' 〜 ')
     ? eventDateTime.replace(' 〜 ', '\n〜 ')
     : eventDateTime.replace(/）(?=\d{2}:)/, '）\n');
@@ -109,8 +143,8 @@ export default function EventDone() {
       ? `${words.contact}の確認をお待ちください。確定すると LINE でお知らせします。`
       : !isConfirmed
         ? '自分のイベントから申し込みの状態を確認してください。'
-      : validStart
-        ? `${formatJstEventAt(startsAt)}にお待ちしています。\n前日に LINE でお知らせします。`
+      : displayStart
+        ? `${formatJstEventAt(displayStart)}にお待ちしています。\n前日に LINE でお知らせします。`
         : '予約が確定しました。LINE で詳細をお送りしました。';
 
   function goMine() {
@@ -129,7 +163,7 @@ export default function EventDone() {
             title={title}
             body={body}
           >
-            {(eventName || displayStart || waitEntry?.queue_position != null) && (
+            {(eventName || displayStart || bookingId || waitEntry?.queue_position != null) && (
               <dl data-liff-card className="w-full divide-y divide-liff-divider rounded-(--liff-radius-lg) border border-liff-line px-3.5 py-1 text-left">
                 {waitEntry?.queue_position != null && (
                   <div className="flex gap-2 py-2.5">
@@ -145,9 +179,12 @@ export default function EventDone() {
                 </div>}
                 <div className="flex gap-2 py-2.5">
                   <dt className="w-18 shrink-0 text-xs text-liff-sub">日時</dt>
-                  <dd className="min-w-0 flex-1 whitespace-pre-line text-sm font-semibold text-ink">{multilineDateTime}</dd>
+                  <dd className="min-w-0 flex-1 whitespace-pre-line text-sm font-semibold text-ink">{displayStart ? multilineDateTime : bookingLoading ? '日時を確認しています…' : `${words.myEvents}で日時を確認してください`}</dd>
                 </div>
               </dl>
+            )}
+            {bookingFailed && (
+              <Button variant="secondary" onClick={() => setBookingRetry((value) => value + 1)}>日時を読み直す</Button>
             )}
           </StatusView>
         </div>

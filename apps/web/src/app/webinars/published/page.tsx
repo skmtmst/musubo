@@ -11,6 +11,7 @@ import type { Webinar, WebinarEditor } from '@/lib/api'
 import { webinarApi, ApiError } from '@/lib/api'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import Button from '@/components/shared/button'
+import Card from '@/components/shared/card'
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import NoteBar from '@/components/shared/note-bar'
@@ -176,14 +177,14 @@ function PublishedWebinarContent() {
       <div className="flex flex-wrap items-center justify-between gap-3"><span /><Button href="/webinars">ウェビナー一覧へ</Button></div>
       <ol className="grid grid-cols-2 gap-2 py-2 sm:grid-cols-5">{['基本設定', '動画', '案内ボタン・フォーム', '通知', '確認'].map((label, index) => <li key={label} className="text-ink flex items-center gap-2 px-3 py-2 text-xs font-semibold"><span className="bg-accent-deep text-on-accent flex h-7 w-7 items-center justify-center rounded-pill">✓</span><span><span className="text-accent-deep block text-nano">STEP {index + 1}</span>{label}</span></li>)}</ol>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_390px]">
-        <section className="border-hairline bg-canvas min-h-[720px] rounded-card border p-8 shadow-card-surface">
+        <Card padding="spacious">
           <div className="text-center"><CheckCircle2 className="mx-auto text-accent-deep" size={40} aria-hidden="true" /><PageTitle className="text-ink mt-5 text-2xl font-bold">{pausedHere ? '公開を止めました' : '公開しました'}</PageTitle><p className="text-ink-secondary mt-3 text-sm">{pausedHere ? 'いまは下書きです。友だちはこのウェビナーを視聴できません。' : '申込・配信条件に合う友だちが、このウェビナーを視聴できます。'}</p></div>
           <dl className="border-hairline divide-hairline mx-auto mt-6 max-w-3xl divide-y rounded-control border">{[
             ['ウェビナー名', webinar.title], ['対象', editor.viewingCondition.label], ['公開期間', publicPeriod], ['公開URL', publicUrl ?? '—（LIFF ID未設定）'], ['状態', pausedHere ? `${statusLabel('stopped')}（${statusLabel('draft')}）` : statusLabel('published')],
           ].map(([label, value]) => <div key={label} className="flex flex-wrap items-baseline justify-between gap-3 px-4 py-4"><dt className="text-ink-faint text-xs font-semibold">{label}</dt><dd className="text-ink max-w-[70%] truncate text-sm font-semibold" title={value}>{value}</dd></div>)}</dl>
           <div className="mx-auto mt-4 max-w-3xl space-y-3"><NoteBar>申込通知・動画配信・リマインド・相談予約の失敗は、運用者通知と要対応で確認できます。</NoteBar>{!publicUrl ? <NoteBar>{editor.publicPage.unavailableReason ?? publicPageUnavailable}</NoteBar> : null}{notice ? <NoteBar>{notice}</NoteBar> : null}</div>
           <div className="mt-5 flex flex-wrap justify-center gap-3"><Button href="/webinars">ウェビナー一覧へ</Button><Button variant="primary" href={`/webinars/edit?id=${encodeURIComponent(webinar.id)}&pane=participants`}>参加状況を確認</Button>{publicUrl ? <Button href={publicUrl} target="_blank" rel="noreferrer">公開ページを見る</Button> : null}</div>
-        </section>
+        </Card>
         <aside className="space-y-4">
           <section className="border-hairline bg-canvas rounded-card border p-5 shadow-card-surface"><h2 className="text-ink font-bold">次にできること</h2><p className="text-ink-faint mt-1 text-xs">公開中でも下書き版を作り、安全に内容を変更できます。</p><div className="mt-4 grid gap-2">{canMutateWebinars && !pausedHere ? <Button disabled={busy} onClick={() => void run('pause')}>公開を一時停止</Button> : null}<Button href={`/webinars/edit?id=${encodeURIComponent(webinar.id)}`}>ウェビナーを編集</Button>{canMutateWebinars ? <Button disabled={busy} onClick={() => void run('test')}>通知をテスト</Button> : null}{canMutateWebinars ? <Button disabled={busy} onClick={() => void run('duplicate')}>ウェビナーを複製して作る</Button> : null}{canMutateWebinars ? null : <p className="text-ink-secondary text-xs">公開の変更（停止・通知テスト・複製）はオーナーか管理者が行います。必要なときは依頼してください。</p>}</div></section>
           <section className="border-hairline bg-canvas rounded-card border p-5 shadow-card-surface"><h2 className="text-ink font-bold">監視中</h2><p className="text-ink-faint mt-1 text-xs">問題が起きた場合だけ表示します。</p><div className="mt-4 space-y-3">{[

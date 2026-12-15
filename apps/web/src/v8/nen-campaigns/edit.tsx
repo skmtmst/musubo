@@ -24,7 +24,7 @@ import Select from '@/components/shared/select'
 import TimeField from '@/components/shared/time-field-v8'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { MessageBody } from '@/components/shared/message-insert-row'
-import InsertToolbar from '@/components/scenarios/insert-toolbar'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { useAccount } from '@/contexts/account-context'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -34,7 +34,7 @@ import { formatCampaignTiming } from './display'
 import styles from './form.module.css'
 import { FieldError, Field, OptionalBadge } from '@/components/shared/form-controls'
 import { useFieldValidation } from '@/lib/use-field-validation'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { tapActionLiffUrl } from '@/lib/tap-actions'
 import { withPermissionFailure } from '@/components/shared/api-error-message'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -563,7 +563,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
           <SaveErrorField names={["nen-message-kind"]}><Radio name="nen-message-kind" checked={!kindIsRich} readOnly disabled={kindIsRich}>文字だけ</Radio></SaveErrorField>
         </div>
         <div className={styles.field}>
-          <Field required label="配信本文" htmlFor="nen-edit-body"><MessageBody><SaveErrorField names={["bodyText","merged.bodyText","draft","body_text","merged.body_text"]}><InsertTextField tokenNames={tokenNames}
+          <Field required label="配信本文" htmlFor="nen-edit-body"><MessageBody><SaveErrorField names={["bodyText","merged.bodyText","draft","body_text","merged.body_text"]}><InterpolationInput accountId={selectedAccountId} surface="nen_campaign" permissionKey={String(canEdit)} count={`${formatNumber(merged.bodyText.length)} / ${bodyLimitLabel}`} tokenNames={tokenNames}
             id="nen-edit-body"
             aria-required="true"
             aria-invalid={Boolean((validationSubmitted || !bodyCheck.fits) && bodyError)}
@@ -575,9 +575,6 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
             aria-label="配信本文"
             compact
           /></SaveErrorField>
-          {canEdit ? (
-            <InsertToolbar targetRef={bodyRef} value={merged.bodyText} count={`${formatNumber(merged.bodyText.length)} / ${bodyLimitLabel}`} onChange={(bodyText) => setDraft((previous) => ({ ...previous, bodyText }))} />
-          ) : null}
           </MessageBody></Field>
           <FieldError id="nen-edit-body-error">{(validationSubmitted || !bodyCheck.fits) ? bodyError : undefined}</FieldError>
           {!bodyError && bodyRemaining <= BODY_NOTICE_REMAINING ? (

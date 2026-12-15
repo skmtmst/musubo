@@ -167,7 +167,8 @@ describe('設定 › デリバリー連携', () => {
     for (const name of ['出前館', 'ロケットナウ']) {
       const region = card(name)
       expect(region.queryByRole('button', { name: '連携を申し込む' })).toBeNull()
-      expect(region.getByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeTruthy()
+      expect(region.getAllByText(`${name}への連携はまだ始まっていません。`)).toHaveLength(1)
+      expect(region.queryByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeNull()
       expect(region.getByText('未接続')).toBeTruthy()
       expect(region.queryByText('申し込んだ日')).toBeNull()
     }
@@ -186,7 +187,7 @@ describe('設定 › デリバリー連携', () => {
     render(<DeliverySettingsPage services={[uber({ ready: false }), ...SERVICES.filter(service => service.id !== 'uber')]} />)
     expect(button('Uber Eats にログインしてつなぐ').disabled).toBe(true)
     for (const name of ['出前館', 'ロケットナウ']) {
-      expect(card(name).getByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeTruthy()
+      expect(card(name).getByText(`${name}への連携はまだ始まっていません。`)).toBeTruthy()
       expect(card(name).queryByText(/ご利用いただけます/)).toBeNull()
     }
   })
@@ -399,7 +400,8 @@ describe('設定 › デリバリー連携', () => {
     for (const name of ['出前館', 'ロケットナウ']) {
       const region = card(name)
       expect(region.queryByRole('button', { name: '連携を申し込む' })).toBeNull()
-      expect(region.getByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeTruthy()
+      expect(region.getAllByText(`${name}への連携はまだ始まっていません。`)).toHaveLength(1)
+      expect(region.queryByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeNull()
     }
     expect(screen.queryByRole('dialog')).toBeNull()
   })

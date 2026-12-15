@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { attentionFixture } from '@/test-utils/hq-attention-fixture'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
@@ -351,8 +352,7 @@ describe('統括のアカウント', () => {
       search.dispatchEvent(new Event('input', { bubbles: true }))
       await new Promise(resolve => setTimeout(resolve, 350))
     })
-    const archive = [...container.querySelectorAll('button')].find(el => el.textContent?.startsWith('アーカイブ'))!
-    await act(async () => { archive.click() })
+    await chooseFavoriteFilter(/^アーカイブ/)
     expect(container.textContent).not.toContain('期限切れ 1 件')
     expect(container.textContent).not.toContain('自動取り替え未完了 1 件')
   })
@@ -633,8 +633,7 @@ describe('統括のアカウント', () => {
 it('フォルダがタグにも返っても札は一つで、アーカイブの詳細には矢印を出さない', async () => {
   accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, archivedAt: '2026-10-01', folderId: 'area', folder: { name: '渋谷エリア', color: '#0088ff' }, tags: [{ id: 'same', name: '渋谷エリア', color: '#0088ff' }, { id: 'other', name: '本店' }] }] })
   await render()
-  const archiveFilter = [...container.querySelectorAll('button')].find(el => el.textContent?.startsWith('アーカイブ'))!
-  await act(async () => { archiveFilter.click() })
+  await chooseFavoriteFilter(/^アーカイブ/)
   const card = container.querySelector('article')!
   const labels = [...card.querySelectorAll('[data-icon-label], [role="group"]')].filter(el => !el.closest('[aria-hidden="true"]') && el.textContent === '渋谷エリア')
   expect(labels).toHaveLength(1)
@@ -655,8 +654,7 @@ it.each([
   accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, archivedAt: archived ? '2026-10-01' : null, stats: { ...warnedAccount.stats, friendCount: friends } }] })
   await render()
   if (archived) {
-    const filter = [...container.querySelectorAll('button')].find(el => el.textContent?.startsWith('アーカイブ'))!
-    await act(async () => { filter.click() })
+    await chooseFavoriteFilter(/^アーカイブ/)
   }
   const card = container.querySelector('article')!
   const friendLabel = [...card.querySelectorAll('dt')].find(el => el.textContent === '友だち')!
@@ -707,9 +705,7 @@ describe('アーカイブから戻す入口の権限表示', () => {
   }
   async function openArchived(layout: 'card' | 'table') {
     await render()
-    const archive = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.startsWith('アーカイブ'))!
-    expect(archive).toBeTruthy()
-    await act(async () => { archive.click() })
+    await chooseFavoriteFilter(/^アーカイブ/)
     await act(async () => { container.querySelector<HTMLButtonElement>(layout === 'card' ? 'button[aria-label="カード"]' : 'button[aria-label="表"]')!.click() })
     if (layout === 'table') {
       await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="架空の保管店の操作"]')!.click() })

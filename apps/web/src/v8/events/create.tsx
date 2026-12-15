@@ -336,7 +336,7 @@ function EventsCreateV8Inner() {
           <Button disabled={saving || !selectedAccountId || createUnknown} busy={saving && !savingPublished} onClick={() => void save(false)}>下書きを保存</Button>
           <Button variant="primary" disabled={saving || !selectedAccountId || createUnknown} busy={saving && savingPublished} onClick={() => { if (validateInput() && selectedAccountId) setPublishTarget({ accountIds: targetIds, generation: accountScope.current.generation }) }}><Globe size={16} aria-hidden="true" />公開する</Button>
         </>
-      )} dirty={false}
+      )} dirty={false} saveDirty={dirty}
     >
       {feedback.state.kind === 'idle' && error ? <Notice tone="danger">{error}</Notice> : null}
       <SaveFeedback state={feedback.state} retryDisabled={createUnknown} onRetry={async () => { await save(retryPublish.current) }} />

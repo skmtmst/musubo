@@ -2,6 +2,7 @@
 
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
+import { usePermissionAccess } from '@/lib/use-feature-access'
 import { knownValue } from '@/lib/known-value'
 import { formatYen } from '@line-crm/shared';
 
@@ -47,6 +48,8 @@ import { withHonorific } from '@line-crm/shared'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 export default function BookingDetailScreen({ model }: { model: BookingDetailModel }) {
+  const canSendChat = usePermissionAccess('/chats')
+  const contactFriendId = model.detail?.customer.friendId?.trim() || null
   const {
     id,
     selectedAccountId,
@@ -522,6 +525,10 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       : 'この予約は確定のお知らせを送らない設定です。承認してもLINEには届きません。')
                     : '完了・来店なし・キャンセルの操作では、お客様への自動連絡はありません。'}
               </p>
+              {(status === 'cancelled' || status === 'no_show') ? <Notice tone="warn" heading="お客さまへの連絡をお願いします"
+                footer={isLineLinked && contactFriendId && canSendChat ? <Button href={`/chats?friend=${encodeURIComponent(contactFriendId)}`}>受信箱でメッセージを送る</Button> : undefined}>
+                この操作では自動連絡していません。{!isLineLinked ? 'LINEとつながっていません。電話などでお客さまに連絡してください。' : !contactFriendId ? '友だち情報を特定できません。受信箱や電話でお客さまに連絡してください。' : staffResolved && !canSendChat ? '受信箱の送信権限がある担当者へ連絡を依頼してください。' : '取り消しや来店状況をお客さまに伝えてください。'}
+              </Notice> : null}
               <div className="flex flex-col gap-2">
                 {/* N-401: 閲覧のみの人には状態を変える操作を出さない */}
                 {staffResolved && !canOperate && editable && (
@@ -531,14 +538,14 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 )}
                 {canOperate && status === 'requested' && (
                   <>
-                    <Button
+                    <Button fullWidth
                       variant="primary"
                       onClick={() => setDecideTarget('approve')}
                       disabled={acting}
                     >
                       承認する
                     </Button>
-                    <Button
+                    <Button fullWidth
                       onClick={() => void startEdit()}
                       disabled={acting}
                     >
@@ -555,32 +562,28 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 )}
                 {canOperate && status === 'confirmed' && (
                   <>
-                    <Button
+                    <Button fullWidth
                       variant="primary"
                       onClick={() => setDecideTarget('complete')}
                       disabled={acting}
                     >
                       完了にする
                     </Button>
-                    <Button
+                    <Button fullWidth
                       onClick={() => void startEdit()}
                       disabled={acting}
                     >
                       内容を変更する
                     </Button>
-                    <Button
+                    <Button fullWidth
                       onClick={() => setDecideTarget('no_show')}
                       disabled={acting}
                     >
                       来店なし
                     </Button>
-                    <button
-                      onClick={() => setDecideTarget('cancel')}
-                      disabled={acting}
-                      className="text-danger hover:bg-danger-bg rounded-control px-4 py-2 text-sm font-medium"
-                    >
+                    <Button fullWidth variant="text" textTone="danger" onClick={() => setDecideTarget('cancel')} disabled={acting}>
                       キャンセル
-                    </button>
+                    </Button>
                   </>
                 )}
                 {!editable && (

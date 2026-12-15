@@ -358,14 +358,10 @@ export default function RanksTab() {
           </div>
           {program && !readonly ? (
             <div className={styles.settings}>
-              <span className={styles.settingsLabel}>数える物</span>
-              <Select aria-label="数える物" value={program.metric} options={METRIC_OPTIONS} onChange={(value) => saveProgram({ metric: value as RankProgram['metric'] })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>期間</span>
-              <Toggle checked={program.notifyUpgrade} label="上がったときに知らせる" onChange={(checked) => saveProgram({ notifyUpgrade: checked })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>上がったときに知らせる</span>
-              <Toggle checked={program.notifyDowngrade} label="下がる前に知らせる" onChange={(checked) => saveProgram({ notifyDowngrade: checked })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>下がる前に知らせる</span>
-              <Select aria-label="数える期間" value={String(program.windowMonths)} options={Array.from(new Set([...WINDOW_OPTIONS, program.windowMonths])).sort((a, b) => a - b).map((value) => ({ value: String(value), label: windowLabel(value) }))} onChange={(value) => saveProgram({ windowMonths: Number(value) })} disabled={busy || reviewRequired} />
+              <Field label="数える物" optional={false} size="compact"><Select aria-label="数える物" value={program.metric} options={METRIC_OPTIONS} onChange={(value) => saveProgram({ metric: value as RankProgram['metric'] })} disabled={busy || reviewRequired} /></Field>
+              <Field label="期間" optional={false} size="compact"><Select aria-label="数える期間" value={String(program.windowMonths)} options={Array.from(new Set([...WINDOW_OPTIONS, program.windowMonths])).sort((a, b) => a - b).map((value) => ({ value: String(value), label: windowLabel(value) }))} onChange={(value) => saveProgram({ windowMonths: Number(value) })} disabled={busy || reviewRequired} /></Field>
+              <Field label="上がったときに知らせる" optional={false} size="compact"><Toggle checked={program.notifyUpgrade} label="上がったときに知らせる" onChange={(checked) => saveProgram({ notifyUpgrade: checked })} disabled={busy || reviewRequired} /></Field>
+              <Field label="下がる前に知らせる" optional={false} size="compact"><Toggle checked={program.notifyDowngrade} label="下がる前に知らせる" onChange={(checked) => saveProgram({ notifyDowngrade: checked })} disabled={busy || reviewRequired} /></Field>
             </div>
           ) : null}
           {tiers.length === 0 ? (

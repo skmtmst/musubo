@@ -39,6 +39,7 @@ import {
 import Card, { CardHeader } from '@/components/shared/card'
 import { DetailColumns } from '@/components/templates/detail-columns'
 import { ListPageSection, ListPageStats } from '@/components/templates/list-page'
+import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import styles from './analytics.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { useReportPeriod } from '@/components/shared/period-picker'
@@ -144,7 +145,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
 
   if (!state.data || !overview) {
     return <ListPageSection>
-      <div className={styles.periodRow}><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></div>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </ListPageSection>
   }
@@ -166,6 +167,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
       <KpiCard presentation="band" title="ブロック率" icon={<CircleHelp size={16} aria-hidden="true" />} value={null} unit="%" detail="ブロックの数は未取得" />
     </KpiBand></ListPageStats>
     <ListPageSection>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></ListToolbarRow></ListToolbarFrame>
       {reasonShownInBanner ? <Notice tone="warn">{overview.stateReason}</Notice> : null}
       <DetailColumns presentation="analysis" asideLabel="流入と減った友だちを見る" expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
 
@@ -184,7 +186,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
           <CardHeader size="stacked" titleId="friends-daily-title"
             title={`日ごとの増減（${periodLabel}）`}
             help={<HelpTip label="日ごとの増減の説明">{`棒を選ぶとその日の数と配信・シナリオが出ます。${caption}`}</HelpTip>}
-            action={<RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} />} />
+            />
           <BarChartLegend layout="analytics" items={[
             { label: '増えた', tone: 'added' }, { label: '減った', tone: 'removed' },
             { label: '配信した日', tone: 'broadcast' }, { label: 'シナリオを始めた日', tone: 'scenario' },

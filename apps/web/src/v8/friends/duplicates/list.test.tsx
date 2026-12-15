@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -63,10 +64,10 @@ it('題から安全説明を開閉し、用語説明と候補の操作を保つ'
   expect(screen.getByRole('button', { name: 'もう一度見直す' })).toBeTruthy()
 })
 
-it('状態の札は元の絞り込みの値を送る', () => {
+it('よく使う絞り込みから元の状態値を送る', async () => {
   render(<DuplicatesList />)
   for (const [label, value] of [['未確認', 'pending'], ['保留', 'deferred'], ['結び付けた', 'linked'], ['別人', 'different'], ['すべて', '']]) {
-    fireEvent.click(screen.getByRole('button', { name: label, exact: true }))
+    await chooseFavoriteFilter(label)
     expect(actions.setStatus).toHaveBeenLastCalledWith(value)
   }
 })

@@ -439,6 +439,7 @@ function Responses() {
   const rail = (
     <DetailPreview title={view === 'rows' && selected ? `回答の詳細：${selected.friendName ?? '不明'}` : '回答の絞り込み'}
       actions={{
+        layout: 'stacked',
         menuLabel: '回答の詳細の操作',
         primary: responseSelection && incompleteOf(responseSelection) === true ? <Button variant="primary" onClick={() => { if (canRetry) void retryPostActions(responseSelection) }} disabled={retrying} busy={retrying} busyLabel="再実行中…"><RotateCw size={16} aria-hidden="true" />後処理をやり直す</Button> : responseSelection?.friendId ? <Button variant="primary" href={`/chats?friend=${encodeURIComponent(responseSelection.friendId)}`}><User size={16} aria-hidden="true" />友だちを開く</Button> : null,
         primaryAllowed: responseSelection && incompleteOf(responseSelection) === true ? canRetry : undefined,

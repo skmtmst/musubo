@@ -7,9 +7,10 @@ import type { AutoLineRule } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import Drawer from '@/components/shared/drawer'
 import { Field } from '@/components/shared/form-controls'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import LinePreview, { LinePreviewCard, LinePreviewMessage } from '@/components/shared/line-preview'
-import MessageInsertRow, { MessageInsertButton } from '@/components/shared/message-insert-row'
+import { MessageBody } from '@/components/shared/message-insert-row'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
@@ -69,15 +70,6 @@ export default function EditDrawer({ accountId, rule, onClose, onSaved }: {
   if (!rule || !kind) return <Drawer open={false} title="" onClose={onClose} />
 
   const choices = Array.from(new Set([...WAIT_CHOICES[kind], rule.waitMinutes])).sort((a, b) => a - b)
-  const insertName = () => {
-    const area = ref.current
-    if (!area) return
-    const start = area.selectionStart ?? text.length
-    const end = area.selectionEnd ?? start
-    setText(text.slice(0, start) + '{{name}}' + text.slice(end))
-    requestAnimationFrame(() => { area.focus(); area.setSelectionRange(start + 8, start + 8) })
-  }
-
   const save = async () => {
     setBusy(true)
     setError('')
@@ -122,10 +114,8 @@ export default function EditDrawer({ accountId, rule, onClose, onSaved }: {
             />
           </Field>
           <Field label="本文" required count={{ value: text.length, max: 1000 }}>
-            <InsertTextField tokenNames={tokenNames} ref={ref} aria-label="本文" editorSize="message" maxLength={1000} value={text} onValueChange={setText} />
-            <MessageInsertRow>
-              <MessageInsertButton kind="name" label="名前" onClick={insertName} />
-            </MessageInsertRow>
+            <MessageBody><InterpolationInput accountId={accountId} surface="ec_auto_line" disabled={busy} tokenNames={tokenNames} ref={ref} aria-label="本文" editorSize="message" maxLength={1000} value={text} onValueChange={setText} />
+            </MessageBody>
             <p className={styles.tokenNote}>下に、見ていた商品の画像・名前・値段・リンクのカードが付きます。</p>
           </Field>
           <FixedBlock label="止める条件" help="この条件は、お客さまに迷惑をかけないよう、いつも守ります。変えられません。">

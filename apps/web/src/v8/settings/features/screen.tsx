@@ -301,6 +301,14 @@ export default function FeatureSettingsScreen() {
   const permissionReason = usePermissionLockReason(canManageRole(staffRole), 'manager')
   const canManage = canManageRole(staffRole) && !permissionReason
 
+  const groupScope = useRef({ account: accountScope.current, canManage })
+  if (groupScope.current.account !== accountScope.current || groupScope.current.canManage !== canManage) {
+    groupScope.current = { account: accountScope.current, canManage }
+  }
+  const [groupOff, setGroupOff] = useState<{ group: FeatureGroup; scope: typeof groupScope.current } | null>(null)
+  const currentGroupAccess = useRef(canManage)
+  currentGroupAccess.current = canManage
+  const renderedGroupOff = groupOff?.scope === groupScope.current && canManage ? groupOff : null
   const [query, setQuery] = useListUrlValue('q', '')
   const [compareOpen, setCompareOpen] = useState(false)
   const [reorderOpen, setReorderOpen] = useState(false)
@@ -496,7 +504,11 @@ export default function FeatureSettingsScreen() {
                   busy={saving}
                   onOpenChange={(next) => toggleOpen(group.id, next)}
                   onItemToggle={toggleItem}
-                  onGroupToggle={toggleGroup}
+                  onGroupToggle={(group, enabled) => {
+                    if (!canManage || saving) return
+                    if (enabled) toggleGroup(group, true)
+                    else setGroupOff({ group, scope: groupScope.current })
+                  }}
                   favorites={favorites}
                   showFavorites={accountStyle.data?.style === 'restaurant'}
                   onFavoriteToggle={toggleFavorite}
@@ -568,6 +580,24 @@ export default function FeatureSettingsScreen() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={renderedGroupOff !== null}
+        title="この区分をすべてオフにしますか？"
+        description="保存するまでは、実際の設定は変わりません。"
+        confirmLabel="下書きをオフにする"
+        cancelLabel="キャンセル"
+        onCancel={() => setGroupOff(null)}
+        onConfirm={() => {
+          if (!currentGroupAccess.current || !renderedGroupOff || renderedGroupOff.scope !== groupScope.current || saving) return
+          toggleGroup(renderedGroupOff.group, false)
+          setGroupOff(null)
+        }}
+      >
+        <OperationTargetSummary accounts={[{ id: selectedAccountId ?? '' }]} />
+        <DialogContentRow>{renderedGroupOff?.group.label}</DialogContentRow>
+        {renderedGroupOff?.group.items.filter(item => !item.required && !item.preparing && item.keys.some(key => features[key])).map(item => <DialogContentRow key={item.id}>{item.label}</DialogContentRow>)}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={resetToDefaultsOpen}

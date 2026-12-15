@@ -1,7 +1,9 @@
 'use client'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { useRef } from 'react'
 import { uidAccountHint } from '@/lib/uid-migration-input'
-import SegmentedControl from '@/components/shared/segmented'
+
 
 import CsvTemplateDownload from '@/components/shared/csv-template-download'
 import { UID_IMPORT_HEADERS } from '@/lib/csv-import-columns'
@@ -19,7 +21,7 @@ import { ListPage, ListPageSection, ListPagePagination } from '@/components/temp
 import { PageFooter } from '@/components/templates/page-footer'
 import { Steps } from '@/components/templates/steps'
 import Button from '@/components/shared/button'
-import FilterChip from '@/components/shared/filter-chip'
+
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { AttachmentRow } from '@/components/shared/file-drop'
 import MediaSlot from '@/components/shared/media-slot'
@@ -174,15 +176,15 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
     toolbar = active && reviewing ? (
       <ListToolbar layout="stacked"
         searchSlot={<div className={styles.cardTitle}><h3 className={styles.cardTitle}>要確認の判断</h3><HelpTip block label="要確認の判断の説明"><>        {migrationSteps}<p className="text-caption">{`1人ずつ、どう引き継ぐかを決めます。${statusView?.description ?? ''}（${statusView?.badgeLabel ?? ''}）`}</p></></HelpTip></div>}
-        filters={<div role="group" aria-label="分類で絞り込む" className={styles.chipRow}>
-                  <SegmentedControl<ItemClassification | ''> aria-label="分類で絞り込む" fit="content" value={m.classification} onClear={() => m.onFilterChange(active.id, '', m.pendingOnly)} onChange={(value) => m.onFilterChange(active.id, value, m.pendingOnly)} options={[
-                    { value: '', label: 'すべて' }, { value: 'review', label: '要確認', count: active.counts.review },
-                    { value: 'conflict', label: '競合', count: active.counts.conflict }, { value: 'unmatched', label: '一致しない', count: active.counts.unmatched },
-                  ]} />
-                  <FilterChip selected={m.pendingOnly} onChange={() => m.onFilterChange(active.id, m.classification, !m.pendingOnly)}>
-                    {`未判断 ${m.unresolved == null ? emptyValue('unknown') : formatNumber(m.unresolved)}`}
-                  </FilterChip>
-                </div>}
+        favoriteFilters={{ groups: [
+          favoriteFilterChoices<ItemClassification | ''>({ id: 'classification', label: '分類', value: m.classification, defaultValue: '',
+            onClear: () => m.onFilterChange(active.id, '', m.pendingOnly), onChange: value => m.onFilterChange(active.id, value, m.pendingOnly),
+            options: [{ value: '', label: 'すべて' }, { value: 'review', label: '要確認', count: active.counts.review },
+              { value: 'conflict', label: '競合', count: active.counts.conflict }, { value: 'unmatched', label: '一致しない', count: active.counts.unmatched }],
+          }),
+          { id: 'pending', heading: '判断', items: [{ id: 'pending', label: '未判断', count: m.unresolved ?? undefined, selected: m.pendingOnly,
+            onSelect: () => m.onFilterChange(active.id, m.classification, !m.pendingOnly) }] },
+        ] }}
 
       />
     ) : undefined

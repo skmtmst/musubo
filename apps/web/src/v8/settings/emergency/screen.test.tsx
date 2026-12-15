@@ -176,7 +176,7 @@ describe('運用状態の外側', () => {
     const view = await renderScreen('control')
     expect(view.container.querySelector('[data-page-template="settings"]')?.getAttribute('data-design-node')).toBe('OHwbU')
     expect(screen.getByText('緊急コントロールの中身')).toBeTruthy()
-    expect(getPageAction({ name: '緊急停止する' })).toBeTruthy()
+    expect(getPageAction({ name: '緊急停止の影響を確認' })).toBeTruthy()
     await openHelp()
     expect(screen.getByText('止める配信を選び、理由を入力して緊急停止します。')).toBeTruthy()
   })

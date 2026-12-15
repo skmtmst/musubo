@@ -1,5 +1,7 @@
 'use client'
 
+import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -13,7 +15,7 @@ import { jstDate } from '@/lib/jst-datetime'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, CircleDot, CircleHelp, Download, Pause, Plus, Trophy, Users } from 'lucide-react'
+import { Banknote, CircleHelp, Download, Pause, Plus, Trophy, Users } from 'lucide-react';
 import { api, type ConversionApprovalItem } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import Button from '@/components/shared/button'
@@ -23,7 +25,7 @@ import BulkBar from '@/components/shared/bulk-bar'
 import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import ManagedFolderPanel, { managedFolderNavRows, useManagedFolders, folderDotFor } from '@/components/shared/managed-folder-panel'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -473,28 +475,14 @@ export default function AffiliatorsTab() {
     </div>
   )
 
-  const chips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={filters.includes('active')}
-        icon={<CircleDot size={16} aria-hidden="true" />}
-        onChange={(on) => toggleFilter('active', on)}
-      >
-        {ready ? `計測中 ${formatNumber(activeCount)}` : '計測中'}
-      </FilterChip>
-      <FilterChip
-        selected={filters.includes('reward')}
-        icon={<Banknote size={16} aria-hidden="true" />}
-        onChange={(on) => toggleFilter('reward', on)}
-      >
-        {ready ? `報酬あり ${formatNumber(rewardCount)}` : '報酬あり'}
-      </FilterChip>
-    </div>
-  )
+  const chips: FavoriteFilterGroup = { id: 'status', heading: '状態', items: [
+    { id: 'active', label: '計測中', count: ready ? activeCount : undefined, selected: filters.includes('active'), onSelect: () => toggleFilter('active', !filters.includes('active')) },
+    { id: 'reward', label: '報酬あり', count: ready ? rewardCount : undefined, selected: filters.includes('reward'), onSelect: () => toggleFilter('reward', !filters.includes('reward')) },
+  ] }
 
   const trailing = (
     <>
-      <SavedSelect
+      <SavedSelect groups={[chips]}
         value={saved}
         options={SAVED_VIEWS.map((view) => ({ value: view.value, label: view.label }))}
         onChange={(value) => {
@@ -525,7 +513,7 @@ export default function AffiliatorsTab() {
       narrow={narrow}
       notices={notices}
       search={{ placeholder: '名前・紹介コードで探す', value: query, onChange: (value) => resetPage(() => setQuery(value)) }}
-      chips={<><ListToolbarOptional compact label="報酬の決め方">{folderSelect}</ListToolbarOptional>{chips}</>}
+      chips={<><ListToolbarOptional compact label="報酬の決め方">{folderSelect}</ListToolbarOptional></>}
       trailing={trailing}
       narrowLead={<>{createButton(false)}{folderSelect}</>}
     />

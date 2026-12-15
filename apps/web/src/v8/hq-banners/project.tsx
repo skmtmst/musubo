@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { OverlayDepthContext, scrollMotion } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard, type UnsavedLeaveTarget } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -13,7 +15,7 @@ import Checkbox from '@/components/shared/checkbox'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { accountAiFeaturesApi } from '@/lib/api/helpers/gap3'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -703,16 +705,11 @@ function ProjectInner() {
               <span className={styles.hint}>画像を押すと詳細</span>
             </div>
             <div className={styles.galleryTools}>
-              <SegmentedControl<Filter>
-                aria-label="画像の絞り込み"
-                value={filter}
-                onChange={setFilter}
-                options={[
+              <FavoriteFiltersMenu groups={[favoriteFilterChoices<Filter>({ id: "project-state", label: "画像の絞り込み", defaultValue: "all", value: filter, options: [
                   { value: 'all', label: 'すべて', count: images.length },
                   { value: 'favorite', label: 'お気に入り', count: favoriteCount },
                   { value: 'delivered', label: '配布済み', count: deliveredCount },
-                ]}
-              />
+                ], onChange: setFilter })]} />
               {canManage ? <div className={styles.selectionTools}>
                 <SaveErrorField names={["length","visible.length","selectedImages","selected_images"]}><Checkbox checked={visible.length > 0 && visible.every((image) => selectedImages.includes(image.id))}
                   indeterminate={visible.some((image) => selectedImages.includes(image.id)) && !visible.every((image) => selectedImages.includes(image.id))}

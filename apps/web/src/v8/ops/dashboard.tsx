@@ -178,7 +178,7 @@ export default function OpsDashboardV8() {
                   <GridHeadRow>
                     <GridCell role="columnheader">何が</GridCell>
                     <GridCell role="columnheader" align="right">件数</GridCell>
-                    <GridCell role="columnheader">操作</GridCell>
+                    <GridCell role="columnheader" actionHeader>操作</GridCell>
                   </GridHeadRow>
                   <AlertRow label="決済が失敗している契約先" count={data.alerts.pastDue} href="/ops/tenants?status=past_due" />
                   <AlertRow label="トライアル期限が3日以内" count={data.alerts.trialEndingSoon} href="/ops/tenants?status=trialing" />

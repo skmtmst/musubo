@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 定期便のページ送りと、タブの件数(#731)。**本物の React でマウントする。**
@@ -163,7 +164,7 @@ test('ROOT32: 表示条件で0件なら「条件に合う」の空と切り替�
     params.status ? page(0, 0, 0) : page(params.offset ?? 0, params.limit ?? 20))
   render(<SubscriptionsPanel accountId="acc-1" />)
   await waitFor(() => expect(screen.getByText('お客様0')).toBeTruthy())
-  const tab = screen.getAllByRole('button').find((button) => button.textContent?.includes('休止中'))
+  const tab = within(favoriteFiltersMenu()).getByRole('menuitem', { name: /休止中/ })
   expect(tab, '表示条件のタブがある').toBeTruthy()
   await act(async () => { fireEvent.click(tab!) })
   await waitFor(() => expect(screen.getByText('条件に合う定期便はありません')).toBeTruthy())

@@ -164,4 +164,18 @@ export * from './line-message-parts.js';
 export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';
 
+export { ACCOUNT_EMAIL_API } from './account-email.js';
+export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailCreateInput, AccountEmailStatusInput } from './account-email.js';
+export { accountEmailFixtures } from './account-email-fixtures.js';
+
+export type { InboxChannel, InboxChannelFilter, InboxConversationTarget, InboxChannelCounts, InboxQuickCounts, InboxListCursor } from './inbox-channels.js';
+export { INTERPOLATION_SURFACES, RECIPIENT_RESERVATION_KEYS, FORM_ANSWER_SELECTION_POLICY,
+  parseFormAnswerInterpolation, formAnswerInterpolationToken, isRecipientReservationInterpolation } from './interpolation-catalog.js';
+export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, InterpolationValueType,
+  InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
+  InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
+export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters, maskInterpolationTextPropertiesForValidation } from './interpolation-template-length.js';
+
+export { parseInterpolationDefinitionReference, interpolationDefinitionToken, parseHqInterpolationMappings } from './interpolation-definition-reference.js';
+export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, HqInterpolationMapping } from './interpolation-definition-reference.js';
 export type { BookingDayUnavailableReason } from './booking-availability.js';

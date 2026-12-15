@@ -502,15 +502,16 @@ export function progressHeadline(steps: ReadonlyArray<StepResult>): string {
  * いま止まっている理由。**止まっている段と、権限で進めない段を分けて言う。**
  * 何も無ければ空配列（帯を描かない）。
  */
-export function stoppedReasons(steps: ReadonlyArray<StepResult>): string[] {
+export function stoppedReasons(steps: ReadonlyArray<StepResult>, nextStep?: StepResult): string[] {
   const lines: string[] = []
   const stalled = steps.find((s) => s.state === 'stalled')
-  if (stalled) lines.push(`段${stalled.ordinal}で止まっています。${stalled.next}`)
+  if (nextStep) lines.push(`次は手順${nextStep.ordinal}「${nextStep.title}」です。${nextStep.next}`)
+  else if (stalled) lines.push(`手順${stalled.ordinal}で止まっています。${stalled.next}`)
   const forbidden = steps.filter((s) => s.state === 'forbidden')
   for (const step of forbidden) {
     lines.push(`「${step.title}」は、あなたの権限では進められません。管理者に頼んでください。`)
   }
-  const unknown = steps.filter((s) => s.state === 'unknown')
+  const unknown = steps.filter((s) => s.state === 'unknown' && s.key !== nextStep?.key)
   for (const step of unknown) {
     lines.push(`「${step.title}」は、いまは状況を確認できません。${step.next}`)
   }

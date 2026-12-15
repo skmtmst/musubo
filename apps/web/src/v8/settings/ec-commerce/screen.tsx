@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { formatYen } from '@line-crm/shared';
 import { ACTION_STATUS, actionStatusInfo, failureKindLabel } from './execution-status'
 import { formatDate as polishFormatDate } from '@/lib/format'
@@ -12,7 +14,7 @@ import { ecEventLabel, type ApiResponse } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
-import SegmentedControl from '@/components/shared/segmented'
+
 import HelpTip from '@/components/shared/help-tip'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -352,12 +354,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           onChange={setQuery}
           className={styles.search}
         />
-        <SegmentedControl<ActionTab>
-          aria-label="取り込みの状態で絞り込む"
-          value={status}
-          onChange={(next) => { setPage(1); setStatus(next) }}
-          options={chips.map((chip) => ({ value: chip.value, label: chip.label, count: chip.count }))}
-        />
+        <FavoriteFiltersMenu groups={[favoriteFilterChoices<ActionTab>({ id: "screen-state", label: "取り込みの状態で絞り込む", defaultValue: "all", value: status, options: chips.map((chip) => ({ value: chip.value, label: chip.label, count: chip.count })), onChange: (next) => { setPage(1); setStatus(next) } })]} />
         <span className={styles.spacer} />
         <span className={styles.sortBox}>
           <SaveErrorField names={["sort"]}><ListToolbarSort

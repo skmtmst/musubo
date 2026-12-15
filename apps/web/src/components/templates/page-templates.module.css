@@ -789,3 +789,7 @@
 :global(:root) .toolbar > [data-template-region='notice'] :global([data-design-part='notice']) { margin-block: 0; }
 /* 案内が不要で中身が空の段は、行間も作らない。 */
 :global(:root) .toolbar > div:empty { display: none; }
+/* 状態の出し入れで題と本文を動かさない。指定した画面だけ幅を確保する。 */
+:global(:root) .headingStatus { flex: 0 1 auto; max-inline-size: 45%; min-width: 0; margin-inline-start: auto; align-self: center; }
+:global(:root) [data-page-template="create"] .heading > .headingStatus { order: 1; }
+:global(:root) [data-page-template="create"] .heading:has(> .headingStatus) > .actions { margin-left: 0; }

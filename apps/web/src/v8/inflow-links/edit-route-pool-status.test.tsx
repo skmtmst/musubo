@@ -16,3 +16,10 @@ it('所属の取得失敗を未所属と区別して表示する', async () => {
   expect(await screen.findByText(/所属を確認できませんでした/)).toBeTruthy()
   expect(screen.queryByText(/アカウント未所属/)).toBeNull()
 })
+
+it('流入元の作成では追加先と最初に送る内容を運用の言葉で案内する', async () => {
+  render(<EditRouteModal surface="inline" route={null} pools={[]} scenarios={[]} templates={[]} tags={[]} existingGenres={[]} onClose={() => {}} onSaved={() => {}} />)
+  expect(await screen.findByRole('heading', { name: '流入元を作る' })).toBeTruthy()
+  expect(screen.getByLabelText('追加先のアカウントグループ')).toBeTruthy()
+  expect(screen.getByLabelText('追加直後に送るテンプレート（任意）')).toBeTruthy()
+})

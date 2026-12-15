@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -146,7 +148,7 @@ it('検索・渡し済み条件をAPIへ送り、続きにも同じ条件を送�
   await open()
   fireEvent.change(screen.getByRole('searchbox', { name: 'テキスト・指示で探す' }), { target: { value: '全件の検索' } })
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ favorite: false, limit: 12, q: '全件の検索', withCounts: true }))
-  fireEvent.click(screen.getByRole('button', { name: '配布済み' }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: '配布済み' }))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ favorite: false, limit: 12, q: '全件の検索', delivered: true, withCounts: true }))
   fireEvent.click(await screen.findByRole('button', { name: '次の 12 件' }))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ favorite: false, before: 'cursor', limit: 12, q: '全件の検索', delivered: true, withCounts: true }))

@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -18,7 +20,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import NoteBar from '@/components/shared/note-bar'
-import Select from '@/components/shared/select'
+
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge';
 import ScenarioResultSummary from './result-summary'
@@ -521,18 +523,13 @@ export default function ScenarioResultsV8() {
             <div className={styles.tools}>
               {/* 状態の絞り込みはサーバーへ渡して全件へ掛ける（SCENARIO-12）。 */}
               <span className={styles.statusSelect}>
-                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><Select
-                  value={subscriptionStatus}
-                  onChange={(value) => setSubscriptionStatus(value)}
-                  aria-label="購読の状態で絞り込む"
-                  options={[
+                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "results-state", label: "購読の状態で絞り込む", defaultValue: "", value: subscriptionStatus, options: [
                     { value: '', label: '購読の状態：すべて' },
                     { value: 'active', label: '購読の状態：途中' },
                     { value: 'delivering', label: '購読の状態：送信中' },
                     { value: 'paused', label: '購読の状態：止まっている' },
                     { value: 'completed', label: '購読の状態：読み終えた' },
-                  ]}
-                /></SaveErrorField>
+                  ], onChange: (value) => setSubscriptionStatus(value) })]} /></SaveErrorField>
               </span>
               {runs ? (
                 <span className={styles.count}>{`${formatNumber(runs.subscriptions.length)} / ${formatNumber(runs.pagination.total)} 件（購読）`}</span>

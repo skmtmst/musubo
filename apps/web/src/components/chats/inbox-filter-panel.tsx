@@ -28,7 +28,7 @@ import MenuPortal from '@/components/shared/menu-portal'
 export type InboxFilterValue = {
   status: 'all' | ChatStatus
   assignee: string
-  channel: 'all' | 'line' | 'email'
+  channel: 'all' | 'line' | 'instagram' | 'email'
   unreadOnly: boolean
   /** 一覧の期限条件。未指定の既存呼び出し元には操作を出さない。 */
   quickFilter?: 'all' | 'reply' | 'overdue'
@@ -39,9 +39,10 @@ const STATUS_OPTIONS = [
 ]
 
 const CHANNEL_OPTIONS: { value: InboxFilterValue['channel']; label: string }[] = [
-  { value: 'all', label: 'LINE・MAIL' },
+  { value: 'all', label: 'すべて' },
   { value: 'line', label: 'LINE' },
-  { value: 'email', label: 'MAIL' },
+  { value: 'instagram', label: 'Instagram' },
+                        { value: 'email', label: 'メール' },
 ]
 
 /** 設計の「表示するメッセージ種別」6つ。**まだ絞り込めない。** */

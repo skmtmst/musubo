@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { CsvActionButton } from '@/components/shared/button'
 
 import { customerNotificationIncomplete as isIncomplete, customerNotificationStatus } from './customer-status'
@@ -46,7 +48,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
 import { ListTableSection } from '@/components/templates/list-page'
 import TruncatedText from '@/components/shared/truncated-text'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message'
 import { emptyValue } from '@/components/shared/empty-value'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
@@ -1269,7 +1271,7 @@ function LineNotificationsPage() {
 
   return <SaveErrorScope errors={saveErrors}><SbSettingsScreen
     boardId={expandedSetting === null ? ({ customer: 'g3iDs', operator: 'u8xibp', failures: 'DrwMm', history: 'PZBVb' } as Record<string, string>)[tab] : undefined}
-    contentLayout={tab === 'customer' ? 'wide' : undefined}
+    contentLayout="wide"
     actions={tab === 'operator' && expandedSetting === null ? <>
       <CsvActionButton onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}>CSVで書き出す</CsvActionButton>
       <Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}><Plus aria-hidden="true" size={16} />運用者へのお知らせを作る</Button>
@@ -1396,16 +1398,11 @@ function LineNotificationsPage() {
 
     {/* 板 g3iDs：絞り込みは共通の札。並びは送った数が多い順のまま。 */}
     <div className={styles.toolbar} aria-label="お知らせの絞り込み">
-      <SegmentedControl
-        aria-label="お知らせの絞り込み"
-        value={filter}
-        onChange={setFilter}
-        options={customerFilters.map(([value, label]) => ({
+      <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "screen-state", label: "お知らせの絞り込み", defaultValue: "all", value: filter, options: customerFilters.map(([value, label]) => ({
           value,
           label,
           count: loadState === 'ready' ? filterCount(value) : undefined,
-        }))}
-      />
+        })), onChange: setFilter })]} />
     </div>
 
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}

@@ -190,6 +190,8 @@
 .searchSlot[data-flexible] { flex: 1 1 auto; min-width: 0; }
 .searchSlot > * { width: 100%; min-width: 0; }
 .slotsEnd { display: flex; flex-wrap: wrap; align-items: center; margin-left: auto; min-width: 0; gap: var(--tpl-list-gap); }
+/* 操作の中身は縮めず、検索欄の読みやすい最小幅までで幅を分ける。 */
+.slotsEnd:has(> [data-toolbar-overflow-group]:not([data-collapsed])) { flex-shrink: 0; }
 html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-width: max-content; max-width: none; flex: none; }
 
 .filterChoices, .filterWide { display: flex; flex: none; align-items: center; gap: var(--space-8); min-width: 0; }

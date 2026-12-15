@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
 
@@ -9,6 +11,8 @@ import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-optio
  * 要件 G2 §2-1・§4（AI-14・18・19・20）。数の帯 3 つ・したこと／期間・件数・表（日時・お客さま・質問・したこと・元の Q&A）。
  * 行を押すと引き出しに 質問・送った答えの全文・元の Q&A・そのあとの会話。行末「…」に［受信箱で開く］［Q&A に足す］。
  */
+
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
@@ -162,9 +166,9 @@ export default function AnswerLogV8() {
         </KpiBand>
       </>}
       toolbar={<ListToolbarFrame><ListToolbarRow>
-        <Select size="content" aria-label="したこと" value={url.action} options={ACTION_OPTIONS} onChange={(action) => setUrl({ action, page: '1' })} />
+
         <Select size="content" aria-label="期間" value={String(days)} options={PERIOD_OPTIONS} onChange={(next) => setUrl({ days: next, page: '1' })} />
-        <ListToolbarEnd>
+        <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "answer-log-state", label: "したこと", defaultValue: "", value: url.action, options: ACTION_OPTIONS, onChange: (action) => setUrl({ action, page: '1' }) })]} />
           <Select size="page-size" aria-label="表示件数" value={String(size)} options={pageSizeOptions(PAGE_SIZES)} onChange={(next) => setUrl({ size: next, page: '1' })} />
         </ListToolbarEnd>
       </ListToolbarRow></ListToolbarFrame>}

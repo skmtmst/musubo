@@ -124,3 +124,24 @@ it.each(['line', 'liff'])('%sの見本は幅を保って中身へ伸び、下の
   expect(parseFloat(phone().style.height)).toBe(410)
   expect(zoom()).toBeCloseTo(widthScale)
 })
+
+it('本物の比率を選んだLIFFは幅に合わせ、窓の高さや内容量で端末の高さも倍率も変えない', () => {
+  vi.useFakeTimers(); vi.stubGlobal('innerHeight', 720)
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+    const css = original(el, pseudo)
+    if ((el as HTMLElement).dataset.linePreviewPart === 'device-frame') return new Proxy(css, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '690px' : Reflect.get(target, key) })
+    return css
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) { return rect(200, this.dataset.linePreviewPart === 'device-frame' ? 330 : 300, 690) })
+  const view = render(<aside><LiffPhoneFrame heightMode="standard"><p>短い見本</p></LiffPhoneFrame></aside>)
+  const zoom = () => Number(view.container.querySelector<HTMLElement>('[data-phone-preview-scale]')!.style.zoom)
+  const device = () => view.container.querySelector<HTMLElement>('[data-line-preview-part="device-frame"]')!
+  expect(zoom()).toBeCloseTo(300 / 330)
+  expect(device().style.height).toBe('')
+  view.rerender(<aside><LiffPhoneFrame heightMode="standard"><p>{'長い内容'.repeat(300)}</p></LiffPhoneFrame></aside>)
+  vi.stubGlobal('innerHeight', 400)
+  act(() => { window.dispatchEvent(new Event('resize')); vi.advanceTimersByTime(40) })
+  expect(zoom()).toBeCloseTo(300 / 330)
+  expect(device().style.height).toBe('')
+})

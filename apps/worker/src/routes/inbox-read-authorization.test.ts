@@ -5,6 +5,8 @@ import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { chats } from './chats.js';
 import { supportInbox } from './support-inbox.js';
+import { instagram } from './instagram.js';
+import { featureEnforcementMiddleware } from '../middleware/feature-enforcement.js';
 
 let fixture: SqliteD1;
 const bindings = () => ({ DB: fixture.db }) as Env['Bindings'];
@@ -36,14 +38,17 @@ beforeEach(() => {
       VALUES ('other','line','friend-a','2026-11-01T10:00:00Z','2026-11-01T10:00:00Z');
     INSERT INTO support_email_threads(id,customer_email,subject,normalized_subject,status,last_incoming_at,last_message_at,created_at,updated_at)
       VALUES ('mail-a','sample@example.test','見本','見本','resolved','2026-12-01T10:00:00Z','2026-12-01T10:00:00Z','2026-12-01','2026-12-01');
+    UPDATE staff_members SET role_bundle='hq_viewer' WHERE id='email-reader';
   `);
 });
 afterEach(() => fixture.raw.close());
 function app() {
   const target = new Hono<Env>();
   target.use('*', authMiddleware);
+  target.use('/api/*', featureEnforcementMiddleware);
   target.route('/', chats);
   target.route('/', supportInbox);
+  target.route('/', instagram);
   return target;
 }
 function request(path: string, body: unknown = {}, key = 'fixture-read-key', method = 'POST') {
@@ -91,7 +96,7 @@ test('メールも本人の既読位置だけ保存し、本文による他人�
   expect(businessSnapshot()).toEqual(before);
   const beforeReads = reads();
   expect((await request('/api/support/email/threads/mail-a/read',{staffId:'other'},'fixture-mail-key')).status).toBe(400);
-  expect((await request('/api/support/email/threads/mail-a/read')).status).toBe(404);
+  expect((await request('/api/support/email/threads/mail-a/read')).status).toBe(403);
   expect(reads()).toEqual(beforeReads); expect(businessSnapshot()).toEqual(before);
 });
 
@@ -101,4 +106,46 @@ test('全アカウントを閲覧できる人でも別テナントの既読位�
   expect(reads()).toEqual(beforeReads); expect(businessSnapshot()).toEqual(before);
   expect((await request('/api/chats/friend-b/read',{},'fixture-mail-key')).status).toBe(200);
   expect(businessSnapshot()).toEqual(before);
+});
+
+test.each(['owner', 'admin', 'staff'])('Instagramも%sの閲覧者本人の既読だけ保存し、入力や範囲外の操作を拒否する', async role => {
+  fixture.raw.prepare("UPDATE staff_members SET role=? WHERE id='reader'").run(role);
+  fixture.raw.exec(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES ('ig-a','account-a','20','customer','20','見本','2026-12-12T00:00:00.000Z','2026-12-12T00:00:00.000Z')`);
+  const path = '/api/instagram/conversations/customer/read?lineAccountId=account-a&instagramId=20';
+  expect((await request(path)).status).toBe(200);
+  expect(fixture.raw.prepare('SELECT staff_id,last_read_at FROM instagram_inbox_reads').all()).toEqual([{staff_id:'reader',last_read_at:'2026-12-12T00:00:00.000Z'}]);
+  expect((await request(path,{staffId:'other'})).status).toBe(400);
+  expect((await request(path+'&staffId=other')).status).toBe(400);
+  expect((await request(path.replace('account-a','account-b'))).status).toBe(404);
+  expect((await request('/api/instagram/messages/ig-a/reply?lineAccountId=account-a',{text:'送らない'})).status).toBe(403);
+});
+
+test.each([{ keys: [] }, { keys: ['/webhooks'] }])('受信箱の閲覧鍵がない担当者%jはLINEとInstagramの既読を保存できない', async ({ keys }) => {
+  fixture.raw.prepare("UPDATE staff_members SET view_permission_keys=? WHERE id='reader'").run(JSON.stringify(keys));
+  const before = businessSnapshot(); const beforeReads = reads();
+  for (const path of ['/api/chats/friend-a/read', '/api/instagram/conversations/customer/read?lineAccountId=account-a&instagramId=20']) {
+    expect((await request(path)).status).toBe(403);
+  }
+  expect(reads()).toEqual(beforeReads);
+  expect(fixture.raw.prepare('SELECT * FROM instagram_inbox_reads').all()).toEqual([]);
+  expect(businessSnapshot()).toEqual(before);
+});
+
+
+test('外部連携オフでも受信箱の閲覧者は接続状態と一覧を読み、権限外の店と閲覧鍵なしは拒否する', async () => {
+  fixture.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES ('external-off','account-a','feature.external_integrations',?)").run(JSON.stringify({ enabled: false }));
+  const paths = ['/api/instagram/inbox-status', '/api/instagram/inbox'];
+  for (const path of paths) {
+    const allowed = await app().request(`${path}?lineAccountId=account-a`, { headers: { Authorization: 'Bearer fixture-read-key' } }, bindings());
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ success: true });
+    const outside = await app().request(`${path}?lineAccountId=account-b`, { headers: { Authorization: 'Bearer fixture-read-key' } }, bindings());
+    expect(outside.status).toBe(404);
+  }
+  fixture.raw.prepare("UPDATE staff_members SET view_permission_keys='[]' WHERE id='reader'").run();
+  for (const path of paths) {
+    const denied = await app().request(`${path}?lineAccountId=account-a`, { headers: { Authorization: 'Bearer fixture-read-key' } }, bindings());
+    expect(denied.status).toBe(403);
+  }
 });

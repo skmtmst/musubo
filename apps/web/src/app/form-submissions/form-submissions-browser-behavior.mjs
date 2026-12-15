@@ -566,7 +566,8 @@ try {
     assert.equal(await addFolder.isDisabled(), false, `${role} は箱を作れる`)
     await addFolder.click()
     await page.getByRole('textbox', { name: /フォルダ名/ }).fill('来店・予約')
-    await page.getByRole('button', { name: '追加する', exact: true }).click()
+    await page.getByRole('dialog', { name: 'フォルダを追加', exact: true })
+      .getByRole('button', { name: 'フォルダを追加', exact: true }).click()
     // 行ボタンだけを待つ。先頭一致にしないと「フォルダ「来店・予約」の操作」
     // （…ボタン）にも当たって strict mode violation になる。
     await page.getByRole('button', { name: /^来店・予約/ }).waitFor()

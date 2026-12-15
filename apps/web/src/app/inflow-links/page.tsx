@@ -26,7 +26,7 @@ import InflowListV8 from '@/v8/inflow-links/list'
 */
 const MERGED_TABS = [
   { key: 'links', label: '流入経路' },
-  { key: 'script', label: 'サイトスクリプト' },
+  { key: 'script', label: 'Webサイト計測タグ' },
   { key: 'ads', label: '広告連携' },
   { key: 'connections', label: '広告とのつなぎ' },
 ]
@@ -43,7 +43,7 @@ function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const tab = useMergedTab(MERGED_TABS)
-  usePageTitle('サイトスクリプト', tab === 'script')
+  usePageTitle('Webサイト計測タグ', tab === 'script')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }], tab === 'script')
   const params = useSearchParams()
 
@@ -95,7 +95,7 @@ function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
     数の帯の「広告連携」から行く。
   */
   if (tab === 'script' && visibility.status !== 'ready') {
-    return <DetailPage title="サイトスクリプト">
+    return <DetailPage title="Webサイト計測タグ">
       <ListState kind={!selectedAccountId ? 'empty' : visibility.status === 'error' ? 'error' : 'loading'}
         title={!selectedAccountId ? 'LINEアカウントを選んでください' : visibility.status === 'error' ? '機能設定を読み込めませんでした' : '機能設定を確認しています'}
         description={!selectedAccountId ? '画面上部で、設定を確認するLINEアカウントを選んでください。' : visibility.status === 'error' ? 'サイト計測の利用設定を確認できませんでした。もう一度読み込んでください。' : undefined}

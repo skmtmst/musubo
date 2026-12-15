@@ -92,7 +92,7 @@ export function EntityPickerWindow(props: EntityPickerWindowProps) {
     </section>
   </div> : props.children
   const content = props.navigation ? <><div className={styles.navigation}>{props.navigation}</div>{body}</> : body
-  return <Dialog open dirty={false} title={props.title} description={props.description}
+  return <Dialog open dirty={false} title={props.title} description={props.description} headerIcon={props.headerIcon}
     designNode={props.designNode} designWidth={props.preview || props.wide ? undefined : 640} widthPreset={props.preview || props.wide ? undefined : 'picker'} size={props.preview || props.wide ? 'wide' : undefined} designHeaderPadding="var(--tpl-inbox-tp-head-pad)"
     contentLayout={props.scrollBody ? 'form' : undefined} designContentPadding={props.scrollBody ? '0' : undefined}
     busy={props.busy} initialFocusId={props.initialFocusId} onCancel={props.onCancel} headerAction={props.headerAction}
@@ -111,7 +111,7 @@ export function EntityPickerDialog(props: SingleProps | EntityPickerWindowProps)
 
 /** 行を選ぶ間は仮の選択。確定したときだけ呼ぶ側の値を変える。 */
 function SingleEntityPickerDialog({
-  title, description, scrollBody = false, confirmLabel = '選択する', items, folders = [], foldersFailed = false, categories = [], initialId = '',
+  title, description, headerIcon, scrollBody = false, confirmLabel = '選択する', items, folders = [], foldersFailed = false, categories = [], initialId = '',
   state, listFooter, preview, error, busy = false, confirmDisabled = false, confirmLockedReason, readOnly = false, createHref, createLabel,
   searchPlaceholder = '名前で探す', designNode = 'M0393', query: controlledQuery, onQueryChange, createAction, onSelect, onConfirm, onCancel, canChangeNow,
 }: SingleProps) {
@@ -150,7 +150,7 @@ function SingleEntityPickerDialog({
   if (items.some((item) => item.frequent !== undefined)) folderRows.unshift ({id: '__frequent__', label: 'よく使う', kind: 'frequent', count: listState ? null : items.filter((item) => item.frequent).length })
   const previewNode = typeof preview === 'function' ? preview(picked) : preview
 
-  return <EntityPickerDialog scrollBody={scrollBody} title={title} description={description} busy={busy || createBusy} error={error || createError} designNode={designNode} onCancel={onCancel} initialFocusId={`${id}-search`}
+  return <EntityPickerDialog scrollBody={scrollBody} title={title} description={description} headerIcon={headerIcon} busy={busy || createBusy} error={error || createError} designNode={designNode} onCancel={onCancel} initialFocusId={`${id}-search`}
     footer={<>
       <div className={styles.tpFootLead}>
         {!readOnly ?
@@ -267,7 +267,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
 }
 
 /** まとめて選ぶ窓。確定するまでは呼ぶ側の値を変えない。 */
-export function EntityMultiPickerDialog({ title, description, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
+export function EntityMultiPickerDialog({ title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
   const permissionProvided = canChangeNow !== undefined || confirmDisabled !== undefined || confirmLockedReason !== undefined
   const canConfirmNow = usePickerChangeAccess({ canChangeNow, disabled: confirmDisabled, lockedReason: confirmLockedReason }, permissionProvided)
   const changeDisabled = Boolean(!confirmLockedReason && (confirmDisabled || canChangeNow?.() === false))
@@ -303,7 +303,7 @@ export function EntityMultiPickerDialog({ title, description, items, folders, fo
   const pickedNames = selected.map((value) => allItems.find((item) => item.id === value)?.name ?? '見つからないもの').join('・')
   const footNote = note ?? (maxSelected !== undefined ? `${maxSelected}${unit === '件' ? '件' : ` ${unit}`}まで選べます` : 'いくつでも選べます')
   // S2Vgi（正の形）：頭に「＋〇〇を作る」、一覧の下に「選んだもの」の帯、下の段は案内と［キャンセル］［選ぶ（N件）］。
-  return <EntityPickerDialog title={title} description={description} designNode="dJZ7Q" busy={busy} error={error} onCancel={onCancel}
+  return <EntityPickerDialog title={title} description={description} headerIcon={headerIcon} designNode="dJZ7Q" busy={busy} error={error} onCancel={onCancel}
     headerAction={!readOnly && createAction ? <Button size="compact" disabled={busy || creating || changeDisabled} lockedReason={confirmLockedReason} onClick={() => { if (canConfirmNow()) { setCreating(true); setCreateError('') } }}><Plus size={16} aria-hidden="true" />{createAction.label}</Button> : undefined}
     band={selected.length ? <div className={styles.pickedBand} aria-live="polite">
       <strong className={styles.pickedLabel}>選んだもの：</strong>
@@ -411,6 +411,7 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
 
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
+  const WindowIcon = props.windowIcon ?? props.icon
   const { label, noun, icon, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
   const [open, setOpen] = useState(props.defaultOpen ??false)
   const accountFolders = useHqAccountFolders(open && props.kind === 'line_account')
@@ -456,7 +457,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
       invalid={invalid || picked.missing} id={id} buttonRef={buttonRef} describedBy={joinDescribedBy(describedBy, props['aria-describedby'])} onOpen={() => { if (!readOnly && (currentLock.current || !canChangeNow())) return; onOpen?.(); setOpen(true) }}
       onClear={!props.multiple && props.clearable ? () => { if (!currentLock.current && canChangeNow()) props.onChange('') } : undefined} />
     {open ? props.multiple
-      ? <EntityMultiPickerDialog title={title} description={description} items={items} folders={folders} foldersFailed={foldersFailed} initialIds={props.value} unit={props.unit} state={state} listFooter={props.listFooter} readOnly={readOnly}
+      ? <EntityMultiPickerDialog title={title} description={description} headerIcon={WindowIcon ? <WindowIcon aria-hidden="true" /> : undefined} items={items} folders={folders} foldersFailed={foldersFailed} initialIds={props.value} unit={props.unit} state={state} listFooter={props.listFooter} readOnly={readOnly}
         query={props.query} onQueryChange={props.onQueryChange} maxSelected={props.maxSelected}
         createHref={createHref} createLabel={createLabel} createAction={props.headerCreate ? { ...props.headerCreate, onCreate: (name) => {
           if (currentLock.current || !canChangeNow()) return Promise.reject(new Error(currentLock.current || '権限が変わったため中止しました。'))
@@ -465,7 +466,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
         } } : undefined} note={props.note} allowEmpty={props.allowEmpty} rowExtra={props.rowExtra} searchPlaceholder={props.searchPlaceholder}
         canChangeNow={props.canChangeNow ? canChangeNow : undefined} confirmDisabled={props.canChangeNow ? changeDisabled : undefined} confirmLockedReason={props.canChangeNow ? lockedReason : undefined}
         onCancel={close} onConfirm={(ids) => { if (currentLock.current || !canChangeNow()) return; props.onChange(ids); close() }} />
-      : <EntityPickerDialog title={title} description={description} items={items} folders={folders} foldersFailed={foldersFailed} categories={props.categories} initialId={props.value ?? ''} state={state} listFooter={props.listFooter}
+      : <EntityPickerDialog title={title} description={description} headerIcon={WindowIcon ? <WindowIcon aria-hidden="true" /> : undefined} items={items} folders={folders} foldersFailed={foldersFailed} categories={props.categories} initialId={props.value ?? ''} state={state} listFooter={props.listFooter}
         query={props.query} onQueryChange={props.onQueryChange}
         createAction={props.createAction ? { ...props.createAction, onCreate: (query) => {
           if (currentLock.current || !canChangeNow()) return

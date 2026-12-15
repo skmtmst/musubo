@@ -56,7 +56,7 @@ export function InitialMenuChoice({accountId,style,value,onChange,disabled=false
   {value.value==='simple' ? <>
    <div className={styles.preview} data-initial-menu-preview>
     <div className={styles.layout}>
-     <Card layout="vertical" className={styles.imageCard}><CardHeader title="入る画像"/><img className={styles.image} data-initial-menu-image src={initialMenuImageDataUri(style)} alt={menu.buttons.map(button=>button.label).join('・')} width={2500} height={1686}/></Card>
+     <Card layout="vertical"><CardHeader title="入る画像"/><img data-initial-menu-image src={initialMenuImageDataUri(style)} alt={menu.buttons.map(button=>button.label).join('・')} width={2500} height={1686}/></Card>
      <div className={styles.destinations} data-initial-menu-destinations>
       <CardHeader title="ボタンを押すと開くページ" meta="URLを貼る操作は不要" size="content"/>
       <GridTable label="メニューの行き先" presentation="dashboard" design={{columns:'116px minmax(0,1fr)',gap:'12px',rowHeight:'80px',headHeight:'44px',rowPadding:'12px 0',fontSize:'13px',lineHeight:'20px'}}><GridHeadRow><GridCell role="columnheader">ボタン</GridCell><GridCell role="columnheader">開くページ・できること</GridCell></GridHeadRow>{menu.buttons.map(button=><GridRow key={button.target}><GridCell title={button.label}>{button.label}</GridCell><GridCell><span title={initialMenuDestination(style,button.target)}>{initialMenuDestination(style,button.target)}</span><span className={styles.capability}>{menuActionDescription(style,button.target)}</span></GridCell></GridRow>)}</GridTable>

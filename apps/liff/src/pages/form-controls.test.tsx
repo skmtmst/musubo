@@ -74,6 +74,22 @@ describe('編集した参考の文字と実際の入力', () => {
 
 
 describe('本人確認の新規受付停止', () => {
+  it.each([
+    { required: true, hidden: false, blocked: true },
+    { required: false, hidden: false, blocked: false },
+    { required: true, hidden: true, blocked: false },
+  ])('受付停止の必須欄では送信できない理由を示し、任意・非表示は止めない（%j）', async scenario => {
+    await open({ fileKind: 'identity', required: scenario.required, hidden: scenario.hidden })
+    const submit = screen.getByRole('button', { name: '送信する' })
+    expect(submit.hasAttribute('disabled')).toBe(scenario.blocked)
+    if (scenario.blocked) {
+      expect(screen.getByRole('status').textContent).toContain('このフォームは送信できません')
+      expect(screen.getByRole('status').textContent).toContain('お問い合わせください')
+      fireEvent.click(submit)
+      expect(api.submitForm).not.toHaveBeenCalled()
+    }
+  })
+
   it('古い画像値が残る任意欄も再添付せず、画像や削除操作を出さない', async () => {
     await open({ fileKinds: ['image', 'identity'], required: false, defaultValue: 'https://example.test/images/form-uploads/legacy.png' })
     expect(screen.getByRole('alert').textContent).toContain('本人確認書類は受け付けていません')

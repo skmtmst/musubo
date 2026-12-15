@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccount } from '@/contexts/account-context';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import Button from '@/components/shared/button';
+import SegmentedControl from '@/components/shared/segmented';
 import MenuPortal from '@/components/shared/menu-portal';
 import Notice from '@/components/shared/notice';
 import Select from '@/components/shared/select';
@@ -823,9 +824,18 @@ export default function NewProxyBookingPage() {
         <div data-design="Body" className="grid gap-4 xl:flex">
           <div className="min-w-0 flex-1 space-y-4">
             <Card title="だれの予約ですか" note="LINEの友だちなら、名前で探して結びつけてください。LINE未連携の電話客も登録できます。">
-              <div className="mb-3 flex gap-2">
-                <Button className="text-xs" variant={!phoneCustomer ? 'primary' : 'secondary'} onClick={() => { setPhoneCustomer(false); setCustomer(null) }}>LINEの友だち</Button>
-                <Button className="text-xs" variant={phoneCustomer ? 'primary' : 'secondary'} onClick={() => { setPhoneCustomer(true); setFriend(null) }}>LINE未連携の電話客</Button>
+              <div className="mb-3">
+                <SegmentedControl
+                  aria-label="予約するお客さまの種類"
+                  selectionMode="radio"
+                  fit="content"
+                  value={phoneCustomer ? 'phone' : 'line'}
+                  onChange={(value) => { setPhoneCustomer(value === 'phone'); if (value === 'phone') setFriend(null); else setCustomer(null) }}
+                  options={[
+                    { value: 'line', label: 'LINEの友だち' },
+                    { value: 'phone', label: 'LINE未連携の電話客' },
+                  ]}
+                />
               </div>
               {phoneCustomer ? (
                 <div className="space-y-2">

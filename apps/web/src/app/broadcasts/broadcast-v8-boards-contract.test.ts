@@ -91,7 +91,6 @@ describe('一斉配信・重複検出・候補比較の設計ノード描画', (
         audienceLabel: '全員',
         approverName: null,
         accountName: '本店',
-        notificationText: '',
         canEdit: true,
         testSend: vi.fn(),
         duplicate: vi.fn(),

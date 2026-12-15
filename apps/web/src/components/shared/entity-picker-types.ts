@@ -44,6 +44,7 @@ export interface EntityPickerCategory { id: string; label: string }
 export type SingleProps = {
   scrollBody?: boolean
   title: string
+  headerIcon?: ReactNode
   /** 窓の頭の説明。省くと題だけ。 */
   description?: string
   /** 主ボタンの文字。既定は「選ぶ」。 */
@@ -82,6 +83,7 @@ export type SingleProps = {
 
 export type EntityPickerWindowProps = {
   title: string
+  headerIcon?: ReactNode
   description?: string
   onCancel: () => void
   busy?: boolean
@@ -141,6 +143,7 @@ export type MultiBodyProps = {
 
 export type MultiProps = {
   title: string
+  headerIcon?: ReactNode
   description?: string
   items: EntityPickerItem[]
   folders?: EntityPickerFolder[]
@@ -185,6 +188,8 @@ export type FieldBase = {
   /** 何を選ぶか（「テンプレート」）。窓の題「〇〇を選ぶ」と空のときの文に使う。 */
   noun: string
   icon?: LucideIcon
+  /** 閉じた欄の見た目を変えず、窓の用途だけを示す印。 */
+  windowIcon?: LucideIcon
   items: EntityPickerItem[]
   folders?: EntityPickerFolder[]
   foldersFailed?: boolean

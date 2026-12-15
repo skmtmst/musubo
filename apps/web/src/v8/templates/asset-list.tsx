@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
 
 import ActionMenu from '@/components/shared/action-menu'
@@ -19,7 +21,7 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import EmptyList from '@/components/shared/empty-list'
 import PageSizeSelect from '@/components/shared/page-size-select'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import FolderPanel, { FOLDER_RAIL_WIDTH, type FolderPanelRow } from '@/components/shared/folder-panel'
@@ -230,8 +232,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
         <Button busy={folderLoading} onClick={() => { if (!folderLoading) setFolderRetry(value => value + 1); void nativeCarousels?.reloadFolders() }}>再読み込み</Button></Notice> : null}
     </FolderPanel>}
     toolbar={pageConfig ? <ListToolbar search={{ value: query, onChange: value => { setQuery(value); setPage(1) }, placeholder: `${meta.title}を探す` }}
-      filters={<SegmentedControl aria-label="公開の状態" value={status} onChange={value => { setStatus(value); setPage(1) }}
-        options={[{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }]} />} />
+      favoriteFilters={{ groups: [favoriteFilterChoices({ id: "asset-list-state", label: "公開の状態", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }], onChange: value => { setStatus(value); setPage(1) } })] }} />
       : <ListToolbar singleRow search={{ value: query, onChange: value => { setQuery(value); setPage(1) },
       placeholder: `${meta.title}を探す` }} trailing={<>{savedBox}<PageSizeSelect label={null} value={pageSize}
         onChange={value => { setPageSize(value); setPage(1) }} /></>} />}

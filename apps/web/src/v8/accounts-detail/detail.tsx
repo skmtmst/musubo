@@ -70,7 +70,7 @@ export default function AccountDetailV8() {
   const [recipients, setRecipients] = useState<string[] | null | 'error'>(null)
   const [skipped, setSkipped] = useState<Skipped | null | 'error'>(null)
 
-  const [stopTarget, setStopTarget] = useState<LineAccount | null>(null)
+  const [stopTarget, setStopTarget] = useState<AccountDetailView | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<LineAccount | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<LineAccount | null>(null)
   const [editing, setEditing] = useState(false)
@@ -296,13 +296,13 @@ export default function AccountDetailV8() {
                   </span>
                 )}
               </Row>
-              <Row label="タイムゾーン">{account.timezone ?? 'Asia/Tokyo'}</Row>
+              <Row label="時刻の基準">{!account.timezone || account.timezone === 'Asia/Tokyo' ? '日本時間（東京）' : account.timezone}</Row>
               <Row label="テスト送信先">
                 <ActionValue value={recipientValue} action={canManage ? <Button type="button" variant="text" presentation="account-inline" onClick={() => setRecipientsOpen(true)}>変更する</Button> : <Button type="button" variant="text" presentation="account-inline" lockedReason={manageLockReason} disabled={!manageLockReason}>変更する</Button>} />
               </Row>
               {/* 登録の内容は1枚のカードにまとめる（つづきで割らない）。 */}
               <Row label="友だち数"><span title={capacityDetails(account)}>{friendsLine(account)}</span></Row>
-              <Row label="状態"><span className={styles.end}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></span></Row>
+              <Row label="状態"><StatusBadge tone={state.tone}>{state.label}</StatusBadge></Row>
               <Row label="国・地域">{account.country ?? emptyValue('unconfigured')}</Row>
               <Row label="役割メモ"><TruncatedText value={account.role ?? emptyValue('unconfigured')} /></Row>
             </Card>
@@ -322,14 +322,11 @@ export default function AccountDetailV8() {
                   action={canManage ? <Button type="button" onClick={() => setCredentials('login')}>差し替える</Button> : <Button type="button" lockedReason={manageLockReason} disabled={!manageLockReason}>差し替える</Button>}
                 />
               </Row>
-              <div className={styles.wide}>
-                <span className={styles.wideLabel}>チャネルアクセストークン</span>
-                <span className={styles.wideValue}>
-                  {account.channelAccessTokenConfigured
-                    ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
-                    : '未登録'}
-                </span>
-              </div>
+              <Row label="チャネルアクセストークン">
+                {account.channelAccessTokenConfigured
+                  ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
+                  : '未登録'}
+              </Row>
               <Row label="Webhookの利用" id="acd-webhook">
                 <span className={styles.inline}>
                   <StatusBadge tone={use.tone}>{use.label}</StatusBadge>
@@ -400,6 +397,8 @@ export default function AccountDetailV8() {
                 ))}
               </p>
             </Card>
+            <Card variant="aside" aria-labelledby="acd-danger">
+              <CardHeader size="stacked" headingLevel={3} titleId="acd-danger" title="危険な操作" />
             <div className={styles.actions}>
               {account.archivedAt ? (
                 <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setRestoreTarget(account) }}>
@@ -409,7 +408,7 @@ export default function AccountDetailV8() {
                 <>
                   <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setStopTarget(account) }}>
                     {account.isActive ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
-                    {account.isActive ? '送受信を止める' : '送受信を再開する'}
+                    {account.isActive ? '影響を確認する' : '送受信を再開する'}
                   </Button>
                   <Button type="button" variant="danger-outline" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
                     アーカイブする
@@ -418,6 +417,7 @@ export default function AccountDetailV8() {
                 </>
               )}
             </div>
+            </Card>
           </aside>
         </div>
       </SettingsPage>

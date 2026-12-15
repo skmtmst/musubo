@@ -28,7 +28,7 @@ import { friendNamesOf, normalizeFriendIds } from './trigger-helpers'
 import { WeekdaySelect } from './weekday-select'
 
 export function AutomationFields({
-  isDraft, inputError, name, setName,
+  isDraft, inputError, name, setName, triggerOverlapNotice,
   setInputError, expandedEvents, normalizedEventQuery, eventQuery,
   setEventQuery, triggerEventGroups, matchedEvents, eventType,
   setEventType, representativeIcon, setShowAllEvents, usesKeyword,
@@ -39,6 +39,7 @@ export function AutomationFields({
   scenarios, commonActions, updateAction, tagsLoading,
   tagsFailed,
 }: {
+  triggerOverlapNotice?: ReactNode
   isDraft: boolean
   inputError: { target: string; message: string; } | null
   name: string
@@ -129,6 +130,7 @@ export function AutomationFields({
             </RadioCardGroup></SaveErrorField>
           </div>
         ))}
+        {triggerOverlapNotice}
         {matchedEvents && matchedEvents.length === 0 ? (
           <p className={styles.cardDesc}>合うきっかけがありません。言葉を変えるか、すべてのきっかけから選んでください。</p>
         ) : null}

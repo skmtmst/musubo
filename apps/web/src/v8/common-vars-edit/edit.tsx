@@ -15,7 +15,7 @@ import { renderValueFields } from './edit-value-fields'
 export { historyStamp } from './edit-model'
 export { changeText,scheduleStamp } from './edit-text'
 
-import { changeText,scheduleStamp } from './edit-text'
+import { booleanValueText,changeText,scheduleStamp } from './edit-text'
 
 
 import { SaveConflictBand } from '@/components/shared/save-conflict'
@@ -51,7 +51,7 @@ import { usePageCrumbs,usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { api,ApiError,type CommonVarDetail } from '@/lib/api'
-import { COMMON_VAR_STATE_LABELS,commonVarValueError,VAR_TYPE_LABELS } from '@/lib/common-vars'
+import { COMMON_VAR_STATE_LABELS,commonVarValueError,isSecretLikeVarValue,VAR_TYPE_LABELS } from '@/lib/common-vars'
 import { csvFileName } from '@/lib/csv-file-name'
 import { formatNumber } from '@/lib/format'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -391,6 +391,12 @@ function EditCommonVarV8Inner() {
     if (scheduleValueError) {
       setError(scheduleValueError)
       setScheduleFieldError(scheduleValueError)
+      return
+    }
+    if (isSecretLikeVarValue(draft.value)) {
+      const secretMessage = '鍵やトークンのような秘密の値は共通情報に保存できません'
+      setError(secretMessage)
+      setScheduleFieldError(secretMessage)
       return
     }
     setError('')
@@ -783,7 +789,7 @@ function EditCommonVarV8Inner() {
               <div className={styles.field}><Field label="いまの中身" htmlFor="cv-current"><SaveErrorField names={["value","item.value"]}><SharedTextField
                   id="cv-current"
                   type="text"
-                  value={item.value || '（空）'}
+                  value={item.type === 'boolean' ? booleanValueText(item.value) : item.value || '（空）'}
                   readOnly
                   aria-readonly="true"
                   className={styles.fieldInput}
@@ -791,9 +797,9 @@ function EditCommonVarV8Inner() {
               <span className={styles.valueArrow} aria-hidden="true"><ArrowRight size={20} /></span>
               <div className={styles.field}><Field label="新しい中身" htmlFor="cv-value">{!canWrite && (item.type === 'boolean' || (item.type as string) === 'date' || (item.type as string) === 'datetime') ? (
                   // 閲覧のみ：選ぶ部品は置かず、中身を文字で見せる。
-                  <ReadOnlyValue id="cv-value" label="新しい中身" value={item.type === 'boolean' ? value : readOnlyDate(value)} />
+                  <ReadOnlyValue id="cv-value" label="新しい中身" value={item.type === 'boolean' ? booleanValueText(value) : readOnlyDate(value)} />
                 ) : item.type === 'boolean' ? (
-                  <SaveErrorField names={["value","saved"]}><Select size="full" aria-label="新しい中身" id="cv-value" value={value} onChange={(next) => { setSaved(false); setValue(next) }} options={[{ value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+                  <SaveErrorField names={["value","saved"]}><Select size="full" aria-label="新しい中身" id="cv-value" value={value} onChange={(next) => { setSaved(false); setValue(next) }} options={[{ value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
                 ) : (item.type as string) === 'long_text' ? (
                   <SaveErrorField names={["value","saved"]}><SharedTextArea id="cv-value" value={value} onChange={(e) => { setSaved(false); setValue(e.target.value) }} className={styles.fieldArea} rows={2} readOnly={!canWrite} aria-invalid={valueFieldError ? true : undefined} /></SaveErrorField>
                 ) : (item.type as string) === 'date' ? (
@@ -994,7 +1000,7 @@ function EditCommonVarV8Inner() {
                 /></SaveErrorField></Field></div>
             </div>
             <div className={styles.field}><Field label="更新後の値" htmlFor="sc-value">{item?.type === 'boolean' ? (
-                <SaveErrorField names={["value","draft.value"]}><Select size="full" aria-label="更新後の値" id="sc-value" value={draft.value} onChange={(v) => setDraft({ ...draft, value: v })} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+                <SaveErrorField names={["value","draft.value"]}><Select size="full" aria-label="更新後の値" id="sc-value" value={draft.value} onChange={(v) => setDraft({ ...draft, value: v })} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
               ) : (item?.type as string) === 'date' ? (
                 <SaveErrorField names={["value","draft.value"]}><DateField id="sc-value" value={draft.value} onChange={(v) => setDraft({ ...draft, value: v })} /></SaveErrorField>
               ) : (item?.type as string) === 'datetime' ? (

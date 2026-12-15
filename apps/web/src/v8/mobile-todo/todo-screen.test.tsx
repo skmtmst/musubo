@@ -122,6 +122,32 @@ describe('電話の画面の対応', () => {
     expect(host.textContent).not.toContain('既に読んだエラー')
   })
 
+  it('新しい既読エラーが20件あっても、その後の未読エラーを表示する', async () => {
+    const errors = [
+      ...Array.from({ length: 20 }, (_, index) => ({ ...notices[0], id: `read-${index}`, title: `既読のエラー${index}`, isRead: true })),
+      { ...notices[0], id: 'unread-21', title: '21件目の未読エラー', isRead: false },
+    ]
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname !== '/api/notifications/center') return responseFor(url, init)
+      fixture.calls.push(`GET ${url.pathname}${url.search}`)
+      const filtered = url.searchParams.get('unread') === '1' ? errors.filter((item) => !item.isRead) : errors
+      const limit = Number(url.searchParams.get('limit') ?? 20)
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      return json({ success: true, data: { items: filtered.slice(offset, offset + limit), total: filtered.length, counts: { all: 21, error: 21, update: 0, unread: 1 }, unreadCount: 1 } })
+    })
+    await show()
+    await eventually(() => expect(host.textContent).toContain('21件目の未読エラー'))
+    expect(host.textContent).not.toContain('既読のエラー')
+    const request = fixture.calls.find((call) => call.startsWith('GET /api/notifications/center?'))!
+    const params = new URL(request.slice(4), 'http://localhost').searchParams
+    expect(params.get('lineAccountId')).toBe('account-a')
+    expect(params.get('category')).toBe('error')
+    expect(params.get('unread')).toBe('1')
+    expect(params.get('limit')).toBe('20')
+    expect(params.get('offset')).toBe('0')
+  })
+
   it('/m に無い行き先のお知らせは PC の画面で開き、押すと既読を付ける', async () => {
     await show()
     const card = await (async () => {

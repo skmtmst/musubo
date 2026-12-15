@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { RichMenuGroupListItem } from '@/lib/api/types/rich-menus'
 import { classifyApiFailure, describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -18,7 +18,15 @@ type Loaded =
   | { state: 'loading' | 'empty' }
   | { state: 'error'; error: unknown }
   | { state: 'ready'; drafts: Draft[]; current: string | null }
-type Failure = { message: string; connection: boolean }
+/** page は直す先のページ。ボタンの先のフォームが未公開のときだけ出す。 */
+type Failure = { message: string; connection: boolean; page?: { href: string; label: string } }
+
+/** ボタンの先のフォームが使えないときに Worker が返す、直す先のページ。 */
+function formNotReady(caught: unknown): { formId: string; formName: string } | null {
+  if (!(caught instanceof ApiError) || caught.status !== 409 || caught.code !== 'RICH_MENU_FORM_NOT_READY') return null
+  const data = caught.data as { formId?: unknown; formName?: unknown } | null | undefined
+  return data && typeof data.formId === 'string' && typeof data.formName === 'string' ? { formId: data.formId, formName: data.formName } : null
+}
 
 const CONFIRM_TITLE = 'リッチメニューを公開しますか？'
 const DONE_TITLE = 'リッチメニューを公開しました'
@@ -80,11 +88,17 @@ export function GuidePublishMenu({ accountId, onLater, onPublished, onDone }: {
     } catch (caught) {
       if (mounted.current && !saveErrors.capture(caught)) {
         const kind = classifyApiFailure(caught)
+        const form = formNotReady(caught)
         setFailure({
           message: registered.current === draft.id
             ? 'LINEには登録できましたが、すべての友だちのトークに出せませんでした。もう一度試してください。'
             : describeApiFailure(caught, '公開', { scope: 'store' }),
-          connection: kind === 'retryable',
+          // 409 は下書きの側の理由（未公開のページ・実機の確認）。LINEの接続を疑わせない。
+          connection: kind === 'retryable' && !(caught instanceof ApiError && caught.status === 409),
+          ...(form ? { page: {
+            href: '/form-submissions/edit?' + new URLSearchParams({ id: form.formId, returnAccount: accountId }),
+            label: `${form.formName}のページを開く`,
+          } } : {}),
         })
       }
     } finally {
@@ -107,6 +121,7 @@ export function GuidePublishMenu({ accountId, onLater, onPublished, onDone }: {
         {done ? <Button variant="primary" onClick={onDone}>次へ</Button> : <>
           <Button onClick={onLater} disabled={busy}>あとで</Button>
           {failure?.connection ? <Button href={'/accounts/detail?' + new URLSearchParams({ id: accountId })} external>LINEの接続を確認する</Button> : null}
+          {failure?.page ? <Button href={failure.page.href} external>{failure.page.label}</Button> : null}
           <Button variant="primary" onClick={() => void publish()} disabled={busy || !draft} busy={busy} busyLabel="公開しています…">{failure ? 'もう一度試す' : '公開する'}</Button>
         </>}
       </DialogActions>}

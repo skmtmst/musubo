@@ -113,7 +113,8 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
   return visibleBottom > 0 && rect.bottom > visibleBottom
 }
 
-export default function TodayView({ rows, later, tables, day, isToday, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView }: {
+export default function TodayView({ rows, later, tables, day, isToday, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+  initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
   onReload:()=>void
@@ -145,7 +146,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
   const newLock=useNewBookingLockReason()
   const writeLockReason = usePermissionLockReason(canWrite, 'feature')
   const manageLockReason = usePermissionLockReason(canManage)
-  const [axis,setAxis]=useState<ReservationAxis>('resource')
+  const [axis,setAxis]=useState<ReservationAxis>(initialAxis)
   const floorState = useLedgerFloor(selectedAccountId,storeId)
   const { floor: primaryFloor, error: floorError, reload: reloadFloor } = floorState
   const rawFloors = useMemo(

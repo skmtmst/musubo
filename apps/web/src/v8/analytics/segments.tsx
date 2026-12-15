@@ -192,6 +192,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [page, setPage] = useState<FriendsPage | null>(null)
   const [more, setMore] = useState(false)
+  const [moreError, setMoreError] = useState('')
   const seqRef = useRef(0)
   const moreRef = useRef(false)
 
@@ -199,6 +200,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
     const seq = ++seqRef.current
     moreRef.current = false
     setMore(false)
+    setMoreError('')
     setStatus('loading')
     try {
       const response = await customerSegmentsApi.friends(accountId, pick.r, pick.f, basis, measure)
@@ -221,6 +223,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
     const seq = seqRef.current
     moreRef.current = true
     setMore(true)
+    setMoreError('')
     try {
       const response = await customerSegmentsApi.friends(accountId, pick.r, pick.f, basis, measure, page.nextCursor)
       if (seq !== seqRef.current) return
@@ -228,7 +231,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
       const next = response.data as FriendsPage
       setPage((current) => (current ? { ...next, items: [...current.items, ...next.items] } : next))
     } catch {
-      if (seq === seqRef.current) setStatus('error')
+      if (seq === seqRef.current) setMoreError('続きを読み込めませんでした。もう一度お試しください。')
     } finally {
       if (seq === seqRef.current) {
         moreRef.current = false
@@ -260,6 +263,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
           ))}
         </tbody>
       </DataTable>
+      {moreError ? <Notice tone="danger" message={moreError} /> : null}
       {page.nextCursor ? (
         <Button variant="secondary" onClick={() => void loadMore()} disabled={more} busy={more}>
           {remaining !== null ? `ほか ${formatNumber(remaining)} 人を見る` : '続きを見る'}
