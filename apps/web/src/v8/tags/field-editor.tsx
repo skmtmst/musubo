@@ -170,11 +170,17 @@ export default function FieldEditor({
 
   const optionList = useMemo(() => options.map((value) => value.trim()).filter(Boolean), [options])
   const nameDuplicates = useMemo(() => findDuplicateNames(siblings, name, field?.id ?? null), [siblings, name, field?.id])
+  const siblingKeys = useMemo(() => siblings.filter((item) => item.id !== field?.id).map((item) => item.fieldKey), [siblings, field?.id])
   const keyOwners = useMemo(() => {
     const key = fieldKey.trim()
     if (!key) return []
     return siblings.filter((item) => item.fieldKey === key && item.id !== field?.id).map((item) => item.name)
   }, [siblings, fieldKey, field?.id])
+  useEffect(() => {
+    if (mode !== 'create' || keyTouched || !name.trim()) return
+    const candidate = suggestKey(name, siblingKeys)
+    if (candidate && candidate !== fieldKey) setFieldKey(candidate)
+  }, [mode, keyTouched, name, siblingKeys, fieldKey])
 
   /* 未保存の番兵：作るは何か入れたら、編集は読み込んだ項目と違えば。 */
   const dirty = mode === 'create'
@@ -396,7 +402,7 @@ export default function FieldEditor({
               disabled={locked || saving}
               aria-required="true"
               placeholder="例：愛犬のお名前"
-              onChange={(event) => { setName(event.target.value); if (mode === 'create' && !keyTouched) setFieldKey(suggestKey(event.target.value)) }}
+              onChange={(event) => { setName(event.target.value); if (mode === 'create' && !keyTouched) setFieldKey(suggestKey(event.target.value, siblingKeys)) }}
             /></SaveErrorField>
 {fieldError('name')}
 <DuplicateNameNote duplicates={nameDuplicates} kindLabel="項目" /></Field>
