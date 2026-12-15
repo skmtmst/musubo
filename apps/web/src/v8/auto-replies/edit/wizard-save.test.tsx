@@ -467,3 +467,49 @@ it('編集で返す文を空にして下書き保存を押すと保存できま�
   expect(net.saveDraft).toHaveBeenCalledTimes(1)
   expect(saved().responseContent).toBe('新しい返信文')
 })
+
+it('続けて返さない時間が空のまま下書き保存を押しても保存APIも公開APIも1回も呼ばれない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  await mount('response')
+  const cooldownSwitch = screen.getByRole('switch', { name: '同じ人へ続けて返さない' })
+  if (cooldownSwitch.getAttribute('aria-checked') !== 'true') {
+    fireEvent.click(cooldownSwitch)
+  }
+  const cooldownInput = screen.getByLabelText('あける時間（分）') as HTMLInputElement
+  fireEvent.change(cooldownInput, { target: { value: '' } })
+
+  await save()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。続けて返さない時間を入れてください。')
+  await waitFor(() => expect(document.activeElement).toBe(cooldownInput))
+  expect(cooldownInput.getAttribute('aria-invalid')).toBe('true')
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+})
+
+it('確認手順で不足理由があるときは下書きのまま保存を押してもこの内容で更新するを押しても保存APIも公開APIも1回も呼ばれない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  net.getDraft.mockResolvedValueOnce({
+    success: true,
+    data: { ...DRAFT, settings: { ...DRAFT.settings, responseContent: '' } },
+  })
+  net.query = 'id=synthetic-rule&step=confirm'
+  const view = render(<Page />)
+  await act(async () => {})
+  await waitFor(() => expect(screen.getByRole('button', { name: /有効にする|この内容で更新する/ })).toBeTruthy())
+
+  fireEvent.click(getPageAction({ name: '下書きのまま保存' }))
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=response')
+
+  net.query = 'id=synthetic-rule&step=confirm'
+  view.rerender(<Page />)
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: /有効にする|この内容で更新する/ }))
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=response')
+})

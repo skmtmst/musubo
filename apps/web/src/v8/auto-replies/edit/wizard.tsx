@@ -47,6 +47,7 @@ import { ApiError,api,type FriendListItem } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { missingInputsReason } from '@/lib/required-input-reason'
+import { findConditionDraftIssue } from '@/lib/segment-condition'
 import { focusFieldById } from '@/lib/use-form-errors'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
@@ -726,12 +727,17 @@ function AutoReplyWizardV8Inner() {
           : form.mode === 'inline-image'
             ? [{ label: '返信する画像', value: Boolean(imageContent) }]
             : []
+  const conditionDraftIssue = findConditionDraftIssue(
+    form.friendTarget === 'filtered' ? form.friendConditions : null,
+  )
   const wizardMissingReason = !inputsDisabled && !saveConflict && hasTargetAccount
     ? missingInputsReason([
         { label: '反応する言葉', value: form.respondToAll || effectiveKeywordsWithPending.length > 0 },
         { label: '受け取る場所', value: form.receiveSources.length > 0 },
         { label: '反応する曜日', value: form.weekdays.length > 0 },
+        ...(form.friendTarget === 'filtered' ? [{ label: '反応する友だちの条件', value: conditionDraftIssue === null }] : []),
         ...responseRequirement,
+        ...(form.cooldownOn ? [{ label: '続けて返さない時間', value: form.cooldownMinutes }] : []),
       ])
     : null
   const rejectMissingWizardInputs = useCallback(() => {
@@ -1018,7 +1024,7 @@ function AutoReplyWizardV8Inner() {
                 onClick={() => void publish()}
                 disabled={inputsDisabled || saving}
                 lockedReason={lockedReason}
-                missingInput={autoReplyId ? wizardMissingInput : undefined}
+                missingInput={wizardMissingInput}
                 disabledReason={!inputsDisabled && !publishReady ? (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。') : undefined}
                 title={publishReady ? undefined : dirty
                   ? '変更を下書きに保存してから、テストと有効にする前の確認を完了してください。'

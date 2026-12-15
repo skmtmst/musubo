@@ -205,6 +205,7 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                     {form.cooldownOn ? (
                         <SaveErrorField names={["cooldownMinutes","form.cooldownMinutes","cooldown_minutes","form.cooldown_minutes"]}><NumberInput disabled={disabled}
                           id="wiz-cooldown"
+                          invalid={!!fieldError('wiz-cooldown')}
                           aria-invalid={!!fieldError('wiz-cooldown') || undefined}
                           aria-describedby={fieldError('wiz-cooldown') ? 'wiz-cooldown-error' : undefined}
                           type="number"

@@ -105,13 +105,15 @@ export default function QuickCreateV8({
   useEffect(() => { acknowledgedRef.current = [] }, [accountId])
 
   const saving = phase === 'saving'
-  const hasKeyword = keywords.length > 0 || Boolean(draft.trim())
-  const keywordProblem = validateKeywords(hasKeyword ? (keywords.length ? keywords : [draft.trim()]) : [])
+  const trimmedDraft = draft.trim()
+  const cleanKeywords = keywords.map((word) => word.trim()).filter(Boolean)
+  const effectiveWords = trimmedDraft && !cleanKeywords.includes(trimmedDraft) ? [...cleanKeywords, trimmedDraft] : cleanKeywords
+  const keywordProblem = validateKeywords(effectiveWords)
   const replyProblem = validateReply(reply)
   const accountMissingReason = !accountId ? '上のバーでLINE公式アカウントを選んでください' : null
   const missingReason = !inputsDisabled && accountId
     ? missingInputsReason([
-        { label: '反応する言葉', value: hasKeyword },
+        { label: '反応する言葉', value: effectiveWords.length > 0 },
         { label: '返す文', value: reply },
       ])
     : null
