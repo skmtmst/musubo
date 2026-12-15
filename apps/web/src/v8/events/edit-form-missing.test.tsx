@@ -4,14 +4,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVENT_DEFAULT_DRAFT } from '@/components/events/event-draft-shared'
 
+const createEvent = vi.hoisted(() => vi.fn())
 const updateEvent = vi.hoisted(() => vi.fn())
 const paymentSave = vi.hoisted(() => vi.fn())
+const accountState = vi.hoisted(() => ({
+  accounts: [{ id: 'acc-1', name: '見本の店', country: null, isActive: true }] as Array<{ id: string; name: string; country: string | null; isActive: boolean }>,
+}))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({
     selectedAccount: { id: 'acc-1', name: '見本の店', liffId: 'liff-1' },
-    accounts: [{ id: 'acc-1', name: '見本の店', country: null, isActive: true }],
+    accounts: accountState.accounts,
   }),
 }))
 vi.mock('@/lib/staff-role', async (original) => ({
@@ -33,6 +37,7 @@ vi.mock('@/lib/api', async (original) => {
       ...actual.eventsApi,
       getEvent: vi.fn().mockResolvedValue({ ...EVENT_DEFAULT_DRAFT, id: 'ev-1', name: '体験レッスン', version: 2 }),
       listSlots: vi.fn().mockResolvedValue({ items: [] }),
+      createEvent,
       updateEvent,
     },
   }
@@ -41,6 +46,8 @@ vi.mock('@/lib/api', async (original) => {
 import EventForm from './edit-form'
 
 beforeEach(() => {
+  accountState.accounts = [{ id: 'acc-1', name: '見本の店', country: null, isActive: true }]
+  createEvent.mockReset()
   updateEvent.mockReset()
   paymentSave.mockReset().mockResolvedValue(undefined)
   Element.prototype.scrollIntoView = vi.fn()
@@ -63,7 +70,14 @@ it('イベント名を空にして別タブから保存を押しても保存で�
   await waitFor(() => expect(document.activeElement).toBe(revealedName))
   expect(revealedName.getAttribute('aria-invalid')).toBe('true')
   expect(screen.getByText('イベント名は必須です')).toBeTruthy()
+  expect(createEvent).not.toHaveBeenCalled()
   expect(updateEvent).not.toHaveBeenCalled()
+  expect(paymentSave).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: '概要を保存する' }))
+  expect(createEvent).not.toHaveBeenCalled()
+  expect(updateEvent).not.toHaveBeenCalled()
+  expect(paymentSave).not.toHaveBeenCalled()
 
   fireEvent.change(revealedName, { target: { value: '新しい体験レッスン' } })
   expect(revealedName.getAttribute('aria-invalid')).not.toBe('true')
@@ -72,4 +86,20 @@ it('イベント名を空にして別タブから保存を押しても保存で�
 
   fireEvent.click(screen.getByRole('button', { name: '概要を保存する' }))
   await waitFor(() => expect(updateEvent).toHaveBeenCalledTimes(1))
+})
+
+it('複数アカウント横断で対象アカウントが未選択のときも理由に出て、保存を押してもAPIが1回も呼ばれない', async () => {
+  accountState.accounts = []
+  render(<EventForm accountId="" eventId={null} />)
+  const name = await screen.findByLabelText('イベント名')
+  fireEvent.change(name, { target: { value: '横断イベント' } })
+  fireEvent.click(screen.getByRole('radio', { name: /複数アカウント横断/ }))
+
+  fireEvent.click(screen.getByRole('button', { name: 'イベントを作る' }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。対象アカウントを入れてください。')
+  expect(screen.getByText('複数アカウント横断の場合は対象アカウントを 1 件以上選んでください')).toBeTruthy()
+  expect(document.querySelector('[data-invalid]')).not.toBeNull()
+  expect(createEvent).not.toHaveBeenCalled()
+  expect(updateEvent).not.toHaveBeenCalled()
+  expect(paymentSave).not.toHaveBeenCalled()
 })

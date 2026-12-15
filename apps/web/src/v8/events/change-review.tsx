@@ -197,17 +197,17 @@ function ChangeReview({ eventId }: { eventId: string }) {
   const waitingCount = validCount(preview?.total_waiting)
   const canApply = Boolean(preview && !preview.blocked && !applyBusy && !startError && !endError && !capacityError && !anySlotHasError)
   const missingReason = canApply && isPublished ? missingInputsReason([{ label: '変える理由', value: reason }]) : null
+  const revealMissingReason = () => {
+    focusTarget.current = 'ev-cr-reason'
+    setReasonError('変える理由を入れてください')
+    const field = document.getElementById('ev-cr-reason')
+    field?.focus()
+    field?.scrollIntoView({ block: 'center' })
+  }
   const requestConfirm = () => {
     if (!canApply) return
     if (reasonMissing) {
-      focusTarget.current = 'ev-cr-reason'
-      setReasonError('変える理由を入れてください')
-      // 同じ誤りのまま再度押した場合も対象欄へフォーカスを移す。
-      if (reasonError) {
-        const field = document.getElementById('ev-cr-reason')
-        field?.focus()
-        field?.scrollIntoView({ block: 'center' })
-      }
+      revealMissingReason()
       return
     }
     setConfirmOpen(true)
@@ -270,7 +270,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
             disabled={!canApply}
             busy={applyBusy}
             busyLabel="変えています…"
-            missingInput={{ reason: missingReason, onPress: requestConfirm }}
+            missingInput={{ reason: missingReason, onPress: revealMissingReason }}
             title={!preview ? '日時・定員・受付を変えると押せます' : reasonMissing ? '押すと変える理由の欄へ移ります' : undefined}
             onClick={requestConfirm}
           >

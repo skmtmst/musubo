@@ -97,6 +97,7 @@ describe('イベント作成の入力確認', () => {
     expect(capacity.getAttribute('aria-invalid')).toBe('true')
     expect(screen.queryByRole('dialog', { name: 'イベントを公開する' })).toBeNull()
     expect(createEvent).not.toHaveBeenCalled()
+    expect(createSlots).not.toHaveBeenCalled()
 
     fireEvent.change(name, { target: { value: '秋の体験会' } })
     expect(name.getAttribute('aria-invalid')).toBeNull()
@@ -104,6 +105,8 @@ describe('イベント作成の入力確認', () => {
 
     fireEvent.click(getPageAction({ name: '下書きを保存' }))
     expect(document.activeElement).toBe(capacity)
+    expect(createEvent).not.toHaveBeenCalled()
+    expect(createSlots).not.toHaveBeenCalled()
 
     fireEvent.change(capacity, { target: { value: '20' } })
     expect(capacity.getAttribute('aria-invalid')).toBeNull()
