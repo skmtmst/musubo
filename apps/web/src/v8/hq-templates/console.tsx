@@ -5,6 +5,7 @@ import { clearHqRichMenuDraft } from '@/lib/hq-rich-menu-draft-store'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 
 import { formDistributedLine,formStatusLine } from './form-status-line'
+import { useHqFormFriendFields } from './use-hq-form-friend-fields'
 export { hostContentOf,hostDefinition } from './console-content'
 export type { DefinitionEditorProps } from './console-types'
 export { formDistributedLine,formStatusLine } from './form-status-line'
@@ -390,12 +391,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     lock.current = true; setBusy(true); setError(''); setConflict(false); setMessage('')
     try { await action(); return true } catch (e) {
       const fieldFailure = saveErrors.capture(e);
-
       if (alive.current) {
-        { if (!fieldFailure)
-
-        setError(errorText(e));
-
+        { if (!fieldFailure) setError(errorText(e));
         const collided = Boolean(e && typeof e === 'object' && 'status' in e && e.status === 409)
         setConflict(collided)
         if (collided) collision.mark()
@@ -422,8 +419,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     notifyListLocation()
   }
   toListRef.current = toList
+  const { friendFieldOptions, reloadFriendFieldCatalog } = useHqFormFriendFields(type, loadSeq, catalog)
   const reloadCatalog = () => {
     setCatalogFailed(false)
+    reloadFriendFieldCatalog()
     void hqTemplatesApi.list().then(
       (rows) => { if (alive.current) { setCatalog(rows); setCatalogFailed(false) } },
       () => { if (alive.current) { setCatalog(null); setCatalogFailed(true) } },
@@ -1202,8 +1201,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         if (JSON.stringify(content, (key, value) => key === 'id' ? undefined : value) === JSON.stringify({ name: baseline.name, description: baseline.description, layout: baseline.layout, onSubmitTagId: baseline.onSubmitTagId }, (key, value) => key === 'id' ? undefined : value)) { clearFormCreateDraft(); return }
         persistDraft(scope, 'form', 'form', { kind: 'form', ...content, folderId })
       },
-      // 配った先で直せる参照先だけ（統括のタグのひな形）。友だち情報・テンプレート・リマインダは店ごとの ID なので選ばせない。
-      refs: { tags: referenceOptions('tag'), friendFields: [], scenarios: [], reminders: [], templates: [] },
+      // 配った先で解決できる統括のタグ・友だち情報欄だけを選べる。
+      refs: { tags: referenceOptions('tag'), friendFields: friendFieldOptions, scenarios: [], reminders: [], templates: [] },
       accountName: '公式アカウント',
       statusLine: formStatusLine(listRow, versions),
       distributedLine: formDistributedLine(listRow),
@@ -1310,7 +1309,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
                   onCanonicalSave={saveCanonicalDefinition}
                   onRichMenuNameChange={setName}
                   richMenuReferences={{ tags: referenceOptions('tag'), templates: referenceOptions('template'), forms: referenceOptions('form') }}
-                  formReferences={{ tags: referenceOptions('tag'), friendFields: [], scenarios: [], reminders: [], templates: [] }}
+                  formReferences={{ tags: referenceOptions('tag'), friendFields: friendFieldOptions, scenarios: [], reminders: [], templates: [] }}
                 />
               ) : <Notice tone="danger" >この種類のひな形は、ここでは編集できません。</Notice>}
               {!canonicalEditorOwnsSave ? uncertainNotice : null}

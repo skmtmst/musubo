@@ -387,7 +387,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
 
   const currentBookingMenus = bookingMenusRead?.accountId === selectedAccountId ? bookingMenusRead : null
   const bookingMenusStatus: 'loading' | 'ready' | 'error' | undefined = host ? undefined : currentBookingMenus?.status ?? (selectedAccountId ? 'loading' : undefined)
-  const visibleRefs = host ? refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
+  const visibleRefs = host ? host.refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
 
   useEffect(() => {
     if (bookingStaffAccount.current !== selectedAccountId) {
