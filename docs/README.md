@@ -2084,3 +2084,4 @@
 - [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
 - [単品の列車（12/14）の反映履歴](release-log/unreleased/536-kenta-train-singles.md) — 反映履歴、確認 2026-12-14。
 - [画面の列車 F3 の反映履歴](release-log/unreleased/537-kenta-train-f3.md) — 反映履歴、確認 2026-12-15。
+- [リマインダ・テンプレート・一斉配信の差し込み修正履歴](release-log/unreleased/540-kenta-interpolation-paths.md) — 反映履歴、確認 2026-12-15。
