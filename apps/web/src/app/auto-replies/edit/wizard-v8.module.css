@@ -681,8 +681,8 @@
 .inlineSelect { display: inline-flex; align-items: center; gap: var(--tpl-label-tag-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .labelRow { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-rule-row-gap); }
 .labelRow:has([aria-invalid='true']) { align-items: flex-start; }
-.sourceField { margin-left: auto; }
-.sourceInline { display: inline-flex; align-items: center; gap: var(--tpl-rule-row-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
+.sourceField { margin: calc(-1 * var(--tpl-compact-gap)) calc(-1 * var(--tpl-body-gap)) calc(-1 * var(--tpl-compact-gap)) auto; }
+.sourceInline { display: inline-flex; align-items: center; gap: var(--tpl-rule-row-gap); padding: var(--tpl-compact-gap) var(--tpl-body-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .moreKinds { height: var(--tpl-chip-h); padding: var(--tpl-chip-pad); border: 0; background: transparent; color: var(--color-action); font-size: var(--text-caption); cursor: pointer; }
 .countRow { display: flex; align-items: baseline; gap: var(--tpl-chip-row-gap); margin: 0; padding: var(--tpl-chip-row-gap) 0; font-size: var(--text-caption); }
 .countNum { display: block; color: var(--color-ink-faint); font-size: var(--tpl-count-num-size); font-weight: 700; line-height: var(--tpl-count-num-lh); }
