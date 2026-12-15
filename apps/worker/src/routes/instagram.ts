@@ -20,6 +20,7 @@ import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { instagramDmPulledAtKey } from '../services/instagram-dm-pull.js';
 import {
+  createSenderProfileExecutionBudget,
   normalizeInstagramSenderDisplayName,
   normalizeInstagramSenderUsername,
   syncSenderProfilesForWebhook,
@@ -883,7 +884,19 @@ instagram.post('/api/instagram/webhook', async (c) => {
     !Array.isArray(payload.entry)
   )
     return c.json({ success: true });
-  const profileTasks: Promise<void>[] = [];
+  const profileJobs: Array<{
+    rows: Array<{
+      connection_id: string;
+      version: number;
+      line_account_id: string;
+      instagram_id: string;
+      user_token_encrypted: string;
+      expires_at: string;
+      scopes: string;
+      tenant_id: string;
+    }>;
+    senderHints: Map<string, SenderProfileHint>;
+  }> = [];
   for (const entry of payload.entry) {
     if (
       !entry ||
@@ -1020,23 +1033,29 @@ instagram.post('/api/instagram/webhook', async (c) => {
       });
     }
     if (senderHints.size > 0) {
-      profileTasks.push(
-        syncSenderProfilesForWebhook(c.env.DB, instagramConfig(c.env), rows, senderHints).catch(() => {
-          logger.warn('instagram_sender_profile_fetch_failed');
-        }),
-      );
+      profileJobs.push({ rows, senderHints });
     }
   }
-  if (profileTasks.length > 0) {
-    const allProfiles = Promise.all(profileTasks);
+  if (profileJobs.length > 0) {
+    const cfg = instagramConfig(c.env);
+    const runProfileJobs = (async () => {
+      const budget = createSenderProfileExecutionBudget();
+      for (const job of profileJobs) {
+        try {
+          await syncSenderProfilesForWebhook(c.env.DB, cfg, job.rows, job.senderHints, Date.now(), budget);
+        } catch {
+          logger.warn('instagram_sender_profile_fetch_failed');
+        }
+      }
+    })();
     let background: { waitUntil(promise: Promise<unknown>): void } | null = null;
     try {
       background = c.executionCtx;
     } catch {
       background = null;
     }
-    if (background) background.waitUntil(allProfiles);
-    else await allProfiles;
+    if (background) background.waitUntil(runProfileJobs);
+    else await runProfileJobs;
   }
   return c.json({ success: true });
 });

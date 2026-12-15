@@ -265,6 +265,10 @@ export async function instagramHash(s: string): Promise<string> {
  * - `api_root` … `api.instagram.com/<path>`（認可コードの引き換え。版を付けない）
  */
 export type InstagramHost = 'graph' | 'graph_root' | 'api_root';
+export type InstagramGraphRequestOptions = {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
 export async function instagramGraph<T>(
   config: InstagramConfig,
   path: string,
@@ -272,6 +276,7 @@ export async function instagramGraph<T>(
   query: Record<string, string> = {},
   method = 'GET',
   host: InstagramHost = 'graph',
+  options?: InstagramGraphRequestOptions,
 ): Promise<T> {
   const origin =
     host === 'api_root'
@@ -291,6 +296,10 @@ export async function instagramGraph<T>(
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
+  const timeoutSignal = AbortSignal.timeout(options?.timeoutMs ?? 15000);
+  const signal = options?.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -303,7 +312,7 @@ export async function instagramGraph<T>(
       // `manual` は転送を追わないので、合鍵や認可コードを別の宛先へ渡さない点は同じ。
       // 受け取った転送応答は下で失敗として扱う。
       redirect: 'manual',
-      signal: AbortSignal.timeout(15000),
+      signal,
     });
   } catch (e) {
     // 応答が返らなかった場合。どの要求で止まったかと呼び名だけを残す。

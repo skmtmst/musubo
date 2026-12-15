@@ -651,4 +651,158 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     };
     expect(thirdBody.data.conversations.find((row) => row.friendId === '7001')?.friendName).toBe('@older_7001');
   });
+
+  it(
+    '同期とWebhookのプロフィール取得は同時実行数を絞った並列と全体時間上限で打ち切り、残りを次の回へ回す',
+    async () => {
+      await seedConnection();
+      const baseMs = Date.now();
+      const insertMsg = db.raw.prepare(
+        `INSERT INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at)
+         VALUES(?,'a1','igc-1','20',?,'20','速度確認DM','[]',?,?)`,
+      );
+      for (let i = 1; i <= 12; i++) {
+        const senderId = String(6000 + i);
+        const at = new Date(baseMs - i * 1_000).toISOString();
+        insertMsg.run(`m-${senderId}`, senderId, at, at);
+      }
+
+      let delayMs = 800;
+      let inFlight = 0;
+      let peakInFlight = 0;
+
+      const waitWithAbort = (ms: number, signal?: AbortSignal | null): Promise<void> =>
+        new Promise((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+            return;
+          }
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+
+      const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/conversations')) {
+          return Response.json({ data: [] });
+        }
+        const senderId = url.pathname.split('/').pop() ?? '';
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await waitWithAbort(delayMs, init?.signal);
+          return Response.json({
+            id: senderId,
+            username: `parallel_${senderId}`,
+            profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+          });
+        } finally {
+          inFlight -= 1;
+        }
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      // 1. 同期：12人×800ms を順番に待つと約9.6秒かかるが、並列＋時間上限で短時間に打ち切る
+      const syncStartedAt = performance.now();
+      const firstSync = await openInbox();
+      const syncElapsedMs = performance.now() - syncStartedAt;
+      expect(firstSync.status).toBe(200);
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(4);
+      expect(syncElapsedMs).toBeLessThan(3_800);
+
+      const firstBody = (await firstSync.json()) as {
+        data: { conversations: Array<{ friendId: string; friendName: string }> };
+      };
+      const resolvedInFirstSync = firstBody.data.conversations.filter((row) =>
+        row.friendName.startsWith('@parallel_60'),
+      );
+      expect(resolvedInFirstSync.length).toBeGreaterThanOrEqual(4);
+      expect(resolvedInFirstSync.length).toBeLessThan(12);
+      // 時間上限で次回回しになった相手は失敗扱い（再試行待ち）にしない
+      expect(
+        db.raw
+          .prepare('SELECT COUNT(*) AS n FROM instagram_sender_profiles WHERE last_failed_at IS NOT NULL')
+          .get(),
+      ).toEqual({ n: 0 });
+
+      // 次の同期で残りの相手がすぐ埋まる
+      delayMs = 5;
+      db.raw
+        .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+        .run();
+      const secondSync = await openInbox();
+      const secondBody = (await secondSync.json()) as {
+        data: { conversations: Array<{ friendId: string; friendName: string }> };
+      };
+      const resolvedAfterSecondSync = secondBody.data.conversations.filter((row) =>
+        row.friendName.startsWith('@parallel_60'),
+      );
+      expect(resolvedAfterSecondSync).toHaveLength(12);
+
+      // 2. Webhook（複数entryを含む）：同じく並列上限と全体時間上限を守り、残りを次回へ回す
+      delayMs = 800;
+      inFlight = 0;
+      peakInFlight = 0;
+      const makeEntryEvents = (startIndex: number, count: number) =>
+        Array.from({ length: count }, (_, idx) => {
+          const senderId = String(6100 + startIndex + idx);
+          return {
+            sender: { id: senderId },
+            recipient: { id: '20' },
+            timestamp: baseMs + idx,
+            message: { mid: `wh-par-${senderId}`, text: 'Webhook速度確認' },
+          };
+        });
+
+      const whStartedAt = performance.now();
+      const whRes = await postWebhook({
+        object: 'instagram',
+        entry: [
+          { id: '20', messaging: makeEntryEvents(1, 6) },
+          { id: '20', messaging: makeEntryEvents(7, 6) },
+        ],
+      });
+      const whElapsedMs = performance.now() - whStartedAt;
+      expect(whRes.status).toBe(200);
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(4);
+      expect(whElapsedMs).toBeLessThan(3_800);
+
+      const resolvedInWebhook = db.raw
+        .prepare(
+          "SELECT COUNT(*) AS n FROM instagram_sender_profiles WHERE sender_id LIKE '61%' AND username IS NOT NULL",
+        )
+        .get() as { n: number };
+      expect(resolvedInWebhook.n).toBeGreaterThanOrEqual(4);
+      expect(resolvedInWebhook.n).toBeLessThan(12);
+      expect(
+        db.raw
+          .prepare('SELECT COUNT(*) AS n FROM instagram_sender_profiles WHERE last_failed_at IS NOT NULL')
+          .get(),
+      ).toEqual({ n: 0 });
+
+      // Webhookで時間切れになった残りも次の同期で埋まる
+      delayMs = 5;
+      db.raw
+        .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+        .run();
+      const thirdSync = await openInbox();
+      const thirdSyncBody = (await thirdSync.json()) as {
+        data: { conversations: Array<{ friendId: string; friendName: string }> };
+      };
+      const resolvedWebhookAfterCatchup = thirdSyncBody.data.conversations.filter((row) =>
+        row.friendName.startsWith('@parallel_61'),
+      );
+      expect(resolvedWebhookAfterCatchup).toHaveLength(12);
+    },
+    25_000,
+  );
 });

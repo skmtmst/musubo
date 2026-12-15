@@ -2,9 +2,11 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
 import {
+  createSenderProfileExecutionBudget,
   normalizeInstagramSenderDisplayName,
   normalizeInstagramSenderUsername,
   syncSenderProfilesForConnection,
+  type SenderProfileExecutionBudget,
   type SenderProfileHint,
 } from './instagram-sender-profile.js';
 
@@ -89,6 +91,7 @@ export async function pullInstagramDms(
   cfg: InstagramConfig,
   row: DmPullConnection,
   now = Date.now(),
+  getProfileBudget?: () => SenderProfileExecutionBudget,
 ): Promise<number> {
   if (!canPullInstagramDms(row, now)) return 0;
   if (!(await claimPull(db, row, now))) return 0;
@@ -126,6 +129,7 @@ export async function pullInstagramDms(
     token,
     hints: senderHints,
     now,
+    budget: getProfileBudget?.(),
   });
   return saved;
 }
@@ -135,9 +139,14 @@ export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramC
   if (!cfg) return;
   const rows = await db.prepare('SELECT id,version,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=?')
     .bind(lineAccountId).all<DmPullConnection>();
+  let profileBudget: SenderProfileExecutionBudget | undefined;
+  const getProfileBudget = () => {
+    profileBudget ??= createSenderProfileExecutionBudget();
+    return profileBudget;
+  };
   for (const row of rows.results ?? []) {
     try {
-      await pullInstagramDms(db, cfg, row);
+      await pullInstagramDms(db, cfg, row, Date.now(), getProfileBudget);
     } catch (error) {
       // 中身は記録しない。合鍵の失効だけは見分けられるよう、固定の名前を分ける。
       if (error && typeof error === 'object' && 'code' in error && error.code === 'meta_authorization_failed') logger.warn('instagram_dm_pull_failed.meta_authorization_failed');

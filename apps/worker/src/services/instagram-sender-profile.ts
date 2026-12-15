@@ -12,6 +12,10 @@ import {
 export const INSTAGRAM_SENDER_PICTURE_TTL_MS = 24 * 60 * 60 * 1000;
 /** 取得に失敗した送り主はしばらく待ってから試し直し、後ろの古い会話へ順番を回す。 */
 export const INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
+/** 外部API呼び出しの同時実行上限と、1回の同期・Webhookあたりの全体時間上限。 */
+export const INSTAGRAM_SENDER_PROFILE_CONCURRENCY = 4;
+export const INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS = 2_000;
+export const INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS = 1_500;
 const INSTAGRAM_SENDER_PROFILE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const INSTAGRAM_DEFAULT_SENDER_NAME = 'Instagramユーザー';
 const MAX_PROFILE_FETCHES_PER_SYNC = 20;
@@ -38,6 +42,29 @@ type FetchedSenderProfile = {
   name: string | null;
   pictureUrl: string | null;
 };
+
+type FetchSenderProfileOutcome =
+  | { status: 'ok'; profile: FetchedSenderProfile }
+  | { status: 'budget_exceeded' }
+  | { status: 'failed' };
+
+export type SenderProfileExecutionBudget = {
+  deadlinePerfMs: number;
+  concurrency?: number;
+  requestTimeoutMs?: number;
+};
+
+export function createSenderProfileExecutionBudget(
+  budgetMs = INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS,
+  concurrency = INSTAGRAM_SENDER_PROFILE_CONCURRENCY,
+  requestTimeoutMs = INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS,
+): SenderProfileExecutionBudget {
+  return {
+    deadlinePerfMs: performance.now() + budgetMs,
+    concurrency,
+    requestTimeoutMs,
+  };
+}
 
 export type SenderProfileWriteTarget = {
   connectionId: string;
@@ -153,6 +180,21 @@ function logProfileFetchFailure(error: unknown): void {
   }
 }
 
+function parseFetchedSenderProfile(
+  raw: Record<string, unknown> | null | undefined,
+  senderId: string,
+): FetchedSenderProfile | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const username = normalizeInstagramSenderUsername(raw.username);
+  const name = normalizeInstagramSenderDisplayName(raw.name);
+  const pictureUrl =
+    normalizeInstagramSenderPictureUrl(raw.profile_pic) ??
+    normalizeInstagramSenderPictureUrl(raw.profile_picture_url);
+  const sameId = typeof raw.id === 'string' && raw.id === senderId;
+  if (!username && !name && !pictureUrl && !sameId) return null;
+  return { username, name, pictureUrl };
+}
+
 /** Graph API から送り主のプロフィール（name, username, profile_pic）を取る。想定外の形や失敗は null。 */
 export async function fetchInstagramSenderProfile(
   cfg: InstagramConfig,
@@ -160,21 +202,110 @@ export async function fetchInstagramSenderProfile(
   token: string,
 ): Promise<FetchedSenderProfile | null> {
   try {
-    const raw = await instagramGraph<Record<string, unknown>>(cfg, senderId, token, {
-      fields: 'name,username,profile_pic',
-    });
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const username = normalizeInstagramSenderUsername(raw.username);
-    const name = normalizeInstagramSenderDisplayName(raw.name);
-    const pictureUrl =
-      normalizeInstagramSenderPictureUrl(raw.profile_pic) ??
-      normalizeInstagramSenderPictureUrl(raw.profile_picture_url);
-    const sameId = typeof raw.id === 'string' && raw.id === senderId;
-    if (!username && !name && !pictureUrl && !sameId) return null;
-    return { username, name, pictureUrl };
+    const raw = await instagramGraph<Record<string, unknown>>(
+      cfg,
+      senderId,
+      token,
+      { fields: 'name,username,profile_pic' },
+      'GET',
+      'graph',
+      { timeoutMs: INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS },
+    );
+    return parseFetchedSenderProfile(raw, senderId);
   } catch (error) {
     logProfileFetchFailure(error);
     return null;
+  }
+}
+
+async function fetchSenderProfileWithBudget(
+  cfg: InstagramConfig,
+  senderId: string,
+  token: string,
+  budgetSignal: AbortSignal,
+  deadlinePerfMs: number,
+  requestTimeoutMs: number,
+): Promise<FetchSenderProfileOutcome> {
+  if (budgetSignal.aborted || performance.now() >= deadlinePerfMs) {
+    return { status: 'budget_exceeded' };
+  }
+  try {
+    const raw = await instagramGraph<Record<string, unknown>>(
+      cfg,
+      senderId,
+      token,
+      { fields: 'name,username,profile_pic' },
+      'GET',
+      'graph',
+      { signal: budgetSignal, timeoutMs: requestTimeoutMs },
+    );
+    const parsed = parseFetchedSenderProfile(raw, senderId);
+    if (!parsed) return { status: 'failed' };
+    return { status: 'ok', profile: parsed };
+  } catch (error) {
+    if (budgetSignal.aborted || performance.now() >= deadlinePerfMs) {
+      return { status: 'budget_exceeded' };
+    }
+    logProfileFetchFailure(error);
+    return { status: 'failed' };
+  }
+}
+
+async function runBoundedSenderProfileFetches(
+  cfg: InstagramConfig,
+  token: string,
+  senderIds: readonly string[],
+  budget: SenderProfileExecutionBudget,
+  handlers: {
+    onSuccess: (senderId: string, profile: FetchedSenderProfile) => Promise<void>;
+    onFailure: (senderId: string) => Promise<void>;
+  },
+): Promise<void> {
+  if (!senderIds.length) return;
+  const remainingMs = budget.deadlinePerfMs - performance.now();
+  if (remainingMs <= 0) return;
+
+  const concurrency = Math.max(
+    1,
+    Math.min(budget.concurrency ?? INSTAGRAM_SENDER_PROFILE_CONCURRENCY, senderIds.length),
+  );
+  const requestTimeoutMs = budget.requestTimeoutMs ?? INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS;
+  const budgetController = new AbortController();
+  const budgetTimer = setTimeout(() => {
+    budgetController.abort();
+  }, Math.ceil(remainingMs));
+
+  let cursor = 0;
+  try {
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (cursor < senderIds.length) {
+        if (budgetController.signal.aborted || performance.now() >= budget.deadlinePerfMs) {
+          break;
+        }
+        const index = cursor;
+        cursor += 1;
+        const senderId = senderIds[index];
+        if (!senderId) continue;
+        const outcome = await fetchSenderProfileWithBudget(
+          cfg,
+          senderId,
+          token,
+          budgetController.signal,
+          budget.deadlinePerfMs,
+          requestTimeoutMs,
+        );
+        if (outcome.status === 'ok') {
+          await handlers.onSuccess(senderId, outcome.profile);
+        } else if (outcome.status === 'failed') {
+          await handlers.onFailure(senderId);
+        } else {
+          break;
+        }
+      }
+    });
+    await Promise.all(workers);
+  } finally {
+    clearTimeout(budgetTimer);
   }
 }
 
@@ -366,6 +497,7 @@ export async function syncSenderProfilesForConnection(
     token: string;
     hints: ReadonlyMap<string, SenderProfileHint>;
     now?: number;
+    budget?: SenderProfileExecutionBudget;
   },
 ): Promise<void> {
   const now = input.now ?? Date.now();
@@ -400,26 +532,27 @@ export async function syncSenderProfilesForConnection(
   if (!candidateIds.length) return;
 
   const existingMap = await loadExistingProfiles(db, input.lineAccountId, input.instagramId, candidateIds);
-  let fetchedCount = 0;
-  for (const senderId of candidateIds) {
-    if (fetchedCount >= MAX_PROFILE_FETCHES_PER_SYNC) break;
-    const existing = existingMap.get(senderId);
-    if (!needsProfileRefresh(existing, now)) continue;
-    fetchedCount += 1;
-    const fetched = await fetchInstagramSenderProfile(cfg, senderId, input.token);
-    if (!fetched) {
+  const targetsToFetch = candidateIds
+    .filter((senderId) => needsProfileRefresh(existingMap.get(senderId), now))
+    .slice(0, MAX_PROFILE_FETCHES_PER_SYNC);
+  if (!targetsToFetch.length) return;
+
+  const budget = input.budget ?? createSenderProfileExecutionBudget();
+  await runBoundedSenderProfileFetches(cfg, input.token, targetsToFetch, budget, {
+    onSuccess: async (senderId, fetched) => {
+      await upsertFetchedSenderRow(
+        db,
+        writeTarget,
+        senderId,
+        fetched,
+        input.hints.get(senderId),
+        nowIso,
+      );
+    },
+    onFailure: async (senderId) => {
       await recordSenderProfileFailureRow(db, writeTarget, senderId, nowIso);
-      continue;
-    }
-    await upsertFetchedSenderRow(
-      db,
-      writeTarget,
-      senderId,
-      fetched,
-      input.hints.get(senderId),
-      nowIso,
-    );
-  }
+    },
+  });
 }
 
 /**
@@ -432,6 +565,7 @@ export async function syncSenderProfilesForWebhook(
   connections: readonly WebhookProfileConnection[],
   hints: ReadonlyMap<string, SenderProfileHint>,
   now = Date.now(),
+  budget?: SenderProfileExecutionBudget,
 ): Promise<void> {
   if (!connections.length || !hints.size) return;
   const nowIso = new Date(now).toISOString();
@@ -456,14 +590,6 @@ export async function syncSenderProfilesForWebhook(
   );
   if (!usable) return;
 
-  let token: string;
-  try {
-    token = await decryptInstagramCredential(usable.user_token_encrypted, cfg.encryptionKey);
-  } catch {
-    logger.warn('instagram_sender_profile_fetch_failed');
-    return;
-  }
-
   const senderIds = Array.from(hints.keys()).filter((senderId) =>
     isGraphLookupSenderId(senderId, usable.instagram_id),
   );
@@ -477,31 +603,44 @@ export async function syncSenderProfilesForWebhook(
     );
   }
 
-  let fetchedCount = 0;
-  for (const senderId of senderIds) {
-    if (fetchedCount >= MAX_PROFILE_FETCHES_PER_SYNC) break;
-    const needsAny = connections.some((conn) => {
-      const existing = existingByAccount.get(`${conn.line_account_id}:${conn.instagram_id}`)?.get(senderId);
-      return needsProfileRefresh(existing, now);
-    });
-    if (!needsAny) continue;
-    fetchedCount += 1;
-    const fetched = await fetchInstagramSenderProfile(cfg, senderId, token);
-    if (!fetched) {
+  const targetsToFetch = senderIds
+    .filter((senderId) =>
+      connections.some((conn) => {
+        const existing = existingByAccount.get(`${conn.line_account_id}:${conn.instagram_id}`)?.get(senderId);
+        return needsProfileRefresh(existing, now);
+      }),
+    )
+    .slice(0, MAX_PROFILE_FETCHES_PER_SYNC);
+  if (!targetsToFetch.length) return;
+
+  const effectiveBudget = budget ?? createSenderProfileExecutionBudget();
+  if (effectiveBudget.deadlinePerfMs - performance.now() <= 0) return;
+
+  let token: string;
+  try {
+    token = await decryptInstagramCredential(usable.user_token_encrypted, cfg.encryptionKey);
+  } catch {
+    logger.warn('instagram_sender_profile_fetch_failed');
+    return;
+  }
+
+  await runBoundedSenderProfileFetches(cfg, token, targetsToFetch, effectiveBudget, {
+    onSuccess: async (senderId, fetched) => {
+      for (const conn of connections) {
+        await upsertFetchedSenderRow(
+          db,
+          toTarget(conn),
+          senderId,
+          fetched,
+          hints.get(senderId),
+          nowIso,
+        );
+      }
+    },
+    onFailure: async (senderId) => {
       for (const conn of connections) {
         await recordSenderProfileFailureRow(db, toTarget(conn), senderId, nowIso);
       }
-      continue;
-    }
-    for (const conn of connections) {
-      await upsertFetchedSenderRow(
-        db,
-        toTarget(conn),
-        senderId,
-        fetched,
-        hints.get(senderId),
-        nowIso,
-      );
-    }
-  }
+    },
+  });
 }
