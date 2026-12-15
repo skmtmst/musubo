@@ -298,34 +298,19 @@
   white-space: pre-line;
 }
 
-/* 投稿の一覧：行は上下8・間12、行の間に細い線。 */
-.postList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-rt-section-gap);
-}
-
-.postRow {
+/* 投稿の一覧：本文と状態札の並び。 */
+.postContentCell {
   display: flex;
   align-items: center;
-  gap: var(--tpl-rt-section-gap);
-  padding: var(--tpl-rt-post-row-pad);
-  box-shadow: var(--tpl-rt-line-bottom);
+  gap: var(--tpl-rt-chip-row-gap);
   min-width: 0;
 }
 
-.postRow:last-child {
-  box-shadow: none;
-}
-
 .postTitle {
-  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--color-ink);
-  font-size: var(--text-caption);
-  line-height: normal;
   white-space: nowrap;
 }
 
@@ -337,15 +322,11 @@
   white-space: nowrap;
 }
 
-.postBadge {
-  flex: 0 0 auto;
-}
-
-/* 行の「…」：メニューの位置の目印が行を1段増やさないよう、横並びの箱で包む。 */
-.menuBox {
-  display: flex;
+.postBadges {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  flex: 0 0 auto;
+  gap: var(--tpl-rt-chip-row-gap);
 }
 
 /* 投稿を作る。 */

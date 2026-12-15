@@ -1,3 +1,4 @@
+- [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
 - [お客さまの画面の見本を全体表示する変更履歴](release-log/unreleased/527-kenta-customer-look-phone-fit.md)
 - [一覧と問い合わせの状態の絞り込み](release-log/unreleased/0000-kenta-favorite-filter-screens-1212.md)
@@ -12,6 +13,8 @@
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
 - [一覧列幅・標準ホーム・担当スタッフ割当表の表示修正履歴](release-log/unreleased/0000-kenta-shared-table-dashboard.md)
 - [業種ホームの5列の集計帯の段差修正履歴](release-log/unreleased/0000-kenta-fix-ds096-rest-1213.md)
+- [マイルの編集画面の題と種類選択の修正](release-log/unreleased/0000-kenta-fix-ds102-1213.md)
+- [イベント編集の操作間隔と注意欄の修正](release-log/unreleased/0000-kenta-fix-ds108-1213.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
 - [店メール受信の追加履歴](release-log/unreleased/0000-kenta-inbox-i2-1212.md)
@@ -1989,6 +1992,25 @@
 - [F2の画面と通知の修正](release-log/unreleased/0000-kenta-train-f2-1213.md) — 反映履歴、確認 2026-12-13。
 - [フォーム予約の空き枠表示と店舗ごとの確認の修正履歴](release-log/unreleased/0000-kenta-fix-small-worker-01-1212.md) — 反映履歴、確認 2026-12-12。
 
+- [予約日時の保存修正](release-log/unreleased/0000-kenta-fix-gw10.md)
+
+- [共通情報の差し替えの修正](release-log/unreleased/0000-kenta-fix-web02-007.md)
+
+- [共通情報一覧の読みやすさ](release-log/unreleased/0000-kenta-fix-ds107.md)
+
+- [フォームと追加時配信の一覧](release-log/unreleased/0000-kenta-fix-ds101.md)
+- [リンクの見え方の窓における初期設定に戻す範囲修正の反映履歴](release-log/unreleased/0000-kenta-gw18-3.md) — 反映履歴、確認 2026-12-13。
+
+- [画面の列車F3の反映履歴](release-log/unreleased/0000-kenta-train-f3-1214.md)
+
+- [友だち追加の実行結果の再実行前に確認窓を出す修正履歴](release-log/unreleased/0000-kenta-web02-q7.md) — 反映履歴、確認 2026-12-13。
+- [クーポン作成・編集の画像欄を全幅にした反映履歴](release-log/unreleased/0000-kenta-fix-ds055.md) — 反映履歴、確認 2026-12-13。
+- [友だち追加時の配信の確認画面で設定要約を1か所にまとめた反映履歴](release-log/unreleased/0000-kenta-fix-ds065.md) — 反映履歴、確認 2026-12-13。
+- [LINE来店フォローの見本上端をそろえた反映履歴](release-log/unreleased/0000-kenta-fix-ds071.md) — 反映履歴、確認 2026-12-13。
+- [オートメーション下書きの手順番号とテスト案内配置の修正](release-log/unreleased/0000-kenta-fix-ds087-1213.md)
+- [集まった回答画面の期間内0件案内とURLページ番号維持の反映履歴](release-log/unreleased/0000-kenta-gw18-1.md) — 反映履歴、確認 2026-12-13。
+- [Googleビジネスの投稿一覧の見出しと状態表示の修正](release-log/unreleased/0000-kenta-fix-ds112-1213.md)
+- [飲食店メニュー管理の一覧構成と変更予定価格の表示修正](release-log/unreleased/0000-kenta-fix-ds114-1213.md)
 - [端末見本の名前付けの反映履歴](release-log/unreleased/519-kenta-sample-frame-names.md)
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
 
@@ -2061,3 +2083,4 @@
 
 - [検証環境のInstagram返信を許可した反映履歴](release-log/unreleased/539-claude-ig-staging-send.md) — 反映履歴、確認 2026-12-15。
 - [単品の列車（12/14）の反映履歴](release-log/unreleased/536-kenta-train-singles.md) — 反映履歴、確認 2026-12-14。
+- [画面の列車 F3 の反映履歴](release-log/unreleased/537-kenta-train-f3.md) — 反映履歴、確認 2026-12-15。

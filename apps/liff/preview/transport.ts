@@ -40,7 +40,8 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
       }
       if (path.endsWith('/restaurant/menu')) return ok({ storeId: 'sample-store', storeName: config.accountName, items: [], bookingUrl: null });
       if (path === '/api/liff/events/me') return json({ items: [] });
-      if (path.endsWith('/events/sample-event/slots')) return json({ items: [{ id: 'sample-slot', starts_at: start, ends_at: end, capacity: 10, remaining: 5 },...(config.look.showFullSlots===false?[]:[{id:'sample-full-slot',starts_at:end,ends_at:new Date(Date.parse(end)+3600000).toISOString(),capacity:10,remaining:0}])] });
+      if (path.endsWith('/events/sample-event/slots')) return json({ items: config.event?.slots ?? [{ id: 'sample-slot', starts_at: start, ends_at: end, capacity: 10, remaining: 5 },...(config.look.showFullSlots===false?[]:[{id:'sample-full-slot',starts_at:end,ends_at:new Date(Date.parse(end)+3600000).toISOString(),capacity:10,remaining:0}])] });
+      if (path.endsWith('/events/sample-event') && config.event) return json({...config.event,id:'sample-event',venue_url:null});
       if (path.endsWith('/events/sample-event')) return json({ id: 'sample-event', name: '体験イベント', venue_name: config.accountName, venue_url: null, image_url: null, description: '初めての方もご参加いただけます。', requires_approval: 0, waitlist_enabled: config.look.showFullSlots!==false&&config.look.waitlistEnabled!==false?1:0, max_bookings_per_friend: null, cancel_deadline_hours_before: 24, base_price: 0 });
     }
     if (method === 'POST') {
@@ -51,7 +52,12 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
         return ok(held);
       }
       if (path === '/api/liff/restaurant/reservations/sample-booking/confirm' && held) return ok({ ...held, status: 'confirmed', version: 2, holdExpiresAt: null });
-      if (path === '/api/liff/events/sample-event/bookings') {if(body.slot_id==='sample-full-slot')return config.look.showFullSlots!==false&&config.look.waitlistEnabled!==false?json({waitlisted:true,slot_id:body.slot_id}):json({error:'waitlist_disabled'},403);return json({ id: 'sample-booking', status: 'confirmed' });}
+      if (path === '/api/liff/events/sample-event/bookings') {
+        if(!config.event&&body.slot_id==='sample-full-slot')return config.look.showFullSlots!==false&&config.look.waitlistEnabled!==false?json({waitlisted:true,slot_id:body.slot_id}):json({error:'waitlist_disabled'},403);
+        const slot = config.event?.slots.find(slot => slot.id === body.slot_id);
+        if (slot?.remaining != null && slot.remaining <= 0 && config.event?.waitlist_enabled === 1) return json({ id: 'sample-booking', waitlisted: true });
+        return json({ id: 'sample-booking', status: config.event?.requires_approval === 1 ? 'requested' : 'confirmed' });
+      }
     }
     return json({ success: false, error: 'preview_request_not_supported' }, 400);
   }) as typeof fetch;

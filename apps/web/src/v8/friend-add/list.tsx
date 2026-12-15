@@ -41,7 +41,7 @@ import AccountRequiredState from '@/components/shared/account-required-state'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS, type FriendAddRuleFolder } from '@line-crm/shared';
 import FolderPanel, { FolderPanelNote } from '@/components/shared/folder-panel';
-import { FolderDotName } from '@/components/shared/folder-dot';
+import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
 import SearchField from '@/components/shared/search-field'
 
 import KpiBand from '@/components/shared/kpi-band'
@@ -664,7 +664,7 @@ function FriendAddList() {
         value={search}
         onChange={next => { clearHighlight(); setSearch(next) }}
         onClear={() => { clearHighlight(); setSearch('') }}
-        placeholder={narrow ? '設定名で探す' : '設定名・友だち追加URLで探す'}
+        placeholder="設定名・友だち追加URLで探す"
         aria-label="設定名・友だち追加URLで探す"
       />
     </div>
