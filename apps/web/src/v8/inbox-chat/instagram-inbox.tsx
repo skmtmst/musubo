@@ -54,7 +54,7 @@ function InstagramInboxForAccount({ accountId }: { accountId: string | null }) {
       <InboxListHeader><InboxListHeadline><PageTitle>受信箱</PageTitle></InboxListHeadline><InboxChannelTabs state={tabs} /></InboxListHeader>
       <InboxChannelRows>
       {!accountId ? <ListState kind="empty" title="LINE公式アカウントを選んでください" description="Instagram の会話は店ごとに確認できます。" /> : null}
-      {inbox.error ? <Notice tone="danger" message={inbox.error} action={<Button variant="text" size="inline" onClick={() => void inbox.reload()}>もう一度読み込む</Button>} /> : null}
+      {inbox.error ? <Notice tone="danger" message={inbox.error} action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => inbox.reload()}>もう一度読み込む</Button>} /> : null}
       {inbox.loading ? <ListState kind="loading" /> : null}
       {!inbox.loading && !inbox.error && accountId && inbox.rows.length === 0 && tabs.unconfiguredChannel !== 'instagram' && tabs.connection !== 'loading' && tabs.connection !== 'error' ? <ListState kind="empty" title="まだ会話がありません" description="Instagram の DM が届くとここに出ます。" /> : null}
       {tabs.unconfiguredChannel === 'instagram' && !wideInfoPanel && !inbox.loading && !inbox.error && inbox.rows.length === 0 ? <InboxChannelSetupGuide channel="instagram" staffRole={role} onOpenSettings={href => router.push(href)} /> : null}
