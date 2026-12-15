@@ -2,8 +2,11 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
 import {
+  INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
+  INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS,
   normalizeInstagramSenderDisplayName,
   normalizeInstagramSenderUsername,
+  saveInstagramSenderHints,
   syncSenderProfilesForConnection,
   syncSenderProfilesForConnections,
   type ConnectionSenderProfileSyncInput,
@@ -116,6 +119,17 @@ async function pullConversationMessages(
       saved += result.meta.changes ?? 0;
     }
   }
+  await saveInstagramSenderHints(
+    db,
+    {
+      connectionId: row.id,
+      connectionVersion: row.version,
+      lineAccountId: row.line_account_id,
+      instagramId: row.instagram_id,
+    },
+    senderHints,
+    now,
+  );
   return { saved, token, senderHints };
 }
 
@@ -139,6 +153,7 @@ export async function pullInstagramDms(
     token: pulled.token,
     hints: pulled.senderHints,
     now,
+    hintsAlreadySaved: true,
   });
   return pulled.saved;
 }
@@ -146,6 +161,7 @@ export async function pullInstagramDms(
 /** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、固定の名前だけを記録する。 */
 export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramConfig | null, lineAccountId: string): Promise<void> {
   if (!cfg) return;
+  const syncStartedPerfMs = performance.now();
   const rows = await db.prepare('SELECT id,version,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=? ORDER BY sort_order, id')
     .bind(lineAccountId).all<DmPullConnection>();
   const profileInputs: ConnectionSenderProfileSyncInput[] = [];
@@ -168,9 +184,20 @@ export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramC
       else logger.warn('instagram_dm_pull_failed');
     }
   }
-  if (profileInputs.length > 0) {
+  const remainingWindowMs = Math.max(
+    0,
+    INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS - (performance.now() - syncStartedPerfMs),
+  );
+  const accountBudgetMs = Math.min(
+    INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
+    remainingWindowMs,
+  );
+  if (profileInputs.length > 0 && accountBudgetMs > 0) {
     try {
-      await syncSenderProfilesForConnections(db, cfg, profileInputs);
+      await syncSenderProfilesForConnections(db, cfg, profileInputs, {
+        accountBudgetMs,
+        hintsAlreadySaved: true,
+      });
     } catch {
       logger.warn('instagram_sender_profile_fetch_failed');
     }

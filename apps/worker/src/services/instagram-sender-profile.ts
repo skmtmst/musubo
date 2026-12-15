@@ -16,6 +16,7 @@ export const INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
 export const INSTAGRAM_SENDER_PROFILE_CONCURRENCY = 4;
 export const INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS = 2_000;
 export const INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS = 8_000;
+export const INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS = 25_000;
 export const INSTAGRAM_SENDER_PROFILE_REQUEST_TIMEOUT_MS = 1_500;
 const INSTAGRAM_SENDER_PROFILE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const INSTAGRAM_DEFAULT_SENDER_NAME = 'Instagramユーザー';
@@ -520,6 +521,20 @@ async function loadLastProfileAttemptAt(
  * 複数接続の送り主プロフィールを、1回の同期全体の上限（目安8秒）と接続ごとの上限（2秒）の中で補完する。
  * 前回取り残した接続（未取得または最終試行が古い接続）から先に1波ずつ順番を回す。
  */
+export async function saveInstagramSenderHints(
+  db: D1Database,
+  target: SenderProfileWriteTarget,
+  hints: ReadonlyMap<string, SenderProfileHint>,
+  now = Date.now(),
+): Promise<void> {
+  if (!hints.size) return;
+  const nowIso = new Date(now).toISOString();
+  for (const [senderId, hint] of hints.entries()) {
+    if (!senderId || senderId === target.instagramId) continue;
+    await upsertSenderHintRow(db, target, senderId, hint, nowIso);
+  }
+}
+
 export async function syncSenderProfilesForConnections(
   db: D1Database,
   cfg: InstagramConfig,
@@ -528,6 +543,7 @@ export async function syncSenderProfilesForConnections(
     now?: number;
     accountBudgetMs?: number;
     perConnectionBudgetMs?: number;
+    hintsAlreadySaved?: boolean;
   },
 ): Promise<void> {
   if (!inputs.length) return;
@@ -536,7 +552,30 @@ export async function syncSenderProfilesForConnections(
   const retentionCutoffIso = new Date(baseNow - INSTAGRAM_SENDER_PROFILE_RETENTION_MS).toISOString();
   const staleBeforeIso = new Date(baseNow - INSTAGRAM_SENDER_PICTURE_TTL_MS).toISOString();
   const retryBeforeIso = new Date(baseNow - INSTAGRAM_SENDER_PROFILE_RETRY_COOLDOWN_MS).toISOString();
+  const effectiveAccountBudgetMs = Math.max(
+    0,
+    options?.accountBudgetMs ?? INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
+  );
   const perConnectionLimitMs = options?.perConnectionBudgetMs ?? INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS;
+
+  if (!options?.hintsAlreadySaved) {
+    for (const item of inputs) {
+      if (!item) continue;
+      await saveInstagramSenderHints(
+        db,
+        {
+          connectionId: item.connectionId,
+          connectionVersion: item.connectionVersion,
+          lineAccountId: item.lineAccountId,
+          instagramId: item.instagramId,
+        },
+        item.hints,
+        baseNow,
+      );
+    }
+  }
+
+  if (effectiveAccountBudgetMs <= 0) return;
 
   type ConnectionFetchQueue = {
     input: ConnectionSenderProfileSyncInput;
@@ -558,11 +597,6 @@ export async function syncSenderProfilesForConnections(
       lineAccountId: item.lineAccountId,
       instagramId: item.instagramId,
     };
-
-    for (const [senderId, hint] of item.hints.entries()) {
-      if (!senderId || senderId === item.instagramId) continue;
-      await upsertSenderHintRow(db, writeTarget, senderId, hint, baseNowIso);
-    }
 
     const backfill = await findSendersNeedingBackfill(
       db,
@@ -608,9 +642,7 @@ export async function syncSenderProfilesForConnections(
     return a.orderIndex - b.orderIndex;
   });
 
-  const accountBudget = createSenderProfileExecutionBudget(
-    options?.accountBudgetMs ?? INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
-  );
+  const accountBudget = createSenderProfileExecutionBudget(effectiveAccountBudgetMs);
 
   while (accountBudget.remainingMs > 0) {
     let progressed = false;
@@ -670,6 +702,7 @@ export async function syncSenderProfilesForConnection(
     hints: ReadonlyMap<string, SenderProfileHint>;
     now?: number;
     budget?: SenderProfileExecutionBudget;
+    hintsAlreadySaved?: boolean;
   },
 ): Promise<void> {
   const perConnectionBudgetMs = input.budget?.remainingMs ?? INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS;
@@ -677,6 +710,7 @@ export async function syncSenderProfilesForConnection(
     now: input.now,
     accountBudgetMs: perConnectionBudgetMs,
     perConnectionBudgetMs,
+    hintsAlreadySaved: input.hintsAlreadySaved,
   });
 }
 

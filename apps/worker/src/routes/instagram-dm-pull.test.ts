@@ -1159,4 +1159,178 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     },
     45_000,
   );
+
+  it(
+    '会話取り込みが遅い複数接続でもfrom.usernameはその場で保存し、プロフィール取得は25秒までの残り時間で打ち切る',
+    async () => {
+      await seedConnection();
+      const token = await instagramService.encryptInstagramCredential(
+        'user_token_slow_conv',
+        config.META_TOKEN_ENCRYPTION_KEY,
+      );
+      const future = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+      const nowIso = new Date().toISOString();
+      const insertConn = db.raw.prepare(
+        `INSERT INTO instagram_connections
+           (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,expires_at,refreshed_at,connected_by,version,scopes,sort_order)
+         VALUES (?,'a1',?,?,?,?,?,?,?,?,'admin-1',1,?,?)`,
+      );
+      insertConn.run('igc-2', '21', '21', 'Shop2', 'shop_2', token, token, future, nowIso, DM_SCOPES, 1);
+      insertConn.run('igc-3', '22', '22', 'Shop3', 'shop_3', token, token, future, nowIso, DM_SCOPES, 2);
+
+      const realPerfNow = performance.now.bind(performance);
+      let simulatedOffsetMs = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => realPerfNow() + simulatedOffsetMs);
+
+      let syncPhase: 'over_25s' | 'remaining_1200ms' = 'over_25s';
+      let usernameSavedBeforeConn2Finished: unknown = null;
+      let usernameSavedBeforeConn3Finished: unknown = null;
+      let profileApiCalls = 0;
+
+      const waitWithAbort = (ms: number, signal?: AbortSignal | null) =>
+        new Promise<void>((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+            return;
+          }
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+
+      const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/v24.0/20/conversations') {
+          if (syncPhase === 'over_25s') {
+            simulatedOffsetMs += 11_000;
+            return Response.json({
+              data: [
+                {
+                  messages: {
+                    data: [
+                      {
+                        id: 'mid-20-hint',
+                        message: '予約したいです',
+                        created_time: '2026-12-14T12:00:00+0000',
+                        from: { id: '9601', username: 'immediate_shop1' },
+                      },
+                      {
+                        id: 'mid-20-nohint',
+                        message: '空いていますか',
+                        created_time: '2026-12-14T12:01:00+0000',
+                        from: { id: '9602' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+          }
+          simulatedOffsetMs += 23_800;
+          return Response.json({
+            data: [
+              {
+                messages: {
+                  data: Array.from({ length: 12 }, (_, idx) => ({
+                    id: `mid-20-par-${idx + 1}`,
+                    message: '残り時間の確認',
+                    created_time: '2026-12-14T12:05:00+0000',
+                    from: { id: String(9611 + idx) },
+                  })),
+                },
+              },
+            ],
+          });
+        }
+        if (url.pathname === '/v24.0/21/conversations') {
+          if (syncPhase === 'over_25s') {
+            // 2接続目の会話取得が始まった時点で、1接続目の from.username は既にDBへ保存済みであること
+            usernameSavedBeforeConn2Finished = db.raw
+              .prepare("SELECT username FROM instagram_sender_profiles WHERE instagram_id='20' AND sender_id='9601'")
+              .get();
+            simulatedOffsetMs += 11_000;
+            return Response.json({
+              data: [
+                {
+                  messages: {
+                    data: [
+                      {
+                        id: 'mid-21-hint',
+                        message: '店舗2への連絡',
+                        created_time: '2026-12-14T12:02:00+0000',
+                        from: { id: '9603', username: 'immediate_shop2' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+          }
+          return Response.json({ data: [] });
+        }
+        if (url.pathname === '/v24.0/22/conversations') {
+          if (syncPhase === 'over_25s') {
+            // 3接続目の会話取得が始まった時点で、2接続目の from.username も既にDBへ保存済みであること
+            usernameSavedBeforeConn3Finished = db.raw
+              .prepare("SELECT username FROM instagram_sender_profiles WHERE instagram_id='21' AND sender_id='9603'")
+              .get();
+            simulatedOffsetMs += 11_000;
+          }
+          return Response.json({ data: [] });
+        }
+
+        profileApiCalls += 1;
+        const senderId = url.pathname.split('/').pop() ?? '';
+        await waitWithAbort(800, init?.signal);
+        return Response.json({
+          id: senderId,
+          username: `fetched_${senderId}`,
+          profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      // 1. 3接続×11秒（合計33秒）かかった場合：ヒントは各接続の直後に保存され、プロフィールAPIは呼ばず次回へ回す
+      const firstRes = await openInbox();
+      expect(firstRes.status).toBe(200);
+      expect(usernameSavedBeforeConn2Finished).toEqual({ username: 'immediate_shop1' });
+      expect(usernameSavedBeforeConn3Finished).toEqual({ username: 'immediate_shop2' });
+      expect(profileApiCalls).toBe(0);
+
+      const firstBody = (await firstRes.json()) as {
+        data: { conversations: Array<{ friendId: string; friendName: string }> };
+      };
+      expect(firstBody.data.conversations.find((r) => r.friendId === '9601')?.friendName).toBe('@immediate_shop1');
+      expect(firstBody.data.conversations.find((r) => r.friendId === '9603')?.friendName).toBe('@immediate_shop2');
+
+      // 2. 会話取り込みに23.8秒かかり残り約1.2秒の場合：8秒や接続別2秒ではなく残り1.2秒で打ち切る
+      syncPhase = 'remaining_1200ms';
+      simulatedOffsetMs = 0;
+      profileApiCalls = 0;
+      db.raw
+        .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+        .run();
+      const realStart = realPerfNow();
+      const secondRes = await openInbox();
+      const realElapsedMs = realPerfNow() - realStart;
+      expect(secondRes.status).toBe(200);
+      // 接続別2秒上限のままなら約2.0秒かかるが、25秒までの残り1.2秒で打ち切るため1.7秒未満で終わる
+      expect(realElapsedMs).toBeLessThan(1_750);
+      const fetched961x = (
+        db.raw
+          .prepare(
+            "SELECT COUNT(*) AS n FROM instagram_sender_profiles WHERE sender_id >= '9611' AND sender_id <= '9622' AND username IS NOT NULL",
+          )
+          .get() as { n: number }
+      ).n;
+      expect(fetched961x).toBe(4);
+    },
+    15_000,
+  );
 });
