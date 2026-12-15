@@ -1451,4 +1451,126 @@ describe('送り主の @ユーザー名 とプロフィール写真の保存・�
     expect(body.data.conversations.find((r) => r.friendId === '9901')?.friendName).toBe('@ordered_9901');
     expect(body.data.conversations.find((r) => r.friendId === '9801')?.friendName).toBe('@ordered_9801');
   });
+
+  it('候補を調べるDB待ちで25秒の固定期限を過ぎた場合はプロフィールAPIを呼ばず、期限手前でもDB待ち分を差し引いた残り時間で打ち切る', async () => {
+    await seedConnection();
+
+    const realPerfNow = performance.now.bind(performance);
+    let simulatedOffsetMs = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => realPerfNow() + simulatedOffsetMs);
+
+    let dbLookupDelayMs = 1_500;
+    let convDelayMs = 24_000;
+    const origPrepare = db.db.prepare.bind(db.db);
+    vi.spyOn(db.db, 'prepare').mockImplementation((query: string) => {
+      // 候補抽出のDB問い合わせ（WITH senders AS ...）で時計を進めてDB待ちを模擬する
+      if (query.includes('WITH senders AS')) {
+        simulatedOffsetMs += dbLookupDelayMs;
+      }
+      return origPrepare(query);
+    });
+
+    let profileApiCalls = 0;
+    const waitWithAbort = (ms: number, signal?: AbortSignal | null) =>
+      new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    let syncRound = 1;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/v24.0/20/conversations') {
+          simulatedOffsetMs += convDelayMs;
+          if (syncRound === 1) {
+            return Response.json({
+              data: [
+                {
+                  messages: {
+                    data: [
+                      {
+                        id: 'mid-deadline-1',
+                        message: '期限超過テスト1',
+                        created_time: '2026-12-14T12:00:00+0000',
+                        from: { id: '9951' },
+                      },
+                      {
+                        id: 'mid-deadline-2',
+                        message: '期限超過テスト2',
+                        created_time: '2026-12-14T12:01:00+0000',
+                        from: { id: '9952' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+          }
+          return Response.json({
+            data: [
+              {
+                messages: {
+                  data: Array.from({ length: 8 }, (_, idx) => ({
+                    id: `mid-deadline-r2-${idx + 1}`,
+                    message: '残り時間再計算テスト',
+                    created_time: '2026-12-14T12:05:00+0000',
+                    from: { id: String(9961 + idx) },
+                  })),
+                },
+              },
+            ],
+          });
+        }
+
+        profileApiCalls += 1;
+        const senderId = url.pathname.split('/').pop() ?? '';
+        await waitWithAbort(800, init?.signal);
+        return Response.json({
+          id: senderId,
+          username: `deadline_${senderId}`,
+          profile_pic: `https://cdn.example.test/${senderId}.jpg`,
+        });
+      }),
+    );
+
+    // 1. 会話取得24.0秒＋候補調査DB待ち1.5秒＝25.5秒で固定期限（25秒）を過ぎたため、APIは1回も呼ばない
+    const firstRes = await openInbox();
+    expect(firstRes.status).toBe(200);
+    expect(profileApiCalls).toBe(0);
+
+    // 2. 会話取得23.0秒＋候補調査DB待ち0.9秒＝23.9秒（残り1.1秒）では、1波目（0.8秒・4人）だけ完了し2波目は期限で止まる
+    syncRound = 2;
+    simulatedOffsetMs = 0;
+    convDelayMs = 23_000;
+    dbLookupDelayMs = 900;
+    profileApiCalls = 0;
+    db.raw
+      .prepare("UPDATE account_settings SET value='2020-01-01T00:00:00.000Z' WHERE key LIKE 'instagram.dm_pulled_at:%'")
+      .run();
+
+    const realStarted = realPerfNow();
+    const secondRes = await openInbox();
+    const realElapsedMs = realPerfNow() - realStarted;
+    expect(secondRes.status).toBe(200);
+    expect(realElapsedMs).toBeLessThan(1_550);
+    const resolvedCount = (
+      db.raw
+        .prepare("SELECT COUNT(*) AS n FROM instagram_sender_profiles WHERE username IS NOT NULL")
+        .get() as { n: number }
+    ).n;
+    expect(resolvedCount).toBe(4);
+  });
 });

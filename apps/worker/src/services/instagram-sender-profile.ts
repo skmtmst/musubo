@@ -546,6 +546,7 @@ export async function syncSenderProfilesForConnections(
     now?: number;
     accountBudgetMs?: number;
     perConnectionBudgetMs?: number;
+    deadlinePerfMs?: number;
     hintsAlreadySaved?: boolean;
   },
 ): Promise<void> {
@@ -560,6 +561,10 @@ export async function syncSenderProfilesForConnections(
     options?.accountBudgetMs ?? INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
   );
   const perConnectionLimitMs = options?.perConnectionBudgetMs ?? INSTAGRAM_SENDER_PROFILE_SYNC_BUDGET_MS;
+  const remainingUntilDeadlineMs = () =>
+    options?.deadlinePerfMs !== undefined
+      ? Math.max(0, options.deadlinePerfMs - performance.now())
+      : Number.POSITIVE_INFINITY;
 
   if (!options?.hintsAlreadySaved) {
     for (const item of inputs) {
@@ -578,7 +583,7 @@ export async function syncSenderProfilesForConnections(
     }
   }
 
-  if (effectiveAccountBudgetMs <= 0) return;
+  if (effectiveAccountBudgetMs <= 0 || remainingUntilDeadlineMs() <= 0) return;
 
   type ConnectionFetchQueue = {
     input: ConnectionSenderProfileSyncInput;
@@ -592,6 +597,7 @@ export async function syncSenderProfilesForConnections(
 
   const queues: ConnectionFetchQueue[] = [];
   for (let idx = 0; idx < inputs.length; idx++) {
+    if (remainingUntilDeadlineMs() <= 0) break;
     const item = inputs[idx];
     if (!item) continue;
     const writeTarget: SenderProfileWriteTarget = {
@@ -610,18 +616,21 @@ export async function syncSenderProfilesForConnections(
       retryBeforeIso,
       MAX_PROFILE_FETCHES_PER_SYNC,
     );
+    if (remainingUntilDeadlineMs() <= 0) break;
     const candidateIds = Array.from(new Set([...item.hints.keys(), ...backfill])).filter((senderId) =>
       isGraphLookupSenderId(senderId, item.instagramId),
     );
     if (!candidateIds.length) continue;
 
     const existingMap = await loadExistingProfiles(db, item.lineAccountId, item.instagramId, candidateIds);
+    if (remainingUntilDeadlineMs() <= 0) break;
     const targetsToFetch = candidateIds
       .filter((senderId) => needsProfileRefresh(existingMap.get(senderId), baseNow))
       .slice(0, MAX_PROFILE_FETCHES_PER_SYNC);
     if (!targetsToFetch.length) continue;
 
     const lastAttemptAt = await loadLastProfileAttemptAt(db, item.lineAccountId, item.instagramId);
+    if (remainingUntilDeadlineMs() <= 0) break;
     queues.push({
       input: item,
       writeTarget,
@@ -633,7 +642,7 @@ export async function syncSenderProfilesForConnections(
     });
   }
 
-  if (!queues.length) return;
+  if (!queues.length || remainingUntilDeadlineMs() <= 0) return;
 
   queues.sort((a, b) => {
     const aTried = a.lastAttemptAt !== null ? 1 : 0;
@@ -645,12 +654,15 @@ export async function syncSenderProfilesForConnections(
     return a.orderIndex - b.orderIndex;
   });
 
-  const accountBudget = createSenderProfileExecutionBudget(effectiveAccountBudgetMs);
+  const initialAccountMs = Math.min(effectiveAccountBudgetMs, remainingUntilDeadlineMs());
+  if (initialAccountMs <= 0) return;
+  const accountBudget = createSenderProfileExecutionBudget(initialAccountMs);
 
-  while (accountBudget.remainingMs > 0) {
+  while (accountBudget.remainingMs > 0 && remainingUntilDeadlineMs() > 0) {
     let progressed = false;
     for (const q of queues) {
-      if (accountBudget.remainingMs <= 0) break;
+      const untilDeadlineMs = remainingUntilDeadlineMs();
+      if (accountBudget.remainingMs <= 0 || untilDeadlineMs <= 0) break;
       if (q.cursor >= q.targetsToFetch.length || q.remainingConnMs <= 0) continue;
 
       const wave = q.targetsToFetch.slice(
@@ -661,7 +673,8 @@ export async function syncSenderProfilesForConnections(
       q.cursor += wave.length;
       progressed = true;
 
-      const allowedMs = Math.min(q.remainingConnMs, accountBudget.remainingMs);
+      const allowedMs = Math.min(q.remainingConnMs, accountBudget.remainingMs, untilDeadlineMs);
+      if (allowedMs <= 0) break;
       const waveBudget = createSenderProfileExecutionBudget(allowedMs);
       await runBoundedSenderProfileFetches(cfg, q.input.token, wave, waveBudget, {
         onSuccess: async (senderId, fetched) => {
@@ -705,6 +718,7 @@ export async function syncSenderProfilesForConnection(
     hints: ReadonlyMap<string, SenderProfileHint>;
     now?: number;
     budget?: SenderProfileExecutionBudget;
+    deadlinePerfMs?: number;
     hintsAlreadySaved?: boolean;
   },
 ): Promise<void> {
@@ -713,6 +727,7 @@ export async function syncSenderProfilesForConnection(
     now: input.now,
     accountBudgetMs: perConnectionBudgetMs,
     perConnectionBudgetMs,
+    deadlinePerfMs: input.deadlinePerfMs,
     hintsAlreadySaved: input.hintsAlreadySaved,
   });
 }

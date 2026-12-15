@@ -2,7 +2,6 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
 import {
-  INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
   INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS,
   normalizeInstagramSenderDisplayName,
   normalizeInstagramSenderUsername,
@@ -143,25 +142,29 @@ export async function pullInstagramDms(
   row: DmPullConnection,
   now = Date.now(),
 ): Promise<number> {
+  const syncDeadlinePerfMs = performance.now() + INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS;
   const pulled = await pullConversationMessages(db, cfg, row, now);
   if (!pulled) return 0;
-  await syncSenderProfilesForConnection(db, cfg, {
-    connectionId: row.id,
-    connectionVersion: row.version,
-    lineAccountId: row.line_account_id,
-    instagramId: row.instagram_id,
-    token: pulled.token,
-    hints: pulled.senderHints,
-    now,
-    hintsAlreadySaved: true,
-  });
+  if (performance.now() < syncDeadlinePerfMs) {
+    await syncSenderProfilesForConnection(db, cfg, {
+      connectionId: row.id,
+      connectionVersion: row.version,
+      lineAccountId: row.line_account_id,
+      instagramId: row.instagram_id,
+      token: pulled.token,
+      hints: pulled.senderHints,
+      now,
+      deadlinePerfMs: syncDeadlinePerfMs,
+      hintsAlreadySaved: true,
+    });
+  }
   return pulled.saved;
 }
 
 /** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、固定の名前だけを記録する。 */
 export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramConfig | null, lineAccountId: string): Promise<void> {
   if (!cfg) return;
-  const syncStartedPerfMs = performance.now();
+  const syncDeadlinePerfMs = performance.now() + INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS;
   const rows = await db.prepare('SELECT id,version,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=? ORDER BY sort_order, id')
     .bind(lineAccountId).all<DmPullConnection>();
   const profileInputs: ConnectionSenderProfileSyncInput[] = [];
@@ -184,18 +187,10 @@ export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramC
       else logger.warn('instagram_dm_pull_failed');
     }
   }
-  const remainingWindowMs = Math.max(
-    0,
-    INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS - (performance.now() - syncStartedPerfMs),
-  );
-  const accountBudgetMs = Math.min(
-    INSTAGRAM_SENDER_PROFILE_ACCOUNT_SYNC_BUDGET_MS,
-    remainingWindowMs,
-  );
-  if (profileInputs.length > 0 && accountBudgetMs > 0) {
+  if (profileInputs.length > 0 && performance.now() < syncDeadlinePerfMs) {
     try {
       await syncSenderProfilesForConnections(db, cfg, profileInputs, {
-        accountBudgetMs,
+        deadlinePerfMs: syncDeadlinePerfMs,
         hintsAlreadySaved: true,
       });
     } catch {
