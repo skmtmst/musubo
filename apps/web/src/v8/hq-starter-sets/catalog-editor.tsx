@@ -92,12 +92,12 @@ export default function CatalogStarterSets() {
         onClick={()=>void requestSave()}>変更を保存</Button></>}>
     <PageContent>
       <div className={styles.compactNav}><EntityPickerField label="スタイルを切り替える" noun="スタイル" items={rows.map(row=>({id:row.id,name:row.label}))} value={active} onChange={id=>switchStyle(id as AccountStyle)} disabled={busy||share.busy}/></div>
-      {error ? <Notice tone="danger" action={!loaded ? <Button onClick={()=>void load().then(list=>populate(list,active)).catch(caught=>setError(describeApiFailure(caught,'読み込み',{scope:'hq'})))}>もう一度試す</Button> : undefined}>{error}</Notice> : null}
+      {error ? <Notice tone="danger" action={!loaded ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={()=>load().then(list=>populate(list,active)).catch(caught=>setError(describeApiFailure(caught,'読み込み',{scope:'hq'})))}>もう一度試す</Button> : undefined}>{error}</Notice> : null}
       {!loaded ? error ? null : <ListState kind="loading" /> : <>
         <div className={styles.head}><h2 className={styles.title}>{styleLabel(active)}の初期セット</h2>
           <StatusBadge tone="neutral">{catalogMode ? 'カタログから選択' : '従来の初期セット'}</StatusBadge>
           <Button lockedReason={lock} disabled={busy || dirty || !current || role===null} disabledReason={canEdit && dirty ? '変更を保存してから配ってください。' : undefined} onClick={()=>share.setDraft({target:'style',accounts:[],editedAction:'notify'})}>使っているアカウントへ配る</Button>
-          {!catalogMode ? <Button onClick={()=>void viewCurrent()}>現在の中身を見る</Button> : null}</div>
+          {!catalogMode ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={()=>viewCurrent()}>現在の中身を見る</Button> : null}</div>
         <SaveErrorField names={['autoInsert']}><ToggleField checked={auto} disabled={busy || role===null} lockedReason={lock} onChange={value=>{setAuto(value);setDirty(true)}}
           description="新しいアカウントでこのスタイルを選んだときに入ります。">新しいアカウントへ自動で入れる</ToggleField></SaveErrorField>
         <GridTable label="最初に入れる物" design={{columns:'minmax(170px, 1fr) minmax(0, 1.7fr)',gap:'var(--space-16)',rowPadding:'var(--space-8) var(--space-16)',rowHeight:'auto',fontSize:'var(--text-body)'}}>

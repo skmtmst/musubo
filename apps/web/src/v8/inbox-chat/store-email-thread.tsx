@@ -157,15 +157,15 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   useEffect(() => { if (impersonating) cancelStepUp(); return () => cancelStepUp() }, [scope, impersonating, cancelStepUp])
   return <InboxConversationPane selected data-inbox-channel="email">
     <ConversationHead name={detail?.thread.customer_name || item.customerName || 'メールの相手'} sub={`店のメール・${detail?.thread.subject || item.subject || ''}`} subTitle={`${detail?.thread.customer_email || item.customerIdentifier || ''}・${detail?.thread.subject || item.subject || ''}`} onBack={onBack} extra={detail ? <StatusBadge tone={SUPPORT_STATUS_TONES[detail.thread.status]}>{SUPPORT_STATUS_LABELS[detail.thread.status]}</StatusBadge> : undefined} />
-    {error ? <Notice tone="danger" message={error} action={<Button variant="text" size="inline" onClick={() => void load()}>もう一度読み込む</Button>} /> : null}
-    {readError ? <Notice tone="warn" message={readError} action={<Button variant="text" size="inline" onClick={() => void markRead()}>既読を保存する</Button>} /> : null}
+    {error ? <Notice tone="danger" message={error} action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button>} /> : null}
+    {readError ? <Notice tone="warn" message={readError} action={<Button variant="text" size="inline" busyLabel="保存しています…" widthReserve="idle" onClick={() => markRead()}>既読を保存する</Button>} /> : null}
     {downloadError ? <Notice tone="danger" message={downloadError} /> : null}
     <InboxMessages>
       {detail?.hasMoreOlder && detail.oldestCursor ? <InboxHistoryButton context="thread" busy={busy} onClick={() => void load(detail.oldestCursor)}>前のメールを読み込む</InboxHistoryButton> : null}
       <InboxThreadLoading loading={!detail && !error}>{detail?.messages.map((message, index, messages) => <Fragment key={message.id}>
         {index === 0 || !sameYmd(messages[index - 1].created_at, message.created_at) ? <InboxMessageDay first={index === 0}>{formatDayJa(message.created_at)}</InboxMessageDay> : null}
         <InboxMessage outgoing={false} last={index === messages.length - 1} time={formatTime(message.created_at)}>{message.body_text}
-          {message.attachments?.map(file => <Button key={file.id} variant="text" disabled={role === null} lockedReason={attachmentLockedReason} onClick={() => void download(file.id, file.filename)}>{file.filename} を保存する</Button>)}
+          {message.attachments?.map(file => <Button key={file.id} variant="text" busyLabel="保存しています…" widthReserve="idle" disabled={role === null} lockedReason={attachmentLockedReason} onClick={() => download(file.id, file.filename)}>{file.filename} を保存する</Button>)}
         </InboxMessage>
       </Fragment>)}</InboxThreadLoading>
     </InboxMessages>

@@ -119,7 +119,7 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
       tone="warn"
       compact
       message="接続の状態を読み直せていません。通信を確かめてから読み直してください。"
-      action={<Button variant="text" size="inline" onClick={retry}>読み直す</Button>}
+      action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={retry}>読み直す</Button>}
     />
   ) : null
 
@@ -171,7 +171,7 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
           <EmailForwardingGuide />
         </Disclosure>
         <div className={snsStyles.actions}>
-          <Button variant="secondary" onClick={() => void verify()} disabled={Boolean(busy)} busy={busy === 'verify'} busyLabel="送信中…" lockedReason={locked}>
+          <Button variant="secondary" widthReserve="idle" onClick={() => verify()} disabled={Boolean(busy)} busy={busy === 'verify'} busyLabel="送信中…" lockedReason={locked}>
             <RefreshCw size={16} aria-hidden />
             受信を再確認する
           </Button>
@@ -209,7 +209,8 @@ export function EmailConnectionCard({ accountId, canManage, lockedReason }: { ac
             <div className={snsStyles.actions}>
               <Button
                 variant={pending ? 'secondary' : 'primary'}
-                onClick={() => void verify()}
+                widthReserve="idle"
+                onClick={() => verify()}
                 disabled={Boolean(busy)}
                 busy={busy === 'verify'}
                 busyLabel="送信中…"

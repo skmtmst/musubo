@@ -271,7 +271,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
                   今の条件を保存する
                 </Button>
                 {savedViewError && <p className="mt-1.5 text-xs text-danger">{savedViewError}</p>}
-                {savedViewError === SAVED_VIEWS_LOAD_ERROR ? <Button variant="text" onClick={() => void loadSavedViews()}>もう一度読み込む</Button> : null}
+                {savedViewError === SAVED_VIEWS_LOAD_ERROR ? <Button variant="text" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadSavedViews()}>もう一度読み込む</Button> : null}
               </div>
             </SavedSearchMenuSurface>
           </MenuPortal>

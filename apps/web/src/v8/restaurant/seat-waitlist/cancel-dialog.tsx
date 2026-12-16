@@ -81,7 +81,7 @@ export function useSeatWaitlistCancel({ accountId, storeId, storeName, scope, re
       busy={busy}
       error={action.error}
       onCancel={close}
-      onConfirm={() => void runCancel()}
+      onConfirm={() => runCancel()}
     >
       <OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: storeId, name: storeName }} />
     </Dialog>

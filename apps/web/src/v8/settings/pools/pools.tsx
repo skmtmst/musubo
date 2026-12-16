@@ -141,7 +141,7 @@ export default function PoolsV8() {
         navigation={<SettingsInnerNav inline />}
       >
         {loading ? <ListState kind="loading" /> : error ? (
-          <ListState kind="error" title="プール一覧を表示できませんでした" description={error} onRetry={() => { void load() }} />
+          <ListState kind="error" title="プール一覧を表示できませんでした" description={error} onRetry={() => load()} />
         ) : isEmpty ? (
           <ListState
             kind="empty"
@@ -152,7 +152,7 @@ export default function PoolsV8() {
         ) : (
           <>
             {accountsError ? (
-              <Notice tone="danger" action={<Button onClick={() => void load()} disabled={loading} busy={loading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
+              <Notice tone="danger" action={<Button widthReserve="idle" onClick={() => load()} disabled={loading} busy={loading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
                 LINEアカウント一覧を読み込めませんでした。アカウント名・友だち数や追加候補を表示できないため、もう一度読み込んでください。
               </Notice>
             ) : null}
@@ -217,20 +217,23 @@ function PoolCard({ pool, accounts, canManage, onChange }: {
     if (editBusy) return
     setEditing(false)
   }
-  const saveEdit = async () => {
-    if (!canManage || editBusy || conflict.conflict || editName.trim() === savedName.trim()) return
+  const editLock = useRef(false)
+  const saveEdit = () => {
+    if (!canManage || editBusy || editLock.current || conflict.conflict || editName.trim() === savedName.trim()) return
     if (!editName.trim()) { setNameError('名前を入力してください'); return }
-    setEditBusy(true); setEditError('')
-    try {
-      const response = await api.pools.update(pool.id, { name: editName.trim(), expectedUpdatedAt: editVersion })
-      if (!response.success) throw new Error(response.error)
-      setEditing(false); notifyToast('プールを保存しました'); onChange()
-    } catch (cause) {
-      if ((cause as { status?: number })?.status === 409) {
-        conflict.mark((cause as ApiError).data && typeof (cause as ApiError).data === 'object' ? ((cause as ApiError).data as { updatedAt?: string }).updatedAt : undefined)
-      } else if (!saveErrors.capture(cause)) setEditError('保存できませんでした。入力は残っています。もう一度お試しください。')
-    }
-    finally { setEditBusy(false) }
+    editLock.current = true; setEditBusy(true); setEditError('')
+    return (async () => {
+      try {
+        const response = await api.pools.update(pool.id, { name: editName.trim(), expectedUpdatedAt: editVersion })
+        if (!response.success) throw new Error(response.error)
+        setEditing(false); notifyToast('プールを保存しました'); onChange()
+      } catch (cause) {
+        if ((cause as { status?: number })?.status === 409) {
+          conflict.mark((cause as ApiError).data && typeof (cause as ApiError).data === 'object' ? ((cause as ApiError).data as { updatedAt?: string }).updatedAt : undefined)
+        } else if (!saveErrors.capture(cause)) setEditError('保存できませんでした。入力は残っています。もう一度お試しください。')
+      }
+      finally { editLock.current = false; setEditBusy(false) }
+    })()
   }
 
 
@@ -312,13 +315,13 @@ function PoolCard({ pool, accounts, canManage, onChange }: {
       </>}
       overlays={<>
 
-      <SaveErrorScope errors={saveErrors}><FormLeaveGuard dirty={editing && editName.trim() !== savedName.trim()} busy={editBusy} /><Dialog open={editing} title="プールを編集" designWidth={560} dirty={editName.trim() !== savedName.trim()} busy={editBusy} error={editError} onCancel={closeEdit} onConfirm={conflict.conflict || editName.trim() === savedName.trim() ? undefined : () => void saveEdit()} confirmLabel="保存する">
-        {conflict.conflict && <SaveConflictBand title={saveConflictTitle(conflict.conflict.updatedAt, 'プール', pool.name)} description="ほかの人が先に保存しました。入力は残っています。" compareBusy={conflict.compareBusy} onCompare={() => void conflict.compare()} onReload={() => void conflict.reloadLatest()} />}
+      <SaveErrorScope errors={saveErrors}><FormLeaveGuard dirty={editing && editName.trim() !== savedName.trim()} busy={editBusy} /><Dialog open={editing} title="プールを編集" designWidth={560} dirty={editName.trim() !== savedName.trim()} busy={editBusy} error={editError} onCancel={closeEdit} onConfirm={conflict.conflict || editName.trim() === savedName.trim() ? undefined : () => saveEdit()} confirmLabel="保存する">
+        {conflict.conflict && <SaveConflictBand title={saveConflictTitle(conflict.conflict.updatedAt, 'プール', pool.name)} description="ほかの人が先に保存しました。入力は残っています。" compareBusy={conflict.compareBusy} onCompare={() => conflict.compare()} onReload={() => conflict.reloadLatest()} />}
         <Field label="プール名" htmlFor={`pool-name-${pool.id}`} required error={nameError}>
           <SaveErrorField names={["name"]}><TextField id={`pool-name-${pool.id}`} value={editName} maxLength={100} onChange={(event) => { setEditName(event.target.value); setNameError('') }} /></SaveErrorField>
         </Field>
       </Dialog></SaveErrorScope>
-      <SaveConflictCompareDialog open={conflict.compareOpen} busy={conflict.compareBusy} error={conflict.compareError} lines={conflict.latest ? (conflict.latest.name === editName ? [] : [{ text: `プール名：あなたの下書き「${editName}」／最新「${conflict.latest.name}」`, kind: 'change' }]) : null} onReload={() => void conflict.reloadLatest()} onCancel={conflict.closeCompare} />
+      <SaveConflictCompareDialog open={conflict.compareOpen} busy={conflict.compareBusy} error={conflict.compareError} lines={conflict.latest ? (conflict.latest.name === editName ? [] : [{ text: `プール名：あなたの下書き「${editName}」／最新「${conflict.latest.name}」`, kind: 'change' }]) : null} onReload={() => conflict.reloadLatest()} onCancel={conflict.closeCompare} />
       <ConfirmDialog
         open={confirmOpen}
         title={`プール「${pool.name}」を削除しますか？`}
@@ -492,7 +495,7 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange, header, 
         {membersLoading && members.length === 0 ? <li><ListState kind="loading" title="所属アカウントを読み込んでいます…" /></li> : members.length === 0 && !listError ? <li><ListState kind="empty" title="所属アカウントなし" description="" /></li> : null}
       </ul>
       {listError ? (
-        <Notice tone="danger" >{listError}{' '}<Button type="button" variant="text" disabled={membersLoading} busy={membersLoading} busyLabel="読み込み中…" onClick={() => void reload()}>もう一度読み込む</Button></Notice>
+        <Notice tone="danger" >{listError}{' '}<Button type="button" variant="text" widthReserve="idle" disabled={membersLoading} busy={membersLoading} busyLabel="読み込み中…" onClick={() => reload()}>もう一度読み込む</Button></Notice>
       ) : null}
 
 

@@ -1,6 +1,16 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { logger } from '@line-crm/shared/server';
 import { decryptInstagramCredential, instagramCanMessage, instagramGraph, type InstagramConfig } from './instagram.js';
+import {
+  INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS,
+  normalizeInstagramSenderDisplayName,
+  normalizeInstagramSenderUsername,
+  saveInstagramSenderHints,
+  syncSenderProfilesForConnection,
+  syncSenderProfilesForConnections,
+  type ConnectionSenderProfileSyncInput,
+  type SenderProfileHint,
+} from './instagram-sender-profile.js';
 
 /**
  * Meta の会話（Conversations API）から、受け取ったDMを取り込む。
@@ -16,6 +26,7 @@ const MAX_TEXT = 20000;
 
 export type DmPullConnection = {
   id: string;
+  version: number;
   line_account_id: string;
   instagram_id: string;
   user_token_encrypted: string;
@@ -23,8 +34,9 @@ export type DmPullConnection = {
   scopes: string;
 };
 
-type MetaMessage = { id?: unknown; message?: unknown; created_time?: unknown; from?: { id?: unknown } | null };
-type MetaThread = { messages?: { data?: unknown } | null };
+type MetaSender = { id?: unknown; username?: unknown; name?: unknown } | null;
+type MetaMessage = { id?: unknown; message?: unknown; created_time?: unknown; from?: MetaSender };
+type MetaThread = { messages?: { data?: unknown } | null; participants?: { data?: unknown } | null };
 
 /** 最後に読み込んだ時刻の置き場。接続を解除したときにいっしょに消す。 */
 export const instagramDmPulledAtKey = (connectionId: string) => `instagram.dm_pulled_at:${connectionId}`;
@@ -56,6 +68,70 @@ export function inboundFromMeta(message: MetaMessage, businessId: string): { id:
   return { id, sender, text, receivedAt: new Date(time).toISOString() };
 }
 
+function collectSenderHint(
+  hints: Map<string, SenderProfileHint>,
+  from: MetaSender | undefined,
+  businessId: string,
+): void {
+  const senderId = from?.id;
+  if (typeof senderId !== 'string' || !/^\d{1,24}$/.test(senderId) || senderId === businessId) return;
+  const username = normalizeInstagramSenderUsername(from?.username);
+  const name = normalizeInstagramSenderDisplayName(from?.name);
+  const previous = hints.get(senderId);
+  hints.set(senderId, {
+    username: previous?.username ?? username,
+    name: previous?.name ?? name,
+  });
+}
+
+async function pullConversationMessages(
+  db: D1Database,
+  cfg: InstagramConfig,
+  row: DmPullConnection,
+  now: number,
+): Promise<{ saved: number; token: string; senderHints: Map<string, SenderProfileHint> } | null> {
+  if (!canPullInstagramDms(row, now)) return null;
+  if (!(await claimPull(db, row, now))) return null;
+  const token = await decryptInstagramCredential(row.user_token_encrypted, cfg.encryptionKey);
+  const payload = await instagramGraph<{ data?: unknown }>(cfg, `${row.instagram_id}/conversations`, token, {
+    platform: 'instagram',
+    limit: String(MAX_THREADS),
+    fields: `messages.limit(${MAX_MESSAGES_PER_THREAD}){id,message,created_time,from}`,
+  });
+  const threads = Array.isArray(payload.data) ? (payload.data as MetaThread[]).slice(0, MAX_THREADS) : [];
+  const createdAt = new Date(now).toISOString();
+  const senderHints = new Map<string, SenderProfileHint>();
+  let saved = 0;
+  for (const thread of threads) {
+    const participants = Array.isArray(thread?.participants?.data) ? (thread.participants!.data as MetaSender[]) : [];
+    for (const participant of participants) {
+      if (participant && typeof participant === 'object') collectSenderHint(senderHints, participant, row.instagram_id);
+    }
+    const messages = Array.isArray(thread?.messages?.data) ? (thread.messages!.data as MetaMessage[]).slice(0, MAX_MESSAGES_PER_THREAD) : [];
+    for (const message of messages) {
+      if (message && typeof message === 'object') collectSenderHint(senderHints, message.from, row.instagram_id);
+      const inbound = message && typeof message === 'object' ? inboundFromMeta(message, row.instagram_id) : null;
+      if (!inbound) continue;
+      const result = await db.prepare(
+        'INSERT OR IGNORE INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      ).bind(inbound.id, row.line_account_id, row.id, row.instagram_id, inbound.sender, row.instagram_id, inbound.text, '[]', inbound.receivedAt, createdAt).run();
+      saved += result.meta.changes ?? 0;
+    }
+  }
+  await saveInstagramSenderHints(
+    db,
+    {
+      connectionId: row.id,
+      connectionVersion: row.version,
+      lineAccountId: row.line_account_id,
+      instagramId: row.instagram_id,
+    },
+    senderHints,
+    now,
+  );
+  return { saved, token, senderHints };
+}
+
 /**
  * 1つの接続について、最近の会話から受信DMを取り込む。保存した件数を返す。
  * 間隔内の2回目や、DMの許可が無い接続では何もしない。
@@ -66,43 +142,59 @@ export async function pullInstagramDms(
   row: DmPullConnection,
   now = Date.now(),
 ): Promise<number> {
-  if (!canPullInstagramDms(row, now)) return 0;
-  if (!(await claimPull(db, row, now))) return 0;
-  const token = await decryptInstagramCredential(row.user_token_encrypted, cfg.encryptionKey);
-  const payload = await instagramGraph<{ data?: unknown }>(cfg, `${row.instagram_id}/conversations`, token, {
-    platform: 'instagram',
-    limit: String(MAX_THREADS),
-    fields: `messages.limit(${MAX_MESSAGES_PER_THREAD}){id,message,created_time,from}`,
-  });
-  const threads = Array.isArray(payload.data) ? (payload.data as MetaThread[]).slice(0, MAX_THREADS) : [];
-  const createdAt = new Date(now).toISOString();
-  let saved = 0;
-  for (const thread of threads) {
-    const messages = Array.isArray(thread?.messages?.data) ? (thread.messages!.data as MetaMessage[]).slice(0, MAX_MESSAGES_PER_THREAD) : [];
-    for (const message of messages) {
-      const inbound = message && typeof message === 'object' ? inboundFromMeta(message, row.instagram_id) : null;
-      if (!inbound) continue;
-      const result = await db.prepare(
-        'INSERT OR IGNORE INTO instagram_messages(id,line_account_id,connection_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      ).bind(inbound.id, row.line_account_id, row.id, row.instagram_id, inbound.sender, row.instagram_id, inbound.text, '[]', inbound.receivedAt, createdAt).run();
-      saved += result.meta.changes ?? 0;
-    }
+  const syncDeadlinePerfMs = performance.now() + INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS;
+  const pulled = await pullConversationMessages(db, cfg, row, now);
+  if (!pulled) return 0;
+  if (performance.now() < syncDeadlinePerfMs) {
+    await syncSenderProfilesForConnection(db, cfg, {
+      connectionId: row.id,
+      connectionVersion: row.version,
+      lineAccountId: row.line_account_id,
+      instagramId: row.instagram_id,
+      token: pulled.token,
+      hints: pulled.senderHints,
+      now,
+      deadlinePerfMs: syncDeadlinePerfMs,
+      hintsAlreadySaved: true,
+    });
   }
-  return saved;
+  return pulled.saved;
 }
 
 /** LINEアカウントのDMの許可がある接続をすべて取り込む。失敗は一覧の表示を止めず、固定の名前だけを記録する。 */
 export async function pullInstagramDmsForAccount(db: D1Database, cfg: InstagramConfig | null, lineAccountId: string): Promise<void> {
   if (!cfg) return;
-  const rows = await db.prepare('SELECT id,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=?')
+  const syncDeadlinePerfMs = performance.now() + INSTAGRAM_SENDER_PROFILE_WAIT_UNTIL_WINDOW_MS;
+  const rows = await db.prepare('SELECT id,version,line_account_id,instagram_id,user_token_encrypted,expires_at,scopes FROM instagram_connections WHERE line_account_id=? ORDER BY sort_order, id')
     .bind(lineAccountId).all<DmPullConnection>();
+  const profileInputs: ConnectionSenderProfileSyncInput[] = [];
   for (const row of rows.results ?? []) {
     try {
-      await pullInstagramDms(db, cfg, row);
+      const pulled = await pullConversationMessages(db, cfg, row, Date.now());
+      if (pulled) {
+        profileInputs.push({
+          connectionId: row.id,
+          connectionVersion: row.version,
+          lineAccountId: row.line_account_id,
+          instagramId: row.instagram_id,
+          token: pulled.token,
+          hints: pulled.senderHints,
+        });
+      }
     } catch (error) {
       // 中身は記録しない。合鍵の失効だけは見分けられるよう、固定の名前を分ける。
       if (error && typeof error === 'object' && 'code' in error && error.code === 'meta_authorization_failed') logger.warn('instagram_dm_pull_failed.meta_authorization_failed');
       else logger.warn('instagram_dm_pull_failed');
+    }
+  }
+  if (profileInputs.length > 0 && performance.now() < syncDeadlinePerfMs) {
+    try {
+      await syncSenderProfilesForConnections(db, cfg, profileInputs, {
+        deadlinePerfMs: syncDeadlinePerfMs,
+        hintsAlreadySaved: true,
+      });
+    } catch {
+      logger.warn('instagram_sender_profile_fetch_failed');
     }
   }
 }

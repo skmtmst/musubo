@@ -339,7 +339,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           {overviewState === 'forbidden'
             ? permissionDeniedMessage('store')
             : '集計だけを読み込めませんでした。一覧は取得できた範囲で表示しています。'}
-          {overviewState === 'error' ? <Button variant="text" onClick={() => loadOverview(false)} busyLabel="処理中…">集計をもう一度読む</Button> : null}
+          {overviewState === 'error' ? <Button variant="text" onClick={() => loadOverview(false)} busyLabel="読み込んでいます…" widthReserve="idle">集計をもう一度読む</Button> : null}
         </p>
       ) : null}
       {notice ? <Notice tone={notice.tone === "success" ? "success" : "danger"} role={notice.tone === 'success' ? 'status' : 'alert'}>
@@ -388,7 +388,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           action={listState === 'empty' && accountId && recordsNarrowing
             ? <Button type="button" variant="secondary" onClick={clearRecordFilters}>条件を外す</Button>
             : undefined}
-          onRetry={listState === 'error' ? () => void loadRecords(false) : undefined}
+          onRetry={listState === 'error' ? () => loadRecords(false) : undefined}
         />
       ) : (
         <DataTable density="records" columns="var(--tpl-ecc-record-columns)" label="取り込みの記録">

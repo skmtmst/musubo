@@ -213,3 +213,91 @@ it('すべて・各経路タブ・専用一覧のどの場所でも経路の札�
   expect(getComputedStyle(mailBadge).backgroundColor).toBe(baseColors.email.bg)
   mailView.unmount()
 })
+
+it('Instagramタブの一覧と会話の見出しに @ユーザー名 とプロフィール写真を出し、検索欄でユーザー名を探せる', async () => {
+  vi.stubGlobal('fetch', async (input: string | URL, options?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost'); const method = options?.method ?? 'GET'; requests.push({ url, method })
+    if (url.pathname === '/api/staff/me') return success({ id: 'staff', role: 'owner', accountScope: 'all', readOnly: false })
+    if (url.pathname === '/api/instagram/inbox-status') return success({ state: 'ready' })
+    if (url.pathname === '/api/chats') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      const igRows = [
+        {
+          id: 'ig-1',
+          channel: 'instagram',
+          lineAccountId: 'A',
+          instagramId: 'business',
+          friendId: '9001',
+          friendName: '@sakura_pet',
+          friendPictureUrl: 'https://cdn.example.test/sakura.jpg',
+          status: 'unread',
+          revision: 0,
+          operatorId: null,
+          isUnread: true,
+          lastMessageDirection: 'incoming',
+          lastMessageType: 'text',
+          lastMessageAt: new Date().toISOString(),
+          createdAt: new Date().toISOString(),
+          lastMessageContent: '予約したいです',
+        },
+        {
+          id: 'ig-2',
+          channel: 'instagram',
+          lineAccountId: 'A',
+          instagramId: 'business',
+          friendId: '9002',
+          friendName: 'Instagramユーザー',
+          friendPictureUrl: null,
+          status: 'unread',
+          revision: 0,
+          operatorId: null,
+          isUnread: false,
+          lastMessageDirection: 'incoming',
+          lastMessageType: 'text',
+          lastMessageAt: new Date(Date.now() - 60000).toISOString(),
+          createdAt: new Date(Date.now() - 60000).toISOString(),
+          lastMessageContent: '質問です',
+        },
+      ].filter(row => !q || row.friendName.toLowerCase().includes(q))
+      return success(igRows, { nextCursor: null })
+    }
+    if (url.pathname === '/api/instagram/conversations/9001') {
+      return success({
+        messages: [{ id: 'm1', direction: 'incoming', content: '予約したいです', createdAt: new Date().toISOString() }],
+        replyState: 'ready',
+        friendName: '@sakura_pet',
+        friendPictureUrl: 'https://cdn.example.test/sakura.jpg',
+        pendingReply: null,
+        lateEchoNotice: null,
+        reconciliationWarning: null,
+      })
+    }
+    if (url.pathname === '/api/chats/quick-counts') return success({ all: 2, reply: 1, overdue: 0, line: { all: 0, reply: 0, overdue: 0 }, instagram: { all: 2, reply: 1, overdue: 0 }, email: { all: 0, reply: 0, overdue: 0 } })
+    if (url.pathname === '/api/chats/stats') return success({ total: 2, unread: 1, assigneeUnread: [] })
+    if (url.pathname === '/api/inbox/routing-settings') return success({ enabled: false })
+    if (method !== 'GET') return success({})
+    return success([])
+  })
+
+  nav.query = 'channel=instagram'
+  const { container } = render(<ChatsPage />)
+  const sakuraRow = await screen.findByRole('button', { name: '@sakura_pet' })
+  const fallbackRow = screen.getByRole('button', { name: 'Instagramユーザー' })
+  expect(sakuraRow.querySelector('[data-avatar="image"] img')?.getAttribute('src')).toBe('https://cdn.example.test/sakura.jpg')
+  expect(fallbackRow.querySelector('[data-avatar="initials"]')?.textContent).toBe('I')
+
+  fireEvent.click(sakuraRow)
+  await waitFor(() => {
+    const head = container.querySelector('[data-inbox-v8="conversation-head"]') as HTMLElement
+    expect(head?.textContent).toContain('@sakura_pet')
+    expect(head?.querySelector('[data-avatar="image"] img')?.getAttribute('src')).toBe('https://cdn.example.test/sakura.jpg')
+  })
+
+  const searchInput = screen.getByRole('searchbox', { name: '名前・メールアドレス・内容で検索' })
+  fireEvent.change(searchInput, { target: { value: 'sakura' } })
+  await waitFor(() => {
+    expect(requests.some(row => row.url.pathname === '/api/chats' && row.url.searchParams.get('q') === 'sakura')).toBe(true)
+    expect(screen.getByRole('button', { name: '@sakura_pet' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Instagramユーザー' })).toBeNull()
+  })
+})

@@ -517,7 +517,7 @@ function Responses() {
         kind="error"
         title="集まった回答を読み込めませんでした"
         description={error || DEFAULT_LOAD_ERROR}
-        onRetry={() => void load(readPositiveUrlInt('page', 1), readPositiveUrlInt('pageSize', pageSize))}
+        onRetry={() => load(readPositiveUrlInt('page', 1), readPositiveUrlInt('pageSize', pageSize))}
       />
     )}</PageLoadFrame>
   }

@@ -9,6 +9,7 @@ import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { decryptInstagramCredential, InstagramError, instagramCanMessage, instagramConfig } from '../services/instagram.js';
 import { pullInstagramDmsForAccount } from '../services/instagram-dm-pull.js';
+import { formatInstagramSenderName, normalizeInstagramSenderPictureUrl } from '../services/instagram-sender-profile.js';
 
 const staleReservationMs = 2 * 60 * 1000;
 const unknownNotSentWaitMs = 5 * 60 * 1000;
@@ -365,7 +366,13 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND created_at>=? AND created_at>? AND status IN ('pending','unknown','sent') LIMIT 1`)
       .bind(id, business, sender, lateEcho.resolved_at, lateEcho.created_at).first() : null;
     const ambiguous = await c.env.DB.prepare("SELECT 1 FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed') AND resolution_evidence LIKE '%[echo_ambiguous]%' LIMIT 1").bind(id, business, sender).first();
-    return c.json({ success: true, data: { messages: rows.results.reverse(), replyState: state, pendingReply, reconciliationWarning: ambiguous ? '送信通知と返信を確実に照合できないため、Instagramで確かめてください。' : null,
+    const senderProfile = await c.env.DB.prepare(
+      'SELECT username,name,picture_url FROM instagram_sender_profiles WHERE line_account_id=? AND instagram_id=? AND sender_id=?',
+    ).bind(id, business, sender).first<{ username: string | null; name: string | null; picture_url: string | null }>();
+    return c.json({ success: true, data: { messages: rows.results.reverse(), replyState: state,
+      friendName: formatInstagramSenderName(senderProfile?.username, senderProfile?.name),
+      friendPictureUrl: normalizeInstagramSenderPictureUrl(senderProfile?.picture_url),
+      pendingReply, reconciliationWarning: ambiguous ? '送信通知と返信を確実に照合できないため、Instagramで確かめてください。' : null,
       lateEchoNotice: lateEcho ? (resent ? '未送信とした返信が実際には届いていました。再送済みのため二重送信の可能性があります。' : '未送信とした返信が実際には届いていました。') : null } });
   });
   instagram.post('/api/instagram/conversations/:senderId/resolve', requirePermission('/chats'), inputJsonBoundary(), async c => {

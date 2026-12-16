@@ -365,7 +365,7 @@ export default function HqSupportV8() {
           {history === null ? (
             <ListState kind="loading" title="問い合わせ履歴を読み込んでいます" />
           ) : historyError ? (
-            <ListState kind="error" permissionScope="hq" title="履歴を読み込めませんでした。" error={historyErrorCause ?? undefined} onRetry={() => void loadHistory()} retrying={historyLoading} />
+            <ListState kind="error" permissionScope="hq" title="履歴を読み込めませんでした。" error={historyErrorCause ?? undefined} onRetry={() => loadHistory()} retrying={historyLoading} />
           ) : history.length === 0 ? (
             <EmptyList icon={<MessageCircleQuestion aria-hidden="true" />} title="まだ問い合わせはありません" description="「問い合わせを送る」から送った問い合わせと、運営からの返事がここに並びます。" canCreate={false} />
           ) : (

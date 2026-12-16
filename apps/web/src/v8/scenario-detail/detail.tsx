@@ -506,7 +506,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         kind="error"
         title="シナリオを読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void loadScenario(true)}
+        onRetry={() => loadScenario(true)}
       /></SaveErrorScope>
     )}</PageLoadFrame>
   }

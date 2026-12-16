@@ -58,6 +58,8 @@ export type InstagramReplyState = 'ready' | 'disconnected' | 'permission_require
 export interface InstagramConversationDetail {
   messages: Array<{ id: string; content: string; createdAt: string; direction: 'incoming' | 'outgoing' }>;
   replyState: InstagramReplyState;
+  friendName?: string;
+  friendPictureUrl?: string | null;
   pendingReply: {
     key: string;
     content: string;
@@ -86,6 +88,7 @@ export interface InstagramInboxConversation {
   instagramUsername: string | null;
   friendId: string;
   friendName: string;
+  friendPictureUrl?: string | null;
   lastMessageContent: string;
   lastMessageAt: string;
   lastMessageDirection: 'incoming' | 'outgoing';

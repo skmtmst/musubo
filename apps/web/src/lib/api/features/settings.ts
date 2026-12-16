@@ -149,8 +149,14 @@ export const settingsMethods = {
       ),
   },
   instagram: {
-    inbox: (accountId: string, cursor?: string) =>
-      fetchApi<ApiResponse<import('@line-crm/shared').InstagramInboxPage>>(`/api/instagram/inbox?${instagramParams(accountId, null, cursor ? { cursor } : undefined)}`),
+    inbox: (accountId: string, cursor?: string, query?: string) => {
+      const extra: Record<string, string> = {}
+      if (cursor) extra.cursor = cursor
+      if (query) extra.q = query
+      return fetchApi<ApiResponse<import('@line-crm/shared').InstagramInboxPage>>(
+        `/api/instagram/inbox?${instagramParams(accountId, null, Object.keys(extra).length ? extra : undefined)}`,
+      )
+    },
     inboxStatus: (accountId: string) =>
       fetchApi<ApiResponse<{ state: import('@line-crm/shared').InstagramReplyState }>>(`/api/instagram/inbox-status?${instagramParams(accountId)}`),
     conversation: (accountId: string, senderId: string, instagramId: string) =>

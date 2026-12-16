@@ -127,7 +127,7 @@ export default function RulesBoard({ accountId, storeId, today, timezone, canEdi
     <PageContent>
       {role !== null && !canEdit ? <ReadOnlyNotice /> : null}
       {conflict.conflict ? <SaveConflictBand title="ほかの担当者が先にルールを保存しました" onCompare={conflict.compare} compareBusy={conflict.compareBusy} onReload={conflict.reloadLatest} /> : null}
-      {loadError ? <Notice tone="danger" action={<Button onClick={conflict.conflict ? conflict.reloadLatest : load}>もう一度読み込む</Button>}>{loadError}</Notice> : null}
+      {loadError ? <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={conflict.conflict ? conflict.reloadLatest : load}>もう一度読み込む</Button>}>{loadError}</Notice> : null}
       {saveError ? <Notice tone="danger">{saveError}</Notice> : null}
       <SettingsFormCard id="inventory-rules-form" title="自動で合わせるルール" description="残り席が基準以下になると受付枠を0にし、席が戻れば元の配分に戻します。" onSubmit={(event) => {
         event.preventDefault()
@@ -152,7 +152,7 @@ export default function RulesBoard({ accountId, storeId, today, timezone, canEdi
       </SettingsFormCard>
       <SectionHeader title="停止中の枠・戻った記録" help="自動停止中は配分を手で変更できません。席が戻るか停止ルールを外すと、保存していた元の配分へ戻ります。記録は選んだ日の枠が対象です。" helpLabel="自動調整の記録の説明" actions={<ListToolbarOptional>
         <DateField aria-label="自動調整を見る日" value={date} clearable={false} size="compact" onChange={setDate} />
-        <Button onClick={loadState}>もう一度読み込む</Button>
+        <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={loadState}>もう一度読み込む</Button>
       </ListToolbarOptional>} />
       <RulesState state={state} error={stateError} onRetry={loadState} timezone={timezone} />
     </PageContent>
