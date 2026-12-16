@@ -185,9 +185,7 @@ export default function HqMediaListV8() {
   /* 店の登録メディアと同じく、ファイルとして保存する（別タブで開かない）。 */
   const downloadItem = async (item: HqMediaItem) => {
     try {
-      const response = await fetch(item.url)
-      if (!response.ok) throw new Error('download')
-      const href = URL.createObjectURL(await response.blob())
+      const href = URL.createObjectURL(await hqMediaApi.download(item.url))
       const link = document.createElement('a')
       link.href = href
       link.download = item.filename

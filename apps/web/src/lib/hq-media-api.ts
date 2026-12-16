@@ -56,6 +56,12 @@ const id = (value: string) => encodeURIComponent(value)
 const send = <T>(s: string, body: unknown, method = 'POST') => fetchApi<Response<T>>(path(s), { method, body: JSON.stringify(body) })
 
 export const hqMediaApi = {
+  /** 公開URLの画像をファイルとして受け取る（店の api.media.download と同じ役目）。 */
+  download: async (url: string): Promise<Blob> => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('download')
+    return response.blob()
+  },
   list: (query: HqMediaListQuery = {}) => {
     const params = new URLSearchParams()
     if (query.folder) params.set('folder', query.folder)
