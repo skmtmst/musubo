@@ -302,7 +302,7 @@ export default function HqMediaListV8() {
           <ListToolbar singleRow
             filters={(
               <FolderSelect aria-label="フォルダ" size="content" value={activeFolder} onChange={selectFolder}
-                allOption={{ value: ALL, label: 'フォルダ：すべて' }} unfiled={{ value: UNFILED, label: '未分類' }}
+                label="フォルダ" allOption={{ value: ALL, label: 'すべて' }} unfiled={{ value: UNFILED, label: '未分類' }}
                 folders={folders.map((folder) => folderById({ id: folder.id, name: folder.name, color: folder.color }))} />
             )}
             search={{ placeholder: 'ファイル名で探す', label: 'ファイル名で探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
