@@ -448,6 +448,14 @@
   flex-direction: column;
   gap: var(--tpl-rs-body-gap);
   min-width: 0;
+  /*
+    経路の表は表の中で横に送る。表が画面全体を横に広げないよう、この画面の外枠で切る
+    （はみ出すとスマホの表示幅ごと広がり、案内の吹き出しが画面の外へ出る。A06）。
+  */
+  max-width: 100%;
+  overflow-x: clip;
+  /* 表の中の読み上げ用の見出し（位置を外した要素）もこの外枠で切る。 */
+  position: relative;
 }
 
 .channelCards {
@@ -459,6 +467,12 @@
 .card { flex: 1 1 0; min-width: 0; }
 /* 今日の取り込み（絵 ：幅 300・中身の高さ） */
 .todayCard { flex: 0 0 var(--tpl-rs-inv-today-card-w); min-width: 0; }
+/* スマホ幅では取り込みアドレスと今日の取り込みを縦に並べる（A06 Card A06 v02 t7Wl9Q）。 */
+@media (max-width: 768px) {
+  .channelCards { flex-direction: column; align-items: stretch; }
+  .channelCards > .card,
+  .channelCards > .todayCard { flex: 0 0 auto; }
+}
 
 .cardText {
   margin: 0;

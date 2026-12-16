@@ -204,3 +204,31 @@ it('フォームの破損を他店へ混ぜず、最小項目で受付中の知�
  expect((await progress()).reservationForm).toMatchObject({available:false,repairPath:'/restaurant-test/line-followup?store_id=store-ginza&repair_form=1'});
  expect(database.raw.prepare('SELECT count(*) n FROM account_settings').get()).toEqual(before);
 });
+
+it('グルメサイト連携（A06）は取り込みアドレスと［完了して次へ］の印がそろって済みになり、他店の印を混ぜない', async () => {
+  const complete = (store: string, role: AuthenticatedStaff['role'] = 'owner') => {
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => { c.set('staff', { ...staff, role }); return next(); });
+    app.route('/', restaurantTest);
+    return app.request(`/api/restaurant-test/setup-progress/booking-sites?account_id=account-2`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeId: store }),
+    }, { DB: database.db, DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true' } as Env['Bindings']);
+  };
+  expect(await progress()).toMatchObject({ bookingSites: { address: false, confirmed: false } });
+  // アドレスが無い店は印を残さない。
+  expect((await complete('store-ginza')).status).toBe(409);
+  database.raw.prepare(`INSERT INTO rt_intake_addresses(id,local_part,store_id,status) VALUES(?,?,?,?)`)
+    .run('intake-1', 'r-test-ginza', 'store-ginza', 'active');
+  expect(await progress()).toMatchObject({ bookingSites: { address: true, confirmed: false } });
+  // 担当者は押せない。
+  expect((await complete('store-ginza', 'staff')).status).toBe(403);
+  const done = await complete('store-ginza');
+  expect(done.status).toBe(200);
+  expect(await progress()).toMatchObject({ bookingSites: { address: true, confirmed: true } });
+  // 2回押しても1行のまま。
+  expect((await complete('store-ginza')).status).toBe(200);
+  expect(database.raw.prepare(`SELECT COUNT(*) AS n FROM account_settings WHERE key LIKE 'onboarding.booking-sites:%'`).get()).toEqual({ n: 1 });
+  // 無効にしたアドレスでは済みにしない。
+  database.raw.exec(`UPDATE rt_intake_addresses SET status='revoked' WHERE id='intake-1'`);
+  expect(await progress()).toMatchObject({ bookingSites: { address: false, confirmed: true } });
+});

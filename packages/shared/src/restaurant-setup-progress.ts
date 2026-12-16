@@ -27,4 +27,9 @@ export interface RestaurantSetupProgress {
   reservationForm?: RestaurantReservationFormHealth;
   /** 保存機能導入後のSELECT集計。未提供時は従来のfollowupを使う。 */
   followupSetup?: { notUsing: boolean; decidedAt: string | null; version: number; anyEnabled: boolean };
+  /**
+   * グルメサイト・予約サイトとつなぐ手順（A06）。address は有効な取り込みアドレスがあるか、
+   * confirmed は案内の［完了して次へ］を押したか。両方そろうと済み。
+   */
+  bookingSites?: { address: boolean; confirmed: boolean };
 }
