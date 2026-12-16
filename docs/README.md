@@ -1665,6 +1665,7 @@
 - [SNS 連携の Instagram アイコンと受信箱の設定案内](release-log/unreleased/235-kenta-ig-entry.md) — Instagram の公式カラーアイコン統一と受信箱の未設定タブ案内を直した反映履歴。確認 2026-11-25。
 - 更新履歴：ダッシュボードの案内と期間操作の並びの変更（運用者向け・2026-11-25確認） [反映履歴](release-log/unreleased/236-kenta-dashboard-order.md)
 - [画面の直しの列車（登録・Instagram・ダッシュボード）](release-log/unreleased/237-kenta-train-screens.md) — 反映履歴、確認 2026-11-25。
+- [予約メールの取り込みの停止・再開](release-log/unreleased/242-kenta-mail-import.md) — 店舗と媒体ごとに予約メールの取り込みを止める・再開する反映履歴。確認 2026-11-26。
 - [投稿に画像を10枚まで入れる変更の反映履歴](release-log/unreleased/425-claude-google-post-multi-image.md) — 反映履歴、確認 2026-12-10。
 - [投稿を日時を指定して予約する変更の反映履歴](release-log/unreleased/426-claude-google-post-schedule.md) — 反映履歴、確認 2026-12-10。
 
