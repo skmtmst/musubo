@@ -51,6 +51,7 @@ import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { formatNumber } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import {
   CREATION_STEPS,
   chaseHref,
@@ -175,6 +176,10 @@ export default function BroadcastDetail({
   onConflictReload,
 }: BroadcastDetailProps) {
   const canTestSend = useFeatureAccess('broadcasts', 'test')
+  const needsTokenNames = Boolean(broadcast.messageContent?.includes('{{'))
+    || Boolean(broadcast.messageBubbles?.some((b) => JSON.stringify(b?.content ?? '').includes('{{')))
+    || Boolean(broadcast.messageOptions?.buttons?.some((b) => b?.label?.includes('{{')))
+  const tokenNames = useInsertTokenNames(needsTokenNames ? (broadcast.lineAccountId ?? broadcast.accountIds?.[0] ?? null) : null)
   const canExport = useFeatureAccess('broadcasts', 'export')
   const router = useRouter()
   const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
@@ -391,6 +396,7 @@ export default function BroadcastDetail({
               compact={false}
               title={null}
               emptyText="テキストを入力すると表示されます"
+              tokenNames={tokenNames}
             />
           </div>
 </>} aside={<>

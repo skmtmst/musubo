@@ -19,6 +19,7 @@ import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import Card, { CardHeader } from '@/components/shared/card'
 import TagPill from '@/components/shared/tag-pill'
 import { folderDisplayColor } from '@/components/shared/folder-dot'
@@ -167,7 +168,7 @@ export default function HqTemplateDetail({
   const side = (
     <div className={styles.side}>
       <PreviewFirst preview={<>{!tag ? <LinePreview accountName="公式アカウント" note="受け取る人のLINEでの見え方です。{ } の差し込みは、配った先のアカウントで送るときに、受け取る人ごとの値に変わります。">
-        <LinePreviewMessage accountName="公式アカウント" avatar="公" time="18:00">{text}</LinePreviewMessage>
+        <LinePreviewMessage accountName="公式アカウント" avatar="公" time="18:00" tokenNames={HQ_FIXED_TOKEN_NAMES}>{text}</LinePreviewMessage>
       </LinePreview> : null}</>}>{(
         <div className={styles.sideActions}>
           <PermissionGatedButton allowed={canEdit} need="tenantWide" variant="secondary" href="/hq/broadcasts/new">

@@ -37,6 +37,7 @@ const fixture = vi.hoisted(() => ({
   editId: null as string | null,
   push: vi.fn(),
   tagsList: null as null | (() => Promise<unknown>),
+  foldersList: null as null | ((...args: unknown[]) => Promise<unknown>),
   updateMenu: null as null | ((...args: unknown[]) => Promise<unknown>),
   listMenus: null as null | ((...args: unknown[]) => Promise<unknown>),
   getSettings: null as null | ((...args: unknown[]) => Promise<unknown>),
@@ -125,6 +126,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...actual,
     ApiError,
     api: {
+      folders: { list: (...args: unknown[]) => fixture.foldersList!(...args) },
       mileage: { rules: async () => ({ success: true, data: [] }) },
       staff: { me: async () => ({ success: true, data: { role: window.localStorage.getItem('lh_staff_role') ?? 'owner', permissionKeys: [] } }) },
       tags: { list: (...args: unknown[]) => fixture.tagsList!(...(args as [])) },
@@ -199,6 +201,7 @@ beforeEach(() => {
   fixture.selectedAccountId = 'account-a'
   fixture.activeTab = 'menus'
   fixture.tagsList = async () => ({ success: true, data: TAGS })
+  fixture.foldersList = vi.fn(async () => ({ success: true, data: [] }))
   fixture.updateMenu = vi.fn(async () => ({ version: 4 }))
   fixture.patchMenu = vi.fn(async () => ({ ok: true }))
   fixture.listMenus = vi.fn(async () => ({ menus: [] }))
@@ -585,6 +588,7 @@ describe('既存メニューの編集窓: 版管理と料金モード', () => {
 
   test('version が無い一覧では保存せず、読み直してやり直す案内を出す', async () => {
     await openEditor({ version: undefined })
+    await waitFor(() => expect(fixture.foldersList).toHaveBeenCalledWith('booking_menu', 'account-a'))
     const callsBefore = (fixture.listMenus as ReturnType<typeof vi.fn>).mock.calls.length
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /ルールを作る|ルールを保存|変更を保存する/ }))
@@ -597,6 +601,7 @@ describe('既存メニューの編集窓: 版管理と料金モード', () => {
   test('409 ではモーダルを閉じず、読み直しボタンで一覧更新して窓を閉じる', async () => {
     fixture.updateMenu = vi.fn(async () => { throw new ApiError(409, 'version_conflict', 'version_conflict') })
     await openEditor()
+    await waitFor(() => expect(fixture.foldersList).toHaveBeenCalledWith('booking_menu', 'account-a'))
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /ルールを作る|ルールを保存|変更を保存する/ }))
     })
@@ -853,11 +858,11 @@ describe('R161 予約ルールの未保存変更はタブ移動で確認する',
   })
 })
 
-describe('監査 R91: メニューがあるときも見出しに作成の入口', () => {
-  test('1件ある一覧でも見出しに「＋ 予約メニューを作る」が出る', async () => {
+describe('メニューがあるときも作成の入口を保つ', () => {
+  test('1件ある一覧でもフォルダ列と折り畳み欄から作れる', async () => {
     /*
      * 以前は作成の入口が空状態の中にしかなく、1件あると
-     * 2つ目のメニューを足せなかった。見出しに常設する。
+     * 2つ目のメニューを足せなかった。フォルダ操作の欄に常設する。
      */
     fixture.listMenus = vi.fn(async () => ({
       menus: [{
@@ -887,7 +892,11 @@ describe('監査 R91: メニューがあるときも見出しに作成の入口'
       const rows = [...document.querySelectorAll<HTMLElement>('[data-reorder-id]')]
       expect(rows.some((row) => within(row).queryByText('カット'))).toBe(true)
     })
-    const entry = screen.getByRole('link', { name: /メニューを作る/ })
-    expect(entry.getAttribute('href')).toBe('/booking/menus/new')
+    const regions = document.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-toolbar-leading]')
+    expect(regions).toHaveLength(2)
+    for (const region of regions) {
+      const entry = within(region).getByRole('link', { name: '予約メニューを作る' })
+      expect(entry.getAttribute('href')).toBe('/booking/menus/new')
+    }
   })
 })

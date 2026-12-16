@@ -16,6 +16,7 @@ import { Field } from '@/components/shared/form-controls'
 import { TextArea } from '@/components/shared/text-field'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
+import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
@@ -122,7 +123,10 @@ function BookingStatus({ accountId, eventId, refreshKey }: { accountId: string; 
     {loadError ? <Notice tone="warn" message="一部を読み込めませんでした。読み込めなかった数は「—」で表示しています。"
       action={<Button onClick={() => setReloadSeq((value) => value + 1)}>読み直す</Button>} /> : null}
     <KpiBand>
-      <KpiCard title="予約 / 定員" value={summary?.confirmedSeats ?? summary?.confirmed} valueText={!loading && summary ? `${summary.confirmedSeats ?? summary.confirmed ?? '—'} / ${summary.totalCapacity ?? '—'}` : undefined} unit="人" detail={null} loading={loading} />
+      {/* 分数は一つの文字列で出し、桁ごとの回転には渡さない。隣の件数の動きは保つ。 */}
+      <KpiValueMotionProvider scope={null}>
+        <KpiCard title="予約 / 定員" value={summary?.confirmedSeats ?? summary?.confirmed} valueText={!loading && summary ? `${summary.confirmedSeats ?? summary.confirmed ?? '—'} / ${summary.totalCapacity ?? '—'}` : undefined} unit="人" detail={null} loading={loading} />
+      </KpiValueMotionProvider>
       <KpiCard title="承認待ち" value={summary?.requested} unit="件" detail="申請した時点から席を使います" loading={loading} />
       <KpiCard title="キャンセル待ち" value={summary?.waitlist} unit="件" detail="空きが出たら順に案内します" loading={loading} />
       <KpiCard title="キャンセル" value={summary?.cancelled} unit="件" detail="申込の履歴は残ります" loading={loading} />

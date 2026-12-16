@@ -8,7 +8,8 @@ import { type HqTemplateType } from '@line-crm/db';
 import { type HqTemplateAuthority } from './contract.js';
 import { HqTemplateError, parseTagDefinition } from './tag.js';
 import { parseMessageTemplateDefinition } from './template.js';
-import { parseFormTemplateDefinition } from './form.js';
+import { FormTemplateError, hqFormFriendFieldIds, parseFormTemplateDefinition } from './form.js';
+import { HqFormFieldReferenceError, loadHqFormFriendFields } from './form-friend-fields.js';
 import { parseRichMenuTemplateDefinition } from './rich-menu.js';
 
 export async function canonicalDefinition(db:D1Database,type: HqTemplateType, value: unknown, authority: HqTemplateAuthority): Promise<unknown> {
@@ -22,9 +23,14 @@ export async function canonicalDefinition(db:D1Database,type: HqTemplateType, va
     if (type === 'template') {const definition=parseMessageTemplateDefinition(value);await validateHqReferenceSources(db,authority.tenantId,definition,definition.interpolationMappings);return definition;}
     const input = { templateVersionId: 'validation', definitionJson: JSON.stringify(value) };
     if (type === 'rich_menu') return parseRichMenuTemplateDefinition(input, authority.tenantId);
-    return parseFormTemplateDefinition(input);
+    const parsed = parseFormTemplateDefinition(input);
+    const friendFieldIds = hqFormFriendFieldIds(parsed);
+    if (friendFieldIds.length) await loadHqFormFriendFields(db, authority.tenantId, friendFieldIds);
+    return parsed;
   } catch (error) {
     if(error instanceof StampError)throw new HqTemplateError('REFERENCE_UNAVAILABLE',error.status===409?409:422);
+    if (error instanceof HqFormFieldReferenceError && error.code === 'REFERENCE_UNAVAILABLE') throw new HqTemplateError('REFERENCE_UNAVAILABLE', 422);
+    if (error instanceof FormTemplateError && error.code === 'REFERENCE_UNAVAILABLE') throw new HqTemplateError('REFERENCE_UNAVAILABLE', 422);
     if (error instanceof HqTemplateError) throw error;
     throw new HqTemplateError('INVALID_DEFINITION');
   }

@@ -4,6 +4,7 @@
  * 型（CreatePage）の中に出る・保存して次の手順へ進む・競合（409）の帯が出る・単位の切り替え・完了の行き先。
  */
 import React, { act } from 'react'
+import { fireEvent, screen } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -386,3 +387,22 @@ it('WEB081: 誕生日のひな形を確認して使うと通知日時と本文�
  expect(saved.steps).toHaveLength(1)
  expect(saved.steps[0]).toMatchObject({offsetDays:0,offsetMinutes:0,sendAtTime:'10:00',messageContent:'お誕生日おめでとうございます。いつもありがとうございます。'})
 });
+
+it('基本設定の名前が空でも保存を押せて、理由と赤枠を出して移り、直せば保存する', async () => {
+  await render('basics')
+  const name = host.querySelector('#v8-reminder-name') as HTMLInputElement
+  await act(async () => { fireEvent.change(name, { target: { value: '' } }) })
+  const save = screen.getByRole('button', { name: '下書きを保存', exact: true }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  await act(async () => { fireEvent.click(save) })
+  expect(document.body.textContent).toContain('保存できません。')
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+  expect(document.activeElement).toBe(name)
+  expect(draftStore.saved).toHaveLength(0)
+  await act(async () => { fireEvent.change(name, { target: { value: '直したリマインダ' } }) })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.body.textContent).not.toContain('保存できません。')
+  await act(async () => { fireEvent.click(save) })
+  expect(draftStore.saved).toHaveLength(1)
+})

@@ -65,6 +65,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { ConfirmedUndoHandle } from '@/lib/undoable'
 import { runUndoable } from '@/lib/undoable'
 import { useLiveReorder } from '@/lib/use-live-reorder'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { AutoReplyTabs } from '@/v8/ai-reply/public/auto-reply-tabs/index'
 import styles from './list.module.css'
@@ -105,6 +106,7 @@ export default function AutoRepliesListV8() {
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId, accounts } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
   const staffRole = useStaffRole()
   const featureAccess = useFeatureAccess('autoReplies')
@@ -889,7 +891,7 @@ export default function AutoRepliesListV8() {
     </>
   )
 
-  const listBody = renderAutoReplyList({ activeAccountName, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
+  const listBody = renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
 
   /* ページ送りは型の pagination 枠へ（余白は型）。 */
   const listPager = ready ? (

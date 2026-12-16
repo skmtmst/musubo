@@ -8,7 +8,7 @@ const fixture = vi.hoisted(() => ({ update: vi.fn(), push: vi.fn(), account: 'ac
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: fixture.push, replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }), usePathname: () => '/common-actions/edit', useSearchParams: () => new URLSearchParams('id=ca-1') }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.account, loading: false }) }))
 vi.mock('@/components/automations/use-common-action-permission', () => ({ useCanManageCommonActions: () => true }))
-vi.mock('@/components/automations/common-action-editor', () => ({ default: () => null }))
+vi.mock('@/components/automations/common-action-editor', async (original) => ({ ...(await original<typeof import('@/components/automations/common-action-editor')>()), default: () => null }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, commonActions: { ...actual.api.commonActions,
@@ -18,6 +18,7 @@ vi.mock('@/lib/api', async (original) => {
   } } }
 })
 import CommonActionEdit from './common-action-edit'
+import { api } from '@/lib/api'
 beforeEach(() => { fixture.update.mockReset(); fixture.push.mockReset(); fixture.account = 'account-a' })
 afterEach(() => { cleanup(); clearToastsForTest() })
 
@@ -56,4 +57,37 @@ it('アカウント切替後は前の保存結果で知らせたり移動した�
   await act(async () => { complete({ success: true, data: { updated: true } }) })
   expect(screen.queryByText('共通アクションの下書きを保存しました。')).toBeNull()
   expect(fixture.push).not.toHaveBeenCalled()
+})
+
+it('入力不足のまま下書きを保存するを押すと保存できません＋赤枠＋不足欄へ移り、入力すると消えて保存できる', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.mocked(api.commonActions.get).mockResolvedValueOnce({
+    success: true,
+    data: { id: 'ca-1', name: '見本', description: '', currentDraftVersionId: 'v1', versions: [{ id: 'v1', draftRevision: 3, actions: [] }] },
+  } as never)
+  fixture.update.mockResolvedValueOnce({ success: true, data: { updated: true } })
+  render(<><CommonActionEdit /><ToastHost /></>)
+  const name = await screen.findByLabelText('共通アクション名') as HTMLInputElement
+  fireEvent.change(name, { target: { value: '   ' } })
+
+  fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。共通アクション名・処理を入れてください。')
+  expect(document.activeElement).toBe(name)
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  expect(document.querySelector('[data-invalid]')).not.toBeNull()
+  expect(fixture.update).not.toHaveBeenCalled()
+
+  fireEvent.change(name, { target: { value: '見本を修正' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。処理を入れてください。')
+
+  fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '条件で分ける' }))
+
+  fireEvent.click(screen.getByRole('button', { name: '条件で分ける' }))
+  expect(document.querySelector('[data-invalid]')).toBeNull()
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+  await waitFor(() => expect(fixture.update).toHaveBeenCalledOnce())
 })

@@ -139,3 +139,27 @@ describe('edit-messages 時刻クリア時の日数保持・上限防御・友�
     await waitFor(() => expect(fx.friendFieldsList).toHaveBeenCalledWith('acc-1'))
   })
 })
+
+it('空の本文でも保存して次へを押せて、理由と赤枠を出して本文へ移り、直せば進む', async () => {
+  const next = vi.fn()
+  function Harness() {
+    const [settings, setSettings] = useState({ ...baseSettings, steps: [{ ...baseSettings.steps[0]!, messageContent: '' }] })
+    return <MessagesStageV8 frame={baseFrame} notice={null} settings={settings} onChange={setSettings} busy={false} onNext={next} onSaveDraft={vi.fn()} onCancel={vi.fn()} />
+  }
+  try {
+    render(<Harness />)
+    const nextButton = screen.getByRole('button', { name: '次へ：配信予定' }) as HTMLButtonElement
+    expect(nextButton.disabled).toBe(false)
+    fireEvent.click(nextButton)
+    expect(document.body.textContent).toContain('保存できません。')
+    const body = screen.getByRole('textbox', { name: '1 通目の本文' })
+    expect(body.getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(body))
+    expect(next).not.toHaveBeenCalled()
+    fireEvent.change(body, { target: { value: '入力済みの本文' } })
+    expect(body.getAttribute('aria-invalid')).not.toBe('true')
+    expect(document.body.textContent).not.toContain('保存できません。')
+    fireEvent.click(nextButton)
+    expect(next).toHaveBeenCalledOnce()
+  } finally { cleanup() }
+})

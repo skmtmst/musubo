@@ -25,7 +25,6 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import DialogUsageTable from '@/components/shared/dialog-usage-table'
 import LinePreview, { LinePreviewFlex as FlexPreviewComponent, LinePreviewMessage } from '@/components/shared/line-preview';
 import { InsertText } from '@/components/shared/insert-text-field';
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../../components/templates/template-preview-model'
 import TargetMissing from '@/components/shared/target-missing'
 import Disclosure from '@/components/shared/disclosure'
 import { contentExcerpt } from '@/lib/broadcast-summary'
@@ -417,9 +416,9 @@ export default function TemplateDetailV8() {
             {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
       ) : (
         <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
-          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (
-            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00">
-              {buildTemplatePreview(draftContent, EMPTY_TEMPLATE_REFERENCES).content}
+          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} tokenNames={tokenNames} /> : (
+            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00" tokenNames={tokenNames}>
+              {draftContent || '（本文がまだありません）'}
             </LinePreviewMessage>
           )}
         </LinePreview>

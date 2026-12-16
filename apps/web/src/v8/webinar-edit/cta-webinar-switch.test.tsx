@@ -28,6 +28,7 @@ vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mo
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 
 import CtaPane from './cta'
+import Button from '@/components/shared/button'
 import { webinarEditContext, webinarWizardChrome } from '@/test-utils/webinar-edit'
 import { ApiError, type Webinar, type WebinarEditor } from '@/lib/api'
 
@@ -147,4 +148,27 @@ describe('ウェビナー CTA 編集の webinarId 切替時の古い応答ガー
 
     expect(onEditorChange).not.toHaveBeenCalled()
   })
+})
+
+it('カードの見出しが空でも下書きを押せて、理由と赤枠を出して移り、直せば保存する', async () => {
+  apiMocks.saveCtas.mockResolvedValue({ success: true })
+  let handler: (() => Promise<boolean>) | null = null
+  render(<CtaPane ctx={webinarEditContext({ id: 'webinar-a', accountId: 'account-1', durationSeconds: 3600 } as Webinar, makeEditor('form-1'))}
+    chrome={{ ...webinarWizardChrome, footerActions: <Button onClick={() => { void handler?.() }}>下書きを保存</Button>, footerWithDraft: draft => draft }}
+    onDirtyChange={vi.fn()} registerSave={save => { handler = save }} />)
+  await screen.findByText('案内ボタンのカード 1 枚')
+  const title = document.getElementById('cta-title')!
+  fireEvent.change(title, { target: { value: '' } })
+  const save = screen.getByRole('button', { name: '下書きを保存' }) as HTMLButtonElement
+  await waitFor(() => expect(save.disabled).toBe(false))
+  fireEvent.click(save)
+  expect(document.body.textContent).toContain('保存できません。')
+  expect(title.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(title))
+  expect(apiMocks.saveCtas).not.toHaveBeenCalled()
+  fireEvent.change(title, { target: { value: '入力済みカード' } })
+  expect(title.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.body.textContent).not.toContain('保存できません。')
+  fireEvent.click(save)
+  await waitFor(() => expect(apiMocks.saveCtas).toHaveBeenCalledOnce())
 })

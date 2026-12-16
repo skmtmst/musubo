@@ -171,7 +171,10 @@ export const hqTemplatesApi = {
    * リッチメニューや回答フォームの編集では、別種類のタグやテンプレートを
    * 参照先に選ぶため、一覧表示とは別に全部入りの目録が要る。
    */
-  list: (type?: TemplateType) => request<HqTemplateListItem[]>(type ? `?type=${type}` : ''),
+  list: ((type?: TemplateType | 'friend_field') => request<HqTemplateListItem[]>(type ? `?type=${type}` : '')) as {
+    (type: 'friend_field'): Promise<Array<Omit<HqTemplateListItem, 'template_type'> & { template_type: 'friend_field' }>>
+    (type?: TemplateType): Promise<HqTemplateListItem[]>
+  },
   folders: {
     swapOrder: (id:string,withId:string,expectedRevision:number,withExpectedRevision:number) => request<{swapped:[string,string]}>(`/folders/${encodeURIComponent(id)}/swap-order`,'POST',{withId,expectedRevision,withExpectedRevision}),
     list: () => request<import('@line-crm/shared').HqTemplateFolder[]>('/folders'),

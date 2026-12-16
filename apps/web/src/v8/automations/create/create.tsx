@@ -28,7 +28,7 @@ import { collectConditionRules, describeConditionRule, hasUnknownCondition } fro
 import { actionDraftToPayload, draftPayloadFingerprint, formatClock, FormSnapshot, newActionDraft, normalizeTriggerConfigFor, TestConfirmation, TestRunRecord } from './draft-model'
 import { EVENTS, KEYWORD_EVENTS, REPRESENTATIVE_TRIGGER_EVENTS, TRIGGER_EVENT_GROUPS } from './draft-options'
 import { StoredDraft } from './draft-storage'
-import { validateAutomationInput } from './draft-validation'
+import { missingAutomationInputsReason, validateAutomationInput } from './draft-validation'
 import { friendNamesOf, normalizeFriendIds, normalizeWeekdays, weekdayNames } from './trigger-helpers'
 
 import { AutomationDialogs } from './automation-dialogs'
@@ -734,6 +734,19 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
    * 段の見出しに番号を付ける。戻る先・キャンセルは見本の一覧。
    */
   const isDraft = chrome === 'draft'
+  const canCheckMissing = canEdit && !blockedReason && !conflict && Boolean(selectedAccountId)
+  const draftMissingReason = canCheckMissing
+    ? missingAutomationInputsReason({ name, isDraft, eventType, triggerConfig, conditionUnreadable, actions, forPublish: false })
+    : null
+  const publishMissingReason = canCheckMissing && !unknownCondition
+    ? missingAutomationInputsReason({ name, isDraft, eventType, triggerConfig, conditionUnreadable, actions, forPublish: true })
+    : null
+  const revealMissingAutomationInputs = (forPublish: boolean) => {
+    setNotice('')
+    validate(forPublish)
+  }
+  const draftMissingInput = { reason: draftMissingReason, onPress: () => revealMissingAutomationInputs(false) }
+  const publishMissingInput = { reason: publishMissingReason, onPress: () => revealMissingAutomationInputs(true) }
   const backHref = isDraft ? '/automations?tab=templates' : '/automations'
   const sourceBand = isDraft && resumeStatus === 'ready' ? (
     <Notice tone="info" role="note" icon={<FilePen size={16} aria-hidden="true" />}>
@@ -774,7 +787,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
           <Button href={backHref}>キャンセル</Button>
           {canEdit ? (
             <>
-              <Button disabled={saving || Boolean(blockedReason)} onClick={() => void save(false)} busy={Boolean(saving)} busyLabel="処理中…">下書きを保存</Button>
+              <Button disabled={saving || Boolean(blockedReason)} missingInput={draftMissingInput} onClick={() => void save(false)} busy={Boolean(saving)} busyLabel="処理中…">下書きを保存</Button>
               {conflict ? (
                 <Button variant="primary" onClick={() => setCompareOpen(true)}>
                   <ArrowLeftRight size={16} aria-hidden="true" />比べてから保存
@@ -783,6 +796,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
                 <Button
                   variant="primary"
                   disabled={saving || Boolean(blockedReason) || unknownCondition}
+                  missingInput={publishMissingInput}
                   busy={saving}
                   busyLabel="作成中…"
                   onClick={() => {

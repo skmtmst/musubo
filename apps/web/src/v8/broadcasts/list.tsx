@@ -8,6 +8,7 @@ import ListDateTime from '@/components/shared/list-date-time'
 import { canChangeBroadcastNow, canEditBroadcastNow, canManageBroadcastListNow, captureBroadcastWriteAccess, isFromHeadquarters, useBroadcastEditAccess, useBroadcastManagementAccess } from './write-access'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
 import MessagePhonePreview from '@/components/shared/message-phone-preview';
+import { useInsertTokenNames } from '@/lib/use-insert-token-names';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, ListToolbarEnd, ListToolbarOptional } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
@@ -184,6 +185,25 @@ function BroadcastResultCells({ broadcast, insight, narrow }: { broadcast: ApiBr
         </>
       )}
     </Td>
+  )
+}
+
+function BroadcastRowPhonePreview({ panelRow, accountId, accountName }: { panelRow: ApiBroadcast; accountId: string | null; accountName: string | null }) {
+  const needsNames = Boolean(panelRow.messageContent?.includes('{{'))
+    || Boolean(panelRow.messageBubbles?.some((b) => JSON.stringify(b?.content ?? '').includes('{{')))
+    || Boolean(panelRow.messageOptions?.buttons?.some((b) => b?.label?.includes('{{')))
+  const tokenNames = useInsertTokenNames(needsNames ? accountId : null)
+  return (
+    <MessagePhonePreview
+      compact
+      title={null}
+      accountName={accountName}
+      messageType={panelRow.messageType}
+      messageContent={panelRow.messageContent}
+      messageBubbles={panelRow.messageBubbles}
+      buttons={panelRow.messageOptions?.buttons}
+      tokenNames={tokenNames}
+    />
   )
 }
 
@@ -1308,15 +1328,7 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
              status={<StatusBadge broadcast={panelRow} />}>
 <DetailContent>
 <PreviewFirst preview={<><DetailField label="LINEでの見え方">
-  <MessagePhonePreview
-    compact
-    title={null}
-    accountName={activeAccountName}
-    messageType={panelRow.messageType}
-    messageContent={panelRow.messageContent}
-    messageBubbles={panelRow.messageBubbles}
-    buttons={panelRow.messageOptions?.buttons}
-  />
+  <BroadcastRowPhonePreview panelRow={panelRow} accountId={selectedAccountId} accountName={activeAccountName} />
 </DetailField></>}><DetailField label={panelRow.status === 'sent' ? '送信日時' : '送る日時'}>{panelRow.status === 'sent' ? (panelRow.sentAt ? formatDateTime(panelRow.sentAt) : '送信済み') : (panelRow.scheduledAt ? formatDateTime(panelRow.scheduledAt) : '下書き')}</DetailField>
 {panelRow.status === 'sent' ? <DetailField label="届いた人数">{insight?.delivered != null ? formatNumber(insight.delivered) + ' 人に届いた' : acceptedCountText(panelRow.successCount)}</DetailField> : null}
 </PreviewFirst>

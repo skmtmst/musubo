@@ -1,4 +1,7 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
+import { FieldError } from '@/components/shared/form-controls'
 
 import InterpolationInput from '@/components/shared/interpolation-input'
 import { contentExcerpt } from '@/lib/broadcast-summary'
@@ -25,6 +28,7 @@ import { useAccount } from '@/contexts/account-context'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import {
+type CommonVar,
 type FriendField,
 type ReminderDraftSettings,
 type ReminderDraftStep
@@ -74,10 +78,12 @@ export function MessagesStageV8({
   const { selectedAccount, selectedAccountId } = useAccount()
   const [selectedStepId, setSelectedStepId] = useState<string | null>(settings.steps[0]?.stableStepId ?? null)
   const [loadedFields, setLoadedFields] = useState<{ accountId: string; items: FriendField[] } | null>(null)
+  const [loadedVars, setLoadedVars] = useState<{ accountId: string; items: CommonVar[] } | null>(null)
   const [fieldsErrorAccount, setFieldsErrorAccount] = useState<string | null>(null)
   const [fieldsAttempt, setFieldsAttempt] = useState(0)
   const fields = loadedFields?.accountId === selectedAccountId ? loadedFields.items : []
-  const tokenNames = referenceTokenNames({ friendFields: fields, commonVars: [] })
+  const vars = loadedVars?.accountId === selectedAccountId ? loadedVars.items : []
+  const tokenNames = referenceTokenNames({ friendFields: fields, commonVars: vars })
   const [phoneOpen, setPhoneOpen] = useState(false)
   const bodyRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
   const sampleBase = useRef<Date>(sampleBaseDate())
@@ -98,10 +104,30 @@ export function MessagesStageV8({
     return () => { active = false }
   }, [selectedAccountId, fieldsAttempt])
 
+  useEffect(() => {
+    if (!selectedAccountId || !api.commonVars?.list) {
+      setLoadedVars(null)
+      return
+    }
+    const accountId = selectedAccountId
+    let active = true
+    void api.commonVars.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).then((res) => {
+      if (active && res?.success && Array.isArray(res.data)) setLoadedVars({ accountId, items: res.data })
+    }).catch(() => {
+      if (active) setLoadedVars(null)
+    })
+    return () => { active = false }
+  }, [selectedAccountId, fieldsAttempt])
+
   const selectedIndex = settings.steps.findIndex((step) => step.stableStepId === selectedStepId)
   const selectedStep = (selectedIndex >= 0 ? settings.steps[selectedIndex] : settings.steps[0]) ?? null
-  const allStepsHaveContent = settings.steps.length > 0
-    && settings.steps.every((step) => Boolean(step.templateId || step.messageContent.trim()))
+  const [attempted, setAttempted] = useState(false)
+  const nextMissingInput = { reason: missingInputsReason(settings.steps.length ? settings.steps.map((step, i) => ({ label: `${i + 1}通目の本文`, value: Boolean(step.templateId || step.messageContent.trim()) })) : [{ label: '通知の本文', value: false }]), onPress: () => {
+    setAttempted(true)
+    const missing = settings.steps.find(step => !step.templateId && !step.messageContent.trim())
+    const id = missing?.stableStepId ?? addStep()
+    if (id) { setSelectedStepId(id); focusFieldById(`reminder-body-${id}`) }
+  } }
 
   const updateStep = (stableStepId: string, patch: Partial<ReminderDraftStep>) => {
     onChange({
@@ -122,6 +148,7 @@ export function MessagesStageV8({
     }
     onChange({ ...settings, steps: [...settings.steps, step] })
     setSelectedStepId(step.stableStepId)
+    return step.stableStepId
   }
 
   const removeStep = (stableStepId: string) => {
@@ -151,7 +178,7 @@ export function MessagesStageV8({
       chip={selectedStep ? formatMd(exampleSendAt(selectedStep, settings.deliveryMode, sampleBase.current)) : '通知はまだありません'}
       empty={!selectedStep}
       hasSampledBody={Boolean(selectedStep?.messageContent.trim())}
-      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160)).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
+      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160), tokenNames).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
     />
   )
 
@@ -197,7 +224,8 @@ export function MessagesStageV8({
             nextLabel="次へ：配信予定"
             nextIcon={<ArrowRight size={16} aria-hidden="true" />}
             onNext={onNext}
-            nextDisabled={busy || !allStepsHaveContent}
+            nextDisabled={busy}
+            nextMissingInput={nextMissingInput}
           />
         )} dirty={false}
       >
@@ -256,6 +284,9 @@ export function MessagesStageV8({
                       {fieldsErrorAccount === selectedAccountId && selectedAccountId ? <><Notice tone="warn">友だち情報の差し込み候補を読み込めませんでした。本文はそのまま編集できます。</Notice><Button type="button" variant="secondary" onClick={() => setFieldsAttempt(value => value + 1)}>差し込み候補を読み直す</Button></> : null}
                       <SaveErrorField names={[`shown.${index}.messageContent`,`shown.${index}.message_content`,"messageContent","step.messageContent","message_content","step.message_content"]}><InterpolationInput accountId={selectedAccountId} surface="reminder" disabled={busy} count={`${formatNumber(step.messageContent.length)} / ${formatNumber(BODY_LIMIT)}`} tokenNames={tokenNames}
                         ref={bodyRef}
+                        id={`reminder-body-${step.stableStepId}`}
+                        aria-invalid={attempted && !step.templateId && !step.messageContent.trim() || undefined}
+                        aria-describedby={attempted && !step.templateId && !step.messageContent.trim() ? `reminder-body-${step.stableStepId}-error` : undefined}
                         className={styles.bodyArea}
                         value={step.messageContent}
                         maxLength={BODY_LIMIT}
@@ -264,6 +295,7 @@ export function MessagesStageV8({
                         onValueChange={(next) => updateStep(step.stableStepId, { messageContent: next })}
                         extraTokens={REMINDER_TOKENS}
 /></SaveErrorField>
+                      {attempted && !step.templateId && !step.messageContent.trim() ? <FieldError id={`reminder-body-${step.stableStepId}-error`}>本文を入力してください。</FieldError> : null}
                     </MessageBody>
                   </>
                 ) : (
