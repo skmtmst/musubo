@@ -8,8 +8,13 @@ import { seedRestaurantFixture } from '../test-utils/restaurant-fixture.js';
 import type { Env } from '../worker-env.js';
 import { routeInboundEmail } from './inbound-email-router.js';
 import { deleteExpiredRestaurantRawEmails } from './restaurant-email-intake.js';
-import { drainHeldReservationEmails } from './restaurant-media-email-resume.js';
-import { expireHeldReservationEmails, loadStoreMediaEmailImportStates, quarantineReservationEmailAtomically } from './restaurant-media-email-import.js';
+import { drainHeldReservationEmails, saveStoreMediaEmailImportSetting } from './restaurant-media-email-resume.js';
+import {
+  commitReservationEmailAtomically,
+  expireHeldReservationEmails,
+  loadStoreMediaEmailImportStates,
+  quarantineReservationEmailAtomically,
+} from './restaurant-media-email-import.js';
 import { processStoredRestaurantEmail, type RestaurantMediaRow } from './restaurant-reservation-email.js';
 
 type MockStaff = {
@@ -1051,5 +1056,190 @@ describe('店舗×媒体ごとの予約メール取り込み停止・再開', ()
       },
     });
     expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_reservations').get()).toEqual({ count: 0 });
+  });
+
+  it('再開の取り込み処理中に別画面から停止して保管だけで再開した場合、処理中のメールも保管へ移し古い版の処理は書き込まない', async () => {
+    await apiRequest('/api/restaurant-test/media-email-import/hotpepper?account_id=account-1', {
+      method: 'PUT',
+      body: { storeId: 'store-ginza', enabled: false, expectedVersion: 0 },
+    });
+
+    await routeInboundEmail(
+      makeEmail({
+        to: ginzaRecipient,
+        from: 'jp_kanri@hotpepper.jp',
+        subject: '【即予約】予約の申し込み',
+        date: 'Sat, 22 Aug 2026 12:00:00 +0900',
+        body: hotpepperBookingBody('HP-RACE-ARCHIVE-1', 2, '2026年8月30日(日) 18:30'),
+      }),
+      env,
+    );
+    await routeInboundEmail(
+      makeEmail({
+        to: ginzaRecipient,
+        from: 'jp_kanri@hotpepper.jp',
+        subject: '【即予約】予約の申し込み',
+        date: 'Sat, 22 Aug 2026 12:05:00 +0900',
+        body: hotpepperBookingBody('HP-RACE-ARCHIVE-2', 3, '2026年8月30日(日) 19:00'),
+      }),
+      env,
+    );
+
+    const baseGet = vi.mocked(env.RAW_MAIL!.get).getMockImplementation()!;
+    let notifyClaimed!: () => void;
+    const claimedPromise = new Promise<void>((resolve) => {
+      notifyClaimed = resolve;
+    });
+    let releaseOldWorker!: () => void;
+    const releaseOldWorkerPromise = new Promise<void>((resolve) => {
+      releaseOldWorker = resolve;
+    });
+    let pausedFirstRead = false;
+    vi.mocked(env.RAW_MAIL!.get).mockImplementation(async (key: string) => {
+      const obj = await baseGet(key);
+      if (!pausedFirstRead) {
+        pausedFirstRead = true;
+        notifyClaimed();
+        await releaseOldWorkerPromise;
+      }
+      return obj;
+    });
+
+    const oldImportPromise = apiRequest('/api/restaurant-test/media-email-import/hotpepper?account_id=account-1', {
+      method: 'PUT',
+      body: { storeId: 'store-ginza', enabled: true, expectedVersion: 1, heldAction: 'import' },
+    });
+
+    let oldImportRes!: Response;
+    try {
+      await claimedPromise;
+      expect(
+        testDb.raw
+          .prepare(`SELECT COUNT(*) AS count FROM rt_held_reservation_emails WHERE store_id = 'store-ginza' AND state = 'processing'`)
+          .get(),
+      ).toEqual({ count: 1 });
+
+      // 版が合わない保管再開は 409 になり、保留・処理中のメールを1件も書き換えない
+      const staleArchiveRes = await apiRequest('/api/restaurant-test/media-email-import/hotpepper?account_id=account-1', {
+        method: 'PUT',
+        body: { storeId: 'store-ginza', enabled: true, expectedVersion: 1, heldAction: 'archive' },
+      });
+      expect(staleArchiveRes.status).toBe(409);
+      expect(
+        testDb.raw
+          .prepare(`SELECT COUNT(*) AS count FROM rt_held_reservation_emails WHERE store_id = 'store-ginza' AND state = 'archived'`)
+          .get(),
+      ).toEqual({ count: 0 });
+
+      // 別画面から停止 →「保管だけ」で再開
+      const stopRes = await apiRequest('/api/restaurant-test/media-email-import/hotpepper?account_id=account-1', {
+        method: 'PUT',
+        body: { storeId: 'store-ginza', enabled: false, expectedVersion: 2 },
+      });
+      expect(stopRes.status).toBe(200);
+
+      const archiveRes = await apiRequest('/api/restaurant-test/media-email-import/hotpepper?account_id=account-1', {
+        method: 'PUT',
+        body: { storeId: 'store-ginza', enabled: true, expectedVersion: 3, heldAction: 'archive' },
+      });
+      expect(archiveRes.status).toBe(200);
+      expect(await archiveRes.json()).toMatchObject({
+        success: true,
+        data: {
+          emailImportEnabled: true,
+          emailImportVersion: 4,
+          heldCount: 0,
+          archivedCount: 2,
+        },
+      });
+    } finally {
+      releaseOldWorker();
+    }
+
+    // 止まっていた古い取り込み処理が続きを実行しても予約台帳へ書き込まれない
+    oldImportRes = await oldImportPromise;
+    expect(oldImportRes.status).toBe(200);
+
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_reservations').get()).toEqual({ count: 0 });
+    expect(
+      testDb.raw
+        .prepare(`SELECT state, claim_token, claim_expires_at FROM rt_held_reservation_emails WHERE store_id = 'store-ginza' ORDER BY inbound_email_id`)
+        .all(),
+    ).toEqual([
+      { state: 'archived', claim_token: null, claim_expires_at: null },
+      { state: 'archived', claim_token: null, claim_expires_at: null },
+    ]);
+
+    // 直接 processing が残っている状態で archive しても同一バッチで処理権ごと保管へ移し、
+    // さらに万一古い claim が残っていても設定の版（observedVersion）が古ければ書き込みを拒否する
+    const heldRow = testDb.raw
+      .prepare(`SELECT inbound_email_id, sync_event_id FROM rt_held_reservation_emails WHERE store_id = 'store-ginza' LIMIT 1`)
+      .get() as { inbound_email_id: string; sync_event_id: string };
+    const futureIso = new Date(Date.now() + 300_000).toISOString();
+    testDb.raw
+      .prepare(`UPDATE rt_held_reservation_emails SET state = 'processing', claim_token = 'direct-claim', claim_expires_at = ? WHERE inbound_email_id = ?`)
+      .run(futureIso, heldRow.inbound_email_id);
+
+    const directArchive = await saveStoreMediaEmailImportSetting({
+      env,
+      storeId: 'store-ginza',
+      mediaCode: 'hotpepper',
+      enabled: true,
+      expectedVersion: 4,
+      heldAction: 'archive',
+      actorId: 'owner',
+    });
+    expect(directArchive).toMatchObject({
+      ok: true,
+      data: { emailImportVersion: 5, archivedCount: 1, heldCount: 0 },
+    });
+
+    const media = testDb.raw
+      .prepare(`SELECT id, code, name, parser_key FROM rt_media WHERE code = 'hotpepper'`)
+      .get() as RestaurantMediaRow;
+    testDb.raw
+      .prepare(`UPDATE rt_held_reservation_emails SET state = 'processing', claim_token = 'stale-version-claim', claim_expires_at = ? WHERE inbound_email_id = ?`)
+      .run(futureIso, heldRow.inbound_email_id);
+
+    const staleCommit = await commitReservationEmailAtomically({
+      env,
+      storeId: 'store-ginza',
+      inboundEmailId: heldRow.inbound_email_id,
+      eventId: heldRow.sync_event_id,
+      media,
+      parsed: {
+        kind: 'confirmed',
+        externalId: 'HP-STALE-VERSION',
+        customerName: '古い版 太郎',
+        guestCount: 2,
+        startsAt: '2026-08-30T09:30:00.000Z',
+        sourceUpdatedAt: '2026-08-22T03:00:00.000Z',
+      },
+      parserVersion: 'v1',
+      mode: 'resume',
+      observedVersion: 2,
+      claimToken: 'stale-version-claim',
+      now: new Date(),
+    });
+    expect(staleCommit).toBe('skipped');
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_reservations').get()).toEqual({ count: 0 });
+
+    const staleQuarantine = await quarantineReservationEmailAtomically({
+      env,
+      storeId: 'store-ginza',
+      inboundEmailId: heldRow.inbound_email_id,
+      eventId: heldRow.sync_event_id,
+      media,
+      mode: 'resume',
+      observedVersion: 2,
+      claimToken: 'stale-version-claim',
+      now: new Date(),
+      payload: { media: 'hotpepper' },
+      reason: 'unprocessed:kind_unknown',
+    });
+    expect(staleQuarantine).toBe('skipped');
+    expect(
+      testDb.raw.prepare('SELECT status FROM rt_sync_events WHERE id = ?').get(heldRow.sync_event_id),
+    ).toEqual({ status: 'received' });
   });
 });

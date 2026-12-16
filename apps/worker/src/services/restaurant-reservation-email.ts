@@ -5,8 +5,10 @@ import { parserFor } from './parsers/index.js';
 import { type ParsedReservationEmail } from './parsers/types.js';
 import {
   DEFAULT_STAY_MINUTES,
+  IMPORT_SETTING_UNCHANGED_SQL,
   commitReservationEmailAtomically,
   holdInboundReservationEmail,
+  importSettingUnchangedParams,
   loadStoreMediaEmailImportSnapshot,
   nextBusinessDayHoldExpiry,
   quarantineReservationEmailAtomically,
@@ -155,8 +157,15 @@ async function settleFailedParse(
       .prepare(`UPDATE rt_held_reservation_emails
         SET state = 'held', claim_token = NULL, claim_expires_at = NULL, last_error = ?, updated_at = datetime('now')
         WHERE inbound_email_id = ? AND state = 'processing' AND claim_token = ?
-          AND claim_expires_at IS NOT NULL AND datetime(claim_expires_at) > datetime(?)`)
-      .bind(reason, input.inboundEmailId, options.claimToken ?? '', options.now.toISOString())
+          AND claim_expires_at IS NOT NULL AND datetime(claim_expires_at) > datetime(?)
+          AND ${IMPORT_SETTING_UNCHANGED_SQL}`)
+      .bind(
+        reason,
+        input.inboundEmailId,
+        options.claimToken ?? '',
+        options.now.toISOString(),
+        ...importSettingUnchangedParams(input.storeId, input.media.id, options.observedVersion ?? 0),
+      )
       .run();
     return { outcome: released.meta.changes ? 'retry_later' : 'skipped' };
   }
@@ -166,12 +175,18 @@ async function settleFailedParse(
 
 export async function processStoredRestaurantEmail(
   input: ProcessInput,
-  options: { mode?: 'live' | 'resume'; claimToken?: string; now?: Date; beforeCommitHook?: () => Promise<void> } = {},
+  options: {
+    mode?: 'live' | 'resume';
+    observedVersion?: number;
+    claimToken?: string;
+    now?: Date;
+    beforeCommitHook?: () => Promise<void>;
+  } = {},
 ): Promise<ProcessStoredEmailResult> {
   const mode = options.mode ?? 'live';
   const now = options.now ?? new Date();
   const db = dbFor(input.env, input.storeId);
-  let observedVersion = 0;
+  let observedVersion = options.observedVersion ?? 0;
 
   if (mode === 'live') {
     const observed = await loadStoreMediaEmailImportSnapshot(db, input.storeId, input.media.id);
@@ -210,6 +225,12 @@ export async function processStoredRestaurantEmail(
         now,
       });
       return { outcome: 'held' };
+    }
+    observedVersion = observed.version;
+  } else if (options.observedVersion === undefined) {
+    const observed = await loadStoreMediaEmailImportSnapshot(db, input.storeId, input.media.id);
+    if (!observed.enabled) {
+      return { outcome: 'skipped' };
     }
     observedVersion = observed.version;
   }
@@ -268,8 +289,13 @@ export async function processStoredRestaurantEmail(
         await db
           .prepare(`UPDATE rt_held_reservation_emails
             SET state = 'processed', claim_token = NULL, claim_expires_at = NULL, last_error = NULL, updated_at = datetime('now')
-            WHERE inbound_email_id = ? AND state = 'processing' AND claim_token = ?`)
-          .bind(input.inboundEmailId, options.claimToken ?? '')
+            WHERE inbound_email_id = ? AND state = 'processing' AND claim_token = ?
+              AND ${IMPORT_SETTING_UNCHANGED_SQL}`)
+          .bind(
+            input.inboundEmailId,
+            options.claimToken ?? '',
+            ...importSettingUnchangedParams(input.storeId, input.media.id, observedVersion),
+          )
           .run();
       }
       return { outcome: 'processed' };

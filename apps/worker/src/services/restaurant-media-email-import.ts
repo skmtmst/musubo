@@ -232,10 +232,18 @@ function endAt(startsAt: string, stayMinutes: number): string {
   return new Date(new Date(startsAt).getTime() + stayMinutes * 60_000).toISOString();
 }
 
-const LIVE_SETTING_UNCHANGED_SQL = `(
+export const IMPORT_SETTING_UNCHANGED_SQL = `(
   (? = 0 AND NOT EXISTS (SELECT 1 FROM rt_store_media_email_settings WHERE store_id = ? AND media_id = ?))
   OR EXISTS (SELECT 1 FROM rt_store_media_email_settings WHERE store_id = ? AND media_id = ? AND enabled = 1 AND version = ?)
 )`;
+
+export function importSettingUnchangedParams(
+  storeId: string,
+  mediaId: string,
+  observedVersion: number,
+): [number, string, string, string, string, number] {
+  return [observedVersion, storeId, mediaId, storeId, mediaId, observedVersion];
+}
 
 const RESUME_CLAIM_ACTIVE_SQL = `(
   EXISTS (
@@ -245,11 +253,27 @@ const RESUME_CLAIM_ACTIVE_SQL = `(
       AND datetime(expires_at) > datetime(?)
       AND claim_expires_at IS NOT NULL AND datetime(claim_expires_at) > datetime(?)
   )
-  AND NOT EXISTS (
-    SELECT 1 FROM rt_store_media_email_settings
-    WHERE store_id = ? AND media_id = ? AND enabled = 0
-  )
+  AND ${IMPORT_SETTING_UNCHANGED_SQL}
 )`;
+
+function resumeClaimActiveParams(
+  inboundEmailId: string,
+  storeId: string,
+  mediaId: string,
+  claimToken: string,
+  nowIso: string,
+  observedVersion: number,
+): [string, string, string, string, string, string, number, string, string, string, string, number] {
+  return [
+    inboundEmailId,
+    storeId,
+    mediaId,
+    claimToken,
+    nowIso,
+    nowIso,
+    ...importSettingUnchangedParams(storeId, mediaId, observedVersion),
+  ];
+}
 
 export async function isLiveImportSettingUnchanged(
   db: D1Database,
@@ -269,10 +293,18 @@ export async function quarantineReservationEmailAtomically(input: {
 }): Promise<'quarantined' | 'held' | 'skipped'> {
   const db = dbFor(input.env, input.storeId);
   const live = input.mode === 'live';
-  const guard = live ? LIVE_SETTING_UNCHANGED_SQL : RESUME_CLAIM_ACTIVE_SQL;
+  const nowIso = input.now.toISOString();
+  const guard = live ? IMPORT_SETTING_UNCHANGED_SQL : RESUME_CLAIM_ACTIVE_SQL;
   const params = live
-    ? [input.observedVersion ?? 0, input.storeId, input.media.id, input.storeId, input.media.id, input.observedVersion ?? 0]
-    : [input.inboundEmailId, input.storeId, input.media.id, input.claimToken ?? '', input.now.toISOString(), input.now.toISOString(), input.storeId, input.media.id];
+    ? importSettingUnchangedParams(input.storeId, input.media.id, input.observedVersion ?? 0)
+    : resumeClaimActiveParams(
+        input.inboundEmailId,
+        input.storeId,
+        input.media.id,
+        input.claimToken ?? '',
+        nowIso,
+        input.observedVersion ?? 0,
+      );
   const pending = "EXISTS (SELECT 1 FROM rt_sync_events WHERE id = ? AND status = 'received')";
   const statements = [
     db.prepare(`UPDATE rt_inbound_emails SET status = 'quarantined', quarantine_reason = ? WHERE id = ? AND ${pending} AND ${guard}`)
@@ -331,10 +363,17 @@ export async function commitReservationEmailAtomically(input: {
   const now = input.now ?? new Date();
   const nowIso = now.toISOString();
   const isLive = input.mode === 'live';
-  const guardSql = isLive ? LIVE_SETTING_UNCHANGED_SQL : RESUME_CLAIM_ACTIVE_SQL;
+  const guardSql = isLive ? IMPORT_SETTING_UNCHANGED_SQL : RESUME_CLAIM_ACTIVE_SQL;
   const guardParams = isLive
-    ? [input.observedVersion ?? 0, input.storeId, input.media.id, input.storeId, input.media.id, input.observedVersion ?? 0]
-    : [input.inboundEmailId, input.storeId, input.media.id, input.claimToken ?? '', nowIso, nowIso, input.storeId, input.media.id];
+    ? importSettingUnchangedParams(input.storeId, input.media.id, input.observedVersion ?? 0)
+    : resumeClaimActiveParams(
+        input.inboundEmailId,
+        input.storeId,
+        input.media.id,
+        input.claimToken ?? '',
+        nowIso,
+        input.observedVersion ?? 0,
+      );
 
   const statements: D1PreparedStatement[] = [];
   let hasReservationStatement = false;

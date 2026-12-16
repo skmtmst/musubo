@@ -2,7 +2,10 @@ import type { Env } from '../worker-env.js';
 import { dbFor } from './db-router.js';
 import {
   CLAIM_LEASE_MS,
+  IMPORT_SETTING_UNCHANGED_SQL,
+  importSettingUnchangedParams,
   isReservationEmailMedia,
+  loadStoreMediaEmailImportSnapshot,
   loadStoreMediaEmailImportStates,
   type RestaurantMediaRow,
   type StoreMediaEmailImportState,
@@ -22,12 +25,20 @@ export async function drainHeldReservationEmails(
   env: Env['Bindings'],
   storeId: string,
   media: RestaurantMediaRow,
-  options: { now?: Date } = {},
+  options: { now?: Date; observedVersion?: number } = {},
 ): Promise<{ importedCount: number; failedHeldCount: number; skippedCount: number }> {
   const db = dbFor(env, storeId);
   const now = options.now ?? new Date();
   const nowIso = now.toISOString();
   const leaseExpiresIso = new Date(now.getTime() + CLAIM_LEASE_MS).toISOString();
+  let observedVersion = options.observedVersion;
+  if (observedVersion === undefined) {
+    const snapshot = await loadStoreMediaEmailImportSnapshot(db, storeId, media.id);
+    if (!snapshot.enabled) {
+      return { importedCount: 0, failedHeldCount: 0, skippedCount: 0 };
+    }
+    observedVersion = snapshot.version;
+  }
 
   const candidates = await db
     .prepare(`SELECT h.inbound_email_id, h.sync_event_id, e.r2_key, ev.payload_json
@@ -59,11 +70,17 @@ export async function drainHeldReservationEmails(
             SELECT 1 FROM rt_inbound_emails e
             WHERE e.id = rt_held_reservation_emails.inbound_email_id AND e.r2_key <> '' AND e.status <> 'raw_deleted'
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM rt_store_media_email_settings s
-            WHERE s.store_id = ? AND s.media_id = ? AND s.enabled = 0
-          )`)
-      .bind(claimToken, leaseExpiresIso, row.inbound_email_id, storeId, media.id, nowIso, nowIso, storeId, media.id)
+          AND ${IMPORT_SETTING_UNCHANGED_SQL}`)
+      .bind(
+        claimToken,
+        leaseExpiresIso,
+        row.inbound_email_id,
+        storeId,
+        media.id,
+        nowIso,
+        nowIso,
+        ...importSettingUnchangedParams(storeId, media.id, observedVersion),
+      )
       .run();
 
     if (!claimed.meta.changes) {
@@ -92,7 +109,7 @@ export async function drainHeldReservationEmails(
         fallbackSubject,
         fallbackDate,
       },
-      { mode: 'resume', claimToken, now: options.now },
+      { mode: 'resume', observedVersion, claimToken, now: options.now },
     );
 
     if (result.outcome === 'processed' || result.outcome === 'quarantined') {
@@ -147,63 +164,114 @@ export async function saveStoreMediaEmailImportSetting(input: {
     return { ok: false, status: 400, error: '保留中のメールの扱いを選んでください' };
   }
 
-  const saved = await db
-    .prepare(`INSERT INTO rt_store_media_email_settings (store_id, media_id, enabled, version, updated_by, updated_at)
-      SELECT ?, ?, ?, 1, ?, datetime('now')
-      WHERE ? = 0 OR EXISTS (SELECT 1 FROM rt_store_media_email_settings WHERE store_id = ? AND media_id = ?)
-      ON CONFLICT(store_id, media_id) DO UPDATE SET
-        enabled = excluded.enabled,
-        version = CASE WHEN rt_store_media_email_settings.enabled = 1 AND excluded.enabled = 1 AND ? = 1
-          THEN rt_store_media_email_settings.version ELSE rt_store_media_email_settings.version + 1 END,
-        updated_by = excluded.updated_by,
-        updated_at = datetime('now')
-      WHERE rt_store_media_email_settings.version = ?`)
-    .bind(
-      input.storeId,
-      media.id,
-      input.enabled ? 1 : 0,
-      input.actorId,
-      input.expectedVersion,
-      input.storeId,
-      media.id,
-      input.enabled && input.heldAction === 'import' ? 1 : 0,
-      input.expectedVersion,
-    )
-    .run();
+  const keepCurrentVersionOnRetry = input.enabled && input.heldAction === 'import' ? 1 : 0;
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(`INSERT INTO rt_store_media_email_settings (store_id, media_id, enabled, version, updated_by, updated_at)
+        SELECT ?, ?, ?, 1, ?, datetime('now')
+        WHERE ? = 0 OR EXISTS (SELECT 1 FROM rt_store_media_email_settings WHERE store_id = ? AND media_id = ?)
+        ON CONFLICT(store_id, media_id) DO UPDATE SET
+          enabled = excluded.enabled,
+          version = CASE WHEN rt_store_media_email_settings.enabled = 1 AND excluded.enabled = 1 AND ? = 1
+            THEN rt_store_media_email_settings.version ELSE rt_store_media_email_settings.version + 1 END,
+          updated_by = excluded.updated_by,
+          updated_at = datetime('now')
+        WHERE rt_store_media_email_settings.version = ?`)
+      .bind(
+        input.storeId,
+        media.id,
+        input.enabled ? 1 : 0,
+        input.actorId,
+        input.expectedVersion,
+        input.storeId,
+        media.id,
+        keepCurrentVersionOnRetry,
+        input.expectedVersion,
+      ),
+    db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'SETTING_VERSION_CONFLICT' END)"),
+  ];
 
-  if (!saved.meta.changes) {
+  let archiveStatementIndex: number | null = null;
+  if (!input.enabled) {
+    statements.push(
+      db
+        .prepare(`UPDATE rt_held_reservation_emails
+          SET state = 'held', claim_token = NULL, claim_expires_at = NULL, updated_at = datetime('now')
+          WHERE store_id = ? AND media_id = ? AND state = 'processing'`)
+        .bind(input.storeId, media.id),
+    );
+  } else if (input.heldAction === 'archive') {
+    archiveStatementIndex = statements.length;
+    statements.push(
+      db
+        .prepare(`UPDATE rt_held_reservation_emails
+          SET state = 'archived', claim_token = NULL, claim_expires_at = NULL, updated_at = datetime('now')
+          WHERE store_id = ? AND media_id = ?
+            AND state IN ('held', 'processing')
+            AND datetime(expires_at) > datetime(?)`)
+        .bind(input.storeId, media.id, nowIso),
+      db
+        .prepare(`UPDATE rt_held_reservation_emails
+          SET state = 'held', claim_token = NULL, claim_expires_at = NULL, updated_at = datetime('now')
+          WHERE store_id = ? AND media_id = ?
+            AND state = 'processing'
+            AND datetime(expires_at) <= datetime(?)`)
+        .bind(input.storeId, media.id, nowIso),
+    );
+  } else {
+    statements.push(
+      db
+        .prepare(`UPDATE rt_held_reservation_emails
+          SET state = 'held', claim_token = NULL, claim_expires_at = NULL, updated_at = datetime('now')
+          WHERE store_id = ? AND media_id = ?
+            AND state = 'processing'
+            AND EXISTS (
+              SELECT 1 FROM rt_store_media_email_settings
+              WHERE store_id = ? AND media_id = ? AND version = ?
+            )`)
+        .bind(input.storeId, media.id, input.storeId, media.id, input.expectedVersion + 1),
+    );
+  }
+
+  const settingSelectIndex = statements.length;
+  statements.push(
+    db
+      .prepare('SELECT enabled, version FROM rt_store_media_email_settings WHERE store_id = ? AND media_id = ?')
+      .bind(input.storeId, media.id),
+  );
+
+  let batchResults: D1Result[];
+  try {
+    batchResults = await db.batch(statements);
+  } catch (error) {
+    if (String(error).includes('malformed JSON')) {
+      return { ok: false, status: 409, code: 'version_conflict', error: '設定が更新されました。読み直してください' };
+    }
+    const snapshot = await loadStoreMediaEmailImportSnapshot(db, input.storeId, media.id);
+    if (snapshot.version !== input.expectedVersion) {
+      return { ok: false, status: 409, code: 'version_conflict', error: '設定が更新されました。読み直してください' };
+    }
+    throw error;
+  }
+
+  if (!(batchResults[0]?.meta.changes ?? 0)) {
     return { ok: false, status: 409, code: 'version_conflict', error: '設定が更新されました。読み直してください' };
   }
 
-  const settingRow = await db
-    .prepare('SELECT enabled, version FROM rt_store_media_email_settings WHERE store_id = ? AND media_id = ?')
-    .bind(input.storeId, media.id)
-    .first<{ enabled: number; version: number }>();
-  const newVersion = settingRow!.version;
+  const settingRows = (batchResults[settingSelectIndex] as D1Result<{ enabled: number; version: number }>).results ?? [];
+  const newVersion = settingRows[0]?.version ?? input.expectedVersion + 1;
 
   let importedCount = 0;
-  let archivedCount = 0;
+  let archivedCount = archiveStatementIndex !== null ? (batchResults[archiveStatementIndex]?.meta.changes ?? 0) : 0;
   let failedHeldCount = 0;
 
-  if (input.enabled) {
-    if (input.heldAction === 'archive') {
-      const archived = await db
-        .prepare(`UPDATE rt_held_reservation_emails
-          SET state = 'archived', claim_token = NULL, claim_expires_at = NULL, updated_at = datetime('now')
-          WHERE store_id = ? AND media_id = ? AND state = 'held'
-            AND datetime(expires_at) > datetime(?)
-            AND EXISTS (
-              SELECT 1 FROM rt_store_media_email_settings
-              WHERE store_id = ? AND media_id = ? AND enabled = 1 AND version = ?
-            )`)
-        .bind(input.storeId, media.id, nowIso, input.storeId, media.id, newVersion)
-        .run();
-      archivedCount = archived.meta.changes ?? 0;
-    } else {
-      const drained = await drainHeldReservationEmails(input.env, input.storeId, media, { now });
-      importedCount = drained.importedCount;
-      failedHeldCount = drained.failedHeldCount;
-    }
+  if (input.enabled && input.heldAction === 'import') {
+    const drained = await drainHeldReservationEmails(input.env, input.storeId, media, {
+      now,
+      observedVersion: newVersion,
+    });
+    importedCount = drained.importedCount;
+    failedHeldCount = drained.failedHeldCount;
   }
 
   const states = await loadStoreMediaEmailImportStates(db, input.storeId, now);
