@@ -628,3 +628,80 @@ html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-
 /* 一覧の表は白い板に直接置く。詳細内の表のまとまりは保つ。 */
 :root :global([data-list-skeleton]) .frame,
 :root :global([data-list-table-section]) .frame { box-shadow: none; }
+
+html:root .frame .bodyCell[data-cell-interactive] {
+  cursor: pointer;
+}
+
+html:root .frame .table > tbody > .row > th[scope='row'] {
+  height: var(--polish-table-row);
+  padding: 0 var(--tpl-cell-gap-half);
+  border-bottom: 0;
+  box-shadow: var(--shadow-row-line);
+  color: var(--color-ink);
+  font-size: var(--polish-text-body);
+  font-weight: var(--polish-value-weight);
+  line-height: var(--tpl-row-name-lh);
+  text-align: left;
+  vertical-align: middle;
+}
+
+html:root .frame .table > tbody > .row > th[scope='row']:first-child {
+  padding-inline-start: var(--tpl-row-pad-side);
+}
+
+/* 中身の幅＋上限で収める表。全幅へ引き伸ばさず、全列を比べる表だけ枠内を横に送る。 */
+html:root .frame[data-content-width]:not([data-table-presentation='calendar']) {
+  container-type: normal;
+  width: fit-content;
+  max-width: min(100%, var(--table-max-width, 100%));
+  border: 0;
+  border-radius: var(--radius-flat);
+  background: var(--color-canvas);
+}
+
+html:root .frame[data-content-width][data-scroll-x]:not([data-table-presentation='calendar']) {
+  overflow-x: auto;
+}
+
+html:root .frame[data-content-width] .table {
+  width: max-content;
+  max-width: 100%;
+  table-layout: auto;
+}
+
+html:root .frame[data-content-width][data-scroll-x] .table {
+  max-width: none;
+}
+
+html:root .frame[data-content-width] .table > thead > tr {
+  background: var(--color-surface-pearl);
+}
+
+html:root .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, td):first-child {
+  padding-inline-start: var(--polish-space-card);
+  min-width: var(--table-lead-min-width, 0px);
+  max-width: var(--table-lead-max-width, none);
+}
+
+html:root .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, td):last-child {
+  padding-inline-end: var(--polish-space-card);
+}
+
+html:root :global([data-design-part='card']) .frame[data-content-width] .table.table > :is(thead, tbody) > tr > :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+html:root :global([data-design-part='card']) .frame[data-content-width] .table.table > :is(thead, tbody) > tr > :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+html:root .frame[data-content-width][data-compare-columns] .table > :is(thead, tbody) > tr > :is(th, td):not(:first-child) {
+  width: var(--table-compare-column-width);
+  min-width: var(--table-compare-column-width);
+  max-width: var(--table-compare-column-width);
+}
+
+html:root .frame[data-content-width] .table > tbody > .row:last-child > :is(th, td) {
+  box-shadow: none;
+}

@@ -25,7 +25,7 @@ mcpConnections.get('/api/mcp-connections/logs',async c=>{
  return c.json({success:true,data:buildOffsetListResponse({ items:rows.map(r=>({id:r.id,at:r.at,connectionId:r.connection_id,connectionName:r.connection_name,kind:r.kind,result:r.result,summary:r.summary,targetType:r.target_type,targetId:r.target_id})),total:total?.n??0,connection, paging: { limit, offset }, sort: [{ field: 'at', direction: 'desc' }, { field: 'id', direction: 'asc' }] })});
 });
 mcpConnections.post('/api/mcp-connections',async c=>{
- const a=await account(c);gapWrite(c,{admin:true});if(c.get('staff').role!=='owner'&&c.get('staff').hqRole!=='operator')throw new GapError('owner_required',403);
+ const a=await account(c);gapWrite(c,{admin:true});if(c.get('staff').role!=='owner')throw new GapError('owner_required',403);
  const b=await gapBody(c);if(typeof b.name!=='string'||!b.name.trim()||b.name.length>80||!['read','draft','send_request'].includes(String(b.level))||![30,90,180,365].includes(Number(b.expiryDays??90)))throw new GapError('invalid_connection');
  // 一部範囲のキー管理を避けるため、1接続を1店舗に限定する。
  if(b.accountIds!==undefined&&(!Array.isArray(b.accountIds)||b.accountIds.length!==1||b.accountIds[0]!==a))throw new GapError('invalid_accounts');
@@ -38,7 +38,7 @@ for(const action of ['stop','rotate'] as const)mcpConnections.post(`/api/mcp-con
  const a=await account(c),b=await gapBody(c),v=gapVersion(b.expectedVersion);gapWrite(c,{admin:true,impersonation:action==='stop'});
  if(c.get('impersonation')&&(typeof b.reason!=='string'||!b.reason.trim()))throw new GapError('reason_required');
  const id=c.req.param('id')!,row=(await visible(c,a,id))[0];if(!row)throw new GapError('not_found',404);
- if(action==='rotate'&&c.get('staff').role!=='owner'&&c.get('staff').hqRole!=='operator')throw new GapError('owner_required',403);
+ if(action==='rotate'&&c.get('staff').role!=='owner')throw new GapError('owner_required',403);
  if(action==='rotate'&&!await sensitiveStepUpSatisfied(c,'mcp.connection'))return stepUpRequiredResponse(c,'鍵の作り直しには本人確認が必要です');
  const key=newKey(),token=crypto.randomUUID(),now=new Date().toISOString();
  const sql=action==='stop'?"UPDATE mcp_connections SET status='stopped',stopped_by=?,version=version+1 WHERE id=? AND version=? AND status='active'":"UPDATE mcp_connections SET previous_key_hash=key_hash,previous_key_expires_at=?,key_hash=?,key_prefix=?,version=version+1 WHERE id=? AND version=? AND status='active' AND julianday(expires_at)>julianday('now')";

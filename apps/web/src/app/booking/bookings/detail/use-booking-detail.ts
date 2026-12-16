@@ -361,8 +361,8 @@ export function useBookingDetail() {
     if (!detail) return
     setEditMenuId(detail.menuId)
     setEditStaffId(detail.staffId)
-    setEditDate(jstDate(detail.startsAt))
-    setEditTime(jstHHMM(detail.startsAt))
+    setEditDate(jstDate(detail.startsAt, detail.timeZone))
+    setEditTime(jstHHMM(detail.startsAt, detail.timeZone))
     setEditPrice(String(detail.price))
     setEditCustomerNote(detail.customerNote ?? '')
     setEditInternalNote(detail.internalNote ?? '')
@@ -440,14 +440,14 @@ export function useBookingDetail() {
     if (editMenuId !== base.menuId) patch.menu_id = editMenuId
     if (editStaffId !== base.staffId) patch.staff_id = editStaffId
     const chosenSlot = editSlots.find((slot) => slot.date === editDate && slot.start === editTime)
-    if (chosenSlot?.startUtc) {
+    const dateOrTimeChanged = editDate !== base.date || editTime !== base.time
+    if (dateOrTimeChanged && chosenSlot?.startUtc) {
       const iso = new Date(chosenSlot.startUtc).toISOString()
       if (iso !== base.startsAt) patch.starts_at = iso
     }
     // 日時を変えようとして枠が取れないまま保存すると、日時だけが
     // 静かに無変更になる。それを防ぐため、ここで止める。
-    const dateOrTimeChanged = editDate !== base.date || editTime !== base.time
-    if (dateOrTimeChanged && !chosenSlot) {
+    if (dateOrTimeChanged && !chosenSlot?.startUtc) {
       setError(editTime === '' ? '変更後の時間を選択してください' : '選んだ時間は空いていません。別の時間を選んでください。')
       return
     }
@@ -504,8 +504,8 @@ export function useBookingDetail() {
           const changed = serverChangedLabels(base, latest)
           if (editMenuId === base.menuId) setEditMenuId(latest.menuId)
           if (editStaffId === base.staffId) setEditStaffId(latest.staffId)
-          if (editDate === base.date) setEditDate(jstDate(latest.startsAt))
-          if (editTime === base.time) setEditTime(jstHHMM(latest.startsAt))
+          if (editDate === base.date) setEditDate(jstDate(latest.startsAt, latest.timeZone))
+          if (editTime === base.time) setEditTime(jstHHMM(latest.startsAt, latest.timeZone))
           if (editPrice === String(base.price)) setEditPrice(String(latest.price))
           if (editCustomerNote === base.customerNote) setEditCustomerNote(latest.customerNote ?? '')
           if (editInternalNote === base.internalNote) setEditInternalNote(latest.internalNote ?? '')

@@ -332,6 +332,64 @@ describe('統括のアカウント', () => {
     expect(bands[0].textContent).toContain('表示中のLINE接続の期限（接続に問題とは別の数え方）')
   })
 
+  it('検索・よく使う絞り込み・表示の切り替え・並び・件数を共通の1行の道具の段にそろえ、期限の知らせは下に置き、既定値・URL・選択中の印を保つ', async () => {
+    accounts.mockResolvedValue({ success: true, data: [
+      { ...warnedAccount, tokenExpiry: { status: 'expired', label: 'トークンの期限が切れています' } },
+      { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店', connection: { status: 'ok', issues: [] } },
+    ] })
+    await render()
+
+    const toolbars = [...container.querySelectorAll<HTMLElement>('[data-list-toolbar]')]
+    expect(toolbars).toHaveLength(1)
+    const toolbar = toolbars[0]
+    expect(toolbar.getAttribute('data-shared-part')).toBe('list-toolbar')
+    expect(toolbar.getAttribute('data-toolbar-layout')).toBe('band')
+    expect(toolbar.hasAttribute('data-toolbar-single-row')).toBe(true)
+    expect(container.querySelector('[data-toolbar-layout="stacked"]')).toBeNull()
+
+    const search = toolbar.querySelector<HTMLInputElement>('input[placeholder="名前・LINE ID・フォルダで探す"]')!
+    const favoriteTrigger = toolbar.querySelector<HTMLButtonElement>('button[aria-label^="よく使う絞り込み"]')!
+    const viewSwitch = toolbar.querySelector<HTMLElement>('[role="group"][aria-label="表示の切り替え"]')!
+    const sortButton = toolbar.querySelector<HTMLButtonElement>('button[aria-label="アカウントの並び順"]')!
+    const sizeButton = toolbar.querySelector<HTMLButtonElement>('button[aria-label="アカウントの表示件数"]')!
+    expect(search).toBeTruthy()
+    expect(favoriteTrigger).toBeTruthy()
+    expect(viewSwitch).toBeTruthy()
+    expect(sortButton.textContent).toContain('友だち順')
+    expect(sizeButton.textContent).toMatch(/20\s*件表示/)
+    expect(toolbar.querySelector('button[aria-label="カード"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(favoriteTrigger.hasAttribute('data-filter-active')).toBe(false)
+
+    const ordered = [search, favoriteTrigger, viewSwitch, sortButton, sizeButton]
+    for (let index = 1; index < ordered.length; index++) {
+      expect(ordered[index - 1].compareDocumentPosition(ordered[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+
+    const notice = [...container.querySelectorAll<HTMLElement>('[data-design-part="notice"]')]
+      .find((band) => !band.closest('article'))!
+    expect(toolbar.contains(notice)).toBe(false)
+    expect(toolbar.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await chooseFavoriteFilter(/^要確認/)
+    expect(favoriteTrigger.getAttribute('data-filter-active')).toBe('true')
+    expect(container.querySelectorAll('article')).toHaveLength(1)
+
+    await chooseFavoriteFilter(/^すべて/)
+    expect(favoriteTrigger.hasAttribute('data-filter-active')).toBe(false)
+    expect(container.querySelectorAll('article')).toHaveLength(2)
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '二号店')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 350))
+      toolbar.querySelector<HTMLButtonElement>('button[aria-label="表"]')!.click()
+    })
+    flushListUrlState()
+    const params = new URLSearchParams(window.location.search)
+    expect(params.get('q')).toBe('二号店')
+    expect(params.get('view')).toBe('table')
+  })
+
   it('期限の案内は検索結果とアーカイブの一覧に合わせる', async () => {
     accounts.mockResolvedValue({ success: true, data: [
       { ...warnedAccount, tokenExpiry: { status: 'expired', label: '期限切れ' } },

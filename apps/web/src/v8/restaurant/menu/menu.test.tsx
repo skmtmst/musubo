@@ -441,9 +441,10 @@ describe('mauOC コースの編集ページ', () => {
     await screen.findByText('メニュー一覧')
     const strip = document.querySelector('[data-kpi-strip]')!
     expect(Array.from(strip.querySelectorAll('[data-kpi-label]')).map((n) => n.getAttribute('title'))).toEqual(['全メニュー', 'コース', '単品', '開始待ち'])
-    // 5つ目は帯の外の1行に項目名と値を残す。
+    // 5つ目は帯の外の共通案内帯に項目名と値を残す。
     const line = strip.nextElementSibling!
-    expect(line.tagName).toBe('P')
+    expect(line.getAttribute('data-design-part')).toBe('notice')
+    expect(line.getAttribute('data-tone')).toBe('info')
     expect(line.textContent).toContain('アレルギー登録')
     expect(line.textContent).toContain('2 件')
   })

@@ -2,6 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { templatePage, capture } from './templates-lane-helper.mjs'
 import { mockFetch } from './mock-local.mjs'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 async function sampleFixture(method, path) {
   const result = await mockFetch(method, path)
   if (method === 'GET' && new URL(path, 'http://localhost').pathname === '/api/templates') {
@@ -27,4 +33,25 @@ for (const width of [1152, 1440]) test(`見本の札を出さず名前は編集�
     assert.equal(await panel.locator('[data-line-preview-part="device-frame"]').count(), 1)
     await capture(page, 'ecf08a3d-sample-row', width)
   } finally { await page.close(); await browser.close() }
+})
+
+test('画面一覧のテンプレート詳細は対象未指定の案内でなく実際の詳細を調べる', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'template-detail-inventory-'))
+  const base = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
+  const expected = JSON.parse((await mockFetch('GET', '/api/templates/template-1')).body).data
+  assert.ok(expected.name)
+  try {
+    await promisify(execFile)(process.execPath, [fileURLToPath(new URL('./presentation-audit.mjs', import.meta.url)), base, directory, '--compare-url', base], {
+      env: { ...process.env, PRESENTATION_ROUTES: '/templates/detail' },
+    })
+    const rows = JSON.parse(await readFile(join(directory, 'presentation.json'), 'utf8'))
+    assert.deepEqual(rows.map(row => row.width), [1024, 1152, 1440])
+    for (const row of rows) {
+      assert.equal(row.error, undefined)
+      assert.equal(row.existingError, undefined)
+      assert.deepEqual(row.errors, [])
+      assert.deepEqual(row.newFindings, [])
+      assert.ok(row.title?.includes(expected.name), `実際のテンプレート名を表示する: ${row.title}`)
+    }
+  } finally { await rm(directory, { recursive: true, force: true }) }
 })

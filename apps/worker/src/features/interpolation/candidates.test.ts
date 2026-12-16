@@ -67,11 +67,11 @@ describe('候補と個人の実値を混同しない',()=>{
 
   it('イベントだけ有効でも予約候補を使え、未接続の保存経路は開けない',async()=>{
     vi.mocked(accountFeatureAvailability).mockImplementation(async(_db,_id,feature)=>({effectiveEnabled:feature==='events'} as Awaited<ReturnType<typeof accountFeatureAvailability>>));
-    for(const surface of ['chat','mobile_chat','chat_schedule','scenario_first_step','scenario_step','auto_reply'] as const) {
+    for(const surface of ['chat','mobile_chat','chat_schedule','scenario_first_step','scenario_step','auto_reply','broadcast','template','reminder'] as const) {
       const connected=await interpolationCandidates(db,{...req,surface},access);
       expect(connected.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason===null)).toBe(true);
     }
-    for(const surface of ['broadcast','template','reminder','friend_add','form_reply','scenario_question'] as const) {
+    for(const surface of ['friend_add','form_reply','scenario_question'] as const) {
       const res=await interpolationCandidates(db,{...req,surface},access);
       expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='resolver_pending')).toBe(true);
     }
@@ -79,16 +79,29 @@ describe('候補と個人の実値を混同しない',()=>{
 
 });
 
-it('D5の接続済み経路だけ回答と日付生成を開放する',async()=>{
+it('送信で解決する経路だけ回答と日付生成を開放する',async()=>{
   const layout=emptyLayout();layout.header=[{id:'block-a',name:'answer',label:'見本の質問',kind:'input',type:'text'}];
   vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-a',name:'見本フォーム',layout:JSON.stringify(layout)}]);
-  for(const surface of ['chat','mobile_chat','chat_schedule','scenario_first_step','scenario_step','auto_reply'] as const) {
+  for(const surface of ['chat','mobile_chat','chat_schedule','scenario_first_step','scenario_step','auto_reply','broadcast','template'] as const) {
     const response=await interpolationCandidates(db,{...req,surface},access);
     expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason).toBeNull();
     expect(response.capabilities).toEqual({dateOffset:true,daysUntil:true});
   }
-  for(const surface of ['broadcast','template','reminder','friend_add','form_reply','scenario_question'] as const) {
+  for(const surface of ['friend_add','form_reply','scenario_question'] as const) {
     const response=await interpolationCandidates(db,{...req,surface},access);
     expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason?.code).toBe('resolver_pending');
   }
+});
+
+it('リマインダは友だち情報・共通情報・回答・予約を選べ、文字にできない添付を断る',async()=>{
+  vi.mocked(getFriendFieldsForScope).mockResolvedValue([{id:'field',field_key:'memo',name:'見本の欄',type:'text'},{id:'photo',field_key:'photo',name:'写真',type:'image'}] as Awaited<ReturnType<typeof getFriendFieldsForScope>>);
+  varRows=[{id:'var-id',name:'見本',var_key:'hours',type:'text',status:'active',valid_from:null,valid_until:null,expiry_behavior:'stop',value_usable:1,fallback_usable:0}];
+  const layout=emptyLayout();layout.header=[{id:'block-a',name:'answer',label:'見本の質問',kind:'input',type:'text'}];
+  vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-a',name:'見本フォーム',layout:JSON.stringify(layout)}]);
+  const response=await interpolationCandidates(db,{...req,surface:'reminder'},access);
+  for(const token of ['{{name}}','{{account.name}}','{{liff_id}}','{{date}}','{{field.memo}}','{{var.hours}}','{{answer:form-a:block-a}}','{{reservation.reservation_datetime}}','{{reservation.menu_name}}','{{reservation.meet_url}}']) {
+    expect(response.candidates.find(c=>c.token===token),token).toMatchObject({disabledReason:null});
+  }
+  expect(response.candidates.find(c=>c.token==='{{field.photo}}')).toMatchObject({disabledReason:{code:'attachment_only'}});
+  expect(response.capabilities).toEqual({dateOffset:false,daysUntil:false});
 });

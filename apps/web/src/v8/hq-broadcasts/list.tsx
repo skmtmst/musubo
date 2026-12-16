@@ -1,6 +1,6 @@
 'use client'
 
-import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
@@ -12,7 +12,7 @@ import ListDateTime from '@/components/shared/list-date-time'
 
 import { canManageRole, useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
 import { RowNameLink, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
-import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd, ListToolbarSort } from '@/components/shared/list-toolbar'
+import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
 import Link, { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -36,7 +36,6 @@ import { deleteFolderDescription } from '@/components/shared/folder-row-actions'
 import { describeFolderFailure } from '@/components/shared/folder-failure';
 import { notifyToast } from '@/components/shared/toast';
 import Pagination from '@/components/shared/pagination'
-import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import { RowActions } from '@/components/shared/row-actions';
@@ -326,9 +325,43 @@ export default function HqBroadcastList() {
     }
   }
 
-  /* 店の一覧と同じ2段：探す／札 … 件数・並び。1段にまとめると件数と並びが縦に割れる。 */
   const toolbar = (
-    <ListToolbarFrame layout="stacked">
+    <>
+      <ListToolbar
+        singleRow
+        search={{
+          label: 'タイトル・内容で探す',
+          placeholder: 'タイトル・内容で探す',
+          value: query,
+          onChange: (value) => { setQuery(value); setPage(1) },
+        }}
+        favoriteFilters={{
+          groups: [favoriteFilterChoices<StatusKey>({
+            id: 'list-state',
+            label: '状態で絞る',
+            defaultValue: 'all',
+            value: status,
+            options: STATUS_CHIPS.map((chip) => ({ value: chip.key, label: chip.label, count: counts[chip.key] })),
+            onChange: (next) => { setStatus(next); setPage(1) },
+          })],
+        }}
+        sort={{
+          value: sortKey,
+          onChange: (value) => { setSortKey(value as typeof sortKey); setPage(1) },
+          options: [{ value: 'newest', label: '新しい順' }, { value: 'oldest', label: '古い順' }],
+        }}
+        trailing={
+          <SaveErrorField names={['pageSize', 'page_size']}>
+            <Select
+              aria-label="表示件数"
+              size="page-size"
+              value={String(pageSize)}
+              onChange={(value) => { setPageSize(Number(value) || 20); setPage(1) }}
+              options={[{ value: '10', label: '10件表示' }, { value: '20', label: '20件表示' }, { value: '50', label: '50件表示' }]}
+            />
+          </SaveErrorField>
+        }
+      />
       {folderLoadError ? (
         <Notice
           tone="warn"
@@ -347,27 +380,7 @@ export default function HqBroadcastList() {
           }
         />
       ) : null}
-      <ListToolbarRow>
-        <ListToolbarSearchSlot>
-          <SearchField aria-label="タイトル・内容で探す" placeholder="タイトル・内容で探す" value={query} onChange={(value) => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
-        </ListToolbarSearchSlot>
-      </ListToolbarRow>
-      <ListToolbarRow>
-
-        <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices<StatusKey>({ id: "list-state", label: "状態で絞る", defaultValue: "all", value: status, options: STATUS_CHIPS.map((chip) => ({ value: chip.key, label: chip.label, count: counts[chip.key] })), onChange: (next) => { setStatus(next); setPage(1) } })]} />
-        <div className={styles.pageSizeBox}>
-          <SaveErrorField names={["pageSize","page_size"]}><Select
-            aria-label="表示件数"
-            size="page-size"
-            value={String(pageSize)}
-            onChange={(value) => { setPageSize(Number(value) || 20); setPage(1) }}
-            options={[{ value: '10', label: '10件表示' }, { value: '20', label: '20件表示' }, { value: '50', label: '50件表示' }]}
-          /></SaveErrorField>
-        </div>
-<ListToolbarSort value={sortKey} onChange={(value) => { setSortKey(value as typeof sortKey); setPage(1) }} options={[{ value: 'newest', label: '新しい順' }, { value: 'oldest', label: '古い順' }]} />
-        </ListToolbarEnd>
-      </ListToolbarRow>
-    </ListToolbarFrame>
+    </>
   )
 
   /* 0件でもフォルダ側の作成操作を保ち、空の案内と絞り込み結果だけを分ける。 */
@@ -472,6 +485,7 @@ export default function HqBroadcastList() {
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       skeleton
       boardId="U4Eep0"
       headingSize="regular"
