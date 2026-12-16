@@ -11,6 +11,8 @@
 export interface FormRefs {
   tags: { id: string; name: string; groupId?: string | null }[]
   friendFields: { id: string; name: string; ecIsMaster: boolean; folderId?: string | null }[]
+  /** 統括のひな形：友だち情報欄は「答えを保存する先」にだけ出す（選択肢の登録先・回答後の動作には出さない）。 */
+  friendFieldsSaveOnly?: boolean
   scenarios: { id: string; name: string; folderId?: string | null }[]
   reminders: { id: string; name: string; folderId?: string | null }[]
   templates: { id: string; name: string; type: string; folderId?: string | null; updatedAt?: string | null }[]

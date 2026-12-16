@@ -2061,3 +2061,4 @@
 
 - [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。
 - [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
+- [統括の回答フォームで友だち情報欄を保存先にした反映履歴](release-log/unreleased/547-claude-t03-form-friend-field.md) — 反映履歴、確認 2026-12-16。

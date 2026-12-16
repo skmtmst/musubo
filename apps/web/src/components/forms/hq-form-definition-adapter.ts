@@ -51,9 +51,9 @@ export function hqFormEditorToDefinition(value: HqFormEditorValue): FormDefiniti
  * The Worker performs the same fail-closed validation. Keeping this check in the
  * editor gives the operator a useful error before a preflight is created.
  */
-export function hqFormPortableReferenceError(value: HqFormEditorValue): string | null {
+export function hqFormPortableReferenceError(value: HqFormEditorValue, portableFriendFieldIds: ReadonlySet<string> = new Set()): string | null {
   const unsupportedKeys = new Set([
-    'friendFieldId', 'friendFieldIds', 'choiceFriendFieldId', 'fieldId',
+    'friendFieldId', 'choiceFriendFieldId', 'fieldId',
     'templateId', 'reminderId', 'backgroundImageUrl',
   ])
   const visit = (item: unknown): string | null => {
@@ -63,6 +63,10 @@ export function hqFormPortableReferenceError(value: HqFormEditorValue): string |
     }
     if (!item || typeof item !== 'object') return null
     for (const [key, child] of Object.entries(item as Record<string, unknown>)) {
+      // 答えを保存する先は、統括の友だち情報欄（ひな形）だけを持てる。配る店で店の項目に置き換わる。
+      if (key === 'friendFieldIds' && Array.isArray(child) && child.some((id) => typeof id !== 'string' || !portableFriendFieldIds.has(id))) {
+        return '店舗固有の友だち情報欄は、答えを保存する先にできません。統括の友だち情報欄を選び直してください。'
+      }
       if (unsupportedKeys.has(key) && child != null && child !== '' && !(Array.isArray(child) && child.length === 0)) {
         return '店舗固有の友だち情報・テンプレート・リマインダ・画像はひな形へ保存できません。配布先で設定してください。'
       }
