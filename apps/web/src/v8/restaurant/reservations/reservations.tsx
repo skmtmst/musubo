@@ -126,6 +126,18 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
   )
 }
 
+/** 店舗を移った後の応答は捨て、現在の入力エラーは呼び出し元の欄へ返す。 */
+async function runCurrentPhoneAction<T>(current: () => boolean, action: () => Promise<T>): Promise<T> {
+  try {
+    const result = await action()
+    if (!current()) throw new QuietError()
+    return result
+  } catch (error) {
+    if (!current()) throw new QuietError()
+    throw error
+  }
+}
+
 function LedgerBody({ ctx, view, day, period, status, search, page, source, phone, createPreset, onDay, onPeriod, onStatus, onSearch, onPage, onSource, onPhone, onCreate, onView, pageSize, onPageSize, todayAxis='resource' }: {
   todayAxis?: 'resource' | 'floor'
   pageSize: number
@@ -386,6 +398,29 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     return [...byId.values()]
   }, [data.reservations, store, todayRows])
 
+  const phoneContext = useRef({ accountId, storeId, preset: phone })
+  if (phoneContext.current.accountId !== accountId || phoneContext.current.storeId !== storeId || phoneContext.current.preset !== phone) {
+    phoneContext.current = { accountId, storeId, preset: phone }
+  }
+  const phoneTarget = phoneContext.current
+  const phoneCurrent = () => attendanceActive.current && phoneContext.current === phoneTarget
+  const savePhone = async (body: Record<string, unknown>) => {
+    if (newLock || !phoneCurrent()) return false
+    const ok = await mutate(async () => {
+      const result = await runCurrentPhoneAction(phoneCurrent, async () => body.kind === 'hold'
+        ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), allergies: body.allergies as import('@line-crm/shared').RestaurantReservationAllergy[] | undefined, note: String(body.note || '電話のお客さま用') })
+        : restaurantTestApi.createReservation(accountId, body))
+      if (body.kind !== 'hold' && body.notifyLine && 'lineNotice' in result.data && !result.data.lineNotice.sent) setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
+      return result
+    }, body.kind === 'hold' ? '枠を押さえました。期限になると解除します。' : '台帳に入れました。', {
+      onCommitted: () => { if (!phoneCurrent()) return false; onPhone(null); return true },
+      rethrow: error => phoneCurrent() && isReservationInputError(error),
+    })
+    if (ok) setMonthRevision(revision => revision + 1)
+    if (!ok && phoneCurrent()) void reload()
+    return ok
+  }
+
   if (phone) {
     return (
       <PhoneReservation allergyAccountId={store?.line_account_id ?? null} accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} staffRole={role} canUseAlternateBooking={canUseAlternateBooking}
@@ -397,12 +432,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         busy={busy}
         preset={phone}
         onBack={() => onPhone(null)}
-        onSave={(body) => newLock ? Promise.resolve(false) : save(() => (body.kind === 'hold'
-          ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), note: String(body.note || '電話のお客さま用'), allergies: body.allergies as import('@line-crm/shared').RestaurantReservationAllergy[] | undefined })
-          : restaurantTestApi.createReservation(accountId, body).then((res) => {
-            if (body.notifyLine && !res.data.lineNotice.sent) setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
-            return res
-          })), body.kind === 'hold' ? '枠を押さえました。期限になると解除します。' : '台帳に入れました。', () => { if (editContext.current.accountId !== accountId || editContext.current.storeId !== storeId) return false; onPhone(null); return true }, isReservationInputError)}
+        onSave={savePhone}
       />
     )
   }

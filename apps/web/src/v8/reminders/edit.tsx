@@ -52,6 +52,7 @@ import { BackToReminders, ReminderV8Stepper, type ReminderV8StepKey, ChoiceCardV
 import Toggle from '@/components/shared/toggle';
 import { reminderTriggerLabel } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import Dialog from '@/components/shared/dialog';
 import { emptyValue } from '@/components/shared/empty-value';
 import { CreatePage } from '@/components/templates';
@@ -598,7 +599,8 @@ export function TargetStageV8({
   onSaveDraft: () => void
   onCancel: () => void
 }) {
-  const { selectedAccount } = useAccount()
+  const { selectedAccount, selectedAccountId } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const stop = settings.stopConditions
   const condition = (settings.targetCondition ?? null) as SegmentCondition | null
   const mode = condition !== null ? 'condition' : 'all'
@@ -690,7 +692,7 @@ export function TargetStageV8({
             chip={firstStep ? '1通目の通知' : '通知は手順3で作ります'}
             empty={!firstStep}
             hasSampledBody={Boolean(firstStep?.messageContent.trim())}
-            message={firstStep ? fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません').text : undefined}
+            message={firstStep ? fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません', tokenNames).text : undefined}
           /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },

@@ -3,7 +3,9 @@ import { actionIncompleteReason } from '@/components/auto-replies/action-complet
 import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { isEditableQuestion, choiceActionText, choiceActionIcon } from './question-choice-summary'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { fillPreviewSample, PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 export { choiceActionText } from './question-choice-summary'
 import TapActionSummary from '@/components/shared/tap-action-summary'
 
@@ -123,6 +125,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const [savedSnapshot, setSavedSnapshot] = useState(() => snapshotOf({ name: hostInitial?.name ?? '', category: '未分類', folderId: null, question: initialQuestion }))
 
   const folderAccountId = id ? templateAccountId : selectedAccountId
+  const storeTokenNames = useInsertTokenNames(host ? null : folderAccountId)
+  const tokenNames = host ? HQ_FIXED_TOKEN_NAMES : storeTokenNames
   if (folderDraftAccount !== selectedAccountId) {
     setFolderDraftAccount(selectedAccountId)
     if (!host && !id) { setFolderId(null); setCategory('未分類') }
@@ -329,10 +333,10 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const phone = (
     <LinePreview title={null} note={`質問の見え方（${withHonorific(PREVIEW_SAMPLE.name)}の場合）`} accountName={previewAccountName ?? undefined}>
       <div className={styles.bubble}>
-        {question.intro?.trim() ? <p className={styles.bubbleIntro}>{fillPreviewSample(question.intro).text}</p> : null}
-        <p className={styles.bubbleText}>{question.text ? fillPreviewSample(question.text).text : '質問文を入力すると、ここに出ます。'}</p>
+        {question.intro?.trim() ? <p className={styles.bubbleIntro}>{fillPreviewSample(question.intro, tokenNames).text}</p> : null}
+        <p className={styles.bubbleText}>{question.text ? fillPreviewSample(question.text, tokenNames).text : '質問文を入力すると、ここに出ます。'}</p>
         {question.choices.map((choice, index) => (
-          <p key={choice.key ?? index} className={styles.bubbleChoice}>{choice.label ? fillPreviewSample(choice.label).text : `選択肢${index + 1}`}</p>
+          <p key={choice.key ?? index} className={styles.bubbleChoice}>{choice.label ? fillPreviewSample(choice.label, tokenNames).text : `選択肢${index + 1}`}</p>
         ))}
       </div>
     </LinePreview>

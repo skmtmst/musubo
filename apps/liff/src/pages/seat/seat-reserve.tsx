@@ -105,9 +105,10 @@ export default function SeatReserve() {
   /* 空きが無い日の理由と、店の遅れたときの決まり（空きの口が返す）。 */
   const [reasons, setReasons] = useState<Record<string, RestaurantUnavailableReason | undefined>>({});
   const [late, setLate] = useState<RestaurantLateArrivalPolicy | null>(null);
-  /* ご要望・電話（任意）。確定の口へ送る。 */
+  /* ご要望・電話・生年月日（任意）。確定の口へ送る。 */
   const [note, setNote] = useState('');
   const [phone, setPhone] = useState('');
+  const [birthday, setBirthday] = useState('');
   const [allergy,setAllergy]=useState('');
   const [guestCount, setGuestCount] = useState(defaultGuests);
   const [date, setDate] = useState('');
@@ -437,7 +438,7 @@ export default function SeatReserve() {
     if (!store || busyRef.current) return;
     // 変更は、今の空きで時刻が空いている時だけ送る（端末の戻る・進むで開いた確認から満席の時刻を送らない）。
     if (target && !(slot && slotOpen)) return;
-    const problem = target ? '' : restaurantReservationAnswerError(store.reservationForm?.definition??defaultRestaurantReservationForm(),{customerName,customerPhone:phone,allergyNote:allergy,note}) || noteProblem(note) || phoneProblem(phone);
+    const problem = target ? '' : restaurantReservationAnswerError(store.reservationForm?.definition??defaultRestaurantReservationForm(),{customerName,customerPhone:phone,customerBirthday:birthday,allergyNote:allergy,note}) || noteProblem(note) || phoneProblem(phone);
     if (problem) {
       setError(problem);
       return;
@@ -458,6 +459,7 @@ export default function SeatReserve() {
             note: note.trim() || null,
             customerPhone: normalizePhone(phone) || null,
             customerName:customerName.trim(),allergyNote:allergy.trim()||null,expectedFormVersion:store.reservationForm?.version??0,
+            ...(birthday.trim() ? {customerBirthday:birthday.trim()} : {}),
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
       if (!mutation.isCurrent(requestGeneration)) return;
@@ -545,6 +547,7 @@ export default function SeatReserve() {
     setCourseId(null);
     setNote('');
     setPhone('');
+    setBirthday('');
     setAllergy('');
     setTarget(null);
     setResult(null);
@@ -683,6 +686,8 @@ export default function SeatReserve() {
                 customerName={target?.customerName??customerName}
                 definition={store.reservationForm?.definition}
                 onName={setCustomerName}
+                birthday={birthday}
+                onBirthday={setBirthday}
                 allergy={target?.allergyNote??allergy}
                 onAllergy={setAllergy}
                 // 確認は仮押さえした中身で出す（確定はこの仮押さえを送る）。

@@ -695,6 +695,55 @@ describe('専用の予約フォームの設定と確定',()=>{
   expect((await request(url,{...details,allergyNote:'卵'})).status).toBe(409);
   expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox WHERE reservation_id=?').get(h.id)).toEqual({n:1});
  });
+ it('確定時に生年月日を友だちの基本情報へ保存し、他の友だちには影響しない',async()=>{
+  await settings();const {data:h}=await read(await hold('birthday_save_1'));
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,customerName:'誕生日の方',customerBirthday:'1990-04-12'});
+  expect(confirmed.status).toBe(200);
+  expect(db.raw.prepare("SELECT value FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({value:'1990-04-12'});
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f2' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+ });
+ it('任意の生年月日が空欄や未指定でも予約を確定でき、空の値は書き込まない',async()=>{
+  await settings();
+  const {data:h1}=await read(await hold('birthday_empty_1'));
+  expect((await request(`/api/liff/restaurant/reservations/${h1.id}/confirm`,{expectedVersion:h1.version,expectedFormVersion:1,customerBirthday:''})).status).toBe(200);
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+  const {data:h2}=await read(await hold('birthday_empty_2','two'));
+  expect((await request(`/api/liff/restaurant/reservations/${h2.id}/confirm`,{expectedVersion:h2.version,expectedFormVersion:1},'two')).status).toBe(200);
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f2' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+ });
+ it('既に生年月日が登録されている友だちは予約時の入力や空欄で既存の生年月日を上書きしない',async()=>{
+  await settings();
+  db.raw.exec("INSERT INTO friend_field_values(friend_id,field_id,value,updated_by,updated_at,source_type,source_id) VALUES('f1','fixed-birthday','1985-08-20','manual','2026-10-01 10:00:00',NULL,NULL)");
+  const {data:h}=await read(await hold('birthday_keep_existing'));
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:'1995-12-01'});
+  expect(confirmed.status).toBe(200);
+  expect(db.raw.prepare("SELECT value,updated_by FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({value:'1985-08-20',updated_by:'manual'});
+ });
+ it.each(['2099-01-01','2026-02-30','2000/01/01','not-a-date'])('未来日や暦にない不正な生年月日（%s）は断り、予約も基本情報も変更しない',async(badDate)=>{
+  await settings();const {data:h}=await read(await hold(`birthday_bad_${badDate.replace(/\W/g,'_')}`));
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:badDate});
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({code:'invalid_reservation_answers',message:'生年月日は過去の存在する日付で入力してください'});
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending'});
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+  expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox WHERE reservation_id=?').get(h.id)).toEqual({n:0});
+ });
+ it('生年月日を必須に設定した店では空欄を断り、版ずれ時は生年月日だけ部分保存しない',async()=>{
+  const definition=defaultRestaurantReservationForm();
+  definition.fields=definition.fields.map(field=>field.id==='birthday'?{...field,required:true}:field);
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
+  const {data:h}=await read(await hold('birthday_required_1'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  const missing=await request(url,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:''});
+  expect(missing.status).toBe(400);
+  expect(await missing.json()).toMatchObject({code:'invalid_reservation_answers',message:'生年月日を入れてください'});
+  const conflict=await request(url,{expectedVersion:h.version+1,expectedFormVersion:1,customerBirthday:'1992-06-15'});
+  expect(conflict.status).toBe(409);
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+  const ok=await request(url,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:'1992-06-15'});
+  expect(ok.status).toBe(200);
+  expect(db.raw.prepare("SELECT value FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({value:'1992-06-15'});
+ });
 });
 
 for(const broken of ['{broken',JSON.stringify({version:3,data:{fields:[]}})])it('保存済みフォームが壊れても必須3項目で予約を受け、版が変われば通知も確定も残さない',async()=>{

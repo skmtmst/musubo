@@ -19,6 +19,8 @@ import { withMessageCard, withUploadedImage } from '@/lib/hq-template-authoring'
 import { LEGACY_MESSAGE_NOTICE, MessageTemplateEditor } from '@/components/templates/message-template-editor'
 import { EMPTY_TEMPLATE_REFERENCES } from '../../components/templates/template-preview-model'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 import MusuboMark from '@/components/shared/musubo-mark'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
@@ -286,15 +288,15 @@ export default function MessageForm({
             <div className={styles.previewCard}>
               {image?.publicUrl ? <span className={styles.previewImage} style={{ backgroundImage: `url(${JSON.stringify(image.publicUrl)})` }} aria-hidden="true" /> : <span className={styles.previewImage} aria-hidden="true" />}
               <span className={styles.previewCopy}>
-                <strong>{card.title || 'タイトル'}</strong>
-                <span>{card.body}</span>
+                <strong>{card.title ? fillPreviewSample(card.title, HQ_FIXED_TOKEN_NAMES).text : 'タイトル'}</strong>
+                <span>{fillPreviewSample(card.body, HQ_FIXED_TOKEN_NAMES).text}</span>
               </span>
-              {card.buttons.map((button) => <span key={button.id} className={styles.previewAction}>{button.label || 'ボタン'}</span>)}
+              {card.buttons.map((button) => <span key={button.id} className={styles.previewAction}>{button.label ? fillPreviewSample(button.label, HQ_FIXED_TOKEN_NAMES).text : 'ボタン'}</span>)}
             </div>
             <span className={styles.previewTime}>10:00</span>
             </div>
           ) : (
-            <LinePreviewMessage accountName="musubo" avatar={<MusuboMark />} time="10:00">{usesCard ? [card.title, card.body].filter(Boolean).join('\n') : current.messageType === 'flex' ? contentExcerpt('flex', current.messageContent, 160) : current.messageContent}</LinePreviewMessage>
+            <LinePreviewMessage accountName="musubo" avatar={<MusuboMark />} time="10:00" tokenNames={HQ_FIXED_TOKEN_NAMES}>{usesCard ? [card.title, card.body].filter(Boolean).join('\n') : current.messageType === 'flex' ? contentExcerpt('flex', current.messageContent, 160) : current.messageContent}</LinePreviewMessage>
           )}
         </LinePreview>
       </aside>

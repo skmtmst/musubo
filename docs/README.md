@@ -2102,3 +2102,19 @@
 - [友だち情報欄の差し込みの名前を自動にした反映履歴](release-log/unreleased/543-claude-t03-field-key-auto.md) — 反映履歴、確認 2026-12-15。
 
 - [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。
+
+- [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
+
+- [予約のアレルギー選択](release-log/unreleased/216-kenta-reservation-allergy-select.md)
+
+- [メッセージ編集画面のスマホ見本の差し込み表示をそろえた修正履歴](release-log/unreleased/0000-kenta-preview-sample-tokens.md) — 反映履歴、確認 2026-12-15。
+
+- [統括の回答フォームと統括の友だち情報欄の保存先連携の修正履歴](release-log/unreleased/0000-kenta-hq-tag-field.md) — 反映履歴、確認 2026-12-15。
+
+- [ダッシュボードの比較条件を読みやすくした反映履歴](release-log/unreleased/0000-kenta-dashboard-compare-label.md) — 反映履歴、確認 2026-12-15。
+
+- [予約メニューのフォルダ](booking-menu-folders.md)
+
+- [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
+
+- [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。

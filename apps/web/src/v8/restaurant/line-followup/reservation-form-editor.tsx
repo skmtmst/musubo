@@ -7,6 +7,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { Field } from '@/components/shared/form-controls'
+import DateField from '@/components/shared/date-field'
 import { TextField,TextArea } from '@/components/shared/text-field'
 import { ToggleField } from '@/components/shared/toggle'
 import Button from '@/components/shared/button'
@@ -14,12 +15,12 @@ import LiffPhoneFrame from '@/components/shared/liff-phone-frame'
 import { DetailColumns } from '@/components/templates/detail-columns'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import styles from './board.module.css'
-const values={name:'見本 花子',phone:'090-0000-5678',dateTime:'11月1日 19:00',guestCount:'2名',allergy:'乳製品',note:'窓側の席を希望'}
+const values={name:'見本 花子',phone:'090-0000-5678',dateTime:'11月1日 19:00',guestCount:'2名',birthday:'1990-04-12',allergy:'乳製品',note:'窓側の席を希望'}
 /** 実LIFFと同じ定義で、確認の手順の項目と必須を表示する。 */
 export function ReservationFormSample({definition,storeName,compact=false,deviceLabel}:{definition:RestaurantReservationForm;storeName:string;compact?:boolean;deviceLabel?:string}){
  return <LiffPhoneFrame deviceLabel={deviceLabel} title={definition.title} accountName={storeName} scaleToFit={compact} compact={compact} step={2} steps={['人数・日時・コース','確認']} label="予約の回答フォームの見本">
   <div className={styles.formSample}><h3>{definition.title}</h3><p className="text-body">ご予約の内容（見本）</p>
-   {definition.fields.filter(field=>field.enabled).map(field=><Field key={field.id} label={field.label} required={field.required}><TextField value={values[field.id]} readOnly tabIndex={-1} /></Field>)}
+   {definition.fields.filter(field=>field.enabled).map(field=><Field key={field.id} label={field.label} required={field.required}>{field.id==='birthday'?<div inert><DateField value={values.birthday} clearable={false} onChange={()=>{}} /></div>:<TextField value={values[field.id]} readOnly tabIndex={-1} />}</Field>)}
    <Button variant="primary" disabled>予約する</Button>
    <p className="text-body">完了後：{definition.completionMessage}</p>
   </div>

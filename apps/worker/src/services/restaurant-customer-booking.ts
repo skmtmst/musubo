@@ -45,9 +45,10 @@ export function customerBooking(r: CustomerReservationRow): RestaurantCustomerBo
     note:r.note, customerPhone:r.customer_phone ? normalizePhone(r.customer_phone) : null, customerName:r.customer_name,allergyNote:r.allergy_note,...(typeof r.allergies_json === 'string' ? { allergies: reservationAllergyProjection(r).allergies } : {}),seatType:r.seat_type, courseId:r.course_id ?? null, courseName:r.course_name ?? null };
 }
 /** 任意欄はUnicodeの文字数で検査。空欄・nullは保存済みの値を消す。 */
-export function validCustomerDetails(b: {note?: unknown; customerPhone?: unknown;customerName?:unknown;allergyNote?:unknown}): boolean {
+export function validCustomerDetails(b: {note?: unknown; customerPhone?: unknown;customerName?:unknown;customerBirthday?:unknown;allergyNote?:unknown}): boolean {
   return (b.note == null || (typeof b.note === 'string' && Array.from(b.note).length <= 200))
     && (b.customerName == null || (typeof b.customerName === 'string' && Array.from(b.customerName).length <= 100 && !!b.customerName.trim()))
+    && (b.customerBirthday == null || (typeof b.customerBirthday === 'string' && Array.from(b.customerBirthday).length <= 50))
     && (b.allergyNote == null || (typeof b.allergyNote === 'string' && Array.from(b.allergyNote).length <= 200))
     && (b.customerPhone == null || (typeof b.customerPhone === 'string' && !phoneProblem(b.customerPhone)));
 }

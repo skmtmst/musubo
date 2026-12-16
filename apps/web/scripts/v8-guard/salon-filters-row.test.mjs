@@ -6,6 +6,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
+import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboard-mock.mjs'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 
@@ -136,3 +137,206 @@ test('1440 では更新時刻を出したまま日付の段は1段', async () =>
     } finally { await page.close() }
   } finally { await browser.close() }
 })
+
+const ALL_STYLES = ['standard', 'restaurant', 'salon', 'consult', 'lesson', 'ec']
+const INDUSTRY_STYLES = new Set(['restaurant', 'salon', 'consult', 'lesson'])
+const COMPARE_LABELS = ['先週の同じ曜日', '前の期間', '前年の同じ時期']
+
+function styleFetchFor(style) {
+  return async (method, path) => {
+    const answered = await mockFetch(method, path)
+    if (method === 'GET' && path.startsWith('/api/dashboard/style') && answered.status === 200) {
+      try {
+        const body = JSON.parse(answered.body)
+        if (body?.data) {
+          body.data.style = style
+          body.data.styleSelected = true
+          body.data.styleMode = 'configured'
+          return { ...answered, body: JSON.stringify(body) }
+        }
+      } catch { /* 壊れた応答はそのまま運ぶ */ }
+    }
+    return answered
+  }
+}
+
+function measureTopFilterRow() {
+  const round = (n) => Math.round(n * 10) / 10
+  const rectOf = (el) => {
+    const b = el.getBoundingClientRect()
+    return {
+      left: round(b.left),
+      top: round(b.top),
+      right: round(b.right),
+      bottom: round(b.bottom),
+      width: round(b.width),
+      height: round(b.height),
+      centerY: round(b.top + b.height / 2),
+    }
+  }
+  const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+  const compareTrigger = document.querySelector('[aria-label="比べる"]')
+  const periodGroup = document.querySelector('[aria-label="期間"]') ?? document.querySelector('[aria-label="集計期間"]')
+  const rowEl =
+    compareTrigger?.closest('[data-toolbar-layout="slots"]') ??
+    compareTrigger?.parentElement?.parentElement ??
+    periodGroup?.closest('[data-toolbar-layout="slots"]') ??
+    periodGroup?.parentElement ??
+    null
+
+  let compare = null
+  if (compareTrigger) {
+    const frame = compareTrigger.closest('[data-choice-field]') ?? compareTrigger.closest('[data-entity-picker-field]') ?? compareTrigger
+    const valueEl = frame.querySelector('[data-select-value], [data-choice-value]')
+    const chevronEl = frame.querySelector('[data-choice-chevron], svg')
+    let rangeRight = 0
+    let rangeWidth = 0
+    if (valueEl) {
+      const range = document.createRange()
+      range.selectNodeContents(valueEl)
+      const rb = range.getBoundingClientRect()
+      rangeRight = round(rb.right)
+      rangeWidth = round(rb.width)
+    }
+    const chevronLeft = chevronEl ? round(chevronEl.getBoundingClientRect().left) : Infinity
+    const sw = valueEl ? valueEl.scrollWidth : 0
+    const cw = valueEl ? valueEl.clientWidth : 0
+    const clipped = !valueEl || sw > cw + 0.5 || rangeWidth > cw + 0.5 || rangeRight > chevronLeft + 0.5
+    compare = {
+      text: valueEl?.textContent?.trim() ?? '',
+      title: valueEl?.getAttribute('title') ?? null,
+      width: round(frame.getBoundingClientRect().width),
+      scrollWidth: sw,
+      clientWidth: cw,
+      rangeWidth,
+      rangeRight,
+      chevronLeft: Number.isFinite(chevronLeft) ? chevronLeft : null,
+      clipped,
+      inSingleRowToolbar: Boolean(compareTrigger.closest('[data-list-toolbar][data-toolbar-single-row]')),
+    }
+  }
+
+  let rowLines = 0
+  let rowRightOverflow = 0
+  const overlaps = []
+  if (rowEl) {
+    const flatten = (el) => {
+      const cs = getComputedStyle(el)
+      if (cs.display === 'none' || cs.visibility === 'hidden') return []
+      if (cs.display === 'contents' || el.hasAttribute('data-toolbar-end')) return [...el.children].flatMap(flatten)
+      return [el]
+    }
+    const items = [...rowEl.children]
+      .flatMap(flatten)
+      .filter((el) => {
+        const b = el.getBoundingClientRect()
+        return b.width > 0.5 && b.height > 0.5
+      })
+      .map((el) => ({ text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 30), ...rectOf(el) }))
+    const centers = []
+    for (const item of items) {
+      if (!centers.some((cy) => Math.abs(cy - item.centerY) <= 10)) centers.push(item.centerY)
+    }
+    rowLines = centers.length
+    const rowBox = rowEl.getBoundingClientRect()
+    for (const item of items) {
+      rowRightOverflow = Math.max(rowRightOverflow, round(item.right - rowBox.right))
+    }
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i]
+        const b = items[j]
+        const dx = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+        const dy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+        if (dx > 0.5 && dy > 0.5) overlaps.push({ a: a.text, b: b.text, dx: round(dx), dy: round(dy) })
+      }
+    }
+  }
+
+  return { pageOverflow, rowLines, rowRightOverflow, overlaps, compare }
+}
+
+async function openDashboardStyle(browser, style, width, routePath = '/') {
+  styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style })
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', reducedMotion: 'reduce' })
+  const page = await context.newPage()
+  await stubApi(page, styleFetchFor(style))
+  await page.addInitScript((init) => {
+    for (const [key, value] of Object.entries(init)) localStorage.setItem(key, value)
+    localStorage.setItem('lh:v8:first-run-popup-dismissed:visual-qa-account', '1')
+  }, PARITY_INIT)
+  const response = await page.goto(`${base}${routePath}`)
+  assert.ok(response?.ok())
+  if (INDUSTRY_STYLES.has(style)) {
+    await page.locator('[aria-label="比べる"]').first().waitFor({ state: 'visible', timeout: 30000 })
+  } else {
+    await page.locator('[aria-label="集計期間"]').first().waitFor({ state: 'visible', timeout: 30000 })
+  }
+  await page.waitForFunction(() => !document.querySelector('[data-pending="true"]'), null, { timeout: 30000 })
+  await page.evaluate(() => document.fonts.ready)
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  return { context, page }
+}
+
+for (const style of ALL_STYLES) {
+  for (const width of [1024, 1152, 1440]) {
+    test(`6スタイルのホーム上の段（${style}・${width}px）は1行・はみ出し0・重なり0で比べる条件を省略せず読める`, async () => {
+      const browser = await connectGuardBrowser()
+      try {
+        const routes = INDUSTRY_STYLES.has(style) ? ['/', '/?tab=analytics'] : ['/']
+        for (const routePath of routes) {
+          const { context, page } = await openDashboardStyle(browser, style, width, routePath)
+          try {
+            const state = await page.evaluate(measureTopFilterRow)
+            assert.equal(state.rowLines, 1, `${style} ${routePath} @${width}: 道具の段が1行でない ${JSON.stringify(state)}`)
+            assert.ok(state.pageOverflow <= 0, `${style} ${routePath} @${width}: 画面横はみ出し ${JSON.stringify(state)}`)
+            assert.ok(state.rowRightOverflow <= 1, `${style} ${routePath} @${width}: 段の右端はみ出し ${JSON.stringify(state)}`)
+            assert.deepEqual(state.overlaps, [], `${style} ${routePath} @${width}: 操作の重なり ${JSON.stringify(state)}`)
+
+            if (INDUSTRY_STYLES.has(style)) {
+              assert.ok(state.compare, `${style} ${routePath} @${width}: 比べる欄がない`)
+              assert.equal(state.compare.inSingleRowToolbar, true, `${style} ${routePath} @${width}: 共通の1行道具の段を使っていない`)
+              assert.equal(state.compare.clipped, false, `${style} ${routePath} @${width}: 比べる欄が省略されている ${JSON.stringify(state.compare)}`)
+              assert.equal(state.compare.text, '比べる：先週の同じ曜日')
+
+              // 3つの比較条件すべてで省略されず1行・重なり0・はみ出し0を保ち、狭い幅に潰した故障を赤で検出する。
+              if (style === 'restaurant' && routePath === '/') {
+                for (const label of COMPARE_LABELS.slice(1).concat(COMPARE_LABELS[0])) {
+                  await page.locator('[aria-label="比べる"]').first().click()
+                  await page.getByRole('option', { name: label }).click()
+                  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+                  const switched = await page.evaluate(measureTopFilterRow)
+                  assert.equal(switched.compare?.text, `比べる：${label}`)
+                  assert.equal(switched.compare?.clipped, false, `条件「${label}」が省略された ${JSON.stringify(switched.compare)}`)
+                  assert.equal(switched.rowLines, 1, `条件「${label}」で段落ちした ${JSON.stringify(switched)}`)
+                  assert.ok(switched.pageOverflow <= 0)
+                  assert.deepEqual(switched.overlaps, [])
+                }
+
+                await page.evaluate(() => {
+                  const trigger = document.querySelector('[aria-label="比べる"]')
+                  const root = trigger?.parentElement
+                  if (root) {
+                    root.style.setProperty('width', '176px', 'important')
+                    root.style.setProperty('min-width', '176px', 'important')
+                  }
+                  if (trigger) {
+                    trigger.style.setProperty('width', '176px', 'important')
+                    trigger.style.setProperty('min-width', '176px', 'important')
+                  }
+                })
+                await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+                const narrowed = await page.evaluate(measureTopFilterRow)
+                assert.equal(narrowed.compare?.clipped, true, '176pxへ狭めた故障を省略として検出する')
+              }
+            }
+          } finally {
+            await context.close()
+          }
+        }
+      } finally {
+        await browser.close()
+      }
+    })
+  }
+}

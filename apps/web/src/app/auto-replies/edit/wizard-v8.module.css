@@ -680,7 +680,9 @@
 .weekdayRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-rule-row-gap); }
 .inlineSelect { display: inline-flex; align-items: center; gap: var(--tpl-label-tag-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .labelRow { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-rule-row-gap); }
-.sourceInline { margin-left: auto; display: inline-flex; align-items: center; gap: var(--tpl-rule-row-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
+.labelRow:has([aria-invalid='true']) { align-items: flex-start; }
+.sourceField { margin: calc(-1 * var(--tpl-compact-gap)) calc(-1 * var(--tpl-body-gap)) calc(-1 * var(--tpl-compact-gap)) auto; }
+.sourceInline { display: inline-flex; align-items: center; gap: var(--tpl-rule-row-gap); padding: var(--tpl-compact-gap) var(--tpl-body-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .moreKinds { height: var(--tpl-chip-h); padding: var(--tpl-chip-pad); border: 0; background: transparent; color: var(--color-action); font-size: var(--text-caption); cursor: pointer; }
 .countRow { display: flex; align-items: baseline; gap: var(--tpl-chip-row-gap); margin: 0; padding: var(--tpl-chip-row-gap) 0; font-size: var(--text-caption); }
 .countNum { display: block; color: var(--color-ink-faint); font-size: var(--tpl-count-num-size); font-weight: 700; line-height: var(--tpl-count-num-lh); }
@@ -722,7 +724,7 @@
 :global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .kwField { gap: var(--tpl-compact-gap); }
 /* 札の × は押せる大きさ（32）のまま、行の高さには数えない（絵の札は高さ26）。 */
 :global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .chipRemove { margin-block: var(--tpl-ar-ed-chip-x-pull); }
-:global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .labelRow { height: var(--tpl-chip-label-lh); }
+:global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .labelRow:not(:has([aria-invalid='true'])) { height: var(--tpl-chip-label-lh); }
 :global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .pairRow { grid-template-columns: minmax(0, 1fr); }
 :global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .labelRow .moreKinds { flex: 1 1 auto; height: auto; padding: var(--tpl-ar-ed-none); text-align: left; }
 :global([data-page-template='create']):has(.narrowPhoneOpen) .stepTrigger .kindsNote { flex: 1 1 0; min-width: 0; margin-left: var(--tpl-body-gap); }

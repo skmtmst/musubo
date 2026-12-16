@@ -556,16 +556,13 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         ) : !messageContent.trim() ? (
           <p className={styles.hint}>カードの内容を入力すると、ここに表示されます。</p>
         ) : (
-          <FlexPreview content={messageContent} />
+          <FlexPreview content={messageContent} tokenNames={tokenNames} />
         )
       ) : (
-        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={(sendName ?? '公').slice(0, 1)} time="10:00">
+        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={(sendName ?? '公').slice(0, 1)} time="10:00" tokenNames={tokenNames}>
           {preview.content || '（本文がまだありません）'}
         </LinePreviewMessage>
       )}
-      {preview.unresolved.length > 0 ? (
-        <Notice tone="warn" role="alert">値を確認できない差し込みがあります：{preview.unresolved.map((key) => `{{${key}}}`).join('、')}</Notice>
-      ) : null}
     </LinePreview>
   )
 
@@ -584,6 +581,9 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         preview={(inDialog) => <>
           <h2 className={styles.previewHead}>届き方</h2>
             <div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div>
+            {preview.unresolved.length > 0 ? (
+              <Notice tone="warn" role="alert">値を確認できない差し込みがあります：{preview.unresolved.map((key) => `{{${key}}}`).join('、')}</Notice>
+            ) : null}
         </>}
         side={(
           <>

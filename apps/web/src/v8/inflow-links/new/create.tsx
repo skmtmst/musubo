@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
 
@@ -201,9 +202,7 @@ function InflowCreate() {
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
-  const doSave = async () => {
-    if(candidatesError || candidatesLoading)return
+  const validateFields = () => {
     setSaveError(null)
     const errors: Record<string, string> = {}
     if ((FIELD_REQUIREMENTS.name.check(name) !== null)) errors['ir-name'] = 'リンク名を入力してください'
@@ -216,12 +215,19 @@ function InflowCreate() {
         saveErrors.capture(saveFailure);
  errors['ir-redirect'] = 'http または https で始まる URL を入力してください' }
     }
-    if (coupon.couponEnabled && !coupon.couponAssetId) { setSaveError('渡すクーポンを選んでください'); return }
+    if (coupon.couponEnabled && !coupon.couponAssetId) errors['route-coupon'] = '渡すクーポンを選んでください'
     setFieldErrors(errors)
     if (Object.keys(errors).length) {
       focusField(Object.keys(errors)[0])
-      return
+      return false
     }
+    return true
+  }
+
+  /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
+  const doSave = async () => {
+    if(candidatesError || candidatesLoading)return
+    if (!validateFields()) return
     if (!selectedAccountId) {
       setSaveError('LINEアカウントを選んでください（画面上部で選べます）')
       return
@@ -414,7 +420,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}
@@ -505,7 +511,7 @@ function InflowCreate() {
       </Card>
 
       <Card variant="form" gap="normal" aria-label="クーポン QR">
-        <CouponSettings accountId={selectedAccountId} value={coupon} onChange={setCoupon} onOptionsLoaded={setCouponOptions} disabled={saving} />
+        <CouponSettings error={fieldErrors['route-coupon']} accountId={selectedAccountId} value={coupon} onChange={next => { setCoupon(next); setFieldErrors(previous => ({ ...previous, 'route-coupon': '' })) }} onOptionsLoaded={setCouponOptions} disabled={saving} />
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-after">

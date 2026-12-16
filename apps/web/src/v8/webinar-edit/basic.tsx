@@ -1,6 +1,8 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CreatePage } from '@/components/templates'
+import { focusFieldById } from '@/lib/use-form-errors'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { useTestRecipients } from './use-test-recipients'
@@ -106,12 +108,17 @@ export default function BasicPane({ ctx, chrome, onDirtyChange, registerSave }: 
   useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
   useEffect(() => () => onDirtyChange(false), [onDirtyChange])
 
-  const save = async (): Promise<boolean> => {
-    if (lock.current || readOnly) return false
+  const validateFields = () => {
     const titleError = values.title.trim() ? undefined : 'ウェビナー名を入力してください。'
     const slugError = SLUG_PATTERN.test(values.slug.trim()) ? undefined : '公開ページのURLは半角の英小文字・数字・ハイフンで入力してください。'
     setFieldErrors({ title: titleError, slug: slugError })
-    if (titleError || slugError) return false
+    if (titleError || slugError) { focusFieldById(titleError ? 'webinar-basic-title' : 'webinar-basic-slug'); return false }
+    return true
+  }
+  const saveMissingInput = { reason: missingInputsReason([{ label: 'ウェビナー名', value: values.title }, { label: '公開ページの URL', value: values.slug }]), onPress: () => { validateFields() } }
+  const save = async (): Promise<boolean> => {
+    if (lock.current || readOnly) return false
+    if (!validateFields()) return false
     if (values.folderId !== saved.folderId && folderState !== 'ready') {
       setError('フォルダをもう一度読み込んでから保存してください。')
       return false
@@ -213,7 +220,7 @@ export default function BasicPane({ ctx, chrome, onDirtyChange, registerSave }: 
       identity={chrome.identity}
       steps={chrome.steps}
       help="管理名と公開ページの基本、開催形式を決めます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。"
-      footerActions={chrome.footerActions}
+      footerActions={chrome.footerWithDraft ? chrome.footerWithDraft(<Button disabled={saving} busy={saving} missingInput={saveMissingInput} onClick={() => void save()}>下書きを保存</Button>, saveMissingInput) : chrome.footerActions}
       status={chrome.status}
       preview={<BasicPreview
         title={values.title}
@@ -226,7 +233,7 @@ export default function BasicPane({ ctx, chrome, onDirtyChange, registerSave }: 
       <BasicForm
         idPrefix="webinar-basic"
         values={values}
-        onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
+        onChange={(patch) => { setValues((prev) => ({ ...prev, ...patch })); setFieldErrors(prev => ({ ...prev, ...(patch.title !== undefined ? { title: patch.title.trim() ? undefined : prev.title } : {}), ...(patch.slug !== undefined ? { slug: SLUG_PATTERN.test(patch.slug.trim()) ? undefined : prev.slug } : {}) })) }}
         folders={folders}
         folderState={folderState}
         onReloadFolders={() => void loadFolders()}

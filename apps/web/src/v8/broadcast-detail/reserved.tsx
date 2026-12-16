@@ -22,6 +22,7 @@ import type { ApiBroadcast } from '@/lib/api'
 import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { formatNumber } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { broadcastOperationAccounts, CancelReservationDialog } from './detail'
 import { formatBroadcastDateTime, formatShortDateTime } from './display'
 import styles from './reserved.module.css'
@@ -84,6 +85,10 @@ export default function Reserved({
   cancelled,
 }: ReservedProps) {
   const scheduledLabel = broadcast.scheduledAt ? formatBroadcastDateTime(broadcast.scheduledAt) : '日時未設定'
+  const needsTokenNames = Boolean(broadcast.messageContent?.includes('{{'))
+    || Boolean(broadcast.messageBubbles?.some((b) => JSON.stringify(b?.content ?? '').includes('{{')))
+    || Boolean(broadcast.messageOptions?.buttons?.some((b) => b?.label?.includes('{{')))
+  const tokenNames = useInsertTokenNames(needsTokenNames ? (broadcast.lineAccountId ?? broadcast.accountIds?.[0] ?? null) : null)
   const audienceCount = estimate?.audienceCount ?? null
   const bubbleCount = broadcast.messageBubbles?.length ?? (broadcast.messageContent ? 1 : 0)
   const approverLabel = broadcast.approvalStatus === 'approved'
@@ -110,6 +115,7 @@ export default function Reserved({
       compact={false}
       title={null}
       emptyText="テキストを入力すると表示されます"
+      tokenNames={tokenNames}
     /></>}>{canEdit ? <>
       <SectionHeader title="次にできること" />
       <div className={styles.nextActions}>

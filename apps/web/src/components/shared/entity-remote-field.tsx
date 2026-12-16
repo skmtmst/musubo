@@ -45,7 +45,7 @@ export async function loadEntityCandidates(kind: RemoteEntityKind, accountId: st
   }
   if (kind === 'booking_menu') {
     const response = await bookingApi.listMenus(accountId)
-    return response.menus.map((row) => ({ id: row.id, name: row.name }))
+    return response.menus.map((row) => ({ id: row.id, name: row.name, folderId: row.folder_id ?? null }))
   }
   if (kind === 'event') {
     const rows: EntityPickerItem[] = []

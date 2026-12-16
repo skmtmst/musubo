@@ -14,6 +14,7 @@ const fx = vi.hoisted(() => ({
   tab: 'menus',
   push: vi.fn(),
   listMenus: vi.fn(),
+  foldersList: vi.fn(),
   getSettings: vi.fn(),
   patchMenu: vi.fn(),
   saveSettings: vi.fn(),
@@ -39,7 +40,7 @@ vi.mock('@/lib/api', async (orig) => {
   const actual = await orig<typeof import('@/lib/api')>()
   return {
     ...actual,
-    api: { ...actual.api, staff: { ...actual.api.staff, list: vi.fn().mockResolvedValue({ data: [] }) } },
+    api: { ...actual.api, folders: { ...actual.api.folders, list: fx.foldersList }, staff: { ...actual.api.staff, list: vi.fn().mockResolvedValue({ data: [] }) } },
     bookingApi: {
       ...actual.bookingApi,
       listMenus: fx.listMenus,
@@ -64,10 +65,11 @@ beforeEach(() => {
   fx.push.mockReset()
   fx.listMenus.mockReset().mockResolvedValue({
     menus: [{
-      id: 'm-1', name: '基本カット', duration_minutes: 60, base_price: 5500, price_mode: 'fixed',
+      id: 'm-1', name: '基本カット', folder_id: null, duration_minutes: 60, base_price: 5500, price_mode: 'fixed',
       is_active: 1, version: 2, assigned_staff: [{ id: 'st-1', name: '田中', display_name: '田中' }], booking_count_30_days: 4,
     }],
   })
+  fx.foldersList.mockReset().mockResolvedValue({ success: true, data: [], unfiledCount: 1 })
   fx.getSettings.mockReset().mockResolvedValue({
     success: true,
     data: { version: 3, exceptions: [], businessHours: [], businessHoursConfigured: false, menuCount: 1, bookingWindowDays: 30, cutoffHoursBefore: 2, cancelDeadlineHoursBefore: 24 },
@@ -93,7 +95,8 @@ describe('V8 予約設定のタブ・一覧操作・検証・見本', () => {
     expect(container.textContent).not.toContain('CSVで書き出す')
     expect(container.textContent).not.toContain('新規メニュー')
 
-    const menuBtn = await screen.findByRole('button', { name: /操作/ })
+    const menuBtn = await screen.findByRole('button', { name: '「基本カット」のそのほかの操作' })
+    await waitFor(() => expect(fx.foldersList).toHaveBeenCalledWith('booking_menu', 'account-a'))
     fireEvent.click(menuBtn)
     const editItem = await screen.findByRole('menuitem', { name: /編集|直す/ })
     fireEvent.click(editItem)

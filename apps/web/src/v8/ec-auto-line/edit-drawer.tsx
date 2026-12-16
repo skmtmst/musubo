@@ -131,7 +131,7 @@ export default function EditDrawer({ accountId, rule, onClose, onSaved }: {
           <div>
             <PreviewLauncher title="LINE の見本" label="LINE での見え方を見る">
               <LinePreview title={null} fit note="本文と商品カードの見え方です。" caption="自動で送る">
-                <LinePreviewMessage accountName="お店" avatar="店" time="10:00">{text.replace(/\{\{name\}\}/g, '山田')}</LinePreviewMessage>
+                <LinePreviewMessage accountName="お店" avatar="店" time="10:00" tokenNames={tokenNames}>{text}</LinePreviewMessage>
                 <LinePreviewCard imageUrl="" title="商品の名前" description="見ていた商品の説明が入ります" price="¥3,280" time="10:00" actions={[{ label: 'カートを見る', onClick: () => {} }]} />
               </LinePreview>
             </PreviewLauncher>
