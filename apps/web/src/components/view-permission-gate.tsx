@@ -1,6 +1,7 @@
 'use client'
 
-import { Suspense, useSyncExternalStore, type ReactNode } from 'react'
+import { Suspense, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { preinit } from 'react-dom'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { HQ_MENU_SECTIONS, MENU_SECTIONS, isHqShellPath, menuOwnerForScreen, type MenuItem } from '@/lib/menu'
 import { canManageRole, canAdministerRole, effectiveStaffRole, useStaffIdentityLoad } from '@/lib/staff-role'
@@ -13,6 +14,35 @@ import PagePending from '@/components/templates/page-pending'
 import { entryTitleForPath } from '@/lib/page-title'
 
 const MENU_ITEMS = [...MENU_SECTIONS, ...HQ_MENU_SECTIONS].flatMap(section => section.items)
+const STATIC_ROUTE_CSS_PATTERN = /\/_next\/static\/css\/[\w.-]+\.css/g
+
+/** 権限や店舗の確認中に初期HTMLの画面用CSSを先に初期化し、開門直後のスタイル待機による再待機遅延を防ぐ。 */
+export function warmInitialRouteStylesheets(doc: Document = document, win: Window = window): number {
+  const loaded = new Set<string>()
+  for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')) {
+    const href = link.getAttribute('href')
+    if (href) loaded.add(href)
+  }
+  const candidates = new Set<string>()
+  for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="style"][href^="/_next/static/css/"]')) {
+    const href = link.getAttribute('href')
+    if (href && !loaded.has(href)) candidates.add(href)
+  }
+  const flightChunks = (win as Window & { __next_f?: unknown }).__next_f
+  if (Array.isArray(flightChunks)) {
+    for (const entry of flightChunks) {
+      const payload = Array.isArray(entry) && typeof entry[1] === 'string' ? entry[1] : typeof entry === 'string' ? entry : ''
+      if (!payload.includes('/_next/static/css/')) continue
+      for (const match of payload.matchAll(STATIC_ROUTE_CSS_PATTERN)) {
+        if (!loaded.has(match[0])) candidates.add(match[0])
+      }
+    }
+  }
+  for (const href of candidates) {
+    preinit(href, { as: 'style', precedence: 'next' })
+  }
+  return candidates.size
+}
 // メニューに置かない既知の入口だけを列挙する。未登録の子の道筋まで許可しない。
 const SELF_SERVICE_PATHS = new Set(['/notifications', '/updates', '/support'])
 const REDIRECT_PATHS = new Set(['/restaurant-test', '/restaurant-test/stores', '/scoring', '/scoring/new'])
@@ -58,6 +88,9 @@ export function menuItemForPath(pathname: string, search = ''): MenuItem | null 
 function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/'
   const search = useSearchParams()?.toString() ?? ''
+  useLayoutEffect(() => {
+    warmInitialRouteStylesheets()
+  }, [pathname])
   const { identity: staffIdentity, failed, retry } = useStaffIdentityLoad()
   const role = effectiveStaffRole(staffIdentity)
   const session = useSyncExternalStore(subscribeSession, readSessionSnapshot, serverSession)

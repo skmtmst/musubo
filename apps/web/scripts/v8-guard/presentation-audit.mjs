@@ -26,6 +26,8 @@ walk(fileURLToPath(new URL('../../src/app', import.meta.url)))
 // 各入口は既存の固定URL（idを含む）で開く。まだ地図にない入口も省かない。
 // 電話専用の入口はPC管理画面と分け、既存の390/430pxの見張りで検査する。
 const queryFixtures = {
+  // 対象未指定の案内ではなく、実際の詳細の余白・操作・本文を調べる。
+  '/templates/detail': '/templates/detail?id=template-1',
   '/hq/onboarding/quotes': '/hq/onboarding/quotes?id=MQ-VISUAL-01',
   '/ops/applications/quote': '/ops/applications/quote?id=visual-qa-application',
   // 登録の再開は、対象のアカウントを付けて開く。付けないと読み込み中の一瞬しか題が出ず、実際の画面を測れない。
@@ -33,8 +35,7 @@ const queryFixtures = {
 }
 const routes = [...known, ...pages.filter(path => !known.some(r => r.split('?')[0] === path))]
   .filter(route => !/^\/m(?:\/|\?|$)/.test(route))
-  .map(route => queryFixtures[route] ?? route)
-const selected = process.env.PRESENTATION_ROUTES?.split(',') ?? routes
+const selected = (process.env.PRESENTATION_ROUTES?.split(',') ?? routes).map(route => queryFixtures[route] ?? route)
 const browser = await chromium.launch()
 const rows = []
 async function inspect(url, route, width, capture) {

@@ -29,4 +29,9 @@ export interface RestaurantSetupProgress {
   /** はじめにやることの後の「もっと使いこなす」（A08）。店のLINEアカウントで実際に設定できているか。 */
   moreGuide?: { friendAddUrl: boolean; couponPublished: boolean; visitStampCard: boolean; reviewRequest: boolean };
   followupSetup?: { notUsing: boolean; decidedAt: string | null; version: number; anyEnabled: boolean };
+  /**
+   * グルメサイト・予約サイトとつなぐ手順（A06）。address は有効な取り込みアドレスがあるか、
+   * confirmed は案内の［完了して次へ］を押したか。両方そろうと済み。
+   */
+  bookingSites?: { address: boolean; confirmed: boolean };
 }

@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
 import type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
@@ -14,6 +15,8 @@ import { computeRemindersForBooking } from './event-reminder-schedule.js';
 import { dispatchPendingEventWaitlistOffers, eventWaitlistDeliveryStatements } from './event-waitlist-delivery.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 import type { EventWaitlistOfferDetail, EventWaitlistMine } from '@line-crm/shared';
+
+import { recoverAcceptedEventWaitlist } from './event-waitlist-accepted-recovery.js';
 
 const DEFAULT_OFFER_HOURS = 24;
 const JOB_RETRY_MAX_MINUTES = 60;
@@ -522,7 +525,7 @@ export async function getEventWaitlistOffer(
     SELECT w.id AS waitlistId, w.event_id AS eventId, w.slot_id AS slotId,
            w.party_size AS partySize, w.status, w.offer_expires_at AS expiresAt, s.starts_at AS currentStartsAt,
            CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.eventName') ELSE e.name END AS eventName,
-           CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END AS startsAt,
+           COALESCE(json_extract(w.event_snapshot_json, '$.slotStartsAt'), s.starts_at) AS startsAt,
            CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.slotEndsAt') ELSE s.ends_at END AS endsAt,
            CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.venueName') ELSE e.venue_name END AS venueName
       FROM event_waitlist w
@@ -582,7 +585,7 @@ export async function acceptEventWaitlistOffer(
       `SELECT w.id, w.line_account_id, w.friend_id, f.line_platform_user_id AS line_user_id,
               w.party_size,w.event_id, w.slot_id, w.status, w.offer_expires_at, s.starts_at AS current_starts_at,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.eventName') ELSE e.name END AS event_name,
-              CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END AS starts_at,
+              COALESCE(json_extract(w.event_snapshot_json, '$.slotStartsAt'), s.starts_at) AS starts_at,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.venueName') ELSE e.venue_name END AS venue_name,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.venueUrl') ELSE e.venue_url END AS venue_url,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.confirmationMessageExtra') ELSE e.confirmation_message_extra END AS confirmation_message_extra,
@@ -995,6 +998,12 @@ export async function processEventWaitlistPromotionJobs(
   const now = params.now ?? new Date();
   const nowIso = now.toISOString();
   const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
+
+  try {
+    await recoverAcceptedEventWaitlist(db, { now, limit });
+  } catch {
+    logger.error('events.waitlist.accepted_recovery_failed');
+  }
 
   // 途中でWorkerが落ちたjobも次回に戻す。
   const staleAt = new Date(now.getTime() - 10 * 60_000).toISOString();

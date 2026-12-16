@@ -264,7 +264,7 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
   :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .row1 > .search {
     order: 1;
     flex: 1 1 var(--list-search-width, var(--tpl-list-search-w));
-    min-width: min(var(--list-search-content-min, var(--tpl-list-search-min)), 100%);
+    min-width: min(var(--tpl-list-search-min), 100%);
   }
   :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .filters > * { order: 2; }
   :root .toolbar[data-toolbar-layout='band'][data-toolbar-single-row] .actions > * { order: 3; }
@@ -298,6 +298,9 @@ html:root :is(.toolbar, .slots) [data-toolbar-tools] :is(.search, .searchSlot)[d
   min-width: min(var(--list-search-content-min, var(--tpl-list-search-min)), 100%);
   flex-basis: max(var(--list-search-width, var(--tpl-list-search-w)), var(--list-search-content-min, 0px));
   flex-shrink: 1;
+}
+html:root :is(.toolbar, .slots)[data-toolbar-single-row] [data-toolbar-tools] :is(.search, .searchSlot)[data-toolbar-search] {
+  min-width: min(var(--tpl-list-search-min), 100%);
 }
 
 html:root :is(.slots, .toolbar)[data-toolbar-fit='single']:is([data-toolbar-layout='slots'], [data-toolbar-layout='band']):not(:has([data-design-part='notice'], [data-toolbar-secondary])) { flex-wrap: nowrap; }
@@ -389,7 +392,7 @@ html:root :is(.toolbar, .slots) :is([data-sort-select], [data-per-page-select]) 
 
 /* A list without folder choices keeps its create action in the shared tools at
    every width; it never reserves an empty rail or a one-option select. */
-html:root .leading[data-toolbar-persistent] { display: inline-flex; align-items: center; gap: var(--tpl-toolbar-gap); flex: none; flex-wrap: nowrap; }
+html:root .leading[data-toolbar-persistent] { display: inline-flex; align-items: center; gap: var(--tpl-toolbar-gap); flex: none; flex-wrap: nowrap; order: 0; }
 html:root .leading > :is(button, a) { width: max-content; flex: none; }
 
 /*

@@ -48,7 +48,7 @@ export const STEP_STATE_LABEL: Record<StepState, string> = {
   unknown: '確かめられません',
 }
 
-export type StepKey = GettingStartedStep['key'] | 'hours' | 'followup' | 'richMenu' | 'precheck'
+export type StepKey = GettingStartedStep['key'] | 'hours' | 'followup' | 'richMenu' | 'precheck' | 'bookingSites'
 
 export interface StepResult {
   key: StepKey
@@ -97,14 +97,24 @@ export type StyleSetupProgress = {
    * 「営業時間を設定する」の行き先を、予約枠・在庫の「営業時間」にする。
    */
   hoursManual?: boolean
+  /**
+   * 事前確認で「グルメサイト・予約サイトとつなぐ」と答えた飲食店（A06）。
+   * 予約枠と在庫の後に「グルメサイトと連携する」を足す。
+   */
+  bookingSitesWanted?: boolean
+  /** 有効な取り込みアドレスがある（A06 の手順1 をとばす）。 */
+  bookingSitesAddress?: boolean
   /** 公開していない下書きだけがある。 */
   richMenuDraft?: boolean
   /** 飲食店：はじめにやることの後の「もっと使いこなす」の行（A08）。読めなかったときは無し。 */
   moreGuide?: import('@/v8/onboarding/public/more-guide/index').MoreGuideStep[]
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
-  steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck', { complete: boolean | null; reason?: string }>>
+  steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck' | 'bookingSites', { complete: boolean | null; reason?: string }>>
 }
+
+/** グルメサイト連携の行き先（予約枠・在庫 › 予約経路の連携）。 */
+export const BOOKING_SITES_HREF = '/restaurant-test/inventory?tab=channels'
 
 /** Google とつながない店が営業時間を手で入れる画面（予約枠・在庫の「営業時間」のカード）。 */
 export const MANUAL_HOURS_HREF = '/restaurant-test/inventory#rs-hours-title'
@@ -113,7 +123,7 @@ export const MANUAL_HOURS_HREF = '/restaurant-test/inventory#rs-hours-title'
 export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
   if (!style || steps.length === 0) return [...steps]
   if (style === 'standard') return [...steps].map((step, index) => ({ ...step, ordinal: String(index + 1) }))
-  const copy = steps.filter(step => style !== 'restaurant' || !['hours', 'followup', 'richMenu', 'precheck'].includes(step.key)).map((step): StepResult => ['attributes', 'friendAdd', 'scenario'].includes(step.key) && step.state !== 'forbidden'
+  const copy = steps.filter(step => style !== 'restaurant' || !['hours', 'followup', 'richMenu', 'precheck', 'bookingSites'].includes(step.key)).map((step): StepResult => ['attributes', 'friendAdd', 'scenario'].includes(step.key) && step.state !== 'forbidden'
     ? { ...step, state: 'unknown', blockedReason: null, next: '業種の設定状況を確認できませんでした。' }
     : { ...step })
   const replace = (key: keyof StyleSetupProgress['steps'], title: string, sub: string, label: string, href: string, condition: string, instruction: string) => {
@@ -138,7 +148,7 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
       replace('friendAdd', 'コースとメニューを登録する', '予約で受け付ける内容を決める', 'メニュー管理を開く', '/restaurant-test/menu', '予約で受け付けるコースが登録されている', '予約で受け付けるコースとメニューを登録します。')
       replace('scenario', '予約枠と在庫を設定する', '予約枠と在庫を用意する', '予約枠を開く', '/restaurant-test/inventory', '予約枠と在庫が用意され、受付を確認している', '予約枠と在庫を用意し、予約の受付を確認します。')
       if (copy.length > 0) {
-        const add = (key: 'hours' | 'followup' | 'richMenu' | 'precheck', title: string, href: string, condition: string, label = '設定を開く') => {
+        const add = (key: 'hours' | 'followup' | 'richMenu' | 'precheck' | 'bookingSites', title: string, href: string, condition: string, label = '設定を開く') => {
           const result = progress?.style === style ? progress.steps[key] : undefined
           const forbidden = copy.find(step => step.key === 'attributes')?.state === 'forbidden'
           const state: StepState = forbidden ? 'forbidden' : result?.complete === true ? 'done' : result?.complete === false ? 'todo' : 'unknown'
@@ -154,6 +164,8 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
         add('precheck', '事前確認', '/?guide=precheck', '使うものを4つ答えている', '事前確認に答える')
         if (progress?.style === style && progress.hoursManual) add('hours', '営業時間を設定する', MANUAL_HOURS_HREF, '予約を受ける曜日と時間が設定されている', '営業時間を開く')
         else add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
+        /* 事前確認で「グルメサイト・予約サイトとつなぐ」と答えた店だけ、予約枠と在庫の後に足す（A06）。 */
+        if (progress?.style === style && progress.bookingSitesWanted) add('bookingSites', 'グルメサイトと連携する', BOOKING_SITES_HREF, '取り込みアドレスを発行し、予約サイトの通知先に足している', '開く')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
         /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。公開しているメニューがあれば済み（A02）。 */
         add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューを公開している', 'リッチメニューを選ぶ')

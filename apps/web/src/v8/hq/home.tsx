@@ -1,6 +1,6 @@
 'use client'
 
-import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { tokenExpiryBadge, tokenExpirySummary } from '@/lib/line-account-state'
 
@@ -18,7 +18,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage, ListPageCards } from '@/components/templates';
 import Card from '@/components/shared/card';
-import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar';
+import ListToolbar from '@/components/shared/list-toolbar';
 import KpiBand from '@/components/shared/kpi-band';
 import KpiCard from '@/components/shared/kpi-card';
 import Button, { AccountActionButton } from '@/components/shared/button';
@@ -33,7 +33,6 @@ import FolderPanel, { type FolderPanelRow } from '@/components/shared/folder-pan
 import ListState from '@/components/shared/list-state';
 import Notice from '@/components/shared/notice';
 import Pagination from '@/components/shared/pagination';
-import SearchField from '@/components/shared/search-field';
 import SegmentedControl from '@/components/shared/segmented';
 import Select from '@/components/shared/select';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog';
@@ -589,37 +588,43 @@ export default function HqHomeV8() {
         <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} badge={connectionBadgeText} badgeTone="warning" badgeAction={() => router.push('/hq/attention?kind=connections')} valueAction={{ label: '接続に問題のあるアカウントを開く', expanded: false, onClick: () => router.push('/hq/attention?kind=connections') }} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} badgePlacement="value-row" />
       </KpiBand>
 
-      {accountsReadable && accounts.length > 0 ? <ListToolbarFrame layout="stacked">
-        <ListToolbarRow><div className={styles.searchBox}>
-          <SearchField
-            aria-label="名前・LINE ID・フォルダで探す"
-            placeholder="名前・LINE ID・フォルダで探す"
-            value={query}
-            onChange={(value) => { setQuery(value); resetPage() }}
-            onClear={() => { setQuery(''); resetPage() }}
-          />
-        </div></ListToolbarRow>
-        <ListToolbarRow>
-
-          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices<StatusFilter>({ id: "home-state", label: "状態で絞り込む", defaultValue: "all", value: status, options: STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) })), onChange: (next) => { setStatus(next); resetPage() } })]} />
-          <SaveErrorField names={["view"]}><SegmentedControl<View>
-            aria-label="表示の切り替え"
-            value={view}
-            onChange={setView}
-            options={[{ value: 'cards', label: <LayoutGrid className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: 'カード' }, { value: 'table', label: <List className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: '表' }]}
-          /></SaveErrorField>
-          <SaveErrorField names={["sort"]}><Select label="並び" aria-label="アカウントの並び順" value={sort} size="content" onChange={(value) => { setSort(value); resetPage() }} options={SORT_OPTIONS} /></SaveErrorField>
-          <SaveErrorField names={["size"]}><Select
-            aria-label="アカウントの表示件数"
-            value={String(size)}
-            width={110}
-            onChange={(value) => { setSize(Number(value)); resetPage() }}
-            options={PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} 件表示` }))}
-          /></SaveErrorField>
-          </ListToolbarEnd>
-        </ListToolbarRow>
-        {tokenExpirySummary(filtered) ? <ListToolbarRow><Notice tone="warn" compact message={`表示中のLINE接続の期限（接続に問題とは別の数え方）：${tokenExpirySummary(filtered)}`} /></ListToolbarRow> : null}
-      </ListToolbarFrame> : null}
+      {accountsReadable && accounts.length > 0 ? <>
+        <ListToolbar
+          singleRow
+          search={{
+            label: '名前・LINE ID・フォルダで探す',
+            placeholder: '名前・LINE ID・フォルダで探す',
+            value: query,
+            onChange: (value) => { setQuery(value); resetPage() },
+          }}
+          favoriteFilters={{
+            groups: [favoriteFilterChoices<StatusFilter>({
+              id: 'home-state',
+              label: '状態で絞り込む',
+              defaultValue: 'all',
+              value: status,
+              options: STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) })),
+              onChange: (next) => { setStatus(next); resetPage() },
+            })],
+          }}
+          trailing={<>
+            <SaveErrorField names={['view']}><SegmentedControl<View>
+              aria-label="表示の切り替え"
+              value={view}
+              onChange={setView}
+              options={[{ value: 'cards', label: <LayoutGrid className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: 'カード' }, { value: 'table', label: <List className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: '表' }]}
+            /></SaveErrorField>
+            <SaveErrorField names={['sort']}><Select label="並び" aria-label="アカウントの並び順" value={sort} size="content" onChange={(value) => { setSort(value); resetPage() }} options={SORT_OPTIONS} /></SaveErrorField>
+            <SaveErrorField names={['size']}><Select
+              aria-label="アカウントの表示件数"
+              value={String(size)}
+              onChange={(value) => { setSize(Number(value)); resetPage() }}
+              options={PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} 件表示` }))}
+            /></SaveErrorField>
+          </>}
+        />
+        {tokenExpirySummary(filtered) ? <Notice tone="warn" compact message={`表示中のLINE接続の期限（接続に問題とは別の数え方）：${tokenExpirySummary(filtered)}`} /> : null}
+      </> : null}
   </>
 
   const body = loadError ? (
@@ -780,6 +785,7 @@ export default function HqHomeV8() {
     <KpiValueMotionProvider scope={`hq-accounts:${jstDate().slice(0, 7)}`}>
     <RegistrationWelcome />
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       tableInset={view === 'table'}
       boardId="JKjsE"
       title="統括のアカウント"

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { fitListColumns } from '../../src/components/shared/list-column-sizing.mjs'
+import './table-measurement-browser-cases.mjs'
 
 const require = createRequire(new URL('../../package.json', import.meta.url))
 const requireFromVitest = createRequire(require.resolve('vitest/package.json'))

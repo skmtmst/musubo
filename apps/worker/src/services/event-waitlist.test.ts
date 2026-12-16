@@ -334,6 +334,26 @@ describe('event waitlist and applicants', () => {
     expect(sqlite.prepare(`SELECT * FROM event_waitlist`).all()).toEqual(before);
   });
 
+  test.each([undefined, null])('開始日時のない保存情報でも案内詳細は開催日時を使う：%s', async (slotStartsAt) => {
+    const token = 'missing-start-detail-token-12345678901234567890';
+    await seedOffered(token);
+    sqlite.prepare('UPDATE event_waitlist SET event_snapshot_json = ?').run(JSON.stringify({ slotStartsAt }));
+    const before = sqlite.prepare('SELECT * FROM event_waitlist').all();
+    expect(await getEventWaitlistOffer(db, { token, callerLineUserId: 'Ub', now: new Date('2099-06-01T00:59:00Z') }))
+      .toMatchObject({ startsAt: '2099-06-01T01:00:00.000Z', remainingSeconds: 60, canAccept: true });
+    expect(sqlite.prepare('SELECT * FROM event_waitlist').all()).toEqual(before);
+  });
+
+  test.each([undefined, null])('開始日時のない保存情報でも承諾は開催日時を使い一度だけ予約する：%s', async (slotStartsAt) => {
+    const token = 'missing-start-accept-token-12345678901234567890';
+    await seedOffered(token);
+    sqlite.prepare('UPDATE event_waitlist SET event_snapshot_json = ?').run(JSON.stringify({ slotStartsAt }));
+    const params = { token, callerLineUserId: 'Ub', now: new Date('2099-06-01T00:59:00Z') };
+    expect(await acceptEventWaitlistOffer(db, params)).toMatchObject({ kind: 'accepted', newlyConverted: true, startsAt: '2099-06-01T01:00:00.000Z' });
+    expect(await acceptEventWaitlistOffer(db, params)).toMatchObject({ kind: 'accepted', newlyConverted: false });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM event_bookings').get()).toEqual({ count: 1 });
+  });
+
   test('案内期限のちょうど時刻と期限後は残り0秒で確定不可', async () => {
     const token = 'expired-detail-token-12345678901234567890123456789';
     await seedOffered(token);
