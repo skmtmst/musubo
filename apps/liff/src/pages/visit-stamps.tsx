@@ -15,6 +15,7 @@ import LoadErrorView from '../components/load-error-view.js';
 import PreparingView from '../components/preparing-view.js';
 import BottomBar from '../components/ui/bottom-bar.js';
 import Button from '../components/ui/button/index.js';
+import Badge from '../components/ui/badge.js';
 import Icon from '../components/ui/icon.js';
 import { useUrlStep } from '../lib/use-url-step.js';
 
@@ -245,7 +246,7 @@ export default function VisitStamps() {
           <div className={stampStyles.content}>
           <div className={stampStyles.title} style={card.settings.backgroundImageUrl ? { backgroundColor: card.settings.backgroundColor ?? 'var(--color-canvas)' } : undefined}>
             <h1 className="min-w-0 flex-1 truncate text-sm leading-[21px] font-semibold">{card.name}</h1>
-            {card.settings.tier ? <span className={stampStyles.tier}>{VISIT_STAMP_TIER_LABELS[card.settings.tier]}</span> : null}
+            {card.settings.tier ? <Badge tone="neutral">{VISIT_STAMP_TIER_LABELS[card.settings.tier]}</Badge> : null}
             <span className={`${stampStyles.balance} liff-num text-sm leading-[21px] font-bold`} style={card.settings.backgroundColor ? { color: 'inherit' } : undefined}>{`${Math.min(wallet.balance, count)} / ${count}`}</span>
           </div>
           <Slots card={card} balance={wallet.balance} />
