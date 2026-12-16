@@ -18,7 +18,7 @@ export interface RestaurantSetupProgress {
    */
   hoursSource?: 'google' | 'manual';
   menus: boolean;
-  /** 開店準備のコース登録。公開メニューまたは必須項目を保存したコースの下書きがある。 */
+  /** 開店準備のコース登録。公開しているコースまたは必須項目を保存したコースの下書きがある（単品だけでは済みにしない）。 */
   courseRegistered?: boolean;
   reception: boolean;
   /** 実際の受付を案内するための実測。開店準備の済み判定には含めない。 */

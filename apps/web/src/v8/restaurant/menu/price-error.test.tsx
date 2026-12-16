@@ -53,7 +53,7 @@ function saveButton() {
   return within(document.querySelector('[data-template-region="footer"]') as HTMLElement).getByRole('button', { name: /^保存/ }) as HTMLButtonElement
 }
 async function openEditor(mode: 'create' | 'edit', kind: 'course' | 'a_la_carte') {
-  nav.params = new URLSearchParams(mode === 'create' ? 'store=store-1' : `id=${kind === 'course' ? 'm1' : 'm2'}`)
+  nav.params = new URLSearchParams(mode === 'create' ? `store=store-1${kind === 'a_la_carte' ? '&kind=a_la_carte' : ''}` : `id=${kind === 'course' ? 'm1' : 'm2'}`)
   render(<MenuEditPage />)
   const price = await screen.findByLabelText('価格（税込）') as HTMLInputElement
   if (mode === 'create') {
@@ -62,8 +62,6 @@ async function openEditor(mode: 'create' | 'edit', kind: 'course' | 'a_la_carte'
       fireEvent.click(screen.getByRole('button', { name: '所要時間' }))
       fireEvent.click(within(screen.getByRole('option', { name: '2時間（120分）' })).getByRole('button'))
     } else {
-      fireEvent.click(screen.getByRole('button', { name: '種類' }))
-      fireEvent.click(within(screen.getByRole('option', { name: '単品' })).getByRole('button', { name: '単品' }))
       expect(screen.queryByLabelText('所要時間')).toBeNull()
     }
   }
