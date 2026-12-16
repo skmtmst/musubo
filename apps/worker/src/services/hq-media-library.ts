@@ -87,9 +87,18 @@ export interface HqMediaListQuery {
   kind?: string;
   q?: string;
   archived?: boolean;
+  /** newest（既定）・oldest・name・usage（配ったアカウントの多い順。選ぶ窓の「よく使う」）。 */
+  sort?: string;
   limit: number;
   offset: number;
 }
+
+const ORDER: Record<string, string> = {
+  newest: 'h.created_at DESC, h.id DESC',
+  oldest: 'h.created_at ASC, h.id ASC',
+  name: 'm.filename COLLATE NOCASE ASC, h.id ASC',
+  usage: '(SELECT COUNT(*) FROM hq_media_deliveries d WHERE d.hq_media_id = h.id) DESC, h.created_at DESC, h.id DESC',
+};
 
 const KINDS: HqMediaKind[] = ['image', 'video', 'audio', 'file'];
 
@@ -109,7 +118,7 @@ function listWhere(tenantId: string, query: Omit<HqMediaListQuery, 'limit' | 'of
 
 export async function listHqMedia(db: D1Database, tenantId: string, query: HqMediaListQuery): Promise<{ rows: HqMediaRow[]; total: number }> {
   const { sql, binds } = listWhere(tenantId, query);
-  const rows = await db.prepare(`${SELECT} WHERE ${sql} ORDER BY h.created_at DESC, h.id DESC LIMIT ? OFFSET ?`)
+  const rows = await db.prepare(`${SELECT} WHERE ${sql} ORDER BY ${ORDER[query.sort ?? ''] ?? ORDER.newest} LIMIT ? OFFSET ?`)
     .bind(...binds, query.limit, query.offset).all<HqMediaRow>();
   const total = await db.prepare(`SELECT COUNT(*) AS n FROM hq_media h JOIN media m ON m.id = h.media_id WHERE ${sql}`)
     .bind(...binds).first<{ n: number }>();

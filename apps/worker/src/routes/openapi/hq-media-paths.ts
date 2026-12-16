@@ -12,6 +12,7 @@ export const hqMediaPaths = {
         { name: 'kind', in: 'query', schema: { type: 'string', enum: ['image', 'video', 'audio', 'file'] } },
         { name: 'q', in: 'query', schema: { type: 'string' } },
         { name: 'archived', in: 'query', schema: { type: 'string', enum: ['0', '1'] } },
+        { name: 'sort', in: 'query', schema: { type: 'string', enum: ['newest', 'oldest', 'name', 'usage'] } },
         { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } },
         { name: 'offset', in: 'query', schema: { type: 'integer', minimum: 0 } },
       ],

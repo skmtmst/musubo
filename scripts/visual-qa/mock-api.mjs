@@ -6691,6 +6691,46 @@ const server = createServer((req, res) => {
     res.writeHead(200).end(JSON.stringify({ success: true, data: { config: FILE_SCAN_CONFIG } }))
     return
   }
+  /* 統括の登録メディア（Pen 1216-t01-hq-media v05）。店の見本メディアを統括の形に写して返す。 */
+  if (url.pathname.startsWith('/api/hq/media')) {
+    const hqFolders = [
+      { id: 'hqmf-banner', name: 'バナー生成', color: '#f97316', displayOrder: 0 },
+      { id: 'hqmf-product', name: '商品写真', color: null, displayOrder: 1 },
+    ]
+    const toHq = (item, index) => ({
+      id: `hqm-${item.id}`, mediaId: item.id, kind: item.kind, filename: item.filename, mimeType: item.mimeType,
+      sizeBytes: item.sizeBytes, width: item.width, height: item.height, url: item.url,
+      folderId: item.kind === 'image' ? (index % 3 === 0 ? 'hqmf-banner' : index % 3 === 1 ? 'hqmf-product' : null) : null,
+      source: index % 3 === 0 ? 'banner' : 'upload', archivedAt: item.archivedAt ?? null, createdAt: item.createdAt,
+      deliveredAccountIds: index % 2 === 0 ? ['visual-qa-account'] : [],
+    })
+    const all = MEDIA_ITEMS.filter((item) => item.kind === 'image').map(toHq)
+    const active = all.filter((item) => item.archivedAt == null)
+    if (method === 'GET' && url.pathname === '/api/hq/media/summary') {
+      const kindTotals = Object.fromEntries(['image', 'video', 'audio', 'file'].map((k) => [k, active.filter((i) => i.kind === k).length]))
+      const folders = hqFolders.map((f) => ({ ...f, count: active.filter((i) => i.folderId === f.id).length }))
+      res.writeHead(200).end(JSON.stringify({ success: true, data: { total: active.length, kindTotals, undeliveredTotal: active.filter((i) => i.deliveredAccountIds.length === 0).length, archivedTotal: all.length - active.length, sizeBytes: active.reduce((n, i) => n + i.sizeBytes, 0), ungroupedCount: active.filter((i) => i.folderId == null).length, folders } }))
+      return
+    }
+    if (method === 'GET' && url.pathname === '/api/hq/media/folders') {
+      res.writeHead(200).end(JSON.stringify({ success: true, data: hqFolders.map((f) => ({ ...f, count: active.filter((i) => i.folderId === f.id).length })) }))
+      return
+    }
+    if (method === 'GET' && url.pathname === '/api/hq/media') {
+      const folder = url.searchParams.get('folder') || 'all'
+      const kind = url.searchParams.get('kind')
+      const q = (url.searchParams.get('q') || '').toLowerCase()
+      const archived = url.searchParams.get('archived') === '1'
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 20)))
+      const offset = Math.max(0, Number(url.searchParams.get('offset') || 0))
+      const items = (archived ? all.filter((i) => i.archivedAt != null) : active).filter((i) =>
+        (folder === 'all' || (folder === 'none' ? i.folderId == null : i.folderId === folder)) && (!kind || i.kind === kind) && (!q || i.filename.toLowerCase().includes(q)))
+      res.writeHead(200).end(JSON.stringify({ success: true, data: { items: items.slice(offset, offset + limit), total: items.length, limit, offset } }))
+      return
+    }
+    res.writeHead(200).end(JSON.stringify({ success: true, data: null }))
+    return
+  }
   if (method === 'GET' && (url.pathname === '/api/media' || url.pathname === '/api/media/counts')) {
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 20)))
     const offset = Math.max(0, Number(url.searchParams.get('offset') || 0))

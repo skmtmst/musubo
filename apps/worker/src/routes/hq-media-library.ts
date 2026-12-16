@@ -83,6 +83,7 @@ hqMediaLibrary.get('/api/hq/media', async (c) => {
       kind: c.req.query('kind'),
       q: c.req.query('q'),
       archived: c.req.query('archived') === '1',
+      sort: c.req.query('sort'),
       limit,
       offset,
     });

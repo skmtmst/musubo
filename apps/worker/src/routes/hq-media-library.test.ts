@@ -139,6 +139,18 @@ describe('統括の登録メディア', () => {
     expect((await call('DELETE', `/api/hq/media/${item.id}`)).status).toBe(409);
   });
 
+  it('並びを変えられ、よく使う順は配ったアカウントの多い順になる', async () => {
+    await upload('b.png');
+    const most = await upload('a.png');
+    const once = await upload('c.png');
+    await call('POST', `/api/hq/media/${most.id}/deliver`, { lineAccountIds: ['account-1', 'account-2'] });
+    await call('POST', `/api/hq/media/${once.id}/deliver`, { lineAccountIds: ['account-1'] });
+    const names = async (sort: string) => (await (await call('GET', `/api/hq/media?sort=${sort}`)).json<{ data: { items: Item[] } }>()).data.items.map((x) => x.filename);
+    expect(await names('name')).toEqual(['a.png', 'b.png', 'c.png']);
+    expect((await names('usage')).slice(0, 2)).toEqual(['a.png', 'c.png']);
+    expect(await names('unknown')).toHaveLength(3);
+  });
+
   it('未分類のものは店の未分類に入る', async () => {
     const item = await upload();
     await call('POST', `/api/hq/media/${item.id}/deliver`, { lineAccountIds: ['account-1'] });

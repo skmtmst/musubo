@@ -701,7 +701,7 @@
     "808_account_email_inbox.sql",
     "809_instagram_inbox.sql",
     "810_hq_distribution_target_asset.sql",
-    "811_hq_media.sql"
+    "813_hq_media.sql"
   ],
   "migrationCount": 702
 }
