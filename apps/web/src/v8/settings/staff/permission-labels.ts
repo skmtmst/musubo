@@ -2,10 +2,8 @@ import { knownValue } from '@/lib/known-value'
 /**
  * 権限の表示名の正本（一覧と追加の両画面で共有）。
  *
- * 以前は `staff/page.tsx` の `PERMISSIONS`（21件）と
- * `staff/new/page.tsx` の `PERMISSION_GROUPS`（28件）が別々に表示名を
- * 持っていて、追加側にしか無い7件（予約設定・ウェビナーなど）は一覧の
- * `permissionSummary` が名前を知らず「○機能」と件数表示に落ちていた。
+ * 一覧画面と追加画面で表示名が食い違って「○機能」の件数表示へフォールバックしないよう、
+ * 全権限の表示名をここに集約している。
  * どちらで付けた権限でも一覧で名前が出るよう、表示名だけはここに寄せる。
  * 載せる顔ぶれ（どの画面で何を選べるか）は画面ごとの仕様なので変えない。
  */
@@ -28,7 +26,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   '/conversions': '成果とアフィリエイト',
   'conversion.approval.edit': '成果を承認・却下する',
   '/mileage': 'マイル',
-  '/inflow-links': '流入と計測',
+  '/inflow-links': '友だち追加URL',
   '/analytics': '分析',
   '/automations': 'オートメーション',
   '/webhooks': '外部連携',
@@ -59,8 +57,8 @@ export const CONVERSION_APPROVAL_EDIT_KEY = 'conversion.approval.edit'
 /**
  * 権限の付け外し（追加・編集の両画面で共有）。
  *
- * 操作権限を選んだら表示権限も組で付け、表示権限を外したら操作権限も
- * 外す。操作だけ残る・表示なしで操作できる組み合わせを作らないため。
+ * 操作権限を選んだら表示権限も組で付け、表示権限を解除したら操作権限も
+ * 解除する。操作だけ残る・表示なしで操作できる組み合わせを作らないため。
  */
 export function toggleStaffPermissionKey(current: string[], key: string): string[] {
   if (current.includes(key)) {

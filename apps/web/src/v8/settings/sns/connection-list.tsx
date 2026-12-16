@@ -19,8 +19,7 @@
  *   それ以外の行は「⋯」の中に置く。
  */
 
-import { ArrowRight } from 'lucide-react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
 import { RowMenu } from '@/components/shared/row-actions'
@@ -47,8 +46,8 @@ export type SnsConnectionListProps = {
   onReconnect?: (connection: SnsConnectionView) => void
   onSetPrimary?: (connection: SnsConnectionView) => void
   onDisconnect?: (connection: SnsConnectionView) => void
-  /** 行の中の移動先（Google の「営業時間へ」）。無い行は出さない。 */
-  rowLink?: (connection: SnsConnectionView) => { href: string; label: string } | null
+  /** 接続済みの行から関連画面へ移る入口。無い行は出さない。 */
+  rowLink?: (connection: SnsConnectionView) => { href: string; label: string; lockedReason?: string } | null
 }
 
 export default function SnsConnectionList({
@@ -100,7 +99,7 @@ export default function SnsConnectionList({
         return (
           <li key={connection.id} className={styles.conn} data-connection-id={connection.id}>
             <div className={styles.nameRow}>
-              <span className={styles.name}>{connection.name}</span>
+              <span className={styles.name} role="heading" aria-level={3}>{connection.name}</span>
               {connection.primary ? (
                 <StatusBadge tone="info" size="compact" dot={false}>
                   主連携
@@ -153,10 +152,7 @@ export default function SnsConnectionList({
             ) : null}
             {link ? (
               <div className={styles.btnRow}>
-                <Link className={styles.link} href={link.href}>
-                  {link.label}
-                  <ArrowRight size={16} aria-hidden />
-                </Link>
+                {link.lockedReason ? <Button variant="text" size="inline" lockedReason={link.lockedReason}>{link.label}</Button> : <TextLink href={link.href}>{link.label}</TextLink>}
               </div>
             ) : null}
           </li>

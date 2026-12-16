@@ -74,18 +74,20 @@ describe('ウェビナー CTA 編集の webinarId 切替時の古い応答ガー
     apiMocks.editor.mockReturnValueOnce(new Promise((resolve) => { resolveEditor = resolve }))
 
     let saveHandler: (() => Promise<boolean>) | null = null
+    const registerSave = (handler: (() => Promise<boolean>) | null) => { saveHandler = handler }
     const onEditorChange = vi.fn()
     const renderPane = (webinarId: string, editor: WebinarEditor) => (
       <CtaPane
         ctx={webinarEditContext({ id: webinarId, accountId: 'account-1', durationSeconds: 3600 } as Webinar, editor, { onEditorChange })}
         chrome={{ ...webinarWizardChrome, footerActions: <button type="button" onClick={() => void saveHandler?.()}>下書きを保存</button> }}
         onDirtyChange={() => {}}
-        registerSave={(handler) => { saveHandler = handler }}
+        registerSave={registerSave}
       />
     )
 
     const { rerender } = render(renderPane('webinar-a', makeEditor('form-1')))
     await screen.findByText('案内ボタンのカード 1 枚')
+    await waitFor(() => expect(saveHandler).toBeTypeOf('function'))
 
     await act(async () => {
       await saveHandler?.()
@@ -112,18 +114,20 @@ describe('ウェビナー CTA 編集の webinarId 切替時の古い応答ガー
     apiMocks.editor.mockReturnValueOnce(new Promise((resolve) => { resolveLatest = resolve }))
 
     let saveHandler: (() => Promise<boolean>) | null = null
+    const registerSave = (handler: (() => Promise<boolean>) | null) => { saveHandler = handler }
     const onEditorChange = vi.fn()
     const renderPane = (webinarId: string, editor: WebinarEditor) => (
       <CtaPane
         ctx={webinarEditContext({ id: webinarId, accountId: 'account-1', durationSeconds: 3600 } as Webinar, editor, { onEditorChange })}
         chrome={{ ...webinarWizardChrome, footerActions: <button type="button" onClick={() => void saveHandler?.()}>下書きを保存</button> }}
         onDirtyChange={() => {}}
-        registerSave={(handler) => { saveHandler = handler }}
+        registerSave={registerSave}
       />
     )
 
     const { rerender } = render(renderPane('webinar-a', makeEditor('form-1')))
     await screen.findByText('案内ボタンのカード 1 枚')
+    await waitFor(() => expect(saveHandler).toBeTypeOf('function'))
 
     await act(async () => {
       await saveHandler?.()

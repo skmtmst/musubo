@@ -74,11 +74,11 @@ export default function McpConnectionsSection() {
   if (!permissions.see) return null
 
   const stop = async () => {
-    if (!stopTarget || !currentMcpPermissions().stop) return
+    if (!selectedAccountId || !stopTarget || !currentMcpPermissions().stop) return
     setBusy(true)
     setDialogError('')
     try {
-      await mcpApi.stop(stopTarget.id, stopTarget.version)
+      await mcpApi.stop(stopTarget.id, stopTarget.version, selectedAccountId)
       notifyToast(`「${stopTarget.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchList()
@@ -90,12 +90,12 @@ export default function McpConnectionsSection() {
   }
 
   const rotate = async (stepUpToken?: string) => {
-    if (!rotateTarget || !currentMcpPermissions().create) return
+    if (!selectedAccountId || !rotateTarget || !currentMcpPermissions().create) return
     const canContinue = captureMcpCreation()
     setBusy(true)
     setDialogError('')
     try {
-      const res = await mcpApi.rotate(rotateTarget.id, rotateTarget.version, stepUpToken)
+      const res = await mcpApi.rotate(rotateTarget.id, rotateTarget.version, selectedAccountId, stepUpToken)
       setRotateTarget(null)
       setIssued(res.data)
       void fetchList()
@@ -294,7 +294,7 @@ function McpCreateDialog({ open, defaultAccountId, accountOptions, onClose, onCr
           </RadioCardGroup>
           <p className={styles.note}>どの段でも、消す・設定・権限・鍵・お金・個人情報の書き出しはできません。作った後に段は変えられません。</p>
           <div className={styles.selects}>
-            <EntityPickerField label="使えるアカウント" noun="アカウント" title="使えるアカウントを選ぶ" value={accountId} items={accountOptions.map((option) => ({ id: option.value, name: String(option.label) }))} onChange={(id) => setAccountId(id ?? '')} />
+            <EntityPickerField kind="line_account" label="使えるアカウント" noun="アカウント" title="使えるアカウントを選ぶ" value={accountId} items={accountOptions.map((option) => ({ id: option.value, name: String(option.label) }))} onChange={(id) => setAccountId(id ?? '')} />
             <Select size="full" aria-label="期限" value={days} options={EXPIRY_OPTIONS} onChange={setDays} />
           </div>
         </div>

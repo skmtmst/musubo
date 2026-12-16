@@ -3,11 +3,7 @@ import { styleTerm } from '@/lib/terms'
 import type { LineAccountConnectData } from '@/lib/api'
 import { allV8RowsPassed, checkRowText, toV8CheckRows, type V8CheckRow } from './connection-check'
 
-/*
- * ★LINE新規追加_v07.pen（2026-10-18承認）③接続確認 Lwxyh・④使い方 X0pGdw・⑤完了 Plmq1 の、
- * 画面に依らない小さな計算。logic.ts が行数の関所（1ファイル400行）を越えたため切り出した。
- * 中身・判定は変えていない。
- */
+/** 接続確認（③）・使い方選択（④）・完了（⑤）で使う、画面に依存しない状態計算。 */
 
 export type CheckRowPhase = 'waiting' | 'checking' | 'ok' | 'error'
 export interface V06CheckRow { key: V8CheckRow['key']; title: string; detail: string; phase: CheckRowPhase }
@@ -62,8 +58,8 @@ const V06_PENDING = '前の確認が終わってから行います。'
 
 /**
  * ③Step1の5行。合否は connectCheck の1回の返事がすべて持っている。
- * 上から順に出すのは画面側の見せ方で、カーソルより手前は実際の合否、カーソルの行は「確認中」、
- * 後ろは「待機中」。返事が来る前はカーソル0の行だけが「確認中」になる。
+ * 上から順に出すのは画面側の見せ方で、カーソルより上の行は実際の合否、カーソルの行は「確認中」、
+ * 後ろの行は「待機中」。返事が届くまでの間はカーソル0の行だけが「確認中」になる。
  * 説明文は押す前・確認中・すべてOK・WebhookがOFF・認証失敗の状態から選ぶ。
  */
 export function toV06CheckRows(connection: LineAccountConnectData | null, view: { running: boolean; cursor: number }): V06CheckRow[] {

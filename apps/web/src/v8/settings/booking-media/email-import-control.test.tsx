@@ -357,7 +357,9 @@ it('取り込みを止めると他行の未保存URL編集を残したまま保�
   await within(hpAfterStop).findByText('止めています（保留 2 通）')
   expect(within(hpAfterStop).getByText(/受信：届いています・保管期限まであと5日/)).toBeTruthy()
   expect(screen.getByText(/あと 5 日で保管期限（最長30日）を迎えます/)).toBeTruthy()
-  expect(within(rowFor('食べログ')).getByRole('link', { name: 'tabelog.com/unsaved-edit/' })).toBeTruthy()
+  const editedLink = within(rowFor('食べログ')).getByRole('link', { name: '店舗ページ', exact: true })
+  expect(editedLink.getAttribute('href')).toBe('https://tabelog.com/unsaved-edit/')
+  expect(editedLink.getAttribute('title')).toBe('https://tabelog.com/unsaved-edit/')
 
   fireEvent.click(within(hpAfterStop).getByRole('button', { name: '再開する', exact: true }))
   const resumeDialog = await screen.findByRole('dialog', {

@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 板 ：LINEアカウント一覧の行操作は「⋯」にまとめる。
@@ -228,9 +229,9 @@ describe('V7vn3 LINEアカウント一覧の骨組みと道具の段', () => {
     expect(searches).toHaveLength(1)
     const search = searches[0] as HTMLInputElement
     expect(search.placeholder).toBe('アカウント名・チャネル ID で探す')
-    const filters = host.querySelector('[aria-label="状態で絞り込む"]')
+    const filters = host.querySelector('[aria-label^="よく使う絞り込み"]')
     expect(filters, '絞り込みの札は検索欄と同じ段').toBeTruthy()
-    expect(search.closest('div:has([aria-label="状態で絞り込む"])')).toBeTruthy()
+    expect(filters?.closest('[data-shared-part="list-toolbar"]')).toBe(search.closest('[data-shared-part="list-toolbar"]'))
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '2007000002')
       search.dispatchEvent(new Event('input', { bubbles: true }))
@@ -243,8 +244,8 @@ describe('V7vn3 LINEアカウント一覧の骨組みと道具の段', () => {
 
   it('絞り込みの札は状態ごとの実数を出し、選べない件数表示は置かない', async () => {
     await renderList()
-    const filters = host.querySelector('[aria-label="状態で絞り込む"]')!
-    const count = (label: string) => [...filters.querySelectorAll('button')].find((button) => button.textContent?.startsWith(label))?.querySelector('[data-segment-count]')?.textContent
+    const filters = favoriteFiltersMenu()
+    const count = (label: string) => [...filters.querySelectorAll('[role="menuitem"]')].find((button) => button.textContent?.startsWith(label))?.querySelector('[data-menu-count]')?.textContent
     expect(count('すべて')).toBe('3')
     expect(count('稼働中')).toBe('1')
     expect(count('停止中')).toBe('1')
@@ -255,14 +256,14 @@ describe('V7vn3 LINEアカウント一覧の骨組みと道具の段', () => {
   it('読み込みに失敗している間は、札に件数を出さない', async () => {
     listAccounts.mockImplementation(async () => { throw new TypeError('fetch failed') })
     await renderList()
-    const filters = host.querySelector('[aria-label="状態で絞り込む"]')!
-    expect(filters.querySelectorAll('[data-segment-count]')).toHaveLength(0)
+    const filters = favoriteFiltersMenu()
+    expect(filters.querySelectorAll('[data-menu-count]')).toHaveLength(0)
   })
 
   it('アーカイブ済みの行の「⋯」は「アーカイブから戻す」を出し、「アーカイブ」は出さない', async () => {
     await renderList()
-    const filters = host.querySelector('[aria-label="状態で絞り込む"]')!
-    const archived = [...filters.querySelectorAll('button')].find((button) => button.textContent?.startsWith('アーカイブ'))
+    const filters = favoriteFiltersMenu()
+    const archived = [...filters.querySelectorAll('[role="menuitem"]')].find((button) => button.textContent?.startsWith('アーカイブ'))
     await act(async () => { archived?.click() })
     await flush()
     expect(rowNames()).toEqual(['old'])

@@ -1,10 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import AffiliateDrawer from '@/v8/affiliates/drawer'
 import { asReportV2, type ReportV2 } from '@/v8/affiliates/display'
 
@@ -84,10 +81,10 @@ describe('紹介者の内訳は、集計が読めないときに落ちない', (
     expect(screen.getByText('クリック 2・友だち追加 1・認めなかった 0')).toBeTruthy()
   })
 
-  it('紹介者の集計を二重の型変換で偽装しない', () => {
-    const source = ['drawer.tsx', 'display.ts'].map(name =>
-      readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../v8/affiliates', name), 'utf8')).join('\n')
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    expect(source).not.toContain('as unknown as ReportV2')
+  it('asReportV2 は未知の入力を安全に検証して ReportV2 | null を返す', () => {
+    expectTypeOf(asReportV2).parameter(0).toEqualTypeOf<unknown>()
+    expectTypeOf(asReportV2).returns.toEqualTypeOf<ReportV2 | null>()
+    expect(asReportV2(validReport)).toEqual(validReport)
+    expect(asReportV2({ ...validReport, clicks: '2' })).toBeNull()
   })
 })

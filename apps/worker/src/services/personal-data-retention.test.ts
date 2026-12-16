@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { parseRetentionPolicy, processPersonalDataRetention, RETENTION_POLICY_KEY, retentionCutoff } from './personal-data-retention.js';
+import { processBookingAuditRetention } from './booking-audit-retention.js';
 let db:ReturnType<typeof createTestD1>;
 beforeEach(()=>{
   db=createTestD1({foreignKeys:false});
@@ -59,4 +60,11 @@ it('keeps the existing twenty-deletion budget and leaves the remainder for the n
   expect(db.raw.prepare("SELECT COUNT(*) n FROM form_submissions WHERE friend_id='fa' AND created_at<'2026-01-01'").get()).toEqual({ n: 6 });
   expect((await processPersonalDataRetention({ DB: db.db }, now)).deleted).toBe(6);
   expect(db.raw.prepare("SELECT id FROM form_submissions WHERE id='other'").get()).toEqual({ id: 'other' });
+});
+
+it('監査の保持期限が未決定の間は、古い監査も一般の保存設定とは別に消さない',async()=>{
+ policy();
+ db.raw.exec("INSERT INTO booking_audit_logs(id,line_account_id,action,actor_type,occurred_at,customer_redacted_at) VALUES('audit','a','updated','system','1900-01-01','1900-01-01')");
+ expect(await processBookingAuditRetention(db.db,new Date('2200-01-01'))).toEqual({deleted:0,failed:0,disabledReason:'retention_policy_undecided'});
+ expect(db.raw.prepare("SELECT id FROM booking_audit_logs WHERE id='audit'").get()).toEqual({id:'audit'});
 });

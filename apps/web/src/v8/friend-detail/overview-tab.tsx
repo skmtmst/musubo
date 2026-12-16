@@ -137,7 +137,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
     try {
       const result = await api.tags.list({ accountId: ownerAccountId })
       if (request !== tagRequestRef.current || ownerId !== tagScopeRef.current.friendId || ownerAccountId !== tagScopeRef.current.accountId) return
-      if (result.success) setAvailableTags(result.data)
+      if (result.success) setAvailableTags(result.data.filter(tag => (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false))
       else setTagError('タグを読み込めませんでした')
     } catch {
       if (request !== tagRequestRef.current) return
@@ -223,7 +223,8 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           : <span className={`${styles.memo} ${styles.faint}`}>タグはありません</span>}
         {<PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={() => void openTagEditor()}>＋ 追加</PermissionGatedButton>}
       </div></> },
-        { key: 'mileage', label: 'マイル', action: <TextLink inline href={`/mileage/friends/detail?id=${encodeURIComponent(friendId)}`}>詳細を見る</TextLink>, content: <>{mileageStatus === 'error' ? (
+        /* マイルを使っていない店は、失敗や読み直し・マイル画面への入口を出さず、使っていないとだけ伝える。 */
+        { key: 'mileage', label: 'マイル', action: mileageStatus === 'disabled' ? undefined : <TextLink inline href={`/mileage/friends/detail?id=${encodeURIComponent(friendId)}`}>詳細を見る</TextLink>, content: mileageStatus === 'disabled' ? <p className={`${styles.memo} ${styles.faint}`}>マイルは使っていません</p> : <>{mileageStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           マイルを読み込めませんでした
           <button type="button" className={styles.retry} onClick={() => void data.loadMileage()}>もう一度読み込む</button>
@@ -318,6 +319,12 @@ export default function OverviewTab({
   scenarioNotice: string
 }) {
   const { upcoming, upcomingStatus, mileageStatus, mileageInsights, mileageConnections } = data
+  const upcomingLock = useRef(false)
+  const retryUpcoming = async () => {
+    if (upcomingLock.current) return
+    upcomingLock.current = true
+    try { await data.loadUpcoming() } finally { upcomingLock.current = false }
+  }
   const nextDelivery = upcoming?.nextAutoDelivery ?? null
   const deliveryFailed = upcomingStatus === 'error' || !!upcoming?.nextAutoDeliveryError
   const bookingFailed = upcomingStatus === 'error' || !!upcoming?.nextBookingError
@@ -362,7 +369,7 @@ export default function OverviewTab({
             valueText={upcoming?.nextBooking && !upcoming.nextBookingError ? formatDay(upcoming.nextBooking.startsAt).replace(/（.）$/, '') : undefined}
             detail={bookingFailed ? '読み込めませんでした' : upcoming?.nextBooking ? '' : upcoming ? '予定なし' : ''}
             help={upcoming?.nextBooking && !bookingFailed ? `${upcoming.nextBooking.title}・${formatDay(upcoming.nextBooking.startsAt)}` : undefined}
-            onRetry={bookingFailed ? () => void data.loadUpcoming() : undefined}
+            onRetry={bookingFailed ? () => void retryUpcoming() : undefined}
           />
         </KpiBand>
 
@@ -376,11 +383,11 @@ export default function OverviewTab({
             <DetailLoading />
           ) : deliveryFailed ? (
             <Notice tone="danger" className={styles.secNoteNoticePlacement} >配信予定を読み込めませんでした
-              <Button variant="text" size="inline" type="button" onClick={() => void data.loadUpcoming()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+              <Button variant="text" size="inline" type="button" onClick={retryUpcoming} data-notice-inline-action>もう一度読み込む</Button></Notice>
           ) : nextDelivery ? (
             <IconRow
               surface="card"
-              href={nextDelivery.kind === 'scenario' ? `/scenarios/detail?id=${encodeURIComponent(nextDelivery.id)}` : `/reminders/detail?id=${encodeURIComponent(nextDelivery.id)}`}
+              href={nextDelivery.kind === 'booking_reminder' ? `/booking/bookings/detail?id=${encodeURIComponent(nextDelivery.id)}` : nextDelivery.kind === 'scenario' ? `/scenarios/detail?id=${encodeURIComponent(nextDelivery.id)}` : `/reminders/detail?id=${encodeURIComponent(nextDelivery.id)}`}
               icon={nextDelivery.kind === 'scenario' ? <Workflow size={16} aria-hidden /> : <Bell size={16} aria-hidden />}
               title={<TruncatedText value={String(nextDelivery.name ?? '')} />}
               end={`${formatDateTime(nextDelivery.scheduledAt)} に送信予定`}
@@ -397,6 +404,8 @@ export default function OverviewTab({
           title="同じ人としてつながる情報"
           sub={<>{mileageStatus === 'loading' || mileageStatus === 'idle'
                 ? 'つながり情報を読み込んでいます…'
+                : mileageStatus === 'disabled'
+                  ? 'マイルを使っていないため、つながり情報は表示しません。'
                 : mileageStatus === 'error'
                   ? <>つながり情報を読み込めませんでした<button type="button" className={styles.retry} onClick={() => void data.loadMileage()}>もう一度読み込む</button></>
                   : mileageInsights && mileageInsights.accountCount > 1

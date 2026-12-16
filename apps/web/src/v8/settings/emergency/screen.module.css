@@ -83,14 +83,6 @@
   line-height: var(--tpl-sb-hc-body-lh);
 }
 
-.bannerLink {
-  flex-shrink: 0;
-  color: var(--color-action);
-  font-size: var(--tpl-sb-chip-text);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 /* 表（枠 1・角丸 12）。上に開いている異常、見出し 9/16、行 12/16（間 14）。列は 残り・90・110・220。 */
 .table {
   overflow: hidden;

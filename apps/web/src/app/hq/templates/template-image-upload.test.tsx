@@ -14,25 +14,25 @@ describe('HQ image authoring',()=>{
     let finish!:(v:typeof media)=>void;const upload=vi.spyOn(hqTemplatesApi,'uploadImage').mockImplementation(()=>new Promise(resolve=>{finish=resolve}));
     const value=freshDefinition('template') as MessageTemplateDefinition;value.template.messageType='image';const onChange=vi.fn(),onBusyChange=vi.fn();
     render(<TemplateDefinitionEditor type="template" value={value} disabled={false} onChange={onChange} onBusyChange={onBusyChange} />)
-    const file=new File(['fixture'],'a.png',{type:'image/png'});fireEvent.change(screen.getByLabelText('メッセージ画像を選ぶ'),{target:{files:[file]}})
-    expect(upload).toHaveBeenCalledWith(file,'message');expect(onBusyChange).toHaveBeenCalledWith(true);expect(onChange).not.toHaveBeenCalled();expect((screen.getByLabelText('メッセージ画像を選ぶ') as HTMLInputElement).disabled).toBe(true)
+    const file=new File(['fixture'],'a.png',{type:'image/png'});fireEvent.change(screen.getByLabelText('メッセージ画像を選ぶ（ファイル）'),{target:{files:[file]}})
+    expect(upload).toHaveBeenCalledWith(file,'message');expect(onBusyChange).toHaveBeenCalledWith(true);expect(onChange).not.toHaveBeenCalled();expect((screen.getByLabelText('メッセージ画像を選ぶ（ファイル）') as HTMLInputElement).disabled).toBe(true)
     finish(media);await waitFor(()=>expect(onChange).toHaveBeenCalledWith(withUploadedImage(value,media)));expect(onBusyChange).toHaveBeenLastCalledWith(false)
   })
   it('upload failure keeps the original definition and allows retry',async()=>{
     vi.spyOn(hqTemplatesApi,'uploadImage').mockRejectedValue(new Error('画像を登録できませんでした。'));const onChange=vi.fn();render(<TemplateDefinitionEditor type="rich_menu" value={freshDefinition('rich_menu')} disabled={false} onChange={onChange} />)
-    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ'),{target:{files:[new File(['fixture'],'a.png',{type:'image/png'})]}})
-    await screen.findByRole('alert');expect(onChange).not.toHaveBeenCalled();expect((screen.getByLabelText('リッチメニュー画像を選ぶ') as HTMLInputElement).disabled).toBe(false)
+    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）'),{target:{files:[new File(['fixture'],'a.png',{type:'image/png'})]}})
+    await screen.findByRole('alert');expect(onChange).not.toHaveBeenCalled();expect((screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）') as HTMLInputElement).disabled).toBe(false)
   })
   it('rich menu upload changes only the first page image and checks dimensions',async()=>{
     vi.spyOn(hqTemplatesApi,'uploadImage').mockResolvedValue(media);const value=freshDefinition('rich_menu') as RichMenuDefinition;value.richMenu.pages.push({...value.richMenu.pages[0],id:'second',imageR2Key:'keep'});const onChange=vi.fn();
     render(<TemplateDefinitionEditor type="rich_menu" value={value} disabled={false} onChange={onChange} />)
-    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ'),{target:{files:[new File(['fixture'],'a.png',{type:'image/png'})]}})
+    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）'),{target:{files:[new File(['fixture'],'a.png',{type:'image/png'})]}})
     await waitFor(()=>expect(onChange).toHaveBeenCalled());const next=onChange.mock.calls[0][0];expect(next.richMenu.pages[0].imageR2Key).toBe(media.r2Key);expect(next.richMenu.pages[1]).toEqual(value.richMenu.pages[1]);expect(value.richMenu.pages[0].imageR2Key).toBe('')
   })
   it('late upload cannot modify another screen after navigation',async()=>{
     let finish!:(v:typeof media)=>void;const upload=vi.spyOn(hqTemplatesApi,'uploadImage').mockImplementation(()=>new Promise(resolve=>{finish=resolve}));const onChange=vi.fn(),busy=vi.fn();
     const {unmount}=render(<TemplateDefinitionEditor type="rich_menu" value={freshDefinition('rich_menu')} disabled={false} onChange={onChange} onBusyChange={busy} />)
-    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ'),{target:{files:[new File(['fixture'],'a.png',{type:'image/png'})]}})
+    fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）'),{target:{files:[new File(['fixture'],'a.png',{type:'image/png'})]}})
     // The local size read yields before the upload starts; wait until the in-flight upload exists, then leave.
     await waitFor(()=>expect(upload).toHaveBeenCalled());unmount();finish(media);await Promise.resolve();expect(onChange).not.toHaveBeenCalled();expect(busy).toHaveBeenLastCalledWith(false)
   })
@@ -44,7 +44,7 @@ describe('HQ image authoring',()=>{
     try {
       const upload=vi.spyOn(hqTemplatesApi,'uploadImage').mockResolvedValue(media);const onChange=vi.fn(),onReceipt=vi.fn();
       render(<TemplateDefinitionEditor type="rich_menu" value={freshDefinition('rich_menu')} disabled={false} onChange={onChange} onMediaUploaded={onReceipt} />)
-      fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ'),{target:{files:[new File(['fixture'],'compact.png',{type:'image/png'})]}})
+      fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）'),{target:{files:[new File(['fixture'],'compact.png',{type:'image/png'})]}})
       await screen.findByRole('alert');expect(upload).not.toHaveBeenCalled();expect(onChange).not.toHaveBeenCalled();expect(onReceipt).not.toHaveBeenCalled()
       expect(screen.getByRole('alert').textContent).toContain('選択中のサイズに合う画像を指定してください。')
     } finally { vi.unstubAllGlobals() }
@@ -54,7 +54,7 @@ describe('HQ image authoring',()=>{
     try {
       const upload=vi.spyOn(hqTemplatesApi,'uploadImage').mockResolvedValue(media);const onReceipt=vi.fn();
       render(<TemplateDefinitionEditor type="rich_menu" value={freshDefinition('rich_menu')} disabled={false} onChange={()=>undefined} onMediaUploaded={onReceipt} />)
-      fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ'),{target:{files:[new File(['fixture'],'large.png',{type:'image/png'})]}})
+      fireEvent.change(screen.getByLabelText('リッチメニュー画像を選ぶ（ファイル）'),{target:{files:[new File(['fixture'],'large.png',{type:'image/png'})]}})
       await waitFor(()=>expect(upload).toHaveBeenCalledWith(expect.any(File),'rich_menu',{width:2500,height:1686}))
       await waitFor(()=>expect(onReceipt).toHaveBeenCalledWith(media))
     } finally { vi.unstubAllGlobals() }

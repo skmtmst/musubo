@@ -1,8 +1,10 @@
 'use client'
 
+import DestinationFields from './destination-fields'
+
 import { createPageErrorMessage, createPageReturnHref } from '@/components/shared/create-page'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { ChevronDown, ChevronUp, Inbox, RefreshCw, Send } from 'lucide-react'
@@ -190,7 +192,7 @@ function WebhooksCreateV8Inner() {
     return errors
   }
 
-  /* 欄から離れたときの確かめ。触った欄だけその場で教え、直したらその場で消す。 */
+  /* 欄から離れたときの確かめ。触った欄だけその場で教え、修正したらその場で消す。 */
   const blurField = (key: 'name' | 'url' | 'secret', value?: string) => {
     const current = value ?? (key === 'name' ? name : key === 'url' ? url : secret)
     const message = key === 'name' ? validateName(current) : key === 'url' ? validateUrl(current) : validateSecret(current)
@@ -424,42 +426,22 @@ function WebhooksCreateV8Inner() {
         </RadioCardGroup></SaveErrorField>
         {direction === 'incoming' ? (
           <p className={styles.cardNote}>
-            受け取り口はこの画面では作れません。<Link href="/webhooks?tab=incoming" className={styles.inlineLink}>「こちらで受け取る」から作ってください</Link>。
+            受け取り口はこの画面では作れません。<TextLink inline href="/webhooks?tab=incoming">「こちらで受け取る」から作ってください</TextLink>。
           </p>
         ) : null}
       </Card>
 
       <Card variant="form" aria-labelledby="wh-new-dest">
         <CardHeader size="stacked" titleId="wh-new-dest" title="どこへ送りますか" />
-        <Field requirement={nameRequirement} label="名前" htmlFor="wh-new-name" error={fieldErrors.name}>
-          <SaveErrorField names={["name"]}><TextField
-            id="wh-new-name"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value)
-              if (fieldErrors.name && validateName(event.target.value) === null) blurField('name', event.target.value)
-            }}
-            onBlur={() => blurField('name')}
-            placeholder="顧客台帳（CRM）"
-            aria-invalid={fieldErrors.name ? true : undefined}
-            required
-          /></SaveErrorField>
-        </Field>
-        <Field requirement={urlRequirement} label="送り先の URL" htmlFor="wh-new-url" error={fieldErrors.url}>
-          <SaveErrorField names={["url"]}><TextField
-            id="wh-new-url"
-            type="url"
-            value={url}
-            onChange={(event) => {
-              setUrl(event.target.value)
-              if (fieldErrors.url && validateUrl(event.target.value) === null) blurField('url', event.target.value)
-            }}
-            onBlur={() => blurField('url')}
-            placeholder="https://crm.example.com/line/hook"
-            aria-invalid={fieldErrors.url ? true : undefined}
-            required
-          /></SaveErrorField>
-        </Field>
+        <DestinationFields nameError={fieldErrors.name} urlError={fieldErrors.url}
+          name={{ id: 'wh-new-name', value: name, required: true, placeholder: '顧客台帳（CRM）', onChange: event => {
+            setName(event.target.value)
+            if (fieldErrors.name && validateName(event.target.value) === null) blurField('name', event.target.value)
+          }, onBlur: () => blurField('name'), 'aria-invalid': fieldErrors.name ? true : undefined }}
+          url={{ id: 'wh-new-url', value: url, required: true, placeholder: 'https://crm.example.com/line/hook', onChange: event => {
+            setUrl(event.target.value)
+            if (fieldErrors.url && validateUrl(event.target.value) === null) blurField('url', event.target.value)
+          }, onBlur: () => blurField('url'), 'aria-invalid': fieldErrors.url ? true : undefined }} />
         <div className={styles.secretRow}>
           <div className={styles.grow}>
             <Field required label="秘密の鍵" htmlFor="wh-new-secret" error={fieldErrors.secret}>

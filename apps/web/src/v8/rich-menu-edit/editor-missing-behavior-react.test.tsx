@@ -150,11 +150,22 @@ describe('現役V8へ残す旧編集の動き', () => {
     const { ApiError } = await import('@/lib/api')
     net.get.mockRejectedValue(new ApiError(403, 'API error: 403'))
     await act(async () => { root.render(page === 'wizard' ? <RichMenuCreateV8 editGroupId="g1" /> : <RichMenuDetailV8 groupId="g1" />) })
-    expect(await screen.findByText('この操作の権限がありません。オーナーか管理者に頼んでください。')).toBeTruthy()
+    expect(await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')).toBeTruthy()
+    expect(screen.queryByText(/オーナーか管理者に頼んでください/)).toBeNull()
     expect(screen.getByRole('link', { name: 'リッチメニュー一覧へ戻る' }).getAttribute('href')).toBe('/rich-menus')
     expect(screen.queryByRole('button', { name: /下書きを保存/ })).toBeNull()
     expect(container.textContent).not.toContain('API error: 403')
     expect(net.update).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['admin', 'この操作の権限がありません。オーナーに頼んでください。'],
+    ['staff', 'この操作の権限がありません。オーナーか管理者に頼んでください。'],
+  ] as const)('detailの取得403は %s に役割に合った頼む先を出す', async (role, expected) => {
+    const { ApiError } = await import('@/lib/api')
+    net.role = role
+    net.get.mockRejectedValue(new ApiError(403, 'API error: 403'))
+    await act(async () => { root.render(<RichMenuDetailV8 groupId="g1" />) })
+    expect(await screen.findByText(expected)).toBeTruthy()
   })
   it('出す順番は1番始まりで案内し、変えた順番を0番始まりで保存する', async () => {
     const dialog = await openPriority()

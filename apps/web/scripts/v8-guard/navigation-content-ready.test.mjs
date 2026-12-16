@@ -1,3 +1,5 @@
+import { chromium } from '@playwright/test'
+import { seedAdminStorage } from './seed-admin-storage.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -225,4 +227,35 @@ test('Chromium keeps new document requests after a navigation commits', async ()
     releaseApi?.()
     await browser.close()
   }
+})
+
+test('管理画面の認証準備は隔離された予約見本へ入らず、見本の例外は検出する', async () => {
+  const browser = await chromium.launch()
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  try {
+    await page.route('http://admin.test/**', route => route.fulfill({
+      contentType: 'text/html',
+      body: new URL(route.request().url()).pathname === '/' ? '<iframe title="予約見本" sandbox="allow-scripts" src="/preview"></iframe>' : '<p>操作できる予約見本</p>',
+    }))
+    await page.addInitScript(seedAdminStorage, { lh_csrf: 'sample-admin-only' })
+    await page.goto('http://admin.test/')
+    const frame = page.frameLocator('iframe').first()
+    await frame.locator('body').waitFor()
+    assert.equal(await page.evaluate(() => localStorage.getItem('lh_csrf')), 'sample-admin-only')
+    assert.deepEqual(errors, [])
+    const denied = await frame.locator('body').evaluate(() => {
+      const result = {}
+      for (const [key, read] of Object.entries({ parent: () => parent.document, storage: () => localStorage })) {
+        try { read(); result[key] = false } catch (error) { result[key] = error.name === 'SecurityError' }
+      }
+      return result
+    })
+    assert.deepEqual(denied, { parent: true, storage: true })
+    const emitted = page.waitForEvent('pageerror')
+    await frame.locator('body').evaluate(() => setTimeout(() => { throw new Error('sample-preview-error') }, 0))
+    assert.equal((await emitted).message, 'sample-preview-error')
+    assert.deepEqual(errors, ['sample-preview-error'])
+  } finally { await page.close(); await browser.close() }
 })

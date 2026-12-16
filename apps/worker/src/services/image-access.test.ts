@@ -31,7 +31,7 @@ describe('S11 private image capabilities', () => {
     expect(await privateImageSignatureValid(url, secret)).toBe(false);
   });
 
-  function response(staff: boolean, account = 'own-account', source = image, exists = true, path = '/api/nen-members/friends/synthetic-friend', field = 'photoUrl', photoView = false, aliases = '') {
+  function response(staff: boolean, account = 'own-account', source = image, exists = true, path = '/api/nen-members/friends/synthetic-friend', field = 'photoUrl', photoView = false, aliases = '', photoPipelineEnabled = false) {
     const app = new Hono<Env>();
     app.use('*', async (c, next) => {
       if (staff) c.set('staff', { id: 'synthetic-staff', name: 'Synthetic', role: 'staff', readOnly: false, tenantId: 'synthetic-tenant', permissionKeys: photoView ? ['photo.submission.view'] : [] });
@@ -40,6 +40,7 @@ describe('S11 private image capabilities', () => {
     app.use('*', privateImageResponseMiddleware);
     app.get(path, c => c.json({ data: [{ [field]: source }] }));
     return app.request(path, {}, { API_KEY: secret, WORKER_PUBLIC_URL: origin, WORKER_ALIAS_URLS: aliases,
+      ...(photoPipelineEnabled ? { NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' } : {}),
       IMAGES: { head: async () => exists ? { customMetadata: { friendId: 'synthetic-friend' } } : null },
       DB: { prepare: () => ({ bind: () => ({ first: async () => ({ line_account_id: account, line_user_id: 'own-user' }) }) }) },
     } as unknown as Env['Bindings']);
@@ -110,8 +111,9 @@ describe('S11 private image capabilities', () => {
   });
   it('S11 requires photo-view permission for review images in the friend overview', async () => {
     const review=image.replace('nen-pet-profiles','nen-photo-review');
-    expect(await urlOf(await response(true,'own-account',review))).toBe(review);
-    const granted=await urlOf(await response(true,'own-account',review,true,undefined,undefined,true));
+    expect(await urlOf(await response(true,'own-account',review,true,undefined,undefined,false,'',true))).toBe(review);
+    expect(await urlOf(await response(true,'own-account',review,true,undefined,undefined,true,'',false))).toBe(review);
+    const granted=await urlOf(await response(true,'own-account',review,true,undefined,undefined,true,'',true));
     expect(await privateImageSignatureValid(new URL(granted),secret)).toBe(true);
   });
   it('S11 signs legacy file answers while leaving the respondent name unchanged', async () => {

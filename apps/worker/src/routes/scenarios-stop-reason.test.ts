@@ -189,16 +189,16 @@ describe('シナリオを止める理由', () => {
   test('通の作成と変更・復帰でも親の内容版が進む', async () => {
     const step = await createScenarioStep(sqlite.db, { scenarioId: 'sc-1', stepOrder: 0, messageType: 'text', messageContent: '元の本文' });
     expect(rawScenarioRevision()).toBe(2);
-    await updateScenarioStep(sqlite.db, step.id, { message_content: '別の本文' });
-    await updateScenarioStep(sqlite.db, step.id, { message_content: '元の本文' });
+    await updateScenarioStep(sqlite.db, step.id, { message_content: '別の本文' }, step.scenario_id);
+    await updateScenarioStep(sqlite.db, step.id, { message_content: '元の本文' }, step.scenario_id);
     expect(rawScenarioRevision()).toBe(4);
   });
 
   test('通削除は確認版の不一致を409にし、版なしも従来どおり', async () => {
     const step = await createScenarioStep(sqlite.db, { scenarioId: 'sc-1', stepOrder: 0, messageType: 'text', messageContent: '元' });
     const remove = (version?: number) => app().request(`/api/scenarios/sc-1/steps/${step.id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, ...(version === undefined ? {} : { body: JSON.stringify({ expectedContentRevision: version }) }) });
-    await updateScenarioStep(sqlite.db, step.id, { message_content: '別' });
-    await updateScenarioStep(sqlite.db, step.id, { message_content: '元' });
+    await updateScenarioStep(sqlite.db, step.id, { message_content: '別' }, step.scenario_id);
+    await updateScenarioStep(sqlite.db, step.id, { message_content: '元' }, step.scenario_id);
     expect((await remove(2)).status).toBe(409);
     expect(sqlite.raw.prepare('SELECT id FROM scenario_steps WHERE id=?').get(step.id)).toBeTruthy();
     expect((await remove(4)).status).toBe(200);

@@ -14,6 +14,7 @@ export interface BookingMenu {
   base_price: number;
   price_mode?: 'fixed' | 'free' | 'inquiry';
   version?: number;
+  meeting_mode?: 'online' | 'in_person' | 'customer_choice';
   sort_order: number;
   is_active: number;
   auto_tag_id: string | null;
@@ -530,6 +531,8 @@ export interface BookingAuditLog {
 }
 
 export interface BookingAdminDetail {
+  /** この予約の所属店の時間帯。旧応答は日本時間。 */
+  timeZone?: string;
   id: string;
   staffId: string;
   menuId: string;

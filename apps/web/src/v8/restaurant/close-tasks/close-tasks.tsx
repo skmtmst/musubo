@@ -1,5 +1,7 @@
 'use client'
 
+import RowActionSlots from '@/components/shared/row-action-slots'
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { jstDate } from '@/lib/jst-datetime'
 import { useUrlTab } from '@/lib/use-url-tab'
@@ -177,7 +179,7 @@ export default function CloseTasksPage() {
             const target = remaining[0] ?? null
             /*
              * 「もう開けてよい」の行は、閉じた媒体の管理画面で枠を開け直す。
-             * 開け直した印を付ける口（［開けた］）はまだ無い（BEHAVIOR.md の「今の口で出せないもの」）。
+             * 再開済みの印を付ける口（［開けた］）はまだ無い（BEHAVIOR.md の「今の口で出せないもの」）。
              */
             const linkItem = target ?? (group.state === 'reopen' ? group.items[0] ?? null : null)
             const targetMedium = linkItem ? media.find((m) => m.code === linkItem.channel) ?? null : null
@@ -205,24 +207,24 @@ export default function CloseTasksPage() {
                   <StatusBadge tone={badge.tone}>{group.state === 'partly' ? `残り ${remaining.length}つ` : badge.label}</StatusBadge>
                 </Td>
                 <Td className={styles.colActions}>
-                  <span className={styles.actions}>
-                    {adminHref ? (
+                  <RowActionSlots slots={[
+                    adminHref ? (
                       <Button external size="compact" href={adminHref}  >管理画面を開く</Button>
-                    ) : null}
-                    {canWrite && target ? (
+                    ) : null,
+                    canWrite && target ? (
                       <Button size="compact" onClick={() => void close(target.id, target.name)} disabled={busyId !== ''} aria-label={`${target.name}の枠を閉じた`} title={`${target.name}の枠を閉じた`} busy={Boolean(busyId === target.id)} busyLabel="処理中…">
                         <Check size={16} aria-hidden="true" />閉じた
                       </Button>
-                    ) : null}
-                    <RowMenu
+                    ) : null,
+                    <RowMenu key="more"
                       appearance="box"
                       label={`${slotTitle(group.startsAt)}の操作`}
                       items={[
                         ...(canWrite ? remaining.slice(1).map((item) => ({ id: item.id, label: `${item.name}を閉じた`, disabled: busyId !== '', onSelect: () => void close(item.id, item.name) })) : []),
                         { id: 'ledger', label: '予約台帳でこの日を見る', external: false, href: targetLedgerHref, onSelect: () => { router.push(targetLedgerHref) } },
                       ]}
-                    />
-                  </span>
+                    />,
+                  ]} />
                 </Td>
               </Tr>
             )

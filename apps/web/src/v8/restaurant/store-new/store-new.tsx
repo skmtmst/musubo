@@ -23,6 +23,7 @@ import { Steps, StepContent } from '@/components/templates/steps'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import Checkbox from '@/components/shared/checkbox'
 import { Field as SharedField } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
@@ -46,7 +47,7 @@ const PROVIDER_NOTE = '店舗ごとに、新しいプロバイダーを作って
 
 type FieldErrors = Partial<Record<'name' | 'channelId' | 'channelSecret', string>>
 
-/** 見出しと入力を結ぶ（R174：読み上げの項目名・補足・エラーを結ぶのは今の画面と同じ）。 */
+/** 見出しと入力を結ぶ（読み上げの項目名・補足・エラーを関連付ける）。 */
 function Field({ label, required, help, error, children }: { label: string; required: boolean; help?: string; error?: string; children: ReactNode }) {
   const baseId = useId()
   const inputId = `${baseId}-input`
@@ -141,7 +142,7 @@ export default function StoreNewV8() {
   const [agreeError, setAgreeError] = useState('')
   const { scrollRef, readToEnd, evaluate } = useTermsReading()
 
-  /* R161：入力が残っている間は未保存として、離れる操作では確認を出す（今の画面と同じ）。 */
+  /* 入力が残っている間は未保存として扱い、離れる操作では確認を出す。 */
   const dirty = created === null && (name !== '' || alias !== '' || officialAccountReady || channelId !== '' || channelSecret !== '')
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
 
@@ -357,7 +358,7 @@ export default function StoreNewV8() {
           </section>
           <HelpPanel step={step} />
         </div>
-        <div className={styles.footer}>{footer}</div>
+        <StickyBar actions={footer} />
       </StepContent>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した店舗の内容" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </PageFrame></SaveErrorScope>

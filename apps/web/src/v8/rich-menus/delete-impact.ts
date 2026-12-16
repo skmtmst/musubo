@@ -3,12 +3,11 @@ import type { RichMenuDeleteImpact } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 
 /**
- * リッチメニューを消したときの影響（設計 `szXsT`／契約 #608）。
+ * リッチメニューを削除したときの影響。
  *
- * **消したあとに何が起きるかを、押す前に言う。** これまでは
- * 「消えるもの・残るもの・戻せない」までは書けていたが、
- * **表示中の人数・次に出るメニュー・切替元・自動応答の参照**は
- * 読み口が無くて出せなかった。
+ * **削除したあとに何が起きるかを、押す前に示す。**
+ * 「消えるもの・残るもの・戻せない」に加えて、
+ * **表示中の人数・次に出るメニュー・切替元・自動応答の参照**も合わせて伝える。
  */
 
 /** 取得元が無い値。実値の0とは別。 */
@@ -107,7 +106,7 @@ export const UNKNOWN_BLOCKER_TEXT = '確認が必要な項目があります。�
  *
  * **内部の記号をそのまま出さない。** `blockers` は `published` のような
  * 英語の合図なので、何をすればよいかの日本語へ置き換える。
- * 知らない種が来たら予備の文言にする (#502中)。
+ * 知らない種が来たら予備の文言にする。
  */
 export function blockerTexts(blockers: RichMenuDeleteImpact['blockers']): string[] {
   return blockers.map((key) => knownValue<string>(BLOCKER_TEXT, key, UNKNOWN_BLOCKER_TEXT))
@@ -161,4 +160,27 @@ export function impactFromError(data: unknown): RichMenuDeleteImpact | null {
   if (!Array.isArray(nextDisplay.candidates)) return null
   if (!Array.isArray(body.incomingSwitches) || !Array.isArray(body.operationalReferences)) return null
   return body as unknown as RichMenuDeleteImpact
+}
+
+/** 消せない理由の短い言い方（：「何になっているか」だけ。外し方は右の操作）。 */
+export function blockerLabel(key: string, impact: RichMenuDeleteImpact): string {
+  switch (key) {
+    case 'default_for_all': return impact.group.status !== 'published'
+      ? impact.canClearDraftDefault === true
+        ? '未公開の下書きに既定の印が付いている'
+        : '既定の印があり、LINE側の状態を確認できない'
+      : 'すべての友だちの既定になっている'
+    case 'published': return 'LINEに登録されている'
+    case 'line_resources': return 'LINE上にこのメニューが残っている'
+    case 'publishing': return 'いまLINEへ反映している'
+    case 'incoming_switches': {
+      const names = [...new Set(impact.incomingSwitches.map((sw) => sw.sourceGroupName))]
+      return names.length === 1 ? `「${names[0]}」の切替先になっている` : `${names.length}つのメニューの切替先になっている`
+    }
+    case 'operational_references': {
+      const refs = impact.operationalReferences.map((ref) => `${referenceKindText(ref.kind)}「${ref.ownerName}」`)
+      return refs.length > 0 ? `${refs.join('・')}から使われている` : '自動処理から使われている'
+    }
+    default: return blockerTexts([key as RichMenuDeleteImpact['blockers'][number]])[0]
+  }
 }

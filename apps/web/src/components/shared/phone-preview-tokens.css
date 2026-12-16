@@ -1,8 +1,11 @@
-/* LINE・LIFFの共通のスマホの寸法。カードの見本だけ高さを抑える。 */
+/* LINE・LIFFの共通のスマホの寸法。トーク用の短い枠と、お客さまの画面用の縦長の枠。 */
 :root {
   --v8-line-phone-width: 330px;
-  --v8-line-phone-height: 690px;
-  --v8-line-phone-compact-height: 410px;
+  --v8-line-preview-width: 326px;
+  --v8-line-phone-height: 410px;
+  --v8-liff-phone-height: 690px;
+  --v8-line-phone-compact-height: var(--v8-line-phone-height);
+  --v8-line-preview-edge-gap: 12px;
   --v8-line-phone-card-width: 240px;
   --v8-line-shell-radius: 52px;
   --v8-line-screen-radius: 42px;

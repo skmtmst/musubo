@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -8,6 +10,7 @@ import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import DetailPanel from '@/components/shared/detail-panel'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import EmptyList from '@/components/shared/empty-list'
 import { emptyValue } from '@/components/shared/empty-value'
 import { type FolderDotFolder } from '@/components/shared/folder-dot'
@@ -32,6 +35,7 @@ import styles from './list.module.css'
 import { conditionChips,LOAD_STATE_WORDS,responseTypeWord,stopNote,templateWord,triggerSummary,type LoadState } from './words'
 
 type RenderAutoReplyListContext = {
+  activeAccountName?: string | null
   allOnPageSelected: boolean
   canEdit: boolean
   canRunList: () => boolean
@@ -93,7 +97,7 @@ function validCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
-export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
+export function renderAutoReplyList({ activeAccountName, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
   return <DelayedSkeleton loading={visibleLoadState === 'loading'} skeleton={
     <div className={styles.tableWrap} aria-busy="true" aria-label="読み込んでいます">
       <ListSkeleton rows={4} columns={narrow ? 3 : 4} />
@@ -231,7 +235,7 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
                     </span>
                   </Td>
                   {!narrow && (
-                    <Td
+                    <Td align="right"
                       className={styles.countCell}
                       title={`今月 ${periodCount === null ? emptyValue('unknown') : formatNumber(periodCount)}回 ／ 累計 ${totalCount === null ? emptyValue('unknown') : formatNumber(totalCount)}回`}
                     >
@@ -297,6 +301,9 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
           const panelTotal = validCount(panelRow.hits?.total) ? panelRow.hits.total : null
           const hasPrev = panelIndex > 0 && panelIndex < items.length
           const hasNext = panelIndex >= 0 && panelIndex < items.length - 1
+          const linkedTemplate = panelRow.templateId ? templateById.get(panelRow.templateId) : undefined
+          const replyMessageType = linkedTemplate?.messageType ?? panelRow.responseType
+          const replyMessageContent = linkedTemplate?.messageContent ?? panelRow.responseContent
           return (
             <DetailPanel
               open
@@ -333,14 +340,14 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
                       requestDelete(panelRow)
                     }}]}}
              status={<SharedStatusPill tone={panelRow.isActive ? 'success' : 'neutral'} title={stopNote(panelRow) ?? undefined}>{panelRow.isActive ? '有効' : '停止中'}</SharedStatusPill>}>
-<DetailContent><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label, index) => <span key={`${label}-${index}`} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField><DetailField label="応答した回数">今月 {panelPeriod === null ? emptyValue('unknown') : formatNumber(panelPeriod)}回・累計 {panelTotal === null ? emptyValue('unknown') : formatNumber(panelTotal)}回</DetailField></DetailContent>
+<DetailContent><PreviewFirst preview={<>{panelRow.responseType !== 'silent' ? <DetailField label="LINEでの見え方"><MessagePhonePreview compact title={null} accountName={activeAccountName} messageType={replyMessageType} messageContent={replyMessageContent} /></DetailField> : null}</>}><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label, index) => <span key={`${label}-${index}`} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField><DetailField label="応答した回数">今月 {panelPeriod === null ? emptyValue('unknown') : formatNumber(panelPeriod)}回・累計 {panelTotal === null ? emptyValue('unknown') : formatNumber(panelTotal)}回</DetailField></PreviewFirst></DetailContent>
 </DetailPanel>
           )
         })()}
 
       {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
       {selectedCount > 0 ? (
-        <BulkBar count={selectedCount} total={sortedItems.length} onSelectAll={() => setSelectedIds(new Set(sortedItems.map(item => item.id)))} onClear={clearSelection}><Button
+        <BulkBar filtered={filterActive} count={selectedCount} total={sortedItems.length} onSelectAll={() => setSelectedIds(new Set(sortedItems.map(item => item.id)))} onClear={clearSelection}><Button
             type="button"
             variant="secondary"
             disabled={!canEdit || stoppableIds.length === 0}
@@ -378,8 +385,6 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
           >
             <FolderIcon size={16} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
             フォルダへ移す
-          </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-            選択を外す
           </Button></BulkBar>
       ) : null}
     </>

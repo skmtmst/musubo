@@ -29,7 +29,7 @@ function tagsApi(impact: Record<string, unknown>, archiveResult: { success: bool
 }
 
 describe('archiveIfStillUnused', () => {
-  it('まだ使われていなければ、読み直した版と影響の印を付けて保管する', async () => {
+  it('まだ使われていなければ、再取得した版と影響の印を付けて保管する', async () => {
     const api = tagsApi({})
     const res = await archiveIfStillUnused('tag-1', 'acc-1', api as never)
     expect(res).toEqual({ success: true })

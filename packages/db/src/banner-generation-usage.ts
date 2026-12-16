@@ -2,7 +2,7 @@ import { jstNow } from './utils.js';
 
 // -------------------------------------------------------------------- usage
 
-/** 当日（日本時間）の生成枚数。1日の上限判定に使う。 */
+/** 当日（日本時間）の生成枚数。画面の「今日 N枚」に使う。 */
 export async function getBannerUsageToday(db: D1Database, tenantId: string): Promise<number> {
   const dayPrefix = jstNow().slice(0, 10); // YYYY-MM-DD
   const row = await db
@@ -60,4 +60,24 @@ export async function recordBannerUsage(
     )
     .bind(crypto.randomUUID(), input.tenantId, input.generationId, input.units, input.reason, jstNow())
     .run();
+}
+
+const LEGACY_TENANT_ID = '00000000-0000-4000-8000-000000000001';
+
+/**
+ * バナー生成の月間上限を数える元になるLINEアカウント数。`tenantExpr` は統括IDのSQL式。
+ * 新料金の統括は請求の対象（稼働中・終了予定）、ほかは停止中・アーカイブ済みを除く。
+ */
+export function bannerLineAccountCountSql(tenantExpr: string): string {
+  return `CASE WHEN (SELECT bt.plan_key FROM tenants bt WHERE bt.id = ${tenantExpr}) = 'musubo'
+    THEN (SELECT COUNT(*) FROM musubo_line_usage bu WHERE bu.tenant_id = ${tenantExpr} AND bu.status IN ('active','ending'))
+    ELSE (SELECT COUNT(*) FROM line_accounts ba
+           WHERE COALESCE(ba.tenant_id, '${LEGACY_TENANT_ID}') = ${tenantExpr} AND ba.is_active = 1 AND ba.archived_at IS NULL)
+    END`;
+}
+
+/** 統括のバナー上限に数えるLINEアカウント数。その時点の数を毎回読む。 */
+export async function countBannerLineAccounts(db: D1Database, tenantId: string): Promise<number> {
+  const row = await db.prepare(`SELECT ${bannerLineAccountCountSql('?1')} AS n`).bind(tenantId).first<{ n: number }>();
+  return Number(row?.n ?? 0);
 }

@@ -46,6 +46,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import ActionList from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { EntityKindPickerField, type EntityKind } from '@/components/shared/entity-picker-sources'
 import EntityRemoteField, { type RemoteEntityKind } from '@/components/shared/entity-remote-field'
 
 /*
@@ -85,6 +86,15 @@ const ACTION_LABEL: Record<WebinarAction['actionType'], string> = {
   resume_scenario: 'シナリオを再開する', send_message: 'メッセージを送る', send_webhook: 'Webhookを送る',
   switch_rich_menu: 'リッチメニューを変える', remove_rich_menu: 'リッチメニューを外す',
 }
+function referenceKind(type: WebinarAction['actionType']): EntityKind | undefined {
+  if (type === 'add_tag' || type === 'remove_tag') return 'tag'
+  if (type === 'start_scenario' || type === 'stop_scenario' || type === 'resume_scenario') return 'scenario'
+  if (type === 'send_message') return 'template'
+  if (type === 'send_webhook') return 'webhook'
+  if (type === 'switch_rich_menu') return 'rich_menu'
+  return undefined
+}
+
 function referenceKey(type: WebinarAction['actionType']): string | null {
   if (type === 'add_tag' || type === 'remove_tag') return 'tagId'
   if (type === 'start_scenario' || type === 'stop_scenario' || type === 'resume_scenario') return 'scenarioId'
@@ -421,13 +431,16 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
                   const type = id as WebinarAction['actionType']
                   const key = referenceKey(type)
                   return { id, label, disabled: Boolean(key && !actionResources), disabledReason: resourcesError ? '候補を読み直してください' : '候補を読み込んでいます', make: () =>({ trigger:trigger.key, actionType: type, config: { } }), picker: key ? {
-                    title: `${label}対象を選ぶ`, items: webinarActionItems(type, actionResources), apply: (action, ids) => ({ ...action, config: { [key]: ids[0] } }),
+                    title: `${label}対象を選ぶ`, kind: referenceKind(type), accountId: webinar.accountId, items: webinarActionItems(type, actionResources), apply: (action, ids) => ({ ...action, config: { [key]: ids[0] } }),
                   } : undefined }
                 })}
                 renderEditor={(action, update) => {
                   const key = referenceKey(action.actionType)
-                  return key ? <EntityPickerField label="操作の対象" noun="対象" items={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })}
-                      /> : <p className="text-body">ほかに決めることはありません</p>
+                  const entityKind = referenceKind(action.actionType)
+                  return key ? entityKind
+                    ? <EntityKindPickerField kind={entityKind} label="操作の対象" accountId={webinar.accountId} options={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })} />
+                    : <EntityPickerField label="操作の対象" noun="対象" items={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })} />
+                    : <p className="text-body">ほかに決めることはありません</p>
                 }} />}
                     </div>
                   )}

@@ -4,7 +4,8 @@
  * それより狭い時は縦に積む（白い板 1100 未満で積む決まり）。
  */
 .root {
-  --sxp-phone-w: 330px;
+  --sxp-phone-w: var(--v8-line-preview-width);
+  /* 右の業務画面の舞台高。スマホは共通部品の短い枠で独立して収める。 */
   --sxp-frame-h: 690px;
   --sxp-panes-design-w: 800px;
   --sxp-fact-label-w: 64px;
@@ -28,6 +29,7 @@
 }
 
 .phone {
+  align-self: start;
   display: flex;
   justify-content: center;
   animation: sxp-fade var(--motion-panel) var(--motion-ease-out) both;

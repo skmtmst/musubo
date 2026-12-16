@@ -8,6 +8,7 @@ import { dbFor } from '../services/db-router.js';
 import { tzDateStr } from '../services/availability.js';
 import { customerAvailability, type CustomerStore } from '../services/restaurant-customer-booking.js';
 import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../services/restaurant-google-hours-source.js';
+import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { readInventoryAllocation } from '../services/restaurant-inventory-allocation.js';
 import { scheduledInventoryWindows } from '../services/restaurant-inventory-schedule.js';
 import { restaurantReservationEmbed } from '../services/restaurant-media-links.js';
@@ -96,12 +97,17 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
     if (!row) return c.json({ success: false, error: '店舗が見つかりません' }, 404);
     // JSON不正は想定外のエラーとして共通の報告経路へ渡す。空配列だけが未設定。
     const hours: unknown = row.hours_json === null ? [] : JSON.parse(row.hours_json);
-    const [profile, allocation] = await Promise.all([connectedGoogleProfile(db, storeId), readInventoryAllocation(db, storeId)]);
+    const [profile, allocation, googleConnection] = await Promise.all([
+      connectedGoogleProfile(db, storeId), readInventoryAllocation(db, storeId), primaryGoogleConnection(db, storeId),
+    ]);
     const googleWeek = profile ? googleOpeningWeek(profile) : null;
-    const hoursReady = Boolean(googleWeek?.some(day => day.periods.length > 0));
+    // Google とつないでいない店は、予約枠・在庫の「営業時間」に手で入れた時間で判定する（A04）。
+    // 接続が1件でもある店は、今までどおり Google の営業時間だけで判定する（手入力の保存も断っている）。
+    const hoursSource: 'google' | 'manual' = googleConnection ? 'google' : 'manual';
     const bookingHoursReady = Array.isArray(hours) && hours.some(day => day && Array.isArray(day.periods)
       && day.periods.some((period: { opensAt?: string; closesAt?: string }) => /^\d{2}:\d{2}$/.test(period.opensAt ?? '')
         && /^\d{2}:\d{2}$/.test(period.closesAt ?? '') && period.opensAt !== period.closesAt));
+    const hoursReady = hoursSource === 'manual' ? bookingHoursReady : Boolean(googleWeek?.some(day => day.periods.length > 0));
     const lineConfigured = allocation.standard === null ? Boolean(row.line_capacity_configured) : allocation.standard.lineCapacity > 0;
     const reception = Boolean(row.tables_ready && hoursReady && bookingHoursReady && row.liff_id && lineConfigured);
     const lineAccountId = row.line_account_id;
@@ -123,7 +129,7 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
       bookingStore ? readBookingExposure(db, bookingStore, row.liff_id, row.reservation_token, dates, row.minimum_guest_count).catch(() => undefined) : null,
     ]);
     const data: RestaurantSetupProgress = {
-      storeId: row.id, lineAccountId, tables: Boolean(row.tables_ready), hours: hoursReady, menus: Boolean(row.menus_ready),
+      storeId: row.id, lineAccountId, tables: Boolean(row.tables_ready), hours: hoursReady, hoursSource, menus: Boolean(row.menus_ready),
       courseRegistered: Boolean(row.menus_ready || row.course_draft_registered),
       reception,
       followup: Boolean(row.followup_ready),

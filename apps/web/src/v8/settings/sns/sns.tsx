@@ -1,19 +1,23 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
+import { canViewFeature } from '@/lib/staff-capability'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowRight, Check, Plus, RefreshCw } from 'lucide-react'
+import { Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button, { openPendingExternalTab } from '@/components/shared/button'
+import { EmailConnectionCard } from './email-card'
 import Card from '@/components/shared/card'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { useManualHoursConnectConfirm } from '@/v8/restaurant/google/public/manual-hours-connect-confirm/index'
+import { MANUAL_HOURS_HREF } from '@/v8/settings/public/getting-started-steps/index'
 import StatusBadge from '@/components/shared/status-badge'
 import { GOOGLE_CONNECTION_STATUS, INSTAGRAM_CONNECTION_STATUS } from '@/lib/status-labels'
 import { usePageTitle, usePageCrumbs } from '@/components/shell/page-chrome'
@@ -24,7 +28,7 @@ import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
 import { GoogleConnectionSettings } from '@/v8/restaurant/google'
 import { api } from '@/lib/api'
 import type { InstagramConnectionList } from '@/lib/api/features/settings'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
 import styles from './sns.module.css'
 import { formatDate, formatNumber } from '@/lib/format'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -70,6 +74,8 @@ const CAPABILITIES: Record<SnsService, string[]> = {
   googleBusiness: ['口コミに返信できます', 'お知らせやキャンペーンを投稿できます', '営業時間やプロフィールを取り込めます'],
   instagram: ['DM を受信箱で読んで返せます', 'Googleビジネスの投稿を Instagram にも同時に出せます'],
 }
+
+
 
 /** 権限が足りないときに操作へ添える理由（F8）。 */
 const LOCKED_REASON = 'オーナーか管理者だけが接続を変更できます'
@@ -132,7 +138,7 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('SNS 連携')
+  usePageTitle('メール・SNS連携')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -166,6 +172,7 @@ export default function SnsSettingsPage() {
 
   const returnedAccountId = searchParams.get('account_id')
   const accountId = returnedAccountId && accounts.some((account) => account.id === returnedAccountId) ? returnedAccountId : selectedAccountId
+  const manualHoursConfirm = useManualHoursConnectConfirm(accountId)
   const accountName = accounts.find((account) => account.id === accountId)?.name ?? ''
   /* 飲食店の作りのときだけ、Google カードから口コミ・投稿・プロフィールの画面へ行ける（前からある機能）。 */
   const accountStyle = useAccountStyle(accountId)
@@ -374,17 +381,21 @@ export default function SnsSettingsPage() {
       setInstagramGuide({ scope: accountScope.current, target: { connectionId, add: target?.add } })
       return
     }
-    setBusy(true)
-    setActionError('')
-    try {
-      const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
-      window.location.assign(res.authorizeUrl)
-    } catch (saveFailure) {
-      setBusy(false)
-      if (!saveErrors.capture(saveFailure)) {
-        setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+    const startGoogle = async () => {
+      setBusy(true)
+      setActionError('')
+      try {
+        const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
+        window.location.assign(res.authorizeUrl)
+      } catch (saveFailure) {
+        setBusy(false)
+        if (!saveErrors.capture(saveFailure)) {
+          setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+        }
       }
     }
+    /* 手で営業時間を入れた店は、つなぐ前に「Google の営業時間に置き換わる」ことを確かめる（A04）。 */
+    await manualHoursConfirm.confirmThenConnect(() => void startGoogle())
   }
 
   /**
@@ -585,16 +596,15 @@ export default function SnsSettingsPage() {
     <SaveErrorScope errors={saveErrors}><SettingsPage
       layout="narrow-nav"
       boardId="y3GGTs"
-      headingSize="compact"
-      title="SNS 連携"
-      help="Googleビジネスや Instagram とつないで、お店の情報をまとめて発信します。"
+      title="メール・SNS連携"
+      help="メール・Googleビジネス・Instagram とつないで、受信箱での対応やお店の情報をまとめて扱います。"
       navigation={<SettingsInnerNav inline />}
     >
       <div className={styles.body}>
         {role !== null && !canManage ? (
           <ReadOnlyNotice>閲覧のみの権限です。接続の追加・解除・主連携の変更はオーナーか管理者だけができます。</ReadOnlyNotice>
         ) : null}
-        {searchParams.get('source') === 'hours' ? <Notice tone="info">営業時間は Google ビジネスの店舗情報を基準にします。Googleアカウントを接続し、店舗を選んでください。</Notice> : null}
+        {searchParams.get('source') === 'hours' ? <Notice tone="info" action={<Button href={MANUAL_HOURS_HREF}>営業時間を開く</Button>}>営業時間は、Googleとつなぐと取り込めます。つながない店は、予約枠・在庫の「営業時間」で入れます。</Notice> : null}
         {flash ? (
           <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })}>
             {flash.text}
@@ -642,9 +652,9 @@ export default function SnsSettingsPage() {
                     ]}
                   />
                   <div className={styles.btnRow}>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=reviews">口コミへ<ArrowRight size={16} aria-hidden /></Link>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=posts">投稿へ<ArrowRight size={16} aria-hidden /></Link>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=profile">プロフィールへ<ArrowRight size={16} aria-hidden /></Link>
+                    <TextLink href="/restaurant-test/google?tab=reviews">口コミへ</TextLink>
+                    <TextLink href="/restaurant-test/google?tab=posts">投稿へ</TextLink>
+                    <TextLink href="/restaurant-test/google?tab=profile">プロフィールへ</TextLink>
                   </div>
                 </>
               ) : null}
@@ -695,6 +705,7 @@ export default function SnsSettingsPage() {
                 busyId={busyId}
                 onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
+                rowLink={(connection) => connection.state === 'connected' ? { href: '/chats?channel=instagram', label: '受信箱へ', lockedReason: role === 'viewer' ? '閲覧のみのため、この入口からは移動できません。受信箱から確認してください。' : canViewFeature('/chats', role) ? undefined : '受信箱を見る権限がありません' } : null}
               />
               {addNarrow('instagram')}
               {igState === 'connected' ? (
@@ -743,7 +754,10 @@ export default function SnsSettingsPage() {
           )}
         </Card>
 
+        <EmailConnectionCard key={accountId ?? ''} accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} />
+
       </div>
+
 
       {visibleInstagramGuide ? (
         <InstagramConnectionGuide
@@ -788,6 +802,7 @@ export default function SnsSettingsPage() {
           onConfirm={() => { void runDisconnect() }}
         />
       ) : null}
+      {manualHoursConfirm.dialog}
     </SettingsPage></SaveErrorScope>
   )
 }

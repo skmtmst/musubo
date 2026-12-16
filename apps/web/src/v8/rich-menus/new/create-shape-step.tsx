@@ -59,7 +59,7 @@ type RenderShapeStepContext = {
 
 export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }: RenderShapeStepContext) {
     const dims = RICH_MENU_DIMENSIONS[size]
-    /* タブの数（ページの数）。作った後はページの数、作る前は①で選んだ数。 */
+    /* タブの数（ページの数）。作成後はページの数、未作成の間は①で選んだ数。 */
     const slotCount = group ? pages.length : tabCount + 1
     const hasTabs = slotCount > 1
     const tabValue = String(Math.max(0, Math.min(group ? pages.length - 1 : tabCount, MAX_TAB_PAGES - 1)))

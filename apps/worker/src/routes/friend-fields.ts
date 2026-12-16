@@ -526,6 +526,43 @@ friendFields.get('/api/field-migrations/:runId', async (c) => {
   }
 });
 
+/** 名前を英字の差し込みの名前に直す。直せないときは空。 */
+export function asciiFieldKey(name: string): string {
+  const ascii = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!ascii || !/^[a-z]/.test(ascii)) return '';
+  return ascii.slice(0, 32).replace(/_+$/, '');
+}
+
+/**
+ * 差し込みの名前が送られないときに付ける名前。
+ * 英字に直せるならその英字（重なれば _2, _3 …）、直せないなら f_ ＋英数字6文字。
+ * 同じ要求キーの再送では、前に作った項目の名前をそのまま使う（作り直さない）。
+ */
+async function autoFieldKey(db: D1Database, lineAccountId: string, idempotencyKey: string, name: string): Promise<string> {
+  const previous = await db.prepare(
+    `SELECT f.field_key FROM friend_field_create_requests r JOIN friend_fields f ON f.id = r.field_id
+      WHERE r.line_account_id = ? AND r.idempotency_key = ?`,
+  ).bind(lineAccountId, idempotencyKey).first<{ field_key: string }>();
+  if (previous?.field_key) return previous.field_key;
+  const taken = async (key: string) => !validateFieldKey(key).ok
+    || Boolean(await db.prepare('SELECT 1 AS hit FROM friend_fields WHERE field_key = ? LIMIT 1').bind(key).first());
+  const base = asciiFieldKey(name);
+  if (base) {
+    for (let n = 1; n <= 20; n += 1) {
+      const suffix = n === 1 ? '' : `_${n}`;
+      const key = `${base.slice(0, 32 - suffix.length).replace(/_+$/, '')}${suffix}`;
+      if (!(await taken(key))) return key;
+    }
+  }
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    const key = `f_${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')}`;
+    if (!(await taken(key))) return key;
+  }
+  return `f_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+}
+
 // POST /api/friend-fields
 friendFields.post('/api/friend-fields', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
@@ -545,7 +582,10 @@ friendFields.post('/api/friend-fields', requireRole('owner', 'admin'), inputJson
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) return inputError(c, { success: false, error: '項目名を入力してください' }, 400, ["name"]);
 
-    const keyCheck = validateFieldKey(body.fieldKey);
+    // 差し込みの名前が空なら、ここで全体で重ならない名前を付ける。
+    const requestedKey = typeof body.fieldKey === 'string' ? body.fieldKey.trim() : '';
+    const fieldKey = requestedKey || await autoFieldKey(c.env.DB, scope.lineAccountId, idempotencyKey, name);
+    const keyCheck = validateFieldKey(fieldKey);
     if (!keyCheck.ok) return inputError(c, { success: false, error: keyCheck.error }, 422, ["fieldKey"]);
 
     if (!(FRIEND_FIELD_TYPES as readonly string[]).includes(String(body.type))) {
@@ -579,7 +619,7 @@ friendFields.post('/api/friend-fields', requireRole('owner', 'admin'), inputJson
 
     const { field, replayed } = await createFriendFieldIdempotent(c.env.DB, scope, {
       name,
-      fieldKey: String(body.fieldKey),
+      fieldKey,
       type,
       folderId,
       optionsJson: options.value,

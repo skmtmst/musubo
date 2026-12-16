@@ -30,7 +30,7 @@ async function fill() {
   expect(apiMock.publishDraft).not.toHaveBeenCalled()
 }
 async function save() { await act(async () => { fireEvent.click(screen.getByRole('button', { name: '有効にして保存' })) }) }
-it('確認後に返信を直したら最新の下書きを保存し、重なりを再確認する', async () => {
+it('確認後に返信を変更したら最新の下書きを保存し、重なりを再確認する', async () => {
   await fill()
   fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '11時からです' } })
   await save()

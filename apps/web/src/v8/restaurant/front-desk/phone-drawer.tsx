@@ -310,12 +310,12 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
           <span className={styles.label} id="e2-times">時刻（空いている時刻だけ）</span>
           {/* 時刻の札が1行出る高さを先に取る（空きが無い日・日付を選ぶ前でも下の卓・メモが上下しない）。 */}
           <div className={styles.timeBox} {...fields.bind('time')} aria-invalid={fields.invalid('time') || undefined} aria-describedby={describedBy('time')}>
-          {hoursFailure === scopeKey ? <><p className={styles.hint}>営業時間を読み込めませんでした。</p><Button onClick={() => { setHoursFailure(''); setHoursAttempt((n) => n + 1) }}>営業時間を再読み込み</Button></> : hoursData?.key === scopeKey && hoursData.hours === null ? <p className={styles.hint}>{`${storeName || 'この店舗'}の営業時間が未設定です。`} {canConfigure ? <>開ける時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>開ける時間を設定する</Button></> : staffRole === 'staff' ? '管理者に営業時間の設定を依頼してください。' : null}</p> : null}
+          {hoursFailure === scopeKey ? <><p className={styles.hint}>営業時間を読み込めませんでした。</p><Button onClick={() => { setHoursFailure(''); setHoursAttempt((n) => n + 1) }}>営業時間を再読み込み</Button></> : hoursData?.key === scopeKey && hoursData.hours === null ? <p className={styles.hint}>{`${storeName || 'この店舗'}の営業時間が未設定です。`} {canConfigure ? <>営業時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>営業時間を設定する</Button></> : staffRole === 'staff' ? '管理者に営業時間の設定を依頼してください。' : null}</p> : null}
           {dayFailure === dayKey ? <><p className={styles.hint}>この日の予約を読み込めませんでした。</p><Button onClick={() => { setDayFailure(''); setDayAttempt((n) => n + 1) }}>予約を再読み込み</Button></> : null}
           {!date ? (
             <p className={styles.hint}>日付を選ぶと空いている時刻が出ます。</p>
           ) : !hours || dayFailure === dayKey ? null : times.filter(freeAt).length === 0 ? (
-            closedDay ? <p className={styles.hint}>{`${storeName || 'この店舗'}はこの曜日が休みです。`} {canConfigure ? <Button variant="text" size="inline" href={hoursHref}>開ける時間を確認する</Button> : staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}</p> : capacityReason ? <DialogNote>{capacityReason}</DialogNote> : <p className={styles.hint}>{`この日に ${guests}名が入る空いた時刻はありません。別の日を選んでください。`}</p>
+            closedDay ? <p className={styles.hint}>{`${storeName || 'この店舗'}はこの曜日が休みです。`} {canConfigure ? <Button variant="text" size="inline" href={hoursHref}>営業時間を確認する</Button> : staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}</p> : capacityReason ? <DialogNote>{capacityReason}</DialogNote> : <p className={styles.hint}>{`この日に ${guests}名が入る空いた時刻はありません。別の日を選んでください。`}</p>
           ) : (
             <div className={styles.timeChips} role="group" aria-labelledby="e2-times">
               {times.filter(freeAt).map((label) => (

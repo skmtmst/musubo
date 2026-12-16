@@ -51,7 +51,7 @@ describe('空いている時刻・卓の決まり', () => {
     expect(freeTables(T, 2, start, gone, today(12).getTime()).map((t) => t.code)).toEqual(['T1', 'T2', 'T3', 'T4'])
   })
 
-  it('開ける時間が読めないときは予約時刻を出さない', () => {
+  it('営業時間が読めないときは予約時刻を出さない', () => {
     const day = toYmd(new Date())
     expect(openTimes(day, null, today(18, 10))).toEqual([])
     expect(openTimes('2099-01-01', null, today(18))).toEqual([])
@@ -86,7 +86,7 @@ describe('ウォークイン（E-3）', () => {
 
   it('人数の −/＋ で座れる卓を絞り直し、［入店にする］の2手で入る', async () => {
     const onSaved = vi.fn()
-    render(<WalkInDialog open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
+    render(<WalkInDialog staffRole="owner" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
     await screen.findByText('T1')
     expect(document.querySelector('[data-design-node="nNujj"]')).not.toBeNull()
     for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }))

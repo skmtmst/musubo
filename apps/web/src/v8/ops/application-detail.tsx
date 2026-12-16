@@ -1,15 +1,20 @@
 'use client'
 
+import PagePending from '@/components/templates/page-pending'
+
+import { formatTime, formatYmd } from '@/lib/format'
+
 import { Suspense, useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { api, type OpsApplication } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
-import ListState from '@/components/shared/list-state'
+import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import { useOverlayFocus, useOverlayLayer } from '@/components/shared/overlay-utils'
 import { PageFrame } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
+import TextLink from '@/components/shared/text-link'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
 import { TextArea } from '@/components/shared/text-field'
 import EntitySelect from '@/components/shared/entity-select'
@@ -22,11 +27,17 @@ const statusLabel: Record<OpsApplication['status'], string> = {
   rejected: '見送り', activated: '利用開始済み',
 }
 
-const dateTime = (value: string) => new Date(value).toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-const shortDateTime = (value: string) => new Date(value).toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+export const dateTime = (value: string) => {
+  const day = formatYmd(value)
+  return day ? `${day.replaceAll('-', '/')} ${formatTime(value)}` : '—'
+}
+export const shortDateTime = (value: string) => {
+  const day = formatYmd(value)
+  return day ? `${day.slice(5).replace('-', '/')} ${formatTime(value)}` : '—'
+}
 
 export default function OpsApplicationDetail() {
-  return <Suspense fallback={<PageFrame kind="detail" boardId="g6NuH" standalone><ListState kind="loading" title="申込を読み込んでいます" /></PageFrame>}><Detail /></Suspense>
+  return <Suspense fallback={<PagePending title="申込の詳細" loadingTitle="申込を読み込んでいます" />}><Detail /></Suspense>
 }
 
 function Detail() {
@@ -119,11 +130,17 @@ function Detail() {
   const writer = access === 'writer'
   const unknown = access === 'unknown'
 
+  if (!id) return <TargetMissing pageHeading kind="unspecified" title="申込が指定されていません"
+    description="申込の一覧から選び直してください。" backHref="/ops/applications" backLabel="申込一覧へ戻る" />
+  if (loading || !application) return <PagePending title="申込の詳細" failed={!loading}
+    loadingTitle="申込を読み込んでいます" errorTitle="申込を表示できませんでした"
+    description={error && error !== '申込を読み込めませんでした' ? error : undefined} onRetry={() => void load()} />
+
   return <PageFrame kind="detail" boardId="g6NuH" standalone>
     <article className={styles.panel}>
       {error ? <Notice tone="danger" message={error} /> : null}
       {message ? <Notice tone={message.includes('失敗') ? 'warn' : 'success'} message={message} /> : null}
-      {loading ? <ListState kind="loading" title="申込を読み込んでいます" /> : !application ? <ListState kind="error" title="申込を表示できませんでした" description={error} onRetry={() => void load()} /> : <>
+      <>
         <header className={styles.heading}>
           <div><h1>{application.company_name}</h1><p>受付日 {dateTime(application.created_at)}</p></div>
           <span className={styles.status} data-status={application.status}>{statusLabel[application.status]}</span>
@@ -167,7 +184,7 @@ function Detail() {
                   setConfirmOpen(true)
                 }}>承認して招待メールを送る</Button>}
         </div>
-      </>}
+      </>
     </article>
     <ApprovalConfirm open={confirmOpen} application={application} busy={busy}
       conditions={applicableConditions} selectedConditionId={selectedConditionId}
@@ -203,7 +220,7 @@ function ApprovalConfirm({ open, application, busy, conditions, selectedConditio
             }))} />
           </Field>
           <small>選んだ条件は承認時に固定されます。あとから条件を変更しても、この会社の料金は変わりません。</small>
-          <a className={styles.conditionHelpLink} href="/ops/pricing-conditions">利用条件の設定を開く</a>
+          <TextLink href="/ops/pricing-conditions">利用条件の設定を開く</TextLink>
         </div>
         <p className={styles.confirmNote}>申込内容と連絡記録を確認してから進めてください。</p>
       </div>

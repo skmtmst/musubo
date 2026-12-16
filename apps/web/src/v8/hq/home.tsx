@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { tokenExpiryBadge, tokenExpirySummary } from '@/lib/line-account-state'
 
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
@@ -8,7 +10,7 @@ import { jstDate } from '@/lib/jst-datetime'
 import { DataTable, Tr, Th, Td, PersonCell, TableHeadRow } from '@/components/shared/table';
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import Link from 'next/link';
-import { Folder as FolderIcon, Inbox, LayoutGrid, List, LogIn, Pencil, Plus, RotateCcw, Settings, MessageCircle } from 'lucide-react';
+import { Folder as FolderIcon, FolderOpen, Inbox, LayoutGrid, List, LogIn, Pencil, Plus, RotateCcw, Settings, MessageCircle } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -16,7 +18,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage, ListPageCards } from '@/components/templates';
 import Card from '@/components/shared/card';
-import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar';
+import ListToolbar from '@/components/shared/list-toolbar';
 import KpiBand from '@/components/shared/kpi-band';
 import KpiCard from '@/components/shared/kpi-card';
 import Button, { AccountActionButton } from '@/components/shared/button';
@@ -31,21 +33,21 @@ import FolderPanel, { type FolderPanelRow } from '@/components/shared/folder-pan
 import ListState from '@/components/shared/list-state';
 import Notice from '@/components/shared/notice';
 import Pagination from '@/components/shared/pagination';
-import SearchField from '@/components/shared/search-field';
 import SegmentedControl from '@/components/shared/segmented';
 import Select from '@/components/shared/select';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog';
-import { describeApiFailure, classifyApiFailure, loadFailureNotice } from '@/components/shared/api-error-message';
+import { classifyApiFailure } from '@/components/shared/api-error-message';
+import { describeApiFailureForRole, loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import AccountEditModal from '@/components/accounts/account-edit-modal';
 import PlatformNotices from '@/components/hq/platform-notices';
 import { accountIconUrl } from '@/components/hq/account-list';
 import { api, ApiError, bookingApi, fetchApi } from '@/lib/api';
-import { FOLDER_SELECT_COLORS, type Folder } from '@line-crm/shared';
+import { FOLDER_SELECT_COLORS, lineObservationTime, type Folder } from '@line-crm/shared';
 import { resolveStoreReturnPath } from '@/lib/hq-navigation'
 import { resolveLineAccountEntry } from '@/lib/line-account-entry';
 import { formatNumber } from '@/lib/format';
-import { useStaffRole, canManageRole } from '@/lib/staff-role';
+import { useStaffRole, canManageRole, useTenantWideAccess } from '@/lib/staff-role';
 import { readSessionSnapshot } from '@/lib/session-snapshot';
 import { useAccount, type AccountWithStats } from '@/contexts/account-context';
 import { AccountArchiveDialogV8, AccountRestoreDialogV8, AccountSettingsDialogV8 } from './account-dialogs';
@@ -72,9 +74,10 @@ export default function HqHomeV8() {
   usePageTitle('アカウント')
   const router = useRouter()
   const role = useStaffRole()
+  const tenantWide = useTenantWideAccess()
   /*
    * 運営が「閲覧のみ」で代理ログインしているあいだは、役割がオーナーでも変える口を出さない。
-   * サーバも書き込みを断る。決まり：閲覧のみには押せないボタンを置かず隠す（2026-10-06）。
+   * サーバも書き込みを断るため、閲覧のみには押せないボタンを置かず隠す。
    */
   const readOnlyImpersonation = readSessionSnapshot()?.impersonation?.mode === 'read'
   const canManage = !readOnlyImpersonation && (canManageRole(role))
@@ -122,6 +125,7 @@ export default function HqHomeV8() {
   const [size, setSize] = useState(20)
   const [page, setPage] = useListUrlValue('page', 1)
   const [folders, setFolders] = useState<(Folder & { itemCount?: number })[]>([])
+  const [foldersLoaded, setFoldersLoaded] = useState(false)
   /* フォルダの追加・名前と色を変える窓（同じ窓。editing があれば変える）。 */
   const [folderDialog, setFolderDialog] = useState<{ editing: Folder | null } | null>(null)
   const [folderName, setFolderName] = useState('')
@@ -135,7 +139,7 @@ export default function HqHomeV8() {
   const [folderSaving, setFolderSaving] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? folderDisplayColor(folderDialog.editing) : DEFAULT_TAG_FOLDER_COLOR) || folderSaving),
+    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? (folderDialog.editing.color ?? null) : DEFAULT_TAG_FOLDER_COLOR) || folderSaving),
     busy: folderDialog !== null && folderSaving,
     onDiscard: () => setFolderDialog(null),
   })
@@ -152,6 +156,7 @@ export default function HqHomeV8() {
       const res = await api.lineAccountFolders.list()
       if (res.success && Array.isArray(res.data?.folders)) {
         setFolders([...res.data.folders].sort((a, b) => a.displayOrder - b.displayOrder))
+        setFoldersLoaded(true)
       }
     } catch (saveFailure) {
       saveErrors.capture(saveFailure)
@@ -237,9 +242,8 @@ export default function HqHomeV8() {
     }
   }
 
-  const refreshConnectionInfo = async (target?: AccountWithStats) => {
-    if (!canManage || connectionUpdateInFlight.current || (target && isArchived(target))) return
-    const targets = target ? [target] : accounts.filter(account => !isArchived(account))
+  const refreshConnectionInfo = async (targets: AccountWithStats[]) => {
+    if (!canManage || connectionUpdateInFlight.current) return
     if (targets.length === 0) return
     connectionUpdateInFlight.current = true
     setCheckingConnections(true)
@@ -283,12 +287,31 @@ export default function HqHomeV8() {
     } finally {
       setAttentionRefreshing(false)
       setAttentionKey(key => key + 1)
-      setConnectionResult({ tone: failed.length > 0 || needsReload ? 'danger' : 'success', message, needsReload })
+      setConnectionResult(failed.length > 0 || needsReload ? { tone: 'danger', message, needsReload } : null)
       setConnectionProgress('')
       connectionUpdateInFlight.current = false
       setCheckingConnections(false)
     }
   }
+
+  const autoConnectionCheckAttempted = useRef(false)
+  const refreshConnectionInfoRef = useRef(refreshConnectionInfo)
+  refreshConnectionInfoRef.current = refreshConnectionInfo
+  useEffect(() => {
+    if (loading || loadError || !canManage || autoConnectionCheckAttempted.current) return
+    autoConnectionCheckAttempted.current = true
+    const now = Date.now()
+    const stale = accounts.filter(account => {
+      if (isArchived(account)) return false
+      const connection = account.connection
+      const unconfirmed = !connection?.status || connection.status === 'unknown'
+      const inquiryFailed = connection?.issues?.some(issue => issue.kind === 'bot_info' && issue.result === 'failed' && issue.httpStatus == null)
+      const checkedAt = lineObservationTime(connection?.checkedAt)
+      return unconfirmed || inquiryFailed || !Number.isFinite(checkedAt) || now - checkedAt >= 6 * 60 * 60_000
+    })
+    // 開いた時だけ。失敗や一覧の読み直しで何度も LINE に問い合わせない。
+    void refreshConnectionInfoRef.current(stale)
+  }, [accounts, canManage, loading, loadError])
 
   const enteringAccount = useRef<string | null>(null)
   useEffect(() => () => { enteringAccount.current = null }, [])
@@ -328,7 +351,12 @@ export default function HqHomeV8() {
   const connectionBadgeText = connectionTotal ? [totals.warnings && `要確認 ${formatNumber(totals.warnings)}`, totals.unconfirmed && `未確認 ${formatNumber(totals.unconfirmed)}`].filter(Boolean).join('・') : undefined
 
   /* 所属は1つ。アーカイブを除く同じ一覧で、すべて・フォルダ・未分類を数える。 */
-  const folderOf = useCallback((account: AccountWithStats) => (account as { folderId?: string | null }).folderId ?? null, [])
+  const folderOf = useCallback((account: AccountWithStats) => {
+    const id = (account as { folderId?: string | null }).folderId ?? null
+    if (!id) return null
+    if (foldersLoaded && !folders.some((item) => item.id === id) && !(account as { folder?: Folder | null }).folder) return null
+    return id
+  }, [folders, foldersLoaded])
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const account of currentAccounts) {
@@ -389,12 +417,12 @@ export default function HqHomeV8() {
   const openFolderDialog = (editing: Folder | null) => {
     setFolderName(editing?.name ?? '')
     setFolderNameError('')
-    setFolderColor(editing ? folderDisplayColor(editing) : DEFAULT_TAG_FOLDER_COLOR)
+    setFolderColor(editing ? (editing.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
     setFolderError('')
     setFolderDialog({ editing })
   }
 
-  const folderUnchanged = Boolean(folderDialog?.editing && folderName.trim() === folderDialog.editing.name.trim() && folderColor === folderDisplayColor(folderDialog.editing))
+  const folderUnchanged = Boolean(folderDialog?.editing && folderName.trim() === folderDialog.editing.name.trim() && folderColor === (folderDialog.editing.color ?? null))
 
   /* フォルダを足す／名前と色を変える（API-17：POST・PATCH /api/line-account-folders）。 */
   const saveFolder = async () => {
@@ -416,7 +444,7 @@ export default function HqHomeV8() {
         setFolderNameError('同じ名前のフォルダがあります')
       } else {
         const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailure(caught, '保存', { scope: 'hq' }))
+        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
       }
     } finally {
       setFolderSaving(false)
@@ -461,7 +489,7 @@ export default function HqHomeV8() {
         setFolderNameError('同じ名前のフォルダがあります')
       } else {
         const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailure(caught, '保存', { scope: 'hq' }))
+        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
       }
     } finally {
       folderDeleteLock.current = false
@@ -560,50 +588,49 @@ export default function HqHomeV8() {
         <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} badge={connectionBadgeText} badgeTone="warning" badgeAction={() => router.push('/hq/attention?kind=connections')} valueAction={{ label: '接続に問題のあるアカウントを開く', expanded: false, onClick: () => router.push('/hq/attention?kind=connections') }} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} badgePlacement="value-row" />
       </KpiBand>
 
-      {accountsReadable && accounts.length > 0 ? <ListToolbarFrame layout="stacked">
-        <ListToolbarRow><div className={styles.searchBox}>
-          <SearchField
-            aria-label="名前・LINE ID・フォルダで探す"
-            placeholder="名前・LINE ID・フォルダで探す"
-            value={query}
-            onChange={(value) => { setQuery(value); resetPage() }}
-            onClear={() => { setQuery(''); resetPage() }}
-          />
-        </div></ListToolbarRow>
-        <ListToolbarRow>
-          <SegmentedControl<StatusFilter>
-            aria-label="状態で絞り込む"
-            className={styles.statusSwitch}
-            value={status}
-            onChange={(next) => { setStatus(next); resetPage() }}
-            options={STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) }))}
-          />
-          <ListToolbarEnd>
-          {<PermissionGatedButton allowed={canManage} type="button" variant="text" onClick={() => void refreshConnectionInfo()} disabled={checkingConnections || accounts.every(isArchived)}>全部を更新</PermissionGatedButton>}
-          <SaveErrorField names={["view"]}><SegmentedControl<View>
-            aria-label="表示の切り替え"
-            value={view}
-            onChange={setView}
-            options={[{ value: 'cards', label: <LayoutGrid className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: 'カード' }, { value: 'table', label: <List className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: '表' }]}
-          /></SaveErrorField>
-          <SaveErrorField names={["sort"]}><Select label="並び" aria-label="アカウントの並び順" value={sort} size="content" onChange={(value) => { setSort(value); resetPage() }} options={SORT_OPTIONS} /></SaveErrorField>
-          <SaveErrorField names={["size"]}><Select
-            aria-label="アカウントの表示件数"
-            value={String(size)}
-            width={110}
-            onChange={(value) => { setSize(Number(value)); resetPage() }}
-            options={PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} 件表示` }))}
-          /></SaveErrorField>
-          </ListToolbarEnd>
-        </ListToolbarRow>
-        {tokenExpirySummary(filtered) ? <ListToolbarRow><Notice tone="warn" compact message={`表示中のLINE接続の期限（接続に問題とは別の数え方）：${tokenExpirySummary(filtered)}`} /></ListToolbarRow> : null}
-      </ListToolbarFrame> : null}
+      {accountsReadable && accounts.length > 0 ? <>
+        <ListToolbar
+          singleRow
+          search={{
+            label: '名前・LINE ID・フォルダで探す',
+            placeholder: '名前・LINE ID・フォルダで探す',
+            value: query,
+            onChange: (value) => { setQuery(value); resetPage() },
+          }}
+          favoriteFilters={{
+            groups: [favoriteFilterChoices<StatusFilter>({
+              id: 'home-state',
+              label: '状態で絞り込む',
+              defaultValue: 'all',
+              value: status,
+              options: STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) })),
+              onChange: (next) => { setStatus(next); resetPage() },
+            })],
+          }}
+          trailing={<>
+            <SaveErrorField names={['view']}><SegmentedControl<View>
+              aria-label="表示の切り替え"
+              value={view}
+              onChange={setView}
+              options={[{ value: 'cards', label: <LayoutGrid className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: 'カード' }, { value: 'table', label: <List className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: '表' }]}
+            /></SaveErrorField>
+            <SaveErrorField names={['sort']}><Select label="並び" aria-label="アカウントの並び順" value={sort} size="content" onChange={(value) => { setSort(value); resetPage() }} options={SORT_OPTIONS} /></SaveErrorField>
+            <SaveErrorField names={['size']}><Select
+              aria-label="アカウントの表示件数"
+              value={String(size)}
+              onChange={(value) => { setSize(Number(value)); resetPage() }}
+              options={PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} 件表示` }))}
+            /></SaveErrorField>
+          </>}
+        />
+        {tokenExpirySummary(filtered) ? <Notice tone="warn" compact message={`表示中のLINE接続の期限（接続に問題とは別の数え方）：${tokenExpirySummary(filtered)}`} /> : null}
+      </> : null}
   </>
 
   const body = loadError ? (
     <Notice
       tone="danger"
-      message={loadFailureNotice(loadError, '統括のアカウント情報', 'hq')}
+      message={loadFailureNoticeForRole(loadError, '統括のアカウント情報', role, 'hq', { tenantWide })}
       action={classifyApiFailure(loadError) === 'forbidden' ? undefined : (
         <Button type="button" onClick={() => { setLoading(true); setReloadKey((key) => key + 1) }}>もう一度読み込む</Button>
       )}
@@ -620,10 +647,10 @@ export default function HqHomeV8() {
     />
   ) : (
     <>
-      {view === 'table' && attentionError ? <Notice tone="danger" message={`対応件数：${loadFailureNotice(attentionError, '対応件数', 'hq')}`} action={classifyApiFailure(attentionError) === 'forbidden' ? undefined : <Button type="button" disabled={attentionRefreshing} onClick={() => setAttentionKey(key => key + 1)}>もう一度読み込む</Button>} /> : null}
+      {view === 'table' && attentionError ? <Notice tone="danger" message={`対応件数：${loadFailureNoticeForRole(attentionError, '対応件数', role, 'hq', { tenantWide })}`} action={classifyApiFailure(attentionError) === 'forbidden' ? undefined : <Button type="button" disabled={attentionRefreshing} onClick={() => setAttentionKey(key => key + 1)}>もう一度読み込む</Button>} /> : null}
       {connectionProgress ? <p className={styles.progress} role="status">{connectionProgress}</p> : null}
       {connectionResult ? <Notice tone={connectionResult.tone} message={connectionResult.message}
-        action={connectionResult.needsReload ? <Button type="button" onClick={() => void reloadConnections()} disabled={checkingConnections}>もう一度読み込む</Button> : undefined}
+        action={connectionResult.needsReload ? <Button type="button" busy={checkingConnections} onClick={() => reloadConnections()} disabled={checkingConnections}>もう一度読み込む</Button> : undefined}
       /> : null}
       {reloadFailed ? (
         <Notice
@@ -651,24 +678,35 @@ export default function HqHomeV8() {
             const nameCharacters = Array.from(name)
             const namePrefix = nameCharacters.slice(0, -6).join('')
             const nameSuffix = nameCharacters.slice(-6).join('')
+            const accountFolderId = folderOf(account)
+            const accountFolder = folderDotOf(account)
+            const folderPending = !accountFolder && accountFolderId !== null
+            const visibleTags = (account.tags ?? []).filter((tag, index, tags) => tag.name.trim() !== accountFolder?.name.trim() && tags.findIndex(other => other.name.trim() === tag.name.trim()) === index)
             return (
               <Card key={account.id} as="article" layout="vertical" padding="default" gap="var(--polish-space-field)" aria-label={name} actions={cardActions(account)}>
                 <div className={styles.cardHead}>
                   <Avatar name={name} src={accountIconUrl(account)} size={40} shape="rounded" alt={name} style={{ width: 'var(--tpl-hq-logo)', height: 'var(--tpl-hq-logo)' }} />
                   <div className={styles.cardName}>
-                    {/* 絵 `JKjsE`：名前の前に左の列（フォルダ）の色の丸。未分類は色の無い輪。 */}
                     <p className={styles.name} title={name}>
-                      <FolderDotName folder={folderDotOf(account)}>{nameCharacters.length > 6 ? <span className={styles.middleName} title={name}><span className="sr-only">{name}</span><span aria-hidden="true" className={styles.middleNamePrefix}>{namePrefix}</span><span aria-hidden="true" data-hq-name-suffix="">{nameSuffix}</span></span> : <span title={name}>{name}</span>}</FolderDotName>
+                      {nameCharacters.length > 6 ? <span className={styles.middleName} title={name}><span className="sr-only">{name}</span><span aria-hidden="true" className={styles.middleNamePrefix}>{namePrefix}</span><span aria-hidden="true" data-hq-name-suffix="">{nameSuffix}</span></span> : <span title={name}>{name}</span>}
                     </p>
                     {/* B-31：名前の下は1行で省略し、全文は title。 */}
                     <TruncatedText className={styles.meta} value={accountMeta(account, nameOf((account as { parentLineAccountId?: string | null }).parentLineAccountId))} />
                   </div>
                   <StatusBadge tone={state.tone === 'ok' ? 'success' : state.tone === 'warn' ? 'caution' : 'neutral'}>{state.label}</StatusBadge>
                 </div>
-                <TagOverflow label={`${name}の分類`}>
-                  {folderDotOf(account) ? <IconLabel icon={FolderIcon} aria-label={`フォルダ：${folderDotOf(account)!.name}`}>{folderDotOf(account)!.name}</IconLabel> : null}
-                  {(account.tags ?? []).filter((tag, index, tags) => tag.name.trim() !== folderDotOf(account)?.name.trim() && tags.findIndex(other => other.name.trim() === tag.name.trim()) === index).map(tag => <TagPill key={tag.id} name={tag.name} color={tag.color} />)}
-                </TagOverflow>
+                {folderPending && visibleTags.length === 0 ? (
+                  <span className={styles.folderPlaceholder} aria-hidden="true" data-folder-placeholder="">{'\u00a0'}</span>
+                ) : (
+                  <TagOverflow label={`${name}の分類`}>
+                    {accountFolder ? (
+                      <IconLabel icon={FolderIcon} iconColor={folderDisplayColor(accountFolder)} aria-label={`フォルダ：${accountFolder.name}`}>{accountFolder.name}</IconLabel>
+                    ) : !folderPending ? (
+                      <IconLabel icon={FolderOpen} aria-label="フォルダ：未分類">未分類</IconLabel>
+                    ) : null}
+                    {visibleTags.map(tag => <TagPill key={tag.id} name={tag.name} color={tag.color} />)}
+                  </TagOverflow>
+                )}
                 <dl className={styles.stats}>
                   <div className={styles.stat}>
                     <dt>友だち</dt>
@@ -682,7 +720,6 @@ export default function HqHomeV8() {
                 {(() => {
                   const notice = connectionNoticeLine(account, warned)
                   return notice ? <Notice tone="warn" compact title={notice.title || undefined} message={notice.text}
-                    action={<Button variant="text" size="inline" data-notice-inline-action type="button" lockedReason={manageLockReason} onClick={() => void refreshConnectionInfo(account)} disabled={!canManage || checkingConnections}>更新する</Button>}
                   /> : null
                 })()}
               </Card>
@@ -748,6 +785,7 @@ export default function HqHomeV8() {
     <KpiValueMotionProvider scope={`hq-accounts:${jstDate().slice(0, 7)}`}>
     <RegistrationWelcome />
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       tableInset={view === 'table'}
       boardId="JKjsE"
       title="統括のアカウント"
@@ -810,7 +848,7 @@ export default function HqHomeV8() {
         placeholder="例：渋谷エリア" maxLength={100}
         onCancel={() => { if (!folderSaving) setFolderDialog(null) }}
         designNode="JKjsE" busy={folderSaving} disabled={folderSaving} error={folderError || undefined}
-        confirmLabel={folderDialog?.editing ? '保存する' : '追加する'} cancelLabel="やめる"
+        confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'} cancelLabel="キャンセル"
         confirmDisabled={folderUnchanged}
         onConfirm={() => saveFolder()}
       >{folderUnchanged ? <Notice tone="info" compact>名前か色を変えると保存できます。</Notice> : null}</FolderEditorDialog>

@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const nav = vi.hoisted(() => ({ pathname: '/' }))
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }))
+vi.mock('next/link', () => ({
+  default: ({ children, prefetch, ...props }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a {...props} data-prefetch-mode={String(prefetch)}>{children}</a>
+  ),
+}))
 
 import { GuideSharedProvider, type SharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { SETUP_CHIP_REOPEN_EVENT } from '@/v8/onboarding/public/setup-chip/index'
@@ -15,30 +20,32 @@ const value = (done: number, total: number, dismissed: boolean | null, guide = m
 beforeEach(() => { nav.pathname = '/'; sessionStorage.clear() })
 afterEach(cleanup)
 
-/* 札を押すと開店準備のポップアップを開き直す。全画面で同じ動き。 */
 describe('開店準備の札', () => {
-  it('ダッシュボードで押すと、その場でポップアップを開き直す合図を（今の店の ID 付きで）出す', () => {
-    const heard = vi.fn((event: Event) => (event as CustomEvent<{ accountId: string | null }>).detail?.accountId)
+  it.each(['/', '/tags', '/friends', '/broadcasts', '/getting-started'])('%s の札からはじめの設定へ移り、ホームのポップアップを開き直さない', (pathname) => {
+    nav.pathname = pathname
+    const heard = vi.fn()
     try {
       window.addEventListener(SETUP_CHIP_REOPEN_EVENT, heard)
       render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
       const chip = screen.getByRole('link', { name:'開店準備 2/6。開店準備を開く' })
-      /* その場で開き直すので、画面は移らない（リンクの既定の動きを止める）。 */
-      expect(fireEvent.click(chip)).toBe(false)
-      expect(heard).toHaveBeenCalledOnce()
-      expect(heard.mock.results[0]?.value).toBe('acc-a')
+      expect(chip.getAttribute('href')).toBe('/getting-started')
+      expect(chip.getAttribute('data-prefetch-mode')).toBe('false')
+      fireEvent.click(chip)
+      expect(heard).not.toHaveBeenCalled()
       expect(sessionStorage.getItem('lh:v8:setup-chip-reopen-pending')).toBeNull()
     } finally { window.removeEventListener(SETUP_CHIP_REOPEN_EVENT, heard) }
   })
-  it('ほかの画面で押すと、開き直す印を残してダッシュボードへ移る（はじめの設定の画面へは移らない）', () => {
-    nav.pathname = '/broadcasts'
-    render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+  it('別画面で一時停止中の札を押しても、その場で再開せずはじめの設定へ移る', () => {
+    nav.pathname = '/friends'
+    const guide = makeGuide('paused')
+    render(<GuideSharedProvider value={value(2, 6, false, guide)}><SetupChip /></GuideSharedProvider>)
     const chip = screen.getByRole('link', { name:'開店準備 2/6。開店準備を開く' })
-    expect(chip.getAttribute('href')).toBe('/')
+    expect(chip.getAttribute('href')).toBe('/getting-started')
     fireEvent.click(chip)
-    expect(sessionStorage.getItem('lh:v8:setup-chip-reopen-pending')).toBe('acc-a')
+    expect(guide.resume).not.toHaveBeenCalled()
   })
-  it('ガイドの一時停止中は、押すと同じ手順からガイドを再開する', () => {
+  it('はじめの設定へ移った後は、同じ手順からガイドを再開する', () => {
+    nav.pathname = '/getting-started'
     const guide = makeGuide('paused')
     render(<GuideSharedProvider value={value(2, 6, false, guide)}><SetupChip /></GuideSharedProvider>)
     fireEvent.click(screen.getByRole('button', { name:'開店準備 2/6。ガイドを再開する' }))
@@ -54,5 +61,48 @@ describe('開店準備の札', () => {
     render(<GuideSharedProvider value={value(done, total, dismissed)}><SetupChip /></GuideSharedProvider>)
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.queryByText(/開店準備/)).toBeNull()
+  })
+  /*
+    統括の画面は店をまたぐ所。選択中の店（保存値から戻ることがある）の札を出すと、
+    押した先が店の「はじめの設定」になってしまう。どの状態の札も統括では出さない。
+  */
+  const refreshing = (state: 'refreshing' | 'failed') => ({ state, retry: vi.fn() })
+  const hqStates: Array<[string, SharedGuide]> = [
+    ['開ける札', value(2, 6, false)],
+    ['案内中の札', value(2, 6, false, makeGuide('active'))],
+    ['一時停止中の札', value(2, 6, false, makeGuide('paused'))],
+    ['確認中の札', { ...value(2, 6, false), refresh: refreshing('refreshing') }],
+    ['読み込めない札', { ...value(2, 6, false), refresh: refreshing('failed') }],
+    ['一時停止中に確認中の札', { ...value(2, 6, false, makeGuide('paused')), refresh: refreshing('refreshing') }],
+    ['はじめの設定の札', { ...value(2, 5, false), style: 'standard' }],
+  ]
+  it.each(['/hq', '/hq/templates', '/hq/templates/detail', '/hq/banners', '/hq/broadcasts', '/accounts/new'])('統括の画面 %s では、店の札をどの状態でも出さない', (pathname) => {
+    nav.pathname = pathname
+    for (const [, shared] of hqStates) {
+      const view = render(<GuideSharedProvider value={shared}><SetupChip /></GuideSharedProvider>)
+      expect(view.container.textContent).toBe('')
+      expect(view.container.querySelector('[data-setup-chip]')).toBeNull()
+      view.unmount()
+    }
+  })
+  it('統括から店の画面へ戻ると、店の札がまた出る', () => {
+    nav.pathname = '/hq/templates'
+    const view = render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+    nav.pathname = '/templates'
+    view.rerender(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
+    nav.pathname = '/hq'
+    view.rerender(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+  })
+  it('標準では「はじめの設定」、飲食店とECでは「開店準備」を札に出す', () => {
+    const view = render(<GuideSharedProvider value={{ ...value(2, 5, false), style: 'standard' }}><SetupChip /></GuideSharedProvider>)
+    expect(screen.getByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+    view.rerender(<GuideSharedProvider value={{ ...value(2, 8, false), style: 'restaurant' }}><SetupChip /></GuideSharedProvider>)
+    expect(screen.getByRole('link', { name: '開店準備 2/8。開店準備を開く' })).toBeTruthy()
+    view.rerender(<GuideSharedProvider value={{ ...value(2, 6, false), style: 'ec' }}><SetupChip /></GuideSharedProvider>)
+    expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
   })
 })

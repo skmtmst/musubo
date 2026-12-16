@@ -87,7 +87,8 @@ describe('M037 一覧の403は汎用文＋再試行にしない', () => {
     fixture.list.mockRejectedValueOnce(new ApiError(403))
     render(<NotificationsPage />)
 
-    await waitFor(() => expect(screen.getAllByRole('alert').some(el => el.textContent?.includes('オーナーか管理者に頼んでください'))).toBe(true))
+    await waitFor(() => expect(screen.getAllByRole('alert').some(el => el.textContent?.includes('権限や対象範囲を確認してください'))).toBe(true))
+    expect(screen.getAllByRole('alert').some(el => el.textContent?.includes('オーナーか管理者に頼んでください'))).toBe(false)
     expect(screen.queryByRole('button', { name: /もう一度読み込む/ })).toBeTruthy()
     // 失敗を「まだありません」と混ぜない。
     expect(screen.queryByText('通知はまだありません')).toBeNull()

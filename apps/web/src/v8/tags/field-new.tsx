@@ -35,7 +35,7 @@ export default function FieldNew() {
   const staffRole = useStaffRole()
   const canCreateFolder = canManageRole(staffRole)
   const [foldersState, setFoldersState] = useState<'loading' | 'ready' | 'error'>('loading')
-  /* R514: 既存項目が取れていないのに空一覧として扱わない。 */
+  /* 既存項目が取れていないのに空一覧として扱わない。 */
   const [existing, setExisting] = useState<FriendField[]>([])
   const [existingState, setExistingState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [reloading, setReloading] = useState(false)
@@ -106,7 +106,7 @@ export default function FieldNew() {
         type: values.type,
         folderId: values.folderId || null,
         options: values.options,
-        // R139: 複数選択は選択肢名の配列で渡す。文字列では422になる。
+        // 複数選択は選択肢名の配列で渡す。文字列では422になる。
         defaultValue: values.defaultValue,
         isPersonal: values.isPersonal,
         isStarred: values.isStarred,
@@ -154,7 +154,7 @@ export default function FieldNew() {
       saving={saving}
       error={error}
       backHref={back ?? '/tags?tab=fields'}
-      /* 既存項目の取得失敗は隠さず、その場で再試行する。入力は残す（R514）。 */
+      /* 既存項目の取得失敗は隠さず、その場で再試行する。入力は残す。 */
       notices={existingGeneration === generation && existingState === 'error' ? (
         <ListState
           kind="error"

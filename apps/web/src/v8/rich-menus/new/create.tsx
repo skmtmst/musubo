@@ -29,6 +29,7 @@ import { type Group,type Page,type PendingImage,type PrepublishState } from './c
 import { HQ_NEXT_LABEL,HQ_STEP_LABEL,NEXT_LABEL,STEP_KEYS,STEP_LABEL,V8_LAYOUT_KEYS,type StepKey } from './create-options'
 
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 
 import { MediaPickerDialog } from '@/v8/contents/public/media-picker-dialog/index'
 import { ManualPublishAttempt } from '@/v8/rich-menus/edit/manual-publish-attempt'
@@ -63,6 +64,7 @@ import TargetMissing from '@/components/shared/target-missing'
 import VersionCompare from '@/components/shared/version-compare'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
+import { TabCountConfirm } from './create-tab-count-confirm'
 import { Steps } from '@/components/templates/steps'
 import { useAccount } from '@/contexts/account-context'
 import {
@@ -150,6 +152,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [maxStepIndex, setMaxStepIndex] = useState(editGroupId || host?.initial ? STEP_KEYS.length - 1 : 0)
   /* 直すとき：下書きを読み込めたか（読み込むまで中身を出さない）。 */
   const [editLoad, setEditLoad] = useState<'idle' | 'loading' | 'ready' | 'missing' | 'forbidden' | 'error'>(editGroupId ? 'loading' : 'idle')
+  const [editForbiddenError, setEditForbiddenError] = useState<unknown>(null)
 
   /* 作った下書き。手順①の「次へ」で create → get で埋まる。 */
   const [group, setGroup] = useState<Group | null>(null)
@@ -190,13 +193,12 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [checksLoading, setChecksLoading] = useState(false)
   const [checksError, setChecksError] = useState(false)
   const [validating, setValidating] = useState(false)
-  const [recording, setRecording] = useState(false)
-  const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string }>>([])
+  const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
 
   /* 候補・他メニュー・権限 */
   const [folders, setFolders] = useState<Folder[]>([])
-  const [tags, setTags] = useState<Array<{ id: string; name: string }>>([])
-  const [templates, setTemplates] = useState<Array<{ id: string; name: string }>>([])
+  const [tags, setTags] = useState<Array<{ id: string; name: string; groupId?: string | null }>>([])
+  const [templates, setTemplates] = useState<Array<{ id: string; name: string; folderId?: string | null; messageType?: string | null; updatedAt?: string | null }>>([])
   const [forms, setForms] = useState<Array<{ id: string; name: string; folderId?: string | null; updatedAt?: string | null }>>([])
   const [trackedLinks, setTrackedLinks] = useState<Array<{ id: string; name: string }>>([])
   const [otherMenus, setOtherMenus] = useState<RichMenuGroupListItem[]>([])
@@ -348,7 +350,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const publishDirty = JSON.stringify(publishPlan) !== JSON.stringify(publishBaseline)
   const dirty = baselineSignature !== null && (signatureNow() !== baselineSignature || publishDirty)
   const createdDraft = !host && !editGroupId && !done && group?.status === 'draft' ? group : null
-  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({
     dirty: dirty || Boolean(createdDraft),
     busy: saving || publishing || discardingDraft,
   })
@@ -433,10 +435,10 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     if (folderRes.status === 'fulfilled' && folderRes.value.success) setFolders(folderRes.value.data)
     else noteFailure('フォルダ', folderRes)
     if (tagRes.status === 'fulfilled' && tagRes.value.success)
-      setTags(tagRes.value.data.map(({ id, name }) => ({ id, name })))
+      setTags(tagRes.value.data.map(({ id, name, groupId }) => ({ id, name, groupId: groupId ?? null })))
     else noteFailure('タグ', tagRes)
     if (templateRes.status === 'fulfilled' && templateRes.value.success)
-      setTemplates(templateRes.value.data.map(({ id, name }) => ({ id, name })))
+      setTemplates(templateRes.value.data.map(({ id, name, folderId, messageType, updatedAt }) => ({ id, name, folderId: folderId ?? null, messageType, updatedAt })))
     else noteFailure('テンプレート', templateRes)
     if (formRes.status === 'fulfilled' && formRes.value.success)
       setForms(formRes.value.data.map((row) => {
@@ -500,9 +502,11 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         return
       }
       hydrate(res.data)
+      setEditForbiddenError(null)
       setEditLoad('ready')
     } catch (caught) {
       saveErrors.capture(caught)
+      setEditForbiddenError(caught instanceof ApiError && caught.status === 403 ? caught : null)
       setEditLoad(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : caught instanceof ApiError && caught.status === 404 ? 'missing' : 'error')
     }
     // hydrate は state の setter だけを使う。
@@ -770,7 +774,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     }
   }
 
-  /** ①の画像の枠（タブの順）にファイルを入れる。作る前は持っておき、作った後はそのページへ上げる。 */
+  /** ①の画像の枠（タブの順）にファイルを入れる。未作成の間は手元に保持し、作成後はそのページへ上げる。 */
   function handlePickedFile(file: File | null, tabIndex: number) {
     if (!file) return
     if (!group) {
@@ -875,7 +879,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         self: { state: data.selfCheck.ok ? 'ok' : 'ng', message: data.selfCheck.ok ? null : data.selfCheck.message },
         // LINEの検査結果は別口（validatePublish）で確かめた分だけ残す。
         line: prev?.line ?? { state: 'yet', message: null },
-        device: { state: data.deviceConfirmed ? 'ok' : 'yet', at: data.deviceConfirmedAt },
         pages: { state: data.pageCount <= data.maxPages ? 'ok' : 'ng', count: data.pageCount, max: data.maxPages },
       }))
       setChecksError(false)
@@ -899,7 +902,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     setRestoreMenus(
       otherMenus
         .filter((item) => item.id !== group.id && item.status === 'published')
-        .map((item) => ({ id: item.id, name: item.name })),
+        .map((item) => ({ id: item.id, name: item.name, folderId: item.folderId })),
     )
   }, [group, otherMenus])
 
@@ -954,35 +957,15 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     }
   }
 
-  async function recordSeen() {
-    if (!group || recording) return
-    setRecording(true)
-    setError(null)
-    try {
-      const res = await api.richMenuGroups.confirmDevice(group.id)
-      if (!res.success) throw new Error(res.error)
-      setChecks((prev) => (prev ? { ...prev, device: { state: 'ok', at: res.data.confirmedAt } } : prev))
-    } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-
-      setError('実機で見た記録を残せませんでした。もう一度お試しください。') }
-    } finally {
-      setRecording(false)
-    }
-  }
-
   const checksAllOk =
     checks !== null &&
     checks.self.state === 'ok' &&
     checks.line.state === 'ok' &&
-    checks.device.state === 'ok' &&
     checks.pages.state === 'ok'
 
   /*
    * 予約公開は実行係（schedule executor）があとでLINEへ出す。
-   * 実機確認は「いま押す」の保全なので、予約時は自前+LINEの検査だけ求める。
+   * すぐ公開も予約も、自前+LINEの検査だけ求める。
    * （確定内容は保存時点の下書きスナップショットとして固定される）
    */
   const scheduleGateOk =
@@ -1143,7 +1126,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const publishEffectNote = publishEffectNoteFor(audience, conditionEmpty)
   const publishConfirmNote = publishConfirmNoteFor(audience, conditionEmpty)
   /*
-   * 面の数：作成前は選んだ面の分けかたの数、作成後は全ページの面の合計。
+   * 面の数：未作成の間は選んだ面の分けかたの数、作成後は全ページの面の合計。
    * 作成前の面はまだ動きが未設定（0設定済み）なので、分けかたの枚数だけ数える。
    */
   const totalAreaCount = group
@@ -1173,7 +1156,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   /*
    * 居場所は currentKey が決める。state は「済みか」だけを表すので、
    * いまいる段は done にしない（まだ入力中）。最後の「公開」は押して出すまで済みにしない
-   * （開き直した下書きで、まだ公開していないのに済みの印が付いていた。）。
+   * （再度開いた下書きで、まだ公開していないのに済みの印が付かないようにするため）。
    */
   const stepperSteps = STEP_KEYS.map((key, i) => ({
     key,
@@ -1235,6 +1218,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     if (editLoad === 'forbidden') {
       return <SaveErrorScope errors={saveErrors}><ListState kind="forbidden"
         permissionScope="store"
+        description={forbiddenMessageForRole(staffRole, 'store', { error: editForbiddenError })}
         action={<Button href="/rich-menus">リッチメニュー一覧へ戻る</Button>} /></SaveErrorScope>
     }
     if (editLoad === 'missing') {
@@ -1250,7 +1234,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   return (
     <SaveErrorScope errors={saveErrors}><fieldset disabled={busy} className="contents">
-    <CreatePage step={stepIndex} dirty={false} readOnly={!host && !canOperate} boardId={
+    <CreatePage step={stepIndex} dirty={false} saveDirty={dirty} readOnly={!host && !canOperate} boardId={
         host ? (step === 'shape' ? 'gobhu' : step === 'buttons' ? 'egdGx' : step === 'audience' ? 'K0gu1' : 'gQabc')
           : step === 'shape' ? 'JeINq' : step === 'buttons' ? 'Z0uO6' : step === 'audience' ? 'OxEMM' : 'F4gELj'
       } headingSize="large" title={<>リッチメニューを作る</>} help={<>{headNote}{conditionHelp ? <p>{conditionHelp}</p> : null}</>} notice={conflict ? (
@@ -1267,7 +1251,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
           </div>
         ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount}タブ`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
           !host && !canOperate ? <Button href="/rich-menus">一覧へ戻る</Button> : host ? (
-            <HqRichMenuFooterActions host={host} publishStep={step === 'publish'} busy={busy} saving={saving} sizeKnown={publishSizeKnown}
+            <HqRichMenuFooterActions host={{ ...host, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} saving={saving} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />
           ) : <>
             <Button href="/rich-menus">キャンセル</Button>
@@ -1350,41 +1334,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         onSelect={handlePickedMedia}
       />}
 
-      {/* ①でタブを減らすとき：消えるタブの画像・動きを黙って捨てない。行き先にされているタブは消せない。 */}
-      {(() => {
-        const next = pendingTabCount
-        const removed = next === null ? [] : group ? pages.slice(next + 1) : []
-        const blockers = next === null || !group ? [] : removePageBlockers(removed, pages.slice(0, next + 1))
-        const names = next === null
-          ? []
-          : group
-            ? removed.map((p, i) => `タブ${next + 2 + i}「${p.name}」`)
-            : Array.from({ length: tabCount - next }, (_, i) => `タブ${next + 2 + i}「${tabNameAt(next + 1 + i)}」`)
-        return (
-          <ConfirmDialog
-            open={next !== null}
-            title={blockers.length > 0 ? 'タブの数をいま減らせません' : `タブの数を${next === 0 ? emptyValue('none') : `${(next ?? 0) + 1}つ`}にしますか？`}
-            description={
-              blockers.length > 0
-                ? '消えるタブを行き先にしている切替ボタンがあります。理由を直してから、もう一度お試しください。'
-                : `${names.join('・')}の画像と面の動きは消えます。`
-            }
-            confirmLabel="タブを減らす"
-            destructive
-            // 減らせないときは押し口ごと出さない。
-            onConfirm={blockers.length === 0 && next !== null ? () => applyTabCount(next) : undefined}
-            onCancel={() => setPendingTabCount(null)}
-          >
-            {blockers.length > 0 ? (
-              <ul className="list-disc space-y-1 pl-5 text-sm">
-                {blockers.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            ) : null}
-          </ConfirmDialog>
-        )
-      })()}
+      <TabCountConfirm next={pendingTabCount} group={group} pages={pages} tabCount={tabCount} tabNameAt={tabNameAt} removePageBlockers={removePageBlockers} onApply={applyTabCount} onCancel={() => setPendingTabCount(null)} />
 
       <Dialog open={imageGuideOpen} title="画像の作り方" cancelLabel="閉じる" onCancel={() => setImageGuideOpen(false)}>
         <div className="space-y-3 text-sm">
@@ -1444,12 +1394,12 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   /* ======== 手順①：形と画像 ======== */
   function renderShape() { return renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }) }
 
-  /** ①の画像の枠（タブの順）に入っている画像。作る前は選んだもの、作った後はページの画像。 */
+  /** ①の画像の枠（タブの順）に入っている画像。未作成の間は選んだもの、作成後はページの画像。 */
   function slotImage(index: number): { src: string; name: string; dims: { w: number; h: number } | null; kb: number | null; removable: boolean } | null { return getSlotImage({ accountId, group, host, imageVersion, pages, pendingImages }, index) }
 
   /*
    * 画像の枠は共通の「画像を追加する所」（MediaSlot・Z7vd2・）。
-   * 入れ方は今のまま（ファイル・登録メディア）。作る前は選んだファイルを手元に置き、作った後はページへ送る（handlePickedFile）。
+   * 入れ方は既存と同じ（ファイル・登録メディア）。未作成の間は選んだファイルを手元に置き、作成後はページへ送る（handlePickedFile）。
    */
   function renderSingleImage() { return renderSingleImageSlot({ accountId, busy, clearPendingImage, handlePickedFile, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }) }
 
@@ -1479,7 +1429,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderHqPublish() { return renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }) }
 
   /* ======== 手順④：公開 ======== */
-  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, recording, recordSeen, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
+  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }

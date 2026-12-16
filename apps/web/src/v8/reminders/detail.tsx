@@ -1,4 +1,8 @@
 'use client'
+
+import { contentExcerpt } from '@/lib/broadcast-summary'
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { knownValue } from '@/lib/known-value'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
@@ -37,14 +41,14 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import DateTimeField from '@/components/shared/date-time-field'
-import SegmentedControl from '@/components/shared/segmented'
+
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview';
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
-import Select from '@/components/shared/select'
+
 import { Tabs } from '@/components/shared/tabs';
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { reminderTriggerLabel, reminderStopSummary } from '@/components/reminders/reminder-labels'
@@ -139,8 +143,8 @@ function stepTiming(step: ReminderDeliveryRunsResponse['steps'][number], detail:
 
 /** 通知の本文を、番号だけでなく人が見分けられる短い名前にする。 */
 function stepLabel(step: ReminderDeliveryRunsResponse['steps'][number]): string {
-  const firstLine = step.messageContent.trim().split(/\r?\n/, 1)[0]?.trim()
-  return firstLine ? firstLine.slice(0, 40) : `${step.stepNumber} 通目`
+  const firstLine = contentExcerpt(step.messageType, step.messageContent, 120)
+  return firstLine ? firstLine : `${step.stepNumber} 通目`
 }
 
 function csvFor(items: ReminderDeliveryRun[]): string {
@@ -466,7 +470,7 @@ function ReminderDetailV8() {
     /*
      * WEB084：予定は新しい順で最大100件しか読めない。読めていない予定があるときは、
      * 近い予定が抜けていることがあるので、数を言い切らない（0 と言わない）。
-     * 近い順・件数の集計は口に頼んでいる（Codex）。
+     * 近い順・件数の集計は API 側で返す設計とする。
      */
     const truncated = plannedTotal > planned.length
     return { count: within, truncated }
@@ -516,7 +520,24 @@ function ReminderDetailV8() {
         /></>} />
 
 
-      <PageContent><DetailColumns presentation="notification" toggleLabel={asideExpanded ? 'いまの状態と操作を閉じる' : 'いまの状態と操作を開く'} asideLabel="いまの状態と操作" expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
+      <PageContent><DetailColumns presentation="notification" toggleLabel={asideExpanded ? 'いまの状態と操作を閉じる' : 'いまの状態と操作を開く'} asideLabel="いまの状態と操作" expanded={asideExpanded} onExpandedChange={setAsideExpanded} preview={<>
+          {tab === 'registrants' ? null : (
+            <div className={styles.phoneWrap}>
+            <LinePreview
+              accountName={accountName}
+              caption={data.summary.nextScheduledAt ? formatMd(data.summary.nextScheduledAt) : '次の送信予定はありません'}
+              note={firstStep?.messageContent.trim() ? '届き方：次に送る通知が、友だちのLINEにこう届きます。差し込みは見本の値です。' : undefined}
+              empty={!firstStep}
+            >
+              {firstStep ? (
+                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
+                  {fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません').text}
+                </LinePreviewMessage>
+              ) : null}
+            </LinePreview>
+            </div>
+          )}
+</>} aside={<>
           <div className={styles.sideActions}>
             {canManage && !isUnpublishedDraft ? (
               data.reminder.isActive ? (
@@ -556,22 +577,7 @@ function ReminderDetailV8() {
             ]}
           />
 
-          {tab === 'registrants' ? null : (
-            <div className={styles.phoneWrap}>
-            <LinePreview
-              accountName={accountName}
-              caption={data.summary.nextScheduledAt ? formatMd(data.summary.nextScheduledAt) : '次の送信予定はありません'}
-              note={firstStep?.messageContent.trim() ? '届き方：次に送る通知が、友だちのLINEにこう届きます。差し込みは見本の値です。' : undefined}
-              empty={!firstStep}
-            >
-              {firstStep ? (
-                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
-                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
-                </LinePreviewMessage>
-              ) : null}
-            </LinePreview>
-            </div>
-          )}
+
         </>}>
         <div className={styles.main}>
           {reminder?.followupManagement?<Notice tone={reminder.followupManagement.effectiveSendingStatus==='active'?'info':'warn'} action={<Button href={reminder.followupManagement.path}>来店フォローを見る →</Button>}>来店フォロー（{reminder.followupManagement.storeName}）で管理しています。{reminder.followupManagement.reason??'承認された内容で送っています。'}</Notice>:null}
@@ -624,7 +630,7 @@ function ReminderDetailV8() {
             </Button>
           </>
         )}
-      ><OperationTargetSummary accounts={[{ id: data.reminder.lineAccountId ?? '', name: data.reminder.lineAccountId ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: '1件' }} /></SheetDialog>
+      ><OperationTargetSummary accounts={[{ id: reminder?.lineAccount?.id ?? reminder?.lineAccountId ?? data.reminder.lineAccountId ?? '', name: reminder?.lineAccount === null ? '所属なし' : reminder?.lineAccount ? reminder.lineAccount.name?.trim() || '不明' : (reminder?.lineAccountId ?? data.reminder.lineAccountId) ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: '1件' }} /></SheetDialog>
 
       <ConfirmDialog
         open={confirmDelete && confirmedDeleteScope === deleteScope && confirmedDeleteGeneration === pauseContext.current.generation}
@@ -636,7 +642,7 @@ function ReminderDetailV8() {
         error={deleteError}
         onConfirm={() => runDelete()}
         onCancel={() => setConfirmDelete(false)}
-      ><OperationTargetSummary accounts={[{ id: data.reminder.lineAccountId ?? '', name: data.reminder.lineAccountId ? undefined : '不明' }]} /></ConfirmDialog>
+      ><OperationTargetSummary accounts={[{ id: reminder?.lineAccount?.id ?? reminder?.lineAccountId ?? data.reminder.lineAccountId ?? '', name: reminder?.lineAccount === null ? '所属なし' : reminder?.lineAccount ? reminder.lineAccount.name?.trim() || '不明' : (reminder?.lineAccountId ?? data.reminder.lineAccountId) ? undefined : '不明' }]} /></ConfirmDialog>
     </PageFrame></PageExplanationProvider></SaveErrorScope>
   )
 }
@@ -720,7 +726,7 @@ function OverviewTab({
                 <div key={item.id} role="row" className={styles.row}>
                   <span role="cell" className={styles.colWhen}>{formatShort(item.completedAt ?? item.startedAt ?? item.scheduledAt)}</span>
                   <span role="cell" className={styles.colFlex}>
-                    <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>
+                    <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>
                       {item.friendName ?? '削除済みの友だち'}
                     </Link>
                   </span>
@@ -799,7 +805,7 @@ function ScheduleTab({ reminderId, steps }: { reminderId: string; steps: Reminde
                   {item.domainStatus === 'retry_wait' ? <span className={styles.cellSub}>再試行の予定</span> : null}
                 </span>
                 <span role="cell" className={styles.colFlex}>
-                  <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
+                  <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
                 </span>
                 <span role="cell" className={styles.colWide} title={stepNameByNumber[item.stepNumber] ?? ''}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
@@ -909,7 +915,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
             }
           }}
         />
-        <SaveErrorField names={["status"]}><Select aria-label="結果で絞り込む" label="結果" value={status} onChange={(value) => { setStatus(value as '' | ReminderDeliveryRunStatus); setPage(1) }} options={RUN_STATUS_OPTIONS} /></SaveErrorField>
+        <SaveErrorField names={["status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "detail-state", label: "結果で絞り込む", defaultValue: "", value: status, options: RUN_STATUS_OPTIONS, onChange: (value) => { setStatus(value as '' | ReminderDeliveryRunStatus); setPage(1) } })]} /></SaveErrorField>
         <Button onClick={() => { setAppliedSearch(search.trim()); setPage(1) }}>探す</Button>
       </div>
       {state === 'loading' ? (
@@ -941,7 +947,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
                   {item.nextRetryAt ? <span className={styles.cellSub}>次回 {formatShort(item.nextRetryAt)}</span> : null}
                 </span>
                 <span role="cell" className={styles.colFlex}>
-                  <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
+                  <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
                 </span>
                 <span role="cell" className={styles.colStep}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
@@ -1097,17 +1103,12 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
             onChange={(value) => { setSearch(value); setPage(1) }}
             onClear={() => { setSearch(''); setPage(1) }}
           /></ListToolbarSearchSlot>
-          <SegmentedControl
-            aria-label="登録者の状態で絞り込む"
-            value={filter}
-            onChange={(next) => { setFilter(next); setPage(1) }}
-            options={[
+
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "detail-state", label: "登録者の状態で絞り込む", defaultValue: "all", value: filter, options: [
               { value: 'all', label: 'すべて' },
               { value: 'active', label: '有効', count: activeCount },
               { value: 'cancelled', label: '取消済み', count: cancelledCount },
-            ]}
-          />
-          <ListToolbarEnd>
+            ], onChange: (next) => { setFilter(next); setPage(1) } })]} />
           <PageSizeSelect value={pageSize} options={[10, 20, 50]} onChange={(value) => { setPageSize(value); setPage(1) }} />
           </ListToolbarEnd>
         </ListToolbarRow></ListToolbarFrame>
@@ -1135,7 +1136,7 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
                 return (
                   <GridRow key={item.id}>
                     <GridCell>
-                      <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}><TruncatedText value={item.friendName || '名前未設定'} /></Link>
+                      <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}><TruncatedText value={item.friendName || '名前未設定'} /></Link>
                     </GridCell>
                     <GridCell>
                       <SaveErrorField names={["draftDates","draft_dates"]}><DateTimeField

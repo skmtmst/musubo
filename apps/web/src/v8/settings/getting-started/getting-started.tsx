@@ -86,15 +86,14 @@ export default function GettingStartedV8() {
   const qrReason = role ? lockUnless(qrLockKind === null, qrLockKind ?? 'feature') : undefined
   const scenarioReason = role ? lockUnless(scenarioLockKind === null, scenarioLockKind ?? 'feature') : undefined
 
-  const reasons = stoppedReasons(steps)
   const done = doneCount(steps)
   const firstPending = steps.find(step => step.state !== 'done' && canOpenStep(step, role, identity))
   const nextKey = role && role !== 'viewer' ? firstPending?.key : null
+  const reasons = stoppedReasons(steps, firstPending)
   const guideMatchesAccount = !shared?.setup || shared.setup.accountId === selectedAccountId
   const needsReview = shared?.guide.stepKey === 'richMenu' ||
     (shared?.guide.stepKey === 'attributes' && shared.guide.procedureIndex === 3) ||
-    shared?.guide.stepKey === 'hours' ||
-    (shared?.guide.stepKey === 'scenario' && shared.guide.procedureIndex === 2)
+    shared?.guide.stepKey === 'hours'
   const savedPausedStep = steps.find(step => step.key === shared?.guide.stepKey)
   const fallbackResumeKey = savedPausedStep?.action && savedPausedStep.state !== 'forbidden' &&
     (savedPausedStep.state !== 'done' || (profile.data?.style === 'restaurant' && needsReview))
@@ -105,13 +104,14 @@ export default function GettingStartedV8() {
   const samePausedStep = Boolean(pausedStep && pausedStep.key === shared?.guide.stepKey)
   const pausedTotal = samePausedStep && profile.data?.style === 'restaurant' ? guideProcedureTotal(pausedStep?.key ?? null) : 0
   const ordinal = pausedStep ? (['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'][Number(pausedStep.ordinal)] ?? pausedStep.ordinal) : ''
+  const guideName = profile.data?.style === 'standard' ? 'はじめの設定ガイド' : '開店準備ガイド'
   const pausedLabel = !pausedStep
-    ? '開店準備ガイドを一時停止しています。'
+    ? `${guideName}を一時停止しています。`
     : samePausedStep
       ? `${ordinal} ${pausedStep.title}${pausedTotal ? `・手順 ${Math.min(Math.max(shared?.guide.procedureIndex ?? 1, 1), pausedTotal)}/${pausedTotal}` : ''}で停止中`
       : shared?.guide.stepKey
         ? `${ordinal} ${pausedStep.title}から再開できます`
-        : '開店準備ガイドを一時停止しています。'
+        : `${guideName}を一時停止しています。`
 
   return (
     <div className={frame.screen}>
@@ -154,14 +154,23 @@ export default function GettingStartedV8() {
               </div> : null}
             </Card>
 
+            {firstPending && steps.some(step => step.state === 'stalled' && step.key !== firstPending.key) ? <Card variant="form" aria-label="このあと確認すること">
+              <CardHeader size="stacked" title="このあと確認すること" />
+              {steps.filter(step => step.state === 'stalled' && step.key !== firstPending.key).map(step => <div key={step.key}>
+                <p className={styles.cardLine}>{`手順${step.ordinal}：${step.next}`}</p>
+                {canOpenStep(step, role, identity) && step.action ? <div className={styles.messageActions}><Button href={step.action.href}>この設定を開く</Button></div> : null}
+              </div>)}
+            </Card> : null}
+
             <div className={styles.bottom}>
               {reasons.length > 0 ? (
-                <Card variant="form" className={styles.card} aria-label="いま止まっている理由">
-                  <CardHeader size="stacked" title="いま止まっている理由" />
+                <Card padding="default" layout="vertical" gap="tight" className={styles.card} aria-label={firstPending ? '次に進めること' : '設定状況の確認'}>
+                  <CardHeader size="stacked" title={firstPending ? '次に進めること' : '設定状況の確認'} />
                   {reasons.map((line) => <p key={line} className={styles.cardLine}>{line}</p>)}
+                  {firstPending?.action ? <div className={styles.messageActions}><Button href={firstPending.action.href}>この手順を開く</Button></div> : null}
                 </Card>
               ) : null}
-              <Card variant="form" className={styles.card} aria-label="気をつけること">
+              <Card padding="default" layout="vertical" gap="tight" className={styles.card} aria-label="気をつけること">
                 <CardHeader size="stacked" title="気をつけること" />
                 <p className={styles.cardLine}>
                   {CARE_LINES[0]}

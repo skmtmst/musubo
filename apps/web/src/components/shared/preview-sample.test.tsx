@@ -34,3 +34,12 @@ it('下見の見本の名前に、番号付きではなく見本だと分かる�
   const html = renderToStaticMarkup(<LinePreviewMessage accountName="然" avatar="然" time="9:00">{'{{name}}さん、こんにちは'}</LinePreviewMessage>)
   expect(html).toContain('見本 花子さん、こんにちは')
 })
+
+
+it('マイル通知の差し込みは見本の数値にし、JSONと未知の単一波かっこは保つ', () => {
+  const text = 'ありがとうございます。{awardedMiles} マイルが付きました。現在の残高は {balance} マイルです。'
+  expect(previewSampleNote(fillPreviewSample(text).kinds)).toBe('差し込んだ値は見本です')
+  expect(fillPreviewSample(text).text).toBe('ありがとうございます。100 マイルが付きました。現在の残高は 1,250 マイルです。')
+  expect(fillPreviewSample('{{awardedMiles}} / {{balance}}').text).toBe('100 / 1,250')
+  expect(fillPreviewSample('{unknown} {"balance":100}').text).toBe('{unknown} {"balance":100}')
+})

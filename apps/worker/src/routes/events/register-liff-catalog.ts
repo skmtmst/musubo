@@ -1,3 +1,4 @@
+import {accountCustomerLook} from '../../services/customer-look.js';
 import { liffBookingJson, liffBookingResponse } from '../liff-booking-response.js';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -107,8 +108,10 @@ events.get('/api/liff/events/:id', async (c) => {
   // オンラインの URL は確定した人にだけ見せる。確定前・未申込には
   // 渡さない（会場名の表示はそのまま残す）。
   const venueVisible = myExistingBooking?.status === 'confirmed';
+  const {look}=await accountCustomerLook(c.env.DB,account_id);
   return liffBookingJson(c, {
     ...row,
+    waitlist_enabled:row.waitlist_enabled===1&&look.showFullSlots!==false&&look.waitlistEnabled!==false?1:0,
     venue_url: venueVisible ? row.venue_url : null,
     questions: parseEventQuestions(row.questions_json),
     my_existing_booking: myExistingBooking,
@@ -135,6 +138,7 @@ events.get('/api/liff/events/:id/slots', async (c) => {
     only_active: true,
     only_future: true,
   });
-  return liffBookingJson(c, { items });
+  const {look}=await accountCustomerLook(c.env.DB,account_id);
+  return liffBookingJson(c, { items:look.showFullSlots===false?items.filter(slot=>slot.remaining==null||slot.remaining>0):items });
 });
 }

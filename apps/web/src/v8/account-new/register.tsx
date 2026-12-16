@@ -49,6 +49,8 @@ import { useRegistrationStyle } from './use-registration-style'
 import { useLineAdditionGate } from './use-line-addition-gate'
 import styles from './register.module.css'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { isForbidden } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { describeActionFailure } from '@/lib/use-action-error'
 
 /*
@@ -103,6 +105,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
 }) {
   const router = useRouter()
   const firstLineOnboarding = useOnboardingAccess()
+  const role = useStaffRole()
   const additionalLine = useSearchParams().get('addition') === '1'
   const saveErrors = useSaveFormErrors()
 
@@ -157,7 +160,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   // 前の質問の答えを変えたら、その下の質問は選び直しになる。
   const answerPrecheck = (key: PrecheckKey, value: string) => {
     if (precheck[key] === value && key !== precheckAt) {
-      // 同じ答えを押し直したときは、下の質問を消さない。引き継ぎの選択だけ合わせ直す。
+      // 同じ答えを再選択したときは下の質問を保ち、引き継ぎの選択だけ同期する。
       if (key === 'q2' && !importFriendsExplicitRef.current) setForm(previous => ({ ...previous, importFriends: value === 'yes' }))
       return
     }
@@ -211,7 +214,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const shownStep = V8_STEPS[currentStep - 1]
   const currentProgressStep = currentStep === 3 ? '2' : String(currentStep)
   const earlierSteps = firstLineOnboarding
-    ? [{ key: 'price', label: '料金', state: 'done' as const }, { key: 'card', label: 'カード登録', state: 'done' as const }]
+    ? [{ key: 'price', label: '料金', state: 'done' as const }, { key: 'card', label: 'カード\u200B登録', state: 'done' as const }]
     : additionalLine ? [{ key: 'additional-price', label: '追加料金', state: 'done' as const }] : []
 
   const verifyingResume = Boolean(resumedId) && receiptStatus === 'loading'
@@ -410,32 +413,23 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     setRecoveredAccountId('')
   }
 
-  const advanceConnectionCard = (checks: Record<string, boolean>) => {
-    if (currentStep !== 2 || !connectionCardsDone(form, checks)[sub - 1]) return
-    const next = connectionCardsDone(form, checks).findIndex(done => !done)
-    // 完了した4つ目のカードは開いたまま確認できる。
-    if (next >= 0) setSub(next + 1)
+  // ［次のステップ］。入力・チェック・Enter では進めず、押したときだけ、まだ済んでいない次の項目を開く。
+  const goNextConnectionCard = () => {
+    const done = connectionCardsDone(form, acks)
+    if (currentStep !== 2 || !done[sub - 1]) return
+    const next = done.findIndex(finished => !finished)
+    setSub(next >= 0 ? next + 1 : done.length)
   }
 
-  const validateChannelField = (key: Step2Field, advance?: boolean) => {
+  const validateChannelField = (key: Step2Field) => {
     setTouchedFields((current) => ({ ...current, [key]: true }))
-    const errors = channelErrors(form)
-    const activeFields: Step2Field[] = sub === 1 ? ['channelId', 'channelSecret']
-      : sub === 2 ? ['providerId'] : ['loginChannelId', 'loginChannelSecret']
-    const activeErrors = activeFields.filter(field => errors[field])
-    const fieldError = errors[key]
-    if (advance === true && activeErrors.length) {
-      setFieldErrors(current => ({ ...current, ...Object.fromEntries(activeErrors.map(field => [field, errors[field]])) }))
-      setFocusErrorRequest(value => value + 1)
-      return
-    }
+    const fieldError = channelErrors(form)[key]
     setFieldErrors((current) => {
       const next = { ...current }
       if (fieldError) next[key] = fieldError
       else delete next[key]
       return next
     })
-    if (!fieldError && advance !== false && (advance || !channelLengthWarning(key, form[key]))) advanceConnectionCard(acks)
   }
 
   const toggleAck = (key: string, next: boolean) => {
@@ -447,7 +441,6 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       delete errors[key]
       return errors
     })
-    if (next) advanceConnectionCard(checked)
     setError('')
   }
 
@@ -474,7 +467,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     ...(form.liffId.trim() ? { liffId: form.liffId.trim() } : {}),
   })
 
-  /* R523: 同じチャネルIDで作られた行が残っていないか照合する。取れなければ null（未保存と断定しない）。 */
+  /* 同じチャネルIDで登録済みの行がないか照合する。取得できないときは未保存と断定せず null を返す。 */
   const findRegisteredAccountId = async (channelId: string): Promise<string | null> => {
     try {
       const list = await api.lineAccounts.list()
@@ -570,8 +563,12 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       const fieldFailure = saveErrors.capture(saveFailure)
       /* 「時間をおいて」の一文に畳むと、権限不足の人が待ち続け、混み合いの人が連打する。
          403・404・429・入力の直しは原因どおりに言い分ける（共通の describeActionFailure）。
-         登録・接続確認はオーナーと管理者が行える。 */
-      if (!fieldFailure) setError(describeActionFailure(saveFailure, '接続の確認'))
+         登録・接続確認はオーナーと管理者が行える。403 のみ役割別案内へ差し替える。 */
+      if (!fieldFailure) {
+        setError(isForbidden(saveFailure)
+          ? forbiddenMessageForRole(role, 'store', { error: saveFailure })
+          : describeActionFailure(saveFailure, '接続の確認'))
+      }
     } finally {
       busyLock.current = false
       setBusyAction(null)
@@ -683,7 +680,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const busy = Boolean(busyAction) || registrationStyle.busy
   // 登録したあとは戻らない（③の2つめから先）。
   const missingConnectionReason = currentStep !== 2 || !missingInputs ? null
-    : Object.keys(fieldErrors).length > 0 ? `入力${sub}を確認してください` : `あと${missingInputs}つ入力すると押せます`
+    : Object.keys(fieldErrors).length > 0 ? `入力${sub}を確認してください` : '4つの入力が済むと押せます'
 
   if (waitingForRegistration) {
     return <PageFrame kind="wizard" boardId={shownStep.node}>
@@ -707,7 +704,8 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   return (
     <SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId={shownStep.node} hasFooter>
       <PageHeading
-        title={pageTitle}
+        /* 事前確認の題は区切り（wbr）の位置でだけ折る（スマホ幅）。 */
+        title={pageTitle === PRECHECK_PAGE_TITLE ? <>LINEについて<wbr />教えてください</> : pageTitle}
         help={currentStep === 1 ? undefined : shownStep.lead}
         /* ★承認済み v07 p6zMkA〜Plmq1：手順は題と説明の下の行・左寄せ（板の頭 KPoLr のあと、中身の先頭 t0FvCX）。共通の決まり Fa8ED と同じ。 */
         steps={(
@@ -719,7 +717,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
               key: String(step.number),
               label: step.label,
               state: Number(currentProgressStep) > step.number ? 'done' as const : 'todo' as const,
-              /* 登録する前は、済んだ段を押すとその段へ戻る（入れた値はそのまま）。登録した後は戻らない。 */
+              /* 登録完了までは、済んだ段を押すと入力値を保ったまま戻れる。登録完了後は戻さない。 */
               onSelect: !createdId && !busy && !checkRunning && Number(currentProgressStep) > step.number ? () => { setCurrentStep(step.number); setSub(1) } : undefined,
             }))]}
           />
@@ -759,11 +757,21 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
             onUpdate={update}
             onBackTo={openConnectionInput}
             onValidateField={validateChannelField}
+            onNext={goNextConnectionCard}
             onToggleAck={toggleAck}
             result={currentStep === 3 ? <ConnectionResult rows={checkRows} connection={connection} checking={checkRunning}
               passed={rowsOk} onReview={openConnectionInput} /> : null}
             account={currentStep === 3 && rowsOk && connection ? <ConnectionAccount connection={connection}
               importFriends={form.importFriends} onChangeImport={value => update('importFriends', value)} /> : null}
+            footer={currentStep === 2 ? <div className={styles.connectFooter} data-connect-footer="">
+              <span className={styles.connectFooterButtons}>
+                <Button type="button" onClick={saveAndClose} disabled={busy || checkRunning}>保存して閉じる</Button>
+                <Button type="button" variant="primary" disabled={busy || missingInputs > 0}
+                  aria-describedby={missingConnectionReason ? 'account-connect-disabled-reason' : undefined}
+                  onClick={beginConnectionCheck}>接続を確かめる</Button>
+              </span>
+              {missingConnectionReason ? <span id="account-connect-disabled-reason" className={styles.connectFooterReason} role="status">{missingConnectionReason}</span> : null}
+            </div> : null}
           />}
 
           {waitingForReceipt && createdId && (
@@ -805,6 +813,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
             leadAction={receiptStatus !== 'confirmed' ? <Button type="button" onClick={saveAndClose}>保存して閉じる</Button> : undefined}
             actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
           />
+        : currentStep === 2 ? null
         : <PageFooter shadowInset status={missingConnectionReason
           ? <span id="account-connect-disabled-reason">{missingConnectionReason}</span>
           : checkRunning ? '10秒ほどかかります' : currentStep === 3 && !rowsOk ? 'まだ登録されていません' : undefined}
@@ -817,11 +826,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
           : currentStep === 4 ? <Button type="button" onClick={() => showStyleDialog(true)} disabled={busy}>スタイルを選択する</Button>
             : <>
               <Button type="button" disabled={busy || checkRunning} onClick={moveBack}>戻る</Button>
-              {currentStep === 2
-                ? <Button type="button" variant="primary" disabled={busy || missingInputs > 0}
-                  aria-describedby={missingConnectionReason ? 'account-connect-disabled-reason' : undefined}
-                  onClick={beginConnectionCheck}>接続を確かめる</Button>
-                : !rowsOk ? <Button type="button" variant="primary" disabled={busy || checkRunning} onClick={() => void runCheck()} busy={checkRunning}
+              {!rowsOk ? <Button type="button" variant="primary" disabled={busy || checkRunning} onClick={() => void runCheck()} busy={checkRunning}
                   busyLabel="確かめています…">もう一度確かめる</Button>
                 : <Button type="submit" form="account-registration" variant="primary" disabled={busy}
                   busy={busyAction === 'save'} busyLabel="登録しています…">このアカウントを登録する</Button>}

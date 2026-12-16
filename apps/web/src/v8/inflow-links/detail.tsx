@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { japaneseDetailOf, describeApiFailure } from '@/components/shared/api-error-message'
 import { formatYen } from '@line-crm/shared';
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
@@ -24,7 +26,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { INFLOW_TABLE_LAYOUT } from './table-layout'
 import Dialog from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -53,7 +55,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 /*
- * ★V8 流入と計測の詳細（Pencil ）。
+ * ★V8 友だち追加URLの詳細（Pencil ）。
  *
  * 型は詳細（DetailPage）：頭（戻る・題・説明・右に3つの操作）→ 数の帯（4つ）→ その後（この経路から来た人）→
  * 友だちになったときの帯 → この経路から来た友だちの表（道具の段・表・ページ送り）→ 下の2つの箱。
@@ -75,7 +77,7 @@ interface AttributedFriend {
   id: string
   displayName: string
   trackedAt: string | null
-  // #514-8: 口が返すのは currentStatus(いまの状態)だけ。無い欄は「—」にする。
+  // APIが返すのは currentStatus(いまの状態)だけ。無い欄は「—」にする。
   firstPage?: string
   currentStatus?: string
   conversion?: string
@@ -94,7 +96,7 @@ const PERIOD_OPTIONS: Array<{ value: FriendPeriod; label: string }> = [
 
 const DELETE_CHOICES: ReadonlyArray<readonly [DeleteChoice, string, string]> = [
   ['stop', '新しい人を受けるのをやめる（おすすめ）', 'URLは残し、「受付を終了しました」と表示します。'],
-  ['redirect', '別の流入リンクへ送るようにする', '印刷ずみのQRコードを別の経路へつなぎます。'],
+  ['redirect', '別の友だち追加URLへ送るようにする', '印刷ずみのQRコードを別の経路へつなぎます。'],
   ['delete', 'このまま削除する', '利用履歴がない経路だけ完全に削除できます。元には戻せません。'],
 ]
 
@@ -148,7 +150,7 @@ function InflowDetailContent() {
   const [deleteConfirmationName, setDeleteConfirmationName] = useState('')
   const [deleteChoice, setDeleteChoice] = useState<DeleteChoice>('stop')
   const canPermanentlyDelete = canManageRole(useStaffRole())
-  // 「別の流入リンクへ送る」の転送先。先頭を自動採用しない（#514 重大4）。
+  // 「別の友だち追加URLへ送る」の転送先。誤操作を防ぐため先頭候補を自動選択しない。
   const [redirectTargetId, setRedirectTargetId] = useState('')
   const [qrOpen, setQrOpen] = useState(false)
   const [showOrders, setShowOrders] = useState(false)
@@ -161,15 +163,15 @@ function InflowDetailContent() {
   const [friendPageSize, setFriendPageSize] = useListUrlValue('friendPageSize', 20)
   const { accounts = [] } = useAccount()
 
-  usePageTitle(route?.name ?? '流入と計測')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageTitle(route?.name ?? '友だち追加URL')
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
 
   const selectedId = id || routes.find((entryRoute) => entryRoute.refCode === requestedRefCode)?.id || ''
 
   // リンク一覧（ref 指定の解決と転送先の候補）・プール・自分の役割。
   useEffect(() => {
     let cancelled = false
-    // プールは補助データ。有効と分からない限り口を発行しない（#703）。
+    // プールは補助データのため、機能が有効と確認できたときだけ取得する。
     const poolsRequest: Promise<ApiResponse<TrafficPool[]>> = isPoolsFeatureAvailable().then((ok) =>
       ok
         ? api.pools.list({ suppressFeatureDisabledEvent: true })
@@ -449,13 +451,13 @@ function InflowDetailContent() {
       help={route ? `${route.genre || '未分類'}・${url}・${accountName}・作った日 ${createdDate}` : undefined}
       identity={back}
       actions={route ? (
-        <div className={styles.headActions}>
-          <Button onClick={() => setQrOpen(true)}><QrCode size={16} aria-hidden="true" />QR コードを表示</Button>
-          <CopyTextButton value={url ?? ""} label="URL をコピー" aria-label="URL をコピー"  />
+        <>
+          <CopyTextButton variant="secondary" value={url ?? ""} label="URL をコピー" aria-label="URL をコピー"  />
           {readonly ? null : (
-            <Button onClick={() => setEditingRoute(true)}><Pencil size={16} aria-hidden="true" />リンクを編集</Button>
+            <Button variant="primary" onClick={() => setEditingRoute(true)}><Pencil size={16} aria-hidden="true" />リンクを編集</Button>
           )}
-        </div>
+          <Button onClick={() => setQrOpen(true)}><QrCode size={16} aria-hidden="true" />QR コードを表示</Button>
+        </>
       ) : undefined}
     >
       {readonly ? (
@@ -586,17 +588,12 @@ function InflowDetailContent() {
                 onClear={() => { setFriendSearch(''); setFriendPage(1) }}
               />
             </div>
-            <SegmentedControl<FriendChip>
-              aria-label="友だちを絞り込む"
-              value={friendChip}
-              onChange={(next) => { setFriendChip(next); setFriendPage(1) }}
-              options={[
+            <FavoriteFiltersMenu groups={[favoriteFilterChoices<FriendChip>({ id: "detail-state", label: "友だちを絞り込む", defaultValue: "all", value: friendChip, options: [
                 { value: 'all', label: 'すべて', count: friends.length },
                 { value: 'month', label: '今月', count: monthFriends.length },
                 { value: 'blocked', label: 'ブロック', count: blockedFriends.length },
                 { value: 'converted', label: '成果あり', count: convertedFriends.length },
-              ]}
-            />
+              ], onChange: (next) => { setFriendChip(next); setFriendPage(1) } })]} />
             <span className={styles.toolsSpacer} aria-hidden="true" />
             <div className={styles.periodBox}>
               <SaveErrorField names={["friendPeriod","friend_period"]}><Select

@@ -1,0 +1,12 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* 権限の操作は焦点を保ち、入力不足と区別できる灰色にする。 */
+html:root .lockedControl[data-permission-locked] {
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-faint);
+  opacity: var(--polish-disabled-opacity);
+  cursor: not-allowed;
+  filter: none;
+  scale: none;
+}
+}

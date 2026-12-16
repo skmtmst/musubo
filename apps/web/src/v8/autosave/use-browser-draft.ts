@@ -5,8 +5,8 @@
  *
  * サーバへは送らず、このブラウザ（localStorage）にだけ書きかけを残す。
  * - 入力が止まってから AUTOSAVE_DELAY_MS（一斉配信の自動保存と同じ2秒）で書く
- * - 開き直したとき、保存済みの形と違う書きかけが残っていれば「前の入力を戻す」を出す
- * - 保存できた・元の形に戻した・「捨てる」を押したら消す
+ * - 再度開いたとき、保存済みの形と違う書きかけが残っていれば「前の入力を戻す」を出す
+ * - 保存できた・初期状態へ戻った・「捨てる」を押したら消去する
  * - 閲覧のみ（active=false）は読みも書きもしない
  * - localStorage が使えない（シークレット・容量・拒否）ときは黙って何もしない
  *
@@ -127,7 +127,7 @@ export function useBrowserDraft<T>({ storageKey, value, baseline, active = true 
     setPending(stored)
   }, [active, storageKey])
 
-  // 入力が止まって2秒で書く。戻すか捨てるかを決める前は上書きしない（前の入力を消さない）。
+  // 入力が止まって2秒で保存する。復元か破棄かを選ぶまでは上書きせず既存の下書きを守る。
   useEffect(() => {
     if (!active || !storageKey || pending || checkedKeyRef.current !== storageKey || valueJson === null) return
     if (!dirty) {

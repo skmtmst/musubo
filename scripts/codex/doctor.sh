@@ -81,6 +81,16 @@ check_local_cloudflare_credential() {
   return 1
 }
 
+# 手元の開発に配備用の秘密は不要。確認結果は情報として残す。
+# クラウドでは従来どおり不足・確認不可を合否に含める。
+record_staging_issue() {
+  if [[ "${DOCTOR_LOCAL:-}" == "1" ]]; then
+    printf '情報（手元の作業には不要）: %s\n' "$1"
+  else
+    record_issue "$1"
+  fi
+}
+
 # GitHub staging Environment の秘密名だけを照合する。値は取得・表示しない。
 # 役割ごとに「この中のどれか 1 つあればよい」を契約どおりに判定する。
 check_staging_role() {
@@ -97,7 +107,7 @@ check_staging_role() {
   done
 
   printf '%s: staging に不足（%s のいずれかが必要）\n' "$label" "$*"
-  record_issue "${label}が GitHub staging にない"
+  record_staging_issue "${label}が GitHub staging にない"
   return 1
 }
 
@@ -110,19 +120,19 @@ check_staging_secrets() {
 
   if ! command -v gh >/dev/null 2>&1; then
     printf 'GitHub staging secrets: gh が無いため確認不可\n'
-    record_issue "GitHub staging の秘密名を確認できない（gh 未利用）"
+    record_staging_issue "GitHub staging の秘密名を確認できない（gh 未利用）"
     return
   fi
 
   if ! gh auth status >/dev/null 2>&1; then
     printf 'GitHub staging secrets: gh 未認証のため確認不可\n'
-    record_issue "GitHub staging の秘密名を確認できない（gh 未認証）"
+    record_staging_issue "GitHub staging の秘密名を確認できない（gh 未認証）"
     return
   fi
 
   if ! secret_names="$(gh secret list -R "$repo" -e "$environment" --json name --jq '.[].name' 2>/dev/null)"; then
     printf 'GitHub staging secrets: 一覧を取得できない（通信・権限・repo/env を確認）\n'
-    record_issue "GitHub staging の秘密名を確認できない（一覧取得失敗）"
+    record_staging_issue "GitHub staging の秘密名を確認できない（一覧取得失敗）"
     return
   fi
 
@@ -162,7 +172,8 @@ fi
 
 # Cloudflare の資格情報はローカルへ保存せず、GitHub staging Environment を正本にする。
 # ローカルに 1 つでもあれば要確認し、staging の照合は行わない。
-# 以下の検査は **`DOCTOR_LOCAL=1` でも常に走る。**
+# ローカルの資格情報の検査は DOCTOR_LOCAL=1 でも合否に含める。
+# staging の秘密名は手元では情報表示、クラウドでは合否の判定に使う。
 local_cloudflare_credential_set=0
 for local_cloudflare_variable in \
   "CLOUDFLARE_API_TOKEN" \

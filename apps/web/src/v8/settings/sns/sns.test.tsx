@@ -62,6 +62,7 @@ vi.mock('@/lib/restaurant-google-api', () => ({
 
 vi.mock('@/lib/api', () => ({
   api: {
+    accountEmail: { connection: vi.fn(async () => ({ success: true, data: { status: 'disconnected', connectionId: null, address: null, mailbox: null, forwardingConfirmation: null, issue: null, checkedAt: null, canReply: false } })), issue: vi.fn(), verify: vi.fn(), disconnect: vi.fn() },
     instagram: {
       connection: fixture.igConnection,
       connections: fixture.igConnections,
@@ -98,6 +99,7 @@ vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: vi.fn(async () =
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => fixture.role.value,
   canManageRole: (role: string | null) => role === 'owner' || role === 'admin',
+  canAdministerRole: (role: string | null) => role === 'owner' || role === 'admin',
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({
@@ -1091,6 +1093,28 @@ describe('Instagram のログインから戻ったときの帯', () => {
   })
 })
 
+describe('メール・SNS連携の題名とメールの枠', () => {
+  it('題を「メール・SNS連携」にし、メールの枠から転送用アドレス発行へ進める', async () => {
+    fixture.role.value = 'owner'
+    setup('disconnected')
+    expect(screen.getByRole('heading', { name: 'メール・SNS連携' })).toBeTruthy()
+    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
+    await emailCard.findByText('未接続')
+    fireEvent.click(emailCard.getByRole('button', { name: 'メールをつなぐ' }))
+    expect(await screen.findByRole('dialog', { name: 'メールをつなぐ' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '転送用アドレスを発行する' })).toBeTruthy()
+  })
+
+  it('閲覧のみの人はメールをつなぐボタンを隠さず理由を添えて押せない形で出す', async () => {
+    fixture.role.value = 'viewer'
+    setup('disconnected')
+    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
+    const connect = await emailCard.findByRole('button', { name: 'メールをつなぐ' })
+    expect(connect.getAttribute('aria-disabled')).toBe('true')
+    expect(emailCard.getByText(LOCKED_REASON)).toBeTruthy()
+  })
+})
+
 afterEach(() => { verifiedStaffRole(null) })
 
 it.each(['toString', 'constructor', '__proto__'])('未知のSNS接続の戻り値 %s は決まった案内を出す', async code => {
@@ -1098,4 +1122,28 @@ it.each(['toString', 'constructor', '__proto__'])('未知のSNS接続の戻り�
   setup('disconnected')
   expect(await screen.findByText('Instagramとの接続を確認できませんでした。もう一度お試しください。')).toBeTruthy()
   expect(screen.getByText('Googleとの接続に失敗しました。もう一度お試しください。')).toBeTruthy()
+})
+
+
+describe('Instagram接続から受信箱を開く', () => {
+  it('接続済みの行からInstagramの受信箱へ進める', async () => {
+    setup('connected', CONNECTED)
+    const link = await igCard().findByRole('link', { name: '受信箱へ' })
+    expect(link.getAttribute('href')).toBe('/chats?channel=instagram')
+    expect(link.closest('[data-connection-id]')).not.toBeNull()
+  })
+  it('未接続には受信箱への入口を出さない', async () => {
+    setup('disconnected')
+    await igCard().findByText('未接続')
+    expect(igCard().queryByRole('link', { name: '受信箱へ' })).toBeNull()
+    expect(igCard().queryByRole('button', { name: '受信箱へ' })).toBeNull()
+  })
+  it.each(['viewer', 'staff', null])('権限がない%sには押せない入口と理由を出す', async role => {
+    fixture.role.value = role
+    setup('connected', CONNECTED)
+    const button = await igCard().findByRole('button', { name: '受信箱へ' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.getAttribute('aria-describedby')).toBeTruthy()
+    expect(igCard().queryByRole('link', { name: '受信箱へ' })).toBeNull()
+  })
 })

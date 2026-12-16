@@ -796,6 +796,7 @@
             "apps/web/src/components/shared/page-size-select.tsx",
             "apps/web/src/components/shared/page-size-options.ts",
             "apps/web/src/components/shared/inbox-list.tsx",
+            "apps/web/src/components/shared/inbox-channel-badge.tsx",
             "apps/web/src/components/shared/inbox-list.module.css"
           ],
           "components": [
@@ -1563,7 +1564,8 @@
             "apps/web/src/components/shared/form-controls.module.css",
             "apps/web/src/components/shared/text-field.tsx",
             "apps/web/src/components/shared/text-field.module.css",
-            "apps/web/src/components/shared/field-context.ts"
+            "apps/web/src/components/shared/field-context.ts",
+            "apps/web/src/components/shared/dialog-form-row.tsx"
           ],
           "components": [
             "Field",
@@ -1571,7 +1573,8 @@
             "TextArea",
             "RequiredBadge",
             "OptionalBadge",
-            "TextField"
+            "TextField",
+            "DialogFormRow"
           ],
           "vars": [
             "--color-control-border",
@@ -2350,13 +2353,16 @@
             "apps/web/src/components/shared/line-preview.tsx",
             "apps/web/src/components/shared/line-preview.module.css",
             "apps/web/src/components/shared/liff-phone-frame.tsx",
-            "apps/web/src/components/shared/liff-phone-frame.module.css"
+            "apps/web/src/components/shared/liff-phone-frame.module.css",
+            "apps/web/src/components/shared/message-phone-preview.tsx",
+            "apps/web/src/components/shared/message-phone-preview.module.css"
           ],
           "components": [
             "LinePreview",
             "LinePreviewMessage",
             "LinePreviewCard",
-            "LiffPhoneFrame"
+            "LiffPhoneFrame",
+            "MessagePhonePreview"
           ],
           "vars": []
         },
@@ -2990,7 +2996,9 @@
           "components": [
             "CopyTextButton"
           ],
-          "vars": []
+          "vars": [
+            "copyText"
+          ]
         },
         "pen": [],
         "status": "Pen の部品 ID が無い"
@@ -3256,10 +3264,13 @@
           "files": [
             "apps/web/src/components/templates/inbox-page.tsx",
             "apps/web/src/components/shared/inbox-composer.tsx",
+            "apps/web/src/components/shared/sender-select.tsx",
+            "apps/web/src/components/shared/sender-select.module.css",
             "apps/web/src/components/shared/inbox-composer.module.css",
             "apps/web/src/components/shared/inbox-content.tsx",
             "apps/web/src/components/shared/inbox-content.module.css",
             "apps/web/src/components/shared/inbox-list.tsx",
+            "apps/web/src/components/shared/inbox-channel-badge.tsx",
             "apps/web/src/components/shared/inbox-list.module.css",
             "apps/web/src/components/shared/inbox-thread.tsx",
             "apps/web/src/components/shared/inbox-thread.module.css"
@@ -3271,6 +3282,10 @@
             "InboxMessages",
             "InboxComposer",
             "InboxSummaryPane",
+            "InboxComposerModeSwitch",
+            "InboxComposerModeLabel",
+            "InboxComposerPanel",
+            "SenderSelect",
             "InboxComposerTools",
             "InboxToolButton",
             "InboxInputBox",
@@ -3284,6 +3299,9 @@
             "InboxInfoBackdrop",
             "InboxEmailHeading",
             "InboxListRow",
+            "InboxChannelBadge",
+            "InboxChannelRow",
+            "InboxChannelRows",
             "InboxListHeader",
             "InboxListHeadline",
             "InboxListSearch",

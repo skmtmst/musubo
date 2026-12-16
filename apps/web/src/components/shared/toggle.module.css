@@ -147,5 +147,26 @@ html:root .toggle.on[data-size='restaurant']::after { transform:translateX(20px)
 .field[data-size='restaurant'] label { font-weight:700; }
 .field[data-size='restaurant'] .description { font-size:12px; font-weight:400; }
 
-/* 道具の段では軌道を保ち、押せる高さをほかの操作にそろえる。 */
-html:root .toggle[data-size='toolbar'] { height: var(--control-h); border-block: calc((var(--control-h) - var(--toggle-height)) / 2) solid transparent; background-clip: padding-box; box-shadow: none; }
+/* 道具の段では見た目・軌道を共通スイッチと同じに保ち、透明な当たり領域だけ操作高さへそろえる。 */
+html:root .toggle[data-size='toolbar'] { --toggle-hit-size: var(--control-h); }
+
+/* 道具の段のラベル付きスイッチ：軌道は共通スイッチのまま、全体の操作高さを他の操作へそろえる。 */
+.toolbarSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toolbarSwitch:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity); }
+.toolbarSwitch:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
+.toolbarSwitch .toggle { pointer-events: none; }
+.toolbarLabel { white-space: nowrap; }

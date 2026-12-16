@@ -7,7 +7,7 @@ import { useRunningVersion } from '@/lib/use-running-version'
 
 import { operationFailureText } from './health-error'
 import TruncatedText from '@/components/shared/truncated-text'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from '@/components/shared/list-navigation'
 import Button from '@/components/shared/button'
 import { GridTable, GridHeadRow, GridRow, GridCell } from '@/components/shared/grid-table'
@@ -147,10 +147,10 @@ function mostSevere(items: HealthCheckItem[]): OperationSeverity {
 }
 
 const ALERT_ACTION_LABEL: Record<OperationAlert['events'][number]['action'], string> = {
-  opened: '検知', escalated: '悪化', acknowledged: '受領', resolved: '解消', reopened: '再発',
+  opened: '検知', escalated: '悪化', acknowledged: '確認済み', resolved: '解消', reopened: '再発',
 }
 
-/* 異常が出たとき、運用者が最初に知りたい3つ（#1050）。可能性として書く（A32-01）。 */
+/* 異常が出たとき、運用者が最初に知りたい3点。断定せず可能性として書く。 */
 const ALERT_RESPONSE_FIRST: Record<OperationHealthCheckKey, { impact: string; recovery: string; href: string }> = {
   line_connection: { impact: 'LINEへの返信や配信が止まっている可能性があります。', recovery: 'アカウント設定でLINE接続を確認し直してください。', href: '/accounts' },
   message_quota: { impact: '配信が途中で止まる可能性があります。', recovery: '配信数を減らすか、月の更新を待ってください。', href: '/broadcasts' },
@@ -181,7 +181,7 @@ export function OpenAlerts({
 }) {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [openNoteId, setOpenNoteId] = useState<string | null>(null)
-  if (failed) return <p className={styles.alertsNote} role="status">異常の受領・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
+  if (failed) return <p className={styles.alertsNote} role="status">異常の確認・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
   if (alerts.length === 0) return <p className={styles.alertsNote}>異常の記録はありません。健全性チェックで新しい異常が見つかると、ここで担当者と通知結果を確認できます。</p>
   return (
     <section className={styles.alerts} aria-label="開いている異常">
@@ -211,7 +211,7 @@ export function OpenAlerts({
             lastEvent ? `${knownValue(ALERT_ACTION_LABEL, lastEvent.action, '状態を確認できません')}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
             notification,
             alert.status !== 'resolved' && response ? `お客さまへの影響：${alert.severity === 'unknown' ? 'この項目はまだ確認できていないため、影響の有無も未確認です。' : response.impact}` : null,
-            `担当：${alert.acknowledgedById ?? 'まだ受領されていません'}`,
+            `担当：${alert.acknowledgedById ?? 'まだ確認されていません'}`,
             response ? `直し方：${response.recovery}` : null,
           ].filter(Boolean).join('\n')
           const canRetry = alert.notification.failed + alert.notification.unconfigured > 0
@@ -220,14 +220,14 @@ export function OpenAlerts({
               <div className={styles.alertLine}>
                 <StatusPill severity={alert.severity} />
                 <p className={styles.alertText} title={detail}>{`${checkTitle}：${alert.summary}${formatDetectedSince(alert.firstDetectedAt)}`}</p>
-                {alert.status === 'acknowledged' ? <StatusBadge tone="info">受領済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
+                {alert.status === 'acknowledged' ? <StatusBadge tone="info">確認済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
                 {response ? <Link href={response.href} className={styles.srOnly}>対象画面へ</Link> : null}
                 {canManage && alert.status === 'open' ? (
                   <Button variant="secondary" disabled={busy} busy={busy} onClick={() => {
                     if (openNoteId !== alert.id) { setOpenNoteId(alert.id); return }
                     void onAcknowledge(alert, notes[alert.id] ?? '')
                   }}>
-                    {openNoteId === alert.id ? '受領を記録する' : '受領する'}
+                    {openNoteId === alert.id ? '確認済みを記録する' : '確認済みにする'}
                   </Button>
                 ) : null}
                 {canManage ? (
@@ -237,7 +237,7 @@ export function OpenAlerts({
                 ) : null}
               </div>
               {openNoteId === alert.id && alert.status === 'open' ? (
-                <Field label="受領メモ。「受領を記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
+                <Field label="確認した内容のメモ。「確認済みを記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
                     id={`operation-alert-note-${alert.id}`}
                     value={notes[alert.id] ?? ''}
                     maxLength={500}
@@ -260,6 +260,7 @@ export function HealthPanelV8({
   onManualRunSettled,
   accountCount = null,
   canManage,
+  afterChecks,
 }: {
   accountId: string | null
   manualRunRequest: number
@@ -267,6 +268,8 @@ export function HealthPanelV8({
   onManualRunSettled?: () => void
   accountCount?: number | null
   canManage: boolean
+  /** 確かめていることの表の下・数の帯の上に置く中身（決済通知の要確認）。 */
+  afterChecks?: ReactNode
 }) {
   const runningVersion = useRunningVersion()
   const blankChecks = useCallback((): HealthCheckItem[] => CHECK_DEFINITIONS.map((item) => ({
@@ -278,7 +281,7 @@ export function HealthPanelV8({
     stale: false,
   })), [accountCount])
   const [checks, setChecks] = useState<HealthCheckItem[]>(blankChecks)
-  /* 初回だけ読み込み中（#518 中2）。2回目以降は前回の結果のまま。 */
+  /* 初回だけ読み込み中表示にし、2回目以降は前回の結果を維持する。 */
   const [loading, setLoading] = useState(true)
   const hasLoaded = useRef(false)
   const [checkedAt, setCheckedAt] = useState<string | null>(null)
@@ -439,7 +442,7 @@ export function HealthPanelV8({
     setAlertNotice(null)
   }, [accountId])
 
-  /* クリック由来の増分だけ手動実行と見なす（N-458）。 */
+  /* クリック由来の増分だけ手動実行と見なす。 */
   const handledManualRequest = useRef(manualRunRequest)
   useEffect(() => {
     const manual = manualRunRequest > handledManualRequest.current
@@ -487,10 +490,10 @@ export function HealthPanelV8({
       if (!response.success) throw new Error(response.error)
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlerts((current) => current.map((item) => item.id === alert.id ? response.data : item))
-      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに受領済みです。' : '異常を受領しました。対応内容は履歴に残ります。' })
+      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに確認済みです。' : '異常を確認済みにしました。対応内容は履歴に残ります。' })
     } catch (error) {
       if (requestedAccountId !== currentAccountIdRef.current) return
-      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を受領できませんでした。最新の状態を読み直してください。') })
+      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を確認済みにできませんでした。最新の状態を読み直してください。') })
     } finally {
       if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
     }
@@ -562,7 +565,7 @@ export function HealthPanelV8({
             </div>
           </section>
         ) : null}
-        <GridTable label="確かめていること" framed={false} design={{ columns: 'minmax(0, 1fr) var(--tpl-sb-hc-col-judge) var(--tpl-sb-hc-col-time) var(--tpl-sb-hc-col-how)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
+        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) 70px minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">確かめていること</GridCell>
@@ -589,6 +592,7 @@ export function HealthPanelV8({
           </div>
         </GridTable>
       </section>
+      {afterChecks}
       <KpiBand presentation="band">
         <KpiCard presentation="band" title="止めた回数" value={stats ? stats.stops : null} unit="" detail={statsNote} />
         <KpiCard presentation="band" title="いちばん長かった停止" value={null} valueText={stats?.longest ?? '—'} unit="" detail={statsNote} />

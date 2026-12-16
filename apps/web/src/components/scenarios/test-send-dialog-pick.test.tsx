@@ -132,7 +132,7 @@ describe('g2UNV 送り先を選ぶ段', () => {
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByText('テストを送る').closest('button')!) })
     expect(send).toHaveBeenCalledTimes(1)
-    await screen.findByText('処理できませんでした。もう一度お試しください。')
+    await screen.findByText('送信に失敗しました。時間をおいて、もう一度お試しください。')
     const again = screen.getByText(/^(テストを送る|もう一度送る)$/).closest('button')!
     expect(again.disabled).toBe(false)
     expect(screen.queryByText('送信中…')).toBeNull()

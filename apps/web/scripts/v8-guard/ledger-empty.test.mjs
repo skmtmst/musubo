@@ -67,9 +67,13 @@ test('予約台帳は卓なし・空き卓・予約ありを区別し、空き�
           if (output) await page.screenshot({ path: resolve(output, `${state}-${width}.png`), fullPage: true })
           if (state === 'no-reservations') {
             await page.getByRole('button', { name: /T1 2名 18:00に予約を入れる/ }).click()
-            await page.getByRole('heading', { name: '何を入れますか' }).waitFor()
-            assert.equal(await page.getByRole('button', { name: '18:00', exact: true }).getAttribute('aria-pressed'), 'true')
-            assert.equal(await page.locator('button').filter({ hasText: 'T1・空き' }).getAttribute('aria-pressed'), 'true')
+            // A09/A10：空きマスからも主ボタンと同じ「予約を入れる」窓を開き、押したマスの時刻と卓が入っている。
+            const dialog = page.getByRole('dialog', { name: '予約を入れる' })
+            await dialog.waitFor()
+            // 時刻は入力欄の値、卓は選んだ項目の文字で出るので、両方を合わせて見る。
+            const text = await dialog.evaluate(el => `${el.textContent} ${[...el.querySelectorAll('input')].map(input => input.value).join(' ')}`)
+            assert.match(text, /18\s*:\s*00/, '押したマスの時刻が入っている')
+            assert.match(text, /T1・2人卓/, '押したマスの卓が入っている')
           }
         } finally { await page.close() }
       }

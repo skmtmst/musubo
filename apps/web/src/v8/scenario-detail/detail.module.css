@@ -155,10 +155,8 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  align-self: flex-start;
   gap: var(--tpl-sd-left-gap);
   min-width: 0;
-  padding: var(--tpl-sd-left-pad);
 }
 
 .right {
@@ -206,17 +204,6 @@
 .startedText {
   flex: 1;
   min-width: 0;
-}
-
-.startedLink {
-  flex-shrink: 0;
-  color: var(--color-accent-deep);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.startedLink:hover {
-  text-decoration: underline;
 }
 
 .remainderDetail {
@@ -605,11 +592,9 @@ button.stepTitle:hover {
   gap: var(--tpl-sd-add-gap);
 }
 
-/* ── 下の帯（追従・常に画面の下） ─────────────── */
+/* ── 下の帯（ページ末尾） ─────────────── */
 .footer {
-  position: sticky;
-  bottom: var(--tpl-sd-footer-margin);
-  z-index: 20;
+  position: static;
   flex-shrink: 0;
   margin: var(--tpl-sd-footer-margin);
 }
@@ -625,6 +610,12 @@ button.stepTitle:hover {
   line-height: var(--tpl-sd-talk-lh);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.talkIntro {
+  margin: 0 0 var(--tpl-sd-talk-choice-gap);
+  font-size: var(--tpl-sd-talk-size);
+  line-height: var(--tpl-sd-talk-lh);
 }
 
 .talkChoice {
@@ -654,6 +645,7 @@ button.stepTitle:hover {
 
 .dupActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: var(--tpl-sd-add-gap);
 }

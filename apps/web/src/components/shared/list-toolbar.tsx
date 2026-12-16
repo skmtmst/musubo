@@ -11,6 +11,9 @@ import { FilterPopover } from './filter-popover'
 import { RowMenu } from './row-actions'
 import PageSizeSelect from './page-size-select'
 import styles from './list-toolbar.module.css'
+import FavoriteFiltersMenu, { type FavoriteFiltersMenuProps } from './favorite-filters-menu'
+export { default as FavoriteFiltersMenu, favoriteFilterChoices, favoriteFilterActions } from './favorite-filters-menu'
+export type { FavoriteFilterGroup, FavoriteFilterItem, FavoriteFiltersMenuProps } from './favorite-filters-menu'
 import { toolbarContentFit, fitToolbarWrap, measureToolbarOptionalWidth, fitToolbarOptionalWidth, fitToolbarOverflowPanel, observeToolbarContent } from './list-toolbar-fit.mjs'
 import { formatNumber } from '@/lib/format'
 
@@ -26,36 +29,27 @@ function placeChipGroups(toolbar: HTMLElement, slotClass: string, choicesClass: 
   const measured = Array.from(toolbar.querySelectorAll<HTMLElement>(`.${slotClass}, [data-toolbar-chip-unit]`))
     .map(slot => ({ slot, value: slot.style.getPropertyValue('transition'), priority: slot.style.getPropertyPriority('transition') }))
   for (const { slot } of measured) slot.style.setProperty('transition', 'none', 'important')
-  const css = getComputedStyle(toolbar)
-  const gap = parseFloat(css.columnGap) || 0
-  const lineLeft = toolbar.getBoundingClientRect().left + (parseFloat(css.paddingLeft) || 0)
-  const flexItems = Array.from(toolbar.querySelectorAll<HTMLElement>(`.${slotClass}, [data-toolbar-chip-unit]`))
-  const placed = new Set<HTMLElement>()
   try {
+    const candidates = new Map<HTMLElement, { group: HTMLElement; end: HTMLElement }>()
     for (const slot of slots) {
       const group = slot.querySelector<HTMLElement>(`:scope > .${choicesClass}, :scope > [role="group"]`)
-      if (!group || group.hasAttribute('data-filter-collapsed') || group.querySelector(':scope > [data-filter-collapsed]') || group.getBoundingClientRect().width <= 0) continue
       const target = slot.closest<HTMLElement>('[data-toolbar-chip-unit]') ?? slot
-      const endSlot = slot.closest('[data-toolbar-row]')?.querySelector<HTMLElement>('[data-toolbar-end]')?.closest<HTMLElement>(`.${slotClass}`)
-      if (!endSlot || endSlot === slot || endSlot.contains(target) || placed.has(target)) continue
-      placed.add(target)
-      const end = endSlot.getBoundingClientRect(), here = target.getBoundingClientRect()
-      if (Math.abs(end.top - here.top) < 2) { target.removeAttribute('data-toolbar-chips-drop'); continue }
-      if (!target.hasAttribute('data-toolbar-chips-drop')) { target.setAttribute('data-toolbar-chips-drop', ''); continue }
-      // 下げている段で、並び・件数の段の空きに戻せるか（組の実幅で比べる）。
-      const width = [...target.children].filter(child => getComputedStyle(child).display !== 'none')
-        .reduce((sum, child, index) => sum + child.getBoundingClientRect().width + (index > 0 ? gap : 0), 0)
-      let used = lineLeft, beside = false
-      for (const item of flexItems) {
-        if (item === endSlot || item === target || target.contains(item) || endSlot.contains(item)) continue
-        const rect = item.getBoundingClientRect()
-        if (rect.width <= 0 || Math.abs(rect.top - end.top) >= 2) continue
-        beside = true
-        used = Math.max(used, rect.right)
-      }
-      // 並び・件数が絞り込みと同じ段にあり、その空きに組が収まる時だけ戻す。
-      if (beside && width <= end.left - used - gap + 0.5) target.removeAttribute('data-toolbar-chips-drop')
+      const end = slot.closest('[data-toolbar-row]')?.querySelector<HTMLElement>('[data-toolbar-end]')?.closest<HTMLElement>(`.${slotClass}`)
+      if (!group || !end || end === slot || end.contains(target)) continue
+      target.removeAttribute('data-toolbar-chips-drop')
+      candidates.set(target, { group, end })
     }
+    // 元の並びを同じ条件で測り、全ての段の決定を読み終えてから反映する。
+    // 移した結果の位置で次の決定をすると、組と右の操作が段を往復する。
+    const placements = [...candidates].map(([target, { group, end }]) => ({
+      target,
+      drop: !group.hasAttribute('data-filter-collapsed') && !group.querySelector(':scope > [data-filter-collapsed]')
+        && group.getBoundingClientRect().width > 0
+        && Math.abs(end.getBoundingClientRect().top - target.getBoundingClientRect().top) >= 2,
+    }))
+    for (const { target, drop } of placements) target.toggleAttribute('data-toolbar-chips-drop', Boolean(drop))
+    // transition を戻す前に配置を確定し、次の計測が order の途中値を読むのを防ぐ。
+    void toolbar.offsetHeight
   } finally {
     for (const { slot, value, priority } of measured) {
       if (value) slot.style.setProperty('transition', value, priority)
@@ -99,8 +93,6 @@ function useToolbarFit() {
   }, [])
   return ref
 }
-
-
 
 /** 一覧型が狭い板の「作る・フォルダ」を検索と同じ段へ渡す。 */
 const LeadingContext = createContext<{ leading: ReactNode; persistent?: boolean; trailingAccessory?: ReactNode }>({ leading: null })
@@ -176,9 +168,12 @@ export default function ListToolbar({
   secondary,
   sort,
   layout = 'band',
+  singleRow = false,
   preserveFilterChips = false,
+  favoriteFilters,
 }: {
   sort?: ListToolbarSortProps
+  favoriteFilters?: FavoriteFiltersMenuProps
   search?: ListToolbarSearch
   /** 既存の検索フォームの動きを保って共通の段へ移す口。 */
   searchSlot?: ReactNode
@@ -198,11 +193,13 @@ export default function ListToolbar({
    * 2段目＝札）。段の間10・段の中の間6。
    */
   layout?: 'band' | 'stacked'
+  /** 狭い板（1100px未満）でも収まる幅なら 1 行を保つ。収まらない幅では実寸判定で折り返す。 */
+  singleRow?: boolean
 }) {
   const ref = useToolbarFit()
   const { leading, persistent, trailingAccessory } = useContext(LeadingContext)
   return (
-    <div ref={ref} className={styles.toolbar} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout} style={search?.width ? ({ '--list-search-width': `${search.width}px` } as React.CSSProperties) : undefined}>
+    <div ref={ref} className={styles.toolbar} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout} data-toolbar-single-row={singleRow || undefined} style={search?.width ? ({ '--list-search-width': `${search.width}px` } as React.CSSProperties) : undefined}>
       <div className={styles.row1} data-toolbar-tools data-toolbar-row>
         {leading ? <span className={styles.leading} data-toolbar-leading data-toolbar-persistent={persistent || undefined}>{leading}</span> : null}
         {search ? <div className={styles.search} data-toolbar-search><SearchField
@@ -216,11 +213,11 @@ export default function ListToolbar({
           updateMode={search.updateMode}
         /></div> : searchSlot ? <div className={styles.search} data-toolbar-search>{searchSlot}</div> : null}
       </div>
-      {filters || secondary || actions || trailing || sort || trailingAccessory ? (
+      {filters || secondary || actions || trailing || sort || trailingAccessory || favoriteFilters ? (
         <div className={styles.row2} data-toolbar-row>
           {filters || secondary ? <div className={styles.filters} data-toolbar-tools>{compactFilterGroups(filters, preserveFilterChips)}{secondary}</div> : null}
           {actions ? <span className={styles.actions} data-toolbar-actions>{actions}</span> : null}
-          {trailing || sort || trailingAccessory ? <div className={styles.trailing} data-toolbar-tools data-toolbar-trailing data-toolbar-end>{orderedTrailingTools(<>{sort ? <ListToolbarSort {...sort} /> : null}{compactFilterGroups(trailing)}</>, trailingAccessory)}</div> : null}
+          {trailing || sort || trailingAccessory || favoriteFilters ? <div className={styles.trailing} data-toolbar-tools data-toolbar-trailing data-toolbar-end>{orderedTrailingTools(<>{favoriteFilters ? <FavoriteFiltersMenu {...favoriteFilters} /> : null}{sort ? <ListToolbarSort {...sort} /> : null}{compactFilterGroups(trailing)}</>, trailingAccessory)}</div> : null}
         </div>
       ) : null}
     </div>
@@ -235,7 +232,7 @@ export function ListToolbarFrame({ children, layout = 'band', singleRow = false,
   if (conversation) return <div {...props} ref={ref} className={styles.conversation} data-shared-part="list-toolbar" data-list-toolbar>{children}</div>
   return <FrameContext.Provider value><div {...props} ref={ref} className={styles.slots} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout === 'stacked' ? 'slots-stacked' : 'slots'} data-toolbar-single-row={singleRow || undefined}>
     {ownsLeading && leading ? <span className={styles.leading} data-toolbar-leading data-toolbar-persistent={persistent || undefined}>{leading}</span> : null}
-    {ownsLeading ? <span className={styles.rowBreak} aria-hidden="true" /> : null}{children}
+    {ownsLeading ? <span className={styles.rowBreak} data-toolbar-row-break aria-hidden="true" /> : null}{children}
   </div></FrameContext.Provider>
 }
 
@@ -250,7 +247,7 @@ export function ListToolbarRow({ children, as: Tag = 'div', ...props }: HTMLAttr
   const unit = endIndex > chipIndex && chipIndex >= 0
   return <Tag {...props} className={styles.slotsRow} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
     {!inFrame && leading ? <span className={styles.leading} data-toolbar-leading data-toolbar-persistent={persistent || undefined}>{leading}</span> : null}
-    {!inFrame ? <span className={styles.rowBreak} aria-hidden="true" /> : null}
+    {!inFrame ? <span className={styles.rowBreak} data-toolbar-row-break aria-hidden="true" /> : null}
     {unit
       ? <>{slots.slice(0, chipIndex)}<span key="chip-unit" className={styles.chipUnit} data-toolbar-chip-unit>{slots.slice(chipIndex, endIndex)}</span>{slots.slice(endIndex)}</>
       : slots}
@@ -366,6 +363,19 @@ export function ListToolbarSort(props: ListToolbarSortProps) {
   return <span data-list-sort><Select {...props} options={options} size="content" width={undefined} treatment="box" label="並び" aria-label="並び" /></span>
 }
 
+/** 同じ一覧の状態絞り込みは、札と狭幅の選ぶ欄を共通の形で使う。 */
+export function ListFilterChoices<T extends string>({ options, value, onChange, disabled, 'aria-label': label }: {
+  options: { value: T; label: ReactNode; count?: number | string; disabled?: boolean; title?: string }[]
+  value: T; onChange: (value: T) => void; disabled?: boolean; 'aria-label': string
+}) {
+  return <ListFilterActions label={label} items={options.map(option => ({ label: option.label, count: option.count, disabled: disabled || option.disabled, title: option.title, current: option.value === value, onClick: () => onChange(option.value) }))} />
+}
+
+/** 複数の既存条件をまとめて選ぶ一覧でも、同じ絞り込みの形を使う。 */
+export function ListFilterActions({ label, items }: { label: string; items: { label: ReactNode; count?: number | string; disabled?: boolean; title?: string; current: boolean; onClick: () => void }[] }) {
+  return <ResponsiveFilterChips label={label}>{items.map((item, index) => <FilterChip key={index} selected={item.current} count={item.count} disabled={item.disabled} title={item.title} onChange={item.onClick}>{item.label}</FilterChip>)}</ResponsiveFilterChips>
+}
+
 /** /192/205：入らない札と狭い列だけを選ぶ欄へ畳む。 */
 type ToolbarControlProps = { iconOnly?: boolean; size?: string; width?: number; pageSizeControl?: boolean }
 
@@ -454,4 +464,9 @@ export function ResponsiveFilterChips({ children, label = '状態', preserveChip
       options={[...(allIndex >= 0 ? [] : [{ value: 'all', label: 'すべて', disabled: selected.length > 1 }]), ...(selected.length > 1 ? [{ value: 'multiple', label: `${formatNumber(selected.length)}件の条件`, disabled: true }] : []), ...chips.map((child,index) => ({ value: String(index), label: text(child.props.children), disabled: child.props.disabled }))]}
       onChange={next => { if (next === 'all') { if (selected.length === 1) chips[selected[0]].props.onChange(false) } else { const chip = chips[Number(next)]; chip?.props.onChange(!chip.props.selected) } }} /></span> : null}
   </span>
+}
+
+/** ラベル付きの欄と、その隣の操作の下端をそろえる共通の段。 */
+export function ListToolbarFieldRow({ children }: { children: ReactNode }) {
+  return <div className={styles.fieldRow} data-shared-part="list-toolbar">{children}</div>
 }

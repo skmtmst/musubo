@@ -170,8 +170,8 @@ export default function CompanyContactCard({ canEdit, draftRef, onDirtyChange, l
     })}</SettingsFormRow> : null}
     {field('address')}
     {field('building')}
-    <SettingsFormRow>{field('phone')}{field('contactName')}</SettingsFormRow>
-    <SettingsFormRow>{field('contactEmail')}{field('invoiceAddressee')}</SettingsFormRow>
+    <SettingsFormRow layout="columns" keepColumns>{field('phone')}{field('contactName')}</SettingsFormRow>
+    <SettingsFormRow layout="columns" keepColumns>{field('contactEmail')}{field('invoiceAddressee')}</SettingsFormRow>
     {loading ? <p role="status" className={styles.hint}>読み込んでいます…</p> : null}
     {error ? <Notice tone="danger" >{error}</Notice> : null}
     {!loading && revision === null && canEdit ? <Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button> : null}

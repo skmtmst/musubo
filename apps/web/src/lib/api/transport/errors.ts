@@ -94,6 +94,7 @@ export function parseRetryAfterSeconds(value: string | null): number | undefined
  */
 export function describeSaveFailure(err: unknown): string {
   if (err instanceof ApiError) {
+    if (isStepUpRequired(err)) return 'この操作には本人確認が必要です。本人確認を済ませてから、もう一度お試しください。'
     if (err.status < 500) {
       const detail = safeOperatorMessage(err.message)
       if (/[ぁ-んァ-ヶ一-龠]/u.test(detail)) return detail
@@ -289,4 +290,9 @@ export function responseApiError(response: Response, raw: string, code: string |
     extractApiFieldErrors(raw, response.status),
     extractDisabledFeatureId(raw, response.status, code),
   )
+}
+
+/** 401/428 の本人確認要求を、ログイン期限切れと区別する共通判定。 */
+export function isStepUpRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'STEP_UP_REQUIRED'
 }

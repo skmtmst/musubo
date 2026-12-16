@@ -20,7 +20,7 @@ import { BOOKING_SETTINGS_KEY } from '@line-crm/shared';
 import { dbFor } from '../services/db-router.js';
 import { paymentSettingResponse } from './booking-payment-settings.js';
 
-import { use__api_restaurant_test__1, onError_route_2, use___3, use__api_restaurant_test__4, get__api_restaurant_test_assignment_settings_5, put__api_restaurant_test_assignment_settings_6, get__api_restaurant_test_stores_7, get__api_restaurant_test_store_context_8, get__api_restaurant_test_terms_agreement_9, post__api_restaurant_test_terms_agreement_10, post__api_restaurant_test_stores_id_select_11, post__api_restaurant_test_stores_selection_clear_12, get__api_restaurant_test_snapshot_13, post__api_restaurant_test_stores_connect_14, post__api_restaurant_test_stores_15, patch__api_restaurant_test_stores_id_16, get__api_restaurant_test_intake_addresses_17, post__api_restaurant_test_intake_addresses_18, get__api_restaurant_test_channels_19, get__api_restaurant_test_inbound_emails_20 } from './restaurant-test-organization-handlers.js';
+import { use__api_restaurant_test__1, onError_route_2, use___3, use__api_restaurant_test__4, get__api_restaurant_test_assignment_settings_5, put__api_restaurant_test_assignment_settings_6, get__api_restaurant_test_stores_7, get__api_restaurant_test_store_context_8, get__api_restaurant_test_terms_agreement_9, post__api_restaurant_test_terms_agreement_10, post__api_restaurant_test_stores_id_select_11, post__api_restaurant_test_stores_selection_clear_12, get__api_restaurant_test_snapshot_13, post__api_restaurant_test_stores_connect_14, post__api_restaurant_test_stores_15, patch__api_restaurant_test_stores_id_16, get__api_restaurant_test_intake_addresses_17, post__api_restaurant_test_intake_addresses_18, get__api_restaurant_test_channels_19, get__api_restaurant_test_inbound_emails_20, post__api_restaurant_test_media_verifications_id_start_21 } from './restaurant-test-organization-handlers.js';
 import { organizationFor, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo } from './restaurant-test-definition.js';
 import { post__api_restaurant_test_inbound_emails_id_manual_import_1, patch__api_restaurant_test_approvals_id_2, post__api_restaurant_test_reservations_manual_3, post__api_restaurant_test_reservations_walk_in_4, patch__api_restaurant_test_reservations_id_5, post__api_restaurant_test_seat_waitlist_6, get__api_restaurant_test_seat_waitlist_7, delete__api_restaurant_test_seat_waitlist_id_8, post__api_restaurant_test_seat_waitlist_id_convert_9, post__api_restaurant_test_reservations_id_attendance_10, post__api_restaurant_test_reservations_id_visit_11, delete__api_restaurant_test_reservations_id_visit_12, post__api_restaurant_test_inbound_reservations_13 } from './restaurant-test-reservation-intake-handlers.js';
 import { acquireLock, releaseLock, insertSeatWaitlistEntry } from './restaurant-test-definition.js';
@@ -92,6 +92,9 @@ restaurantTest.post('/api/restaurant-test/intake-addresses', requireRole('owner'
 restaurantTest.get('/api/restaurant-test/channels', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_channels_19);
 
 restaurantTest.get('/api/restaurant-test/inbound-emails', requireRole('owner', 'admin'), get__api_restaurant_test_inbound_emails_20);
+
+/** 予約サイトの確認を店が始めた印（確認中）を付ける。 */
+restaurantTest.post('/api/restaurant-test/media-verifications/:id/start', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"]}), post__api_restaurant_test_media_verifications_id_start_21);
 
 restaurantTest.post('/api/restaurant-test/inbound-emails/:id/manual-import', requireRole('owner', 'admin'), inputJsonBoundary(), post__api_restaurant_test_inbound_emails_id_manual_import_1);
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const state = vi.hoisted(() => ({ stepState: 'done' as 'done' | 'todo' | 'forbidden', style: 'standard' as import('@line-crm/shared').AccountStyle, progressStyle: null as import('@line-crm/shared').AccountStyle | null, role: 'owner' as string | null, accountScope: undefined as 'all' | 'accounts' | undefined, permissionKeys: [] as string[], stepHrefs: {} as Record<string, string>, allowed: true, progressStatus: 'ready' as 'ready' | 'loading' | 'idle', revalidating: false, revalidationError: null as unknown, progressRevalidationError: null as unknown, reload: vi.fn(), progressReload: vi.fn(), account: 'a' as string | null, runEnabled: vi.fn() }))
+const state = vi.hoisted(() => ({ stepState: 'done' as 'done' | 'todo' | 'forbidden' | 'stalled', style: 'standard' as import('@line-crm/shared').AccountStyle, progressStyle: null as import('@line-crm/shared').AccountStyle | null, role: 'owner' as string | null, accountScope: undefined as 'all' | 'accounts' | undefined, permissionKeys: [] as string[], stepHrefs: {} as Record<string, string>, allowed: true, progressStatus: 'ready' as 'ready' | 'loading' | 'idle', revalidating: false, revalidationError: null as unknown, progressRevalidationError: null as unknown, reload: vi.fn(), progressReload: vi.fn(), account: 'a' as string | null, runEnabled: vi.fn() }))
 vi.mock('@/hooks/use-account-style', async original => ({ ...await original<typeof import('@/hooks/use-account-style')>(), useAccountStyle: () => ({ status: 'ready', data: { style: state.style }, error: null, stale: false, reload: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: () => ({ status: state.progressStatus, revalidating: state.revalidating, revalidationError: state.progressRevalidationError, progress: state.progressStatus === 'idle' ? undefined : { style: state.progressStyle ?? state.style, steps: { attributes: { complete: false }, friendAdd: { complete: true }, scenario: { complete: null, reason: '受付の設定を確認できていません' } } }, reload: state.progressReload }) }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, loading: false }) }))
@@ -91,7 +91,7 @@ it.each(['viewer', 'staff'])('%sの未完了の段は灰色の入口を残す', 
   state.stepState = 'forbidden'
   const { container } = render(<GettingStarted />)
   const rows = [...container.querySelectorAll('[data-step-state="forbidden"]')]
-  expect(rows).toHaveLength(7)
+  expect(rows).toHaveLength(6)
   for (const row of rows) {
     const button = row.querySelector('button')!
     expect(button.getAttribute('aria-disabled')).toBe('true')
@@ -122,19 +122,25 @@ it('店舗の完了判定を確認するまで暫定の済み数を表示しな�
   state.style = 'restaurant'
   state.progressStatus = 'loading'
   const view = render(<GettingStarted />)
-  expect(screen.queryByText(/\d+ \/ 8 済み/)).toBeNull()
+  expect(screen.queryByText(/\d+ \/ 9 済み/)).toBeNull()
   state.progressStatus = 'ready'
   view.rerender(<GettingStarted />)
-  expect(screen.getByText(/\d+ \/ 8 済み/)).toBeTruthy()
+  expect(screen.getByText(/\d+ \/ 9 済み/)).toBeTruthy()
 })
 
 it('一時停止したガイドを設定画面から再開する', async () => {
+  state.stepState = 'todo'
   const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
   const resume = vi.fn()
   const guide = { phase:'paused' as const, stepKey:null, procedureIndex:1, anchor:null, pausedAnchor:null, start:vi.fn(), pause:vi.fn(), resume, reset:vi.fn(), advanceProcedure:vi.fn() }
-  render(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
+  const view = render(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.getByText('はじめの設定ガイドを一時停止しています。')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name:'ガイドを再開' }))
   expect(resume).toHaveBeenCalledOnce()
+
+  state.style = 'ec'
+  view.rerender(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.getByText('開店準備ガイドを一時停止しています。')).toBeTruthy()
 })
 
 it('アカウントがない場合は共通の未取得状態を使わず設定を読み込む', async () => {
@@ -169,10 +175,10 @@ it('権限がない最初の段は緑の操作可能なボタンにしない', (
 })
 
 it('状態を確認できない最初の段も開けるなら次に案内する', () => {
+  state.stepState = 'unknown'
   render(<GettingStarted />)
   const row = screen.getByText('次はここ').closest('[role="row"]')!
   expect(row.getAttribute('data-step-state')).toBe('unknown')
-  expect(row.textContent).toContain('営業時間を決める')
   expect(row.querySelector('[data-variant="primary"]')).not.toBeNull()
 })
 
@@ -206,17 +212,17 @@ it('業種進捗がidleまたは別業種の間は暫定の済み数や次の札
   state.style = 'restaurant'
   state.progressStatus = 'idle'
   const view = render(<GettingStarted />)
-  expect(screen.queryByText(/\d+ \/ 8 済み/)).toBeNull()
+  expect(screen.queryByText(/\d+ \/ 9 済み/)).toBeNull()
   expect(screen.queryByText('次はここ')).toBeNull()
 
   state.progressStatus = 'ready'
   state.progressStyle = 'salon'
   view.rerender(<GettingStarted />)
-  expect(screen.queryByText(/\d+ \/ 8 済み/)).toBeNull()
+  expect(screen.queryByText(/\d+ \/ 9 済み/)).toBeNull()
 
   state.progressStyle = 'restaurant'
   view.rerender(<GettingStarted />)
-  expect(screen.getByText(/\d+ \/ 8 済み/)).toBeTruthy()
+  expect(screen.getByText(/\d+ \/ 9 済み/)).toBeTruthy()
 })
 
 it('保存後の再確認中は札の数を保ったまま、はじめの設定の一覧だけ古い済みを隠す', async () => {
@@ -313,6 +319,20 @@ it('担当者（staff）には管理者専用の［レシピから作る］を�
   expect(screen.getByRole('link', { name: 'レシピから作る' }).getAttribute('href')).toBe('/recipes')
 })
 
+it('標準スタイルで対象外のhoursで一時停止していた時は、5項目の未完了段を再開先として示す', async () => {
+  state.style = 'standard'
+  state.stepState = 'todo'
+  const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
+  const resume = vi.fn()
+  const guide = { phase: 'paused' as const, stepKey: 'hours', procedureIndex: 1, anchor: { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags' }, pausedAnchor: { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags' }, start: vi.fn(), pause: vi.fn(), resume, reset: vi.fn(), advanceProcedure: vi.fn() }
+  const summary = { steps: [{ key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: true }, { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags', done: false }], done: 1, total: 5 }
+  render(<GuideSharedProvider value={{ guide, summary, style: 'standard' }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.getByText('③ 友だちの分け方を決めるから再開できます')).toBeTruthy()
+  expect(screen.queryByText(/営業時間/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'ガイドを再開' }))
+  expect(resume).toHaveBeenCalledOnce()
+})
+
 it('担当者には権限のない設定と scenario.definition.edit 不足のテスト送信を灰色＋理由で止め、必要権限が揃った導線だけ開ける', () => {
   state.role = 'staff'
   state.stepState = 'todo'
@@ -332,7 +352,6 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
     'LINEアカウントを開く',
     '使う機能を選ぶ',
     '友だちの分け方へ',
-    '営業時間の設定を開く',
     '友だち追加時の配信へ',
     'レシピから作る',
   ]) {
@@ -341,6 +360,7 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('この操作はオーナーか管理者だけができます。')
   }
+  expect(screen.queryByRole('button', { name: '営業時間の設定を開く' })).toBeNull()
 
   // '/getting-started' が欠けているため、最初の1通の導線も機能権限不足で灰色になる
   for (const label of ['受信の確認方法を見る', '友だち追加のQRを開く', 'シナリオを選んでテスト送信する']) {
@@ -350,6 +370,16 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('この機能を変える権限がありません。オーナーか管理者に頼んでください。')
   }
   view.unmount()
+
+  // 営業時間がある業種スタイルでは、担当者に対して「営業時間の設定を開く」も管理者権限不足で灰色になる
+  state.style = 'salon'
+  const salonView = render(<GettingStarted />)
+  expect(screen.queryByRole('link', { name: '営業時間の設定を開く' })).toBeNull()
+  const hoursBtn = screen.getByRole('button', { name: '営業時間の設定を開く' })
+  expect(hoursBtn.getAttribute('aria-disabled')).toBe('true')
+  expect(document.getElementById(hoursBtn.getAttribute('aria-describedby')!)?.textContent).toBe('この操作はオーナーか管理者だけができます。')
+  salonView.unmount()
+  state.style = 'standard'
 
   // '/getting-started'＋'/chats' と '/scenarios'＋'scenario.definition.edit' が揃えばそれぞれの導線が開ける
   state.permissionKeys = ['/getting-started', '/scenarios', 'scenario.definition.edit', '/chats']
@@ -368,4 +398,27 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
   expect(accountsBtn.getAttribute('aria-disabled')).toBe('true')
   expect(document.getElementById(accountsBtn.getAttribute('aria-describedby')!)?.textContent).toBe('この操作は統括の管理者だけができます。')
   expect(screen.getByRole('link', { name: 'レシピから作る' }).getAttribute('href')).toBe('/recipes')
+})
+
+
+it('次の札と下の案内は同じ手順を示し、そこへ直接進める', () => {
+  state.stepState = 'todo'
+  render(<GettingStarted />)
+  const next = screen.getByText('次はここ').closest('[role="row"]')!
+  const nextLink = next.querySelector('a')!
+  const card = screen.getByRole('region', { name: '次に進めること' })
+  expect(card.textContent).toContain('手順1')
+  expect(within(card).getByRole('link', { name: 'この手順を開く' }).getAttribute('href')).toBe(nextLink.getAttribute('href'))
+});
+
+it('後続の確認事項は横並びを増やさず1枚へまとめ、次の手順自身を重ねない', () => {
+ state.stepState = 'stalled'
+ render(<GettingStarted />)
+ const cards = screen.getAllByRole('region', { name: 'このあと確認すること' })
+ expect(cards).toHaveLength(1)
+ const next = screen.getByRole('region', { name: '次に進めること' })
+ const nextHref = within(next).getByRole('link', { name: 'この手順を開く' }).getAttribute('href')
+ expect(cards[0].parentElement).toBe(next.parentElement?.parentElement)
+ expect(within(cards[0]).getAllByRole('link', { name: 'この設定を開く' }).length).toBeGreaterThan(0)
+ expect(nextHref).toBeTruthy()
 })

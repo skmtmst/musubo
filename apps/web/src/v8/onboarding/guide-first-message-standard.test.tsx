@@ -5,7 +5,7 @@ import type { FirstMessageState } from '@/lib/first-message-api'
 
 /*
   標準の店でも、はじめにやることの「最初の1通を受け取る」は、ダッシュボードの上の窓で受け取る。
-  窓では送信先の本人確認・送信結果が分からない時の表示を保ち、閉じても札から同じ窓へ戻れる。
+  窓では送信先の本人確認・送信結果が分からない時の表示を保ち、閉じても札からはじめの設定へ移り、同じ段を再開できる。
 */
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), path: '/', style: 'standard' as string }))
@@ -13,12 +13,14 @@ const state = vi.hoisted(() => ({
   guide: { phase: 'active' as string, stepKey: 'firstMessage' as string | null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), startAt: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn() },
   summary: {
     steps: [
-      { key: 'accounts', label: 'LINEアカウント', href: '/accounts', done: true },
-      { key: 'attributes', label: '友だちを分ける', href: '/tags?tab=tags', done: true },
+      { key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: true },
+      { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags', done: true },
+      { key: 'friendAdd', label: '友だち追加時の配信を作る', href: '/friend-add-settings', done: true },
+      { key: 'scenario', label: 'シナリオを作る', href: '/scenarios', done: true },
       { key: 'firstMessage', label: '最初の1通を受け取る', href: '/getting-started#first-message', done: false },
     ],
-    done: 2,
-    total: 3,
+    done: 4,
+    total: 5,
   },
   refresh: vi.fn(),
 }))
@@ -69,7 +71,10 @@ afterEach(() => { cleanup(); localStorage.clear() })
 describe('標準の店の最初の1通', () => {
   it('ダッシュボードの上で窓が開き、案内のページへ移らない', async () => {
     render(<Shell />)
-    expect(await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })).toBeTruthy()
+    const dialog = await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })
+    expect(dialog.textContent).toContain('5/5')
+    expect(dialog.textContent).toContain('LINEアカウント')
+    expect(dialog.textContent).not.toContain('お店のLINE')
     expect(screen.queryByTestId('guide-overlay')).toBeNull()
     expect(nav.push).not.toHaveBeenCalled()
     expect(nav.replace).not.toHaveBeenCalled()
@@ -105,7 +110,7 @@ describe('標準の店の最初の1通', () => {
     expect(api.send).toHaveBeenCalledOnce()
   })
 
-  it('閉じたあとは札から再開して同じ窓へ戻れる', async () => {
+  it.each(['/', '/friends', '/settings'])('閉じたあとは%sの札からはじめの設定へ移り、同じ段を再開して窓へ戻れる', async from => {
     const view = render(<Shell />)
     const dialog = await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })
     fireEvent.click(screen.getByRole('button', { name: 'あとで' }))
@@ -114,12 +119,29 @@ describe('標準の店の最初の1通', () => {
     expect(dialog.isConnected).toBe(false)
     expect(screen.queryByRole('dialog', { name: /最初の1通を受け取る/ })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '開店準備 2/3。ガイドを再開する' }))
-    expect(state.guide.resume).toHaveBeenCalledOnce()
+    nav.path = from
     view.rerender(<Shell />)
-    expect(await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })).toBeTruthy()
+    const chip = screen.getByRole('link', { name: 'はじめの設定 4/5。はじめの設定を開く' })
+    expect(chip.getAttribute('href')).toBe('/getting-started')
+    fireEvent.click(chip)
+    expect(state.guide.resume).not.toHaveBeenCalled()
+    expect(state.guide).toMatchObject({ phase: 'paused', stepKey: 'firstMessage', procedureIndex: 1 })
+    expect(screen.queryByRole('dialog', { name: /最初の1通を受け取る/ })).toBeNull()
+
+    nav.path = chip.getAttribute('href')!
+    view.rerender(<Shell />)
+    fireEvent.click(screen.getByRole('button', { name: 'はじめの設定 4/5。ガイドを再開する' }))
+    expect(state.guide.resume).toHaveBeenCalledOnce()
+    expect(state.guide).toMatchObject({ phase: 'active', stepKey: 'firstMessage', procedureIndex: 1 })
+    view.rerender(<Shell />)
+    await waitFor(() => expect(nav.push).toHaveBeenCalledExactlyOnceWith('/'))
+    expect(screen.queryByRole('dialog', { name: /最初の1通を受け取る/ })).toBeNull()
+
+    nav.path = '/'
+    view.rerender(<Shell />)
+    expect((await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })).textContent).toContain('5/5')
     await act(async () => { await Promise.resolve() })
-    expect(nav.push).not.toHaveBeenCalled()
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith('/')
   })
 
   it('窓を出さない使い方では、今までどおり案内のページで受け取る', () => {

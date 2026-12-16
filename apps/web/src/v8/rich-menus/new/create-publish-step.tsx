@@ -19,7 +19,7 @@ import SectionHeader from '@/components/shared/section-header'
 import {
 type RichMenuTargetPreview
 } from '@/lib/api'
-import { formatDateTime,formatNumber } from '@/lib/format'
+import { formatNumber } from '@/lib/format'
 import type { RichMenuCreateHost } from '@/lib/rich-menu-create-host'
 import { RichMenuSchedules } from '@/v8/rich-menu-edit/public/schedules/index'
 import { RichMenuTestApply } from '@/v8/rich-menu-edit/public/test-apply/index'
@@ -34,7 +34,6 @@ CopyPlus,
 Info,
 RefreshCw,
 Repeat,
-Smartphone,
 Zap
 } from 'lucide-react'
 import type { Dispatch,JSX,SetStateAction } from 'react'
@@ -236,10 +235,8 @@ type RenderPublishStepContext = {
   previewImageUrl: string | null
   publishEffectNote: "個別に指定した人を除く、すべての友だちのトーク画面に出ます。既定のメニューが入れ替わります。" | "LINEへの登録だけでは、友だちのトーク画面は変わりません。「表示先」で出す相手を決めてください。" | "公開しても今は誰の画面にも出ません（0人）。条件を1つ以上足してください。" | "条件に当てはまる人の画面は、その人に関係する出来事のタイミングで順次切り替わります。すぐ全員に出るわけではありません。"
   publishPlan: PublishPlanInput
-  recording: boolean
-  recordSeen: () => Promise<void>
   renderHqPublish: () => JSX.Element
-  restoreMenus: { id: string; name: string; }[]
+  restoreMenus: { id: string; name: string; folderId?: string | null }[]
   setActivePageId: Dispatch<SetStateAction<string | null>>
   setEndEnabled: Dispatch<SetStateAction<boolean>>
   setSelectedAreaId: Dispatch<SetStateAction<string | null>>
@@ -252,7 +249,7 @@ type RenderPublishStepContext = {
   validating: boolean
 }
 
-export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, recording, recordSeen, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
+export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
     if (host) return renderHqPublish()
     const timingIsScheduled = publishPlan.mode !== 'now'
     if (done) {
@@ -370,7 +367,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               value="now"
               checked={publishPlan.mode === 'now'}
               onChange={() => {
-                // 「すぐ出す」に終わりは関係しない。選び直したら期間の設定も外す。
+                // 「すぐ出す」に終わりは関係しない。切り替えたら期間の設定も解除する。
                 setEndEnabled(false)
                 updatePublishPlan({ ...publishPlan, mode: 'now' })
               }}
@@ -446,7 +443,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
         <Card variant="form" gap="normal">
           <div className={`flex flex-col ${styles.stackCompact}`}>
             <SectionHeader title="公開の前の確認" />
-            <p className={styles.cardNote} title={checks && isNonNegativeFinite(checks.pages.count) && isNonNegativeFinite(checks.pages.max) ? `ページ数: ${Math.trunc(checks.pages.count)} / ${Math.trunc(checks.pages.max)}${checks.pages.state === 'ng' ? '（上限を超えています）' : ''}` : undefined}>3つそろうと公開できます</p>
+            <p className={styles.cardNote} title={checks && isNonNegativeFinite(checks.pages.count) && isNonNegativeFinite(checks.pages.max) ? `ページ数: ${Math.trunc(checks.pages.count)} / ${Math.trunc(checks.pages.max)}${checks.pages.state === 'ng' ? '（上限を超えています）' : ''}` : undefined}>2つそろうと公開できます</p>
           </div>
           {!reviewSizeKnown ? (
             <Notice tone="danger">メニューのサイズを確認できないため公開できません。</Notice>
@@ -486,28 +483,11 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
                   </Button>
                 </span>
               </li>
-              <li className={styles.checkRow}>
-                {checks.device.state === 'ok'
-                  ? <CheckIcon state="ok" />
-                  : <CircleAlert className={`${styles.checkIcon} ${styles.checkIconWarn}`} aria-hidden />}
-                <div className={styles.checkBody}>
-                  <p className={styles.checkName}>スマホの LINE で見た</p>
-                  <p className={styles.checkNote}>
-                    {checks.device.state === 'ok'
-                      ? `スマホの実機で確認済みです${checks.device.at ? `（${formatDateTime(checks.device.at)}）` : ''}。`
-                      : '管理画面の見本だけでは公開できません。スマホで見た担当者が押します'}
-                    {!host && group && (canManageRole(staffRole))
-                      ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
-                  </p>
-                </div>
-                <span className={styles.checkAction}>
-                  <Button type="button" onClick={() => void recordSeen()} disabled={recording} busy={recording} busyLabel="記録中…">
-                    <Smartphone size={16} aria-hidden /> スマホで見た
-                  </Button>
-                </span>
-              </li>
             </ul>
           ) : null}
+          {/* 公開の前に、自分のLINEにだけ出して確かめる（任意）。 */}
+          {checks && !host && group && canManageRole(staffRole)
+            ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
         </Card>
         {/* 板 `F4gELj`：案内の帯は段の外（左の直下）。 */}
         <Notice tone="info" icon={<Repeat size={16} aria-hidden />}>

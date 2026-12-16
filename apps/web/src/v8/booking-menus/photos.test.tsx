@@ -6,7 +6,10 @@ import type { BookingPhotoCatalog, MediaItem } from '@line-crm/shared'
 
 const net = vi.hoisted(() => ({ list: vi.fn(), saveMenu: vi.fn(), saveStaff: vi.fn(), saveStore: vi.fn(), media: vi.fn(), saved: vi.fn() }))
 vi.mock('@/lib/api-booking-photos', () => ({ bookingPhotosApi: net }))
-vi.mock('@/lib/api', () => ({ api: { media: { list: net.media, contentUrl: (id: string, a: string) => `/api/media/${id}/content?accountId=${a}` } } }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return { ...actual, api: { ...actual.api, media: { ...actual.api.media, list: net.media, contentUrl: (id: string, a: string) => `/api/media/${id}/content?accountId=${a}` } } }
+})
 vi.mock('@/components/shared/toast', () => ({ notifySaved: net.saved }))
 const { default: Photos } = await import('./photos')
 const { V8TabEditContext } = await import('./tabs/shared')
@@ -60,16 +63,18 @@ async function movePhoto(name: string, key: 'ArrowLeft' | 'ArrowRight', destinat
 
 async function pick(name: string) {
   fireEvent.click(await screen.findByRole('button', { name: `${name}の写真を選択する` }))
-  fireEvent.click(await screen.findByRole('option', { name: /候補new/ }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: /候補new/ }))
+  fireEvent.click(screen.getByRole('button', { name: /を使う$/ }))
 }
 
 describe('BA-19 予約写真の編集', () => {
   it('同店メディアだけを選び、版付き保存・差替え・解除を行う', async () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'カットの写真を選択する' }))
-    await screen.findByRole('option', { name: /候補new/ })
-    expect(screen.queryByRole('option', { name: /候補shared|候補foreign/ })).toBeNull()
-    fireEvent.click(screen.getByRole('option', { name: /候補new/ }))
+    await screen.findByRole('checkbox', { name: /候補new/ })
+    expect(screen.queryByRole('checkbox', { name: /候補shared|候補foreign/ })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: /候補new/ }))
+    fireEvent.click(screen.getByRole('button', { name: /を使う$/ }))
     fireEvent.click(screen.getByRole('button', { name: 'カットの写真を保存する' }))
     await waitFor(() => expect(net.saveMenu).toHaveBeenCalledWith('a', 'm', { expectedVersion: 4, mediaId: 'new' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'カットの写真を保存する' })).toBeNull())
@@ -345,4 +350,24 @@ it('持ち上げ中のアカウント切替では旧dragを取消し、新店の
   expect(orderLabels()).toEqual(['外観の写真', '店内の写真', '待合の写真'])
   expect(screen.queryByRole('button', { name: 'お店の写真を保存する' })).toBeNull()
   expect(net.saveStore).not.toHaveBeenCalled()
+})
+
+it('写真一覧の403取得失敗では権限の案内を出し、保存ボタン押下中は処理中表示になる', async () => {
+  const { ApiError } = await import('@/lib/api')
+  net.list.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'FORBIDDEN'))
+  const first = show()
+  expect(await screen.findByText(/権限がありません/)).toBeTruthy()
+  first.unmount()
+
+  let resolveSave!: (value: unknown) => void
+  net.list.mockResolvedValueOnce({ success: true, data: catalog() })
+  net.saveStore.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
+  show()
+  await movePhoto('外観', 'ArrowRight', '店内')
+  const saveButton = screen.getByRole('button', { name: 'お店の写真を保存する' })
+  fireEvent.click(saveButton)
+  fireEvent.click(saveButton)
+  expect(net.saveStore).toHaveBeenCalledTimes(1)
+  expect(saveButton.getAttribute('aria-busy')).toBe('true')
+  await act(async () => { resolveSave({ success: true, data: { version: 6 } }) })
 })

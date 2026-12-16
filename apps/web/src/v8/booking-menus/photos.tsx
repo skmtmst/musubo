@@ -79,6 +79,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   const [visibilityDraft, setVisibilityDraft] = useState<Partial<BookingStorePhotoVisibility>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const [picker, setPicker] = useState<Target | null>(null)
@@ -91,14 +92,18 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   const load = useCallback(async () => {
     const request = ++generation.current
     setLoading(true)
+    setLoadErrorCause(null)
     try {
       const result = await bookingPhotosApi.list(accountId)
       if (request !== generation.current) return
       setCatalog(result.data)
       setConflict(false)
       setError('')
-    } catch {
-      if (request === generation.current) setError('写真を読み込めませんでした。入力は残しています。')
+    } catch (caught) {
+      if (request === generation.current) {
+        setLoadErrorCause(caught)
+        setError('写真を読み込めませんでした。入力は残しています。')
+      }
     } finally {
       if (request === generation.current) setLoading(false)
     }
@@ -190,7 +195,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   }
 
   if (loading && !catalog) return <ListState kind="loading" title="写真を読み込んでいます" />
-  if (!catalog) return <ListState kind="error" title="写真を読み込めませんでした" onRetry={() => void load()} />
+  if (!catalog) return <ListState kind="error" title="写真を読み込めませんでした" error={loadErrorCause ?? undefined} onRetry={() => void load()} retrying={loading} />
   const disabled = busy || loading || conflict
   const disabledReason = conflict ? '最新の写真を読み直してから保存してください。' : busy ? '写真を保存しています。' : loading ? '写真を読み直しています。' : undefined
   const storeChanged = Object.keys(visibilityDraft).length > 0 || order !== null || Object.keys(drafts).some(key => key.startsWith('store:'))
@@ -211,10 +216,10 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   }
   return <SaveErrorScope errors={saveErrors}><div className={styles.root} aria-busy={busy}>
     {error ? <Notice tone="danger">{error}</Notice> : null}
-    {error ? <Button onClick={() => void load()} disabled={busy || loading} disabledReason={busy ? '写真を保存しています。' : '写真を読み直しています。'}>入力を残して読み直す</Button> : null}
+    {error ? <Button onClick={() => load()} busy={loading} busyLabel="読み込んでいます…" disabled={busy || loading} disabledReason={busy ? '写真を保存しています。' : '写真を読み直しています。'}>入力を残して読み直す</Button> : null}
     <SaveErrorField names={['store:']}><section className={styles.section} aria-label="お店の写真">
       <SectionHeader title="お店" description={canEditSettings ? '外観・店内・待合を各1枚。つまみで順番を入れ替え、保存すると反映されます。' : '外観・店内・待合を各1枚。番号の順に表示されます。'}
-        actions={canEditSettings && storeChanged ? <Button variant="primary" onClick={() => void save({ owner: 'store', id: '', name: 'お店' })} disabled={disabled} disabledReason={disabledReason}>お店の写真を保存する</Button> : undefined} />
+        actions={canEditSettings && storeChanged ? <Button variant="primary" onClick={() => save({ owner: 'store', id: '', name: 'お店' })} busy={busy} busyLabel="保存しています…" disabled={disabled} disabledReason={disabledReason}>お店の写真を保存する</Button> : undefined} />
       <DndContext key={accountId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorder}
         accessibility={{ announcements, screenReaderInstructions: { draggable: ORDER_INSTRUCTIONS } }}>
       <SortableContext items={storeOrder} strategy={rectSortingStrategy}>

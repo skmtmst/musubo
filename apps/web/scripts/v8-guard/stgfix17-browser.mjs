@@ -73,15 +73,21 @@ try {
         return kind === 'network' ? r.abort('failed') : r.fulfill({ status: 409, json: { success: false, error: '状態が変わりました' } })
       }
       reads++
-      await r.fulfill({ json: { success: true, data: { waitlist: [{ id: 'fixture-wait', confirmation_revision: 1, customer_name: '検証用', status: 'waiting', starts_at: '2026-10-20T01:00:00Z', guest_count: 2 }] } } })
+      // 一覧は状態ごとに読む。待っています の問い合わせ（と状態の指定なし）にだけ1行を返す。
+      const status = new URL(r.request().url()).searchParams.get('status')
+      const waitlist = !status || status === 'waiting' ? [{ id: 'fixture-wait', store_id: 'store-sby', confirmation_revision: 1, customer_name: '検証用', status: 'waiting', starts_at: '2026-10-20T01:00:00Z', guest_count: 2, created_at: '2026-10-19T01:00:00Z' }] : []
+      await r.fulfill({ json: { success: true, data: { waitlist } } })
     })
     await page.goto(new URL('/restaurant-test/reservations', base).href, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: '予約台帳のその他操作', exact: true }).click()
     await page.getByRole('menuitem', { name: 'キャンセル待ちを見る', exact: true }).click()
-    await page.getByRole('button', { name: '取り消す', exact: true }).click()
+    await page.waitForURL(/\/restaurant-test\/reservations\/waitlist/)
+    await page.getByRole('button', { name: '検証用さまの操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '取り消す', exact: true }).click()
     const dialog = page.getByRole('alertdialog', { name: 'キャンセル待ちを取り消しますか？' })
+    const readsBeforeCancel = reads
     await dialog.getByRole('button', { name: '取り消す', exact: true }).click()
-    await expect.poll(() => reads).toBeGreaterThanOrEqual(2)
+    await expect.poll(() => reads).toBeGreaterThan(readsBeforeCancel)
     let error = null
     try {
       await expect(dialog).toBeVisible()

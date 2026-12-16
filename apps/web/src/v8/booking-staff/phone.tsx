@@ -7,7 +7,7 @@ import LiffPhoneFrame from '@/components/shared/liff-phone-frame'
  * 実 LIFF（apps/liff）の並び「①メニュー → ②担当 → ③日時 → ④確認」の②と③。
  *   ② 担当を選ぶ … 予約スタッフを登録
  *   ③ 日時を選ぶ … 勤務とシフト・自分の勤務
- * 中身は実データ（作り物の名前は置かない）。今までの app/booking/menus/liff-phone-v8.tsx から写した。
+ * 中身は実データを使う（架空の名称は置かない）。
  */
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { jstDate } from '@/lib/jst-datetime'
@@ -62,7 +62,7 @@ export function priceLabel(menu: Pick<BookingMenu, 'price_mode' | 'base_price'>)
   return `¥${polishFormatNumber(menu.base_price)}`
 }
 
-function PhoneChrome({ step, children, foot, interactive = false, bodyScroll = false }: { step: number; children: React.ReactNode; foot: React.ReactNode; interactive?: boolean; bodyScroll?: boolean }) {
+function PhoneChrome({ step, children, foot, interactive = false, bodyScroll = true }: { step: number; children: React.ReactNode; foot: React.ReactNode; interactive?: boolean; bodyScroll?: boolean }) {
   return <LiffPhoneFrame role={interactive ? 'group' : undefined} step={step} footer={<div className={styles.foot}>{foot}</div>}><div className={styles.body} data-body-scroll={bodyScroll || undefined}>{children}</div></LiffPhoneFrame>
 }
 

@@ -71,7 +71,7 @@
 /* 休業日：休みにした日に予約がある人への注意（絵  は帯ではなく字だけ）。 */
 .closedNote {
   margin: 0;
-  /* 注意の色（橙の字・絵  #94600a）。赤（取り消せない操作）ではない。 */
+  /* 警告トーン（橙の文字色）。破壊操作用の赤とは区別する。 */
   color: var(--color-warning);
   font-size: var(--tpl-bm-12);
   line-height: var(--tpl-bm-17);
@@ -556,9 +556,7 @@
 /* ===== 下の帯（保存） ===== */
 
 .saveBarWrap {
-  position: sticky;
-  bottom: var(--tpl-bm-12);
-  z-index: 20;
+  position: static;
   margin: 0 var(--tpl-bm-12) var(--tpl-bm-12);
 }
 
@@ -648,7 +646,7 @@
 }
 
 .numInput {
-  width: var(--tpl-bm-48);
+  width: max-content; min-width: var(--tpl-bm-72); max-width: 100%;
   height: var(--tpl-bm-32);
   padding: 0 var(--tpl-bm-10);
   border: 1px solid var(--color-control-border);
@@ -1760,7 +1758,7 @@ span.calDay { cursor: default; color: var(--color-ink); }
 
 @container v8-booking-settings (max-width: 1080px) {
   .colStaff,
-  .colCount {
-    display: none;
-  }
+  .colCount { display: none; }
 }
+
+.setupGuide { padding-block: var(--polish-space-card); }

@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { notifySaved } from '@/components/shared/toast'
 
 import { scrollMotion } from '@/components/shared/overlay-utils'
@@ -62,7 +64,7 @@ const TYPES: Array<{ key: string; label: string; desc: string; icon: typeof Type
   { key: 'image', label: '画像', desc: 'ロゴ・バナーのURL', icon: ImageIcon, placeholder: 'https://example.com/logo.png' },
   { key: 'date', label: '年月日', desc: '日付', icon: CalendarDays, placeholder: '2026-09-16' },
   { key: 'datetime', label: '日時', desc: '日付と時刻', icon: CalendarClock, placeholder: '2026-09-16T10:00' },
-  { key: 'boolean', label: 'はい／いいえ', desc: 'true / false', icon: ToggleLeft, placeholder: 'true' },
+  { key: 'boolean', label: 'はい／いいえ', desc: 'どちらかを選びます', icon: ToggleLeft, placeholder: 'true' },
 ]
 
 const NAME_MAX = 200
@@ -183,10 +185,11 @@ export default function NewCommonVarV8() {
   const [error, setError] = useState('')
   const [valueFieldError, setValueFieldError] = useState('')
   const [fallbackFieldError, setFallbackFieldError] = useState('')
-  /* 名前・差し込み名は欄から離れたとき（blur）に確かめ、直したらその場で消す。 */
+  /* 名称・差し込みキーは欄から離れたとき（blur）に検証し、修正入力したらその場でエラーを解除する。 */
   const [nameFieldError, setNameFieldError] = useState('')
   const [keyFieldError, setKeyFieldError] = useState('')
   const [periodFieldError, setPeriodFieldError] = useState('')
+  const [pendingAsDraft, setPendingAsDraft] = useState(false)
   const [secretWarningFields, setSecretWarningFields] = useState<string[] | null>(null)
   const valueRef = useRef<HTMLInputElement>(null)
   const secretWarningRef = useRef<HTMLDivElement>(null)
@@ -331,6 +334,7 @@ export default function NewCommonVarV8() {
     }
     const sensitiveFields = sensitiveFieldLabels(value, memo)
     if (sensitiveFields.length > 0 && !allowSensitive) {
+      setPendingAsDraft(asDraft)
       setSecretWarningFields(sensitiveFields)
       setError('')
       return
@@ -409,14 +413,14 @@ export default function NewCommonVarV8() {
 
   const preview = (
     <>
-      <Notice tone="warn" heading="秘密の値は入れないでください">
-        パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
-      </Notice>
-      <LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
+      <PreviewFirst preview={<><LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
         <LinePreviewMessage accountName={previewAccountName} avatar={<MusuboMark />} time="10:00">
           {`いつもありがとうございます。\n${previewName}は ${value || emptyValue('unconfigured')} です。`}
         </LinePreviewMessage>
-      </LinePreview>
+      </LinePreview></>}><Notice tone="warn" heading="秘密の値は入れないでください">
+        パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
+      </Notice>
+      </PreviewFirst>
     </>
   )
 
@@ -544,16 +548,18 @@ export default function NewCommonVarV8() {
                 note={entry.desc}
                 icon={<Icon size={16} aria-hidden="true" />}
                 onChange={() => {
-                  setType(entry.key)
-                  setValue('')
+                  if (type !== entry.key) {
+                    setType(entry.key)
+                    setValue('')
+                    setSecretWarningFields(null)
+                  }
                 }}
-                onClick={() => setValue('')}
               />
             )
           })}
         </RadioCardGroup>
         <div className={styles.field}><Field density="input" label="中身" htmlFor="cv-value" required={COMMON_VAR_VALUE_REQUIRED.has(type)}>{type === 'boolean' ? (
-            <SaveErrorField names={["value"]}><Select size="full" aria-label="中身" id="cv-value" error={valueFieldError || undefined} value={value} onChange={(next) => { setValue(next); setSecretWarningFields(null) }} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+            <SaveErrorField names={["value"]}><Select size="full" aria-label="中身" id="cv-value" error={valueFieldError || undefined} value={value} onChange={(next) => { setValue(next); setSecretWarningFields(null) }} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
           ) : type === 'long_text' ? (
             <SaveErrorField names={["value"]}><TextArea
               id="cv-value"
@@ -611,7 +617,7 @@ export default function NewCommonVarV8() {
         <VarFieldError message={periodFieldError} />
         {expiryBehavior === 'fallback' && (
           <div className={styles.field}><Field density="input" label="代替値" htmlFor="cv-fallback-value">{type === 'boolean' ? (
-              <SaveErrorField names={["fallbackValue","fallback_value"]}><Select size="full" aria-label="代替値" id="cv-fallback-value" error={fallbackFieldError || undefined} value={fallbackValue} onChange={(next) => setFallbackValue(next)} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+              <SaveErrorField names={["fallbackValue","fallback_value"]}><Select size="full" aria-label="代替値" id="cv-fallback-value" error={fallbackFieldError || undefined} value={fallbackValue} onChange={(next) => setFallbackValue(next)} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
             ) : type === 'date' ? (
               <SaveErrorField names={["fallbackValue","fallback_value"]}><DateField id="cv-fallback-value" invalid={Boolean(fallbackFieldError)} value={fallbackValue} onChange={setFallbackValue} /></SaveErrorField>
             ) : type === 'datetime' ? (
@@ -656,7 +662,7 @@ export default function NewCommonVarV8() {
             >
               入力に戻って修正する
             </Button>
-            <Button type="button" disabled={saving} onClick={() => save(true)} busy={Boolean(saving)} busyLabel="処理中…">
+            <Button type="button" disabled={saving} onClick={() => save(true, pendingAsDraft)} busy={Boolean(saving)} busyLabel="処理中…">
               内容を確認して作る
             </Button>
           </div>

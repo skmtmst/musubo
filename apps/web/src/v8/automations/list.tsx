@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { formatListTimestamp } from '@/lib/format'
@@ -15,19 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import {
-  Activity,
-  Archive,
-  Bookmark,
-  FileWarning,
-  Filter,
-  LayoutTemplate,
-  ListChecks,
-  Pause,
-  Play,
-  Plus,
-  Zap,
-} from 'lucide-react'
+import { Activity, Archive, FileWarning, Filter, LayoutTemplate, ListChecks, Pause, Play, Plus, Zap } from 'lucide-react';
 import {
   automationActionLabel,
   automationTriggerLabel,
@@ -47,7 +37,7 @@ import EmptyList from '@/components/shared/empty-list'
 import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
 import { useListUrlState } from '@/components/shared/list-url-state'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import ManagedFolderPanel, { managedFolderOptions } from '@/components/shared/managed-folder-panel'
@@ -81,12 +71,10 @@ import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/
 import FriendPickerField from '@/components/shared/friend-picker-field'
 
 /*
- * ★V8 オートメーションのルール一覧（Pencil：一覧 ・1152 ・閲覧のみ ）。
+ * オートメーションのルール一覧画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・保存・権限・失敗時の扱いは
- * 今までの V8 一覧（app/automations/list-v8.tsx）と同じ（BEHAVIOR.md）。違いは見せ方だけ——
- * 型（ListPage）に、タブ・数の帯・左のフォルダの列（上に「ルールを作る」）・案内の帯・
- * 道具の段・表（列の並び）を渡す。行の右端は「編集する」と「…」。
+ * ListPage にタブ・数の帯・左のフォルダ列（上に「ルールを作る」）・案内の帯・
+ * 道具の段・表を渡して構成する。行の右端は「編集する」と「…」。
  */
 
 type ApiResponse<T> = { success: true; data: T } | { success: false; error: string }
@@ -165,7 +153,7 @@ export default function AutomationListV8() {
   const narrow = useNarrowViewport()
   /*
    * 閲覧のみ（変える権限が無い人）：作る・編集・複製・1人で試す・止める・削除・フォルダを追加は
-   * 置かずに隠す（場所だけ空ける。2026-10-06 オーナー決定）。役割が読めるまで（null）は今までどおり出す。
+   * 押せないボタンにせず隠す（場所だけ空ける）。役割が読めるまで（null）は通常どおり出す。
    */
   const canManage = useAutomationManage()
   const canEdit = canManage === true
@@ -512,30 +500,21 @@ export default function AutomationListV8() {
   )
 
   /* ===== 道具の段 ===== */
-  const filterChips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={onlyActive ? 'active' : onlyStopped ? 'stopped' : onlyArchived ? 'archived' : 'all'}
-      onChange={(next) => {
-        setOnlyActive(next === 'active')
-        setOnlyStopped(next === 'stopped')
-        setView({ archived: next === 'archived' ? '1' : '' })
-      }}
-      options={[
+  const filterChips = favoriteFilterChoices({ id: "filterChips", label: "状態で絞り込む", defaultValue: "all", value: onlyActive ? 'active' : onlyStopped ? 'stopped' : onlyArchived ? 'archived' : 'all', options: [
         { value: 'all', label: 'すべて' },
         { value: 'active', label: '動いている', count: ready ? activeCount : undefined },
         { value: 'stopped', label: '止めている', count: ready ? stoppedCount : undefined },
         { value: 'archived', label: '保管したもの' },
-      ]}
-    />
-  )
-  const savedBox = (
-      <SaveErrorField names={["saved"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false} aria-label="よく使う絞り込み" value={saved} onChange={(value) => {
+      ], onChange: (next) => {
+        setOnlyActive(next === 'active')
+        setOnlyStopped(next === 'stopped')
+        setView({ archived: next === 'archived' ? '1' : '' })
+      } })
+  const savedBox = favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: saved, options: SAVED_OPTIONS.map(option => option.value ? option : { ...option, label: '保存した絞り込みを外す' }), onChange: (value) => {
         setSaved(value as SavedKey)
         if (value === 'name' || value === 'runs') setSort(value)
         else setSort('updated')
-      }} options={SAVED_OPTIONS} /></SaveErrorField>
-  )
+      } })
   const perPageBox = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -547,8 +526,8 @@ export default function AutomationListV8() {
 
       <ListToolbar
         search={{ placeholder: 'ルール名・きっかけで探す', label: 'ルールを検索', width: 240, value: search, onChange: setSearch }}
-        filters={filterChips}
-        trailing={<>{savedBox}<SaveErrorField names={["sort"]}><ListToolbarSort aria-label="並び順" width={170} value={sort} onChange={(value) => {
+        favoriteFilters={{ groups: [filterChips, savedBox] }}
+        trailing={<><SaveErrorField names={["sort"]}><ListToolbarSort aria-label="並び順" width={170} value={sort} onChange={(value) => {
           setSort(value as 'updated' | 'runs' | 'name')
           if (saved === 'runs' || saved === 'name') setSaved('')
         }} options={[

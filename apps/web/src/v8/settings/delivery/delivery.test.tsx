@@ -11,7 +11,7 @@ import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-sn
 import DeliverySettingsPage, { SERVICES, type DeliveryService } from './delivery'
 
 /**
- * 設定 › デリバリー連携（`dF4Ov` ／ `OIY4Z` ／ `kJLks` ／ `X5d8UF`、2026-10-12 利用者承認）の退行試験。
+ * 設定 › デリバリー連携（`dF4Ov` ／ `OIY4Z` ／ `kJLks` ／ `X5d8UF`）の画面動作試験。
  *
  * Uber Eats は受け口がつながったので押せる。出前館・ロケットナウは返事待ちで押せないまま。
  * 接続後の段（`OIY4Z`）と2つの窓（`kJLks` ／ `X5d8UF`）は各社の返事が来てから動く経路なので、
@@ -167,7 +167,8 @@ describe('設定 › デリバリー連携', () => {
     for (const name of ['出前館', 'ロケットナウ']) {
       const region = card(name)
       expect(region.queryByRole('button', { name: '連携を申し込む' })).toBeNull()
-      expect(region.getByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeTruthy()
+      expect(region.getAllByText(`${name}への連携はまだ始まっていません。`)).toHaveLength(1)
+      expect(region.queryByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeNull()
       expect(region.getByText('未接続')).toBeTruthy()
       expect(region.queryByText('申し込んだ日')).toBeNull()
     }
@@ -186,7 +187,7 @@ describe('設定 › デリバリー連携', () => {
     render(<DeliverySettingsPage services={[uber({ ready: false }), ...SERVICES.filter(service => service.id !== 'uber')]} />)
     expect(button('Uber Eats にログインしてつなぐ').disabled).toBe(true)
     for (const name of ['出前館', 'ロケットナウ']) {
-      expect(card(name).getByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeTruthy()
+      expect(card(name).getByText(`${name}への連携はまだ始まっていません。`)).toBeTruthy()
       expect(card(name).queryByText(/ご利用いただけます/)).toBeNull()
     }
   })
@@ -399,7 +400,8 @@ describe('設定 › デリバリー連携', () => {
     for (const name of ['出前館', 'ロケットナウ']) {
       const region = card(name)
       expect(region.queryByRole('button', { name: '連携を申し込む' })).toBeNull()
-      expect(region.getByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeTruthy()
+      expect(region.getAllByText(`${name}への連携はまだ始まっていません。`)).toHaveLength(1)
+      expect(region.queryByText('今は申し込めません。Uber Eats の連携状況をご確認ください。')).toBeNull()
     }
     expect(screen.queryByRole('dialog')).toBeNull()
   })

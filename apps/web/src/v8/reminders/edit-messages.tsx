@@ -1,5 +1,10 @@
 'use client'
 
+import InterpolationInput from '@/components/shared/interpolation-input'
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { fillPreviewSample } from '@/components/shared/preview-sample'
@@ -8,8 +13,8 @@ import Button from '@/components/shared/button'
 import { TimeField } from '@/components/shared/date-time-field'
 import DetailPanel from '@/components/shared/detail-panel'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
-import InsertTextField,{ type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
-import MessageInsertRow,{ MessageBody,MessageInsertButton } from '@/components/shared/message-insert-row'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { MessageBody,MessageInsertButton } from '@/components/shared/message-insert-row'
 import NumberInput from '@/components/shared/number-field'
 import Notice from '@/components/shared/notice'
 import ReorderHandle,{ useReorder } from '@/components/shared/reorder-handle'
@@ -140,29 +145,13 @@ export function MessagesStageV8({
     },
   })
 
-  /** 差し込みをカーソルの位置に入れる。 */
-  const insertToken = (token: string) => {
-    if (!selectedStep) return
-    const area = bodyRef.current
-    const value = selectedStep.messageContent
-    const start = area?.selectionStart ?? value.length
-    const end = area?.selectionEnd ?? value.length
-    const next = `${value.slice(0, start)}${token}${value.slice(end)}`.slice(0, BODY_LIMIT)
-    updateStep(selectedStep.stableStepId, { messageContent: next })
-    requestAnimationFrame(() => {
-      area?.focus()
-      const caret = Math.min(start + token.length, next.length)
-      area?.setSelectionRange(caret, caret)
-    })
-  }
-
   const phone = (
     <PhoneV8
       accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
       chip={selectedStep ? formatMd(exampleSendAt(selectedStep, settings.deliveryMode, sampleBase.current)) : '通知はまだありません'}
       empty={!selectedStep}
       hasSampledBody={Boolean(selectedStep?.messageContent.trim())}
-      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageContent).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
+      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160)).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
     />
   )
 
@@ -195,8 +184,8 @@ export function MessagesStageV8({
           </div>
         ) : (
           <>
-            {examples}
-            {phone}
+            <PreviewFirst preview={<>{phone}</>}>{examples}
+            </PreviewFirst>
           </>
         )}
         footerActions={(
@@ -265,7 +254,7 @@ export function MessagesStageV8({
                     />
                     <MessageBody>
                       {fieldsErrorAccount === selectedAccountId && selectedAccountId ? <><Notice tone="warn">友だち情報の差し込み候補を読み込めませんでした。本文はそのまま編集できます。</Notice><Button type="button" variant="secondary" onClick={() => setFieldsAttempt(value => value + 1)}>差し込み候補を読み直す</Button></> : null}
-                      <SaveErrorField names={[`shown.${index}.messageContent`,`shown.${index}.message_content`,"messageContent","step.messageContent","message_content","step.message_content"]}><InsertTextField tokenNames={tokenNames}
+                      <SaveErrorField names={[`shown.${index}.messageContent`,`shown.${index}.message_content`,"messageContent","step.messageContent","message_content","step.message_content"]}><InterpolationInput accountId={selectedAccountId} surface="reminder" disabled={busy} count={`${formatNumber(step.messageContent.length)} / ${formatNumber(BODY_LIMIT)}`} tokenNames={tokenNames}
                         ref={bodyRef}
                         className={styles.bodyArea}
                         value={step.messageContent}
@@ -275,18 +264,11 @@ export function MessagesStageV8({
                         onValueChange={(next) => updateStep(step.stableStepId, { messageContent: next })}
                         extraTokens={REMINDER_TOKENS}
 /></SaveErrorField>
-                      <MessageInsertRow count={`${formatNumber(step.messageContent.length)} / ${formatNumber(BODY_LIMIT)}`} more={<>
-                        <MessageInsertButton kind="date" label="予約日時" onClick={() => insertToken('{{date}}')} />
-                        <MessageInsertButton kind="other" label="Google Meet の URL" onClick={() => insertToken('{{meet_url}}')} />
-                        </>}>
-                        <MessageInsertButton kind="name" label="名前" onClick={() => insertToken('{{name}}')} />
-                        <FieldInsert fields={fields} onInsert={insertToken} />
-                      </MessageInsertRow>
                     </MessageBody>
                   </>
                 ) : (
                   <button type="button" className={styles.stepPreview} onClick={() => setSelectedStepId(step.stableStepId)}>
-                    {(step.messageContent || '本文はまだありません').split('\n')[0]}…
+                    {contentExcerpt(step.messageType, step.messageContent, 120) || '本文はまだありません'}{step.messageType === 'text' ? '…' : null}
                   </button>
                 )}
               </div>

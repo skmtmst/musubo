@@ -148,7 +148,7 @@ afterEach(async () => {
   host.remove()
 })
 
-describe('流入リンクの作成・競合(実React)', () => {
+describe('友だち追加URLの作成・競合(実React)', () => {
   it('vWJEm: 文字が重なると帯が出て、フッターは比べの案内になる', async () => {
     await render()
     await setValue(byId('ir-name'), '別の名前')

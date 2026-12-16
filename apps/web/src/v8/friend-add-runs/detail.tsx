@@ -4,12 +4,10 @@ import { ActivityTime } from '@/components/shared/activity-item'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 
 /*
- * ★V8 友だち追加時の配信の実行の詳細（Pencil ・失敗あり）。
+ * 友だち追加時の配信の実行詳細画面。
  *
- * 型の頭（戻る・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
+ * 型の頭（パンくず・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
  * 白い板が 1100px を切ったら右の欄を左の下へ畳む。
- * 取得・もう一度実行・戻り先の引き継ぎ（R268・M010・M011）は `app/friend-add-settings/runs/detail/detail-v8.tsx`
- * から写した（import はしない）。動きの一覧は BEHAVIOR.md。
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -127,7 +125,7 @@ function FriendAddRunDetailInner() {
   usePageTitle('友だち追加時配信・実行詳細')
   const searchParams = useSearchParams()
   const runId = searchParams.get('id') ?? ''
-  /* 一覧から受け取った絞り込み・ページ位置を戻り先へ引き継ぐ（R268）。 */
+  /* 一覧から受け取った絞り込み・ページ位置を戻り先 URL へ引き継ぐ。 */
   const listHref = useMemo(() => {
     const params = new URLSearchParams()
     for (const key of ['kind', 'status', 'attribution', 'rule_id', 'pages']) {
@@ -137,7 +135,7 @@ function FriendAddRunDetailInner() {
     const query = params.toString()
     return `/friend-add-settings/runs${query ? `?${query}` : ''}`
   }, [searchParams])
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }, { label: '実行結果', href: listHref }])
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()
@@ -333,7 +331,7 @@ function FriendAddRunDetailInner() {
           ) : null}{retryReviewRequired ? <Button variant="text" size="inline" onClick={() => void load()}>最新の実行状態を確認する</Button> : null} </>} >{bandNote}</Notice>
       ) : null}
 
-      <LogEntryCopy canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : '処理の記録を確認してください。' }} />
+      <LogEntryCopy targetLabel="記録の概要（時刻・相手・結果・理由）" canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : '処理の記録を確認してください。' }} />
       <Card variant="form" contentPadding="var(--polish-space-section)" gap="var(--tpl-rule-row-gap)" aria-labelledby="friend-add-run-steps">
         <div className={styles.cardHead}>
           <h3 id="friend-add-run-steps" className={styles.cardTitle}>行ったこと</h3>
@@ -341,7 +339,7 @@ function FriendAddRunDetailInner() {
         </div>
         <ol className={styles.steps}>
           {messageSent ? (
-            <li data-state="ok"><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state="ok">
+            <li data-state="ok"><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} surface="muted" data-state="ok">
               <CheckCircle2 size={20} className={styles.stepIcon} aria-hidden="true" />
               <span className={styles.stepIndex}>1</span>
               <span className={styles.stepText}>
@@ -355,7 +353,7 @@ function FriendAddRunDetailInner() {
             const message = state === 'ng' ? safeErrorMessage(action.errorCode) : null
             const time = jstClock(action.completedAt ?? action.startedAt)
             return (
-              <li key={action.id} data-state={state}><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state={state} surface={state === 'ng' ? 'danger' : 'standard'}>
+              <li key={action.id} data-state={state}><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state={state} surface={state === 'ng' ? 'danger' : 'muted'}>
                 {state === 'ok' ? <CheckCircle2 size={20} className={styles.stepIcon} aria-hidden="true" />
                   : state === 'ng' ? <XCircle size={20} className={`${styles.stepIcon} ${styles.failedIcon}`} aria-hidden="true" />
                     : <Clock size={20} className={`${styles.stepIcon} ${styles.waitIcon}`} aria-hidden="true" />}

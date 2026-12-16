@@ -13,13 +13,17 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
-const mocks = vi.hoisted(() => ({ summary: vi.fn(), invoices: vi.fn(), checkout: vi.fn(), portal: vi.fn(), metrics: vi.fn(), title: vi.fn() }))
+const mocks = vi.hoisted(() => ({ summary: vi.fn(), invoices: vi.fn(), checkout: vi.fn(), portal: vi.fn(), metrics: vi.fn(), title: vi.fn(), role: 'owner' as string, tenantWide: true }))
 vi.mock('@/lib/api/helpers/hq-billing', () => ({ fetchHqBillingMetrics: mocks.metrics }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, hqBilling: { summary: mocks.summary, invoices: mocks.invoices, checkout: mocks.checkout, portal: mocks.portal } } }
 })
-vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  useStaffRole: () => mocks.role,
+  useTenantAdministratorAccess: () => mocks.tenantWide,
+}))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => React.createElement('a', { href }, children) }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
@@ -34,7 +38,7 @@ import HqBillingPage from './page'
 
 const plans: BillingPlanView[] = (['light', 'standard', 'pro'] as const).map((key, index) => ({
   key, name: ['ライト', 'スタンダード', 'プロ'][index], description: '', cta: 'checkout', monthlyYen: 9800 * (index + 1), yearlyYen: 99000 * (index + 1),
-  priceFromStripe: true, yearlyPriceFromStripe: true, monthlyImages: 50, maxStaff: 3, features: [], recommended: key === 'standard',
+  priceFromStripe: true, yearlyPriceFromStripe: true, maxStaff: 3, features: [], recommended: key === 'standard',
   available: true, yearlyAvailable: true, current: false,
 }))
 const summary: BillingSummary = {
@@ -48,6 +52,8 @@ const realLocation = window.location
 let location: { href: string }
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.role = 'owner'
+  mocks.tenantWide = true
   location = { href: 'http://localhost/hq/billing' }
   Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, search: '', pathname: '/hq/billing', origin: 'http://localhost', get href() { return location.href }, set href(next: string) { location.href = next } } })
   mocks.summary.mockResolvedValue({ success: true, data: summary })
@@ -126,5 +132,19 @@ describe('M023/M024 課金の失敗表示', () => {
     expect(within(history).getByText('少し待って、もう一度読み込んでください。')).toBeTruthy()
     expect(within(history).queryByText('支払い履歴を読み込めませんでした')).toBeNull()
     expect(within(history).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  })
+
+  it('申込で 403 が返ったとき、サーバーの code を優先し、一般 403 は Worker と同じ権限範囲（オーナーか管理者）で案内する', async () => {
+    mocks.checkout
+      .mockRejectedValueOnce(new ApiError(403, 'API error: 403', 'TENANT_SUSPENDED'))
+      .mockRejectedValueOnce(new ApiError(403, 'API error: 403'))
+    await open()
+
+    await act(async () => { fireEvent.click(planButton(0)) })
+    await screen.findByText('契約先の利用が停止されています。運営にお問い合わせください。')
+
+    await act(async () => { fireEvent.click(planButton(0)) })
+    await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')
+    expect(screen.queryByText(/オーナーだけができます/)).toBeNull()
   })
 })

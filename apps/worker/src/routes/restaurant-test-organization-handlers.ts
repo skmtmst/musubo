@@ -1,3 +1,4 @@
+import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
@@ -22,6 +23,7 @@ import { issueLineAccessToken, LineTokenIssueError } from '../services/token-ref
 import { fetchBotProfile } from '../lib/bot-profile.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds } from '../services/restaurant-booking.js';
 import { restaurantChannelState, restaurantDayBounds } from '../services/restaurant-channels.js';
+import { listMediaVerifications, startMediaVerification } from '../services/restaurant-media-verification.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
@@ -54,7 +56,7 @@ export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaura
   const selectedAccount = accountId(c);
   const mode = await restaurantAccessMode(c, selectedAccount);
   const past = !mode && selectedAccount ? await hasPastRestaurantAccess(c, selectedAccount) : false;
-  if ((!mode && !past) || (past && !isPastRestaurantReservationRoute(c.req.path, c.req.method))) {
+  if ((!mode && !past) || (past && !isPastRestaurantReservationRoute(c.req.path, c.req.method, c.req.query('excludeReservationId')))) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
 
@@ -270,7 +272,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
     dbFor(c.env).prepare(`SELECT COUNT(*) AS total FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       WHERE ${reservationFilter.where}`).bind(...reservationFilter.params).first<{ total: number }>(),
-    dbFor(c.env).prepare(`SELECT r.*, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
+    dbFor(c.env).prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
       FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       LEFT JOIN rt_tables t ON t.id = r.table_id
@@ -310,7 +312,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       stores: storesWithLineStatus,
       memberships: memberships.results,
       approvals: approvals.results,
-      reservations: reservations.results,
+      reservations: reservations.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })),
       reservationTotal: reservationTotal?.total ?? 0,
       tables: tables.results,
       inventory: inventory.results.map((slot) => ({ ...slot, total_capacity: tables.results
@@ -321,7 +323,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       reviews: reviews.results,
       posts: posts.results,
       lineFlows: lineFlows.results,
-      items: reservations.results, total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
+      items: reservations.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })), total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
     }),
   });
 };
@@ -636,12 +638,17 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
   const store = await db.prepare('SELECT timezone FROM rt_stores WHERE id = ?').bind(storeId).first<{ timezone: string }>();
   const [from, to] = restaurantDayBounds(store!.timezone);
   const media = await db.prepare(`SELECT m.id, m.code, m.name, m.is_active,
-    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
-    (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id) AS lastReceivedAt,
-    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.status = 'quarantined') AS unreadableCount
+    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
+    (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0) AS lastReceivedAt,
+    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND e.status = 'quarantined') AS unreadableCount
     FROM rt_media m ORDER BY m.code`).bind(storeId, from, to, storeId, storeId)
     .all<{ id: string; code: string; name: string; is_active: number; todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
-  const importStates = await loadStoreMediaEmailImportStates(db, storeId);
+  // 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに出す。
+  const [importStates, verifications] = await Promise.all([
+    loadStoreMediaEmailImportStates(db, storeId),
+    listMediaVerifications(c.env, storeId),
+  ]);
+  const canSeeSecrets = ['owner', 'admin'].includes(c.get('staff')?.role ?? '');
   const unsupportedImportState = {
     emailImportSupported: false,
     emailImportEnabled: false,
@@ -650,25 +657,46 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
     expiringHeldCount: 0,
     nearestHeldExpiresAt: null as string | null,
     daysUntilNearestHeldExpiry: null as number | null,
+    overdueCount: 0,
+    upcomingExpiringCount: 0,
+    daysUntilNearestUpcomingHeldExpiry: null as number | null,
   };
-  const data = media.results.map(({ is_active, ...row }) => ({
-    ...row,
-    receiveMethod: 'email_forward',
-    ...restaurantChannelState(row.lastReceivedAt, is_active === 1),
-    ...(importStates.get(row.id) ?? unsupportedImportState),
-  }));
+  const data = media.results.map(({ is_active, ...row }) => {
+    const found = verifications.get(row.id);
+    const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null } : null;
+    return {
+      ...row,
+      receiveMethod: 'email_forward',
+      verification,
+      ...restaurantChannelState(row.lastReceivedAt, is_active === 1),
+      ...(importStates.get(row.id) ?? unsupportedImportState),
+    };
+  });
   for (const [code, name] of [['restaurant_board', 'レストランボード'], ['reszaiko', 'レス在庫']] as const) {
     const row = await db.prepare(`SELECT COUNT(CASE WHEN datetime(received_at) >= datetime(?) AND datetime(received_at) < datetime(?) THEN 1 END) AS todayCount,
       MAX(received_at) AS lastReceivedAt, COUNT(CASE WHEN status = 'failed' THEN 1 END) AS unreadableCount
       FROM rt_sync_events WHERE store_id = ? AND provider = ?`).bind(from, to, storeId, code)
       .first<{ todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
-    data.push({ id: code, code, name, ...row!, receiveMethod: 'direct', ...restaurantChannelState(row!.lastReceivedAt, true), ...unsupportedImportState });
+    data.push({ id: code, code, name, ...row!, receiveMethod: 'direct', verification: null, ...restaurantChannelState(row!.lastReceivedAt, true), ...unsupportedImportState });
   }
   const manual = await db.prepare(`SELECT COUNT(CASE WHEN datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?) THEN 1 END) AS todayCount,
     MAX(created_at) AS lastReceivedAt FROM rt_reservations WHERE store_id = ? AND source IN ('manual', 'phone', 'line') AND inbound_email_id IS NULL`)
     .bind(from, to, storeId).first<{ todayCount: number; lastReceivedAt: string | null }>();
-  data.push({ id: 'manual', code: 'manual', name: '手入力・電話・LINE', ...manual!, unreadableCount: 0, receiveMethod: 'manual', ...restaurantChannelState(manual!.lastReceivedAt, true), ...unsupportedImportState });
+  data.push({ id: 'manual', code: 'manual', name: '手入力・電話・LINE', ...manual!, unreadableCount: 0, receiveMethod: 'manual', verification: null, ...restaurantChannelState(manual!.lastReceivedAt, true), ...unsupportedImportState });
   return c.json({ success: true, data });
+};
+
+export const post__api_restaurant_test_media_verifications_id_start_21 = async (c: Context<Env, "/api/restaurant-test/media-verifications/:id/start">) => {
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const organization = await organizationFor(c);
+  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const body: { storeId?: string } = await c.req.json<{ storeId?: string }>().catch(() => ({}));
+  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) {
+    return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  }
+  const started = await startMediaVerification(c.env, body.storeId, c.req.param('id'));
+  if (!started) return c.json({ success: false, error: '確認の期限が切れたか、すでに終わっています。画面を読み直してください。' }, 409);
+  return c.json({ success: true });
 };
 
 export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env, "/api/restaurant-test/inbound-emails">) => {
@@ -682,9 +710,9 @@ export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env,
   const rows = await dbFor(c.env, storeId).prepare(`SELECT e.id, e.store_id AS storeId, e.received_at AS receivedAt,
     e.status, e.quarantine_reason AS reason, m.code AS mediaCode, m.name AS mediaName
     FROM rt_inbound_emails e LEFT JOIN rt_media m ON m.id = e.media_id
-    WHERE e.store_id = ? AND e.status = 'quarantined' ORDER BY e.received_at DESC, e.id LIMIT ? OFFSET ?`)
+    WHERE e.store_id = ? AND e.status = 'quarantined' AND e.is_verification = 0 ORDER BY e.received_at DESC, e.id LIMIT ? OFFSET ?`)
     .bind(storeId, limit, offset).all();
-  const count = await dbFor(c.env, storeId).prepare("SELECT COUNT(*) AS total FROM rt_inbound_emails WHERE store_id = ? AND status = 'quarantined'").bind(storeId).first<{ total: number }>();
+  const count = await dbFor(c.env, storeId).prepare("SELECT COUNT(*) AS total FROM rt_inbound_emails WHERE store_id = ? AND status = 'quarantined' AND is_verification = 0").bind(storeId).first<{ total: number }>();
   const responseItems = rows.results;
   return c.json(buildOffsetListResponse({ success: true, data: responseItems, total: count!.total, items: responseItems, paging: { limit, offset }, sort: [{ field: 'received_at', direction: 'desc' }, { field: 'id', direction: 'asc' }] }));
 };

@@ -12,6 +12,13 @@ import {
   quarantineReservationEmailAtomically,
   type RestaurantMediaRow,
 } from './restaurant-media-email-import.js';
+import {
+  detectMediaVerification,
+  markMediaConnected,
+  openAutoVerificationLink,
+  recordMediaVerification,
+  type DetectedMediaVerification,
+} from './restaurant-media-verification.js';
 
 export { DEFAULT_STAY_MINUTES, nextBusinessDayHoldExpiry, type RestaurantMediaRow };
 
@@ -99,6 +106,43 @@ export type ProcessStoredEmailResult = {
   outcome: 'processed' | 'held' | 'quarantined' | 'retry_later' | 'skipped';
 };
 
+async function markEvent(
+  env: Env['Bindings'],
+  storeId: string,
+  eventId: string,
+  status: 'processed' | 'failed',
+  payload: Record<string, unknown>,
+  errorMessage: string | null,
+): Promise<void> {
+  await dbFor(env, storeId).prepare(`UPDATE rt_sync_events
+    SET status = ?, payload_json = json_patch(payload_json, ?), error_message = ?, processed_at = datetime('now')
+    WHERE id = ?`).bind(status, JSON.stringify(payload), errorMessage, eventId).run();
+  await dbFor(env, storeId).prepare(`UPDATE rt_inbound_emails SET status = ?, quarantine_reason = ?
+    WHERE store_id = ? AND message_id = (SELECT external_event_id FROM rt_sync_events WHERE id = ? AND provider = 'email')`)
+    .bind(status === 'failed' ? 'quarantined' : 'received', errorMessage, storeId, eventId).run();
+}
+
+/** 確認メールは予約として読まず、確認の状態だけを持つ。読めなかったものには数えない。 */
+async function handleVerificationEmail(
+  input: ProcessInput,
+  detected: DetectedMediaVerification,
+  dateHeader: string | null,
+): Promise<void> {
+  const parsedDate = dateHeader ? new Date(dateHeader) : new Date();
+  const receivedAt = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+  await recordMediaVerification({
+    env: input.env, storeId: input.storeId, mediaId: input.media.id,
+    inboundEmailId: input.inboundEmailId, detected, receivedAt,
+  });
+  let outcome: string = detected.method;
+  if (detected.method === 'auto_link' && detected.url) {
+    outcome = await openAutoVerificationLink(input.env, input.storeId, input.media.id, detected.url);
+  }
+  await markEvent(input.env, input.storeId, input.eventId, 'processed', {
+    media: input.media.code, kind: 'verification', outcome,
+  }, null);
+}
+
 async function settleFailedParse(
   input: ProcessInput,
   options: { mode: 'live' | 'resume'; observedVersion?: number; claimToken?: string; now: Date; transient?: boolean },
@@ -132,6 +176,31 @@ export async function processStoredRestaurantEmail(
   if (mode === 'live') {
     const observed = await loadStoreMediaEmailImportSnapshot(db, input.storeId, input.media.id);
     if (!observed.enabled) {
+      // 予約メールの取り込みを止めていても、転送先アドレス登録の確認メール（暗証番号・リンク）は確認状態へ記録し保留件数に混ぜない。
+      try {
+        const object = input.env.RAW_MAIL ? await input.env.RAW_MAIL.get(input.objectKey) : null;
+        if (object) {
+          if (object.size > MAX_PARSE_BYTES) {
+            await object.body.cancel('reservation_email_parse_size_limit');
+          } else {
+            const mail = await PostalMime.parse(object.body, {
+              attachmentEncoding: 'arraybuffer',
+              maxNestingDepth: 20,
+              maxHeadersSize: 256 * 1024,
+            });
+            const subject = mail.subject || input.fallbackSubject;
+            const body = mail.text || (mail.html ? htmlToText(mail.html) : '');
+            const verification = detectMediaVerification(input.media.code, subject, body);
+            if (verification) {
+              await handleVerificationEmail(input, verification, mail.date || input.fallbackDate);
+              return { outcome: 'processed' };
+            }
+            await markMediaConnected(input.env, input.storeId, input.media.id);
+          }
+        }
+      } catch {
+        // 停止中の一時読取・解析失敗では隔離へ落とさず、そのまま保留に積んで再開時に再試行できるようにする。
+      }
       await holdInboundReservationEmail(db, {
         inboundEmailId: input.inboundEmailId,
         storeId: input.storeId,
@@ -144,7 +213,6 @@ export async function processStoredRestaurantEmail(
     }
     observedVersion = observed.version;
   }
-
   const parser = parserFor(input.media.parser_key);
   if (!parser) {
     return settleFailedParse(
@@ -193,6 +261,21 @@ export async function processStoredRestaurantEmail(
     });
     const subject = mail.subject || input.fallbackSubject;
     const body = mail.text || (mail.html ? htmlToText(mail.html) : '');
+    const verification = detectMediaVerification(input.media.code, subject, body);
+    if (verification) {
+      await handleVerificationEmail(input, verification, mail.date || input.fallbackDate);
+      if (mode === 'resume') {
+        await db
+          .prepare(`UPDATE rt_held_reservation_emails
+            SET state = 'processed', claim_token = NULL, claim_expires_at = NULL, last_error = NULL, updated_at = datetime('now')
+            WHERE inbound_email_id = ? AND state = 'processing' AND claim_token = ?`)
+          .bind(input.inboundEmailId, options.claimToken ?? '')
+          .run();
+      }
+      return { outcome: 'processed' };
+    }
+    // 確認メール以外がその媒体から届いた＝通知先に取り込みアドレスが入っている。
+    await markMediaConnected(input.env, input.storeId, input.media.id);
     const parsed = parser.parse({
       subject,
       body,

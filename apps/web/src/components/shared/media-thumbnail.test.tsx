@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {afterEach,expect,it} from 'vitest'
+import {afterEach,expect,it,vi} from 'vitest'
 import {cleanup,fireEvent,render,screen} from '@testing-library/react'
 import MediaThumbnail from './media-thumbnail'
 afterEach(cleanup)
@@ -37,4 +37,15 @@ it('小さい表示の読取失敗は画像なしと違う印にし、failedLabe
  expect(fallback.querySelector('svg.lucide-image-off')).toBeTruthy()
  view.rerender(<MediaThumbnail kind="image" size="compact" src="" alt="" />)
  expect(screen.getByRole('img',{name:'画像なし'}).hasAttribute('data-failed')).toBe(false)
+})
+it('画像の表示成功と失敗を onLoad と onError で呼び出し元へ知らせる',()=>{
+ const onLoad=vi.fn(), onError=vi.fn()
+ const view=render(<MediaThumbnail kind="image" src="/sample.png" alt="確認写真" onLoad={onLoad} onError={onError} />)
+ fireEvent.load(screen.getByRole('img',{name:'確認写真'}))
+ expect(onLoad).toHaveBeenCalledTimes(1)
+ expect(onError).not.toHaveBeenCalled()
+ view.rerender(<MediaThumbnail kind="image" src="/broken.png" alt="確認写真" onLoad={onLoad} onError={onError} />)
+ fireEvent.error(screen.getByRole('img',{name:'確認写真'}))
+ expect(onError).toHaveBeenCalledTimes(1)
+ expect(screen.getByText('画像を表示できません')).toBeTruthy()
 })

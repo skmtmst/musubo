@@ -1,3 +1,4 @@
+import { HQ_LEGACY_INSERTS, canonicalHqInsertText } from '@/components/shared/hq-insert-syntax'
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 import { HQ_FRIEND_INSERTS } from '@/components/shared/hq-message-inserts'
 import { scheduledJstIso } from '@/lib/jst-datetime'
@@ -12,13 +13,7 @@ import { formatNumber as polishFormatNumber } from '@/lib/format'
 
 
 /** 画面で見せる差し込み（店ごとに変わる）と、口へ送る書き方。 */
-export const STORE_INSERTS = [
-  { label: '{店名}', token: '{{account.name}}', help: '送る店の名前' },
-  { label: '{店の電話番号}', token: '{{var.store_phone}}', help: '店の共通情報「store_phone」' },
-  { label: '{予約ページ}', token: '{{var.reservation_url}}', help: '店の共通情報「reservation_url」' },
-  { label: '{友だちの名前}', token: '{{name}}', help: '受け取る友だちの LINE の名前' },
-  ...HQ_FRIEND_INSERTS,
-] as const
+export const STORE_INSERTS = HQ_LEGACY_INSERTS
 
 /** 本文の欄で札として見せる形（絵 OVCot）。札の文字・乗せたときの説明・印。 */
 export const STORE_INSERT_CHIPS: readonly InsertTokenSpec[] = [
@@ -31,9 +26,7 @@ export const STORE_INSERT_CHIPS: readonly InsertTokenSpec[] = [
 
 /** 画面の差し込み（{店名} など）を口の書き方（{{account.name}} など）に置き換える。 */
 export function toApiContent(body: string): string {
-  let text = body
-  for (const insert of STORE_INSERTS) text = text.split(insert.label).join(insert.token)
-  return text
+  return canonicalHqInsertText(body)
 }
 
 /** 口の書き方（{{account.name}} など）を画面の差し込み（{店名} など）に戻す。下書きを読み直すときに使う。 */
@@ -48,13 +41,13 @@ export function fromApiContent(content: string): string {
 
 /** 本文で使っている、店の共通情報から差し込むもの（{店の電話番号}・{予約ページ}）。 */
 export function storeVarsUsed(body: string): string[] {
-  return STORE_INSERTS.filter((i) => i.token.startsWith('{{var.') && body.includes(i.label)).map((i) => i.label.slice(1, -1))
+  return STORE_INSERTS.filter((i) => i.token.startsWith('{{var.') && canonicalHqInsertText(body).includes(i.token)).map((i) => i.label.slice(1, -1))
 }
 
 /** 見え方の例：{店名} をその店の名前に、ほかの差し込みは例の値に。 */
 export function previewText(body: string, storeName: string): string {
   /* 予約ページの URL は例では省く（「→ {予約ページ}」ごと消す）。 */
-  return body
+  return fromApiContent(body)
     .replace(/\s*→\s*\{予約ページ\}/g, '')
     .split('{店名}').join(storeName)
     .split('{店の電話番号}').join('03-0000-0000')
@@ -65,8 +58,8 @@ export function previewText(body: string, storeName: string): string {
 
 /** 配信の名前（口が必ず要る）。絵に名前の欄が無いので、本文の1行目から作る（40字まで）。 */
 export function runTitle(body: string): string {
-  const first = body.split('\n').map((line) => line.trim()).find(Boolean) ?? ''
-  const plain = first.replace(/\{[^{}]*\}/g, '').replace(/[：:]\s*$/, '').trim()
+  const first = fromApiContent(body).split('\n').map((line) => line.trim()).find(Boolean) ?? ''
+  const plain = first.replace(/\{\{[^{}]*\}\}|\{[^{}]*\}/g, '').replace(/[：:]\s*$/, '').trim()
   const text = plain || '統括の一括配信'
   return text.length > 40 ? `${text.slice(0, 39)}…` : text
 }
@@ -103,7 +96,7 @@ export function sendTotals(list: HqBroadcastPreflight[]): { sendStores: number; 
 }
 
 /**
- * 表に1行ずつ出す店と、「ほか N店」にまとめる店。外す店（問題のある店・外した店）は必ず1行ずつ出し、
+ * 表に1行ずつ出す店と、「ほか N店」にまとめる店。除外対象（問題のある店・手動除外店）は必ず1行ずつ出し、
  * 送る店は合わせて limit 行になるまで出す。並びは口の順のまま。まとめる店が1店だけなら、まとめずに出す。
  */
 export function splitPreflightRows(list: HqBroadcastPreflight[], limit: number): { shown: HqBroadcastPreflight[]; rest: HqBroadcastPreflight[] } {
@@ -140,7 +133,7 @@ export function resultBadge(t: ResultTarget): { label: string; tone: StatusBadge
   return { label: '下書き', tone: 'neutral' }
 }
 
-/** 外した理由（短く）。口の blockedReasons から。 */
+/** 除外理由の短い表現（API の blockedReasons から組み立てる）。 */
 export function excludedReason(t: Pick<HqBroadcastPreflight, 'blockedReasons' | 'paused'>): string {
   const reasons = t.blockedReasons
   if (reasons.length === 0) return ''
@@ -223,7 +216,7 @@ export function failureLines(run: Pick<HqBroadcastRun, 'targets'>): Array<{ acco
 export type HqKind = 'text' | 'image' | 'video' | 'audio' | 'sticker' | 'carousel' | 'rich' | 'location' | 'question' | 'intro' | 'coupon' | 'research' | 'flex'
 export const ASSET_KIND = { coupon: 'coupon', rich: 'rich_message' } as const
 
-/** 送った人数（外したアカウントを除く）。 */
+/** 送信対象人数（除外アカウントを除く）。 */
 export function runPeople(run: HqBroadcastRun): number {
   return run.targets.reduce((sum, t) => sum + (t.excluded ? 0 : t.totalCount || 0), 0)
 }

@@ -44,7 +44,7 @@ export function webhookDetail(webhook: LineAccountConnectVerification['webhook']
   return '受け口へ届きませんでした'
 }
 
-/** ④の5行。検査前はすべて「まだ」。内訳（verification）が無い古い応答は5段の合否から作る。 */
+/** ④の5行。未検査のときはすべて「まだ」。内訳（verification）が無い応答は5段の合否から組み立てる。 */
 export function toV8CheckRows(connection: LineAccountConnectData | null): V8CheckRow[] {
   const receivedSteps = toSteps(connection ? { steps: connection.steps } : null)
   const steps = [1, 2, 3, 4, 5].map(order => receivedSteps.find(step => step.order === order))

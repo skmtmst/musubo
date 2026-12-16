@@ -1,7 +1,7 @@
 'use client'
 
 import Link from '@/components/shared/list-navigation'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { formatDateTime } from '@/lib/format'
@@ -16,7 +16,7 @@ const LABELS: Record<BroadcastAssetKind, { title: string; singular: string }> = 
 }
 
 /*
- * N-144: staff 向けの資産一覧。作成・変更・削除APIは owner/admin 限定なので、
+ * staff 向けの資産一覧。作成・変更・削除APIは owner/admin 限定なので、
  * 変更系の操作を持つ BroadcastAssetManager は出さず、こちらは閲覧だけに絞る。
  * 「一斉配信で使う」は画面遷移であり変更操作ではないため残す。
  */
@@ -24,16 +24,25 @@ export default function StaffAssetList({ kind }: { kind: BroadcastAssetKind }) {
   const { selectedAccountId } = useAccount()
   const [items, setItems] = useState<BroadcastMessageAsset[]>([])
   /*
-   * PKG110：読めなかったことを「まだありません」や前の一覧と混ぜない。
+   * 読めなかったことを「まだありません」や前の一覧と混ぜない。
    * 種類・アカウントを変えたら、前の遅い応答は捨てる。
    */
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [errorCause, setErrorCause] = useState<unknown>(null)
+  const [retrying, setRetrying] = useState(false)
+  const retryLock = useRef(false)
   const gate = useResponseGate()
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fromRetry = false) => {
+    if (fromRetry && retryLock.current) return
+    if (fromRetry) {
+      retryLock.current = true
+      setRetrying(true)
+    }
     const token = gate.begin()
-    setState('loading')
-    setItems([])
+    if (!fromRetry) setState('loading')
+    setErrorCause(null)
+    if (!fromRetry) setItems([])
     try {
       const res = await api.broadcastMessageAssets.list({ accountId: selectedAccountId || undefined, kind })
       if (!gate.current(token)) return
@@ -43,20 +52,35 @@ export default function StaffAssetList({ kind }: { kind: BroadcastAssetKind }) {
       }
       setItems(res.data)
       setState('ready')
-    } catch {
-      if (gate.current(token)) setState('error')
+    } catch (caught) {
+      if (gate.current(token)) {
+        setErrorCause(caught)
+        setState('error')
+      }
+    } finally {
+      if (fromRetry) {
+        retryLock.current = false
+        setRetrying(false)
+      }
     }
   }, [kind, selectedAccountId, gate])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    retryLock.current = false
+    setRetrying(false)
+    void load(false)
+  }, [load])
 
   const meta = LABELS[kind]
 
   if (state === 'loading') {
-    return <p className="text-ink-faint py-8 text-center text-sm">読み込み中…</p>
+    return <ListState kind="loading" title={`${meta.title}を読み込んでいます`} />
   }
   if (state === 'error') {
-    return <ListState kind="error" title={`${meta.title}を読み込めませんでした`} onRetry={() => void load()} />
+    return <ListState kind="error" title={`${meta.title}を読み込めませんでした`} error={errorCause ?? undefined} onRetry={() => void load(true)} retrying={retrying} />
+  }
+  if (items.length === 0) {
+    return <ListState kind="empty" title={`まだ${meta.singular}テンプレートがありません。`} emptyPreset="readonly" />
   }
 
   return (
@@ -71,11 +95,6 @@ export default function StaffAssetList({ kind }: { kind: BroadcastAssetKind }) {
           </div>
         </article>
       ))}
-      {items.length === 0 && (
-        <div className="bg-canvas border-hairline text-ink-faint col-span-full rounded-card border border-dashed p-12 text-center text-sm">
-          まだ{meta.singular}テンプレートがありません。
-        </div>
-      )}
     </div>
   )
 }

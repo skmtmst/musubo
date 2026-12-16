@@ -1,7 +1,12 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 import ts from 'typescript'
+import { useDetailPanelUrl } from './detail-panel'
+import { ListPage } from '@/components/templates'
 
 const root = join(process.cwd(), 'src')
 function files(directory: string): string[] {
@@ -35,30 +40,46 @@ function violations(path: string, source: string): string[] {
   return errors
 }
 
-describe("全V8画面の行き先の見張り", () => {
-  it('↗はhrefで開き、複製の窓を再導入しない', () => {
+afterEach(() => {
+  cleanup()
+  window.history.replaceState(null, '', '/')
+})
+
+describe('全V8画面の行き先と詳細URL復元の契約', () => {
+  it('↗はhrefで開き、複製の確認窓を持たない', () => {
     expect(targets.flatMap(path => violations(path, readFileSync(path, 'utf8')))).toEqual([])
   })
-  it('実際に古い書き方を入れると見張りが落ちる', () => {
+
+  it('禁止パターンを検出できる', () => {
     expect(violations('broken.tsx', `const item = { label: '見る', external: true, onSelect: () => router.push('/friends') }; const view = <ConfirmDialog open={duplicateTarget !== null} />`)).toHaveLength(2)
     expect(violations('valid.tsx', `const item = { label: '見る', external: true, href: 'https://example.com' }; const view = <ConfirmDialog open={deleteTarget !== null} />`)).toEqual([])
   })
-  it('選ぶ窓の共通幅の値を守る', () => {
+
+  it('選ぶ窓の共通幅トークンを保つ', () => {
     expect(readFileSync(join(root, 'app/globals.css'), 'utf8')).toContain('--tpl-picker-narrow-width: 640px')
   })
-  it('主要な一覧の外枠を保つ', () => {
-    for (const feature of ['auto-replies', 'templates', 'rich-menus', 'forms', 'scenarios']) {
-      const source = readFileSync(join(root, 'v8', feature, 'list.tsx'), 'utf8')
-      expect(source).toContain('<ListPage')
-      expect(source).not.toMatch(/return\s+<><\/>\s*\n?\}/)
+
+  it('ListPage外枠はタイトルと本体を描画し、useDetailPanelUrlはURLクエリから詳細IDを復元・更新する', () => {
+    window.history.replaceState(null, '', '/reminders?detail=rem-42')
+    function Probe() {
+      const [selected, setSelected] = useDetailPanelUrl('detail')
+      return React.createElement(
+        ListPage,
+        { title: 'リマインダ', boardId: 'test' },
+        React.createElement('div', null,
+          React.createElement('span', { 'data-testid': 'selected' }, selected ?? 'none'),
+          React.createElement('button', { type: 'button', onClick: () => setSelected('rem-99') }, '次を開く'),
+          React.createElement('button', { type: 'button', onClick: () => setSelected(null) }, '閉じる'),
+        ),
+      )
     }
-  })
-  it('選んだ行の詳細はURLで復元できる', () => {
-    for (const feature of ['broadcasts', 'auto-replies', 'scenarios', 'webinars', 'forms']) {
-      const source = readFileSync(join(root, 'v8', feature, 'list.tsx'), 'utf8')
-      const resolved = source.includes('useInlineDetailGuard(') ? readFileSync(join(root, 'components/shared/use-inline-detail-guard.tsx'), 'utf8') : source
-      expect(resolved).toContain('useDetailPanelUrl(')
-    }
-    expect(readFileSync(new URL('../../v8/reminders/list.tsx', import.meta.url), 'utf8')).toContain('useDetailPanelUrl(')
+    render(React.createElement(Probe))
+    expect(screen.getByTestId('selected').textContent).toBe('rem-42')
+    fireEvent.click(screen.getByRole('button', { name: '次を開く' }))
+    expect(screen.getByTestId('selected').textContent).toBe('rem-99')
+    expect(window.location.search).toContain('detail=rem-99')
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
+    expect(screen.getByTestId('selected').textContent).toBe('none')
+    expect(window.location.search).not.toContain('detail=')
   })
 })

@@ -7,6 +7,7 @@ import { useListUrlParam, useListUrlValue } from '@/components/shared/list-url-s
 import Link from '@/components/shared/list-navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, fetchApi } from '@/lib/api'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import { inboxItemHref, type PendingInboxSummary } from '@/components/support/pending-inbox-card'
 import Pagination from '@/components/shared/pagination'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -61,7 +62,9 @@ export function InboxSection({ onSummaryChange }: {
   const summary = loaded && loaded.accountId === selectedAccountId ? loaded.summary : null
   const items = loaded && loaded.accountId === selectedAccountId ? loaded.items : []
   const [loadFailure, setLoadFailure] = useState<null | 'error' | 'forbidden'>(null)
+  const [loadErrorMessage, setLoadErrorMessage] = useState('')
   const [loading, setLoading] = useState(true)
+  const [retrying, setRetrying] = useState(false)
   const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null)
   const [page, setPage] = useListUrlValue('page', 1)
   const [urlPageSize] = useListUrlValue('pageSize', DEFAULT_PAGE_SIZE)
@@ -79,13 +82,17 @@ export function InboxSection({ onSummaryChange }: {
   // 明示URLを優先。本人の暗黙設定はURLへ書き込んで次の本人へ持ち越さない。
   const pageSize = pageSizeParam === '' ? personalPageSize : urlPageSize
   const loadSeq = useRef(0)
+  const loadInFlight = useRef(false)
   const total = summary?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
     const seq = ++loadSeq.current
     const accountId = selectedAccountId
-    if (!accountId) { setLoading(false); return }
+    if (!accountId) { loadInFlight.current = false; setLoading(false); return }
+    loadInFlight.current = true
+    if (userInitiated) setRetrying(true)
     try {
       const response = await fetchApi<{ success: boolean; data: { items: InboxItem[]; summary: PendingInboxSummary } }>(
         `/api/support/inbox?status=open&account_id=${encodeURIComponent(accountId)}&limit=${pageSize}&offset=${(page - 1) * pageSize}`,
@@ -96,17 +103,24 @@ export function InboxSection({ onSummaryChange }: {
         setLoaded({ accountId, summary: response.data.summary, items: response.data.items })
         onSummaryChange(response.data.summary, true, accountId)
         setLoadFailure(null)
+        setLoadErrorMessage('')
         setLastSuccessAt(new Date())
       } else {
         setLoadFailure('error')
+        setLoadErrorMessage('')
         onSummaryChange(null, false, accountId)
       }
     } catch (caught) {
       if (seq !== loadSeq.current) return
       setLoadFailure(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
+      setLoadErrorMessage(caught instanceof ApiError && caught.status === 429 ? describeApiFailure(caught, '読み込み') : '')
       onSummaryChange(null, false, accountId)
     } finally {
-      if (seq === loadSeq.current) setLoading(false)
+      if (seq === loadSeq.current) {
+        loadInFlight.current = false
+        setLoading(false)
+        setRetrying(false)
+      }
     }
   }, [onSummaryChange, page, pageSize, selectedAccountId])
 
@@ -142,15 +156,15 @@ export function InboxSection({ onSummaryChange }: {
       ) : loadFailure && summary ? (
         <p role="status" className={styles.stale}>
           {`最新の状態に更新できませんでした。${lastSuccessAt ? `最終更新 ${formatTime(lastSuccessAt)} の内容を表示しています。` : ''}`}
-          <button type="button" className={styles.inlineButton} onClick={() => void load()}><RetryLabel /></button>
+          <button type="button" className={styles.inlineButton} disabled={retrying} onClick={() => void load({ userInitiated: true })}><RetryLabel /></button>
         </p>
       ) : null}
       {!selectedAccountId ? null : loadFailure === 'forbidden' && !summary ? (
         <p className={styles.empty}>{`${STATE_TEXT.forbiddenView}。`}</p>
       ) : loadFailure && !summary ? (
         <p className={styles.empty}>
-          {`データを${STATE_TEXT.error}。`}
-          <button type="button" className={styles.inlineButton} onClick={() => void load()}><RetryLabel /></button>
+          {loadErrorMessage || `データを${STATE_TEXT.error}。`}
+          <button type="button" className={styles.inlineButton} disabled={retrying} onClick={() => void load({ userInitiated: true })}><RetryLabel /></button>
         </p>
       ) : loading && !summary ? (
         <Loading label="対応が必要な受信" />

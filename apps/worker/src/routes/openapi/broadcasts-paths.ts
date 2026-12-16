@@ -251,4 +251,77 @@ export const broadcastsPaths = {
       responses: { '200': { description: 'entries, pagination（追記だけ。消せない）' }, '404': { description: 'Broadcast not found' } },
     },
   },
+  // ── Coupons ───────────────────────────────────────────────
+  '/api/coupons/stats': {
+    get: {
+      tags: ['Coupons'], summary: 'クーポンごとの配った数・使われた数・公開の停止を取得',
+      parameters: [{ name: 'ids', in: 'query', required: true, schema: { type: 'string' }, description: 'クーポンのIDをカンマで区切る（100件まで）' }],
+      responses: { '200': { description: 'IDごとの receivedCount（数えられない分は null）・usedCount・stoppedAt。見えないクーポンは含めない' } },
+    },
+  },
+  '/api/coupons/{id}/redemptions': {
+    get: {
+      tags: ['Coupons'], summary: 'クーポンの使用の履歴を新しい順に取得（20件ずつ）',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'offset', in: 'query', schema: { type: 'integer', minimum: 0 } }],
+      responses: { '200': { description: 'items と nextOffset' }, '404': { description: 'クーポンが無い、または表示権限なし' } },
+    },
+  },
+  '/api/coupons/{id}/redemptions/{redemptionId}/revoke': {
+    post: {
+      tags: ['Coupons'], summary: '使用を取り消す（記録は残し、回数を数えるときだけ除く）',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'redemptionId', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: '取り消した使用のIDと、期限が過ぎているか' }, '403': { description: 'オーナー・管理者以外' }, '404': { description: '使用の記録が無い' } },
+    },
+  },
+  '/api/coupons/{id}/stop': {
+    post: {
+      tags: ['Coupons'], summary: 'クーポンの公開を止める（受け取り済みの人は期限まで使える）',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: '止めた日時' }, '403': { description: 'オーナー・管理者以外' }, '404': { description: 'クーポンが無い' }, '409': { description: '公開していないクーポン' } },
+    },
+  },
+  '/api/coupons/{id}/resume': {
+    post: {
+      tags: ['Coupons'], summary: '止めたクーポンの公開を再開する',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: '再開した' }, '403': { description: 'オーナー・管理者以外' }, '404': { description: 'クーポンが無い' } },
+    },
+  },
+  '/api/liff/coupons': {
+    get: {
+      tags: ['LIFF'], summary: '本人が受け取ったクーポンの一覧（使える／使用済み・期限切れ）',
+      security: [],
+      description: '管理APIキーは使わず、店舗のLINE Login IDトークンで個別に本人確認する。',
+      parameters: [{ name: 'Authorization', in: 'header', required: true, schema: { type: 'string' }, description: 'Bearer <LINE Login IDトークン>' }],
+      responses: { '200': { description: 'usable と past' }, '401': { description: 'LINEの本人確認に失敗' }, '404': { description: '友だちでない、またはブロック中' } },
+    },
+  },
+  '/api/liff/coupons/count': {
+    get: {
+      tags: ['LIFF'], summary: '本人が今使えるクーポンの枚数',
+      security: [],
+      description: '管理APIキーは使わず、店舗のLINE Login IDトークンで個別に本人確認する。',
+      parameters: [{ name: 'Authorization', in: 'header', required: true, schema: { type: 'string' }, description: 'Bearer <LINE Login IDトークン>' }],
+      responses: { '200': { description: 'usable' }, '401': { description: 'LINEの本人確認に失敗' }, '404': { description: '友だちでない、またはブロック中' } },
+    },
+  },
+  '/api/liff/coupons/{id}': {
+    get: {
+      tags: ['LIFF'], summary: '本人のクーポン1枚の詳細（受け取った時点の内容）',
+      security: [],
+      description: '管理APIキーは使わず、店舗のLINE Login IDトークンで個別に本人確認する。受け取りの記録が無いときは、公開中・期限内のクーポンに限りカードから開いた人として1行作る。',
+      parameters: [{ name: 'Authorization', in: 'header', required: true, schema: { type: 'string' }, description: 'Bearer <LINE Login IDトークン>' }, { name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: 'クーポンの表示内容と状態' }, '401': { description: 'LINEの本人確認に失敗' }, '404': { description: '受け取れないクーポン' } },
+    },
+  },
+  '/api/liff/coupons/{id}/use': {
+    post: {
+      tags: ['LIFF'], summary: '本人のクーポンを使用済みにする（再試行は同じ結果）',
+      security: [],
+      description: '管理APIキーは使わず、店舗のLINE Login IDトークンで個別に本人確認する。',
+      parameters: [{ name: 'Authorization', in: 'header', required: true, schema: { type: 'string' }, description: 'Bearer <LINE Login IDトークン>' }, { name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['requestId'], properties: { requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' } } } } } },
+      responses: { '200': { description: '使用を記録した結果（同じrequestIdは重複記録しない）' }, '400': { description: '操作の番号が正しくない' }, '401': { description: 'LINEの本人確認に失敗' }, '404': { description: '受け取っていないクーポン' }, '409': { description: '期限・回数などで使えない' } },
+    },
+  },
 };

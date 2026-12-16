@@ -9,13 +9,10 @@ import { LinePreviewMessage } from '@/components/shared/line-preview'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Send } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
-import Dialog from '@/components/shared/dialog'
 import Select from '@/components/shared/select'
-import StatusBadge from '@/components/shared/status-badge'
 import StickyBar from '@/components/shared/sticky-bar'
 import { DetailColumns } from '@/components/templates/detail-columns'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
@@ -24,12 +21,11 @@ import { TextField } from '@/components/shared/text-field'
 import FormSection from '@/components/shared/form-section'
 import ListState from '@/components/shared/list-state'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
+import SettingsNavigation from '@/components/templates/settings-navigation'
 import { useAccount } from '@/contexts/account-context'
 import { ApiError, api, type OperatorRecipientPreview } from '@/lib/api'
 import { describeApiFailure, isForbidden, isForbiddenOrRateLimited, loadFailureNotice, permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
-import { ROLE_LABELS } from '@/lib/hq-members'
-import DialogRecipientList from '@/components/shared/dialog-recipient-list'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import type { OperatorNotificationTeam } from '@line-crm/shared'
@@ -43,11 +39,11 @@ import Notice from '@/components/shared/notice'
 import { formatNumber } from '@/lib/format'
 
 /*
- * ★V8 運用者へのお知らせを作る・なおす（板  作る・ なおす、公開前の確認 ）。
+ * ★V8 運用者へのお知らせを作る・なおす（板  作る・ なおす）。
  *
  * 絵の形：板の頭（題・説明）→ 左に設定の中のメニュー、右に本文。
  * 本文は左に3枚のカード（どんなときに知らせるか・だれが受け取るか・いつ送るか）、
- * 右の列（340）に届き方の見本・気をつけること・つながる先、いちばん下に
+ * 右の列（340）に届き方の見本・つながる先、いちばん下に
  * キャンセル・下書きを保存・公開を真ん中に並べる。
  *
  * データの口・下書き保存・公開・テスト送信・版の守り・未保存の番兵は、今の画面
@@ -70,7 +66,7 @@ function OperatorEditInner() {
 
   /*
    * お知らせの口はすべて owner・admin だけ。staff には閲覧のみの帯を出し、
-   * 変える操作のボタンは置かずに隠す（2026-10-06 オーナー決定）。
+   * 変える操作のボタンは置かずに隠す。
    */
   const canWrite = useFeatureAccess('lineNotifications')
 
@@ -168,26 +164,7 @@ function OperatorEditInner() {
   const [baseline, setBaseline] = useState<string | null>(null)
   const autoIdsRef = useRef<string[] | null>(null)
   const sawLoadingRef = useRef(false)
-  /* 公開前の確認の窓（板 ）。 */
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [confirmAccountId, setConfirmAccountId] = useState<string | null>(null)
-  useEffect(() => { setConfirmOpen(false); setConfirmAccountId(null) }, [selectedAccountId])
   const [publishing, setPublishing] = useState(false)
-  /* 確認の窓の「役割」はログインユーザーの一覧から引く。 */
-  const [staffRoles, setStaffRoles] = useState<Record<string, string>>({})
-  const [rolesFailed, setRolesFailed] = useState(false)
-  const [rolesRetry, setRolesRetry] = useState(0)
-  useEffect(() => {
-    if (!confirmOpen || confirmAccountId !== selectedAccountId) return
-    let active = true
-    setStaffRoles({}); setRolesFailed(false)
-    void Promise.resolve().then(() => api.staff.list()).then((result) => {
-      if (!active) return
-      if (!result.success) throw new Error('roles unavailable')
-      setStaffRoles(Object.fromEntries(result.data.map((member) => [member.id, ROLE_LABELS[member.role] ?? ''])))
-    }).catch(() => { if (active) setRolesFailed(true) })
-    return () => { active = false }
-  }, [confirmOpen, confirmAccountId, selectedAccountId, rolesRetry])
   const [preparingPublish, setPreparingPublish] = useState(false)
 
   // 保存ずみのお知らせを全項目そのまま復元する。一部だけ戻すと、保存した時点で初期値へ上書きされる。
@@ -394,35 +371,35 @@ function OperatorEditInner() {
     }
   }
 
-  /* 公開の前に  の確認の窓を出す。保存後に直した分も出すので、古い内容のまま出さない。 */
+  /* 公開する。保存後の変更分も含めて下書きを保存し、そのまま1回で公開する（確かめの窓は出さない）。 */
   const openPublishConfirm = async () => {
     if (!selectedAccountId || saving || ruleLoading || publishing) return
     const accountId = selectedAccountId
+    if (selectedRecipients.length === 0) {
+      setError('受け取る人を1人以上選んでください。')
+      return
+    }
     /* 押した「公開」のボタンに手応え（押せない形＋輪）を出す。先に下書きを保存している間も。 */
     setPreparingPublish(true)
     try {
       const ruleId = await saveDraft(true)
       if (!ruleId || currentAccountRef.current !== accountId) return
-      setConfirmAccountId(accountId)
-      setConfirmOpen(true)
+      await publish(ruleId, accountId)
     } finally {
       setPreparingPublish(false)
     }
   }
 
-  const publish = async () => {
-    if (!selectedAccountId || selectedAccountId !== confirmAccountId || publishing) return
-    const ruleId = savedRuleId
-    if (!ruleId) return
+  const publish = async (ruleId: string, accountId: string) => {
+    if (publishing || currentAccountRef.current !== accountId) return
     setPublishing(true)
     setError('')
     try {
-      const result = await api.lineNotifications.operatorRules.publish(ruleId, selectedAccountId)
+      const result = await api.lineNotifications.operatorRules.publish(ruleId, accountId)
       if (!result.success) throw new Error('公開できませんでした。時間をおいて、もう一度お試しください。')
       setRuleVersion(result.data.version ?? null)
       setBaseline(signature)
-      setConfirmOpen(false)
-      notifySaved('公開しました')
+      notifySaved(`「${name.trim() || 'お知らせ'}」を公開しました`)
       if (!editId) router.push(createPageReturnHref('/line-notifications?tab=operator', ruleId))
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
@@ -462,8 +439,6 @@ function OperatorEditInner() {
   const items = recipients?.items ?? []
   const selectedRecipients = items.filter((item) => recipientIds.includes(item.id))
   const lineReachable = selectedRecipients.filter((item) => item.channels.line)
-  const lineUnregistered = selectedRecipients.length - lineReachable.length
-  const selectedTeam = teamId ? teams.find((team) => team.id === teamId) ?? null : null
   const saveDisabled = saving || ruleLoading || publishing
   const title = editId
     ? `「${loadedName ?? (ruleLoading ? '…' : name.trim() || 'お知らせ')}」を編集する`
@@ -478,7 +453,7 @@ function OperatorEditInner() {
       <PageHeading title={title} help={description} />
 
       <div className={styles.body}>
-        <SettingsInnerNav inline />
+        <SettingsNavigation><SettingsInnerNav inline /></SettingsNavigation>
         <div className={styles.content}>
           {canWrite ? null : (
             <div className={styles.roBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
@@ -502,14 +477,6 @@ function OperatorEditInner() {
                     <Send size={16} aria-hidden="true" />自分にテストを送る
                   </Button>
                 ) : null}
-              </FormSection>
-
-              <FormSection variant="aside" id="operator-care-heading" title="気をつけること">
-                <ul className={styles.careList}>
-                  <li>・受け取る人が0人だと公開できません</li>
-                  <li>・下書きを保存しても通知は始まりません</li>
-                  <li>・担当が決まっていないと届きません</li>
-                </ul>
               </FormSection>
 
               <FormSection variant="aside" id="operator-links-heading" title="つながる先">
@@ -574,7 +541,7 @@ function OperatorEditInner() {
                     <Button variant="secondary" onClick={loadTeams}>チームをもう一度読み込む</Button>
                   </div>
                 ) : null) : (
-                <Card variant="form">
+                <Card variant="form" className={styles.recipientsCard}>
                   <CardHeader size="stacked" headingLevel={3} title="受け取るスタッフ" action={
                     canWrite && items.length > 0 && !teamFormOpen ? (
                       <Button type="button" variant="text" onClick={() => setTeamFormOpen(true)}>
@@ -677,76 +644,13 @@ function OperatorEditInner() {
         </div>
       </div>
 
-      {/* 公開前の確認（板 `sDXNy`）。選んだスタッフと LINE の届く人数を確かめる。 */}
-      <Dialog
-        open={confirmOpen && confirmAccountId === selectedAccountId}
-        busy={publishing}
-        designNode="sDXNy"
-        // 絵 ：窓の余白24・題の行36・本文までの間14
-        designWidth={580}
-        designTop={220}
-        designHeaderPadding="24px 24px 0"
-        designHeaderHeight={50}
-        title="このお知らせを公開しますか？"
-        onCancel={() => { if (!publishing) setConfirmOpen(false) }}
-      >
-        <OperationTargetSummary accounts={[{ id: confirmAccountId ?? '' }]} />
-        <div className={styles.confirmBody}>
-          <div className={styles.confirmSummary}>
-            <p className={styles.confirmLine}>
-              <span className={styles.confirmLabel}>お知らせ</span>
-              <span className={styles.confirmValue}>{name.trim() || 'お知らせ名'}</span>
-            </p>
-            <p className={styles.confirmLine}>
-              <span className={styles.confirmLabel}>宛先</span>
-              <span className={styles.confirmValue}>
-                {selectedTeam
-                  ? `チーム「${selectedTeam.name}」${formatNumber(selectedRecipients.length)} 人`
-                  : `選んだスタッフ ${formatNumber(selectedRecipients.length)} 人`}
-              </span>
-            </p>
-            <p className={styles.confirmLine}>
-              <span className={styles.confirmLabel}>LINE が届く人</span>
-              <span className={styles.confirmValue}>
-                {`${formatNumber(lineReachable.length)} 人${lineUnregistered > 0 ? `（${lineUnregistered} 人は LINE 未登録）` : ''}`}
-              </span>
-            </p>
-          </div>
-          {rolesFailed ? <Notice tone="warn" action={<Button onClick={() => setRolesRetry((n) => n + 1)}>役割を読み直す</Button>}>受け取る人の役割を読み込めませんでした。</Notice> : null}
-          <DialogRecipientList rows={selectedRecipients.map(recipient => ({
-            id: recipient.id, name: String(recipient.name ?? ''), role: recipientRole(recipient, staffRoles),
-            channel: <StatusBadge tone={recipient.channels.line ? 'success' : 'neutral'}>{recipient.channels.line ? 'LINE' : '画面だけ'}</StatusBadge>,
-          }))} />
-          <p className={styles.confirmNote}>LINE 未登録の人には、管理画面のお知らせだけで届きます。</p>
-          <div className={styles.confirmActions}>
-            <Button type="button" onClick={() => setConfirmOpen(false)} disabled={publishing}>戻って直す</Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => publish()}
-              disabled={publishing || selectedRecipients.length === 0}
-              busy={publishing}
-              busyLabel="公開中…"
-            >
-              <Send size={16} aria-hidden="true" />{`公開して ${formatNumber(lineReachable.length)} 人に LINE で送る`}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力したお知らせ" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </PageFrame></SaveErrorScope>
   )
 }
 
-/** 宛先の役割。口が役割を返せばそれを、無ければログインユーザーの一覧から引いた名前を出す。 */
-function recipientRole(recipient: OperatorRecipientPreview['items'][number], staffRoles: Record<string, string>): string {
-  const own = (recipient as { roleLabel?: unknown }).roleLabel
-  return typeof own === 'string' && own ? own : staffRoles[recipient.id] || '—'
-}
-
 /** 題（12px・太字）＋選ぶ欄。2つ並べるときは .pair に入れる。 */
-/** 選ぶ欄。閲覧のみ（readOnly）は選ぶ部品を置かず、選んでいる値を読み取りだけの欄で見せる（2026-10-06 オーナー決定）。 */
+/** 選ぶ欄。閲覧のみ（readOnly）は選ぶ部品を置かず、選んでいる値を読み取り専用の欄で見せる。 */
 function Field({ id, label, value, onChange, options, readOnly = false, error }: {
   id: string
   label: string

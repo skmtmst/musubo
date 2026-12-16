@@ -1,3 +1,9 @@
+import { writeInboxMockResponse } from './mock-inbox-response.mjs'
+import { installMockServerEvents } from './mock-server-events.mjs'
+import { lengthen } from './mock-long-data.mjs'
+import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'
+import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
 import { RESTAURANT_LINE_FLOWS, restaurantFollowupRead } from './mock-restaurant-followup.mjs'
@@ -30,7 +36,6 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { paymentGet, paymentWrite } from './payment-fixtures.mjs'
 import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
 // Web と同じ QR 生成器を使う。画像の口を JSON で返すと小窓が壊れる。
 const QRCode = createRequire(new URL('../../apps/web/package.json', import.meta.url))('qrcode')
 import { QA_CLOCK, storeAt, storeYmd } from './qa-clock.mjs'
@@ -38,7 +43,8 @@ import { mockFingerprint } from './mock-fingerprint.mjs'
 import { gap3Respond } from './mock-gap3.mjs'
 import { gap2Respond } from './mock-gap2.mjs'
 import { eventBookingsPage } from './event-bookings-mock.mjs'
-import { VISUAL_QA_PASSKEYS, conversionReportForPeriod } from './mock-small-responses.mjs'
+import { conversionReportForPeriod } from './mock-small-responses.mjs'
+import { trustedLoginAuthRead } from './mock-api-trusted-login.mjs'
 import { listedFormResponse, listedCommonVarResponse } from './mock-listed-details.mjs'
 /** fixtures・補助処理・API形の入力も含む、起動時の指紋。 */
 const FINGERPRINT = mockFingerprint()
@@ -49,8 +55,11 @@ import { encodePng } from './v8-png.mjs'
 import { LARGE_ENABLED, largeBody } from './large-mode.mjs'
 import { SNS_CONNECTION_PATHS, snsConnectionBody } from './sns-multi-mode.mjs'
 import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fixture.mjs'
-import { opsFirstRunMock } from './ops-first-run-mock.mjs'
+import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
+import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { mockBookingAvailability } from './mock-booking-availability.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -917,7 +926,6 @@ const FRIEND_ADD_RULE_MATCHES = new Map([
 ])
 
 /** 期間の端。**時計を読まない**（読むと画像が毎回変わる）。 */
-const FIXED_FROM = '2026-01-01'
 const FIXED_TO = '2026-01-13'
 
 /**
@@ -2893,6 +2901,7 @@ function gapuiCWrite(method, pathname, query) {
 }
 
 function bodyFor(method, pathname, query = new URLSearchParams()) {
+  { const channels = inboxChannelsMock(method, pathname, query); if (channels) return channels }
   { const guide = gettingStartedGuideRead(method, pathname, query); if (guide) return guide }
   { const musuboFlow = musuboFlowRead(method, pathname); if (musuboFlow) return musuboFlow }
   { const followup = restaurantFollowupRead(method, pathname); if (followup) return followup }
@@ -3006,6 +3015,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/restaurant-test/store-context') {
     return { success: true, data: { selectedStore: { id: 'store-sby', name: '見本 渋谷店' } } }
   }
+  { const waitlist = seatWaitlistRead(method, pathname, query); if (waitlist) return waitlist }
   if (method === 'GET' && pathname === '/api/restaurant-test/reservations/day') {
     const storeId = query.get('storeId') || 'store-sby'
     const date = query.get('date') || ''
@@ -3138,9 +3148,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/restaurant-test/delivery/menu-items') {
     return { success: true, store: DELIVERY_STORE, items: DELIVERY_MENU_ITEMS }
   }
-  if (method === 'GET' && pathname === '/api/auth/two-factor/policy') return { success: true, data: { required: true, canEdit: true, configured: true, notice: null, registered: 4, total: 6 } }
-  if (method === 'GET' && pathname === '/api/auth/two-factor/self') return { success: true, data: { staffId: 'visual-qa-owner', enabledAt: '2026-10-12T03:00:00Z', remaining: 8, total: 8, canEdit: true, configured: true, notice: null } }
-  if (method === 'GET' && pathname === '/api/auth/passkeys/self') return { success: true, data: VISUAL_QA_PASSKEYS }
+  const authSettings = trustedLoginAuthRead(method, pathname)
+  if (authSettings) return authSettings
   if (pathname === '/api/auth/session') {
     /*
      * 運営コンソールの外枠（`OpsShell`）は `platformAdmin` を見る。
@@ -4478,13 +4487,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       data: webinarFolders.filter((folder) => !accountId || folder.accountId === accountId),
     }
   }
-  if (pathname === '/api/booking/admin/settings') {
-    return { success: true, data: BOOKING_SETTINGS }
-  }
-  /* この日だけの休み（板 `d5fmnM` の10/12 研修のため）。器は `{success,data:{items}}`。 */
-  if (pathname === '/api/booking/admin/exceptions') {
-    return { success: true, data: BOOKING_EXCEPTIONS }
-  }
+  const bookingSettings = bookingSettingsRead(pathname, BOOKING_SETTINGS, BOOKING_EXCEPTIONS)
+  if (bookingSettings) return bookingSettings
   if (pathname === '/api/auto-replies') return { success: true, data: AUTO_REPLIES }
   if (pathname === '/api/auto-replies/conflicts') {
     return { success: true, data: AUTO_REPLY_CONFLICT_SUMMARY }
@@ -4940,11 +4944,11 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       `statusConfig[item.status].className` で落ちて**画面ごと真っ白**に
       なった。片方の画面のために形を変えると、もう片方が黙って壊れる。
 
-      行は設計 `vUXKb` の表そのまま。**総数は5件**にしてページ送りを出す。
-      1ページに収まる数で返すと、ページ送りが描かれず、そこを見張れない。
+      行は設計 `vUXKb` の表そのまま。**総数は5件**にしてページ送りを出す（1ページに収まる数だとページ送りが描かれず見張れない）。
     */
     if (query.get('channel') === 'email') {
-      return { success: true, data: { items: SUPPORT_EMAIL_ITEMS } }
+      const status = query.get('status') || 'open'
+      return { success: true, data: { items: SUPPORT_EMAIL_ITEMS.filter(item => status === 'all' || (status === 'open' ? item.status !== 'resolved' : item.status === status)) } }
     }
     return {
       success: true,
@@ -5562,6 +5566,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       pagination: { total: EC_NOTIFICATION_RUNS.items.length, limit, offset },
     }
   }
+  if (pathname === '/api/nen-members/photos/safety') return { success: true, data: { items: [], limit: Number(query.get('limit') || 50), offset: Number(query.get('offset') || 0) } }
   if (pathname === '/api/nen-members/photos') return { success: true, data: NEN_PHOTOS }
   if (pathname === '/api/nen-members/photos/review-metrics') {
     return { success: true, data: NEN_PHOTO_REVIEW_METRICS }
@@ -6513,28 +6518,6 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
  * id・状態・種類などの値には触らない（画面の分岐を変えないため）。
  */
 const LONG_DATA = process.env.VISUAL_QA_LONG === '1'
-const LONG_TEXT_KEYS = new Set(['displayName', 'name', 'title', 'description', 'realName', 'content', 'label', 'subject'])
-const LONG_URL_KEYS = new Set(['url', 'originalUrl', 'linkUrl'])
-function lengthen(value, key = '') {
-  if (Array.isArray(value)) {
-    const items = value.map((v) => lengthen(v))
-    if (key === 'tags' && items.length > 0 && items.length < 10) {
-      return Array.from({ length: 10 }, (_, i) => {
-        const base = items[i % items.length]
-        return typeof base === 'object' && base ? { ...base, id: `${base.id ?? 'tag'}-long-${i}` } : base
-      })
-    }
-    return items
-  }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, lengthen(v, k)]))
-  }
-  if (typeof value === 'string') {
-    if (LONG_TEXT_KEYS.has(key) && value.length > 0 && value.length <= 40) return `${value}（とても長い名前のサンプルです・全角で三十文字を超えます）`
-    if (LONG_URL_KEYS.has(key) && /^https?:\/\//.test(value)) return `${value}${value.includes('?') ? '&' : '?'}utm_source=line&utm_medium=message&utm_campaign=autumn-new-products-2026-very-long-campaign-name`
-  }
-  return value
-}
 
 
 const server = createServer((req, res) => {
@@ -6556,6 +6539,9 @@ const server = createServer((req, res) => {
     res.writeHead(204).end()
     return
   }
+  if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
+
+  if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
@@ -6657,7 +6643,7 @@ const server = createServer((req, res) => {
   }
 
   /* ③-2 第3波（お客さまの分け方・会員ランク・店の比較・自動の LINE・回数券・月謝）の見本。保存はしない。 */
-  if (/^\/api\/(analytics\/customer-segments|member-ranks|hq\/store-comparison|ec\/auto-line|booking\/admin\/pass-plans|friends\/[^/]+\/member-rank|friends\/[^/]+\/delivery-consents|dashboard\/comparisons$)/.test(url.pathname)) {
+  if (/^\/api\/(analytics\/customer-segments|member-ranks|hq\/store-comparison|ec\/auto-line|booking\/admin\/pass-plans|friends\/[^/]+\/member-rank|friends\/[^/]+\/delivery-consents|friends\/[^/]+\/store$|dashboard\/comparisons$)/.test(url.pathname)) {
     let raw = ''
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => {
@@ -6773,7 +6759,7 @@ const server = createServer((req, res) => {
     res.writeHead(200).end(jpeg)
     return
   }
-
+  if (photoSafetyPreviewMock(method, url, res)) return
   // 一覧は配信URLではなく認証付きの内容取得口を読む。同じ見本画像を返す。
   const mediaContent = /^\/api\/media\/([^/]+)\/content$/.exec(url.pathname)
   if (method === 'GET' && mediaContent) {
@@ -7820,17 +7806,7 @@ const server = createServer((req, res) => {
     「空き枠を読み込めませんでした」になり、速度測定が止まる。
   */
   if (url.pathname === '/api/booking/admin/availability') {
-    const availability = url.searchParams.get('apply_store_rules') === '1'
-      ? BOOKING_AVAILABILITY_STORE_VIEW
-      : (url.searchParams.get('from') ?? '') >= '2026-10-01'
-        ? BOOKING_AVAILABILITY_OCT
-        : BOOKING_AVAILABILITY
-    const menuIdsParam = url.searchParams.get('menu_ids')
-    const body = menuIdsParam === null
-      ? availability
-      : { by_menu: [...new Set(menuIdsParam.split(',').map((id) => id.trim()).filter(Boolean))]
-        .map((menu_id) => ({ menu_id, ...availability })) }
-    res.writeHead(200).end(JSON.stringify(body))
+    res.writeHead(200).end(JSON.stringify(mockBookingAvailability(url.searchParams, {default:BOOKING_AVAILABILITY, rules:BOOKING_AVAILABILITY_STORE_VIEW, october:BOOKING_AVAILABILITY_OCT})))
     return
   }
   if (url.pathname in RAW) {
@@ -7852,25 +7828,7 @@ const server = createServer((req, res) => {
  * 画像比較は24件を並べて走らせるので、途中で1回でも落ちると、そこから先の
  * 画面が全部ログインへ飛ぶ。そして「ログイン画面を撮って通過」になる。
  */
-server.on('clientError', (_error, socket) => {
-  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
-})
-server.on('error', (error) => {
-  /*
-   * **ポートが埋まっているときは止まる。**
-   *
-   * ここで握ると、古いモックが動いたまま新しいほうが「起動した」顔をする。
-   * そのままでは変更が反映されず、不具合を見落とす。
-   */
-  if (error.code === 'EADDRINUSE') {
-    console.error(`[visual-qa] ${HOST}:${PORT} は使用中。先に動いているモックを止める。`)
-    process.exit(1)
-  }
-  console.error('[visual-qa] サーバーの取りこぼし:', error.message)
-})
-process.on('uncaughtException', (error) => {
-  console.error('[visual-qa] 落ちずに続ける:', error.message)
-})
+installMockServerEvents(server, HOST, PORT)
 
 server.listen(PORT, HOST, () => {
   console.log(`[visual-qa] mock API on http://${HOST}:${PORT}（固定の画面確認結果以外の更新は405）`)

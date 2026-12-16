@@ -1,5 +1,10 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { useEntityFolders } from '@/components/shared/entity-picker-data'
+import { useBroadcastStepUp } from './step-up-operation'
+
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { BroadcastLengthNotice } from './broadcast-length-notice'
 
@@ -100,7 +105,9 @@ export default function BroadcastForm({
   visualQaAugustCampaign = false,
 }: BroadcastFormProps) {
   const saveErrors = useSaveFormErrors()
+  const stepUp = useBroadcastStepUp()
   const { selectedAccountId, selectedAccount, loading: accountLoading } = useAccount()
+  useEffect(() => stepUp.cancel, [selectedAccountId, stepUp.cancel])
   /*
    * テスト送信と本番予約で同じ下書きを使う。
    * 押すたびにPOSTすると、テストした回数だけ一覧へ下書きが増え、最後の予約は
@@ -197,10 +204,12 @@ export default function BroadcastForm({
     .sort((a, b) => (b.usageCount ?? 0) - (a.usageCount ?? 0))
     .slice(0, 5).map((template) => template.id)), [messageTemplates])
   const [showTemplatePicker, setShowTemplatePicker] = useState(openTemplatePickerInitially)
+  const assetFolderData = useEntityFolders('broadcast_asset', selectedAccountId)
+  useEffect(() => { if (showTemplatePicker) assetFolderData.load() }, [showTemplatePicker, assetFolderData.load])
   const [targetMode, setTargetMode] = useState<TargetMode>(initialCondition ? 'advanced' : 'unselected')
   /** シナリオ購読で絞るときの相手。空なら「どれか1つでも購読している人」。 */
   const [scenarioId, setScenarioId] = useState('')
-  const [scenarios, setScenarios] = useState<Array<{ id: string; name: string }>>([])
+  const [scenarios, setScenarios] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
   /** PERF-06: シナリオ候補は対象者の節で「シナリオ購読中」を選んでから取る。 */
   const [scenariosStatus, setScenariosStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [tagId, setTagId] = useState('')
@@ -235,7 +244,7 @@ export default function BroadcastForm({
     label: 'キャンペーンを見る', type: 'url', value: 'https://nen.example/aug',
   }] : [])
   const [afterActionVersionId, setAfterActionVersionId] = useState(visualQaAugustCampaign ? 'cav-broadcast-delivered-tag-1' : '')
-  const [publishedActions, setPublishedActions] = useState<Array<{ versionId: string; name: string; version: number }>>([])
+  const [publishedActions, setPublishedActions] = useState<Array<{ versionId: string; name: string; version: number; folderId?: string | null }>>([])
   /** 分類。空なら未分類。 */
   const [folderId, setFolderId] = useState('')
   const [folders, setFolders] = useState<Array<{ id: string; name: string; color?: string | null }>>([])
@@ -564,7 +573,7 @@ export default function BroadcastForm({
       .then((res) => {
         if (cancelled) return
         if (res.success) {
-          setScenarios(res.data.map((item) => ({ id: item.id, name: item.name })))
+          setScenarios(res.data.map((item) => ({ id: item.id, name: item.name, folderId: item.folderId ?? null })))
           setScenariosStatus('ready')
           scenariosLoadedForRef.current = accountId
         } else {
@@ -608,7 +617,7 @@ export default function BroadcastForm({
       api.folders.list('template', requestAccountId),
     ]).then(([assetResult, templateResult, folderResult]) => {
       if (!isCurrent()) return
-      if (assetResult.success) setAssets(assetResult.data)
+      if (assetResult.success) setAssets(assetResult.data.filter(asset => !asset.couponStoppedAt))
       if (folderResult.success) setTemplateFolders(folderResult.data)
       // 候補自体がなくても「0件」として完了扱い。失敗は別の札にする。
       setTemplateCandidatesStatus(
@@ -679,7 +688,7 @@ export default function BroadcastForm({
         if (cancelled || !result.success) return
         setPublishedActions((result.data.commonActions ?? []).flatMap((action) => (
           action.currentPublishedVersionId
-            ? [{ versionId: action.currentPublishedVersionId, name: action.name, version: action.version }]
+            ? [{ versionId: action.currentPublishedVersionId, name: action.name, version: action.version, folderId: action.folderId }]
             : []
         )))
       })
@@ -808,7 +817,7 @@ export default function BroadcastForm({
   })
   /** 検査で落ちたとき。メッセージの段の不備は欄で知らせて移り、ほかの段は帯（［〇〇へ移動］つき）。 */
   const rejectValidation = (validationError: string) => {
-    if (validationStep() === 'message' && fields.submit().length > 0) { setError(''); return }
+    if (validationStep() === 'message' && fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return }
     if (validationError === validate()) setValidationError(validationError)
     else setError(validationError)
   }
@@ -948,7 +957,7 @@ export default function BroadcastForm({
    * #772: 更新は保持している版をその場で付けて送り、成功応答の版へ進める。
    * 版を閉じ込めた古い関数は作らない。409時は送り直さず、最新版を読み直して案内する。
    */
-  const persistDraft = (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep) => persistBroadcastFormDraft({ createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }, scheduledAt, saveAsDraft, confirmedCount, autosaveStep)
+  const persistDraft = (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep) => persistBroadcastFormDraft({ runStepUp: stepUp.run, createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }, scheduledAt, saveAsDraft, confirmedCount, autosaveStep)
 
   /*
    * ★管理画面 sTJsh §5: 書きかけを守る。
@@ -1009,7 +1018,7 @@ export default function BroadcastForm({
   const testRecipientsGeneration = useRef(0)
   useEffect(() => { testRecipientsGeneration.current += 1; setTestDialogOpen(false); setTestResultOpen(false); setTestRecipients([]) }, [selectedAccountId])
   const afterActionChoices = [{ id: 'common_action', label: '共通アクションを実行する', make: () => '', picker: {
-    title: '公開済みの共通アクションを選ぶ', items: publishedActions.map(action => ({ id: action.versionId, name: action.name, meta: `第${action.version}版` })), apply: (_: string, ids: string[]) => ids[0],
+    title: '公開済みの共通アクションを選ぶ', kind: 'common_action' as const, items: publishedActions.map(action => ({ id: action.versionId, name: action.name, folderId: action.folderId, meta: `第${action.version}版` })), apply: (_: string, ids: string[]) => ids[0],
   } }]
   const testBlockReason = bubblesError(bubbles) || messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })
   const openTestDialog = async () => { if (!selectedAccountId) return; testScope.current = { accountId: selectedAccountId, generation: accountGenerationRef.current }; return openBroadcastTest({ rejectValidation, saveErrors, selectedAccountId, setTestDialogOpen, setTestRecipients, setTestRecipientState, testRecipientsGeneration, validate }) }
@@ -1022,8 +1031,12 @@ export default function BroadcastForm({
    * 形になる。`validate` は保存のときと同じものを使う。
    */
   const openConfirm = () => {
-    const validationError = broadcastAbSendProblem(ab.enabled, audienceCount) || validate() || sendInputProblem.current
-    if (validationError) { rejectValidation(validationError); return }
+    const validationError = confirmBlockReason || broadcastAbSendProblem(ab.enabled, audienceCount) || validate() || sendInputProblem.current
+    if (validationError) {
+      if (validationError === validate()) rejectValidation(validationError)
+      else setError(`保存できません。${validationError}`)
+      return
+    }
     if (!selectedAccountId) return
     confirmationScope.current = { accountId: selectedAccountId, generation: accountGenerationRef.current }
     setError('')
@@ -1269,13 +1282,13 @@ export default function BroadcastForm({
     const problem = sendInputProblem.current
     if (problem) { rejectValidation(problem); return Promise.resolve() }
     if (!canConfirm || confirmationBlocked) return
-    return confirmBroadcastMessage({ onSuccess, scheduledAtIso, sendPreview, setConfirmOpen, setError, setPreviewSeq })
+    return confirmBroadcastMessage({ runStepUp: stepUp.run, isCurrent: () => renderedConfirmationScope === confirmationScope.current && renderedConfirmationScope.generation === accountGenerationRef.current, onSuccess, scheduledAtIso, sendPreview, setConfirmOpen, setError, setPreviewSeq })
   }
 
   const save = async () => {
     if (confirmOpen && (!renderedConfirmationScope || renderedConfirmationScope !== confirmationScope.current || renderedConfirmationScope.generation !== accountGenerationRef.current)) return
     if (confirmOpen && (!canConfirm || confirmationBlocked)) return
-    return saveBroadcast({ ab, approvalConfigState, approvalCountInput, approvalCountMatched, approvalNote, approverId, audienceCount, deliveryLimited:!!deliveryLimit, bubbles, currentStep, needsApproval, needsApprovalSingle, onSuccess, persistDraft, rejectValidation, saveErrors, saving, scheduledAtIso, selectedAccountIdRef, sendMode, sendProblem: () => sendInputProblem.current, setConfirmOpen, setError, setSaving, submittingRef, validate })
+    return saveBroadcast({ runStepUp: stepUp.run, ab, approvalConfigState, approvalCountInput, approvalCountMatched, approvalNote, approverId, audienceCount, deliveryLimited:!!deliveryLimit, bubbles, currentStep, needsApproval, needsApprovalSingle, onSuccess, persistDraft, rejectValidation, saveErrors, saving, scheduledAtIso, selectedAccountIdRef, sendMode, sendProblem: () => sendInputProblem.current, setConfirmOpen, setError, setSaving, submittingRef, validate })
   }
 
   /*
@@ -1306,7 +1319,7 @@ export default function BroadcastForm({
     }
   }
 
-  return <SaveErrorScope errors={saveErrors}><MessageComposerPage active={currentStep !== null}><div className={styles.root} data-design-node="FU2aU" data-step={currentStep ?? 'all'}>
+  return <SaveErrorScope errors={saveErrors}>{stepUp.prompt}<MessageComposerPage active={currentStep !== null}><div className={styles.root} data-design-node="FU2aU" data-step={currentStep ?? 'all'}>
     <header className={styles.header} data-steps-below={true}>
       <div className={styles.heading}>
         <h2>一斉配信を作る</h2>
@@ -1324,7 +1337,7 @@ export default function BroadcastForm({
     {saveConflict.conflict ? <SaveConflictBand title="ほかの担当者が先に配信を保存しました" onCompare={() => void saveConflict.compare()} compareBusy={saveConflict.compareBusy} onReload={() => void saveConflict.reloadLatest()} /> : null}
     <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} onCancel={saveConflict.closeCompare} onReload={() => void saveConflict.reloadLatest()} lines={saveConflict.latest ? [
       { text: `名前：入力 ${title} ／ 最新 ${saveConflict.latest.title}`, kind: title === saveConflict.latest.title ? undefined : 'change' },
-      { text: `本文：入力 ${bubbles.map((bubble) => String(bubble.content.text ?? '')).join(' / ')} ／ 最新 ${saveConflict.latest.messageContent}`, kind: 'change' },
+      { text: `本文：入力 ${bubbles.map((bubble) => contentExcerpt(bubble.type, bubble.type === 'text' ? String(bubble.content.text ?? '') : JSON.stringify(bubble.content), 160)).join(' / ')} ／ 最新 ${saveConflict.latest.messageType === 'text' ? saveConflict.latest.messageContent : contentExcerpt(saveConflict.latest.messageType, saveConflict.latest.messageContent, 160)}`, kind: 'change' },
       { text: `配信時刻：入力 ${scheduledDate} ${scheduledTime} ／ 最新 ${saveConflict.latest.scheduledAt ?? '今すぐ'}`, kind: 'change' },
     ] : null} />
     {currentStep && error ? (
@@ -1337,7 +1350,7 @@ export default function BroadcastForm({
           </Button>
         ) : undefined}
       >
-        {error}
+        {error === liveValidationProblem ? `保存できません。${error}` : error}
       </Notice>
     ) : null}
     {editingDraft && currentStep !== 'message' ? (
@@ -1374,11 +1387,11 @@ export default function BroadcastForm({
         <BroadcastMessageStep {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
         {showTemplatePicker && (
           <EntityPickerDialog key={selectedAccountId ?? ''} title="テンプレートを選ぶ" searchPlaceholder="テンプレート名・本文で探す"
-            folders={templateFolders} busy={composerBusy} error={templateApplyError}
+            folders={[...templateFolders, ...(assetFolderData.folders ?? []).map(folder => ({ ...folder, id: `asset-folder:${folder.id}` }))]} foldersFailed={assetFolderData.failed} busy={composerBusy} error={templateApplyError}
             state={templateCandidatesStatus === 'loading' ?
                 <p role="status">テンプレートを読み込んでいます…</p> : templateCandidatesStatus === 'error' ? <SaveErrorField names={["templatePickerFolderId","template_picker_folder_id"]}><Notice tone="danger">テンプレートを読み込めませんでした。窓を閉じて開き直すと再取得します。</Notice></SaveErrorField> : undefined}
             items={[
-                    ...assets.filter((asset) => (!composerTemplateKind || asset.kind === composerTemplateKind) && (!asset.lineAccountId || asset.lineAccountId === selectedAccountId)).map((asset) =>( { id: `asset:${asset.id}`, name:asset.name, folderId: null, meta:`${typeLabel(asset.kind)}・更新 ${formatListDay(asset.updatedAt)}`})),
+                    ...assets.filter((asset) => (!composerTemplateKind || asset.kind === composerTemplateKind) && (!asset.lineAccountId || asset.lineAccountId === selectedAccountId)).map((asset) =>( { id: `asset:${asset.id}`, name:asset.name, folderId: asset.folderId ? `asset-folder:${asset.folderId}` : null, meta:`${typeLabel(asset.kind)}・更新 ${formatListDay(asset.updatedAt)}`})),
               ...messageTemplates.filter((template) => !composerTemplateKind || messageTemplateToBubble(template)?.type === composerTemplateKind).map((template) => ({ id:template.id, name:template.name, folderId: template.folderId, frequent: frequentTemplateIds.has(template.id), keywords: template.messageContent, meta : `${typeLabel(messageTemplateToBubble(template)?.type ?? 'unknown')}・更新 ${formatListDay(template.updatedAt)}`}
               )),
             ]}
@@ -1402,7 +1415,7 @@ export default function BroadcastForm({
             choices={afterActionVersionId ? [] :afterActionChoices}
             addActions={afterActionVersionId ? null : <div className="flex flex-wrap gap-2"><ActionAddButton label="アクションを追加する" choices={afterActionChoices} onAdd={id => setAfterActionVersionId(id)} /></div>}
             renderEditor={(id, update) =>
-          <EntityPickerField label="配信後のアクション" noun="共通アクション" items={publishedActions.map(action => ({ id: action.versionId, name: action.name, meta: `第${action.version}版` }))} value={id} onChange={update}/>}/>
+          <EntityPickerField kind="common_action" label="配信後のアクション" noun="共通アクション" items={publishedActions.map(action => ({ id: action.versionId, name: action.name, folderId: action.folderId, meta: `第${action.version}版` }))} value={id} onChange={update}/>}/>
         </section>}
         {!showTemplatePicker && bubbles.some(bubble => bubble.type === 'text') ? <Disclosure size="compact" title="ほかの設定" hint="クリックを数える・ボタン" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></Disclosure> : null}
         {!currentStep && error && <Notice tone="danger" message={error} />}
@@ -1451,7 +1464,7 @@ export default function BroadcastForm({
                     : '配信前チェックへ'}<ArrowRight size={16} aria-hidden />
             </Button>
           ) : (
-            <Button variant="primary" disabled={saving || confirmBlockReason !== null} title={confirmBlockReason ?? undefined} aria-describedby={confirmBlockReason ? 'broadcast-footer-reason' : undefined} onClick={openConfirm} busy={saving}>
+            <Button variant="primary" disabled={saving} title={confirmBlockReason ?? undefined} aria-describedby={confirmBlockReason ? 'broadcast-footer-reason' : undefined} onClick={openConfirm} busy={saving}>
               {broadcastSendLabel(sendMode)}
             </Button>
           )}

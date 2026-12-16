@@ -244,7 +244,9 @@ function OrganizationBoard({ ctx }: { ctx: RestaurantContext }) {
               onCancel={() => closeEditor(closeStoreDialog)}
             />
           </Dialog>
-          <StoreGroups key={accountId} accountId={accountId} stores={data.stores} readOnly={readOnly} />
+        </div>
+      </div>
+      <StoreGroups key={accountId} accountId={accountId} stores={data.stores} readOnly={readOnly} />
           <IntakeAddressPanel accountId={accountId} store={store} readOnly={readOnly} />
           <StatRow>
             <KpiCard title="所属ユーザー" valueText={`${formatNumber(members.length)}名`} detail="名簿に載っている人数" icon={null} presentation="band" value={null} unit="" />
@@ -373,8 +375,6 @@ function OrganizationBoard({ ctx }: { ctx: RestaurantContext }) {
               ))}
             </GridTable>
           </Panel>
-        </div>
-      </div>
     </></SaveErrorScope>
   )
 }

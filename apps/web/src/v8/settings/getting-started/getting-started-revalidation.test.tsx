@@ -98,8 +98,8 @@ afterEach(() => { cleanup(); clearEntry?.() })
 it('保存後の読み直しが失敗したとき、札は前の数を出さずに失敗の形にし、一覧は古い済みを戻さずエラーと再試行から回復する', async () => {
   nav.path = '/getting-started'
   const view = render(<AppShell />)
-  await screen.findByText('2 / 6 済み')
-  expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
+  await screen.findByText('2 / 5 済み')
+  expect(screen.getByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()
 
   let rejectRefresh!: (reason?: unknown) => void
   net.gettingStarted.mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject }))
@@ -113,29 +113,29 @@ it('保存後の読み直しが失敗したとき、札は前の数を出さず�
   nav.path = '/getting-started'
   view.rerender(<AppShell />)
   await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(2))
-  expect(screen.getByRole('status', { name: '開店準備の進み具合を確認しています' })).toBeTruthy()
-  expect(screen.queryByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeNull()
+  expect(screen.getByRole('status', { name: 'はじめの設定の進み具合を確認しています' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeNull()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
 
   /* 読み直しが失敗したら、札は前の数ではなく失敗の形、一覧は古い済みを戻さずエラーと再試行ボタンを出す */
   await act(async () => { rejectRefresh(new Error('通信エラー')) })
   const retry = await screen.findByRole('button', { name: 'もう一度読み込む', exact: true })
-  expect(screen.getByRole('button', { name: '開店準備の進み具合を読み込めませんでした。もう一度読み込む' })).toBeTruthy()
-  expect(screen.queryByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。もう一度読み込む' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeNull()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
-  expect(screen.queryByText('2 / 6 済み')).toBeNull()
+  expect(screen.queryByText('2 / 5 済み')).toBeNull()
 
-  /* もう一度読み込むで成功したら、一覧と札が最新の1/6へ揃う */
+  /* もう一度読み込むで成功したら、一覧と札が最新の1/5へ揃う */
   net.gettingStarted.mockResolvedValueOnce(stepsPayload('todo'))
   fireEvent.click(retry)
-  await screen.findByText('1 / 6 済み')
+  await screen.findByText('1 / 5 済み')
   expect(screen.getByRole('table', { name: 'はじめの設定の順路' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: '開店準備 1/6。開店準備を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
 })
 
 it('連続保存・先に始まった読み直しの応答・画面移動・次の読み直し成功まで一覧に古い済みを戻さない', async () => {
   const view = render(<AppShell />)
-  await screen.findByRole('link', { name: '開店準備 2/6。開店準備を開く' })
+  await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })
 
   let resolveEarlier!: (value: unknown) => void
   let resolveFinal!: (value: unknown) => void
@@ -160,14 +160,14 @@ it('連続保存・先に始まった読み直しの応答・画面移動・次�
   nav.path = '/getting-started'
   view.rerender(<AppShell />)
   await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(3))
-  expect(screen.getByRole('status', { name: '開店準備の進み具合を確認しています' })).toBeTruthy()
-  expect(screen.queryByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeNull()
+  expect(screen.getByRole('status', { name: 'はじめの設定の進み具合を確認しています' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeNull()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
-  expect(screen.queryByText('2 / 6 済み')).toBeNull()
+  expect(screen.queryByText('2 / 5 済み')).toBeNull()
 
   /* 次の読み直しが成功してはじめて最新の一覧と札になる */
   await act(async () => { resolveFinal(stepsPayload('todo')) })
-  await screen.findByText('1 / 6 済み')
+  await screen.findByText('1 / 5 済み')
   expect(screen.getByRole('table', { name: 'はじめの設定の順路' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: '開店準備 1/6。開店準備を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
 })

@@ -1,8 +1,10 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import { eventsApi, type EventBookingItem, type EventBookingSummary } from '@/lib/api'
 import { formatDateTime, formatNumber } from '@/lib/format'
 import { parseEventQuestions } from '@/components/events/event-questions-editor'
@@ -10,7 +12,7 @@ import Button from '@/components/shared/button'
 import Disclosure from '@/components/shared/disclosure'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import Select from '@/components/shared/select'
+
 import StatusBadge from '@/components/shared/status-badge'
 import { EventRosterTable, EventRosterRow } from '@/components/shared/event-roster'
 import { useBookingRequests } from './booking-requests'
@@ -104,8 +106,7 @@ function Records({ accountId, eventId, occurrenceId, questionsJson, revision, re
 
   const labels = new Map((parseEventQuestions(questionsJson) ?? []).map((question) => [question.id, question.label]))
   return <>
-    <Select aria-label="申込記録の状態" value={filter} onChange={(value) => { setPage(1); setFilter(value) }}
-      options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
+    <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "booking-records-state", label: "申込記録の状態", defaultValue: "all", value: filter, options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })), onChange: (value) => { setPage(1); setFilter(value) } })]} />
     {status === 'loading' ? <ListState kind="loading" /> : status === 'error' ?
       <ListState kind="error" description="申込記録を読み込めませんでした。開き直してもう一度お試しください。"
         action={<Button onClick={() => setRetry((value) => value + 1)}>開き直す</Button>} /> : rows.length === 0 ?
@@ -136,7 +137,7 @@ function Records({ accountId, eventId, occurrenceId, questionsJson, revision, re
                   </li>)}
                 </ul> : null}
               </span>
-              <span role="cell"><Link href={`/chats?friend=${encodeURIComponent(booking.friend_id)}`}>個別トーク</Link>{renderActions?.(booking)}</span>
+              <span role="cell"><TextLink inline href={`/chats?friend=${encodeURIComponent(booking.friend_id)}`}>個別トーク</TextLink>{renderActions?.(booking)}</span>
             </EventRosterRow>
           })}
         </EventRosterTable>

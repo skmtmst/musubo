@@ -1,12 +1,16 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import ListDateTime from '@/components/shared/list-date-time'
 import { canChangeBroadcastNow, canEditBroadcastNow, canManageBroadcastListNow, captureBroadcastWriteAccess, isFromHeadquarters, useBroadcastEditAccess, useBroadcastManagementAccess } from './write-access'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
+import MessagePhonePreview from '@/components/shared/message-phone-preview';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, ListToolbarEnd, ListToolbarOptional } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
-
 
 
 import SharedStatusBadge from '@/components/shared/status-badge'
@@ -45,7 +49,7 @@ import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import DateField from '@/components/shared/date-field'
 import SearchField from '@/components/shared/search-field'
-import SegmentedControl from '@/components/shared/segmented'
+
 import FilterChip from '@/components/shared/filter-chip'
 import { FilterPopover } from '@/components/shared/filter-popover'
 import { useRowLeaving } from '@/lib/use-row-leaving'
@@ -56,6 +60,7 @@ import Pagination from '@/components/shared/pagination'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton';
 import { audienceSummary, messageTypeLabel } from '@/lib/broadcast-summary';
+import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { runOptimistic } from '@/lib/undoable';
 import { notifyToast } from '@/components/shared/toast'
 import { formatDateTime, formatNumber } from '@/lib/format';
@@ -64,6 +69,7 @@ import QuickSendV8 from './quick-send'
 import styles from './list.module.css'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
+import { missingInputsReason } from '@/lib/required-input-reason';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -72,11 +78,8 @@ import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 /*
- * ★V8 一斉配信の一覧（Pencil ・1152 は ・閲覧のみは ）。
- *
- * 今までの V8 一覧（app/broadcasts/list-v8.tsx）の動きを写し、見た目は
- * 型（ListPage）と共通部品で一から組み直した。データの口・保存先は今と同じ。
- * 動きの一覧は同じ場所の BEHAVIOR.md。
+ * 一斉配信の一覧画面。
+ * ListPage と共通部品で構成する。
  */
 
 /** 未分類を表す印。空文字は「すべて」なので別の値にする。 */
@@ -228,7 +231,8 @@ export default function BroadcastListV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('一斉配信')
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
+  const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
   const accountScope = useRef({ id: selectedAccountId, generation: 0 })
   if (accountScope.current.id !== selectedAccountId) accountScope.current = { id: selectedAccountId, generation: accountScope.current.generation + 1 }
   /* かんたんに送る（板 ）の窓。 */
@@ -255,8 +259,8 @@ export default function BroadcastListV8() {
   const setStatusFilter = setStatusParam as (next: StatusChipKey) => void
   const [showCreate, setShowCreate] = useState(false)
   /*
-   * 作る画面は一覧と同じ URL のまま開くので、上の帯のパンくずの「一斉配信」で一覧へ戻す
-   * （板の頭の「← 一斉配信一覧」は 2026-10-08 に無くした）。書きかけなら確かめてから戻る。
+   * 作成画面は一覧と同じ URL のまま開くため、上の帯のパンくず「一斉配信」で一覧へ戻す。
+   * 書きかけがある場合は確認ダイアログを挟む。
    */
   usePageCrumbs(showCreate
     ? [{ label: '一斉配信', href: '/broadcasts', onSelect: () => setShowCreate(false) }]
@@ -337,7 +341,6 @@ export default function BroadcastListV8() {
       }).catch(() => undefined)
     })
   }, [broadcasts, insights])
-
 
 
   const moveFolderOrder = async (index: number, direction: -1 | 1) => {
@@ -825,7 +828,7 @@ export default function BroadcastListV8() {
         setMenuMoveFor(broadcast.id)
       },
     })
-    if (broadcast.status === 'draft' || broadcast.status === 'scheduled') items.push({
+    if (canDeleteBroadcastStatus(broadcast)) items.push({
       id: 'delete',
       label: '削除する',
       tone: 'danger',
@@ -952,11 +955,8 @@ export default function BroadcastListV8() {
     </div>
   )
 
-  const statusChips = (
-    <SegmentedControl aria-label="状態" value={statusFilter} onChange={setStatusFilter}
-      options={STATUS_CHIPS.map(chip => ({ value: chip.key, label: chip.label,
-        count: chipCount(statusCounts, chip.key) ?? undefined }))} />
-  )
+  const statusChips = favoriteFilterChoices({ id: "statusChips", label: "状態", defaultValue: "all", value: statusFilter, options: STATUS_CHIPS.map(chip => ({ value: chip.key, label: chip.label,
+        count: chipCount(statusCounts, chip.key) ?? undefined })), onChange: setStatusFilter })
 
   const pageSizeBox = (
     <div className={styles.pageSizeBox}>
@@ -987,8 +987,7 @@ export default function BroadcastListV8() {
         <ListToolbarOptional collapse="overflow" label="配信日・検索条件">{dateBox}<ListToolbarEnd>{savedSearchBox}</ListToolbarEnd></ListToolbarOptional>
       </ListToolbarRow>
       <ListToolbarRow>
-        {statusChips}
-        <ListToolbarEnd>{sortButton}{pageSizeBox}</ListToolbarEnd>
+        <ListToolbarEnd><FavoriteFiltersMenu groups={[statusChips]} />{sortButton}{pageSizeBox}</ListToolbarEnd>
       </ListToolbarRow>
       {savedViewOpen ? (
         <div className={styles.saveRow}>
@@ -1000,7 +999,7 @@ export default function BroadcastListV8() {
             onChange={(event) => setSavedViewName(event.target.value)}
             className={styles.saveInput}
           /></SaveErrorField>
-          <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || !savedViewName.trim() || savedViewBusy} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
+          <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || savedViewBusy} missingInput={{ reason: missingInputsReason([{ label: '保存する検索の名前', value: savedViewName }]), onPress: () => { setSavedViewError(''); saveErrors.apply({ savedViewName: '保存する検索の名前を入力してください。' }) } }} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
           <Button type="button" onClick={() => setSavedViewOpen(false)}>閉じる</Button>
         </div>
       ) : null}
@@ -1300,11 +1299,22 @@ secondary: ((canResume) ? <Button
                     編集を続ける
                   </Button> : null),
 menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedReason": editAccess.reason, onSelect: withCurrentEdit(() => withViewTransition(() => { router.push(`/broadcasts/new?duplicateFrom=${encodeURIComponent(panelRow.id)}`) }))},
-...(canResume ? [{id: 'detail-1', label: "削除する", disabled: !canEdit, "lockedReason": editAccess.reason, onSelect: withCurrentEdit(() => { setPanelId(null); requestDelete(panelRow) })}] : [])]}}
+...(canDeleteBroadcastStatus(panelRow) ? [{id: 'detail-1', label: "削除する", disabled: !canEdit, "lockedReason": editAccess.reason, onSelect: withCurrentEdit(() => { setPanelId(null); requestDelete(panelRow) })}] : [])]}}
              status={<StatusBadge broadcast={panelRow} />}>
 <DetailContent>
-<DetailField label={panelRow.status === 'sent' ? '送信日時' : '送る日時'}>{panelRow.status === 'sent' ? (panelRow.sentAt ? formatDateTime(panelRow.sentAt) : '送信済み') : (panelRow.scheduledAt ? formatDateTime(panelRow.scheduledAt) : '下書き')}</DetailField>
+<PreviewFirst preview={<><DetailField label="LINEでの見え方">
+  <MessagePhonePreview
+    compact
+    title={null}
+    accountName={activeAccountName}
+    messageType={panelRow.messageType}
+    messageContent={panelRow.messageContent}
+    messageBubbles={panelRow.messageBubbles}
+    buttons={panelRow.messageOptions?.buttons}
+  />
+</DetailField></>}><DetailField label={panelRow.status === 'sent' ? '送信日時' : '送る日時'}>{panelRow.status === 'sent' ? (panelRow.sentAt ? formatDateTime(panelRow.sentAt) : '送信済み') : (panelRow.scheduledAt ? formatDateTime(panelRow.scheduledAt) : '下書き')}</DetailField>
 {panelRow.status === 'sent' ? <DetailField label="届いた人数">{insight?.delivered != null ? formatNumber(insight.delivered) + ' 人に届いた' : acceptedCountText(panelRow.successCount)}</DetailField> : null}
+</PreviewFirst>
 </DetailContent>
 </DetailPanel>
           )

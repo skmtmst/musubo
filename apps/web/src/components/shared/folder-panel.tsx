@@ -4,7 +4,7 @@ import { Children, Fragment, isValidElement, useContext, useLayoutEffect, useRef
 import { FolderNarrowContext, folderRowIds } from './folder-narrow-context'
 import ActionMenu, { type ActionMenuItem } from './action-menu'
 import HelpTip from './help-tip'
-import { usePermissionLockTip } from './permission-lock-tip'
+import { permissionLockControlClass, usePermissionLockTip } from './permission-lock-tip'
 import { folderDisplayColor } from './folder-dot'
 import { ArrowDown, ArrowUp, Ellipsis, Folder, FolderOpen, FolderPlus, Inbox, Palette, Pencil, Star, Trash2 } from 'lucide-react'
 import { RowMenu } from './row-actions'
@@ -342,7 +342,7 @@ export default function FolderPanel({
             ref={addLock.ref}
             title={addFolderLockedReason ? undefined : addFolderTitle}
             {...addLock.handlers}
-            className={styles.add}
+            className={[styles.add, addFolderLockedReason && permissionLockControlClass].filter(Boolean).join(' ')}
           >
             <span className={styles.addIcon} aria-hidden="true"><FolderPlus size={16} /></span>
             <span className={styles.addLabel}>{addFolderLabel}</span>

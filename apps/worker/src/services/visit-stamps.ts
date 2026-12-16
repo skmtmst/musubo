@@ -1,7 +1,8 @@
+import { accountCustomerStyle } from './customer-style.js';
 import { logger } from '@line-crm/shared/server';
 import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
-import { getStaffById } from '@line-crm/db';
+import { getStaffById, applyMileageRulesForEvent } from '@line-crm/db';
 import { getVisibleLineAccountScope } from './account-access.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 import { dbFor } from './db-router.js';
@@ -325,7 +326,7 @@ export async function getStampVisit(db:D1Database,kind:StampVisitKind,id:string)
     FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid WHERE r.id=?`).bind(stampId(id)).first<StampVisit>();
   return db.prepare(`SELECT id,lock_version AS source_version,updated_at AS source_updated_at,
     COALESCE((SELECT generation FROM visit_stamp_visit_queue WHERE kind='booking' AND visit_id=bookings.id),0) AS queue_generation,
-    line_account_id AS account_id,friend_id,COALESCE((SELECT marked_at FROM booking_visit_marks WHERE booking_id=bookings.id AND kind='visited' ORDER BY marked_at DESC LIMIT 1),starts_at) AS occurred_at,CASE WHEN status='completed' THEN 1 ELSE 0 END AS visited FROM bookings WHERE id=?`).bind(stampId(id)).first<StampVisit>();
+    line_account_id AS account_id,friend_id,COALESCE((SELECT marked_at FROM booking_visit_marks WHERE booking_id=bookings.id AND kind='visited' ORDER BY marked_at DESC LIMIT 1),decided_at,starts_at) AS occurred_at,CASE WHEN status='completed' THEN 1 ELSE 0 END AS visited FROM bookings WHERE id=?`).bind(stampId(id)).first<StampVisit>();
 }
 type StampVisit={id:string;account_id:string;friend_id:string|null;occurred_at:string;visited:number;source_version:number;source_updated_at:string;queue_generation:number};
 /** 状態・版・時刻・queue世代を、押印のSQLが実行される時点で照合する。 */
@@ -342,6 +343,8 @@ function stampVisitWriteGuard(kind:StampVisitKind,visit:StampVisit):{sql:string;
 export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:string,expectedGeneration?:number) {
   const visit=await getStampVisit(db,kind,id);if(!visit?.account_id||!visit.friend_id)return;
   if(expectedGeneration!==undefined&&visit.queue_generation!==expectedGeneration)return;
+  const bookingStyle=kind==='booking'?await accountCustomerStyle(db,visit.account_id):null;
+  // 業種の表示型にかかわらず、予約完了を有効な来店カードへつなぐ。
   const guard=stampVisitWriteGuard(kind,visit);
   const key=kind+':'+id;
   const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
@@ -351,7 +354,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
     const original=await db.prepare(`SELECT id,delta FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'`).bind(card.id,subject,key).first<{id:string;delta:number}>();
     if(!visit.visited) {
       if(original) {
-        const positive=await db.prepare(`SELECT e.id,e.delta FROM visit_stamp_entries e WHERE e.card_id=? AND e.friend_id=? AND e.visit_key=? AND e.delta>0
+        const positive=await db.prepare(`SELECT e.id,e.delta FROM visit_stamp_entries e WHERE e.card_id=? AND e.friend_id=? AND e.visit_key=? AND e.kind IN ('visit','restore') AND e.delta>0
           AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id) ORDER BY e.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
         if(positive)await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
           SELECT ?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now') WHERE ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-positive.delta,'reverse:'+positive.id,positive.id,key,...guard.args).run();
@@ -362,18 +365,19 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       const cancelled=await db.prepare(`SELECT r.id,r.delta FROM visit_stamp_entries r WHERE r.card_id=? AND r.friend_id=? AND r.visit_key=? AND r.kind='reverse' AND r.reason='来店記録の取消'
         AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.original_id=r.id) ORDER BY r.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
       if(cancelled&&card.active&&await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
-        SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') WHERE ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,...guard.args).run();
+        SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1) AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,card.id,...guard.args).run();
       continue;
     }
     if(!card.active||!await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))continue;
     const s=JSON.parse(card.settings_json) as VisitStampSettings;
     const checkout=await db.prepare('SELECT amount FROM visit_stamp_checkouts WHERE kind=? AND visit_id=?').bind(kind,id).first<{amount:number}>();
-    if(s.mode==='amount'&&!checkout)continue;
+    if(kind==='restaurant'&&s.mode==='amount'&&!checkout)continue;
     if(!await db.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.args).first())continue;
     await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
     const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id).all<{name:string}>()).results.map(x=>x.name);
     // SQLで初回かどうかを最後に判定し、別の来店との競合でも初回ボーナスは1度。
-    const regular=calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,false,tags),first=calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,true,tags);
+    // 通常予約の完了は1予約につき1個。金額換算・初回加算・倍率で自動分を増やさない。
+    const regular=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,false,tags),first=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,true,tags);
     if(!first&&!regular)continue;
     const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at);
     await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,expires_at,occurred_at)
@@ -381,6 +385,16 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       WHERE w.card_id=? AND w.friend_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1)
       AND CASE WHEN w.visit_count=0 THEN ? ELSE ? END>0 AND ${interval.sql} AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,first,regular,'auto:'+key,key,...expiry.args,visit.occurred_at,card.id,subject,card.id,first,regular,...interval.args,...guard.args).run();
   }
+  // 既存の予約完了ルールだけを通常のマイルキューへ渡す。予約IDで再完了も一度だけ。
+  // 失敗は呼出元へ返して来店キューを残し、cronで同じキーを再試行する。
+  if(kind==='booking'&&visit.visited&&bookingStyle!==null
+    && await db.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.args).first()
+    && await db.prepare('SELECT 1 FROM friends WHERE id=? AND line_account_id=? AND is_following=1').bind(visit.friend_id,visit.account_id).first()
+    && await featureJobCanRun(db,{accountId:visit.account_id,featureId:'mileage',job:'booking completed mileage'})) {
+    await applyMileageRulesForEvent(db,{eventType:'booking_completed',source:'booking',sourceEventId:key,
+      friendId:visit.friend_id,subjectKey:id,occurredAt:visit.occurred_at,metadata:{bookingId:id,bookingType:bookingStyle}});
+  }
+
 }
 export async function processVisitStampQueue(env:Env['Bindings']) {
   const db=dbFor(env);let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;

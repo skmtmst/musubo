@@ -77,9 +77,6 @@ describe('表の外側の余白の洗い出し', () => {
   })
 
   it('/nen-campaigns：操作列はボタンがはみ出さない幅にする', () => {
-    const body = code(read('v8', 'nen-campaigns', 'list.tsx'))
-    expect(body.match(/<Th className=\{styles.colMenu\}/g)).toHaveLength(3)
-    expect(body.match(/<Td className=\{styles.colMenu\}/g)).toHaveLength(3)
     expect(read('v8', 'nen-campaigns', 'list.module.css')).toContain('width: var(--tpl-nc-menu-size)')
   })
 

@@ -7,7 +7,7 @@
  *
  * 取得と送信はこの画面だけが持つ。子の板（orders・history・bulk）と窓（order-detail）は
  * 受け取った数と状態を出すだけにする。
- * 急ぎ度の判定はWorker側だけで行い、画面には結果と理由の文しか来ない（仕組みの名前は出さない）。
+ * 急ぎ度の判定はWorker側だけで行い、画面には結果と理由の文しか来ない（内部の仕組みの名称は出さない）。
  * 受け付ける URL は `?tab=`（新着・調理中・受け渡し済み・すべて）・`?view=`（history・sold-out）・
  * `?id=`（注文の詳細）。
  * 画面の移動は useSamePageUrl を通す（絞り込みだけの書き換えで読み直しが起きないようにする）。
@@ -25,7 +25,7 @@ import { DEFAULT_PAGE_SIZE } from '@/components/shared/page-size-select'
 import ListState from '@/components/shared/list-state'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Notice, { type NoticeTone } from '@/components/shared/notice'
-import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
+import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import EntitySelect from '@/components/shared/entity-select'
 import { canManageRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
@@ -928,7 +928,7 @@ function DeliveryInner() {
       {role !== null && !canManage ? <ReadOnlyNotice /> : null}
       <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
 
-      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>{`Uber Eats の営業状態変更・メニュー同期は${PREPARING_WORD}`}</Button>
+      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
 
       {notice ? (
         <Notice tone={notice.tone} density="compact" onClose={() => setNotice(null)}>

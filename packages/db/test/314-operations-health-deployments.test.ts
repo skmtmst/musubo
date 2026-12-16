@@ -78,7 +78,7 @@ describe('migration 314 operation data contracts', () => {
     expect(await listOperationDeploymentEvents(db)).toHaveLength(1);
   });
 
-  it('停止の成否と独立してLINE/emailを別outboxへ積む', async () => {
+  it('停止の成否と独立してメールのoutboxへ積む（A1：LINE は積まない）', async () => {
     const stopped = await stopOperationCapabilities(db, {
       lineAccountId: 'account-1', capabilities: ['broadcast_dispatch'], expectedVersion: 0,
       actorId: 'owner-1', reason: '障害対応',
@@ -90,8 +90,8 @@ describe('migration 314 operation data contracts', () => {
     expect(sqlite.prepare(
       'SELECT channel, status FROM operation_notification_outbox ORDER BY channel',
     ).all()).toEqual([
+      // A1（12/12）：緊急停止・復旧の知らせはメールだけ。
       { channel: 'email', status: 'queued' },
-      { channel: 'line', status: 'queued' },
     ]);
   });
 });

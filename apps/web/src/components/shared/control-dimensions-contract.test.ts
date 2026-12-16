@@ -1,17 +1,115 @@
 // @vitest-environment happy-dom
+import React, { createElement } from 'react'
 import { readdirSync, readFileSync } from 'node:fs'
-import { URL, fileURLToPath } from 'node:url'
-import { dirname } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createElement } from 'react'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { TextField } from './text-field'
 import Select from './select'
 import SearchField from './search-field'
 import Button from './button'
-afterEach(cleanup)
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+const mocks = vi.hoisted(() => ({
+  useMergedUsers: vi.fn(),
+  broadcastsList: vi.fn(),
+  foldersList: vi.fn(),
+  tagsList: vi.fn(),
+  tagGroupsList: vi.fn(),
+  listStatsGet: vi.fn(),
+  broadcastKpis: vi.fn(),
+  broadcastViews: vi.fn(),
+}))
+
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+const stableRole = verifiedStaffRole('owner')
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/users',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => stableRole,
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true }))
+vi.mock('@/v8/users', () => ({
+  USERS_PAGE_SIZE: 20,
+  useMergedUsers: () => mocks.useMergedUsers(),
+}))
+vi.mock('@/components/users/use-users-summary', () => ({
+  useUsersSummary: () => ({ loading: false, error: null, data: { totalPeople: 1, linkedUid: 1, multiAccount: 0, unlinked: 0 } }),
+}))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      broadcasts: {
+        ...actual.api.broadcasts,
+        list: mocks.broadcastsList,
+        kpis: mocks.broadcastKpis,
+        savedViews: { ...actual.api.broadcasts.savedViews, list: mocks.broadcastViews },
+      },
+      folders: { ...actual.api.folders, list: mocks.foldersList },
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      tagGroups: { ...actual.api.tagGroups, list: mocks.tagGroupsList },
+      listStats: { ...actual.api.listStats, get: mocks.listStatsGet },
+    },
+  }
+})
+
+import UsersV8 from '@/app/users/users-screen'
+import BroadcastsListV8 from '@/v8/broadcasts/list'
+
+const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8')
+
+beforeEach(() => {
+  mocks.useMergedUsers.mockReturnValue({
+    rows: [],
+    total: 0,
+    memberTotal: 0,
+    page: 1,
+    setPage: vi.fn(),
+    search: '',
+    setSearch: vi.fn(),
+    uidFilter: 'all',
+    setUidFilter: vi.fn(),
+    accountFilter: 'all',
+    setAccountFilter: vi.fn(),
+    accounts: [{ id: 'acc-1', name: '本店' }],
+    accountOptions: [{ id: 'acc-1', name: '本店' }],
+    loading: false,
+    error: null,
+    reload: vi.fn(),
+    onlyDups: false,
+    setOnlyDups: vi.fn(),
+  })
+  mocks.broadcastsList.mockResolvedValue({ success: true, data: [], pagination: { total: 0, limit: 20, offset: 0 } })
+  mocks.foldersList.mockResolvedValue({ success: true, data: [] })
+  mocks.tagsList.mockResolvedValue({ success: true, data: [] })
+  mocks.tagGroupsList.mockResolvedValue({ success: true, data: [] })
+  mocks.listStatsGet.mockResolvedValue({ success: true, data: {} })
+  mocks.broadcastKpis.mockResolvedValue({ success: true, data: { total: 0, sent: 0, scheduled: 0, draft: 0 } })
+  mocks.broadcastViews.mockResolvedValue({ success: true, data: [] })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 describe('V8 の入力・選択・押し口規定', () => {
   it('入力と操作の名前・値・更新先を保つ', () => {
@@ -43,45 +141,30 @@ describe('V8 の入力・選択・押し口規定', () => {
   })
 
   it('共有部品の CSS Module はすべて components レイヤーに置く', () => {
-    /*
-     * #718: レイヤーに属さない部品 CSS は utilities レイヤーより常に強く、
-     * 呼び出し側の `w-full` や `h-8` がエラーも出さずに無視される
-     * （予約設定のプルダウンはみ出し・カレンダー前後ボタンの高さ不整合で発生）。
-     * components レイヤーに入れると既定値は部品が持ち、
-     * 画面側のクラスは指定したときだけ勝つ。
-     */
-    const dir = dirname(fileURLToPath(import.meta.url))
-    const modules = readdirSync(dir).filter((name) => name.endsWith('.module.css'))
+    const modules = readdirSync(__dirname).filter((name) => name.endsWith('.module.css'))
     const offenders = modules.filter((name) => !read(`./${name}`).includes('@layer components'))
     expect(offenders).toEqual([])
   })
 
   it('components loaded before globals still establish the same cascade order', () => {
     expect(read('../../app/globals.css')).toMatch(/^@layer properties,\s*theme,\s*base,\s*components,\s*utilities;/)
-    const modules = readdirSync(dirname(fileURLToPath(import.meta.url))).filter(name => name.endsWith('.module.css'))
+    const modules = readdirSync(__dirname).filter(name => name.endsWith('.module.css'))
     for (const name of modules) {
       expect(read(`./${name}`), name).toMatch(/^@layer properties,\s*theme,\s*base,\s*components,\s*utilities;/)
     }
   })
 
-  it('代表的な画面側上書きも規定値に戻す', () => {
-    const users = read('../../app/users/users-screen.tsx')
-    const tags = read('../../v8/tags/tags-tab.tsx')
-    const broadcasts = read('../../v8/broadcasts/list.tsx')
+  it('統合ユーザーと一斉配信は共通Select・共通SearchFieldを描画し、素のselect・type=searchを残さない', async () => {
+    const usersView = render(createElement(UsersV8))
+    expect(screen.getByRole('button', { name: 'UID連携で絞り込む' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '所属アカウントで絞り込む' })).toBeTruthy()
+    expect(usersView.container.querySelector('select')).toBeNull()
+    cleanup()
 
-    expect(users).not.toContain('className="h-9')
-    expect(users).toContain('aria-label="UID連携で絞り込む"')
-    expect(users).toContain('aria-label="所属アカウントで絞り込む"')
-    expect(tags).not.toContain('v6-select-tight h-9')
-    // ★管理画面 `Xn1Mz`：検索は共通 ListToolbar の1行目へそろえた（検索の高さ・幅は
-    // 部品が持つ）。画面側の直書き検索 input（h-10 min-w-45 flex-1）に戻さない。
-    // 選び口は共通 Select（素の select は置かない #640）。幅は部品の既定。
-    expect(tags).toContain('<ListToolbar')
-    expect(tags).not.toContain('type="search"')
-    expect(tags).not.toContain('<select')
-    expect(tags).toContain('aria-label="使用状態で絞り込む"')
-    expect(tags).toContain('<PageSizeSelect')
-    expect(broadcasts).toContain('<SearchField')
-    expect(broadcasts).not.toContain('type="search"')
+    const broadcastsView = render(createElement(BroadcastsListV8))
+    const searchInput = await screen.findByRole('searchbox')
+    expect(searchInput).toBeTruthy()
+    expect(broadcastsView.container.querySelector('select')).toBeNull()
+    expect(read('../../v8/broadcasts/list.tsx')).not.toContain('type="search"')
   })
 })

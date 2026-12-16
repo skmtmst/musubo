@@ -3,7 +3,7 @@ import { getPinnedMediaObject } from './media-upload-storage.js';
 import {requireAccountAi} from './account-ai-features.js';
 import {
   bannerGenerationWorkflowRef,bannerReferencesFromRow,claimWorkflowStep,ensureWorkflowStep,failWorkflowStep,finishWorkflowStep,
-  getBannerGeneration,getBannerImageWithDetail,getBannerUsageThisMonth,getBannerUsageToday,getTenantBilling,
+  getBannerGeneration,getBannerImageWithDetail,getBannerUsageThisMonth,getTenantBilling,
   countRecentFailedBannerGenerations,toJstString,releaseWorkflowStep,workflowFence,getWorkflowStep,
   type BannerGeneration,type WorkflowStepRef,
 } from '@line-crm/db';
@@ -11,6 +11,7 @@ import {
 
 import type { Env } from '../worker-env.js';
 import { resolveTenantEntitlements } from './billing-plans.js';
+import { resolveBannerMonthlyLimit } from './banner-monthly-limit.js';
 import { findBannerPreset } from './banner-prompt.js';
 import { resizeBannerToPreset,type BannerCropPosition } from './banner-resize.js';
 import { generateOpenAIImage,OpenAIImageError,DEFAULT_OPENAI_IMAGE_MODEL,type OpenAIReferenceImage } from './openai-images.js';
@@ -111,9 +112,9 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
         try{
           const exempt=Number(env.BANNER_MONTHLY_IMAGES) || 150;
           const entitlements=await resolveTenantEntitlements(db,await getTenantBilling(db,g.tenant_id),{exemptMonthlyImages:exempt});
-          const [month,today,failures]=await Promise.all([getBannerUsageThisMonth(db,g.tenant_id),getBannerUsageToday(db,g.tenant_id),
+          const [month,monthly,failures]=await Promise.all([getBannerUsageThisMonth(db,g.tenant_id),resolveBannerMonthlyLimit(db,g.tenant_id,entitlements),
             countRecentFailedBannerGenerations(db,g.tenant_id,toJstString(new Date(Date.now()-15*60_000)))]);
-          if(!entitlements.canGenerate || month>=entitlements.monthlyImages || today>=Math.max(1,Math.ceil(entitlements.monthlyImages/5)) || failures>=3)
+          if(!entitlements.canGenerate || month>=monthly.limit || failures>=3)
             throw new Error('banner_limit_or_pause');
           if(!env.OPENAI_API_KEY)throw new Error('banner_configuration_missing');
           const references:OpenAIReferenceImage[]=[];

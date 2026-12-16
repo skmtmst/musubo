@@ -51,7 +51,7 @@ export interface MileageShellContext {
   narrow: boolean
   counts: MileageTabCounts
   balanceSource?: 'ec' | 'musubo' | null
-  /** 読み直したタブが件数を載せ直す。null で消す。 */
+  /** 再取得したタブが件数を更新する。null で非表示にする。 */
   setCount: (key: MileageTabKey, text: string | null) => void
 }
 
@@ -77,7 +77,7 @@ export function ViewerBand() {
 /**
  * 作るボタンは各タブで素の Button（variant="primary"）を直接渡す。ラッパーで
  * 包むと題の右の自動整列が主ボタンを見分けられず、副ボタンの右に出てしまう。
- * 閲覧のみの人には出さない（2026-10-06 オーナー：押せない形で残さず隠す）。
+ * 閲覧のみ権限では押せない形で残さず非表示にする。
  */
 
 export interface MileageFrameProps {

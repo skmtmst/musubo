@@ -21,7 +21,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 /*
  * ★V8「友だち情報欄を編集」（Pencil  の編集の形）の入口。
  *
- * 読み込み・版の衝突（R517）・共通項目の保護・保存の動きは今の入口（app/tags/src/v8/tags/field-edit.tsx）と同じ。
+ * 読み込み・版の衝突・共通項目の保護・保存の動きは既存の入口と同じ。
  * 中身は src/v8 の FieldEditor。受け付ける URL：`/tags/fields/edit?id=<項目>`。
  */
 
@@ -40,7 +40,7 @@ export default function FieldEdit() {
   const canCreateFolder = canManageRole(staffRole)
   const [foldersState, setFoldersState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [foldersReloading, setFoldersReloading] = useState(false)
-  /* R517: 版の衝突で返ってきた最新の内容。 */
+  /* 版の衝突で返ってきた最新の内容。 */
   const [conflictName, setConflictName] = useState<string | null>(null)
   const latestConflict = useRef<FriendField | null>(null)
   const context = useRef({ account: selectedAccountId, id, generation: 0 })
@@ -72,7 +72,7 @@ export default function FieldEdit() {
     } catch (saveFailure) {
       if (generation !== context.current.generation || request !== folderRequest.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
-      // R516: 失敗を隠さず、所属の選択欄の場所で再試行する。
+      // 失敗を隠さず、所属の選択欄の場所で再試行する。
       { if (!fieldFailure)
       setFoldersState('error') }
     } finally {
@@ -123,7 +123,7 @@ export default function FieldEdit() {
   }, [id, reloadKey, selectedAccountId])
 
   /*
-   * R517: 版の衝突で返ってきたとき、最新を取り直して送った内容と比べる。
+   * 版の衝突で返ってきたとき、最新を取り直して送った内容と比べる。
    * 同じなら応答消失前の保存が成功しているので保存済みと案内し、
    * 違うなら他人の変更として差分と取り込み口を示す。入力は残す。
    */
@@ -209,7 +209,7 @@ export default function FieldEdit() {
     }
   }
 
-  /* R517: 最新の内容を入力へ取り込む（エディタを初期値へ戻す）。 */
+  /* 最新の内容を入力へ取り込む（エディタを初期値へ戻す）。 */
   const applyLatest = () => {
     if (latestConflict.current) setField(latestConflict.current)
     setConflictName(null)

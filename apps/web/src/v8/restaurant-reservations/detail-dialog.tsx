@@ -1,6 +1,7 @@
 'use client'
+import { CheckoutDialog } from './checkout-dialog'
 import { DetailPreview, DetailField } from '@/components/shared/detail-content'
-import {ReservationDining,ReservationFacts,ReservationSource,ReservationDetailsActions} from '@/components/shared/reservation-board'
+import {ReservationDining,ReservationSource} from '@/components/shared/reservation-board'
 import {seatBoardEntry, withHonorific } from '@line-crm/shared'
 
 /*
@@ -26,8 +27,6 @@ import {RowActions} from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import Card from '@/components/shared/card'
-import SectionHeader from '@/components/shared/section-header'
 import {
   restaurantTestApi,
   type RestaurantMenuItem,
@@ -53,7 +52,7 @@ export function detailWhen(item: RestaurantReservation, table: RestaurantTable |
 export function detailCourse(item: RestaurantReservation, course: RestaurantMenuItem | null): string {
   const name = item.course_name || course?.name || ''
   const price = course?.price ? ` ${polishFormatYen(course.price)}` : ''
-  return `${name ? `${name}${price}` : '席のみ'}・${sourceName(item.source)} から`
+  return `${name ? `${name}${price}` : '席のみ'}・${sourceName(item.source, item.entry_point)} から`
 }
 
 function historyText(history: History): string {
@@ -66,7 +65,7 @@ function historyText(history: History): string {
 }
 
 export default function ReservationDetailDialog({ reservation, accountId, tables, courses, busy, canWrite, onClose, onCancel, onRestore, onEdit, onAttendance, onReload, operationScope, inline = false }: {
-  onAttendance?:(id:string,action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show')=>unknown
+  onAttendance?:(id:string,action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show',checkout?:{checkoutAmount:number;requestId:string})=>unknown
   onReload?: () => void
   operationScope?: object
   inline?: boolean
@@ -87,6 +86,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
 }) {
   const role = useStaffRole()
   const permissionReason = role === null ? undefined : permissionLockReason(role, canWrite)
+  const [checkoutOpen,setCheckoutOpen]=useState<object|null>(null)
   const [confirmNoShow, setConfirmNoShow] = useState<{ id: string; scope: object; ticket: object } | null>(null)
   const noShowTicket = useRef<object | null>(null)
   const [history, setHistory] = useState<History>({ state: 'loading' })
@@ -109,7 +109,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const working = useRef(false)
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
-  const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show') => {
+  const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount:number;requestId:string}) => {
     if (!onAttendance || !canWrite || busy || waitingForReload || working.current || !active.current || currentScope.current !== scope) return
     const sequence = ++attempt.current
     const current = () => active.current && currentScope.current === scope && attempt.current === sequence
@@ -117,12 +117,15 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     setFailure(null)
     setStampNotice(null)
     try {
-      const result = await onAttendance(id, action)
+      const result = await (checkout?onAttendance(id, action, checkout):onAttendance(id, action))
       if (current() && result && typeof result === 'object' && 'error' in result) setFailure({ scope, error: result.error })
       if (current() && result && typeof result === 'object' && 'savedButUnread' in result && result.savedButUnread === true) setUnread({ scope, version: reservation?.customer_version ?? 1 })
       if (current() && result && typeof result === 'object' && 'stampNotice' in result && typeof result.stampNotice === 'string') setStampNotice({ scope, message: result.stampNotice })
+      if(current()&&action==='depart'&&result&&typeof result==='object'&&!('error' in result))setCheckoutOpen(null)
+      return result
     } catch (error) {
       if (current()) setFailure({ scope, error })
+      return {error}
     } finally { working.current = false }
   }
   const conflict = failure?.scope === scope && failure.error instanceof ApiError && failure.error.status === 409
@@ -160,7 +163,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const state = reservationBookingState(entry)
   const currentStatus = knownStatus ? <BookingStatus state={state}>{reservationStatusLabel(entry, state)}</BookingStatus> : <StatusBadge tone="neutral">状態を確認できません</StatusBadge>
 
-  const attendanceItems=onAttendance&&!inactive&&!reservation.hold_expires_at?reservation.departed_at?[{id:'undo-depart',label:'退店を訂正する',disabled:busy,onSelect:()=>{void performAttendance('undo_departure')}}]:['visited','seated'].includes(reservation.status)?[{id:'depart',label:'退店にする',disabled:busy,onSelect:()=>{void performAttendance('depart')}},{id:'undo-visit',label:'来店を取り消す',disabled:busy,onSelect:()=>{void performAttendance('undo_visit')}}]:[{id:'visit',label:'来店にする',disabled:busy,onSelect:()=>{void performAttendance('visited')}},{id:'no-show',label:'無断にする',disabled:busy,onSelect:()=>{ if (!canWrite || reservation.status==='pending' || renderedScope !== confirmationScope.current) return; const ticket = {}; noShowTicket.current = ticket; setConfirmNoShow({ id: reservation.id, scope: renderedScope, ticket }) }}]:[]
+  const attendanceItems=onAttendance&&!inactive&&!reservation.hold_expires_at?reservation.departed_at?[{id:'undo-depart',label:'退店を訂正する',disabled:busy,onSelect:()=>{void performAttendance('undo_departure')}}]:['visited','seated'].includes(reservation.status)?[{id:'depart',label:'退店にする',disabled:busy,onSelect:()=>{if(canWrite&&!busy)setCheckoutOpen(scope)}},{id:'undo-visit',label:'来店を取り消す',disabled:busy,onSelect:()=>{void performAttendance('undo_visit')}}]:[{id:'visit',label:'来店にする',disabled:busy,onSelect:()=>{void performAttendance('visited')}},{id:'no-show',label:'無断にする',disabled:busy,onSelect:()=>{ if (!canWrite || reservation.status==='pending' || renderedScope !== confirmationScope.current) return; const ticket = {}; noShowTicket.current = ticket; setConfirmNoShow({ id: reservation.id, scope: renderedScope, ticket }) }}]:[]
   /* 来店・退店・無断は「…」の奥ではなく窓の下に直接置く。訂正だけ「…」に残す。 */
   const quickAttendance=attendanceItems.filter((item)=>item.id==='visit'||item.id==='depart'||item.id==='no-show')
   const undoAttendance=attendanceItems.filter((item)=>item.id==='undo-depart'||item.id==='undo-visit')
@@ -172,7 +175,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     ...(inactive ? [] : [{ id: 'cancel-reservation', label: '取り消す', tone: 'danger' as const, disabled: busy || waitingForReload || !canWrite, lockedReason: permissionReason, onSelect: () => { if (canWrite) onCancel(reservation.id) } }]),
   ]
   const dining=<ReservationDining title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string,unknown>)} />
-  const confirmation = <ConfirmDialog open={canWrite && reservation.status === 'confirmed' && confirmNoShow?.id === reservation.id && confirmNoShow.scope === renderedScope && confirmNoShow.ticket === noShowTicket.current} title="無断にしますか？" description={`${withHonorific(reservation.customer_name)}・${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}。卓が空いていれば予約を有効に戻せます。送信済みの連絡は取り消せません。`} destructive titleIcon={<TriangleAlert size={20} />} confirmIcon={<UserRoundX size={16} />} confirmVariant="danger" confirmLabel="無断にする" onConfirm={() => { if (renderedScope !== confirmationScope.current || !confirmNoShow || confirmNoShow.ticket !== noShowTicket.current) return; noShowTicket.current = null; if (canWrite && reservation.status === 'confirmed') void performAttendance('no_show'); setConfirmNoShow(null) }} onCancel={() => { if (renderedScope === confirmationScope.current && confirmNoShow?.ticket === noShowTicket.current) { noShowTicket.current = null; setConfirmNoShow(null) } }}><OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: reservation.store_id, name: reservation.store_name }} /></ConfirmDialog>
+  const checkout = checkoutOpen===scope && canWrite && !reservation.departed_at && ['visited','seated'].includes(reservation.status) ? <CheckoutDialog key={`${accountId}/${id}/${reservation.customer_version}`} description={`${withHonorific(reservation.customer_name)}・${reservation.guest_count}名・${table?.label??reservation.table_label??'未配席'}`} canWrite={canWrite&&!busy&&!waitingForReload} onClose={()=>{if(currentScope.current===scope)setCheckoutOpen(null)}} onReload={onReload} onSave={async(checkoutAmount,requestId)=>performAttendance('depart',{checkoutAmount,requestId})}/> : null
+  const confirmation = <ConfirmDialog open={canWrite && reservation.status === 'confirmed' && confirmNoShow?.id === reservation.id && confirmNoShow.scope === renderedScope && confirmNoShow.ticket === noShowTicket.current} title="無断にしますか？" description={`${withHonorific(reservation.customer_name)}・${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}。卓が空いていれば予約を有効に戻せます。送信済みの連絡は取り消せません。`} destructive titleIcon={<TriangleAlert size={20} />} confirmIcon={<UserRoundX size={16} />} confirmVariant="danger" confirmLabel="無断にする" busy={busy} busyLabel="処理しています…" onConfirm={() => { if (busy || working.current || renderedScope !== confirmationScope.current || !confirmNoShow || confirmNoShow.ticket !== noShowTicket.current) return; noShowTicket.current = null; setConfirmNoShow(null); if (canWrite && reservation.status === 'confirmed') return performAttendance('no_show') }} onCancel={() => { if (!busy && renderedScope === confirmationScope.current && confirmNoShow?.ticket === noShowTicket.current) { noShowTicket.current = null; setConfirmNoShow(null) } }}><OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: reservation.store_id, name: reservation.store_name }} /></ConfirmDialog>
   if (inline) return <><DetailPreview title="予約の詳細"
     description={`${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}・${table?.code ?? '未配席'}`}
     headerActions={<><Button size="inline" variant="text" aria-label="予約の詳細を閉じる" onClick={onClose}><X size={16} aria-hidden="true" /></Button></>}
@@ -182,14 +186,15 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
       menuItems: [...undoAttendance.map(item => ({...item, allowed: canWrite})), {id: 'edit-reservation', label: '内容を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}, ...(!inactive ? [{id: 'change-table', label: '卓を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}] : []), {id: 'cancel-reservation', label: inactive ? '予約を有効に戻す' : '取り消す', tone: inactive ? 'default' : 'danger', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (!canWrite) return; if (inactive) onRestore(reservation.id); else onCancel(reservation.id) }}],
     }}>
     <DetailField label="状態">{currentStatus}</DetailField>
+    {reservation.departed_at ? <DetailField label="お会計（税込）">{reservation.checkout_amount==null?'—':polishFormatYen(reservation.checkout_amount)}</DetailField> : null}
     <DetailField label="お客さま">{withHonorific(reservation.customer_name, 'さま', { space: true })}</DetailField>
-    <DetailField label="予約元"><ReservationSource value={reservation.source} note={reservation.note} /></DetailField>
+    <DetailField label="予約元"><ReservationSource value={reservation.source} entryPoint={reservation.entry_point} note={reservation.note} /></DetailField>
     <DetailField label="人数・コース">{`${reservation.guest_count}名・${reservation.course_name ?? '席のみ'}${course?.price ? ` ${polishFormatYen(course.price)}` : ''}`}</DetailField>
     <DetailField label="電話">{maskPhone(reservation.customer_phone) || '電話未登録'}</DetailField>
     <ReservationDining dense presentation="detail" title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string, unknown>)} />
     <DetailField label="来店"><span title={historyText(history)}>{history.state === 'ready' ? `${polishFormatNumber(history.count)}回` : '—'}</span></DetailField>
     {failureNotice}{unreadNotice}{stampStatus}{workingStatus}
-  </DetailPreview>{confirmation}</>
+  </DetailPreview>{confirmation}{checkout}</>
 
   return (
     <><RsDialog
@@ -215,6 +220,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
       )}
     >
       <DetailField label="状態">{currentStatus}</DetailField>
+    {reservation.departed_at ? <DetailField label="お会計（税込）">{reservation.checkout_amount==null?'—':polishFormatYen(reservation.checkout_amount)}</DetailField> : null}
       {dining}
       <div className={styles.facts}>
         <p className={styles.fact}>{detailWhen(reservation, table)}</p>
@@ -225,6 +231,6 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
         {inactive ? <p className={styles.fact}>{reservation.status === 'no_show' ? '無断で来なかった予約です' : '取り消した予約です'}</p> : null}
       </div>
       {failureNotice}{unreadNotice}{stampStatus}{workingStatus}
-    </RsDialog>{confirmation}</>
+    </RsDialog>{confirmation}{checkout}</>
   )
 }

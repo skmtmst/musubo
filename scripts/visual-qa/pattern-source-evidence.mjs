@@ -67,6 +67,8 @@ export function sourceEvidence(file, source, offset, length = 1) {
   }
   const functionNode = initializer && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) ? initializer : parents.findLast(node => ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node))
   let returnsJsx = false
+  const declarationTags = []
+  let declarationOverrides = false
   const returnTags = []
   const rootTag = node => {
     while (node && ts.isParenthesizedExpression(node)) node = node.expression
@@ -77,7 +79,16 @@ export function sourceEvidence(file, source, offset, length = 1) {
     else if (node !== functionNode && (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node))) return
     ts.forEachChild(node, returns)
   }
-  const visit = node => { if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) returnsJsx = true; else ts.forEachChild(node, visit) }
+  const visit = node => {
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      returnsJsx = true
+      const opening = ts.isJsxElement(node) ? node.openingElement : node
+      declarationTags.push(opening.tagName.getText(entry.tree))
+      declarationOverrides ||= opening.attributes.properties.some(prop => ts.isJsxSpreadAttribute(prop)
+        || ts.isJsxAttribute(prop) && ['className', 'style'].includes(prop.name.getText(entry.tree)))
+    }
+    ts.forEachChild(node, visit)
+  }
   if (functionNode) {
     visit(functionNode)
     returns(functionNode)
@@ -123,6 +134,7 @@ export function sourceEvidence(file, source, offset, length = 1) {
   }
   return {
     comment: false,
+    importDeclaration: parents.some(ts.isImportDeclaration),
     searchString: Boolean(literal && (!attribute || (literal !== attribute.initializer && !(ts.isJsxExpression(attribute.initializer) && attribute.initializer.expression === literal)))),
     tag: opening?.tagName.getText(entry.tree),
     emptyElement: Boolean(jsx && (ts.isJsxSelfClosingElement(jsx) || jsx.children.every(child => ts.isJsxText(child) && !child.text.trim()))),
@@ -145,6 +157,8 @@ export function sourceEvidence(file, source, offset, length = 1) {
         || entry.imports[opening.tagName.getText(entry.tree)]?.path === '@/components/shared/grid-table')),
 
     returnsJsx,
+    declarationTags,
+    declarationOverrides,
     declarationReturnsJsx,
     returnTags,
     payloadType: Boolean(literal && ts.isPropertyAssignment(literal.parent) && literal.parent.name.getText(entry.tree) === 'type' && ts.isObjectLiteralExpression(literal.parent.parent) && literal.parent.parent.properties.some(node => ts.isPropertyAssignment(node) && node.name.getText(entry.tree) === 'uri')),

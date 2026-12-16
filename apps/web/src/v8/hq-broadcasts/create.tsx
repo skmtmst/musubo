@@ -1,5 +1,7 @@
 'use client'
 
+import { hasUnsavedHqBroadcastInput } from './save-guide-state'
+
 import { jstDateOffset } from '@/lib/jst-datetime';
 import { notifySaved } from '@/components/shared/toast';
 import BroadcastAccountPicker, { type BroadcastAccount } from './account-picker';
@@ -8,10 +10,10 @@ import { EntityPickerField, EntityPickerSummary } from '@/components/shared/enti
 import { useSamePageUrl } from '@/lib/use-same-page-url';
 import { Steps } from '@/components/templates/steps';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from '@/components/shared/list-navigation';
+import TextLink from '@/components/shared/text-link';
 import { useSearchParams } from 'next/navigation';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
-import { AlertTriangle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Copy, FileText, Send, SquarePen, Tag as TagIcon, Workflow } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Send, Tag as TagIcon, Workflow } from 'lucide-react';
 import type { Folder, HqBroadcastInput, HqBroadcastPreflight, HqBroadcastRun, MessageTemplateDefinition, SegmentCondition } from '@line-crm/shared';
 import ConditionBuilder from '@/components/shared/condition-builder';
 import Dialog from '@/components/shared/dialog';
@@ -30,7 +32,7 @@ import type { SendConfirmationPreview } from '@line-crm/shared';
 import DateField from '@/components/shared/date-field';
 import { TimeField } from '@/components/shared/date-time-field';
 import HelpTip from '@/components/shared/help-tip';
-import { HqInsertRow, HQ_INSERT_CHIPS, insertHqToken } from '@/components/shared/hq-message-inserts';
+import { HQ_INSERT_CHIPS } from '@/components/shared/hq-message-inserts';
 import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field';
 import LinePreview from '@/components/shared/line-preview';
 import ListState from '@/components/shared/list-state';
@@ -40,6 +42,7 @@ import { RequiredBadge } from '@/components/shared/form-controls';
 import FolderSelect from '@/components/shared/folder-select';
 import StatusBadge from '@/components/shared/status-badge';
 import { CreatePage } from '@/components/templates/create-page';
+import { CreatePreviewNote, CreateSummaryCard } from '@/components/templates/create-parts';
 import { useFormErrors } from '@/lib/use-form-errors';
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table';
 import { notifyToast } from '@/components/shared/toast';
@@ -67,7 +70,7 @@ import type { TemplateEditHost } from '@/v8/template-edit/public/host/index'
 import { hostDefinition } from '@/v8/hq-templates/public/console/index'
 import { freshDefinition } from '@/lib/hq-template-authoring';
 import styles from './create.module.css';
-import MessageComposer from '@/components/shared/message-composer';
+import { HqInterpolationComposer as MessageComposer, HqInterpolationProvider } from '@/components/shared/hq-interpolation';
 import { PageFrame, PageHeading, PageContent } from '@/components/templates/page-frame';
 import PreviewLauncher from '@/components/templates/preview-launcher';
 import { usePreviewReview } from '@/components/broadcasts/use-preview-review';
@@ -76,7 +79,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card';
 import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
-import { type Audience, type Bubble, newBubble, errorText, jstIso, splitJst, assetContent, bubblesFromInput, hasUnsupportedBubbles, audienceFromInput } from "./create-gap-parts"
+import { type Audience, type Bubble, type NamedCandidateFolder, type NamedCandidateOption, newBubble, errorText, jstIso, splitJst, assetContent, bubblesFromInput, hasUnsupportedBubbles, audienceFromInput, groupNamedCandidates } from "./create-gap-parts"
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 /*
  * ★V8 統括 一括配信を作る（・絵 V8.pen の ：① lmWCZ・② AL5vR・③ lLyFR・④ ZU4Ae・⑤ H9eG3n）。
@@ -172,9 +175,15 @@ export default function HqBroadcastCreate() {
    * 配信対象の候補：選んだアカウントのタグ・シナリオ・保存した条件の名前（同じ名前を各アカウントで探して送る。API-18）。
    * accounts はその名前を持っているアカウントの数。
    */
-  const [tagOptions, setTagOptions] = useState<Array<{ name: string; accounts: number }> | null>(null)
-  const [scenarioOptions, setScenarioOptions] = useState<Array<{ name: string; accounts: number }> | null>(null)
-  const [savedOptions, setSavedOptions] = useState<Array<{ name: string; accounts: number }> | null>(null)
+  const [tagOptions, setTagOptions] = useState<NamedCandidateOption[] | null>(null)
+  const [scenarioOptions, setScenarioOptions] = useState<NamedCandidateOption[] | null>(null)
+  const [savedOptions, setSavedOptions] = useState<NamedCandidateOption[] | null>(null)
+  const [tagFolders, setTagFolders] = useState<NamedCandidateFolder[]>([])
+  const [scenarioFolders, setScenarioFolders] = useState<NamedCandidateFolder[]>([])
+  const [tagFoldersFailed, setTagFoldersFailed] = useState(false)
+  const [scenarioFoldersFailed, setScenarioFoldersFailed] = useState(false)
+  const [tagFolderReady, setTagFolderReady] = useState(false)
+  const [scenarioFolderReady, setScenarioFolderReady] = useState(false)
   const [tagStatus, setTagStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   /* ③ 吹き出し（5つまで）。開いているのは1つ。 */
@@ -351,24 +360,46 @@ export default function HqBroadcastCreate() {
     const request = ++candidatesRequest.current
     const scope = chosen.map((s) => s.id).join(',')
     const current = () => request === candidatesRequest.current && scope === candidatesScope.current
-    if (chosen.length === 0) { setTagOptions([]); setScenarioOptions([]); setSavedOptions([]); setTagStatus('ready'); return }
-    setTagStatus('loading')
-    const group = (lists: string[][]) => {
-      const count = new Map<string, number>()
-      for (const names of lists) for (const name of new Set(names)) count.set(name, (count.get(name) ?? 0) + 1)
-      return [...count].map(([name, accounts]) => ({ name, accounts })).sort((a, b) => b.accounts - a.accounts || a.name.localeCompare(b.name, 'ja'))
+    if (chosen.length === 0) {
+      setTagOptions([]); setScenarioOptions([]); setSavedOptions([])
+      setTagFolders([]); setScenarioFolders([]); setTagFoldersFailed(false); setScenarioFoldersFailed(false)
+      setTagFolderReady(false); setScenarioFolderReady(false); setTagStatus('ready'); return
     }
+    setTagStatus('loading')
+    const hasTagGroupsApi = typeof api.tagGroups?.list === 'function'
+    const hasScenarioFoldersApi = typeof api.folders?.list === 'function'
     try {
-      const [tagLists, scenarioLists, savedLists] = await Promise.all([
+      const [tagLists, scenarioLists, savedLists, tagFolderLists, scenarioFolderLists] = await Promise.all([
         Promise.all(chosen.map((s) => api.tags.list({ accountId: s.id }))),
         Promise.all(chosen.map((s) => api.scenarios.list({ accountId: s.id }))),
         Promise.all(chosen.map((s) => api.segmentPresets.list(s.id))),
+        hasTagGroupsApi ? Promise.all(chosen.map((s) => Promise.resolve().then(() => api.tagGroups.list(s.id)).catch(() => null))) : Promise.resolve(null),
+        hasScenarioFoldersApi ? Promise.all(chosen.map((s) => Promise.resolve().then(() => api.folders.list('scenario', s.id)).catch(() => null))) : Promise.resolve(null),
       ])
       if (!current()) return
       if ([...tagLists, ...scenarioLists, ...savedLists].some((res) => !res.success)) throw new Error('candidates')
-      setTagOptions(group(tagLists.map((res) => {if(!res.success)throw new Error(res.error);return res.data.map((t) => t.name)})))
-      setScenarioOptions(group(scenarioLists.map((res) => {if(!res.success)throw new Error(res.error);return res.data.map((t) => t.name)})))
-      setSavedOptions(group(savedLists.map((res) => {if(!res.success)throw new Error(res.error);return res.data.map((t) => t.name)})))
+      const resolvedTagFolders = tagFolderLists ? tagFolderLists.map((res) => (res?.success ? res.data : null)) : undefined
+      const resolvedScenarioFolders = scenarioFolderLists ? scenarioFolderLists.map((res) => (res?.success ? res.data : null)) : undefined
+      const groupedTags = groupNamedCandidates(
+        tagLists.map((res) => { if (!res.success) throw new Error(res.error); return res.data.map((t) => ({ name: t.name, folderId: t.groupId ?? null, starred: Boolean(t.isStarred) })) }),
+        resolvedTagFolders,
+      )
+      const groupedScenarios = groupNamedCandidates(
+        scenarioLists.map((res) => { if (!res.success) throw new Error(res.error); return res.data.map((t) => ({ name: t.name, folderId: t.folderId ?? null })) }),
+        resolvedScenarioFolders,
+      )
+      const groupedSaved = groupNamedCandidates(
+        savedLists.map((res) => { if (!res.success) throw new Error(res.error); return res.data.map((t) => ({ name: t.name })) }),
+      )
+      setTagOptions(groupedTags.options)
+      setScenarioOptions(groupedScenarios.options)
+      setSavedOptions(groupedSaved.options)
+      setTagFolders(groupedTags.folders)
+      setScenarioFolders(groupedScenarios.folders)
+      setTagFoldersFailed(Boolean(resolvedTagFolders?.some((list) => list === null)))
+      setScenarioFoldersFailed(Boolean(resolvedScenarioFolders?.some((list) => list === null)))
+      setTagFolderReady(hasTagGroupsApi)
+      setScenarioFolderReady(hasScenarioFoldersApi)
       setTagStatus('ready')
     } catch (saveFailure) {
       if (!current()) return
@@ -711,7 +742,13 @@ export default function HqBroadcastCreate() {
   const friendTotal = sendableChosen.some((s) => s.friendCount == null) ? null : sendableChosen.reduce((sum, s) => sum + (s.friendCount ?? 0), 0)
   const accountSummary = `${chosen.slice(0, 2).map((account) => account.name).join('・')}${chosen.length > 2 ? ` ほか${chosen.length - 2}` : ''}`
   /** 統括のタグ・シナリオは名前で送る（API-18）。窓の候補も名前を ID にする。 */
-  const byName = (rows: Array<{ name: string; accounts: number }> | null | undefined) => (rows ?? []).map((t) => ({ id: t.name, name: t.name, meta: `${t.accounts}/${chosen.length}アカウント` }))
+  const byName = (rows: NamedCandidateOption[] | null | undefined, withFolders = false) => (rows ?? []).map((t) => ({
+    id: t.name,
+    name: t.name,
+    meta: `${t.accounts}/${chosen.length}アカウント`,
+    ...(withFolders ? { folderId: t.folderIds[0] ?? null, folderIds: t.folderIds } : {}),
+    ...(t.starred !== undefined ? { frequent: t.starred } : {}),
+  }))
   const closeAccountPicker = () => { setAccountPickerOpen(false); requestAnimationFrame(() => accountPickerTrigger.current?.focus()) }
   const totals = checks && !stale ? sendTotals(checks) : null
   const peopleLabel = totals ? `${formatNumber(totals.sendPeople)} 人` : audience === 'all' && chosen.length > 0 && friendTotal != null ? `${formatNumber(friendTotal)} 人` : '—人'
@@ -808,7 +845,7 @@ export default function HqBroadcastCreate() {
     return <PageFrame kind="create" boardId="BBRDb"><PageHeading title={<>一括配信を作る</>} /><PageContent><Notice tone="info" role="status">下書きを読み込んでいます…</Notice></PageContent></PageFrame>
   }
   if (draftState === 'unsupported' || draftState === 'error') {
-    return <PageFrame kind="create" boardId="BBRDb"><PageHeading title={<>一括配信を作る</>} /><PageContent><Notice tone="danger" role="alert" action={<Link href="/hq/broadcasts">一括配信の一覧へ</Link>}>{draftState === 'unsupported' ? 'この配信には読み込めないメッセージが含まれています。編集・保存・送信はできません。元の内容は変更していません。' : '配信を読み込めませんでした。一括配信の一覧から開き直してください。'}</Notice></PageContent></PageFrame>
+    return <PageFrame kind="create" boardId="BBRDb"><PageHeading title={<>一括配信を作る</>} /><PageContent><Notice tone="danger" role="alert" action={<TextLink href="/hq/broadcasts">一括配信の一覧へ</TextLink>}>{draftState === 'unsupported' ? 'この配信には読み込めないメッセージが含まれています。編集・保存・送信はできません。元の内容は変更していません。' : '配信を読み込めませんでした。一括配信の一覧から開き直してください。'}</Notice></PageContent></PageFrame>
   }
 
   const shows = (key: BroadcastStepKey) => step === key
@@ -824,9 +861,17 @@ export default function HqBroadcastCreate() {
               <p className={formStyles.previewCaption}>PC の LINE では見え方が少し変わります</p>
             </div>
 
-  const previewContent = (inDialog = false) => <>            <div className={formStyles.previewHead}>
+  const testSendAction = <Button type="button" disabled={checking || chosen.length === 0} title={chosen.length === 0 ? '先に送るアカウントを選んでください' : undefined} onClick={() => setTestOpen(true)}><Send size={16} aria-hidden /> テストを送る</Button>
+  const preparationStage = step === 'basic' || step === 'audience'
+  const previewContent = (inDialog = false) => preparationStage ? <>
+    <CreateSummaryCard title="設定内容のまとめ" rows={[
+      { label: '配信名', value: title.trim() || '未入力' },
+      ...(step === 'audience' ? [{ label: '送るアカウント', value: chosen.length ? `${accountsLabel}（${formatNumber(chosen.length)}）` : '未選択' }, { label: '送る相手', value: audienceFull }] : []),
+    ]} />
+    <CreatePreviewNote>LINEでの見え方は、届けるメッセージを決める手順から右に出ます。</CreatePreviewNote>
+  </> : <>            {!inDialog ? <div className={formStyles.previewHead}>
               <h3>LINE の見え方</h3>
-            </div>
+            </div> : null}
             {messagePreview(!inDialog)}
             <p className={formStyles.previewCaption}>{'店名は例のアカウントの名前で見せています'}</p>
             <div className={formStyles.previewSummary}><h3>設定内容</h3><dl>{[
@@ -835,16 +880,16 @@ export default function HqBroadcastCreate() {
               ['送る日時', sendWhenLabel],
               ...(step === 'message' ? [['配信後のアクション', '—']] : []),
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd title={value}>{value}</dd></div>)}</dl></div>
-            <div className={formStyles.previewActions}>
-              <Button type="button" disabled={checking || chosen.length === 0} title={chosen.length === 0 ? '先に送るアカウントを選んでください' : undefined} onClick={() => setTestOpen(true)}><Send size={16} aria-hidden /> テストを送る</Button>
-              {!inDialog ? <PreviewLauncher key={previewKey} label="配信イメージを見る" onOpened={previewOpened}>{messagePreview(false)}</PreviewLauncher> : null}
-            </div>
+            {!inDialog ? <div className={formStyles.previewActions}>
+              {testSendAction}
+              <PreviewLauncher key={previewKey} label="配信イメージを見る" onOpened={previewOpened}>{messagePreview(false)}</PreviewLauncher>
+            </div> : null}
             <SaveErrorField names={["previewConfirmed","preview_confirmed"]}><Checkbox checked={previewConfirmed} onCheckedChange={setPreviewConfirmed} disabled={!previewReview.ready} disabledReason="配信イメージを開いて確認してください">{previewConfirmed ? 'LINEプレビュー確認済み' : 'LINEプレビューが未確認です'}</Checkbox></SaveErrorField>
 </>
 
   return (
-    <SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
-      <CreatePage step={stepIndex} boardId="BBRDb" dirty={false}
+    <HqInterpolationProvider key={`${params.get('id') ?? ''}:${params.get('copy') ?? ''}`} surface="hq_broadcast" targetAccountIds={chosen.filter(account=>!excluded.includes(account.id)).map(account=>account.id)} permissionKey={String(canManage)}><SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
+      <CreatePage step={stepIndex} boardId="BBRDb" dirty={false} saveDirty={!leaving && draftState !== 'sent' && (run ? hasUnsavedHqBroadcastInput(input, run.input) : body.trim().length > 0 || title.trim().length > 0 || accountIds.length > 0)} saveGuide={canManage && draftState !== 'sent'}
         footerActions={(
           <>
             {step === 'basic' ? (checking || sending || composerBusy ? <Button disabled>キャンセル</Button> : <Button href="/hq/broadcasts">キャンセル</Button>) : null}
@@ -862,10 +907,10 @@ export default function HqBroadcastCreate() {
         )}
         footerLead={stepIndex > 0 ? <Button type="button" onClick={() => changeStep(STEP_ORDER[stepIndex - 1])}><ArrowLeft size={16} aria-hidden />{steps[stepIndex - 1].label}へ戻る</Button> : null}
         preview={previewContent()}
-        previewLabel="LINEの見え方"
-        previewToggle={<PreviewLauncher key={previewKey} onOpened={previewOpened}>{previewContent(true)}</PreviewLauncher>}
+        previewLabel={preparationStage ? '設定内容を見る' : 'LINEの見え方'}
+        previewToggle={<PreviewLauncher key={previewKey} label={preparationStage ? '設定内容を見る' : undefined} title={preparationStage ? '設定内容' : undefined} onOpened={preparationStage ? undefined : previewOpened} footer={preparationStage ? undefined : testSendAction}>{previewContent(true)}</PreviewLauncher>}
         status={draftLabel}
-         title={<>一括配信を作る</>} headingSize="compact"
+         title={<>一括配信を作る</>} subtitle={`${stepIndex + 1}/${STEP_ORDER.length} ${steps[stepIndex].label}・${draftLabel}`} headingSize="compact"
         help="送るアカウントを選び、配信対象・メッセージ・送信設定を確かめてから配信します。下書きの保存では、友だちへ送信しません。"
         steps={<><Steps connectorSize={step === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps.map((item, index) => ({ ...item, anchor: index > stepIndex ? undefined : item.anchor, state: index > stepIndex ? 'todo' as const : index < stepIndex && item.state !== 'done' ? 'attention' as const : item.state, onSelect: index < stepIndex ? () => changeStep(item.key) : undefined }))} currentKey={step} summaries={{ basic: title.trim(), audience: `${chosen.length}アカウント`, message: `${formatNumber(bubbles.length)}通`, schedule: sendWhenLabel ?? '未設定' }} /></>}
         >
@@ -892,13 +937,12 @@ export default function HqBroadcastCreate() {
               <section id="broadcast-step-basic" className={formStyles.section}>
                 <h3>配信方法</h3>
                 <SaveErrorField names={["hq-broadcast-method","value","method"]}><RadioCardGroup legend="配信方法" className={formStyles.methodCards}>
-                  {/* EpTBB：3つのカードは左上に印（書く・テンプレート・写す）。 */}
                   {([
-                    ['new', '新しいメッセージを作る', 'テキスト・画像・カルーセルなどを組み合わせて一から作ります。', SquarePen],
-                    ['template', 'テンプレートを選択', '統括のテンプレートを呼び出して手直しします。', FileText],
-                    ['duplicate', '過去の配信を複製', '送った一括配信をそのまま写して作り直します。', Copy],
-                  ] as const).map(([value, label, note, Icon]) => (
-                    <RadioCard key={value} name="hq-broadcast-method" value={value} checked={method === value} title={label} note={note} icon={<Icon aria-hidden="true" />} disabled={value === 'duplicate' && (recentStatus !== 'ready' || recent.length === 0)} disabledReason={value !== 'duplicate' ? undefined : recentStatus === 'loading' ? '配信履歴を確認しています。' : recentStatus === 'error' ? '配信履歴を確認できません。画面を読み直してください。' : recent.length === 0 ? '複製できる配信がありません。' : undefined} onChange={(next) => setMethod(next as Method)} />
+                    ['new', '新しいメッセージを作る', 'テキスト・画像・カルーセルなどを組み合わせて一から作ります。'],
+                    ['template', 'テンプレートを選択', '統括のテンプレートを呼び出して手直しします。'],
+                    ['duplicate', '過去の配信を複製', '送った一括配信をそのまま写して作り直します。'],
+                  ] as const).map(([value, label, note]) => (
+                    <RadioCard key={value} name="hq-broadcast-method" value={value} checked={method === value} title={label} note={note} disabled={value === 'duplicate' && (recentStatus !== 'ready' || recent.length === 0)} disabledReason={value !== 'duplicate' ? undefined : recentStatus === 'loading' ? '配信履歴を確認しています。' : recentStatus === 'error' ? '配信履歴を確認できません。画面を読み直してください。' : recent.length === 0 ? '複製できる配信がありません。' : undefined} onChange={(next) => setMethod(next as Method)} />
                   ))}
                 </RadioCardGroup></SaveErrorField>
                 {/* EpTBB：①は選ぶボタン／選んだ1行だけ。窓の仮選択は確定するまで反映しない。 */}
@@ -913,9 +957,9 @@ export default function HqBroadcastCreate() {
                 {/* 店の一斉配信と同じフォルダ・社内メモ（統括の一括配信のフォルダ。API-18） */}
                 <SettingsFormRow layout="columns">
                   <Field label="フォルダ"><SaveErrorField names={["folderId","folder_id"]}><FolderSelect aria-label="フォルダ" value={folderId} onChange={setFolderId} folders={hqFolders.map((f) => ({ value: f.id, label: f.name, color: f.color }))} onCreate={canManage ? createHqFolder : undefined} size="full" /></SaveErrorField></Field>
-                  <Field label="社内メモ" help={<>友だちには表示されません。各アカウントの配信にも同じメモが残ります</>}><SaveErrorField names={["internalMemo","internal_memo"]}><SharedTextArea aria-label="社内メモ" value={internalMemo} onChange={(event) => setInternalMemo(event.target.value)} rows={1} maxLength={10000} className={formStyles.textInput} placeholder="友だちには表示されません" /></SaveErrorField></Field>
+                  <Field label="社内メモ" help={<>友だちには表示されません。各アカウントの配信にも同じメモが残ります</>}><SaveErrorField names={["internalMemo","internal_memo"]}><SharedTextArea aria-label="社内メモ" value={internalMemo} onChange={(event) => setInternalMemo(event.target.value)} rows={1} size="expandable" maxLength={10000} className={formStyles.textInput} placeholder="友だちには表示されません" /></SaveErrorField></Field>
                 </SettingsFormRow>
-                <div className={formStyles.recentHeader}><h3>最近の配信</h3><Link href="/hq/broadcasts">一括配信の一覧を見る →</Link></div>
+                <div className={formStyles.recentHeader}><h3>最近の配信</h3><TextLink href="/hq/broadcasts">一括配信の一覧を見る</TextLink></div>
                 <div className={formStyles.recentList}>
                   {recent.length ? recent.map((item) => {
                     const people = runPeople(item)
@@ -972,7 +1016,7 @@ export default function HqBroadcastCreate() {
                 {audience === 'scenario' ? (
                   <div className="border-hairline border-t pt-4">
                     <p className="text-ink-secondary mb-1 block text-xs font-semibold">どのシナリオ</p>
-                    <SaveErrorField names={["scenarioName","scenario_name"]}><EntityPickerField label="どのシナリオ" noun="シナリオ" icon={Workflow} items={byName(scenarioOptions)} value={scenarioName} onChange={setScenarioName}
+                    <SaveErrorField names={["scenarioName","scenario_name"]}><EntityPickerField label="どのシナリオ" noun="シナリオ" icon={Workflow} items={byName(scenarioOptions, scenarioFolderReady)} folders={scenarioFolderReady ? scenarioFolders : undefined} foldersFailed={scenarioFoldersFailed} value={scenarioName} onChange={setScenarioName}
                       clearable placeholder="（すべてのシナリオ：どれか1つでも購読中）" disabled={tagStatus !== 'ready' || chosen.length === 0} /></SaveErrorField>
                     {scenarioName && (scenarioOptions ?? []).some((t) => t.name === scenarioName && t.accounts < chosen.length) ? (
                       <p className="mt-1 text-xs text-warning">このシナリオが無いアカウントには送りません（最終確認で外します）。</p>
@@ -982,7 +1026,7 @@ export default function HqBroadcastCreate() {
                 {audience === 'tag' ? (
                   <div className="border-hairline border-t pt-4">
                     <Field label="含めるタグ" requirement={fields.requirement('tagName')}>
-                    <SaveErrorField names={["tagName","tag_name"]}><EntityPickerField label="含めるタグ" noun="タグ" icon={TagIcon} items={byName(tagOptions)} value={tagName} onChange={setTagName}
+                    <SaveErrorField names={["tagName","tag_name"]}><EntityPickerField label="含めるタグ" noun="タグ" icon={TagIcon} items={byName(tagOptions, tagFolderReady)} folders={tagFolderReady ? tagFolders : undefined} foldersFailed={tagFoldersFailed} value={tagName} onChange={setTagName}
                       disabled={tagStatus !== 'ready' || chosen.length === 0} /></SaveErrorField></Field>
                     {tagStatus === 'ready' && chosen.length > 0 && (tagOptions ?? []).length === 0 ? <p className="mt-1 text-xs text-ink-faint">選んだアカウントにタグがありません。</p> : null}
                     {tagName && (tagOptions ?? []).some((t) => t.name === tagName && t.accounts < chosen.length) ? (
@@ -1014,7 +1058,7 @@ export default function HqBroadcastCreate() {
                   </span>
                 </div>
                 <BroadcastBlockedExclusion />
-                <div className={formStyles.excludeTag}><span className={formStyles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTag","exclude_tag"]}><EntityPickerField label="除くタグ" noun="タグ" icon={TagIcon} items={byName(tagOptions)} value={excludeTag} onChange={setExcludeTag} clearable placeholder="（除外なし）" disabled={tagStatus !== 'ready' || chosen.length === 0} /></SaveErrorField></div>
+                <div className={formStyles.excludeTag}><span className={formStyles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTag","exclude_tag"]}><EntityPickerField label="除くタグ" noun="タグ" icon={TagIcon} items={byName(tagOptions, tagFolderReady)} folders={tagFolderReady ? tagFolders : undefined} foldersFailed={tagFoldersFailed} value={excludeTag} onChange={setExcludeTag} clearable placeholder="（除外なし）" disabled={tagStatus !== 'ready' || chosen.length === 0} /></SaveErrorField></div>
                 <div className={formStyles.exclusion}>
                   <Checkbox checked={false} onCheckedChange={() => {}} disabled>この1週間に送った人を除く</Checkbox>
                   <small>現在、最近送った人を除外できません</small>
@@ -1035,7 +1079,6 @@ export default function HqBroadcastCreate() {
                   accountId={null}
                   busy={composerBusy} onBusyChange={setComposerBusy}
                   extraTokens={[...STORE_INSERT_CHIPS,...HQ_INSERT_CHIPS]}
-                  inserts={(ref, value, change) => <HqInsertRow count={value.length} max={BODY_MAX} onInsert={token=>insertHqToken(ref,value,change,token,BODY_MAX)}/>}
                   unavailable={{ question: notYetText('question'), intro: notYetText('intro'), rich_video: '統括からリッチビデオはまだ送れません。' }}
                   onChange={(index, next) => { const item = fromApiBubble(next); if (item) setBubbles((items) => items.map((current, i) => i === index ? { ...current, ...item, id: current.id, ...(current.kind === item.kind ? { media: current.media, previewCard: current.previewCard } : {}) } : current)) }}
                   onMove={(index, direction) => { setBubbles((items) => { const next = [...items]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; return next }); setOpenBubble(index + direction) }}
@@ -1044,7 +1087,7 @@ export default function HqBroadcastCreate() {
                   onPickTemplate={(index, kind) => { setPickerKind(kind); setOpenBubble(index); setPickerOpen(true) }}
                   onSaveTemplate={(index) => { setOpenBubble(index); setSaveTplName(String(bubbles[index].content.templateName ?? bubbles[index].content.assetName ?? '') || title.trim()); setSaveTplError(''); setSaveTplOpen(true) }}
                   onCompose={(index, kind) => { setOpenBubble(index); setCarouselError(''); setComposer(kind === 'carousel' ? 'carousel' : 'rich') }}
-                  extraFields={(index, item) => assetsError && item.type === 'coupon'?<ListState kind="error" title="クーポンを読み込めませんでした" onRetry={()=>setAssetsError(false)}/>:item.type === 'coupon' ? <SaveErrorField names={["assetId","item.content.assetId","content.assetId","bubbles","asset_id","item.content.asset_id","content.asset_id"]}><EntitySelect aria-label="クーポンを選ぶ" value={String(item.content.assetId ?? '')} onChange={(id) => { const asset = (assets ?? []).find((a) => a.id === id); setBubbles((items) => items.map((current, i) => i === index ? { ...current, content: asset ? assetContent(asset) : {} } : current)) }} options={[{ value: '', label: '選んでください' }, ...(assets ?? []).filter((a) => a.kind === 'coupon').map((a) => ({ ...entityOptionMetadata(a), value: a.id, label: a.name }))]} size="full" /></SaveErrorField> : item.type === 'flex' ? <p>選んだテンプレートのカードをそのまま送ります。</p> : null}
+                  extraFields={(index, item) => assetsError && item.type === 'coupon'?<ListState kind="error" title="クーポンを読み込めませんでした" onRetry={()=>setAssetsError(false)}/>:item.type === 'coupon' ? <SaveErrorField names={["assetId","item.content.assetId","content.assetId","bubbles","asset_id","item.content.asset_id","content.asset_id"]}><EntitySelect kind="hq_broadcast_asset" accountId={null} aria-label="クーポンを選ぶ" value={String(item.content.assetId ?? '')} onChange={(id) => { const asset = (assets ?? []).find((a) => a.id === id); setBubbles((items) => items.map((current, i) => i === index ? { ...current, content: asset ? assetContent(asset) : {} } : current)) }} options={[{ value: '', label: '選んでください' }, ...(assets ?? []).filter((a) => a.kind === 'coupon').map((a) => ({ ...entityOptionMetadata(a), value: a.id, label: a.name }))]} size="full" /></SaveErrorField> : item.type === 'flex' ? <p>選んだテンプレートのカードをそのまま送ります。</p> : null}
                 />
               </section>
             ) : null}
@@ -1194,7 +1237,7 @@ export default function HqBroadcastCreate() {
         recipients={sendPreview.data?.recipients ?? null}
         recipientsNote={sendPreview.data ? describeExclusion(sendPreview.data.recipients, sendPreview.data.excluded) : undefined}
         perAccount={sendPreview.data?.perAccount?.map((row) => ({
-          /* 口は店の ID だけを返す。名前は店の一覧から引く。 */
+          /* API は店舗 ID だけを返すため、店舗名は店舗一覧から引く。 */
           name: (stores ?? []).find((store) => store.id === row.accountId)?.name ?? row.accountId,
           recipients: row.recipients,
           stopped: row.excluded.optedOut,
@@ -1270,6 +1313,7 @@ export default function HqBroadcastCreate() {
       </Dialog>
       <Dialog
         open={conditionOpen}
+        contentLayout="form"
         title="詳細条件で絞り込む"
         description="条件に当てはまる友だちに送ります。タグ・シナリオは、送るアカウントごとに同じ名前のものを使います。"
         confirmLabel="この条件にする"
@@ -1281,9 +1325,13 @@ export default function HqBroadcastCreate() {
           value={conditionDraft}
           onChange={setConditionDraft}
           showCount={false}
-          options={{ tags: (tagOptions ?? []).map((t) => ({ id: t.name, name: t.name })), scenarios: (scenarioOptions ?? []).map((t) => ({ id: t.name, name: t.name })), kinds: HQ_RULE_KINDS }}
+          options={{
+            tags: (tagOptions ?? []).map((t) => ({ id: t.name, name: t.name, ...(tagFolderReady ? { folderId: t.folderIds[0] ?? null, folderIds: t.folderIds, folders: tagFolders } : {}) })),
+            scenarios: (scenarioOptions ?? []).map((t) => ({ id: t.name, name: t.name, ...(scenarioFolderReady ? { folderId: t.folderIds[0] ?? null, folderIds: t.folderIds, folders: scenarioFolders } : {}) })),
+            kinds: HQ_RULE_KINDS,
+          }}
         />
       </Dialog>
-    </></SaveErrorScope></SaveErrorScope>
+    </></SaveErrorScope></SaveErrorScope></HqInterpolationProvider>
   )
 }

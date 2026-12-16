@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
 import { ApiError } from '@/lib/api'
 import { BILLING_UNREACHABLE, billingFailureMessage } from './failure-message'
 
-const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
-const PAGE = read('../../../v8/hq/billing.tsx')
-
 /**
- * M023：Stripe への輸送失敗は内部文を出さず、決済サービスの案内にする。
- * M024：ポータル失敗の汎用文に再試行の言葉を足す。
+ * Stripe への輸送失敗は内部文を出さず決済サービスの案内にし、
+ * ポータル失敗の汎用文には再試行の言葉を足す。
  */
-describe('M023/M024 課金の失敗表示', () => {
+describe('課金の失敗表示メッセージ', () => {
   it('502（決済サービス不通）は決済サービスの案内になる', () => {
     expect(billingFailureMessage(new ApiError(502, 'API error: 502'), '支払い方法の管理画面の表示', 'forbidden-text'))
       .toBe(BILLING_UNREACHABLE)
@@ -25,9 +21,5 @@ describe('M023/M024 課金の失敗表示', () => {
     const message = billingFailureMessage(new TypeError('Failed to fetch'), '支払い方法の管理画面の表示', 'forbidden-text')
     expect(message).toContain('もう一度お試しください')
     expect(message).not.toContain('API error')
-  })
-
-  it('申込・ポータルの失敗を原文の代替文へ戻さない（共通の案内へ渡すことは billing-flow-react が描いて見る）', () => {
-    expect(PAGE).not.toContain("caught.message : '支払い方法の管理画面へ進めませんでした。'")
   })
 })

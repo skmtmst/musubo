@@ -1,5 +1,66 @@
+import { BOOKING_NOTICE_KINDS } from '@line-crm/shared';
+
+const noticeAccountParameter = [{ name: 'account_id', in: 'query', required: true, schema: { type: 'string' } }];
+const noticeTemplateIds = {
+  type: 'object', additionalProperties: false,
+  description: '未指定の種類はいつもの文面を使用する。通常予約の取消通知を新設するものではない。',
+  properties: Object.fromEntries(BOOKING_NOTICE_KINDS.map(kind => [kind, { type: 'string', minLength: 1, maxLength: 200 }])),
+};
+const noticeReadResponses = {
+  '200': { description: 'お知らせ設定（version、templates、unavailable、names、defaultPreviews、usesApprovedRestaurantFollowup）' },
+  '400': { description: 'account_id が未指定' },
+  '401': { description: '認証が必要' },
+  '403': { description: '予約の閲覧権限がない、または他店' },
+  '503': { description: '設定を取得できない' },
+};
+
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
 export const bookingSettingsPaths = {
+  '/api/booking/admin/notice-templates': {
+    get: {
+      tags: ['Booking'], summary: '予約のお知らせのテンプレート設定と既定文の見本を取得',
+      description: '既存の予約設定GETと同じ予約閲覧権限で取得する。設定がない場合はversion=0。取得で設定を作成しない。飲食店の承認済み来店フォローは対象外。',
+      parameters: noticeAccountParameter, responses: noticeReadResponses,
+    },
+    put: {
+      tags: ['Booking'], summary: '予約のお知らせのテンプレート設定を版付きで保存',
+      description: 'booking.settings の編集権限が必要。同じ店の公開済み・未削除のテンプレートのみ。質問・クーポン・タップ後処理を伴う素材は拒否する。未指定の種類はいつもの文面へ戻す。',
+      parameters: noticeAccountParameter,
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', additionalProperties: false, required: ['expectedVersion', 'templates'],
+        properties: { expectedVersion: { type: 'integer', minimum: 0 }, templates: noticeTemplateIds },
+      } } } },
+      responses: { ...noticeReadResponses,
+        '400': { description: '版やテンプレートIDが不正、他店・下書き・削除済み、またはLINE送信に使えない素材' },
+        '403': { description: 'booking.settings の編集権限がない、閲覧のみ、または他店' },
+        '409': { description: 'version_conflict。最新の設定を読み直してから再編集する' },
+        '503': { description: '設定を保存できない' },
+      },
+    },
+  },
+  '/api/booking/admin/notice-templates/candidates': {
+    get: {
+      tags: ['Booking'], summary: '予約のお知らせ用に同じ店の公開テンプレートとフォルダを取得',
+      description: '予約閲覧権限で取得し、テンプレート管理権限は要求しない。data.templates は公開列の id/name/accountId/publishedVersion/folderId/messageType/messageContent/messageBubbles、data.folders は同じ店のテンプレートフォルダの id/name/color のみ。下書き・他店・削除済みの内容は返さない。選択時はvalidateで再検査する。',
+      parameters: noticeAccountParameter,
+      responses: { '200': { description: 'templates と folders' }, '400': { description: 'account_id が未指定' },
+        '401': { description: '認証が必要' }, '403': { description: '予約の閲覧権限がない、または他店' },
+        '500': { description: '候補を取得できない' } },
+    },
+  },
+  '/api/booking/admin/notice-templates/validate': {
+    post: {
+      tags: ['Booking'], summary: '予約のお知らせ用テンプレートを選択前に検査',
+      description: 'booking.settings の編集権限が必要。同じ店の公開済み・未削除の内容を検査し、LINE送信に使える本文の詳細だけを返す。設定は保存しない。',
+      parameters: noticeAccountParameter,
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', required: ['templateId'], properties: { templateId: { type: 'string' } },
+      } } } },
+      responses: { '200': { description: 'id/name/messageType/messageContent/messageBubbles の公開内容' },
+        '400': { description: 'IDが不正、非公開・他店・削除済み、質問・タップ後処理、またはLINE形式が不正' },
+        '401': { description: '認証が必要' }, '403': { description: 'booking.settings の編集権限がない、閲覧のみ、または他店' } },
+    },
+  },
   // ── Booking settings  ────────────────────────────────────────
   '/api/booking/admin/settings': {
     get: {

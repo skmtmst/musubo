@@ -407,7 +407,7 @@ export function OnCompleteDialog({
   const [draftTarget, setDraftTarget] = useState<string | null>(targetScenarioId)
   /* R239: 移動先の未選択は入力不足として欄の下で案内し、通信失敗と分ける。 */
   const [targetError, setTargetError] = useState('')
-  const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([])
+  const [scenarios, setScenarios] = useState<{ id: string; name: string; folderId?: string | null }[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const { selectedAccountId } = useAccount()
@@ -437,13 +437,13 @@ export function OnCompleteDialog({
       const accountId = me.data.lineAccountId ?? selectedAccountId ?? undefined
 
       // 200件を超える分も全ページ取る。打ち切りで候補が欠けないように。
-      const items: { id: string; name: string }[] = []
+      const items: { id: string; name: string; folderId?: string | null }[] = []
       let page = 1
       let total = Number.POSITIVE_INFINITY
       while (items.length < total && page <= 50) {
         const res = await api.scenarios.listPage({ accountId, page, limit: 200 })
         if (!res.success) throw new Error(res.error)
-        items.push(...res.data.items.map((s) => ({ id: s.id, name: s.name })))
+        items.push(...res.data.items.map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })))
         total = res.data.total
         if (res.data.items.length === 0) break
         page += 1

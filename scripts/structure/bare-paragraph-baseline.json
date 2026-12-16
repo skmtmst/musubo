@@ -169,27 +169,9 @@
   },
   {
     "file": "apps/web/src/components/shared/customer-look-preview.tsx",
-    "fingerprint": "6670fab1daa6d2af466f605306da54b8ba823a22219976911ee7a376cce78529",
-    "count": 1,
-    "reason": "styles.content: var(--text-caption)"
-  },
-  {
-    "file": "apps/web/src/components/shared/customer-look-preview.tsx",
     "fingerprint": "7dd368026be2792a716e40d14f3dc63f8a18f7d7f63b9cf9b6acd73bde434056",
     "count": 1,
     "reason": "customer-look-preview.module.css の .content が補足サイズを指定"
-  },
-  {
-    "file": "apps/web/src/components/shared/customer-look-preview.tsx",
-    "fingerprint": "baf0c6a6a1c421caa245a3a3f18eb8d64b1bb0688e2d91e6536f33de088b2802",
-    "count": 1,
-    "reason": "styles.content: var(--text-caption)"
-  },
-  {
-    "file": "apps/web/src/components/shared/customer-look-preview.tsx",
-    "fingerprint": "ed2a816af8c11a4272b429b0288af8e623bffe858a816a141b5418c06e69b850",
-    "count": 1,
-    "reason": "styles.content: var(--text-caption)"
   },
   {
     "file": "apps/web/src/components/shared/customer-look-stamp.tsx",
@@ -394,12 +376,6 @@
     "fingerprint": "0ed2dbaab7ac311823690389c1d4ceba24732f596fb42c15457faaa777a48f5e",
     "count": 1,
     "reason": "styles.columns: 13px"
-  },
-  {
-    "file": "apps/web/src/components/shared/restaurant-table-pen-editor.tsx",
-    "fingerprint": "96e7c59a4865ba7660f202416abeb69dd5f41933702630db2757c904557af574",
-    "count": 1,
-    "reason": "styles.previewTable: 11px"
   },
   {
     "file": "apps/web/src/components/shared/restaurant-table-pen-editor.tsx",
@@ -744,18 +720,6 @@
     "reason": "DetailContent が値の文字サイズを指定"
   },
   {
-    "file": "apps/web/src/v8/hq-templates/attribute-distribution.tsx",
-    "fingerprint": "798e3e525e624cfd02fdd99816323bc4bd722dbc5c13b566d21e9ea82876d875",
-    "count": 1,
-    "reason": "共通Td: table.module.css の .cell font-size"
-  },
-  {
-    "file": "apps/web/src/v8/hq-templates/attribute-distribution.tsx",
-    "fingerprint": "7a151ab058dd82f24064382a82f0ba88609872d6785c6e187deb75adfbccc36e",
-    "count": 1,
-    "reason": "共通の表のセルが本文サイズを指定"
-  },
-  {
     "file": "apps/web/src/v8/hq-templates/tag-editor.tsx",
     "fingerprint": "870cd4a5ef0b34034362ebd8d9d60b4162da5b7686388c55f857ca023b36e600",
     "count": 1,
@@ -1032,22 +996,10 @@
     "reason": "styles.deliveryFailures: var(--text-label)"
   },
   {
-    "file": "apps/web/src/v8/onboarding/guide-publish-menu.tsx",
-    "fingerprint": "9d925578772eea3b15f0faaa402a2165dcde0f04e49490e50efacd2845a6bf45",
-    "count": 1,
-    "reason": "窓の補足欄の CSS が補足文字サイズを指定"
-  },
-  {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
     "fingerprint": "36f6daa71602d185120e2d753cbf85ae40d8cebc017b149b744ddd12ccd5a195",
     "count": 1,
     "reason": "notice.module.css: .notice font-size: var(--text-label)"
-  },
-  {
-    "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
-    "fingerprint": "673b63e3067b8b78a9bfd875b51b00120f93ee2c0c7afb41d81eaef2bee4904a",
-    "count": 1,
-    "reason": "apps/web/src/v8/onboarding/individual-quote-inquiry.module.css: .footer p { font-size: var(--mp-px-13) }"
   },
   {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
@@ -1140,12 +1092,6 @@
     "reason": "application-detail.module.css: .modalBody > p:first-of-type が本文サイズを指定"
   },
   {
-    "file": "apps/web/src/v8/ops/applications.tsx",
-    "fingerprint": "2d1c50c1e15e9d1950415f3a38a693f99f1f9fcba29926c24500839129e379be",
-    "count": 1,
-    "reason": "apps/web/src/v8/ops/applications.module.css: .panel header p { font-size: var(--text-body) }"
-  },
-  {
     "file": "apps/web/src/v8/ops/billing-condition-editor.tsx",
     "fingerprint": "0f102d5774fb387d8624eb3809cf440910f51bfffc4d56fa10d8399bcab70735",
     "count": 1,
@@ -1186,18 +1132,6 @@
     "fingerprint": "404b7f68299022e0b8705d217bd21011ad29612041cddeea8e63bfda34d1cc40",
     "count": 1,
     "reason": "styles.muted: var(--text-micro)"
-  },
-  {
-    "file": "apps/web/src/v8/restaurant/google/post-image-crop.tsx",
-    "fingerprint": "60d2faf7f43474df21db4740af64ed8aae16a26f6bb70ccb0b9fe9d99487b098",
-    "count": 1,
-    "reason": "apps/web/src/v8/restaurant/google/post-image-crop.module.css: .header p { font-size: var(--text-body) }"
-  },
-  {
-    "file": "apps/web/src/v8/restaurant/google/posts.tsx",
-    "fingerprint": "a64a5feab20af9a965792830dde0d61b132879218cc09da7f0aa4951c6812a1f",
-    "count": 1,
-    "reason": "styles.platformImageEmpty: var(--text-caption)"
   },
   {
     "file": "apps/web/src/v8/restaurant/google/profile-confirm.tsx",

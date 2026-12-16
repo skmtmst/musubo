@@ -40,7 +40,7 @@ import ReservationsPage from './reservations'
 import { useStaffIdentity } from '@/lib/staff-role'
 // 実アプリの外枠と同じく、編集窓を閉じても本人確認の購読を維持する。
 function TestPage() { useStaffIdentity(); return <ReservationsPage /> }
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 import { at, reservation, snapshotOf, store } from '../booking-kit/test-data'
@@ -55,6 +55,7 @@ const reservationsToday = () => [
 let today: ReturnType<typeof reservationsToday>
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
   today = reservationsToday()

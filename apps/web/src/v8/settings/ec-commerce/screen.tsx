@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { formatYen } from '@line-crm/shared';
 import { ACTION_STATUS, actionStatusInfo, failureKindLabel } from './execution-status'
 import { formatDate as polishFormatDate } from '@/lib/format'
@@ -12,7 +14,7 @@ import { ecEventLabel, type ApiResponse } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
-import SegmentedControl from '@/components/shared/segmented'
+
 import HelpTip from '@/components/shared/help-tip'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -75,7 +77,7 @@ const ACTION_LABEL: Record<string, string> = {
   'ec.customer.profile_updated': '会員情報を更新',
 }
 
-/* R166: LINE へ何も送らない処理が成功したときは、送ったように見せない。 */
+/* LINE へ何も送らない処理が成功したときは、送ったように見せない。 */
 const NON_SENDING_STATUS_LABEL: Record<string, string> = {
   'ec.customer.profile_updated': '更新完了',
   'ec.order.cancelled': '反映完了',
@@ -119,7 +121,7 @@ type OverviewWithLatency = EcCommerceOverview & { averageDeliverySeconds: number
 type ImportAction = EcActionExecution & { eventLabel: string; order: EcOrder | null }
 type ImportList = Omit<EcActionExecutionList, 'items'> & { items: ImportAction[] }
 type ImportRecords = { items: ImportAction[]; summary: EcActionExecutionList['summary'] | null; total: number }
-/* 取得した値は「どのLINEアカウントで取ったか」と一体で持つ（#685）。 */
+/* 取得した値は「どのLINEアカウントで取ったか」と一体で持つ。 */
 type AccountBound<T> = { accountId: string | null; state: LoadState; data: T }
 
 const EMPTY_RECORDS: ImportRecords = { items: [], summary: null, total: 0 }
@@ -256,7 +258,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
   }, [query, setPage])
 
   const pageCount = Math.max(1, Math.ceil(actionTotal / ACTION_PAGE_SIZE))
-  /* R599: 一覧が取れていない間は、一覧由来の状態別件数を出さない（未取得を 0 に見せない）。 */
+  /* 一覧が取れていない間は、一覧由来の状態別件数を出さない（未取得を 0 に見せない）。 */
   const listedSummary = listState === 'ready' || listState === 'empty' ? actionSummary : null
   const processingCount = listedSummary ? listedSummary.pending + listedSummary.processing : undefined
   const failedCount = listedSummary ? listedSummary.retryable_failed + listedSummary.permanent_failed : undefined
@@ -352,12 +354,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           onChange={setQuery}
           className={styles.search}
         />
-        <SegmentedControl<ActionTab>
-          aria-label="取り込みの状態で絞り込む"
-          value={status}
-          onChange={(next) => { setPage(1); setStatus(next) }}
-          options={chips.map((chip) => ({ value: chip.value, label: chip.label, count: chip.count }))}
-        />
+        <FavoriteFiltersMenu groups={[favoriteFilterChoices<ActionTab>({ id: "screen-state", label: "取り込みの状態で絞り込む", defaultValue: "all", value: status, options: chips.map((chip) => ({ value: chip.value, label: chip.label, count: chip.count })), onChange: (next) => { setPage(1); setStatus(next) } })]} />
         <span className={styles.spacer} />
         <span className={styles.sortBox}>
           <SaveErrorField names={["sort"]}><ListToolbarSort

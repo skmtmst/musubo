@@ -28,7 +28,7 @@
     "build:bundle": "tsx scripts/release/build-bundle.ts",
     "qa:mock": "node scripts/visual-qa/mock-api.mjs",
     "qa:speed": "node apps/web/scripts/v8-guard/speed-check.mjs",
-    "qa:web": "NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web exec next dev --port 3101",
+    "qa:web": "pnpm --filter liff build:preview && NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web exec next dev --port 3101",
     "qa:shot": "playwright test scripts/visual-qa/capture.spec.mjs",
     "db:dry-run-automations": "tsx scripts/db/dry-run-automations.ts",
     "db:dry-run-analytics": "tsx scripts/db/dry-run-analytics.ts",

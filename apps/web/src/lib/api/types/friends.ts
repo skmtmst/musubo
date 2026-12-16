@@ -176,7 +176,7 @@ export type FriendUpcoming = {
   } | null
   nextBookingError: boolean
   nextAutoDelivery: {
-    kind: 'scenario' | 'reminder'
+    kind: 'scenario' | 'reminder' | 'booking_reminder'
     id: string
     name: string
     scheduledAt: string

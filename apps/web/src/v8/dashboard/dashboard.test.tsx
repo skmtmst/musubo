@@ -58,11 +58,11 @@ describe('V8 ダッシュボードの言葉', () => {
 })
 
 /*
- * ダッシュボード編集の入口（2026-10-08 司令塔・確認表 ）：隠すのは閲覧のみ（role 'viewer'＝
+ * ダッシュボード編集の入口の権限仕様：隠すのは閲覧のみ（role 'viewer'＝
  * 読み取り専用でサーバーが保存を断る人）だけ。書き込みできるスタッフは自分の並びを編集できる。
  */
 describe('ダッシュボード編集の入口', () => {
-  it('スタッフ・管理者・オーナーには出す。閲覧のみには出さない。役割を読む前は隠す', () => {
+  it('スタッフ・管理者・オーナーには出し、閲覧のみと役割未取得時は隠す', () => {
     expect(canEditDashboardLayout('staff')).toBe(true)
     expect(canEditDashboardLayout('admin')).toBe(true)
     expect(canEditDashboardLayout('owner')).toBe(true)

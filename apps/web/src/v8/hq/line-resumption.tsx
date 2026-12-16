@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import Notice from '@/components/shared/notice'
 import { PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates/steps'
@@ -34,11 +35,10 @@ function ProgressSteps({ payment = false }: { payment?: boolean }) {
   const steps = payment
     ? [['過去の請求を支払う', 'Stripeの画面で確認します'], ['決済完了を確認', '結果を自動で反映します'], ['再開料金を確認', '新しい請求前に内容を確認']]
     : [['料金を確認', '適用条件と請求日を確認します'], ['カードを確認', '更新が必要な場合だけStripeへ'], ['LINEを接続', '前回の接続情報を確認します']]
-  return <>
-    <Steps label={payment ? '未払い後の再開手順' : 'LINEの利用再開手順'}
-      steps={steps.map(([title], index) => ({ key: String(index), label: title, state: index === 0 ? 'current' : 'todo' }))} />
-    <p className={styles.cardLead}>{steps.map(([, note]) => note).join(' → ')}</p>
-  </>
+  return <div className={styles.progressSteps}>
+    <Steps layout="guidance" label={payment ? '未払い後の再開手順' : 'LINEの利用再開手順'}
+      steps={steps.map(([title, note], index) => ({ key: String(index), label: title, description: note, state: index === 0 ? 'current' : 'todo' }))} />
+  </div>
 }
 
 /** Present a server-verified renewal offer. This component never starts a charge itself. */
@@ -67,7 +67,6 @@ export function LineResumptionReview({ view, onContinue, onPayOutstanding, onBac
     finally { setBusy(false) }
   }
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title={title} subtitle={unpaid
       ? '過去の未払いがあります。お支払いの完了を確認した後、再開時の料金をご案内します。'
       : '同じ会社アカウントで再開できます。料金を確認してからLINEを接続してください。'} />
@@ -116,14 +115,13 @@ export function LineResumptionReview({ view, onContinue, onPayOutstanding, onBac
           {unpaid ? '未払いを支払う' : '確認して次へ進む'}</Button>
       </section>
     </div>
-    <div className={styles.footer}><p>{unpaid
+    <StickyBar status={<> <p>{unpaid
       ? 'カード情報はmusuboに保存しません。お支払い完了後に再開の料金確認へ戻ります。'
       : view.kind === 'trial_remaining'
         ? '無料期間と初回請求日は、適用中の利用条件から表示します。カード情報はmusuboに保存しません。'
         : view.kind === 'annual_paid' || view.kind === 'monthly_paid'
           ? 'お支払い済みの範囲は再請求しません。友だち超過と追加連携枠の料金もこの画面で確認できます。'
-          : '実際の請求日と次回請求日はLINE接続成功日から確定します。無料体験は再適用されません。'}</p>
-      <Button type="button" variant="secondary" onClick={onBack}>{unpaid ? '請求履歴を見る' : '請求に戻る'}</Button></div>
+          : '実際の請求日と次回請求日はLINE接続成功日から確定します。無料体験は再適用されません。'}</p> </>} actions={<> <Button type="button" variant="secondary" onClick={onBack}>{unpaid ? '請求履歴を見る' : '請求に戻る'}</Button> </>} />
   </div>
 }
 
@@ -144,7 +142,6 @@ export function LineResumptionHandover({ phase, onPrimary, onBack }: {
     finally { setBusy(false) }
   }
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title={card ? 'お支払い方法を確認' : 'LINEを接続して再開'} subtitle={card
       ? '再開時の料金は確認済みです。登録済みカードの更新が必要な場合だけ手続きします。'
       : '料金とお支払い方法を確認しました。続けて前回のLINE接続を確認してください。'} />
@@ -161,9 +158,8 @@ export function LineResumptionHandover({ phase, onPrimary, onBack }: {
         : 'LINEの接続情報を確認し、決済が必要な場合は成功後に利用を再開します。'}</p>
     </section>
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
-    <div className={styles.bottom}><Button type="button" variant="secondary" onClick={onBack}>再開料金の確認に戻る</Button>
-      <Button type="button" variant="primary" busy={busy} busyLabel="処理中…" onClick={() => void perform()}>
-        {card ? 'Stripeでカードを更新' : '前回のLINEを確認して再開'}</Button></div>
+    <StickyBar actions={<> <Button type="button" variant="secondary" onClick={onBack}>再開料金の確認に戻る</Button><Button type="button" variant="primary" busy={busy} busyLabel="処理中…" onClick={() => void perform()}>
+        {card ? 'Stripeでカードを更新' : '前回のLINEを確認して再開'}</Button> </>} />
   </div>
 }
 
@@ -174,7 +170,6 @@ export function LineResumptionConnectionRecovery({ lineAccountId, onBack }: {
   const settingsHref = lineAccountId
     ? `/accounts/detail?id=${encodeURIComponent(lineAccountId)}` : '/accounts'
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title="前回のLINE接続を確認できません" subtitle="接続情報を更新した後に、最新の友だち数と再開料金を確認してください。" />
     <section className={styles.handoverCard} aria-label="接続情報の更新">
       <StatusBand warning title="接続情報の更新が必要です"
@@ -184,8 +179,7 @@ export function LineResumptionConnectionRecovery({ lineAccountId, onBack }: {
         <p>○　接続情報を更新し、最新の料金を再確認</p></div>
       <p className={styles.handoverNote}>接続情報の更新だけでは請求されません。料金を再確認し、本人確認後に再開できます。</p>
     </section>
-    <div className={styles.bottom}><Button type="button" variant="secondary" onClick={onBack}>請求に戻る</Button>
-      <Button href={settingsHref} variant="primary">アカウント設定を開く</Button></div>
+    <StickyBar actions={<> <Button type="button" variant="secondary" onClick={onBack}>請求に戻る</Button><Button href={settingsHref} variant="primary">アカウント設定を開く</Button> </>} />
   </div>
 }
 
@@ -202,7 +196,6 @@ export function LineResumptionPaymentRecovery({ hostedInvoiceUrl, expired, onCar
     finally { setBusy(false) }
   }
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title={expired ? '再開分のお支払いを確認できません' : 'お支払いを確認できませんでした'}
       subtitle="LINEはまだ再開していません。お支払いの状況を確認してください。" />
     <section className={styles.handoverCard} aria-label="再開分のお支払い">
@@ -214,13 +207,10 @@ export function LineResumptionPaymentRecovery({ hostedInvoiceUrl, expired, onCar
       <p className={styles.handoverNote}>決済が成功するまでLINEは有効化されません。お支払い後、この画面で状態を再確認してください。</p>
     </section>
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
-    <div className={styles.bottom}>
-      <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onRecheck)}>再開の状態を再確認する</Button>
-      {expired ? <Button href="/hq/support" variant="primary">お問い合わせへ</Button> : <div className={styles.recoveryActions}>
+    <StickyBar actions={<> <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onRecheck)}>再開の状態を再確認する</Button>{expired ? <Button href="/hq/support" variant="primary">お問い合わせへ</Button> : <div className={styles.recoveryActions}>
         <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onCardUpdate)}>カードを更新する</Button>
         {hostedInvoiceUrl && <Button href={hostedInvoiceUrl} external variant="primary">Stripeで支払いを完了</Button>}
-      </div>}
-    </div>
+      </div>} </>} />
   </div>
 }
 
@@ -232,7 +222,6 @@ export function LineResumptionComplete({ view, onAccounts }: { view: LineResumeC
     : paidRemainder ? 'お支払い済みの期間で利用を再開しました' : '有料利用を再開しました'
   const charge = view.chargedNowYen ?? 0
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › アカウント › 登録完了</p>
     <PageHeading title="LINEの利用を再開しました" subtitle="LINEの接続確認が完了し、musuboの機能を再び利用できます。" />
     <section className={styles.completeCard} aria-label="利用再開の結果">
       <div className={styles.completeHeading}><span className={styles.iconSuccess} aria-hidden="true">✓</span><h2>{statusTitle}</h2></div>
@@ -249,7 +238,6 @@ export function LineResumptionComplete({ view, onAccounts }: { view: LineResumeC
       </div>
       <p className={styles.completeHint}>追加料金：{money(view.optionsMonthlyYen ?? 0)}／月（税込）。LINEを増やすときは、接続前に増分の料金をご確認いただけます。</p>
     </section>
-    <div className={styles.bottom}><p>再開後の料金と請求日は、請求画面でも確認できます。</p>
-      <Button type="button" variant="primary" onClick={onAccounts}>アカウント一覧へ</Button></div>
+    <StickyBar status={<> <p>再開後の料金と請求日は、請求画面でも確認できます。</p> </>} actions={<> <Button type="button" variant="primary" onClick={onAccounts}>アカウント一覧へ</Button> </>} />
   </div>
 }

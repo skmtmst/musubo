@@ -97,7 +97,7 @@ export default function AdditionalLinePayment({ addition, state, onRefresh, onRe
         ? <Button type="button" variant="primary" busy={restarting} onClick={onRestart}>追加料金を確認する</Button>
         : <Button href="/hq/billing/line-addition" variant="primary">追加料金を確認する</Button>
       : <>
-        {(view !== 'processing' || !busy) && onRefresh ? <Button type="button" onClick={() => void refresh()}>状態を再確認</Button> : null}
+        {(view !== 'processing' || !busy) && onRefresh ? <Button type="button" busy={busy} onClick={() => refresh()}>状態を再確認</Button> : null}
         {view !== 'processing' && payment ? <Button variant="primary" external href={payment} onClick={() => { userOpenedPayment.current = true }}>
           {view === 'failed' ? 'もう一度支払う' : titles.waiting}<ArrowRight size={16} aria-hidden="true" />
         </Button> : null}

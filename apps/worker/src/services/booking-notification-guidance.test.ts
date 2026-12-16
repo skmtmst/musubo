@@ -111,3 +111,20 @@ it('keeps booking details readable when damaged legacy policy prevents a safe pr
   });
  }finally{log.mockRestore();}
 });
+
+it('keeps a completed booking confirmation readable without sending again',async()=>{
+ vi.setSystemTime(new Date('2026-11-04T02:00:00Z'));
+ item.raw.exec("UPDATE bookings SET status='completed'");
+ const detail=await getBookingAdminDetail(item.db,{id:'b',lineAccountId:'a'});
+ expect(detail?.confirmationPreviewText).toContain('クラス: class-original');
+ expect(sendBookingNotification).not.toHaveBeenCalled();
+ expect(item.raw.prepare('SELECT COUNT(*) n FROM booking_operation_runs').get()).toEqual({n:0});
+ expect(await previewBookingConfirmation(item.db,'b','other-account')).toBeNull();
+});
+
+it('予約詳細は所属店の時間帯を返す', async () => {
+ item.raw.prepare("UPDATE booking_settings SET timezone = ? WHERE line_account_id = ?").run('America/New_York', 'a');
+ const detail = await getBookingAdminDetail(item.db, { id: 'b', lineAccountId: 'a' });
+ expect(detail?.timeZone).toBe('America/New_York');
+ expect(detail?.startsAt).toBe('2026-11-04T00:00:00Z');
+});

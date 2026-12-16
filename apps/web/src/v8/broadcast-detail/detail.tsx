@@ -48,8 +48,9 @@ import { ApprovalRequestFields } from '@/components/broadcasts/broadcast-approva
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
 import { messageTypeLabel } from '@/lib/broadcast-summary'
+import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { formatNumber } from '@/lib/format'
-import BroadcastPhone from './phone'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import {
   CREATION_STEPS,
   chaseHref,
@@ -131,7 +132,7 @@ export interface BroadcastDetailProps {
    */
   conflict?: boolean
   onConflictReload?: () => void
-  /** 閲覧のみ：変える操作は置かずに隠す（2026-10-06 オーナー決定）。 */
+  /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   contentRef: RefObject<HTMLElement | null>
   approval: {
@@ -178,8 +179,9 @@ export default function BroadcastDetail({
   const router = useRouter()
   const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
   /* G1：A/B の配信は状態を分けて札に出す（試し中・選んでください・残りへ送信中・送信済み）。 */
-  const abResult = useAbResult(broadcast.status === 'draft' ? null : broadcast.id)
-  const abStatus = abStatusDefinition(abResult.result)
+  const hasDeliveryStarted = ['sending', 'sent'].includes(broadcast.status)
+  const abResult = useAbResult(hasDeliveryStarted ? broadcast.id : null)
+  const abStatus = hasDeliveryStarted ? abStatusDefinition(abResult.result) : null
   const statusLabel = abStatus?.label ?? baseStatusLabel
   const badgeTone = abStatus ? (abStatus.tone === 'neutral' ? 'info' : abStatus.tone) : broadcastBadgeTone(displayStatus)
   const isDraft = broadcast.status === 'draft'
@@ -286,7 +288,7 @@ export default function BroadcastDetail({
       onSelect: () => { setCancelError(broadcast.version == null ? '予約の版を確認できません。読み直してから、もう一度選んでください' : ''); setCancelConflict(broadcast.version == null); cancelTicket.current = Symbol(); setCancelVersion(broadcast.version ?? null); setCancelGeneration(broadcastScope.current.generation); setCancelOpen(true) },
     })
   }
-  menuItems.push({
+  if (canDeleteBroadcastStatus(broadcast, approval.state?.approval.status)) menuItems.push({
     id: 'delete',
     label: '削除する',
     tone: 'danger',
@@ -363,17 +365,39 @@ export default function BroadcastDetail({
           label="配信の詳細"
           items={[
             { label: '概要', current: tab === 'overview', onClick: () => onSelectTab('overview') },
-            { label: `宛先 ${formatNumber(total)}`, current: tab === 'recipients', onClick: () => onSelectTab('recipients') },
+            { label: `宛先 ${total === null ? '未確定' : formatNumber(total)}`, current: tab === 'recipients', onClick: () => onSelectTab('recipients') },
             { label: '記録', current: tab === 'activity', onClick: () => onSelectTab('activity') },
           ]}
         />
       </div>
 
-      <ListPageSection><DetailColumns presentation="notification" asideLabel={isSent ? '配信した設定とメッセージ' : '配信の設定とメッセージ'} expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
+      <ListPageSection><DetailColumns presentation="notification" asideLabel={isSent ? '配信した設定とメッセージ' : '配信の設定とメッセージ'} expanded={asideExpanded} onExpandedChange={setAsideExpanded} preview={<>
+          <h3 className={styles.secTitle} id="broadcast-phone">メッセージ</h3>
+          <div ref={contentRef as RefObject<HTMLDivElement>}>
+            <MessagePhonePreview
+              messageType={broadcast.messageType}
+              messageContent={broadcast.messageContent}
+              messageBubbles={broadcast.messageBubbles}
+              buttons={broadcast.messageOptions?.buttons}
+              accountName={accountName.trim() || 'musubo'}
+              caption={
+                isDraft
+                  ? '送る前の見本'
+                  : isSent
+                    ? formatShortDateTime(broadcast.sentAt)
+                    : broadcast.scheduledAt ? `${formatShortDateTime(broadcast.scheduledAt)} に届く予定` : '届く予定'
+              }
+              time={timeOf(isSent ? broadcast.sentAt : broadcast.scheduledAt)}
+              compact={false}
+              title={null}
+              emptyText="テキストを入力すると表示されます"
+            />
+          </div>
+</>} aside={<>
 
           <h3 className={styles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
           <dl className={styles.rows}>
-            <Row label="対象" value={`${audienceLabel} ${formatNumber(total)} 人`} />
+            <Row label="対象" value={`${audienceLabel} ${audienceCountText(total)}`} />
             <Row
               label={isSent ? '送った日時' : '送る日時'}
               value={
@@ -382,7 +406,7 @@ export default function BroadcastDetail({
                   : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
               }
             />
-            <Row label="送り方" value={isSent ? 'すぐに全員へ（分けて送らない）' : 'すぐに全員へ'} />
+            <Row label="送り方" value={broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
             <Row
@@ -390,26 +414,12 @@ export default function BroadcastDetail({
               value={broadcast.createdAt ? `${formatBroadcastDateTime(broadcast.createdAt)} 作成` : '記録していません'}
             />
           </dl>
-          <h3 className={styles.secTitle} id="broadcast-phone">メッセージ</h3>
-          <div ref={contentRef as RefObject<HTMLDivElement>}>
-            <BroadcastPhone
-              broadcast={broadcast}
-              accountName={accountName}
-              chip={
-                isDraft
-                  ? '送る前の見本'
-                  : isSent
-                    ? formatShortDateTime(broadcast.sentAt)
-                    : broadcast.scheduledAt ? `${formatShortDateTime(broadcast.scheduledAt)} に届く予定` : '届く予定'
-              }
-              time={timeOf(isSent ? broadcast.sentAt : broadcast.scheduledAt)}
-            />
-          </div>
+
 
 </>}>
 <div className={styles.main}>
           {tab === 'recipients' ? recipients : tab === 'activity' ? activity : (<>
-            <BroadcastAbResult broadcastId={broadcast.id} ab={abResult} canSend={canEdit} accounts={broadcastOperationAccounts(broadcast)} />
+            {hasDeliveryStarted ? <BroadcastAbResult broadcastId={broadcast.id} ab={abResult} canSend={canEdit} accounts={broadcastOperationAccounts(broadcast)} /> : null}
             <Overview
               broadcast={broadcast}
               insight={insight}
@@ -444,7 +454,7 @@ export default function BroadcastDetail({
         broadcastId={broadcast.id} accounts={broadcastOperationAccounts(broadcast)}
         title={broadcast.title}
         description={broadcast.scheduledAt
-          ? `${formatBroadcastDateTime(broadcast.scheduledAt)} に送る予定の ${formatNumber(total)} 人 に送らなくなります。取り消すと下書きに戻り、もう一度予約できます。${approvalStatus && approvalStatus !== 'none' ? '承認はやり直しになります。' : ''}`
+          ? `${formatBroadcastDateTime(broadcast.scheduledAt)} に送る予定の ${total === null ? '対象の友だち' : `${formatNumber(total)} 人`} に送らなくなります。取り消すと下書きに戻り、もう一度予約できます。${approvalStatus && approvalStatus !== 'none' ? '承認はやり直しになります。' : ''}`
           : '予約が取り消され、この配信は送られなくなります。書いた内容は下書きとして残るので、作り直しにはなりません。'}
         busy={cancelling}
         error={cancelError}
@@ -525,10 +535,18 @@ export function CancelReservationDialog({
   )
 }
 
+/** 未送信で人数を確かめられない（null）ときは 0 人と混ぜず、送る前に数えると書く。 */
+const UNCONFIRMED_AUDIENCE = '人数は未確定（送る前に確認）'
+function audienceCountText(total: number | null): string {
+  return total === null ? UNCONFIRMED_AUDIENCE : `${formatNumber(total)} 人`
+}
+
 /** 見出しの下の1行：種類・対象（人数）・送る/送った日時。 */
 function metaLine(broadcast: ApiBroadcast, audienceLabel: string): string {
   const kind = messageTypeLabel(broadcast.messageType)
-  const audience = broadcast.status === 'sent' ? audienceLabel : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
+  // 括弧を重ねないよう、未確定は「・」で続ける。
+  const audience = broadcast.status === 'sent' ? audienceLabel
+    : broadcast.totalCount === null ? `${audienceLabel}・${UNCONFIRMED_AUDIENCE}` : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
   const { status: displayStatus } = displayStatusOf(broadcast)
   const when = broadcast.status === 'sent'
     ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : displayStatus === 'needs_confirmation' ? '確認が必要' : '送信済み')
@@ -617,7 +635,7 @@ function DeliveryRail({ broadcast, approvalInvolved: withApproval, abWaiting = f
           <li key={step.key} className={`${styles.railItem} ${styles.railDelivery}`} data-delivery-stage={state} data-finished={finished || undefined} data-kind="delivery">
             {index > 0 ? <span className={styles.railLine} data-done={index <= currentIndex || undefined} aria-hidden="true" /> : null}
             <span className={styles.railStep}>
-              <span className={styles.railMark} aria-hidden="true">{state === 'done' && !finished ? <Check size={16} strokeWidth={3} /> : null}</span>
+              <span className={styles.railMark} aria-hidden="true">{state === 'done' ? <Check size={16} strokeWidth={3} /> : null}</span>
               <span className={styles.railLabel} aria-current={state === 'current' ? 'step' : undefined}>{step.label}</span>
             </span>
           </li>
@@ -664,7 +682,8 @@ function Overview({
   const opened = insight?.opens?.count ?? insight?.uniqueImpression ?? null
   const openRate = insight?.opens?.rate ?? insight?.openRate ?? null
   const unknownCount = broadcast.ledger?.unknown ?? 0
-  const failedCount = broadcast.ledger ? broadcast.ledger.failed : Math.max(0, total - broadcast.successCount)
+  // 人数が未確定（null）のときは失敗数も作らない。0 人と読み替えない。
+  const failedCount = broadcast.ledger ? broadcast.ledger.failed : total === null ? null : Math.max(0, total - broadcast.successCount)
   const needsConfirmation = displayStatus === 'needs_confirmation' || unknownCount > 0
   const unknownNotice = unknownCount > 0
     ? `${formatNumber(unknownCount)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`
@@ -738,18 +757,18 @@ function Overview({
         <Progress
           state="active"
           title="送信中"
-          percent={total > 0 ? (broadcast.successCount / total) * 100 : 0}
-          countText={`${formatNumber(broadcast.successCount)} / ${formatNumber(total)} 件`}
+          percent={total !== null && total > 0 ? (broadcast.successCount / total) * 100 : 0}
+          countText={`${formatNumber(broadcast.successCount)} / ${total === null ? '未確定' : formatNumber(total)} 件`}
         />
       ) : null}
       <KpiBand>
         {isSent ? (
           <>
-            <KpiCard title="届いた" value={delivered} unit="人" detail={`送信成功 ${rateText(total > 0 ? delivered / total : null)}`} presentation="band" />
+            <KpiCard title="届いた" value={delivered} unit="人" detail={`送信成功 ${rateText(total !== null && total > 0 ? delivered / total : null)}`} presentation="band" />
             <KpiCard title="開いた" value={insightReady ? opened : null} unit="人" detail={waiting ?? `開封 ${rateText(openRate)}`} presentation="band" />
             <KpiCard title="押した" value={insightReady ? insight?.uniqueClick ?? null : null} unit="人" detail={waiting ?? `クリック ${rateText(insight?.clickRate)}`} presentation="band" />
             {/* ブロックは単独では取れない。届かなかった数（送信失敗を含む）を出し、内訳は下の「エラー」に書く。 */}
-            <KpiCard title="ブロック" value={failedCount} unit="人" detail={rateText(total > 0 ? failedCount / total : null)} presentation="band" />
+            <KpiCard title="ブロック" value={failedCount} unit="人" detail={rateText(total !== null && total > 0 && failedCount !== null ? failedCount / total : null)} presentation="band" />
           </>
         ) : (
           <>
@@ -828,7 +847,7 @@ function Overview({
             <h3 className={styles.secTitle}>エラー</h3>
             {needsConfirmation ? <p className={styles.plain}>{unknownNotice}</p> : null}
             <p className={styles.plain}>
-              {failedCount > 0 ? `送信に失敗した人がいます（${formatNumber(failedCount)} 人）。` : '送信に失敗した人はいません（0 人）。'}
+              {failedCount === null ? '送信に失敗した人の数を確かめられませんでした。' : failedCount > 0 ? `送信に失敗した人がいます（${formatNumber(failedCount)} 人）。` : '送信に失敗した人はいません（0 人）。'}
             </p>
           </section>
         </>
@@ -876,6 +895,7 @@ function ApprovalBox({
   scheduledLabel: string | null
 }) {
   const [reason, setReason] = useState('')
+  const [reasonAttempted, setReasonAttempted] = useState(false)
   const { status, note, requestedAt, rejectReason } = state.approval
   if (status === 'rejected' || status === 'expired') {
     return (
@@ -905,6 +925,7 @@ function ApprovalBox({
         {mine ? 'あなたの承認を待っています' : approval.approverName ? `${approval.approverName}さんの承認を待っています` : '承認を待っています'}
       </p>
       <p className={styles.approvalRequest}>{request}</p>
+      {scheduledLabel ? <p className={styles.desc}>承認しても今すぐには送信されません。予約時刻に送ります。</p> : null}
       <dl className={styles.facts}>
         <div className={styles.fact}><dt>送る相手</dt><dd>{formatNumber(state.gate.recipientCount)} 人</dd></div>
         <div className={styles.fact}><dt>送る日時</dt><dd>{scheduledLabel ?? '今すぐ送る'}</dd></div>
@@ -912,7 +933,7 @@ function ApprovalBox({
       </dl>
       {mine ? (
         <>
-          <div className={styles.field}><Field label="差し戻すときの理由" htmlFor="approval-reject-reason" required><SaveErrorField names={["reason"]}><TextField
+          <div className={styles.field}><Field label="差し戻すときの理由" htmlFor="approval-reject-reason" required error={reasonAttempted && !reason.trim() ? '保存できません。差し戻す理由を入力してください。' : undefined}><SaveErrorField names={["reason"]}><TextField
               id="approval-reject-reason"
               maxLength={1000}
               value={reason}
@@ -922,8 +943,8 @@ function ApprovalBox({
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
             <Button
-              onClick={() => approval.onReject(reason)}
-              disabled={approval.busy || reason.trim() === ''}
+              onClick={() => { setReasonAttempted(true); if (reason.trim()) approval.onReject(reason); else document.getElementById('approval-reject-reason')?.focus() }}
+              disabled={approval.busy}
               title={reason.trim() === '' ? '差し戻すときは理由が要ります' : undefined}
             >
               <Undo2 aria-hidden="true" />
@@ -931,7 +952,7 @@ function ApprovalBox({
             </Button>
             <Button variant="primary" onClick={approval.onApprove} disabled={approval.busy}>
               <Check aria-hidden="true" />
-              承認して送る
+              {scheduledLabel ? '承認して予約を確定する' : '承認して今すぐ送る'}
             </Button>
           </div>
         </>

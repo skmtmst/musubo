@@ -2,7 +2,7 @@
  * 通を保存する前の検査（validateScenarioStep）を、入力の形ごとに呼んで確かめる。
  * - SCENARIO-21：質問・直接入力・テンプレートは別々に検査し、直接作った質問をテンプレート必須で止めない
  * - SCENARIO-22：URL などを開くだけの選択肢に、届かない設定（返信・タグ・友だち情報）が残っていたら止める
- * - R214：選択肢の行き先（URL・電話・メール）の形が正しくなければ止める
+ * - 選択肢の行き先（URL・電話・メール）の形式が正しくなければ止める
  */
 import { describe, expect, it } from 'vitest'
 import { emptyMessageKindState } from '@/components/scenarios/message-kind-fields'
@@ -63,7 +63,7 @@ describe('SCENARIO-22: URIだけの挙動に届かない設定を残したまま
   })
 })
 
-describe('R214: 行き先の形が正しくない選択肢は保存しない', () => {
+describe('行き先の形が正しくない選択肢は保存しない', () => {
   it('URL を開くに not-a-url を入れると、選択肢の番号で止める', () => {
     const problem = check({ question: question({ choices: [{ label: '見る', behavior: 'url', url: 'not-a-url' }] }) })
     expect(problem?.field).toBe('question')

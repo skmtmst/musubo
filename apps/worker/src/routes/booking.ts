@@ -1,3 +1,4 @@
+import { registerNoticeTemplates } from './booking/register-notice-templates.js';
 import { liffBookingJson } from './liff-booking-response.js';
 import { logger } from '@line-crm/shared/server';
 import { GapError } from '../services/gap-common.js';
@@ -84,6 +85,7 @@ registerLiffHistory(booking);
 registerCustomers(booking);
 
 registerSettings(booking);
+registerNoticeTemplates(booking);
 
 registerMenusRead(booking);
 

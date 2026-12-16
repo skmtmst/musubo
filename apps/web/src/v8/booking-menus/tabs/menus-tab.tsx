@@ -115,7 +115,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
    */
   async function persistOrder(movedId: string, nextIds: string[], undoable = true) {
     if (reorderBusyRef.current) return
-    /* 知らせから押し直すときも、読み直した最新の版で計算する。 */
+    /* 知らせから再実行するときも、再取得した最新の版で計算する。 */
     const ordered = sortedMenus(menusRef.current)
     const byId = new Map(ordered.map((item) => [item.id, item]))
     const moved = byId.get(movedId)

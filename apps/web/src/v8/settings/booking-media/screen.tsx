@@ -170,7 +170,7 @@ function sameRow(a: MediaRow, b: MediaRow): boolean {
 }
 
 /**
- * WEB005：読み直した行に、まだ保存していない入力を重ねる。入力中の行は
+ * WEB005：再取得した行に、まだ保存していない入力を重ねる。入力中の行は
  * 自分の入力と（読み込んだときの）版を残し、ほかの行はサーバーの値にする。
  */
 export function mergeReloadedRows(server: MediaRow[], current: MediaRow[], saved: MediaRow[] | null): MediaRow[] {
@@ -186,11 +186,11 @@ export function withSavedVersion(list: MediaRow[], code: string, version: number
   return list.map((item) => (item.code === code ? { ...item, version } : item))
 }
 
-function UrlCell({ url }: { url: string | null }) {
+function UrlCell({ url, label }: { url: string | null; label: string }) {
   if (!url) return <EmptyCell />
   return (
     <TextLink external truncate className={styles.url} href={url} title={url}>
-      {`${shortUrl(url)}`}
+      {label}
     </TextLink>
   )
 }
@@ -417,7 +417,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         if (!mounted.current) return
         /*
          * WEB004：1行ずつ保存できた分は、その場で新しい版と保存済みの値にする。
-         * 途中の行で失敗してやり直したとき、保存できた行を古い版で送り直して 409 にしない。
+         * 途中の行で失敗して再試行したとき、保存できた行を古い版で再送して 409 にしない。
          * 入力（rows）は消さず、版だけ進める。
          */
         const version = res.data?.version
@@ -597,7 +597,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   ) : null
   if (!storeId) {
     const desired = stores.find(store => store.id === storeSelection.id)
-    return <><SettingsPage layout="narrow-nav" boardId="aSmph" headingSize="compact" title="予約サイト・グルメ媒体" actions={storePicker} navigation={<SettingsInnerNav inline />}>
+    return <><SettingsPage layout="narrow-nav" boardId="aSmph" title="予約サイト・グルメ媒体" actions={storePicker} navigation={<SettingsInnerNav inline />}>
       {storeSelection.status === 'loading' ? <ListState kind="loading" title="店舗を確認しています" />
         : storeSelection.status === 'error' ? <ListState kind="error" title="店舗を読み込めませんでした" error={storeSelection.error} onRetry={storeSelection.refresh} />
         : <>
@@ -630,13 +630,13 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   else if (rows.length === 0) table = <p className={styles.text}>媒体がまだありません。右上の［媒体を足す］から足せます。</p>
   else {
     table = (
-      <DataTable density="media" className={styles.table} data-design="booking-media">
+      <DataTable density="media" columnWeights={[2.4, 1.8, 1.8, 2.9, 1.1]} className={styles.table} data-design="booking-media">
         <thead>
           <TableHeadRow>
             <Th truncate>媒体</Th>
-            <Th truncate>店舗ページの URL</Th>
-            <Th truncate>管理画面（ログイン）の URL</Th>
-            <Th truncate className={styles.colImport}>予約メールの取り込み</Th>
+            <Th>店舗ページ</Th>
+            <Th>管理画面</Th>
+            <Th>予約の取り込み</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
@@ -662,9 +662,9 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                     <span className={styles.name} ><TruncatedText value={String(row.name ?? '')} /></span>
                   </span>
                 </FolderDotName></Td>
-                <Td><UrlCell url={row.pageUrl} /></Td>
-                <Td><UrlCell url={row.loginUrl} /></Td>
-                <Td className={styles.colImport}>
+                <Td><UrlCell url={row.pageUrl} label="店舗ページ" /></Td>
+                <Td><UrlCell url={row.loginUrl} label="管理画面" /></Td>
+                <Td>
                   {target ? (
                     <div className={styles.importCell}>
                       <div className={styles.importTop}>
@@ -744,7 +744,6 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           navigation={<SettingsInnerNav inline />}
           saveActions={showSaveBar ? saveBarActions : undefined}
           saveStatus={showSaveBar ? saveBarStatus : undefined}
-          headingSize="compact"
           title="予約サイト・グルメ媒体"
           help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「枠を閉じる知らせ」の［管理画面を開く］に使います。"
       explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の枠を閉じる知らせを出します。"
@@ -807,7 +806,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                 {canManage ? (
                   <div className={styles.urlRow}>
                     <span className={styles.urlBox} title={link?.url}>{link?.url ?? (linkError ? <EmptyCell /> : '読み込んでいます…')}</span>
-                    <CopyTextButton value={link?.url ?? ""} aria-label="予約ページのURLをコピー" disabled={!link} />
+                    <CopyTextButton variant="secondary" value={link?.url ?? ""} aria-label="予約ページのURLをコピー" disabled={!link} />
                   </div>
                 ) : (
                   <p className={styles.cardText}>予約ページの URL は、管理者が確かめられます。</p>
@@ -826,7 +825,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   <>
                     <code className={styles.code} title={link?.html}>{link?.html ?? (linkError ? <EmptyCell /> : '読み込んでいます…')}</code>
                     <span className={styles.copyRow}>
-                      <CopyTextButton value={link?.html ?? ""} aria-label="コードをコピー" disabled={!link} />
+                      <CopyTextButton variant="secondary" value={link?.html ?? ""} aria-label="コードをコピー" disabled={!link} />
                     </span>
                   </>
                 ) : null}

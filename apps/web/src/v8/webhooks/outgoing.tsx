@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { RowNameLink, ActionCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import { moveOutgoingWebhookToFolder } from '@/lib/move-to-folder'
@@ -9,7 +11,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state'
 import Link, { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Bookmark, LayoutTemplate, Pause, Play, Plus, Send } from 'lucide-react'
+import { LayoutTemplate, Pause, Play, Plus, Send } from 'lucide-react';
 import type { Folder } from '@line-crm/shared'
 import { api, ApiError, type OutgoingWebhookOverview } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -28,7 +30,7 @@ import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
 import AccountRequiredState from '@/components/shared/account-required-state'
 import Select from '@/components/shared/select'
-import SegmentedControl from '@/components/shared/segmented'
+
 import PageSizeSelect from '@/components/shared/page-size-select'
 import Pagination from '@/components/shared/pagination'
 import ManagedFolderPanel, { folderDotFor, managedFolderOptions } from '@/components/shared/managed-folder-panel'
@@ -40,7 +42,8 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import ContextMenu from '@/components/shared/context-menu'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { notifyToast } from '@/components/shared/toast'
-import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import {
   MANAGE_REASON,
@@ -102,6 +105,7 @@ export default function WebhooksOutgoingV8() {
   const accountScopeRef = useRef({ accountId: selectedAccountId })
   if (accountScopeRef.current.accountId !== selectedAccountId) accountScopeRef.current = { accountId: selectedAccountId }
   const narrow = useNarrowViewport()
+  const staffRole = useStaffRole()
   const management = useWebhookWriteAccess()
   const ownership = useWebhookWriteAccess(true)
   const canManage = management.allowed
@@ -265,7 +269,7 @@ export default function WebhooksOutgoingV8() {
 
  return
       fail(forbidden
-        ? permissionDeniedMessage('store')
+        ? forbiddenMessageForRole(staffRole, 'store', { error: caught })
         : `「${item.name}」は切り替えの応答を受け取れませんでした。一覧の表示を確かめてください。変わっている可能性があります。`)
     } finally {
       if (isCurrent()) {
@@ -339,7 +343,7 @@ export default function WebhooksOutgoingV8() {
       const forbidden = caught instanceof ApiError && caught.status === 403
       { if (!fieldFailure)
       setDeleteError(forbidden
-        ? permissionDeniedMessage('store')
+        ? forbiddenMessageForRole(staffRole, 'owner', { error: caught })
         : 'この送り先を削除できませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
       if (accountScopeRef.current === deleteTarget.scope) setDeleting(false)
@@ -391,9 +395,7 @@ export default function WebhooksOutgoingV8() {
       }
       if (accountRef.current !== accountId) return
       { if (!fieldFailure)
-      setRotateError(describeApiFailure(caught, 'シークレットの更新', {
-        scope: 'store',
-      })) }
+      setRotateError(describeApiFailureForRole(caught, 'シークレットの更新', staffRole, 'owner')) }
     } finally {
       if (accountScopeRef.current === rotateTarget.scope) setRotating(false)
     }
@@ -463,37 +465,23 @@ export default function WebhooksOutgoingV8() {
   const createButton = <Button variant="primary" lockedReason={management.reason} {...(canManage ? { href: '/webhooks/new' } : { disabled: true })}><Plus size={16} aria-hidden="true" />送り先を作る</Button>
 
   /* ===== 道具の段 ===== */
-  const chips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={chip}
-      onChange={setChip}
-      options={[
+  const chips = favoriteFilterChoices({ id: "chips", label: "状態で絞り込む", defaultValue: "", value: chip, options: [
         { value: '', label: 'すべて' },
         { value: 'active', label: '動いている', count: ready ? activeCount : undefined },
         { value: 'paused', label: '止めている', count: ready ? pausedCount : undefined },
-      ]}
-    />
-  )
+      ], onChange: setChip })
   /* 絵に並びの部品は無い。並びは「よく使う絞り込み」の中で選ぶ（機能は残す）。 */
-  const savedBox = (
-      <SaveErrorField names={["chip","sortKey","sort_key"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={chip}
-        onChange={(value) => {
-          if (value === 'sort-volume') setSortKey('volume')
-          else if (value === 'sort-name') setSortKey('name')
-          else setChip(value as SavedFilter)
-        }}
-        options={[
+  const savedBox = ((group) => ({ ...group, items: group.items.filter(item => item.id === 'failed' || item.id.startsWith('sort-')) }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: chip, options: [
           { value: '', label: 'よく使う絞り込み' },
           { value: 'active', label: '動いているのみ' },
           { value: 'paused', label: '止めているのみ' },
           { value: 'failed', label: '失敗あり' },
           { value: sortKey === 'volume' ? 'sort-name' : 'sort-volume', label: sortKey === 'volume' ? '名前順に並べる' : '送った回数が多い順に並べる' },
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => {
+          if (value === 'sort-volume') setSortKey('volume')
+          else if (value === 'sort-name') setSortKey('name')
+          else setChip(value as SavedFilter)
+        } }))
   const perPage = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -514,8 +502,8 @@ export default function WebhooksOutgoingV8() {
 
       <ListToolbar
         search={{ placeholder: 'つなぎ先で探す', label: 'つなぎ先で探す', width: 240, value: query, onChange: setQuery }}
-        filters={chips}
-        trailing={<>{savedBox}{perPage}</>}
+        favoriteFilters={{ groups: [chips, savedBox] }}
+        trailing={<>{perPage}</>}
       />
     </>
   )
@@ -549,9 +537,10 @@ export default function WebhooksOutgoingV8() {
     listBody = (
       <ListState
         kind="error"
+        error={overview.outgoingErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: overview.outgoingErrorCause })}
         title="送り先を読み込めませんでした"
-        description="登録内容は消えていません。通信の状態を確認して、もう一度お試しください。"
-        onRetry={() => void reload()}
+        description={overview.outgoingErrorCause instanceof ApiError && (overview.outgoingErrorCause.status === 403 || overview.outgoingErrorCause.status === 429) ? undefined : '登録内容は消えていません。通信の状態を確認して、もう一度お試しください。'}
+        onRetry={() => reload()}
       />
     )
   } else if (visible.length === 0) {
@@ -597,7 +586,7 @@ export default function WebhooksOutgoingV8() {
               {narrow ? (
                 /* 1152 の絵 ：送り先・今月送った・状態・操作の4列。 */
                 <TableHeadRow data-table-layout="columns">
-                  <Th grow inset="var(--tpl-folder-dot-indent)" className={styles.colName}>{folderMove.pageCheckbox}送り先（送るタイミング → URL）</Th>
+                  <Th grow inset={folderMove.pageCheckbox ? undefined : 'var(--tpl-folder-dot-indent)'} className={styles.colName}>{folderMove.pageCheckbox}送り先（送るタイミング → URL）</Th>
                   <Th className={styles.colMonth}>今月送った</Th>
                   <Th className={styles.colStateNarrow}>状態</Th>
                   <Th className={styles.colOpsNarrow}>操作</Th>

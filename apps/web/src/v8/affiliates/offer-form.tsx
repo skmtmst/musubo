@@ -7,7 +7,8 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import type { LineAccount, Scenario, Tag } from '@line-crm/shared'
 import { api, type AffiliateOffer } from '@/lib/api'
-import Dialog from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { Field } from '@/components/shared/form-controls'
@@ -25,9 +26,8 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 
 /*
- * 案件を作る・編集する窓（OfferFormModal）。app/affiliates/tabs.tsx から写した
- * （src/v8 は @/app を import できない）。決まり（受付期間・上限・数える期間）の欄は
- * offer-terms.tsx（同じく写し）を使う。動きは写し元と同じ。
+ * 案件を作成・編集するモーダル（OfferFormModal）。
+ * 受付期間・上限・数える期間の入力欄は offer-terms.tsx の共通部品を使う。
  */
 
 // ── Offer form modal ─────────────────────────────────────────────────────────
@@ -44,7 +44,7 @@ interface OfferFormProps {
 export default function OfferFormModal({ initial, accounts, tags, scenarios, onClose, onSaved }: OfferFormProps) {
   const saveErrors = useSaveFormErrors()
   const isEdit = Boolean(initial)
-  // R286: 読み上げの項目名。見えている項目名と入力欄を htmlFor・id で結ぶ。
+  // スクリーンリーダー向けに、見えている項目名と入力欄を htmlFor・id で結び付ける。
   const fieldId = useId()
   const nameId = `${fieldId}-name`
   const descriptionId = `${fieldId}-description`
@@ -76,8 +76,8 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
     })
   }, [])
 
-  // 決まりの欄（#823）。編集では今の版で埋める。読み込めるまでは
-  // 差分に含めない（読み込めないまま保存して上限を消さないため）。
+  // 案件の決まり（受付期間・上限・数える期間）。編集時は現行版で初期化し、
+  // 読み込みが終わるまでは差分に含めない（未取得のまま保存して上限を消さないため）。
   const [terms, setTerms] = useState<OfferTermsFieldValues>(EMPTY_TERMS)
   const initialFields = useRef(JSON.stringify({ name, description, rewardAmount, rewardMiles, lineAccountId, tagId, scenarioId, isActive }))
   const initialTerms = useRef(JSON.stringify(EMPTY_TERMS))
@@ -96,7 +96,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   }
   const [termsBase, setTermsBase] = useState<ParsedOfferTerms | null>(null)
   const [termsLoaded, setTermsLoaded] = useState(!initial)
-  /* WEB207：決まりの読み込みが失敗したことを黙らない。読み直せる。 */
+  /* 決まりの読み込みに失敗した場合は明示的に通知し、再読込できるようにする。 */
   const [termsFailed, setTermsFailed] = useState(false)
   const [termsAttempt, setTermsAttempt] = useState(0)
 
@@ -145,11 +145,10 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
     }
   }, [initial, termsAttempt])
 
-  // 選べるタグ・シナリオは「いま選んでいるLINEアカウントの有効なもの」だけに
-  // 絞る（#798）。別アカウントのものを選ばせると保存時にサーバーが止める。
-  // アカウント未選択のときは候補を出さない（先にアカウントを選ばせる）。
-  // 既存案件に古い不正参照が残っているときは、選択中の値だけ別枠で見せて
-  // 直せるようにする（黙って消すと保存のたびに参照が変わる）。
+  // 選べるタグ・シナリオは、選択中のLINEアカウントに属する有効なものだけに絞る
+  // （別アカウントのものを送ると保存時にサーバー側で拒否されるため）。
+  // アカウント未選択のときは候補を出さず先にアカウントを選ばせる。
+  // 既存案件に無効な参照が残っている場合は、勝手に消さず選択中の値だけ別枠で示して修正できるようにする。
   const accountTags = tags.filter(
     (t) => lineAccountId !== '' && t.lineAccountId === lineAccountId && (t.status ?? 'active') === 'active',
   )
@@ -271,6 +270,8 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
 
   return (
     <SaveErrorScope errors={saveErrors}><Dialog
+      contentLayout="form"
+      designWidth={960}
       open
       title={isEdit ? '案件を編集' : '案件を作る'}
       busy={submitting}
@@ -280,7 +281,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
       onConfirm={() => { return handleSubmit() }}
       onCancel={onClose}
     >
-      <div className="space-y-4" ref={formRef} onInput={() => setFieldErrors({})}>
+      <div ref={formRef} onInput={() => setFieldErrors({})}><DialogColumns summary={<DialogFormRow>
         <Field label="案件名" htmlFor={nameId} error={fieldErrors.name} required>
           <SaveErrorField names={["name"]}><TextField id={nameId} value={name} onChange={(event) => setName(event.target.value)} placeholder="例：無料体験申込" /></SaveErrorField>
         </Field>
@@ -288,65 +289,13 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
           <SaveErrorField names={["description"]}><TextArea id={descriptionId} value={description} onChange={(event) => setDescription(event.target.value)} rows={2} placeholder="案件の説明" /></SaveErrorField>
         </Field>
         <Field label="報酬額（円）" htmlFor={rewardAmountId} error={fieldErrors.rewardAmount}>
-          <SaveErrorField names={["rewardAmount","reward_amount"]}><NumberInput unit="円" id={rewardAmountId} type="number" min={0} step={1} value={rewardAmount} onChange={(event) => setRewardAmount(event.target.value)} placeholder="例：3000" /></SaveErrorField>
+          <SaveErrorField names={["rewardAmount", "reward_amount"]}><NumberInput unit="円" id={rewardAmountId} type="number" min={0} step={1} value={rewardAmount} onChange={(event) => setRewardAmount(event.target.value)} placeholder="例：3000" /></SaveErrorField>
         </Field>
         <Field label="成果承認時の付与マイル" htmlFor={rewardMilesId} error={fieldErrors.rewardMiles} note="承認された紹介1件ごとに紹介者へ付与します">
-          <SaveErrorField names={["rewardMiles","reward_miles"]}><NumberInput id={rewardMilesId} type="number" min={0} step={1} value={rewardMiles} onChange={(event) => setRewardMiles(event.target.value)} placeholder="例：500" /></SaveErrorField>
+          <SaveErrorField names={["rewardMiles", "reward_miles"]}><NumberInput id={rewardMilesId} type="number" min={0} step={1} value={rewardMiles} onChange={(event) => setRewardMiles(event.target.value)} placeholder="例：500" /></SaveErrorField>
         </Field>
-
-        {isEdit && termsFailed ? (
-          <p className="text-ink-secondary text-xs" role="status">
-            数える期間・上限・受付の期間を読み込めませんでした。このまま保存しても、これらは変わりません。{' '}
-            <button type="button" className="font-semibold underline" onClick={() => setTermsAttempt((n) => n + 1)}>もう一度読み込む</button>
-          </p>
-        ) : null}
-        <OfferTermsFields errors={fieldErrors} values={terms} onChange={setTerms} disabled={isEdit && !termsLoaded} />
-
-        <div><Field label="誘導 LINE アカウント" required error={fieldErrors.lineAccountId}><SaveErrorField names={["lineAccountId","line_account_id"]}><EntitySelect
-            aria-label="誘導 LINE アカウント"
-            value={lineAccountId}
-            onChange={(value) => { setLineAccountId(value); if (value) setFieldErrors((current) => (current.lineAccountId ? { ...current, lineAccountId: undefined } : current)) }}
-            options={[{ value: '', label: 'LINE アカウントを選ぶ' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}
-            className="w-full"
-            size="full"
-          /></SaveErrorField></Field></div>
-
-        <div>
-          <span className="text-ink-secondary mb-1 block text-xs font-medium">タグ</span>
-          <SaveErrorField names={["tagId"]}><EntityKindField
-            kind="tag"
-            label="タグ"
-            accountId={lineAccountId || null}
-            value={tagId}
-            onChange={(value) => setTagId(value)}
-            clearable
-            placeholder="（選択しない）"
-            options={[
-              ...accountTags,
-              ...(tagIdStale ? [{ id: tagId, name: `${staleTagName ?? tagId}（このアカウントでは使えません）` }] : []),
-            ]}
-          /></SaveErrorField>
-        </div>
-
-        <div>
-          <span className="text-ink-secondary mb-1 block text-xs font-medium">シナリオ</span>
-          <SaveErrorField names={["scenarioId"]}><EntityKindField
-            kind="scenario"
-            label="シナリオ"
-            accountId={lineAccountId || null}
-            value={scenarioId}
-            onChange={(value) => setScenarioId(value)}
-            clearable
-            placeholder="（選択しない）"
-            options={[
-              ...accountScenarios,
-              ...(scenarioIdStale ? [{ id: scenarioId, name: `${staleScenarioName ?? scenarioId}（このアカウントでは使えません）` }] : []),
-            ]}
-          /></SaveErrorField>
-        </div>
-
         <Field label="公開状態">
-          <SaveErrorField names={["isActive","is_active"]}>
+          <SaveErrorField names={["isActive", "is_active"]}>
             <RadioCardGroup legend="公開状態" columns={2}>
               <RadioCard
                 variant="form"
@@ -369,7 +318,58 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
             </RadioCardGroup>
           </SaveErrorField>
         </Field>
-      </div>
+      </DialogFormRow>}>
+        <DialogFormRow>
+          <div><Field label="誘導 LINE アカウント" required error={fieldErrors.lineAccountId}><SaveErrorField names={["lineAccountId", "line_account_id"]}><EntitySelect
+            kind="line_account" aria-label="誘導 LINE アカウント"
+            value={lineAccountId}
+            onChange={(value) => { setLineAccountId(value); if (value) setFieldErrors((current) => (current.lineAccountId ? { ...current, lineAccountId: undefined } : current)) }}
+            options={[{ value: '', label: 'LINE アカウントを選ぶ' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}
+            className="w-full"
+            size="full"
+          /></SaveErrorField></Field></div>
+          <div>
+            <span className="text-ink-secondary mb-1 block text-xs font-medium">タグ</span>
+            <SaveErrorField names={["tagId"]}><EntityKindField
+              kind="tag"
+              label="タグ"
+              accountId={lineAccountId || null}
+              value={tagId}
+              onChange={(value) => setTagId(value)}
+              clearable
+              placeholder="（選択しない）"
+              options={[
+                ...accountTags,
+                ...(tagIdStale ? [{ id: tagId, name: `${staleTagName ?? tagId}（このアカウントでは使えません）` }] : []),
+              ]}
+            /></SaveErrorField>
+          </div>
+          <div>
+            <span className="text-ink-secondary mb-1 block text-xs font-medium">シナリオ</span>
+            <SaveErrorField names={["scenarioId"]}><EntityKindField
+              kind="scenario"
+              label="シナリオ"
+              accountId={lineAccountId || null}
+              value={scenarioId}
+              onChange={(value) => setScenarioId(value)}
+              clearable
+              placeholder="（選択しない）"
+              options={[
+                ...accountScenarios,
+                ...(scenarioIdStale ? [{ id: scenarioId, name: `${staleScenarioName ?? scenarioId}（このアカウントでは使えません）` }] : []),
+              ]}
+            /></SaveErrorField>
+          </div>
+          {isEdit && termsFailed ? (
+            <p className="text-ink-secondary text-xs" role="status">
+              数える期間・上限・受付の期間を読み込めませんでした。このまま保存しても、これらは変わりません。{' '}
+              <button type="button" className="font-semibold underline" onClick={() => setTermsAttempt((n) => n + 1)}>もう一度読み込む</button>
+            </p>
+          ) : null}
+          <OfferTermsFields errors={fieldErrors} values={terms} onChange={setTerms} disabled={isEdit && !termsLoaded} />
+
+        </DialogFormRow>
+      </DialogColumns></div>
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="案件の入力内容" busy={submitting} onConfirm={discardAndLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></SaveErrorScope>
   )
 }

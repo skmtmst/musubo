@@ -151,8 +151,8 @@ export function describeConflictDiff(mine: ConflictSide, incoming: ConflictSide,
 }
 
 /**
- * 公開の確かめの「変わること」。いま保存されている下書きから、
- * 画面で直したところを「＋ 足した／－ 消した／・ 変えた」で言う。
+ * 公開確認の「変わること」。現在保存されている下書きからの差分を
+ * 「＋ 追加／－ 削除／・ 変更」の形式で列挙する。
  */
 export function describePublishChanges(saved: ConflictSide | null, current: ConflictSide): ConflictDiffLine[] {
   if (!saved) return []
@@ -220,8 +220,8 @@ const input = (type: FormInputType, patch: Partial<FormInputBlock> = {}) => (cou
 }
 
 /**
- * 足す欄の4組（・・）。
- * メール・電話・住所・日付・時刻・ファイルは、足したときに質問文へその名前を入れておく（オーナー 2026-10-08：空のままだと何の欄か分からない）。
+ * 追加パネルの4グループ定義。
+ * メール・電話・住所・日付・時刻・ファイルは空のままだと用途が分かりにくいため、追加時に既定の質問文を入れる。
  */
 export const ADD_GROUPS: { title: string; cards: AddCard[] }[] = [
   { title: '選んでもらう', cards: [
@@ -233,7 +233,7 @@ export const ADD_GROUPS: { title: string; cards: AddCard[] }[] = [
   { title: '書いてもらう', cards: [
     { key: 'text', label: '1行で書く', hint: '名前・会員番号など', make: input('text') },
     { key: 'textarea', label: '自由に書く', hint: '長い文を書く', make: input('textarea') },
-    // メールと電話は分ける（オーナー 2026-10-08：「メールアドレスと電話番号を分けよう」）。
+    // メールアドレスと電話番号は入力形式の検証が異なるため別カードに分ける。
     { key: 'contact', label: 'メール', hint: 'メールの形をチェック', make: input('text', { label: 'メールアドレス', fixedField: 'email', placeholder: '例：sample@example.com', limit: { format: 'email' } }) },
     { key: 'tel', label: '電話', hint: '番号の形をチェック', make: input('text', { label: '電話番号', fixedField: 'tel', placeholder: '例：090-0000-5678', limit: { format: 'tel' } }) },
     { key: 'address', label: '住所', hint: '郵便番号から自動で', make: input('address', { label: '住所', fixedField: 'address' }) },

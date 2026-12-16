@@ -40,16 +40,13 @@ it('先に選んだ画像の返事が後から来ても、あとで選んだ画�
   expect(onChange).toHaveBeenLastCalledWith({ mode: 'url', url: 'https://cdn.test/second.png' })
 })
 
-it('取り込み中に URL を手で入れたら、返事が来ても画像を戻さない', async () => {
+it('取り込み中にほかで値が変わったら、返事が来ても画像を戻さない', async () => {
   const onChange = vi.fn()
   const { rerender } = render(<ImageUploader mode="url" value={null} onChange={onChange} />)
-  fireEvent.click(screen.getByRole('button', { name: 'URL で入れる' }))
   paste(screen.getByRole('group', { name: '画像を追加' }), png('new.png'))
-  fireEvent.change(screen.getByRole('textbox', { name: '画像の URL' }), { target: { value: 'https://cdn.test/typed.png' } })
-  expect(onChange).toHaveBeenLastCalledWith({ mode: 'url', url: 'https://cdn.test/typed.png' })
-  rerender(<ImageUploader mode="url" value={{ mode: 'url', url: 'https://cdn.test/typed.png' }} onChange={onChange} />)
+  rerender(<ImageUploader mode="url" value={{ mode: 'url', url: 'https://cdn.test/picked.png' }} onChange={onChange} />)
   await act(async () => { pending[0].resolve('https://cdn.test/new.png') })
-  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(onChange).not.toHaveBeenCalled()
 })
 
 it('入った画像を「消す」と null', () => {

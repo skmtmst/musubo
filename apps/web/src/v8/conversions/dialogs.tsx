@@ -1,4 +1,6 @@
 'use client'
+
+import ConversionNameField from './name-field'
 import { formatYen } from '@line-crm/shared';
 import type { Dispatch, SetStateAction } from 'react'
 import Button from '@/components/shared/button'
@@ -52,7 +54,7 @@ function formatEventTime(raw: unknown): string {
  */
 
 /**
- * 編集の入力（N-252）。
+ * 編集フォームの入力状態。
  *
  * 数値は入力途中で空になるので文字列で持ち、送るときだけ数へ直す。
  * 途中を数値に強制すると「消して打ち直す」ができない。
@@ -67,12 +69,12 @@ export type EditForm = {
   reversalPolicy: 'source_cancelled' | 'manual' | 'none'
   attributionDays: string
   targetUrl: string
-  /** R40: 数えない条件とメモも版上げで直せる。 */
+  /** 除外条件とメモも版上げで更新できる。 */
   exclusion: ExclusionCondition | null
   unreadableExclusion?: boolean
   exclusionMemo: string
 }
-/** R40: 詳細の「数えない条件」行の1行。条件・メモ・壊れを言い分ける。 */
+/** 詳細の「数えない条件」行の1行表示。条件・メモ・破損状態を区別する。 */
 function exclusionLine(sourceConfig: Record<string, unknown>): string {
   const view = readExclusionView(sourceConfig)
   if (view.invalid) return '条件が読み取れません（全件数えています）'
@@ -83,7 +85,7 @@ function exclusionLine(sourceConfig: Record<string, unknown>): string {
   if (view.memo) return `メモ：${view.memo}（記録に影響しません）`
   return '除外なし'
 }
-/** R41: 詳細の「金額」行の1行。起点の対応表と同じ言葉を使う。 */
+/** 詳細の「金額」行の1行表示。起点の対応表と同じ文言を使う。 */
 function valueModeLine(item: Pick<ConversionDefinitionListItem, 'sourceType' | 'valueMode' | 'value'>): string {
   if (item.valueMode === 'fixed') {
     if (item.value == null) return '決まった額（金額なし）'
@@ -112,9 +114,9 @@ const REVERSAL_OPTIONS = [
   { value: 'none', label: '取り消さない' },
 ]
 /**
- * N-268: 導出状態を運用者の言葉にする。status 列だけでは
+ * 導出状態を運用者向けの言葉に変換する。status 列だけでは
  * 「まだ公開していない」「設定が足りない」「受け口を止めている」が
- * 全部「動いている」に潰れてしまうので、口が導出した `state` を見る。
+ * 全部「動いている」に潰れてしまうので、API が導出した `state` を見る。
  */
 export const STATE_LABELS: Record<ConversionDefinitionState, string> = {
   active: '有効',
@@ -124,7 +126,7 @@ export const STATE_LABELS: Record<ConversionDefinitionState, string> = {
   sourceStopped: '起点停止',
 }
 /**
- * IDEA-19: 外部受信の失敗理由を業務の言葉にする。
+ * 外部受信の失敗理由を運用者向けの言葉に変換する。
  * 口が返す理由コードをそのまま出すと運用者が読めないため、ここで訳す。
  * 辞書に無い理由はコードを出さず、判別用に title へ残す。
  */
@@ -555,17 +557,12 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
           <p className="bg-canvas-sunken rounded-control px-3 py-2 text-xs text-ink-secondary">
             起点：{originInfoOf(editForm.sourceType).trigger}／{originInfoOf(editForm.sourceType).target}
           </p>
-          <Field label="名前" htmlFor="cv-edit-name" error={editFieldIssue?.field === 'cv-edit-name' ? editFieldIssue.message : undefined}>
-            <SaveErrorField names={["name","editForm.name","edit_form.name","edit_form"]}><TextField
-              aria-label="成果地点の名前"
-              value={editForm.name}
-              maxLength={120}
-              onChange={(event) => setEditForm({ ...editForm, name: event.target.value })}
-            /></SaveErrorField>
-          </Field>
+          <ConversionNameField id="cv-edit-name" aria-label="成果地点の名前" value={editForm.name}
+            error={editFieldIssue?.field === 'cv-edit-name' ? editFieldIssue.message : undefined} names={['name', 'editForm.name', 'edit_form.name', 'edit_form']}
+            onChange={event => setEditForm({ ...editForm, name: event.target.value })} />
           {/* R281: ページ到達の対象URLも編集できる。URL以外は起点が固定で入力欄は出さない。 */}
           {editForm.sourceType === 'url_reach' ? (
-            <Field label="数えてよいページ" htmlFor="cv-edit-url" error={editFieldIssue?.field === 'cv-edit-url' ? editFieldIssue.message : undefined}>
+            <Field required label="数えてよいページ" htmlFor="cv-edit-url" error={editFieldIssue?.field === 'cv-edit-url' ? editFieldIssue.message : undefined}>
               <SaveErrorField names={["targetUrl","editForm.targetUrl","target_url","edit_form.target_url","edit_form"]}><TextField
                 aria-label="数えてよいページ"
                 inputMode="url"
@@ -598,7 +595,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
               </span>
             ) : null}</Field>
           {editForm.valueMode === 'fixed' ? (
-            <Field label="1件あたりの金額" htmlFor="cv-edit-value" error={editFieldIssue?.field === 'cv-edit-value' ? editFieldIssue.message : undefined}>
+            <Field required label="1件あたりの金額" htmlFor="cv-edit-value" error={editFieldIssue?.field === 'cv-edit-value' ? editFieldIssue.message : undefined}>
               <SaveErrorField names={["fixedValue","editForm.fixedValue","fixed_value","edit_form.fixed_value","edit_form"]}><NumberInput numericText
                 aria-label="1件あたりの金額"
                 inputMode="numeric"
@@ -615,7 +612,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
               onChange={(value) => setEditForm({ ...editForm, deduplicationMode: value as EditForm['deduplicationMode'] })}
             /></SaveErrorField></Field>
           {editForm.deduplicationMode === 'window' ? (
-            <Field label="数えない日数（1〜365）" htmlFor="cv-edit-window" error={editFieldIssue?.field === 'cv-edit-window' ? editFieldIssue.message : undefined}>
+            <Field required label="数えない日数（1〜365）" htmlFor="cv-edit-window" error={editFieldIssue?.field === 'cv-edit-window' ? editFieldIssue.message : undefined}>
               <SaveErrorField names={["deduplicationWindowDays","editForm.deduplicationWindowDays","deduplication_window_days","edit_form.deduplication_window_days","edit_form"]}><NumberInput numericText
                 aria-label="数えない日数"
                 inputMode="numeric"

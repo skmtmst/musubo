@@ -22,7 +22,7 @@ export function useAutomationDraftResume({
   setTestRun, draftByAccountRef, createOpKeyRef, formStashRef,
   selectedAccountRef, chrome, setTagsLoading, setTagsFailed,
   selectedAccountId, setTags, setScenarios, setCommonActions,
-  setExistingAutomations, setExistingError, existingRetry, setResumeTarget,
+  setExistingAutomations, setExistingError, setExistingAccountId, existingRetry, setResumeTarget,
   setStoredDraftHint, previousAccountRef, accountSwitchPendingRef, setError,
   setInputError, setTestConfirmation, refreshTestRun, setNotice,
   resumeTarget, setResumeStatus, resumedKeyRef, setResumeErrorKind,
@@ -72,6 +72,7 @@ export function useAutomationDraftResume({
   setTags: Dispatch<SetStateAction<{ id: string; name: string; }[]>>
   setScenarios: Dispatch<SetStateAction<{ id: string; name: string; }[]>>
   setCommonActions: Dispatch<SetStateAction<{ id: string; name: string; }[]>>
+  setExistingAccountId?: Dispatch<SetStateAction<string | null>>
   setExistingAutomations: Dispatch<SetStateAction<Automation[]>>
   setExistingError: Dispatch<SetStateAction<boolean>>
   existingRetry: number
@@ -197,29 +198,31 @@ export function useAutomationDraftResume({
     }
   }, [selectedAccountId, setCommonActions, setScenarios, setTags, setTagsFailed, setTagsLoading])
 
-  // 「同じきっかけ」の注意はこの店の分だけ見れば足りる（#519 軽）。
-  // 未選択のときは全件に戻さず空にして、他店の名前で脅かさない。
+  // 「同じきっかけ」の重複注意は選択中のアカウント内だけで判定する。
+  // 未選択時は全件に広げず空にし、他店舗のルール名を出さない。
   useEffect(() => {
     let cancelled = false
     if (!selectedAccountId) {
       setExistingAutomations([])
+      setExistingAccountId?.(null)
       return () => {
         cancelled = true
       }
     }
+    setExistingAccountId?.(null)
     setExistingError(false)
     api.automations.list({ accountId: selectedAccountId })
       .then((response) => {
         if(!response.success)throw new Error(response.error)
-        if (!cancelled) setExistingAutomations(response.data)
+        if (!cancelled) { setExistingAutomations(response.data); setExistingAccountId?.(selectedAccountId) }
       })
       .catch(() => {
-        if (!cancelled) setExistingError(true)
+        if (!cancelled) { setExistingError(true); setExistingAccountId?.(selectedAccountId) }
       })
     return () => {
       cancelled = true
     }
-  }, [selectedAccountId, existingRetry, setExistingAutomations, setExistingError])
+  }, [selectedAccountId, existingRetry, setExistingAutomations, setExistingError, setExistingAccountId])
 
   /*
    * DETAIL-13: `?draft=` の読み取りは画面が開いてから1回。
@@ -275,8 +278,7 @@ export function useAutomationDraftResume({
     if (stashed) {
       if (stashed.savedDraft && selectedAccountId) draftByAccountRef.current[selectedAccountId] = stashed.savedDraft
       applyFormSnapshot(stashed)
-      // R488・第145回: 受け付けた実行があれば状態を読み直す。待機が
-      // 終わっていれば、その結果に戻る。公開済みの控えは元ルールへ案内する。
+      // 受け付けた1人テスト実行があれば状態を再取得し、公開済みの控えは元ルールへ案内する。
       if (stashed.testRun && selectedAccountId) void refreshTestRun(stashed.testRun, selectedAccountId)
       if (stashed.saveOutcome === 'published' && stashed.publishedDefinitionId) {
         setNotice('この内容はすでに公開済みです。一覧で確認できます。')
@@ -300,11 +302,10 @@ export function useAutomationDraftResume({
   }, [selectedAccountId,existingRetry])
 
   /*
-   * DETAIL-13: `?draft=` で示された下書きは、番号・中身・版を一緒に読む。
+   * `?draft=` で示された下書きは、番号・中身・版を一緒に読む。
    * 読み終わるまで保存はできない（blockedReason で止める）。
-   * R532: 読めない下書きは理由を出して保存を止める。通信断では同じ
-   * 下書きの再試行だけを出し、対象なし・権限なしでは白紙への作り直しを
-   * 明示の選択にする。失敗中に別の新規下書きは作らない。
+   * 読めない下書きは理由を出して保存を止め、通信断では同じ下書きの再試行を、
+   * 対象なし・権限なしでは白紙からの作り直しを明示選択させる（失敗中の自動新規作成はしない）。
    */
   useEffect(() => {
     if (accountSwitchPendingRef.current) {
@@ -400,7 +401,7 @@ export function useAutomationDraftResume({
       .catch((caught: unknown) => {
         if (cancelled || selectedAccountRef.current !== accountId) return
         setResumeStatus('failed')
-        // R532: 失敗の理由を分ける。通信断では同じ下書きの再試行を出し、
+        // 失敗の理由を分け、通信断では同じ下書きの再試行を出し、
         // 対象なし・権限なしでは白紙への作り直しを選ばせる。
         if (caught instanceof ApiError && caught.status === 404) {
           setResumeErrorKind('gone')

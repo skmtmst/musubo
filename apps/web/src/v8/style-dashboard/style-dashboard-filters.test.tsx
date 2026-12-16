@@ -81,6 +81,16 @@ it('担当の欄は4字の名前が切れない幅（143px以上）で、日付�
   expect(width).toBeLessThanOrEqual(160)
 })
 
+it('比べる欄は176pxに固定せず、条件を全部読める幅を取れる入れ物に入れる', () => {
+  const view = render(<StyleDashboard style="restaurant" />)
+  const trigger = view.container.querySelector('[aria-label="比べる"]') as HTMLElement
+  expect(trigger).not.toBeNull()
+  const innermost = trigger.closest('[data-entity-picker-field]') as HTMLElement
+  const field = (innermost.parentElement?.closest('[data-entity-picker-field]') as HTMLElement | null) ?? innermost
+  expect(field.style.width).toBe('')
+  expect(field.closest('[data-filter-compare]')).not.toBeNull()
+})
+
 it('ダッシュボードの予約取消は理由だけを受け取り、連絡と返金は自動で行わない', () => {
   dialogState.cancel = true
   render(<StyleDashboard style="salon" />)

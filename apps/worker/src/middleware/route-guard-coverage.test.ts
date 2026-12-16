@@ -93,6 +93,12 @@ function collectUnguarded(fixtures?: Record<string, string>): Finding[] {
 }
 
 describe('更新系の権限ガードの網羅', () => {
+  it('registers the photo safety list before the photo detail route', () => {
+    const list = app.routes.findIndex(route => route.method === 'GET' && route.path === '/api/nen-members/photos/safety');
+    const detail = app.routes.findIndex(route => route.method === 'GET' && route.path === '/api/nen-members/photos/:id');
+    expect(list).toBeGreaterThanOrEqual(0);
+    expect(detail).toBeGreaterThan(list);
+  });
   it('S07 read-only exports are denied except the aggregate comparison CSV for owner/admin', async () => {
     const aggregate=new Hono();aggregate.use('*',authMiddleware as never);
     aggregate.get('/api/hq/store-comparison/exports/:id/download',requireRole('owner','admin') as never,c=>c.json({success:true}));
@@ -426,6 +432,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/account-settings/allergy-options',
     'GET /api/account-settings/customer-look',
     'GET /api/account-settings/link-base-url',
+    'GET /api/account-settings/setup-precheck',
     'GET /api/account-settings/test-recipient-login-users',
     'GET /api/account-settings/test-recipients',
     'GET /api/account-settings/tracked-link-base-url',
@@ -458,6 +465,8 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/broadcast-message-assets/:id/versions',
     'GET /api/broadcast-message-assets/counts',
     'GET /api/broadcast-message-assets/folders',
+    'GET /api/coupons/:id/redemptions',
+    'GET /api/coupons/stats',
     'GET /api/duplicates/stats',
     'GET /api/field-migrations/:runId',
     'GET /api/friend-fields-stats',
@@ -667,6 +676,9 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/broadcast-message-assets/:id/publish',
     'POST /api/broadcast-message-assets/folders',
     'POST /api/broadcast-message-assets/upload',
+    'POST /api/coupons/:id/redemptions/:redemptionId/revoke',
+    'POST /api/coupons/:id/resume',
+    'POST /api/coupons/:id/stop',
     'POST /api/hq/banners/folders',
     'POST /api/hq/banners/folders/:id/swap-order',
     'POST /api/hq/banners/generations/:id/cancel',
@@ -795,11 +807,13 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/restaurant-test/google/posts/:id/instagram/retry',
     'POST /api/restaurant-test/google/posts/:id/publish',
     'POST /api/restaurant-test/google/posts/:id/remove',
+    'POST /api/restaurant-test/google/posts/:id/unschedule',
     'POST /api/restaurant-test/google/reviews/:id/reply',
     'POST /api/restaurant-test/inbound-emails/:id/manual-import',
     'POST /api/restaurant-test/inbound/reservations',
     'POST /api/restaurant-test/intake-addresses',
     'POST /api/restaurant-test/inventory/generate',
+    'POST /api/restaurant-test/media-verifications/:id/start',
     'POST /api/restaurant-test/memberships',
     'POST /api/restaurant-test/menu',
     'POST /api/restaurant-test/store-groups',
@@ -823,6 +837,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PUT /api/account-settings/allergy-options',
     'PUT /api/account-settings/customer-look',
     'PUT /api/account-settings/link-base-url',
+    'PUT /api/account-settings/setup-precheck',
     'PUT /api/account-settings/test-recipients',
     'PUT /api/account-settings/tracked-link-base-url',
     'PUT /api/ad-platforms/:id',

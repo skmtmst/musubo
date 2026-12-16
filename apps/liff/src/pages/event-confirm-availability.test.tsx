@@ -111,3 +111,22 @@ it('元の枠へ戻っても以前の空きを確認済みとして再利用し�
   await act(async () => { resolve({ items: [{ ...slot, remaining: 0 }] }); await pending; });
   expect(value()).toBe('満席・キャンセル待ちの受付あり');
 });
+
+it('確認の日時は日付と開始・終了時刻を改行で分ける', async () => {
+  open()
+  await screen.findByRole('button', { name: '申し込む' })
+  const value = screen.getByText('日時', { exact: true }).parentElement!.querySelector('dd')!
+  expect(value.textContent).toMatch(/10月20日.*\n10:00〜11:00/)
+})
+
+it.each(['confirmed', 'requested', 'waitlisted'])('申込結果%sへ開始と終了の日時を渡す', async status => {
+  vi.mocked(api.createEventBooking).mockResolvedValue(status === 'waitlisted'
+    ? { waitlisted: true, slot_id: 's' } as never
+    : { id: 'booking', status } as never)
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: '申し込む' }))
+  const destination = await screen.findByTestId('destination')
+  const params = new URL(destination.textContent!, 'http://localhost').searchParams
+  expect(params.get('startsAt')).toBe(slot.starts_at)
+  expect(params.get('endsAt')).toBe(slot.ends_at)
+})

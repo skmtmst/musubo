@@ -1,6 +1,7 @@
 'use client'
+import { CsvActionButton } from '@/components/shared/button'
+
 import { useListUrlValue } from '@/components/shared/list-url-state'
-import { Download } from 'lucide-react'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsAuditRow } from '@/lib/api'
@@ -8,14 +9,13 @@ import { formatNumber, formatDate as polishFormatDate } from '@/lib/format'
 import { AUDIT_ACTION_LABEL, auditActionLabel, auditActionTitle, formatDateTime, opsCall } from '@/components/ops/ops-ui'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
-import { Tabs } from '@/components/shared/tabs'
+import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
 import LogEntryDetails, { type LogEntryFacts } from '@/components/shared/log-entry-details'
 import { useAuditCounts } from './use-audit-counts'
 import { DataTable, TableHeadRow, Th, Tr, Td, RowNameButton } from '@/components/shared/table'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import { OpsHead } from './shell'
-import { PageFrame } from '@/components/templates/page-frame'
+import { ListPage } from '@/components/templates'
 import parts from './parts.module.css'
 import styles from './audit.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -23,7 +23,6 @@ import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
-import Card from '@/components/shared/card'
 import { useOpsReadOnly } from './use-ops-read-only'
 
 /**
@@ -151,29 +150,27 @@ export default function OpsAuditV8() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE))
 
   return (
-    <PageFrame kind="list" boardId="e7ljE" standalone heightMode="content">
-      <OpsHead
+    <ListPage boardId="e7ljE" heightMode="content"
         title="監査ログ"
-        description="運営が行った操作の記録です。代理ログイン・個人情報の表示・契約先の停止・運営メンバーの変更が残ります。"
+        help="運営が行った操作の記録です。代理ログイン・個人情報の表示・契約先の停止・運営メンバーの変更が残ります。"
         actions={(
-          <Button onClick={() => void exportCsv()} title={exporting ? '書き出しています' : total === 0 ? '記録がないため書き出せません' : undefined} disabled={exporting || total === 0} busy={exporting} busyLabel="書き出しています…">
-            <Download aria-hidden="true" />CSVで書き出す
-          </Button>
+          <CsvActionButton onClick={() => void exportCsv()} title={exporting ? '書き出しています' : total === 0 ? '記録がないため書き出せません' : undefined} disabled={exporting || total === 0} busy={exporting} busyLabel="書き出しています…">CSVで書き出す
+          </CsvActionButton>
         )}
-      />
-      <div className={parts.stack}>
-        <div className={styles.tools}>
-          <Tabs size="compact" wrap label="監査ログの種類" items={[{ key: '', label: 'すべて' }, ...FILTERS].map(item => ({ label: item.label, count: counts[item.key], current: filter === item.key, onClick: () => { setFilter(item.key); setPage(1); setEntry(null) } }))} />
+      toolbar={<ListToolbar singleRow
+        filters={<><ListFilterChoices aria-label="監査ログの種類" value={filter} onChange={(value) => { setFilter(value); setPage(1); setEntry(null) }} options={[{ key: '', label: 'すべて' }, ...FILTERS].map(item => ({ value: item.key, label: item.label, count: counts[item.key] }))} />
 
-          <span className={styles.spacer} />
           <div className={styles.dateGroup} role="group" aria-label="開始日"><span className={styles.dateLabel}>開始日</span><span className={styles.date}>
             <SaveErrorField names={["from"]}><DateField value={from} onChange={(value) => { setFrom(value); setPage(1) }} max={to || undefined} aria-label="開始日" placeholder="指定なし" displayFormat="short" /></SaveErrorField>
           </span></div>
           <div className={styles.dateGroup} role="group" aria-label="終了日"><span className={styles.dateLabel}>終了日</span><span className={styles.date}>
             <SaveErrorField names={["to"]}><DateField value={to} onChange={(value) => { setTo(value); setPage(1) }} min={from || undefined} aria-label="終了日" placeholder="指定なし" displayFormat="short" /></SaveErrorField>
           </span></div>
-        </div>
-
+        </>} />}
+      listHelp="記録は運営メンバーでも消せません。理由は4文字以上が必須です。"
+      pagination={rows.length > 0 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: (page - 1) * PAGE + 1, last: Math.min(page * PAGE, total) }} /> : undefined}
+      overlays={<LogEntryDetails canCopy={!readOnly} entry={entry} onClose={() => setEntry(null)} />}
+    >
         {exportNote ? <p role="status" className={parts.status}>{exportNote}</p> : null}
         {error && rows.length > 0 ? (
           <Notice
@@ -188,15 +185,11 @@ export default function OpsAuditV8() {
         {loading && rows.length === 0 ? (
           <ListState permissionScope="hq" kind="loading" title="記録を読み込んでいます" />
         ) : error && rows.length === 0 ? (
-          <div className={parts.panel}>
             <ListState permissionScope="hq" kind="error" title="記録を表示できませんでした" error={loadFailure} description={error} onRetry={() => void load()} />
-          </div>
         ) : rows.length === 0 ? (
-          <div className={parts.panel}>
             <ListState permissionScope="hq" kind="empty" title="記録がありません" description="運営が操作を行うと、ここに残ります。" />
-          </div>
         ) : (
-          <Card padding="rows" overflow="hidden"><DataTable density="records" columnSizing="content" label="監査ログ">
+          <DataTable columnSizing="content" label="監査ログ">
             <colgroup><col className={styles.colAt} /><col className={styles.colWho} /><col className={styles.colWhat} /><col className={styles.colTenant} /><col /></colgroup>
             <thead><TableHeadRow><Th>日時</Th><Th>運営者</Th><Th><span>操作</span></Th><Th>契約先</Th><Th grow>理由</Th></TableHeadRow></thead>
             <tbody>{rows.map((row) => (
@@ -208,14 +201,8 @@ export default function OpsAuditV8() {
                 <Td grow title={`${row.reason ?? ''}・IP ${row.ip ?? '—'}・${row.visible_to_tenant ? '契約先に表示' : '運営のみ'}`}><TruncatedText value={row.reason ?? emptyValue('unknown')} /></Td>
               </Tr>
             ))}</tbody>
-          </DataTable></Card>
+          </DataTable>
         )}
-        {rows.length > 0 ? (
-          <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
-        ) : null}
-        <p className={parts.note} title={`${total}件中 ${total === 0 ? 0 : (page - 1) * PAGE + 1}〜${Math.min(page * PAGE, total)}件を表示`}>記録は運営メンバーでも消せません。理由は4文字以上が必須です。</p>
-      </div>
-      <LogEntryDetails canCopy={!readOnly} entry={entry} onClose={() => setEntry(null)} />
-    </PageFrame>
+    </ListPage>
   )
 }

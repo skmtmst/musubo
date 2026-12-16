@@ -16,6 +16,7 @@ import styles from './google.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
+import { useManualHoursConnectConfirm } from './manual-hours-connect-confirm'
 
 
 /*
@@ -68,6 +69,7 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
     if (googleLinked) emitGuideSignal('hours.googleConnect')
   }, [googleLinked])
 
+  const manualHoursConfirm = useManualHoursConnectConfirm(accountId, data.store.id)
   const startConnect = async () => {
     if (!canManage || busy || !data.oauthConfigured) return
     setBusy(true)
@@ -145,9 +147,10 @@ export default function SettingsBoard({ accountId, data, onChanged, connectSourc
         {(
           <div className={styles.buttonRow}>
             {/* 開店準備ガイド⑤の手順1/2（枠14 Nm43L）の光らせる先。 */}
-            <Button data-guide-anchor="hours.googleConnect" lockedReason={lockedReason} variant="primary" onClick={() => void startConnect()} disabled={!canManage || busy || !data.oauthConfigured} busy={Boolean(busy)} busyLabel="処理中…"><Link2 aria-hidden className={styles.icon16} />接続する</Button>
+            <Button data-guide-anchor="hours.googleConnect" lockedReason={lockedReason} variant="primary" onClick={() => void manualHoursConfirm.confirmThenConnect(() => void startConnect())} disabled={!canManage || busy || !data.oauthConfigured} busy={Boolean(busy)} busyLabel="処理中…"><Link2 aria-hidden className={styles.icon16} />接続する</Button>
           </div>
         )}
+        {manualHoursConfirm.dialog}
         <p className={styles.grayNote}>初回接続時に、Googleで管理できる店舗から接続先を1店舗確認します。接続後は、このLINEアカウントの店舗だけを表示します。</p>
       </div></SaveErrorScope>
     )

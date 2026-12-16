@@ -33,7 +33,8 @@ export async function identity(
         client_id: a.login_channel_id,
       }),
       signal: AbortSignal.timeout(15000),
-      redirect: 'error',
+      // workerdはerrorを受け付けない。転送は追わず、下のr.okで拒否する。
+      redirect: 'manual',
     });
     if (!r.ok) return liffBookingJson(c, { success: false, error: 'unauthorized' }, 401);
     verified = await r.json();

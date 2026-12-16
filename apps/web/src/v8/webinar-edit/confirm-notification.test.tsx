@@ -31,7 +31,7 @@ it.each(['基本設定','確認'])('%s のテスト送信も確認した宛先�
   const ctx=webinarEditContext({id:'webinar',title:'確認用',slug:'test',status:'draft',schedule:[],durationSeconds:3600,accountId:'target'} as Webinar,editor)
   if(pane==='基本設定')render(<BasicPane ctx={ctx} chrome={webinarWizardChrome} onDirtyChange={()=>{}} registerSave={()=>{}} />)
   else render(<ReviewPane ctx={ctx} chromeFor={primary=>({...webinarWizardChrome,footerActions:primary})} />)
-  const buttons=await screen.findAllByRole('button',{name:pane==='基本設定'?'テストを送る':'通知のテストを送る',exact:true})
+  const buttons=await screen.findAllByRole('button',{name:'テストを送る',exact:true})
   fireEvent.click(buttons[0])
   const dialog=within(await screen.findByRole('dialog',{name:'通知をテスト送信しますか？'}))
   await dialog.findByText('テスト受信者 1 人：確認の人')

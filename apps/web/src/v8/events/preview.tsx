@@ -14,34 +14,27 @@ import { useResponseGate } from '@/lib/use-response-gate'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import Button from '@/components/shared/button'
-import HelpTip from '@/components/shared/help-tip'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import FormSection from '@/components/shared/form-section'
-import ImageFrame from '@/components/shared/image-frame'
-import { DataTable, TableHeadRow, Th, Td } from '@/components/shared/table'
 import TargetMissing from '@/components/shared/target-missing'
 import {
   eventsApi,
   type EventDetail,
-  type EventSlot,
 } from '@/lib/api'
-import { formatDateTime } from '@/lib/format'
-
-function formatJpRange(startsAt: string, endsAt: string): string {
-  const start = Date.parse(startsAt)
-  const end = Date.parse(endsAt)
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return '日時未取得'
-  const format = (time: number) =>
-    formatDateTime(time)
-  return `${format(start)}〜${formatDateTime(end)}`
-}
+import { api } from '@/lib/api'
+import { DEFAULT_CUSTOMER_LOOK, PREVIEW_CONFIG, readPreviewConfig, type CustomerLook, type PreviewEvent } from '@line-crm/shared'
+import CustomerBookingPreview from '@/components/shared/customer-booking-preview'
+import { loadPreviewImage } from '@/lib/preview-image'
 
 function PreviewInner({ eventId }: { eventId: string }) {
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, selectedAccount } = useAccount()
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'not-found'>('loading')
   const [event, setEvent] = useState<EventDetail | null>(null)
-  const [slots, setSlots] = useState<EventSlot[]>([])
+  const [look,setLook] = useState<CustomerLook>(DEFAULT_CUSTOMER_LOOK)
+  const [phoneEvent,setPhoneEvent] = useState<PreviewEvent|null>(null)
+  const [standardLook,setStandardLook] = useState(false)
+  const [invalidSlots,setInvalidSlots] = useState(false)
+  const [imageMissing,setImageMissing] = useState(false)
 
   /* WEB320：アカウント・イベントを変えたら、前の遅い応答を捨てる。 */
   const gate = useResponseGate()
@@ -50,13 +43,36 @@ function PreviewInner({ eventId }: { eventId: string }) {
     if (!selectedAccountId) return
     setStatus('loading')
     try {
-      const [detail, slotList] = await Promise.all([
+      const [detail, slotList, customerLook] = await Promise.all([
         eventsApi.getEvent(selectedAccountId, eventId),
         eventsApi.listSlots(selectedAccountId, eventId),
+        api.accountSettings.getCustomerLook(selectedAccountId).then(result => {
+          if (!result.success) throw new Error('customer_look_unavailable')
+          return { look: result.data.look, fallback: false }
+        }).catch((error: unknown) => {
+          if ((error as { status?: number }).status === 403) return { look: DEFAULT_CUSTOMER_LOOK, fallback: true }
+          throw error
+        }),
       ])
       if (!gate.current(token)) return
+      const activeSlots = slotList.items.filter(slot => slot.is_active === 1)
+      const displaySlots = activeSlots.filter(slot => Number.isFinite(Date.parse(slot.starts_at))
+        && Number.isFinite(Date.parse(slot.ends_at)) && Date.parse(slot.ends_at) > Date.parse(slot.starts_at))
+      const image = await loadPreviewImage(detail.image_url)
+      if (!gate.current(token)) return
+      const previewEvent:PreviewEvent={name:detail.name,description:detail.description??null,image_url:image,venue_name:detail.venue_name??null,
+        requires_approval:detail.requires_approval,waitlist_enabled:detail.waitlist_enabled??0,max_bookings_per_friend:detail.max_bookings_per_friend??null,
+        description_centered:detail.description_centered,cancel_deadline_hours_before:detail.cancel_deadline_hours_before,
+        slots:displaySlots.map(slot=>({id:slot.id,starts_at:slot.starts_at,ends_at:slot.ends_at,capacity:slot.capacity,remaining:slot.capacity==null?null:Math.max(0,slot.capacity-(slot.active_count??0))})),
+      }
+      const checked=readPreviewConfig({type:PREVIEW_CONFIG,kind:'event',look:customerLook.look,accountName:'お店',event:previewEvent})
+      if(!checked?.event)throw new Error('event_preview_unavailable')
+      setImageMissing(!!detail.image_url && !image)
+      setPhoneEvent(checked.event)
+      setLook(customerLook.look)
+      setStandardLook(customerLook.fallback)
+      setInvalidSlots(displaySlots.length !== activeSlots.length)
       setEvent(detail)
-      setSlots(slotList.items.filter((slot) => slot.is_active === 1))
       setStatus('ready')
     } catch (error) {
       if (!gate.current(token)) return
@@ -85,7 +101,7 @@ function PreviewInner({ eventId }: { eventId: string }) {
       />
     )
   }
-  if (status === 'not-found' || !event) {
+  if (status === 'not-found' || !event || !phoneEvent) {
     return (
       <TargetMissing
         kind="not-found"
@@ -100,23 +116,10 @@ function PreviewInner({ eventId }: { eventId: string }) {
   return (
     <DetailPage title="お客様表示の確認" actions={<Button href={`/events/edit?id=${eventId}`}>編集へ戻る</Button>}>
       <Notice tone="info" message="お客様に見える内容です。オンラインのURLは、確定した申込にだけ見せます。" />
-      <FormSection id="event-preview-summary" title={event.name} description={event.description}>
-        {event.image_url ? <ImageFrame title="イベント画像" value={event.image_url} readOnly previewAlt="" fit="contain" /> : null}
-        {event.venue_name ? <p className="text-body">会場：{event.venue_name}</p> : null}
-        {event.venue_url ? <p className="text-body">
-          オンラインのURLは確定後に案内します
-          <HelpTip label="オンラインのURLの説明">確定前の申込や、申し込んでいない人にはURLを渡しません。確定した人の予約履歴にだけ出ます。</HelpTip>
-        </p> : null}
-      </FormSection>
-      <FormSection id="event-preview-slots" title="時間を選ぶ">
-        {slots.length === 0 ? <ListState kind="empty" title="選べる時間がありません。" /> : <DataTable aria-label="選べる時間">
-          <thead><TableHeadRow><Th>日時</Th><Th>定員</Th></TableHeadRow></thead>
-          <tbody>{slots.map((slot) => <tr key={slot.id}>
-            <Td>{formatJpRange(slot.starts_at, slot.ends_at)}</Td>
-            <Td>{slot.capacity == null ? '定員なし' : `定員 ${slot.capacity}人`}</Td>
-          </tr>)}</tbody>
-        </DataTable>}
-      </FormSection>
+      {standardLook ? <Notice tone="info" message="見た目の設定を見る権限がないため、標準の見た目で表示しています。イベントの内容は保存済みのものです。" /> : null}
+      {invalidSlots ? <Notice tone="warn" message="開始・終了時刻が正しくない予約枠は見本に表示していません。編集画面で予約枠を確認してください。" /> : null}
+      {imageMissing ? <Notice tone="warn" message="画像を見本に読み込めませんでした。画像を省略して表示しています。" /> : null}
+      <CustomerBookingPreview look={look} accountId={selectedAccountId} accountName={selectedAccount?.name??'お店'} event={phoneEvent} />
     </DetailPage>
   )
 }

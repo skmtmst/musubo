@@ -50,7 +50,8 @@ import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { resolveTenantEntitlements } from '../services/billing-plans.js';
+import { resolveTenantEntitlements, type ImageLimitBasis } from '../services/billing-plans.js';
+import { resolveBannerMonthlyLimit } from '../services/banner-monthly-limit.js';
 import {
   BANNER_MAX_COUNT,
   BANNER_PRESETS,
@@ -82,11 +83,10 @@ export const hqBanners = new Hono<Env>();
 
 /**
  * 利用上限は「枚数」だけで数える。クレジットや品質の選択は運用者に見せない。
- * 月の上限は当面この環境変数で、料金プラン導入後はプランの値に置き換える。
- * 1日の上限は月の 1/5、一度に作れるのは 4 枚まで、短時間に失敗が続いたら自動で一時停止する。
+ * 月の上限は契約中ならLINEアカウント数に比例し、運営用の統括だけ環境変数で決める。
+ * 1日の上限は無い。一度に作れるのは 4 枚まで、短時間に失敗が続いたら自動で一時停止する。
  */
 const DEFAULT_MONTHLY_IMAGES = 150;
-const DAILY_DIVISOR = 5;
 const AUTO_PAUSE_FAILURES = 3;
 const AUTO_PAUSE_WINDOW_MS = 15 * 60 * 1000;
 const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
@@ -126,7 +126,7 @@ function workerUrl(c: Context<Env>): string {
 
 /**
  * 課金対象外（運営）の統括の月間上限。`BANNER_MONTHLY_IMAGES` で上書きできる。
- * 契約中・トライアル中の統括はプランの値を使う（`resolveEntitlements`）。
+ * 契約中・トライアル中の統括の上限は `resolveBannerMonthlyLimit` が決める。
  */
 function exemptMonthlyImages(c: Context<Env>): number {
   const raw = Number(c.env.BANNER_MONTHLY_IMAGES ?? '');
@@ -139,8 +139,10 @@ async function tenantEntitlements(c: Context<Env>, tenantId: string) {
 }
 
 type UsageSnapshot = {
-  month: { used: number; limit: number; remaining: number };
-  today: { used: number; limit: number; remaining: number };
+  /** basis は上限の決め方。accountCount は上限に数えたLINEアカウント数（アカウント数で決まらないときは null）。 */
+  month: { used: number; limit: number; remaining: number; basis: ImageLimitBasis; accountCount: number | null };
+  /** 今日作った枚数。1日の上限は無いので数だけを返す。 */
+  today: { used: number };
   paused: boolean;
   pausedReason: string | null;
   /** 課金の状態で止まっているとき（トライアル終了・解約）。理由は blockedReason。 */
@@ -156,12 +158,12 @@ async function usageSnapshot(c: Context<Env>, tenantId: string): Promise<UsageSn
     countRecentFailedBannerGenerations(c.env.DB, tenantId, toJstString(new Date(Date.now() - AUTO_PAUSE_WINDOW_MS))),
     tenantEntitlements(c, tenantId),
   ]);
-  const monthLimit = entitlements.monthlyImages;
-  const dayLimit = Math.max(1, Math.ceil(monthLimit / DAILY_DIVISOR));
+  const monthly = await resolveBannerMonthlyLimit(c.env.DB, tenantId, entitlements);
+  const monthLimit = monthly.limit;
   const paused = recentFailures >= AUTO_PAUSE_FAILURES;
   return {
-    month: { used: usedMonth, limit: monthLimit, remaining: Math.max(monthLimit - usedMonth, 0) },
-    today: { used: usedToday, limit: dayLimit, remaining: Math.max(dayLimit - usedToday, 0) },
+    month: { used: usedMonth, limit: monthLimit, remaining: Math.max(monthLimit - usedMonth, 0), basis: monthly.basis, accountCount: monthly.accountCount },
+    today: { used: usedToday },
     paused,
     blocked: !entitlements.canGenerate,
     blockedReason: entitlements.blockedReason,
@@ -176,9 +178,6 @@ function refusal(usage: UsageSnapshot, needed: number): string | null {
   if (usage.paused) return usage.pausedReason;
   if (needed > usage.month.remaining) {
     return `今月の生成上限（${usage.month.limit}枚）に達します（残り ${usage.month.remaining}枚、必要 ${needed}枚）。枚数を減らすか、来月までお待ちください`;
-  }
-  if (needed > usage.today.remaining) {
-    return `今日の生成上限（1日 ${usage.today.limit}枚）に達します（残り ${usage.today.remaining}枚、必要 ${needed}枚）。明日以降にお試しください`;
   }
   return null;
 }

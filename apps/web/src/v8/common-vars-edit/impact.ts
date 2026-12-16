@@ -1,3 +1,4 @@
+import { isStepUpRequired, describeSaveFailure } from '@/lib/api/transport/errors'
 import { knownValue } from '@/lib/known-value'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 /*
@@ -22,8 +23,7 @@ import { formatDateTime, formatNumber } from '@/lib/format'
  * だけである。ここからは「どこで使われているか」「いまどう出ているか」
  * 「送信済みで変わらないもの」が読める。
  *
- * **2026-09-04：変更後の文と文字数の検査もつながった。**
- * `POST /api/common-vars/:id/impact-preview`（PR #773）から、保存後の文・
+ * `POST /api/common-vars/:id/impact-preview` から、保存後の文・
  * 文字数・上限超えが返る。値を変えていないあいだは使用先台帳だけを読み、
  * 変えた時点で変更前確認へ切り替える。
  *
@@ -56,6 +56,9 @@ export function impactStateFromError(err: unknown): ChangeImpactState {
  */
 export function scheduleErrorText(err: unknown): string {
   if (err instanceof ApiError && err.status === 400 && japaneseDetailOf(err)) return japaneseDetailOf(err)
+  if (err instanceof ApiError && err.status === 422) {
+    return japaneseDetailOf(err) || '鍵やトークンのような秘密の値は共通情報に保存できません'
+  }
   if (err instanceof ApiError && err.status === 403) {
     return `${STATE_TEXT.forbiddenAct}。更新予約を作れるのは管理者だけです。`
   }
@@ -235,6 +238,7 @@ export function reservedText(count: number): string {
  * こちらで言葉を決める。
  */
 export function saveErrorText(err: unknown): string {
+  if (isStepUpRequired(err)) return describeSaveFailure(err)
   if (!(err instanceof ApiError)) {
     return '保存できませんでした。通信が切れている可能性があります。'
       + '接続を確かめて、もう一度お試しください。'

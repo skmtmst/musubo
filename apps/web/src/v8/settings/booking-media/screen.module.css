@@ -48,10 +48,6 @@
   width: 100%;
 }
 
-.colImport {
-  width: 36%;
-}
-
 .colMenu {
   width: var(--tpl-e49-col-menu);
 }

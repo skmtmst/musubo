@@ -127,7 +127,7 @@ describe('右の列：現在の対応状況と接続状態', () => {
 describe('接続状態の「トークンの期限」', () => {
   it.each([
     ['valid', 'トークンの期限に余裕があります', '余裕あり'],
-    ['expiring', 'トークンの期限が近づいています', '期限が近い'],
+    ['expiring', 'LINE のトークンを自動で取り替えられていません。アカウントの資格情報を確かめてください', '更新未完了'],
     ['expired', 'トークンの期限が切れています', '期限切れ'],
     ['unknown', 'トークンの期限は未確認', '未確認'],
   ])('%s のときは項目名を縮めずに見せ、値は短い言葉で全文を title で読める', (status, label, short) => {
@@ -205,6 +205,17 @@ describe('狭い幅でも題を「…」で切らない（1280・1152）', () =>
     expect(screen.getByText('0')).toBeTruthy()
     const chartCss = readFileSync(join(__dirname, '../../components/shared/bar-chart.module.css'), 'utf8')
     expect(chartCss).toMatch(/\.axisLabel \{[^}]*text-align: center;/)
+  })
+
+  it('接続状態の LINE Webhook と自動処理はラベルを縮めない形で出し、確かめるボタンを並べる', () => {
+    const account = { id: 'a1', revision: 1, connection: { status: 'unknown', checkedAt: null } } as never
+    const { container } = render(<ConnectionStatus account={account} canCheck onChecked={() => {}} risk="normal" activeFriends={1} />)
+    const webhookBadge = screen.getByText('LINE Webhook').closest('span[class*="kvKey"]')
+    const autoBadge = screen.getByText('自動処理').closest('span[class*="kvKey"]')
+    expect(webhookBadge?.className).toContain('kvKeyWhole')
+    expect(autoBadge?.className).toContain('kvKeyWhole')
+    expect(container.querySelector('[class*="kvWithAction"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'LINE Webhook の接続を確かめる' })).toBeTruthy()
   })
 })
 

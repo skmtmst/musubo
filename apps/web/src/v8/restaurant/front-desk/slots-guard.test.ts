@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import type { RestaurantTable } from '@/lib/restaurant-test-api'
-import { tables } from '../booking-kit/test-data'
+import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
+import { reservation, tables } from '../booking-kit/test-data'
 import { freeTables, openTimes, slotLabel, tableNote } from './slots'
 
 describe('restaurant/front-desk/slots の不正営業時間・不正数値ガード', () => {
+  it('選んだコースの所要時間で閉店前の候補と卓の重なりを判定する', () => {
+    const now = new Date('2026-10-10T12:00:00+09:00')
+    const hours = [{ weekday: 0, periods: [{ opensAt: '18:00', closesAt: '21:00' }] }]
+    expect(openTimes('2026-10-11', hours, now, 90).at(-1)).toBe('19:30')
+    expect(openTimes('2026-10-11', hours, now, 180)).toEqual(['18:00'])
+    const occupied = reservation('later', { table_id: 't1', starts_at: '2026-10-11T11:00:00Z', ends_at: '2026-10-11T13:00:00Z' }) as unknown as RestaurantReservation
+    const candidate = [tables[0]] as unknown as RestaurantTable[]
+    const start = Date.parse('2026-10-11T09:00:00Z')
+    expect(freeTables(candidate, 2, start, [occupied], now.getTime(), 90)).toHaveLength(1)
+    expect(freeTables(candidate, 2, start, [occupied], now.getTime(), 180)).toEqual([])
+  })
   it('openTimes は壊れた営業時刻を 00:00 に丸めず、24:00・26:00 などの深夜閉店では通常どおり枠を出す', () => {
     const day = '2026-10-11'
     const now = new Date('2026-10-10T12:00:00+09:00')

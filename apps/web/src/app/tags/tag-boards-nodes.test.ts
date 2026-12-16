@@ -1,44 +1,133 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { describeTagDiff } from '@/v8/tag-edit/conflict-diff'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const LIST = readFileSync(join(HERE, '../../v8/tags/list.tsx'), 'utf8')
-const TAB = readFileSync(join(HERE, '../../v8/tags/tags-tab.tsx'), 'utf8')
-const EDIT = readFileSync(join(HERE, '../../v8/tag-edit/edit.tsx'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  narrow: false,
+  role: 'owner' as 'owner' | 'viewer',
+  tagId: 'tag-1',
+  tagsList: vi.fn(),
+  tagGroupsList: vi.fn(),
+  listStats: vi.fn(),
+  tagDetail: vi.fn(),
+  tagDependencies: vi.fn(),
+  tagUpdate: vi.fn(),
+}))
 
-/*
- * 状態・1152・閲覧のみ・競合の板は `data-design-node` が無いと
- * 進み具合に数えられない。見た目の部品は既存のものを使い、
- * ここでは板IDの結び付けだけを見る。
- */
-describe('タグの残りの板ID', () => {
-  it('状態の4場面に U0aKD が付く', () => {
-    // 現役の読み込み・失敗・空の状態に同じ板の印が付く。
-    // 注釈の  を除き、札の値を4つ数える。
-    const count = (TAB.match(/(?<!`)U0aKD(?!`)/g) ?? []).length
-    expect(count).toBe(3)
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => new URLSearchParams(`id=${mocks.tagId}`),
+  usePathname: () => '/tags',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => mocks.narrow }))
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, loading: false }
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => stableAccount,
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => verifiedStaffRole(mocks.role),
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      tags: {
+        ...actual.api.tags,
+        list: mocks.tagsList,
+        definition: mocks.tagDetail,
+        dependencies: mocks.tagDependencies,
+        updateDefinition: mocks.tagUpdate,
+        retroactivePreview: vi.fn(async () => ({ success: true, data: { eligible: 0, alreadyGranted: 0, total: 0 } })),
+      },
+      tagGroups: { ...actual.api.tagGroups, list: mocks.tagGroupsList },
+      listStats: { ...actual.api.listStats, get: mocks.listStats },
+      featureSettings: {
+        ...actual.api.featureSettings,
+        visibility: vi.fn(async () => ({ success: true as const, data: { features: { friend_fields: true, support_marks: true, saved_searches: true } } })),
+      },
+    },
+  }
+})
+
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import TagsList from '@/v8/tags/list'
+import TagEditV8 from '@/v8/tag-edit/edit'
+import { ApiError } from '@/lib/api'
+
+const SAMPLE_TAG = {
+  id: 'tag-1', name: 'VIP会員', color: '#087a3e', groupId: null, friendCount: 3,
+  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z',
+  lineAccountId: 'acc-1', status: 'active', cleanupReasons: [], version: 2,
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/tags')
+  flushListUrlState()
+  mocks.narrow = false
+  mocks.role = 'owner'
+  mocks.tagId = 'tag-1'
+  mocks.tagsList.mockResolvedValue({ success: true, data: [SAMPLE_TAG] })
+  mocks.tagGroupsList.mockResolvedValue({ success: true, data: [] })
+  mocks.listStats.mockResolvedValue({ success: false, error: 'none' })
+  mocks.tagDetail.mockResolvedValue({ success: true, data: { tag: SAMPLE_TAG, definition: null } })
+  mocks.tagDependencies.mockResolvedValue({ success: true, data: { broadcasts: [], scenarios: [], autoReplies: [], forms: [], savedSearches: [], richMenus: [], automations: [] } })
+  mocks.tagUpdate.mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('タグ画面の板IDと状態描画', () => {
+  it('一覧は広幅でI1E7Bt、狭幅でaPeD8、空・失敗状態でU0aKDを描画する', async () => {
+    const wide = render(React.createElement(TagsList))
+    expect(await screen.findByText('VIP会員')).toBeTruthy()
+    expect(wide.container.querySelector('[data-design-node="I1E7Bt"]')).not.toBeNull()
+    cleanup()
+
+    mocks.narrow = true
+    const narrow = render(React.createElement(TagsList))
+    expect(await screen.findByText('VIP会員')).toBeTruthy()
+    expect(narrow.container.querySelector('[data-design-node="aPeD8"]')).not.toBeNull()
+    cleanup()
+
+    mocks.narrow = false
+    mocks.tagsList.mockResolvedValueOnce({ success: true, data: [] })
+    const empty = render(React.createElement(TagsList))
+    await waitFor(() => expect(empty.container.querySelector('[data-design-node="U0aKD"]')).not.toBeNull())
   })
 
-  it('狭い幅で一覧が aPeD8 になる', () => {
-    expect(LIST).toContain("narrow ? 'aPeD8' : 'I1E7Bt'")
-    expect(LIST).toContain('boardId={boardId}')
-    expect(LIST).toContain('useNarrowViewport()')
-  })
+  it('タグ編集は閲覧のみでfkGURと帯を出し、409競合でxn95qの競合帯と差分比較を備える', async () => {
+    expect(describeTagDiff(
+      { name: '旧名', linked: false, actions: [] } as never,
+      { tag: { name: '新名', groupId: null, isStarred: false }, automation: { actions: [] } } as never,
+    )).toEqual([expect.stringContaining('タグ名が違います')])
+    mocks.role = 'viewer'
+    const ro = render(React.createElement(TagEditV8))
+    expect(await screen.findByText(/閲覧のみで見ています/)).toBeTruthy()
+    expect(ro.container.querySelector('[data-design-node="fkGUR"]')).not.toBeNull()
+    cleanup()
 
-  it('タグの編集を見るだけの人に fkGUR の帯が出て操作が止まる', () => {
-    expect(EDIT).toMatch(/(?:data-design-node|boardId)="fkGUR"/)
-    expect(EDIT).toContain('閲覧のみで見ています')
-    expect(EDIT).toContain('readOnly={readOnly}')
-    expect(EDIT).toContain('if (readOnly) return')
-  })
-
-  it('タグの編集の競合に xn95q の帯と比較み・読み込みが出る', () => {
-    // 帯・比べる窓は共通の save-conflict に寄せた（2026-10-07）。文言・ボタンは共通部品が持つ。
-    expect(EDIT).toMatch(/<SaveConflictBand[\s\S]{0,200}designNode="xn95q"/)
-    expect(EDIT).toContain('onCompare={() => void openCompare()}')
-    expect(EDIT).toContain('<ConfirmDialog')
-    expect(EDIT).toContain('describeTagDiff')
+    mocks.role = 'owner'
+    mocks.tagUpdate.mockRejectedValueOnce(new ApiError(409, 'conflict'))
+    const conflict = render(React.createElement(TagEditV8))
+    const input = await screen.findByDisplayValue('VIP会員')
+    fireEvent.change(input, { target: { value: 'VIP会員改' } })
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }))
+    await waitFor(() => expect(conflict.container.querySelector('[data-design-node="xn95q"]')).not.toBeNull())
   })
 })

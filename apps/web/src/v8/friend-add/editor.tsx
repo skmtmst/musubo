@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { ActionsStep,PreviewStep } from './editor-actions-preview'
 import { BasicStep,RoutesStep,sharedPrefix } from './editor-basic-routes'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
@@ -71,7 +73,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
   const requestedStep = searchParams.get('step') as Step | null
   const step: Step = STEPS.some((item) => item.key === requestedStep) ? requestedStep! : 'basic'
   usePageTitle('初回案内を作る')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }])
   const [rule, setRule] = useState<EditorRule>(EMPTY_RULE)
   const [definition, setDefinition] = useState<FriendAddRuleDefinition>(EMPTY_DEFINITION)
@@ -573,8 +575,8 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     </>
   ) : (
     <>
-      {summary}
-      {phone}
+      <PreviewFirst preview={<>{phone}</>}>{summary}
+      </PreviewFirst>
     </>
   )
 
@@ -604,6 +606,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     <SaveErrorScope errors={saveErrors}><CreatePage step={currentIndex}
       boardId={step === 'routes' && narrow ? 'xHpkS' : conflict ? 'h5rm8t' : STEPS[currentIndex].node}
       title="初回案内を作る"
+      explanation={<>この設定は{rule.friendKind === 'returning' ? 'ブロックを解除された直後' : '初めて友だち追加された直後'}に動きます。対象：{routeSummary}。送る内容：{firstSend}。{rule.friendKind === 'returning' ? '「配信なし」の場合は案内を送りません。オートメーションの「友だちになったとき」はブロック解除では動きません。' : '数日後に送る内容はシナリオ配信で設定します。オートメーションの「友だちになったとき」にも同じ送信を設定すると両方動く場合があります。'}有効にする前に内容を確認してください。</>}
       actions={canEdit && ruleId ? <RowMenu label="初回案内の操作" triggerProps={{ disabled: saving || enabling || duplicating }} items={[{ id: 'duplicate', label: '複製する', onSelect: () => requestUnsavedAction(() => void duplicateSaved()) }]} /> : undefined}
       steps={<Steps label="初回案内の作る手順" steps={stepperSteps} currentKey={step} readOnly={!canEdit} summaries={{ basic: rule.name, routes: routeSummary, message: firstSend, actions: `${formatNumber(definition.actions.length)}件のアクション` }} />}
       help={<>
@@ -696,7 +699,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
         />
       ) : null}
       {step === 'message' ? (
-        <MessageStep tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} friendKind={rule.friendKind} scenarios={options.scenarios} canEdit={canEdit} scenarioError={fieldError?.step === 'message' ? fieldError.message : undefined} />
+        <MessageStep accountId={selectedAccountId} tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} friendKind={rule.friendKind} scenarios={options.scenarios} canEdit={canEdit} scenarioError={fieldError?.step === 'message' ? fieldError.message : undefined} />
       ) : null}
       {step === 'actions' ? (
         <ActionsStep definition={definition} setDefinition={setDefinition} options={options} canEdit={canEdit} />

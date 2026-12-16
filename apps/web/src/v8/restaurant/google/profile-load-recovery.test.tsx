@@ -13,12 +13,13 @@ import type { GoogleProfileData } from '@/lib/restaurant-google-api'
 import ProfileBoard from './profile'
 
 const mocks = vi.hoisted(() => ({
+  role: 'owner' as 'owner' | 'admin' | 'staff',
   profile: vi.fn(),
   syncProfile: vi.fn(),
 }))
 
 vi.mock('@/lib/restaurant-google-api', () => ({ restaurantGoogleApi: mocks }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => mocks.role, canManageRole: (role: string | null) => role === 'owner' || role === 'admin' }))
 
 function makeProfile(title: string): GoogleProfileData {
   return {
@@ -45,6 +46,7 @@ function makeProfile(title: string): GoogleProfileData {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.role = 'owner'
   document.documentElement.dataset.theme = 'v8'
   verifiedStaffRole('owner')
 })
@@ -76,7 +78,13 @@ describe('Googleプロフィール：同期失敗時の再同期操作・403分�
     expect(mocks.syncProfile).toHaveBeenCalledTimes(2)
   })
 
-  it('初回取得が403権限不足のときは権限案内に切り替え、アカウント切替後の古い応答も捨てる', async () => {
+  it.each([
+    ['owner', /権限や対象範囲を確認してください/],
+    ['admin', /オーナーに頼んでください/],
+    ['staff', /オーナーか管理者に頼んでください/],
+  ] as const)('初回取得が403権限不足のときは %s 向けの権限案内に切り替え、アカウント切替後の古い応答も捨てる', async (role, expected) => {
+    mocks.role = role
+    verifiedStaffRole(role)
     let resolveOld!: (value: GoogleProfileData) => void
     mocks.profile
       .mockReturnValueOnce(new Promise<GoogleProfileData>((resolve) => { resolveOld = resolve }))
@@ -85,9 +93,20 @@ describe('Googleプロフィール：同期失敗時の再同期操作・403分�
     const view = render(<ProfileBoard accountId="acc-old" go={() => {}} />)
     view.rerender(<ProfileBoard accountId="acc-new" go={() => {}} />)
 
-    await screen.findByText(/オーナーか管理者に頼んでください/)
+    await screen.findByText(expected)
 
     await act(async () => { resolveOld(makeProfile('古い店舗')) })
     expect(screen.queryByText('古い店舗')).toBeNull()
+  })
+
+  it('初回取得が TENANT_SUSPENDED（403 code 付き）のときは役割別の文より利用停止の理由を先に出す', async () => {
+    mocks.role = 'owner'
+    verifiedStaffRole('owner')
+    mocks.profile.mockRejectedValueOnce(new ApiError(403, 'API error: 403', 'TENANT_SUSPENDED'))
+
+    render(<ProfileBoard accountId="acc-1" go={() => {}} />)
+
+    await screen.findByText('契約先の利用が停止されています。運営にお問い合わせください。')
+    expect(screen.queryByText(/権限や対象範囲を確認してください/)).toBeNull()
   })
 })

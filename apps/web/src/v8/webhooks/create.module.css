@@ -8,10 +8,6 @@
   font-size: var(--text-caption);
   line-height: var(--tpl-wh-cell-lh);
 }
-.inlineLink {
-  color: var(--color-link);
-  font-weight: 600;
-}
 .cardRow {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

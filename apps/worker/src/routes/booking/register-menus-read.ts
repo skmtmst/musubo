@@ -28,7 +28,7 @@ booking.get('/api/booking/admin/menus', async (c) => {
       c.env.DB.prepare(
         `SELECT m.id, m.name, m.category_label, m.description,
                 m.duration_minutes, m.buffer_after_minutes,
-                m.base_price, m.price_mode, m.version,
+                m.base_price, m.price_mode, m.version, m.meeting_mode,
                 m.sort_order, m.is_active, m.auto_tag_id,m.audience_mode,m.audience_tag_ids_json,m.addon_menu_ids_json,m.max_party_size,m.addon_only,m.hq_template_id,m.hq_template_version_id,m.hq_customized,m.image_url,
                 m.customer_recurring_enabled, m.recurring_freqs_json, m.recurring_max_count,
                 m.concurrent_capacity, m.booking_window_days, m.cutoff_hours_before,
@@ -104,6 +104,7 @@ booking.get('/api/booking/admin/menus', async (c) => {
         base_price: row.base_price,
         price_mode: row.price_mode,
         version: row.version,
+        meeting_mode: row.meeting_mode,
         sort_order: row.sort_order,
         is_active: row.is_active,
         auto_tag_id: row.auto_tag_id,

@@ -1,0 +1,7 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.root { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.note { margin:0; color:var(--color-ink-sub); font-size:var(--text-small); line-height:1.6; }
+.viewport { position:relative; flex:1; min-height:0; overflow:hidden; }
+.frame { position:absolute; inset:0; border:0; transform-origin:top left; }
+}

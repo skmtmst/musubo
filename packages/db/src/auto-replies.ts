@@ -22,9 +22,12 @@ export async function getAutoReplies(
         // 上から順に評価して最初に当てはまった1件だけが動く。画面の並び順と
         // 評価順を一致させるため、一覧もこの順で返す。
         // 削除済み（deleted_at あり）は履歴として残すだけで、一覧には出さない。
-        `SELECT * FROM auto_replies WHERE deleted_at IS NULL
-          AND (line_account_id IS NULL OR line_account_id = ?)
-          ORDER BY priority ASC, created_at ASC`,
+        `SELECT ar.*, v.definition_snapshot FROM auto_replies ar
+          LEFT JOIN auto_reply_versions v
+            ON v.id = COALESCE(ar.current_published_version_id, ar.current_draft_version_id)
+          WHERE ar.deleted_at IS NULL
+            AND (ar.line_account_id IS NULL OR ar.line_account_id = ?)
+          ORDER BY ar.priority ASC, ar.created_at ASC`,
       )
       .bind(lineAccountId)
       .all<AutoReply>();
@@ -32,8 +35,11 @@ export async function getAutoReplies(
   }
   const result = await db
     .prepare(
-      `SELECT * FROM auto_replies WHERE deleted_at IS NULL
-        ORDER BY priority ASC, created_at ASC`,
+      `SELECT ar.*, v.definition_snapshot FROM auto_replies ar
+        LEFT JOIN auto_reply_versions v
+          ON v.id = COALESCE(ar.current_published_version_id, ar.current_draft_version_id)
+        WHERE ar.deleted_at IS NULL
+        ORDER BY ar.priority ASC, ar.created_at ASC`,
     )
     .all<AutoReply>();
   return result.results;
@@ -44,7 +50,10 @@ export async function getAutoReplyById(
   id: string,
 ): Promise<AutoReply | null> {
   return db
-    .prepare(`SELECT * FROM auto_replies WHERE id = ? AND deleted_at IS NULL`)
+    .prepare(`SELECT ar.*, v.definition_snapshot FROM auto_replies ar
+      LEFT JOIN auto_reply_versions v
+        ON v.id = COALESCE(ar.current_published_version_id, ar.current_draft_version_id)
+      WHERE ar.id = ? AND ar.deleted_at IS NULL`)
     .bind(id)
     .first<AutoReply>();
 }
@@ -77,6 +86,8 @@ export async function createAutoReply(
    */
   const created: AutoReply = {
     id,
+    reply_delay_seconds: input.replyDelaySeconds ?? null,
+    unmatched_action: input.unmatchedAction ? JSON.stringify(input.unmatchedAction) : null,
     keyword: input.keyword,
     match_type: input.matchType ?? 'exact',
     response_type: input.responseType ?? 'text',

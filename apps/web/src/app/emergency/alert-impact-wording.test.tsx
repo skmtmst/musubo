@@ -9,16 +9,11 @@
  * - 期限切れ(stale)の実行結果は項目の判定を「未確認」へ倒し、古い結果である
  *   ことを本文へ明示する。
  */
-import fs from 'node:fs'
-import path from 'node:path'
-
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { OperationAlert, OperationHealthSnapshot } from '@/lib/api'
 import { HealthPanelV8 as HealthPanel, OpenAlerts as OperationAlertsPanel } from '@/v8/settings/emergency/health'
-
-const PAGE = fs.readFileSync(path.join(__dirname, '../../v8/settings/emergency/health.tsx'), 'utf8')
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
@@ -116,12 +111,23 @@ afterEach(() => {
   healthResponse.handler = null
 })
 
-describe('A32-01: 根拠のない影響を断定しない', () => {
-  it('外部通知の不達・友だちの減少・配信の停滞を断定する文が残っていない', () => {
-    // 可能性として出すことは、下の3つの試験が異常を描いて見る。
-    expect(PAGE).not.toContain('外部システムへの通知が届いていません。')
-    expect(PAGE).not.toContain('友だちが急に減っています')
-    expect(PAGE).not.toContain('予約した配信が時刻どおりに出ていません。')
+describe('根拠のない影響を断定しない', () => {
+  it('実描画した異常通知に断定文言を出さない', () => {
+    const view = render(
+      <OperationAlertsPanel
+        alerts={[
+          alert({ id: 'a1', kind: 'webhook_failure', severity: 'warning', title: '外部通知の遅れ' }),
+          alert({ id: 'a2', kind: 'unfollow_spike', severity: 'warning', title: 'ブロック・解除の増加' }),
+          alert({ id: 'a3', kind: 'broadcast_delay', severity: 'warning', title: '配信の遅れ' }),
+        ]}
+        canAct={true}
+        actingId={null}
+        onAct={() => {}}
+      />,
+    )
+    expect(view.container.textContent).not.toContain('外部システムへの通知が届いていません。')
+    expect(view.container.textContent).not.toContain('友だちが急に減っています')
+    expect(view.container.textContent).not.toContain('予約した配信が時刻どおりに出ていません。')
   })
 
   it('実測された注意の異常では影響を可能性として案内する', () => {

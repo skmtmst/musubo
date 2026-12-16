@@ -399,7 +399,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
             /></SaveErrorField>
           </fieldset>
         ) : (
-          // 閲覧のみ：つまみは置かず、いまの設定を文字で見せる（2026-10-06 オーナー決定）。
+          // 閲覧のみ：トグルは置かず現在の設定値をテキストで表示する。
           <p className={styles.ruleLine}>
             <span className={styles.ruleLineLabel}>指名なしの予約は、その時間に空いているスタッフへ自動で割り当て</span>
             <span className={ch.cardDesc}>{data.autoAssign ? 'オン' : 'オフ'}</span>

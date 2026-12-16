@@ -29,9 +29,11 @@ function chooseFile(name: string, content: string) {
 describe('タグCSV取り込みのファイル選択（★管理画面 NQMnx）', () => {
   it('落とす場所と「CSVを選ぶ」ボタンが出る', () => {
     openDialog()
-    expect(screen.getByText('ここにCSVを置く')).not.toBeNull()
-    expect(screen.getByText('UTF-8・最大500件・1MB以下')).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'CSVを選択する' })).not.toBeNull()
+    expect(screen.getByRole('group', { name: 'ここにCSVを置く' })).not.toBeNull()
+    expect(screen.getByText(/ファイルをドロップしても/)).not.toBeNull()
+    expect(screen.getByText('（CSV・1MB まで）')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'ここにCSVを置くの補足' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'CSVを選ぶ' })).not.toBeNull()
   })
 
   it('選んだCSVは行に名前・件数・大きさと外すが出る', async () => {

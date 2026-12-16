@@ -135,6 +135,7 @@ function enterCheckStep() {
   ack('「Webhookの利用」をONにした')
   ack('「Webhookの再送」をONにした')
   ack('「エラーの統計情報」をONにした')
+  nextStep()
   fill('v8-login-channel-id', '2007123456')
   fill('v8-login-channel-secret', 'b'.repeat(32))
   ack('このLINE公式アカウントをリンクした')
@@ -155,7 +156,8 @@ describe('V8 登録ウィザードの gated 進行', () => {
     clearPrecheck()
     const button = screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    expect(screen.getByText('あと4つ入力すると押せます')).toBeTruthy()
+    // A07 v02（12/12 承認）：理由の文は固定の「4つの入力が済むと押せます」。
+    expect(screen.getByText('4つの入力が済むと押せます')).toBeTruthy()
     nextStep()
     expect(screen.getByText('チャネルIDを入力してください。')).toBeTruthy()
     expect(screen.getByText('チャネルシークレットを入力してください。')).toBeTruthy()
@@ -328,8 +330,47 @@ describe('V8 登録ウィザードの gated 進行', () => {
     ack('「Webhookの利用」をONにした')
     ack('「Webhookの再送」をONにした')
     ack('「エラーの統計情報」をONにした')
+    // チェックをそろえても自動では進まない。［次のステップ］で進む。
+    expect(document.querySelector('[data-connection-input="3"]')).not.toBeNull()
+    nextStep()
     expect(stepBadgeText()).toBe('入力 4 / 4')
     expect(shownPanel()).toBe('LINEログインのチャネルIDとチャネルシークレット')
+  })
+
+  it('入力を終えて欄から離れても進まず、［次のステップ］でだけ次の項目へ移る', () => {
+    render(<RegisterV8 />)
+    clearPrecheck()
+    const step = () => screen.getByRole('button', { name: '次のステップ' }) as HTMLButtonElement
+    expect(step().disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: /へ戻る$/ })).toBeNull()
+    // まだ入力できない項目は、名前と案内だけの行で見せる。
+    expect(document.querySelectorAll('[data-connection-locked]')).toHaveLength(3)
+    expect(screen.getAllByText('前の項目が終わると入力できます')).toHaveLength(3)
+
+    fill('v8-channel-id', '123456789')
+    fill('v8-channel-secret', 'a'.repeat(32))
+    fireEvent.blur(document.getElementById('v8-channel-secret')!)
+    fireEvent.keyDown(document.getElementById('v8-channel-secret')!, { key: 'Enter' })
+    expect(shownPanel()).toBe('Messaging APIのチャネルIDとチャネルシークレット')
+    expect(step().disabled).toBe(false)
+    fireEvent.click(step())
+    expect(shownPanel()).toBe('プロバイダーID')
+
+    // カードの［戻る］は1つ手前の項目へ。入れた値は残る。
+    fireEvent.click(screen.getByRole('button', { name: 'Messaging APIへ戻る' }))
+    expect(shownPanel()).toBe('Messaging APIのチャネルIDとチャネルシークレット')
+    expect((document.getElementById('v8-channel-id') as HTMLInputElement).value).toBe('123456789')
+    fireEvent.click(step())
+    expect(shownPanel()).toBe('プロバイダーID')
+  })
+
+  it('最後の項目には［次のステップ］を出さず、下の［接続を確かめる］へつなぐ', () => {
+    enterCheckStep()
+    expect(shownPanel()).toBe('LINEログインのチャネルIDとチャネルシークレット')
+    expect(screen.queryByRole('button', { name: '次のステップ' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Webhookの設定へ戻る' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(document.querySelector('[data-connection-locked]')).toBeNull()
   })
 
   it('WebhookのチェックがそろうまでLINEログインは開かない', () => {
@@ -347,6 +388,9 @@ describe('V8 登録ウィザードの gated 進行', () => {
     ack('「Webhookの再送」をONにした')
     expect(button().disabled).toBe(true)
     ack('「エラーの統計情報」をONにした')
+    // チェックをそろえても自動では進まない。［次のステップ］で進む。
+    expect(document.querySelector('[data-connection-input="3"]')).not.toBeNull()
+    nextStep()
     expect(button().disabled).toBe(true)
     expect(shownPanel()).toBe('LINEログインのチャネルIDとチャネルシークレット')
   })
@@ -388,7 +432,9 @@ describe('V8 登録ウィザードの gated 進行', () => {
     expect(shownPanel()).toBe('プロバイダーID')
     back('Messaging APIを変更する')
     expect(shownPanel()).toBe('Messaging APIのチャネルIDとチャネルシークレット')
-    back('戻る')
+    // A07 v02（12/12 承認）：最初の項目に［戻る］は無い。事前確認へは手順の帯から戻る。
+    expect(screen.queryByRole('button', { name: '戻る' })).toBeNull()
+    fireEvent.click(within(screen.getByRole('navigation', { name: '登録の進捗' })).getByRole('button', { name: /事前確認/ }))
     expect(shownNode()).toBe('UoKDa')
   })
 

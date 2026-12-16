@@ -155,7 +155,8 @@
 }
 
 /* 画像の枠（MediaSlot）の幅。絵の置き場 180。 */
-.imageSlot { width: 180px; flex-shrink: 0; }
+/* 枠の中の［登録メディアから選択する］が切れない幅（カルーセルの画像の枠と同じ）。 */
+.imageSlot { width: var(--tpl-carousel-media-first-w); flex-shrink: 0; }
 
 .imageMeta {
   display: flex;
@@ -553,7 +554,7 @@
 .tabNameGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--tpl-hb2-op-col-gap); }
 
 /* 採用案 K6Ot7O：①の画像（タブごとに1枚）。枠（MediaSlot）を横に並べ、上にタブ〇「名前」。 */
-.tabImageGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--tpl-hb2-op-col-gap); }
+.tabImageGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tpl-carousel-media-first-w)), 1fr)); gap: var(--tpl-hb2-op-col-gap); }
 .tabImageSlot { display: flex; flex-direction: column; gap: var(--tpl-hb2-op-field-gap); min-width: 0; }
 .tabImageHead { overflow: hidden; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 

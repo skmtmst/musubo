@@ -1,7 +1,7 @@
 'use client'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { notifySaved } from '@/components/shared/toast'
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { EC_EVENT_LABELS, type EcEventType } from '@line-crm/shared'
 import Button from '@/components/shared/button'
@@ -337,10 +337,10 @@ export default function EcConnector({ accountId, canEdit = true }: { accountId: 
         {/* つながる先：止めると止まるもの（ECの出来事がきっかけ）の数は title で見せる。 */}
         <p className={styles.links} title={`「ECの出来事がきっかけ」とあるものは、このつなぎ先を止めると止まります。コンバージョンと分析はアカウント全体の記録数です。タグ ${impactWords(impact?.friendFields)}（ECの出来事がきっかけ）・分析 ${impactWords(impact?.analytics)}（アカウント全体）。止めたあとも、保存済みの設定と届いたデータは残ります。失敗した処理のやり直しは「取り込みの記録」タブで一件ずつ「もう一度やる」から行います。`}>
           つながる先：
-          <Link href="/nen-campaigns" title={`ECの出来事がきっかけ ${impactWords(impact?.nenCampaigns)}`}>→ NEN配信</Link>
-          <Link href="/mileage" title={`ECの出来事がきっかけ ${impactWords(impact?.mileageRules)}`}>→ マイル</Link>
-          <Link href="/conversions" title={`アカウント全体 ${impactWords(impact?.conversions)}`}>→ コンバージョン</Link>
-          <Link href="/ec-commerce/identity-candidates" title="会員のつき合わせ">→ 会員</Link>
+          <TextLink inline href="/nen-campaigns" title={`ECの出来事がきっかけ ${impactWords(impact?.nenCampaigns)}`}>→ NEN配信</TextLink>
+          <TextLink inline href="/mileage" title={`ECの出来事がきっかけ ${impactWords(impact?.mileageRules)}`}>→ マイル</TextLink>
+          <TextLink inline href="/conversions" title={`アカウント全体 ${impactWords(impact?.conversions)}`}>→ コンバージョン</TextLink>
+          <TextLink inline href="/ec-commerce/identity-candidates" title="会員のつき合わせ">→ 会員</TextLink>
         </p>
 
       </div>

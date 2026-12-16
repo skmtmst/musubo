@@ -36,7 +36,7 @@ export const BROADCAST_DISPLAY_STATUS_LABELS: Record<BroadcastDisplayStatus, str
 /**
  * 一時的な失敗（送り直してよい）の理由コード。
  *
- * 台帳に残る error_code のうち、もう一度送る意味があるのはこの2つだけ。
+ * 台帳に残る error_code のうち、もう一度送る意味がある理由だけを扱う。
  * 429 は混み合い（時間を置けば通る）。stopped_before_dispatch は止めたときに
  * 外へ出す前だった行（誰にも届いていないので送り直してよい）。
  * それ以外の 4xx（相手のブロック・友だち解除など）は送り直しても通らない。
@@ -44,6 +44,7 @@ export const BROADCAST_DISPLAY_STATUS_LABELS: Record<BroadcastDisplayStatus, str
 export const BROADCAST_TEMPORARY_ERROR_CODES = [
   'line_http_429',
   'stopped_before_dispatch',
+  'recipient_interpolation_unresolved',
 ] as const;
 
 export function isTemporaryLedgerErrorCode(code: string | null | undefined): boolean {
@@ -109,6 +110,7 @@ export function classifyBroadcastRecipient(
   if(errorCode==='simulation_suppressed')return RECIPIENT_VIEWS.simulation_suppressed;
   if (state === 'sent') return RECIPIENT_VIEWS.delivered;
   if (state === 'unknown') return RECIPIENT_VIEWS.unknown;
+  if (state === 'failed' && errorCode === 'recipient_interpolation_unresolved') return {group:'failed_temporary',label:'差し込みを確認してください',detail:'まだ送っていません。必要な情報を直してから再送してください',retryable:true};
   if (state === 'failed') {
     return isTemporaryLedgerErrorCode(errorCode)
       ? RECIPIENT_VIEWS.failed_temporary

@@ -18,6 +18,40 @@
   min-width: 0;
 }
 
+/* 左：① カードの設定 → ② たまる決まり を縦に並べる。右：お客さまの見え方（スマホ枠）。 */
+.settingsMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-e78-row-gap);
+  min-width: 0;
+}
+
+.settingsMain > .card { flex: none; }
+
+.look {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--polish-space-field);
+  width: var(--tpl-preview-width);
+  max-height: var(--tpl-preview-max-h);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.lookContent {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  width: var(--tpl-preview-content-width);
+}
+
 .card {
   flex: 1;
   min-width: 0;
@@ -159,22 +193,6 @@
 .addLine {
   display: flex;
   align-self: flex-start;
-}
-
-.preview {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-e78-slot-gap);
-  padding: var(--tpl-e78-preview-pad);
-  border-radius: var(--tpl-e78-radius);
-  background: var(--color-surface-pearl);
-}
-
-.previewLabel {
-  font-size: var(--tpl-e78-sub-size);
-  line-height: var(--tpl-e78-sub-lh);
-  font-weight: 500;
-  color: var(--color-ink-secondary);
 }
 
 .slots {

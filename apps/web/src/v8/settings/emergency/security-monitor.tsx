@@ -188,7 +188,7 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
                 <GridCell role="columnheader"><TruncatedText value="最後に検知（日本時間）" /></GridCell>
                 <GridCell role="columnheader">通知</GridCell>
                 <GridCell role="columnheader">状態</GridCell>
-                <GridCell role="columnheader">{canOperate ? '操作' : ''}</GridCell>
+                <GridCell role="columnheader" actionHeader={canOperate}>{canOperate ? '操作' : ''}</GridCell>
               </GridHeadRow>
             </div>
             <div role="rowgroup">

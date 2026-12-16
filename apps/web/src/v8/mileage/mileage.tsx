@@ -38,7 +38,7 @@ function MileageInner() {
 
   /*
    * タブの名の横の件数。開いていないタブの数も出す。
-   * 開いているタブが読み直したら、そのタブの数で上書きする。
+   * 開いているタブが再取得したときは、そのタブの数で上書きする。
    */
   const [source, setSource] = useState<{ account: string; value: 'ec' | 'musubo' | 'error' } | null>(null)
   const [sourceRetry, setSourceRetry] = useState(0)

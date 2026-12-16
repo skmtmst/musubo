@@ -37,7 +37,6 @@ import styles from './delivery.module.css'
 /**
  * ★V8-B 設定 › デリバリー連携
  * （`dF4Ov` 未接続 ／ `OIY4Z` 接続後の状態 ／ `kJLks` 解除の確認 ／ `X5d8UF` つなぐお店を選ぶ）。
- * 承認案：`新規デザイン/2026-10-12_デリバリー管理_デリバリー連携/デリバリー連携_v04.pen`（2026-10-18 利用者承認）
  *
  * 画面の作りは設定 › SNS 連携（`v8/settings/sns/sns.tsx`）に合わせ、1列のカードを縦に並べる。
  * お店での入力欄は作らない。つなぐ操作は各社のログイン、または musubo への申し込みだけ。
@@ -62,14 +61,10 @@ import styles from './delivery.module.css'
  * 確定は結果が分からないまま送り直すと連携が重なるため、自動では再送しない。
  *
  * 承認案と作りが食い違うところ（`docs/v8-design-rules.md` §1 正本の順位で決めた。詳しくは同じ場所の `BEHAVIOR.md`）：
- *  - 社名のうしろの半角の空き … 絵のとおり直した（`withParticle`）。
- *  - 窓の左のボタン … 絵は「やめる」だが、オーナーの決まり （入力をやめる＝「キャンセル」、
- *    「やめる」は使わない）が絵より上なので「キャンセル」のまま。
+ *  - 社名のうしろの半角の空き … 設計どおり `withParticle` で制御する。
+ *  - 窓の左のボタン … 入力中止は「キャンセル」に統一する方針に従う。
  *  - 右上の×と窓の高さ … ×は共通部品が必ず出す（UI-25、`dialog-close-ui25.test.tsx` の見張り）。
- *    絵には×がないが「見張りに反する絵は、今の作りに合わせて絵を直す」ため、×は消さない。
- *    高さ 396 と 451 の差は、絵の余白（12/20）と間隔（12）が共通部品の値（24・16）と違うせい。
- *    「作る画面の細かい違いは共通部品の値にそろえる」ので、ここでは数字を合わせ込まない。
- *  → 絵の側は `デリバリー連携_v04.pen` で直し、2026-10-18 に承認を受けた（前の v03 はそのまま残す）。
+ *    余白・間隔は共通部品の値（24・16）に揃えるため、個別画面で数値を上書きしない。
  *
  * 出前館・ロケットナウの状態と日付は、各社の受け口が決まったあとサーバから受け取る。
  * それまでの間も画面の経路を確かめられるよう、入口の値は `services` の引数で
@@ -484,7 +479,6 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
           layout="narrow-nav"
           boardId="dF4Ov"
           navigation={<SettingsInnerNav inline />}
-          headingSize="compact"
           readOnlyBand={role !== null && !canManage}
           readOnlyNeed="manager"
           title="デリバリー連携"
@@ -492,7 +486,7 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
           help={`デリバリーサービスへの接続を設定します。Uber Eats の注文の取り込みと注文ごとの操作は、連携の利用準備が整った店舗では受注画面に表示されます。営業状態の変更・メニューの同期はまだ利用できません。${
             anyConnected
               ? 'つながっているサービスの状態をここに出します。お店での入力はありません。うまくいっていない時は musubo が原因を確認し、必要な手続きを行います。'
-              : 'お店での入力はありません。Uber Eats は連携できる場合、「ログインしてつなぐ」から Uber Eats の画面で許可します。出前館とロケットナウは今は申し込めません。Uber Eats の連携状況をご確認ください。鍵・接続先アドレス・通知の設定は、すべて musubo 側で行います。'
+              : 'お店での入力はありません。Uber Eats は連携できる場合、「ログインしてつなぐ」から Uber Eats の画面で許可します。出前館とロケットナウは今は申し込めません。鍵・接続先アドレス・通知の設定は、すべて musubo 側で行います。'
           }`}
         >
         <div className={styles.body}>
@@ -500,6 +494,7 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
             const state = STATUS[service.status]
             const connectable = service.ready
             const serviceBusy = busy?.serviceId === service.id
+            const showActions = service.status !== 'disconnected' || service.connect !== 'apply' || connectable
             return (
               /* 角丸・線・影は共通の Card に任せる。中の間と余白だけ承認案 v03 の寸法で足す。 */
               <Card key={service.id} appearance="outlined" layout="vertical" className={styles.card} aria-labelledby={`delivery-${service.id}-title`}>
@@ -543,10 +538,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                   ]} />
                 )}
 
-                <div className={styles.actions}>
-                  {service.status === 'disconnected' && service.connect === 'apply' && !connectable ? (
-                    <p className={styles.note}>今は申し込めません。Uber Eats の連携状況をご確認ください。</p>
-                  ) : service.status === 'disconnected' ? (
+                {showActions ? <div className={styles.actions}>
+                  {service.status === 'disconnected' ? (
                     <Button
                       variant={service.connect === 'apply' && !connectable ? 'secondary' : 'primary'}
                       lockedReason={permissionReason}
@@ -609,7 +602,7 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                       </Button>
                     </>
                   )}
-                </div>
+                </div> : null}
               </Card>
             )
           })}

@@ -15,6 +15,8 @@ export type { Honorific } from "./honorific";
 export * from "./shipping-schedule";
 export * from "./form-layout";
 export * from "./customer-look";
+export * from "./customer-booking-preview";
+export * from "./setup-precheck";
 export * from "./flex-content";
 export * from "./tenant";
 export * from "./data-retention";
@@ -142,7 +144,7 @@ export type { AutomationWait } from './automation-wait.js';
 export type { RestaurantBookingExposure, RestaurantSetupProgress } from './restaurant-setup-progress.js';
 export * from './initial-rich-menu.js';
 export { initialMenuImageDataUri, initialMenuPng } from './initial-rich-menu-images.js';
-export { RESTAURANT_GUIDE_MENUS, RESTAURANT_GUIDE_MENU_IDS, restaurantGuideMenu, type RestaurantGuideMenu } from './restaurant-guide-menu.js';
+export { RESTAURANT_GUIDE_MENUS, RESTAURANT_GUIDE_MENU_IDS, RESTAURANT_GUIDE_MENU_LOOKS, restaurantGuideMenu, restaurantGuideMenuFor, type RestaurantGuideMenu, type RestaurantGuideMenuLook } from './restaurant-guide-menu.js';
 export { parseFormReferences, STORE_INFORMATION_FIELDS } from './form-public-references.js';
 export type { FormReferenceDefinition, PublicFormReference, PublicFormImage, PublicStoreInformation, StoreInformationField } from './form-public-references.js';
 export * from './restaurant-reservation-form.js';
@@ -153,5 +155,27 @@ export { lineMessagePreview } from './line-message-preview.js';
 export { HOURS_WEEKDAYS, HOURS_SERVICE_LABELS, emptyHoursWorkspace, hoursDateAdd, hoursWeekday, validHoursDate, hoursDateRange, hoursPeriodsProblem, effectiveOpeningDate, upcomingHolidayGroups } from './google-hours-workspace.js';
 export type { HoursWeekday, OpeningPeriod, OpeningWeek, OpeningDate, HolidayHoursRule, HoursServiceKind, HoursService, HoursWorkspace, HoursWorkspaceEvent, HoursWorkspaceData } from './google-hours-workspace.js';
 export { RESTAURANT_COURSE_PHOTO_LIMIT, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from './restaurant-course-photos.js';
+export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels } from './restaurant-reservation-allergies.js';
+export type { RestaurantReservationAllergy } from './restaurant-reservation-allergies.js';
+export { CHAT_SUPPORT_STATUS, CHAT_SUPPORT_STATUS_ORDER, type ChatSupportStatus } from './chat-support-status.js';
 
 export * from './line-message-parts.js';
+
+export * from './question-choice-actions.js';
+export * from './booking-notice-template.js';
+
+export { ACCOUNT_EMAIL_API } from './account-email.js';
+export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailCreateInput, AccountEmailStatusInput } from './account-email.js';
+export { accountEmailFixtures } from './account-email-fixtures.js';
+
+export type { InboxChannel, InboxChannelFilter, InboxConversationTarget, InboxChannelCounts, InboxQuickCounts, InboxListCursor } from './inbox-channels.js';
+export { INTERPOLATION_SURFACES, RECIPIENT_RESERVATION_KEYS, FORM_ANSWER_SELECTION_POLICY,
+  parseFormAnswerInterpolation, formAnswerInterpolationToken, isRecipientReservationInterpolation } from './interpolation-catalog.js';
+export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, InterpolationValueType,
+  InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
+  InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
+export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters, maskInterpolationTextPropertiesForValidation } from './interpolation-template-length.js';
+
+export { parseInterpolationDefinitionReference, interpolationDefinitionToken, parseHqInterpolationMappings } from './interpolation-definition-reference.js';
+export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, HqInterpolationMapping } from './interpolation-definition-reference.js';
+export type { BookingDayUnavailableReason } from './booking-availability.js';

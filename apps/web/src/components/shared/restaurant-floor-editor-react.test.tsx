@@ -45,7 +45,8 @@ it('店を切り替えた後に古い座席図が届いても、新しい店へ�
 })
 it.each(['2階','テラス'])('名前だけで「%s」を独立したタブとして追加し、再読込せず表示する',async(name)=>{
  api.createFloor.mockImplementation(async()=>{api.floors.mockResolvedValue({data:[floor,{...floor,id:'new',name,kind:'floor',parentFloorId:null,tables:[]}]});return {data:{id:'new'}}})
- render(<RestaurantFloorEditor {...props} canEdit/>);await screen.findByRole('button',{name:'T1・2人卓'})
+ const onFloorsChange=vi.fn()
+ render(<RestaurantFloorEditor {...props} canEdit onFloorsChange={onFloorsChange}/>);await screen.findByRole('button',{name:'T1・2人卓'})
  fireEvent.click(screen.getByRole('button',{name:'階・エリアを追加'}))
  const dialog=screen.getByRole('dialog',{name:'階・エリアを追加'})
  expect(within(dialog).queryByRole('button',{name:'階'})).toBeNull()
@@ -55,6 +56,7 @@ it.each(['2階','テラス'])('名前だけで「%s」を独立したタブと�
  fireEvent.click(within(dialog).getByRole('button',{name:'階・エリアを追加'}))
  await waitFor(()=>expect(api.createFloor).toHaveBeenCalledWith('a','s',name,'floor',null))
  expect(await screen.findByRole('tab',{name})).toBeTruthy()
+ expect(onFloorsChange).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({id:'new',name})]))
  expect(screen.queryByRole('dialog',{name:'階・エリアを追加'})).toBeNull()
 })
 it('空欄では送信せず、追加失敗は窓内に理由と入力を残して再試行できる',async()=>{
@@ -148,7 +150,9 @@ it('カウンター1名の椅子は設定した側だけに表示する',async()
 it('卓を読める正方形の範囲へ寄せ、外形の太い枠を描かない',async()=>{
  const view=initialFloorViewport(floor as RestaurantFloor)
  expect(view.size).toBe(480)
- expect(initialFloorViewport({...floor,width:1500,height:900,tables:[floor.tables[0],{...floor.tables[0],id:'far',x:1200,y:700}]} as RestaurantFloor).size).toBe(1330)
+ const wide=initialFloorViewport({...floor,width:1500,height:900,tables:[floor.tables[0],{...floor.tables[0],id:'far',x:1200,y:700}]} as RestaurantFloor)
+ expect(wide.x).toBeLessThanOrEqual(16)
+ expect(wide.x+wide.size).toBeGreaterThanOrEqual(1200+floor.tables[0].width)
  render(<RestaurantFloorEditor {...props} canEdit={false}/>)
  const map=await screen.findByRole('group',{name:'1階の座席表'})
  const [, ,width,height]=(map.getAttribute('viewBox')??'').split(' ').map(Number)

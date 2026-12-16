@@ -7,6 +7,7 @@ import { DetailContent, DetailField, DetailInlineEdit } from '@/components/share
 import type { CommonVarDeleteImpactItem } from '@line-crm/shared'
 
 import Button from '@/components/shared/button'
+import TextLink from '@/components/shared/text-link'
 import ConfirmDialog, { deleteConfirmationTitle } from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import DetailPanel from '@/components/shared/detail-panel'
@@ -265,7 +266,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                             <span className={styles.usageItemName}>
                               {`${usageItem.kindLabel}「${usageItem.name}」`}
                             </span>
-                            <a href={usageItem.href} className={styles.usageItemLink}>開いて外す</a>
+                            <TextLink inline href={usageItem.href}>開いて外す</TextLink>
                           </li>
                         ))}
                       </ul>
@@ -316,7 +317,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                           value={replacementId}
                           disabled={deleteBusy || replacementCandidates.length === 0}
                           onChange={(value) => void selectReplacement(value)}
-                          aria-label="差し替え先"
+                          kind="common_var" aria-label="差し替え先"
                           options={replacementCandidates.length > 0
                             ? replacementCandidates.map((candidate) => {
                               const item = items.find((row) => row.id === candidate.id), folder = item ? folderDotOf(item) : null

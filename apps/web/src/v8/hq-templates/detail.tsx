@@ -1,5 +1,8 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * ★V8 統括のテンプレートの詳細（絵 V8.pen ・）。
  *
@@ -23,7 +26,8 @@ import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { DetailPage } from '@/components/templates/detail-page'
 import { ChangeBox } from '@/v8/template-detail/public/detail/index'
 import type { HqAccount, HqTemplateListItem, TemplateDetail } from '@/lib/hq-templates-api'
-import { KIND_TABS, sentLabel } from './store-list'
+import { sentLabel } from './store-list'
+import { KIND_LABEL } from './store-list-options'
 import styles from '../template-detail/detail.module.css'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -116,17 +120,18 @@ export default function HqTemplateDetail({
   const tag = 'tag' in detail.definition ? detail.definition.tag : null
   const tagFolder = tag && 'folders' in detail.definition ? detail.definition.folders.find((folder) => folder.id === tag.folderId) : null
   const tagColor = tagFolder ? folderDisplayColor(tagFolder) : folderColor
-  const kindLabel = tag ? 'タグ' : KIND_TABS.find((tab) => tab.kind === kind)?.label ?? 'メッセージ'
+  const kindLabel = tag ? 'タグ' : KIND_LABEL[kind] ?? 'メッセージ'
   const content = 'template' in definition ? definition.template.messageContent : ''
+  const displayContent = 'template' in definition && definition.template.messageType !== 'text' ? contentExcerpt(definition.template.messageType, content, 200) : content
   const summary = row?.content_summary ?? null
   const distributedNames = row?.distributed_account_names ?? []
   const distributedCount = row?.distributed_account_count ?? received?.filter((item) => item.targetVersion.status !== 'undistributed').length ?? 0
   const more = row?.distributed_account_more ?? 0
   const words = insertions(content)
-  const text = kind === 'message' && content.trim() ? content : summary ? `［${kindLabel}］${summary}` : `［${kindLabel}］`
+  const text = kind === 'message' && displayContent.trim() ? displayContent : summary ? `［${kindLabel}］${summary}` : `［${kindLabel}］`
   const current = versions?.find((version) => version.is_current) ?? null
   const inUse = inUseVersionOf(versions)
-  /* 直したあと配っていない：いまの版がまだどこにも配られていない（配った先はある）か、古い版のままの先がある。 */
+  /* 更新後の未配布状態：現在の版がまだどこにも配られていない（配布先あり）か、古い版のままの配布先がある。 */
   const outdatedCount = row?.outdated_account_count ?? received?.filter((item) => item.targetVersion.status === 'older').length ?? 0
   const unsentChanges = distributedCount > 0 && (outdatedCount > 0 || Boolean(current?.is_draft))
   const receivedRows = (received ?? []).filter((item) => item.targetVersion.status !== 'undistributed')
@@ -151,13 +156,17 @@ export default function HqTemplateDetail({
           title={`比べる（版${compare.from} → 版${compare.to}）`}
           before={definitionText(compare.result.from.definition)}
           after={definitionText(compare.result.to.definition)}
+          messageType={'template' in definition ? definition.template.messageType : undefined}
+          beforeType={(compare.result.from.definition as MessageTemplateDefinition | null)?.template?.messageType} afterType={(compare.result.to.definition as MessageTemplateDefinition | null)?.template?.messageType}
         />
       )
   ) : null
 
   const side = (
     <div className={styles.side}>
-      {(
+      <PreviewFirst preview={<>{!tag ? <LinePreview accountName="公式アカウント" note="受け取る人のLINEでの見え方です。{ } の差し込みは、配った先のアカウントで送るときに、受け取る人ごとの値に変わります。">
+        <LinePreviewMessage accountName="公式アカウント" avatar="公" time="18:00">{text}</LinePreviewMessage>
+      </LinePreview> : null}</>}>{(
         <div className={styles.sideActions}>
           <PermissionGatedButton allowed={canEdit} need="tenantWide" variant="secondary" href="/hq/broadcasts/new">
             <Send size={16} aria-hidden="true" />
@@ -179,9 +188,7 @@ export default function HqTemplateDetail({
           <div className={styles.aboutRow}><dt>差し込み</dt><dd title={words.join('・')}>{words.length > 0 ? words.join('・') : emptyValue('none')}</dd></div>
         </dl>
       </Card>
-      <LinePreview accountName="公式アカウント" note="受け取る人のLINEでの見え方です。{ } の差し込みは、配った先のアカウントで送るときに、受け取る人ごとの値に変わります。">
-        <LinePreviewMessage accountName="公式アカウント" avatar="公" time="18:00">{text}</LinePreviewMessage>
-      </LinePreview>
+      </PreviewFirst>
     </div>
   )
 
@@ -222,8 +229,8 @@ export default function HqTemplateDetail({
         identity={backLink}
         help={[kindLabel, folderName, current?.creator_name ? `作った人 ${current.creator_name}` : null, `更新 ${stamp(detail.template.updated_at)}`].filter(Boolean).join('・')}
         summary={side}
-        summaryLabel="LINE の見え方"
-        summaryPreview={{ label: 'LINE の見え方', title: 'LINE の見え方' }}
+        summaryLabel={tag ? "タグについて" : "LINE の見え方"}
+        summaryPreview={tag ? { label: 'タグの情報と操作', title: 'タグの情報と操作' } : { label: 'LINE の見え方', title: 'LINE の見え方' }}
       >
         {canEdit ? null : <div className={styles.roBand}><ReadOnlyNotice role="note">閲覧のみで見ています。編集・配る操作は統括の管理者に頼んでください。</ReadOnlyNotice></div>}
         {notices}
@@ -249,7 +256,7 @@ export default function HqTemplateDetail({
 
         <Card layout="vertical" contentPadding="var(--tpl-eds-card-pad)" gap="var(--tpl-eds-card-gap)" aria-label="本文">
           <CardHeader size="content" title={`${kind === 'message' ? '本文' : '中身'}${current?.is_draft && distributedCount > 0 ? '（下書き）' : ''}`} meta={kind === 'message' ? '{ } は差し込み。受け取る人ごとに変わります。' : summary ?? '中身の要約を読めませんでした'} action={canEdit ? <Button variant="secondary" onClick={onEdit} disabled={busy}><Pencil size={16} aria-hidden="true" />編集する</Button> : undefined} />
-          <div className={styles.bodyBox}>{tag ? <TagPill name={tag.name} color={tagColor} /> : kind === 'message' ? content : `［${kindLabel}］${summary ?? ''}`}</div>
+          <div className={styles.bodyBox}>{tag ? <TagPill name={tag.name} color={tagColor} /> : kind === 'message' ? displayContent : `［${kindLabel}］${summary ?? ''}`}</div>
         </Card>
 
         <Card layout="vertical" contentPadding="var(--tpl-eds-card-pad)" gap="var(--tpl-eds-card-gap)" aria-label="配った先">

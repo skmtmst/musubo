@@ -92,7 +92,7 @@ export function selectedValue(answer: SetupAnswer | undefined, question?: Questi
   return answer.mode === 'configured' ? String(answer.value ?? (answer.resourceId ? 'existing' : '')) : answer.mode
 }
 
-/* ── 開き直したときの保存（ (2)） ─────────────────────────── */
+/* ── 再度開いたときの保存 ─────────────────────────────────── */
 
 /** 予約設定に書く答え（口は approval を予約設定の承認の仕方へ書く）。 */
 export const SETTINGS_KEYS = ['approval']

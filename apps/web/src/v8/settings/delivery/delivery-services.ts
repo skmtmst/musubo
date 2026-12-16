@@ -3,7 +3,7 @@ import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import type { UberConnection, UberConnectionData, UberConnectionStatus } from '@/lib/restaurant-delivery-api'
 
 /**
- * ★V8-B 設定 › デリバリー連携（★承認済み `デリバリー連携_v04.pen` 2026-10-18）の
+ * ★V8-B 設定 › デリバリー連携の
  * 3社の並び・文章・状態の読み替え。画面本体（`delivery.tsx`）から切り出した入れ物。
  *
  * ここには絵を描く部分（JSX）は置かない。画面本体はこのファイルから読み込む。

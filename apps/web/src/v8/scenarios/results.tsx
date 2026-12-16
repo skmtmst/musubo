@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -18,7 +20,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import NoteBar from '@/components/shared/note-bar'
-import Select from '@/components/shared/select'
+
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge';
 import ScenarioResultSummary from './result-summary'
@@ -109,7 +111,7 @@ export default function ScenarioResultsV8() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [resultsMissing, setResultsMissing] = useState(false)
-  /* 友だち単位の操作（N-054）。busy は「購読ID:操作」で持ち、押した行だけを止める。 */
+  /* 友だち単位の操作。busy は「購読ID:操作」で持ち、押した行だけを止める。 */
   const [opBusy, setOpBusy] = useState<string | null>(null)
   const [opError, setOpError] = useState('')
   const [moveTarget, setMoveTarget] = useState<{ subscriptionId: string; friendName: string; revision: number | undefined; status: string; ticket: object } | null>(null)
@@ -292,7 +294,7 @@ export default function ScenarioResultsV8() {
 
   const exportCsv = () => {
     if (!scenario || !stats) return
-    /* 到達率の分母は集計（stats）の参加人数で統一する（#495 軽19）。 */
+    /* 到達率の分母は集計（stats）の参加人数で統一する。 */
     const rows = [
       ['ステップ', '配信時期', '到達人数', '到達率', '開封率', 'クリック率'],
       ...sortedSteps.map((step, index) => {
@@ -521,18 +523,13 @@ export default function ScenarioResultsV8() {
             <div className={styles.tools}>
               {/* 状態の絞り込みはサーバーへ渡して全件へ掛ける（SCENARIO-12）。 */}
               <span className={styles.statusSelect}>
-                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><Select
-                  value={subscriptionStatus}
-                  onChange={(value) => setSubscriptionStatus(value)}
-                  aria-label="購読の状態で絞り込む"
-                  options={[
+                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "results-state", label: "購読の状態で絞り込む", defaultValue: "", value: subscriptionStatus, options: [
                     { value: '', label: '購読の状態：すべて' },
                     { value: 'active', label: '購読の状態：途中' },
                     { value: 'delivering', label: '購読の状態：送信中' },
                     { value: 'paused', label: '購読の状態：止まっている' },
                     { value: 'completed', label: '購読の状態：読み終えた' },
-                  ]}
-                /></SaveErrorField>
+                  ], onChange: (value) => setSubscriptionStatus(value) })]} /></SaveErrorField>
               </span>
               {runs ? (
                 <span className={styles.count}>{`${formatNumber(runs.subscriptions.length)} / ${formatNumber(runs.pagination.total)} 件（購読）`}</span>

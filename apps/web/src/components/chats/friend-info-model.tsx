@@ -1,8 +1,10 @@
 'use client'
+import { SUPPORT_STATUS_LABELS } from '@/components/shared/status-pill'
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 import { type CustomerMileageState } from '@/components/shared/customer-info-mileage'
 import { type FriendUpcoming } from '@/lib/api'
 import { formAnswerText } from '@/lib/form-answer'
+import { formatTime, formatYmd } from '@/lib/format'
 import type { FriendField } from '@line-crm/shared'
 import { useState } from 'react'
 import { type ChatStatusInfo } from './friend-info-types'
@@ -52,17 +54,32 @@ export function formatAddedDate(iso: string | null): string {
   return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日に友だち追加`
 }
 
+/**
+ * 顧客欄の日時「2026/12/12 00:30」。見る人の端末の時間帯ではなく日本時間で書く。
+ * 次回予約（予約・イベント・個別相談）・次の自動配信・フォーム回答は、管理画面の共通の日時書式と
+ * 同じ約束（オフセットの無い値は世界時）で読む。読めない値は「-」。
+ */
 export function formatDate(iso: string | null): string {
-  if (!iso) return '-'
-  const d = new Date(iso)
-  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const day = formatYmd(iso)
+  if (!day) return '-'
+  return `${day.replace(/-/g, '/')} ${formatTime(iso)}`
+}
+
+/**
+ * 友だちの追加日。友だちの表の既定値はオフセットの無い日本時間なので、オフセットの無い古い値だけ
+ * 日本時間として読む（日本の端末で以前に出ていた時刻のまま）。+09:00・世界時の新しい値はそのまま読む。
+ */
+export function formatFriendCreatedAt(iso: string | null): string {
+  const value = iso?.trim() ?? ''
+  const legacyJst = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value)
+  return formatDate(legacyJst ? `${value.replace(' ', 'T')}+09:00` : value)
 }
 
 export const statusLabels: Record<NonNullable<ChatStatusInfo['status']>, { label: string; className: string }> = {
-  unread: { label: '未対応', className: 'bg-status-danger-selected text-danger' },
-  in_progress: { label: '対応中', className: 'bg-warning-bg text-warning' },
-  on_hold: { label: '保留', className: 'bg-action-soft text-action' },
-  resolved: { label: '対応済み', className: 'bg-success-bg text-success' },
+  unread: { label: SUPPORT_STATUS_LABELS.unread, className: 'bg-status-danger-selected text-danger' },
+  in_progress: { label: SUPPORT_STATUS_LABELS.in_progress, className: 'bg-warning-bg text-warning' },
+  on_hold: { label: SUPPORT_STATUS_LABELS.on_hold, className: 'bg-action-soft text-action' },
+  resolved: { label: SUPPORT_STATUS_LABELS.resolved, className: 'bg-success-bg text-success' },
 }
 
 /*
@@ -132,6 +149,7 @@ export function upcomingBookingHref(booking: NonNullable<FriendUpcoming['nextBoo
 }
 
 export function upcomingDeliveryHref(delivery: NonNullable<FriendUpcoming['nextAutoDelivery']>): string {
+  if (delivery.kind === 'booking_reminder') return `/booking/bookings/detail?id=${encodeURIComponent(delivery.id)}`
   return delivery.kind === 'scenario'
     ? `/scenarios/detail?id=${delivery.id}`
     : `/reminders/detail?id=${delivery.id}`

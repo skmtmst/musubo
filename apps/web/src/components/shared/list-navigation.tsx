@@ -14,7 +14,7 @@ export const LIST_PATHS = [
   '/friend-add-settings', '/accounts', '/staff', '/pools', '/webhooks', '/scoring',
   '/mileage', '/affiliate-offers', '/affiliates', '/nen-campaigns', '/nen/pets',
   '/booking/menus', '/booking/staff', '/booking/bookings', '/line-notifications',
-  '/hq/friend-attributes', '/hq/templates', '/hq/form-submissions', '/hq/rich-menus', '/hq/broadcasts', '/hq/banners',
+  '/hq/friend-attributes', '/hq/templates', '/hq/coupons', '/hq/form-submissions', '/hq/rich-menus', '/hq/broadcasts', '/hq/banners',
   '/ops/tenants', '/restaurant-test/reservations', '/restaurant-test/menu',
 ] as const
 const paths = [...LIST_PATHS].sort((a, b) => b.length - a.length)
@@ -29,12 +29,17 @@ const clean = (url: URL) => {
 export const ListNavigationAccount = createContext<string | null>(null)
 export const RowNavigation = createContext<{ key: string; id: string } | null>(null)
 
-/** アカウントを替えたら元の一覧条件を捨て、再び戻しても復活させない。 */
+/**
+ * アカウントを替えたら元の一覧条件を捨て、再び戻しても復活させない。
+ * ただし URL の元の一覧のアカウント（returnAccount）へ替えた時は、その戻り先がそのまま使えるので残す
+ * （店舗未選択の案内で元の一覧の店を選んだ時など。間に未選択を挟んでも同じ）。
+ */
 export function ListReturnAccountGuard({ accountId }: { accountId: string | null }) {
   useOnAccountSwitch(accountId, () => {
     if (typeof window === 'undefined' || !window.location?.href) return
     flushListUrlState()
     const url = new URL(window.location.href)
+    if (accountId && url.searchParams.get('returnAccount') === accountId) return
     clean(url)
     window.history.replaceState(window.history.state, '', relative(url))
     notifyListLocation()

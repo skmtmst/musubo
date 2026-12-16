@@ -22,11 +22,37 @@ function scanStyleSwitcher() {
   return errors
 }
 
+function scanWideFit(primaryActionName) {
+  const dialog = document.querySelector('[role="dialog"]')
+  const body = dialog?.querySelector('[data-window-body]')
+  const showcase = dialog?.querySelector('[data-style-choice-showcase]')
+  if (!dialog || !body || !showcase) return ['窓・本文・左右並びの枠が必要']
+  const first = showcase.firstElementChild?.getBoundingClientRect()
+  const second = showcase.children?.[1]?.getBoundingClientRect()
+  const dr = dialog.getBoundingClientRect()
+  const br = body.getBoundingClientRect()
+  const errors = []
+  if (!first || !second || first.right > second.left + 1 || Math.abs(first.top - second.top) >= 40) errors.push('広い幅で「できること」と動画が左右に並んでいない')
+  if (body.scrollHeight > body.clientHeight + 1) errors.push(`広い幅の1画面に収まらず縦スクロールが発生している (${body.scrollHeight} > ${body.clientHeight})`)
+  for (const label of ['このスタイルにする', '詳しく見る', primaryActionName]) {
+    const btn = [...dialog.querySelectorAll('button')].find(b => b.textContent?.trim() === label)
+    const r = btn?.getBoundingClientRect()
+    if (!r || r.top < dr.top - 1 || r.bottom > dr.bottom + 1 || (body.contains(btn) && (r.top < br.top - 1 || r.bottom > br.bottom + 1))) {
+      errors.push(`「${label}」ボタンがスクロールなしで画面内に見えない`)
+    }
+  }
+  const where = [...dialog.querySelectorAll('p')].find(p => p.textContent?.includes('あとから変えられます'))
+  const wr = where?.getBoundingClientRect()
+  if (!wr || wr.top < br.top - 1 || wr.bottom > br.bottom + 1) errors.push('「あとから変えられます」の注記が1画面内に見えない')
+  return errors
+}
+
 for (const width of [1152, 1440, 390]) for (const entry of ['setup', 'registration']) test(`style switcher ${entry} ${width}`, async () => {
   styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' })
   const base = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', output = join(process.env.V8_GUARD_ARTIFACT_DIR || '/tmp/v8-guard', 'style-switcher', `${entry}-${width}`)
   mkdirSync(output, { recursive: true })
-  const browser = await connectGuardBrowser(), context = await browser.newContext({ viewport: { width, height: width === 390 ? 800 : 1080 }, locale: 'ja-JP' }), page = await context.newPage()
+  const initialHeight = width === 390 ? 800 : 1080
+  const browser = await connectGuardBrowser(), context = await browser.newContext({ viewport: { width, height: initialHeight }, locale: 'ja-JP' }), page = await context.newPage()
   const errors = [], writes = [], rows = []; let failure = null
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
@@ -43,9 +69,17 @@ for (const width of [1152, 1440, 390]) for (const entry of ['setup', 'registrati
     const dialog = page.getByRole('dialog', { name: '使い方のスタイルを選ぶ', exact: true })
     await dialog.waitFor()
     const body = dialog.locator('[data-window-body]'), switcher = dialog.locator('[data-style-switcher]')
+    await page.waitForFunction(() => (document.querySelector('[role="dialog"] [data-window-body]')?.getAnimations().length ?? 0) === 0)
     await body.evaluate(node => { node.scrollTop = 0 })
     assert.deepEqual(await page.evaluate(scanStyleSwitcher), [])
     await page.screenshot({ animations: 'disabled', path: join(output, 'top.png') })
+    const primaryActionName = entry === 'registration' ? '次へ' : '保存する'
+    if (width >= 1100) {
+      assert.deepEqual(await page.evaluate(scanWideFit, primaryActionName), [])
+      // 広い幅では標準高さで1画面に収まるため、高さが狭い画面でスクロール発生時の切り替え固定と先頭戻りを確かめる。
+      await page.setViewportSize({ width, height: 560 })
+      await page.waitForFunction(() => (document.querySelector('[role="dialog"] [data-window-body]')?.getAnimations().length ?? 0) === 0)
+    }
     const before = await switcher.boundingBox()
     await body.evaluate(node => { node.scrollTop = node.scrollHeight })
     assert.ok(await body.evaluate(node => node.scrollTop > 0), '実際に本文の下までスクロールした')
@@ -76,7 +110,14 @@ for (const width of [1152, 1440, 390]) for (const entry of ['setup', 'registrati
       await switcher.getByRole('button', { name: '見るスタイル', exact: true }).click()
       await page.getByRole('option', { name: /^面談・相談/ }).click()
     } else await switcher.getByRole('group', { name: '見るスタイル', exact: true }).getByRole('button', { name: /^面談・相談/ }).click()
-    if (entry === 'setup') await dialog.getByRole('heading', { name: '面談・相談でできること', exact: true }).waitFor({ state: 'attached' })
+    if (entry === 'setup') {
+      await dialog.getByRole('heading', { name: '面談・相談でできること', exact: true }).waitFor({ state: 'attached' })
+      assert.equal(await body.evaluate(node => node.scrollTop), 0, 'スタイルを切り替えると本文の先頭に戻る')
+    }
+    if (width >= 1100) {
+      await page.setViewportSize({ width, height: initialHeight })
+      await page.waitForFunction(() => (document.querySelector('[role="dialog"] [data-window-body]')?.getAnimations().length ?? 0) === 0)
+    }
     assert.deepEqual(writes.filter(write => /\/style$|\/styles$|\/line-accounts$/.test(write.path)), [], '見ているスタイルの切り替えだけでは保存しない')
     const normal = await page.evaluate(scanStyleSwitcher)
     await switcher.evaluate(node => { const marker = document.createElement('span'); marker.dataset.styleSwitcherOriginal = ''; node.before(marker); node.closest('[role="dialog"]').querySelector('[data-window-body]').prepend(node) })

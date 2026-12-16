@@ -150,7 +150,7 @@ export function PayoutStepUpDialog({
   onClose,
   onExported,
 }: {
-  batch: AffiliatePayoutBatch | null
+  batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'> | null
   accountId: string
   onClose: () => void
   onExported: (downloadUrl: string) => void

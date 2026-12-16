@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
 import type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
@@ -14,6 +15,8 @@ import { computeRemindersForBooking } from './event-reminder-schedule.js';
 import { dispatchPendingEventWaitlistOffers, eventWaitlistDeliveryStatements } from './event-waitlist-delivery.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 import type { EventWaitlistOfferDetail, EventWaitlistMine } from '@line-crm/shared';
+
+import { recoverAcceptedEventWaitlist } from './event-waitlist-accepted-recovery.js';
 
 const DEFAULT_OFFER_HOURS = 24;
 const JOB_RETRY_MAX_MINUTES = 60;
@@ -507,6 +510,11 @@ export async function cancelMyEventWaitlist(
 
 export { getEventWaitlistOfferAccountId } from './event-waitlist-owner.js';
 
+/** 回答期限は案内時の開催日時と現在の開催日時のどちらも越えない。 */
+function offerDeadline(expiresAt: string | null, startsAt: string, currentStartsAt: string): number {
+  return Math.min(expiresAt ? Date.parse(expiresAt) : NaN, Date.parse(startsAt), Date.parse(currentStartsAt));
+}
+
 /** 案内の読み出しでは失効・予約化をしない。URLの所持と本人を両方照合する。 */
 export async function getEventWaitlistOffer(
   db: D1Database,
@@ -515,9 +523,9 @@ export async function getEventWaitlistOffer(
   if (params.token.length < 32 || params.token.length > 256) return null;
   const row = await db.prepare(`
     SELECT w.id AS waitlistId, w.event_id AS eventId, w.slot_id AS slotId,
-           w.party_size AS partySize, w.status, w.offer_expires_at AS expiresAt,
+           w.party_size AS partySize, w.status, w.offer_expires_at AS expiresAt, s.starts_at AS currentStartsAt,
            CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.eventName') ELSE e.name END AS eventName,
-           CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END AS startsAt,
+           COALESCE(json_extract(w.event_snapshot_json, '$.slotStartsAt'), s.starts_at) AS startsAt,
            CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.slotEndsAt') ELSE s.ends_at END AS endsAt,
            CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.venueName') ELSE e.venue_name END AS venueName
       FROM event_waitlist w
@@ -527,18 +535,22 @@ export async function getEventWaitlistOffer(
      WHERE w.offer_token_hash = ? AND f.line_platform_user_id = ?
      LIMIT 1
   `).bind(await sha256(params.token), params.callerLineUserId)
-    .first<Omit<EventWaitlistOfferDetail, 'remainingSeconds' | 'canAccept'>>();
+    .first<Omit<EventWaitlistOfferDetail, 'remainingSeconds' | 'canAccept'> & { currentStartsAt: string }>();
   if (!row) return null;
-  const expires = row.expiresAt ? Date.parse(row.expiresAt) : NaN;
+  const { currentStartsAt, ...detail } = row;
+  const expires = offerDeadline(row.expiresAt, row.startsAt, currentStartsAt);
   const remainingMs = expires - (params.now ?? new Date()).getTime();
   return {
-    ...row,
+    ...detail,
+    expiresAt: Number.isFinite(expires) ? new Date(expires).toISOString() : row.expiresAt,
     remainingSeconds: Number.isFinite(remainingMs) ? Math.max(0, Math.ceil(remainingMs / 1000)) : 0,
     canAccept: row.status === 'offered' && remainingMs > 0,
   };
 }
 
 interface WaitlistOfferAcceptanceRow {
+  current_starts_at: string;
+  party_size: number;
   id: string;
   line_account_id: string;
   friend_id: string;
@@ -571,9 +583,9 @@ export async function acceptEventWaitlistOffer(
   const offer = await db
     .prepare(
       `SELECT w.id, w.line_account_id, w.friend_id, f.line_platform_user_id AS line_user_id,
-              w.event_id, w.slot_id, w.status, w.offer_expires_at,
+              w.party_size,w.event_id, w.slot_id, w.status, w.offer_expires_at, s.starts_at AS current_starts_at,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.eventName') ELSE e.name END AS event_name,
-              CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.slotStartsAt') ELSE s.starts_at END AS starts_at,
+              COALESCE(json_extract(w.event_snapshot_json, '$.slotStartsAt'), s.starts_at) AS starts_at,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.venueName') ELSE e.venue_name END AS venue_name,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.venueUrl') ELSE e.venue_url END AS venue_url,
               CASE WHEN w.event_snapshot_json IS NOT NULL THEN json_extract(w.event_snapshot_json, '$.confirmationMessageExtra') ELSE e.confirmation_message_extra END AS confirmation_message_extra,
@@ -591,7 +603,8 @@ export async function acceptEventWaitlistOffer(
   if (!offer) return { kind: 'not_found' };
 
   const bookingId = `event-waitlist:${offer.id}`;
-  if (offer.status === 'offered' && (!offer.offer_expires_at || offer.offer_expires_at <= nowIso)) {
+  const deadline = offerDeadline(offer.offer_expires_at, offer.starts_at, offer.current_starts_at);
+  if (offer.status === 'offered' && !(deadline > now.getTime())) {
     const sourceKey = `waitlist:${offer.id}:offer-expired`;
     // 失効と次候補のjobを同じtransactionへ入れる。失効だけ成功すると、
     // 次の待ち人が永久に案内されないため、別々には確定しない。
@@ -600,9 +613,12 @@ export async function acceptEventWaitlistOffer(
         `UPDATE event_waitlist
             SET status = 'expired', version = version + 1, updated_at = ?
           WHERE id = ? AND status = 'offered' AND offer_token_hash = ?
-            AND (offer_expires_at IS NULL OR offer_expires_at <= ?)`,
+            AND (offer_expires_at IS NULL OR julianday(offer_expires_at) <= julianday(?)
+              OR EXISTS (SELECT 1 FROM event_slots slot WHERE slot.id=event_waitlist.slot_id
+                AND (julianday(slot.starts_at) <= julianday(?)
+                  OR julianday(COALESCE(json_extract(event_waitlist.event_snapshot_json, '$.slotStartsAt'), slot.starts_at)) <= julianday(?))))`,
       )
-        .bind(nowIso, offer.id, tokenHash, nowIso),
+        .bind(nowIso, offer.id, tokenHash, nowIso, nowIso, nowIso),
       db.prepare(
         `INSERT OR IGNORE INTO event_waitlist_promotion_jobs (
            id, line_account_id, event_id, slot_id, source_key,
@@ -622,7 +638,7 @@ export async function acceptEventWaitlistOffer(
 
   const notificationPlan=await prepareEventNotification(db,{accountId:offer.line_account_id,
     operationId:`event-waitlist-accept:${bookingId}`,to:offer.line_user_id,kind:'received_confirmed',
-    ctx:{eventName:offer.event_name,startsAtJst:formatJst(offer.starts_at),venueName:offer.venue_name,
+    ctx:{partySize:offer.party_size,eventName:offer.event_name,startsAtJst:formatJst(offer.starts_at),venueName:offer.venue_name,
       venueUrl:offer.venue_url,confirmationExtra:offer.confirmation_message_extra},
     subject:{bookingId,slotId:offer.slot_id,status:'confirmed',startsAt:offer.starts_at},now});
   const reminderPlans=prepareEventReminders(db,bookingId,computeRemindersForBooking({starts_at_utc:offer.starts_at,
@@ -643,6 +659,8 @@ export async function acceptEventWaitlistOffer(
           AND EXISTS (
             SELECT 1 FROM event_slots slot
              WHERE slot.id = event_waitlist.slot_id
+               AND julianday(slot.starts_at) > julianday(?)
+               AND julianday(COALESCE(json_extract(event_waitlist.event_snapshot_json, '$.slotStartsAt'), slot.starts_at)) > julianday(?)
                AND (slot.capacity IS NULL OR (
                  COALESCE((SELECT SUM(b.party_size) FROM event_bookings b
                    WHERE b.slot_id = slot.id AND b.status IN ('requested','confirmed')), 0)
@@ -661,7 +679,7 @@ export async function acceptEventWaitlistOffer(
                       AND held.status IN ('offered','accepted'))
               ) <= e.max_bookings_per_friend)
           )`,
-    ).bind(nowIso, offer.id, tokenHash, nowIso),
+    ).bind(nowIso, offer.id, tokenHash, nowIso, nowIso, nowIso),
     db.prepare(
       `INSERT OR IGNORE INTO event_bookings (
          id, line_account_id, event_id, slot_id, friend_id, status, requested_at,
@@ -680,6 +698,9 @@ export async function acceptEventWaitlistOffer(
          JOIN event_slots slot ON slot.id = w.slot_id AND slot.deleted_at IS NULL
         WHERE w.id = ? AND w.status = 'accepted' AND w.offer_token_hash = ?
           AND f.line_platform_user_id = ?
+          AND julianday(slot.starts_at) > julianday(?)
+          AND julianday(COALESCE(json_extract(w.event_snapshot_json, '$.slotStartsAt'), slot.starts_at)) > julianday(?)
+          AND julianday(w.offer_expires_at) > julianday(?)
           AND NOT EXISTS (
             SELECT 1 FROM event_bookings same_slot
              WHERE same_slot.event_id = w.event_id AND same_slot.slot_id = w.slot_id
@@ -703,7 +724,7 @@ export async function acceptEventWaitlistOffer(
                   AND held.id != w.id AND held.status IN ('offered','accepted'))
             + 1
           ) <= e.max_bookings_per_friend)`,
-    ).bind(bookingId, nowIso, nowIso, nowIso, offer.id, tokenHash, params.callerLineUserId),
+    ).bind(bookingId, nowIso, nowIso, nowIso, offer.id, tokenHash, params.callerLineUserId, nowIso, nowIso, nowIso),
     db.prepare(
       `UPDATE event_waitlist
           SET status = 'converted', version = version + 1, updated_at = ?
@@ -844,11 +865,18 @@ export async function promoteEventWaitlist(
 
   const token = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll('-', '')}`;
   const tokenHash = await sha256(token);
-  const expiresAt = new Date(
-    now.getTime() + (params.offerHours ?? DEFAULT_OFFER_HOURS) * 3600_000,
-  ).toISOString();
   const snapshot = parseSnapshot(waiting.event_snapshot_json) as Record<string, unknown> | null;
+  const startsAt = typeof snapshot?.slotStartsAt === 'string' ? snapshot.slotStartsAt : occurrence.starts_at;
+  const deadline = Math.min(
+    now.getTime() + (params.offerHours ?? DEFAULT_OFFER_HOURS) * 3600_000,
+    Date.parse(occurrence.starts_at), Date.parse(startsAt),
+  );
+  if (!(deadline > now.getTime())) {
+    return { kind: 'noop', reason: 'occurrence_started', occurrenceVersion, promoted: null };
+  }
+  const expiresAt = new Date(deadline).toISOString();
   const offer: Parameters<EventWaitlistOfferSender>[0] = {
+    partySize: waiting.party_size,
     waitlistId: waiting.id, lineAccountId: waiting.line_account_id, friendId: waiting.friend_id,
     eventName: typeof snapshot?.eventName === 'string' ? snapshot.eventName : occurrence.event_name,
     startsAt: typeof snapshot?.slotStartsAt === 'string' ? snapshot.slotStartsAt : occurrence.starts_at,
@@ -970,6 +998,12 @@ export async function processEventWaitlistPromotionJobs(
   const now = params.now ?? new Date();
   const nowIso = now.toISOString();
   const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
+
+  try {
+    await recoverAcceptedEventWaitlist(db, { now, limit });
+  } catch {
+    logger.error('events.waitlist.accepted_recovery_failed');
+  }
 
   // 途中でWorkerが落ちたjobも次回に戻す。
   const staleAt = new Date(now.getTime() - 10 * 60_000).toISOString();
@@ -1311,6 +1345,7 @@ export function createEventWaitlistOfferSender(
       kind: 'waitlist_offer',
       retryKey: offer.retryKey,
       ctx: {
+        partySize: offer.partySize,
         eventName: offer.eventName,
         startsAtJst: formatJst(offer.startsAt),
         venueName: offer.venueName,

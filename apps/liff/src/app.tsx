@@ -21,6 +21,7 @@ const Form = lazy(() => import('./pages/form.js'));
 const EventWaitlistOffer = lazy(() => import('./pages/event-waitlist-offer.js'));
 const VisitStampQr = lazy(() => import('./pages/visit-stamp-qr.js'));
 const VisitStamps = lazy(() => import('./pages/visit-stamps.js'));
+const Coupons = lazy(() => import('./pages/coupons.js'));
 const SeatReserve = lazy(() => import('./pages/seat/seat-reserve.js'));
 const RestaurantMenu = lazy(() => import('./pages/restaurant-menu/menu.js'));
 const EntryRouteCoupon = lazy(() => import('./pages/entry-route-coupon.js'));
@@ -95,6 +96,7 @@ export default function App() {
         <Route path="/affiliate" element={<Affiliate />} />
         <Route path="/visit-stamps/qr" element={<VisitStampQr />} />
         <Route path="/visit-stamps" element={<VisitStamps />} />
+        <Route path="/coupons" element={<Coupons />} />
         <Route path="/webinar/:slug" element={<Webinar />} />
         <Route path="/research/:id" element={<Research />} />
         <Route path="/files/:id" element={<FileOpen />} />

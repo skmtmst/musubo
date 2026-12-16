@@ -34,10 +34,13 @@ describe('operation alert notification outbox', () => {
     pushMessageWithRequestId.mockClear();
     fetchQuotaDetails.mockReset();
     fetchQuotaDetails.mockResolvedValue({ used: 0, limit: 200, unlimited: false, failures: [], reason: null });
-    sendViaXServerRelay.mockClear();
+    sendViaXServerRelay.mockReset();
+    sendViaXServerRelay.mockImplementation(async () => {
+      throw new Error('email provider unavailable');
+    });
   });
 
-  it('通知ごとにclaimし、メール障害を成功扱いせずLINEだけ完了する', async () => {
+  it('異常の知らせはメールだけ積み、メール障害を成功扱いせず、LINEには送らない（A1）', async () => {
     const testDb = createTestD1();
     testDb.raw.prepare(
       `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
@@ -71,23 +74,18 @@ describe('operation alert notification outbox', () => {
       XSERVER_RELAY_URL: 'https://relay.example.test',
       XSERVER_RELAY_SECRET: 'secret',
     } as Env['Bindings'];
-    await expect(processOperationAlertNotificationOutbox(env)).resolves.toEqual({ sent: 1, failed: 1 });
+    await expect(processOperationAlertNotificationOutbox(env)).resolves.toEqual({ sent: 0, failed: 1 });
 
-    expect(pushMessageWithRequestId).toHaveBeenCalledWith(
-      'U-owner',
-      [{ type: 'text', text: expect.stringContaining('異常を検知しました') }],
-      expect.any(String),
-    );
+    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
     expect(sendViaXServerRelay).toHaveBeenCalledOnce();
     expect(testDb.raw.prepare(
       'SELECT channel, status, attempt_count, last_error FROM operation_alert_notification_outbox ORDER BY channel',
     ).all()).toEqual([
       { channel: 'email', status: 'failed', attempt_count: 1, last_error: 'email provider unavailable' },
-      { channel: 'line', status: 'sent', attempt_count: 1, last_error: null },
     ]);
   });
 
-  it('運用通知のLINE設定をオフにすると新規通知を積まず、設定前の未送信行も送らない', async () => {
+  it('LINEの設定がオンでも異常の知らせはLINEに積まず、設定前に積まれたLINEの行も設定オフなら送らない（A1）', async () => {
     const testDb = createTestD1();
     testDb.raw.prepare(
       `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
@@ -114,7 +112,14 @@ describe('operation alert notification outbox', () => {
       lineAccountId: 'account-1', now: '2026-09-16T00:00:00.000Z',
     });
     expect(testDb.raw.prepare('SELECT channel FROM operation_alert_notification_outbox ORDER BY channel').all())
-      .toEqual([{ channel: 'email' }, { channel: 'line' }]);
+      .toEqual([{ channel: 'email' }]);
+    // 以前の版で積まれた LINE の行（設定オフで送らないことを確かめる）。
+    testDb.raw.prepare(
+      `INSERT INTO operation_alert_notification_outbox
+         (id, event_id, line_account_id, staff_id, channel, status, attempt_count, next_attempt_at, created_at, updated_at)
+       SELECT 'outbox-legacy-line', event_id, line_account_id, staff_id, 'line', 'queued', 0, next_attempt_at, created_at, updated_at
+         FROM operation_alert_notification_outbox WHERE channel = 'email'`,
+    ).run();
 
     testDb.raw.prepare(
       `UPDATE staff_members SET notification_preferences = '{"operations":{"line":false,"email":true}}'
@@ -324,11 +329,18 @@ describe('operation alert notification outbox', () => {
       lineAccountId: 'account-1', now: '2026-09-16T01:31:00.000Z',
     });
 
-    const env = { DB: testDb.db } as Env['Bindings'];
+    // A1（12/12）：異常の知らせはメールだけ。文面はメールの本文で確かめる。
+    sendViaXServerRelay.mockImplementation(async () => undefined as never);
+    const env = {
+      DB: testDb.db,
+      XSERVER_RELAY_URL: 'https://relay.example.test',
+      XSERVER_RELAY_SECRET: 'secret',
+    } as Env['Bindings'];
     vi.setSystemTime(new Date('2026-09-16T01:31:00.001Z'));
     await processOperationAlertNotificationOutbox(env);
-    const texts = pushMessageWithRequestId.mock.calls.map(
-      (call) => ((call as unknown[])[1] as Array<{ text: string }>)[0].text,
+    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    const texts = sendViaXServerRelay.mock.calls.map(
+      (call) => ((call as unknown[])[2] as { body: string }).body,
     );
     expect(texts).toHaveLength(5);
     const byPrefix = (prefix: string) => texts.find((text) => text.startsWith(prefix));
@@ -358,11 +370,11 @@ describe('operation alert notification outbox', () => {
     await enqueuePendingOperationAlertNotifications(testDb.db, {
       lineAccountId: 'account-1', now: '2026-09-16T00:21:00.000Z',
     });
-    // ownerはLINEとメールの2行。2回目の解消は抑止され、行は増えない
+    // ownerはメールの1行（A1：LINEには積まない）。2回目の解消は抑止され、行は増えない
     // （openedの2行は「検知を知らせた」記録として最初から入れてある）
     expect(outboxActionCounts(testDb)).toEqual([
       { action: 'opened', count: 2 },
-      { action: 'resolved', count: 2 },
+      { action: 'resolved', count: 1 },
     ]);
     expect(testDb.raw.prepare(
       "SELECT COUNT(DISTINCT event_id) AS events FROM operation_alert_notification_outbox WHERE event_id <> 'event-o1'",
@@ -383,7 +395,7 @@ describe('operation alert notification outbox', () => {
     });
     expect(outboxActionCounts(testDb)).toEqual([
       { action: 'opened', count: 2 },
-      { action: 'resolved', count: 2 },
+      { action: 'resolved', count: 1 },
     ]);
 
     testDb.raw.prepare(
@@ -397,7 +409,7 @@ describe('operation alert notification outbox', () => {
     });
     expect(outboxActionCounts(testDb)).toEqual([
       { action: 'opened', count: 2 },
-      { action: 'resolved', count: 2 },
+      { action: 'resolved', count: 1 },
     ]);
     expect(testDb.raw.prepare(
       "SELECT notification_enqueued_at AS enqueued FROM operation_alert_events WHERE id = 'event-o2'",
@@ -429,8 +441,8 @@ describe('operation alert notification outbox', () => {
     });
     expect(outboxActionCounts(testDb)).toEqual([
       { action: 'opened', count: 2 },
-      { action: 'reopened', count: 2 },
-      { action: 'resolved', count: 4 },
+      { action: 'reopened', count: 1 },
+      { action: 'resolved', count: 2 },
     ]);
   });
 

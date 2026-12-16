@@ -83,7 +83,6 @@ export function MediaUpload({ bubble, onChange, lineAccountId, mediaAccountId = 
           scope={scope}
           onChange={(url) => setPreview(url ?? '')}
           onMediaPick={pickFrom ? () => setPicking('preview') : undefined}
-          urlEntry={{ value: preview, onChange: setPreview, label: '動画のプレビュー画像のURL', placeholder: 'https://…（JPEG/PNG・1MBまで）' }}
         /></SaveErrorField>
       </div>
     ) : main}

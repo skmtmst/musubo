@@ -3,12 +3,12 @@ import { TextInput, FieldLabel, FieldCount } from '../../components/forms/contro
 import Button from '../../components/ui/button/index.js';
 import { useEffect, useState } from 'react';
 import PrivacyNote from '../../components/ui/privacy-note.js';
-import { changeRule, longDate, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
+import { changeRule, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
 import { withHonorific,defaultRestaurantReservationForm,type RestaurantReservationForm } from '@line-crm/shared'
 
 
 /**
- * ② 確認 (V8)。お店・日時・人数・お席・お名前・電話の箱、ご要望、取り消しの決まり、仮押さえの残り時間。
+ * 確認 (V8・最後の段)。お店・日時・人数・お席・お名前・電話の箱、ご要望、取り消しの決まり、仮押さえの残り時間。
  * 確定のボタンは下の操作の帯 (呼ぶ側) に置く。仮押さえの時間が切れたら onExpired を呼ぶ。
  *
  * ご要望（任意・200字）と電話（任意）は、確定の口へ送る。お席は割り当てた卓・空いている卓の種類。
@@ -77,23 +77,20 @@ export default function SeatConfirm({
 
   const p = zonedParts(startsAt, timeZone);
   const rows: Array<[string, string]> = [
-    ['日時', `${longDate(p.date)}${p.hm}〜${stayText(startsAt, endsAt)}`],
-    ['人数', `${guestCount}名`],
-    ...(courseName ? [['コース',courseName] as [string,string]] : []),
-    ['お席', seat],
     ...(reschedule?[[definition.fields.find(f=>f.id==='name')!.label,withHonorific(customerName,'さま',{space:true})] as [string,string]]:[]),
   ];
 
   const field=(id:string)=>definition.fields.find(item=>item.id===id)!;
   return (
     <div className="space-y-3.5" data-design-node="B3oGt3">
+      <h2 className="text-xl font-bold text-ink">内容を確かめてください</h2>
       <Card className="space-y-4 p-6">
         <h2 className="text-[15px] leading-[23px] font-bold text-ink">{reschedule ? 'この内容に変更します' : 'ご予約の内容'}</h2>
         <div className="space-y-2.5">
           {storeName.trim() ? <p className="break-words text-[13px] leading-5 font-semibold text-ink" title={storeName}>お店：{storeName}</p> : null}
           <p className="text-[13px] leading-5 font-semibold text-ink">{p.date.slice(5).replace('-','/')}（{new Intl.DateTimeFormat('ja-JP',{timeZone,weekday:'short'}).format(new Date(startsAt))}）{p.hm}・{guestCount}名</p>
-          <p className="truncate text-xs leading-[18px] text-liff-sub" title={`コース：${courseName??'席のみ'}${stayText(startsAt,endsAt)}`}>コース：{courseName??'席のみ'}{stayText(startsAt,endsAt)}</p>
-          <p className="text-xs leading-[18px] text-liff-sub">お席はお店が決めます</p>
+          <p className="break-words text-xs leading-[18px] text-liff-sub" title={`コース：${courseName??'席のみ'}${stayText(startsAt,endsAt)}`}>コース：{courseName??'席のみ'}{stayText(startsAt,endsAt)}</p>
+          <p className="break-words text-xs leading-[18px] text-liff-sub">お席：{seat}</p>
         </div>
       </Card>
       <p className="text-[13px] leading-5 text-liff-sub">受け付けたら「受け付けました」と表示します。</p>

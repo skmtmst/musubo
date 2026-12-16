@@ -47,7 +47,7 @@ export function ActionsStep({ definition, setDefinition, options, canEdit }: {
       {definition.actions} onChange={setActions} readOnly={!canEdit} idOf=
           {(_, index) => String (index)} titleOf={action=>action.label}
       choices={ACTION_KINDS.map(kind=> ({ id: kind.type, label: kind.label, make:() =>({ type: kind.type, label: '', targetId: '' }),
-        picker: { title: `${kind.source === 'tag' ? 'タグ' : 'シナリオ'}を選ぶ`, items: kind.source === 'tag' ? options.tags : options.scenarios,
+        picker: { title: `${kind.source === 'tag' ? 'タグ' : 'シナリオ'}を選ぶ`, kind: kind.source === 'tag' ? 'tag' : 'scenario', items: kind.source === 'tag' ? options.tags : options.scenarios,
           apply:(action, ids) => ({ ...action, targetId: ids[0], label: title(action.type, ids[0]) }) } }))}
       renderEditor={(action, update) =>
             <SaveErrorField names={["target"]}><EntityKindField kind={action.type === 'start_scenario' ? 'scenario' : 'tag'} label="操作の対象" options={action.type === 'start_scenario' ? options.scenarios : options.tags} value={action.targetId} onChange={targetId => update({ ...action, targetId, label: title(action.type, targetId) })} /></SaveErrorField>} />

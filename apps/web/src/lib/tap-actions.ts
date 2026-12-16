@@ -13,10 +13,10 @@ import { tapExtrasError } from '@line-crm/shared'
 
 import { type TapExtras, liffActionUrl, liffActionFromUrl, type LiffAction } from '@line-crm/shared'
 
-export type TapActionKind = 'uri' | 'message' | 'booking' | 'form' | 'booking_history' | 'visit_stamp'
+export type TapActionKind = 'uri' | 'message' | 'booking' | 'form' | 'booking_history' | 'visit_stamp' | 'coupon'
 
 /** LIFF のページを開く動き（アカウントに LIFF が無いと開けない）。 */
-export type LiffTapActionKind = 'booking' | 'form' | 'booking_history' | 'visit_stamp'
+export type LiffTapActionKind = 'booking' | 'form' | 'booking_history' | 'visit_stamp' | 'coupon'
 
 export interface TapActionDef {
   kind: TapActionKind
@@ -38,6 +38,8 @@ export const TAP_ACTION_DEFS: readonly TapActionDef[] = [
   { kind: 'form', label: '回答フォーム', description: '作ってある回答フォームを開く', needsLiff: true, target: { noun: '回答フォーム', required: true } },
   { kind: 'booking_history', label: '予約履歴', description: 'お客さまの予約の一覧を開く（変更・取り消し）', needsLiff: true },
   { kind: 'visit_stamp', label: '来店スタンプ', description: 'お客さまのスタンプカードを開く', needsLiff: true, target: { noun: 'スタンプカード', required: false } },
+  /* クーポン（Pen クーポン独立_v01 1D-1）。そのアカウントのお客さまのクーポン一覧を開く。選ぶだけで、ほかの欄は出ない。 */
+  { kind: 'coupon', label: 'クーポン', description: 'お客さまのクーポンの一覧を開く', needsLiff: true },
 ]
 
 /** 飲食店のリッチメニューだけに出す動きと、一覧での並び。 */
@@ -48,11 +50,11 @@ export const RESTAURANT_MENU_ACTION = {
 } as const
 
 export const RESTAURANT_RICH_MENU_TAP_ORDER = [
-  'uri', 'message', 'booking', RESTAURANT_MENU_ACTION.kind, 'booking_history', 'visit_stamp', 'form', 'template',
+  'uri', 'message', 'booking', RESTAURANT_MENU_ACTION.kind, 'booking_history', 'visit_stamp', 'coupon', 'form', 'template',
   'tel', 'switch', 'postback', 'datetime', 'clipboard',
 ] as const
 
-/** 6つ全部（店の既定）。 */
+/** 7つ全部（店の既定）。 */
 export const TAP_ACTION_KINDS: readonly TapActionKind[] = TAP_ACTION_DEFS.map((def) => def.kind)
 
 export function tapActionDef(kind: string): TapActionDef | undefined {

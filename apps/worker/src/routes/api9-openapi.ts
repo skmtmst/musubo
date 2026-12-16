@@ -91,6 +91,7 @@ export const api9Paths: Record<string, unknown> = {
   '/api/scenario-drafts/{key}': {
     get: operation('配信に使わないシナリオ下書きを読む', ['key'], undefined, {
       lineAccountId: string,
+      allowMissing: { type: 'string', enum: ['1'], description: '指定時は未保存・期限切れを200とdata:nullで返す。権限・アカウントの拒否は維持する' },
     }),
     put: operation(
       '下書きを30日保存。新規expectedVersion=0、更新は読んだ版を指定',
@@ -265,7 +266,7 @@ Object.assign(api9Paths, {
   },
   '/api/instagram/connection': {
     get: operation(
-      'Instagramの接続状態。設定なしはunconfigured、replyEnabledは常にfalse',
+      'Instagramの接続状態。返信可否は接続期限・DM権限・環境の送信設定から判定',
       [],
       undefined,
       { lineAccountId: string },
@@ -340,14 +341,6 @@ Object.assign(api9Paths, {
         limit: { type: 'integer', minimum: 1, maximum: 100 },
         beforeId: string,
       },
-    ),
-  },
-  '/api/instagram/messages/{id}/reply': {
-    post: operation(
-      '審査前は常に403 meta_review_required。外部送信しない',
-      ['id'],
-      { type: 'object', properties: { text: string } },
-      { lineAccountId: string },
     ),
   },
   '/api/instagram/webhook': {
@@ -558,10 +551,12 @@ function documentResponse(
     },
   };
 }
-for (const method of ['get', 'put'])
-  documentResponse('/api/scenario-drafts/{key}', method, {
-    $ref: '#/components/schemas/ScenarioEditDraft',
-  });
+documentResponse('/api/scenario-drafts/{key}', 'get', {
+  anyOf: [{ $ref: '#/components/schemas/ScenarioEditDraft' }, { type: 'null' }],
+});
+documentResponse('/api/scenario-drafts/{key}', 'put', {
+  $ref: '#/components/schemas/ScenarioEditDraft',
+});
 documentResponse(
   '/api/scenario-drafts/{key}',
   'put',
@@ -607,7 +602,7 @@ api9Paths['/api/restaurant-test/opening-hours']={
   get:operation('営業時間と遅刻の案内を読む',[],undefined,{account_id:string,storeId:string}),
   put:operation('営業時間と遅刻の案内を版付きで保存。lateArrivalPolicy省略なら維持、nullなら解除',[],{type:'object',required:['storeId','hours','expectedVersion'],properties:{storeId:string,hours,expectedVersion:integer,lateArrivalPolicy:{...lateArrivalPolicy,type:['object','null']}}},{account_id:string})
 };
-documentResponse('/api/restaurant-test/opening-hours','get',{type:'object',properties:{storeId:string,hours:{...hours,type:['array','null']},version:integer,updatedBy:{type:['string','null']},updatedAt:{type:['string','null']},lateArrivalPolicy:{...lateArrivalPolicy,type:['object','null']}}});
+documentResponse('/api/restaurant-test/opening-hours','get',{type:'object',required:['storeId','hours','hoursStatus','version','updatedBy','updatedAt'],properties:{storeId:string,hoursStatus:{type:'string',enum:['available','closed','temporarily_closed','permanently_closed','unavailable','unconfigured']},googleStatus:{type:['string','null'],enum:['connected','pending_location','expired','no_permission','disconnected',null]},hours:{...hours,type:['array','null']},version:integer,updatedBy:{type:['string','null']},updatedAt:{type:['string','null']},lateArrivalPolicy:{...lateArrivalPolicy,type:['object','null']}}});
 documentResponse('/api/restaurant-test/opening-hours','put',{type:'object',properties:{storeId:string,hours,version:integer}});
 api9Paths['/api/restaurant-test/reservation-link']={post:operation('店舗自身のLIFF IDで席予約リンクを発行。未設定・停止アカウントは503',[],{type:'object',required:['storeId'],properties:{storeId:string}},{account_id:string})};
 documentResponse('/api/restaurant-test/reservation-link','post',{type:'object',required:['url','html','available'],properties:{url:{type:'string',format:'uri',description:'https://liff.line.me/<店舗のLIFF ID>?page=restaurant&token=<token>'},html:string,available:{type:'boolean',const:true}}});

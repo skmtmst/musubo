@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { useListUrlValue, useListUrlJsonValue } from '@/components/shared/list-url-state'
@@ -23,7 +25,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import Button from '@/components/shared/button'
 import ActionMenu from '@/components/shared/action-menu'
 import { notifyToast } from '@/components/shared/toast'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ManagedFolderPanel, { managedFolderNavRows } from '@/components/shared/managed-folder-panel'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -34,7 +36,7 @@ import { api, ApiError } from '@/lib/api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import {
   SHAPE_FILTERS,
-  nextMonthResetLabel,
+  monthLimitDetail,
   type BannerImage,
   type BannerPreset,
   type BannerProject,
@@ -49,7 +51,7 @@ import { bannerFailureMessage, monthDay, shortPresetLabel } from './words'
 import styles from './list.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { ListToolbarRow, ListToolbarSort } from '@/components/shared/list-toolbar'
+import { ListToolbarSort } from '@/components/shared/list-toolbar';
 import { formatNumber } from '@/lib/format'
 /*
  * ★V8 統括のバナー生成（Pencil  プロジェクト一覧・ 画像ライブラリ）。
@@ -138,8 +140,8 @@ function BannersInner() {
   const kpis = (
     <KpiBand data-design="KPIs">
       <KpiCard presentation="band" title="プロジェクト" icon={<Folder aria-hidden="true" />} value={stats ? stats.projects.active : null} unit="件" detail={summaryLoading ? '読み込んでいます' : stats ? `アーカイブ ${stats.projects.archived}` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚・1日の上限 ${usage.today.limit}枚` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `上限 ${usage.month.limit}枚・${nextMonthResetLabel()} に戻る` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? monthLimitDetail(usage) : '—'} loading={summaryLoading} />
       <KpiCard presentation="band" title="アカウントへ配った画像" icon={<Send aria-hidden="true" />} value={stats ? stats.deliveredImages : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : stats ? `${stats.deliveredAccounts}アカウント` : '—'} loading={summaryLoading} />
     </KpiBand>
   )
@@ -318,9 +320,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
       />
     </>
   )
-  const viewFilter = (
-    <ViewChips chips={viewChips} active={view} onChange={(next) => setView((next ?? 'all') as ProjectView)} />
-  )
+  const viewFilter = viewFilterGroup({ chips: viewChips, active: view, onChange: next => setView((next ?? 'all') as ProjectView) })
 
   const body = status === 'loading' ? (
     <ListState permissionScope="hq" kind="loading" title="プロジェクトを読み込んでいます" />
@@ -347,7 +347,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
       />
     )
   ) : visible.length === 0 ? (
-    // R605: 検索・絞り込みの結果が0件。条件を外す口を付ける（作る口は出さない）。
+    // 検索・絞り込みの結果が0件のときは条件解除のボタンを出す（新規作成ボタンは出さない）。
     <ListState permissionScope="hq" kind="empty" emptyPreset="filtered" action={<Button onClick={() => { setQuery(''); setView('all') }}>条件を外す</Button>} />
   ) : (
     <ListPageCards>
@@ -380,7 +380,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
       toolbar={<>
         <BannerLimitNotice usage={usage} />
         <ListToolbar search={{placeholder:'プロジェクト名・説明で探す',label:'プロジェクト名・説明で探す',value:query,onChange:setQuery}}
-          filters={viewFilter} trailing={<SaveErrorField names={["sort"]}><ListToolbarSort aria-label="プロジェクトの並び順" value={sort} onChange={(value) => setSort(value as ProjectSort)} options={PROJECT_SORTS} /></SaveErrorField>} />
+          favoriteFilters={{ groups: [viewFilter] }} trailing={<SaveErrorField names={["sort"]}><ListToolbarSort aria-label="プロジェクトの並び順" value={sort} onChange={(value) => setSort(value as ProjectSort)} options={PROJECT_SORTS} /></SaveErrorField>} />
         {actionError ? <Notice tone="danger" message={actionError} action={refreshFailed ? <Button onClick={() => void load(true, true)}>もう一度読み込む</Button> : undefined} /> : null}
       </>}
     >
@@ -401,25 +401,15 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
 }
 
 /** 上の絞り込みの札（見る：お気に入り・状態）。もう一度押すと外れて「すべて」に戻る。 */
-function ViewChips<K extends string>({ chips, active, onChange }: {
+function viewFilterGroup<K extends string>({ chips, active, onChange }: {
   chips: Array<{ key: K; label: string; count: number | null }>
   active: string
   onChange: (next: K | null) => void
 }) {
-  return (
-    <ListToolbarRow>
-      <span className={styles.toolLabel}>見る</span>
-      <SegmentedControl
-        aria-label="見るもので絞り込む"
-        value={active}
-        onChange={(next) => onChange(next === 'all' ? null : next as K)}
-        options={[
-          { value: 'all', label: 'すべて' },
-          ...chips.map((chip) => ({ value: chip.key as string, label: chip.label, count: chip.count ?? undefined })),
-        ]}
-      />
-    </ListToolbarRow>
-  )
+  return favoriteFilterChoices({ id: 'view', label: '見るもの', value: active, defaultValue: 'all',
+    onChange: next => onChange(next === 'all' ? null : next as K),
+    options: [{ value: 'all', label: 'すべて' }, ...chips.map(chip => ({ value: chip.key as string, label: chip.label, count: chip.count ?? undefined }))],
+  })
 }
 
 /** プロジェクトのカード（絵の「プロジェクト 秋のキャンペーン」）。上に3枚、下に名前・説明・枚数と更新。 */
@@ -715,15 +705,13 @@ function LibraryView({ head, canManage, presets, accounts, onChanged }: {
       pagination={images.length > 0 && status === 'ready' ? pager : undefined}
       toolbar={<>
         <ListToolbar search={{placeholder:'テキスト・指示で探す',label:'テキスト・指示で探す',value:query,onChange:(value)=>{setQuery(value);resetPage()}}}
-          filters={<><ViewChips chips={viewChips} active={view} onChange={(next) => selectView((next ?? 'all') as LibraryView)} /><SegmentedControl
-            aria-label="用途"
-            value={shape ?? 'all'}
-            onChange={(next) => { setShape(next === 'all' ? null : next as ShapeFilter); resetPage() }}
-            options={[
-              { value: 'all', label: 'すべて' },
-              ...SHAPE_FILTERS.map((item) => ({ value: item.key as string, label: item.label })),
-            ]}
-          /></>} />
+          favoriteFilters={{ groups: [
+            viewFilterGroup({ chips: viewChips, active: view, onChange: next => selectView((next ?? 'all') as LibraryView) }),
+            favoriteFilterChoices({ id: 'shape', label: '用途', value: shape ?? 'all', defaultValue: 'all',
+              onChange: next => { setShape(next === 'all' ? null : next as ShapeFilter); resetPage() },
+              options: [{ value: 'all', label: 'すべて' }, ...SHAPE_FILTERS.map(item => ({ value: item.key as string, label: item.label }))],
+            }),
+          ] }} />
         {actionError ? <Notice tone="danger" message={actionError} /> : null}
       </>}
     >

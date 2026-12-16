@@ -102,6 +102,13 @@ vi.mock('@/components/shared/select', () => ({
 
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 
+vi.mock('@/lib/api/booking-notice-templates', () => ({
+  bookingNoticeApi: {
+    get: async () => ({ success: true, data: { version: 0, templates: {}, unavailable: [], names: {}, defaultPreviews: {} } }),
+    candidates: async () => ({ success: true, data: { templates: [], folders: [] } }),
+  },
+}))
+
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   class ApiError extends Error {

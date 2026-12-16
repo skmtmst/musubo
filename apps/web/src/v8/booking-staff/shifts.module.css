@@ -284,16 +284,6 @@
   gap: var(--tpl-bks-actions-gap);
 }
 
-.stateLink {
-  color: var(--color-action);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: var(--tpl-bks-desc-lh);
-  text-decoration: none;
-}
-
-.stateLink:hover { text-decoration: underline; }
-
 /* 何週分かのシフトを作る：開始日・週の数・［作る］を1行に並べる（板 ・）。 */
 .genRow {
   display: grid;
