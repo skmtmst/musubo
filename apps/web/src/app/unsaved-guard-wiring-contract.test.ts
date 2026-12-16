@@ -345,6 +345,261 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
-  'v8/restaurant/booking-kit/parts.tsx': '共通の予約窓の部品。入力状態は共通Dialogへ渡し、共通の破棄確認が閉じる操作を守る。',
-  'v8/restaurant/front-desk/walk-in-dialog.tsx': 'ウォークインの窓内だけの入力。共通Dialogのdirtyと破棄確認が閉じる操作を守る。',
-  'v8/restaurant/reservations/dialogs.tsx': '予約の編集窓。選択状態はRsDialogを通じて共通Dialogの破棄確認へ渡す。',
+  'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
+
+  'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
+  'components/shell/new-version-notice.tsx':
+    '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',
+  'v8/coupons/history-drawer.tsx': '使用の履歴を読む面と、取り消しの確認窓だけ。入力欄を持たず、Drawer へは dirty={false} を渡す。取り消しは確認窓の確定でその場で保存する。',
+  'v8/hq/musubo-line-removal-dialog.tsx': '終了方法のラジオ選択はサーバーへ保存しない確認中の選択。閉じてもLINEの終了予約や利用状態は変更されず、確定ボタンでのみ操作する。',
+  'components/shared/managed-folder-panel.tsx': '共通フォルダ列は追加窓を開く操作を既存の未保存確認へ委ねる。名前・色の入力は子窓が持ち、各呼び出し元での画面離脱は別途確認する。',
+  'components/shared/inline-edit.tsx': '共有入力部品であり独立した画面ではない。保存前の値を保持するオプションは呼び出し側へ状態を通知し、紹介者画面では同画面の番兵が守る。他の利用箇所は別途点検する。',
+  'v8/events/list.tsx': 'イベント詳細の名前は use-inline-detail-guard.tsx が保護する。検索・絞り込みは表示条件で、その他の窓は別途確認する。',
+  'v8/restaurant/line-followup/demo.tsx': 'phaseだけで描く静的な見本。編集状態・保存・API呼出はなく、全操作はaria-hiddenとinertの内側、文字入力はreadOnly。未保存は見本の札であり利用者の下書きではない。',
+  'v8/restaurant/common-a/frame.tsx': '取得と店の選択だけを持つ共通の器。未保存の入力を持たず、店の切り替えはrequestUnsavedActionで子の実際の番兵へ委ねる。',
+  'v8/mileage/adjust-dialog.tsx': '入力中は共通Dialogの自動dirty検出とuseOverlayDiscardが閉じる操作を止める。確認・完了の段だけdirty=false。adjust-dialog-field-errorsの実描画で入力→閉じるの破棄確認とAPI/close未実行を確かめる。',
+  'components/shared/table-body.tsx':
+    '共有の仮想行表示。structureDirty は列とスクロール領域の寸法キャッシュを再計測する印で、入力の下書きではない。行の表示範囲・実測高さ・フォーカス行を管理するだけで、編集値や保存処理は呼び出し元が持つ。',
+  'v8/mileage/ranks.tsx':
+    '③-2 第3波：会員ランクのタブ。入力は段を足す・直す小窓（Dialog）の中だけで、窓の保存か［キャンセル］で閉じる。タブ本体は入力を溜めず、数える物・期間は選ぶと即保存する。',
+  'v8/style-dashboard/settings-panels.tsx': '表示を変える引き出し・休みを入れる窓。入力は引き出し・窓の中だけで、閉じると戻る。引き出しは dirty の間、閉じる前に破棄の確認を出す',
+  'v8/onboarding/wizard.tsx': '入力は窓の中だけ。閉じる・Esc・背景は共通Dialogの破棄確認を通り、破棄では保存しない。明示的な途中保存と失敗時の入力保持は実Wizardと実Dialogの操作試験で守る',
+  'v8/restaurant/google/google.tsx':
+    '編集を持たないGoogleの外枠。タブ・店舗の切替を共通の未保存確認へ委ね、現在の編集画面自身の番兵が止める。URLの試験で確認→続ける/破棄の動きを守る',
+  'components/shared/entity-picker.tsx': '選ぶ窓の候補は仮選択で、選ぶを押したときだけ親へ渡す。閉じる操作は仮選択を破棄し、親の保存前の値を変えない。',
+  'v8/restaurant/google/post-media-picker-dialog.tsx': '投稿の画像を選ぶ窓。候補は仮選択で、使うを押したときだけ親へ渡す。キャンセルと閉じる操作は仮選択を捨て、親の保存前の値を変えない。',
+  'components/chats/friend-info-sidebar.tsx':
+    '受信箱の右の欄（B-26 その場で直す）。対応状況・担当・タグは押した瞬間に保存し、メモは書くのをやめて1秒で保存する。保存待ちの入力を溜めないので番兵の対象外（失敗は知らせで戻してもう一度試す）',
+  'components/hq/account-menu.tsx':
+    '編集を持たないメニュー。アカウント解除と移動を共通の未保存確認へ委ねる',
+  'components/shared/top-bar.tsx':
+    '編集を持たない上部の帯の部品。段を替えて戻るパンくず（onSelect）を共通の未保存確認（requestUnsavedAction）へ委ねる',
+  'components/shell/app-top-bar.tsx':
+    '編集を持たない上部の帯。アカウント切替と移動を共通の未保存確認へ委ねる',
+  'components/mobile/mobile-shell.tsx':
+    '編集を持たない電話の外枠。下のタブ・アカウント切替を共通の未保存確認へ委ね、今の画面自身の番兵が止める',
+  'components/shared/command-palette.tsx':
+    '編集を持たない探す窓（⌘K）。選んだ行き先への移動を共通の未保存確認へ委ねる',
+  'v8/mcp-connect/section.tsx': 'G9 AI とつなぐの区画（Xb0yc）。作る窓の入力は閉じると何も作らない窓の中だけで、止める・作り直すは確認窓で確定する。画面に残る下書きを持たない',
+  'v8/restaurant/closures/closure-dialog.tsx': '臨時休業・貸切を足す・変える窓（提案 E-10 nVvXy）。保存の口は窓の中だけで、開くたびに押した日か記録から作り直し、閉じると入力を破棄する。',
+  'v8/restaurant/front-desk/phone-drawer.tsx': '電話予約の引き出し（提案 E-2）。保存の口は引き出しの中だけで、開くたびに空から始まり、閉じると入力を破棄する（入力中は題に * が付く）。',
+  'v8/restaurant/front-desk/walk-in-dialog.tsx': 'アレルギーの選択中は共通 Dialog の破棄確認を通してから閉じる。保存前の選択を保持する動きは窓の操作試験で守る。',
+  'v8/restaurant/reservations/dialogs.tsx': '予約編集の入力とアレルギーの選択は RsDialog から共通 Dialog の破棄確認へ渡す。閉じる前の確認と編集継続を操作試験で守る。',
+  'v8/restaurant/booking-kit/parts.tsx': 'RsDialog は入力変更の状態を共通 Dialog へ渡す外枠。保存前に閉じる確認は共通 Dialog が受け持つ。',
+  'v8/restaurant/front-desk/reservation-create-dialog.tsx': '飲食店の共通「予約を入れる」ダイアログ。保存の口は窓の中だけで、開くたびに初期値から始まり、入力中に閉じる時は Dialog の dirty 破棄確認を通す。',
+  'v8/reminders/basics-form.tsx':
+    'リマインダの作る・直す画面（v8/reminders/edit.tsx・番兵あり）の中の①基本の欄。保存の口に見えるのはフォルダを選ぶ欄からその場でフォルダを作る口（dLffh）だけで、入力の保存は親の画面の番兵が見張る',
+  'app/affiliates/new/page.tsx':
+    '「未保存の追加情報を破棄して一覧へ戻る」明示フロー。dirty管理ではなく部分保存の案内',
+  'app/scenarios/mode/page.tsx':
+    '★V7: 方式選択はラジオの即時確定で未保存を持たない。名前・フォルダ欄は新規時は確定時に同送、既存時は欄内の保存で確定する小さな操作のため番兵を付けない',
+  'components/scenarios/trigger-editor.tsx':
+    'ダイアログ内の dirty。閉じると元に戻る仕様で、画面離脱ガードの対象外',
+  'components/shared/drawer.tsx':
+    'dirty 印（*）を表示するだけの共通部品。編集画面ではない',
+  'components/shared/dialog.tsx':
+    '確認窓の共通部品。未保存の離脱確認では primaryAction="cancel" で残る方を主にする。窓自体は編集を持たない',
+  'components/shared/confirm-dialog.tsx':
+    '確認窓の共通部品。未保存の離脱確認では主が取消のとき印を付けない。窓自体は編集を持たない',
+  'components/shared/overlay-utils.ts':
+    '重なりの共通部品。初回フォーカスの寄せ先を呼出側で選べるだけで、編集を持たない',
+  'components/shared/button.tsx':
+    'ボタンの共通部品。開いた直後の標的用の ref を受けられるだけで、編集を持たない',
+  'app/form-submissions/page.tsx':
+    '一覧と絞り込みが中心。作る操作は下書きを作って編集画面（GUARDED）へ渡すため、この画面に残る下書きを持たない',
+  'app/inflow-links/page.tsx':
+    '一覧の一括操作（移動・再開）は押した直後に即時保存し、下書きを持たない',
+  'v8/automations/list.tsx':
+    '自動化の一覧。入力欄は「試しに動かす」の窓の友だちIDだけで、押して試すまでの一時の値。保存する下書きを持たない（2026-10-08 入力欄を正本の TextField へ移したので見張りに拾われた）',
+  'v8/tags/field-migrate.tsx':
+    'app/tags/field-migrate-v8.tsx と同じ項目移行画面を src/v8 に一から書いたもの（GobMd）。事前確認→明示実行の2段階で、途中離脱で失うのは確認状態だけ',
+  'app/inflow-links/detail/page.tsx':
+    '転送先の編集は保存ボタン確定式。下書き・dirty 管理がなく番兵の扱いは別途検討',
+  'components/friend-fields/tags-page-v4.tsx':
+    '一覧上の操作（表示切替・分類・並び替え）は押した直後に即時保存し、下書きを持たない',
+  'components/friend-fields/tag-editor-v4.tsx':
+    '遡及の人数と合計を確認する短い確認窓。dirty=false/confirmationで確認のチェックだけを取り消し、元の編集の入力は親の番兵が保持する',
+  /* ★V8 の新しい画面（src/v8）。古い画面ファイルの理由をそのまま写した（2026-10-06）。 */
+  'v8/broadcasts/list.tsx':
+    '★V8 の一斉配信一覧（l5V9a）。一覧と絞り込みが中心。フォルダ・並び替え・保存した検索など一覧上の操作は押した直後に即時保存し、配信の作成は下書きを作って編集画面（GUARDED）へ渡すため、この画面に残る下書きを持たない',
+  'v8/conversions/list.tsx':
+    '★V8 のコンバージョンの一覧（r6dJFy）。探す欄・絞り込み・件数表示は一覧上の操作で下書きを持たない。止める小窓の理由欄は閉じると戻る小窓内の入力',
+  'v8/scenarios/list.tsx':
+    '詳細のシナリオ名は use-inline-detail-guard.tsx が保護する。複製やフォルダの窓は別途確認する。',
+  'v8/auto-replies/list.tsx':
+    '★V8 の自動応答一覧（uE9gf）。一覧上の操作（停止・再開・フォルダ移動・並び替え・複製・削除）は押した直後に確認窓か即時保存で確定し、画面に残る下書きを持たない。止める窓の理由欄は閉じると戻るダイアログ内の入力',
+  'v8/analytics/cross.tsx':
+    '★V8 分析のクロス集計。選ぶ欄は集計の条件で、結果の枡から対象者を作って友だち一覧・配信へ渡すだけ。保存する編集画面ではなく、画面に残る下書きを持たない',
+  'v8/analytics/funnel.tsx':
+    '★V8 分析のファネル。選ぶ欄は見る条件で、結果から対象者を作って友だち一覧・配信へ渡すだけ。保存する編集画面ではなく、画面に残る下書きを持たない',
+  /* 2026-10-07：src/v8 に一から書いた画面の分類。元の画面ファイルがあるものはその扱いに合わせた。 */
+  'v8/reminders/detail.tsx':
+    'app/reminders/detail/detail-v8.tsx と同じ画面の★V8版。登録者の基準日は行内の小さな編集で「基準日を保存」で確定する。元の画面と同じ扱い',
+  'v8/settings/staff/staff.tsx':
+    'app/staff/page.tsx と同じ画面の★V8版。dirty は権限プレビューの「変更後の予定」の印で、編集は右の窓の中。窓のリンクは下書きを捨てて移る仕様として明示済み',
+  'components/accounts/account-ordering.tsx':
+    '★V8 LINEアカウント一覧（src/v8/settings/accounts）の「並び順と親子を変える」窓の中身。並び替えは窓の中だけで、窓を閉じると保存前の並びは捨てて一覧を読み直す（v7 の一覧からは開かない）',
+  'v8/accounts-detail/dialogs.tsx':
+    '★V8 LINEアカウントの詳細から開く窓（送受信を止める・資格情報の差し替え・アーカイブ・登録の内容を編集）。入力はすべて窓の中で、閉じると戻る',
+  'v8/events/bookings.tsx':
+    'app/events/bookings/bookings-v8.tsx と同じ画面の★V8版（Mu8qW）。承認・キャンセル・待ち順は確認窓で確定して即時保存し、お知らせは「送る」で即時送信する。窓内の理由欄は閉じると戻る',
+  'v8/friend-detail/dialogs.tsx':
+    '★V8 友だち詳細の個別操作から開く2つの窓（対応状況を編集・シナリオに登録する）。入力は窓の中で、閉じると戻る',
+  'v8/inflow-links/detail.tsx':
+    'app/inflow-links/detail/page.tsx と同じ画面の★V8版（Q5le3）。リンクの編集は窓の中の保存で確定し、ほかの欄は読み取り専用のURL・絞り込み・件数',
+  'v8/nen-posts/policy-history.tsx':
+    'app/nen-members/photo-policy-history-v8.tsx と同じ小さな窓の★V8版。親の設定画面から開き、閉じれば保存前の値を破棄する',
+  'v8/restaurant/menu/menu.tsx':
+    'app/restaurant-test/v8/menu.tsx と同じ画面の★V8版（MJoJR）。メニューの追加・変更は窓（NkmwU）の中で、閉じると戻る',
+  'v8/restaurant/tables/tables.tsx':
+    'app/restaurant-test/v8/tables.tsx と同じ画面の★V8版（BERxg）。卓の追加・変更は窓（gBrCz）の中で、閉じると戻る',
+  'components/shared/restaurant-table-pen-editor.tsx':
+    '卓の追加・変更フォーム本体。下書きは親の tables.tsx が持ち、親の窓を閉じると保存前の値を破棄する。',
+  'v8/nen-pets/editor.tsx':
+    'app/nen/pets/pet-editor.tsx と同じ窓の★V8版（eLjeQ）。入力はすべて窓の中で、閉じると戻る。番兵の要否は元の窓（未判定）と一緒に決めるため同じ扱い',
+  'components/friends/single-friend-actions.tsx':
+    '友だち1人に対するその場の個別操作パネル（対応状況・担当・テンプレート送信・タグ付け外し等）と予約送信の小窓。各操作は1回押して即時実行して閉じる小さな操作で、画面に残る編集下書きを持たない',
+}
+
+/*
+ * もう描かれない古い画面ファイル（入口は src/v8 の新しい画面か、別の画面を出す）。
+ * ファイルは切り替えの日まで残るので、探すと見つかる。見張っても意味が無いので探す対象から外す。
+ * 切り替えの日にファイルと一緒にここから消す（2026-10-06 に GUARDED・EXEMPTIONS・UNTRIAGED から移した）。
+ * 2026-10-07：載っていた11本はどの入口からも描かれないので消した（外付けSSDの lh-archive-20261007/repo-code に写しあり）。
+ * account-ordering.tsx は V8 の LINE アカウント一覧の窓から開くようになったので、ここから EXEMPTIONS へ移した。
+ */
+const NOT_RENDERED: Record<string, string> = {
+}
+
+/*
+ * V6R-S0-c: 「dirty を持たない編集画面」も網に入れる。
+ *
+ * 上の DIRTY_SIGNATURE は、変更の有無を名前や文言で持つ画面しか拾えない。
+ * 変更の有無そのものを持たない編集画面（一斉配信の作成・テンプレート編集など）は、
+ * 番兵が無くてもこの試験を通っていた。そこで「保存の口」と「入力欄3つ以上」を持つ
+ * 画面を編集画面とみなし、分類を求める。
+ */
+const EDITOR_SAVE_SIGNATURE = /(?:\bapi(?:\.[A-Za-z]+)+|\b[a-z][A-Za-z]*Api)\.(?:create|update|save|patch|upsert)[A-Za-z]*\(/
+const EDITOR_INPUT_SIGNATURE = /<(input|textarea|TextField|TextArea|SharedTextField|SharedTextArea|Select|DateField|DateTimeField|TimeField)\b/g
+const EDITOR_MIN_INPUTS = 3
+
+/*
+ * 編集画面の印はあるが、番兵が要るかをまだ決めていないもの（2026-09-23 時点の棚卸し）。
+ * 担当レーンが「GUARDED へ移す」か「理由を書いて EXEMPTIONS へ移す」を決め、ここから消す。
+ * **ここへの追加は禁止。** 新しい編集画面は最初から GUARDED か EXEMPTIONS に入れる。
+ */
+const UNTRIAGED: Record<string, string> = {
+  /* 予約設定V8化でスタッフ編集窓を staff-edit-dialog.tsx へ切り出し、page.tsx から編集画面の印が無くなったので行を消した。 */
+  /* ★管理画面: 書き出し項目を共通 Checkbox へ寄せたら入力の印が3未満になり、編集画面の印が無くなったので行を消した。 */
+  // 統括の入口はV8の再exportだけ。v8/hq/support.tsx の番兵を上の契約で点検する。
+  // お問い合わせの入口はV8だけを読む。現役の返信下書き/起票の扱いは上で点検する。
+}
+
+/*
+ * 探す場所。V8 の新しい画面は src/v8 に一から書く（2026-10-06〜）。入口が `@/v8/...` を
+ * 出すようになったので、ここも探す。古い画面ファイル（もう描かれないもの）は表から外した。
+ */
+const SCAN_ROOTS = ['app', 'components', 'v8'] as const
+
+function* tsxFiles(dir: string): Generator<string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      yield* tsxFiles(path)
+    } else if (entry.name.endsWith('.tsx') && !entry.name.includes('.test.')) {
+      yield path
+    }
+  }
+}
+
+function dirtyTrackingFiles(): string[] {
+  const found: string[] = []
+  for (const root of SCAN_ROOTS) {
+    for (const path of tsxFiles(join(SRC, root))) {
+      const file = path.slice(SRC.length + 1)
+      if (file in NOT_RENDERED) continue
+      if (DIRTY_SIGNATURE.test(readFileSync(path, 'utf8'))) {
+        found.push(file)
+      }
+    }
+  }
+  return found.sort()
+}
+
+function editorFiles(): string[] {
+  const found: string[] = []
+  for (const root of SCAN_ROOTS) {
+    for (const path of tsxFiles(join(SRC, root))) {
+      if (path.slice(SRC.length + 1) in NOT_RENDERED) continue
+      const source = readFileSync(path, 'utf8')
+      if (DIRTY_SIGNATURE.test(source)) continue
+      if (!EDITOR_SAVE_SIGNATURE.test(source)) continue
+      if ((source.match(EDITOR_INPUT_SIGNATURE) ?? []).length < EDITOR_MIN_INPUTS) continue
+      found.push(path.slice(SRC.length + 1))
+    }
+  }
+  return found.sort()
+}
+
+describe('未保存の編集がある画面は離脱の番兵を持つ契約（DETAIL-04系）', () => {
+  it('dirty を持つ画面は「番兵あり／親が持つ／理由つき対象外」のどれかへ分類されている', () => {
+    const classified = new Set([...GUARDED, ...Object.keys(COVERED_BY_PARENT), ...Object.keys(EXEMPTIONS)])
+    const unclassified = dirtyTrackingFiles().filter((file) => !classified.has(file))
+    expect(
+      unclassified,
+      '未保存の編集状態を持つ画面が未分類です。useUnsavedGuard を付けて GUARDED へ、' +
+        'または理由を書いて EXEMPTIONS へ追加してください（unsaved-guard-wiring-contract.test.ts）',
+    ).toEqual([])
+  })
+
+  /*
+   * 画面の守りを共有フック（同じフォルダの use-*.ts）へ寄せた画面は、
+   * フックの中身も合わせて1つの画面として見る。
+   */
+
+  it('番兵を持つ画面は共通フックと離脱確認ダイアログを配線している', () => {
+    // 足りない画面の一覧が空であること（ソース文字を直接は比べない。点検は scripts/unsaved-guard-wiring.mjs）。
+    expect(screensWithoutLeaveGuard(SRC, [...new Set(GUARDED)])).toEqual([])
+  })
+
+  it('親へ dirty を報告する画面の親は、共通フックで番兵を持っている', () => {
+    for (const [file, parents] of Object.entries(COVERED_BY_PARENT)) {
+      for (const parent of typeof parents === 'string' ? [parents] : parents) {
+        expect(screensWithoutLeaveGuard(SRC, [parent]), `${file} の番兵を持つ親 ${parent}`).toEqual([])
+      }
+    }
+  })
+
+  it('分類表に載せたファイルは実在し、対象外には理由がある', () => {
+    for (const file of [...GUARDED, ...Object.keys(COVERED_BY_PARENT), ...Object.keys(EXEMPTIONS)]) {
+      expect(() => readFileSync(join(SRC, file), 'utf8'), `${file} が見つかりません`).not.toThrow()
+    }
+    for (const [file, reason] of Object.entries(EXEMPTIONS)) {
+      expect(reason.length, `${file} の対象外理由`).toBeGreaterThan(0)
+    }
+    for (const file of Object.keys(NOT_RENDERED)) {
+      expect(() => readFileSync(join(SRC, file), 'utf8'), `${file} は消えたので NOT_RENDERED から消す`).not.toThrow()
+    }
+  })
+
+  it('dirty を持たない編集画面も、分類か未判定の一覧のどちらかに載っている（V6R-S0-c）', () => {
+    const known = new Set([
+      ...GUARDED, ...Object.keys(COVERED_BY_PARENT), ...Object.keys(EXEMPTIONS), ...Object.keys(UNTRIAGED),
+    ])
+    const unclassified = editorFiles().filter((file) => !known.has(file))
+    expect(
+      unclassified,
+      '保存の口と入力欄を持つ編集画面が未分類です。useUnsavedGuard を付けて GUARDED へ、' +
+        'または理由を書いて EXEMPTIONS へ追加してください（UNTRIAGED への追加は禁止）',
+    ).toEqual([])
+  })
+
+  it('未判定の一覧は、まだ番兵が無く・まだ編集画面の印を持つものだけ（直したら一覧から消す）', () => {
+    const stale = Object.keys(UNTRIAGED).filter(file => {
+      const source = readUiSource(join(SRC, file), 'utf8')
+      const stillEditor = !DIRTY_SIGNATURE.test(source) && EDITOR_SAVE_SIGNATURE.test(source) && (source.match(EDITOR_INPUT_SIGNATURE) ?? []).length >= EDITOR_MIN_INPUTS
+      return source.includes('useUnsavedGuard(') || !stillEditor
+    })
+    expect(stale, '番兵が付いた画面、編集の印が無くなった画面は未判定から外す').toEqual([])
+  })
+})

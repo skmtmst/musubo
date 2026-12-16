@@ -6,6 +6,7 @@
  * すぐ来店の印（POST /api/restaurant-test/reservations/:id/visit kind=visited）を付ける。
  * 口ができたら seatWalkIn の中身だけを差し替える（画面は変えない）。
  */
+import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { STAY_MINUTES } from './slots'
 

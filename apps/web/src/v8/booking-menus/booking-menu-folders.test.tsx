@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import type { BookingMenu } from '@/lib/api'
@@ -55,6 +55,24 @@ describe('予約メニューと追加メニューの選ぶ窓', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'メニュー名で探す' }), { target: { value: '' } })
     expect(await screen.findByText('2 件・出しているもの 2')).toBeTruthy()
     expect(screen.getByText(/つまみで並べ替えます/)).toBeTruthy()
+  })
+  it('ページ送りの範囲と、絞り込み後の件数と全件数を区別する', async () => {
+    const many = Array.from({ length: 25 }, (_, index) => ({ ...menus[0], id: `menu-${index}`, name: `見本メニュー${index + 1}`, sort_order: index, folder_id: null }))
+    render(<MenusTabV8 accountId="a" menus={many} status="ready" error={null} canEdit menuCount={25} onReload={() => {}} onOpenStaff={() => {}} />)
+    await screen.findByTitle('定番')
+    const table = screen.getByRole('table', { name: '予約メニュー' })
+    expect(screen.getByText(/25件中 1〜6件/)).toBeTruthy()
+    expect(within(table).getAllByRole('row')).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: '次のページ' }))
+    expect(await screen.findByText(/25件中 7〜12件/)).toBeTruthy()
+    expect(within(table).getAllByRole('row')).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: '5ページ目へ' }))
+    expect(await screen.findByText(/25件中 25〜25件/)).toBeTruthy()
+    expect(within(table).getAllByRole('row')).toHaveLength(2)
+    fireEvent.change(screen.getByRole('searchbox', { name: 'メニュー名で探す' }), { target: { value: '見本メニュー25' } })
+    expect(await screen.findByText('表示中 1 件 / 全 25 件')).toBeTruthy()
+    expect(screen.getByText(/1件中 1〜1件/)).toBeTruthy()
+    expect(within(table).getAllByRole('row')).toHaveLength(2)
   })
   it('閲覧のみでも広い列と畳んだ欄のフォルダ操作を残し、理由を示して書き込みを拒む', async () => {
     verifiedStaffRole('viewer')

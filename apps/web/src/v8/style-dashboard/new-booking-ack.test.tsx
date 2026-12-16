@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StaffMember, StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
+import { api } from '@/lib/api'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
@@ -412,18 +413,22 @@ describe('確認の操作を出す人', () => {
   })
 
   it('役割の確認中は確認の操作を理由なしの押せない形で出し、送らない', async () => {
-    asRole(null)
-    render(<StyleDashboard style="restaurant" />)
-    const section = await newSection()
-    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
-    for (const control of controls(section)) {
-      expect((control as HTMLButtonElement).disabled).toBe(true)
-      expect(control.hasAttribute('data-permission-locked')).toBe(false)
-      fireEvent.click(control)
-    }
-    expect(screen.queryByRole('tooltip')).toBeNull()
-    expect(state.ack).not.toHaveBeenCalled()
-    expect(state.undo).not.toHaveBeenCalled()
+    // 本人確認の通信も保留し、画面と権限理由の両方を確認中のまま検証する。
+    const pendingIdentityRequest = vi.spyOn(api.staff, 'me').mockReturnValue(new Promise(() => {}))
+    try {
+      asRole(null)
+      render(<StyleDashboard style="restaurant" />)
+      const section = await newSection()
+      await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+      for (const control of controls(section)) {
+        expect((control as HTMLButtonElement).disabled).toBe(true)
+        expect(control.hasAttribute('data-permission-locked')).toBe(false)
+        fireEvent.click(control)
+      }
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      expect(state.ack).not.toHaveBeenCalled()
+      expect(state.undo).not.toHaveBeenCalled()
+    } finally { pendingIdentityRequest.mockRestore() }
   })
 })
 

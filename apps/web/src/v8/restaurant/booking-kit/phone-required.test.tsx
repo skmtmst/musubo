@@ -161,7 +161,7 @@ it.each<Entry>(['page', 'drawer'])('%s: allergiesとnoteの保存エラーを各
   if (entry === 'page') onSave.mockRejectedValueOnce(error)
   else api.createReservation.mockRejectedValueOnce(error)
   open(entry); await complete(entry)
-  const memo = screen.getByRole('textbox', { name: 'メモ' })
+  const memo = screen.getByRole('textbox', { name: entry === 'page' ? '特記事項（記念日など）' : 'メモ' })
   fireEvent.change(memo, { target: { value: '記念日' } })
   fireEvent.click(submit(entry))
   const reason = await screen.findByText('候補を選び直してください。')
