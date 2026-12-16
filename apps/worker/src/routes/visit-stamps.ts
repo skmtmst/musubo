@@ -14,7 +14,7 @@ import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getStaffById } from '@line-crm/db';
 import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, stampEntries, grantStamps, reverseStampEntry,
-  setStampPin, offerStampReward, useStampReward, requestPaperStamps, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked } from '../services/visit-stamps.js';
+  setStampPin, stampPinStatuses, revokeStampWallet, offerStampReward, useStampReward, requestPaperStamps, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked } from '../services/visit-stamps.js';
 
 export const visitStamps=new Hono<Env>();
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{c.header('Cache-Control','private, no-store');await next();});
@@ -80,6 +80,13 @@ visitStamps.put('/api/visit-stamps/pins/:staffId',requireRole('owner','admin'),i
     id:member.id,name:member.name,role:member.role,tenantId:member.tenant_id,readOnly:false,accountScope:member.account_scope??'all',
   } as Env['Variables']['staff'])).ids.includes(a))throw new StampError('店員の所属店舗を確認してください',403);
   await setStampPin(db,a,member.id,b.pin as string);return c.json({success:true,data:{staffId:member.id,accountId:a,configured:true}});
+});
+visitStamps.get('/api/visit-stamps/pins',requireRole('owner','admin'),async c=>{
+  const a=await account(c,c.req.query('accountId'));return c.json({success:true,data:await stampPinStatuses(dbFor(c.env),a)});
+});
+visitStamps.post('/api/visit-stamps/cards/:id/wallets/:friendId/revoke',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
+  const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
+  return c.json({success:true,data:await revokeStampWallet(db,{cardId:c.req.param('id'),friendId:stampId(c.req.param('friendId')),accountId:a,actorId:c.get('staff')!.id,requestId:stampId(b.requestId)})});
 });
 visitStamps.get('/api/visit-stamps/paper-requests',async c=>{
   const a=await account(c,c.req.query('accountId'));
