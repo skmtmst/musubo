@@ -691,6 +691,7 @@
     "795_restaurant_reservation_allergies.sql",
     "797_scope_friend_line_user_ids.sql",
     "799_auth_trusted_login.sql",
+    "800_restaurant_media_email_import.sql",
     "801_account_style_preferences.sql",
     "802_photo_safety_rechecks.sql",
     "803_coupon_receipts.sql",
@@ -703,5 +704,5 @@
     "810_hq_distribution_target_asset.sql",
     "812_instagram_sender_profiles.sql"
   ],
-  "migrationCount": 702
+  "migrationCount": 703
 }
