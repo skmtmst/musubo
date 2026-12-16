@@ -156,9 +156,14 @@ describe('通知ステップの複数通編集', () => {
     fireEvent.click(screen.getByRole('button', { name: '通知を足す' }))
     await screen.findByLabelText('3 通目の本文')
 
-    // 新しい通が選ばれて本文は空。空のままでは保存ボタンを押せない。
+    // 本文が空でも押して不足理由を確認でき、保存や次の画面への移動は起きない。
     const saveButton = screen.getByRole('button', { name: '次へ：配信予定' }) as HTMLButtonElement
-    expect(saveButton.disabled).toBe(true)
+    expect(saveButton.disabled).toBe(false)
+    fireEvent.click(saveButton)
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。3通目の本文を入れてください。')
+    expect(screen.getByLabelText('3 通目の本文').getAttribute('aria-invalid')).toBe('true')
+    expect(fixture.saveDraft).not.toHaveBeenCalled()
+    expect(fixture.routerPush).not.toHaveBeenCalled()
 
     fireEvent.click(within(screen.getByLabelText('3 通目の本文').closest('[data-reorder-id]') as HTMLElement).getByRole('button', { name: '消す' }))
     await waitFor(() => expect(screen.queryByLabelText('3 通目の本文')).toBeNull())

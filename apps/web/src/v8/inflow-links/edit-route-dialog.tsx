@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import RouteNameField from './name-field'
 
@@ -257,7 +258,7 @@ export default function EditRouteModal({
       open
       title={isNew ? '流入元を作る' : '流入元を編集する'}
       busy={submitting}
-      error={error || fieldErrors['route-coupon'] || undefined}
+      error={error || undefined}
       onCancel={onClose}
       footer={
         <div className="flex justify-end gap-2">
@@ -267,7 +268,7 @@ export default function EditRouteModal({
           <Button
             variant="primary"
             onClick={onSubmit}
-            disabled={saveDisabled} title={conflict.conflict ? '最新の内容を読み込んでから保存してください' : undefined} busy={submitting}>
+            disabled={saveDisabled} missingInput={{ reason: missingInputsReason([{ label: '流入元の名前', value: form.name }, { label: 'URLに出る識別子', value: form.refCode }, { label: '渡すクーポン', value: !form.couponEnabled || Boolean(form.couponAssetId) }]), onPress: () => { validateFields() } }} title={conflict.conflict ? '最新の内容を読み込んでから保存してください' : undefined} busy={submitting}>
             {isNew ? '作る' : '保存する'}
           </Button>
         </div>
@@ -405,7 +406,7 @@ export default function EditRouteModal({
           />
         )}
       </div>
-      <CouponSettings accountId={route?.lineAccountId ?? accountId} disabled={submitting}
+      <CouponSettings error={fieldErrors['route-coupon']} accountId={route?.lineAccountId ?? accountId} disabled={submitting}
         value={{ couponEnabled: form.couponEnabled ?? false, couponAssetId: form.couponAssetId ?? null, couponAudience: form.couponAudience ?? 'new_friends' }}
         onChange={(next) => { setForm((current) => ({ ...current, ...next })); setFieldErrors((current) => ({ ...current, 'route-coupon': '' })) }} />
     </EditorSurface>

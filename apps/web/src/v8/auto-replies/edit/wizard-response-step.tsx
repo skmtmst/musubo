@@ -73,20 +73,22 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                 </div>
 
                 {form.mode === 'inline-text' && (
-                  <MessageBody>
-                    <SaveErrorField names={["responseContent","form.responseContent","response_content","form.response_content"]}><InterpolationInput accountId={matchedAccountId} surface="auto_reply" count={`${formatNumber(form.responseContent.length)} / 5,000`} lockedReason={lockedReason} tokenNames={tokenNames} disabled={disabled}
-                      id="wiz-content"
-                      aria-invalid={!!fieldError('wiz-content') || undefined}
-                      aria-describedby={fieldError('wiz-content') ? 'wiz-content-error' : undefined}
-                      aria-label="返す文"
-                      editorSize="message"
-                      value={form.responseContent}
-                      onValueChange={(next) => patch({ responseContent: next })}
-                      placeholder="例：予約の変更を承りました。担当者が確認次第ご連絡します。"
-                      maxLength={5000}
-                    /></SaveErrorField>
+                  <div className={styles.field}>
+                    <MessageBody>
+                      <SaveErrorField names={["responseContent","form.responseContent","response_content","form.response_content"]}><InterpolationInput accountId={matchedAccountId} surface="auto_reply" count={`${formatNumber(form.responseContent.length)} / 5,000`} lockedReason={lockedReason} tokenNames={tokenNames} disabled={disabled}
+                        id="wiz-content"
+                        aria-invalid={!!fieldError('wiz-content') || undefined}
+                        aria-describedby={fieldError('wiz-content') ? 'wiz-content-error' : undefined}
+                        aria-label="返す文"
+                        editorSize="message"
+                        value={form.responseContent}
+                        onValueChange={(next) => patch({ responseContent: next })}
+                        placeholder="例：予約の変更を承りました。担当者が確認次第ご連絡します。"
+                        maxLength={5000}
+                      /></SaveErrorField>
+                    </MessageBody>
                     {fieldError('wiz-content') ? <FieldError id="wiz-content-error">{fieldError('wiz-content')}</FieldError> : null}
-                  </MessageBody>
+                  </div>
                 )}
 
                 {form.mode === 'template' && (
@@ -203,6 +205,7 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                     {form.cooldownOn ? (
                         <SaveErrorField names={["cooldownMinutes","form.cooldownMinutes","cooldown_minutes","form.cooldown_minutes"]}><NumberInput disabled={disabled}
                           id="wiz-cooldown"
+                          invalid={!!fieldError('wiz-cooldown')}
                           aria-invalid={!!fieldError('wiz-cooldown') || undefined}
                           aria-describedby={fieldError('wiz-cooldown') ? 'wiz-cooldown-error' : undefined}
                           type="number"
