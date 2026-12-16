@@ -2117,4 +2117,4 @@
 
 - [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
 
-- [12/16 の列車bの反映履歴](release-log/unreleased/0000-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
+- [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
