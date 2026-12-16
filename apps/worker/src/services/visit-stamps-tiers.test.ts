@@ -1,7 +1,7 @@
 import {beforeEach,afterEach,describe,it,expect} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
 import type {VisitStampSettings} from '@line-crm/shared';
-import {saveStampCard,stampWallet,grantStamps,setStampPin,offerStampReward,useStampReward,stampPinStatuses,revokeStampWallet} from './visit-stamps.js';
+import {saveStampCard,stampWallet,grantStamps,setStampPin,offerStampReward,useStampReward,stampPinStatuses,revokeStampWallet,currentStampTier,currentStampTierCardId,stampTierPassed} from './visit-stamps.js';
 const tenant='00000000-0000-4000-8000-000000000001';let fixture:SqliteD1;
 const base:VisitStampSettings={mode:'visit',amountUnit:1000,maxPerVisit:10,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'goal',name:'デザート',stamps:2}]};
 let normal:string,silver:string;
@@ -43,5 +43,21 @@ describe('来店スタンプのカードの種類',()=>{
   expect(rows).toEqual([{staffId:'staff',configured:true,locked:false}]);
   expect(JSON.stringify(rows)).not.toMatch(/salt|hash|1234/);
   expect(await stampPinStatuses(fixture.db,'other')).toEqual([]);
+ });
+ it('上がったあとは今の種類に押し、前の種類は「上がった後」として扱う',async()=>{
+  expect(await currentStampTier(fixture.db,normal,'friend')).toEqual({cardId:normal,cardName:'ノーマル',tier:'normal',balance:0,slots:null,hasWallet:false});
+  await goal();await goal();
+  expect(await stampTierPassed(fixture.db,normal,'friend')).toBe(true);
+  expect(await stampTierPassed(fixture.db,silver,'friend')).toBe(false);
+  expect(await currentStampTierCardId(fixture.db,normal,'friend')).toBe(silver);
+  await grantStamps(fixture.db,{cardId:silver,friendId:'friend',accountId:'shop',count:3,reason:'来店',actorId:'staff',requestId:'s1',kind:'manual'});
+  expect(await currentStampTier(fixture.db,normal,'friend')).toMatchObject({cardId:silver,tier:'silver',balance:3,hasWallet:true});
+ });
+ it('種類を使わないカードは今のまま（次のカードがあっても上がった扱いにしない）',async()=>{
+  const plainNext=(await saveStampCard(fixture.db,tenant,{name:'次',active:true,settings:base,accountIds:['shop'],expectedVersion:0})).id;
+  const plain=(await saveStampCard(fixture.db,tenant,{name:'前',active:true,settings:{...base,completion:'next_card',nextCardId:plainNext},accountIds:['shop'],expectedVersion:0})).id;
+  await stampWallet(fixture.db,plain,'friend','shop');
+  expect(await stampTierPassed(fixture.db,plain,'friend')).toBe(false);
+  expect(await currentStampTierCardId(fixture.db,plain,'friend')).toBe(plain);
  });
 });

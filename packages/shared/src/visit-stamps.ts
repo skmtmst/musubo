@@ -5,6 +5,7 @@ export function visitStampDarkInk(color: string): boolean {
 }
 export type VisitStampTier = 'normal' | 'silver' | 'gold';
 export const VISIT_STAMP_TIERS: readonly VisitStampTier[] = ['normal', 'silver', 'gold'];
+export const VISIT_STAMP_TIER_LABELS: Record<VisitStampTier, string> = { normal: 'ノーマル', silver: 'シルバー', gold: 'ゴールド' };
 export interface VisitStampReward { id: string; name: string; stamps: number }
 export interface VisitStampMultiplier {
   name?: string; active?: boolean; multiplier: number; from?: string; to?: string; weekdays?: number[];
@@ -41,6 +42,8 @@ export interface VisitStampEntryPage { items:VisitStampEntry[]; total:number; pa
 export interface VisitStampEntryQuery { accountId:string; from?:string; to?:string; friendId?:string; kind?:string; page?:number; pageSize?:number }
 export interface VisitStampUseResult { id:string; status:'used'; staffId:string; staffName:string; nextCardId?:string }
 export interface VisitStampPinStatus { staffId:string; configured:true; locked:boolean }
+/** 店で手入力の「今のカード」。tier が無いカードは種類を使っていない。 */
+export interface VisitStampCurrentTier { cardId:string; cardName:string; tier:VisitStampTier|null; balance:number; slots:number|null; hasWallet:boolean }
 export interface VisitStampRevokeResult { cardId:string; friendId:string; revoked:number }
 export interface VisitStampPhoto { id:string; photoUrl:string; contentType:string; size:number }
 

@@ -1,6 +1,7 @@
 import { accountCustomerStyle } from './customer-style.js';
 import { logger } from '@line-crm/shared/server';
-import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption, VisitStampPinStatus, VisitStampRevokeResult } from '@line-crm/shared';
+import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption, VisitStampPinStatus, VisitStampRevokeResult, VisitStampCurrentTier } from '@line-crm/shared';
+import { VISIT_STAMP_TIERS } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { getStaffById, applyMileageRulesForEvent } from '@line-crm/db';
 import { getVisibleLineAccountScope } from './account-access.js';
@@ -181,6 +182,29 @@ export async function stampCardLocked(db:D1Database,cardId:string,friendId:strin
   return !!await db.prepare(`SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
     WHERE a.line_account_id=? AND c.active=1 AND json_extract(c.settings_json,'$.completion')='next_card'
     AND json_extract(c.settings_json,'$.nextCardId')=? LIMIT 1`).bind(accountId,cardId).first();
+}
+/** 種類のカード（ノーマル→シルバー→ゴールド）で、この友だちがもう次の種類へ上がっていれば true。上がった後は前の種類に押さず、お客さまにも出さない。 */
+export async function stampTierPassed(db:D1Database,cardId:string,friendId:string):Promise<boolean> {
+  const row=await db.prepare('SELECT settings_json FROM visit_stamp_cards WHERE id=?').bind(cardId).first<{settings_json:string}>();if(!row)return false;
+  const s=JSON.parse(row.settings_json) as VisitStampSettings;if(!s.tier||s.completion!=='next_card'||!s.nextCardId)return false;
+  const subject=await canonicalStampFriend(db,s.nextCardId,friendId);
+  return !!await db.prepare('SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(s.nextCardId,subject).first();
+}
+/** 友だちが今使っている種類のカード。種類を使わないカードはそのまま。 */
+export async function currentStampTierCardId(db:D1Database,cardId:string,friendId:string):Promise<string> {
+  let id=cardId;
+  for(let i=0;i<VISIT_STAMP_TIERS.length&&await stampTierPassed(db,id,friendId);i++){
+    const row=await db.prepare('SELECT settings_json FROM visit_stamp_cards WHERE id=?').bind(id).first<{settings_json:string}>();
+    id=(JSON.parse(row!.settings_json) as VisitStampSettings).nextCardId!;
+  }
+  return id;
+}
+/** 店で手入力の「今のカード」。財布は作らない（まだ無ければ0個）。 */
+export async function currentStampTier(db:D1Database,cardId:string,friendId:string):Promise<VisitStampCurrentTier> {
+  const id=await currentStampTierCardId(db,cardId,friendId),card=await stampCard(db,id),s=JSON.parse(card.settings_json) as VisitStampSettings;
+  const subject=await canonicalStampFriend(db,id,friendId);
+  const w=await db.prepare('SELECT balance FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(id,subject).first<{balance:number}>();
+  return {cardId:id,cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
 }
 export async function stampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,writeGuard?:{sql:string;args:unknown[]}):Promise<VisitStampWallet> {
   await stampFriend(db,cardId,friendId,accountId);
@@ -374,7 +398,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   const key=kind+':'+id;
   const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
   for(const card of cards) {
-    if(visit.visited&&await stampCardLocked(db,card.id,visit.friend_id,visit.account_id))continue;
+    if(visit.visited&&(await stampCardLocked(db,card.id,visit.friend_id,visit.account_id)||await stampTierPassed(db,card.id,visit.friend_id)))continue;
     const subject=await canonicalStampFriend(db,card.id,visit.friend_id);
     const original=await db.prepare(`SELECT id,delta FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'`).bind(card.id,subject,key).first<{id:string;delta:number}>();
     if(!visit.visited) {
