@@ -483,10 +483,12 @@
 .historyTable .colMenu { width: var(--tpl-stamp-history-menu-w); }
 
 
-.appearance { display: flex; align-items: center; gap: var(--tpl-stamp-appearance-gap); min-width: 0; }
+.appearance { display: flex; align-items: flex-start; gap: var(--tpl-stamp-appearance-gap); min-width: 0; }
+/* 画像と色は同じ高さに見出しを並べ、上端をそろえる。 */
+.subLabel { color: var(--color-ink-secondary); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
 /* 背景画像は画像を入れる所（MediaSlot・Z7vd2）の小さい形。 */
-.imageSlot { flex-shrink: 0; width: var(--tpl-slot-w-compact); }
-.colorField { display: flex; flex-direction: column; gap: var(--tpl-e78-field-gap); padding-left: var(--tpl-stamp-appearance-gap); border-left: 1px solid var(--color-hairline); min-width: 0; }
+.imageSlot { display: flex; flex-direction: column; gap: var(--tpl-e78-field-gap); flex-shrink: 0; width: var(--tpl-slot-w-compact); }
+.colorField { display: flex; flex-direction: column; gap: var(--tpl-e78-field-gap); min-width: 0; }
 .colorSwatch { display: block; width: var(--tpl-stamp-hours-w); height: var(--tpl-e78-chip-h); border-radius: var(--tpl-e78-radius-xs); }
 .expiryRow { display: flex; align-items: flex-end; gap: var(--tpl-e78-step-gap); min-width: 0; }
 .expiryRow > .field:first-child { width: min(var(--tpl-stamp-expiry-slot-w), 26%); }
@@ -522,3 +524,13 @@
 /* 設定タブの①②は、タブの線から 28（上の余白 4＋24）あけて置く。ほかのタブは見出しから始まるので変えない。 */
 .body > .pair:first-child { padding-top: var(--tpl-e78-row-gap); }
 .receiptCount { width: var(--tpl-e78-col-stamps); flex: 0 0 auto; }
+/* カードの種類（ノーマル・シルバー・ゴールド）。見出しと切り替えを1行に並べる。 */
+.tierRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); min-width: 0; }
+.upgradeRow { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+.upgradeRow input { width: var(--tpl-stamp-hours-w); }
+.currentCard { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+.placeChecks { display: flex; flex-wrap: wrap; gap: var(--tpl-e78-step-gap) var(--tpl-stamp-appearance-gap); }
+.pinList { display: flex; flex-direction: column; }
+.pinRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); padding: var(--tpl-e78-switch-pad); border-bottom: 1px solid var(--color-hairline); }
+.pinRow > .name { flex: 1; min-width: 0; }
+.cardTitle > .tierChip { flex: 0 0 auto; padding: 0 var(--tpl-e78-step-gap); border-radius: var(--tpl-e78-radius-xs); background: color-mix(in srgb, currentColor 18%, transparent); font-size: var(--tpl-e78-tiny-size); line-height: var(--tpl-e78-tiny-lh); font-weight: 600; white-space: nowrap; }

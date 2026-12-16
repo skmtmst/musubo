@@ -1,6 +1,7 @@
 import { accountCustomerStyle } from './customer-style.js';
 import { logger } from '@line-crm/shared/server';
-import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption } from '@line-crm/shared';
+import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption, VisitStampPinStatus, VisitStampRevokeResult, VisitStampCurrentTier } from '@line-crm/shared';
+import { VISIT_STAMP_TIERS } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { getStaffById, applyMileageRulesForEvent } from '@line-crm/db';
 import { getVisibleLineAccountScope } from './account-access.js';
@@ -35,6 +36,8 @@ export function validateStampSettings(s: VisitStampSettings): void {
   if (s.expiryReminder !== undefined && !['none','day_before','three_days_before','week_before','two_weeks_before','month_before'].includes(s.expiryReminder)) throw new StampError('期限のお知らせを確認してください', 400, ["settings"]);
   if (s.completion !== undefined && !['repeat','next_card'].includes(s.completion)) throw new StampError('ゴール後のカードを確認してください', 400, ["settings"]);
   if (s.completion === 'next_card') stampId(s.nextCardId);
+  if (s.tier !== undefined && !['normal','silver','gold'].includes(s.tier)) throw new StampError('カードの種類を確認してください', 400, ["settings"]);
+  if (s.upgradeAfterGoals !== undefined && (!Number.isSafeInteger(s.upgradeAfterGoals) || s.upgradeAfterGoals < 1 || s.upgradeAfterGoals > 100)) throw new StampError('上がるまでのゴールの回数は1〜100回です', 400, ["upgradeAfterGoals"]);
   if (s.instructions !== undefined && (typeof s.instructions !== 'string' || [...s.instructions].length > 500)) throw new StampError('使い方の説明は500字までです', 400, ["settings"]);
   if (s.receiptBonus !== undefined && (!Number.isSafeInteger(s.receiptBonus) || s.receiptBonus < 0 || s.receiptBonus > 50)) throw new StampError('受け取りボーナスは0〜50個です', 400, ["settings"]);
   if (s.stampInterval !== undefined && (!s.stampInterval || !['none','same_day','hours'].includes(s.stampInterval.mode)
@@ -180,6 +183,29 @@ export async function stampCardLocked(db:D1Database,cardId:string,friendId:strin
     WHERE a.line_account_id=? AND c.active=1 AND json_extract(c.settings_json,'$.completion')='next_card'
     AND json_extract(c.settings_json,'$.nextCardId')=? LIMIT 1`).bind(accountId,cardId).first();
 }
+/** 種類のカード（ノーマル→シルバー→ゴールド）で、この友だちがもう次の種類へ上がっていれば true。上がった後は前の種類に押さず、お客さまにも出さない。 */
+export async function stampTierPassed(db:D1Database,cardId:string,friendId:string):Promise<boolean> {
+  const row=await db.prepare('SELECT settings_json FROM visit_stamp_cards WHERE id=?').bind(cardId).first<{settings_json:string}>();if(!row)return false;
+  const s=JSON.parse(row.settings_json) as VisitStampSettings;if(!s.tier||s.completion!=='next_card'||!s.nextCardId)return false;
+  const subject=await canonicalStampFriend(db,s.nextCardId,friendId);
+  return !!await db.prepare('SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(s.nextCardId,subject).first();
+}
+/** 友だちが今使っている種類のカード。種類を使わないカードはそのまま。 */
+export async function currentStampTierCardId(db:D1Database,cardId:string,friendId:string):Promise<string> {
+  let id=cardId;
+  for(let i=0;i<VISIT_STAMP_TIERS.length&&await stampTierPassed(db,id,friendId);i++){
+    const row=await db.prepare('SELECT settings_json FROM visit_stamp_cards WHERE id=?').bind(id).first<{settings_json:string}>();
+    id=(JSON.parse(row!.settings_json) as VisitStampSettings).nextCardId!;
+  }
+  return id;
+}
+/** 店で手入力の「今のカード」。財布は作らない（まだ無ければ0個）。 */
+export async function currentStampTier(db:D1Database,cardId:string,friendId:string):Promise<VisitStampCurrentTier> {
+  const id=await currentStampTierCardId(db,cardId,friendId),card=await stampCard(db,id),s=JSON.parse(card.settings_json) as VisitStampSettings;
+  const subject=await canonicalStampFriend(db,id,friendId);
+  const w=await db.prepare('SELECT balance FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(id,subject).first<{balance:number}>();
+  return {cardId:id,cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
+}
 export async function stampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,writeGuard?:{sql:string;args:unknown[]}):Promise<VisitStampWallet> {
   await stampFriend(db,cardId,friendId,accountId);
   if(await stampCardLocked(db,cardId,friendId,accountId))throw new StampError('前のカードのゴール特典を使うと受け取れます',409);
@@ -243,6 +269,27 @@ export async function setStampPin(db:D1Database,accountId:string,staffId:string,
   await db.prepare(`INSERT INTO visit_stamp_staff_pins(line_account_id,staff_id,salt,hash) VALUES(?,?,?,?)
     ON CONFLICT(line_account_id,staff_id) DO UPDATE SET salt=excluded.salt,hash=excluded.hash,attempts=0,locked_until=NULL,updated_at=datetime('now')`).bind(accountId,staffId,salt,hash).run();
 }
+/** 店員ごとの暗証番号が設定済みかだけを返す（番号とその手がかりは返さない）。 */
+export async function stampPinStatuses(db:D1Database,accountId:string):Promise<VisitStampPinStatus[]> {
+  return (await db.prepare(`SELECT staff_id,CASE WHEN locked_until IS NOT NULL AND julianday(locked_until)>julianday('now') THEN 1 ELSE 0 END AS locked FROM visit_stamp_staff_pins WHERE line_account_id=? ORDER BY staff_id`).bind(accountId).all<{staff_id:string;locked:number}>()).results
+    .map(r=>({staffId:r.staff_id,configured:true as const,locked:r.locked===1}));
+}
+/** 店がお客さまのカードを失効させる。残りのスタンプを0にし、まだ使っていない特典を取り消す。同じ依頼は1回だけ。 */
+export async function revokeStampWallet(db:D1Database,input:{cardId:string;friendId:string;accountId:string;actorId:string;requestId:string}):Promise<VisitStampRevokeResult> {
+  stampId(input.requestId);
+  const friendId=(await stampWallet(db,input.cardId,input.friendId,input.accountId)).friendId,key='revoke:'+input.requestId;
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,occurred_at)
+      SELECT ?,card_id,friend_id,?,'expire',-MAX(balance,0),?,'店が失効させました',?,datetime('now') FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?`)
+      .bind(crypto.randomUUID(),input.accountId,input.actorId,key,input.cardId,friendId),
+    db.prepare(`UPDATE visit_stamp_redemptions SET status='cancelled',cancelled_at=datetime('now') WHERE card_id=? AND friend_id=? AND status='offered'
+      AND EXISTS(SELECT 1 FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND idempotency_key=?)`).bind(input.cardId,friendId,input.cardId,friendId,key),
+  ]);
+  const entry=await db.prepare('SELECT delta,line_account_id FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND idempotency_key=?').bind(input.cardId,friendId,key).first<{delta:number;line_account_id:string}>();
+  if(!entry)throw new StampError('カードを失効させられませんでした',409);
+  if(entry.line_account_id!==input.accountId)throw new StampError('同じ依頼で店が変わっています',409);
+  return {cardId:input.cardId,friendId,revoked:-entry.delta};
+}
 export async function verifyStampPin(db:D1Database,accountId:string,staffId:string,pin:string):Promise<void> {
   if(typeof pin!=='string'||!/^\d{4}$/.test(pin))throw new StampError('暗証番号は4桁です');
   const result=await db.prepare(`UPDATE visit_stamp_staff_pins SET attempts=CASE WHEN julianday(locked_until)<=julianday('now') THEN 1 ELSE attempts+1 END,
@@ -274,7 +321,9 @@ export async function useStampReward(db:D1Database,id:string,friendId:string,acc
   await readStampWallet(db,r.card_id,friendId);
   const card=await stampCard(db,r.card_id),settings=JSON.parse(card.settings_json) as VisitStampSettings;
   const goal=Math.max(...settings.rewards.map(reward=>reward.stamps));
-  const next=settings.completion==='next_card'&&r.stamps>=goal?await stampCard(db,settings.nextCardId!,card.tenant_id):null;
+  // 次のカードへは、このカードのゴールを決めた回数使い切ったときだけ上がる（今回の分を含める）。
+  const goalsUsed=settings.completion==='next_card'&&r.stamps>=goal?(await db.prepare("SELECT COUNT(*) AS n FROM visit_stamp_redemptions WHERE card_id=? AND friend_id=? AND status='used' AND stamps>=?").bind(r.card_id,friendId,goal).first<{n:number}>())?.n??0:0;
+  const next=settings.completion==='next_card'&&r.stamps>=goal&&goalsUsed+1>=(settings.upgradeAfterGoals??1)?await stampCard(db,settings.nextCardId!,card.tenant_id):null;
   let nextFriend:string|null=null;
   if(next){if(!next.active)throw new StampError('次のカードは停止中です',409);await stampFriend(db,next.id,submittedFriendId,accountId);nextFriend=await canonicalStampFriend(db,next.id,submittedFriendId);}
   if(staffId===null)staffId=(await identifyStampStaff(db,accountId,pin)).id;else await verifyStampPin(db,accountId,staffId,pin);
@@ -349,7 +398,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   const key=kind+':'+id;
   const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
   for(const card of cards) {
-    if(visit.visited&&await stampCardLocked(db,card.id,visit.friend_id,visit.account_id))continue;
+    if(visit.visited&&(await stampCardLocked(db,card.id,visit.friend_id,visit.account_id)||await stampTierPassed(db,card.id,visit.friend_id)))continue;
     const subject=await canonicalStampFriend(db,card.id,visit.friend_id);
     const original=await db.prepare(`SELECT id,delta FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'`).bind(card.id,subject,key).first<{id:string;delta:number}>();
     if(!visit.visited) {
