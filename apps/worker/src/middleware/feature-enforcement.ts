@@ -208,6 +208,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/setup', 'core', '初期設定'),
   exempt('/api/getting-started', 'core', '初期設定'),
   exempt('/api/hq/banners', 'core', '統括バナー生成。ルート内でtenantと統括編集権限を検証'),
+  exempt('/api/hq/media', 'core', '統括の登録メディア。ルート内でtenantと統括のowner/admin、配る先の店の可視範囲を検証'),
   exempt('/api/hq/billing', 'core', '統括の契約・課金基盤。管理APIはtenant境界と役割、WebhookはStripe署名を検証'),
   exempt('/api/hq/onboarding/quotes', 'core', '個別見積もりの閲覧・同意。ルート内でtenant境界とowner/admin権限を検証'),
   exempt('/api/hq/onboarding/pricing', 'core', '利用開始前の料金確認・同意。ルート内でtenant境界とowner/admin権限を検証'),

@@ -37,6 +37,7 @@ import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { LARGE_PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-options'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { hqMediaAsMediaItem } from '@/components/shared/hq-media-picker-dialog'
 import { hqMediaApi, readFileAsDataUrl, type HqMediaFolder, type HqMediaItem, type HqMediaKind, type HqMediaSummary } from '@/lib/hq-media-api'
@@ -46,7 +47,6 @@ import { AccountDistributionWindow } from '@/v8/hq-banners/public/distribution/i
 import { useDistributionFolders } from '@/v8/hq-templates/public/distribution-accounts/index'
 
 type View = 'grid' | 'list'
-const PAGE_SIZES = [{ value: '20', label: '20件表示' }, { value: '50', label: '50件表示' }, { value: '100', label: '100件表示' }]
 const ALL = 'all'
 const UNFILED = 'none'
 const WORDING = { subject: 'もの', unit: '件', destination: '店の登録メディアの同じ名前のフォルダ' }
@@ -171,9 +171,9 @@ export default function HqMediaListV8() {
     setUploading(true); setError('')
     const folderId = activeFolder !== ALL && activeFolder !== UNFILED ? activeFolder : null
     let done = 0
-    /* 形式と大きさは送る前に確かめ、合わないものは名前を添えて知らせる。 */
-    const unfit = (file: File) => !['image/png', 'image/jpeg'].includes(file.type) ? `${file.name}：画像は PNG・JPEG を選んでください`
-      : file.size > 10 * 1024 * 1024 ? `${file.name}：10MB までの画像を選んでください` : ''
+    /* 形式は送る前に確かめ、合わないものは名前を添えて知らせる。 */
+    /* 大きさはサーバーが確かめ、理由を返す。 */
+    const unfit = (file: File) => !['image/png', 'image/jpeg'].includes(file.type) ? `${file.name}：画像は PNG・JPEG を選んでください` : ''
     try {
       for (const file of Array.from(files)) {
         const reason = unfit(file)
@@ -348,7 +348,7 @@ export default function HqMediaListV8() {
                     { value: 'grid', label: <LayoutGrid aria-hidden="true" size={16} />, ariaLabel: '格子で並べる' },
                     { value: 'list', label: <ListIcon aria-hidden="true" size={16} />, ariaLabel: '一覧で並べる' },
                   ]} />
-                <Select aria-label="表示件数" value={String(pageSize)} options={PAGE_SIZES} size="page-size" onChange={(value) => { setPageSize(Number(value)); setPage(1) }} />
+                <Select aria-label="表示件数" value={String(pageSize)} options={LARGE_PAGE_SIZE_SELECT_OPTIONS} size="page-size" onChange={(value) => { setPageSize(Number(value)); setPage(1) }} />
               </>
             )}
           />
