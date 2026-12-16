@@ -34,7 +34,8 @@ export function StampPlaces({ accounts, accountIds, readOnly, onAccountIdsChange
   useEffect(() => {
     if (!accountId || !canManage) { setPins(null); return }
     let live = true
-    void visitStampsApi.pins(accountId).then(res => { if (live) setPins(res.data) }).catch(() => { if (live) setPins(null) })
+    /* 形の違う返事（古いサーバーなど）は「確認中」のままにして、画面を落とさない。 */
+    void visitStampsApi.pins(accountId).then(res => { if (live) setPins(Array.isArray(res?.data) ? res.data : null) }).catch(() => { if (live) setPins(null) })
     return () => { live = false }
   }, [accountId, canManage, pinVersion])
   const pinStaff = useMemo(() => (editing ? [{ id: editing.id, name: editing.name }] : []), [editing])
