@@ -705,5 +705,5 @@
     "812_instagram_sender_profiles.sql",
     "813_hq_media.sql"
   ],
-  "migrationCount": 703
+  "migrationCount": 704
 }
