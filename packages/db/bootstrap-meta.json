@@ -700,7 +700,8 @@
     "807_booking_menu_folders.sql",
     "808_account_email_inbox.sql",
     "809_instagram_inbox.sql",
-    "810_hq_distribution_target_asset.sql"
+    "810_hq_distribution_target_asset.sql",
+    "811_hq_media.sql"
   ],
-  "migrationCount": 701
+  "migrationCount": 702
 }
