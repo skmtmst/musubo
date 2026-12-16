@@ -4355,6 +4355,36 @@ CREATE TABLE hq_form_test_tokens (
   FOREIGN KEY(template_version_id,template_id,tenant_id) REFERENCES hq_template_versions(id,template_id,tenant_id)
 );
 
+CREATE TABLE hq_media (
+  id          TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL,
+  media_id    TEXT NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE,
+  folder_id   TEXT REFERENCES hq_media_groups(id) ON DELETE SET NULL,
+  source      TEXT NOT NULL CHECK (source IN ('upload', 'banner')),
+  archived_at TEXT,
+  created_by  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE hq_media_deliveries (
+  hq_media_id     TEXT NOT NULL REFERENCES hq_media(id) ON DELETE CASCADE,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  media_id        TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+  delivered_by    TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (hq_media_id, line_account_id)
+);
+
+CREATE TABLE hq_media_groups (
+  id            TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  name          TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  color         TEXT,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE TABLE hq_store_comparison_export_jobs (
  id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL REFERENCES tenants(id),requested_by TEXT NOT NULL REFERENCES staff_members(id),
  request_key TEXT NOT NULL,filters_json TEXT NOT NULL CHECK(json_valid(filters_json)),account_ids_json TEXT NOT NULL CHECK(json_valid(account_ids_json)),
@@ -11169,6 +11199,12 @@ CREATE UNIQUE INDEX idx_hq_folder_name ON hq_template_folders(tenant_id, name) W
 
 CREATE INDEX idx_hq_form_test_tokens_active ON hq_form_test_tokens(tenant_id,template_id,expires_at);
 
+CREATE INDEX idx_hq_media_folder ON hq_media(tenant_id, folder_id);
+
+CREATE UNIQUE INDEX idx_hq_media_folder_name ON hq_media_groups(tenant_id, name);
+
+CREATE INDEX idx_hq_media_tenant ON hq_media(tenant_id, archived_at, created_at DESC);
+
 CREATE INDEX idx_hq_support_messages_request
   ON hq_support_messages(request_id, created_at);
 
@@ -13268,6 +13304,16 @@ WHEN NEW.friend_attribute_mode IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM hq_templates t WHERE t.id=NEW.template_id AND t.tenant_id=NEW.tenant_id
     AND t.friend_attribute_type=NEW.item_kind)
 BEGIN SELECT RAISE(ABORT,'HQ_ATTRIBUTE_SKIP_INVALID'); END;
+
+CREATE TRIGGER hq_media_banner_delivery_insert AFTER INSERT ON banner_image_deliveries BEGIN INSERT OR IGNORE INTO hq_media_deliveries (hq_media_id, line_account_id, media_id, delivered_by, created_at) SELECT h.id, NEW.line_account_id, NEW.media_id, NEW.delivered_by, NEW.created_at FROM banner_images b JOIN hq_media h ON h.media_id = b.media_id WHERE b.id = NEW.banner_image_id; END;
+
+CREATE TRIGGER hq_media_banner_image_insert AFTER INSERT ON banner_images BEGIN INSERT OR IGNORE INTO hq_media_groups (id, tenant_id, name, color, display_order) VALUES ('hqmf-banner-' || NEW.tenant_id, NEW.tenant_id, 'バナー生成', '#f97316', 0); INSERT OR IGNORE INTO hq_media (id, tenant_id, media_id, folder_id, source, created_by, created_at) VALUES ('hqm-' || NEW.media_id, NEW.tenant_id, NEW.media_id, (SELECT id FROM hq_media_groups WHERE tenant_id = NEW.tenant_id AND name = 'バナー生成'), 'banner', NEW.created_by, NEW.created_at); END;
+
+CREATE TRIGGER hq_media_banner_image_removed AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL BEGIN UPDATE hq_media SET archived_at = COALESCE(archived_at, NEW.deleted_at) WHERE media_id = NEW.media_id AND source = 'banner'; END;
+
+CREATE TRIGGER hq_media_folder_scope_insert BEFORE INSERT ON hq_media WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM hq_media_groups WHERE id = NEW.folder_id AND tenant_id = NEW.tenant_id) BEGIN SELECT RAISE(ABORT, 'HQ_MEDIA_FOLDER_SCOPE_INVALID'); END;
+
+CREATE TRIGGER hq_media_folder_scope_update BEFORE UPDATE OF folder_id, tenant_id ON hq_media WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM hq_media_groups WHERE id = NEW.folder_id AND tenant_id = NEW.tenant_id) BEGIN SELECT RAISE(ABORT, 'HQ_MEDIA_FOLDER_SCOPE_INVALID'); END;
 
 CREATE TRIGGER hq_store_first_response_sample AFTER UPDATE OF first_response_at ON chats WHEN NEW.first_response_at IS NOT NULL AND NEW.pending_since IS NOT NULL AND julianday(NEW.first_response_at)>=julianday(NEW.pending_since) BEGIN INSERT OR IGNORE INTO hq_store_response_samples(account_id,chat_id,pending_since,responded_at,minutes) SELECT f.line_account_id,NEW.id,NEW.pending_since,NEW.first_response_at,(julianday(NEW.first_response_at)-julianday(NEW.pending_since))*1440 FROM friends f WHERE f.id=NEW.friend_id AND f.line_account_id IS NOT NULL; END;
 
