@@ -167,7 +167,7 @@ export default function AutomationTemplatesV8() {
         kind="error"
         title="見本を表示できませんでした"
         description="まだ下書きは作っていません。再読み込みしてから選んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else {
@@ -180,7 +180,7 @@ export default function AutomationTemplatesV8() {
               { value: '', label: 'すべて', count: items.length }, ...chips.map((chip) => ({ value: chip, label: chip })),
             ], onChange: setTrigger, onClear: () => setTrigger('') })]} />
           </div>
-          <Button variant="secondary" onClick={() => load()} busyLabel="処理中…">
+          <Button variant="secondary" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">
             <RefreshCw size={16} aria-hidden="true" />見本を再読み込み
           </Button>
         </div>
@@ -210,7 +210,8 @@ export default function AutomationTemplatesV8() {
                       disabled={creating !== null}
                       busy={creating === item.key}
                       busyLabel="下書きを作っています…"
-                      onClick={() => void create(item)}
+                      widthReserve="idle"
+                      onClick={() => create(item)}
                     >
                       この見本で下書きを作る
                     </Button>

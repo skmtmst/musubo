@@ -157,7 +157,7 @@ export default function CloseTasksPage() {
   }
 
   let content
-  if (error) content = <ListState kind="error" error={error} onRetry={() => void load()} action={canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : undefined} description={!canWrite ? '読み直しても解決しない場合は管理者にお問い合わせください。' : undefined} />
+  if (error) content = <ListState kind="error" error={error} onRetry={() => load()} action={canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : undefined} description={!canWrite ? '読み直しても解決しない場合は管理者にお問い合わせください。' : undefined} />
   else if (tasks === null) content = <ListState kind="loading" />
   else if (shown.length === 0) {
     content = <ListState kind="empty" title={tab === 'open' ? '未対応の知らせはありません' : '閉じた知らせはありません'} description={tab === 'open' ? '他の予約サイトの枠を閉じる必要があると、ここに出ます。' : undefined} />
@@ -212,7 +212,7 @@ export default function CloseTasksPage() {
                       <Button external size="compact" href={adminHref}  >管理画面を開く</Button>
                     ) : null,
                     canWrite && target ? (
-                      <Button size="compact" onClick={() => void close(target.id, target.name)} disabled={busyId !== ''} aria-label={`${target.name}の枠を閉じた`} title={`${target.name}の枠を閉じた`} busy={Boolean(busyId === target.id)} busyLabel="処理中…">
+                      <Button size="compact" widthReserve="idle" onClick={() => close(target.id, target.name)} disabled={busyId !== ''} aria-label={`${target.name}の枠を閉じた`} title={`${target.name}の枠を閉じた`} busy={Boolean(busyId === target.id)} busyLabel="処理中…">
                         <Check size={16} aria-hidden="true" />閉じた
                       </Button>
                     ) : null,

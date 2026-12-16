@@ -112,13 +112,14 @@ function ApprovalContent({ item, data }: { item: RestaurantApproval; data: Resta
   return <p className={styles.muted}>内容の詳細は申請者に確認してください。</p>
 }
 
-function ApprovalCard({ item, data, store, busy, readOnly, onApprove, onReturn }: {
+function ApprovalCard({ item, data, store, busy, approving, readOnly, onApprove, onReturn }: {
   item: RestaurantApproval
   data: RestaurantSnapshot
   store: RestaurantStore | undefined
   busy: boolean
+  approving: boolean
   readOnly: boolean
-  onApprove: (item: RestaurantApproval) => void
+  onApprove: (item: RestaurantApproval) => void | Promise<unknown>
   onReturn: (item: RestaurantApproval) => void
 }) {
   const pending = item.status === 'pending'
@@ -133,7 +134,7 @@ function ApprovalCard({ item, data, store, busy, readOnly, onApprove, onReturn }
           <>
             {/* 109: 承認は主（右）、差戻しは危険副ボタン。並びは［差戻し］［承認する］。 */}
             <Button disabled={busy} variant="danger-outline" onClick={() => onReturn(item)}><Undo2 aria-hidden className={styles.buttonIcon} />差戻し</Button>
-            <Button disabled={busy} variant="primary" onClick={() => onApprove(item)}><Check aria-hidden className={styles.buttonIcon} />承認する</Button>
+            <Button disabled={busy} busy={approving} busyLabel="承認中…" widthReserve="idle" variant="primary" onClick={() => onApprove(item)}><Check aria-hidden className={styles.buttonIcon} />承認する</Button>
           </>
         ) : pending ? (
           /* 閲覧のみ：ボタンは置かず、ボタンの高さだけ空ける（下の並びを動かさない）。 */
@@ -205,11 +206,13 @@ function ApprovalsBoard({ ctx }: { ctx: RestaurantContext }) {
   const role = useStaffRole()
   const readOnly = !canManageRole(role)
   const [returnTarget, setReturnTarget] = useState<RestaurantApproval | null>(null)
+  const [approvingId, setApprovingId] = useState<string | null>(null)
   const rows = data.approvals.filter((item) => !selectedStoreId || item.store_id === selectedStoreId || item.store_id === null)
   const pending = rows.filter((item) => item.status === 'pending')
   const decide = (id: string, action: 'approve' | 'return', comment?: string) => {
     if (!selectedAccountId || readOnly || busy) return
-    void mutate(
+    if (action === 'approve') setApprovingId(id)
+    return mutate(
       async () => {
         const result = await restaurantTestApi.decideApproval(selectedAccountId, id, action, comment)
         if (result.data.menuChangeStatus === 'failed') {
@@ -218,7 +221,9 @@ function ApprovalsBoard({ ctx }: { ctx: RestaurantContext }) {
         }
       },
       action === 'approve' ? '承認しました。外部公開は行っていません。' : '差し戻しました。',
-    )
+    ).finally(() => {
+      if (action === 'approve') setApprovingId((current) => (current === id ? null : current))
+    })
   }
 
   return (
@@ -242,6 +247,7 @@ function ApprovalsBoard({ ctx }: { ctx: RestaurantContext }) {
             data={data}
             store={data.stores.find((s) => s.id === item.store_id)}
             busy={busy}
+            approving={approvingId === item.id}
             readOnly={readOnly}
             onApprove={(target) => decide(target.id, 'approve')}
             onReturn={setReturnTarget}

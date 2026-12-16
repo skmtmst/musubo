@@ -347,7 +347,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
     scopedSave.current = true
     const operationScope = allocationScope.current
     setAllocationError('')
-    void mutate(async () => {
+    return mutate(async () => {
       try {
         await restaurantTestApi.saveScopedInventoryAllocation(selectedAccountId, {
           storeId,
@@ -385,7 +385,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const saveHours = (force = false) => {
     if (!canEdit || busy || !selectedAccountId || !store || !hoursDraft || !hoursChanged) return
     const attemptedHours = hoursDraft
-    void mutate(async () => {
+    return mutate(async () => {
       try {
         const version = force ? (await restaurantTestApi.openingHours(selectedAccountId, store.id)).data.version : hoursVersion
         const result = await restaurantTestApi.saveOpeningHours(selectedAccountId, { storeId: store.id, hours: attemptedHours, expectedVersion: version })
@@ -417,8 +417,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
 
   const reloadLatest = () => {
     setConflict(null); setDiffOpen(false); resetAll(); setRefresh(current => current + 1)
-    void loadHours()
-    void ctx.reload()
+    return Promise.all([loadHours(), ctx.reload()])
   }
 
   const occupiedIds = selected ? occupiedOf(selected.row) : new Set<string>()
@@ -487,7 +486,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           {guidingReception ? (
             <GuideAllocationCard value={guideValue} onChange={changeGuideLine} allocation={guideAllocation} totalSeats={totalSeats} activeTableCount={activeTables.length}
               valid={receptionReady} disabled={!canWriteAllocation || showHoursLink} error={allocationError}
-              onReload={allocationConflict ? () => void reviewAllocation() : undefined}
+              onReload={allocationConflict ? () => reviewAllocation() : undefined}
               hoursLink={showHoursLink ? (googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title') : undefined} />
           ) : (
             <StandardAllocationCard allocation={standard} totalSeats={totalSeats} canEdit={canWriteAllocation && !showHoursLink}
@@ -503,7 +502,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
             </div> : null}
             {loadError || hoursUnavailable ? (
               <div className={styles.stateBox}>
-                <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => { if (!loadError) void loadHours(); setRefresh(current => current + 1) }} />
+                <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => { setRefresh(current => current + 1); return !loadError ? loadHours() : undefined }} />
               </div>
             ) : dayRows === null ? (
               <div className={styles.stateBox}><ListState kind="loading" /></div>
@@ -665,7 +664,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
       /> : null}
       {editor ? <AllocationDialog scope={editor.scope} dateLabel={dayLabel(date)} time={editor.time}
         allocation={editor.allocation} totalSeats={totalSeats} busy={busy || checkingAllocation} error={allocationError}
-        reload={allocationConflict ? () => void reviewAllocation() : undefined}
+        reload={allocationConflict ? () => reviewAllocation() : undefined}
         canRestore={editor.canRestore} restoreLabel={editor.restoreLabel}
         onChange={allocation => setEditor({ ...editor, allocation })}
         onClose={closeEditor} onSave={() => saveAllocation(editor.scope, editor.allocation, editor.startsAt)}
@@ -716,8 +715,8 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         onCancel={() => setDiffOpen(false)}
         actions={(
           <>
-            <Button onClick={reloadLatest} disabled={busy}>最新を読み込んで続ける</Button>
-            <Button lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={() => saveHours(true)}>このまま保存する</Button>
+            <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadLatest} disabled={busy}>最新を読み込んで続ける</Button>
+            <Button lockedReason={lockedReason} variant="primary" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={!canEdit || busy} onClick={() => saveHours(true)}>このまま保存する</Button>
           </>
         )}
       >

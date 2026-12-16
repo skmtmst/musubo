@@ -252,14 +252,14 @@ function FriendAddRunDetailInner() {
   }
   if (error || !detail) {
     if (errorStatus === 403) {
-      return <ListState kind="forbidden" title="実行詳細を表示する権限がありません" description={error} onRetry={() => void load()} />
+      return <ListState kind="forbidden" title="実行詳細を表示する権限がありません" description={error} onRetry={() => load()} />
     }
     return (
       <TargetMissing
         kind="error"
         title="実行詳細を表示できませんでした"
         description={error || '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'}
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   }
@@ -328,7 +328,7 @@ function FriendAddRunDetailInner() {
             >
               <RotateCcw size={16} aria-hidden="true" />失敗した処理をもう一度
             </Button>
-          ) : null}{retryReviewRequired ? <Button variant="text" size="inline" onClick={() => void load()}>最新の実行状態を確認する</Button> : null} </>} >{bandNote}</Notice>
+          ) : null}{retryReviewRequired ? <Button variant="text" size="inline" busyLabel="確認中…" widthReserve="idle" onClick={() => load()}>最新の実行状態を確認する</Button> : null} </>} >{bandNote}</Notice>
       ) : null}
 
       <LogEntryCopy targetLabel="記録の概要（時刻・相手・結果・理由）" canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : '処理の記録を確認してください。' }} />

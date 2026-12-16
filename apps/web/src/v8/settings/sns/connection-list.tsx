@@ -129,6 +129,8 @@ export default function SnsConnectionList({
                     variant="secondary"
                     size="compact"
                     presentation="row-action"
+                    busyLabel="処理中…"
+                    widthReserve="idle"
                     lockedReason={canManage ? undefined : lockedReason}
                     disabled={!canManage || busy}
                     onClick={() => onSetPrimary?.(connection)}
@@ -141,6 +143,8 @@ export default function SnsConnectionList({
                     /* 絵（F1 WRn2M・F2 fzNHe）の行の中の［つなぎ直す］は緑の実塗り。 */
                     variant="primary"
                     size="compact"
+                    busyLabel="処理中…"
+                    widthReserve="idle"
                     lockedReason={canManage ? undefined : lockedReason}
                     disabled={!canManage || busy}
                     onClick={() => onReconnect?.(connection)}

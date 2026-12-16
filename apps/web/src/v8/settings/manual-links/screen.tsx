@@ -88,7 +88,7 @@ export default function ManualLinksScreen() {
         kind="forbidden"
         title="この表は運営だけが見られます"
         permissionScope="ops"
-        onRetry={() => void reloadTable()}
+        onRetry={() => reloadTable()}
       />,
     )
   }
@@ -99,7 +99,7 @@ export default function ManualLinksScreen() {
         kind={status === 'error' ? 'error' : 'loading'}
         title={status === 'error' ? '対応表を読み込めませんでした' : undefined}
         description={status === 'error' ? '通信状態を確認して、もう一度読み込んでください。' : undefined}
-        onRetry={status === 'error' ? () => void reloadTable() : undefined}
+        onRetry={status === 'error' ? () => reloadTable() : undefined}
       />,
     )
   }
@@ -118,7 +118,7 @@ export default function ManualLinksScreen() {
           ], onChange: setFilter })] }}
         trailing={<>
           <span className={styles.schedule}>{SCHEDULE}</span>
-          <Button lockedReason={permissionReason} variant="secondary" disabled={checking || staff === null} onClick={() => void checkAll()} busy={checking} busyLabel="確かめています…"><RefreshCw aria-hidden="true" />いま全部を確かめる</Button>
+          <Button lockedReason={permissionReason} variant="secondary" widthReserve="idle" disabled={checking || staff === null} onClick={() => checkAll()} busy={checking} busyLabel="確かめています…"><RefreshCw aria-hidden="true" />いま全部を確かめる</Button>
         </>}
       />
 

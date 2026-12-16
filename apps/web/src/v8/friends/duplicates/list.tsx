@@ -183,7 +183,7 @@ export default function DuplicatesListV8() {
             <tbody>
               {d.candidateError ? (
                 <tr><td colSpan={6} className={styles.stateCell}>
-                  <ListState kind="error" title="重複の候補を読み込めませんでした" description="数の帯は「—」のまま、探す・絞り込みはそのまま使えます。" onRetry={() => void d.loadCandidates()} />
+                  <ListState kind="error" title="重複の候補を読み込めませんでした" description="数の帯は「—」のまま、探す・絞り込みはそのまま使えます。" onRetry={() => d.loadCandidates()} />
                 </td></tr>
               ) : d.candidatesLoading && d.candidates.length === 0 ? (
                 <tr><td colSpan={6} className={styles.stateCell}><ListState kind="loading" title="読み込んでいます" /></td></tr>

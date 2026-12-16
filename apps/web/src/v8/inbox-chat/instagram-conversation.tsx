@@ -80,7 +80,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
         <Button variant="secondary" size="field" onClick={() => { clearResolveError(); setConfirming(true) }}>送信済みにする</Button>
         {openSettings}
       </>
-    : <>{openSettings}<Button variant="text" size="inline" onClick={() => void reload()}>読み直す</Button></>
+    : <>{openSettings}<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button></>
   const pendingMessage = pending
     ? `「${quoteHead(pending.content)}」の送信結果が分かりません。届いたか確かめられないため再送できません。${pending.canResolve && canConfirmSent ? 'Instagram で届いていることを確かめてから送信済みにしてください。' : 'Instagram で送信結果を確認してください。'}`
       + (detail?.replyState !== 'ready' ? ' Instagram をつなぎ直すと照合できます。' : '')
@@ -98,7 +98,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
         panel={panel}
       />
       {loadFailed ? (
-        <Notice tone="danger" role="alert" message="会話を読み込めませんでした。" action={<Button variant="text" size="inline" onClick={() => void reload()}>もう一度読み込む</Button>} />
+        <Notice tone="danger" role="alert" message="会話を読み込めませんでした。" action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>もう一度読み込む</Button>} />
       ) : null}
       {readError ? <Notice tone="warn" message={readError} action={<Button variant="text" size="inline" onClick={retryRead}>既読を保存する</Button>} /> : null}
       <InboxMessages ref={scrollerRef}>
@@ -127,7 +127,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
         {pending ? (
           <Notice tone="warn" role="status" actionLayout="stack-on-narrow" message={pendingMessage} action={resolveActions} />
         ) : sendOutcomeUnconfirmed ? (
-          <Notice tone="warn" role="status" message="送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません。" action={<Button variant="text" size="inline" onClick={() => void reload()}>読み直す</Button>} />
+          <Notice tone="warn" role="status" message="送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません。" action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button>} />
         ) : blockedReason ? (
           <Notice tone="warn" role="status" message={blockedReason} action={openSettings} />
         ) : null}

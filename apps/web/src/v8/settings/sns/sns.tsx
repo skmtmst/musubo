@@ -620,7 +620,7 @@ export default function SnsSettingsPage() {
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
           ) : visibleGoogleError ? (
-            <ListState kind="error" error={visibleGoogleError} onRetry={() => void load()} />
+            <ListState kind="error" error={visibleGoogleError} onRetry={() => load()} />
           ) : !visibleGoogle ? (
             <ListState kind="loading" />
           ) : googleStatus === 'pending_location' ? (
@@ -635,9 +635,9 @@ export default function SnsSettingsPage() {
                 canManage={canManageGoogle}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
-                onReconnect={(connection) => { void beginConnect('googleBusiness', { connection }) }}
+                onReconnect={(connection) => beginConnect('googleBusiness', { connection })}
                 /* 切り替えの口（版付き）が取れているときだけ［主連携にする］を置く。 */
-                onSetPrimary={visiblePorts ? (connection) => { void setGooglePrimary(connection) } : undefined}
+                onSetPrimary={visiblePorts ? (connection) => setGooglePrimary(connection) : undefined}
                 onDisconnect={(connection) => askDisconnect('googleBusiness', connection)}
                 /* 行き先は行ごとに見る。店舗を選び終えた接続だけ営業時間の画面へ出す。 */
                 rowLink={(connection) => connection.state === 'connected' && connection.locationName ? { href: '/settings/google-hours', label: '営業時間へ' } : null}
@@ -693,7 +693,7 @@ export default function SnsSettingsPage() {
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
           ) : visibleInstagramError ? (
-            <ListState kind="error" error={visibleInstagramError} onRetry={() => void load()} />
+            <ListState kind="error" error={visibleInstagramError} onRetry={() => load()} />
           ) : !igState ? (
             <ListState kind="loading" />
           ) : slots.instagram.connections.length ? (
@@ -703,7 +703,7 @@ export default function SnsSettingsPage() {
                 canManage={canManage}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
-                onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
+                onReconnect={(connection) => beginConnect('instagram', { connection })}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
                 rowLink={(connection) => connection.state === 'connected' ? { href: '/chats?channel=instagram', label: '受信箱へ', lockedReason: role === 'viewer' ? '閲覧のみのため、この入口からは移動できません。受信箱から確認してください。' : canViewFeature('/chats', role) ? undefined : '受信箱を見る権限がありません' } : null}
               />
@@ -713,7 +713,8 @@ export default function SnsSettingsPage() {
                 <div className={styles.actions}>
                   <Button
                     variant="secondary"
-                    onClick={() => void checkInstagram()}
+                    widthReserve="idle"
+                    onClick={() => checkInstagram()}
                     disabled={busy}
                     busy={Boolean(busy)}
                     busyLabel="処理中…"

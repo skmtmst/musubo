@@ -173,7 +173,7 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
       {syncError ? <Notice tone="warn" action={<Button variant="text" disabled={!canEdit} lockedReason={lockedReason} onClick={() => sync()} busy={syncing} busyLabel="取得中…">もう一度</Button>}>{syncError}</Notice> : null}
       {syncing && (list?.total ?? 0) === 0 ? <Notice tone="info">口コミを取得中… すべてのページを取得してから表示します。</Notice> : null}
       {listLoading && !list ? <div className={styles.stateBox}><ListState kind="loading" title="口コミを読み込んでいます" /></div> : null}
-      {listError ? <div className={styles.stateBox}><ListState kind="error" title="口コミを表示できませんでした" description={listError} onRetry={() => void load()} /></div> : null}
+      {listError ? <div className={styles.stateBox}><ListState kind="error" title="口コミを表示できませんでした" description={listError} onRetry={() => load()} /></div> : null}
       {list && list.total === 0 && !listLoading ? (
         <div className={styles.stateBox}>
           <ListState
@@ -338,7 +338,7 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.stateBox}><ListState kind="loading" title="口コミを読み込んでいます" /></div></SaveErrorScope>
   if (loadError || !review) {
-    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="口コミを表示できませんでした" description={loadError} onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="口コミを表示できませんでした" description={loadError} onRetry={() => load()} /></SaveErrorScope>
   }
 
   const reviewer = review.reviewerDisplayName ?? '匿名'
@@ -371,7 +371,7 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
           {!data.writeEnabled ? <Notice tone="warn">この環境ではGoogleへの返信が許可されていません。内容の確認まではできます。</Notice> : null}
           {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
           <Button onClick={() => setConfirming(false)} disabled={busy !== null} className={styles.fullButton}>修正する</Button>
-          <Button variant="primary" onClick={() => void publish()} disabled={busy !== null || !data.writeEnabled} lockedReason={data.writeEnabled ? undefined : '検証環境ではGoogleへ送信できません。'} busy={busy === 'publish'} busyLabel="送信中…" className={styles.fullButton}>この内容で返信する</Button>
+          <Button variant="primary" widthReserve="idle" onClick={() => publish()} disabled={busy !== null || !data.writeEnabled} lockedReason={data.writeEnabled ? undefined : '検証環境ではGoogleへ送信できません。'} busy={busy === 'publish'} busyLabel="送信中…" className={styles.fullButton}>この内容で返信する</Button>
         </Card>
       </div></SaveErrorScope>
     )
@@ -381,7 +381,7 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
     <SaveErrorScope errors={saveErrors}><>
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       {done ? <Notice tone="success">Googleに返信を送信しました。反映を確認できるまで「反映確認中」と表示します。</Notice> : null}
-      {conflict !== null ? <SaveConflictBand title="別の担当者がすでに返信しています。" description={`表示されている返信：「${conflict}」。重ねて送信せず、最新の内容を読み込んで確認してください。`} onReload={() => void load()} /> : null}
+      {conflict !== null ? <SaveConflictBand title="別の担当者がすでに返信しています。" description={`表示されている返信：「${conflict}」。重ねて送信せず、最新の内容を読み込んで確認してください。`} onReload={() => load()} /> : null}
       {pendingConfirm && !done ? <Notice tone="warn">{canEdit ? '前回の送信結果を確認できていません。「この内容で返信する」を押すと、先にGoogle側の状態を照合してから送信します。' : '前回の送信結果を確認できていません。オーナーか管理者にGoogle側の状態の確認を頼んでください。'}</Notice> : null}
       <div className={styles.mainColumn}>
         <Card appearance="outlined" layout="vertical" padding="default" gap="normal">

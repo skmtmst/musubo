@@ -174,7 +174,7 @@ export default function CompanyContactCard({ canEdit, draftRef, onDirtyChange, l
     <SettingsFormRow layout="columns" keepColumns>{field('contactEmail')}{field('invoiceAddressee')}</SettingsFormRow>
     {loading ? <p role="status" className={styles.hint}>読み込んでいます…</p> : null}
     {error ? <Notice tone="danger" >{error}</Notice> : null}
-    {!loading && revision === null && canEdit ? <Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button> : null}
+    {!loading && revision === null && canEdit ? <Button type="button" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button> : null}
     {null}
   </SettingsFormCard>
   {!draftRef && canEdit && (dirty || saving) ? <PageFooter actions={<><Button disabled={saving} onClick={reset}>キャンセル</Button><Button variant="primary" busy={saving} disabled={loading || finding || revision === null} onClick={() => void save()}>会社と連絡先を保存する</Button></>} /> : null}

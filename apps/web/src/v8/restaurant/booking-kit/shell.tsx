@@ -199,7 +199,10 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   }, [selectedAccountId, query, begin, accept, initialStoreId])
   useEffect(() => { void load() }, [load, revision])
 
+  const mutating = useRef(false)
   const mutate = useCallback(async (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean } | ((message: string) => void)) => {
+    if (mutating.current) return false
+    mutating.current = true
     setBusy(true)
     try {
       await action()
@@ -224,6 +227,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       else setNotice({ tone: 'error', text: message })
       return false
     } finally {
+      mutating.current = false
       setBusy(false)
     }
   }, [load, role])
@@ -240,7 +244,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   const content = loading && !snapshot ? (
     <div className={styles.panel}><div className={styles.stateBox}><ListState kind="loading" /></div></div>
   ) : loadError !== null && !snapshot?.organization ? (
-    <ListState kind="error" error={loadError} onRetry={() => void load()} />
+    <ListState kind="error" error={loadError} onRetry={() => load()} />
   ) : missingRequestedStore ? (
     <ListState kind="empty" title="指定された店舗を確認できません" description="アカウントと店舗を確かめて、もう一度開いてください。" />
   ) : !ctx ? (
@@ -256,7 +260,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       </SaveErrorField>
     </span>
   ) : null
-  const noticeBand = loadError !== null && snapshot?.organization ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>void load()}/> : notice ? (
+  const noticeBand = loadError !== null && snapshot?.organization ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>load()}/> : notice ? (
     <Notice role="status" tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />
   ) : null
 
