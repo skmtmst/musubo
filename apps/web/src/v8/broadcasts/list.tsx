@@ -18,7 +18,7 @@ import SharedStatusBadge from '@/components/shared/status-badge'
 import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue, useListScrollMemory, useListUrlParam } from '@/components/shared/list-url-state';
 import { RovingTbody } from '@/components/shared/row-roving';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { AlertCircle, Bookmark, CalendarClock, CalendarDays, ChevronDown, Copy, FileText, Gauge, List as ListIcon, Lock, MailOpen, Plus, Send, SendHorizontal, UserCheck } from 'lucide-react';
 
 import { useBroadcastFolderSelection } from './folder-selection'
@@ -792,9 +792,9 @@ export default function BroadcastListV8() {
   ]
 
   /** 行の「…」。編集を続ける（下書き・予約）・複製・フォルダへ移す・削除。 */
-  const withCurrentEdit = (run: () => void, action: '変更' | '作成' = '変更') => () => {
+  const withCurrentEdit = (run: () => unknown, action: '変更' | '作成' = '変更') => () => {
     if (!canEditBroadcastNow()) { notifyToast(`権限が変わったため、配信の${action}を中止しました。`, { tone: 'error' }); return }
-    run()
+    return run()
   }
   const openNewBroadcast = withCurrentEdit(() => { setCreateMenuOpen(false); router.push('/broadcasts/new') }, '作成')
 
@@ -874,11 +874,14 @@ export default function BroadcastListV8() {
       onSelect: item.onSelect,
     }))
 
-  const goDetail = (id: string) => {
+  const [openingDetail, startOpeningDetail] = useTransition()
+  const [openingResume, startOpeningResume] = useTransition()
+  const goDetail = (id: string) =>
     withViewTransition(() => {
-      router.push(`/broadcasts/detail?id=${encodeURIComponent(id)}`)
+      startOpeningDetail(() => {
+        router.push(`/broadcasts/detail?id=${encodeURIComponent(id)}`)
+      })
     })
-  }
 
   const panelIndex = visibleBroadcasts.findIndex((b) => b.id === panelId)
   const panelRow = panelIndex >= 0 ? visibleBroadcasts[panelIndex] : null
@@ -1241,7 +1244,7 @@ export default function BroadcastListV8() {
           <FolderPanelNote>フォルダを消しても、入っていたものは未分類に残ります</FolderPanelNote>
           {folderError ? (
             <Notice tone="danger" className={styles.noteNoticePlacement} >{folderError}
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadFolders()}>もう一度</Button></Notice>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度</Button></Notice>
           ) : null}
         </FolderPanel>
       )}
@@ -1309,13 +1312,15 @@ export default function BroadcastListV8() {
               onNext={panelIndex < visibleBroadcasts.length - 1 ? () => setPanelId(visibleBroadcasts[panelIndex + 1].id) : undefined}
               hasPrev={panelIndex > 0}
               hasNext={panelIndex < visibleBroadcasts.length - 1}
-              actions={{primary: <Button variant="primary" onClick={() => goDetail(panelRow.id)}>開く</Button>,
+              actions={{primary: <Button variant="primary" busy={openingDetail} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(panelRow.id)}>開く</Button>,
 secondary: ((canResume) ? <Button
                     variant="secondary"
                     lockedReason={editAccess.reason}
                     disabled={!canEdit}
-                    onClick={withCurrentEdit(() => withViewTransition(() => { router.push(`/broadcasts/new?draft=${encodeURIComponent(panelRow.id)}`) }))}
-                   busyLabel="移動中…">
+                    busy={openingResume}
+                    busyLabel="移動中…"
+                    widthReserve="idle"
+                    onClick={withCurrentEdit(() => withViewTransition(() => { startOpeningResume(() => { router.push(`/broadcasts/new?draft=${encodeURIComponent(panelRow.id)}`) }) }))}>
                     編集を続ける
                   </Button> : null),
 menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedReason": editAccess.reason, onSelect: withCurrentEdit(() => withViewTransition(() => { router.push(`/broadcasts/new?duplicateFrom=${encodeURIComponent(panelRow.id)}`) }))},

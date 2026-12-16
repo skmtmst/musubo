@@ -132,14 +132,14 @@ export default function PerformanceBoard({ accountId }: { accountId: string }) {
     <>
       <ListToolbar
         filters={<PeriodPicker days={days} onChange={(value) => setDays(value as GooglePerformanceDays)} choices={PERIOD_CHOICES} />}
-        trailing={data?.lastMetricsSyncedAt ? <Button size="compact" onClick={() => void sync()} disabled={!canSync} lockedReason={lockedReason} busy={syncing} busyLabel="取得中…">データを更新</Button> : null}
+        trailing={data?.lastMetricsSyncedAt ? <Button size="compact" widthReserve="idle" onClick={() => sync()} disabled={!canSync} lockedReason={lockedReason} busy={syncing} busyLabel="取得中…">データを更新</Button> : null}
       />
       {loading && !data ? <div className={styles.stateBox}><ListState kind="loading" title="パフォーマンスを読み込んでいます" /></div> : null}
-      {loadError ? <ListState kind="error" title="パフォーマンスを表示できませんでした" description={loadError} onRetry={() => void load()} /> : null}
+      {loadError ? <ListState kind="error" title="パフォーマンスを表示できませんでした" description={loadError} onRetry={() => load()} /> : null}
       {data ? (
         <>
-          {syncError ? <Notice tone="danger" action={<Button variant="text" onClick={() => void sync()} disabled={!canSync} lockedReason={lockedReason} busy={syncing} busyLabel="取得中…">もう一度取得</Button>}>{syncError}</Notice> : null}
-          {!syncError && data.lastMetricsSyncedAt === null ? <Notice tone="info" action={<Button size="compact" onClick={() => void sync()} disabled={!canSync} lockedReason={lockedReason} busy={syncing} busyLabel="取得中…">データを取得</Button>}>{syncing ? 'Googleからパフォーマンスを取得しています。' : 'まだデータがありません。Googleからパフォーマンスを取得できます。'}</Notice> : null}
+          {syncError ? <Notice tone="danger" action={<Button variant="text" widthReserve="idle" onClick={() => sync()} disabled={!canSync} lockedReason={lockedReason} busy={syncing} busyLabel="取得中…">もう一度取得</Button>}>{syncError}</Notice> : null}
+          {!syncError && data.lastMetricsSyncedAt === null ? <Notice tone="info" action={<Button size="compact" widthReserve="idle" onClick={() => sync()} disabled={!canSync} lockedReason={lockedReason} busy={syncing} busyLabel="取得中…">データを取得</Button>}>{syncing ? 'Googleからパフォーマンスを取得しています。' : 'まだデータがありません。Googleからパフォーマンスを取得できます。'}</Notice> : null}
           <KpiBand presentation="band" gridClassName="">
             {METRICS.map(({ key, title, icon: Icon }) => (
               <KpiCard

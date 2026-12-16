@@ -315,10 +315,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const detailRevision = detail?.template.revision ?? null
   const loadVersions = (id: string) => {
     const request = ++versionsRequest.current
-    setVersions(null); setVersionsFailed(false)
-    setReceived(null); setReceivedFailed(false)
-    void hqTemplatesApi.versions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setVersions(rows) }, () => { if (alive.current && request === versionsRequest.current) setVersionsFailed(true) })
-    void hqTemplatesApi.receivedVersions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setReceived(rows) }, () => { if (alive.current && request === versionsRequest.current) { setReceived(null); setReceivedFailed(true) } })
+    setVersions(null); setVersionsFailed(false); setReceived(null); setReceivedFailed(false)
+    return Promise.all([hqTemplatesApi.versions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setVersions(rows) }, () => { if (alive.current && request === versionsRequest.current) setVersionsFailed(true) }),
+      hqTemplatesApi.receivedVersions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setReceived(rows) }, () => { if (alive.current && request === versionsRequest.current) { setReceived(null); setReceivedFailed(true) } })])
   }
   useEffect(() => {
     if (!detailId || (stage !== 'detail' && stage !== 'saved' && !(stage === 'edit' && type === 'form'))) return
@@ -423,7 +422,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const reloadCatalog = () => {
     setCatalogFailed(false)
     reloadFriendFieldCatalog()
-    void hqTemplatesApi.list().then(
+    return hqTemplatesApi.list().then(
       (rows) => { if (alive.current) { setCatalog(rows); setCatalogFailed(false) } },
       () => { if (alive.current) { setCatalog(null); setCatalogFailed(true) } },
     )
@@ -667,7 +666,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       throw new Error(`${errorText(cause)} 配布結果が未確認の行は再配布せず「結果を再確認」を押してください。`)
     }
   }
-  const confirmFolder = () => void perform(async () => {
+  const confirmFolder = () => perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || !preflight) return
     const resolved = resolvedItems(preflight, choices)
@@ -694,7 +693,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     await loadBatchConfirmation({ name: batch.name, runs: [...tasks.values()], index: 0,
       history: [...batch.history, ...batch.runs.filter((run) => Boolean(run.runId))] }, 0)
   })
-  const checkStores = (ids: string[]) => void perform(async () => {
+  const checkStores = (ids: string[]) => perform(async () => {
     if (folderBatch) { await loadBatchConfirmation(folderBatch, folderBatch.index); return }
     if (!detail || !ids.length) return
     const overrides = textMessage ? ids.filter((id) => textOverrides[id] !== undefined).map((accountId) => ({ accountId, text: textOverrides[accountId] })) : undefined
@@ -731,7 +730,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     // ひな形IDと配布番号だけ。中身・認証情報は書かない。
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${new URLSearchParams({ template: templateId, run: runId })}`)
   }
-  const run = () => void perform(async () => {
+  const run = () => perform(async () => {
     if (!detail || !preflight || pendingRun) return
     const resolutions = resolvedItems(preflight, choices)
     if (!resolutions || Date.parse(preflight.expiresAt) <= Date.now() || !Number.isFinite(Date.parse(preflight.expiresAt))) throw new Error('確認の有効期限、または未選択の項目を確認してください。')
@@ -754,7 +753,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     }
   });
 
-  const refreshResult = () => void perform(async () => {
+  const refreshResult = () => perform(async () => {
     if (!detail || !pendingRun)
 
  return
@@ -1293,7 +1292,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
               {(createUncertain || !canonicalEditorOwnsSave) && type !== 'rich_menu' ? (
                 <Field label="説明"><SaveErrorField names={["description"]}><SharedTextArea className={styles.textarea} value={description} maxLength={2000} rows={2} disabled={busy || createUncertain} onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
               ) : null}
-              {catalogFailed ? <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button onClick={reloadCatalog}>もう一度読み込む</Button>} /> : null}
+              {catalogFailed ? <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadCatalog}>もう一度読み込む</Button>} /> : null}
               {canonicalEditorOwnsSave && createUncertain ? uncertainNotice : DefinitionEditor ? (
                 <DefinitionEditor
                   key={formKey}
@@ -1411,16 +1410,16 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       actions={<>
 {stage === 'accounts' ? <>
             <Button disabled={busy} onClick={toList}>キャンセル</Button>
-            <Button aria-label={`${selected.length}アカウントの重複を確認`} variant="primary" disabled={busy || !selected.length} onClick={() => checkStores(selected)}><Check size={16} aria-hidden="true" />{selected.length === 1 ? '選んだ1アカウントを確かめる' : `選んだ${selected.length}アカウントを確かめる`}</Button>
+            <Button aria-label={`${selected.length}アカウントの重複を確認`} variant="primary" disabled={busy || !selected.length} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores(selected)}><Check size={16} aria-hidden="true" />{selected.length === 1 ? '選んだ1アカウントを確かめる' : `選んだ${selected.length}アカウントを確かめる`}</Button>
           </> : stage === 'duplicates' && preflight ? <>
             <Button disabled={busy} onClick={() => { if (folderBatch) toList(); else { setPreflight(null); setStage('accounts') } }}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
-            {expired ? <Button disabled={busy} onClick={() => checkStores(selected)}>現在版を再確認</Button> : null}
-            <Button variant="primary" disabled={busy || expired || !resolutions || !!pendingRun} onClick={folderBatch ? confirmFolder : run}><Send size={16} aria-hidden="true" /> < TruncatedText value ={folderBatch && folderBatch.index + 1 < folderBatch.runs.length ? `次のひな形を確かめる（${folderBatch.index + 1}/${formatNumber(folderBatch.runs.length)}）` : folderBatch ? `${formatNumber(folderBatch.runs.length)} 件を ${selected.length} アカウントへ配る` : `この内容で${preflight.stores.length}アカウントへ配る`}/></Button>
+            {expired ? <Button disabled={busy} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores(selected)}>現在版を再確認</Button> : null}
+            <Button variant="primary" disabled={busy || expired || !resolutions || !!pendingRun} busyLabel="配っています…" widthReserve="idle" onClick={folderBatch ? confirmFolder : run}><Send size={16} aria-hidden="true" /> < TruncatedText value ={folderBatch && folderBatch.index + 1 < folderBatch.runs.length ? `次のひな形を確かめる（${folderBatch.index + 1}/${formatNumber(folderBatch.runs.length)}）` : folderBatch ? `${formatNumber(folderBatch.runs.length)} 件を ${selected.length} アカウントへ配る` : `この内容で${preflight.stores.length}アカウントへ配る`}/></Button>
           </> : <>
             <Button disabled={busy} onClick={toList}>{done ? 'ひな形一覧へ' : 'キャンセル'}</Button>
-            {!done ? <Button variant="primary" disabled><Plus size={16} aria-hidden="true" />{`配っています（${finished}/${progressTotal}）`}</Button> : null}
-            {done || !result ? <Button disabled={busy} onClick={refreshResult } busyLabel = "処理中…">結果を再確認</Button> : null}
-            {done && failures.length > 0 ? <Button variant="primary" disabled={busy} onClick={() => checkStores(failures.map((s) => s.accountId))}>{`失敗${failures.length}アカウントを再確認`}</Button> : null}
+            {!done ? <Button variant="primary" disabled busy busyLabel={`配っています（${finished}/${progressTotal}）`} widthReserve="idle"><Plus size={16} aria-hidden="true" />{`配っています（${finished}/${progressTotal}）`}</Button> : null}
+            {done || !result ? <Button disabled={busy} onClick={refreshResult} busyLabel="確認中…" widthReserve="idle">結果を再確認</Button> : null}
+            {done && failures.length > 0 ? <Button variant="primary" disabled={busy} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores(failures.map((s) => s.accountId))}>{`失敗${failures.length}アカウントを再確認`}</Button> : null}
           </>}
       </>}
       >
@@ -1484,7 +1483,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
             <p className={styles.note}>{stage === 'duplicates'
               ? '配布直前に版を再確認します。配布先で編集があれば、そのアカウントの変更を取り消します。成功したアカウントは保持され、失敗分だけ再確認できます。'
               : (result ? result.stores.map((store) => `${shortName(store.accountName ?? accountName(accounts, store.accountId))}：${store.status === 'succeeded' ? '完了' : failures.includes(store) ? '失敗' : '作成中'}`).join('・') : `配布番号：${pendingRun ?? '—'} の結果を確認しています。確認できるまでは再配布しません。`)}</p>
-            {result && failures.length ? failures.map((store) => <Notice key={store.accountId} tone="danger" message={`${store.accountName ?? accountName(accounts, store.accountId)}：${store.reason || '配布できませんでした。アカウントの現在版を再確認してください。'}${store.cleanupPending ? '（画像の後片付けを自動で再試行中です）' : ''}`} action={done ? <Button disabled={busy} onClick={() => checkStores([store.accountId])}>このアカウントだけ再確認して配布</Button> : undefined} />) : null}
+            {result && failures.length ? failures.map((store) => <Notice key={store.accountId} tone="danger" message={`${store.accountName ?? accountName(accounts, store.accountId)}：${store.reason || '配布できませんでした。アカウントの現在版を再確認してください。'}${store.cleanupPending ? '（画像の後片付けを自動で再試行中です）' : ''}`} action={done ? <Button disabled={busy} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores([store.accountId])}>このアカウントだけ再確認して配布</Button> : undefined} />) : null}
             {result && done ? <p className={styles.note}>{`新規 ${formatNumber(successes.reduce((sum, s) => sum + s.counts.created, 0))}件・上書き ${formatNumber(successes.reduce((sum, s) => sum + s.counts.overwritten, 0))}件・別名 ${formatNumber(successes.reduce((sum, s) => sum + s.counts.aliased, 0))}件`}</p> : null}
           </DistributionProgress>
         ) : null}

@@ -392,7 +392,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         actions={(
           <>
             <Button type="button" onClick={() => setImporting(null)} disabled={busy}>キャンセル</Button>
-            <Button lockedReason={lockedReason} type="submit" variant="primary" disabled={!canEdit || busy}>台帳へ取り込む</Button>
+            <Button lockedReason={lockedReason} type="submit" variant="primary" busy={busy} busyLabel="取り込み中…" widthReserve="idle" disabled={!canEdit || busy}>台帳へ取り込む</Button>
           </>
         )}
       >

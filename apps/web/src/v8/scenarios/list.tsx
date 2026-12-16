@@ -19,7 +19,7 @@ import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar
 import { useListUrlValue, readListUrlParam, useListScrollMemory, useListUrlFlag, useListUrlParam } from '@/components/shared/list-url-state';
 import { captureScenarioWriteAccess, useScenarioWriteAccess, type ScenarioWriteOperation } from './write-access'
 import { RovingTbody } from '@/components/shared/row-roving';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useTransition } from 'react';
 import { CheckCheck, Folder as FolderIcon, ListVideo, Play, Plus, Send, Square, Users, Workflow } from 'lucide-react';
 
 
@@ -944,12 +944,16 @@ export default function ScenariosListV8() {
     },
   ] as ActionMenuItem[])
 
+  const [openingDetail, startOpeningDetail] = useTransition()
+  const [openingResults, startOpeningResults] = useTransition()
+
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goDetail = (id: string) => {
+  const goDetail = (id: string) =>
     withViewTransition(() => {
-      router.push(`/scenarios/detail?id=${id}`)
+      startOpeningDetail(() => {
+        router.push(`/scenarios/detail?id=${id}`)
+      })
     })
-  }
 
   /** 右クリックは「…」と同じ項目をマウスの位置に出す。 */
   const rowContextItems = (s: ScenarioRow): ContextMenuItem[] =>
@@ -1376,17 +1380,21 @@ export default function ScenariosListV8() {
             onNext={panelIndex < scenarios.length - 1 ? () => setPanelId(scenarios[panelIndex + 1].id) : undefined}
             hasPrev={panelIndex > 0}
             hasNext={panelIndex < scenarios.length - 1}
-            actions={{menuLabel: `「${panelRow.name}」のその他操作`,primary: <Button variant="primary" onClick={() => goDetail(panelRow.id)}>
+            actions={{menuLabel: `「${panelRow.name}」のその他操作`,primary: <Button variant="primary" busy={openingDetail} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(panelRow.id)}>
                   開く
                 </Button>,
 secondary: <Button
                   variant="secondary"
+                  busy={openingResults}
+                  busyLabel="移動中…"
+                  widthReserve="idle"
                   onClick={() =>
                     withViewTransition(() => {
-                      router.push(`/scenarios/results?id=${encodeURIComponent(panelRow.id)}`)
+                      startOpeningResults(() => {
+                        router.push(`/scenarios/results?id=${encodeURIComponent(panelRow.id)}`)
+                      })
                     })
-                  }
-                 busyLabel="移動中…">
+                  }>
                   配信結果
                 </Button>,
 menuItems: [...(rowMenuItems(panelRow).filter(item => item.id !== 'results').map(item => item.id === 'delete' ? { ...item, onSelect: () => detailGuard.protect(() => { if (!requireWrite()) return; setPanelId(null); void requestDelete(panelRow) }) } : item))]}}

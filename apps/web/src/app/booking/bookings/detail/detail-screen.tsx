@@ -152,7 +152,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
         title={useCommonCopy && detailFailure ? detailFailure.title : '予約を読み込めませんでした'}
         description={useCommonCopy && detailFailure ? detailFailure.description : '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'}
         error={loadError ?? undefined}
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )}</PageLoadFrame>
   }
@@ -657,7 +657,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                     <Notice
                       tone="warn"
                       message="送信内容を確認できませんでした。もう一度読み込んで確認してください。"
-                      action={<Button size="compact" variant="secondary" onClick={() => void load()}>通知文を読み直す</Button>}
+                      action={<Button size="compact" variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>通知文を読み直す</Button>}
                     />
                   )}
                 </div>

@@ -1,10 +1,13 @@
 import { followTimeSql } from '@line-crm/db';
+import { logger } from '@line-crm/shared/server';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { buildCursorListResponse, listLimit } from '../lib/list-paging.js';
 import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
 import { getVisibleLineAccountScope } from './account-access.js';
+import { pullInstagramDmsForAccount } from './instagram-dm-pull.js';
 import { instagramInboxList, instagramInboxCounts } from './instagram-inbox-list.js';
+import { instagramConfig } from './instagram.js';
 import { storeEmailFilter, emailStatuses } from './account-email-filter.js';
 
 /** オフセットの無い既存のDB時刻はJST。経路が違っても同じ時刻の値で比較する。 */
@@ -88,6 +91,25 @@ export async function inboxChannelList(c: Context<Env>, lineList: (limit?: numbe
   const filters: Filters = {accounts:account.accountId ? [account.accountId] : scope.allowedAccountIds,staffId:c.get('staff').id,
     status:c.req.query('status') || undefined,assignee:c.req.query('operatorId') || c.req.query('assignee') || undefined,
     query:(c.req.query('q') ?? '').trim().slice(0,200),unreadOnly:['1','true'].includes(c.req.query('unreadOnly') ?? '')};
+  if ((channel === 'instagram' || channel === 'all') && !rawBeforeAt && !beforeId && includeInstagram(filters) && quickFilter !== 'overdue') {
+    const cfg = instagramConfig(c.env);
+    if (cfg) {
+      const pullTargets = account.accountId ? [account.accountId] : filters.accounts.slice(0, 3);
+      const pullTask = Promise.all(
+        pullTargets.map((targetId) =>
+          pullInstagramDmsForAccount(c.env.DB, cfg, targetId).catch(() => logger.warn('instagram_dm_pull_failed')),
+        ),
+      );
+      let background: { waitUntil(promise: Promise<unknown>): void } | null = null;
+      try {
+        background = c.executionCtx;
+      } catch {
+        background = null;
+      }
+      if (background) background.waitUntil(pullTask);
+      else await pullTask;
+    }
+  }
   const fetchPaging = {...paging,limit:paging.limit+1};
   let line: Item[] = [];
   if (channel === 'line' || channel === 'all') {

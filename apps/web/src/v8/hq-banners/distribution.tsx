@@ -155,7 +155,8 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
       actions={<>
         <Button variant="secondary" onClick={() => setStage('pick')}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
         <Button variant="primary" disabled={nothingToSend} disabledReason={nothingToSend ? '選んだアカウントには、もう配り終えています。' : undefined}
-          onClick={() => void run(chosen.map((account) => account.id))}><Send size={16} aria-hidden="true" />{`${formatNumber(chosen.length)} アカウントへ配る`}</Button>
+          busy={busy} busyLabel="配っています…" widthReserve="idle"
+          onClick={() => run(chosen.map((account) => account.id))}><Send size={16} aria-hidden="true" />{`${formatNumber(chosen.length)} アカウントへ配る`}</Button>
       </>}>
       <PlanStep lead={`${formatNumber(chosen.length)} アカウントへ、あわせて ${formatNumber(totalToSend)} ${unit}を配ります`}
         columns={[{ key: 'send', label: '今回配る', weight: 1.6 }, { key: 'done', label: '配り済み', weight: 2.2 }]}
@@ -171,7 +172,7 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
       const row = running.done.get(id)
       return { account: accountOf(id), ...(row ? outcome(row) : { state: id === running.current ? 'running' as const : 'waiting' as const }) }
     })
-    return <DistributionWindow dirty={false} title={title} step="run" busy locked onClose={close} actions={<Button key="running" variant="primary" disabled>配っています…</Button>}>
+    return <DistributionWindow dirty={false} title={title} step="run" busy locked onClose={close} actions={<Button key="running" variant="primary" disabled busy busyLabel="配っています…" widthReserve="idle">配っています…</Button>}>
       <RunStep finished={running.done.size} total={running.ids.length} rows={rows} unknown={false} busy />
     </DistributionWindow>
   }
@@ -179,7 +180,7 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
   return <DistributionWindow dirty={false} title={title} step="result" onClose={close}
     actions={<>
       <Button variant="secondary" onClick={close}>閉じる</Button>
-      {failures.length > 0 ? <Button variant="primary" onClick={() => void run(failures.map((row) => row.accountId))}><RetryIcon />{`失敗した ${formatNumber(failures.length)} アカウントをやり直す`}</Button> : null}
+      {failures.length > 0 ? <Button variant="primary" busy={busy} busyLabel="配っています…" widthReserve="idle" onClick={() => run(failures.map((row) => row.accountId))}><RetryIcon />{`失敗した ${formatNumber(failures.length)} アカウントをやり直す`}</Button> : null}
     </>}>
     <ResultStep succeeded={succeeded.length} failed={failures.length} counts=""
       rows={(results ?? []).map((row) => ({ account: accountOf(row.accountId), ...outcome(row) }))}

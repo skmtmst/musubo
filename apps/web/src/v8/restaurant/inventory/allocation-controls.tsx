@@ -69,7 +69,7 @@ export function GuideAllocationCard({ value, onChange, allocation, totalSeats, a
   valid: boolean
   disabled: boolean
   error: string
-  onReload?: () => void
+  onReload?: () => void | Promise<unknown>
   hoursLink?: string
 }) {
   const label = 'LINEで受ける席数（各枠）'
@@ -99,7 +99,7 @@ export function GuideAllocationCard({ value, onChange, allocation, totalSeats, a
       <p className={styles.note}>{hoursLink ? '営業日の各枠に適用するため、先に営業時間を設定します。'
         : '予約受付期間内の営業日の全時間帯に適用します。これから受付が始まる日にも自動で適用します。'}</p>
       {hoursLink ? <Button href={hoursLink} data-guide-anchor="reception.lineSeats" data-guide-hours-setup>営業時間を設定する</Button> : null}
-      {error ? <Notice tone="danger" action={onReload ? <Button onClick={onReload}>最新の配分を確認する</Button> : undefined}>{error}</Notice> : null}
+      {error ? <Notice tone="danger" action={onReload ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>最新の配分を確認する</Button> : undefined}>{error}</Notice> : null}
     </Card>
   )
 }
@@ -112,14 +112,15 @@ export function AllocationDialog({ scope, dateLabel, time, allocation, totalSeat
   totalSeats: number
   busy: boolean
   error: string
-  reload?: () => void
+  reload?: () => void | Promise<unknown>
   canRestore: boolean
   restoreLabel: string
   onChange: (allocation: Alloc) => void
   onClose: () => void
-  onSave: () => void
-  onRestore: () => void
+  onSave: () => void | Promise<unknown>
+  onRestore: () => void | Promise<unknown>
 }) {
+  const [restoring, setRestoring] = useState(false)
   const title = scope === 'standard' ? '営業日の基本配分を変更' : scope === 'day' ? 'この日の配分を変更' : `${time}の配分を変更`
   const description = scope === 'standard'
     ? '予約受付期間内の営業日の各枠に適用します。個別に設定した日や時間帯はそのままです。'
@@ -166,7 +167,7 @@ export function AllocationDialog({ scope, dateLabel, time, allocation, totalSeat
     <SaveErrorScope errors={inputErrors}><Dialog open title={title} description={description} designWidth={560} designLayout="stacked" designMinHeight={407} onCancel={onClose} busy={busy}
       footer={<DialogActions align="center" layout="inline">
         <Button disabled={busy} onClick={onClose}>キャンセル</Button>
-        <Button variant="primary" disabled={(!valid && !blankOnly) || Boolean(reload)} disabledReason={saveDisabledReason} busy={busy} missingInput={{ reason: missingReason, onPress: () => { inputErrors.apply(Object.fromEntries(missing.map(([key, label]) => [`allocation.${key}`, `${label}を入力してください。`]))) } }} onClick={onSave}>{label}</Button>
+        <Button variant="primary" disabled={busy || (!valid && !blankOnly) || Boolean(reload)} disabledReason={saveDisabledReason} busy={busy && !restoring} missingInput={{ reason: missingReason, onPress: () => { inputErrors.apply(Object.fromEntries(missing.map(([key, label]) => [`allocation.${key}`, `${label}を入力してください。`]))) } }} onClick={onSave}>{label}</Button>
       </DialogActions>}>
       <div className={styles.allocationDialogBody}>
         <div className={styles.totalLine}><p className={styles.totalValue}>1枠の総数 {totalSeats}席</p></div>
@@ -203,8 +204,15 @@ export function AllocationDialog({ scope, dateLabel, time, allocation, totalSeat
         </div>
         <FieldError id={allocationErrorId}>{!valid && !blankOnly ? `各項目に0以上の整数を入力し、合計を${totalSeats}席以内にしてください。` : null}</FieldError>
         {scope === 'standard' ? <p className={styles.note}>予約サイトの配分はmusubo内で管理します。</p> : null}
-        {canRestore ? <Button variant="text" disabled={busy || Boolean(reload)} onClick={onRestore}>{restoreLabel}</Button> : null}
-        {error ? <Notice tone="danger" action={reload ? <Button onClick={reload}>最新の配分を確認する</Button> : undefined}>{error}</Notice> : null}
+        {canRestore ? <Button variant="text" busy={restoring} busyLabel="処理中…" widthReserve="idle" disabled={busy || Boolean(reload)} onClick={() => {
+          const res = onRestore()
+          if (res && typeof (res as Promise<unknown>).finally === 'function') {
+            setRestoring(true)
+            return (res as Promise<unknown>).finally(() => setRestoring(false))
+          }
+          return res
+        }}>{restoreLabel}</Button> : null}
+        {error ? <Notice tone="danger" action={reload ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reload}>最新の配分を確認する</Button> : undefined}>{error}</Notice> : null}
       </div>
     </Dialog></SaveErrorScope>
   )

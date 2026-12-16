@@ -1288,7 +1288,7 @@ function LineNotificationsPage() {
       <Notice tone="danger" className={styles.minorNoticePlacement} >{isForbiddenOrRateLimited(operatorCountError)
           ? loadFailureNotice(operatorCountError, '運用者へのお知らせ')
           : '運用者へのお知らせの件数を読み込めませんでした。'}
-        <Button variant="text" size="inline" type="button" onClick={() => void load()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+        <Button variant="text" size="inline" type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} data-notice-inline-action>もう一度読み込む</Button></Notice>
     ) : null}
     {staffRole !== null && !canChange && expandedSetting === null ? <section className={styles.viewerBand} aria-label="操作権限の案内">
       {staffRole === 'viewer' && manageLockReason !== PERMISSION_LOCK_REASON.impersonation
@@ -1393,7 +1393,7 @@ function LineNotificationsPage() {
     {loadState === 'error' ? <p className={styles.minor}>お知らせの件数は取得失敗です。下の一覧の「もう一度読み込む」から読み直してください。</p> : null}
     {sendCountsFailed && loadState === 'ready' ? <div className={styles.inlineRow}>
       <p className={styles.minor}>送信件数を読み込めませんでした。時間をおいて、もう一度お試しください。</p>
-      <Button variant="secondary" size="compact" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>
+      <Button variant="secondary" size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
     </div> : null}
 
     {/* 板 g3iDs：絞り込みは共通の札。並びは送った数が多い順のまま。 */}
@@ -1426,8 +1426,8 @@ function LineNotificationsPage() {
           />
         </div>
       )
-        : loadState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => void load()} />
-        : loadState === 'error' ? <ListState kind="error" title="顧客へのお知らせを表示できませんでした" error={customerLoadError ?? undefined} onRetry={() => void load()} />
+        : loadState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => load()} />
+        : loadState === 'error' ? <ListState kind="error" title="顧客へのお知らせを表示できませんでした" error={customerLoadError ?? undefined} onRetry={() => load()} />
         : settings.length === 0 ? <ListState kind="empty" title="顧客へのお知らせはまだありません" description="EC連携の取引イベントを接続すると、ここで種類ごとに管理できます。" />
         : visible.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合うものはありません" description="絞り込みや検索を外すと、すべて出ます" action={<Button variant="secondary" onClick={() => setFilter('all')}>条件を外す</Button>} />
         : <DataTable label="顧客へのお知らせ" grid={{ columns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) var(--tpl-sb-ln-col-count) var(--tpl-sb-ln-col-status) var(--tpl-sb-ln-col-toggle) max-content', padding: 'var(--tpl-sb-ec-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)' }}>

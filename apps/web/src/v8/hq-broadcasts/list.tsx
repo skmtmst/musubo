@@ -388,7 +388,7 @@ export default function HqBroadcastList() {
 
   let content
   if (loading && !runs) content = <ListState permissionScope="hq" kind="loading" />
-  else if (error && !runs) content = <ListState permissionScope="hq" kind="error" error={error} onRetry={() => void load()} />
+  else if (error && !runs) content = <ListState permissionScope="hq" kind="error" error={error} onRetry={() => load()} />
   else if (!runs) content = <ListState permissionScope="hq" kind="loading" />
   else if (filtered.length === 0) {
     content = (

@@ -403,7 +403,7 @@
           {
             "id": "search-alone",
             "re": "<SearchField\\b",
-            "why": "検索欄を道具の段の外で置いている",
+            "why": "検索欄を道具の段の外で置いている（import の別名・再公開も照合）",
             "onlyWithoutCanonical": true
           },
           {

@@ -390,7 +390,7 @@ function MenuEditBody() {
 
   if (!selectedAccountId) return <PageLoadFrame title={title}>{<ListState kind="empty" title="アカウントを選択してください。" />}</PageLoadFrame>
   if (state === 'loading') return <PageLoadFrame title={title}>{<ListState kind="loading" title="メニューを読み込んでいます" />}</PageLoadFrame>
-  if (state === 'error') return <PageLoadFrame title={title}>{<ListState kind="error" title="メニューを読み込めませんでした" onRetry={() => void load()} />}</PageLoadFrame>
+  if (state === 'error') return <PageLoadFrame title={title}>{<ListState kind="error" title="メニューを読み込めませんでした" onRetry={() => load()} />}</PageLoadFrame>
   if (id && !editing) return <PageLoadFrame title={title}>{<TargetMissing kind="unspecified" title="このメニューは見つかりません" description="一覧から、変更するメニューを選び直してください。" backHref={LIST_HREF} backLabel="メニュー管理へ戻る" />}</PageLoadFrame>
 
   const draftItem = editing?.status === 'draft'
@@ -451,7 +451,7 @@ function MenuEditBody() {
 
         </>}
       >
-        {error ? <Notice tone="danger" role="alert">{error}{menuConflict ? <Button onClick={() => { void load() }}>最新を読み込む</Button> : null}</Notice> : null}
+        {error ? <Notice tone="danger" role="alert">{error}{menuConflict ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>最新を読み込む</Button> : null}</Notice> : null}
         {canEdit ? (<>
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title="基本" />

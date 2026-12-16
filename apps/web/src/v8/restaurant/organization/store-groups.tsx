@@ -80,7 +80,7 @@ function MemberEditor({ target, onClose, onReload, onSave }: {
       description={`${target.group.name}での、この店舗の参加を${enabled ? '有効' : '停止中'}にし、案内する距離を${distance}kmにします。ほかの店舗の設定は変わりません。`}
       confirmLabel="保存する" cancelLabel={validationBlocked ? "戻って直す" : "キャンセル"} confirmDisabled={validationBlocked || conflict || !versionKnown} confirmDisabledReason={conflict || !versionKnown ? '読み直してから選び直してください。' : '戻って入力を直してください。'} error={error || undefined} onSuccess={() => setConfirming(false)} onCancel={() => conflict ? onReload() : setConfirming(false)} onConfirm={() => save()}>
       <OperationTargetSummary accounts={[{ id: target.store.line_account_id ?? '', name: target.store.line_account_id ? target.store.line_account_name : '不明' }]} store={{ id: target.store.id, name: target.store.name }} />
-      {conflict ? <Button onClick={onReload}>読み直す</Button> : null}
+      {conflict ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>読み直す</Button> : null}
     </ConfirmDialog>
     <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={busy} onCancel={guard.cancelLeave} onConfirm={guard.confirmLeave} />
   </SaveErrorScope>
