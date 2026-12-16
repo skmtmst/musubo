@@ -35,6 +35,7 @@ import { ListPageCards, ListPager } from '@/components/templates/list-page'
 import ListRange from '@/components/ui/list-range'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { hqMediaAsMediaItem } from '@/components/shared/hq-media-picker-dialog'
@@ -50,8 +51,9 @@ const ALL = 'all'
 const UNFILED = 'none'
 const WORDING = { subject: 'もの', unit: '件', destination: '店の登録メディアの同じ名前のフォルダ' }
 
+/** サーバの日本語の理由があればそれを、無ければ画面の言葉を出す。 */
 function failureText(caught: unknown, fallback: string): string {
-  return caught instanceof Error && caught.message ? caught.message : fallback
+  return japaneseDetailOf(caught) || fallback
 }
 
 export default function HqMediaListV8() {
@@ -169,10 +171,13 @@ export default function HqMediaListV8() {
     setUploading(true); setError('')
     const folderId = activeFolder !== ALL && activeFolder !== UNFILED ? activeFolder : null
     let done = 0
+    /* 形式と大きさは送る前に確かめ、合わないものは名前を添えて知らせる。 */
+    const unfit = (file: File) => !['image/png', 'image/jpeg'].includes(file.type) ? `${file.name}：画像は PNG・JPEG を選んでください`
+      : file.size > 10 * 1024 * 1024 ? `${file.name}：10MB までの画像を選んでください` : ''
     try {
       for (const file of Array.from(files)) {
-        if (!['image/png', 'image/jpeg'].includes(file.type)) throw new Error(`${file.name}：画像は PNG・JPEG を選んでください`)
-        if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name}：10MB までの画像を選んでください`)
+        const reason = unfit(file)
+        if (reason) { setError(done > 0 ? `${formatNumber(done)}件を登録しました。${reason}` : reason); return }
         await hqMediaApi.upload({ filename: file.name, data: await readFileAsDataUrl(file), folderId })
         done += 1
       }
