@@ -2060,3 +2060,4 @@
 - [友だち情報欄の差し込みの名前を自動にした反映履歴](release-log/unreleased/543-claude-t03-field-key-auto.md) — 反映履歴、確認 2026-12-15。
 
 - [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。
+- [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
