@@ -51,4 +51,35 @@ describe('予約媒体ごとのメール取込設定と保留メール台帳', (
       db.close();
     }
   });
+
+  it('後続のマイグレーションが適用済みのデータベースへ後から適用しても同じスキーマになる', () => {
+    const bootstrapSql = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
+    const migrationSql = readFileSync(
+      new URL('../migrations/800_restaurant_media_email_import.sql', import.meta.url),
+      'utf8',
+    );
+    const expectedDb = new Database(':memory:');
+    const lateApplyDb = new Database(':memory:');
+    try {
+      expectedDb.pragma('foreign_keys = ON');
+      expectedDb.exec(bootstrapSql);
+
+      lateApplyDb.pragma('foreign_keys = ON');
+      lateApplyDb.exec(bootstrapSql);
+      lateApplyDb.exec('DROP TABLE rt_held_reservation_emails; DROP TABLE rt_store_media_email_settings;');
+      lateApplyDb.exec(migrationSql);
+
+      const snapshot = (target: Database.Database) =>
+        target
+          .prepare(
+            "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type, name",
+          )
+          .all();
+      expect(snapshot(lateApplyDb)).toEqual(snapshot(expectedDb));
+      expect(lateApplyDb.pragma('foreign_key_check')).toEqual([]);
+    } finally {
+      expectedDb.close();
+      lateApplyDb.close();
+    }
+  });
 });

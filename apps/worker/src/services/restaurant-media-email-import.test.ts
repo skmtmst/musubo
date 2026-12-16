@@ -976,4 +976,80 @@ describe('店舗×媒体ごとの予約メール取り込み停止・再開', ()
       testDb.raw.prepare(`SELECT external_id FROM rt_reservations WHERE store_id = 'store-ginza' ORDER BY external_id`).all(),
     ).toEqual([{ external_id: 'HP-fresh' }, { external_id: 'HP-soon-again' }]);
   });
+
+  it('取り込みを止めていても予約サイトの確認メールは保留件数に混ぜず確認状態へ記録する', async () => {
+    await apiRequest('/api/restaurant-test/media-email-import/gurunavi?account_id=account-1', {
+      method: 'PUT',
+      body: { storeId: 'store-ginza', enabled: false, expectedVersion: 0 },
+    });
+
+    await routeInboundEmail(
+      makeEmail({
+        to: ginzaRecipient,
+        from: 'plan-reserve@gnavi.co.jp',
+        subject: '［ぐるなび］［仮登録］メールアドレスを認証してください',
+        date: 'Sat, 22 Aug 2026 12:00:00 +0900',
+        body: '■暗証番号：4826\n管理画面で入力してください。',
+      }),
+      env,
+    );
+
+    const afterVerify = (await (
+      await apiRequest('/api/restaurant-test/channels?account_id=account-1&storeId=store-ginza')
+    ).json()) as { data: Array<Record<string, unknown>> };
+    const gurunaviVerify = afterVerify.data.find((item) => item.code === 'gurunavi')!;
+    expect(gurunaviVerify).toMatchObject({
+      emailImportSupported: true,
+      emailImportEnabled: false,
+      emailImportVersion: 1,
+      heldCount: 0,
+      todayCount: 0,
+      verification: {
+        method: 'pin',
+        status: 'waiting',
+        pin: '4826',
+      },
+    });
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_held_reservation_emails').get()).toEqual({ count: 0 });
+
+    const staffChannels = (await (
+      await apiRequest('/api/restaurant-test/channels?account_id=account-1&storeId=store-ginza', {
+        token: 'staff-key',
+      })
+    ).json()) as { data: Array<Record<string, unknown>> };
+    expect(staffChannels.data.find((item) => item.code === 'gurunavi')).toMatchObject({
+      emailImportEnabled: false,
+      heldCount: 0,
+      verification: {
+        method: 'pin',
+        status: 'waiting',
+        pin: null,
+      },
+    });
+
+    await routeInboundEmail(
+      makeEmail({
+        to: ginzaRecipient,
+        from: 'plan-reserve@gnavi.co.jp',
+        subject: '【ぐるなび】予約申込のお知らせ',
+        date: 'Sat, 22 Aug 2026 12:05:00 +0900',
+        body: '予約番号：GN-HELD-1\n来店日時：2026年8月30日 19:00\n人数：2名\nお名前：ぐるなび 太郎',
+      }),
+      env,
+    );
+
+    const afterBooking = (await (
+      await apiRequest('/api/restaurant-test/channels?account_id=account-1&storeId=store-ginza')
+    ).json()) as { data: Array<Record<string, unknown>> };
+    expect(afterBooking.data.find((item) => item.code === 'gurunavi')).toMatchObject({
+      emailImportEnabled: false,
+      heldCount: 1,
+      verification: {
+        method: 'pin',
+        status: 'connected',
+        pin: null,
+      },
+    });
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_reservations').get()).toEqual({ count: 0 });
+  });
 });
