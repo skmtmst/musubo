@@ -18,7 +18,7 @@ export interface RestaurantSetupProgress {
    */
   hoursSource?: 'google' | 'manual';
   menus: boolean;
-  /** 開店準備のコース登録。公開メニューまたは必須項目を保存したコースの下書きがある。 */
+  /** 開店準備のコース登録。公開しているコースまたは必須項目を保存したコースの下書きがある（単品だけでは済みにしない）。 */
   courseRegistered?: boolean;
   reception: boolean;
   /** 実際の受付を案内するための実測。開店準備の済み判定には含めない。 */
@@ -26,5 +26,12 @@ export interface RestaurantSetupProgress {
   followup: boolean;
   reservationForm?: RestaurantReservationFormHealth;
   /** 保存機能導入後のSELECT集計。未提供時は従来のfollowupを使う。 */
+  /** はじめにやることの後の「もっと使いこなす」（A08）。店のLINEアカウントで実際に設定できているか。 */
+  moreGuide?: { friendAddUrl: boolean; couponPublished: boolean; visitStampCard: boolean; reviewRequest: boolean };
   followupSetup?: { notUsing: boolean; decidedAt: string | null; version: number; anyEnabled: boolean };
+  /**
+   * グルメサイト・予約サイトとつなぐ手順（A06）。address は有効な取り込みアドレスがあるか、
+   * confirmed は案内の［完了して次へ］を押したか。両方そろうと済み。
+   */
+  bookingSites?: { address: boolean; confirmed: boolean };
 }

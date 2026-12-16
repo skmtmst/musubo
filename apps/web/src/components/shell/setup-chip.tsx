@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 import { isHqShellPath } from '@/lib/menu'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
+import { moreGuideSummary } from '@/v8/onboarding/public/more-guide/index'
 import styles from './setup-chip.module.css'
 
 /*
@@ -56,7 +57,15 @@ export function SetupChip() {
     その店の「はじめの設定」になってしまうので、どの状態でも出さない。店の画面へ戻ればまた出る。
   */
   if (isHqShellPath(pathname)) return null
-  if (!summary || shared?.dismissed !== false || summary.total === 0 || summary.done >= summary.total) return null
+  if (!summary || summary.total === 0) return null
+  if (summary.done >= summary.total) {
+    /* はじめにやることが全部済んだ飲食店は「もっと使いこなす N/M」（A08）。押すとダッシュボードのカードへ。全部済んだら出さない。 */
+    const more = shared?.style === 'restaurant' ? moreGuideSummary(shared.setup?.progress.progress?.moreGuide) : null
+    if (!more) return null
+    const text = `もっと使いこなす ${more.done}/${more.total}`
+    return <Link href="/#more-guide" className={styles.chip} data-setup-chip="more" aria-label={`${text}。ダッシュボードで開く`}>{text}</Link>
+  }
+  if (shared?.dismissed !== false) return null
   const label = shared?.style === 'standard' ? 'はじめの設定' : '開店準備'
   const refresh = shared?.refresh ?? null
   if (pathname === '/getting-started' && guide?.phase === 'paused' && refresh) {

@@ -35,7 +35,7 @@ function targets(kind: FormAction['kind'], refs: FormRefs) {
   switch (kind) {
     case 'send_template': return refs.templates.filter(t => t.type === 'text')
     case 'tag': return refs.tags
-    case 'friend_field': return refs.friendFields.map(f => ({ ...f, disabled: f.ecIsMaster, meta: f.ecIsMaster ? 'EC側から更新する欄です' : undefined }))
+    case 'friend_field': return refs.friendFieldsSaveOnly ? [] : refs.friendFields.map(f => ({ ...f, disabled: f.ecIsMaster, meta: f.ecIsMaster ? 'EC側から更新する欄です' : undefined }))
     case 'scenario': return refs.scenarios
     case 'reminder': return refs.reminders
     default: return []

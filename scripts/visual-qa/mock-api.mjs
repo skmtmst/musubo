@@ -382,7 +382,7 @@ function hqTemplateDefinitionHtn(row) {
     return {
       schemaVersion: 1,
       form: {
-        name: row.name, description: null, fields: FORM_DETAIL.fields, layout: FORM_DETAIL.layout,
+        name: row.name, description: null, fields: FORM_DETAIL.fields, layout: JSON.parse(JSON.stringify(FORM_DETAIL.layout).replaceAll('"field-plan"', '"visual-hq-attr-field-dog-name"')),
         on_submit_tag_id: null, on_submit_scenario_id: null, save_to_metadata: true,
       },
     }
@@ -3570,7 +3570,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       .map((row, index) => (row.template_type === 'template' ? { ...row, kind: row.kind ?? 'message', message_type: row.message_type ?? ['text', 'text', 'text', 'flex', 'image', 'text'][index % 6], message_count: row.message_count ?? 1, has_interpolations: row.has_interpolations ?? (index % 3 === 0) } : row))
     /* API-18：一覧の集計（今月送った数・新しい版を未配布）。 */
     const stats = { thisMonthSentCount: rows.some((row) => row.this_month_sent_count === null) ? null : rows.reduce((n, row) => n + (row.this_month_sent_count ?? 0), 0), outdatedTemplateCount: rows.filter((row) => (row.outdated_account_count ?? 0) > 0).length }
-    return { success: true, data: kind ? rows.filter((row) => row.kind === kind) : rows, stats }
+    return { success: true, data: kind ? rows.filter((row) => row.kind === kind) : type ? rows : [...rows, ...HQ_ATTRIBUTE_ROWS.filter((item) => item.template.template_type === 'friend_field').map((item) => item.template)], stats }
   }
   /* API-18：版の履歴・比べる・配った先ごとの版（詳細 pQ4fH：版3 は下書き・版2 がいま使っている版・版1 は前の版）。 */
   const hqTemplateVersions = /^\/api\/hq\/templates\/(visual-hq-tpl-[^/]+)\/(versions|received-versions|versions\/compare)$/.exec(pathname)

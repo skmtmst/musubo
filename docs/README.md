@@ -2102,3 +2102,10 @@
 - [友だち情報欄の差し込みの名前を自動にした反映履歴](release-log/unreleased/543-claude-t03-field-key-auto.md) — 反映履歴、確認 2026-12-15。
 
 - [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。
+- [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
+- [統括の回答フォームで友だち情報欄を保存先にした反映履歴](release-log/unreleased/547-claude-t03-form-friend-field.md) — 反映履歴、確認 2026-12-16。
+- [Masato側の列車（12/17）の反映履歴](release-log/unreleased/548-claude-train-1217.md) — 反映履歴、確認 2026-12-16。
+- [来店スタンプのカードの種類と店で押すときの反映履歴](release-log/unreleased/549-claude-visit-stamps-tiers.md) — 反映履歴、確認 2026-12-16。
+- [メニューを作るときにコースか単品かを選べるようにした反映履歴](release-log/unreleased/550-claude-menu-single.md) — 反映履歴、確認 2026-12-16。
+- [はじめにやることの後のもっと使いこなすの反映履歴](release-log/unreleased/551-claude-more-guide.md) — 反映履歴、確認 2026-12-16。
+- [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。

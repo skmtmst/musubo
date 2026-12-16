@@ -10,6 +10,7 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
+import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -93,7 +94,17 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const deleting = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === deleteId) : undefined
   /* 追加・変更はモーダルではなく専用の1枚の編集ページ（mauOC）で行う。 */
   const router = useRouter()
-  const openNew = () => router.push(`/restaurant-test/menu/edit${store ? `?store=${encodeURIComponent(store.id)}` : ''}`)
+  /* ［メニューを作る］は、まずコースか単品かを選ぶ（A31）。単品は予約で選べないが、同じメニューの表に入れる。 */
+  const [choosing, setChoosing] = useState(false)
+  const [newKind, setNewKind] = useState<'course' | 'a_la_carte'>('course')
+  const openNew = () => { setNewKind('course'); setChoosing(true) }
+  const startNew = () => {
+    const query = new URLSearchParams()
+    if (store) query.set('store', store.id)
+    if (newKind === 'a_la_carte') query.set('kind', 'a_la_carte')
+    setChoosing(false)
+    router.push(`/restaurant-test/menu/edit${query.size ? `?${query}` : ''}`)
+  }
   const openEdit = (item: RestaurantMenuItem) => router.push(`/restaurant-test/menu/edit?id=${encodeURIComponent(item.id)}`)
 
   const isSameScope = (capturedScope: string) => JSON.stringify([scopeVersion.current.key, scopeVersion.current.generation]) === capturedScope
@@ -260,6 +271,26 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
           })}
         </tbody>
       </DataTable>
+      <RsDialog
+        open={choosing}
+        title="どちらを作りますか？"
+        width={480}
+        top={300}
+        onCancel={() => setChoosing(false)}
+        actions={(
+          <>
+            <Button onClick={() => setChoosing(false)}>キャンセル</Button>
+            <Button variant="primary" onClick={startNew}>次へ</Button>
+          </>
+        )}
+      >
+        <RadioCardGroup legend="作るメニューの種類">
+          <RadioCard variant="compact" name="menu-new-kind" value="course" checked={newKind === 'course'} onChange={() => setNewKind('course')}
+            title="コース" note="所要時間・お支払いを決めて、予約で選べます" />
+          <RadioCard variant="compact" name="menu-new-kind" value="a_la_carte" checked={newKind === 'a_la_carte'} onChange={() => setNewKind('a_la_carte')}
+            title="単品" note="名前・値段・提供時間・アレルギーを決めます" />
+        </RadioCardGroup>
+      </RsDialog>
       <RsDialog
         open={Boolean(stopping)}
         title="このメニューを停止しますか？"

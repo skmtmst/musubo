@@ -107,7 +107,7 @@ export default function ChoiceTable({
             kind="friend_field" aria-label="登録する友だち情報欄"
             options={[
               { value: '', label: '— 情報欄を選ぶ —' },
-              ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f),
+              ...(refs.friendFieldsSaveOnly ? [] : refs.friendFields).map((f) => ({ ...entityOptionMetadata(f),
                 value: f.id,
                 label: `${f.name}${f.ecIsMaster ? '（EC側が正）' : ''}`,
                 disabled: f.ecIsMaster,

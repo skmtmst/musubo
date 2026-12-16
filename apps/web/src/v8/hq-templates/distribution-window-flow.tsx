@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react'
 import { ArrowLeft, Check, Send } from 'lucide-react'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import type { DistributionMode, DistributionResult, Preflight } from '@/lib/hq-templates-api'
@@ -16,7 +17,7 @@ import { ChooseStep, ConfirmStep, ResultStep, RetryIcon, RunStep, type ConfirmRo
 import { choiceKey, failedStores } from './definition'
 
 const MODE_LABELS: Record<DistributionMode, string> = { create: '新しく作る', overwrite: '上書き', alias: '別名で作る' }
-const ITEM_KINDS: Record<string, string> = { folder: 'タググループ', rich_menu: 'リッチメニュー', form: '回答フォーム', media: '登録メディア', template: 'テンプレート' }
+const ITEM_KINDS: Record<string, string> = { folder: 'タググループ', rich_menu: 'リッチメニュー', form: '回答フォーム', friend_field: '友だち情報欄', media: '登録メディア', template: 'テンプレート' }
 
 export type DistributionWindowFlowProps = {
   title: string; titleContent?: ReactNode
@@ -34,6 +35,8 @@ export type DistributionWindowFlowProps = {
   textAction?: (id: string) => ReactNode; textEditor?: (id: string) => ReactNode
   /** ② の「項目」の欄（本文（一括と同じ）・タグの札 など）。 */
   itemLabel: (id: string) => ReactNode
+  /** ① の表の下に出す1行（回答フォームと一緒に配る友だち情報欄 など）。 */
+  chooseNote?: string
   preflight: Preflight | null
   choices: Record<string, DistributionMode>; onChoice: (key: string, mode: DistributionMode) => void
   storeMode: (accountId: string) => DistributionMode | ''
@@ -79,6 +82,7 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
         search={props.search} onSearch={props.onSearch} status={props.received} rowAction={props.textAction} rowDetail={props.textEditor}
         onToggle={(id, on) => props.onSelected(on ? [...props.selected, id] : props.selected.filter((item) => item !== id))}
         onToggleAll={(on) => props.onSelected(on ? [...new Set([...props.selected, ...shownIds])] : props.selected.filter((id) => !shownIds.includes(id)))} />
+      {props.chooseNote ? <Notice tone="success" density="compact" message={props.chooseNote} /> : null}
     </DistributionWindow>
   }
 
