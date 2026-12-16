@@ -380,7 +380,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     void bookingApi.listMenus(accountId).then((result) => {
       if (cancelled) return
       if (!Array.isArray(result.menus)) throw new Error('booking_menus_unavailable')
-      setBookingMenusRead({ accountId, status: 'ready', items: result.menus.filter((menu) => menu.is_active === 1).map((menu) => ({ id: menu.id, name: menu.name, durationMinutes: menu.duration_minutes })) })
+      setBookingMenusRead({ accountId, status: 'ready', items: result.menus.filter((menu) => menu.is_active === 1).map((menu) => ({ id: menu.id, name: menu.name, durationMinutes: menu.duration_minutes, folderId: menu.folder_id ?? null })) })
     }).catch(() => { if (!cancelled) setBookingMenusRead({ accountId, status: 'error' }) })
     return () => { cancelled = true }
   }, [selectedAccountId, bookingMenusAttempt])

@@ -15,6 +15,7 @@ const push = vi.hoisted(() => vi.fn())
 const replace = vi.hoisted(() => vi.fn())
 const transport = vi.hoisted(() => ({
   listMenus: vi.fn(),
+  foldersList: vi.fn(),
   listMenuStaff: vi.fn(),
   getAvailability: vi.fn(),
   getCustomerContext: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     },
     api: {
       ...actual.api,
+      folders: { ...actual.api.folders, list: transport.foldersList },
       friends: { ...actual.api.friends, list: transport.friendsList },
       staff: { ...actual.api.staff, me: transport.staffMe },
       lineAccounts: { list: transport.lineAccounts },
@@ -114,6 +116,7 @@ const MENU = {
   base_price: 1000,
   duration_minutes: 60,
   category_label: null,
+  folder_id: null,
   description: null,
   buffer_after_minutes: 0,
   sort_order: 0,
@@ -189,6 +192,7 @@ beforeEach(() => {
   clearFeatureVisibilityCache()
   transport.lineAccounts.mockResolvedValue({ success: true, data: [ACCOUNT] })
   transport.staffMe.mockResolvedValue({ success: true, data: OWNER_ME })
+  transport.foldersList.mockResolvedValue({ success: true, data: [], unfiledCount: 0 })
   transport.listMenuStaff.mockResolvedValue({ staff: [] })
   transport.getAvailability.mockRejectedValue(new Error('MUTATION_BLOCKED:getAvailability'))
   transport.getCustomerContext.mockRejectedValue(new Error('MUTATION_BLOCKED:getCustomerContext'))
@@ -244,6 +248,8 @@ describe('J7 R534 literal same-view rerender (原条件照合・別結果)', () 
     expect(transport.listMenus).toHaveBeenCalledTimes(1)
     expect(screen.getByText('予約メニューを読み込めませんでした')).toBeTruthy()
     expect((screen.getByRole('textbox', { name: 'お客様からの要望' }) as HTMLTextAreaElement).value).toBe('J7 note')
+    await waitFor(() => expect(transport.foldersList).toHaveBeenCalledWith('booking_menu', 'synthetic-account'))
+    expect(transport.foldersList).toHaveBeenCalledTimes(1)
     expect(netCalls.count).toBe(0)
   })
 })
@@ -285,6 +291,8 @@ describe('J7 R534 explicit Retry (正の受入・別結果)', () => {
     expect((screen.getByRole('textbox', { name: 'お客様からの要望' }) as HTMLTextAreaElement).value).toBe('J7 note')
     expect(transport.createProxyBooking).not.toHaveBeenCalled()
     expect(transport.createCustomer).not.toHaveBeenCalled()
+    await waitFor(() => expect(transport.foldersList).toHaveBeenCalledWith('booking_menu', 'synthetic-account'))
+    expect(transport.foldersList).toHaveBeenCalledTimes(1)
     expect(netCalls.count).toBe(0)
   })
 })
