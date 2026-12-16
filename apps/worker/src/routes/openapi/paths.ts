@@ -42,6 +42,7 @@ import { eventApplicationPaths } from './event-application-paths.js';
 import { photoPublicationsPaths } from './photo-publications-paths.js';
 import { authenticationPaths } from './authentication-paths.js';
 import { hqBannersPaths } from './hq-banners-paths.js';
+import { hqMediaPaths } from './hq-media-paths.js';
 import { nenMembersPaths } from './nen-members-paths.js';
 import { hqBillingPaths } from './hq-billing-paths.js';
 import { musuboOnboardingPaths } from './musubo-onboarding-paths.js';
@@ -132,6 +133,7 @@ export const paths = {
   ...photoPublicationsPaths,
   ...authenticationPaths,
   ...hqBannersPaths,
+  ...hqMediaPaths,
   ...nenMembersPaths,
   ...hqBillingPaths,
   ...musuboOnboardingPaths,

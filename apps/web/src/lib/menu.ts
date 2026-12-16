@@ -87,6 +87,8 @@ export const HQ_MENU_SECTIONS: MenuSection[] = [
       { href: '/hq/banners', label: 'バナー生成', icon: 'M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm4 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm12 5l-5-5L5 21', id: 'hq-banners', note: '配信やリッチメニューに使う画像をAIで作り、アカウントへ渡します', required: true },
       /* 統括の一括配信（提案 E-9）。今ある並びを動かさないよう末尾に足す。V8 の印は lucide の send（絵 V8-B の統括の板）。 */
       { href: '/hq/broadcasts', label: '一括配信', icon: 'M12 19l9 2-9-18-9 18 9-2zm0 0v-8', iconV8: 'M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11zM21.854 2.147l-10.94 10.939', id: 'hq-broadcasts', note: '選んだアカウントに同じ内容を一度に送ります。各店に入らずに送れます', required: true },
+      /* 統括の登録メディア（Pen 1216-t01-hq-media v05）。印は店の登録メディア一覧と同じフォルダ。 */
+      { href: '/hq/media', label: '登録メディア一覧', icon: 'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z', id: 'hq-media', note: '統括で使う画像を置き、アカウントへ配ります', required: true },
     ],
   },
 ]

@@ -6,6 +6,7 @@ import { Play, Pause } from 'lucide-react'
 import type { BroadcastBubble, MediaItem } from '@line-crm/shared'
 import { api } from '@/lib/api'
 import { hqAudioContent, hqMediaApi } from '@/lib/api/helpers/hq-media'
+import HqMediaPickerDialog from '@/components/shared/hq-media-picker-dialog'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import { extractMediaMetadata, putMediaFile, validateMediaFile } from '@/v8/contents/public/media-direct-upload/index'
 import { emptyMessageKindState, type MessageKindState } from '@/components/scenarios/message-kind-fields'
@@ -112,11 +113,14 @@ export default function ComposerMedia({ bubble, accountId, onChange, disabled, o
         disabled={disabled}
         onFile={(file) => void upload(file)}
         onRemove={() => onChange({})}
-        onMediaPick={accountId ? () => setPicker(true) : undefined}
+        onMediaPick={accountId || !video ? () => setPicker(true) : undefined}
       />
     )}
     {video ? <TextField aria-label="動画のプレビュー画像のURL" value={String(bubble.content.previewImageUrl ?? '')} placeholder="プレビュー画像のURL（必須・https・JPEG/PNG・1MBまで）" disabled={busy || disabled} onChange={(event) => onChange({ ...bubble.content, previewImageUrl: event.target.value })} /> : null}
     {audio && error ? <p role="alert" className={styles.error}>{error}</p> : null}
-    <MediaPickerDialog open={picker} accountId={accountId} kind={audio ? 'audio' : video ? 'video' : 'image'} onClose={() => setPicker(false)} onSelect={select} />
+    {/* 統括（店を選ばない画面）の画像は、統括の登録メディアから選ぶ（Pen 1216-t01-hq-media v05 ④）。 */}
+    {!accountId && !audio && !video
+      ? <HqMediaPickerDialog open={picker} onClose={() => setPicker(false)} onSelect={select} />
+      : <MediaPickerDialog open={picker} accountId={accountId} kind={audio ? 'audio' : video ? 'video' : 'image'} onClose={() => setPicker(false)} onSelect={select} />}
   </>
 }
