@@ -81,3 +81,13 @@ export const hqMediaApi = {
   deliver: (mediaId: string, lineAccountIds: string[]) =>
     send<{ item: HqMediaItem; deliveries: Array<{ lineAccountId: string; mediaId: string; alreadyDelivered: boolean }> }>(`/${id(mediaId)}/deliver`, { lineAccountIds }),
 }
+
+/** 登録する画像を、送れる形（data URL）にする。 */
+export function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('ファイルを読み込めませんでした'))
+    reader.readAsDataURL(file)
+  })
+}

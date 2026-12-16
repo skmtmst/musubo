@@ -35,7 +35,9 @@ import { ListPageCards, ListPager } from '@/components/templates/list-page'
 import ListRange from '@/components/ui/list-range'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
-import { hqMediaApi, type HqMediaFolder, type HqMediaItem, type HqMediaKind, type HqMediaSummary } from '@/lib/hq-media-api'
+import { usePageTitle } from '@/components/shell/page-chrome'
+import { hqMediaAsMediaItem } from '@/components/shared/hq-media-picker-dialog'
+import { hqMediaApi, readFileAsDataUrl, type HqMediaFolder, type HqMediaItem, type HqMediaKind, type HqMediaSummary } from '@/lib/hq-media-api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { MEDIA_KINDS, MediaCardV8, MediaPreviewOverlay, formatMediaSize } from '@/v8/contents/public/media-card/index'
 import { AccountDistributionWindow } from '@/v8/hq-banners/public/distribution/index'
@@ -47,29 +49,12 @@ const ALL = 'all'
 const UNFILED = 'none'
 const WORDING = { subject: 'もの', unit: '件', destination: '店の登録メディアの同じ名前のフォルダ' }
 
-/** 店の札の部品に渡す形。統括では使っている場所を数えないので、選ぶ決まりは画面が渡す。 */
-function asMediaItem(item: HqMediaItem): MediaItem {
-  return {
-    id: item.id, lineAccountId: null, folderId: item.folderId, kind: item.kind, filename: item.filename, mimeType: item.mimeType,
-    sizeBytes: item.sizeBytes, width: item.width, height: item.height, durationMs: null, url: item.url, uploadedBy: null,
-    createdAt: item.createdAt, archivedAt: item.archivedAt,
-  }
-}
-
 function failureText(caught: unknown, fallback: string): string {
   return caught instanceof Error && caught.message ? caught.message : fallback
 }
 
-async function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('ファイルを読み込めませんでした'))
-    reader.readAsDataURL(file)
-  })
-}
-
 export default function HqMediaListV8() {
+  usePageTitle('登録メディア一覧')
   const role = useStaffRole()
   const canManage = canManageRole(role)
   const [view, setView] = useListUrlValue<View>('view', 'grid')
@@ -443,7 +428,7 @@ export default function HqMediaListV8() {
       ) : (
         <ListPageCards key={view} columns={view === 'grid' ? 4 : 1}>
           {current.map((item) => (
-            <MediaCardV8 key={item.id} item={asMediaItem(item)} view={view} displaySrc={item.url} kindLabel={kindLabel(item.kind)}
+            <MediaCardV8 key={item.id} item={hqMediaAsMediaItem(item)} view={view} displaySrc={item.url} kindLabel={kindLabel(item.kind)}
               folder={folderOf(item.folderId)} canManageMedia={canManage} managementPermissionReason="統括の管理者だけが変えられます"
               selected={selected.has(item.id)} downloading={false} menuOpen={openMenuId === item.id}
               renaming={renaming?.id === item.id ? renaming : null} renamingBusy={renameBusy} renameConflict={false} renameError={renameError}
