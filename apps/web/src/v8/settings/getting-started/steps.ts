@@ -99,6 +99,8 @@ export type StyleSetupProgress = {
   hoursManual?: boolean
   /** 公開していない下書きだけがある。 */
   richMenuDraft?: boolean
+  /** 飲食店：はじめにやることの後の「もっと使いこなす」の行（A08）。読めなかったときは無し。 */
+  moreGuide?: import('@/v8/onboarding/public/more-guide/index').MoreGuideStep[]
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
   steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck', { complete: boolean | null; reason?: string }>>
