@@ -4273,6 +4273,13 @@
       "column": "line_account_id"
     }
   },
+  "instagram_sender_profiles": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "instagram_outbound_messages": {
     "category": "purge",
     "scope": {

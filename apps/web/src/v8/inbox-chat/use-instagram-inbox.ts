@@ -7,8 +7,9 @@ import { withRequestTimeout } from '@/lib/request-timeout'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 
 /** 店の切替時は描画時点で旧一覧を隠し、追加ページは重複を除いて保持する。 */
-export function useInstagramInbox(accountId: string | null, enabled = true) {
-  const scope = `${accountId ?? ''}:${enabled}`
+export function useInstagramInbox(accountId: string | null, enabled = true, query = '') {
+  const trimmedQuery = query.trim()
+  const scope = `${accountId ?? ''}:${enabled}:${trimmedQuery}`
   const { value: page, setValue: setPage, hasValue } = useListSnapshot<InstagramInboxPage | null>(scope, null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -25,7 +26,9 @@ export function useInstagramInbox(accountId: string | null, enabled = true) {
     setError('')
     try {
       if (preserve) invalidateApiReads('/api/instagram/inbox', accountId)
-      const result = await withRequestTimeout(api.instagram.inbox(accountId, cursor))
+      const result = await withRequestTimeout(
+        trimmedQuery ? api.instagram.inbox(accountId, cursor, trimmedQuery) : api.instagram.inbox(accountId, cursor),
+      )
       if (scopeRef.current !== scope || sequence.current !== seq) return
       if (!result.success || !result.data || !Array.isArray(result.data.conversations)) throw new Error('Invalid inbox')
       // APIの明示した経路と店だけ受け入れる。IDの形式に依存しない。
@@ -41,7 +44,7 @@ export function useInstagramInbox(accountId: string | null, enabled = true) {
     } finally {
       if (scopeRef.current === scope && sequence.current === seq) { setBusy(false); moreLock.current = false }
     }
-  }, [accountId, enabled, scope, setPage])
+  }, [accountId, enabled, scope, setPage, trimmedQuery])
   useEffect(() => {
     moreLock.current = false
     extraPages.current = false

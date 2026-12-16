@@ -63,6 +63,8 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
   const { detail, loadFailed, reload, text, setText, sending, sendError, sendOutcomeUnconfirmed, send, canEdit, canManage, readError, retryRead, canConfirmSent, canSend, lockedReason, blockedReason, deadline, now, pending, resolveSent, resolving, resolveError, clearResolveError } = thread
   const messages = detail?.messages ?? []
   const lastMessageAt = messages.at(-1)?.createdAt ?? chat.lastMessageAt
+  const senderName = detail?.friendName ?? chat.friendName
+  const senderPictureUrl = detail?.friendPictureUrl !== undefined ? detail.friendPictureUrl : chat.friendPictureUrl
 
   // 開いた時・送った後は、いちばん新しい吹き出しを見せる。
   useEffect(() => {
@@ -88,7 +90,8 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
   return (
     <InboxConversationPane selected data-inbox-channel="instagram">
       <ConversationHead
-        name={chat.friendName}
+        name={senderName}
+        pictureUrl={senderPictureUrl}
         sub={`Instagram・${formatListRecent(lastMessageAt)}`}
         subTitle={`Instagram・最終受信 ${formatInboxDatetime(lastMessageAt)}`}
         onBack={onBack}
