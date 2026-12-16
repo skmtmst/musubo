@@ -1,4 +1,5 @@
 import { writeInboxMockResponse } from './mock-inbox-response.mjs'
+import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
 import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
@@ -6691,76 +6692,9 @@ const server = createServer((req, res) => {
     res.writeHead(200).end(JSON.stringify({ success: true, data: { config: FILE_SCAN_CONFIG } }))
     return
   }
-  /* 統括の登録メディア（Pen 1216-t01-hq-media v05）。店の見本メディアを統括の形に写して返す。 */
-  if (url.pathname.startsWith('/api/hq/media')) {
-    const hqFolders = [
-      { id: 'hqmf-banner', name: 'バナー生成', color: '#f97316', displayOrder: 0 },
-      { id: 'hqmf-product', name: '商品写真', color: null, displayOrder: 1 },
-    ]
-    const toHq = (item, index) => ({
-      id: `hqm-${item.id}`, mediaId: item.id, kind: item.kind, filename: item.filename, mimeType: item.mimeType,
-      sizeBytes: item.sizeBytes, width: item.width, height: item.height, url: item.url,
-      folderId: item.kind === 'image' ? (index % 3 === 0 ? 'hqmf-banner' : index % 3 === 1 ? 'hqmf-product' : null) : null,
-      source: index % 3 === 0 ? 'banner' : 'upload', archivedAt: item.archivedAt ?? null, createdAt: item.createdAt,
-      deliveredAccountIds: index % 2 === 0 ? ['visual-qa-account'] : [],
-    })
-    const all = MEDIA_ITEMS.filter((item) => item.kind === 'image').map(toHq)
-    const active = all.filter((item) => item.archivedAt == null)
-    if (method === 'GET' && url.pathname === '/api/hq/media/summary') {
-      const kindTotals = Object.fromEntries(['image', 'video', 'audio', 'file'].map((k) => [k, active.filter((i) => i.kind === k).length]))
-      const folders = hqFolders.map((f) => ({ ...f, count: active.filter((i) => i.folderId === f.id).length }))
-      res.writeHead(200).end(JSON.stringify({ success: true, data: { total: active.length, kindTotals, undeliveredTotal: active.filter((i) => i.deliveredAccountIds.length === 0).length, archivedTotal: all.length - active.length, sizeBytes: active.reduce((n, i) => n + i.sizeBytes, 0), ungroupedCount: active.filter((i) => i.folderId == null).length, folders } }))
-      return
-    }
-    if (method === 'GET' && url.pathname === '/api/hq/media/folders') {
-      res.writeHead(200).end(JSON.stringify({ success: true, data: hqFolders.map((f) => ({ ...f, count: active.filter((i) => i.folderId === f.id).length })) }))
-      return
-    }
-    if (method === 'GET' && url.pathname === '/api/hq/media') {
-      const folder = url.searchParams.get('folder') || 'all'
-      const kind = url.searchParams.get('kind')
-      const q = (url.searchParams.get('q') || '').toLowerCase()
-      const archived = url.searchParams.get('archived') === '1'
-      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 20)))
-      const offset = Math.max(0, Number(url.searchParams.get('offset') || 0))
-      const items = (archived ? all.filter((i) => i.archivedAt != null) : active).filter((i) =>
-        (folder === 'all' || (folder === 'none' ? i.folderId == null : i.folderId === folder)) && (!kind || i.kind === kind) && (!q || i.filename.toLowerCase().includes(q)))
-      res.writeHead(200).end(JSON.stringify({ success: true, data: { items: items.slice(offset, offset + limit), total: items.length, limit, offset } }))
-      return
-    }
-    res.writeHead(200).end(JSON.stringify({ success: true, data: null }))
-    return
-  }
-  if (method === 'GET' && (url.pathname === '/api/media' || url.pathname === '/api/media/counts')) {
-    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 20)))
-    const offset = Math.max(0, Number(url.searchParams.get('offset') || 0))
-    const kind = url.searchParams.get('kind')
-    const query = (url.searchParams.get('query') || '').toLowerCase()
-    const folderId = url.searchParams.get('folderId')
-    const excludeId = url.searchParams.get('excludeId')
-    const sort = url.searchParams.get('sort') || 'newest'
-    const archived = url.searchParams.get('archived')
-    const filtered = MEDIA_ITEMS.filter((item) =>
-      (archived === 'only' ? item.archivedAt != null : archived === 'all' ? true : item.archivedAt == null)
-      && (!kind || item.kind === kind)
-      && (!excludeId || item.id !== excludeId)
-      && (!query || item.filename.toLowerCase().includes(query))
-      && (!folderId || (folderId === '__ungrouped__' ? item.folderId == null : item.folderId === folderId))
-      && (url.searchParams.get('unusedOnly') !== '1' || item.usageCount === 0)
-      && (url.searchParams.get('nearLimitOnly') !== '1' || item.sizeBytes >= (item.kind === 'image' ? 8 : item.kind === 'file' ? 16 : 160) * 1024 * 1024),
-    ).toSorted((left, right) => {
-      if (sort === 'oldest') return left.createdAt.localeCompare(right.createdAt)
-      if (sort === 'name') return left.filename.localeCompare(right.filename, 'ja')
-      if (sort === 'size') return right.sizeBytes - left.sizeBytes
-      if (sort === 'usage') return (right.usageCount ?? -1) - (left.usageCount ?? -1)
-      return right.createdAt.localeCompare(left.createdAt)
-    })
-    const countsOnly = url.pathname === '/api/media/counts', active = MEDIA_ITEMS.filter((item) => item.archivedAt == null) // 本物（apps/worker の mediaTabCounts）と同じ形。絞り込みには左右されない。
-    const counts = { total: active.length, byKind: Object.fromEntries(['image', 'video', 'audio', 'file'].map((kindName) => [kindName, active.filter((item) => item.kind === kindName).length])), unused: active.filter((item) => item.usageCount === 0).length, archived: MEDIA_ITEMS.filter((item) => item.archivedAt != null).length }
-    const data = countsOnly ? counts : { items: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset }
-    res.writeHead(200).end(JSON.stringify({ success: true, data }))
-    return
-  }
+  /* 登録メディア（店の一覧・数）と統括の登録メディア（Pen 1216-t01-hq-media v05）。 */
+  const mediaLibrary = mediaLibraryResponse(method, url, MEDIA_ITEMS)
+  if (mediaLibrary) { res.writeHead(200).end(JSON.stringify({ success: true, data: mediaLibrary })); return }
 
   if (method === 'GET' && url.pathname === '/api/booking/admin/requests') {
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 50)))

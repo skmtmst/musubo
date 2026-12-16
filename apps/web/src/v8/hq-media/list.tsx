@@ -35,6 +35,7 @@ import { ListPageCards, ListPager } from '@/components/templates/list-page'
 import ListRange from '@/components/ui/list-range'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { hqMediaAsMediaItem } from '@/components/shared/hq-media-picker-dialog'
 import { hqMediaApi, readFileAsDataUrl, type HqMediaFolder, type HqMediaItem, type HqMediaKind, type HqMediaSummary } from '@/lib/hq-media-api'
@@ -55,6 +56,7 @@ function failureText(caught: unknown, fallback: string): string {
 
 export default function HqMediaListV8() {
   usePageTitle('登録メディア一覧')
+  const saveErrors = useSaveFormErrors()
   const role = useStaffRole()
   const canManage = canManageRole(role)
   const [view, setView] = useListUrlValue<View>('view', 'grid')
@@ -184,6 +186,22 @@ export default function HqMediaListV8() {
     }
   }
 
+  /* 店の登録メディアと同じく、ファイルとして保存する（別タブで開かない）。 */
+  const downloadItem = async (item: HqMediaItem) => {
+    try {
+      const response = await fetch(item.url)
+      if (!response.ok) throw new Error('download')
+      const href = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = href
+      link.download = item.filename
+      link.click()
+      URL.revokeObjectURL(href)
+    } catch {
+      setError('ダウンロードできませんでした。時間をおいて、もう一度お試しください。')
+    }
+  }
+
   const rename = async () => {
     if (!renaming || renameBusy) return
     setRenameBusy(true); setRenameError('')
@@ -192,7 +210,7 @@ export default function HqMediaListV8() {
       setRenaming(null)
       await load()
     } catch (caught) {
-      setRenameError(failureText(caught, '名前を変えられませんでした'))
+      if (!saveErrors.capture(caught)) setRenameError(failureText(caught, '名前を変えられませんでした'))
     } finally { setRenameBusy(false) }
   }
 
@@ -222,9 +240,11 @@ export default function HqMediaListV8() {
       setFolderDialog(null)
       await reload()
     } catch (caught) {
-      const message = failureText(caught, 'フォルダを保存できませんでした')
-      if (message.includes('名前')) setFolderNameError(message)
-      else setDialogError(message)
+      if (!saveErrors.capture(caught)) {
+        const message = failureText(caught, 'フォルダを保存できませんでした')
+        if (message.includes('名前')) setFolderNameError(message)
+        else setDialogError(message)
+      }
     } finally { setDialogBusy(false) }
   }
 
@@ -290,7 +310,7 @@ export default function HqMediaListV8() {
   }
 
   return (
-    <ListPage createPlacement="narrow-heading" heightMode="content" skeleton contentInset toolbarRowGap="card" headingSize="regular"
+    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content" skeleton contentInset toolbarRowGap="card" headingSize="regular"
       title="登録メディア一覧"
       help="統括で使う画像の置き場です。選んだものをアカウントへ配ると、店の登録メディアの同じ名前のフォルダに入ります。"
       stats={(
@@ -437,7 +457,7 @@ export default function HqMediaListV8() {
               onPreview={() => setPreview(item)}
               onToggleMenu={() => setOpenMenuId((id) => (id === item.id ? null : item.id))}
               onCloseMenu={() => setOpenMenuId(null)}
-              onDownload={() => { window.open(item.url, '_blank', 'noopener') }}
+              onDownload={() => { void downloadItem(item) }}
               onRenameStart={() => { setRenameError(''); setRenaming({ id: item.id, value: item.filename }) }}
               onRenameCancel={() => setRenaming(null)}
               onRenameChange={(value) => setRenaming((cur) => (cur?.id === item.id ? { ...cur, value } : cur))}
@@ -450,6 +470,6 @@ export default function HqMediaListV8() {
           ))}
         </ListPageCards>
       )}
-    </ListPage>
+    </ListPage></SaveErrorScope>
   )
 }

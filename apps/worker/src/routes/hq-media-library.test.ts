@@ -107,7 +107,7 @@ describe('統括の登録メディア', () => {
     expect((await (await call('GET', '/api/hq/media')).json<{ data: { total: number } }>()).data.total).toBe(1);
   });
 
-  it('同じ名前のフォルダは作れず、消したフォルダの中身は未分類に戻る', async () => {
+  it('同じ名前のフォルダは作れず、フォルダを消すと中身は未分類に入る', async () => {
     const f = await folder('キャンペーン');
     expect((await call('POST', '/api/hq/media/folders', { name: 'キャンペーン' })).status).toBe(409);
     const item = await upload('a.png', f.id);
