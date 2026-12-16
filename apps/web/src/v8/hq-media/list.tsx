@@ -7,7 +7,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, Bookmark as FilterBookmark, Check as FilterCheck, EyeOff, HardDrive, Images, LayoutGrid, List as ListIcon, Plus, Send } from 'lucide-react'
-import { FOLDER_SELECT_COLORS, type MediaItem } from '@line-crm/shared'
 import ActionMenu from '@/components/shared/action-menu'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
@@ -15,10 +14,8 @@ import Checkbox from '@/components/shared/checkbox'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import EmptyList from '@/components/shared/empty-list'
-import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
-import FolderPanel, { FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel'
+import MediaSlot from '@/components/shared/media-slot'
 import FolderSelect, { folderById } from '@/components/shared/folder-select'
-import { deleteFolderDescription } from '@/components/shared/folder-row-actions'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -40,7 +37,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 import { LARGE_PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-options'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { hqMediaAsMediaItem } from '@/components/shared/hq-media-picker-dialog'
-import { hqMediaApi, readFileAsDataUrl, type HqMediaFolder, type HqMediaItem, type HqMediaKind, type HqMediaSummary } from '@/lib/hq-media-api'
+import { hqMediaApi, readFileAsDataUrl, type HqMediaItem, type HqMediaKind, type HqMediaSummary } from '@/lib/hq-media-api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { MEDIA_KINDS, MediaCardV8, MediaPreviewOverlay, formatMediaSize } from '@/v8/contents/public/media-card/index'
 import { AccountDistributionWindow } from '@/v8/hq-banners/public/distribution/index'
@@ -86,11 +83,6 @@ export default function HqMediaListV8() {
   const [deleteTargets, setDeleteTargets] = useState<HqMediaItem[] | null>(null)
   const [dialogBusy, setDialogBusy] = useState(false)
   const [dialogError, setDialogError] = useState('')
-  const [folderDialog, setFolderDialog] = useState<{ editing: HqMediaFolder | null } | null>(null)
-  const [folderName, setFolderName] = useState('')
-  const [folderColor, setFolderColor] = useState<string | null>(FOLDER_SELECT_COLORS[0].value)
-  const [folderNameError, setFolderNameError] = useState('')
-  const [deletingFolder, setDeletingFolder] = useState<HqMediaFolder | null>(null)
   const [uploading, setUploading] = useState(false)
   const [filterMenuOpen, setFilterMenuOpen] = useState(false)
   const filterAnchor = useRef<HTMLElement | null>(null)
@@ -166,8 +158,8 @@ export default function HqMediaListV8() {
   const hasFilter = activeFolder !== ALL || Boolean(query.trim()) || kind !== null || archivedOnly
   const clearFilters = () => { setFolderFilter(ALL); setQuery(''); setKind(null); setArchivedOnly(false); setPage(1) }
 
-  const uploadFiles = async (files: FileList | null) => {
-    if (!files?.length || uploading) return
+  const uploadFiles = async (files: File[]) => {
+    if (!files.length || uploading) return
     setUploading(true); setError('')
     const folderId = activeFolder !== ALL && activeFolder !== UNFILED ? activeFolder : null
     let done = 0
@@ -175,7 +167,7 @@ export default function HqMediaListV8() {
     /* 大きさはサーバーが確かめ、理由を返す。 */
     const unfit = (file: File) => !['image/png', 'image/jpeg'].includes(file.type) ? `${file.name}：画像は PNG・JPEG を選んでください` : ''
     try {
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const reason = unfit(file)
         if (reason) { setError(done > 0 ? `${formatNumber(done)}件を登録しました。${reason}` : reason); return }
         await hqMediaApi.upload({ filename: file.name, data: await readFileAsDataUrl(file), folderId })
@@ -186,7 +178,6 @@ export default function HqMediaListV8() {
       setError(done > 0 ? `${formatNumber(done)}件を登録しました。${failureText(caught, '登録できませんでした')}` : failureText(caught, '登録できませんでした。もう一度お試しください。'))
     } finally {
       setUploading(false)
-      if (fileInput.current) fileInput.current.value = ''
       await reload()
     }
   }
@@ -232,26 +223,7 @@ export default function HqMediaListV8() {
     } finally { setDialogBusy(false) }
   }
 
-  const saveFolder = async () => {
-    const name = folderName.trim()
-    if (!name || dialogBusy || !folderDialog) return
-    setDialogBusy(true); setDialogError(''); setFolderNameError('')
-    try {
-      if (folderDialog.editing) await hqMediaApi.updateFolder(folderDialog.editing.id, name, folderColor)
-      else {
-        const created = await hqMediaApi.createFolder(name, folderColor)
-        setFolderFilter(created.data.id)
-      }
-      setFolderDialog(null)
-      await reload()
-    } catch (caught) {
-      if (!saveErrors.capture(caught)) {
-        const message = failureText(caught, 'フォルダを保存できませんでした')
-        if (message.includes('名前')) setFolderNameError(message)
-        else setDialogError(message)
-      }
-    } finally { setDialogBusy(false) }
-  }
+
 
   const kindLabel = (value: HqMediaKind) => MEDIA_KINDS.find((k) => k.key === value)?.label ?? 'ファイル'
   const kindBreakdown = summary ? `画像${formatNumber(summary.kindTotals.image)}・音声${formatNumber(summary.kindTotals.audio)}・動画${formatNumber(summary.kindTotals.video)}・PDF${formatNumber(summary.kindTotals.file)}` : '—（未取得）'
@@ -285,22 +257,17 @@ export default function HqMediaListV8() {
     ]} />
   </>
 
+  /* 画像を入れる口は共通の MediaSlot（形式の確かめと複数選択はその部品が持つ）。見た目は登録ボタンだけ。 */
   const uploadButton = (
-    <PermissionGatedButton allowed={canManage} type="button" variant="primary" className="v8-folder-create w-full" busy={uploading} busyLabel="登録しています…" onClick={() => fileInput.current?.click()}>
-      <Plus size={16} aria-hidden="true" />メディアを登録する
-    </PermissionGatedButton>
+    <MediaSlot title="メディアを登録する" accept="image/png,image/jpeg" fileInputRef={fileInput} disabled={!canManage || uploading}
+      onFiles={(files) => void uploadFiles(files)}
+      renderTrigger={(choose) => (
+        <PermissionGatedButton allowed={canManage} type="button" variant="primary" busy={uploading} busyLabel="登録しています…" onClick={choose}>
+          <Plus size={16} aria-hidden="true" />メディアを登録する
+        </PermissionGatedButton>
+      )} />
   )
-  const folderRows: FolderPanelRow[] = [
-    { kind: 'all', id: ALL, label: 'すべて', count: summary ? summary.total : null },
-    ...folders.map((folder) => ({
-      kind: 'folder' as const, id: folder.id, label: folder.name, color: folder.color, count: folder.count,
-      ...(canManage ? {
-        onEdit: () => { setDialogError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor(folder.color); setFolderDialog({ editing: folder }) },
-        onDelete: () => { setDialogError(''); setDeletingFolder(folder) },
-      } : {}),
-    })),
-    { kind: 'unfiled', id: UNFILED, label: '未分類', count: summary ? summary.ungroupedCount : null },
-  ]
+  /* フォルダを作る・直す列と窓は、共通のフォルダの列が統括でも使えるようになってから足す。今は選ぶ欄だけ。 */
 
   const distributionItems = useMemo(() => [...selectedItems.values()].filter((item) => !item.archivedAt), [selectedItems])
   const deliver = async (item: HqMediaItem, ids: string[]) => {
@@ -315,7 +282,7 @@ export default function HqMediaListV8() {
   }
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content" skeleton contentInset toolbarRowGap="card" headingSize="regular"
+    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" skeleton contentInset toolbarRowGap="card" headingSize="regular"
       title="登録メディア一覧"
       help="統括で使う画像の置き場です。選んだものをアカウントへ配ると、店の登録メディアの同じ名前のフォルダに入ります。"
       stats={(
@@ -327,18 +294,17 @@ export default function HqMediaListV8() {
           ))}
         </KpiBand>
       )}
-      folders={(
-        <FolderPanel rows={folderRows} activeId={activeFolder} onSelect={selectFolder} createAction={uploadButton}
-          onAddFolder={canManage ? () => { setDialogError(''); setFolderNameError(''); setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setFolderDialog({ editing: null }) } : undefined}
-          addFolderLabel="フォルダを追加">
-          <FolderPanelNote>フォルダを消しても、中のメディアは未分類に残ります</FolderPanelNote>
-        </FolderPanel>
-      )}
-      folderNav={{ rows: folderRows.map((row) => ({ id: row.id, label: row.label })), activeId: activeFolder, onSelect: selectFolder, createAction: uploadButton }}
+      createPlacement="heading"
+      folderNav={{ rows: [{ id: ALL, label: 'すべて' }], activeId: ALL, onSelect: selectFolder, createAction: uploadButton }}
       toolbar={(
         <>
           {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
           <ListToolbar singleRow
+            filters={(
+              <FolderSelect aria-label="フォルダ" size="content" value={activeFolder} onChange={selectFolder}
+                allOption={{ value: ALL, label: 'フォルダ：すべて' }} unfiled={{ value: UNFILED, label: '未分類' }}
+                folders={folders.map((folder) => folderById({ id: folder.id, name: folder.name, color: folder.color }))} />
+            )}
             search={{ placeholder: 'ファイル名で探す', label: 'ファイル名で探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
             trailing={(
               <>
@@ -384,28 +350,7 @@ export default function HqMediaListV8() {
       )}
       overlays={(
         <>
-          <input ref={fileInput} type="file" accept="image/png,image/jpeg" multiple hidden onChange={(event) => void uploadFiles(event.target.files)} />
           {preview ? <MediaPreviewOverlay filename={preview.filename} kind={preview.kind} src={preview.url} onClose={() => setPreview(null)} /> : null}
-          <FolderEditorDialog
-            name={folderName} onNameChange={(next) => { setFolderName(next); setFolderNameError('') }} color={folderColor} onColorChange={setFolderColor}
-            nameError={folderNameError || undefined}
-            open={folderDialog !== null}
-            title={folderDialog?.editing ? 'フォルダを直す' : 'フォルダを追加'}
-            description="メディアを分けてしまう箱です。消しても、中のメディアは未分類に残ります。"
-            busy={dialogBusy} error={dialogError || undefined}
-            confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'} cancelLabel="キャンセル"
-            onCancel={() => { if (!dialogBusy) setFolderDialog(null) }}
-            onConfirm={() => saveFolder()}
-          />
-          <ConfirmDialog
-            open={deletingFolder !== null}
-            title={`フォルダ「${deletingFolder?.name ?? ''}」を消しますか？`}
-            description={deleteFolderDescription('メディア', deletingFolder?.count ?? null)}
-            confirmLabel="フォルダを消す" cancelLabel="キャンセル" destructive
-            busy={dialogBusy} error={dialogError || undefined}
-            onCancel={() => { if (!dialogBusy) setDeletingFolder(null) }}
-            onConfirm={() => runDialog(() => hqMediaApi.deleteFolder(deletingFolder!.id), () => { if (activeFolder === deletingFolder?.id) setFolderFilter(ALL); setDeletingFolder(null) }, 'フォルダを消しました')}
-          />
           <Dialog open={moveTarget !== null} title={moveTarget ? `「${moveTarget.filename}」をフォルダへ移しますか？` : ''}
             description="中のメディアはそのまま残り、しまう場所だけが変わります。" busy={dialogBusy} error={dialogError || undefined}
             onCancel={() => { if (!dialogBusy) setMoveTarget(null) }}
