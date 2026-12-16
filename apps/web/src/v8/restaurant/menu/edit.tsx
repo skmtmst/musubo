@@ -76,8 +76,8 @@ const COURSE_DURATION_OPTIONS = COURSE_DURATION_MINUTES.map(durationOption)
 function periodLabel(periods: string[]): string {
   return periods.map((period) => (period === 'lunch' ? 'ランチ' : 'ディナー')).join('・') || emptyValue('unknown')
 }
-function draftOf(item: RestaurantMenuItem | null): Draft {
-  if (!item) return { duration: '', kind: 'course', name: '', price: '', period: '', effectiveAt: '', allergens: [], description: '', imageMediaId: null, photos: [], status: 'draft' }
+function draftOf(item: RestaurantMenuItem | null, kind: Draft['kind'] = 'course'): Draft {
+  if (!item) return { duration: '', kind, name: '', price: '', period: '', effectiveAt: '', allergens: [], description: '', imageMediaId: null, photos: [], status: 'draft' }
   const periods = storedStringList(item.service_periods_json)
   return {
     duration: item.duration_minutes == null ? '' : String(item.duration_minutes), kind: item.kind, name: item.name, price: String(item.price),
@@ -108,10 +108,12 @@ function MenuEditBody() {
   const params = useSearchParams()
   const id = params.get('id')
   const storeParam = params.get('store')
+  /* 新しく作るときの種類（一覧の「どちらを作りますか？」で選ぶ）。作ったあとは種類を変えない。 */
+  const newKind: Draft['kind'] = params.get('kind') === 'a_la_carte' ? 'a_la_carte' : 'course'
   const router = useRouter()
   const saveErrors = useSaveFormErrors()
   const { selectedAccountId } = useAccount()
-  const contextKey = JSON.stringify([selectedAccountId, id, storeParam])
+  const contextKey = JSON.stringify([selectedAccountId, id, storeParam, newKind])
   const currentContext = useRef(contextKey)
   currentContext.current = contextKey
   const loadSequence = useRef(0)
@@ -159,13 +161,13 @@ function MenuEditBody() {
       setStoreId(nextStoreId)
       setStoreIdentity(nextStoreId ? { accountId: selectedAccountId, id: nextStoreId, name: response.data.stores.find(store => store.id === nextStoreId)?.name ?? null } : null)
       setStoreAccountId(response.data.stores.find(store => store.id === nextStoreId)?.line_account_id ?? null)
-      setDraft(draftOf(found)); setSaved(draftOf(found))
+      setDraft(draftOf(found, newKind)); setSaved(draftOf(found, newKind))
       setMenuConflict(false); setError(null)
       setState('ready')
     } catch {
       if (sequence === loadSequence.current && currentContext.current === contextKey) setState('error')
     }
-  }, [selectedAccountId, id, storeParam, contextKey])
+  }, [selectedAccountId, id, storeParam, newKind, contextKey])
   useEffect(() => { void load(); return () => { loadSequence.current++ } }, [load])
 
   useEffect(() => {
@@ -202,7 +204,7 @@ function MenuEditBody() {
   const priceStartsAt = draft.effectiveAt ? new Date(datetimeLocalJstToUtcIso(draft.effectiveAt)) : null
   const priceStartsLater = Boolean(priceStartsAt && priceStartsAt.getTime() > Date.now())
   const dirty = state === 'ready' && (JSON.stringify(draft) !== JSON.stringify(saved) || payment.dirty)
-  const pendingTitle = id ? 'メニューを編集' : course ? 'コースを追加する' : 'メニューを追加する'
+  const pendingTitle = id ? (editing?.kind === 'a_la_carte' ? '単品を編集する' : 'メニューを編集') : course ? 'コースを追加する' : '単品を追加する'
   const title = resolveResourceTitle({ name: editing?.name, loaded: state === 'ready', pendingTitle })
   usePageTitle(title)
   usePageCrumbs([{ label: 'メニュー管理', href: LIST_HREF }])
@@ -431,9 +433,9 @@ function MenuEditBody() {
         readOnly={!canEdit}
         title={title}
         help={<>コースと単品の名前・値段・提供時間・アレルギーと、お支払いの方法を決めます。価格変更は確認して保存すると確定します。</>}
-        preview={side}
+        preview={course ? side : undefined}
         previewSurface="plain"
-        previewToggle={<PreviewLauncher title="お支払いの説明" label="お支払いの説明を見る">{side}</PreviewLauncher>}
+        previewToggle={course ? <PreviewLauncher title="お支払いの説明" label="お支払いの説明を見る">{side}</PreviewLauncher> : undefined}
         destructive={canEdit && editing ? <Button variant="text" textTone="danger" onClick={() => { setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={busy || menuConflict}>削除する</Button> : undefined}
         footerActions={<>
           <Button onClick={() => { writeGuideDraft(guideCourseKey, null); router.push(LIST_HREF) }} disabled={busy}>キャンセル</Button>
@@ -458,7 +460,7 @@ function MenuEditBody() {
             {publishStatusField}
             <SettingsFormRow layout="columns" columns={3}>
               <div data-guide-anchor="menu.name" data-guide-ready={nameValid || undefined}>
-                <Field label={course ? 'コースの名前' : 'メニューの名前'} htmlFor="rs-menu-name" required error={fields.error('name') ?? undefined}>
+                <Field label={course ? 'コースの名前' : '単品の名前'} htmlFor="rs-menu-name" required error={fields.error('name') ?? undefined}>
                   <SaveErrorField names={['name', 'draft.name']}><TextField {...fields.bind('name')} id="rs-menu-name" aria-label="メニュー名" required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></SaveErrorField>
                 </Field>
               </div>
@@ -479,7 +481,7 @@ function MenuEditBody() {
           <Card variant="form" gap="normal">
             <SettingsFormRow layout="columns" columns={3}>
               <Field label="種類">
-                <SaveErrorField names={['kind', 'draft.kind']}><Select aria-label="種類" size="full" value={draft.kind} onChange={(value) => setDraft({ ...draft, kind: value === 'a_la_carte' ? 'a_la_carte' : 'course' })} options={[{ value: 'course', label: 'コース' }, { value: 'a_la_carte', label: '単品' }]} /></SaveErrorField>
+                <Select aria-label="種類" size="full" value={draft.kind} lockedReason="作ったあとは種類を変えられません" onChange={() => {}} options={[{ value: 'course', label: 'コース' }, { value: 'a_la_carte', label: '単品' }]} />
               </Field>
               {periodField}
 

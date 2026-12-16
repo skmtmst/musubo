@@ -195,7 +195,21 @@ describe('MJoJR メニュー管理', () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     fireEvent.click(screen.getByRole('button', { name: /メニューを作る/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'どちらを作りますか？' })
+    expect((within(dialog).getByRole('radio', { name: /コース/ }) as HTMLInputElement).checked).toBe(true)
+    expect(nav.push).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/restaurant-test/menu/edit?store=store-1'))
+  })
+
+  it('メニューを作るで単品を選ぶと、単品を追加するページを開く', async () => {
+    render(<MenuPage />)
+    await screen.findByText('メニュー一覧')
+    fireEvent.click(screen.getByRole('button', { name: /メニューを作る/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'どちらを作りますか？' })
+    fireEvent.click(within(dialog).getByRole('radio', { name: /単品/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/restaurant-test/menu/edit?store=store-1&kind=a_la_carte'))
   })
 
   it('以前の価格申請が残る品目には確認口を残す', async () => {

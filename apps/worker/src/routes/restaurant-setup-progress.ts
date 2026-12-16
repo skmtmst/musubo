@@ -80,6 +80,7 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
         AND julianday(i.starts_at)>julianday(?) AND i.total_capacity>0 AND i.line_capacity>0
         ORDER BY julianday(i.starts_at) LIMIT 1) AS next_line_slot_at,
       EXISTS(SELECT 1 FROM rt_menu_items m WHERE m.store_id=s.id AND m.status='active') AS menus_ready,
+      EXISTS(SELECT 1 FROM rt_menu_items m WHERE m.store_id=s.id AND m.kind='course' AND m.status='active') AS course_ready,
       EXISTS(SELECT 1 FROM rt_menu_items m WHERE m.store_id=s.id AND m.kind='course' AND m.status='draft'
         AND length(trim(m.name))>0 AND typeof(m.price)='integer' AND m.price>=0
         AND typeof(m.duration_minutes)='integer' AND m.duration_minutes BETWEEN 15 AND 600) AS course_draft_registered,
@@ -92,7 +93,7 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
       .bind(now.toISOString(), now.toISOString(), storeId, organization.id, selectedAccount, selectedAccount).first<{
         id: string; name: string; timezone: string; line_account_id: string | null; tables_ready: number; hours_json: string | null;
         liff_id: string | null; reservation_token: string | null; next_line_slot_at: string | null; minimum_guest_count: number | null;
-        menus_ready: number; course_draft_registered: number; line_capacity_configured: number; followup_ready: number;
+        menus_ready: number; course_ready: number; course_draft_registered: number; line_capacity_configured: number; followup_ready: number;
       }>();
     if (!row) return c.json({ success: false, error: '店舗が見つかりません' }, 404);
     // JSON不正は想定外のエラーとして共通の報告経路へ渡す。空配列だけが未設定。
@@ -130,7 +131,8 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
     ]);
     const data: RestaurantSetupProgress = {
       storeId: row.id, lineAccountId, tables: Boolean(row.tables_ready), hours: hoursReady, hoursSource, menus: Boolean(row.menus_ready),
-      courseRegistered: Boolean(row.menus_ready || row.course_draft_registered),
+      // 予約の流れを試すにはコースが要る。単品だけでは済みにしない（A31）。
+      courseRegistered: Boolean(row.course_ready || row.course_draft_registered),
       reception,
       followup: Boolean(row.followup_ready),
       ...(reservationForm ? { reservationForm } : {}),

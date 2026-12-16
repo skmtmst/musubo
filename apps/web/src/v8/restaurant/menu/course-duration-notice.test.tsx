@@ -159,13 +159,19 @@ describe('コース・単品の編集：所要時間が無いと予約に出な�
     expect(screen.queryByText(REASON)).toBeNull()
   })
 
-  it('新しいコースは所要時間を選ぶまで注意を出し、単品に切り替えると消える', async () => {
+  it('新しいコースは所要時間を選ぶまで注意を出し、新しい単品には出さない（種類は作ったあと変えない）', async () => {
     nav.params = new URLSearchParams('store=store-1')
-    render(<MenuEditPage />)
+    const { unmount } = render(<MenuEditPage />)
     expect(await screen.findByText(REASON)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '種類' }))
-    fireEvent.click(within(screen.getByRole('option', { name: '単品' })).getByRole('button'))
+    unmount()
+    nav.params = new URLSearchParams('store=store-1&kind=a_la_carte')
+    render(<MenuEditPage />)
+    await screen.findByLabelText('メニュー名')
     expect(screen.queryByText(REASON)).toBeNull()
+    expect(screen.getByRole('heading', { name: '単品を追加する' })).toBeTruthy()
+    expect(screen.queryByLabelText('所要時間')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '種類' }))
+    expect(screen.queryByRole('option', { name: 'コース' })).toBeNull()
   })
 
   it('閲覧のみでも理由と「未設定」を読めて、入力と保存の操作は出ない', async () => {
