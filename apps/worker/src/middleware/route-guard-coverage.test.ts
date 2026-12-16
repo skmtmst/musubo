@@ -816,6 +816,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/restaurant-test/media-verifications/:id/start',
     'POST /api/restaurant-test/memberships',
     'POST /api/restaurant-test/menu',
+    'POST /api/restaurant-test/setup-progress/booking-sites',
     'POST /api/restaurant-test/store-groups',
     'POST /api/restaurant-test/stores',
     'POST /api/restaurant-test/stores/connect',
