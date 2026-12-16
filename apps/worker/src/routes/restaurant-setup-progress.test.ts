@@ -94,6 +94,13 @@ it('同じ店舗の必須項目がそろった下書きもコース登録済み�
   expect(await progress()).toMatchObject({ menus: false, courseRegistered: true });
   expect(database.raw.prepare('SELECT status FROM rt_menu_items WHERE id=?').get('saved-course')).toEqual({ status: 'draft' });
 });
+it('公開している単品だけではコース登録済みにしない（予約の流れを試すにはコースが要る）', async () => {
+  database.raw.exec(`
+    UPDATE rt_menu_items SET status='archived' WHERE id='menu-ginza';
+    INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,status) VALUES('single-active','store-ginza','a_la_carte','鹿肉のロースト',2400,NULL,'active');
+  `);
+  expect(await progress()).toMatchObject({ menus: true, courseRegistered: false });
+});
 it('過去300件の後ろにある未来の設定も数え、満席の自動停止を未設定にしない', async () => {
   hours();
   googleHours();
