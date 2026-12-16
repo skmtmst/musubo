@@ -8,7 +8,7 @@ import { isAccountFeatureEnabled } from '@line-crm/db';
 
 export async function identity(
   c: Context<Env>,
-): Promise<{ accountId: string; uid: string; friendName: string } | Response> {
+): Promise<{ accountId: string; uid: string; friendId: string; friendName: string } | Response> {
   const liffId = c.req.query('liffId'),
     auth = c.req.header('Authorization');
   if (!liffId || !auth?.startsWith('Bearer ') || !auth.slice(7).trim())
@@ -50,15 +50,16 @@ export async function identity(
     return liffBookingJson(c, { success: false, error: 'unauthorized' }, 401);
   const friend = await dbFor(c.env)
     .prepare(
-      'SELECT display_name,is_following FROM friends WHERE line_platform_user_id=? AND line_account_id=?',
+      'SELECT id,display_name,is_following FROM friends WHERE line_platform_user_id=? AND line_account_id=?',
     )
     .bind(verified.sub, a.id)
-    .first<{ display_name: string; is_following: number }>();
+    .first<{ id: string; display_name: string; is_following: number }>();
   if (!friend || !friend.is_following)
     return liffBookingJson(c, { success: false, error: 'cannot_book' }, 403);
   return {
     accountId: a.id,
     uid: verified.sub,
+    friendId: friend.id,
     friendName: friend.display_name || 'LINEのお客さま',
   };
 }
