@@ -22,7 +22,11 @@ type Props = {
 }
 
 /** 予約の構造化値を保ち、友だち情報と同じアカウントの候補を選ぶ。 */
-export default function ReservationAllergySelect({ accountId, role, values, onChange, readOnly = false, disabled = false }: Props) {
+export default function ReservationAllergySelect(props: Props) {
+  return <Field label="アレルギー"><SaveErrorField names={['allergies']}><AllergyControl {...props} /></SaveErrorField></Field>
+}
+
+function AllergyControl({ accountId, role, values, onChange, readOnly = false, disabled = false }: Props) {
   const canReadOptions = role === 'owner' || role === 'admin' || role === 'staff'
   const viewing = readOnly || !canReadOptions
   const [loaded, setLoaded] = useState<{ accountId: string; options: string[]; version: number } | null>(null)
@@ -54,6 +58,7 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
     if (live.readOnly || live.disabled || !['owner','admin','staff'].includes(live.role ?? '')) return
     if (next.length > 32) { setRetryable(false); setError('選択できるアレルギーは32件までです。'); return }
     next = [...new Map(next.map(item => [key(item), item])).values()]
+    if (JSON.stringify(next) === JSON.stringify(live.values)) return
     setError(''); setRetryable(false)
     latest.current = { ...live, values: next }
     live.onChange(next)
@@ -83,16 +88,16 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
       if (epoch.current === ticket) { creating.current = false; setSaving(false) }
     }
   }
-  if (viewing) return <Field label="アレルギー"><TextField aria-label="アレルギー" readOnly value={restaurantReservationAllergyLabels(values).join('、') || emptyValue('none')} /></Field>
+  if (viewing) return <TextField aria-label="アレルギー" readOnly value={restaurantReservationAllergyLabels(values).join('、') || emptyValue('none')} />
   const unlinkedAdmin = !accountId && canAdministerRole(role)
-  return <Field label="アレルギー">
-    <SaveErrorField names={['allergies']}><MultiSelect aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:restaurantReservationAllergyLabels([item])[0] }))}
+  return <>
+    <MultiSelect aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:restaurantReservationAllergyLabels([item])[0] }))}
       values={values.map(key)} onChange={keys => change(keys.flatMap(id => choices.filter(item => key(item) === id)))}
       disabled={!editable || !options || saving} loading={Boolean(accountId && !options && !error)} placeholder="アレルギーを選ぶ"
-      onCreate={query => { void create(query) }} createLabel={query => canAdministerRole(role) && accountId ? `「${query}」を候補に追加` : `「その他：${query}」として追加`} /></SaveErrorField>
+      onCreate={query => { void create(query) }} createLabel={query => canAdministerRole(role) && accountId ? `「${query}」を候補に追加` : `「その他：${query}」として追加`} maxChips={32} />
     {unlinkedAdmin ? <p className="text-caption text-ink-faint">LINE未連携の店舗では共通候補へ保存できないため、「その他」として記録します。</p> : null}
     {error ? <Notice tone="danger" density="compact" message={error} action={retryable ? <Button variant="text" size="inline" onClick={() => setRetry(n => n + 1)}>もう一度読み込む</Button> : undefined} /> : null}
-  </Field>
+  </>
 }
 
 /** 旧メモは一つの「その他」として残し、勝手に区切って食材にしない。 */

@@ -1668,6 +1668,7 @@
 - [投稿に画像を10枚まで入れる変更の反映履歴](release-log/unreleased/425-claude-google-post-multi-image.md) — 反映履歴、確認 2026-12-10。
 - [投稿を日時を指定して予約する変更の反映履歴](release-log/unreleased/426-claude-google-post-schedule.md) — 反映履歴、確認 2026-12-10。
 
+- [予約のアレルギー選択](release-log/unreleased/216-kenta-reservation-allergy-select.md)
 
 
 

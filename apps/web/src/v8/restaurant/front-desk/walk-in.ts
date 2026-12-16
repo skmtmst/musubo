@@ -7,7 +7,6 @@
  * 口ができたら seatWalkIn の中身だけを差し替える（画面は変えない）。
  */
 import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
-import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import { STAY_MINUTES } from './slots'
 
 /** ウォークインで作った予約の印（メモの頭）。数の内訳でウォークインを数えるのに使う。 */
