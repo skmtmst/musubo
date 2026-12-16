@@ -359,7 +359,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
         footerActions={(
           <>
             <Button onClick={onBack} disabled={busy}>キャンセル</Button>
-            <Button variant="primary" disabled={busy || accountStyle !== 'restaurant' || !canWrite || !storeId || hoursFailed || closedDay || (Boolean(date) && (!dayReady || !hours))} disabledReason={accountStyle !== 'restaurant' ? 'この画面から新しい予約は入れられません。' : !canWrite ? '予約を入れる権限を確認してください。' : hoursFailed ? '営業時間を確認してください。' : closedDay ? 'この曜日は休みです。' : (!dayReady || !hours ? '営業時間と予約を確認してください。' : undefined)} missingInput={missingInput} onClick={() => formRef.current?.requestSubmit()}>
+            <Button variant="primary" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={busy || accountStyle !== 'restaurant' || !canWrite || !storeId || hoursFailed || closedDay || (Boolean(date) && (!dayReady || !hours))} disabledReason={accountStyle !== 'restaurant' ? 'この画面から新しい予約は入れられません。' : !canWrite ? '予約を入れる権限を確認してください。' : hoursFailed ? '営業時間を確認してください。' : closedDay ? 'この曜日は休みです。' : (!dayReady || !hours ? '営業時間と予約を確認してください。' : undefined)} missingInput={missingInput} onClick={() => formRef.current?.requestSubmit()}>
               {kind === 'hold' ? <Lock size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}{kind === 'hold' ? '枠を押さえる' : '台帳に入れる'}
             </Button>
           </>

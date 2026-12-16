@@ -392,7 +392,7 @@ function ProjectInner() {
   }
 
   const patchProject = async (label: string, patch: { name?: string; description?: string | null; isFavorite?: boolean; archived?: boolean }) => {
-    if (!project) return null
+    if (!project || busyAction !== null) return null
     setBusyAction(label)
     setActionError('')
     try {
@@ -412,7 +412,7 @@ function ProjectInner() {
   }
 
   const duplicate = async () => {
-    if (!project) return
+    if (!project || busyAction !== null) return
     setBusyAction('複製する')
     setActionError('')
     try {
@@ -618,7 +618,7 @@ function ProjectInner() {
     return <SaveErrorScope errors={saveErrors}><ListState permissionScope="hq" kind="forbidden" description="バナー生成は統括の管理者・オーナーだけが使えます。" action={<Button href="/hq/banners">プロジェクト一覧へ戻る</Button>} /></SaveErrorScope>
   }
   if (status === 'error' || !project) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="プロジェクトを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="プロジェクトを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => load()} /></SaveErrorScope>
   }
 
   const busy = busyAction !== null
@@ -651,17 +651,17 @@ function ProjectInner() {
       <MediaSlot title="画像を取り込む" accept={BANNER_UPLOAD_ACCEPT.join(',')} fileInputRef={fileRef} busy={uploading} disabled={busy || archived}
         renderTrigger={(choose) => <Button onClick={choose} disabled={busy || archived || uploading} busy={uploading} busyLabel="取り込み中…"><Upload aria-hidden="true" className={styles.icon} />画像を取り込む</Button>}
         onFile={(file) => { void takeIn(file) }} />
-      <Button onClick={() => void patchProject('お気に入り', { isFavorite: !project.isFavorite })} disabled={busy}>
+      <Button onClick={() => patchProject('お気に入り', { isFavorite: !project.isFavorite })} disabled={busy} busy={busyAction === 'お気に入り'} busyLabel="処理中…" widthReserve="idle">
         <Star aria-hidden="true" className={project.isFavorite ? styles.starOn : styles.icon} />{project.isFavorite ? 'お気に入りから外す' : 'お気に入り'}
       </Button>
-      <Button onClick={() => guard.guarded(() => { void duplicate() })} disabled={busy} busy={Boolean(busy)} busyLabel="処理中…">
+      <Button onClick={() => guard.guarded(() => { void duplicate() })} disabled={busy} busy={busyAction === '複製する'} busyLabel="処理中…" widthReserve="idle">
         <Copy aria-hidden="true" className={styles.icon} />複製
       </Button>
       <Button onClick={() => { setFormError(''); setFormOpen(true) }} disabled={busy}>
         <Pencil aria-hidden="true" className={styles.icon} />名前と説明を変更する
       </Button>
       {archived ? (
-        <Button onClick={() => void patchProject('復元', { archived: false })} disabled={busy}>
+        <Button onClick={() => patchProject('復元', { archived: false })} disabled={busy} busy={busyAction === '復元'} busyLabel="処理中…" widthReserve="idle">
           <ArchiveRestore aria-hidden="true" className={styles.icon} />復元
         </Button>
       ) : (

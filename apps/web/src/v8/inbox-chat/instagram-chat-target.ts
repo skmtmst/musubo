@@ -7,7 +7,7 @@ export function instagramChatTarget(chat: ChatListItem): InstagramInboxConversat
   return {
     id: chat.id, channel: 'instagram', lineAccountId: chat.lineAccountId,
     instagramId: chat.instagramId, instagramUsername: chat.instagramUsername ?? null,
-    friendId: chat.friendId, friendName: chat.friendName,
+    friendId: chat.friendId, friendName: chat.friendName, friendPictureUrl: chat.friendPictureUrl ?? null,
     lastMessageContent: chat.lastMessageContent ?? '', lastMessageAt: chat.lastMessageAt ?? '',
     lastMessageDirection: chat.lastMessageDirection ?? 'incoming', isUnread: chat.isUnread,
   }

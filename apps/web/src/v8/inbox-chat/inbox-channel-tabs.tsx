@@ -105,7 +105,7 @@ function InboxChannelTabsView({ state }: { state: InboxChannelTabsState }) {
     {(state.pending === 'instagram' || state.requestedInstagram) && state.connection === 'loading' ? <Notice tone="info" message="Instagram の接続状態を確認しています。" /> : null}
     {(state.pending === 'instagram' || state.requestedInstagram) && state.connection === 'error' ? <Notice tone="warn" message="Instagram の接続状態を読み込めませんでした。" action={<Button variant="text" size="inline" onClick={state.retryInstagram}>読み直す</Button>} /> : null}
 
-    {state.message ? <Notice tone="info" message={state.message} action={(state.error || state.message === 'メールの接続状態を読み込めませんでした。') ? <Button variant="text" size="inline" onClick={() => void state.refreshAccounts()}>読み直す</Button> : undefined} /> : null}
+    {state.message ? <Notice tone="info" message={state.message} action={(state.error || state.message === 'メールの接続状態を読み込めませんでした。') ? <Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => state.refreshAccounts()}>読み直す</Button> : undefined} /> : null}
   </>
 }
 

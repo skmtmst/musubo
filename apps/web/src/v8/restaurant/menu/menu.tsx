@@ -1,7 +1,7 @@
 'use client'
 
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import KpiCard from '@/components/shared/kpi-card'
 import { Plus } from 'lucide-react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -93,6 +93,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const deleting = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === deleteId) : undefined
   /* 追加・変更はモーダルではなく専用の1枚の編集ページ（mauOC）で行う。 */
   const router = useRouter()
+  const [approvalsNavigating, startApprovalsTransition] = useTransition()
+  const [resumingId, setResumingId] = useState<string | null>(null)
   const openNew = () => router.push(`/restaurant-test/menu/edit${store ? `?store=${encodeURIComponent(store.id)}` : ''}`)
   const openEdit = (item: RestaurantMenuItem) => router.push(`/restaurant-test/menu/edit?id=${encodeURIComponent(item.id)}`)
 
@@ -101,7 +103,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const stop = (item: RestaurantMenuItem) => {
     if (busy || !selectedAccountId || !dataIsCurrent || !confirmedRevision || !isSameScope(confirmationScope)) return
     const capturedScope = currentScope
-    void mutate(
+    return mutate(
       async () => {
         try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'archived', expectedVersion: confirmedRevision }) }
         catch (error) {
@@ -120,7 +122,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const remove = (item: RestaurantMenuItem) => {
     if (busy || !selectedAccountId || !dataIsCurrent || !confirmedRevision || !isSameScope(confirmationScope)) return
     const capturedScope = currentScope
-    void mutate(
+    return mutate(
       async () => {
         try { await fetchApi(`/api/restaurant-test/menus/${encodeURIComponent(item.id)}?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'DELETE', body: JSON.stringify({ expectedVersion: confirmedRevision }) }) }
         catch (error) {
@@ -139,7 +141,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const resume = (item: RestaurantMenuItem) => {
     if (busy || !selectedAccountId || !dataIsCurrent || !Number.isSafeInteger(item.confirmation_revision) || item.confirmation_revision < 1) return
     const capturedScope = currentScope
-    void mutate(
+    setResumingId(item.id)
+    return mutate(
       async () => {
         try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'active', expectedVersion: item.confirmation_revision }) }
         catch (error) {
@@ -148,7 +151,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         }
       },
       'メニューを再開しました。',
-    )
+    ).finally(() => setResumingId((current) => (current === item.id ? null : current)))
   }
 
   return (
@@ -174,7 +177,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
       {legacyPending ? (
         <Notice
           tone="warn"
-          action={canEdit ? <Button onClick={() => router.push('/restaurant-test/approvals')}>以前の申請を確認する</Button> : undefined}
+          action={canEdit ? <Button busy={approvalsNavigating} busyLabel="移動中…" widthReserve="idle" onClick={() => startApprovalsTransition(() => router.push('/restaurant-test/approvals'))}>以前の申請を確認する</Button> : undefined}
         >
           {canEdit ? '以前の価格変更申請が残っています。' : '以前の価格変更申請が残っています。管理者に確認を依頼してください。'}
         </Notice>
@@ -240,7 +243,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
                 <ActionCell>
                   {canEdit || lockReason ? (
                     <span className={styles.rowActions}>
-                      {archived ? <PermissionGatedButton allowed={canEdit} disabled={busy || !dataIsCurrent} onClick={() => resume(item)}>再開</PermissionGatedButton> : null}
+                      {archived ? <PermissionGatedButton allowed={canEdit} busy={resumingId === item.id} busyLabel="処理中…" widthReserve="idle" disabled={busy || !dataIsCurrent} onClick={() => resume(item)}>再開</PermissionGatedButton> : null}
                       <RowMore
                         subject={`メニュー「${item.name}」`}
                         lockedReason={canEdit ? undefined : lockReason}
@@ -271,7 +274,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         actions={(
           <>
             <Button onClick={() => setStopId('')} disabled={busy}>キャンセル</Button>
-            <Button variant="danger" disabled={busy} onClick={() => { if (stopping) stop(stopping) }}>停止する</Button>
+            <Button variant="danger" busy={busy && Boolean(stopping)} busyLabel="停止中…" widthReserve="idle" disabled={busy} onClick={() => (stopping ? stop(stopping) : undefined)}>停止する</Button>
           </>
         )}
       >
@@ -290,7 +293,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         actions={(
           <>
             <Button onClick={() => setDeleteId('')} disabled={busy}>キャンセル</Button>
-            <Button variant="danger" disabled={busy} onClick={() => { if (deleting) remove(deleting) }}>削除する</Button>
+            <Button variant="danger" busy={busy && Boolean(deleting)} busyLabel="削除しています…" widthReserve="idle" disabled={busy} onClick={() => (deleting ? remove(deleting) : undefined)}>削除する</Button>
           </>
         )}
       >

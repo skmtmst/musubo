@@ -75,7 +75,7 @@ export default function ProfileBoard({ accountId, go }: { accountId: string; go:
 
   if (loading && !data) return <div className={styles.stateBox}><ListState kind="loading" title="プロフィールを読み込んでいます" /></div>
   if (!data) {
-    return <ListState kind="error" title="プロフィールを表示できませんでした" error={loadFailure} description={error} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadFailure })} onRetry={() => void load()} action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>} />
+    return <ListState kind="error" title="プロフィールを表示できませんでした" error={loadFailure} description={error} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadFailure })} onRetry={() => load()} action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>} />
   }
 
   const { profile } = data
@@ -99,10 +99,10 @@ export default function ProfileBoard({ accountId, go }: { accountId: string; go:
 
   return (
     <>
-      {data.stale ? <Notice tone="warn" action={<Button variant="text" lockedReason={syncReason} disabled={!canSync || syncing} onClick={() => void load(true)} busy={syncing} busyLabel="取得中…">もう一度取得</Button>}>{`Googleから最新の情報を読み込めませんでした。前回取得した内容（${formatStampFull(data.fetchedAt)}）を表示しています。`}</Notice> : null}
+      {data.stale ? <Notice tone="warn" action={<Button variant="text" widthReserve="idle" lockedReason={syncReason} disabled={!canSync || syncing} onClick={() => load(true)} busy={syncing} busyLabel="取得中…">もう一度取得</Button>}>{`Googleから最新の情報を読み込めませんでした。前回取得した内容（${formatStampFull(data.fetchedAt)}）を表示しています。`}</Notice> : null}
       {!data.stale && data.closed ? <Notice tone="warn" role="alert">Google側で「臨時休業」または「閉業」になっています。営業時間の変更はGoogleビジネスプロフィールで営業状態を戻してから行ってください。</Notice> : null}
       {!data.stale && !data.closed && data.pendingChangeCount > 0 ? <Notice tone="info" action={<Button variant="text" onClick={() => go({ tab: 'profile', view: 'history', result: 'pending' })}>状態を確認する</Button>}>{`Googleに変更を送信しました。反映を確認できるまで「反映確認中」と表示します（${formatNumber(data.pendingChangeCount)} 件）。`}</Notice> : null}
-      {error ? <Notice tone="danger" action={!data.stale && canSync ? <Button variant="text" size="inline" lockedReason={syncReason} disabled={!canSync || syncing} onClick={() => void load(true)} busy={syncing} busyLabel="取得中…">再同期する</Button> : undefined}>{error}</Notice> : null}
+      {error ? <Notice tone="danger" action={!data.stale && canSync ? <Button variant="text" size="inline" widthReserve="idle" lockedReason={syncReason} disabled={!canSync || syncing} onClick={() => load(true)} busy={syncing} busyLabel="取得中…">再同期する</Button> : undefined}>{error}</Notice> : null}
       <div><Button variant="text" onClick={() => go({ tab: 'hours' })}>営業時間を開く</Button></div>
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="gb-store-info-title">
         <SectionHeader size="small" title={<span id="gb-store-info-title">店舗情報</span>}
@@ -158,7 +158,7 @@ export default function ProfileBoard({ accountId, go }: { accountId: string; go:
           {updates && updates.fields.length > 0 ? (
             <Button onClick={() => setShowDiff((v) => !v)} aria-expanded={showDiff}><GitCompare aria-hidden className={styles.icon15} />{showDiff ? '差分を閉じる' : '差分を見る'}</Button>
           ) : (
-            <Button lockedReason={syncReason} disabled={!canSync || syncing} onClick={() => void load(true)} busy={syncing} busyLabel="取得中…"><RefreshCw aria-hidden className={styles.icon15} />同期する</Button>
+            <Button widthReserve="idle" lockedReason={syncReason} disabled={!canSync || syncing} onClick={() => load(true)} busy={syncing} busyLabel="取得中…"><RefreshCw aria-hidden className={styles.icon15} />同期する</Button>
           )}
         </div>
       </Card>

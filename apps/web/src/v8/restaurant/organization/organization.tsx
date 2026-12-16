@@ -181,7 +181,7 @@ function OrganizationBoard({ ctx }: { ctx: RestaurantContext }) {
   return (
     <SaveErrorScope errors={saveErrors}><>
       {loginsError ? (
-        <Notice tone="danger" action={<Button onClick={() => void loadLogins()} disabled={loginsLoading} busy={loginsLoading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
+        <Notice tone="danger" action={<Button widthReserve="idle" onClick={() => loadLogins()} disabled={loginsLoading} busy={loginsLoading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
           ログインメンバーを読み込めませんでした。店舗管理や名簿の確認は続けられます。
         </Notice>
       ) : null}
@@ -328,7 +328,7 @@ function OrganizationBoard({ ctx }: { ctx: RestaurantContext }) {
                   logins={logins}
                   busy={busy}
                   onDirtyChange={setLoginDirty}
-                  save={(staffId) => void mutate(() => restaurantTestApi.linkMembershipLogin(accountId, editingMember.id, staffId), 'ログインメンバーとの連携を保存しました。')}
+                  save={(staffId) => mutate(() => restaurantTestApi.linkMembershipLogin(accountId, editingMember.id, staffId), 'ログインメンバーとの連携を保存しました。')}
                 />
               ) : null}
             />
@@ -346,7 +346,7 @@ function OrganizationBoard({ ctx }: { ctx: RestaurantContext }) {
             onCancel={() => setStopId('')}
             footer={<DialogActions>
               <Button onClick={() => setStopId('')} disabled={busy}>キャンセル</Button>
-              <Button widthReserve="idle" variant="danger" busy={busy} busyLabel="処理中…" disabled={busy} onClick={() => { if (stopping) void mutate(() => updateMember(stopping.id, { status: 'suspended' }), '停止しました。').then(() => setStopId('')) }}>停止する</Button>
+              <Button widthReserve="idle" variant="danger" busy={busy} busyLabel="処理中…" disabled={busy} onClick={() => (stopping ? mutate(() => updateMember(stopping.id, { status: 'suspended' }), '停止しました。').then(() => setStopId('')) : undefined)}>停止する</Button>
             </DialogActions>}
           >
             {/* 絵（bMpC5）：だれを止めるか（役割・担当店舗）と、名簿の停止はログインを変えないこと（受け口も名簿だけを変える）。 */}

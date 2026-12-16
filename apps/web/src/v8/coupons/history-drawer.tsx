@@ -66,7 +66,7 @@ export default function CouponHistoryDrawer({ coupon, canMutate, lockedReason, o
   }
   return <>
     <Drawer open={coupon !== null} title="使用の履歴" description={coupon?.name} dirty={false} onClose={onClose}>
-      {state === 'loading' ? <ListState kind="loading" /> : state === 'error' ? <ListState kind="error" title="使用の履歴を読み込めませんでした" onRetry={() => void load(0)} />
+      {state === 'loading' ? <ListState kind="loading" /> : state === 'error' ? <ListState kind="error" title="使用の履歴を読み込めませんでした" onRetry={() => load(0)} />
         : items.length === 0 ? <p className={styles.historyEmpty}>まだ使われていません</p> : <>
           <ul className={styles.history}>
             {items.map(item => <li key={item.id} className={styles.historyRow}>

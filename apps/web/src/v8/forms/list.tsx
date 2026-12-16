@@ -21,7 +21,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { CircleCheck,ClipboardList,Inbox,Percent,Plus,TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useCallback,useContext,useEffect,useMemo,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode } from 'react'
+import { useCallback,useContext,useEffect,useMemo,useRef,useState,useTransition,type MouseEvent as ReactMouseEvent,type ReactNode } from 'react'
 
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink,StatusCell } from '@/components/shared/table'
@@ -298,9 +298,12 @@ export default function FormsListV8() {
     samePageUrl.replace(listHref(next))
   }
 
+  const [creatingDraft, startCreatingDraft] = useTransition()
   const createDraft = () => {
     if (!selectedAccountId) return
-    router.push(`/form-submissions/edit?new=${crypto.randomUUID()}&tab=basic`)
+    startCreatingDraft(() => {
+      router.push(`/form-submissions/edit?new=${crypto.randomUUID()}&tab=basic`)
+    })
   }
 
   /* ===== 詳細パネル（行の名前→右から出る） ===== */
@@ -923,6 +926,9 @@ export default function FormsListV8() {
       type="button"
       variant="primary"
       className={full ? 'v8-folder-create w-full' : undefined}
+      busy={creatingDraft}
+      busyLabel="移動中…"
+      widthReserve="idle"
       onClick={() => detailGuard.protect(createDraft)}
     >
       <Plus size={16} aria-hidden="true" />フォームを作る
@@ -942,7 +948,7 @@ export default function FormsListV8() {
       <FolderPanelNote>フォルダを消しても、中のフォームは未分類に残ります。</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadForms()}>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadForms()}>
             もう一度
           </Button>
         </>}>{folderError}
@@ -1089,7 +1095,7 @@ export default function FormsListV8() {
       failure.title,
       failure.description,
       failure.retryable ? (
-        <Button type="button" variant="secondary" onClick={() => loadForms()} busyLabel="処理中…">もう一度読み込む</Button>
+        <Button type="button" variant="secondary" onClick={() => loadForms()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
       ) : null,
       true,
     )

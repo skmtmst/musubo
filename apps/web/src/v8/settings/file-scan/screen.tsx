@@ -219,7 +219,7 @@ export default function FileScanScreen() {
             description={isForbiddenOrRateLimited(loadError) ? undefined : '通信状態を確認して、もう一度読み込んでください。'}
             forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadError })}
             error={loadError ?? undefined}
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : phase === 'forbidden' ? (
           <ListState

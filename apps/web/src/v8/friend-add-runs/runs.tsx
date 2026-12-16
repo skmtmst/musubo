@@ -607,7 +607,7 @@ function FriendAddRunsInner() {
             kind={errorStatus === 403 ? 'forbidden' : 'error'}
             title="実行結果を表示できませんでした"
             description={error}
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : visibleItems.length === 0 ? (
           <ListState kind="empty" title="条件に合う実行結果はありません" description="絞り込みを変えるか、次の友だち追加を待ってください。" />
@@ -679,7 +679,7 @@ function FriendAddRunsInner() {
               kind={errorStatus === 403 ? 'forbidden' : 'error'}
               title="内訳を読み込めませんでした"
               description="実行結果を読み直すと、経路ごとの人数が表示されます。"
-              onRetry={() => void load()}
+              onRetry={() => load()}
             />
           ) : routeBreakdown.length === 0 ? (
             <ListState kind="empty" title="内訳はまだありません" description="実行結果がたまると、経路ごとの人数が分かります。" />

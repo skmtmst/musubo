@@ -154,6 +154,7 @@ export async function archiveLineAccount(
     (SELECT COUNT(*) FROM instagram_messages WHERE line_account_id = ?) +
     (SELECT COUNT(*) FROM instagram_outbound_messages WHERE line_account_id = ?) +
     (SELECT COUNT(*) FROM instagram_inbox_reads WHERE line_account_id = ?) +
+    (SELECT COUNT(*) FROM instagram_sender_profiles WHERE line_account_id = ?) +
     (SELECT COUNT(*) FROM instagram_oauth_states WHERE line_account_id = ?)
   `;
   const statements: D1PreparedStatement[] = [
@@ -185,6 +186,7 @@ export async function archiveLineAccount(
              'deletedOutboundTotal', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE line_account_id = ?),
              'deletedUnresolvedOutbound', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE line_account_id = ? AND status IN ('pending','unknown','not_sent_confirmed')),
              'deletedInboxReads', (SELECT COUNT(*) FROM instagram_inbox_reads WHERE line_account_id = ?),
+             'deletedSenderProfiles', (SELECT COUNT(*) FROM instagram_sender_profiles WHERE line_account_id = ?),
              'deletedOauthStates', (SELECT COUNT(*) FROM instagram_oauth_states WHERE line_account_id = ?)
            ),
            NULL, NULL, NULL, NULL,
@@ -201,9 +203,11 @@ export async function archiveLineAccount(
         id,
         id,
         id,
+        id,
         now,
         id,
         now,
+        id,
         id,
         id,
         id,
@@ -218,6 +222,9 @@ export async function archiveLineAccount(
       .bind(id, id, now),
     db
       .prepare(`DELETE FROM instagram_inbox_reads WHERE line_account_id = ? AND ${archiveGuard}`)
+      .bind(id, id, now),
+    db
+      .prepare(`DELETE FROM instagram_sender_profiles WHERE line_account_id = ? AND ${archiveGuard}`)
       .bind(id, id, now),
     db
       .prepare(`DELETE FROM instagram_oauth_states WHERE line_account_id = ? AND ${archiveGuard}`)

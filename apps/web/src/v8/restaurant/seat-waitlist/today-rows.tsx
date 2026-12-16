@@ -57,7 +57,7 @@ export function useSeatWaitlistToday({ accountId, storeId, storeName, enabled, o
   const menuFor = (entry: SeatWaitlistEntry) => seatWaitlistMenuItems(entry, { onConvert: () => onPreparing('予約にする'), onCancel: cancel.open })
 
   const retry = (
-    <Button variant="text" size="inline" disabled={load.loading} busy={load.loading} onClick={() => void load.reload()}>もう一度読み込む</Button>
+    <Button variant="text" size="inline" widthReserve="idle" disabled={load.loading} busy={load.loading} onClick={() => load.reload()}>もう一度読み込む</Button>
   )
   let body: ReactNode
   if (!rows) {

@@ -251,7 +251,7 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
               <tbody>
                 {u.error ? (
                   <tr><td colSpan={5} className={styles.stateCell}>
-                    <ListState kind="error" title="統合ユーザーを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。" onRetry={() => void u.load()} />
+                    <ListState kind="error" title="統合ユーザーを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。" onRetry={() => u.load()} />
                   </td></tr>
                 ) : u.loading && u.rows.length === 0 ? (
                   <tr><td colSpan={5} className={styles.stateCell}><ListState kind="loading" title="読み込んでいます" /></td></tr>

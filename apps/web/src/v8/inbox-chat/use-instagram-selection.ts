@@ -18,7 +18,7 @@ export function useInstagramSelection(accountId: string | null, rows: ChatListIt
   const live = chosen ? rows.find(row => row.channel === 'instagram' && row.lineAccountId === chosen.lineAccountId && row.friendId === chosen.friendId && row.instagramId === chosen.instagramId) : null
   const urlTarget: InstagramInboxConversation | null = accountId && sender && business ? {
     id: '', channel: 'instagram', lineAccountId: accountId, instagramId: business, instagramUsername: null,
-    friendId: sender, friendName: 'Instagram の相手', lastMessageContent: '', lastMessageAt: '', lastMessageDirection: 'incoming', isUnread: false,
+    friendId: sender, friendName: 'Instagramユーザー', friendPictureUrl: null, lastMessageContent: '', lastMessageAt: '', lastMessageDirection: 'incoming', isUnread: false,
   } : null
   const visible = hasOtherSelection || params.get('friend') || params.get('friendId') || params.get('thread') ? null : (live ? instagramChatTarget(live) : null) ?? chosen ?? (target ? instagramChatTarget(target) : urlTarget)
   const clear = () => {

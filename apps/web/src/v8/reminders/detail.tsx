@@ -13,7 +13,7 @@ import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useSamePageUrl } from '@/lib/use-same-page-url';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, Check, Copy, Download, Pause, Pencil, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -306,6 +306,7 @@ function ReminderDetailV8() {
 
   // 公開版の無い下書きは「停止中」ではなく「下書き」。再開は公開の経路に統一し、この画面からは出さない。
   const isUnpublishedDraft = data ? !data.reminder.hasPublishedVersion : false
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
 
   const setReminderActive = async (isActive: boolean): Promise<boolean> => {
     if (!data || data.reminder.id !== reminderId || pauseContext.current.reminderId !== reminderId) return false
@@ -492,7 +493,7 @@ function ReminderDetailV8() {
     )
   }
   if (error || !data) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="リマインダを読み込めませんでした" description={error || '詳細を読み込めませんでした。'} onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="リマインダを読み込めませんでした" description={error || '詳細を読み込めませんでした。'} onRetry={() => load()} /></SaveErrorScope>
   }
 
   const hasErrors = data.summary.errors > 0
@@ -548,13 +549,13 @@ function ReminderDetailV8() {
                   <Pause size={16} aria-hidden="true" />一時停止する
                 </Button>
               ) : (
-                <Button className={styles.sideAction} onClick={() => setReminderActive(true)} busyLabel="処理中…">
+                <Button className={styles.sideAction} onClick={() => setReminderActive(true)} busyLabel="処理中…" widthReserve="idle">
                   <Play size={16} aria-hidden="true" />再開する
                 </Button>
               )
             ) : null}
             {canManage ? (
-              <Button className={styles.sideAction} onClick={() => router.push(`/reminders/edit?id=${encodeURIComponent(reminderId)}`)}>
+              <Button className={styles.sideAction} busy={navigatingEdit} busyLabel="移動中…" widthReserve="idle" onClick={() => startNavigatingEdit(() => router.push(`/reminders/edit?id=${encodeURIComponent(reminderId)}`))}>
                 <Pencil size={16} aria-hidden="true" />
                 {isUnpublishedDraft ? '編集を続ける' : '編集する'}
               </Button>
@@ -789,7 +790,7 @@ function ScheduleTab({ reminderId, steps }: { reminderId: string; steps: Reminde
       {state === 'loading' ? (
         <DetailLoading label="配信予定を読み込んでいます" />
       ) : state === 'error' ? (
-        <ListState kind="error" title="配信予定を読み込めませんでした" onRetry={() => void load()} />
+        <ListState kind="error" title="配信予定を読み込めませんでした" onRetry={() => load()} />
       ) : items.length === 0 ? (
         <ListState kind="empty" emptyPreset="readonly" title="送る予定はありません" description="登録者の基準日が来ると、ここに送る予定が並びます。" />
       ) : (
@@ -880,7 +881,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
   useEffect(() => { if (page > pageCount) setPage(pageCount) }, [page, pageCount])
 
   const retry = async (runId: string) => {
-    if (!mounted.current || !items.some(item => item.id === runId && item.canRetry) || !canManage) return
+    if (retryingId || !mounted.current || !items.some(item => item.id === runId && item.canRetry) || !canManage) return
     setRetryingId(runId)
     setNotice('')
     try {
@@ -924,7 +925,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
       {state === 'loading' ? (
         <DetailLoading label="実行結果を読み込んでいます" />
       ) : state === 'error' ? (
-        <ListState kind="error" title="実行結果を読み込めませんでした" onRetry={() => void load()} />
+        <ListState kind="error" title="実行結果を読み込めませんでした" onRetry={() => load()} />
       ) : items.length === 0 ? (
         <ListState
           kind="empty"
@@ -959,7 +960,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
                 <span role="cell" className={styles.colReason} title={item.lastErrorMessage ?? undefined}>{item.lastErrorMessage ?? `${item.attemptCount} 回試行`}</span>
                 <span role="cell" className={styles.colOps}>
                   {item.canRetry && canManage ? (
-                    <Button variant="text" disabled={retryingId === item.id} busy={retryingId === item.id} busyLabel="受け付けています" onClick={() => void retry(item.id)}>
+                    <Button variant="text" disabled={Boolean(retryingId)} busy={retryingId === item.id} busyLabel="受け付けています" widthReserve="idle" onClick={() => retry(item.id)}>
                       <RotateCcw size={16} aria-hidden="true" />再試行する
                     </Button>
                   ) : null}
@@ -1119,7 +1120,7 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
         {loading ? (
           <DetailLoading label="登録者を読み込んでいます" />
         ) : error ? (
-          <ListState kind="error" title="登録者を表示できませんでした" description={error} onRetry={() => void load()} />
+          <ListState kind="error" title="登録者を表示できませんでした" description={error} onRetry={() => load()} />
         ) : items.length === 0 ? (
           <ListState kind="empty" emptyPreset="readonly" title="登録者はいません" description="このリマインダに登録すると、ここで基準日と状態を管理できます。" />
         ) : visible.length === 0 ? (
