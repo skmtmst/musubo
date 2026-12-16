@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Card from '@/components/shared/card'
 import { SetupStepList, SetupStepRow, SetupStepLabel } from '@/components/shared/setup-step-row'
 import TextLink from '@/components/shared/text-link'
+import HelpTip from '@/components/shared/help-tip'
 import { DisclosureToggle } from '@/components/shared/disclosure'
 import { ProgressBar, StepMark } from '@/components/shared/progress'
 import { moreGuideSummary, type MoreGuideStep } from '@/v8/onboarding/public/more-guide/index'
@@ -35,6 +36,7 @@ export function MoreGuideCard({ accountId, steps }: { accountId: string; steps: 
     <Card as="section" id="more-guide" className={styles.card} layout="vertical" contentPadding="var(--step-card-pad-block) var(--step-card-pad-inline)" gap="var(--step-card-gap)" aria-labelledby="more-guide-title">
       <div className={styles.head}>
         <h2 id="more-guide-title" className={styles.title}>もっと使いこなす</h2>
+        <HelpTip label="もっと使いこなすについて">チェックは設定の実データで自動判定。全部済むとこのカードは消えます</HelpTip>
         <span className={styles.count}>{`${summary.done} / ${summary.total} 済み`}</span>
         <span className={styles.pips}><ProgressBar appearance="onboarding" value={summary.done} max={summary.total} label="もっと使いこなすの進み" /></span>
         <span className={styles.spacer} />
