@@ -33,6 +33,7 @@ import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent,
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { japaneseDetailOf, permissionDeniedMessage, withPermissionFailure } from '@/components/shared/api-error-message'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -777,6 +778,7 @@ function HqBroadcastDetailBody() {
                   compact={false}
                   title={null}
                   emptyText="テキストを入力すると表示されます"
+                  tokenNames={HQ_FIXED_TOKEN_NAMES}
                 />
               </>
             ) : null}</>}><h3 className={detailStyles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>

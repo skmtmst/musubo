@@ -31,6 +31,7 @@ import Notice from '@/components/shared/notice'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { HelpTipLabel } from '@/components/shared/help-tip'
 import { PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { ApiError, api, type MileageEarningRuleV6 } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -68,6 +69,7 @@ function EditInner() {
   const [targetConditions, setTargetConditions] = useState<SegmentCondition | null>(null)
   const [notifyFriend, setNotifyFriend] = useState(true)
   const [messageTemplate, setMessageTemplate] = useState(EARNING_RULE_NOTIFY_TEMPLATE)
+  const tokenNames = useInsertTokenNames(messageTemplate.includes('{{') ? selectedAccountId : null)
   const [originalDraft, setOriginalDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -379,7 +381,7 @@ function EditInner() {
           <PreviewFirst preview={<><section className={formStyles.card} aria-label="お客様への知らせ">
             <h2 className={formStyles.cardTitle}>お客様への知らせ</h2>
             <LinePreview accountName={accountName} caption="行動のあと、すぐに届く想定です">
-              <LinePreviewMessage accountName={accountName} avatar={Array.from(accountName)[0]} time="10:00">{messageTemplate}</LinePreviewMessage>
+              <LinePreviewMessage accountName={accountName} avatar={Array.from(accountName)[0]} time="10:00" tokenNames={tokenNames}>{messageTemplate}</LinePreviewMessage>
             </LinePreview>
             <Checkbox checked={notifyFriend} onCheckedChange={setNotifyFriend}>
               マイルが付いたら、この内容を自動で知らせる
