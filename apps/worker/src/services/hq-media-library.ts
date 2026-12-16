@@ -1,7 +1,7 @@
 /**
  * 統括の登録メディア（左メニュー「登録メディア一覧」）の読み書き。
  * 実体は media の行（line_account_id は空）で、統括ごとの置き場は hq_media、
- * フォルダは hq_media_folders、店へ配った記録は hq_media_deliveries に持つ。
+ * フォルダは hq_media_groups、店へ配った記録は hq_media_deliveries に持つ。
  */
 import { isFolderSelectColor } from '@line-crm/shared';
 
@@ -170,7 +170,7 @@ export async function summarizeHqMedia(db: D1Database, tenantId: string): Promis
 export async function listHqMediaFolders(db: D1Database, tenantId: string): Promise<HqMediaFolder[]> {
   const rows = await db.prepare(`SELECT f.id, f.name, f.color, f.display_order,
       (SELECT COUNT(*) FROM hq_media h WHERE h.folder_id = f.id AND h.archived_at IS NULL) AS count
-      FROM hq_media_folders f WHERE f.tenant_id = ? ORDER BY f.display_order ASC, f.name ASC`)
+      FROM hq_media_groups f WHERE f.tenant_id = ? ORDER BY f.display_order ASC, f.name ASC`)
     .bind(tenantId).all<{ id: string; name: string; color: string | null; display_order: number; count: number }>();
   return (rows.results ?? []).map((row) => ({ id: row.id, name: row.name, color: row.color, displayOrder: Number(row.display_order), count: Number(row.count) }));
 }
@@ -189,7 +189,7 @@ function folderColor(value: unknown): string | null {
 }
 
 async function nameTaken(db: D1Database, tenantId: string, name: string, exceptId?: string): Promise<boolean> {
-  const row = await db.prepare('SELECT id FROM hq_media_folders WHERE tenant_id = ? AND name = ?').bind(tenantId, name).first<{ id: string }>();
+  const row = await db.prepare('SELECT id FROM hq_media_groups WHERE tenant_id = ? AND name = ?').bind(tenantId, name).first<{ id: string }>();
   return Boolean(row && row.id !== exceptId);
 }
 
@@ -197,15 +197,15 @@ export async function createHqMediaFolder(db: D1Database, tenantId: string, inpu
   const name = folderName(input.name);
   const color = folderColor(input.color);
   if (await nameTaken(db, tenantId, name)) throw new HqMediaError('FOLDER_NAME_TAKEN', 409, '同じ名前のフォルダがあります', ['name']);
-  const order = await db.prepare('SELECT COALESCE(MAX(display_order), 0) + 1 AS n FROM hq_media_folders WHERE tenant_id = ?').bind(tenantId).first<{ n: number }>();
+  const order = await db.prepare('SELECT COALESCE(MAX(display_order), 0) + 1 AS n FROM hq_media_groups WHERE tenant_id = ?').bind(tenantId).first<{ n: number }>();
   const id = crypto.randomUUID();
-  await db.prepare('INSERT INTO hq_media_folders (id, tenant_id, name, color, display_order) VALUES (?, ?, ?, ?, ?)')
+  await db.prepare('INSERT INTO hq_media_groups (id, tenant_id, name, color, display_order) VALUES (?, ?, ?, ?, ?)')
     .bind(id, tenantId, name, color, Number(order?.n ?? 1)).run();
   return { id, name, color, displayOrder: Number(order?.n ?? 1), count: 0 };
 }
 
 export async function updateHqMediaFolder(db: D1Database, tenantId: string, id: string, input: Record<string, unknown>): Promise<void> {
-  const current = await db.prepare('SELECT id FROM hq_media_folders WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first();
+  const current = await db.prepare('SELECT id FROM hq_media_groups WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first();
   if (!current) throw new HqMediaError('NOT_FOUND', 404, 'フォルダが見つかりません');
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -216,24 +216,24 @@ export async function updateHqMediaFolder(db: D1Database, tenantId: string, id: 
   }
   if (input.color !== undefined) { sets.push('color = ?'); binds.push(folderColor(input.color)); }
   if (!sets.length) return;
-  await db.prepare(`UPDATE hq_media_folders SET ${sets.join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE tenant_id = ? AND id = ?`)
+  await db.prepare(`UPDATE hq_media_groups SET ${sets.join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE tenant_id = ? AND id = ?`)
     .bind(...binds, tenantId, id).run();
 }
 
 /** フォルダを消す。中のメディアは未分類へ戻る（ON DELETE SET NULL）。 */
 export async function deleteHqMediaFolder(db: D1Database, tenantId: string, id: string): Promise<void> {
-  const current = await db.prepare('SELECT id FROM hq_media_folders WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first();
+  const current = await db.prepare('SELECT id FROM hq_media_groups WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first();
   if (!current) throw new HqMediaError('NOT_FOUND', 404, 'フォルダが見つかりません');
   await db.batch([
     db.prepare('UPDATE hq_media SET folder_id = NULL WHERE tenant_id = ? AND folder_id = ?').bind(tenantId, id),
-    db.prepare('DELETE FROM hq_media_folders WHERE tenant_id = ? AND id = ?').bind(tenantId, id),
+    db.prepare('DELETE FROM hq_media_groups WHERE tenant_id = ? AND id = ?').bind(tenantId, id),
   ]);
 }
 
 export async function ensureHqMediaFolder(db: D1Database, tenantId: string, folderId: unknown): Promise<string | null> {
   if (folderId === undefined || folderId === null || folderId === '') return null;
   if (typeof folderId !== 'string') throw new HqMediaError('INVALID_FOLDER', 422, 'フォルダを選び直してください', ['folderId']);
-  const row = await db.prepare('SELECT id FROM hq_media_folders WHERE tenant_id = ? AND id = ?').bind(tenantId, folderId).first<{ id: string }>();
+  const row = await db.prepare('SELECT id FROM hq_media_groups WHERE tenant_id = ? AND id = ?').bind(tenantId, folderId).first<{ id: string }>();
   if (!row) throw new HqMediaError('INVALID_FOLDER', 422, 'フォルダを選び直してください', ['folderId']);
   return row.id;
 }
@@ -299,7 +299,7 @@ export async function storeFolderFor(db: D1Database, lineAccountId: string, hqFo
 
 export async function hqFolderNameOf(db: D1Database, tenantId: string, folderId: string | null): Promise<string | null> {
   if (!folderId) return null;
-  const row = await db.prepare('SELECT name FROM hq_media_folders WHERE tenant_id = ? AND id = ?').bind(tenantId, folderId).first<{ name: string }>();
+  const row = await db.prepare('SELECT name FROM hq_media_groups WHERE tenant_id = ? AND id = ?').bind(tenantId, folderId).first<{ name: string }>();
   return row?.name ?? null;
 }
 
