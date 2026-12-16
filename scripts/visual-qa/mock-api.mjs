@@ -323,7 +323,7 @@ const mediaUploadSessionTargets = new Map()
 /** 統括の友だち情報欄・対応マークの返事。店の使用先集計は混ぜない。 */
 const HQ_ATTRIBUTE_ROWS = [
   ...FRIEND_ATTRIBUTE_FIELDS.map((field) => ({
-    template: { id: `visual-hq-attr-${field.id}`, name: field.name, description: null, template_type: 'friend_field', folder_id: field.folderId ? ({ 'friend-field-folder-pets': 'visual-hq-folder-inquiry', 'friend-field-folder-contact': 'visual-hq-folder-booking', 'friend-field-folder-purchase': 'visual-hq-folder-ec' }[field.folderId] ?? null) : null, revision: 1, updated_at: field.updatedAt, friend_count: field.usageCount, distributed_account_count: 1, distributed_account_names: ['本店'], distributed_account_more: 0, outdated_account_count: 0, current_version: 1 },
+    template: { id: `visual-hq-attr-${field.id}`, name: field.name, description: null, template_type: 'friend_field', folder_id: field.folderId ? ({ 'friend-field-folder-pets': 'visual-hq-folder-inquiry', 'friend-field-folder-contact': 'visual-hq-folder-booking', 'friend-field-folder-purchase': 'visual-hq-folder-ec' }[field.folderId] ?? null) : null, revision: 1, updated_at: field.updatedAt, friend_count: field.usageCount, distributed_account_count: 1, distributed_account_names: ['本店'], distributed_account_more: 0, outdated_account_count: 0, current_version: 1, manual_assignment_allowed: !field.ecIsMaster },
     definition: { schemaVersion: 1, field: { name: field.name, fieldKey: field.fieldKey, type: field.type, options: field.options, defaultValue: field.defaultValue, source: field.source, isPersonal: field.isPersonal, isStarred: field.isStarred, ecIsMaster: field.ecIsMaster, ecFieldPath: field.ecFieldPath, displayOrder: field.displayOrder, folderId: field.folderId }, folders: field.folderId ? FRIEND_FIELD_FOLDERS.filter((folder) => folder.id === field.folderId).map(({id, name, color}) => ({id, name, color, parentId: null})) : [] },
   })),
   ...SUPPORT_MARKS.map((mark) => ({
@@ -382,7 +382,7 @@ function hqTemplateDefinitionHtn(row) {
     return {
       schemaVersion: 1,
       form: {
-        name: row.name, description: null, fields: FORM_DETAIL.fields, layout: FORM_DETAIL.layout,
+        name: row.name, description: null, fields: FORM_DETAIL.fields, layout: JSON.parse(JSON.stringify(FORM_DETAIL.layout).replaceAll('"field-plan"', '"field_ref:visual-hq-attr-field-dog-name"')),
         on_submit_tag_id: null, on_submit_scenario_id: null, save_to_metadata: true,
       },
     }

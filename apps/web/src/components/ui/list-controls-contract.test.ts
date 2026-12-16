@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   templatesList: vi.fn(),
   foldersList: vi.fn(),
   commonVarsList: vi.fn(),
+  friendFieldsList: vi.fn(),
   commonVarsExports: vi.fn(),
   scenariosListPage: vi.fn(),
   listStatsGet: vi.fn(),
@@ -105,6 +106,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
         ...actual.api.commonVars,
         list: mocks.commonVarsList,
         listExports: mocks.commonVarsExports,
+      },
+      friendFields: {
+        ...actual.api.friendFields,
+        list: mocks.friendFieldsList,
       },
       scenarios: {
         ...actual.api.scenarios,
@@ -211,6 +216,8 @@ beforeEach(() => {
     data: { scenarios: { total: 1, active: 1, subscribers: 5, completed: 2 } },
   })
   mocks.commonVarsExports.mockResolvedValue({ success: true, data: [] })
+  mocks.commonVarsList.mockResolvedValue({ success: true, data: [] })
+  mocks.friendFieldsList.mockResolvedValue({ success: true, data: [] })
 })
 
 afterEach(() => {

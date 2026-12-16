@@ -331,7 +331,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
       kind="error"
       title="一覧を読み込めませんでした"
       description="通信の状態を確認して、もう一度お試しください。何度も続く場合はお問い合わせから知らせてください。"
-      onRetry={() => void load()}
+      onRetry={() => load()}
     />
   ) : projects.length === 0 ? (
     archivedMode ? (
@@ -381,7 +381,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
         <BannerLimitNotice usage={usage} />
         <ListToolbar search={{placeholder:'プロジェクト名・説明で探す',label:'プロジェクト名・説明で探す',value:query,onChange:setQuery}}
           favoriteFilters={{ groups: [viewFilter] }} trailing={<SaveErrorField names={["sort"]}><ListToolbarSort aria-label="プロジェクトの並び順" value={sort} onChange={(value) => setSort(value as ProjectSort)} options={PROJECT_SORTS} /></SaveErrorField>} />
-        {actionError ? <Notice tone="danger" message={actionError} action={refreshFailed ? <Button onClick={() => void load(true, true)}>もう一度読み込む</Button> : undefined} /> : null}
+        {actionError ? <Notice tone="danger" message={actionError} action={refreshFailed ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(true, true)}>もう一度読み込む</Button> : undefined} /> : null}
       </>}
     >
       {body}
@@ -656,7 +656,7 @@ function LibraryView({ head, canManage, presets, accounts, onChanged }: {
       kind="error"
       title="一覧を読み込めませんでした"
       description="通信の状態を確認して、もう一度お試しください。何度も続く場合はお問い合わせから知らせてください。"
-      onRetry={() => void load()}
+      onRetry={() => load()}
     />
   ) : images.length === 0 ? (
     query || shape || view !== 'all'

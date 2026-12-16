@@ -520,7 +520,7 @@ function FieldMigrate() {
       footerActions={<>
         <Button href="/tags?tab=fields">キャンセル</Button>
         {confirmed && !executedRunId ? (
-          <Button type="button" onClick={() => void runPreview()} busyLabel="確認しています…" disabled={checking || running}>確認をやり直す</Button>
+          <Button type="button" onClick={() => runPreview()} busyLabel="確認しています…" widthReserve="idle" disabled={checking || running}>確認をやり直す</Button>
         ) : null}
         {confirmed && !executedRunId ? (
           <Button variant="primary" type="button" onClick={() => void execute()} disabled={executing || running} busy={running} busyLabel="実行中…">移行を実行する</Button>

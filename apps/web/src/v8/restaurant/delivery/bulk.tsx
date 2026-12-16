@@ -16,6 +16,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
  */
 
 
+import { useEffect, useState } from 'react'
 import { Ban, Pause, RotateCcw } from 'lucide-react'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
@@ -98,10 +99,10 @@ export interface SoldOutBoardProps {
   onToggle: (id: string, checked: boolean) => void
   onToggleAll: (checked: boolean) => void
   /** 行の切替。`soldOut` が送りたい次の状態。 */
-  onToggleOne: (id: string, soldOut: boolean) => void
+  onToggleOne: (id: string, soldOut: boolean) => void | Promise<unknown>
   /** `true` で品切れ・`false` で販売再開。 */
-  onSubmit: (soldOut: boolean) => void
-  onRetry: () => void
+  onSubmit: (soldOut: boolean) => void | Promise<unknown>
+  onRetry: () => void | Promise<unknown>
   onPage: (page: number) => void
   onPerPage: (perPage: number) => void
 }
@@ -145,6 +146,12 @@ export default function SoldOutBoard({
   // 権限の有無は帯ごと出す・出さないで分ける。ここは「選んでいないので押せない」だけ。
   const canSubmit = checkedCount > 0 && !busy
 
+  const [bulkAction, setBulkAction] = useState<'out' | 'resume' | null>(null)
+  useEffect(() => { if (!busy) setBulkAction(null) }, [busy])
+  const runBulk = (soldOut: boolean) => {
+    setBulkAction(soldOut ? 'out' : 'resume')
+    return onSubmit(soldOut)
+  }
   return (
     <>
       {/* 探す欄と「品切れ中のみ」は道具の段に置く（板の頭の右には置かない）。 */}
@@ -245,10 +252,10 @@ export default function SoldOutBoard({
 
           {canManage ? (
             <BulkBar count={checkedCount} unit="品" onClear={() => { if (busy) return; onToggleAll(false) }}>
-              <Button variant="danger-outline" disabled={!canSubmit} busy={busy} busyLabel="送信中…" onClick={() => { if (!canSubmit) return; onSubmit(true) }}>
+              <Button variant="danger-outline" disabled={!canSubmit} busy={busy && bulkAction !== 'resume'} busyLabel="送信中…" widthReserve="idle" onClick={() => (canSubmit ? runBulk(true) : undefined)}>
                 <Ban size={16} aria-hidden="true" />選んだ商品を品切れにする
               </Button>
-              <Button variant="secondary" disabled={!canSubmit} onClick={() => { if (!canSubmit) return; onSubmit(false) }}>
+              <Button variant="secondary" disabled={!canSubmit} busy={busy && bulkAction === 'resume'} busyLabel="送信中…" widthReserve="idle" onClick={() => (canSubmit ? runBulk(false) : undefined)}>
                 <RotateCcw size={16} aria-hidden="true" />販売を再開する
               </Button>
             </BulkBar>

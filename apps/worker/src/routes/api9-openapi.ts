@@ -222,7 +222,19 @@ Object.assign(api9Paths, {
     post: liff(
       '期限内の仮押さえを確定し、自動LINEと媒体閉鎖の作業を台帳に作る',
       ['id'],
-      {...versionBody,properties:{...versionBody.properties,...customerDetails}},
+      {
+        ...versionBody,
+        properties: {
+          ...versionBody.properties,
+          ...customerDetails,
+          customerBirthday: {
+            type: ['string', 'null'],
+            format: 'date',
+            maxLength: 50,
+            description: '生年月日（任意・YYYY-MM-DD・過去の日付）。未登録の友だちの基本情報（生年月日）へ保存し、登録済みの値は上書きしない',
+          },
+        },
+      },
     ),
   },
   '/api/liff/restaurant/reservations/{id}/cancel': {

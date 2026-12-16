@@ -33,6 +33,7 @@ import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent,
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { japaneseDetailOf, permissionDeniedMessage, withPermissionFailure } from '@/components/shared/api-error-message'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -269,7 +270,7 @@ function RecipientsTab({ run }: { run: HqBroadcastRun }) {
           <SaveErrorField names={["accountId","account_id"]}><EntitySelect kind="line_account" aria-label="宛先を見るアカウント" size="full" value={accountId} onChange={setAccountId} options={sentTo.map((t) => ({ ...entityOptionMetadata(t), value: t.accountId, label: t.accountName }))} /></SaveErrorField>
         </span>
       </div>
-      {state === 'error' ? <ListState permissionScope="hq" kind="error" error={new Error('宛先を読み込めませんでした')} onRetry={() => void load(0, false)} /> : (
+      {state === 'error' ? <ListState permissionScope="hq" kind="error" error={new Error('宛先を読み込めませんでした')} onRetry={() => load(0, false)} /> : (
         <DataTable className={styles.table} data-design="hq-broadcast-recipients">
           <thead>
             <TableHeadRow className={styles.headRow}>
@@ -314,7 +315,7 @@ function ActivityTab({ run, names }: { run: HqBroadcastRun; names: Map<string, s
   return (
     <section className={detailStyles.section} aria-label="記録">
       <h3 className={detailStyles.secTitle}>記録</h3>
-      {state === 'error' ? <ListState permissionScope="hq" kind="error" error={new Error('記録を読み込めませんでした')} onRetry={() => void load(0, false)} /> : rows.length === 0 && state === 'ready' ? (
+      {state === 'error' ? <ListState permissionScope="hq" kind="error" error={new Error('記録を読み込めませんでした')} onRetry={() => load(0, false)} /> : rows.length === 0 && state === 'ready' ? (
         <p className={detailStyles.note}>まだ記録はありません。</p>
       ) : (
         <DataTable className={styles.table} data-design="hq-broadcast-activity">
@@ -606,7 +607,7 @@ function HqBroadcastDetailBody() {
 
   let body
   if (!id) body = null
-  else if (loadError && !run) body = <ListState permissionScope="hq" kind="error" error={loadError} onRetry={() => void load()} />
+  else if (loadError && !run) body = <ListState permissionScope="hq" kind="error" error={loadError} onRetry={() => load()} />
   else if (!run) body = <DetailLoading />
   else body = run.status === 'prepared'
     ? <PreparedCard run={run} />
@@ -777,6 +778,7 @@ function HqBroadcastDetailBody() {
                   compact={false}
                   title={null}
                   emptyText="テキストを入力すると表示されます"
+                  tokenNames={HQ_FIXED_TOKEN_NAMES}
                 />
               </>
             ) : null}</>}><h3 className={detailStyles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>

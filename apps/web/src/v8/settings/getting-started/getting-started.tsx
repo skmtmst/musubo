@@ -145,7 +145,7 @@ export default function GettingStartedV8() {
             <Card id="first-message" variant="form" aria-label="最初の1通の確認方法">
               <CardHeader size="stacked" title="最初の1通の確認方法"
                 help={<HelpTip label="最初の1通の判定と確認方法">QRからは友だち追加時の配信を受け取ります。シナリオは「まとめてテストを送る」で自分をテスト受信者に選びます。完了は友だち追加時の配信かシナリオの1通目の送信記録で判定します。送らずに判定するテストと受信箱の手動返信は完了に数えません。</HelpTip>}
-                action={<Button size="compact" aria-label="受信後に状態を読み直す" onClick={reload}>読み直す</Button>}
+                action={<Button size="compact" aria-label="受信後に状態を読み直す" busy={revalidating} busyLabel="読み込んでいます…" widthReserve="idle" onClick={reload}>読み直す</Button>}
               />
               <p className={styles.cardLine}>QRから友だち追加するか、シナリオを選んで自分にテスト送信してください。受け取ったらLINEで本文を確かめてください。</p>
               {role ? <div className={styles.messageActions}>

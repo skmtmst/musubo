@@ -32,7 +32,7 @@ import { SaveErrorField, useSaveErrorReveal } from '@/components/shared/save-for
 import { missingInputsReason } from '@/lib/required-input-reason'
 import HqAutoReplyActions from './auto-reply-actions'
 import type { HqActionResource } from './auto-reply-actions-model'
-import HqMessageBody from '@/components/shared/hq-message-inserts'
+import HqMessageBody, { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import styles from './auto-reply-editor.module.css'
 
 type StepKey = 'basic' | 'trigger' | 'reply' | 'priority' | 'confirm'
@@ -42,8 +42,6 @@ const ORDER: StepKey[] = ['basic', 'trigger', 'reply', 'priority', 'confirm']
 const NEXT: Partial<Record<StepKey, StepKey>> = { basic: 'trigger', trigger: 'reply', reply: 'confirm' }
 
 const DELAYS = [{ value: '0', label: 'すぐ返す' }, { value: '30', label: '30秒あける' }, { value: '60', label: '1分あける' }, { value: '300', label: '5分あける' }]
-const SAMPLE_TOKENS: Record<string, string> = { '{{name}}': 'Kenta', '{{account.name}}': 'musubo', '{{var.store_phone}}': '03-0000-5678', '{{var.reservation_url}}': 'https://example.com/booking' }
-const sample = (text: string) => text.replace(/\{\{[^}]+\}\}/g, (token) => SAMPLE_TOKENS[token] ?? '（友だち情報）')
 
 export default function HqAutoReplyEditor({ title, help, notice, targetPicker, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave, onMissingName }: {
   targetPicker?: ReactNode
@@ -90,11 +88,11 @@ export default function HqAutoReplyEditor({ title, help, notice, targetPicker, c
     <PreviewFirst preview={<><LinePreview accountName="musubo">
       <div className={styles.talk}>
         <LinePreviewMessage direction="outgoing" accountName="musubo" avatar={null} time="10:12">{keyword ? `${keyword}したいです` : '（キーワードを含むメッセージ）'}</LinePreviewMessage>
-        {silent ? null : <LinePreviewMessage density="compact" accountName="musubo" avatar={<MusuboMark />} time="10:12" bare={preservedReply && !templateId}>
+        {silent ? null : <LinePreviewMessage density="compact" accountName="musubo" avatar={<MusuboMark />} time="10:12" bare={preservedReply && !templateId} tokenNames={HQ_FIXED_TOKEN_NAMES}>
           {templateId ? `${replyLabel}を使います。内容は配布先の同じ名前のテンプレートで確認してください。`
-            : responseType === 'flex' ? <LinePreviewFlex content={text} />
+            : responseType === 'flex' ? <LinePreviewFlex content={text} tokenNames={HQ_FIXED_TOKEN_NAMES} />
             : responseType === 'image' && image ? <ImageFrame title="保存済みの返信画像" value={image.previewImageUrl} previewAlt="返信画像のプレビュー" readOnly />
-            : textReply ? text.trim() ? sample(text) : '（返す文を書くと、ここに出ます）' : '保存済みの返信内容の見本を表示できません。'}
+            : textReply ? text.trim() ? text : '（返す文を書くと、ここに出ます）' : '保存済みの返信内容の見本を表示できません。'}
         </LinePreviewMessage>}
       </div>
     </LinePreview></>}><CreateSummaryCard title="送るものの確認" rows={[

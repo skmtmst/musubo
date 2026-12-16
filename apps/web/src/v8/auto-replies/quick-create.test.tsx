@@ -113,16 +113,17 @@ it('保存ボタンを続けて押しても下書き作成は1回で、失敗後
   expect(apiMock.publishDraft).not.toHaveBeenCalled()
 })
 
-it('必須の言葉と返す文が不足すると理由を示して保存を止める', () => {
+it('必須の言葉と返す文が不足しても押せ、押すと保存できませんと赤枠を出して保存を止める', async () => {
   render(<QuickCreate accountId="account-1" onClose={vi.fn()} onCreated={created} />)
   const button = screen.getByRole('button', { name: '有効にして保存' }) as HTMLButtonElement
-  expect(button.disabled).toBe(true)
-  expect(screen.getByText('反応する言葉と返す文を入れてください。')).toBeTruthy()
+  expect(button.disabled).toBe(false)
+  await save()
+  expect(screen.getByText('保存できません。反応する言葉・返す文を入れてください。')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('追加する言葉'), { target: { value: '営業時間' } })
   fireEvent.keyDown(screen.getByLabelText('追加する言葉'), { key: 'Enter' })
-  expect(button.disabled).toBe(true)
-  expect(screen.getByText('返す文を入れてください。')).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '10時からです' } })
   expect(button.disabled).toBe(false)
+  expect(screen.getByText('保存できません。返す文を入れてください。')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '10時からです' } })
+  expect(screen.queryByText(/保存できません。/)).toBeNull()
   expect(apiMock.createDraft).not.toHaveBeenCalled()
 })

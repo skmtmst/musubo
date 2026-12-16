@@ -19,6 +19,8 @@ import { withMessageCard, withUploadedImage } from '@/lib/hq-template-authoring'
 import { LEGACY_MESSAGE_NOTICE, MessageTemplateEditor } from '@/components/templates/message-template-editor'
 import { EMPTY_TEMPLATE_REFERENCES } from '../../components/templates/template-preview-model'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 import MusuboMark from '@/components/shared/musubo-mark'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
@@ -168,7 +170,7 @@ export default function MessageForm({
     <div className={styles.editSplit}>
       <section className={styles.editPanel} aria-label="ひな形の中身">
         {catalogFailed ? (
-          <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button onClick={onReloadCatalog}>もう一度読み込む</Button>} />
+          <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReloadCatalog}>もう一度読み込む</Button>} />
         ) : null}
         {current.messageType === 'flex' || current.messageType === 'image' ? <Notice tone="warn" message={LEGACY_MESSAGE_NOTICE} /> : null}
         <h2 className={styles.editTitle}>ひな形の中身</h2>
@@ -205,7 +207,7 @@ export default function MessageForm({
             <div className={styles.buttonsBox}>
               <span className={styles.smallLabel}>ボタン <small className={styles.optional}>最大 3 つ</small></span>
               {referencesLoading && <ListState kind="loading" />}
-              {referenceError && <Notice tone="warn" message={referenceError} action={<Button disabled={disabled || referencesLoading} onClick={() => loadReferences()} busyLabel="処理中…">参照先を再読み込み</Button>} />}
+              {referenceError && <Notice tone="warn" message={referenceError} action={<Button disabled={disabled || referencesLoading} onClick={() => loadReferences()} busyLabel="読み込んでいます…" widthReserve="idle">参照先を再読み込み</Button>} />}
               {card.buttons.map((button, index) => (
                 <div key={button.id} className={styles.buttonEdit} {...(fields ? fields.bind(`button-${button.id}`) : {})} aria-describedby={fields?.invalid(`button-${button.id}`) ? `hq-msg-button-${button.id}-error` : undefined}>
                   <Field label="ボタンの文字" requirement={FIELD_REQUIREMENTS.button_label}><SaveErrorField names={[`buttons.${index}.label`,"label","button.label"]}><HqInterpolationInput singleLine aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onValueChange={label => updateButton(button.id, { label })} /></SaveErrorField></Field>
@@ -286,15 +288,15 @@ export default function MessageForm({
             <div className={styles.previewCard}>
               {image?.publicUrl ? <span className={styles.previewImage} style={{ backgroundImage: `url(${JSON.stringify(image.publicUrl)})` }} aria-hidden="true" /> : <span className={styles.previewImage} aria-hidden="true" />}
               <span className={styles.previewCopy}>
-                <strong>{card.title || 'タイトル'}</strong>
-                <span>{card.body}</span>
+                <strong>{card.title ? fillPreviewSample(card.title, HQ_FIXED_TOKEN_NAMES).text : 'タイトル'}</strong>
+                <span>{fillPreviewSample(card.body, HQ_FIXED_TOKEN_NAMES).text}</span>
               </span>
-              {card.buttons.map((button) => <span key={button.id} className={styles.previewAction}>{button.label || 'ボタン'}</span>)}
+              {card.buttons.map((button) => <span key={button.id} className={styles.previewAction}>{button.label ? fillPreviewSample(button.label, HQ_FIXED_TOKEN_NAMES).text : 'ボタン'}</span>)}
             </div>
             <span className={styles.previewTime}>10:00</span>
             </div>
           ) : (
-            <LinePreviewMessage accountName="musubo" avatar={<MusuboMark />} time="10:00">{usesCard ? [card.title, card.body].filter(Boolean).join('\n') : current.messageType === 'flex' ? contentExcerpt('flex', current.messageContent, 160) : current.messageContent}</LinePreviewMessage>
+            <LinePreviewMessage accountName="musubo" avatar={<MusuboMark />} time="10:00" tokenNames={HQ_FIXED_TOKEN_NAMES}>{usesCard ? [card.title, card.body].filter(Boolean).join('\n') : current.messageType === 'flex' ? contentExcerpt('flex', current.messageContent, 160) : current.messageContent}</LinePreviewMessage>
           )}
         </LinePreview>
       </aside>

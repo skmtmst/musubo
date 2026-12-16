@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 const noop = () => {}
-const dialogState = vi.hoisted(() => ({ refund: false, lesson: false, cancel: false, store: null as null | { id: string; name: string }, reservationStoreId: null as string | null, confirmCancel: vi.fn(), closeRefund: vi.fn(), closeLesson: vi.fn(), preparing: vi.fn() }))
+const dialogState = vi.hoisted(() => ({ tab: 'main' as 'main' | 'analytics', compare: 'last_week', setCompare: vi.fn(), refund: false, lesson: false, cancel: false, store: null as null | { id: string; name: string }, reservationStoreId: null as string | null, confirmCancel: vi.fn(), closeRefund: vi.fn(), closeLesson: vi.fn(), preparing: vi.fn() }))
 
 vi.mock('./use-style-dashboard', () => ({
   useStyleDashboard: () => ({
@@ -25,10 +25,10 @@ vi.mock('./use-style-dashboard', () => ({
       links: { bookings: '/booking/bookings', people: '/friends' },
     },
     router: { push: () => {} },
-    tab: 'main', subTab: null, view: 'board', range: 'today', days: '30',
+    tab: dialogState.tab, subTab: null, view: 'board', range: 'today', days: '30',
     accountId: 'account-a', role: 'owner', canWrite: true,
     date: '2026-10-30', setDate: noop, staff: 'all', setStaff: noop,
-    compare: 'last_week', setCompare: noop, search: '', setSearch: noop,
+    compare: dialogState.compare, setCompare: dialogState.setCompare, search: '', setSearch: noop,
     failed: false, analytics: null, analyticsFailed: false, layout: null,
     applyPresentation: () => true, metricSelectionFallback: false, reloadPresentation: noop,
     defaultMetrics: [], viewOpen: false, setViewOpen: noop,
@@ -50,7 +50,7 @@ vi.mock('./use-style-dashboard', () => ({
 import StyleDashboard from './style-dashboard'
 
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))) })
-afterEach(() => { cleanup(); dialogState.refund = false; dialogState.lesson = false; dialogState.cancel = false; dialogState.store = null; dialogState.reservationStoreId = null; vi.clearAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); dialogState.tab = 'main'; dialogState.compare = 'last_week'; dialogState.refund = false; dialogState.lesson = false; dialogState.cancel = false; dialogState.store = null; dialogState.reservationStoreId = null; vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 it.each([
   ['refund', 'この画面から返金はできません。'],
@@ -81,14 +81,61 @@ it('担当の欄は4字の名前が切れない幅（143px以上）で、日付�
   expect(width).toBeLessThanOrEqual(160)
 })
 
-it('比べる欄は176pxに固定せず、条件を全部読める幅を取れる入れ物に入れる', () => {
-  const view = render(<StyleDashboard style="restaurant" />)
-  const trigger = view.container.querySelector('[aria-label="比べる"]') as HTMLElement
-  expect(trigger).not.toBeNull()
-  const innermost = trigger.closest('[data-entity-picker-field]') as HTMLElement
-  const field = (innermost.parentElement?.closest('[data-entity-picker-field]') as HTMLElement | null) ?? innermost
-  expect(field.style.width).toBe('')
-  expect(field.closest('[data-filter-compare]')).not.toBeNull()
+it.each([
+  ['main', 'restaurant'],
+  ['main', 'salon'],
+  ['main', 'consult'],
+  ['main', 'lesson'],
+  ['analytics', 'restaurant'],
+  ['analytics', 'salon'],
+] as const)('%s タブ（%s）の比べる欄は共通の1行道具の段に乗り、3条件すべてを固定幅で潰さず全文表示して選べる', (tab, style) => {
+  dialogState.tab = tab
+  const originalCreateRange = document.createRange.bind(document)
+  const rangeSpy = vi.spyOn(document, 'createRange').mockImplementation(() => {
+    const range = originalCreateRange()
+    range.getBoundingClientRect = () => {
+      const text = range.toString()
+      return new DOMRect(0, 0, text.length * 13, 20)
+    }
+    return range
+  })
+  const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-select-value')) return new DOMRect(0, 0, (this.textContent?.length ?? 1) * 13, 20)
+    return new DOMRect(0, 0, 100, 36)
+  })
+  const svgSpy = vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 16, 16))
+  try {
+    const view = render(<StyleDashboard style={style} />)
+    for (const [expectedValue, expectedLabel] of [
+      ['last_week', '先週の同じ曜日'],
+      ['previous', '前の期間'],
+      ['last_year', '前年の同じ時期'],
+    ] as const) {
+      dialogState.compare = expectedValue
+      view.rerender(<StyleDashboard style={style} />)
+      const trigger = view.container.querySelector('button[aria-label="比べる"]') as HTMLButtonElement
+      expect(trigger).not.toBeNull()
+      expect(trigger.getAttribute('aria-haspopup')).toBe('listbox')
+      expect(trigger.closest('[data-list-toolbar][data-toolbar-single-row]')).not.toBeNull()
+      expect(trigger.closest('[data-toolbar-end]')).not.toBeNull()
+      const root = trigger.parentElement as HTMLElement
+      expect(root.style.width).toBe('')
+      expect(root.className).toContain('content')
+      const valueEl = trigger.querySelector('[data-select-value]') as HTMLElement
+      expect(valueEl.textContent).toBe(`比べる：${expectedLabel}`)
+      expect(valueEl.getAttribute('title')).toBe(expectedLabel)
+      const reserved = Number.parseInt(root.style.getPropertyValue('--list-select-content-width'), 10)
+      expect(reserved).toBeGreaterThanOrEqual(`比べる：${expectedLabel}`.length * 13 + 16)
+    }
+    const trigger = view.container.querySelector('button[aria-label="比べる"]') as HTMLButtonElement
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('option', { name: '前の期間' }).querySelector('button')!)
+    expect(dialogState.setCompare).toHaveBeenCalledWith('previous')
+  } finally {
+    rangeSpy.mockRestore()
+    rectSpy.mockRestore()
+    svgSpy.mockRestore()
+  }
 })
 
 it('ダッシュボードの予約取消は理由だけを受け取り、連絡と返金は自動で行わない', () => {

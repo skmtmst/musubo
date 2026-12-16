@@ -25,7 +25,6 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import DialogUsageTable from '@/components/shared/dialog-usage-table'
 import LinePreview, { LinePreviewFlex as FlexPreviewComponent, LinePreviewMessage } from '@/components/shared/line-preview';
 import { InsertText } from '@/components/shared/insert-text-field';
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../../components/templates/template-preview-model'
 import TargetMissing from '@/components/shared/target-missing'
 import Disclosure from '@/components/shared/disclosure'
 import { contentExcerpt } from '@/lib/broadcast-summary'
@@ -352,7 +351,7 @@ export default function TemplateDetailV8() {
     return <SaveErrorScope errors={saveErrors}><TargetMissing kind="not-found" title="このテンプレートは見つかりません" description="削除されたか、別の LINE アカウントのものです。一覧から選び直してください。" backHref="/templates" backLabel="テンプレートの一覧へ戻る" /></SaveErrorScope>
   }
   if (error || (!loading && !template)) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="テンプレートを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void reload()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="テンプレートを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => reload()} /></SaveErrorScope>
   }
 
   const backLink = <></>
@@ -417,9 +416,9 @@ export default function TemplateDetailV8() {
             {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
       ) : (
         <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
-          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (
-            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00">
-              {buildTemplatePreview(draftContent, EMPTY_TEMPLATE_REFERENCES).content}
+          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} tokenNames={tokenNames} /> : (
+            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00" tokenNames={tokenNames}>
+              {draftContent || '（本文がまだありません）'}
             </LinePreviewMessage>
           )}
         </LinePreview>
@@ -494,7 +493,7 @@ export default function TemplateDetailV8() {
           {versions === null && !versionsError ? <DetailLoading /> : versionsError ? (
             <div className={styles.versionError}>
               <p className={styles.errorText}>{versionsError}</p>
-              <Button variant="secondary" onClick={() => loadVersions()} busyLabel="処理中…">もう一度読み込む</Button>
+              <Button variant="secondary" onClick={() => loadVersions()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
             </div>
           ) : (
             <>

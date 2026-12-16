@@ -28,6 +28,8 @@ walk(fileURLToPath(new URL('../../src/app', import.meta.url)))
 const queryFixtures = {
   // 対象未指定の案内ではなく、実際の詳細の余白・操作・本文を調べる。
   '/templates/detail': '/templates/detail?id=template-1',
+  '/friends/detail': '/friends/detail?id=friend-1',
+  '/friends/detail?tab=info': '/friends/detail?id=friend-1&tab=info',
   '/hq/onboarding/quotes': '/hq/onboarding/quotes?id=MQ-VISUAL-01',
   '/ops/applications/quote': '/ops/applications/quote?id=visual-qa-application',
   // 登録の再開は、対象のアカウントを付けて開く。付けないと読み込み中の一瞬しか題が出ず、実際の画面を測れない。

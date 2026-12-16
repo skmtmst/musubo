@@ -547,7 +547,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                       title={connectable ? undefined : WAITING}
                       busy={serviceBusy && (busy?.action === 'connect' || busy?.action === 'stores')}
                       busyLabel="開いています…"
-                      onClick={() => void connect(service)}
+                      widthReserve="idle"
+                      onClick={() => connect(service)}
                     >
                       {service.connect === 'login' ? <LogIn size={16} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                       {connectLabel(service)}
@@ -573,7 +574,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                           disabled={!canManage || !service.ready || busy !== null}
                           busy={serviceBusy && busy?.action === 'reauthorize'}
                           busyLabel="開いています…"
-                          onClick={() => void startUberOAuth(service, true)}
+                          widthReserve="idle"
+                          onClick={() => startUberOAuth(service, true)}
                         >
                           <LogIn size={16} aria-hidden="true" />
                           Uber Eats にログインし直す
@@ -586,7 +588,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                         title={service.connectionCheckBlocked ? '結果の確認が終わるまで操作できません' : undefined}
                         busy={serviceBusy && busy?.action === 'check'}
                         busyLabel="確認しています…"
-                        onClick={() => void checkConnection(service)}
+                        widthReserve="idle"
+                        onClick={() => checkConnection(service)}
                       >
                         <Plug size={16} aria-hidden="true" />
                         接続を確かめる

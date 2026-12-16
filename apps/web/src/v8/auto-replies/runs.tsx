@@ -580,7 +580,7 @@ export default function AutoReplyRunsV8() {
         {loading ? (
           <ListState kind="loading" />
         ) : error ? (
-          <ListState kind="error" description={error} onRetry={() => void load({ userInitiated: true })} />
+          <ListState kind="error" description={error} onRetry={() => load({ userInitiated: true })} />
         ) : items.length === 0 ? (
           <ListState kind="empty" emptyPreset={filteredEmpty ? 'filtered' : 'readonly'} title={filteredEmpty ? '条件に合う記録はありません' : '実行結果はまだありません'} description={filteredEmpty ? undefined : '自動応答が動くと、ここに結果が残ります。'} action={filteredEmpty ? <Button onClick={clearEmptyFilters}>条件を外す</Button> : undefined} />
         ) : visibleItems.length === 0 ? (
@@ -654,7 +654,7 @@ export default function AutoReplyRunsV8() {
 
       <DashboardColumns layout="cards">{[
         <CreateSummaryCard key="triggers" title="言葉ごとの当たった回数" variant="record" rows={data ? data.triggerBreakdown.map(item => ({ key: item.trigger, label: item.trigger, value: `${formatNumber(item.count)} 回${item.share === null ? '' : `（${(item.share * 100).toFixed(1)}%）`}` })) : []}>
-          {loading ? <ListState kind="loading" /> : error && !data ? <ListState kind="error" title="内訳を読み込めませんでした" description="時間を置いてもう一度お試しください。" onRetry={() => void load({ userInitiated: true })} /> : !data || data.triggerBreakdown.length === 0 ? <ListState kind="empty" title="内訳はまだありません" description="実行結果がたまると、きっかけごとの件数が分かります。" /> : null}
+          {loading ? <ListState kind="loading" /> : error && !data ? <ListState kind="error" title="内訳を読み込めませんでした" description="時間を置いてもう一度お試しください。" onRetry={() => load({ userInitiated: true })} /> : !data || data.triggerBreakdown.length === 0 ? <ListState kind="empty" title="内訳はまだありません" description="実行結果がたまると、きっかけごとの件数が分かります。" /> : null}
         </CreateSummaryCard>,
         <CreateSummaryCard key="handovers" title="担当者への引き継ぎ" variant="record" rows={[
           { label: '確認待ち', value: data ? `${formatNumber(data.handovers.waiting)}件` : emptyValue('unknown') },

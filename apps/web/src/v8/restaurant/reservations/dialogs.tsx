@@ -73,7 +73,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   onClose: () => void
   onSave: (patch: ReservationPatch) => Promise<ReservationEditSaveResult> | void
   onCancelReservation: (id: string) => void
-  onRestore: (id: string) => void
+  onRestore: (id: string) => void | Promise<unknown>
 }) {
   const initialReservation = useRef<{ id: string; version: number } | null>(null)
   if (reservation && initialReservation.current?.id !== reservation.id) {
@@ -98,7 +98,10 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const tableConflict = useTableConflict(accountId, reservation, draft, canWrite && !changedElsewhere)
   const fields = useSaveFormErrors()
   const [saveError, setSaveError] = useState<unknown>(null)
+  const [savingSelf, setSavingSelf] = useState(false)
+  const [restoringSelf, setRestoringSelf] = useState(false)
   const saving = useRef(false)
+  const restoringRef = useRef(false)
   const attempt = useRef(0)
   const currentInput = useRef({ draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict })
   currentInput.current = { draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict }
@@ -123,6 +126,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     }
     const ticket = ++attempt.current
     saving.current = true
+    setSavingSelf(true)
     setSaveError(null)
     const recoverConflict = currentInput.current.tableConflict.capture()
     try {
@@ -141,7 +145,10 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
     } catch (error) {
       if (ticket === attempt.current && !recoverConflict(error) && !fields.capture(error)) setSaveError(error)
     } finally {
-      if (ticket === attempt.current) saving.current = false
+      if (ticket === attempt.current) {
+        saving.current = false
+        setSavingSelf(false)
+      }
     }
   }
   const tableOptions = [
@@ -167,15 +174,27 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         <>
           {canWrite ? (
             hold ? (
-              <Button type="button" variant="danger" className={styles.dialogLeft} disabled={busy || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>押さえを解除</Button>
+              <Button type="button" variant="danger" className={styles.dialogLeft} disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>押さえを解除</Button>
             ) : inactive ? (
-              <Button type="button" className={styles.dialogLeft} disabled={busy || changedElsewhere} onClick={() => onRestore(reservation.id)}>予約を有効に戻す</Button>
+              <Button type="button" className={styles.dialogLeft} busy={restoringSelf} busyLabel="処理中…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => {
+                if (saving.current || restoringRef.current || busy || changedElsewhere) return
+                const res = onRestore(reservation.id)
+                if (res && typeof (res as Promise<unknown>).finally === 'function') {
+                  restoringRef.current = true
+                  setRestoringSelf(true)
+                  return (res as Promise<unknown>).catch(() => undefined).finally(() => {
+                    restoringRef.current = false
+                    setRestoringSelf(false)
+                  })
+                }
+                return res
+              }}>予約を有効に戻す</Button>
             ) : (
-              <Button type="button" className={styles.dialogLeft} variant="danger-outline" disabled={busy || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>予約を取り消す</Button>
+              <Button type="button" className={styles.dialogLeft} variant="danger-outline" disabled={busy || savingSelf || restoringSelf || changedElsewhere} onClick={() => onCancelReservation(reservation.id)}>予約を取り消す</Button>
             )
           ) : null}
-          <Button type="button" onClick={onClose} disabled={busy}>{canWrite && !hold ? 'キャンセル' : '閉じる'}</Button>
-          {canWrite && !hold ? <Button type="submit" variant="primary" disabled={busy || changedElsewhere}><Check aria-hidden="true" />保存する</Button> : null}
+          <Button type="button" onClick={onClose} disabled={busy || savingSelf || restoringSelf}>{canWrite && !hold ? 'キャンセル' : '閉じる'}</Button>
+          {canWrite && !hold ? <Button type="submit" variant="primary" busy={savingSelf} busyLabel="保存しています…" widthReserve="idle" disabled={busy || savingSelf || restoringSelf || changedElsewhere}><Check aria-hidden="true" />保存する</Button> : null}
         </>
       )}
     >
@@ -229,7 +248,7 @@ export function CancelReservationDialog({ reservation, accountId, busy, onClose,
   accountId: string
   busy: boolean
   onClose: () => void
-  onConfirm: (id: string) => void
+  onConfirm: (id: string) => void | Promise<unknown>
 }) {
   const hold = reservation ? isHold(reservation) : false
   return (
@@ -244,7 +263,7 @@ export function CancelReservationDialog({ reservation, accountId, busy, onClose,
       actions={(
         <>
           <Button onClick={onClose} disabled={busy}>キャンセル</Button>
-          <Button variant="danger" disabled={busy} onClick={() => { if (reservation) onConfirm(reservation.id) }}>{hold ? '解除する' : '取り消す'}</Button>
+          <Button variant="danger" busy={busy} busyLabel="処理しています…" widthReserve="idle" disabled={busy} onClick={() => (reservation ? onConfirm(reservation.id) : undefined)}>{hold ? '解除する' : '取り消す'}</Button>
         </>
       )}
     >
@@ -259,9 +278,10 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
   open: boolean
   busy: boolean
   onClose: () => void
-  onSubmit: (body: { provider: string; externalId: string; customerName: string; guestCount: number; startsAt: string }) => void
+  onSubmit: (body: { provider: string; externalId: string; customerName: string; guestCount: number; startsAt: string }) => void | Promise<unknown>
 }) {
   const [draft, setDraft] = useState({ provider: 'restaurant_board', externalId: '', customerName: '', guestCount: '2', startsAt: '' })
+  const [submitting, setSubmitting] = useState(false)
   const fields = useFormErrors()
   fields.define('externalId', '外部予約ID', () => draft.externalId.trim() ? null : '外部予約IDを入れてください。', { required: true })
   fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
@@ -279,6 +299,7 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
       designNode="l4qsT"
       onCancel={onClose}
       onSubmit={() => {
+        if (busy || submitting) return
         if (fields.submit().length > 0) {
           requestAnimationFrame(() => {
             const target = document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid="true"]')
@@ -286,12 +307,16 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
           })
           return
         }
-        onSubmit({ provider: draft.provider, externalId: draft.externalId, customerName: draft.customerName.trim(), guestCount: Number(draft.guestCount), startsAt: datetimeLocalJstToUtcIso(draft.startsAt) })
+        const res = onSubmit({ provider: draft.provider, externalId: draft.externalId, customerName: draft.customerName.trim(), guestCount: Number(draft.guestCount), startsAt: datetimeLocalJstToUtcIso(draft.startsAt) })
+        if (res && typeof (res as Promise<unknown>).finally === 'function') {
+          setSubmitting(true)
+          void (res as Promise<unknown>).finally(() => setSubmitting(false))
+        }
       }}
       actions={(
         <>
-          <Button type="button" onClick={onClose} disabled={busy}>キャンセル</Button>
-          <Button type="submit" variant="primary" disabled={busy}><Download aria-hidden="true" />受信として取り込む</Button>
+          <Button type="button" onClick={onClose} disabled={busy || submitting}>キャンセル</Button>
+          <Button type="submit" variant="primary" busy={submitting} busyLabel="取り込み中…" widthReserve="idle" disabled={busy || submitting}><Download aria-hidden="true" />受信として取り込む</Button>
         </>
       )}
     >
@@ -397,7 +422,7 @@ export function StopTableDialog({
   canManage: boolean
   snapshotReady: boolean
   mutate: RestaurantV8Context['mutate']
-  onReload: () => void
+  onReload: () => void | Promise<unknown>
   onClose: () => void
   onStopped?: (tableId: string) => void
 }) {
@@ -417,6 +442,7 @@ export function StopTableDialog({
   const [stopError, setStopError] = useState('')
   const [stopStale, setStopStale] = useState(false)
   const [stopProgress, setStopProgress] = useState('')
+  const [stoppingSelf, setStoppingSelf] = useState(false)
   const stopProgressRef = useRef(false)
 
   useEffect(() => {
@@ -539,7 +565,7 @@ export function StopTableDialog({
     setScope(null)
     setStopStale(false)
     onClose()
-    onReload()
+    return onReload()
   }
 
   const confirmStop = () => {
@@ -554,10 +580,11 @@ export function StopTableDialog({
     if (!current()) return
     setStopError('')
     setStopProgress('')
+    setStoppingSelf(true)
     let moved = 0
     let unassigned = 0
     let inFlight = false
-    void mutate(
+    return mutate(
       async () => {
         try {
           const taken: RestaurantReservation[] = scope.allReservations.filter(item => item.table_id !== stopping.id)
@@ -633,6 +660,8 @@ export function StopTableDialog({
         onStopped?.(stopping.id)
         onClose()
       }
+    }).finally(() => {
+      if (alive.current) setStoppingSelf(false)
     })
   }
 
@@ -653,7 +682,10 @@ export function StopTableDialog({
             <Button
               presentation="restaurant"
               variant="danger"
-              disabled={busy || loadingScope || Boolean(scopeLoadError) || stopStale}
+              busy={stoppingSelf}
+              busyLabel="処理しています…"
+              widthReserve="idle"
+              disabled={busy || stoppingSelf || loadingScope || Boolean(scopeLoadError) || stopStale}
               lockedReason={stopProgress ? '予約台帳と卓の状態を確認してから、操作をやり直してください。' : undefined}
               onClick={confirmStop}
             >
@@ -675,7 +707,7 @@ export function StopTableDialog({
           </>
         ) : null}
         {stopError ? <Notice tone="danger" role="alert" message={stopError} /> : null}
-        {stopStale ? <Button presentation="restaurant" onClick={reloadStop} disabled={busy}>読み直す</Button> : null}
+        {stopStale ? <Button presentation="restaurant" busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadStop} disabled={busy || stoppingSelf}>読み直す</Button> : null}
         {stopProgress ? <Notice tone="info">{stopProgress}</Notice> : null}
         {loadingScope ? (
           <p className={styles.stopLead}>これから先の予約を確認しています…</p>

@@ -12,7 +12,7 @@ import * as accountContext from '@/contexts/account-context'
 import { LinePreviewFlex as FlexPreview } from '@/components/shared/line-preview'
 import LinePreview, { LinePreviewMessage } from './line-preview'
 import ListState from './list-state'
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../templates/template-preview-model'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { EntityMultiPickerDialog, EntityPickerDialog, EntityPickerField, type EntityPickerCategory, type EntityPickerFolder, type EntityPickerItem } from './entity-picker'
 import { ENTITY_KINDS, TEMPLATE_CATEGORIES, toPickerItems, useEntityFolders, useMaybeAccount, type EntityKind, type EntityLike } from './entity-picker-data'
 
@@ -33,7 +33,7 @@ export type { EntityKind,EntityLike
 
 /** テンプレートの中身の見本（LINE のトーク画面のスマホ）。 */
 export function TemplatePreviewPhone({ templateId, accountName }: { templateId: string | null; accountName?: string }) {
-  const [state, setState] = useState<{ id: string; type: string; content: string } | 'loading' | 'error' | null>(null)
+  const [state, setState] = useState<{ id: string; type: string; content: string; accountId: string | null } | 'loading' | 'error' | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!templateId) { setState(null); return }
@@ -43,19 +43,20 @@ export function TemplatePreviewPhone({ templateId, accountName }: { templateId: 
       .then((res) => {
         if (!current) return
         if (!res?.success) throw new Error('template')
-        setState({ id: templateId, type: res.data.messageType, content: res.data.messageContent })
+        setState({ id: templateId, type: res.data.messageType, content: res.data.messageContent, accountId: res.data.accountId ?? null })
       })
       .catch(() => { if (current) setState('error') })
     return () => { current = false }
   }, [templateId, attempt])
+  const tokenNames = useInsertTokenNames(typeof state === 'object' && state ? state.accountId : null)
   const name = accountName || '公式アカウント'
   return <LinePreview fit title="中身の見本" accountName={name} empty={!templateId ? '候補を選ぶと LINE での見え方が出ます' : false}>
     {state === 'loading' ? <ListState kind="loading" />
       : state === 'error' ? <ListState kind="error" error={new Error('template')} onRetry={() => setAttempt((value) => value + 1)} />
       : state === null ? null
-      : state.type === 'flex' || state.type === 'carousel' ? <FlexPreview content={state.content} />
-      : state.type === 'text' ? <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00">{buildTemplatePreview(state.content, EMPTY_TEMPLATE_REFERENCES).content || '（本文なし）'}</LinePreviewMessage>
-      : <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00">{`${TEMPLATE_CATEGORIES.find((c) => c.id === state.type)?.label ?? 'メッセージ'}を送ります`}</LinePreviewMessage>}
+      : state.type === 'flex' || state.type === 'carousel' ? <FlexPreview content={state.content} tokenNames={tokenNames} />
+      : state.type === 'text' ? <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00" tokenNames={tokenNames}>{state.content || '（本文なし）'}</LinePreviewMessage>
+      : <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00" tokenNames={tokenNames}>{`${TEMPLATE_CATEGORIES.find((c) => c.id === state.type)?.label ?? 'メッセージ'}を送ります`}</LinePreviewMessage>}
   </LinePreview>
 }
 

@@ -95,7 +95,7 @@ export default function CsvMigrationsV8() {
   ) : m.status === 'forbidden' ? (
     <ListState kind="forbidden" title="書き出し・取り込みを見る権限がありません" description={permissionDeniedMessage('store')} />
   ) : m.status === 'error' ? (
-    <ListState kind="error" title="書き出し・取り込みを表示できませんでした" description="履歴は消えていません。" onRetry={() => void m.load()} />
+    <ListState kind="error" title="書き出し・取り込みを表示できませんでした" description="履歴は消えていません。" onRetry={() => m.load()} />
   ) : (
     <>
       <Notice tone="info" message="書き出しても友だちの情報は変わりません。取り込みは、まず確認だけをします（追加・更新・変更なし・競合・エラーの内訳）。" />
@@ -132,7 +132,7 @@ export default function CsvMigrationsV8() {
                 {`CSVで書き出す（${validNonNegInt(m.exportResult.rowCount) ? formatNumber(m.exportResult.rowCount) : emptyValue('unknown')}件）`}
               </Button>
             ) : null}
-              <Button variant="primary" disabled={m.manageLocked || m.busy} lockedReason={manageLockedReason} busy={m.busy && !m.summary && !m.downloadId} onClick={() => void m.createExport()} title="件数が多いときは、できあがったらお知らせします。ダウンロードできる期間は7日です。">
+              <Button variant="primary" busyLabel="作成中…" widthReserve="idle" disabled={m.manageLocked || m.busy} lockedReason={manageLockedReason} onClick={() => m.createExport()} title="件数が多いときは、できあがったらお知らせします。ダウンロードできる期間は7日です。">
                 <Download size={16} aria-hidden="true" />
                 書き出しを作る
               </Button>
@@ -152,7 +152,7 @@ export default function CsvMigrationsV8() {
           ) : null}
           <p className={styles.small}>同じファイルをもう一度入れても、二重には反映しません。</p>
           <div className={styles.cardFoot}>
-              <Button variant="primary" lockedReason={manageLockedReason} disabled={m.manageLocked || m.busy || !m.file} disabledReason={!m.manageLocked && !m.file ? 'CSVファイルを選ぶと確認できます。' : undefined} onClick={() => void m.previewImport()}>
+              <Button variant="primary" busyLabel="確認中…" widthReserve="idle" lockedReason={manageLockedReason} disabled={m.manageLocked || m.busy || !m.file} disabledReason={!m.manageLocked && !m.file ? 'CSVファイルを選ぶと確認できます。' : undefined} onClick={() => m.previewImport()}>
                 <FileSearch size={16} aria-hidden="true" />
                 まず確認だけする
               </Button>

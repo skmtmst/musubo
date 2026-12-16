@@ -601,8 +601,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
       {storeSelection.status === 'loading' ? <ListState kind="loading" title="店舗を確認しています" />
         : storeSelection.status === 'error' ? <ListState kind="error" title="店舗を読み込めませんでした" error={storeSelection.error} onRetry={storeSelection.refresh} />
         : <>
-          {storeSelection.error ? <ListState kind="error" title="表示店舗を確認できませんでした" error={storeSelection.error} onRetry={() => void storeSelection.recheckContext()} /> : null}
-          {desired && storeSelection.requiresSwitch ? <Notice tone="warn" action={<Button onClick={() => void storeSelection.switchContext()} busy={storeSelection.switching}>この店舗に切り替えて表示する</Button>}>
+          {storeSelection.error ? <ListState kind="error" title="表示店舗を確認できませんでした" error={storeSelection.error} onRetry={() => storeSelection.recheckContext()} /> : null}
+          {desired && storeSelection.requiresSwitch ? <Notice tone="warn" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext()} busy={storeSelection.switching}>この店舗に切り替えて表示する</Button>}>
             {storeSelection.changedElsewhere ? '別の画面で表示中の店舗が変わりました。' : 'ログイン中の表示店舗と、このアカウントの店舗が違います。'}「{desired.name}」を表示すると、管理画面全体の表示店舗も切り替わります。保存していない入力は残しています。
           </Notice> : !desired ? <ListState kind="empty" title={stores.length ? '店舗を選んでください' : 'このアカウントに関連する店舗がありません'} description={stores.length ? '保管済みを除いた、このアカウントの店舗から選べます。' : '店舗の設定で、現在のLINE公式アカウントとの関連付けを確認してください。'} /> : null}
         </>}
@@ -625,7 +625,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   })
 
   let table
-  if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => void load()} />
+  if (loadError && !saved) table = <ListState kind="error" title="媒体を読み込めませんでした" error={loadError} onRetry={() => load()} />
   else if (!saved) table = <ListState kind="loading" />
   else if (rows.length === 0) table = <p className={styles.text}>媒体がまだありません。右上の［媒体を足す］から足せます。</p>
   else {
@@ -755,9 +755,9 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           )}
         >
         <div className={styles.body}>
-          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button onClick={() => void storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>管理画面の表示店舗はまだ選ばれていません。必要なら、この店舗を表示店舗にできます。</Notice> : null}
+          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>管理画面の表示店舗はまだ選ばれていません。必要なら、この店舗を表示店舗にできます。</Notice> : null}
           {conflict ? (
-            <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>}>
+            <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               ほかの人が先にこの店の媒体の設定を変えました。読み直してから、もう一度変えてください。
             </Notice>
           ) : null}

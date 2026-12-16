@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ListToolbar, { ListToolbarFrame, ListToolbarLeading, ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd, ListToolbarSort } from './list-toolbar'
+import EntitySelect from './entity-select'
 import PageSizeSelect from './page-size-select'
 import { RowMenu } from './row-actions'
 import Select from './select'
@@ -11,7 +12,7 @@ import HelpTip from './help-tip'
 import SearchField from './search-field'
 import { ListPage } from '@/components/templates/list-page'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 it('型へ渡した道具の断片と操作説明をまとめ、検索・選択・件数の受け口を保つ', async () => {
   const search = vi.fn(), filter = vi.fn(), size = vi.fn()
@@ -294,4 +295,81 @@ it('ListPage の narrow-heading は狭幅用の見出し操作を持ち、道具
   expect(toolbar.textContent).toContain('フォルダ：すべて')
   fireEvent.click(screen.getByRole('button', { name: 'メッセージを作る' }))
   expect(create).toHaveBeenCalledOnce()
+})
+
+it('1行指定の枠では右端の群の幅変化も監視し、直接並べた上限幅つき実体選択欄と内容幅の選択欄を両立する', async () => {
+  const observers: { targets: Set<Element>; callback: ResizeObserverCallback; instance: ResizeObserver }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    targets = new Set<Element>()
+    observe = (target: Element) => { this.targets.add(target) }
+    unobserve = (target: Element) => { this.targets.delete(target) }
+    disconnect = () => { this.targets.clear() }
+    constructor(callback: ResizeObserverCallback) {
+      observers.push({ targets: this.targets, callback, instance: this as unknown as ResizeObserver })
+    }
+  })
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  const notifyResize = (target: Element) => {
+    for (const entry of observers) {
+      if (entry.targets.has(target)) entry.callback([{ target } as ResizeObserverEntry], entry.instance)
+    }
+  }
+  let endWidth = 180
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute('data-list-toolbar') ? 400 : 0
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-list-toolbar')) return new DOMRect(0, 0, 400, 32)
+    if (this.hasAttribute('data-toolbar-end')) return new DOMRect(220, 0, endWidth, 32)
+    if (this.parentElement?.hasAttribute('data-list-toolbar') && !this.hasAttribute('data-toolbar-row-break')) {
+      return new DOMRect(0, 0, 152, 32)
+    }
+    return new DOMRect(0, 0, 0, 0)
+  })
+
+  const { container } = render(
+    <ListToolbarFrame singleRow data-control-row>
+      <EntitySelect
+        compact
+        width={152}
+        aria-label="担当"
+        valuePrefix="担当："
+        value="all"
+        onChange={() => {}}
+        options={[{ value: 'all', label: 'すべて' }]}
+      />
+      <ListToolbarEnd>
+        <Select
+          size="content"
+          label="比べる"
+          aria-label="比べる"
+          value="last_week"
+          onChange={() => {}}
+          options={[
+            { value: 'last_week', label: '先週の同じ曜日' },
+            { value: 'previous', label: '前の期間' },
+          ]}
+        />
+      </ListToolbarEnd>
+    </ListToolbarFrame>,
+  )
+  await act(async () => { await Promise.resolve() })
+  const staff = screen.getByRole('button', { name: '担当' }).closest('[data-entity-picker-field]')!.parentElement!.closest('[data-entity-picker-field]') as HTMLElement
+  expect(staff.style.width).toBe('152px')
+  const compareRoot = screen.getByRole('button', { name: '比べる' }).parentElement as HTMLElement
+  expect(compareRoot.style.width).toBe('')
+  expect(compareRoot.className).toContain('content')
+  const toolbar = container.querySelector<HTMLElement>('[data-list-toolbar][data-toolbar-single-row]')!
+  expect(toolbar).not.toBeNull()
+  expect(toolbar.dataset.toolbarFit).toBe('single')
+
+  const end = toolbar.querySelector<HTMLElement>('[data-toolbar-end]')!
+  endWidth = 280
+  act(() => { notifyResize(end) })
+  expect(toolbar.dataset.toolbarFit).toBe('wrap')
+
+  endWidth = 180
+  act(() => { notifyResize(end) })
+  expect(toolbar.dataset.toolbarFit).toBe('single')
 })

@@ -29,7 +29,7 @@ import { useEscapeToClearSelection } from '@/components/shared/bulk-bar'
 import { useListScrollMemory,useListUrlFlag,useListUrlParam,useListUrlValue } from '@/components/shared/list-url-state'
 import { ListPage,ListPagePagination } from '@/components/templates'
 import { useFeatureAccess } from '@/lib/use-feature-access'
-import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
+import { useCallback,useEffect,useMemo,useRef,useState,useTransition } from 'react'
 
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -65,6 +65,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { ConfirmedUndoHandle } from '@/lib/undoable'
 import { runUndoable } from '@/lib/undoable'
 import { useLiveReorder } from '@/lib/use-live-reorder'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { AutoReplyTabs } from '@/v8/ai-reply/public/auto-reply-tabs/index'
 import styles from './list.module.css'
@@ -105,6 +106,7 @@ export default function AutoRepliesListV8() {
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId, accounts } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
   const staffRole = useStaffRole()
   const featureAccess = useFeatureAccess('autoReplies')
@@ -730,9 +732,17 @@ export default function AutoRepliesListV8() {
   /* ===== 行の詳細パネル（V8「サクサク感」C①・D・E） ===== */
 
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goEdit = (id: string) => {
-    withViewTransition(() => {
-      router.push(`/auto-replies/edit?id=${id}`)
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
+  const [navigatingRuns, startNavigatingRuns] = useTransition()
+  const goEdit = (id: string, trackTransition = false) => {
+    return withViewTransition(() => {
+      if (trackTransition) startNavigatingEdit(() => router.push(`/auto-replies/edit?id=${id}`))
+      else router.push(`/auto-replies/edit?id=${id}`)
+    })
+  }
+  const goRuns = (id: string) => {
+    return withViewTransition(() => {
+      startNavigatingRuns(() => router.push(`/auto-replies/runs?id=${encodeURIComponent(id)}`))
     })
   }
 
@@ -881,7 +891,7 @@ export default function AutoRepliesListV8() {
     </>
   )
 
-  const listBody = renderAutoReplyList({ activeAccountName, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
+  const listBody = renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
 
   /* ページ送りは型の pagination 枠へ（余白は型）。 */
   const listPager = ready ? (
@@ -1231,7 +1241,7 @@ export default function AutoRepliesListV8() {
           pagination={listPager}
       >
         {actionError ? (
-          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
+          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="確認中…" widthReserve="idle" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         {listBody}
       </ListPage></SaveErrorScope>

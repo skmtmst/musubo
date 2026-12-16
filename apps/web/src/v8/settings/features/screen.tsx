@@ -392,7 +392,7 @@ export default function FeatureSettingsScreen() {
   }, [conflicted])
   const conflictBand = conflicted ? (
     <div ref={conflictRef} role="status" data-design-node="ziYCN">
-      <SaveConflictBand title="ほかの人が先に機能設定を保存しました" onCompare={() => { if (canManage) setCompareOpen(true) }} onReload={() => void load()} />
+      <SaveConflictBand title="ほかの人が先に機能設定を保存しました" onCompare={() => { if (canManage) setCompareOpen(true) }} onReload={() => load()} />
     </div>
   ) : null
 
@@ -452,7 +452,7 @@ export default function FeatureSettingsScreen() {
         <ListState
           kind="error"
           title={error || '設定を読み込めませんでした'}
-          onRetry={() => void load()}
+          onRetry={() => load()}
         />
       ) : (
         <>
@@ -473,7 +473,7 @@ export default function FeatureSettingsScreen() {
 
           {usageFailed && (
                   <Notice tone="warn" action={<>
-                    <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadUsage()}>利用状況を読み直す</Button>
+                    <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadUsage()}>利用状況を読み直す</Button>
                   </>}>
                     機能の利用状況を読めませんでした。設定の切替はそのまま使えます。
                     {' '}

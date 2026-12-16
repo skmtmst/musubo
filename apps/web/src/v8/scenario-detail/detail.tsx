@@ -17,6 +17,7 @@ import { SaveConflictBand } from '@/components/shared/save-conflict'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import StatusChip from '@/components/shared/status-chip'
 import { LinePreviewFlex as FlexPreviewComponent } from '@/components/shared/line-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import StickyBar, { StickyBarAction } from '@/components/shared/sticky-bar'
 import TargetMissing from '@/components/shared/target-missing'
 import { usePageTitle } from '@/components/shell/page-chrome'
@@ -49,8 +50,8 @@ import { useScenarioReads } from './use-scenario-reads'
 import { useScenarioSettings } from './use-scenario-settings'
 import { useScenarioStepActions } from './use-scenario-step-actions'
 
-function FlexPreview({ content }: { content: string }) {
-  return <FlexPreviewComponent content={content} maxWidth={300} />
+function FlexPreview({ content, tokenNames }: { content: string; tokenNames?: InsertTokenNames }) {
+  return <FlexPreviewComponent content={content} maxWidth={300} tokenNames={tokenNames} />
 }
 
 export default function ScenarioDetailV8({
@@ -505,7 +506,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         kind="error"
         title="シナリオを読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void loadScenario(true)}
+        onRetry={() => loadScenario(true)}
       /></SaveErrorScope>
     )}</PageLoadFrame>
   }

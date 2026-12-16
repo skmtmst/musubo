@@ -229,7 +229,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
       onAddFolder={() => { if (canMutate) setFolderOpen(true) }}
       addFolderDisabled={!canMutate} addFolderLockedReason={lockedReason}>
       {folderError || nativeCarousels?.folderError ? <Notice tone="danger">{folderError || nativeCarousels?.folderError}
-        <Button busy={folderLoading} onClick={() => { if (!folderLoading) setFolderRetry(value => value + 1); void nativeCarousels?.reloadFolders() }}>再読み込み</Button></Notice> : null}
+        <Button busy={folderLoading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => { if (!folderLoading) setFolderRetry(value => value + 1); void nativeCarousels?.reloadFolders() }}>再読み込み</Button></Notice> : null}
     </FolderPanel>}
     toolbar={pageConfig ? <ListToolbar search={{ value: query, onChange: value => { setQuery(value); setPage(1) }, placeholder: `${meta.title}を探す` }}
       favoriteFilters={{ groups: [favoriteFilterChoices({ id: "asset-list-state", label: "公開の状態", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }], onChange: value => { setStatus(value); setPage(1) } })] }} />

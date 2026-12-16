@@ -9,8 +9,11 @@ import { useHqInterpolation } from './hq-interpolation-context'
 import { HqInterpolationIssues } from './hq-interpolation-issues'
 import { notifyToast } from './toast'
 import InsertTextField,{InsertText,type InsertTextFieldHandle} from './insert-text-field'
-import type {InsertTokenSpec} from './insert-tokens'
+import type {InsertTokenNames, InsertTokenSpec} from './insert-tokens'
 export const HQ_FRIEND_INSERTS=BASIC_FRIEND_FIELDS.map(field=>({label:`{${field.label}}`,token:`{{field.fixed_${field.key}}}`,help:`決まった欄の${field.label}`}))
+export const HQ_FIXED_TOKEN_NAMES: InsertTokenNames = {
+ fields: Object.fromEntries(BASIC_FRIEND_FIELDS.map(f => [`fixed_${f.key}`, f.label])),
+}
 export const HQ_INSERT_CHIPS:readonly InsertTokenSpec[]=[
  {token:'{{account.name}}',label:'店名',hint:'送る店の名前',icon:'store'},
  {token:'{{var.store_phone}}',label:'店の電話番号',hint:'送る店の電話番号',icon:'phone'},

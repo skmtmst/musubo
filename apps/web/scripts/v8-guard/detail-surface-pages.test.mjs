@@ -26,7 +26,7 @@ async function fixture(method, path, screen) {
       return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({success:true,data:{engines:[],legacyContents,testRecipient:{state:'ready',recipientKind:'self',recipient:{id:'self',displayName:'本人',pictureUrl:null}}}})}
     }
     if (match?.[2] === '/reservation-form') {
-      const fields = [['name','お名前'],['dateTime','日にち・時間'],['guestCount','人数'],['phone','電話番号'],['allergy','アレルギー'],['note','ご要望']].map(([id,label],index)=>({id,label,enabled:true,required:index<3}))
+      const fields = [['name','お名前'],['dateTime','日にち・時間'],['guestCount','人数'],['phone','電話番号'],['birthday','生年月日'],['allergy','アレルギー'],['note','ご要望']].map(([id,label],index)=>({id,label,enabled:true,required:index<3}))
       return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({success:true,data:{version:0,definition:{title:'ご予約',completionMessage:'ご予約を受け付けました。',fields}}})}
     }
   }

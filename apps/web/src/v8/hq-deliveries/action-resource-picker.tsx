@@ -38,6 +38,6 @@ export default function HqActionResourcePicker({ kind, onConfirm, onCancel }: {
     items={items.map(item => ({ id: item.id, name: item.name, meta: item.accountName }))} query={query} onQueryChange={setQuery}
     state={loading ? <p role="status">候補を読み込み中…</p> : error && items.length === 0 ? <Notice tone="warn">{error}</Notice> : undefined}
     error={error || undefined} confirmDisabled={loading || Boolean(error)}
-    listFooter={error ? <Button onClick={() => void load(query, cursor ?? undefined)}>再読込</Button> : cursor ? <Button disabled={loading} onClick={() => void load(query, cursor)}>さらに表示する</Button> : null}
+    listFooter={error ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(query, cursor ?? undefined)}>再読込</Button> : cursor ? <Button disabled={loading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(query, cursor)}>さらに表示する</Button> : null}
     onCancel={onCancel} onConfirm={id => { const item = items.find(candidate => candidate.id === id); if (item && !loading && !error) onConfirm(item) }} />
 }

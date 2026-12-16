@@ -5,6 +5,7 @@ import DetailPanel from '@/components/shared/detail-panel'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import ListState from '@/components/shared/list-state'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import Button from '@/components/shared/button'
 import { hqTemplatesApi, type HqTemplate, type MessageTemplateDefinition } from '@/lib/hq-templates-api'
 import type { BroadcastBubble, TemplateQuestion } from '@/lib/api'
@@ -43,7 +44,7 @@ export default function HqTemplateRowPreview({ row, onClose, onEdit, onDetail, c
       {failed || invalidQuestion ? <ListState kind="error" title="見え方を読み込めませんでした" onRetry={() => setAttempt(value => value + 1)} />
       : !definition ? <ListState kind="loading" title="見え方を読み込んでいます" />
       : <MessagePhonePreview title={null} messageType={definition.template.messageType}
-        messageContent={definition.template.messageContent} messageBubbles={bubbles} question={question} />}
+        messageContent={definition.template.messageContent} messageBubbles={bubbles} question={question} tokenNames={HQ_FIXED_TOKEN_NAMES} />}
     </DetailField></DetailContent>
   </DetailPanel>
 }
