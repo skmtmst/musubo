@@ -8,6 +8,10 @@ import { notifyToast } from '@/components/shared/toast'
 import { visitStampsApi } from '@/lib/visit-stamps-api'
 import styles from './visit-stamps.module.css'
 
+/** 形の違う返事は出さない（画面を落とさない）。 */
+const isCurrent = (value: unknown): value is VisitStampCurrentTier => !!value && typeof value === 'object'
+  && typeof (value as VisitStampCurrentTier).cardId === 'string' && Number.isFinite((value as VisitStampCurrentTier).balance)
+
 const newRequestId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 /** 「今のカード：シルバー・3 / 10 個」。種類を使わないカードは種類を出さない。 */
@@ -31,7 +35,7 @@ export function CurrentCard({ cardId, accountId, friendId, friendName, canManage
   useEffect(() => {
     let live = true
     setCurrent(null)
-    void visitStampsApi.current(cardId, accountId, friendId).then(res => { if (live) setCurrent(res.data) }).catch(() => { if (live) setCurrent(null) })
+    void visitStampsApi.current(cardId, accountId, friendId).then(res => { if (live) setCurrent(isCurrent(res?.data) ? res.data : null) }).catch(() => { if (live) setCurrent(null) })
     return () => { live = false }
   }, [cardId, accountId, friendId, reloadKey])
   if (!current) return null
@@ -44,7 +48,7 @@ export function CurrentCard({ cardId, accountId, friendId, friendName, canManage
       notifyToast('カードを失効させました。')
       setConfirming(false)
       const res = await visitStampsApi.current(cardId, accountId, friendId)
-      setCurrent(res.data)
+      setCurrent(isCurrent(res?.data) ? res.data : null)
       onRevoked()
     } catch {
       setError('カードを失効させられませんでした。もう一度お試しください。')
