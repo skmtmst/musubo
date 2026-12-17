@@ -999,8 +999,7 @@ export default function MenuFormV8() {
                 <Button
                   disabled={saving !== null || resourceSaving}
                   busy={saving === 'draft'}
-                  widthReserve="idle"
-                  onClick={() => save(false)}
+                  onClick={() => void save(false)}
                 >
                   下書きを保存
                 </Button>
@@ -1008,9 +1007,8 @@ export default function MenuFormV8() {
               <Button
                 variant="primary"
                 disabled={saving !== null || resourceSaving}
-                busy={saving !== null && saving !== 'draft'}
-                widthReserve="idle"
-                onClick={() => save(true, Boolean(conflict))}
+                busy={saving !== null}
+                onClick={() => void save(true, Boolean(conflict))}
               >
                 <Upload size={16} aria-hidden="true" />{primaryLabel}
               </Button>

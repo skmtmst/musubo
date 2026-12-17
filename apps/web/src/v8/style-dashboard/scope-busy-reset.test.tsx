@@ -10,6 +10,8 @@ const fx = vi.hoisted(() => ({
   role: 'owner',
   decide: vi.fn(),
   postVisitMark: vi.fn(),
+  attendance: vi.fn(),
+  preparingOpen: vi.fn(),
   toast: vi.fn(),
 }))
 
@@ -34,7 +36,12 @@ vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({
 vi.mock('@/components/shared/preparing-dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/shared/preparing-dialog')>()),
   PREPARING_TITLE: 'preparing',
-  usePreparingDialog: () => ({ open: vi.fn(), dialog: null }),
+  usePreparingDialog: () => ({ open: fx.preparingOpen, dialog: null }),
+}))
+vi.mock('@/lib/restaurant-test-api', () => ({
+  restaurantTestApi: {
+    attendance: (...args: unknown[]) => fx.attendance(...args),
+  },
 }))
 vi.mock('@/lib/api/helpers/styles', () => ({
   styleApi: {
@@ -338,6 +345,58 @@ describe('用途別ホームの条件変更時の待ち状態とロック解除'
     await act(async () => {
       holdSave.resolve()
       await Promise.resolve()
+    })
+  })
+
+  it('会計・返金・支払いの窓の開閉と保存は予約操作用のロックや条件リセットに巻き込まれず base と同じ動きをする', async () => {
+    const holdApprove = deferred<{ status: string }>()
+    const holdCheckout = deferred<{ ok: boolean }>()
+    fx.decide.mockReturnValueOnce(holdApprove.promise)
+    fx.attendance.mockReturnValueOnce(holdCheckout.promise)
+
+    const view = renderHook(() => useStyleDashboard('restaurant'))
+
+    // 返金案内窓を開いた状態で条件（日付）を変えても base と同じく勝手に閉じない
+    act(() => {
+      view.result.current.setRefundRow(row1)
+    })
+    expect(view.result.current.refundRow).toBe(row1)
+    act(() => {
+      view.result.current.setDate('2026-11-03')
+    })
+    expect(view.result.current.refundRow).toBe(row1)
+
+    // 予約承認の通信中でも、支払いの窓・会計の窓の開閉と保存は予約ロックや共有 busy に巻き込まれない
+    let approvePromise!: Promise<void>
+    act(() => {
+      approvePromise = view.result.current.approve(row1)
+    })
+    act(() => {
+      view.result.current.openPayment()
+      view.result.current.openCheckout(row2)
+    })
+    expect(fx.preparingOpen).toHaveBeenCalledWith('お支払い')
+    expect(view.result.current.checkoutRow).toBe(row2)
+
+    let checkoutPromise!: Promise<void>
+    act(() => {
+      checkoutPromise = view.result.current.saveCheckout(4500, 'req-checkout-1')
+    })
+    expect(fx.attendance).toHaveBeenCalledTimes(1)
+
+    // 会計保存の通信中に条件（日付）を変えても base と同じく会計自身の busy は勝手に消えず新たな会計窓を開かない
+    act(() => {
+      view.result.current.setDate('2026-11-04')
+    })
+    act(() => {
+      view.result.current.openCheckout(row1)
+    })
+    expect(view.result.current.checkoutRow).toBeNull()
+
+    await act(async () => {
+      holdCheckout.resolve({ ok: true })
+      holdApprove.resolve({ status: 'confirmed' })
+      await Promise.all([checkoutPromise, approvePromise])
     })
   })
 })

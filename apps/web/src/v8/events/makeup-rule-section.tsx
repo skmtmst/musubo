@@ -28,9 +28,10 @@ const subscribeSession = (listener: () => void) => {
   return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 
-export function MakeupRuleSection({ accountId, event, busy, inFlightSaves: externalSaves, onSaved, onEditState }: {
+const sharedInFlightMakeupSaves = new Set<string>()
+
+export function MakeupRuleSection({ accountId, event, busy, onSaved, onEditState }: {
   accountId: string; event: EventDetail; busy: boolean
-  inFlightSaves?: Set<string>
   onEditState: (state: { dirty: boolean; busy: boolean }) => void
   onSaved: (rule: EventMakeupRule, revision: number, previousRevision: number) => void
 }) {
@@ -43,8 +44,7 @@ export function MakeupRuleSection({ accountId, event, busy, inFlightSaves: exter
     : !ownerAccount ? 'このクラスを持つLINE公式アカウントで編集してください。' : roleLock
   const rule = readMakeupRule(event.makeup_rule_json)
   const [open, setOpen] = useState(false)
-  const localSavesRef = useRef(new Set<string>())
-  const inFlightSaves = externalSaves ?? localSavesRef.current
+  const inFlightSaves = sharedInFlightMakeupSaves
   const dialogWindowRef = useRef<object>({})
   const latestScopeRef = useRef(`${accountId}:${event.id}`)
   latestScopeRef.current = `${accountId}:${event.id}`

@@ -79,14 +79,10 @@ export interface EventFormProps {
   accountId: string
   eventId: string | null
   beforeSave?: ReactNode
-  inFlightMakeupSaves?: Set<string>
-  inFlightEventOps?: Set<string>
 }
 
-export default function EventForm({ accountId, eventId, beforeSave, inFlightMakeupSaves, inFlightEventOps }: EventFormProps) {
+export default function EventForm({ accountId, eventId, beforeSave }: EventFormProps) {
   const saveErrors = useSaveFormErrors()
-  const localEventOpsRef = useRef(new Set<string>())
-  const eventOps = inFlightEventOps ?? localEventOpsRef.current
   const router = useRouter()
   const { selectedAccount, accounts } = useAccount()
   const [tab, setTab] = useState<Tab>('overview')
@@ -115,9 +111,6 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
   const [deleteError, setDeleteError] = useState('')
   async function removeEvent() {
     if (!eventId || deleteBusy) return
-    const deleteKey = `${accountId}:${eventId}:delete`
-    if (eventOps.has(deleteKey)) return
-    eventOps.add(deleteKey)
     setDeleteBusy(true); setDeleteError('')
     try {
       await eventsApi.deleteEvent(accountId, eventId)
@@ -129,7 +122,6 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
         ? '申込中・確定済みの予約、またはキャンセル待ちの人がいるため削除できません。先に申込者への対応を終えてください。'
         : '削除できませんでした。時間をおいて、もう一度お試しください。')
     } finally {
-      eventOps.delete(deleteKey)
       setDeleteBusy(false)
     }
   }
@@ -141,11 +133,8 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
 
   async function duplicateSaved() {
     if (!eventId || !canDuplicate || saving || duplicating || loading) return
-    const dupKey = `${accountId}:${eventId}:dup`
-    if (eventOps.has(dupKey)) return
     const expectedVersion = savedDraft.version
     if (typeof expectedVersion !== 'number') { setError('保存済みの版を読み直してから複製してください。'); return }
-    eventOps.add(dupKey)
     setDuplicating(true); setError(null)
     try {
       const response = await eventsApi.duplicate(accountId, eventId, expectedVersion)
@@ -155,10 +144,7 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
       saveErrors.capture(caught)
       setError(caught instanceof ApiError && caught.status === 409
         ? '別の人が変更しました。読み直してから複製してください。' : '複製できませんでした。もう一度お試しください。')
-    } finally {
-      eventOps.delete(dupKey)
-      setDuplicating(false)
-    }
+    } finally { setDuplicating(false) }
   }
 
   const liffId = selectedAccount?.liffId ?? null
@@ -275,9 +261,6 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
       revealMissingInputs()
       return
     }
-    const saveKey = `${accountId}:${eventId ?? 'new'}:save`
-    if (saving || eventOps.has(saveKey)) return
-    eventOps.add(saveKey)
     setSaving(true)
     setError(null)
     try {
@@ -360,7 +343,6 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
           : describeApiFailure(e, '保存'),
       )
     } finally {
-      eventOps.delete(saveKey)
       setSaving(false)
     }
   }
@@ -419,14 +401,14 @@ export default function EventForm({ accountId, eventId, beforeSave, inFlightMake
     }))} />
     {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
-        <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} inFlightSaves={inFlightMakeupSaves} onSaved={(rule, revision, previousRevision) => {
+        <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
           setDraft(updateRule)
           setSavedDraft(updateRule)
           if (draft.version !== previousRevision) setError('振替の決まりは保存しました。クラスの概要はほかの人が更新しています。概要の入力を控えて開き直してから保存してください。')
         }} />
       </> : null} /> : null}
-    {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} inFlightEventOps={eventOps} /> : null}
+    {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
     {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} /> : null}
     {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
@@ -605,18 +587,14 @@ export function SlotsTab({
   slots,
   setSlots,
   operationAccounts,
-  inFlightEventOps,
 }: {
   accountId: string
   eventId: string | null
   slots: EventSlot[]
   setSlots: (s: EventSlot[]) => void
   operationAccounts?: Array<{ id: string }>
-  inFlightEventOps?: Set<string>
 }) {
   const saveErrors = useSaveFormErrors()
-  const localSlotOpsRef = useRef(new Set<string>())
-  const slotOps = inFlightEventOps ?? localSlotOpsRef.current
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [showAdd, setShowAdd] = useState(false)
@@ -666,9 +644,6 @@ export function SlotsTab({
   */
   async function deleteSlot() {
     if (!deleteSlotTarget || !eventId || deletingSlot) return
-    const deleteKey = `${accountId}:${eventId}:slot-del:${deleteSlotTarget.id}`
-    if (slotOps.has(deleteKey)) return
-    slotOps.add(deleteKey)
     setDeletingSlot(true)
     setDeleteSlotError('')
     setErr(null)
@@ -679,16 +654,12 @@ export function SlotsTab({
     } catch {
       setDeleteSlotError('枠を削除できませんでした。あとから予約が入った可能性があります。読み直してから、もう一度お試しください。')
     } finally {
-      slotOps.delete(deleteKey)
       setDeletingSlot(false)
     }
   }
 
   async function createBulkSlots() {
     if (!bulkPreview || !eventId || bulkBusy) return
-    const bulkKey = `${accountId}:${eventId}:slot-bulk:${bulkPreview.operationId}`
-    if (slotOps.has(bulkKey)) return
-    slotOps.add(bulkKey)
     setBulkBusy(true)
     setBulkError('')
     try {
@@ -723,7 +694,6 @@ export function SlotsTab({
       )
       await refresh()
     } finally {
-      slotOps.delete(bulkKey)
       setBulkBusy(false)
     }
   }
@@ -745,9 +715,6 @@ export function SlotsTab({
     body: Partial<EventSlot>,
   ): Promise<void> {
     if (!eventId) return
-    const updateKey = `${accountId}:${eventId}:slot-upd:${slot.id}`
-    if (slotOps.has(updateKey)) return
-    slotOps.add(updateKey)
     try {
       await eventsApi.updateSlot(accountId, eventId, slot.id, body, slot.version ?? 1)
     } catch (e) {
@@ -757,8 +724,6 @@ export function SlotsTab({
         throw new ApiError(409, slotConflictMessage(e), e.code, e.data)
       }
       throw e
-    } finally {
-      slotOps.delete(updateKey)
     }
   }
 
@@ -838,16 +803,9 @@ export function SlotsTab({
         <AddSlotDialog
           onClose={() => setShowAdd(false)}
           onSubmit={async (s) => {
-            const addKey = `${accountId}:${eventId}:slot-add`
-            if (slotOps.has(addKey)) return
-            slotOps.add(addKey)
-            try {
-              await eventsApi.createSlots(accountId, eventId, [s])
-              await refresh()
-              setShowAdd(false)
-            } finally {
-              slotOps.delete(addKey)
-            }
+            await eventsApi.createSlots(accountId, eventId, [s])
+            await refresh()
+            setShowAdd(false)
           }}
         />
       )}
