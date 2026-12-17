@@ -264,7 +264,7 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
   }
 
   const failureBand = failure ? <Notice tone={failure.kind === 'unknown' || failure.kind === 'conflict' ? 'warn' : 'danger'} role="alert"
-    action={failure.kind === 'unknown' || failure.kind === 'conflict' ? <Button type="button" variant="secondary" size="compact" onClick={() => void reload()}>読み直す</Button> : undefined}>
+    action={failure.kind === 'unknown' || failure.kind === 'conflict' ? <Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button> : undefined}>
     {safetyFailureMessage(failure)}
   </Notice> : undefined
 
@@ -275,8 +275,8 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
     <Drawer open={open && Boolean(photoId)} title="安全確認の判断" headerIcon={<ShieldCheck />} description={photoLabel}
       busy={busy} onClose={onClose} actions={actions} band={failureBand}>
       {load.kind === 'loading' ? <ListState kind="loading" loadingShape="list" /> : null}
-      {load.kind === 'error' ? <ListState kind="error" title="安全確認の状態を読み込めませんでした" description="通信状態を確かめて、もう一度読み込んでください。" onRetry={() => void reload()} /> : null}
-      {load.kind === 'missing' ? <ListState kind="error" title="この写真は見つかりませんでした" description="削除されたか、別のアカウントの写真です。もう一度読み直してください。" onRetry={() => void reload()} /> : null}
+      {load.kind === 'error' ? <ListState kind="error" title="安全確認の状態を読み込めませんでした" description="通信状態を確かめて、もう一度読み込んでください。" onRetry={() => reload()} /> : null}
+      {load.kind === 'missing' ? <ListState kind="error" title="この写真は見つかりませんでした" description="削除されたか、別のアカウントの写真です。もう一度読み直してください。" onRetry={() => reload()} /> : null}
       {load.kind === 'forbidden' ? <DetailContent>
         <Notice tone="info">{SAFETY_PERMISSION_REASON}。判断が必要なときは、オーナーか掲載を管理する管理者に頼んでください。</Notice>
       </DetailContent> : null}
@@ -290,11 +290,11 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
             }} />
             : previewStatus === 'loading' ? <Notice tone="info">確認用の写真を読み込んでいます。表示が終わってから判断できます。</Notice>
             : previewStatus === 'conflict' ? <Notice tone="warn" role="alert"
-              action={<Button type="button" variant="secondary" size="compact" onClick={() => void reload()}>読み直す</Button>}>
+              action={<Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button>}>
               画像の版が変わったため、写真を表示できませんでした。読み直してから確かめてください。
             </Notice>
             : previewStatus === 'error' ? <Notice tone="warn" role="alert"
-              action={<Button type="button" variant="secondary" size="compact" onClick={() => void reload()}>読み直す</Button>}>
+              action={<Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button>}>
               確認用の写真を読み込めませんでした。読み直してから確かめてください。
             </Notice>
             : <Notice tone="info">{history.status === 'ready' ? `${SAFETY_PREVIEW_REQUIRED_REASON}。いまは写真をここに出せません。` : '安全確認が済むまで、写真はここに出せません。'}</Notice>}

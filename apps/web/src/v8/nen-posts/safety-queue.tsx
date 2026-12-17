@@ -82,7 +82,7 @@ export default function PhotoSafetyQueue({ accountId, canDecide, bandClassName }
   if (canDecide === false || current?.kind === 'forbidden') return locked
   if (current?.kind === 'error') {
     return <div className={bandClassName}><Notice tone="warn" role="alert" data-photo-safety-band="error"
-      action={<Button type="button" variant="secondary" size="compact" onClick={() => void load()}>読み直す</Button>}>
+      action={<Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>読み直す</Button>}>
       安全確認が要る写真を読み込めませんでした。
     </Notice></div>
   }

@@ -192,9 +192,9 @@ function ColumnIntrosEditor({ columnId }: { columnId: string }) {
       <ListState kind="forbidden" onRetry={() => void load()} />
     ) : (
       <>
-        {error && columns.length > 0 ? <Notice tone="danger" message={error} action={<Button type="button" onClick={() => void load(true)}>読み直す</Button>} /> : null}
+        {error && columns.length > 0 ? <Notice tone="danger" message={error} action={<Button type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(true)}>読み直す</Button>} /> : null}
         {loading && columns.length === 0 ? <ListState kind="loading" /> : columns.length === 0 && error ? (
-          <ListState kind="error" title="コラムの紹介文を読み込めませんでした" description={error} onRetry={() => void load()} />
+          <ListState kind="error" title="コラムの紹介文を読み込めませんでした" description={error} onRetry={() => load()} />
         ) : columns.length === 0 ? (
           <ListState kind="empty" title={columnId ? "指定したコラムが見つかりませんでした" : "コラムがまだありません。EC側で公開されると、ここに出ます。"} description={columnId ? "コラム一覧から、編集するコラムを選び直してください。" : undefined} />
         ) : columns.map((column) => <FormSection

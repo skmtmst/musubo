@@ -74,6 +74,8 @@ export default function RankSettingsV8({
   const [asideExpanded, setAsideExpanded] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'save' | 'resync' | 'remove' | 'init' | null>(null)
+  const busyLockRef = useRef<{ target: { id: string | null } } | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */
@@ -108,6 +110,8 @@ export default function RankSettingsV8({
     setDraftAccountId(accountId)
     setDrafts([])
     setDirty(false)
+    busyLockRef.current = null
+    setBusyKind(null)
     setBusy(false)
     setError('')
     setConflict(null)
@@ -172,7 +176,7 @@ export default function RankSettingsV8({
 
   const save = async (force = false) => {
     const target = activeAccount.current
-    if (busy || draftAccountId !== accountId) return
+    if (busy || busyLockRef.current || draftAccountId !== accountId) return
     const rows = drafts.map((row) => ({
       id: row.id,
       name: row.name.trim(),
@@ -181,6 +185,8 @@ export default function RankSettingsV8({
     }))
     setError('')
     if (!fields.submit()) return
+    busyLockRef.current = { target }
+    setBusyKind('save')
     setBusy(true)
     setError('')
     setNotice('')
@@ -210,7 +216,8 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      if (busyLockRef.current?.target === target) busyLockRef.current = null
+      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
     }
   }
 
@@ -246,7 +253,9 @@ export default function RankSettingsV8({
     const context = removeContext.current
     if (!ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeAccount.current || draftAccountId !== accountId || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
     const row = drafts[removeTarget]
-    if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId) return
+    if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId || busy || busyLockRef.current) return
+    busyLockRef.current = { target }
+    setBusyKind('remove')
     setBusy(true)
     setError('')
     try {
@@ -277,7 +286,8 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      if (busyLockRef.current?.target === target) busyLockRef.current = null
+      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
     }
   }
 
@@ -294,6 +304,9 @@ export default function RankSettingsV8({
 
   const resync = async () => {
     const target = activeAccount.current
+    if (busy || busyLockRef.current) return
+    busyLockRef.current = { target }
+    setBusyKind('resync')
     setBusy(true)
     setError('')
     try {
@@ -312,13 +325,16 @@ export default function RankSettingsV8({
         scope: 'store',
       })) }
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      if (busyLockRef.current?.target === target) busyLockRef.current = null
+      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
     }
   }
 
   const initialize = async () => {
     const target = activeAccount.current
-    if (readonly || busy) return
+    if (readonly || busy || busyLockRef.current) return
+    busyLockRef.current = { target }
+    setBusyKind('init')
     setBusy(true)
     setError('')
     try {
@@ -329,7 +345,8 @@ export default function RankSettingsV8({
     } catch (caught) {
       if (activeAccount.current === target) setError(describeApiFailure(caught, '初期ランクの作成', { scope: 'store' }))
     } finally {
-      if (activeAccount.current === target) setBusy(false)
+      if (busyLockRef.current?.target === target) busyLockRef.current = null
+      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
     }
   }
 
@@ -354,7 +371,7 @@ export default function RankSettingsV8({
   if (settings.ranks.length === 0) return <SaveErrorScope errors={saveErrors}>
     {error ? <Notice tone="danger">{error}</Notice> : null}
     <ListState kind="empty" title="ランクは未設定です" description="初期ランクを作成してから、内容を変更できます。" action={
-      <Button variant="primary" onClick={() => void initialize()} busy={busy} busyLabel="作成中…" lockedReason={readonly ? '閲覧のみのため、管理者に頼んでください。' : undefined}>初期ランクを作る</Button>
+      <Button variant="primary" onClick={() => initialize()} busy={busyKind === 'init'} busyLabel="作成中…" widthReserve="idle" lockedReason={readonly ? '閲覧のみのため、管理者に頼んでください。' : undefined}>初期ランクを作る</Button>
     } />
   </SaveErrorScope>
 
@@ -392,7 +409,7 @@ export default function RankSettingsV8({
           </div>
           {readonly ? null : (
             <div className={styles.syncAction}>
-              <Button variant="secondary" onClick={() => resync()} disabled={busy || dirty} busy={Boolean(busy)} busyLabel="処理中…">
+              <Button variant="secondary" onClick={() => resync()} disabled={busy || dirty} busy={busyKind === 'resync'} busyLabel="同期中…" widthReserve="idle">
                 <RefreshCw size={16} aria-hidden="true" />もう一度同期
               </Button>
             </div>
@@ -477,7 +494,7 @@ export default function RankSettingsV8({
       {readonly ? null : (
         <div className={styles.saveRow}>
           <Button variant="secondary" onClick={cancel} disabled={busy || !dirty} title={busy ? '処理しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
-          <Button variant="primary" onClick={() => (conflict ? setComparing(true) : void save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
+          <Button variant="primary" onClick={() => (conflict ? setComparing(true) : save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={busyKind === 'save'} busyLabel="保存しています…" widthReserve="idle">
             <Check size={16} aria-hidden="true" />{conflict ? '比べてから保存' : '保存して EC へ同期'}
           </Button>
         </div>
@@ -495,7 +512,7 @@ export default function RankSettingsV8({
         confirmation
         tone="destructive"
         title={`ランク「${removeName}」を消しますか？`}
-        busy={busy}
+        busy={busyKind === 'remove'}
         actionWidthReserve="idle" confirmLabel={moving > 0 ? `${formatNumber(moving)} 人を移して消す` : '消す'}
         cancelLabel="キャンセル"
         onConfirm={!removePreview || removePreview.version !== settings.rules?.version || moving > 0 && !replacement ? undefined : () => removeRank(removeTicket)}

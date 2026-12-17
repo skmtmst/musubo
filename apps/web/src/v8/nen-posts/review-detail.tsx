@@ -252,8 +252,8 @@ export function DetailV8({
       assetStatus={detailAssetStatus}
       derivatives={detailDerivatives}
       assetsFailed={detailAssetsFailed}
-      onReloadPhoto={() => { if (photoId) void openDetail(photoId) }}
-      onReloadAssets={() => { if (photoId) void refreshDetailAssets(photoId) }}
+      onReloadPhoto={() => (photoId ? openDetail(photoId) : undefined)}
+      onReloadAssets={() => (photoId ? refreshDetailAssets(photoId) : undefined)}
       assetProcessing={assetProcessing}
       rotationSaving={rotationSaving}
       onBack={onBack}

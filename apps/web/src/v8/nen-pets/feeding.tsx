@@ -199,7 +199,7 @@ export default function FeedingV8({ accountId, canEdit }: { accountId: string; c
   }
 
   if (status === 'forbidden') return <SaveErrorScope errors={saveErrors}><ListState kind="forbidden" /></SaveErrorScope>
-  if (status === 'error') return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="主食のカロリー表を読み込めませんでした" error={loadError ?? undefined} description={isForbiddenOrRateLimited(loadError) ? undefined : '通信の状態を確認して、もう一度お試しください。'} onRetry={() => void load()} /></SaveErrorScope>
+  if (status === 'error') return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="主食のカロリー表を読み込めませんでした" error={loadError ?? undefined} description={isForbiddenOrRateLimited(loadError) ? undefined : '通信の状態を確認して、もう一度お試しください。'} onRetry={() => load()} /></SaveErrorScope>
   if (!data) return <SaveErrorScope errors={saveErrors}>{notice ? <Notice tone="success" message={notice} /> : null}<ListState kind="loading" title="主食のカロリー表を読み込んでいます" /></SaveErrorScope>
 
   const formula = (
