@@ -2109,6 +2109,8 @@
 
 - [スマホ幅の一覧の表を直した反映履歴](release-log/unreleased/556-claude-mobile-list-table.md) — 反映履歴、確認 2026-12-17。
 
+- [Masato側の列車（12/17・2本目）の反映履歴](release-log/unreleased/557-claude-train-1217b.md) — 反映履歴、確認 2026-12-17。
+
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
 - [予約のアレルギー選択](release-log/unreleased/216-kenta-reservation-allergy-select.md)
