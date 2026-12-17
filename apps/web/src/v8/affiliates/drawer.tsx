@@ -444,7 +444,7 @@ export default function AffiliateDrawer({
       </div>
       {journeyMore ? (
         <Button type="button" disabled={journeyLoadingMore} busy={journeyLoadingMore} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMoreJourneys(affiliate.id, genRef.current)}>
-          さらに読み込む
+          {'さらに読み込む'}
         </Button>
       ) : null}
     </section>
