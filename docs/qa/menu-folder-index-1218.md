@@ -3,7 +3,7 @@
 - 基準: `origin/codex/development` = `ac00b164667395d1d0f05b5268ef36d9f0411934`。
 - 診断: `DOCTOR_LOCAL=1 bash scripts/codex/doctor.sh` は合格。
 - ローカル SQLite 3.53.2 に `schema.sql` と813までの全704ファイルを数値順で適用。既存生成器と同じ文分割・既存列/オブジェクトの重複許容を使用。外部キーを有効にして実行計画を採取。その後814を2回適用し再採取した。実データ・リモートD1は使用していない。
-- 再現用スクリプト: `/tmp/musubo-menu-folder-plan.cjs`。回帰試験: `packages/db/test/814-booking-menu-folder-index.test.ts`。
+- 回帰試験: `packages/db/test/814-booking-menu-folder-index.test.ts`。`pnpm --filter @line-crm/db exec vitest run test/814-booking-menu-folder-index.test.ts` で、索引追加前後の計画・再適用・削除済みを含む所属解除を確認できる。
 
 ## 調べたSQLと呼出元
 
@@ -12,7 +12,7 @@
 3. `apps/worker/src/routes/booking/register-menus-read.ts` の一覧SQLは `m.line_account_id = ? AND m.deleted_at IS NULL`。folder_idを返すがSQLではフォルダを絞らない。`apps/web/src/v8/booking-menus/tabs/menus-tab.tsx:111` が取得後の配列を `menu.folder_id` で絞る。従ってフォルダ別一覧用の追加SQLはない。
 4. `packages/db/src/menu-versions.ts` のフォルダ名の取得は、メニューを主キーで取得した後に `folders.id` を参照する。`apps/worker/src/routes/form-routing.ts` も所属を返すだけで、フォルダによるメニュー検索はない。
 
-新索引は通常索引 `idx_menus_folder_id ON menus(folder_id)`。削除済み行も含め、既存の部分索引を維持する。表の作り直し・既存索引削除はない。件数集計が引き続き既存複合索引を選ぶことも確認した。
+新索引は通常索引 `idx_menus_folder_id ON menus(folder_id)`。削除済み行も含め、既存の部分索引を維持する。表の作り直し・既存索引削除はない。下記の空DBでの測定では、件数集計が引き続き既存複合索引を選ぶことも確認した。
 
 ## EXPLAIN QUERY PLAN の実測
 
@@ -161,6 +161,13 @@ SELECT COUNT(*) AS unfiled_count FROM menus WHERE folder_id IS NULL AND line_acc
 ]
 ```
 
+## 独立レビューの補足（Gemini Neon）
+
+司令塔から共有されたNeonのローカルSQLite実測では、704本のmigrationを適用し、削除・ON DELETE SET NULL・再帰CTEを含む4本で新索引の利用を確認した。以下はNeonの測定結果であり、上記の空DBでの実測とは別の結果として記録する。
+
+- `ANALYZE` を実行した `getFolderItemCounts` は、2,000行では一時的に新索引を選び、10,000行では既存の複合部分索引を選んだ。性能劣化は確認されなかったとの報告。
+- 選ばれる索引はデータ件数と統計によって変わるため、常に既存索引が選ばれるとは限らない。新索引は全行の所属照合・所属解除を受け持ち、既存の部分索引はアカウントごとの削除されていないメニューの集計を受け持つ。
+
 ## 検証結果
 
 - DB関連Vitest: 5ファイル・13件合格（807、814、bootstrap、bootstrap-drift、bootstrap-numeric-order）。全migrationからの生成・生成物との一致も確認。
@@ -175,3 +182,12 @@ SELECT COUNT(*) AS unfiled_count FROM menus WHERE folder_id IS NULL AND line_acc
 
 - 作成前とコミット前にoriginを再取得。本線の最新番号は813、814は未使用。公開中PR45件にも814は未使用（コミット前は各PRの全ファイルページを取得）。
 - コミット前の本線SHAも `ac00b164667395d1d0f05b5268ef36d9f0411934` で、テスト開始前から変更なし。
+
+## レビュー指摘への対応と再検証
+
+- QA文書と反映履歴を `docs/README.md` へ各1回登録。反映履歴のファイル名は指定どおり0000のまま。
+- 一時スクリプトへの案内を削除し、リポジトリ内の回帰試験への案内に統一。空DBの計画とNeonの統計付き実測を区別した。
+- `pnpm exec tsx scripts/docs/check.ts`: 合格。
+- `pnpm exec vitest run scripts/docs/catalog.test.ts`: 1ファイル・23件合格。
+- `pnpm test:scripts`: 119ファイル・1,014件合格。
+- `git diff --check`: 合格。
