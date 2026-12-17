@@ -21,6 +21,54 @@ export function componentFile(codeRoot, imported, fromFile, memo) {
   return file
 }
 
+/** 宣言名ではなく、値のimport・再公開が登録済みの公開元へ届くことを確かめる。 */
+export function componentImportMatches(codeRoot, imported, owners, fromFile, seen = new Set(), memo = createComponentScanCache()) {
+  const file = componentFile(codeRoot, imported, fromFile, memo)
+  if (!file || seen.has(`${file}:${imported.name}`)) return false
+  seen.add(`${file}:${imported.name}`)
+  let tree = memo.trees.get(file)
+  if (!memo.trees.has(file)) {
+    try { tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX) } catch { tree = null }
+    memo.trees.set(file, tree)
+  }
+  if (!tree) return false
+  const publicExport = tree.statements.some(node => {
+    if (ts.isExportAssignment(node)) return !node.isExportEquals && imported.name === 'default'
+    if (ts.isExportDeclaration(node)) return !node.isTypeOnly && node.exportClause && ts.isNamedExports(node.exportClause)
+      && node.exportClause.elements.some(binding => !binding.isTypeOnly && binding.name.text === imported.name)
+    if (!node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false
+    if (imported.name === 'default') return node.modifiers.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword)
+    return (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name?.text === imported.name
+      || ts.isVariableStatement(node) && node.declarationList.declarations.some(decl => ts.isIdentifier(decl.name) && decl.name.text === imported.name)
+  })
+  if (publicExport && owners.files.includes(relative(codeRoot, file).replaceAll('\\', '/')) && owners.components.includes(imported.name)) return true
+  const localImports = new Map()
+  for (const node of tree.statements) {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) || !node.importClause || node.importClause.isTypeOnly) continue
+    const clause = node.importClause, path = node.moduleSpecifier.text
+    if (clause.name) localImports.set(clause.name.text, { path, name: 'default' })
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      for (const binding of clause.namedBindings.elements) {
+        if (!binding.isTypeOnly) localImports.set(binding.name.text, { path, name: binding.propertyName?.text ?? binding.name.text })
+      }
+    }
+  }
+  const follows = target => Boolean(target && componentImportMatches(codeRoot, target, owners, file, new Set(seen), memo))
+  for (const node of tree.statements) {
+    if (ts.isExportAssignment(node) && !node.isExportEquals && imported.name === 'default' && ts.isIdentifier(node.expression)
+      && follows(localImports.get(node.expression.text))) return true
+    if (!ts.isExportDeclaration(node) || node.isTypeOnly) continue
+    const path = node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : null
+    if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+      const binding = node.exportClause.elements.find(item => !item.isTypeOnly && item.name.text === imported.name)
+      if (!binding) continue
+      const name = binding.propertyName?.text ?? binding.name.text
+      if (follows(path ? { path, name } : localImports.get(name))) return true
+    } else if (!node.exportClause && path && imported.name !== 'default' && follows({ path, name: imported.name })) return true
+  }
+  return false
+}
+
 /** 再公開の別名も終点の宣言名へ戻す。外部パッケージや循環は証拠にしない。 */
 function importedComponentName(codeRoot, imported, fromFile, seen = new Set(), memo = createComponentScanCache()) {
   const file = componentFile(codeRoot, imported, fromFile, memo)

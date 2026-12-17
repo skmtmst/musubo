@@ -34,6 +34,9 @@ it('同じ部品の読み込みと解析を走査内で共有し、次の走査�
     // 既存の消費者・本体・登録照合の6回に、名前解決の1回だけを足す。
     expect(vi.mocked(readFileSync).mock.calls.filter(([path]) => String(path) === file)).toHaveLength(7)
     writeFileSync(file, 'export default function Other(){return <div/>}; export { Other as SearchField }')
+    // 公開元・公開名が同じなら内部名の変更で検索欄を見失わない。
+    expect(run({ code: root, only: ['toolbar'] }).code.a.toolbar).toHaveLength(4)
+    writeFileSync(file, 'export function Other(){return <div/>}')
     expect(run({ code: root, only: ['toolbar'] }).code.a.toolbar).toHaveLength(0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

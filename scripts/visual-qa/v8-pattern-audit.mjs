@@ -31,7 +31,7 @@ import { tmpdir } from 'node:os'
 import { cssConsumerIndex, selectorTargetsNative, selectorIsCoordinateOverlay } from './pattern-css-evidence.mjs'
 import { clearSourceEvidence, sourceEvidence } from './pattern-source-evidence.mjs'
 
-import { componentFile, componentMatches, componentCalls, createComponentScanCache } from './pattern-component-evidence.mjs'
+import { componentFile, componentImportMatches, componentMatches, componentCalls, createComponentScanCache } from './pattern-component-evidence.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_CATALOG = join(HERE, 'v8-pattern-catalog.json')
@@ -390,10 +390,10 @@ export function cssRules(content) {
 }
 
 /** (a) 1つのファイルに型の目印を当てる。 */
-export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] }, codeRoot = null, consumers = null, bindings = null) {
+export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] }, codeRoot = null, consumers = null, bindings = null, componentMemo = createComponentScanCache()) {
   const p = pattern._code
   if (p.excludeFiles.some((re) => re.test(rel))) return []
-  bindings ??= codeRoot ? componentCalls(rel, content, codeRoot) : []
+  bindings ??= codeRoot ? componentCalls(rel, content, codeRoot, componentMemo) : []
   const usesCanonical = p.canonicalUse ? p.canonicalUse.test(content) : false
   const lines = content.split('\n')
   const hits = []
@@ -419,7 +419,12 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
     if (!signal._re) continue
     if (signal.ext && !rel.endsWith(signal.ext)) continue
     signal._re.lastIndex = 0
-    const nextMatch = componentMatches(signal._re, content, bindings)
+    // 検索欄は実装の宣言名ではなく公開元と束縛で認識する。既存の文字列候補も保持する。
+    const signalBindings = signal.component && codeRoot
+      ? bindings.filter(call => componentImportMatches(codeRoot, call.imported, signal.component, join(codeRoot, rel), new Set(), componentMemo))
+        .map(call => ({ ...call, name: signal.component.name }))
+      : bindings
+    const nextMatch = componentMatches(signal._re, content, signalBindings)
     let m
     while ((m = nextMatch())) {
       if (m[0].length === 0) { signal._re.lastIndex += 1; continue }
@@ -731,7 +736,7 @@ export function scanCode(catalog, codeRoot, patterns = catalog.patterns) {
     const scope = scopeOf(rel)
     const bindings = componentCalls(rel, content, codeRoot, componentMemo)
     for (const pattern of patterns) {
-      a[pattern.id].push(...scanCodeFile(pattern, rel, content, glob, codeRoot, cssConsumers.get(path), bindings))
+      a[pattern.id].push(...scanCodeFile(pattern, rel, content, glob, codeRoot, cssConsumers.get(path), bindings, componentMemo))
       for (const hit of scanPropOverrides(pattern, rel, content, codeRoot, safeRead, bindings)) b[pattern.id].push({ ...hit, pattern: pattern.id })
       if (!isOwnerSide(scope) && /\.tsx?$/.test(rel) && pattern._code.canonicalUse?.test(content)) {
         usage[pattern.id].files.add(rel)
