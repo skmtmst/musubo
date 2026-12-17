@@ -45,6 +45,8 @@ export type MediaCardV8Props = {
   onMoveStart: () => void
   onArchiveStart: () => void
   onDeleteStart: () => void
+  /** 選べるかを画面が決めるとき（統括の登録メディアは配るために選ぶ）。省くと「使っていないものだけ選べる」。 */
+  selectRule?: { disabled: boolean; title?: string }
 }
 
 /*
@@ -82,8 +84,9 @@ export function MediaCardV8({
   onMoveStart,
   onArchiveStart,
   onDeleteStart,
+  selectRule,
 }: MediaCardV8Props) {
-  const selectTitle = item.archivedAt
+  const selectTitle = selectRule ? selectRule.title : item.archivedAt
     ? '退避済みは削除できません。一覧へ戻してから削除してください'
     : typeof item.usageCount !== 'number' || !Number.isInteger(item.usageCount) || item.usageCount < 0
       ? '使用先を確認できないため選べません'
@@ -149,7 +152,7 @@ export function MediaCardV8({
             <SaveErrorField names={["selected"]}><Checkbox
               data-media-select=""
               checked={selected}
-              disabled={!isKnownUnused(item) || !!item.archivedAt}
+              disabled={selectRule ? selectRule.disabled : !isKnownUnused(item) || !!item.archivedAt}
               onCheckedChange={onToggleSelect}
               aria-label={`${item.filename}を選ぶ`}
             /></SaveErrorField>

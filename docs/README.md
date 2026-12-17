@@ -380,6 +380,7 @@
 - [統括の対応が要るもの（BEHAVIOR.md）](../apps/web/src/v8/hq-attention/BEHAVIOR.md)
 - [統括のバナー生成の動き（BEHAVIOR.md）](../apps/web/src/v8/hq-banners/BEHAVIOR.md)
 - [統括の一括配信（V8）の動き](../apps/web/src/v8/hq-broadcasts/BEHAVIOR.md)
+- [統括の登録メディア一覧の動き（BEHAVIOR.md）](../apps/web/src/v8/hq-media/BEHAVIOR.md)
 - [統括のスタイルの初期セット（BEHAVIOR.md）](../apps/web/src/v8/hq-starter-sets/BEHAVIOR.md)
 - [統括のテンプレートの動き（BEHAVIOR.md）](../apps/web/src/v8/hq-templates/BEHAVIOR.md)
 - [統括（/hq）の画面の動き（BEHAVIOR.md）](../apps/web/src/v8/hq/BEHAVIOR.md)
@@ -1249,6 +1250,7 @@
 - [hq-banners のコード案内](../apps/web/src/v8/hq-banners/README.md)
 - [hq-broadcasts のコード案内](../apps/web/src/v8/hq-broadcasts/README.md)
 - [hq-deliveries のコード案内](../apps/web/src/v8/hq-deliveries/README.md)
+- [hq-media のコード案内](../apps/web/src/v8/hq-media/README.md)
 - [hq-starter-sets のコード案内](../apps/web/src/v8/hq-starter-sets/README.md)
 - [hq-store-compare のコード案内](../apps/web/src/v8/hq-store-compare/README.md)
 - [hq-templates のコード案内](../apps/web/src/v8/hq-templates/README.md)
@@ -2103,6 +2105,15 @@
 - [友だち情報欄の差し込みの名前を自動にした反映履歴](release-log/unreleased/543-claude-t03-field-key-auto.md) — 反映履歴、確認 2026-12-15。
 
 - [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。
+- [統括の登録メディア一覧の反映履歴（T01）](release-log/unreleased/554-claude-hq-media.md) — 反映履歴、確認 2026-12-17。
+
+- [スマホ幅の一覧の表を直した反映履歴](release-log/unreleased/556-claude-mobile-list-table.md) — 反映履歴、確認 2026-12-17。
+
+- [Masato側の列車（12/17・2本目）の反映履歴](release-log/unreleased/557-claude-train-1217b.md) — 反映履歴、確認 2026-12-17。
+
+- [新料金へ移すときの利用の記録の引き継ぎの反映履歴](release-log/unreleased/558-claude-shed-switch-carry-over.md) — 反映履歴、確認 2026-12-17。
+
+- [カード確認のときに決済の契約を作る直しの反映履歴](release-log/unreleased/559-claude-musubo-card-contract.md) — 反映履歴、確認 2026-12-17。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
@@ -2121,3 +2132,11 @@
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
+
+- [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
+
+- [来店スタンプのカードの種類と店で押すときの反映履歴](release-log/unreleased/549-claude-visit-stamps-tiers.md) — 反映履歴、確認 2026-12-16。
+
+- [はじめにやることの後のもっと使いこなすの反映履歴](release-log/unreleased/551-claude-more-guide.md) — 反映履歴、確認 2026-12-16。
+
+- [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。

@@ -9,7 +9,7 @@ const FIELD_REQUIREMENTS = {
 }
 
 import CopyTextButton from '@/components/shared/copy-text-button'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Copy, RefreshCw } from 'lucide-react'
 import HelpTip from '@/components/shared/help-tip'
 import MediaVerificationCard, { verificationState, type MediaVerification } from './media-verification-card'
@@ -35,6 +35,7 @@ import { Status } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { DialogNote, RowMore, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import { dayLabelParen, formatAt } from './format'
 import styles from './inventory.module.css'
+import { BOOKING_SITES_ANCHOR, BOOKING_SITES_COMPLETE_SIGNAL, BOOKING_SITES_SAVED_SIGNAL, emitGuideSignal, guideAnchorAttribute, useGuideSignal } from '@/v8/onboarding/public/guide-overlay/index'
 import TruncatedText from '@/components/shared/truncated-text'
 import { emptyValue } from '@/components/shared/empty-value'
 import NumberInput from '@/components/shared/number-field'
@@ -203,6 +204,25 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const address = pendingIssued ?? addresses?.[0]?.address ?? null
 
 
+  /*
+    はじめにやること「グルメサイトと連携する」の［完了して次へ］（A06）。
+    吹き出しの合図を受けて、この店に印を残す。残せたら案内へ合図を返し、実測を読み直してもらう。
+  */
+  const completingGuide = useRef(false)
+  const completeGuide = useCallback(() => {
+    if (!canEdit || completingGuide.current) return
+    if (!address) { setMessage({ tone: 'error', text: '先に取り込みアドレスを発行してください。' }); return }
+    completingGuide.current = true
+    void restaurantTestApi.completeBookingSitesStep(accountId, storeId)
+      .then((res) => {
+        if (res?.success) emitGuideSignal(BOOKING_SITES_SAVED_SIGNAL, accountId)
+        else setMessage({ tone: 'error', text: '完了にできませんでした。もう一度押してください。' })
+      })
+      .catch(() => setMessage({ tone: 'error', text: '完了にできませんでした。もう一度押してください。' }))
+      .finally(() => { completingGuide.current = false })
+  }, [accountId, address, canEdit, storeId])
+  useGuideSignal(BOOKING_SITES_COMPLETE_SIGNAL, canEdit, completeGuide)
+
   const issue = () => {
     if (!canEdit || busy) return
     setBusy(true)
@@ -210,6 +230,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       .then((res) => {
         if (res?.data?.address) setIssued({ storeId, id: res.data.id, address: res.data.address })
         setMessage({ tone: 'success', text: '取り込みアドレスを発行しました。' }); setReload((n) => n + 1)
+        /* はじめにやること「グルメサイトと連携する」の手順1（発行）が済んだ合図（A06）。 */
+        emitGuideSignal(BOOKING_SITES_ANCHOR, accountId)
       })
       .catch(() => setMessage({ tone: 'error', text: '取り込みアドレスを発行できませんでした。' }))
       .finally(() => setBusy(false))
@@ -268,7 +290,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       {message ? <Notice role="status" tone={message.tone === 'success' ? 'success' : 'danger'} message={message.text} /> : null}
       {/* 絵 mVUo3：左に取り込みアドレス（欄＋コピー・3つの操作）、右に今日の取り込み（中身の高さ）。 */}
       <div className={styles.channelCards}>
-        <Card layout="vertical" padding="default" gap="tight" surface="standard" className={styles.card} aria-labelledby="rs-intake-title">
+        <Card layout="vertical" padding="default" gap="tight" surface="standard" className={styles.card} aria-labelledby="rs-intake-title" {...guideAnchorAttribute(BOOKING_SITES_ANCHOR)}>
           <CardHeader size="stacked" titleId="rs-intake-title" title="予約メールの取り込みアドレス" help={<HelpTip label="取り込みアドレスの使い方">予約サイトの管理画面で、予約のお知らせメールの通知先にこのアドレスを足します。足すと予約サイトから確認のメールが届き、下の「予約サイトの確認」に手順が出ます。</HelpTip>} />
           <p className={styles.cardText}>予約サイトから届く予約のお知らせメールを、このアドレスへ転送すると台帳に入ります。</p>
           {addressesError ? (
@@ -283,9 +305,10 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
             </div>
           </Field>
           <div className={styles.cardActions}>
+            {/* 発行中は［発行する］の幅を保つ。発行後は別のボタンとして描き、その幅を［発行し直す］へ持ち越さない。 */}
             {addressesError ? null : address
-              ? <Button lockedReason={lockedReason} onClick={() => { reissueTicket.current = {}; setReissueScope(scope); setReissueOpen(true) }} disabled={!canEdit || busy}><RefreshCw size={16} aria-hidden="true" />発行し直す（旧は 90 日で失効）</Button>
-              : <Button lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={issue} busy={Boolean(busy)} busyLabel="処理中…">発行する</Button>}
+              ? <Button key="reissue" lockedReason={lockedReason} onClick={() => { reissueTicket.current = {}; setReissueScope(scope); setReissueOpen(true) }} disabled={!canEdit || busy}><RefreshCw size={16} aria-hidden="true" />発行し直す（旧は 90 日で失効）</Button>
+              : <Button key="issue" lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={issue} busy={Boolean(busy)} busyLabel="処理中…">発行する</Button>}
           </div>
         </Card>
         <Card layout="vertical" padding="default" gap="tight" surface="standard" className={styles.todayCard} aria-labelledby="rs-today-title">
@@ -297,7 +320,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         </Card>
       </div>
       <MediaVerificationCard rows={verificationRows} canEdit={canEdit} lockedReason={lockedReason ?? undefined} timezone={timezone} onStart={startVerification} />
-      <DataTable presentation="channels">
+      <DataTable presentation="channels" mobileMinWidth="46rem">
         <thead>
           <TableHeadRow>
             <Th className={styles.chName}>経路</Th>
