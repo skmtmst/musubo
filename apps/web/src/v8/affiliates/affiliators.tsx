@@ -106,7 +106,7 @@ const GROUPS: Array<{ key: GroupKey; label: string; match: (row: AffiliateListRo
   { key: 'stopped', label: '停止中', match: (row) => !row.isActive },
 ]
 
-export default function AffiliatorsTab({ inFlightOps: externalOps }: { inFlightOps?: Set<string> } = {}) {
+export default function AffiliatorsTab() {
   const saveErrors = useSaveFormErrors()
   const samePageUrl = useSamePageUrl()
   const { readonly, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
@@ -607,7 +607,7 @@ export default function AffiliatorsTab({ inFlightOps: externalOps }: { inFlightO
       tone="error"
       title="アフィリエイターを読み込めませんでした"
       description="数の帯は「—」にしています。道具はそのまま使えます。"
-      action={<RetryButton onRetry={() => loadList()} />}
+      action={<RetryButton onRetry={() => { void loadList() }} />}
     />
   ) : shownRows.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
@@ -656,10 +656,6 @@ export default function AffiliatorsTab({ inFlightOps: externalOps }: { inFlightO
     )
   }
   const drawerRow = drawerId ? rows.find((row) => row.id === drawerId) ?? null : null
-  const localAffiliateOpsRef = useRef(new Set<string>())
-  const inFlightAffiliateOps = externalOps ?? localAffiliateOpsRef.current
-  const latestAccountRef = useRef(accountId)
-  latestAccountRef.current = accountId
 
   return (
     <SaveErrorScope errors={saveErrors}><AffiliateFrame
@@ -683,9 +679,8 @@ export default function AffiliatorsTab({ inFlightOps: externalOps }: { inFlightO
         <AffiliateArchiveDialog
           target={archiveTarget}
           accountId={accountId}
-          inFlightArchives={inFlightAffiliateOps}
           onClose={() => setArchiveTarget(null)}
-          onChanged={() => { if (latestAccountRef.current === accountId) void loadList() }}
+          onChanged={() => { void loadList() }}
         />
         <ConfirmDialog
           open={bulkConfirm}
@@ -705,11 +700,10 @@ export default function AffiliatorsTab({ inFlightOps: externalOps }: { inFlightO
             readonly={readonly}
             startInEdit={drawerEdit}
             linkBaseUrl={linkBaseUrl}
-            inFlightOps={inFlightAffiliateOps}
             onClose={() => {
               setDrawerId(null)
             }}
-            onChanged={() => { if (latestAccountRef.current === accountId) { void loadList(); void loadApprovals({ fresh: true }) } }}
+            onChanged={() => { void loadList(); void loadApprovals({ fresh: true }) }}
             onStopRequest={(id, name) => setArchiveTarget({ id, name })}
           />
         ) : null}

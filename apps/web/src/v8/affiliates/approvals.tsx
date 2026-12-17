@@ -549,7 +549,7 @@ export default function ApprovalsTab() {
   const body = loadState === 'loading' ? (
     <ListState kind="loading" title="成果を読み込んでいます" />
   ) : loadState === 'error' ? (
-    <StateCard tone="error" title="成果を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => loadItems()} />} />
+    <StateCard tone="error" title="成果を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => { void loadItems() }} />} />
   ) : items.length === 0 ? (
     <StateCard icon={<ListChecks size={16} aria-hidden="true" />} title="承認待ちの成果はありません" description="新しい成果が来るとここに出ます" />
   ) : shownItems.length === 0 ? (

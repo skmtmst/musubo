@@ -68,9 +68,8 @@ export default function AffiliateDrawer({
   affiliate,
   accountId,
   readonly,
-  startInEdit = false,
+  startInEdit,
   linkBaseUrl,
-  inFlightOps,
   onClose,
   onChanged,
   onStopRequest,
@@ -79,19 +78,13 @@ export default function AffiliateDrawer({
   accountId: string | null
   readonly: boolean
   /** 「編集」から開いたとき、支払いのタブの報酬の約束を最初から開く。 */
-  startInEdit?: boolean
+  startInEdit: boolean
   linkBaseUrl: string | null
-  inFlightOps?: Set<string>
   onClose: () => void
   onChanged: () => void
   onStopRequest: (id: string, name: string) => void
 }) {
   const saveErrors = useSaveFormErrors()
-  const fallbackOpsRef = useRef(new Set<string>())
-  const opsSet = inFlightOps ?? fallbackOpsRef.current
-  const aliveRef = useRef(true)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
-  const decidingTokenRef = useRef<object | null>(null)
   const period = useMemo(() => currentSettlementPeriod(), [])
   const [tab, setTab] = useUrlTab(DRAWER_TABS.map(t => t.key), startInEdit ? 'payment' : 'summary', 'affiliates')
   const [loading, setLoading] = useState(true)
@@ -251,29 +244,16 @@ export default function AffiliateDrawer({
     void loadSettlement(affiliate.id, gen)
   }, [affiliate.id, loadDetail, loadJourneys, loadPending, loadSettlement])
 
-  useEffect(() => {
-    decidingTokenRef.current = null
-    decidingLock.current = false
-    setDeciding(null)
-  }, [affiliate.id, accountId])
-
   useEffect(() => { reloadAll() }, [reloadAll])
 
   const decide = useCallback(async (item: ConversionApprovalItem, status: 'approved' | 'rejected') => {
-    const startedAffiliateId = affiliate.id
-    const lockKey = `decide:${item.eventId}`
-    if (decidingLock.current || opsSet.has(lockKey)) return
-    const decideToken = {}
-    decidingTokenRef.current = decideToken
+    if (decidingLock.current) return
     decidingLock.current = true
-    opsSet.add(lockKey)
     setDeciding(item.eventId)
-    const stillActiveForAffiliate = () => aliveRef.current && idRef.current === startedAffiliateId
     try {
       const res = status === 'approved'
         ? await api.conversionApprovals.approve(item.eventId, 'pending')
         : await api.conversionApprovals.reject(item.eventId, 'pending')
-      if (!stillActiveForAffiliate()) return
       if (!res.success) {
         notifyToast(res.code === 'VERSION_CONFLICT' || res.code === 'STATUS_CONFLICT'
           ? 'ほかの人が先に決めました。読み直しました。'
@@ -282,20 +262,14 @@ export default function AffiliateDrawer({
         notifyToast(status === 'approved' ? '成果を認めました。次の締めで報酬に入ります。' : '成果を断りました。報酬には入りません。')
         onChanged()
       }
-      reloadAll()
     } catch {
-      if (!stillActiveForAffiliate()) return
       notifyToast('決められませんでした。もう一度お試しください。')
-      reloadAll()
     } finally {
-      opsSet.delete(lockKey)
-      if (aliveRef.current && decidingTokenRef.current === decideToken) {
-        decidingTokenRef.current = null
-        decidingLock.current = false
-        setDeciding(null)
-      }
+      decidingLock.current = false
+      setDeciding(null)
+      reloadAll()
     }
-  }, [affiliate.id, onChanged, opsSet, reloadAll])
+  }, [onChanged, reloadAll])
 
   const subLine = [
     `紹介コード ${affiliate.code}`,
@@ -446,7 +420,7 @@ export default function AffiliateDrawer({
       kind="error"
       title="紹介で増えた友だちを読み込めませんでした"
       description="記録は消えていません。"
-      onRetry={() => loadJourneys(affiliate.id, genRef.current)}
+      onRetry={() => { void loadJourneys(affiliate.id, genRef.current) }}
     />
   ) : journeys.length === 0 ? (
     <p className={styles.empty}>この人の紹介で増えた友だちはまだいません。</p>
@@ -469,8 +443,8 @@ export default function AffiliateDrawer({
         })}
       </div>
       {journeyMore ? (
-        <Button type="button" disabled={journeyLoadingMore} busy={journeyLoadingMore} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMoreJourneys(affiliate.id, genRef.current)}>
-          {'さらに読み込む'}
+        <Button type="button" disabled={journeyLoadingMore} onClick={() => { void loadMoreJourneys(affiliate.id, genRef.current) }}>
+          {journeyLoadingMore ? '読み込んでいます' : 'さらに読み込む'}
         </Button>
       ) : null}
     </section>
@@ -501,7 +475,6 @@ export default function AffiliateDrawer({
           onDirtyChange={setSettlementDirty}
           onBusyChange={setSavingSettlement}
           affiliate={affiliate}
-          inFlightOps={opsSet}
           onSaved={() => {
             setEditing(false)
             onChanged()
@@ -534,18 +507,9 @@ export default function AffiliateDrawer({
 <DetailContent>
 <DetailField label="紹介者の名前"><DetailInlineEdit allowed={!(readonly)} value={affiliate.name} label="紹介者の名前を直す" maxLength={100} preserveDirtyOnBlur onDirtyChange={setNameDirty} onSavingChange={setNameSaving} resetToken={nameReset} onSave={async (next) => {
           if (!next.trim()) throw new Error('名前を入力してください')
-          const startedId = affiliate.id
-          const lockKey = `name:${startedId}`
-          if (opsSet.has(lockKey)) return
-          opsSet.add(lockKey)
-          try {
-            const response = await api.affiliates.update(startedId, { name: next.trim(), expected: affiliateEditValues(affiliate) })
-            if (!aliveRef.current || idRef.current !== startedId) return
-            if (!response.success) throw new Error('名前を保存できませんでした。もう一度お試しください。')
-            notifyToast('名前を保存しました'); onChanged()
-          } finally {
-            opsSet.delete(lockKey)
-          }
+          const response = await api.affiliates.update(affiliate.id, { name: next.trim(), expected: affiliateEditValues(affiliate) })
+          if (!response.success) throw new Error('名前を保存できませんでした。もう一度お試しください。')
+          notifyToast('名前を保存しました'); onChanged()
         }} /></DetailField>
         {loading ? (
             <ListState kind="loading" title="詳細を読み込んでいます" />
@@ -575,21 +539,15 @@ function SettlementEditor({
   onDirtyChange,
   onBusyChange,
   affiliate,
-  inFlightOps,
   onSaved,
 }: {
   formId: string
   onDirtyChange: (dirty: boolean) => void
   onBusyChange: (busy: boolean) => void
   affiliate: AffiliateEditSource & { id: string }
-  inFlightOps?: Set<string>
   onSaved: () => void
 }) {
   const saveErrors = useSaveFormErrors()
-  const fallbackOpsRef = useRef(new Set<string>())
-  const opsSet = inFlightOps ?? fallbackOpsRef.current
-  const aliveRef = useRef(true)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
 
   const [rewardMode, setRewardMode] = useState<'none' | 'fixed' | 'rate'>(affiliate.rewardMode ?? (affiliate.commissionRate > 0 ? 'rate' : 'fixed'))
   const [rate, setRate] = useState(String(affiliate.commissionRate))
@@ -608,8 +566,7 @@ function SettlementEditor({
   const holdRef = useRef<HTMLInputElement>(null)
 
   const save = async () => {
-    const lockKey = `settlement:${affiliate.id}`
-    if (saving || opsSet.has(lockKey)) return
+    if (saving) return
     setError(null)
     if (rewardMode === 'rate' && (!rate.trim() || !Number.isFinite(Number(rate)) || Number(rate) < 0 || Number(rate) > 100)) {
       saveErrors.apply({ rate: '報酬率は0から100の間で入力してください' })
@@ -627,7 +584,6 @@ function SettlementEditor({
       })
       return
     }
-    opsSet.add(lockKey)
     setSaving(true)
     onBusyChange(true)
     setError(null)
@@ -641,7 +597,6 @@ function SettlementEditor({
         notifyOnConversion: notify,
         expected: affiliateEditValues(affiliate),
       })
-      if (!aliveRef.current) return
       if (!res.success) {
         setError(res.error)
         return
@@ -649,18 +604,14 @@ function SettlementEditor({
       notifySaved('支払いの取り決めを保存しました。')
       onSaved()
     } catch (e) {
-      if (!aliveRef.current) return
       const fieldFailure = saveErrors.capture(e)
 
       { if (!fieldFailure)
 
       setError(describeApiFailure(e, '保存')) }
     } finally {
-      opsSet.delete(lockKey)
-      if (aliveRef.current) {
-        setSaving(false)
-        onBusyChange(false)
-      }
+      setSaving(false)
+      onBusyChange(false)
     }
   }
 

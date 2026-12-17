@@ -542,7 +542,7 @@ export default function OffersTab() {
   const body = loadState === 'loading' ? (
     <ListState kind="loading" title="案件を読み込んでいます" />
   ) : loadState === 'error' ? (
-    <StateCard tone="error" title="案件を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => loadOffers()} />} />
+    <StateCard tone="error" title="案件を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => { void loadOffers() }} />} />
   ) : shown.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
     <EmptyList

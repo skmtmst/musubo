@@ -6,7 +6,7 @@
  *
  * コンバージョン（成果地点）も同じ外枠のタブとして開く。
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import ListState from '@/components/shared/list-state'
@@ -80,19 +80,17 @@ function AffiliatesInner() {
     () => ({ tab, readonly, narrow, accountId: selectedAccountId, counts, setCount, focusAffiliateId }),
     [tab, readonly, narrow, selectedAccountId, counts, setCount, focusAffiliateId],
   )
-  const inFlightAffiliateOpsRef = useRef(new Set<string>())
-  const inFlightConversionWritesRef = useRef(new Set<string>())
 
   if (!selectedAccountId) return <ListState kind="empty" title="LINE公式アカウントを選んでください" description="画面上部で選ぶと、このアカウントの成果を確認できます。" />
 
   return (
     <AffiliateShell.Provider value={shell}>
-      {tab === 'affiliates' ? <AffiliatorsTab key={tab} inFlightOps={inFlightAffiliateOpsRef.current} /> : null}
+      {tab === 'affiliates' ? <AffiliatorsTab key={tab} /> : null}
       {tab === 'offers' ? <OffersTab key={tab} /> : null}
       {tab === 'approvals' ? <ApprovalsTab key={tab} /> : null}
       {tab === 'payment' ? <PaymentTab key={tab} /> : null}
-      {tab === 'report' ? <ReportTab key={tab} inFlightOps={inFlightAffiliateOpsRef.current} /> : null}
-      {tab === 'points' ? <ConversionListV8 key={tab} accountId={selectedAccountId} embedded inFlightWrites={inFlightConversionWritesRef.current} /> : null}
+      {tab === 'report' ? <ReportTab key={tab} /> : null}
+      {tab === 'points' ? <ConversionListV8 key={tab} accountId={selectedAccountId} embedded /> : null}
     </AffiliateShell.Provider>
   )
 }

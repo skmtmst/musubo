@@ -37,20 +37,14 @@ function dateLabel(value: string | null): string {
 export function AffiliateArchiveDialog({
   target,
   accountId,
-  inFlightArchives,
   onClose,
   onChanged,
 }: {
   target: { id: string; name: string } | null
   accountId?: string | null
-  inFlightArchives?: Set<string>
   onClose: () => void
   onChanged: () => void
 }) {
-  const fallbackArchivesRef = useRef(new Set<string>())
-  const archivesSet = inFlightArchives ?? fallbackArchivesRef.current
-  const aliveRef = useRef(true)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
   const scopeRef = useRef<{ targetId: string; accountId: string | null | undefined; stale: boolean } | null>(null)
   if (!target) {
     if (scopeRef.current) scopeRef.current.stale = true
@@ -93,20 +87,14 @@ export function AffiliateArchiveDialog({
   }, [target, scope])
 
   useEffect(() => {
-    setBusy(false)
-    setError('')
     if (!target) return
     setChoice('pause')
     setConfirmationName('')
     void load()
-  }, [load, target, accountId])
+  }, [load, target])
 
   const apply = async () => {
     if (!target || !scope || scopeRef.current !== scope || loadedScopeRef.current !== scope || scope.stale || phase !== 'ready' || choice === 'pay_first') return
-    const startedScope = scope
-    const lockKey = `archive:${accountId ?? ''}:${target.id}`
-    if (busy || archivesSet.has(lockKey)) return
-    archivesSet.add(lockKey)
     setBusy(true)
     setError('')
     try {
@@ -114,7 +102,6 @@ export function AffiliateArchiveDialog({
         mode: choice,
         confirmationName: choice === 'archive' ? confirmationName : undefined,
       })
-      if (!aliveRef.current || scopeRef.current !== startedScope || startedScope.stale) return
       if (!response.success) {
         setError(response.error)
         return
@@ -122,13 +109,9 @@ export function AffiliateArchiveDialog({
       onChanged()
       onClose()
     } catch {
-      if (!aliveRef.current || scopeRef.current !== startedScope || startedScope.stale) return
       setError('紹介を止められませんでした。もう一度お試しください。')
     } finally {
-      archivesSet.delete(lockKey)
-      if (aliveRef.current && scopeRef.current === startedScope && !startedScope.stale) {
-        setBusy(false)
-      }
+      setBusy(false)
     }
   }
 
@@ -165,7 +148,7 @@ export function AffiliateArchiveDialog({
           kind="error"
           title="使われている場所を確認できませんでした"
           description="件数を0とは扱いません。読み直してから選んでください。"
-          onRetry={() => load()}
+          onRetry={() => { void load() }}
         />
       ) : impact ? (
         <div className="space-y-4">

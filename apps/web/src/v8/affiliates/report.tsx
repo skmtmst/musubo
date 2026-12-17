@@ -42,7 +42,7 @@ const SAVED_VIEWS = [
   { value: 'offer-last', label: '案件ごと・前の期間' },
 ]
 
-export default function ReportTab({ inFlightOps: externalOps }: { inFlightOps?: Set<string> } = {}) {
+export default function ReportTab() {
   const router = useRouter()
   const { readonly, narrow, accountId } = useAffiliateShell()
   const [items, setItems] = useState<ConversionApprovalItem[]>([])
@@ -322,7 +322,7 @@ export default function ReportTab({ inFlightOps: externalOps }: { inFlightOps?: 
   const body = state === 'loading' ? (
     <ListState kind="loading" title="レポートを読み込んでいます" />
   ) : state === 'error' ? (
-    <StateCard tone="error" title="レポートを読み込めませんでした" description={loadError || '数の帯は「—」にしています。道具はそのまま使えます。'} action={<RetryButton onRetry={() => load()} />} />
+    <StateCard tone="error" title="レポートを読み込めませんでした" description={loadError || '数の帯は「—」にしています。道具はそのまま使えます。'} action={<RetryButton onRetry={() => { void load() }} />} />
   ) : rows.length === 0 ? (
     <StateCard icon={<Trophy size={16} aria-hidden="true" />} title="この期間の成果はありません" description="期間を変えると、ほかの月の成果が出ます" action={<Button type="button" onClick={() => setPeriod('all')}>過去90日にする</Button>} />
   ) : shown.length === 0 ? (
@@ -339,10 +339,6 @@ export default function ReportTab({ inFlightOps: externalOps }: { inFlightOps?: 
         range={{ total: shown.length, first: (currentPage - 1) * Math.max(1, pageSize) + 1, last: (currentPage - 1) * Math.max(1, pageSize) + paged.length }} />
     </ListPagePagination>
   ) : undefined
-  const localAffiliateOpsRef = useRef(new Set<string>())
-  const inFlightAffiliateOps = externalOps ?? localAffiliateOpsRef.current
-  const latestAccountRef = useRef(accountId)
-  latestAccountRef.current = accountId
 
   return (
     <AffiliateFrame
@@ -362,19 +358,12 @@ export default function ReportTab({ inFlightOps: externalOps }: { inFlightOps?: 
             readonly={readonly}
             startInEdit={false}
             linkBaseUrl={null}
-            inFlightOps={inFlightAffiliateOps}
             onClose={() => setDrawerId(null)}
-            onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
+            onChanged={() => { void load() }}
             onStopRequest={(id, name) => setArchiveTarget({ id, name })}
           />
         ) : null}
-        <AffiliateArchiveDialog
-          target={archiveTarget}
-          accountId={accountId}
-          inFlightArchives={inFlightAffiliateOps}
-          onClose={() => setArchiveTarget(null)}
-          onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
-        />
+        <AffiliateArchiveDialog target={archiveTarget} accountId={accountId} onClose={() => setArchiveTarget(null)} onChanged={() => { void load() }} />
       </>}
     >
       {body}
