@@ -388,7 +388,8 @@ export default function QuickCreateV8({
             }}
             onBlur={blurReply}
             placeholder="例：営業時間は10:00〜19:00です"
-            className={styles.textarea}
+            density="compact"
+            height="post"
             aria-invalid={replyError ? true : undefined}
             aria-describedby={replyError ? 'quick-create-reply-error' : undefined}
           /></SaveErrorField>
