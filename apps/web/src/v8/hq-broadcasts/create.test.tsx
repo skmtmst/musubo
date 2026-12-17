@@ -19,8 +19,9 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
   } }
 })
 vi.mock('@/components/shared/dialog', async original => {
-  const { default: Dialog } = await original<typeof import('@/components/shared/dialog')>()
-  return { default: (props: React.ComponentProps<typeof Dialog>) => previewWindow.hidden && props.title === 'LINEの見え方' ? null : <Dialog {...props} /> }
+  const actual = await original<typeof import('@/components/shared/dialog')>()
+  const Dialog = actual.default
+  return { ...actual, default: (props: React.ComponentProps<typeof Dialog>) => previewWindow.hidden && props.title === 'LINEの見え方' ? null : <Dialog {...props} /> }
 })
 
 const hq = vi.hoisted(() => ({
@@ -209,7 +210,9 @@ describe('配信イメージの確認', () => {
     const narrow = screen.getByRole('dialog', { name: 'LINEの見え方' })
     expect(within(narrow).getByText('書き直した本文')).toBeTruthy()
     expect(within(narrow).getByRole('checkbox', { name: 'LINEプレビュー確認済み' })).toBeTruthy()
-    expect(within(narrow).getByRole('button', { name: /テストを送る/ })).toBeTruthy()
+    expect(within(narrow).getByRole('button', { name: /テストを送る/ }).closest('[data-window-actions]')).not.toBeNull()
+    expect(within(narrow).getByRole('button', { name: /テストを送る/ }).closest('[data-dialog-actions]')).not.toBeNull()
+    expect(within(narrow).queryByRole('heading', { name: 'LINE の見え方' })).toBeNull()
     expect(within(narrow).queryByRole('group', { name: 'プレビューの端末' })).toBeNull()
     expect(within(narrow).getByText('PC の LINE では見え方が少し変わります')).toBeTruthy()
     expect(narrow.querySelector('[data-line-preview-part="device-frame"]')).not.toBeNull()
@@ -577,12 +580,10 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
       definition: { schemaVersion: 1, media: [], template: { id: 'mt-1', name: '予約前日のご案内', category: '', messageType: 'text', messageContent: '明日のご予約をお待ちしています', carouselActionsJson: null, carouselTapLimitMode: 'none', carouselTapLimitText: null, questionJson: null, questionStatus: 'draft' } },
     })
     render(<HqBroadcastCreate />)
-    /* 右の列はどの段でもいつも出す（店の一斉配信と同じ頭とスマホの見本）。 */
-    const aside = screen.getByRole('complementary', { name: 'LINEの見え方' })
-    expect(within(aside).getByRole('heading', { name: 'LINE の見え方' })).toBeTruthy()
-    expect(within(aside).queryByRole('button', { name: 'PC' })).toBeNull()
-    expect(within(aside).getByText('PC の LINE では見え方が少し変わります')).toBeTruthy()
-    expect(aside.querySelector('[data-line-preview-part="device-frame"]')).not.toBeNull()
+    /* 基本設定は要約。本文の見本はメッセージの手順で確かめる。 */
+    const aside = screen.getByRole('complementary', { name: '設定内容を見る' })
+    expect(within(aside).getByRole('heading', { name: '設定内容のまとめ' })).toBeTruthy()
+    expect(aside.querySelector('[data-line-preview-part="device-frame"]')).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: /テンプレートを選択/ }))
     expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'テンプレートを選択する' }))
@@ -591,7 +592,7 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     expect(within(aside).queryByText('明日のご予約をお待ちしています')).toBeNull()
     await waitFor(() => expect((screen.getByRole('button', { name: 'このテンプレートを使う' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'このテンプレートを使う' }))
-    await waitFor(() => expect(within(aside).getByText('明日のご予約をお待ちしています')).toBeTruthy())
+    await waitFor(() => expect(within(aside).getByText('予約前日のご案内')).toBeTruthy())
     expect((screen.getByLabelText('配信名') as HTMLInputElement).value).toBe('予約前日のご案内')
     expect(screen.getByRole('button', { name: '選び直す' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '対象設定へ' }))
@@ -616,7 +617,7 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     fireEvent.click(screen.getByRole('button', { name: 'この配信を写す' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect((screen.getByLabelText('配信名') as HTMLInputElement).value).toBe('9月キャンペーンのお知らせ（コピー）')
-    expect(within(screen.getByRole('complementary', { name: 'LINEの見え方' })).getByText('9月のご案内です')).toBeTruthy()
+    expect(within(screen.getByRole('complementary', { name: '設定内容を見る' })).getByText('9月キャンペーンのお知らせ（コピー）')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '対象設定へ' }))
     expect(await screen.findByText('送るアカウントを選ぶ')).toBeTruthy()
     expect((screen.getByRole('radio', { name: /友だち全員に配信する/ }) as HTMLInputElement).checked).toBe(true)
@@ -1126,4 +1127,26 @@ it('社内メモは入力済みでも普段1行で収まり、1行目＋…の�
   fireEvent.change(memo, { target: { value: '' } })
   expect(memo.title).toBe('')
   expect(container.querySelector('[data-expandable-preview]')).toBeNull()
+})
+
+// C04: 基本と対象設定は設定の要約、メッセージの手順から実際の見本を出す。
+it.each(['basic', 'audience'])('C04 %sでは空のスマホとテスト送信を出さず設定内容を案内する', async step => {
+  params.value = new URLSearchParams(`step=${step}`)
+  render(<HqBroadcastCreate />)
+  const aside = await screen.findByRole('complementary', { name: '設定内容を見る' })
+  expect(within(aside).getByRole('heading', { name: '設定内容のまとめ' })).toBeTruthy()
+  expect(within(aside).getByText('LINEでの見え方は、届けるメッセージを決める手順から右に出ます。')).toBeTruthy()
+  expect(aside.querySelector('[data-line-preview-part="device-frame"]')).toBeNull()
+  expect(within(aside).queryByRole('button', { name: /テストを送る/ })).toBeNull()
+  expect(within(aside).queryByRole('checkbox', { name: /LINEプレビュー/ })).toBeNull()
+})
+it('C04 基本設定の副題・配信名字数を示し、配信方法の印を店とそろえる', async () => {
+  render(<HqBroadcastCreate />)
+  const title = await screen.findByLabelText('配信名')
+  fireEvent.focus(title)
+  fireEvent.change(title, { target: { value: '冬のご案内です' } })
+  expect(screen.getByText('1/5 基本設定・下書き・未保存')).toBeTruthy()
+  const method = screen.getByRole('group', { name: '配信方法' })
+  expect(method.querySelectorAll('svg')).toHaveLength(0)
+  expect(screen.getByText(/7\/60文字/)).toBeTruthy()
 })

@@ -1,4 +1,8 @@
 'use client'
+
+import { contentExcerpt } from '@/lib/broadcast-summary'
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { knownValue } from '@/lib/known-value'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
@@ -9,7 +13,7 @@ import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useSamePageUrl } from '@/lib/use-same-page-url';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, Check, Copy, Download, Pause, Pencil, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -37,18 +41,19 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import DateTimeField from '@/components/shared/date-time-field'
-import SegmentedControl from '@/components/shared/segmented'
+
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview';
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
-import Select from '@/components/shared/select'
+
 import { Tabs } from '@/components/shared/tabs';
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { reminderTriggerLabel, reminderStopSummary } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import SheetDialog from './sheet-dialog'
 import styles from './detail.module.css'
 import { csvFileName } from '@/lib/csv-file-name';
@@ -139,8 +144,8 @@ function stepTiming(step: ReminderDeliveryRunsResponse['steps'][number], detail:
 
 /** 通知の本文を、番号だけでなく人が見分けられる短い名前にする。 */
 function stepLabel(step: ReminderDeliveryRunsResponse['steps'][number]): string {
-  const firstLine = step.messageContent.trim().split(/\r?\n/, 1)[0]?.trim()
-  return firstLine ? firstLine.slice(0, 40) : `${step.stepNumber} 通目`
+  const firstLine = contentExcerpt(step.messageType, step.messageContent, 120)
+  return firstLine ? firstLine : `${step.stepNumber} 通目`
 }
 
 function csvFor(items: ReminderDeliveryRun[]): string {
@@ -198,6 +203,8 @@ function ReminderDetailV8() {
   const [asideExpanded, setAsideExpanded] = useState(false)
   const [data, setData] = useState<ReminderDeliveryRunsResponse | null>(null)
   const [reminder, setReminder] = useState<(Reminder & { steps?: ReminderStep[] }) | null>(null)
+  const hasStepToken = Boolean(data?.steps?.[0]?.messageContent?.includes('{{'))
+  const tokenNames = useInsertTokenNames(hasStepToken ? selectedAccountId : null)
   const [planned, setPlanned] = useState<ReminderDeliveryRun[]>([])
   const [plannedTotal, setPlannedTotal] = useState(0)
   const [plannedLoaded, setPlannedLoaded] = useState(false)
@@ -299,6 +306,7 @@ function ReminderDetailV8() {
 
   // 公開版の無い下書きは「停止中」ではなく「下書き」。再開は公開の経路に統一し、この画面からは出さない。
   const isUnpublishedDraft = data ? !data.reminder.hasPublishedVersion : false
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
 
   const setReminderActive = async (isActive: boolean): Promise<boolean> => {
     if (!data || data.reminder.id !== reminderId || pauseContext.current.reminderId !== reminderId) return false
@@ -485,7 +493,7 @@ function ReminderDetailV8() {
     )
   }
   if (error || !data) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="リマインダを読み込めませんでした" description={error || '詳細を読み込めませんでした。'} onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="リマインダを読み込めませんでした" description={error || '詳細を読み込めませんでした。'} onRetry={() => load()} /></SaveErrorScope>
   }
 
   const hasErrors = data.summary.errors > 0
@@ -526,8 +534,8 @@ function ReminderDetailV8() {
               empty={!firstStep}
             >
               {firstStep ? (
-                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
-                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
+                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime} tokenNames={tokenNames}>
+                  {(firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません'}
                 </LinePreviewMessage>
               ) : null}
             </LinePreview>
@@ -541,13 +549,13 @@ function ReminderDetailV8() {
                   <Pause size={16} aria-hidden="true" />一時停止する
                 </Button>
               ) : (
-                <Button className={styles.sideAction} onClick={() => setReminderActive(true)} busyLabel="処理中…">
+                <Button className={styles.sideAction} onClick={() => setReminderActive(true)} busyLabel="処理中…" widthReserve="idle">
                   <Play size={16} aria-hidden="true" />再開する
                 </Button>
               )
             ) : null}
             {canManage ? (
-              <Button className={styles.sideAction} onClick={() => router.push(`/reminders/edit?id=${encodeURIComponent(reminderId)}`)}>
+              <Button className={styles.sideAction} busy={navigatingEdit} busyLabel="移動中…" widthReserve="idle" onClick={() => startNavigatingEdit(() => router.push(`/reminders/edit?id=${encodeURIComponent(reminderId)}`))}>
                 <Pencil size={16} aria-hidden="true" />
                 {isUnpublishedDraft ? '編集を続ける' : '編集する'}
               </Button>
@@ -782,7 +790,7 @@ function ScheduleTab({ reminderId, steps }: { reminderId: string; steps: Reminde
       {state === 'loading' ? (
         <DetailLoading label="配信予定を読み込んでいます" />
       ) : state === 'error' ? (
-        <ListState kind="error" title="配信予定を読み込めませんでした" onRetry={() => void load()} />
+        <ListState kind="error" title="配信予定を読み込めませんでした" onRetry={() => load()} />
       ) : items.length === 0 ? (
         <ListState kind="empty" emptyPreset="readonly" title="送る予定はありません" description="登録者の基準日が来ると、ここに送る予定が並びます。" />
       ) : (
@@ -873,7 +881,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
   useEffect(() => { if (page > pageCount) setPage(pageCount) }, [page, pageCount])
 
   const retry = async (runId: string) => {
-    if (!mounted.current || !items.some(item => item.id === runId && item.canRetry) || !canManage) return
+    if (retryingId || !mounted.current || !items.some(item => item.id === runId && item.canRetry) || !canManage) return
     setRetryingId(runId)
     setNotice('')
     try {
@@ -911,13 +919,13 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
             }
           }}
         />
-        <SaveErrorField names={["status"]}><Select aria-label="結果で絞り込む" label="結果" value={status} onChange={(value) => { setStatus(value as '' | ReminderDeliveryRunStatus); setPage(1) }} options={RUN_STATUS_OPTIONS} /></SaveErrorField>
+        <SaveErrorField names={["status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "detail-state", label: "結果で絞り込む", defaultValue: "", value: status, options: RUN_STATUS_OPTIONS, onChange: (value) => { setStatus(value as '' | ReminderDeliveryRunStatus); setPage(1) } })]} /></SaveErrorField>
         <Button onClick={() => { setAppliedSearch(search.trim()); setPage(1) }}>探す</Button>
       </div>
       {state === 'loading' ? (
         <DetailLoading label="実行結果を読み込んでいます" />
       ) : state === 'error' ? (
-        <ListState kind="error" title="実行結果を読み込めませんでした" onRetry={() => void load()} />
+        <ListState kind="error" title="実行結果を読み込めませんでした" onRetry={() => load()} />
       ) : items.length === 0 ? (
         <ListState
           kind="empty"
@@ -952,7 +960,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
                 <span role="cell" className={styles.colReason} title={item.lastErrorMessage ?? undefined}>{item.lastErrorMessage ?? `${item.attemptCount} 回試行`}</span>
                 <span role="cell" className={styles.colOps}>
                   {item.canRetry && canManage ? (
-                    <Button variant="text" disabled={retryingId === item.id} busy={retryingId === item.id} busyLabel="受け付けています" onClick={() => void retry(item.id)}>
+                    <Button variant="text" disabled={Boolean(retryingId)} busy={retryingId === item.id} busyLabel="受け付けています" widthReserve="idle" onClick={() => retry(item.id)}>
                       <RotateCcw size={16} aria-hidden="true" />再試行する
                     </Button>
                   ) : null}
@@ -1099,17 +1107,12 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
             onChange={(value) => { setSearch(value); setPage(1) }}
             onClear={() => { setSearch(''); setPage(1) }}
           /></ListToolbarSearchSlot>
-          <SegmentedControl
-            aria-label="登録者の状態で絞り込む"
-            value={filter}
-            onChange={(next) => { setFilter(next); setPage(1) }}
-            options={[
+
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "detail-state", label: "登録者の状態で絞り込む", defaultValue: "all", value: filter, options: [
               { value: 'all', label: 'すべて' },
               { value: 'active', label: '有効', count: activeCount },
               { value: 'cancelled', label: '取消済み', count: cancelledCount },
-            ]}
-          />
-          <ListToolbarEnd>
+            ], onChange: (next) => { setFilter(next); setPage(1) } })]} />
           <PageSizeSelect value={pageSize} options={[10, 20, 50]} onChange={(value) => { setPageSize(value); setPage(1) }} />
           </ListToolbarEnd>
         </ListToolbarRow></ListToolbarFrame>
@@ -1117,7 +1120,7 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
         {loading ? (
           <DetailLoading label="登録者を読み込んでいます" />
         ) : error ? (
-          <ListState kind="error" title="登録者を表示できませんでした" description={error} onRetry={() => void load()} />
+          <ListState kind="error" title="登録者を表示できませんでした" description={error} onRetry={() => load()} />
         ) : items.length === 0 ? (
           <ListState kind="empty" emptyPreset="readonly" title="登録者はいません" description="このリマインダに登録すると、ここで基準日と状態を管理できます。" />
         ) : visible.length === 0 ? (

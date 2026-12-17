@@ -13,6 +13,7 @@
 
 import { Clock } from 'lucide-react'
 import LinePreview from '@/components/shared/line-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
 import StickerPreview from '@/components/shared/sticker-preview'
 import Notice from '@/components/shared/notice'
@@ -53,6 +54,7 @@ export interface StepPreviewProps {
    * その値を渡す。渡さないと、一時停止中も「次へ進む」のまま残る。
    */
   afterSend?: 'continue' | 'pause'
+  tokenNames?: InsertTokenNames
 }
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
@@ -201,8 +203,10 @@ export default function StepPreview({
   audienceLabel,
   stepOrder = 1,
   afterSend = 'continue',
+  tokenNames,
 }: StepPreviewProps) {
   const stepLabel = `${stepOrder}通目`
+  const sampledBody = fillPreviewSample(body, tokenNames)
   const start = nowJst()
   /*
    * R235: 時刻を消したままは予定未設定として出し、日付計算へ渡さない。
@@ -238,7 +242,7 @@ export default function StepPreview({
               <span className="text-ink mt-0.5 block text-label font-medium">{templateName}</span>
             </Bubble>
           ) : body.trim() ? (
-            <Bubble>{renderPreviewBody(body)}</Bubble>
+            <Bubble>{sampledBody.text}</Bubble>
           ) : (
             <Placeholder>本文を書くと、ここに出ます</Placeholder>
           )}
@@ -283,10 +287,10 @@ export default function StepPreview({
           )
         ) : kind === 'question' && question ? (
           <>
-            {question.intro?.trim() ? <Bubble>{fillPreviewSample(question.intro).text}</Bubble> : null}
+            {question.intro?.trim() ? <Bubble>{fillPreviewSample(question.intro, tokenNames).text}</Bubble> : null}
             <Bubble>
               <span className="text-ink block text-label font-medium">
-                {question.text.trim() ? fillPreviewSample(question.text.trim()).text : '（質問文がまだ空です）'}
+                {question.text.trim() ? fillPreviewSample(question.text.trim(), tokenNames).text : '（質問文がまだ空です）'}
               </span>
               <span className="mt-2 block space-y-1.5">
                 {question.choices.map((choice, i) => (
@@ -298,7 +302,7 @@ export default function StepPreview({
                         : 'border-hairline text-ink-secondary border'
                     }`}
                   >
-                    {choice.label.trim() ? fillPreviewSample(choice.label.trim()).text : `選択肢${i + 1}`}
+                    {choice.label.trim() ? fillPreviewSample(choice.label.trim(), tokenNames).text : `選択肢${i + 1}`}
                   </span>
                 ))}
               </span>
@@ -370,7 +374,7 @@ export default function StepPreview({
             <Placeholder>音声のURLを入れると、ここに出ます</Placeholder>
           )
         ) : body.trim() ? (
-          <Bubble>{renderPreviewBody(body)}</Bubble>
+          <Bubble>{sampledBody.text}</Bubble>
         ) : (
           <Placeholder>本文を書くと、ここに出ます</Placeholder>
         )}
@@ -382,15 +386,9 @@ export default function StepPreview({
         </Notice>
       )}
 
-      {/*
-        差し込みの注意書き。
-        実際の友だち情報は使わず、名前だけプレビュー用の例へ置き換える。
-        本番送信では友だちごとの実値へ置き換わることを、その場に書く。
-      */}
-      {/\{\{[a-z_.+:0-9-]+\}\}/.test(body) && (
+      {sampledBody.kinds.length > 0 && (
         <p className="text-ink-faint mt-2 text-micro leading-relaxed">
-          名前はプレビュー用の「Kenta」に置き換えています。送るときは友だちごとの実際の値になります。
-          そのほかの差し込みは書いたまま表示します。
+          差し込みはプレビュー用の見本に置き換えています。送るときは友だちごとの値や送信時点の実際の値になります。
         </p>
       )}
 

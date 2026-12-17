@@ -16,7 +16,7 @@ vi.mock('@/components/shared/select', () => ({ default: ({ value, onChange, opti
 vi.mock('@/components/shared/sticky-bar', () => ({ default: ({ actions }: any) => <div>{actions}</div> }))
 vi.mock('@/components/shared/text-field', () => ({ TextField: (props: any) => <input {...props} />, TextArea: (props: any) => <textarea {...props} /> }))
 vi.mock('@/components/shared/date-time-field', async (original) => ({ ...await original<typeof import('@/components/shared/date-time-field')>(), default: ({ value, onChange, ...rest }: any) => <input {...rest} value={value} onChange={(event: any) => onChange?.(event.target.value)} /> }))
-vi.mock('@/components/shared/button', () => ({ default: ({ href, children, ...props }: any) => href ? <a href={href}>{children}</a> : <button {...props}>{children}</button> }))
+vi.mock('@/components/shared/button', async (original) => ({ ...await original<typeof import('@/components/shared/button')>(), default: ({ href, children, ...props }: any) => href ? <a href={href}>{children}</a> : <button {...props}>{children}</button> }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return { ...actual, api: { friendAddRules: {

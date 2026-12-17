@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { isConflict } from './cta-errors'
 export { isConflict } from './cta-errors'
 
@@ -202,8 +203,9 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       const fieldFailure = saveErrors.capture(cause);
 
       if (isConflict(cause)) { setConflictScope('cards'); setConflict(true); setLatest(null); return false }
+      if (cause instanceof ApiError && ['form_not_found', 'form_inactive', 'form_inactive_or_missing', 'form_account_mismatch'].includes(cause.code ?? '')) loadForms()
       { if (!fieldFailure)
-      setMessage('案内ボタンのカードを保存できませんでした。入力は残っています。もう一度保存してください。') }
+      setMessage(webinarErrorText(cause, '案内ボタンのカードを保存できませんでした。入力は残っています。もう一度保存してください。')) }
       return false
     }
   }
@@ -229,13 +231,19 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       const fieldFailure = saveErrors.capture(cause);
 
       if (isConflict(cause)) { setConflictScope('form'); setConflict(true); setLatest(null); return false }
-      if (cause instanceof ApiError && ['form_inactive_or_missing', 'form_account_mismatch'].includes(cause.code ?? '')) loadForms()
+      if (cause instanceof ApiError && ['form_inactive_or_missing', 'form_account_mismatch', 'form_not_found'].includes(cause.code ?? '')) loadForms()
       { if (!fieldFailure)
       setRegistrationError(webinarErrorText(cause, '申込フォームを保存できませんでした。入力は残っています。')) }
       return false
     }
   }
 
+  const saveMissingInput = { reason: missingInputsReason((ctas ?? []).flatMap((card, i) => [
+    { label: `カード${i + 1}の見出し`, value: card.title ?? '' },
+    { label: `カード${i + 1}のボタンの言葉`, value: card.buttonLabel ?? '' },
+    { label: `カード${i + 1}の出す時刻`, value: times[i] ?? '' },
+    { label: `カード${i + 1}の${card.kind === 'form' ? '使うフォーム' : '開く URL'}`, value: card.kind === 'form' ? card.formId ?? '' : card.url ?? '' },
+  ])), onPress: () => { setMessage(null); fields.submit() } }
   const cardsDirty = savedCards !== null && JSON.stringify([ctas, times]) !== savedCards
   const formDirty = registrationFormId !== savedForm
   const formsReadyForSave = forms.state === 'ready' || (forms.state === 'error' && !formDirty && ctas !== null && ctas.every(card => card.kind !== 'form'))
@@ -319,7 +327,7 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       /* 競合の間は「下書きを保存」を「比べてから保存」に替える（押すと違いを比べる窓。絵 ）。 */
       footerActions={conflict && chrome.footerWithDraft
         ? chrome.footerWithDraft(<Button disabled={busy} busy={reading} onClick={() => void readLatest()}>比べてから保存</Button>)
-        : chrome.footerActions}
+        : chrome.footerWithDraft ? chrome.footerWithDraft(<Button disabled={busy || !canSave} busy={saving} missingInput={saveMissingInput} onClick={() => void saveCurrent.current()}>下書きを保存</Button>, saveMissingInput) : chrome.footerActions}
       status={chrome.status}
       /* 競合の帯は左右の列の上に横いっぱい。 */
       notice={conflict ? (

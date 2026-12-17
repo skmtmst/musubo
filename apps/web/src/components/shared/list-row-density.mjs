@@ -8,13 +8,16 @@ export function listRowContentLines(row) {
     // A menu's visual preview occupies the same space as a two-line cell, even
     // when its caption is empty. Ignore interactive controls and their hit area.
     if ([...cell.querySelectorAll('img, video, [aria-hidden="true"]')].some(el =>
-      !el.closest('button, a, [role="button"], .sr-only') && el.getBoundingClientRect().height > 36)) lines = Math.max(lines, 2)
+      el.tagName !== 'svg'
+      && el.tagName !== 'SVG'
+      && !el.closest('button, a, [role="button"], .sr-only, [hidden], [inert], [data-tag-overflow-measure]')
+      && el.getBoundingClientRect().height > 36)) lines = Math.max(lines, 2)
     const centers = []
     const walker = doc.createTreeWalker(cell, 4)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       const parent = node.parentElement
-      if (!parent || parent.closest('svg, script, style, [hidden], .sr-only, [role="menu"], [role="dialog"], [role="tooltip"]')) continue
+      if (!parent || parent.closest('svg, script, style, [hidden], [inert], [data-tag-overflow-measure], .sr-only, [role="menu"], [role="dialog"], [role="tooltip"]')) continue
       const css = view.getComputedStyle(parent)
       if (css.display === 'none' || css.visibility === 'hidden') continue
       const range = doc.createRange()
@@ -28,6 +31,7 @@ export function listRowContentLines(row) {
       }
     }
     lines = Math.max(lines, centers.length)
+    if (lines >= 3) return 3
   }
   return Math.min(3, lines)
 }

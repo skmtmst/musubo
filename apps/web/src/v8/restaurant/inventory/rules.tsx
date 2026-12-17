@@ -23,6 +23,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { isSaveConflict, SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -126,7 +127,7 @@ export default function RulesBoard({ accountId, storeId, today, timezone, canEdi
     <PageContent>
       {role !== null && !canEdit ? <ReadOnlyNotice /> : null}
       {conflict.conflict ? <SaveConflictBand title="ほかの担当者が先にルールを保存しました" onCompare={conflict.compare} compareBusy={conflict.compareBusy} onReload={conflict.reloadLatest} /> : null}
-      {loadError ? <Notice tone="danger" action={<Button onClick={conflict.conflict ? conflict.reloadLatest : load}>もう一度読み込む</Button>}>{loadError}</Notice> : null}
+      {loadError ? <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={conflict.conflict ? conflict.reloadLatest : load}>もう一度読み込む</Button>}>{loadError}</Notice> : null}
       {saveError ? <Notice tone="danger">{saveError}</Notice> : null}
       <SettingsFormCard id="inventory-rules-form" title="自動で合わせるルール" description="残り席が基準以下になると受付枠を0にし、席が戻れば元の配分に戻します。" onSubmit={(event) => {
         event.preventDefault()
@@ -151,13 +152,13 @@ export default function RulesBoard({ accountId, storeId, today, timezone, canEdi
       </SettingsFormCard>
       <SectionHeader title="停止中の枠・戻った記録" help="自動停止中は配分を手で変更できません。席が戻るか停止ルールを外すと、保存していた元の配分へ戻ります。記録は選んだ日の枠が対象です。" helpLabel="自動調整の記録の説明" actions={<ListToolbarOptional>
         <DateField aria-label="自動調整を見る日" value={date} clearable={false} size="compact" onChange={setDate} />
-        <Button onClick={loadState}>もう一度読み込む</Button>
+        <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={loadState}>もう一度読み込む</Button>
       </ListToolbarOptional>} />
       <RulesState state={state} error={stateError} onRetry={loadState} timezone={timezone} />
     </PageContent>
     <StickyBar actions={<>
       <Button lockedReason={lockedReason} disabled={!canEdit || !dirty || saving} onClick={() => { setDraft(toDraft(saved)); setFieldError(''); saveErrors.reset() }}>キャンセル</Button>
-      <Button lockedReason={lockedReason} type="submit" form="inventory-rules-form" variant="primary" busy={saving} disabled={!canEdit || !dirty || validationBlocked || Boolean(conflict.conflict)} disabledReason={!canEdit ? undefined : conflict.conflict ? '最新の内容を読み直してください。' : validationBlocked ? '入力を確認してください。' : !dirty ? '変更すると保存できます。' : undefined}>ルールを保存する</Button>
+      <Button lockedReason={lockedReason} type="submit" form="inventory-rules-form" variant="primary" busy={saving} missingInput={{ reason: missingInputsReason([{ label: '残り席がこの数以下で止める', value: draft.threshold }]), onPress: () => { setSaveError(''); setFieldError(''); saveErrors.apply({ threshold: '残り席がこの数以下で止める数を入力してください。' }) } }} disabled={!canEdit || !dirty || validationBlocked || Boolean(conflict.conflict)} disabledReason={!canEdit ? undefined : conflict.conflict ? '最新の内容を読み直してください。' : validationBlocked ? '入力を確認してください。' : !dirty ? '変更すると保存できます。' : undefined}>ルールを保存する</Button>
     </>} />
     <ConfirmDialog open={confirm && canEdit && confirmContext.current === currentContext.current} title="自動調整のルールを保存しますか？" description="保存すると、すでにある予約を含めて受付枠を数え直します。受付停止を外すと、保持していた配分へ戻ります。担当への通知を有効にすると、自動通知の対象になります。" confirmLabel="保存する" busy={saving} error={saveError || undefined} onSuccess={() => setConfirm(false)} cancelLabel={validationBlocked ? "戻って直す" : "キャンセル"} confirmDisabled={validationBlocked || Boolean(conflict.conflict)} confirmDisabledReason={validationBlocked ? "戻って入力を直してください。" : "閉じて最新の内容と比べてください。"} onConfirm={save} onCancel={() => { if (!saving) setConfirm(false) }}><OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: storeId }} /></ConfirmDialog>
     <SaveConflictCompareDialog open={conflict.compareOpen} busy={conflict.compareBusy} error={conflict.compareError} lines={diff} onReload={conflict.reloadLatest} onCancel={conflict.closeCompare} />

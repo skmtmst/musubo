@@ -19,6 +19,7 @@ vi.mock('@/lib/api/helpers/reservation-board',async importOriginal=>{const origi
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {}, prefetch() {} }), usePathname: () => '/restaurant-test/reservations', useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [] }) }))
 vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ data: { style: 'restaurant' }, stale: false }) }))
+vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({success:true,data:{version:1,options:['卵','乳']}})) } } } })
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffIdentity: () => ({id:'staff-1'}), useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 vi.mock('@/v8/restaurant-reservations/index', async original => {
@@ -327,7 +328,8 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     expect(within(row).getAllByRole('button')).toHaveLength(1)
     expect(fixture.updateReservation).not.toHaveBeenCalled()
   })
-  it('予約の入力不足はボタンで止め、フォームを直接送っても欄へ移動して保存しない', async () => {
+  /* 押せる保存：入力不足でも押せ、押しても・フォームを直接送っても欄へ移動して保存しない。 */
+  it('予約の入力不足は押しても・フォームを直接送っても欄へ移動して保存しない', async () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
     render(<ReservationsPage />)
     await screen.findByText('見本 141')
@@ -335,11 +337,11 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
     await waitFor(() => expect((within(dialog).getByLabelText('時間') as HTMLInputElement).value).toBe('17 : 00'))
     const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
-    expect(submit.hasAttribute('disabled')).toBe(true)
-    expect(submit.getAttribute('aria-description')).toContain('お名前')
+    expect(submit.hasAttribute('disabled')).toBe(false)
     fireEvent.click(submit)
     const nameInput = within(dialog).getByLabelText('お名前')
     expect(fixture.createReservation).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。お名前を入れてください。')
     fireEvent.submit(nameInput.closest('form')!)
     await waitFor(() => expect(nameInput.getAttribute('aria-invalid')).toBe('true'))
     await waitFor(() => expect(document.activeElement).toBe(nameInput))

@@ -272,16 +272,14 @@ describe('V8 タグの通し：作る→付ける→外す', () => {
 })
 
 describe('V8 友だち情報の欄の通し：作る→値を書く', () => {
-  it('名前とキーを入れて作る→知らせ→一覧に戻ると増えている', async () => {
+  it('名前だけ入れて作る→知らせ→一覧に戻ると増えている', async () => {
     renderNode(<NewFieldPage />)
     await flush()
 
     const nameInput = host.querySelector('input[placeholder="例：愛犬のお名前"]') as HTMLInputElement
     expect(nameInput, '項目名の入力が見つかりません').toBeTruthy()
     await act(async () => { setInputValue(nameInput, '流れの項目') })
-    const keyInput = host.querySelector('input[placeholder="pet_name"]') as HTMLInputElement
-    expect(keyInput, 'キーの入力が見つかりません').toBeTruthy()
-    await act(async () => { setInputValue(keyInput, 'nagare_item') })
+    expect(host.querySelector('input[placeholder="pet_name"]'), '作るときは差し込みの名前を入れない').toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '項目を作る' }))
     await waitFor(() => expect(createField).toHaveBeenCalledTimes(1))
     await screen.findByText('「流れの項目」を作りました')
@@ -292,7 +290,7 @@ describe('V8 友だち情報の欄の通し：作る→値を書く', () => {
     renderNode(<NewFieldPage />)
     await flush()
     await act(async () => { setInputValue(host.querySelector('input[placeholder="例：愛犬のお名前"]') as HTMLInputElement, '来店時刻') })
-    await act(async () => { setInputValue(host.querySelector('input[placeholder="pet_name"]') as HTMLInputElement, 'visit_time') })
+    fireEvent.click(screen.getByRole('button', { name: 'ほかの種類を見る' }))
     const chip = screen.getByRole('radio', { name: /時刻/ }) as HTMLInputElement
     expect(chip.disabled).toBe(false)
     fireEvent.click(chip)

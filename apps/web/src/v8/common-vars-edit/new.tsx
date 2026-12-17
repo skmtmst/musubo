@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 
@@ -64,7 +65,7 @@ const TYPES: Array<{ key: string; label: string; desc: string; icon: typeof Type
   { key: 'image', label: '画像', desc: 'ロゴ・バナーのURL', icon: ImageIcon, placeholder: 'https://example.com/logo.png' },
   { key: 'date', label: '年月日', desc: '日付', icon: CalendarDays, placeholder: '2026-09-16' },
   { key: 'datetime', label: '日時', desc: '日付と時刻', icon: CalendarClock, placeholder: '2026-09-16T10:00' },
-  { key: 'boolean', label: 'はい／いいえ', desc: 'true / false', icon: ToggleLeft, placeholder: 'true' },
+  { key: 'boolean', label: 'はい／いいえ', desc: 'どちらかを選びます', icon: ToggleLeft, placeholder: 'true' },
 ]
 
 const NAME_MAX = 200
@@ -267,18 +268,7 @@ export default function NewCommonVarV8() {
 
   const spec = TYPES.find((t) => t.key === type) ?? TYPES[0]
 
-  const save = async (allowSensitive = false, asDraft = false) => {
-    if (saving) return
-    if (!selectedAccountId) {
-      setError('LINEアカウントを選択してください')
-      return
-    }
-    if (selectedAccountId !== boundAccountRef.current) {
-      setSecretWarningFields(null)
-      setError('LINEアカウントが切り替わったため、入力をやり直してください')
-      return
-    }
-    const accountAtRequest = selectedAccountId
+  const validateFields = () => {
     /*
      * 欄の誤りは下の帯ではなく、その欄の真下に全部出し、上から1つ目へ移る。
      * 帯に残すのはアカウントの選び直しなど欄に結び付かないものだけ。
@@ -301,8 +291,24 @@ export default function NewCommonVarV8() {
     if (firstProblem) {
       setError('')
       focusField(firstProblem)
+      return false
+    }
+    return true
+  }
+
+  const save = async (allowSensitive = false, asDraft = false) => {
+    if (saving) return
+    if (!selectedAccountId) {
+      setError('LINEアカウントを選択してください')
       return
     }
+    if (selectedAccountId !== boundAccountRef.current) {
+      setSecretWarningFields(null)
+      setError('LINEアカウントが切り替わったため、入力をやり直してください')
+      return
+    }
+    const accountAtRequest = selectedAccountId
+    if (!validateFields()) return
     if (expiryBehavior === 'fallback') {
       const fallbackError = commonVarValueError(type, fallbackValue, '代替値')
       if (fallbackError) {
@@ -404,6 +410,10 @@ export default function NewCommonVarV8() {
     }
   }
 
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: '共通情報名', value: name }, { label: '差し込み名', value: varKey },
+    { label: '中身', value: !COMMON_VAR_VALUE_REQUIRED.has(type) || Boolean(value) }, { label: '代替値', value: expiryBehavior !== 'fallback' || Boolean(fallbackValue) },
+  ]), onPress: () => { validateFields() } }
   const saveDisabled = saving || !canWrite
   const previewName = name.trim() || '共通情報'
 
@@ -437,13 +447,13 @@ export default function NewCommonVarV8() {
           {/* 閲覧のみには押せない保存を置かない（隠す）。 */}
           {canWrite ? (
             <>
-              <Button type="button" disabled={saveDisabled} onClick={() => save(false, true)} busy={Boolean(saving)} busyLabel="処理中…">
+              <Button type="button" disabled={saveDisabled} missingInput={saveMissingInput} onClick={() => save(false, true)} busy={Boolean(saving)} busyLabel="処理中…">
                 下書きを保存
               </Button>
               <Button
                 type="button"
                 variant="primary"
-                disabled={saveDisabled}
+                disabled={saveDisabled} missingInput={saveMissingInput}
                 onClick={() => save()}
                 busy={saving}
                 busyLabel="保存中…"
@@ -548,16 +558,18 @@ export default function NewCommonVarV8() {
                 note={entry.desc}
                 icon={<Icon size={16} aria-hidden="true" />}
                 onChange={() => {
-                  setType(entry.key)
-                  setValue('')
+                  if (type !== entry.key) {
+                    setType(entry.key)
+                    setValue('')
+                    setSecretWarningFields(null)
+                  }
                 }}
-                onClick={() => setValue('')}
               />
             )
           })}
         </RadioCardGroup>
         <div className={styles.field}><Field density="input" label="中身" htmlFor="cv-value" required={COMMON_VAR_VALUE_REQUIRED.has(type)}>{type === 'boolean' ? (
-            <SaveErrorField names={["value"]}><Select size="full" aria-label="中身" id="cv-value" error={valueFieldError || undefined} value={value} onChange={(next) => { setValue(next); setSecretWarningFields(null) }} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+            <SaveErrorField names={["value"]}><Select size="full" aria-label="中身" id="cv-value" error={valueFieldError || undefined} value={value} onChange={(next) => { setValue(next); setSecretWarningFields(null) }} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
           ) : type === 'long_text' ? (
             <SaveErrorField names={["value"]}><TextArea
               id="cv-value"
@@ -615,7 +627,7 @@ export default function NewCommonVarV8() {
         <VarFieldError message={periodFieldError} />
         {expiryBehavior === 'fallback' && (
           <div className={styles.field}><Field density="input" label="代替値" htmlFor="cv-fallback-value">{type === 'boolean' ? (
-              <SaveErrorField names={["fallbackValue","fallback_value"]}><Select size="full" aria-label="代替値" id="cv-fallback-value" error={fallbackFieldError || undefined} value={fallbackValue} onChange={(next) => setFallbackValue(next)} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+              <SaveErrorField names={["fallbackValue","fallback_value"]}><Select size="full" aria-label="代替値" id="cv-fallback-value" error={fallbackFieldError || undefined} value={fallbackValue} onChange={(next) => setFallbackValue(next)} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
             ) : type === 'date' ? (
               <SaveErrorField names={["fallbackValue","fallback_value"]}><DateField id="cv-fallback-value" invalid={Boolean(fallbackFieldError)} value={fallbackValue} onChange={setFallbackValue} /></SaveErrorField>
             ) : type === 'datetime' ? (

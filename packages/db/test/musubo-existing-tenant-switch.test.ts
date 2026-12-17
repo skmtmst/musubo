@@ -147,6 +147,37 @@ describe('今ある統括を新料金へ移す', () => {
     expect(raw.prepare(`SELECT plan_key FROM tenants WHERE id='tenant-shed'`).get()).toEqual({ plan_key: 'pro' });
   });
 
+  it('前の統括の利用の記録が残っているLINEは、下見に出し、その記録をこの統括の記録に置き換える', async () => {
+    addLine('line-1', 'tenant-shed', { friends: 2 });
+    addLine('line-2', 'tenant-shed', { friends: 1 });
+    raw.prepare(`INSERT INTO musubo_line_usage(line_account_id,tenant_id,status,activated_at,ended_at,billed_linked_slots,contracted_linked_slots,updated_at)
+      VALUES ('line-2','tenant-other','ended','2026-11-01T00:00:00.000+09:00','2026-11-20T00:00:00.000+09:00',2,3,'2026-11-20T00:00:00.000+09:00')`).run();
+    const input = { tenantId: 'tenant-shed', snapshot, interval: 'month' as const, now: NOW };
+    const preview = await planExistingTenantMusuboSwitch(db, input);
+    expect(preview.ok && preview.plan.carriedOver).toEqual([
+      { lineId: 'line-2', lineName: '店 line-2', fromTenantId: 'tenant-other', status: 'ended' },
+    ]);
+
+    // 下見に出ていない置き換えはしない
+    expect(await switchExistingTenantToMusubo(db, { ...input, expectedLineIds: ['line-1', 'line-2'] }))
+      .toEqual({ ok: false, reason: 'changed' });
+    expect(billingRows().count).toBe(0);
+
+    const result = await switchExistingTenantToMusubo(db, {
+      ...input, expectedLineIds: ['line-1', 'line-2'], expectedCarriedOverLineIds: ['line-2'],
+    });
+    expect(result.ok).toBe(true);
+    expect(billingRows().count).toBe(1);
+    expect(usageRows()).toEqual([
+      { line_account_id: 'line-1', tenant_id: 'tenant-shed', status: 'active', activated_at: NOW,
+        friend_count_excluding_blocked: 2, friend_count_measured_on: '2026-12-07', contracted_linked_slots: 1 },
+      { line_account_id: 'line-2', tenant_id: 'tenant-shed', status: 'active', activated_at: NOW,
+        friend_count_excluding_blocked: 1, friend_count_measured_on: '2026-12-07', contracted_linked_slots: 1 },
+    ]);
+    expect(raw.prepare(`SELECT ended_at,billed_linked_slots FROM musubo_line_usage WHERE line_account_id='line-2'`).get())
+      .toEqual({ ended_at: null, billed_linked_slots: 0 });
+  });
+
   it.each([
     ['tenant_missing', () => undefined, 'tenant-none'],
     ['no_active_line', () => { addLine('line-1', 'tenant-shed', { active: 0 }); }, 'tenant-shed'],

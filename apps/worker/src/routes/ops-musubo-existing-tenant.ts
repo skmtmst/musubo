@@ -55,7 +55,7 @@ function publicPlan(plan: MusuboExistingTenantSwitchPlan, snapshot: AppliedMusub
       trialPeriod: snapshot.trialPeriod, lineBasicDiscountPercent: snapshot.lineBasicDiscountPercent },
     lines: plan.lines, friendCountExcludingBlocked: plan.friendCountExcludingBlocked,
     activationDate: plan.activationDate, trialLastFreeDate: plan.trialLastFreeDate,
-    firstChargeDate: plan.firstChargeDate, price: plan.price,
+    firstChargeDate: plan.firstChargeDate, price: plan.price, carriedOver: plan.carriedOver,
   };
 }
 
@@ -85,10 +85,13 @@ opsMusuboExistingTenant.post(PATH, requirePlatformAdminWrite(), inputJsonBoundar
   const raw = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
   const chosen = interval(raw?.interval);
   const ids = raw?.expectedLineIds;
+  const carried = raw?.expectedCarriedOverLineIds ?? [];
   const conditionId = raw?.conditionId ?? null;
   if (!chosen || !Array.isArray(ids) || ids.length === 0 || ids.length > 10
     || !ids.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 100)
     || new Set(ids).size !== ids.length
+    || !Array.isArray(carried) || !carried.every((id): id is string => typeof id === 'string' && ids.includes(id))
+    || new Set(carried).size !== carried.length
     || (conditionId !== null && (typeof conditionId !== 'string' || conditionId.length === 0 || conditionId.length > 100))) {
     return c.json({ success: false, error: '下見の内容を確認してください' }, 400);
   }
@@ -96,14 +99,15 @@ opsMusuboExistingTenant.post(PATH, requirePlatformAdminWrite(), inputJsonBoundar
   const tenantId = c.req.param('tenantId');
   const snapshot = await snapshotFor(db, conditionId as string | null, tenantId);
   if (!snapshot) return c.json({ success: false, error: '使える利用条件が見つかりません' }, 409);
-  const result = await switchExistingTenantToMusubo(db, { tenantId, snapshot, interval: chosen, expectedLineIds: ids });
+  const result = await switchExistingTenantToMusubo(db, { tenantId, snapshot, interval: chosen, expectedLineIds: ids, expectedCarriedOverLineIds: carried as string[] });
   if (!result.ok) return refuse(c, result.reason);
   const staff = c.get('staff');
   await recordPlatformAudit(db, {
     staffId: staff.id, staffName: staff.name, tenantId: result.plan.tenantId, tenantName: result.plan.tenantName,
     action: 'tenant.musubo_pricing.switch',
     detail: { conditionId: snapshot.sourceConditionId, conditionVersion: snapshot.sourceVersion,
-      interval: chosen, lineCount: result.plan.lines.length, firstChargeDate: result.plan.firstChargeDate },
+      interval: chosen, lineCount: result.plan.lines.length, firstChargeDate: result.plan.firstChargeDate,
+      carriedOverLineCount: result.plan.carriedOver.length },
     ip: clientIp(c), visibleToTenant: true,
   });
   return c.json({ success: true, data: publicPlan(result.plan, snapshot) }, 201);

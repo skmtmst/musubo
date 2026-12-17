@@ -222,7 +222,19 @@ Object.assign(api9Paths, {
     post: liff(
       '期限内の仮押さえを確定し、自動LINEと媒体閉鎖の作業を台帳に作る',
       ['id'],
-      {...versionBody,properties:{...versionBody.properties,...customerDetails}},
+      {
+        ...versionBody,
+        properties: {
+          ...versionBody.properties,
+          ...customerDetails,
+          customerBirthday: {
+            type: ['string', 'null'],
+            format: 'date',
+            maxLength: 50,
+            description: '生年月日（任意・YYYY-MM-DD・過去の日付）。未登録の友だちの基本情報（生年月日）へ保存し、登録済みの値は上書きしない',
+          },
+        },
+      },
     ),
   },
   '/api/liff/restaurant/reservations/{id}/cancel': {
@@ -266,7 +278,7 @@ Object.assign(api9Paths, {
   },
   '/api/instagram/connection': {
     get: operation(
-      'Instagramの接続状態。設定なしはunconfigured、replyEnabledは常にfalse',
+      'Instagramの接続状態。返信可否は接続期限・DM権限・環境の送信設定から判定',
       [],
       undefined,
       { lineAccountId: string },
@@ -341,14 +353,6 @@ Object.assign(api9Paths, {
         limit: { type: 'integer', minimum: 1, maximum: 100 },
         beforeId: string,
       },
-    ),
-  },
-  '/api/instagram/messages/{id}/reply': {
-    post: operation(
-      '審査前は常に403 meta_review_required。外部送信しない',
-      ['id'],
-      { type: 'object', properties: { text: string } },
-      { lineAccountId: string },
     ),
   },
   '/api/instagram/webhook': {

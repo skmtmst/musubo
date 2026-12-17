@@ -187,7 +187,7 @@ export default function HqAttentionV8() {
     >
       {otherConnections.length > 0 ? <Notice tone="warn"><Disclosure appearance="section" size="compact" title={`別の接続点検に異常 ${otherConnections.length} アカウント`}>{otherConnections.map(item => <div key={item.accountId}>{item.name} <Button onClick={() => open(item.accountId, `/accounts/detail?id=${encodeURIComponent(item.accountId)}`)}>設定を開く</Button></div>)}</Disclosure></Notice> : null}
       {connectionError ? <Notice tone="warn">アカウントの接続状態を読み込めませんでした。接続の数は従来の点検件数です。読み直してください。</Notice> : null}
-      {error ? <Notice tone="danger" action={<Button onClick={() => void load()}>もう一度試す</Button>}>{error}</Notice> : null}
+      {error ? <Notice tone="danger" action={<Button busy={loading} busyLabel="読み直しています…" widthReserve="idle" onClick={() => load()}>もう一度試す</Button>}>{error}</Notice> : null}
       <div className={styles.stack}>
       {items === null ? (error ? null : <ListState kind="loading" title="読み込んでいます…" />) : shown.length === 0 && !error ? (
         <ListState kind="empty" title="今、対応が要るものはありません" emptyPreset="readonly" />
@@ -196,7 +196,7 @@ export default function HqAttentionV8() {
           <GridHeadRow>
             <GridCell role="columnheader">アカウント</GridCell>
             {KINDS.map((item) => <GridCell key={item.key} role="columnheader">{item.label}</GridCell>)}
-            <GridCell role="columnheader">操作</GridCell>
+            <GridCell role="columnheader" actionHeader>操作</GridCell>
           </GridHeadRow>
           {shown.map((item) => (
             <GridRow key={item.accountId}>

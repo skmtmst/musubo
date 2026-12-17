@@ -67,7 +67,7 @@ export default function EcSummary({ accountId, period = 'today' }: { accountId: 
       : <Notice tone="warn" density="compact" action={<Button size="compact" onClick={() => setTick(n => n + 1)}>もう一度読み込む</Button>}>{data.failed.join('・')}を読み込めませんでした</Notice> : null}
     <KpiBand>
       <KpiCard loading={!data} presentation="band" title="今日の注文" value={values?.ordersAvailable ? values.orders?.summary?.current : null} unit="件" detail={values?.ordersAvailable && values.orders ? '日本時間・取消と返金を除く' : values && !values.ordersSynced ? 'まだ注文を取り込んでいません' : missing} action={{ label: '注文を見る', href: '/ec-commerce' }} />
-      <KpiCard loading={!data} presentation="band" title="出荷予定" value={shipmentsComplete ? values?.shipments?.soonCount : null} unit="件" detail={shipmentsComplete ? '今日と明日の合計' : values?.shipments ? '取得上限または欠測で全件を確認できません' : missing} action={{ label: '出荷予定を見る', href: '/ec-commerce' }} />
+      <KpiCard loading={!data} presentation="band" title="出荷予定" value={shipmentsComplete ? values?.shipments?.soonCount : null} unit="件" detail={shipmentsComplete ? '今日と明日の合計' : values?.shipments ? '一部の情報を確認できていません' : missing} action={{ label: '出荷予定を見る', href: '/ec-commerce' }} />
       <KpiCard loading={!data} presentation="band" title="定期便の次回" value={null} valueText={nextShipping} unit="" detail={subscriptionsComplete && nextShipping !== '—' ? '取り込み済みの次回発送日' : data ? '次回発送日を確認できていません' : '読み込んでいます'} action={{ label: '定期便を見る', href: '/ec-commerce?tab=subscriptions' }} />
       <KpiCard loading={!data} presentation="band" title="つき合わせ待ち" value={values?.overview?.identityPending ?? null} unit="件" detail="友だちとのつき合わせ" action={{ label: 'つき合わせを確認する', href: '/ec-commerce/identity-candidates' }} />
     </KpiBand>

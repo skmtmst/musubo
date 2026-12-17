@@ -10,6 +10,7 @@ export interface RestaurantCustomerDetails {
   note?: string | null;
   customerPhone?: string | null;
   customerName?: string | null;
+  customerBirthday?: string | null;
   allergyNote?: string | null;
   allergies?: RestaurantReservationAllergy[];
   expectedFormVersion?: number;

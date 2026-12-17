@@ -26,6 +26,8 @@ import Notice from '@/components/shared/notice';
 import { Field } from '@/components/shared/form-controls';
 import { TextField } from '@/components/shared/text-field';
 import { tagNameProblem } from '@/v8/tags/public/tag-name/index'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 import { formatNumber } from '@/lib/format'
 import Select from '@/components/shared/select';
 import FolderSelect, { type FolderSelectCreate, type FolderDraftGuard } from '@/components/shared/folder-select';
@@ -155,6 +157,17 @@ export function TagEditForm({
   const bulkLockedReason = usePermissionLockReason(!readOnly)
   const bulkOk = useRef(false)
   const bulkPeople = tag.friendCount ?? 0
+  /*
+   * 押せる保存：統括のタグのひな形（host）は、タグ名が空でも保存の3つを押せる。
+   * 押すと保存せずに名前の欄を赤くして移り、「保存できません。タグ名を入れてください。」を出す。
+   * 店のタグの編集は、名前が空でも主保存を押せて保存の時に名前の欄へ移る今の形のまま。
+   */
+  const rejectMissingName = () => {
+    setNameError(tagNameProblem(name) ?? 'タグ名を入力してください')
+    /* 「…」のメニューから押した時も、メニューが焦点を戻した後で名前の欄へ移る（共通の欄への移動）。 */
+    focusFieldById('tag-edit-name')
+  }
+  const nameMissingInput = host ? { reason: missingInputsReason([{ label: 'タグ名', value: name }]), onPress: rejectMissingName } : undefined
   const requestSave = () => {
     if (readOnly) return
     const problem = tagNameProblem(name)
@@ -241,9 +254,9 @@ export function TagEditForm({
           <>
             <Button disabled={folderCreating} disabledReason={folderCreating ? "フォルダを作成中です。" : undefined} onClick={() => requestUnsavedAction(onCancel)}>キャンセル</Button>
             {/* 閲覧のみには押せない操作を置かない（隠す）。 */}
-            {readOnly ? null : <>{host?.onSaveDraft ? <Button busy={folderCreating} busyLabel="フォルダ作成中" disabled={saving || !name.trim()} disabledReason={!name.trim() ? 'タグの名前を入れてください' : undefined} onClick={() => guardFolder(() => host.onSaveDraft?.(values))}>下書きを保存</Button> : null}{host ? <Button busy={folderCreating} busyLabel="フォルダ作成中" disabled={saving || !name.trim()} disabledReason={!name.trim() ? 'タグの名前を入れてください' : undefined} onClick={() => guardFolder(() => host.onSaveAnother(values))}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button> : null}</>}
+            {readOnly ? null : <>{host?.onSaveDraft ? <Button busy={folderCreating} busyLabel="フォルダ作成中" disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveDraft?.(values))}>下書きを保存</Button> : null}{host ? <Button busy={folderCreating} busyLabel="フォルダ作成中" disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveAnother(values))}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button> : null}</>}
             {readOnly ? null : (
-              <Button variant="primary" onClick={() => guardFolder(() => { if (conflict) onCompare(); else void requestSave() })} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={Boolean(host) && !name.trim()} disabledReason={!name.trim() ? 'タグの名前を入れてください' : undefined}>
+              <Button variant="primary" onClick={() => guardFolder(() => { if (conflict) onCompare(); else void requestSave() })} busy={saving || folderCreating} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} missingInput={nameMissingInput}>
                 {conflict ? <GitCompare size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
                 {conflict ? '比べてから保存' : host ? host.saveLabel ?? 'タグを作る' : 'タグを保存する'}
               </Button>

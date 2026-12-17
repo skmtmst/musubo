@@ -64,6 +64,12 @@
   box-shadow: none;
 }
 
+/* 吹き出しの主ボタン（A06［完了して次へ］）。本文の下に右寄せで1段とる（Card A06 v02 t7Wl9Q）。 */
+.balloonAction {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* 吹き出し。Pen 04-1 mkzrI。 */
 .balloon {
   position: fixed;

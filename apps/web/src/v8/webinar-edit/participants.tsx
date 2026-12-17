@@ -1,22 +1,24 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { RowNameLink } from '@/components/shared/table'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import Link from '@/components/shared/list-navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bookmark, CircleCheck, CircleSlash, Download, History, LogOut, Undo2 } from 'lucide-react'
+import { CircleCheck, CircleSlash, Download, History, LogOut, Undo2 } from 'lucide-react';
 import { ListPageBody, ListPagePagination } from '@/components/templates'
 import { PageFrame } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ListToolbar, { ListToolbarFrame } from '@/components/shared/list-toolbar'
 import ListState from '@/components/shared/list-state'
-import Select from '@/components/shared/select'
+
 import PageSizeSelect from '@/components/shared/page-size-select'
 import Pagination from '@/components/shared/pagination'
 import { ActionCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
@@ -57,13 +59,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 
 type LoadState = 'loading' | 'ready' | 'error' | 'denied'
 
-const SAVED_OPTIONS: Array<{ value: '' | WebinarParticipantClassification; label: string }> = [
-  { value: '', label: 'よく使う絞り込み' },
-  { value: 'unviewed', label: '見ていない（申込のみ）' },
-  { value: 'dropped_off', label: '途中で離れた' },
-  { value: 'completed', label: '視聴完了' },
-  { value: 'unmeasured', label: '計測外' },
-]
+
 
 export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; chrome: DetailChrome }) {
   const { webinar, analytics, analyticsState } = ctx
@@ -273,21 +269,14 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
           {csvError ? <Notice tone="danger">{csvError}</Notice> : null}
           <ListToolbar
             search={{ placeholder: '友だちの名前で探す', label: '友だちの名前で探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-            filters={(
-              <SegmentedControl
-                aria-label="視聴の結果で絞り込む"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: '' as const, label: 'すべて' },
-                  ...chips.map((chip) => ({ value: chip.key, label: chip.label, count: chip.count ?? undefined })),
-                ]}
-              />
-            )}
-            trailing={<>
-              <Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} aria-label="よく使う絞り込み" value={filter} onChange={(value) => setFilter(value as '' | WebinarParticipantClassification)} options={SAVED_OPTIONS} />
+
+            trailing={<><>
+
               <PageSizeSelect value={pageSize} onChange={(value) => { setPageSize(value); setPage(1) }} options={[10, 20, 50]} label={null} />
-            </>}
+            </><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "participants-state", label: "視聴の結果で絞り込む", defaultValue: "", value: filter, options: [
+                  { value: '' as const, label: 'すべて' },
+                  ...chips.map((chip) => ({ value: chip.key, label: chip.label, count: chip.count ?? undefined })), { value: 'unmeasured', label: '計測外' },
+                ], onChange: setFilter })]} /></>}
           />
         </ListToolbarFrame>}
         pagination={<>

@@ -1,5 +1,7 @@
 import { AutoFormLeaveGuard, FormLeaveGuard } from '@/components/shared/form-leave-guard'
+import { MissingInputHostReset, MissingInputScope } from '@/components/shared/missing-input-host'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
+import { FormSaveStatus, formSaveHelp } from '@/components/shared/form-save-status'
 import type { ReactNode, HTMLAttributes, Ref } from 'react'
 import StickyBar from '@/components/shared/sticky-bar'
 import FormSecondaryActions from './form-secondary-actions'
@@ -17,6 +19,12 @@ export interface CreatePageProps extends PageHeadingProps {
   contentDisabled?: boolean
   contentLabel?: string
   dirty?: boolean
+  /** 離脱確認を画面側が持つときも、同じ未保存状態で保存場所を案内する。 */
+  saveDirty?: boolean
+  /** 画面独自の閲覧権限でも保存の案内を隠す。 */
+  saveGuide?: boolean
+  /** 欄ごとに保存する画面では、末尾の一括保存を案内しない。 */
+  saveLocation?: 'page-end' | 'sections'
   busy?: boolean
   boardId?: string
   elementRef?: Ref<HTMLDivElement>
@@ -62,15 +70,23 @@ export interface CreatePageProps extends PageHeadingProps {
   destructive?: ReactNode
   status?: ReactNode
 }
-export function CreatePage({ step = null, readOnly, contentDisabled, contentLabel, dirty, busy, boardId, elementRef, standalone, heightMode, children, preview, previewLabel, previewTitle, previewToggle, previewCompactWhenNarrow, hidePreviewWhenNarrow = true, notice, tabs, noticeSpacing, contentSpacing, bodyEndActions, previewSurface, footerActions, footerLead, footerOutlined, destructive, status, ...heading }: CreatePageProps) {
+export function CreatePage({ step = null, readOnly, contentDisabled, contentLabel, dirty, saveDirty, saveGuide: saveGuideEnabled = true, saveLocation = 'page-end', busy, boardId, elementRef, standalone, heightMode, children, preview, previewLabel, previewTitle, previewToggle, previewCompactWhenNarrow, hidePreviewWhenNarrow = true, notice, tabs, noticeSpacing, contentSpacing, bodyEndActions, previewSurface, footerActions, footerLead, footerOutlined, destructive, status, ...heading }: CreatePageProps) {
   const formActions = splitFormActions(normalizeProgressActionArrows(footerActions))
+  const headingActions = heading.actions || formActions.secondary.length
+    ? <>{heading.actions}{formActions.secondary.length ? <FormSecondaryActions buttons={formActions.secondary} /> : null}</> : undefined
   const Content = StepContent
   const readOnlyAfterHeading = !!readOnly && contentSpacing === 'notice-after-read-only'
   const aside = typeof preview === 'function' ? preview(false) : preview
   const dialogPreview = typeof preview === 'function' ? preview(true) : preview
+  const showSaveGuide = saveGuideEnabled && !readOnly && !heading.readOnlyBand && (!!footerActions || saveLocation === 'sections')
+  const saveGuide = <FormSaveStatus dirty location={saveLocation} />
+  const cleanSaveGuide = <FormSaveStatus dirty={false} location={saveLocation} />
+  const headingSaveStatus = showSaveGuide ? dirty === undefined
+    ? <AutoFormLeaveGuard busy={busy} dirtyNotice={saveGuide} cleanNotice={cleanSaveGuide} />
+    : <FormSaveStatus dirty={saveDirty ?? dirty} location={saveLocation} /> : undefined
   const body = <>
-    {readOnlyAfterHeading ? <div className={styles.createNotice} data-template-region="notice" data-content-spacing={contentSpacing}><ReadOnlyNotice scope={heading.readOnlyBand === 'hq' ? 'hq' : 'store'} need={heading.readOnlyNeed} /></div> : null}
     {tabs ? <div className={styles.tabs} data-template-region="tabs">{tabs}</div> : null}
+    {readOnlyAfterHeading ? <div className={styles.createNotice} data-template-region="notice" data-content-spacing={contentSpacing}><ReadOnlyNotice scope={heading.readOnlyBand === 'hq' ? 'hq' : 'store'} need={heading.readOnlyNeed} /></div> : null}
     {notice ? <div className={styles.createNotice} data-template-region="notice" data-notice-spacing={noticeSpacing}>{notice}</div> : null}
     {previewToggle || (preview && hidePreviewWhenNarrow) ? <div className={styles.asideToggle} data-content-spacing={contentSpacing === 'notice-after-preview' ? contentSpacing : undefined}>{previewToggle ?? <PreviewLauncher label={previewLabel ?? 'プレビューを見る'} title={previewTitle}>{dialogPreview}</PreviewLauncher>}</div> : null}
     <div className={styles.split} data-template-region="body">
@@ -81,13 +97,15 @@ export function CreatePage({ step = null, readOnly, contentDisabled, contentLabe
       {preview ? <PreviewAside aria-label={previewLabel} className={styles.preview} contentClassName={styles.previewContent} data-template-region="preview" data-preview-narrow={hidePreviewWhenNarrow ? 'hidden' : previewCompactWhenNarrow ? 'compact' : undefined} data-content-spacing={contentSpacing} data-preview-surface={previewSurface}>{aside}</PreviewAside> : null}
     </div>
   </>
-  return <PageFrame kind="create" boardId={boardId} elementRef={elementRef} standalone={standalone} heightMode={heightMode ?? (footerActions ? 'viewport' : 'content')} hasFooter={!!footerActions}>
-    {dirty === undefined ? <AutoFormLeaveGuard busy={busy} /> : dirty ? <FormLeaveGuard dirty busy={busy} /> : null}
+  const contentBody = <MissingInputHostReset>{body}</MissingInputHostReset>
+  const frame = <PageFrame kind="create" boardId={boardId} elementRef={elementRef} standalone={standalone} heightMode={heightMode ?? (footerActions ? 'viewport' : 'content')} hasFooter={!!footerActions}>
+    {dirty === undefined ? showSaveGuide ? null : <AutoFormLeaveGuard busy={busy} /> : dirty ? <FormLeaveGuard dirty busy={busy} /> : null}
     {/* 閲覧帯は頭の中に置く（tagf）。本文先頭にも知らせが続く画面（notice-after-read-only）だけは、余白を後の知らせへ集約するため頭の直下に置く。 */}
-    <PageHeading {...heading} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={<>{heading.actions}{formActions.secondary.length ? <FormSecondaryActions buttons={formActions.secondary} /> : null}</>} />
-    {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{body}</div> : body}
+    <PageHeading {...heading} help={showSaveGuide ? <>{heading.help}<p className="text-body">{formSaveHelp(saveLocation)}</p></> : heading.help} statusNote={headingSaveStatus ?? heading.statusNote} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={headingActions} />
+    {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{contentBody}</div> : contentBody}
     {footerActions ? <div className={styles.footer} data-template-region="footer"><StickyBar actions={formActions.main} outlined={footerOutlined} destructive={destructive} status={status} leadAction={footerLead} /></div> : null}
   </PageFrame>
+  return <MissingInputScope active={Boolean(footerActions)}>{frame}</MissingInputScope>
 }
 
 /** 右の見え方は入力の高さへ収め、長い見本だけを欄の中で送る。 */

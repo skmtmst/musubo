@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 /*
  * ★V8 マニュアルの対応表（Pencil 、状態は ）。
  *
@@ -16,7 +18,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import { RowActions } from '@/components/shared/row-actions'
 import { formatDate, formatNumber } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Notice from '@/components/shared/notice'
 import { TextField } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
@@ -86,7 +88,7 @@ export default function ManualLinksScreen() {
         kind="forbidden"
         title="この表は運営だけが見られます"
         permissionScope="ops"
-        onRetry={() => void reloadTable()}
+        onRetry={() => reloadTable()}
       />,
     )
   }
@@ -97,7 +99,7 @@ export default function ManualLinksScreen() {
         kind={status === 'error' ? 'error' : 'loading'}
         title={status === 'error' ? '対応表を読み込めませんでした' : undefined}
         description={status === 'error' ? '通信状態を確認して、もう一度読み込んでください。' : undefined}
-        onRetry={status === 'error' ? () => void reloadTable() : undefined}
+        onRetry={status === 'error' ? () => reloadTable() : undefined}
       />,
     )
   }
@@ -110,18 +112,13 @@ export default function ManualLinksScreen() {
 
       <ListToolbar
         search={{ value: query, onChange: setQuery, placeholder: '画面の番号・画面名で探す' }}
-        filters={<SegmentedControl
-          aria-label="状態で絞り込む"
-          value={filter}
-          onChange={setFilter}
-          options={[
+        favoriteFilters={{ groups: [favoriteFilterChoices({ id: "screen-state", label: "状態で絞り込む", defaultValue: "all", value: filter, options: [
             { value: 'all', label: 'すべて' },
             { value: 'broken', label: '開けない', count: brokenCount },
-          ]}
-        />}
+          ], onChange: setFilter })] }}
         trailing={<>
           <span className={styles.schedule}>{SCHEDULE}</span>
-          <Button lockedReason={permissionReason} variant="secondary" disabled={checking || staff === null} onClick={() => void checkAll()} busy={checking} busyLabel="確かめています…"><RefreshCw aria-hidden="true" />いま全部を確かめる</Button>
+          <Button lockedReason={permissionReason} variant="secondary" widthReserve="idle" disabled={checking || staff === null} onClick={() => checkAll()} busy={checking} busyLabel="確かめています…"><RefreshCw aria-hidden="true" />いま全部を確かめる</Button>
         </>}
       />
 

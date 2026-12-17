@@ -1,3 +1,4 @@
+import {accountCustomerLook} from '../../services/customer-look.js';
 import { finishExpiredWaitlists } from '../../features/booking/booking-waitlist/index.js';
 
 /**
@@ -18,8 +19,10 @@ export async function insertWaitlistEntry(
   },
 ): Promise<
   | { ok: true; id: string }
-  | { ok: false; error: 'invalid_slot' | 'missing_customer' | 'customer_not_found' | 'invalid_starts_at' | 'starts_at_in_past' | 'already_waiting' | 'registration_closed' | 'waitlist_limit' | 'slot_not_full' }
+  | { ok: false; error: 'waitlist_disabled' | 'invalid_slot' | 'missing_customer' | 'customer_not_found' | 'invalid_starts_at' | 'starts_at_in_past' | 'already_waiting' | 'registration_closed' | 'waitlist_limit' | 'slot_not_full' }
 > {
+  const {look}=await accountCustomerLook(db,input.lineAccountId);
+  if(look.showFullSlots===false || look.waitlistEnabled===false)return {ok:false,error:'waitlist_disabled'};
   const staffId = input.staffId.trim();
   const menuId = input.menuId.trim();
   if (!staffId || !menuId) return { ok: false, error: 'invalid_slot' };
@@ -82,6 +85,7 @@ export async function insertWaitlistEntry(
 }
 
 export const WAITLIST_ERROR_STATUS: Record<string, number> = {
+  waitlist_disabled: 403,
   invalid_slot: 400,
   missing_customer: 400,
   invalid_starts_at: 400,

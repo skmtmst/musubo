@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { HqBroadcastRun, MessageTemplateDefinition } from '@line-crm/shared'
 import { BubblePreview } from '@/components/broadcasts/broadcast-form'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import LinePreview from '@/components/shared/line-preview'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -79,7 +80,7 @@ export default function HqBroadcastSourcePicker({ mode, initialId, onTemplate, o
       const read = bubbleFromTemplate(selected, detail.definition as MessageTemplateDefinition)
       if ('error' in read) { setPreviewError(read.error); setPreviewBlocked(true); return }
       const bubble = previewBubbleOf(read.bubble, read.bubble.body)
-      setPreview(bubble ? <BubblePreview bubble={bubble} /> : null)
+      setPreview(bubble ? <BubblePreview bubble={bubble} tokenNames={HQ_FIXED_TOKEN_NAMES} /> : null)
     }).catch(() => { if (current) setPreviewError('テンプレートの中身を読み込めませんでした。もう一度お試しください。') })
       .finally(() => { if (current) setPreviewLoading(false) })
     return () => { current = false }

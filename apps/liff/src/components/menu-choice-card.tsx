@@ -88,7 +88,7 @@ export default function MenuChoiceCard({
       {selected ? (
         <Icon name="circle-check" className="h-[22px] w-[22px] shrink-0 text-liff-primary" />
       ) : (
-        <Icon name="chevron-right" className="h-[18px] w-[18px] shrink-0 text-liff-idle" />
+        <span aria-hidden="true" className={styles.radio} />
       )}
     </Button>
   );

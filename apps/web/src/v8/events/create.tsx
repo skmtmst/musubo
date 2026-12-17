@@ -32,6 +32,7 @@ import { saveInitialSlot, type InitialSlotCache } from './save-initial-slot'
 import SaveFeedback, { useSaveFeedback } from '@/components/shared/save-feedback'
 import { notifyToast } from '@/components/shared/toast'
 import { requiredText, type FormRequirement } from '@/lib/form-requirement'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 const eventRequirements = {
   name: requiredText('イベント名を入れてください'),
@@ -125,6 +126,7 @@ function EventsCreateV8Inner() {
   const [savingPublished, setSavingPublished] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [focusTick, setFocusTick] = useState(0)
   const focusTarget = useRef<string | null>(null)
   useEffect(() => {
     const id = focusTarget.current
@@ -133,7 +135,7 @@ function EventsCreateV8Inner() {
     const field = document.getElementById(id)
     field?.focus()
     field?.scrollIntoView({ block: 'center' })
-  }, [fieldErrors])
+  }, [fieldErrors, focusTick])
   const clearFieldError = (id: string) => setFieldErrors((current) => {
     if (!current[id]) return current
     const next = { ...current }
@@ -195,8 +197,20 @@ function EventsCreateV8Inner() {
     setError(null)
     focusTarget.current = Object.keys(errors)[0] ?? null
     setFieldErrors(errors)
+    if (focusTarget.current) setFocusTick((tick) => tick + 1)
     return !focusTarget.current
   }
+
+  const missingReason = Boolean(selectedAccountId) && !createUnknown
+    ? missingInputsReason([
+        { label: 'イベント名', value: draft.name },
+        { label: '日付', value: date },
+        { label: '開始の時刻', value: startTime },
+        { label: '終わりの時刻', value: endTime },
+        { label: '定員', value: capacity },
+      ])
+    : null
+  const saveMissingInput = { reason: missingReason, onPress: () => { validateInput() } }
 
   async function save(publish: boolean, acceptedPastSnapshot?: string) {
     if (!selectedAccountId || unknownCreateRef.current.has(selectedAccountId) || !validateInput()) return
@@ -333,10 +347,10 @@ function EventsCreateV8Inner() {
       footerActions={(
         <>
           <Button href="/events">キャンセル</Button>
-          <Button disabled={saving || !selectedAccountId || createUnknown} busy={saving && !savingPublished} onClick={() => void save(false)}>下書きを保存</Button>
-          <Button variant="primary" disabled={saving || !selectedAccountId || createUnknown} busy={saving && savingPublished} onClick={() => { if (validateInput() && selectedAccountId) setPublishTarget({ accountIds: targetIds, generation: accountScope.current.generation }) }}><Globe size={16} aria-hidden="true" />公開する</Button>
+          <Button disabled={saving || !selectedAccountId || createUnknown} busy={saving && !savingPublished} missingInput={saveMissingInput} onClick={() => void save(false)}>下書きを保存</Button>
+          <Button variant="primary" disabled={saving || !selectedAccountId || createUnknown} busy={saving && savingPublished} missingInput={saveMissingInput} onClick={() => { if (validateInput() && selectedAccountId) setPublishTarget({ accountIds: targetIds, generation: accountScope.current.generation }) }}><Globe size={16} aria-hidden="true" />公開する</Button>
         </>
-      )} dirty={false}
+      )} dirty={false} saveDirty={dirty}
     >
       {feedback.state.kind === 'idle' && error ? <Notice tone="danger">{error}</Notice> : null}
       <SaveFeedback state={feedback.state} retryDisabled={createUnknown} onRetry={async () => { await save(retryPublish.current) }} />
@@ -349,6 +363,7 @@ function EventsCreateV8Inner() {
             value={draft.name}
             maxLength={EVENT_NAME_MAX_LENGTH}
             placeholder="例：秋のしつけ教室（第1回）"
+            invalid={Boolean(fieldErrors['ev-new-name'])}
             aria-invalid={Boolean(fieldErrors['ev-new-name']) || undefined}
             aria-describedby={fieldErrors['ev-new-name'] ? 'ev-new-name-error' : undefined}
             required
@@ -383,6 +398,7 @@ function EventsCreateV8Inner() {
               type="url"
               value={draft.venue_url ?? ''}
               placeholder="https://…（確定した人だけに見せます）"
+              invalid={Boolean(fieldErrors['ev-new-url'])}
               aria-invalid={Boolean(fieldErrors['ev-new-url']) || undefined}
               aria-describedby={fieldErrors['ev-new-url'] ? 'ev-new-url-error' : undefined}
               onChange={(event) => { update('venue_url', event.target.value || null); clearFieldError('ev-new-url') }}
@@ -438,6 +454,7 @@ function EventsCreateV8Inner() {
               inputMode="numeric"
               value={capacity}
               placeholder="20 人"
+              invalid={Boolean(fieldErrors['ev-new-cap'])}
               aria-invalid={Boolean(fieldErrors['ev-new-cap']) || undefined}
               aria-describedby={fieldErrors['ev-new-cap'] ? 'ev-new-cap-error' : undefined}
               onChange={(event) => { setCapacity(event.target.value.replace(/[^0-9]/g, '')); clearFieldError('ev-new-cap') }}

@@ -97,6 +97,9 @@ export function autoReplyRuleCreateFingerprint(input: CreateAutoReplyInput): str
     keywordMatchMode: input.keywordMatchMode ?? 'any',
     folderId: input.folderId ?? null,
     internalMemo: input.internalMemo ?? null,
+    // 既定値の要求キーは旧版と一致させ、設定の異なる再送だけ区別する。
+    ...(input.replyDelaySeconds ? { replyDelaySeconds: input.replyDelaySeconds } : {}),
+    ...(input.unmatchedAction ? { unmatchedAction: input.unmatchedAction } : {}),
   });
 }
 

@@ -8,7 +8,9 @@ for (const width of [1152, 1440]) test(`カルーセルのボタンは必須と�
     const input = page.getByRole('textbox', { name: 'カード1のボタン1の文字' })
     await input.waitFor()
     await input.scrollIntoViewIfNeeded()
-    assert.equal(await input.getAttribute('required'), '')
+    // 差し込み欄も、読み上げに必須を伝える。
+    if (process.env.V8_REQUIRED_INPUT_FAULT === '1') await input.evaluate(element => element.removeAttribute('aria-required'))
+    assert.equal(await input.getAttribute('aria-required'), 'true')
     for (const name of ['ボタンの文字', '押したときの動き']) {
       const label = page.locator('label').filter({ hasText: name }).first().locator('..')
       assert.match(await label.textContent(), /必須/)

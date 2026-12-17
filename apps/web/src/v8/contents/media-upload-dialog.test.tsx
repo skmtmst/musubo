@@ -134,20 +134,44 @@ it('コース写真では残り枚数の範囲で画像だけ登録し、登録�
 const png = (name: string) => new File(['x'], name, { type: 'image/png' })
 
 describe('メディアを入れる窓', () => {
-  it('登録できるファイルが必要な理由を示し、選ぶと登録できる', async () => {
+  it('何も選ばずに［0件を登録する］を押すと、送らずに「保存できません」と選ぶ所の赤枠を出して移る。選ぶと消えて登録できる（押せる保存・案 A）', async () => {
     await render()
-    expect(dialog().textContent).toContain('登録できるファイルを選んでください。')
-    expect(dialog().querySelector<HTMLButtonElement>('button[disabled]')?.textContent).toContain('0件を登録する')
+    const missingLine = () => dialog().querySelector('[role="alert"][data-missing-input]')
+    const slot = () => dialog().querySelector<HTMLElement>('[role="group"][aria-label="ファイルを選ぶ・ここにドラッグ"]')!
+    const zero = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '0件を登録する')!
+    expect(zero.disabled).toBe(false)
+    expect(missingLine()).toBeNull()
+    expect(slot().getAttribute('aria-invalid')).toBeNull()
+    await press('0件を登録する')
+    expect(calls.prepare).toHaveLength(0)
+    expect(missingLine()?.textContent).toBe('保存できません。ファイルを入れてください。')
+    expect(missingLine()?.parentElement?.hasAttribute('data-dialog-actions')).toBe(true)
+    expect(zero.parentElement?.contains(missingLine()!)).toBe(false)
+    expect(slot().getAttribute('aria-invalid')).toBe('true')
+    await settle()
+    expect(slot().contains(document.activeElement)).toBe(true)
+    expect(document.activeElement?.tagName).toBe('BUTTON')
     await pick(png('example.png'))
-    expect(dialog().textContent).not.toContain('登録できるファイルを選んでください。')
+    expect(missingLine()).toBeNull()
+    expect(slot().getAttribute('aria-invalid')).toBeNull()
     await press('1件を登録する')
     expect(calls.prepare).toHaveLength(1)
+  })
+  it('選んだ物が全部登録できない（形式・大きさ）時は、今までどおり押せない形と理由のまま', async () => {
+    await render()
+    await pick(new File(['x'], 'note.exe', { type: 'application/x-msdownload' }))
+    const zero = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '0件を登録する')!
+    expect(zero.disabled).toBe(true)
+    expect(dialog().textContent).toContain('登録できるファイルを選んでください。')
+    await act(async () => { zero.click() })
+    expect(dialog().querySelector('[role="alert"][data-missing-input]')).toBeNull()
+    expect(calls.prepare).toHaveLength(0)
   })
   it('LINEで送れる大きさと、保存先へ直接送ることを先に書く', async () => {
     await render()
     const text = dialog().textContent ?? ''
-    expect(text).toContain('音声 MP3・M4A：200MBまで')
-    expect(text).toContain('動画 MP4：200MBまで')
+    expect(text).toContain('（MP3・M4A・200MB まで）')
+    expect(text).toContain('（MP4・200MB まで）')
     expect(text).toContain('大きなファイルも管理画面を経由せず、保存先へ直接送ります。')
   })
 

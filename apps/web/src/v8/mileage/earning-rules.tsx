@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { responseApiError } from '@/lib/api'
@@ -11,7 +13,7 @@ import { jstDateOffset } from '@/lib/jst-datetime'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowDown, ArrowUp, Bookmark, CircleDot, Clock3, Coins, Download, Gift, ListOrdered, Plus, Wallet } from 'lucide-react'
+import { ArrowDown, ArrowUp, Coins, Download, Gift, ListOrdered, Plus, Wallet } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context'
 import { adminSessionHeaders } from '@/lib/admin-session'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -23,7 +25,7 @@ import EmptyList from '@/components/shared/empty-list'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog from '@/components/shared/dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
 import IconButton from '@/components/shared/icon-button'
 import KpiBand from '@/components/shared/kpi-band'
@@ -648,56 +650,31 @@ export default function EarningRulesTab() {
     />
   )
 
-  const filterChips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={activeOnly}
-        icon={<CircleDot size={16} aria-hidden="true" />}
-        onChange={(selected) => resetPage(() => {
-          setActiveOnly(selected)
-          if (selected) setStoppedOnly(false)
-        })}
-      >
-        {`動いている ${formatMileageNumber(activeRules.length)}`}
-      </FilterChip>
-      <FilterChip
-        selected={pendingOnly}
-        icon={<Clock3 size={16} aria-hidden="true" />}
-        onChange={(selected) => resetPage(() => setPendingOnly(selected))}
-      >
-        {`確定待ちあり ${formatMileageNumber(pendingRules.length)}`}
-      </FilterChip>
-      {orderDirty && !readonly ? (
-        <Button onClick={() => void saveOrder()} disabled={savingOrder} busy={savingOrder} busyLabel="保存しています">
-          並び順を保存する
-        </Button>
-      ) : null}
-    </div>
-  )
+  const filterChips = orderDirty && !readonly ? (
+    <Button onClick={() => void saveOrder()} disabled={savingOrder} busy={savingOrder} busyLabel="保存しています">並び順を保存する</Button>
+  ) : null
 
-  const savedBox = (
-    <ListToolbarOptional compact label="保存した絞り込み">
-
-      <SaveErrorField names={["presetValue","page","preset_value"]}><Select size="content"
-        icon={<Bookmark size={16} aria-hidden="true" />}
-        aria-label="よく使う絞り込み"
-        value={presetValue}
-        options={[
-          ...PRESETS.map((p) => ({ value: p.value, label: p.label })),
-          ...(presetValue === 'custom' ? [{ value: 'custom', label: 'いまの絞り込み' }] : []),
-        ]}
-        onChange={(value) => {
-          const preset = PRESETS.find((p) => p.value === value)
-          if (!preset) return
-          setPage(1)
-          setActiveOnly(preset.active)
-          setPendingOnly(preset.pending)
-          setStoppedOnly(preset.stopped)
-          setSort(preset.sort)
-        }}
-      /></SaveErrorField>
-    </ListToolbarOptional>
-  )
+  const applyPreset = (value: string) => {
+    const preset = PRESETS.find(p => p.value === value)
+    if (!preset) return
+    setPage(1)
+    setActiveOnly(preset.active)
+    setPendingOnly(preset.pending)
+    setStoppedOnly(preset.stopped)
+    setSort(preset.sort)
+  }
+  const savedBox = <FavoriteFiltersMenu groups={[
+    { id: 'status', heading: '状態', items: [
+      { id: 'active', label: '動いている', count: activeRules.length, selected: activeOnly, onSelect: () => resetPage(() => { setActiveOnly(!activeOnly); if (!activeOnly) setStoppedOnly(false) }) },
+      { id: 'pending', label: '確定待ちあり', count: pendingRules.length, selected: pendingOnly, onSelect: () => resetPage(() => setPendingOnly(!pendingOnly)) },
+      { id: 'stopped', label: '止めているのみ', selected: stoppedOnly, onSelect: () => applyPreset('stopped') },
+    ] },
+    // 状態の適用件数は上の項目で数え、並びを含む保存条件はチェックだけ示す。
+    ((group) => ({ ...group, active: false, items: group.items.map(item => ({ ...item, isDefault: true })) }))(favoriteFilterChoices({
+      id: 'preset', label: '保存した条件と並び', value: presetValue, defaultValue: 'default', onChange: applyPreset,
+      options: PRESETS.map(p => ({ value: p.value, label: p.value === 'default' ? '保存した条件を外す' : p.label })),
+    })),
+  ]} />
 
   const perPageBox = (
     <div data-per-page-select>

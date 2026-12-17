@@ -34,7 +34,7 @@ export default function CancellationPolicy({
       <h3 id="cancellation-policy-heading" className="text-base font-bold text-ink">
         {preview.deposit ? 'キャンセル料とデポジット' : 'キャンセル料'}
       </h3>
-      <div className="space-y-2.5 rounded-(--liff-radius-lg) bg-canvas p-3.5 outline outline-2 -outline-offset-2 outline-liff-primary">
+      <div className={`space-y-2.5 rounded-(--liff-radius-lg) bg-canvas p-3.5 outline ${accepted ? 'outline-2 -outline-offset-2 outline-liff-primary' : 'outline-1 -outline-offset-1 outline-liff-line'}`}>
         <p className="text-sm font-bold text-ink">キャンセル料の決まり</p>
         <dl className="space-y-2.5 text-[13px] leading-5 text-ink">
           {preview.freeUntil ? (
@@ -61,8 +61,10 @@ export default function CancellationPolicy({
       </div>
       <p className="text-xs leading-[18px] text-liff-sub">
         {preview.deposit
-          ? 'デポジットのカード決済は準備中です。いまは試験の確認だけで、実際の請求・返金は行われません。支払い方法はトークでご確認ください。'
-          : 'カード決済は準備中です。チェックを入れると試験のカードを登録できます。実際の請求・返金は行われません。支払い方法はトークでご確認ください。'}
+          ? 'チェックを入れると、試験用のお支払いへ進めます。'
+          : preview.cardRequired !== false
+            ? 'チェックを入れると試験のカードを登録できます。'
+            : '確認できたらチェックを入れてください。'}
       </p>
     </section>
   );

@@ -94,6 +94,23 @@ export function ConfirmStep({ count, bulk, duplicateCount, rows, expired, childr
   </div>
 }
 
+export type PlanColumn = { key: string; label: string; weight: number }
+export type PlanRow = { account: WindowAccount; cells: Record<string, ReactNode> }
+
+/* ② 確かめる（版や配布方法を選ばない物）：「…を配ります」と、アカウントごとの今回配る中身の表。 */
+export function PlanStep({ lead, columns, rows }: { lead: string; columns: PlanColumn[]; rows: PlanRow[] }) {
+  return <div className={styles.stack} data-window-step="confirm">
+    <ListToolbarLeading persistent leading={<strong className={styles.count}>{lead}</strong>}><ListToolbar /></ListToolbarLeading>
+    <DataTable aria-label="配る内容" columnWeights={[3, ...columns.map((column) => column.weight)]}>
+      <thead><TableHeadRow><Th>アカウント</Th>{columns.map((column) => <Th key={column.key}>{column.label}</Th>)}</TableHeadRow></thead>
+      <tbody>{rows.map((row) => <Tr key={row.account.id}>
+        <Td><AccountName account={row.account} /></Td>
+        {columns.map((column) => <Td key={column.key}><span className={styles.secondary}>{row.cells[column.key]}</span></Td>)}
+      </Tr>)}</tbody>
+    </DataTable>
+  </div>
+}
+
 export type OutcomeRow = { account: WindowAccount; state: 'succeeded' | 'running' | 'waiting' | 'failed'; detail?: string; action?: ReactNode }
 const OUTCOME: Record<OutcomeRow['state'], { label: string; tone: StatusBadgeTone }> = {
   succeeded: { label: '成功', tone: 'success' }, running: { label: '配っています', tone: 'info' },
@@ -112,10 +129,12 @@ function OutcomeTable({ rows }: { rows: OutcomeRow[] }) {
 
 /* ③ 配る：進み具合と行ごとの結果。結果がまだ分からないときは確かめ直すだけ（配り直さない）。 */
 export function RunStep({ finished, total, rows, unknown, busy, onRecheck }: {
-  finished: number; total: number; rows: OutcomeRow[]; unknown: boolean; busy: boolean; onRecheck: () => void
+  finished: number; total: number; rows: OutcomeRow[]; unknown: boolean; busy: boolean
+  /** 結果をサーバーへ聞き直す。画面の中で配り切る流れ（バナー）では渡さない。 */
+  onRecheck?: () => void
 }) {
   return <div className={styles.stack} data-window-step="run">
-    <DistributionProgress finished={finished} total={total} action={!unknown && finished < total ? <Button size="inline" variant="text" disabled={busy} busy={busy} busyLabel="処理中…" onClick={onRecheck}>結果を確かめ直す</Button> : undefined}>
+    <DistributionProgress finished={finished} total={total} action={onRecheck && !unknown && finished < total ? <Button size="inline" variant="text" disabled={busy} busy={busy} busyLabel="処理中…" onClick={onRecheck}>結果を確かめ直す</Button> : undefined}>
       {unknown ? <div className={styles.unknown}><p className={styles.unknownText}>結果を確認しています。分かるまで配り直しません。</p><Button disabled={busy} busy={busy} busyLabel="処理中…" onClick={onRecheck}>結果を確かめ直す</Button></div> : null}
     </DistributionProgress>
     {unknown ? null : <OutcomeTable rows={rows} />}
@@ -124,14 +143,16 @@ export function RunStep({ finished, total, rows, unknown, busy, onRecheck }: {
 }
 
 /* ④ 結果：成功・失敗の数、行ごとの結果、失敗した行のやり直し。 */
-export function ResultStep({ succeeded, failed, rows, counts }: { succeeded: number; failed: number; rows: OutcomeRow[]; counts: string }) {
+export function ResultStep({ succeeded, failed, rows, counts, note }: { succeeded: number; failed: number; rows: OutcomeRow[]; counts: string
+  /** 下の注記。渡さないときは件数のあとに「成功したアカウントはそのまま残ります。」 */
+  note?: string }) {
   return <div className={styles.stack} data-window-step="result">
     <div className={styles.totals}>
       <span>成功<strong className={styles.total}>{succeeded}</strong>アカウント</span>
       <span>失敗<strong className={`${styles.total} ${failed ? styles.totalDanger : ''}`}>{failed}</strong>アカウント</span>
     </div>
     <OutcomeTable rows={rows} />
-    <p className={styles.note}>{`${counts}成功したアカウントはそのまま残ります。`}</p>
+    <p className={styles.note}>{note ?? `${counts}成功したアカウントはそのまま残ります。`}</p>
   </div>
 }
 

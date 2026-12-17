@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import StatusBadge from '@/components/shared/status-badge'
@@ -29,7 +31,7 @@ import { csvCell } from '@/lib/presentation'
 import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ManagedFolderPanel, { managedFolderNavRows, useManagedFolders, folderDotFor } from '@/components/shared/managed-folder-panel'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { FolderDotName } from '@/components/shared/folder-dot'
@@ -609,22 +611,15 @@ export default function RewardsTab() {
     onChanged: async () => { await load(); await reloadFolders() },
   })
 
-  const chips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={publishedOnly ? 'published' : draftOnly ? 'draft' : 'all'}
-      onChange={(next) => {
+  const chips = favoriteFilterChoices({ id: 'status', label: "状態で絞り込む", defaultValue: "all", value: publishedOnly ? 'published' : draftOnly ? 'draft' : 'all', onChange: (next) => {
         setPage(1)
         setPublishedOnly(next === 'published')
         setDraftOnly(next === 'draft')
-      }}
-      options={[
+      }, options: [
         { value: 'all', label: 'すべて' },
         { value: 'published', label: '出している', count: publishedCount },
         { value: 'draft', label: '下書き', count: draftCount },
-      ]}
-    />
-  )
+      ] })
 
   const toolbar = (
     <MileageToolbar
@@ -641,12 +636,12 @@ export default function RewardsTab() {
           if (!value) { setSearch(''); setPage(1) }
         },
       }}
-      chips={chips}
+      chips={undefined}
       narrowLead={createButton(false)}
       trailing={<>
-        <SavedSelect
+        <SavedSelect groups={[chips]} defaultValue="default"
           value={preset}
-          options={PRESETS}
+          options={PRESETS.filter(option => option.value !== 'draft')}
           onChange={(value) => {
             setPage(1)
             setPreset(value)
@@ -873,10 +868,9 @@ export default function RewardsTab() {
     </>
   )
 
-  const pager = ready && visible.length > 0 && pageCount > 1 ? (
+  const pager = ready ? (
     <ListPagePagination>
-      <span className={styles.pagerCount}>{`${formatNumber(shown.length)} 件中 ${(page - 1) * pageSize + 1}〜${Math.min(page * pageSize, shown.length)} 件`}</span>
-      <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+      <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total: shown.length, first: shown.length ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, shown.length) }} />
     </ListPagePagination>
   ) : undefined
 

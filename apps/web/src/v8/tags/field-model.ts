@@ -90,6 +90,31 @@ function normalizeSentDefault(sent: SentFieldContent, latest: FriendField): stri
 }
 
 /** 項目名から差し込み名の候補を作る（英字で始まる小文字・数字・_、32字まで）。 */
+/** サーバーが別の意味で使っている差し込みの名前（packages/db の RESERVED_FIELD_KEYS と同じ）。 */
+const RESERVED_KEYS = new Set(['name', 'id', 'tag', 'tags', 'url', 'account', 'today'])
+
+/**
+ * 統括のひな形を作るときに付ける差し込みの名前。
+ * 英字に直せるならその英字（重なれば _2, _3 …）、直せないなら f_ ＋ tail。
+ */
+export function autoKey(name: string, used: ReadonlySet<string>, tail: string): string {
+  const base = suggestKey(name)
+  if (base) {
+    for (let n = 1; n <= 20; n += 1) {
+      const suffix = n === 1 ? '' : `_${n}`
+      const key = `${base.slice(0, 32 - suffix.length).replace(/_+$/, '')}${suffix}`
+      if (!used.has(key) && !RESERVED_KEYS.has(key)) return key
+    }
+  }
+  return `f_${tail}`
+}
+
+/** f_ のあとに付ける英数字6文字。 */
+export function randomKeyTail(): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => alphabet[b % alphabet.length]).join('')
+}
+
 export function suggestKey(name: string): string {
   const ascii = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
   if (!ascii || !/^[a-z]/.test(ascii)) return ''

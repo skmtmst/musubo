@@ -344,7 +344,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   }
 
   if (loadError !== null && closures === null) {
-    return <SaveErrorScope errors={saveErrors}><div className={styles.state}><ListState kind="error" error={loadError} onRetry={() => void loadClosures()} /></div></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><div className={styles.state}><ListState kind="error" error={loadError} onRetry={() => loadClosures()} /></div></SaveErrorScope>
   }
 
   const weeks = monthWeeks(month)
@@ -354,10 +354,10 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
 
   return (
     <SaveErrorScope errors={saveErrors}><>
-      {tasksError ? <ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={() => void loadTasks()} /> : null}
+      {tasksError ? <ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={() => loadTasks()} /> : null}
       {hoursStatus && hoursStatus !== 'available' && hoursStatus !== 'closed' ? <Notice tone="warn" action={<Button variant="text" onClick={hoursStatus === 'unconfigured' ? onOpenManualHours : undefined} href={hoursStatus === 'unconfigured' ? undefined : '/restaurant-test/google?tab=hours'}>営業時間を確認する</Button>}>{HOURS_STATUS_MESSAGE[hoursStatus]}</Notice> : null}
-      {hoursError ? <ListState kind="error" title="営業時間を読み込めませんでした" error={hoursError} onRetry={() => void loadOpeningHours()} /> : null}
-      {mediaError ? <ListState kind="error" title="予約サイトを読み込めませんでした" error={mediaError} onRetry={() => void loadMedia()} /> : null}
+      {hoursError ? <ListState kind="error" title="営業時間を読み込めませんでした" error={hoursError} onRetry={() => loadOpeningHours()} /> : null}
+      {mediaError ? <ListState kind="error" title="予約サイトを読み込めませんでした" error={mediaError} onRetry={() => loadMedia()} /> : null}
       {first && firstItem ? (
         <div className={styles.bandRow}>
           <Notice tone="warn" role="status" data-closure-band="" action={<>
@@ -365,7 +365,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
               <Button external href={firstMedium.loginUrl}  >{`${firstMedium.name}の管理画面を開く`}</Button>
             ) : null}
             {canWrite ? (
-              <Button onClick={() => void closeOne(firstItem)} disabled={busy === firstItem.id} aria-label={`${nameOf(firstItem.channel)}の枠を閉じた`} busy={Boolean(busy === firstItem.id)} busyLabel="処理中…">
+              <Button widthReserve="idle" onClick={() => closeOne(firstItem)} disabled={busy === firstItem.id} aria-label={`${nameOf(firstItem.channel)}の枠を閉じた`} busy={Boolean(busy === firstItem.id)} busyLabel="処理中…">
                 <Check size={16} aria-hidden="true" />閉じた
               </Button>
             ) : null}
@@ -497,7 +497,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
           {special === null ? (
             <p className={styles.sideText}>Google の営業時間を読み込んでいます。</p>
           ) : special === 'error' ? (
-            <ListState kind="error" title="Google の営業時間を読み込めませんでした" error={googleError} onRetry={() => void loadGoogleProfile()} />
+            <ListState kind="error" title="Google の営業時間を読み込めませんでした" error={googleError} onRetry={() => loadGoogleProfile()} />
           ) : special === 'none' ? (
             <p className={styles.sideText}>
               Google ビジネスとつないでいないため、営業時間を確かめられません。<TextLink href="/settings/sns">つなぐ</TextLink>
@@ -512,7 +512,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
               {madeGoogle.includes(googleTarget.id) ? (
                 <TextLink href="/restaurant-test/google">Google ビジネスで確かめる</TextLink>
               ) : canGoogle ? (
-                <Button className={styles.sideButton} onClick={() => void proposeGoogle(googleTarget)} disabled={busy === `google-${googleTarget.id}`} busy={Boolean(busy === `google-${googleTarget.id}`)} busyLabel="処理中…">
+                <Button className={styles.sideButton} widthReserve="idle" onClick={() => proposeGoogle(googleTarget)} disabled={busy === `google-${googleTarget.id}`} busy={Boolean(busy === `google-${googleTarget.id}`)} busyLabel="処理中…">
                   {`Google にも${KIND_LABEL[googleTarget.kind]}を入れる案を作る`}
                 </Button>
               ) : null}

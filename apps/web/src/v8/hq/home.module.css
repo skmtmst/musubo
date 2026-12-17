@@ -25,17 +25,6 @@
 
 .progress { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-label); }
 
-/* 道具の段（1段目：探す欄 280、2段目：札・切り替え・並び・件数） */
-.searchBox {
-  width: var(--tpl-hq-search-w);
-  max-width: 100%;
-}
-
-.chips { display: flex; flex-wrap: wrap; gap: var(--tpl-hq-plan-head-gap); }
-
-/* 状態の切り替えは幅で形を変えず、1段のまま収める。 */
-.statusSwitch { flex-wrap: nowrap; max-width: 100%; }
-
 .cardHead {
   display: flex;
   align-items: center;

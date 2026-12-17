@@ -57,6 +57,8 @@ const GUARDED = [
   'v8/friend-detail/info-tab.tsx',
   'v8/restaurant/organization/store-groups.tsx',
   'v8/inbox-chat/screen.tsx',
+  // メールアドレスの下書きは use-email-connection.ts とカード内の離脱確認で保護する。
+  'v8/settings/sns/email-card.tsx',
   // 電話のトーク。書きかけの返信は離れる前に確かめる。
   'v8/inbox-chat/mobile-talk-screen.tsx',
   'v8/settings/customer-look/screen.tsx',
@@ -210,6 +212,8 @@ const GUARDED = [
  * 子は `onDirtyChange` 等で報告するだけで、自分では確認対話を出さない。
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
+  // メモの未保存状態を画面へ返し、画面の番兵が会話をまたぐ下書きも保護する。
+  'v8/inbox-chat/use-inbox-actions.tsx': 'v8/inbox-chat/screen.tsx',
   // 作る手順を窓で出す型。窓は自分では破棄の確かめを出さず、閉じる操作を呼ぶ側の番兵（guarded）へ渡す。
   'components/templates/create-dialog.tsx': 'v8/template-edit/rich.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
@@ -332,6 +336,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/hq-templates/console.tsx': 'components/shared/form-leave-guard.tsx',
   // 配る窓は選ぶだけで保存前の入力を持たない。プロジェクトの画面の番兵の中で開く。
   'v8/hq-banners/distribution.tsx': 'v8/hq-banners/project.tsx',
+  // 共通の配る窓。選ぶだけで保存前の入力を持たず、開く側（テンプレート・バナー・友だち情報欄と対応マーク）の画面の番兵の中で開く。
+  'v8/hq-templates/distribution-window.tsx': ['components/shared/form-leave-guard.tsx', 'v8/hq-banners/project.tsx', 'v8/hq-templates/attributes.tsx'],
 }
 
 /*
@@ -339,6 +345,9 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
+
+  'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
   'components/shell/new-version-notice.tsx':
     '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',
   'v8/coupons/history-drawer.tsx': '使用の履歴を読む面と、取り消しの確認窓だけ。入力欄を持たず、Drawer へは dirty={false} を渡す。取り消しは確認窓の確定でその場で保存する。',

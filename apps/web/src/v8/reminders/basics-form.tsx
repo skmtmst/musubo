@@ -360,7 +360,7 @@ export function ReminderBasicsFormV8({
                 value={value.triggerFieldId}
                 onChange={(next) => patch({ triggerFieldId: next })}
                 disabled={fieldsLoadState !== 'ready'}
-                aria-label="基準日に使う情報欄"
+                kind="friend_field" aria-label="基準日に使う情報欄"
                 size="full"
                 options={[
                   { value: '', label: fieldsLoadState === 'loading' || fieldsLoadState === 'idle' ? '情報欄を読み込み中' : fieldsLoadState === 'error' ? '情報欄を読み込めませんでした' : '選んでください' },

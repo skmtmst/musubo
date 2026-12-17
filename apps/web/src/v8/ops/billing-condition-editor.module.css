@@ -5,6 +5,7 @@
 .primary { border: 0; border-radius: var(--mp-px-8); background: var(--mp-color-087c43); padding: var(--mp-px-12) var(--mp-px-20); color: var(--mp-color-fff); font: inherit; font-size: var(--mp-px-14); font-weight: 700; text-align: center; cursor: pointer; }
 .primary:hover { background: var(--mp-color-066b3a); }
 .primary:disabled { background: var(--mp-color-97b8a7); cursor: not-allowed; }
+.columns:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 .columns { display: grid; grid-template-columns: minmax(var(--mp-px-220), 0.8fr) minmax(0, 2fr); gap: var(--mp-px-20); align-items: start; }
 .listCard, .editorCard { min-width: 0; border: 1px solid var(--mp-color-dfe5e7); border-radius: var(--mp-px-14); background: var(--mp-color-fff); padding: var(--mp-px-24); }
 .listCard h2, .editorHeading h2 { margin: 0; font-size: var(--mp-px-20); }

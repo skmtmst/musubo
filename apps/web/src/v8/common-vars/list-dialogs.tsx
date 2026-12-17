@@ -317,7 +317,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                           value={replacementId}
                           disabled={deleteBusy || replacementCandidates.length === 0}
                           onChange={(value) => void selectReplacement(value)}
-                          aria-label="差し替え先"
+                          kind="common_var" aria-label="差し替え先"
                           options={replacementCandidates.length > 0
                             ? replacementCandidates.map((candidate) => {
                               const item = items.find((row) => row.id === candidate.id), folder = item ? folderDotOf(item) : null

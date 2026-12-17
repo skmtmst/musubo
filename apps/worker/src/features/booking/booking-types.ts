@@ -1,3 +1,4 @@
+import type { BookingDayUnavailableReason } from '@line-crm/shared';
 // DB と同じ保存形式を使うため、ID は UUID/nanoid の TEXT とする。
 
 export type BookingStatus =
@@ -98,6 +99,8 @@ export interface AvailabilitySlot {
 export interface AvailabilityByStaff {
   staff_id: string;
   display_name: string;
+  /** 予約できる枠の無い日だけ。slots・closed_dates は従来どおり。 */
+  unavailable_dates?: Record<string, BookingDayUnavailableReason>;
   slots: AvailabilitySlot[];
 }
 

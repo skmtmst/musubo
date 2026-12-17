@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailField, DetailInlineEdit } from '@/components/shared/detail-content'
 
@@ -11,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from '@/components/shared/list-navigation'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Bookmark, CalendarClock, CalendarX, Eye, Hourglass, Plus, TrendingDown, TriangleAlert, Users } from 'lucide-react'
+import { CalendarClock, CalendarX, Eye, Hourglass, Plus, TrendingDown, TriangleAlert, Users } from 'lucide-react';
 import type { Folder } from '@line-crm/shared'
 import { api, ApiError, eventsApi, fetchApi, type EventListItem, type EventListSummary } from '@/lib/api'
 import { clampSearchQuery, SEARCH_QUERY_MAX_LENGTH } from '@/lib/search-query'
@@ -25,7 +27,7 @@ import EmptyList from '@/components/shared/empty-list'
 import TagPill from '@/components/shared/tag-pill'
 import Select from '@/components/shared/select'
 import ListToolbar from '@/components/shared/list-toolbar'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
@@ -77,10 +79,7 @@ const VIEWER_NOTE = '閲覧のみで見ています。イベントを作る・�
 /*
  * よく使う絞り込み（絵の選ぶ欄）。「満席の回がある」をここから選ぶ。
  */
-const SAVED_OPTIONS = [
-  { value: '', label: 'よく使う絞り込み' },
-  { value: 'full', label: '満席のイベントだけ' },
-]
+
 
 const STATE_LABEL: Record<EventRowState, string> = {
   draft: '下書き',
@@ -403,7 +402,7 @@ export default function EventsListV8() {
     </ManagedFolderPanel>
   )
 
-  const savedValue = filter === 'full' ? 'full' : ''
+
   const toolbar = (
     <>
 
@@ -416,36 +415,13 @@ export default function EventsListV8() {
           onChange: (value) => setQuery(clampSearchQuery(value)),
           maxLength: SEARCH_QUERY_MAX_LENGTH,
         }}
-        filters={(
-          <SegmentedControl
-            aria-label="状態で絞り込む"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'すべて' },
-              { value: 'open', label: '公開中のみ' },
-              { value: 'pending', label: '承認待ちあり', count: pendingTotal !== null && pendingTotal > 0 ? pendingTotal : undefined },
-            ]}
-          />
-        )}
+        favoriteFilters={{ groups: [favoriteFilterChoices({ id: 'status', label: '状態', value: filter, defaultValue: 'all', onChange: setFilter,
+          options: [{ value: 'all', label: 'すべて' }, { value: 'open', label: '公開中のみ' },
+            { value: 'pending', label: '承認待ちあり', count: pendingTotal !== null && pendingTotal > 0 ? pendingTotal : undefined },
+            { value: 'full', label: '満席のイベントだけ' }],
+        })] }}
         trailing={(
           <>
-            <div className={styles.savedBox}>
-              <SaveErrorField names={["savedValue","filter","saved_value"]}><Select
-                aria-label="よく使う絞り込み"
-                icon={<Bookmark aria-hidden="true" />}
-                size="full"
-                value={savedValue}
-                options={SAVED_OPTIONS}
-                onChange={(value) => {
-                  if (value === 'full') {
-                    setFilter('full')
-                  } else {
-                    if (filter === 'full') setFilter('all')
-                  }
-                }}
-              /></SaveErrorField>
-            </div>
             <SaveErrorField names={["sort"]}><Select aria-label="並び順" size="content" value={sort} options={[{ value: 'soon', label: '開催日順' }, { value: 'name', label: 'イベント名順' }]} onChange={(value) => setSort(value === 'name' ? 'name' : 'soon')} /></SaveErrorField>
             <div className={styles.perPageBox}>
               <SaveErrorField names={["perPage","per_page"]}><Select

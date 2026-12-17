@@ -1,9 +1,11 @@
+import { mapHqInterpolationReferences } from '../interpolation/index.js';
+import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
-import { getLineAccountById, getFriendFieldMap } from '@line-crm/db';
+import { getLineAccountById } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { StampError } from '../../services/visit-stamps.js';
 import { addTestLabel, parseBroadcastMessageParts, buildMessages, renderMessageParts, combinedMessageContent, assertMessagePartsResolved } from '../broadcasts/broadcast-message-set/index.js';
-import { resolveSendCommonVars, contentNeedsFriendFields } from '../../services/interpolation-context.js';
+import { resolveSendCommonVars } from '../../services/interpolation-context.js';
 import { getHqBroadcastRun, mappedHqContent } from '../../services/hq-broadcasts.js';
 import type { HqBroadcastInput } from '@line-crm/shared';
 import { resolveHqBroadcastMaterials } from './hq-broadcast-materials.js';
@@ -69,11 +71,14 @@ export async function testHqBroadcast(db:D1Database,run:Run,actorId:string,accou
   if(!current.shape)throw new StampError('店のテスト宛先を1〜5人で設定してください');
   if(!current.valid)throw new StampError('テスト宛先がこの店に属しているか確認してください',403);
   const friends=current.friends;
-  const input=await resolveHqBroadcastMaterials(db,run.tenant_id,accountId,JSON.parse(run.input_json) as HqBroadcastInput,runtime ? {...runtime,copy:true} : undefined),parts=addTestLabel(parseBroadcastMessageParts({...input,...mappedHqContent(input,account.name,account.liff_id)}));
+  const stored=JSON.parse(run.input_json) as HqBroadcastInput;
+  const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,accountId,stored,runtime ? {...runtime,copy:true} : undefined);
+  const input=await mapHqInterpolationReferences(db,run.tenant_id,accountId,materials,stored.interpolationMappings),parts=addTestLabel(parseBroadcastMessageParts({...input,...mappedHqContent(input,account.name,account.liff_id)}));
   const content=combinedMessageContent(parts),vars=await resolveSendCommonVars(db,accountId,content,{kind:'test_send',id:run.id});
   const rendered=[];
-  for(const f of friends){const fields=contentNeedsFriendFields(content)?await getFriendFieldMap(db,f.id):undefined;
-    const p=renderMessageParts(parts,{displayName:f.display_name,liffId:account.liff_id,vars,fields,deliveredAt:new Date()});assertMessagePartsResolved(p);rendered.push({friend:f,parts:p});}
+  for(const f of friends){
+    const context=await recipientBroadcastContext(db,{friendId:f.id,accountId,displayName:f.display_name},content,{accountName:account.name,liffId:account.liff_id,vars,deliveredAt:new Date()});
+    const p=renderMessageParts(parts,context);assertMessagePartsResolved(p);rendered.push({friend:f,parts:p});}
   if(expectedRecipientToken!==undefined){
     const latest=await readTestRecipients(db,accountId);
     if(!latest.valid||latest.token!==expectedRecipientToken)throw new HqTestRecipientConflict({count:latest.count,recipients:latest.recipients});

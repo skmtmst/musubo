@@ -302,17 +302,19 @@ export function RestaurantTimeChoices({ options, value, onChange }: {
 }
 
 /** 7日の帯。曜日と日。選んだ日は主の緑、休み・満席の日は押せない（読み込めなかった日は休みと決めずに押せる）。 */
-export function RestaurantDayChoices({ options, value, onChange }: {
-  options: { value: string; weekday: string; day: string; accessibleLabel: string; available: boolean }[];
+export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio' }: {
+  semantics?: 'radio' | 'button';
+  options: { value: string; weekday: string; day: string; accessibleLabel: string; available: boolean; mark?: string }[];
   value: string;
   onChange: (value: string) => void;
 }) {
-  return <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="日にち">{options.map(option =>
-    <Button variant="restaurant-day" key={option.value} role="radio" aria-checked={option.value === value}
+  return <div className="grid grid-cols-7 gap-1.5" role={semantics === 'radio' ? 'radiogroup' : 'group'} aria-label={semantics === 'radio' ? '日にち' : '日付'}>{options.map(option =>
+    <Button variant="restaurant-day" key={option.value} role={semantics} aria-checked={semantics === 'radio' ? option.value === value : undefined} aria-pressed={semantics === 'button' ? option.value === value : undefined}
       aria-label={option.accessibleLabel} selected={option.value === value} disabled={!option.available}
       onClick={() => onChange(option.value)}>
       <span className="text-[11px] leading-[14px]">{option.weekday}</span>
       <span className="text-[15px] leading-5 font-bold">{option.day}</span>
+      {option.mark && <span className="whitespace-nowrap text-[11px] leading-[14px]">{option.mark}</span>}
     </Button>
   )}</div>
 }

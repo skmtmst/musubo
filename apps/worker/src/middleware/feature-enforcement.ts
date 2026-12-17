@@ -52,6 +52,7 @@ const exempt = (
  * `feature-route-manifest.test.ts` が実際に mount された全 route を照合する。
  */
 export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
+  exempt('/api/interpolation/candidates', 'core', '共通選択の定義取得。種類別の権限と機能可否は候補取得内で検査する'),
   exempt('/internal/staging-counts', 'system', 'Staging-only fixed counts with dedicated bearer authentication'),
   feature('/api/friends/support-mark', 'support_marks'),
   feature('/api/friends/saved-searches', 'saved_searches'),
@@ -207,6 +208,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/setup', 'core', '初期設定'),
   exempt('/api/getting-started', 'core', '初期設定'),
   exempt('/api/hq/banners', 'core', '統括バナー生成。ルート内でtenantと統括編集権限を検証'),
+  exempt('/api/hq/media', 'core', '統括の登録メディア。ルート内でtenantと統括のowner/admin、配る先の店の可視範囲を検証'),
   exempt('/api/hq/billing', 'core', '統括の契約・課金基盤。管理APIはtenant境界と役割、WebhookはStripe署名を検証'),
   exempt('/api/hq/onboarding/quotes', 'core', '個別見積もりの閲覧・同意。ルート内でtenant境界とowner/admin権限を検証'),
   exempt('/api/hq/onboarding/pricing', 'core', '利用開始前の料金確認・同意。ルート内でtenant境界とowner/admin権限を検証'),
@@ -234,6 +236,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/account-settings', 'core', 'LINEアカウント共通設定'),
   exempt('/api/profile-refresh', 'system', 'LINEプロフィール同期'),
   exempt('/api/line-proxy', 'system', '監査付きLINE送信基盤'),
+  exempt('/api/account-email', 'core', '店舗の受信専用メール'),
   exempt('/api/support', 'core', '運用問い合わせ'),
   exempt('/api/line-webhook-events', 'system', 'Webhook監視'),
   exempt('/api/client-errors', 'system', 'クライアント障害監視'),
@@ -264,6 +267,18 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
 
 /** 同じ prefix 内で公開経路と管理経路が分かれる例外。 */
 export const FEATURE_ROUTE_PATTERN_MANIFEST: readonly FeatureRoutePatternMetadata[] = [
+  {
+    pattern: /^\/api\/instagram\/(?:inbox|inbox-status|conversations\/[^/]+)$/,
+    methods: ['GET'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: 'Instagramの会話閲覧は受信箱の会話基盤。routeで会話権限と店舗所属を確認する' },
+  },
+  {
+    pattern: /^\/api\/instagram\/(?:conversations\/[^/]+\/(?:read|resolve)|messages\/[^/]+\/reply)$/,
+    methods: ['POST'],
+    accountResolver: 'none',
+    classification: { kind: 'core', reason: 'Instagramの本人既読・返信は受信箱の会話基盤。routeで店舗・閲覧・送信権限を確認する' },
+  },
   {
     pattern: /^\/api\/(?:instagram|restaurant-test\/google)\/connections$/,
     methods: ['GET'],

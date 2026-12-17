@@ -1,5 +1,7 @@
 'use client'
 
+import BookingSetupGuide from './setup-guide'
+import { bookingSetupReadiness } from './setup-readiness'
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { useState, type ReactNode } from 'react'
@@ -55,17 +57,23 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
             その時間は自動で LINE の予約受付から外れます（いまの作りでできます）。
             Google カレンダーに書き出せない入り口は、予約通知メールを取り込みアドレスへ転送して読み取ります（見本のメールがそろった媒体から順に）。</> : null}
         </>}
-        tabs={<Tabs
+        tabs={<>
+          {accountId && (canEditMenus || canEditSettings) ? <div className={styles.setupGuide}><BookingSetupGuide key={accountId} tab={tab}
+            ready={bookingSetupReadiness({ menus, staff, settings, menusStatus, staffStatus, settingsStatus })}
+            failed={[menusStatus, staffStatus, settingsStatus].includes('error')}
+            onSelect={requestTab} /></div> : null}
+          <Tabs
               label="予約設定のタブ"
               items={V8_TABS.map((item) => ({
                 label: item.label,
                 current: item.key === tab,
                 onClick: () => requestTab(item.key),
               }))}
-            />}
+            /></>}
 
 
         actions={tab === 'passes' ? <PermissionGatedButton allowed={canEditSettings} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton> : undefined}
+        hidePreviewWhenNarrow
         preview={tab === 'payments' && accountId && !paymentsWide ? <PaymentsSideV8 accountId={accountId} menus={menus} connected={paymentsConnected} /> : withoutPreview ? undefined : previewContent}
         previewToggle={tab === 'payments' && accountId && !paymentsWide ? (
           /* 狭い幅（1152）：右の欄を畳み、「メニューごとの支払い方法」を窓で開く。 */

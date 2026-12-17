@@ -144,3 +144,14 @@ describe('最後のLINE終了後の利用再開', () => {
     expect(host.textContent).toContain('再開日の請求合計¥0')
   })
 })
+
+it('再開手順は見出しごとに説明を結び付けて読める', async () => {
+  await act(async () => { root.render(<LineResumptionReview view={trial} onContinue={onContinue} onPayOutstanding={onPayOutstanding} onBack={onBack} />) })
+  const nav = host.querySelector('nav[aria-label="LINEの利用再開手順"]')!
+  const items = [...nav.querySelectorAll('li')]
+  expect(items).toHaveLength(3)
+  expect(items[0].textContent).toContain('料金を確認')
+  expect(items[0].textContent).toContain('適用条件と請求日を確認します')
+  expect(items[1].textContent).toContain('更新が必要な場合だけStripeへ')
+  expect(items[2].textContent).toContain('前回の接続情報を確認します')
+})

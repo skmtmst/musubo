@@ -1,3 +1,4 @@
+import { verifyHqMailAccess } from '../lib/hq-mail-access.js';
 import { requireOwnInboxReadInput } from '../middleware/inbox-read-input.js';
 import { parseOffsetPaging, buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
@@ -140,7 +141,7 @@ supportInbox.get('/api/support/summary', async (c) => {
         allowedAccountIds: scope.allowedAccountIds,
         canSeeUnassigned: scope.canSeeUnassigned,
       }),
-      !scope.canSeeUnassigned ? Promise.resolve(null) : c.env.DB.prepare(
+      !(await verifyHqMailAccess(c.env.DB,c.get('staff'),'read')).ok ? Promise.resolve(null) : c.env.DB.prepare(
         `SELECT
            SUM(CASE WHEN status != 'resolved' THEN 1 ELSE 0 END) AS open_count,
            SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) AS unread_count,
@@ -180,6 +181,10 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
       return c.json({ success: false, error: 'LINEアカウントを確認してください' }, 400);
     }
     const accountId = suppliedAccounts[0]?.trim();
+    if (channel === 'email' && !accountId) {
+      const access = await verifyHqMailAccess(c.env.DB,c.get('staff'),'read');
+      if (!access.ok) return c.json({success:false,error:access.error},access.status);
+    }
     if (accountId && !scope.allowedAccountIds.includes(accountId)) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
     const assignee = c.req.query('assignee');
     const unreadOnly = c.req.query('unreadOnly') === '1' || c.req.query('unreadOnly') === 'true';
@@ -203,7 +208,7 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
     let lineTotal = 0;
 
     // 所属のない共有メールは、店舗を選んだ一覧には含めない。
-    if (channel !== 'line' && !accountId && scope.canSeeUnassigned) {
+    if (channel !== 'line' && !accountId && (await verifyHqMailAccess(c.env.DB,c.get('staff'),'read')).ok) {
       const statusSql = status === 'all'
         ? '1=1'
         : status === 'resolved'
@@ -358,10 +363,9 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
 });
 
 supportInbox.use('/api/support/email/*', async (c, next) => {
-  const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
-  if (!scope.canSeeUnassigned) {
-    return fail(c, 404, 'THREAD_NOT_FOUND');
-  }
+  const mode = ['GET','HEAD','OPTIONS'].includes(c.req.method) || (c.req.method==='POST' && c.req.path.endsWith('/read')) ? 'read' : 'write';
+  const access = await verifyHqMailAccess(c.env.DB,c.get('staff'),mode);
+  if (!access.ok) return c.json({success:false,error:access.error},access.status);
   return next();
 });
 
