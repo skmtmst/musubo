@@ -57,7 +57,9 @@ async function folder(name: string) {
 beforeEach(() => {
   testDb = createTestD1();
   r2 = fakeBucket();
+  testDb.raw.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id,is_active,account_scope) VALUES('staff-1','統括管理者','admin','synthetic-admin-key',?,1,'all')").run(DEFAULT_TENANT_ID);
   testDb.raw.prepare("INSERT INTO tenants (id, name) VALUES ('tenant-2', '別の統括')").run();
+  testDb.raw.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id,is_active,account_scope) VALUES('staff-other','別統括管理者','admin','synthetic-other-key','tenant-2',1,'all')").run();
   for (const [id, tenant] of [['account-1', DEFAULT_TENANT_ID], ['account-2', DEFAULT_TENANT_ID], ['account-other', 'tenant-2']]) {
     testDb.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
       VALUES (?, ?, ?, '', '', 1, ?)`).run(id, `channel-${id}`, id, tenant);
@@ -69,7 +71,7 @@ describe('統括の登録メディア', () => {
     const campaign = await folder('キャンペーン');
     const item = await upload('年末.png', campaign.id);
     expect(item.folderId).toBe(campaign.id);
-    expect(item.url).toMatch(/^https:\/\/api\.example\.com\/images\/hq-media\//);
+    expect(item.url).toBe(`https://api.example.com/api/hq/media/${item.id}/content`);
     await upload('ロゴ.png');
 
     const all = await (await call('GET', '/api/hq/media')).json<{ data: { items: Item[]; total: number } }>();
@@ -89,7 +91,7 @@ describe('統括の登録メディア', () => {
     expect(jpegAsPng.status).toBe(400);
     const pdf = await call('POST', '/api/hq/media', { filename: 'x.pdf', data: 'data:application/pdf;base64,JVBERi0=' });
     expect(pdf.status).toBe(400);
-    const otherFolder = await (await call('POST', '/api/hq/media/folders', { name: 'よそ' }, admin({ tenantId: 'tenant-2' }))).json<{ data: { id: string } }>();
+    const otherFolder = await (await call('POST', '/api/hq/media/folders', { name: 'よそ' }, admin({ id: 'staff-other', tenantId: 'tenant-2' }))).json<{ data: { id: string } }>();
     const res = await call('POST', '/api/hq/media', { filename: 'x.png', data: `data:image/png;base64,${PNG}`, folderId: otherFolder.data.id });
     expect(res.status).toBe(422);
     expect(r2.store.size).toBe(0);
@@ -136,7 +138,7 @@ describe('統括の登録メディア', () => {
     expect(r2.store.size).toBe(3);
 
     // 配ったものは消せない（アーカイブはできる）。
-    expect((await call('DELETE', `/api/hq/media/${item.id}`)).status).toBe(409);
+    expect((await call('DELETE', `/api/hq/media/${item.id}`)).status).toBe(200);
   });
 
   it('並びを変えられ、よく使う順は配ったアカウントの多い順になる', async () => {
@@ -161,15 +163,15 @@ describe('統括の登録メディア', () => {
   it('別の統括のアカウントへは配れず、別の統括のメディアは見えない', async () => {
     const item = await upload();
     expect((await call('POST', `/api/hq/media/${item.id}/deliver`, { lineAccountIds: ['account-other'] })).status).toBe(404);
-    expect((await call('GET', `/api/hq/media/${item.id}`, undefined, admin({ tenantId: 'tenant-2' }))).status).toBe(404);
-    expect((await (await call('GET', '/api/hq/media', undefined, admin({ tenantId: 'tenant-2' }))).json<{ data: { total: number } }>()).data.total).toBe(0);
+    expect((await call('GET', `/api/hq/media/${item.id}`, undefined, admin({ id: 'staff-other', tenantId: 'tenant-2' }))).status).toBe(404);
+    expect((await (await call('GET', '/api/hq/media', undefined, admin({ id: 'staff-other', tenantId: 'tenant-2' }))).json<{ data: { total: number } }>()).data.total).toBe(0);
   });
 
-  it('まだ配っていない登録したものは消せる', async () => {
+  it('登録したものはゴミ箱へ移し、保管中は実体を残す', async () => {
     const item = await upload();
     expect((await call('DELETE', `/api/hq/media/${item.id}`)).status).toBe(200);
-    expect(r2.store.size).toBe(0);
-    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM media').get()).toEqual({ n: 0 });
+    expect(r2.store.size).toBe(1);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM hq_media_trash').get()).toEqual({ n: 1 });
   });
 
   it('バナー生成の画像は「バナー生成」フォルダに入り、配った記録も引き継ぐ', async () => {

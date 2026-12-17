@@ -5380,5 +5380,51 @@
       "parent": "_807_backup_folders",
       "parentColumn": "id"
     }
+  },
+  "hq_media_storage_quotas": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_storage_reservations": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_publications": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_readonly_copies": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "media_id",
+      "parent": "media",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_trash": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "hq_media_id",
+      "parent": "hq_media",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_cleanup_jobs": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
   }
 }

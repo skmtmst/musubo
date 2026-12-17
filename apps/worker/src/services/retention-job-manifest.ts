@@ -59,3 +59,10 @@ export const REGISTRATION_APPLICATION_RETENTION_JOB = {
   classification: { kind: 'core', reason: '未成立・却下の利用申込の保存期限' },
   enforcement: { mode: 'exempt', reason: '統括の所属前の申込であり、機能スイッチに依存しない' },
 } as const satisfies FeatureJobMetadata;
+
+
+export const HQ_MEDIA_RETENTION_JOB = {
+  name: 'HQ media retention',
+  classification: { kind: 'core', reason: '統括メディアのゴミ箱・旧版・保存途中の保管期限' },
+  enforcement: { mode: 'exempt', reason: '機能停止後も保存期限と削除の再試行を守る。新たな素材は作成しない' },
+} as const satisfies FeatureJobMetadata;

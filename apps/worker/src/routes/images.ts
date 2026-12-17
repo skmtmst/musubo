@@ -170,6 +170,15 @@ images.get('/images/*', async (c) => {
   if (key.startsWith('nen-photo-originals/') || key.startsWith('private/') || /^hq-templates\/[^/]+\/pending\//.test(key)) {
     return fail(c, 404, 'IMAGE_NOT_FOUND');
   }
+  if (key.startsWith('hq-media-published/')) {
+    const receipt = await c.env.DB.prepare(`SELECT m.id,m.filename,m.mime_type,m.size_bytes,m.width,m.height,p.source_key
+      FROM hq_media_publications p JOIN media m ON m.id=p.media_id WHERE p.r2_key=? AND p.state='active'`).bind(key)
+      .first<{id:string;filename:string;mime_type:string;size_bytes:number;width:number|null;height:number|null;source_key:string}>();
+    if (!receipt) return fail(c, 404, 'IMAGE_NOT_FOUND');
+    const gate = await checkMediaGate(c.env.DB,c.env.IMAGES,{id:receipt.id,lineAccountId:null,r2Key:receipt.source_key,
+      filename:receipt.filename,mimeType:receipt.mime_type,sizeBytes:receipt.size_bytes,width:receipt.width,height:receipt.height});
+    if (!gate.allowed) return c.json({success:false,code:gate.code,error:gate.message},409);
+  }
   const isPrivate = privateImageKey(key);
   if (isPrivate ? !await privateImageSignatureValid(new URL(c.req.url), c.env.API_KEY) : !publicImageKey(key)) {
     return fail(c, 404, 'IMAGE_NOT_FOUND');
