@@ -297,12 +297,12 @@ export default function MergedPersonDetailViewV8({
         </p>
         <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--color-ink)' }}>
           <span>解除する理由<RequiredBadge /></span>
-          <SaveErrorField names={["unlinkReason","m.unlinkReason","unlink_reason","m.unlink_reason"]}><SharedTextArea
+          <span className="mt-1.5 block"><SaveErrorField names={["unlinkReason","m.unlinkReason","unlink_reason","m.unlink_reason"]}><SharedTextArea
             value={m.unlinkReason}
             onChange={(event) => m.setUnlinkReason(event.target.value)}
             placeholder="確認した根拠を書いてください"
-            className={styles.reasonArea}
-          /></SaveErrorField>
+            compact
+          /></SaveErrorField></span>
         </label>
       </Dialog>
     </div>
