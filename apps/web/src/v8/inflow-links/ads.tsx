@@ -136,7 +136,12 @@ function legacyMonthlyCost(platform: AdPlatform | undefined, rows: AdCostRow[]):
   }
 }
 
-export default function AdsV8() {
+export default function AdsV8({ pendingWrites }: { pendingWrites?: Set<string> } = {}) {
+  const localPending = useRef(new Set<string>())
+  const pending = pendingWrites ?? localPending.current
+  const mounted = useRef(true)
+  const manualWindow = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告連携')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
@@ -315,6 +320,13 @@ export default function AdsV8() {
   }, [selectedAccountId])
 
   useEffect(() => {
+    manualWindow.current += 1
+    setManualOpen(false)
+    setManualBusy(false)
+    setManualLabel(''); setManualRouteId(''); setManualDay(''); setManualAmount('')
+    cancelRef.current = null
+    setCancelTarget(null); setCancelBusy(false); setImportingId(null)
+    setConnectionTarget(null)
     setPlatforms([])
     setManualEntries([])
     void load()
@@ -330,6 +342,8 @@ export default function AdsV8() {
   const [manualFieldErrors, setManualFieldErrors] = useState<Record<string, string>>({})
 
   const openManualEntry = () => {
+    manualWindow.current += 1
+    setManualBusy(false)
     setManualError('')
     setManualFieldErrors({})
     setManualOpen(true)
@@ -346,6 +360,12 @@ export default function AdsV8() {
     else if (!Number.isInteger(amount) || amount < 0) errors['ad-cost-amount'] = '費用は0以上の整数（円）で入れてください'
     setManualFieldErrors(errors)
     if (Object.keys(errors).length) { focusField(Object.keys(errors)[0]); return }
+    const lock = JSON.stringify(['manual', selectedAccountId, manualLabel.trim(), manualDay])
+    if (pending.has(lock)) return
+    pending.add(lock)
+    const context = cancelContext.current
+    const window = manualWindow.current
+    const isCurrent = () => mounted.current && cancelContext.current === context && manualWindow.current === window
     setManualBusy(true)
     setManualError('')
     try {
@@ -357,6 +377,7 @@ export default function AdsV8() {
         amountMinor: amount,
         currency: 'JPY',
       })
+      if (!isCurrent()) return
       if (!res.success) {
         setManualError(res.error ?? '記録できませんでした。時間をおいて、もう一度お試しください。')
         return
@@ -368,12 +389,14 @@ export default function AdsV8() {
       setManualAmount('')
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setManualError('記録できませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setManualBusy(false)
+      pending.delete(lock)
+      if (isCurrent()) setManualBusy(false)
     }
   }
 
@@ -399,43 +422,59 @@ export default function AdsV8() {
       focusField('ad-cancel-reason')
       return
     }
+    const lock = JSON.stringify(['cancel', selectedAccountId, cancelTarget.id])
+    if (pending.has(lock)) return
+    pending.add(lock)
+    const context = cancelContext.current
+    const isCurrent = () => mounted.current && cancelContext.current === context && cancelRef.current === openedCancel
     setCancelBusy(true)
     setCancelError('')
     try {
       const res = await api.adCosts.cancel(cancelTarget.id, reason)
+      if (!isCurrent()) return
       if (!res.success) {
         setCancelError(res.error ?? '取り消せませんでした')
         return
       }
+      setCancelBusy(false)
       cancelRef.current = null
       setCancelTarget(null)
       setSelectedEntryId(null)
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setCancelError('取り消せませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setCancelBusy(false)
+      pending.delete(lock)
+      if (isCurrent()) setCancelBusy(false)
     }
   }
 
   const runImportNow = async (platformId: string) => {
-    if (importingId) return
+    const lock = JSON.stringify(['import', selectedAccountId, platformId])
+    if (importingId || pending.has(lock)) return
+    pending.add(lock)
+    const context = cancelContext.current
+    const isCurrent = () => mounted.current && cancelContext.current === context
     setImportingId(platformId)
     setImportError('')
     try {
       const res = await api.adPlatforms.importCost(platformId)
+      if (!isCurrent()) return
       if (!res.success) setImportError(res.error ?? '取り込めませんでした')
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setImportError('取り込めませんでした。接続設定を確かめて、もう一度お試しください。') }
     } finally {
-      setImportingId(null)
+      pending.delete(lock)
+      if (isCurrent()) setImportingId(null)
     }
   }
 
@@ -715,6 +754,7 @@ export default function AdsV8() {
       {connectionTarget && selectedAccountId ? (
         <AdConnectionDialog
           key={`${selectedAccountId}:${connectionTarget.key}`}
+          pendingWrites={pending}
           provider={connectionTarget}
           platform={platforms.find((item) => item.name === connectionTarget.key)}
           accountId={selectedAccountId}

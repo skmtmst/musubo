@@ -88,3 +88,23 @@ it('接続確認が失敗しても保存済みの入力だけなら移動確認�
   fireEvent.click(screen.getByRole('link', { name: 'イベントへ' }))
   expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
 })
+
+it('A→B→Aで窓が作り直されても接続保存を重ねず、古い完了で閉じない', async () => {
+ let resolve!: (v: unknown) => void
+ create.mockReset().mockImplementationOnce(() => new Promise(r => { resolve=r }))
+ const locks = new Set<string>(), close=vi.fn(), saved=vi.fn(async()=>{})
+ const dialog=(account:string)=><AdConnection key={account} accountId={account} pendingWrites={locks} provider={{key:'meta',label:'Meta'}} onClose={close} onSaved={saved}/>
+ const v=render(dialog('a'))
+ const fill=()=>{for(const [label,value] of [['広告アカウントID','fixture-account'],['ピクセルID','fixture-pixel'],['アクセストークン','fixture-only']])fireEvent.change(screen.getByLabelText(label),{target:{value}})}
+ fill(); fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'}))
+ expect(screen.getByRole('button',{name:'確認しています…'}).getAttribute('aria-busy')).toBe('true')
+ v.rerender(dialog('b'));v.rerender(dialog('a'));fill()
+ fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'}));expect(create).toHaveBeenCalledTimes(1)
+ const connects=connect.mock.calls.length
+ await act(async()=>resolve({success:true,data:{id:'old-platform'}}))
+ expect(close).not.toHaveBeenCalled();expect(saved).not.toHaveBeenCalled();expect(connect).toHaveBeenCalledTimes(connects)
+ expect(screen.getByRole('button',{name:'接続を確認してつなぐ'}).hasAttribute('disabled')).toBe(false)
+ create.mockResolvedValueOnce({success:true,data:{id:'new-platform'}})
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'})))
+ expect(create).toHaveBeenCalledTimes(2);expect(close).toHaveBeenCalledTimes(1)
+})

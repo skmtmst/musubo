@@ -19,9 +19,13 @@ export const AD_CONNECTION_FIELDS: Record<string, ConfigField[]> = {
  tiktok:[{key:'advertiser_id',label:'広告アカウントID'},{key:'pixel_code',label:'ピクセルコード'},{key:'access_token',label:'アクセストークン',secret:true}],
  x:[{key:'account_id',label:'広告アカウントID'},{key:'conversion_id',label:'コンバージョンID'},{key:'api_key',label:'APIキー',secret:true},{key:'api_secret',label:'APIシークレット',secret:true},{key:'x_oauth_token',label:'アクセストークン',secret:true},{key:'x_oauth_token_secret',label:'トークンシークレット',secret:true}],
 }
-export default function AdConnectionDialog({provider,platform,accountId,onClose,onSaved}:{provider:{key:string;label:string};platform?:AdPlatform;accountId:string;onClose:()=>void;onSaved:()=>Promise<void>}) {
+export default function AdConnectionDialog({provider,platform,accountId,onClose,onSaved,pendingWrites}:{provider:{key:string;label:string};platform?:AdPlatform;accountId:string;onClose:()=>void;onSaved:()=>Promise<void>;pendingWrites?:Set<string>}) {
   const saveErrors = useSaveFormErrors()
  const [values,setValues]=useState<Record<string,string>>(()=>Object.fromEntries(AD_CONNECTION_FIELDS[provider.key].map(f=>[f.key,f.secret?'':String(platform?.config[f.key]??'')]))), [busy,setBusy]=useState(false),[error,setError]=useState('')
+ const localPending=useRef(new Set<string>())
+ const pending=pendingWrites??localPending.current
+ const context=useRef({accountId,provider:provider.key})
+ if(context.current.accountId!==accountId||context.current.provider!==provider.key)context.current={accountId,provider:provider.key}
  const persisted=useRef(platform)
  const baseline=useRef(values)
  const depth=useContext(OverlayDepthContext)
@@ -38,23 +42,31 @@ export default function AdConnectionDialog({provider,platform,accountId,onClose,
   const missing=fields.filter(f=>!values[f.key]?.trim() && !(f.secret && existing?.secretKeys?.includes(f.key)))
   setFieldErrors(Object.fromEntries(missing.map(f=>[f.key,`${f.label}を入力してください`])))
   if(missing.length){focusField(`ad-connect-${missing[0].key}`);return}
+  const lock=JSON.stringify(['connect',accountId,provider.key])
+  if(pending.has(lock))return
+  pending.add(lock)
+  const started=context.current
+  const isCurrent=()=>current.current&&context.current===started
   setBusy(true);setError('')
   try {
    const config={...existing?.config,...Object.fromEntries(fields.filter(f=>values[f.key]?.trim()).map(f=>[f.key,values[f.key].trim()]))}
    const saved=existing ? await api.adPlatforms.update(existing.id,{config,isActive:false}) : await api.adPlatforms.create({name:provider.key,displayName:provider.label,lineAccountId:accountId,config})
+   if(!isCurrent())return
    if(!saved.success)throw new Error('save')
    persisted.current=saved.data
    baseline.current={...values}
    const result=await api.adPlatforms.connect(saved.data.id)
-   if(!current.current)return
+   if(!isCurrent())return
    if(!result.success){setError('接続を確認できませんでした。入力した項目と広告側の権限を確認してください');return}
    await onSaved()
+   if(!isCurrent())return
    guard.disarm()
    onClose()
   } catch (saveFailure) {
+    if(!isCurrent())return
     const fieldFailure = saveErrors.capture(saveFailure);
 if(current.current){ if (!fieldFailure)setError('接続できませんでした。入力と広告側の権限を確認して、もう一度お試しください') }}
-  finally {if(current.current)setBusy(false)}
+  finally {pending.delete(lock);if(isCurrent())setBusy(false)}
  }
  return <SaveErrorScope errors={saveErrors}> <Dialog contentLayout="form" open busy={busy} title={`${provider.label}をつなぐ`} onCancel={()=>{if(!busy)onClose()}} footer={<DialogActions><Button disabled={busy} onClick={onClose}>閉じる</Button><Button variant="primary" disabled={busy} onClick={()=>connect()} busy={Boolean(busy)} busyLabel="確認しています…">接続を確認してつなぐ</Button></DialogActions>}>
   <p className="mb-4 text-sm">広告側の費用を読み取って接続を確認します。鍵の値は再表示しません。</p>
