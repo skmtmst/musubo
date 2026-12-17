@@ -34,13 +34,12 @@ export default function TemplateEditV8({ listBehind }: {
   const visual = params.get('visual') === '1'
   const example = params.get('example')
   const inFlightRichVideoSavesRef = useRef(new Set<string>())
-  const inFlightAssetSavesRef = useRef(new Set<string>())
   const knownKind = kind === null || kind === '' || kind === 'message' || kind === 'rich_video' || kind === 'rich_message' || kind === 'coupon' || kind === 'research'
   if (!knownKind || (kind === 'rich_message' && id)) return <TargetMissing kind="unspecified" pageHeading title="テンプレートの種類を確認できません" description="一覧から対象を選び直してください。" backHref="/templates" backLabel="テンプレート一覧へ戻る" />
   if (kind === 'rich_video') return <TemplateRichVideoEditor key={`${id ?? 'new'}`} id={id} visual={visual} inFlightSaves={inFlightRichVideoSavesRef.current} />
   /* リッチメッセージを作る手順は、一覧の上に開く窓で出す。 */
   if (kind === 'rich_message') return <>{listBehind}<TemplateRichEditor visual={visual} presentation={listBehind ? 'dialog' : 'page'} /></>
   if (kind === 'coupon') return <CouponMoved id={id} />
-  if (kind === 'research') return <TemplateAssetEditor key={`${kind}:${id ?? 'new'}`} id={id} kind={kind} visual={visual} inFlightSaves={inFlightAssetSavesRef.current} />
+  if (kind === 'research') return <TemplateAssetEditor key={`${kind}:${id ?? 'new'}`} id={id} kind={kind} visual={visual} />
   return <TemplateMessageEditor id={id} visual={visual} example={example} />
 }

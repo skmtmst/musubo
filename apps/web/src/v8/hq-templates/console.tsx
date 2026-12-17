@@ -103,13 +103,13 @@ type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 
 const DRAFT_RESTORE_KINDS = ['message', 'carousel', 'question', 'rich_message', 'rich_video', 'coupon', 'research'] as const
 
 export default function HqTemplatesV8(props: ConsoleProps) {
-  const attribute = useAttributeTab('/hq/friend-attributes'), hostLocks = useRef({ richVideo: new Set<string>(), form: new Set<string>(), asset: new Set<string>(), ops: new Set<string>() })
+  const attribute = useAttributeTab('/hq/friend-attributes'), hostLocks = useRef({ richVideo: new Set<string>(), form: new Set<string>(), ops: new Set<string>() })
   if (props.type === 'tag' && (attribute.tab === 'fields' || attribute.tab === 'marks')) return <HqAttributes key={attribute.tab} type={attribute.tab === 'fields' ? 'friend_field' : 'mark'} tab={attribute.tab} onTab={attribute.select} />
   return <HqTemplatesBody {...props} hostLocks={hostLocks.current} />
 }
 
 /* couponOnly：統括の左メニュー「クーポン」（/hq/coupons）。テンプレートのクーポンだけを、種類のタブ無しで出す。 */
-function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false, hostLocks }: ConsoleProps & { hostLocks: { richVideo: Set<string>; form: Set<string>; asset: Set<string>; ops: Set<string> } }) {
+function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false, hostLocks }: ConsoleProps & { hostLocks: { richVideo: Set<string>; form: Set<string>; ops: Set<string> } }) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const canEdit = useTenantWideAccess()
@@ -386,8 +386,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   })
 
   const perform = async (action: () => Promise<void>, opKey?: string) => {
-    if (lock.current || !ready || (opKey && hostLocks.ops.has(opKey))) return
-    lock.current = true; if (opKey) hostLocks.ops.add(opKey); setBusy(true); setError(''); setConflict(false); setMessage('')
+    const activeKey = couponOnly ? undefined : opKey
+    if (lock.current || !ready || (activeKey && hostLocks.ops.has(activeKey))) return
+    lock.current = true; if (activeKey) hostLocks.ops.add(activeKey); setBusy(true); setError(''); setConflict(false); setMessage('')
     try { await action(); return true } catch (e) {
       const fieldFailure = saveErrors.capture(e);
       if (alive.current) {
@@ -398,7 +399,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         }
       }
       return false
-    } finally { if (opKey) hostLocks.ops.delete(opKey); lock.current = false; if (alive.current) setBusy(false) }
+    } finally { if (activeKey) hostLocks.ops.delete(activeKey); lock.current = false; if (alive.current) setBusy(false) }
   }
   const toList = () => {
     if (folderBatchRef.current?.runs.some((run) => run.runId && !settledResult(run.result))) { setError('配布結果を確認してから一覧へ戻ってください。'); return }
@@ -1098,7 +1099,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     if (editKind === 'message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>)
     if (editKind === 'carousel') return scoped(<SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>)
     if (editKind === 'question') return scoped(<SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>)
-    return scoped(<SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} inFlightSaves={hostLocks.asset} /></SaveErrorScope>)
+    return scoped(<SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} /></SaveErrorScope>)
   }
 
   /*

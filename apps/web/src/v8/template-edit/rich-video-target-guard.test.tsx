@@ -165,29 +165,4 @@ describe('リッチビデオ編集の対象切替時の旧データ書き込み�
       await Promise.resolve()
     })
   })
-
-  it('実際の親入口 TemplateEditV8 でリサーチ（TemplateAssetEditor、key=kind:id）の保存中に id をまたいで戻っても同じアカウントの作成保存を二重送信しない', async () => {
-    const holdCreate = deferred<{ success: boolean; data: unknown }>()
-    fx.createAsset.mockReturnValue(holdCreate.promise)
-    fx.search = 'kind=research&visual=1&id=rs-a'
-
-    const view = render(<TemplateEditV8 />)
-    await screen.findByDisplayValue('定期便のご満足度')
-    fireEvent.click(screen.getAllByRole('button', { name: '下書きを保存' })[0])
-    await waitFor(() => expect(fx.createAsset).toHaveBeenCalledTimes(1))
-
-    fx.search = 'kind=research&visual=1&id=rs-b'
-    view.rerender(<TemplateEditV8 />)
-
-    fx.search = 'kind=research&visual=1&id=rs-a'
-    view.rerender(<TemplateEditV8 />)
-    await screen.findByDisplayValue('定期便のご満足度')
-    fireEvent.click(screen.getAllByRole('button', { name: '下書きを保存' })[0])
-    expect(fx.createAsset).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      holdCreate.resolve({ success: true, data: { id: 'rs-a', lineAccountId: 'acc-1', kind: 'research', name: '定期便のご満足度', payload: {}, publishedVersion: 0, draftRevision: 1 } })
-      await Promise.resolve()
-    })
-  })
 })

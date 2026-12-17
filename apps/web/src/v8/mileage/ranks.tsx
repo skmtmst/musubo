@@ -325,7 +325,7 @@ export default function RanksTab() {
   ) : status === 'loading' && !program ? (
     <ListState kind="loading" title="会員ランクを読み込んでいます" />
   ) : status === 'error' ? (
-    <ListState kind="error" error={error} onRetry={() => load()} />
+    <ListState kind="error" error={error} onRetry={() => void load()} />
   ) : (
     <ListPageSection><div className={narrow ? `${styles.layout} ${styles.layoutNarrow}` : styles.layout}>
       <div className={styles.main}>

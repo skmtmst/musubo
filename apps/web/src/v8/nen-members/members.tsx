@@ -12,7 +12,7 @@ import { CsvActionButton } from '@/components/shared/button'
  * 動きの一覧は BEHAVIOR.md。
  */
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { History, CircleHelp, Undo2 } from 'lucide-react'
 import { ListPage } from '@/components/templates'
@@ -74,7 +74,6 @@ export default function MembersV8({
   const ranks = settings?.ranks ?? []
   /** ランク設定の競合の帯。タブの下・数の帯の上に出す。 */
   const [topBand, setTopBand] = useState<ReactNode>(null)
-  const inFlightRankOpsRef = useRef(new Set<string>())
 
   const tabs = <>
     <Tabs
@@ -96,7 +95,7 @@ export default function MembersV8({
   if (!accountId) {
     body = <ListState kind="empty" title="LINEアカウントを選んでください" description="上のバーから、会員を見るLINEアカウントを選びます。" />
   } else if (tab === 'ranks') {
-    body = <RankSettingsV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} onTopBand={setTopBand} inFlightAccountOps={inFlightRankOpsRef.current} />
+    body = <RankSettingsV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} onTopBand={setTopBand} />
   } else if (tab === 'lifetime') {
     body = <LifetimeV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} />
   } else {

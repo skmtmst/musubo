@@ -197,11 +197,11 @@ export interface ConversionDetailDialogProps {
   detailTarget: ConversionDefinitionListItem | null
   setDetailTarget: (target: ConversionDefinitionListItem | null) => void
   publishing: boolean
-  publishDraft: (target: ConversionDefinitionListItem) => unknown
+  publishDraft: (target: ConversionDefinitionListItem) => void
   openEdit: (target: ConversionDefinitionListItem) => void
-  openStop: (target: ConversionDefinitionListItem) => unknown
-  issueIngest: (target: ConversionDefinitionListItem) => unknown
-  toggleIngest: (target: ConversionDefinitionListItem) => unknown
+  openStop: (target: ConversionDefinitionListItem) => void
+  issueIngest: (target: ConversionDefinitionListItem) => void
+  toggleIngest: (target: ConversionDefinitionListItem) => void
   ingestBusy: '' | 'issue' | 'toggle'
   ingestError: string
   issuedSecret: string
@@ -246,12 +246,12 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
           {canReverse && detailTarget.state === 'draft' ? (<Button
               variant="primary"
               disabled={detailBusy}
-              onClick={() => (!detailBusy ? publishDraft(detailTarget) : undefined)} busy={publishing} busyLabel="公開しています" widthReserve="idle">計測をはじめる（公開）
+              onClick={() => { if (!detailBusy) void publishDraft(detailTarget) }} busy={publishing} busyLabel="公開しています">計測をはじめる（公開）
             </Button>) : null}
           {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) openEdit(detailTarget) }}>
               編集
             </Button>) : null}
-          {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} busyLabel="確認しています…" widthReserve="idle" onClick={() => (!detailBusy ? openStop(detailTarget) : undefined)}>
+          {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) void openStop(detailTarget) }}>
               停止・削除する
             </Button>) : null}
         </DialogActions>) : null}
@@ -403,20 +403,14 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
               {canReverse ? <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   disabled={detailBusy || detailTarget.state !== 'active'}
-                  busy={ingestBusy === 'issue'}
-                  busyLabel="発行しています…"
-                  widthReserve="idle"
-                  onClick={() => (!detailBusy && detailTarget.state === 'active' ? issueIngest(detailTarget) : undefined)}
+                  onClick={() => { if (!detailBusy && detailTarget.state === 'active') void issueIngest(detailTarget) }}
                 >
                   {detailTarget.ingest?.configured ? '鍵を出し直す' : '鍵を発行する'}
                 </Button>
                 {detailTarget.ingest?.configured ? (
                   <Button
                     disabled={detailBusy}
-                    busy={ingestBusy === 'toggle'}
-                    busyLabel="処理中…"
-                    widthReserve="idle"
-                    onClick={() => (!detailBusy ? toggleIngest(detailTarget) : undefined)}
+                    onClick={() => { if (!detailBusy) void toggleIngest(detailTarget) }}
                   >
                     {detailTarget.ingest.disabledAt ? '受け口を再開する' : '受け口を止める'}
                   </Button>

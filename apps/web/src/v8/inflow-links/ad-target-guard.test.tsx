@@ -12,11 +12,7 @@ const fx = vi.hoisted(() => {
     mappings: vi.fn(),
     saveMapping: vi.fn(),
     listPlatforms: vi.fn(),
-    createPlatform: vi.fn(),
-    connectPlatform: vi.fn(),
     retryLog: vi.fn(),
-    adCosts: vi.fn(),
-    entryRoutes: vi.fn(),
   }
 })
 
@@ -61,17 +57,7 @@ vi.mock('@/lib/api', async (original) => {
         mappings: (...args: unknown[]) => fx.mappings(...args),
         saveMapping: (...args: unknown[]) => fx.saveMapping(...args),
         list: (...args: unknown[]) => fx.listPlatforms(...args),
-        create: (...args: unknown[]) => fx.createPlatform(...args),
-        connect: (...args: unknown[]) => fx.connectPlatform(...args),
         retryLog: (...args: unknown[]) => fx.retryLog(...args),
-      },
-      adCosts: {
-        ...actual.api.adCosts,
-        list: (...args: unknown[]) => fx.adCosts(...args),
-      },
-      entryRoutes: {
-        ...actual.api.entryRoutes,
-        list: (...args: unknown[]) => fx.entryRoutes(...args),
       },
     },
   }
@@ -79,7 +65,6 @@ vi.mock('@/lib/api', async (original) => {
 
 import InflowLinksPage from '@/app/inflow-links/page'
 import AdConnectionsV8 from './ad-connections'
-import AdsV8 from './ads'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -104,8 +89,6 @@ beforeEach(() => {
     ],
   })
   fx.listPlatforms.mockResolvedValue({ success: true, data: [] })
-  fx.adCosts.mockResolvedValue({ success: true, data: { rows: [], platforms: [], manualEntries: [], conversionCost: null } })
-  fx.entryRoutes.mockResolvedValue({ success: true, data: [] })
 })
 
 afterEach(() => {
@@ -143,50 +126,6 @@ describe('広告連携・対応窓の店切替アンマウント時のロック�
     })
 
     expect(screen.getByDisplayValue('Signup1')).toBeTruthy()
-  })
-
-  it('広告接続窓で接続確認の通信中に店A→店B→店Aと戻って窓を開き直しても通信完了まで二重送信しない', async () => {
-    const holdConnect = deferred<{ success: boolean }>()
-    fx.createPlatform.mockResolvedValue({ success: true, data: { id: 'plat-1', name: 'meta', config: {}, secretKeys: [] } })
-    fx.connectPlatform.mockReturnValue(holdConnect.promise)
-
-    const view = render(<AdsV8 />)
-    const connectButtons = await screen.findAllByRole('button', { name: /つなぐ/ })
-    fireEvent.click(connectButtons[0])
-    fireEvent.change(await screen.findByLabelText('広告アカウントID'), { target: { value: 'act_1' } })
-    if (screen.queryByLabelText('ピクセルID')) {
-      fireEvent.change(screen.getByLabelText('ピクセルID'), { target: { value: 'px_1' } })
-      fireEvent.change(screen.getByLabelText('アクセストークン'), { target: { value: 'tok_1' } })
-    } else {
-      fireEvent.change(screen.getByLabelText('コンバージョンアクションID'), { target: { value: 'ca_1' } })
-      fireEvent.change(screen.getByLabelText('アクセストークン'), { target: { value: 'tok_1' } })
-      fireEvent.change(screen.getByLabelText('開発者トークン'), { target: { value: 'dev_1' } })
-    }
-    fireEvent.click(screen.getByRole('button', { name: '接続を確認してつなぐ' }))
-    await waitFor(() => expect(fx.createPlatform).toHaveBeenCalledTimes(1))
-
-    fx.accountId = 'acc-2'
-    view.rerender(<AdsV8 />)
-    fx.accountId = 'acc-1'
-    view.rerender(<AdsV8 />)
-    const connectButtonsAgain = await screen.findAllByRole('button', { name: /つなぐ/ })
-    fireEvent.click(connectButtonsAgain[0])
-    fireEvent.change(await screen.findByLabelText('広告アカウントID'), { target: { value: 'act_1' } })
-    if (screen.queryByLabelText('ピクセルID')) {
-      fireEvent.change(screen.getByLabelText('ピクセルID'), { target: { value: 'px_1' } })
-      fireEvent.change(screen.getByLabelText('アクセストークン'), { target: { value: 'tok_1' } })
-    } else {
-      fireEvent.change(screen.getByLabelText('コンバージョンアクションID'), { target: { value: 'ca_1' } })
-      fireEvent.change(screen.getByLabelText('アクセストークン'), { target: { value: 'tok_1' } })
-      fireEvent.change(screen.getByLabelText('開発者トークン'), { target: { value: 'dev_1' } })
-    }
-    fireEvent.click(screen.getByRole('button', { name: '接続を確認してつなぐ' }))
-    expect(fx.createPlatform).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      holdConnect.resolve({ success: true })
-      await Promise.resolve()
-    })
   })
 
   it('実際の親ページ InflowLinksPage（key=selectedAccountId:attempt）で対応保存の通信中に店A→店B→店Aと切り替えても saveMapping を2回呼ばない', async () => {

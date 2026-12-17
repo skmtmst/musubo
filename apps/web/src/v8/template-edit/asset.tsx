@@ -24,7 +24,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { notifySaved } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { GripVertical, Plus, Trash2, Upload, X } from 'lucide-react'
 import { hasTapExtras, tapExtrasError, type TapExtras, type Folder, type MediaItem, type FormBlock, type FormLayout } from '@line-crm/shared'
@@ -114,21 +114,16 @@ export function couponPeriodLine(startsAt: string, endsAt: string, once: boolean
  * `host` を渡すと、統括のテンプレートの入口から同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］、
  * 店のアカウントに結びつく欄（登録メディア・行うこと・答えてもらう人）は出さない。
  */
-type EditorProps = { kind: AssetKind; visual?: boolean; host?: TemplateEditHost; existing?: BroadcastMessageAsset; inFlightSaves?: Set<string> }
+type EditorProps = { kind: AssetKind; visual?: boolean; host?: TemplateEditHost; existing?: BroadcastMessageAsset }
 export default function TemplateAssetEditor({ id, ...props }: EditorProps & { id?: string | null }) {
-  const localSavesRef = useRef(new Set<string>())
-  const inFlightSaves = props.inFlightSaves ?? localSavesRef.current
-  if (id && props.kind === 'coupon' && !props.host) return <StoredAssetEditor id={id}>{asset => <TemplateAssetForm key={`${asset.id}:${asset.lineAccountId}`} {...props} inFlightSaves={inFlightSaves} existing={asset} />}</StoredAssetEditor>
-  return <TemplateAssetForm {...props} inFlightSaves={inFlightSaves} />
+  if (id && props.kind === 'coupon' && !props.host) return <StoredAssetEditor id={id}>{asset => <TemplateAssetForm key={`${asset.id}:${asset.lineAccountId}`} {...props} existing={asset} />}</StoredAssetEditor>
+  return <TemplateAssetForm {...props} />
 }
 
-function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves: externalSaves }: EditorProps) {
-  const localSavesRef = useRef(new Set<string>())
-  const inFlightSaves = externalSaves ?? localSavesRef.current
+function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps) {
   const saveErrors = useSaveFormErrors()
   const meta = META[kind]
   const router = useRouter()
-  const [guideNavPending, startGuideNav] = useTransition()
   const role = useStaffRole()
   const featureAccess = useFeatureAccess('templates')
   const canMutate = host ? !host.readOnly : featureAccess
@@ -338,12 +333,9 @@ function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves
   const save = async (publishAsset = false): Promise<string | false> => {
     if (host || !canMutate) return false
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください。'); return false }
-    const lockKey = `${selectedAccountId}:${kind}:${existing?.id ?? 'new'}`
-    if (saving || publishing || inFlightSaves.has(lockKey)) return false
     if (fields.submit().length > 0) { setError(''); return false }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return false }
-    inFlightSaves.add(lockKey)
     setSaving(true)
     setError('')
     try {
@@ -371,7 +363,6 @@ function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves
       if (!fieldFailure) setError(japaneseDetailOf(caught) || '保存できませんでした。通信状態を確認して、もう一度お試しください。')
       return false
     } finally {
-      inFlightSaves.delete(lockKey)
       setSaving(false)
     }
   }
@@ -389,22 +380,15 @@ function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves
   /* 統括の入口：中身を組み立てて呼ぶ側へ渡す（保存・配る・失敗の知らせは呼ぶ側）。 */
   const hostSave = async (distribute: boolean) => {
     if (!host || !canMutate) return
-    const lockKey = `host:${kind}:${host.targetId ?? existing?.id ?? 'new'}`
-    if (saving || publishing || inFlightSaves.has(lockKey)) return
     if (fields.submit().length > 0) { setError(''); return }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return }
-    inFlightSaves.add(lockKey)
-    setSaving(true)
     setError('')
     try {
       const result = await host.onSave({ kind, name: name.trim(), payload: built.payload }, distribute)
       if (result !== false) setClean(snapshot)
     } catch (caught) {
       if (!saveErrors.capture(caught, fields)) setError(japaneseDetailOf(caught) || '保存できませんでした。もう一度お試しください。')
-    } finally {
-      inFlightSaves.delete(lockKey)
-      setSaving(false)
     }
   }
   const onSaveDraft = async () => {
@@ -844,14 +828,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves
       />
       {publishedCoupon && existing ? <CouponHistoryDrawer coupon={historyOpen ? { id: existing.id, name: couponTitle || name } : null} canMutate={canMutate}
         lockedReason={permissionReason ?? undefined} onClose={() => setHistoryOpen(false)} onChanged={() => setStatsVersion(value => value + 1)} /> : null}
-      <Dialog open={confirmPublish} busy={publishing} title="変更を保存しますか？" confirmLabel="変更を保存する" busyLabel="保存中…" cancelLabel="キャンセル"
-        onCancel={() => setConfirmPublish(false)} onConfirm={() => onPublish()}>
+      <Dialog open={confirmPublish} title="変更を保存しますか？" confirmLabel="変更を保存する" cancelLabel="キャンセル"
+        onCancel={() => setConfirmPublish(false)} onConfirm={() => void onPublish()}>
         <p className={styles.cardNote}>{couponStats?.receivedCount ? `受け取り済み ${couponStats.receivedCount.toLocaleString('ja-JP')} 人の内容は変わりません。` : '受け取り済みの人の内容は変わりません。'}変えた内容は、このあとに受け取った人から使われます。</p>
       </Dialog>
       <Dialog open={publishedGuide !== null} title="クーポンを公開しました"
         description="公開しただけでは、まだ誰にも届いていません。お客さまへの渡し方を選んでください。"
         onCancel={() => { if (publishedGuide) router.push(createPageReturnHref(home, publishedGuide)) }}
-        footer={<DialogActions><Button type="button" busy={guideNavPending} busyLabel="移動中…" widthReserve="idle" onClick={() => { if (publishedGuide) startGuideNav(() => router.push(createPageReturnHref(home, publishedGuide))) }}>あとで決める</Button></DialogActions>}>
+        footer={<DialogActions><Button type="button" onClick={() => { if (publishedGuide) router.push(createPageReturnHref(home, publishedGuide)) }}>あとで決める</Button></DialogActions>}>
         <div className={styles.couponChoices}>
           <Button fullWidth href={`/broadcasts/new?contentTemplateId=${encodeURIComponent(publishedGuide ?? '')}`}>配信で送る</Button>
           <p className={styles.cardNote}>このクーポンを入れた一斉配信の下書きを開きます</p>

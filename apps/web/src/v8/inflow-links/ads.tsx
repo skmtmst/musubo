@@ -136,14 +136,7 @@ function legacyMonthlyCost(platform: AdPlatform | undefined, rows: AdCostRow[]):
   }
 }
 
-export type AdPageInFlightLocks = {
-  connections: Set<string>
-  manual: Set<string>
-  cancels: Set<string>
-  imports: Set<string>
-}
-
-export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFlightLocks } = {}) {
+export default function AdsV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告連携')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
@@ -158,16 +151,6 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
   const loadedCostContext = useRef<number | null>(null)
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
-  const localConnectionsRef = useRef(new Set<string>())
-  const localManualRef = useRef(new Set<string>())
-  const localCancelsRef = useRef(new Set<string>())
-  const localImportsRef = useRef(new Set<string>())
-  const inFlightConnectionsRef = { current: inFlightLocks?.connections ?? localConnectionsRef.current }
-  const inFlightManualRef = { current: inFlightLocks?.manual ?? localManualRef.current }
-  const inFlightCancelsRef = { current: inFlightLocks?.cancels ?? localCancelsRef.current }
-  const inFlightImportsRef = { current: inFlightLocks?.imports ?? localImportsRef.current }
-  const connectionWindowRef = useRef<object>({})
-  const manualWindowRef = useRef<object>({})
   const [platforms, setPlatforms] = useState<AdPlatform[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -346,19 +329,7 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
 
   const [manualFieldErrors, setManualFieldErrors] = useState<Record<string, string>>({})
 
-  useEffect(() => {
-    connectionWindowRef.current = {}
-    manualWindowRef.current = {}
-    setConnectionTarget(null)
-    setManualOpen(false)
-    setManualBusy(false)
-    setCancelTarget(null)
-    setCancelBusy(false)
-    setImportingId(null)
-  }, [selectedAccountId])
-
   const openManualEntry = () => {
-    manualWindowRef.current = {}
     setManualError('')
     setManualFieldErrors({})
     setManualOpen(true)
@@ -375,28 +346,21 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
     else if (!Number.isInteger(amount) || amount < 0) errors['ad-cost-amount'] = '費用は0以上の整数（円）で入れてください'
     setManualFieldErrors(errors)
     if (Object.keys(errors).length) { focusField(Object.keys(errors)[0]); return }
-    const accountAtStart = selectedAccountId
-    const windowAtStart = manualWindowRef.current
-    const lockKey = `${accountAtStart}:${manualLabel.trim()}:${manualDay}`
-    if (inFlightManualRef.current.has(lockKey)) return
-    inFlightManualRef.current.add(lockKey)
     setManualBusy(true)
     setManualError('')
     try {
       const res = await api.adCosts.create({
-        lineAccountId: accountAtStart,
+        lineAccountId: selectedAccountId,
         sourceLabel: manualLabel.trim(),
         entryRouteId: manualRouteId || undefined,
         day: manualDay,
         amountMinor: amount,
         currency: 'JPY',
       })
-      if (latestAccountRef.current !== accountAtStart || manualWindowRef.current !== windowAtStart) return
       if (!res.success) {
         setManualError(res.error ?? '記録できませんでした。時間をおいて、もう一度お試しください。')
         return
       }
-      manualWindowRef.current = {}
       setManualOpen(false)
       setManualLabel('')
       setManualRouteId('')
@@ -404,14 +368,12 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
       setManualAmount('')
       void load()
     } catch (saveFailure) {
-      if (latestAccountRef.current !== accountAtStart || manualWindowRef.current !== windowAtStart) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setManualError('記録できませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      inFlightManualRef.current.delete(lockKey)
-      if (latestAccountRef.current === accountAtStart && manualWindowRef.current === windowAtStart) setManualBusy(false)
+      setManualBusy(false)
     }
   }
 
@@ -430,8 +392,6 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
 
   const submitCancel = async () => {
     if (!cancelTarget || !openedCancel || cancelRef.current !== openedCancel || openedCancel.target !== cancelTarget || openedCancel.generation !== cancelContext.current.generation || cancelBusy) return
-    const lockKey = `${selectedAccountId ?? ''}:${cancelTarget.id}`
-    if (inFlightCancelsRef.current.has(lockKey)) return
     const reason = cancelReason.trim()
     if (!reason) {
       setCancelError('')
@@ -439,13 +399,10 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
       focusField('ad-cancel-reason')
       return
     }
-    const startedCancel = openedCancel
-    inFlightCancelsRef.current.add(lockKey)
     setCancelBusy(true)
     setCancelError('')
     try {
       const res = await api.adCosts.cancel(cancelTarget.id, reason)
-      if (cancelRef.current !== startedCancel || startedCancel.generation !== cancelContext.current.generation) return
       if (!res.success) {
         setCancelError(res.error ?? '取り消せませんでした')
         return
@@ -455,38 +412,30 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
       setSelectedEntryId(null)
       void load()
     } catch (saveFailure) {
-      if (cancelRef.current !== startedCancel || startedCancel.generation !== cancelContext.current.generation) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setCancelError('取り消せませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      inFlightCancelsRef.current.delete(lockKey)
-      if (cancelRef.current === startedCancel && startedCancel.generation === cancelContext.current.generation) setCancelBusy(false)
+      setCancelBusy(false)
     }
   }
 
   const runImportNow = async (platformId: string) => {
-    const accountAtStart = selectedAccountId
-    const lockKey = `${accountAtStart ?? ''}:${platformId}`
-    if (importingId || inFlightImportsRef.current.has(lockKey)) return
-    inFlightImportsRef.current.add(lockKey)
+    if (importingId) return
     setImportingId(platformId)
     setImportError('')
     try {
       const res = await api.adPlatforms.importCost(platformId)
-      if (latestAccountRef.current !== accountAtStart) return
       if (!res.success) setImportError(res.error ?? '取り込めませんでした')
       void load()
     } catch (saveFailure) {
-      if (latestAccountRef.current !== accountAtStart) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setImportError('取り込めませんでした。接続設定を確かめて、もう一度お試しください。') }
     } finally {
-      inFlightImportsRef.current.delete(lockKey)
-      if (latestAccountRef.current === accountAtStart) setImportingId(null)
+      setImportingId(null)
     }
   }
 
@@ -531,7 +480,7 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
             kind="error"
             title="広告との接続状況を表示できませんでした"
             description="接続設定は消えていません。状態を読み直して、もう一度お試しください。"
-            onRetry={() => load()}
+            onRetry={() => void load()}
           />
         ) : <>
           {/* 数の帯は共通部品（KpiBand）。絵は離れた4枚だが、帯の決まり（数の帯は共通部品）を優先する。 */}
@@ -541,7 +490,7 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
                 loading={costLoading}
                 valueText={costFailed ? emptyValue('unknown') : jpyTotal != null ? `¥${formatNumber(jpyTotal)}` : otherTotal ? formatMinor(otherTotal[1], otherTotal[0]) : emptyValue('unknown')}
                 detail={costFailed ? '広告費を読み込めませんでした' : '選んだ LINE アカウントの分だけ'}
-                onRetry={costFailed && !costLoading ? () => reloadCosts() : undefined} />
+                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
               <KpiCard icon={<Plug size={16} aria-hidden="true" />} title="つないだ広告" value={connected.length} unit="件"
                 detail={connected.length > 0 ? connected.map(platformLabel).join('・') : 'まだ接続がありません'} />
               <KpiCard icon={<UserPlus size={16} aria-hidden="true" />} title="友だち1人あたり"
@@ -549,13 +498,13 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
                 loading={costLoading}
                 valueText={costFailed ? emptyValue('unknown') : avgCostPerFriend != null ? `¥${formatNumber(avgCostPerFriend)}` : emptyValue('unknown')}
                 detail={costFailed ? '広告費を読み込めませんでした' : `友だち追加 ${formatNumber(linkedFriendAdds)} 人`}
-                onRetry={costFailed && !costLoading ? () => reloadCosts() : undefined} />
+                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
               <KpiCard icon={<Target size={16} aria-hidden="true" />} title="成果1件あたり"
                 value={null} unit=""
                 loading={costLoading}
                 valueText={costFailed ? emptyValue('unknown') : conversionCost?.costPerConversionMinor != null && conversionCost.currency ? formatMinor(conversionCost.costPerConversionMinor, conversionCost.currency) : emptyValue('unknown')}
                 detail={costFailed ? '広告費を読み込めませんでした' : conversionCost ? `成果 ${formatNumber(conversionCost.confirmedConversionCount)} 件` : '成果の件数を読み込めませんでした'}
-                onRetry={costFailed && !costLoading ? () => reloadCosts() : undefined} />
+                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
           </KpiBand>
 
           <div className={styles.providers} role="list" aria-label="媒体ごとの接続">
@@ -585,12 +534,12 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
                           disabled={importingId === platform.id}
                           busy={importingId === platform.id}
                           busyLabel="取り込んでいます…"
-                          onClick={() => runImportNow(platform.id)}
+                          onClick={() => void runImportNow(platform.id)}
                         >
                           <RefreshCw size={16} aria-hidden="true" />広告の状態を再読み込み
                         </Button>
                       ) : (
-                        <Button onClick={() => { connectionWindowRef.current = {}; setConnectionTarget({ key: provider.key, label: provider.label }) }}>
+                        <Button onClick={() => setConnectionTarget({ key: provider.key, label: provider.label })}>
                           <Plug size={16} aria-hidden="true" />つなぐ
                         </Button>
                       )}
@@ -610,7 +559,7 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
               kind="error"
               title="広告費を読み込めませんでした"
               description="記録は消えていません。もう一度読み込んでください。"
-              onRetry={() => reloadCosts()}
+              onRetry={() => void reloadCosts()}
               retrying={costLoading}
             />
           ) : costRows.length === 0 ? (
@@ -763,28 +712,16 @@ export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFligh
         <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={editingBusy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
       </OverlayDepthContext.Provider>
 
-      {connectionTarget && selectedAccountId ? (() => {
-        const dialogAccount = selectedAccountId
-        const dialogWindow = connectionWindowRef.current
-        return (
-          <AdConnectionDialog
-            key={`${dialogAccount}:${connectionTarget.key}`}
-            provider={connectionTarget}
-            platform={platforms.find((item) => item.name === connectionTarget.key)}
-            accountId={dialogAccount}
-            inFlightConnections={inFlightConnectionsRef.current}
-            onClose={() => {
-              if (connectionWindowRef.current === dialogWindow) {
-                connectionWindowRef.current = {}
-                setConnectionTarget(null)
-              }
-            }}
-            onSaved={async () => {
-              if (latestAccountRef.current === dialogAccount) await load()
-            }}
-          />
-        )
-      })() : null}
+      {connectionTarget && selectedAccountId ? (
+        <AdConnectionDialog
+          key={`${selectedAccountId}:${connectionTarget.key}`}
+          provider={connectionTarget}
+          platform={platforms.find((item) => item.name === connectionTarget.key)}
+          accountId={selectedAccountId}
+          onClose={() => setConnectionTarget(null)}
+          onSaved={load}
+        />
+      ) : null}
     </DetailPage></SaveErrorScope>
   )
 }
