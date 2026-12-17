@@ -1,6 +1,7 @@
 'use client'
 
 import { FolderDotName, type FolderDotFolder } from './folder-dot'
+import { usePermissionLockTip, permissionLockControlClass } from './permission-lock-tip'
 import Avatar from './avatar'
 import Checkbox from './checkbox'
 import { ListFolderContext } from './list-folder-context'
@@ -287,8 +288,9 @@ export function RowNameLink({ onOpen, onClick, ...props }: React.ComponentProps<
 }
 
 /** 名前から既存の詳細を開く操作。行き先の切り替え方は画面が保つ。 */
-export function RowNameButton({ className, selected, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean }) {
-  return <button type="button" aria-pressed={selected} data-part="row-name" {...props} className={[styles.rowNameLink, className].filter(Boolean).join(' ')} />
+export function RowNameButton({ className, selected, lockedReason, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean; lockedReason?: string }) {
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, props['aria-describedby'])
+  return <><button type="button" aria-pressed={selected} data-part="row-name" {...props} ref={lock.ref} {...lock.handlers} className={[styles.rowNameLink, lockedReason && permissionLockControlClass, className].filter(Boolean).join(' ')} />{lock.node}</>
 }
 
 export type TdProps = Omit<TdHTMLAttributes<HTMLTableCellElement>, 'align' | 'children' | 'className'> & {
