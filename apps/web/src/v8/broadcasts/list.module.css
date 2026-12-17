@@ -95,6 +95,7 @@
 }
 
 .saveInput {
+  width: 100%;
   min-width: var(--tpl-bc-save-input-w);
 }
 
