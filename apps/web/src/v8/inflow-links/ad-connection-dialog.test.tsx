@@ -3,9 +3,12 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 const create = vi.hoisted(() => vi.fn())
+const list = vi.hoisted(() => vi.fn())
+const update = vi.hoisted(() => vi.fn())
 const connect = vi.hoisted(() => vi.fn(async () => ({ success: true })))
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
-vi.mock('@/lib/api', () => ({ api: { adPlatforms: { create, connect } } }))
+vi.mock('@/lib/api', async original => ({ ...await original<typeof import('@/lib/api')>(), api: { adPlatforms: { create, connect, list, update } } }))
+import { ApiError } from '@/lib/api'
 import AdConnection from './ad-connection-dialog'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 afterEach(cleanup)
@@ -99,7 +102,8 @@ it('A→B→Aで窓が作り直されても接続保存を重ねず、古い完�
  fill(); fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'}))
  expect(screen.getByRole('button',{name:'確認しています…'}).getAttribute('aria-busy')).toBe('true')
  v.rerender(dialog('b'));v.rerender(dialog('a'));fill()
- fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'}));expect(create).toHaveBeenCalledTimes(1)
+ expect(screen.getByRole('button',{name:'確認しています…'}).hasAttribute('disabled')).toBe(true)
+ fireEvent.click(screen.getByRole('button',{name:'確認しています…'}));expect(create).toHaveBeenCalledTimes(1)
  const connects=connect.mock.calls.length
  await act(async()=>resolve({success:true,data:{id:'old-platform'}}))
  expect(close).not.toHaveBeenCalled();expect(saved).not.toHaveBeenCalled();expect(connect).toHaveBeenCalledTimes(connects)
@@ -107,4 +111,29 @@ it('A→B→Aで窓が作り直されても接続保存を重ねず、古い完�
  create.mockResolvedValueOnce({success:true,data:{id:'new-platform'}})
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'})))
  expect(create).toHaveBeenCalledTimes(2);expect(close).toHaveBeenCalledTimes(1)
+})
+
+const fillConnection=()=>{for(const [label,value] of [['広告アカウントID','fixture-account'],['ピクセルID','fixture-pixel'],['アクセストークン','fixture-only']])fireEvent.change(screen.getByLabelText(label==='ピクセルID'?/ピクセル(ID|コード)/:label),{target:{value}})}
+it.each(['account','provider'])('keyなしの%s切替で前の通信中表示を解除し、古い完了を捨てる',async change=>{
+ let resolve!:(v:unknown)=>void;create.mockReset().mockImplementationOnce(()=>new Promise(r=>{resolve=r})).mockResolvedValue({success:true,data:{id:'new'}})
+ const locks=new Set<string>(),close=vi.fn(),saved=vi.fn(async()=>{})
+ const dialog=(account:string,provider='meta')=><AdConnection accountId={account} provider={{key:provider,label:provider}} pendingWrites={locks} onClose={close} onSaved={saved}/>
+ const v=render(dialog('a'));fillConnection();fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'}))
+ v.rerender(change==='account'?dialog('b'):dialog('a','tiktok'))
+ expect(screen.getByRole('button',{name:'接続を確認してつなぐ'}).hasAttribute('disabled')).toBe(false)
+ expect(locks.size).toBe(1);expect((screen.getByLabelText('広告アカウントID') as HTMLInputElement).value).toBe('')
+ fillConnection();await act(async()=>resolve({success:true,data:{id:'old'}}));expect(close).not.toHaveBeenCalled();expect(saved).not.toHaveBeenCalled()
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'})))
+ expect(close).toHaveBeenCalledTimes(1);expect(create.mock.calls[1][0].lineAccountId).toBe(change==='account'?'b':'a')
+ expect(create.mock.calls[1][0].name).toBe(change==='provider'?'tiktok':'meta')
+})
+it('作成の409では一覧を読み直し、作成済みを案内して既存接続で再試行する',async()=>{
+ create.mockReset().mockRejectedValueOnce(new ApiError(409,'conflict'))
+ const platform={id:'existing',name:'meta',config:{},secretKeys:[]}
+ list.mockReset().mockResolvedValue({success:true,data:[platform]});update.mockReset().mockResolvedValue({success:true,data:platform})
+ const saved=vi.fn(async()=>{}),close=vi.fn();render(<AdConnection accountId="a" provider={{key:'meta',label:'Meta'}} onClose={close} onSaved={saved}/>);fillConnection()
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'})))
+ expect(list).toHaveBeenCalledWith('a');expect(screen.getByText(/すでに作成されています/)).toBeTruthy();expect(saved).toHaveBeenCalledTimes(1);expect(close).not.toHaveBeenCalled()
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'接続を確認してつなぐ'})))
+ expect(create).toHaveBeenCalledTimes(1);expect(update).toHaveBeenCalledWith('existing',{config:{ad_account_id:'fixture-account',pixel_id:'fixture-pixel',access_token:'fixture-only'},isActive:false});expect(close).toHaveBeenCalledTimes(1)
 })

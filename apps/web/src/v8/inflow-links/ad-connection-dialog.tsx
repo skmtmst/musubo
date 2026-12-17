@@ -1,6 +1,6 @@
 'use client'
-import { useContext, useEffect, useRef, useState } from 'react'
-import { api, type AdPlatform } from '@/lib/api'
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { api, ApiError, type AdPlatform } from '@/lib/api'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { TextField } from '@/components/shared/text-field'
@@ -12,6 +12,26 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 
+// 同じSetを使う窓へ開始・完了を通知する。店の切替ではロックを消さない。
+const writeStores = new WeakMap<Set<string>, ReturnType<typeof createWriteStore>>()
+function createWriteStore(pending: Set<string>) {
+ let version = 0
+ const listeners = new Set<() => void>()
+ const notify = () => { version += 1; listeners.forEach(listener => listener()) }
+ return {
+  subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+  snapshot: () => version,
+  add: (key: string) => { pending.add(key); notify() },
+  delete: (key: string) => { pending.delete(key); notify() },
+ }
+}
+export function useAdWriteLock(pending: Set<string>) {
+ let store = writeStores.get(pending)
+ if (!store) { store = createWriteStore(pending); writeStores.set(pending, store) }
+ useSyncExternalStore(store.subscribe, store.snapshot, () => 0)
+ return store
+}
+
 type ConfigField = {key: string; label: string; secret?: boolean}
 export const AD_CONNECTION_FIELDS: Record<string, ConfigField[]> = {
  meta:[{key:'ad_account_id',label:'広告アカウントID'},{key:'pixel_id',label:'ピクセルID'},{key:'access_token',label:'アクセストークン',secret:true}],
@@ -21,13 +41,23 @@ export const AD_CONNECTION_FIELDS: Record<string, ConfigField[]> = {
 }
 export default function AdConnectionDialog({provider,platform,accountId,onClose,onSaved,pendingWrites}:{provider:{key:string;label:string};platform?:AdPlatform;accountId:string;onClose:()=>void;onSaved:()=>Promise<void>;pendingWrites?:Set<string>}) {
   const saveErrors = useSaveFormErrors()
- const [values,setValues]=useState<Record<string,string>>(()=>Object.fromEntries(AD_CONNECTION_FIELDS[provider.key].map(f=>[f.key,f.secret?'':String(platform?.config[f.key]??'')]))), [busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [values,setValues]=useState<Record<string,string>>(()=>Object.fromEntries(AD_CONNECTION_FIELDS[provider.key].map(f=>[f.key,f.secret?'':String(platform?.config[f.key]??'')]))), [requestBusy,setBusy]=useState(false),[error,setError]=useState('')
  const localPending=useRef(new Set<string>())
  const pending=pendingWrites??localPending.current
+ const writes=useAdWriteLock(pending)
+ const lock=JSON.stringify(['connect',accountId,provider.key])
+ const busy=requestBusy||pending.has(lock)
  const context=useRef({accountId,provider:provider.key})
  if(context.current.accountId!==accountId||context.current.provider!==provider.key)context.current={accountId,provider:provider.key}
  const persisted=useRef(platform)
  const baseline=useRef(values)
+ useEffect(()=>{
+  const initial=Object.fromEntries(AD_CONNECTION_FIELDS[provider.key].map(f=>[f.key,f.secret?'':String(platform?.config[f.key]??'')]))
+  setBusy(false);setError('');setFieldErrors({});setValues(initial)
+  persisted.current=platform;baseline.current=initial
+  // 同じ対象の再読込では編集中の値を消さず、店・媒体を変えた時だけ初期化する。
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[accountId,provider.key])
  const depth=useContext(OverlayDepthContext)
  const guard=useUnsavedGuard({dirty:busy||Object.keys(values).some(key=>values[key]!==baseline.current[key]),busy,onDiscard:onClose})
  const [fieldErrors,setFieldErrors]=useState<Record<string,string>>({})
@@ -42,9 +72,8 @@ export default function AdConnectionDialog({provider,platform,accountId,onClose,
   const missing=fields.filter(f=>!values[f.key]?.trim() && !(f.secret && existing?.secretKeys?.includes(f.key)))
   setFieldErrors(Object.fromEntries(missing.map(f=>[f.key,`${f.label}を入力してください`])))
   if(missing.length){focusField(`ad-connect-${missing[0].key}`);return}
-  const lock=JSON.stringify(['connect',accountId,provider.key])
   if(pending.has(lock))return
-  pending.add(lock)
+  writes.add(lock)
   const started=context.current
   const isCurrent=()=>current.current&&context.current===started
   setBusy(true);setError('')
@@ -64,11 +93,27 @@ export default function AdConnectionDialog({provider,platform,accountId,onClose,
    onClose()
   } catch (saveFailure) {
     if(!isCurrent())return
+    if(!existing && saveFailure instanceof ApiError && saveFailure.status===409){
+     setError('すでに作成されています。接続状況を読み直しています。')
+     try {
+      const response=await api.adPlatforms.list(accountId)
+      if(!isCurrent())return
+      if(!response.success)throw new Error('reload')
+      const found=response.data.find(item=>item.name===provider.key)
+      if(!found)throw new Error('missing')
+      persisted.current=found
+      await onSaved()
+      if(isCurrent())setError('すでに作成されています。接続状況を読み直しました。内容を確認して、もう一度接続してください。')
+     } catch {
+      if(isCurrent())setError('すでに作成されています。接続状況を読み直せませんでした。閉じてから一覧を読み直してください。')
+     }
+     return
+    }
     const fieldFailure = saveErrors.capture(saveFailure);
 if(current.current){ if (!fieldFailure)setError('接続できませんでした。入力と広告側の権限を確認して、もう一度お試しください') }}
-  finally {pending.delete(lock);if(isCurrent())setBusy(false)}
+  finally {writes.delete(lock);if(isCurrent())setBusy(false)}
  }
- return <SaveErrorScope errors={saveErrors}> <Dialog contentLayout="form" open busy={busy} title={`${provider.label}をつなぐ`} onCancel={()=>{if(!busy)onClose()}} footer={<DialogActions><Button disabled={busy} onClick={onClose}>閉じる</Button><Button variant="primary" disabled={busy} onClick={()=>connect()} busy={Boolean(busy)} busyLabel="確認しています…">接続を確認してつなぐ</Button></DialogActions>}>
+ return <SaveErrorScope errors={saveErrors}> <Dialog key={`${accountId}:${provider.key}`} contentLayout="form" open busy={busy} title={`${provider.label}をつなぐ`} onCancel={()=>{if(!busy)onClose()}} footer={<DialogActions><Button disabled={busy} onClick={onClose}>閉じる</Button><Button variant="primary" disabled={busy} onClick={()=>connect()} busy={Boolean(busy)} busyLabel="確認しています…">接続を確認してつなぐ</Button></DialogActions>}>
   <p className="mb-4 text-sm">広告側の費用を読み取って接続を確認します。鍵の値は再表示しません。</p>
   <div className="space-y-3">{AD_CONNECTION_FIELDS[provider.key].map(field=><Field key={field.key} label={field.label} htmlFor={`ad-connect-${field.key}`} error={fieldErrors[field.key]}><SaveErrorField names={["values"]}><TextField aria-label={field.label} type={field.secret?'password':'text'} value={values[field.key]??''} autoComplete={field.secret?'new-password':undefined} placeholder={field.secret&&platform?.secretKeys?.includes(field.key)?'保存済み（空欄なら保持）':''} onChange={e=>{setValues(v=>({...v,[field.key]:e.target.value}));setFieldErrors(v=>({...v,[field.key]:''}))}}/></SaveErrorField></Field>)}</div>
   {error&&<Notice tone="danger" className="mt-3" >{error}</Notice>}
