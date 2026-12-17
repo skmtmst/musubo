@@ -472,7 +472,6 @@ function InflowDetailContent() {
             value={url}
             aria-label="流入経路のURL"
             onFocus={(e) => e.currentTarget.select()}
-            className={styles.fieldInput}
           /></SaveErrorField>
         </div>
       ) : null}
