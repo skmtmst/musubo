@@ -951,7 +951,7 @@ export default function MenuFormV8() {
     return (
       <SaveErrorScope errors={saveErrors}><PageFrame kind="create" boardId="QqER7" elementRef={formRef}>
         <PageContent>
-          <ListState kind="error" description={editError ?? '読み込めませんでした。'} onRetry={() => void loadAll()} />
+          <ListState kind="error" description={editError ?? '読み込めませんでした。'} onRetry={() => loadAll()} />
         </PageContent>
       </PageFrame></SaveErrorScope>
     )
@@ -998,7 +998,8 @@ export default function MenuFormV8() {
                 <Button
                   disabled={saving !== null || resourceSaving}
                   busy={saving === 'draft'}
-                  onClick={() => void save(false)}
+                  widthReserve="idle"
+                  onClick={() => save(false)}
                 >
                   下書きを保存
                 </Button>
@@ -1006,8 +1007,9 @@ export default function MenuFormV8() {
               <Button
                 variant="primary"
                 disabled={saving !== null || resourceSaving}
-                busy={saving !== null}
-                onClick={() => void save(true, Boolean(conflict))}
+                busy={saving !== null && saving !== 'draft'}
+                widthReserve="idle"
+                onClick={() => save(true, Boolean(conflict))}
               >
                 <Upload size={16} aria-hidden="true" />{primaryLabel}
               </Button>
@@ -1080,7 +1082,7 @@ export default function MenuFormV8() {
               <SaveErrorField names={["folder_id"]}><FolderSelect aria-label="予約メニューのフォルダ" value={folderId ?? ''}
                 folders={menuFolders.folders.map(folder => ({ value: folder.id, label: folder.name, color: folder.color }))}
                 disabled={!canEdit || !menuFolders.loaded || Boolean(menuFolders.error)} onChange={value => setFolderId(value || null)} /></SaveErrorField>
-              {menuFolders.error ? <Notice tone="danger" action={<Button onClick={() => void menuFolders.reload()}>読み直す</Button>}>{menuFolders.error}</Notice> : null}
+              {menuFolders.error ? <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => menuFolders.reload()}>読み直す</Button>}>{menuFolders.error}</Notice> : null}
             </Field>
             <Field label="説明（お客さまに見えます）"><SaveErrorField names={["description"]}><TextField
                 type="text"

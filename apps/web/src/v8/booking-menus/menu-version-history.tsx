@@ -162,7 +162,7 @@ export default function MenuVersionHistory({
           kind="error"
           title="版の履歴"
           description="版の履歴を読み込めませんでした。"
-          onRetry={() => void load()}
+          onRetry={() => load()}
         />
       ) : (
         <div className="flex flex-col gap-4">

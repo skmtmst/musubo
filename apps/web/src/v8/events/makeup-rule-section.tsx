@@ -135,7 +135,7 @@ function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, on
   return <SaveErrorScope errors={saveErrors}><Dialog open title="振替の決まりを編集" onCancel={onCancel} onConfirm={() => void save()} confirmLabel="保存する" busyLabel="保存中…" busy={saving} dirty={dirty}
     confirmLockedReason={lockedReason} confirmDisabled={!allowed || Boolean(conflict.conflict) || rule.target === 'list' && (loading || loadError)}
     confirmMissingInput={{ reason: missingReason, onPress: () => { fields.submit() } }} error={error}>
-    {conflict.conflict ? <SaveConflictBand title="ほかの人が先にクラスを保存しました" compareBusy={conflict.compareBusy} onCompare={() => void conflict.compare()} onReload={() => void conflict.reloadLatest()} /> : null}
+    {conflict.conflict ? <SaveConflictBand title="ほかの人が先にクラスを保存しました" compareBusy={conflict.compareBusy} onCompare={() => conflict.compare()} onReload={() => void conflict.reloadLatest()} /> : null}
     <SaveErrorField names={["enabled", "rule.enabled"]}><ToggleField checked={rule.enabled} disabled={!allowed || saving} onChange={enabled => setRule(value => ({ ...value, enabled }))}>振替を使う</ToggleField></SaveErrorField>
     {(Object.keys(ranges) as Array<keyof typeof ranges>).map(key => <Field key={key} label={ranges[key][2]} error={fields.error(key)} required>
       <SaveErrorField names={[key, `rule.${key}`]}><NumberField {...fields.bind(key)} min={ranges[key][0]} max={ranges[key][1]} unit={ranges[key][3]} value={numbers[key]} disabled={!allowed || saving}

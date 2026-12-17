@@ -220,7 +220,7 @@ export default function BasicPane({ ctx, chrome, onDirtyChange, registerSave }: 
       identity={chrome.identity}
       steps={chrome.steps}
       help="管理名と公開ページの基本、開催形式を決めます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。"
-      footerActions={chrome.footerWithDraft ? chrome.footerWithDraft(<Button disabled={saving} busy={saving} missingInput={saveMissingInput} onClick={() => void save()}>下書きを保存</Button>, saveMissingInput) : chrome.footerActions}
+      footerActions={chrome.footerWithDraft ? chrome.footerWithDraft(<Button disabled={saving} busy={saving} widthReserve="idle" missingInput={saveMissingInput} onClick={() => save()}>下書きを保存</Button>, saveMissingInput) : chrome.footerActions}
       status={chrome.status}
       preview={<BasicPreview
         title={values.title}
@@ -236,7 +236,7 @@ export default function BasicPane({ ctx, chrome, onDirtyChange, registerSave }: 
         onChange={(patch) => { setValues((prev) => ({ ...prev, ...patch })); setFieldErrors(prev => ({ ...prev, ...(patch.title !== undefined ? { title: patch.title.trim() ? undefined : prev.title } : {}), ...(patch.slug !== undefined ? { slug: SLUG_PATTERN.test(patch.slug.trim()) ? undefined : prev.slug } : {}) })) }}
         folders={folders}
         folderState={folderState}
-        onReloadFolders={() => void loadFolders()}
+        onReloadFolders={() => loadFolders()}
         onCreateFolder={!readOnly && webinar.accountId
           ? folderCreator((name, color) => webinarApi.createFolder(webinar.accountId ?? '', { name, color }), folderById, (created) => setFolders((current) => [...current, created]))
           : undefined}

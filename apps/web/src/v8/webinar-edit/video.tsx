@@ -177,6 +177,8 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
 
   /* ===== 配信枠 ===== */
   const [busy, setBusy] = useState(false)
+  const [busyStage, setBusyStage] = useState<'save' | WebinarVideoAsset['stage'] | null>(null)
+  const busyLockRef = useRef(false)
   const [error, setError] = useState('')
   const [menuOpen, setMenuOpen] = useState<number | null>(null)
   const [adding, setAdding] = useState<'one' | 'bulk' | null>(null)
@@ -563,6 +565,8 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
   const [choice, setChoice] = useState(webinar.videoMediaId ?? (webinar.videoPrefix ? EXTERNAL : ''))
   const [minutes, setMinutes] = useState(String(Math.round(webinar.durationSeconds / 60)))
   const [busy, setBusy] = useState(false)
+  const [busyStage, setBusyStage] = useState<'save' | WebinarVideoAsset['stage'] | null>(null)
+  const busyLockRef = useRef(false)
   const [error, setError] = useState('')
   const [minutesError, setMinutesError] = useState('')
   useEffect(() => {
@@ -578,9 +582,12 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
     return () => { active = false }
   }, [webinar.accountId, mediaAttempt])
   const save = async () => {
+    if (busy || busyLockRef.current) return
     const duration = Number(minutes)
     if (!Number.isFinite(duration) || duration <= 0) { setMinutesError('動画の長さ（分）を入れてください。'); setError(''); focusFieldById('wd-minutes'); return }
     setMinutesError('')
+    busyLockRef.current = true
+    setBusyStage('save')
     setBusy(true)
     setError('')
     try {
@@ -598,10 +605,15 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
 
       setError(withPermissionFailure(cause, describeSaveFailure(cause), 'store')) }
     } finally {
+      busyLockRef.current = false
+      setBusyStage(null)
       setBusy(false)
     }
   }
   const advance = async (stage: WebinarVideoAsset['stage']) => {
+    if (busy || busyLockRef.current) return
+    busyLockRef.current = true
+    setBusyStage(stage)
     setBusy(true)
     setError('')
     try {
@@ -615,12 +627,14 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
 
       setError('段を進められませんでした。権限か段の順番を確かめてください。') }
     } finally {
+      busyLockRef.current = false
+      setBusyStage(null)
       setBusy(false)
     }
   }
   const nexts = asset === null ? (['uploaded'] as WebinarVideoAsset['stage'][]) : asset ? NEXT_STAGE[asset.stage] ?? [] : []
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title="動画を差し替える" description="登録メディアの動画から選びます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。" confirmLabel="保存する" busy={busy} error={error || undefined} onConfirm={() => save()} onCancel={() => { if (!busy) onClose() }}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title="動画を差し替える" description="登録メディアの動画から選びます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。" confirmLabel="保存する" busy={busyStage === 'save'} error={error || undefined} onConfirm={() => save()} onCancel={() => { if (!busy) onClose() }}>
       <div className={styles.dialogBody}>
         {mediaError ? <Notice tone="info" action={<Button onClick={() => setMediaAttempt(value => value + 1)}>もう一度読み込む</Button>}>登録メディアの動画を読み込めませんでした。</Notice> : null}
         <SaveErrorField names={["choice","videoMediaId"]}><EntitySelect label="動画" kind="media" accountId={webinar.accountId} aria-label="動画" size="full" value={choice} disabled={media === null && !mediaError} onChange={setChoice} options={[
@@ -634,7 +648,7 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
         {nexts.length > 0 ? (
           <div className={form.field}>
             <span className={form.labelSmall}>動画の準備（検査・変換・配信の形・表紙を通した動画だけ公開できます）</span>
-            <div className={form.buttons}>{nexts.map((next) => <Button key={next} disabled={busy} onClick={() => void advance(next)} busy={Boolean(busy)} busyLabel="処理中…">{NEXT_LABEL[next] ?? next}</Button>)}</div>
+            <div className={form.buttons}>{nexts.map((next) => <Button key={next} disabled={busy} onClick={() => advance(next)} busy={busyStage === next} busyLabel="処理中…" widthReserve="idle">{NEXT_LABEL[next] ?? next}</Button>)}</div>
           </div>
         ) : null}
       </div>

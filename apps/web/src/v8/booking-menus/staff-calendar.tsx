@@ -165,12 +165,12 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
       width="editor" heightMode="viewport" contentSpacing="sections" onClose={onClose} busy={busy} dirty={urlDirty} actions={urlDirty ? { primary: <Button variant="primary" busy={busy} disabled={urlInvalid} disabledReason="https:// で始まる URL を入れてください" onClick={() => void saveUrl()}>保存する</Button>, primaryAllowed: canEdit } : {}}>
 <DetailContent>
       {visibleLoad.state === 'loading' ? <p className={styles.minor}>読み込んでいます…</p> : null}
-      {visibleLoad.state === 'error' ? <div className={styles.card}><p className={styles.minor}>カレンダーの設定を読み込めませんでした。</p><Button size="compact" onClick={() => void reload()}>もう一度読み込む</Button></div> : null}
+      {visibleLoad.state === 'error' ? <div className={styles.card}><p className={styles.minor}>カレンダーの設定を読み込めませんでした。</p><Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>もう一度読み込む</Button></div> : null}
       {ready && mine ? (
         <>
           {error ? <Notice tone="danger">{error}</Notice> : null}
           <DetailSection title="カレンダー">
-            {ready.storeError ? <Notice tone="warn" action={ready.storeError === 'error' ? <Button onClick={() => void retryPart('store')}>店全体の設定を読み直す</Button> : undefined}>{ready.storeError === 'forbidden' ? '店全体の設定を見る権限がありません。' : '店全体の設定を読み込めませんでした。'}</Notice> : null}
+            {ready.storeError ? <Notice tone="warn" action={ready.storeError === 'error' ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => retryPart('store')}>店全体の設定を読み直す</Button> : undefined}>{ready.storeError === 'forbidden' ? '店全体の設定を見る権限がありません。' : '店全体の設定を読み込めませんでした。'}</Notice> : null}
             {ready.store ? <p className={styles.minor}>{`店全体の同期：読み込み ${onOff(ready.store.readEnabled)}・書き込み ${onOff(ready.store.writeEnabled)}（予約設定 › 担当スタッフの上で変えます）`}</p> : null}
             <DataTable aria-label="つなぐカレンダー">
               <thead><TableHeadRow><Th>カレンダー</Th><Th>状態</Th><Th>読み込み</Th><Th>書き込み</Th></TableHeadRow></thead><tbody>
@@ -191,7 +191,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
           </DetailSection>
 
           <DetailSection title="会議の URL" help={<HelpTip label="会議の URL の説明">オンラインのメニューで、予約が決まったらお客さまに LINE で送る URL です。担当の固定の URL を先に使い、無いときはメニューの URL を使います。</HelpTip>}>
-            {ready.urlError ? <Notice tone="warn" action={ready.urlError === 'error' ? <Button onClick={() => void retryPart('url')}>会議URLを読み直す</Button> : undefined}>{ready.urlError === 'forbidden' ? '会議の URL を見る権限がありません。' : '会議の URL を読み込めませんでした。'}</Notice> : canEdit ? (
+            {ready.urlError ? <Notice tone="warn" action={ready.urlError === 'error' ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => retryPart('url')}>会議URLを読み直す</Button> : undefined}>{ready.urlError === 'forbidden' ? '会議の URL を見る権限がありません。' : '会議の URL を読み込めませんでした。'}</Notice> : canEdit ? (
               <>
                 <RadioCardGroup legend="会議の URL の出し方" columns={2}>
                   <RadioCard name={`staff-meeting-${person?.id}`} value="manual" icon={<Link2 size={20} />} title="手で入れる" note="決まった URL を毎回使う" checked onChange={() => undefined} />

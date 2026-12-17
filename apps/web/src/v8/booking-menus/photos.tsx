@@ -30,16 +30,16 @@ type Target = { owner: BookingPhotoOwner; id: string; name: string }
 const keyOf = (target: Target) => `${target.owner}:${target.id}`
 const ORDER_INSTRUCTIONS = 'つまみをドラッグして順番を変えられます。キーボードではスペースキーで持ち上げ、矢印キーで移動し、スペースキーで置きます。Escキーでやめます。'
 
-function PhotoCard({ name, fieldKey, photo, accountId, editable, changed, busy, disabledReason, onPick, onRemove, onSave, position, sortable, visibilityControl, visibilityLabel }: {
-  name: string; fieldKey: string; photo: BookingPhoto | null; accountId: string; editable: boolean; changed: boolean; busy: boolean
-  onPick: () => void; onRemove: () => void; onSave?: () => void; position?: React.ReactNode
+function PhotoCard({ name, fieldKey, photo, accountId, editable, changed, busy, saving, disabledReason, onPick, onRemove, onSave, position, sortable, visibilityControl, visibilityLabel }: {
+  name: string; fieldKey: string; photo: BookingPhoto | null; accountId: string; editable: boolean; changed: boolean; busy: boolean; saving?: boolean
+  onPick: () => void; onRemove: () => void; onSave?: () => unknown; position?: React.ReactNode
   sortable?: Pick<ReturnType<typeof useSortable>, 'setNodeRef' | 'transform' | 'transition' | 'isDragging' | 'isOver'>
   disabledReason?: string; visibilityControl?: React.ReactNode; visibilityLabel?: string
 }) {
   const controls = <>
     <Button onClick={onPick} disabled={busy} disabledReason={disabledReason} aria-label={`${name}の写真を選択する`}>{photo ? '替える' : '写真を選択する'}</Button>
     {photo || position ? <Button onClick={onRemove} disabled={busy || !photo} disabledReason={disabledReason ?? (!photo ? '写真はありません。' : undefined)} aria-label={`${name}の写真を外す`}>外す</Button> : null}
-    {onSave && changed ? <Button variant="primary" onClick={onSave} disabled={busy} disabledReason={disabledReason} aria-label={`${name}の写真を保存する`}>保存する</Button> : null}
+    {onSave && changed ? <Button variant="primary" onClick={onSave} disabled={busy} busy={saving} busyLabel="保存しています…" widthReserve="idle" disabledReason={disabledReason} aria-label={`${name}の写真を保存する`}>保存する</Button> : null}
   </>
   return <Card ref={sortable?.setNodeRef} layout="vertical" overflow="hidden" aria-label={`${name}の写真`}
     selected={sortable?.isDragging || sortable?.isOver}
@@ -82,6 +82,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [savingKey, setSavingKey] = useState<string | null>(null)
   const [picker, setPicker] = useState<Target | null>(null)
   const generation = useRef(0)
   const savingRef = useRef(false)
@@ -109,7 +110,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     }
   }, [accountId])
   useEffect(() => {
-    setCatalog(null); setDrafts({}); setOrder(null); setVisibilityDraft({}); setPicker(null); setBusy(false); savingRef.current = false
+    setCatalog(null); setDrafts({}); setOrder(null); setVisibilityDraft({}); setPicker(null); setBusy(false); setSavingKey(null); savingRef.current = false
     saveErrors.reset()
     void load()
     return () => { generation.current += 1 }
@@ -143,7 +144,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     if (target.owner === 'menu' ? !canEditMenus : !canEditSettings) return
     saveErrors.clear(keyOf(target))
     if (target.owner === 'store') for (const slot of storeOrder) { saveErrors.clear(`store:${slot}`); saveErrors.clear(`store:visibility:${slot}`) }
-    savingRef.current = true; setBusy(true); setError('')
+    savingRef.current = true; setSavingKey(keyOf(target)); setBusy(true); setError('')
     const request = generation.current
     try {
       if (target.owner === 'store' && store) {
@@ -190,12 +191,12 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
         setError('ほかの人が更新しました。入力を残して最新の写真を読み直し、確認してから保存してください。')
       } else setError('写真を保存できませんでした。入力は残しています。')
     } finally {
-      if (request === generation.current) { savingRef.current = false; setBusy(false) }
+      if (request === generation.current) { savingRef.current = false; setSavingKey(null); setBusy(false) }
     }
   }
 
   if (loading && !catalog) return <ListState kind="loading" title="写真を読み込んでいます" />
-  if (!catalog) return <ListState kind="error" title="写真を読み込めませんでした" error={loadErrorCause ?? undefined} onRetry={() => void load()} retrying={loading} />
+  if (!catalog) return <ListState kind="error" title="写真を読み込めませんでした" error={loadErrorCause ?? undefined} onRetry={() => load()} retrying={loading} />
   const disabled = busy || loading || conflict
   const disabledReason = conflict ? '最新の写真を読み直してから保存してください。' : busy ? '写真を保存しています。' : loading ? '写真を読み直しています。' : undefined
   const storeChanged = Object.keys(visibilityDraft).length > 0 || order !== null || Object.keys(drafts).some(key => key.startsWith('store:'))
@@ -219,7 +220,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     {error ? <Button onClick={() => load()} busy={loading} busyLabel="読み込んでいます…" disabled={busy || loading} disabledReason={busy ? '写真を保存しています。' : '写真を読み直しています。'}>入力を残して読み直す</Button> : null}
     <SaveErrorField names={['store:']}><section className={styles.section} aria-label="お店の写真">
       <SectionHeader title="お店" description={canEditSettings ? '外観・店内・待合を各1枚。つまみで順番を入れ替え、保存すると反映されます。' : '外観・店内・待合を各1枚。番号の順に表示されます。'}
-        actions={canEditSettings && storeChanged ? <Button variant="primary" onClick={() => save({ owner: 'store', id: '', name: 'お店' })} busy={busy} busyLabel="保存しています…" disabled={disabled} disabledReason={disabledReason}>お店の写真を保存する</Button> : undefined} />
+        actions={canEditSettings && storeChanged ? <Button variant="primary" onClick={() => save({ owner: 'store', id: '', name: 'お店' })} busy={savingKey === 'store:'} busyLabel="保存しています…" widthReserve="idle" disabled={disabled} disabledReason={disabledReason}>お店の写真を保存する</Button> : undefined} />
       <DndContext key={accountId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorder}
         accessibility={{ announcements, screenReaderInstructions: { draggable: ORDER_INSTRUCTIONS } }}>
       <SortableContext items={storeOrder} strategy={rectSortingStrategy}>
@@ -248,8 +249,8 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
           {rows.map(item => {
             const target = { owner, id: item.id, name: item.name }
             return <PhotoCard key={item.id} name={item.name} fieldKey={keyOf(target)} photo={value(target, item.photo)} accountId={accountId}
-              editable={owner === 'menu' ? canEditMenus : canEditSettings} changed={Object.hasOwn(drafts, keyOf(target))} busy={disabled} disabledReason={disabledReason}
-              onPick={() => setPicker(target)} onRemove={() => change(target, null)} onSave={() => void save(target)} />
+              editable={owner === 'menu' ? canEditMenus : canEditSettings} changed={Object.hasOwn(drafts, keyOf(target))} busy={disabled} saving={savingKey === keyOf(target)} disabledReason={disabledReason}
+              onPick={() => setPicker(target)} onRemove={() => change(target, null)} onSave={() => save(target)} />
           })}
         </ListPageCards> : <ListState kind="empty" title={`${label}はまだありません`} />}
       </section>

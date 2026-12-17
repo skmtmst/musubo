@@ -4,7 +4,7 @@ import { CsvActionButton } from '@/components/shared/button'
 import { Inbox, Check, Send } from 'lucide-react'
 import { withHonorific } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { api, eventsApi, type EventBookingItem, type EventDetail, type EventOccurrenceApplicant, type EventOccurrenceApplicants, type EventSlot } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -118,6 +118,8 @@ function Bookings({ eventId }: { eventId: string }) {
   const [recordsRevision, setRecordsRevision] = useState(0)
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [decideBusy, setDecideBusy] = useState<{ id: string; action: 'confirm' | 'reject' } | null>(null)
+  const decideLockRef = useRef<{ scope: string } | null>(null)
   const [marking, setMarking] = useState<ReadonlySet<string>>(new Set())
   const [csvBusy, setCsvBusy] = useState(false)
   const [cancelApplicant, setCancelApplicant] = useState<{ applicant: EventOccurrenceApplicant; accountId: string } | null>(null)
@@ -174,6 +176,8 @@ function Bookings({ eventId }: { eventId: string }) {
     setRecordsRevision(0)
     setApplicantsStatus('loading')
     setActionError('')
+    decideLockRef.current = null
+    setDecideBusy(null)
     setBusy(false)
     setMarking(new Set())
     setCsvBusy(false)
@@ -317,9 +321,12 @@ function Bookings({ eventId }: { eventId: string }) {
 
   async function decide(applicant: EventOccurrenceApplicant, action: 'confirm' | 'reject') {
     if (!canChangeBookings || bookingLockReason) return
-    if (!selectedAccountId || busy) return
+    if (!selectedAccountId || busy || decideLockRef.current) return
     const request = operations.start('decide')
     if (!request) return
+    const requestScope = operationScope
+    decideLockRef.current = { scope: requestScope }
+    setDecideBusy({ id: applicant.id, action })
     setBusy(true)
     setActionError('')
     try {
@@ -344,7 +351,11 @@ function Bookings({ eventId }: { eventId: string }) {
         setActionError('予約を確定できませんでした。ほかの操作で状態が変わっている場合があります。一覧を読み直してから、もう一度お試しください。') }
       }
     } finally {
-      if (request.isCurrent()) setBusy(false)
+      if (decideLockRef.current?.scope === requestScope) decideLockRef.current = null
+      if (request.isCurrent()) {
+        setDecideBusy(null)
+        setBusy(false)
+      }
       request.finish()
     }
   }
@@ -607,7 +618,7 @@ function Bookings({ eventId }: { eventId: string }) {
           attended={ready ?attendance?.attendedSeats ?? null : null}
           noShow={ready ? attendance?.noShowSeats ?? null : null}
           before={ready && attendance ? confirmedSeats : null}/>}>
-        {slotsStatus === 'error' ? <ListState kind="error" title="開催回を読み込めませんでした" action={<Button onClick={() => void refreshSlots()}>開催回を読み直す</Button>} />
+        {slotsStatus === 'error' ? <ListState kind="error" title="開催回を読み込めませんでした" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => refreshSlots()}>開催回を読み直す</Button>} />
           : slotsStatus === 'ready' && slots.length === 0 ? <ListState kind="empty" title="開催回がありません" />
           : slotsStatus === 'loading' || applicantsStatus === 'loading' ? <ListState kind="loading" /> : applicantsStatus === 'error' ? (
           <ListState
@@ -639,7 +650,7 @@ function Bookings({ eventId }: { eventId: string }) {
                   {row.source === 'booking' && ['requested', 'confirmed'].includes(row.status) ? absenceAction(row.id, row.displayName ?? '申込者', occurrence?.startsAt) : null}
                   {row.source === 'booking' && row.status === 'requested' ? (
                     <>
-                      <Button variant="primary" onClick={() => void decide(row, 'confirm')} lockedReason={bookingLockReason} disabled={!canChangeBookings || busy} busy={Boolean(busy)} busyLabel="処理中…">承認する</Button>
+                      <Button variant="primary" onClick={() => decide(row, 'confirm')} lockedReason={bookingLockReason} disabled={!canChangeBookings || busy} busy={decideBusy?.id === row.id && decideBusy.action === 'confirm'} busyLabel="処理中…" widthReserve="idle">承認する</Button>
                       <RowMenu label={`${withHonorific(row.displayName ?? '申込者')}の操作`} triggerProps={{ 'data-booking-id': row.id, 'data-booking-action': 'menu' }} items={[{ id: 'reject', lockedReason: bookingLockReason, label: '断る', onSelect: () => {
                           setRejectReason('')
                           setRejectError('')
@@ -791,7 +802,7 @@ function Bookings({ eventId }: { eventId: string }) {
             { id: 'cancel', lockedReason: bookingLockReason, label: 'キャンセルにする', onSelect: () => { setCancelError(''); setCancelApplicant({ applicant: row, accountId: selectedAccountId }) }, disabled: !canChangeBookings || busy, disabledReason: busy ? '処理を反映しています' : undefined },
           ]} />
         </span> : booking.status === 'requested' ? <span className={styles.recordsActions}>
-          <Button variant="primary" onClick={() => decide(row, 'confirm')} busy={busy} busyLabel="処理中…" lockedReason={bookingLockReason} disabled={!canChangeBookings || busy}>承認する</Button>
+          <Button variant="primary" onClick={() => decide(row, 'confirm')} busy={decideBusy?.id === booking.id && decideBusy.action === 'confirm'} busyLabel="処理中…" widthReserve="idle" lockedReason={bookingLockReason} disabled={!canChangeBookings || busy}>承認する</Button>
           <RowMenu label={`${withHonorific(booking.friend_display_name ?? booking.friend_name ?? '申込者')}の操作`} triggerProps={{ 'data-booking-id': booking.id, 'data-booking-action': 'menu' }} items={[{ id: 'reject', lockedReason: bookingLockReason, label: '断る', onSelect: () => { setRejectReason(''); setRejectError(''); if (selectedAccountId) setRejectApplicant({ applicant: row, accountId: selectedAccountId }) }, disabled: !canChangeBookings || busy, disabledReason: busy ? '処理を反映しています' : undefined }]} />
         </span> : null}</>
       }}>
@@ -842,9 +853,9 @@ function Bookings({ eventId }: { eventId: string }) {
         title={`「${rejectApplicant?.applicant.displayName ?? '友だちは未取得'}」の申込を断りますか？`}
         description="理由は内部にだけ残り、友だちには送りません。友だちには決まったお知らせの文が届き、断ると枠が空きます。"
         confirmLabel="断る"
-        busy={busy}
+        busy={decideBusy?.action === 'reject'}
         error={rejectError}
-        onConfirm={() => rejectApplicant && rejectApplicant.accountId === selectedAccountId && void decide(rejectApplicant.applicant, 'reject')}
+        onConfirm={() => (rejectApplicant && rejectApplicant.accountId === selectedAccountId ? decide(rejectApplicant.applicant, 'reject') : undefined)}
         onCancel={() => {
           if (busy) return
           setRejectError('')

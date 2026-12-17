@@ -362,7 +362,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
 
   if (status === 'loading') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" /></SaveErrorScope>
   if (status === 'error' || !data) {
-    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="予約経路を読み込めませんでした" description={error} onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="予約経路を読み込めませんでした" description={error} onRetry={() => load()} /></SaveErrorScope>
   }
 
   return (
@@ -375,12 +375,12 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
         </NoteBar>
       ) : null}
       {conflictsError ? (
-        <Notice tone="info" action={<Button onClick={() => void load({ keepVisible: true })} disabled={reloading} busy={reloading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
+        <Notice tone="info" action={<Button onClick={() => load({ keepVisible: true })} disabled={reloading} busy={reloading} busyLabel="読み込み中…" widthReserve="idle">もう一度読み込む</Button>}>
           予約の重なりを確認できませんでした。もう一度読み込むと最新の状態を確認できます。
         </Notice>
       ) : null}
       {calendarDetailsError ? (
-        <Notice tone="info" action={<Button onClick={() => void load({ keepVisible: true })} disabled={reloading} busy={reloading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
+        <Notice tone="info" action={<Button onClick={() => load({ keepVisible: true })} disabled={reloading} busy={reloading} busyLabel="読み込み中…" widthReserve="idle">もう一度読み込む</Button>}>
           一部のカレンダー詳細を読み込めませんでした。もう一度読み込むと最新の状態を確認できます。
         </Notice>
       ) : null}
