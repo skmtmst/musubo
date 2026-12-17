@@ -67,22 +67,20 @@ function vacancyLabel(vacancy: StyleRow['vacancy']): string | undefined {
   return undefined
 }
 
-export function TodayList({ style, rows, note, canWrite, busyId, checkoutBusyId = '', busyAction, selectedId, menuFor, onVisit, onUndo, onDepart, onSelect, onNoShow, onApprove, onResult, empty, columnsOverride }: {
+export function TodayList({ style, rows, note, canWrite, busyId, selectedId, menuFor, onVisit, onUndo, onDepart, onSelect, onNoShow, onApprove, onResult, empty, columnsOverride }: {
   style: IndustryStyle
   rows: StyleRow[]
   note: string
   canWrite: boolean
   busyId: string
-  checkoutBusyId?: string
-  busyAction?: 'visit' | 'no_show' | 'approve' | 'undo' | ''
   selectedId?: string | null
   menuFor: (row: StyleRow) => ActionMenuItem[]
-  onVisit: (row: StyleRow) => unknown
+  onVisit: (row: StyleRow) => void
   onDepart?: (row: StyleRow) => void
-  onUndo: (row: StyleRow) => unknown
+  onUndo: (row: StyleRow) => void
   onSelect?: (row: StyleRow) => void
-  onNoShow?: (row: StyleRow) => unknown
-  onApprove?: (row: StyleRow) => unknown
+  onNoShow?: (row: StyleRow) => void
+  onApprove?: (row: StyleRow) => void
   onResult?: (row: StyleRow) => void
   /** 0 件のときの見せ方（mkyvE）。 */
   empty?: React.ReactNode
@@ -115,14 +113,14 @@ export function TodayList({ style, rows, note, canWrite, busyId, checkoutBusyId 
     if (!canWrite) return null
     if (row.action === 'visit') return (
       <span className={styles.actionPair}>
-        <Button size="compact" busyLabel="処理中…" widthReserve="idle" disabled={busyId === row.id} onClick={() => onVisit(row)} aria-label={`${withHonorific(row.name)}を来店にする`}>{row.past ? null : <Check size={16} aria-hidden="true" />}来店</Button>
-        {row.past && onNoShow ? <Button size="compact" busyLabel="処理中…" widthReserve="idle" disabled={busyId === row.id} onClick={() => onNoShow(row)} aria-label={`${withHonorific(row.name)}を${style === 'consult' ? '欠席' : '無断'}にする`}>{style === 'consult' ? '欠席' : '無断'}</Button> : null}
+        <Button size="compact" disabled={busyId === row.id} onClick={() => onVisit(row)} aria-label={`${withHonorific(row.name)}を来店にする`}>{row.past ? null : <Check size={16} aria-hidden="true" />}来店</Button>
+        {row.past && onNoShow ? <Button size="compact" disabled={busyId === row.id} onClick={() => onNoShow(row)} aria-label={`${withHonorific(row.name)}を${style === 'consult' ? '欠席' : '無断'}にする`}>{style === 'consult' ? '欠席' : '無断'}</Button> : null}
       </span>
     )
-    if (row.action === 'approve') return <Button size="compact" busyLabel="承認中…" widthReserve="idle" disabled={busyId === row.id} onClick={() => onApprove?.(row)} aria-label={`${withHonorific(row.name)}の予約を承認する`}><Check size={16} aria-hidden="true" />承認する</Button>
+    if (row.action === 'approve') return <Button size="compact" disabled={busyId === row.id} onClick={() => onApprove?.(row)} aria-label={`${withHonorific(row.name)}の予約を承認する`}><Check size={16} aria-hidden="true" />承認する</Button>
     if (row.action === 'result') return <Button size="compact" disabled={busyId === row.id} onClick={() => onResult?.(row)} aria-label={`${withHonorific(row.name)}の結果を付ける`}><ClipboardCheck size={16} aria-hidden="true" />結果を付ける</Button>
-    if (row.action === 'depart') return <span className={styles.actionPair}><Button size="compact" busy={checkoutBusyId===row.id} onClick={()=>onDepart?.(row)} aria-label={`${withHonorific(row.name)}を退店にする`}>退店</Button><Button size="inline" variant="text" busyLabel="取消中…" widthReserve="idle" disabled={busyId === row.id} onClick={() => onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</Button></span>
-    if (row.action === 'undo') return <Button size="inline" variant="text" textTone="ink" busyLabel="取消中…" widthReserve="idle" disabled={busyId === row.id} onClick={() => onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</Button>
+    if (row.action === 'depart') return <span className={styles.actionPair}><Button size="compact" busy={busyId===row.id} onClick={()=>onDepart?.(row)} aria-label={`${withHonorific(row.name)}を退店にする`}>退店</Button><Button size="inline" variant="text" disabled={busyId===row.id} onClick={()=>onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</Button></span>
+    if (row.action === 'undo') return <button type="button" className={styles.textAction} disabled={busyId === row.id} onClick={() => onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</button>
     const actionHref = row.actionHref?.trim()
     if (row.action === 'meet') return actionHref ? <Button size="compact" href={actionHref} external><Video size={16} aria-hidden="true" />Meet に入る</Button> : null
     if (row.action === 'place') return actionHref ? <Button size="compact" href={actionHref} external><MapPin size={16} aria-hidden="true" />場所を開く</Button> : null

@@ -27,7 +27,7 @@ export function StyleAnalyticsView({ data, error, onTab, onRetry, onRowOpen, ful
   data: StyleAnalytics | null
   error: boolean
   onTab: (tab: string) => void
-  onRetry: () => unknown
+  onRetry: () => void
   onRowOpen: (id: string) => void
 }) {
   if (error) return <ListState kind="error" density="compact" title="分析を読み込めませんでした" onRetry={onRetry} />

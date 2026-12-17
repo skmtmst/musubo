@@ -28,8 +28,6 @@ const subscribeSession = (listener: () => void) => {
   return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 
-const sharedInFlightMakeupSaves = new Set<string>()
-
 export function MakeupRuleSection({ accountId, event, busy, onSaved, onEditState }: {
   accountId: string; event: EventDetail; busy: boolean
   onEditState: (state: { dirty: boolean; busy: boolean }) => void
@@ -44,40 +42,19 @@ export function MakeupRuleSection({ accountId, event, busy, onSaved, onEditState
     : !ownerAccount ? 'このクラスを持つLINE公式アカウントで編集してください。' : roleLock
   const rule = readMakeupRule(event.makeup_rule_json)
   const [open, setOpen] = useState(false)
-  const inFlightSaves = sharedInFlightMakeupSaves
-  const dialogWindowRef = useRef<object>({})
-  const latestScopeRef = useRef(`${accountId}:${event.id}`)
-  latestScopeRef.current = `${accountId}:${event.id}`
-  useEffect(() => {
-    dialogWindowRef.current = {}
-  }, [accountId, event.id])
   const allowed = manager && !lock && Boolean(rule) && Number.isInteger(event.version) && event.version! >= 1 && !busy
-  const openDialog = () => {
-    if (!allowed) return
-    dialogWindowRef.current = {}
-    setOpen(true)
-  }
-  const closeDialog = () => {
-    dialogWindowRef.current = {}
-    setOpen(false)
-  }
-  const renderedScope = `${accountId}:${event.id}`
-  const renderedWindow = dialogWindowRef.current
   return <FormSection id="event-makeup-rule" title="振替の決まり" description="欠席した方に渡す振替の条件を設定します。"
-    action={<Button lockedReason={lock} disabled={!allowed} onClick={openDialog}>振替の決まりを編集する</Button>}>
+    action={<Button lockedReason={lock} disabled={!allowed} onClick={() => { if (allowed) setOpen(true) }}>振替の決まりを編集する</Button>}>
     {rule ? <p className="text-body">{makeupRuleSummary(rule)}</p> : <Notice tone="warn" message="振替の決まりを読み戻せませんでした。イベントを読み直してから設定してください。" />}
     {open && rule ? <MakeupRuleDialog key={`${accountId}:${event.id}`} accountId={accountId} event={event} initial={rule}
-      inFlightSaves={inFlightSaves}
-      lockedReason={lock} allowed={allowed} onEditState={onEditState} onCancel={closeDialog} onSaved={(saved, revision, previousRevision) => {
-        if (latestScopeRef.current !== renderedScope || dialogWindowRef.current !== renderedWindow) return
-        dialogWindowRef.current = {}
+      lockedReason={lock} allowed={allowed} onEditState={onEditState} onCancel={() => setOpen(false)} onSaved={(saved, revision, previousRevision) => {
         onSaved(saved, revision, previousRevision); setOpen(false); notifyToast('振替の決まりを保存しました')
       }} /> : null}
   </FormSection>
 }
 
-function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, inFlightSaves, onCancel, onSaved, onEditState }: {
-  accountId: string; event: EventDetail; initial: EventMakeupRule; allowed: boolean; lockedReason?: string; inFlightSaves: Set<string>
+function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, onCancel, onSaved, onEditState }: {
+  accountId: string; event: EventDetail; initial: EventMakeupRule; allowed: boolean; lockedReason?: string
   onEditState: (state: { dirty: boolean; busy: boolean }) => void
   onCancel: () => void; onSaved: (rule: EventMakeupRule, revision: number, previousRevision: number) => void
 }) {
@@ -133,17 +110,16 @@ function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, in
     : rule.targetIds.length > 100 ? '振替先は100クラス以内で選んでください'
       : !loading && !loadError && rule.targetIds.some(id => !classes.some(item => item.id === id)) ? '使えなくなったクラスがあります。振替先を選び直してください' : null)
   async function save() {
-    const lockKey = `${accountId}:${event.id}`
-    if (!access.current || savingRef.current || inFlightSaves.has(lockKey) || readPermissionSessionSnapshot()?.impersonation || conflict.conflict) return
+    if (!access.current || savingRef.current || readPermissionSessionSnapshot()?.impersonation || conflict.conflict) return
     if (fields.submit().length || (rule.target === 'list' && (loading || loadError))) return
-    savingRef.current = true; inFlightSaves.add(lockKey); setSaving(true); setError('')
+    savingRef.current = true; setSaving(true); setError('')
     const next = { ...rule, cutoffHours: Number(numbers.cutoffHours), validDays: Number(numbers.validDays), monthlyCap: Number(numbers.monthlyCap), targetIds: rule.target === 'same_kind' ? [] : [...new Set(rule.targetIds)] }
     try {
       const response = await bookingMakeupApi.rule(accountId, event.id, next, revision)
       if (active.current) onSaved(response.data.rule, response.data.revision, revision)
     } catch (cause) {
       if (active.current) { if (isSaveConflict(cause)) conflict.mark(); else if (!saveErrors.capture(cause)) setError(describeApiFailure(cause, '振替の決まりの保存')) }
-    } finally { inFlightSaves.delete(lockKey); savingRef.current = false; if (active.current) setSaving(false) }
+    } finally { savingRef.current = false; if (active.current) setSaving(false) }
   }
   const candidateOptions = classes.map(item => ({ value: item.id, label: item.name, ...entityOptionMetadata(item) }))
   const missingOptions = rule.targetIds.filter(id => !candidateOptions.some(item => item.value === id)).map(id => ({ value: id, label: '利用できないクラス（選び直してください）', disabled: true }))
@@ -159,7 +135,7 @@ function MakeupRuleDialog({ accountId, event, initial, allowed, lockedReason, in
   return <SaveErrorScope errors={saveErrors}><Dialog open title="振替の決まりを編集" onCancel={onCancel} onConfirm={() => void save()} confirmLabel="保存する" busyLabel="保存中…" busy={saving} dirty={dirty}
     confirmLockedReason={lockedReason} confirmDisabled={!allowed || Boolean(conflict.conflict) || rule.target === 'list' && (loading || loadError)}
     confirmMissingInput={{ reason: missingReason, onPress: () => { fields.submit() } }} error={error}>
-    {conflict.conflict ? <SaveConflictBand title="ほかの人が先にクラスを保存しました" compareBusy={conflict.compareBusy} onCompare={() => conflict.compare()} onReload={() => void conflict.reloadLatest()} /> : null}
+    {conflict.conflict ? <SaveConflictBand title="ほかの人が先にクラスを保存しました" compareBusy={conflict.compareBusy} onCompare={() => void conflict.compare()} onReload={() => void conflict.reloadLatest()} /> : null}
     <SaveErrorField names={["enabled", "rule.enabled"]}><ToggleField checked={rule.enabled} disabled={!allowed || saving} onChange={enabled => setRule(value => ({ ...value, enabled }))}>振替を使う</ToggleField></SaveErrorField>
     {(Object.keys(ranges) as Array<keyof typeof ranges>).map(key => <Field key={key} label={ranges[key][2]} error={fields.error(key)} required>
       <SaveErrorField names={[key, `rule.${key}`]}><NumberField {...fields.bind(key)} min={ranges[key][0]} max={ranges[key][1]} unit={ranges[key][3]} value={numbers[key]} disabled={!allowed || saving}

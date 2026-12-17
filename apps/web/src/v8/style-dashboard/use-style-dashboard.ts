@@ -44,7 +44,7 @@ function readRememberedDashboardView(key: string | null, style: IndustryStyle): 
   }
 }
 
-export function useStyleDashboard(style: IndustryStyle, externalTargets?: Set<string>) {
+export function useStyleDashboard(style: IndustryStyle) {
   const cfg = STYLE_CONFIG[style]
   usePageTitle(cfg.title)
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
@@ -117,19 +117,6 @@ export function useStyleDashboard(style: IndustryStyle, externalTargets?: Set<st
   const [walkInOpen, setWalkInOpen] = useState(false)
   useEffect(() => { setPhoneOpen(false); setReservationPreset(null); setWalkInOpen(false) }, [accountId, style])
   const [busy, setBusy] = useState('')
-  const [actionBusy, setActionBusy] = useState('')
-  const [busyAction, setBusyAction] = useState<'visit' | 'no_show' | 'approve' | 'undo' | ''>('')
-  const actionLockRef = useRef<object | null>(null)
-  const localTargetsRef = useRef(new Set<string>())
-  const inFlightTargetsRef = { current: externalTargets ?? localTargetsRef.current }
-  useEffect(() => { setActionBusy(''); setBusyAction(''); actionLockRef.current = null }, [accountId, style])
-  useEffect(() => {
-    actionLockRef.current = null
-    setActionBusy('')
-    setBusyAction('')
-    setResultRow(null)
-    setClassRow(null)
-  }, [scope])
   const [rosterId, setRosterId] = useState<string | null | undefined>(undefined)
   const [asideOpen, setAsideOpen] = useState(false)
   const [floor, setFloor] = useState<RestaurantFloor | null>(null)
@@ -303,50 +290,27 @@ export function useStyleDashboard(style: IndustryStyle, externalTargets?: Set<st
     }
   }
   const version = (row: StyleRow) => row.booking?.version ?? store.today?.find((r) => r.id === row.reservationId)?.customer_version ?? 1
-  const targetLockKey = (targetKey: string) => `${accountId}:${style}:${style === 'restaurant' ? store.store?.id ?? '' : ''}:${targetKey}`
-  const run = async (row: StyleRow, kind: 'visit' | 'no_show' | 'approve' | 'undo', fn: () => Promise<unknown>, ok: string, fail: string) => {
-    const lockKey = targetLockKey(`booking:${bookingId(row)}`)
-    if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
-    const lockToken = {}
-    actionLockRef.current = lockToken
-    inFlightTargetsRef.current.add(lockKey)
-    const startScope = currentScope.current
-    setActionBusy(row.id)
-    setBusyAction(kind)
-    try {
-      await fn()
-      if (currentScope.current === startScope) notifyToast(ok)
-    } catch (caught) {
-      if (currentScope.current === startScope) notifyToast(japaneseDetailOf(caught) || fail, { tone: 'error' })
-    } finally {
-      inFlightTargetsRef.current.delete(lockKey)
-      if (actionLockRef.current === lockToken) actionLockRef.current = null
-      if (currentScope.current === startScope && actionLockRef.current === null) {
-        await reload()
-        if (currentScope.current === startScope && actionLockRef.current === null) {
-          setActionBusy('')
-          setBusyAction('')
-        }
-      }
-    }
+  const run = async (row: StyleRow, fn: () => Promise<unknown>, ok: string, fail: string) => {
+    setBusy(row.id)
+    try { await fn(); notifyToast(ok) } catch (caught) { notifyToast(japaneseDetailOf(caught) || fail, { tone: 'error' }) } finally { await reload(); setBusy('') }
   }
   const markVisit = (row: StyleRow) => {
-    if (style === 'restaurant' && row.reservationId) return run(row, 'visit', () => restaurantTestApi.postSeatVisitMark(accountId, row.reservationId!, { kind: 'visited', expectedVersion: version(row), requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
-    if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, 'visit', () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'visited' }), '実施にしました。', '実施にできませんでした。')
-    if (row.booking) return run(row, 'visit', () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'visited' }), '来店にしました。', '来店にできませんでした。')
+    if (style === 'restaurant' && row.reservationId) return run(row, () => restaurantTestApi.postSeatVisitMark(accountId, row.reservationId!, { kind: 'visited', expectedVersion: version(row), requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
+    if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'visited' }), '実施にしました。', '実施にできませんでした。')
+    if (row.booking) return run(row, () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'visited' }), '来店にしました。', '来店にできませんでした。')
     openRow(row)
   }
   /** 無断・欠席の印（開始の時刻を過ぎた予約だけ。あとで戻せる）。 */
   const markNoShow = (row: StyleRow) => {
     if (!row.past) return
-    if (style === 'restaurant' && row.reservationId) return run(row, 'no_show', () => restaurantTestApi.postSeatVisitMark(accountId, row.reservationId!, { kind: 'no_show', expectedVersion: version(row), requestId: crypto.randomUUID() }), '無断にしました。来店の印の取り消しで戻せます。', '無断にできませんでした。')
-    if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, 'no_show', () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'no_show' }), '欠席にしました。', '欠席にできませんでした。')
-    return run(row, 'no_show', () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'no_show' }), style === 'consult' ? '欠席にしました。' : '無断にしました。', '印を付けられませんでした。')
+    if (style === 'restaurant' && row.reservationId) return run(row, () => restaurantTestApi.postSeatVisitMark(accountId, row.reservationId!, { kind: 'no_show', expectedVersion: version(row), requestId: crypto.randomUUID() }), '無断にしました。来店の印の取り消しで戻せます。', '無断にできませんでした。')
+    if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'no_show' }), '欠席にしました。', '欠席にできませんでした。')
+    return run(row, () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'no_show' }), style === 'consult' ? '欠席にしました。' : '無断にしました。', '印を付けられませんでした。')
   }
-  const approve = (row: StyleRow) => run(row, 'approve', () => bookingApi.decideRequest(accountId, bookingId(row), 'approve'), '承認しました。お客さまに確定の LINE が届きます。', '承認できませんでした。')
+  const approve = (row: StyleRow) => run(row, () => bookingApi.decideRequest(accountId, bookingId(row), 'approve'), '承認しました。お客さまに確定の LINE が届きます。', '承認できませんでした。')
   const undoVisit = (row: StyleRow) => {
     if (style !== 'restaurant' || !row.reservationId) return
-    return run(row, 'undo', () => restaurantTestApi.deleteSeatVisitMark(accountId, row.reservationId!, version(row), crypto.randomUUID()), '来店の印を取り消しました。', '取り消せませんでした。')
+    return run(row, () => restaurantTestApi.deleteSeatVisitMark(accountId, row.reservationId!, version(row), crypto.randomUUID()), '来店の印を取り消しました。', '取り消せませんでした。')
   }
   const [cancelTarget, setCancelTarget] = useState<{ row: StyleRow; generation: number } | null>(null)
   const cancelTargetRef = useRef(cancelTarget)
@@ -430,97 +394,65 @@ export function useStyleDashboard(style: IndustryStyle, externalTargets?: Set<st
   }
   /** 面談の結果（検討中・成約・見送り）。予約ごとに持つ（ 追記 4 ⑤）。 */
   const saveResult = async (row: StyleRow, outcome: 'considering' | 'won' | 'lost') => {
-    const lockKey = targetLockKey(`booking:${bookingId(row)}`)
-    if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
-    const lockToken = {}; actionLockRef.current = lockToken; inFlightTargetsRef.current.add(lockKey); const startScope = currentScope.current
-    setActionBusy('result')
+    setBusy('result')
     try {
       if (row.booking?.kind === 'meet' && row.booking.updatedAt) await styleApi.saveMeetResult(accountId, row.booking.id, { expectedUpdatedAt: row.booking.updatedAt, outcome })
       else await styleApi.saveBooking(accountId, bookingId(row), { expectedVersion: row.booking?.version ?? 1, outcome })
-      if (currentScope.current !== startScope) return
-      setResultRow(null); notifyToast('結果を付けました。分析の成約率に入ります。')
-    } catch (caught) { if (currentScope.current === startScope) notifyToast(japaneseDetailOf(caught) || '結果を付けられませんでした。', { tone: 'error' }) } finally {
-      inFlightTargetsRef.current.delete(lockKey)
-      if (actionLockRef.current === lockToken) actionLockRef.current = null
-      if (currentScope.current === startScope && actionLockRef.current === null) { setActionBusy(''); void reload() }
-    }
+      setResultRow(null)
+      notifyToast('結果を付けました。分析の成約率に入ります。')
+    } catch (caught) { notifyToast(japaneseDetailOf(caught) || '結果を付けられませんでした。', { tone: 'error' }) } finally { setBusy(''); void reload() }
   }
   const [testMode, setTestMode] = useState(false)
   useEffect(() => { if (accountId) void bookingApi.getPaymentConfig(accountId).then((r) => setTestMode(Boolean(r.data?.testMode))).catch(() => setTestMode(false)) }, [accountId])
 
   const alertAction = async (action: StyleAlertAction) => {
     if (action.taskId && style === 'restaurant') {
-      const lockKey = targetLockKey(`alert:${action.taskId}`)
-      if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
-      const lockToken = {}; actionLockRef.current = lockToken; inFlightTargetsRef.current.add(lockKey); const startScope = currentScope.current
-      setActionBusy(action.id)
-      try { await restaurantTestApi.completeChannelCloseTask(accountId, action.taskId); if (currentScope.current === startScope) notifyToast('枠を閉じた印を付けました。') } catch (caught) {
-        if (currentScope.current === startScope) notifyToast(japaneseDetailOf(caught) || '印を付けられませんでした。', { tone: 'error' })
-      } finally {
-        inFlightTargetsRef.current.delete(lockKey)
-        if (actionLockRef.current === lockToken) actionLockRef.current = null
-        if (currentScope.current === startScope && actionLockRef.current === null) { await reload(); if (currentScope.current === startScope && actionLockRef.current === null) setActionBusy('') }
-      }
+      setBusy(action.id)
+      try { await restaurantTestApi.completeChannelCloseTask(accountId, action.taskId); notifyToast('枠を閉じた印を付けました。') } catch (caught) {
+        notifyToast(japaneseDetailOf(caught) || '印を付けられませんでした。', { tone: 'error' })
+      } finally { await reload(); setBusy('') }
       return
     }
     if (action.href) router.push(action.href)
   }
 
   const attend = async (r: StyleRoster, bookingId: string | null, status: 'attended' | 'no_show' = 'attended') => {
-    const lockKey = targetLockKey(`attend:${r.rowId}:${bookingId ?? 'all'}`)
-    if (actionBusy || actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
-    const lockToken = {}
-    actionLockRef.current = lockToken
-    inFlightTargetsRef.current.add(lockKey)
-    const startScope = currentScope.current
+    if (busy) return
     const targets = attendanceTargets(r, bookingId)
-    setActionBusy('attend')
+    setBusy('attend')
     let failedCount = 0
-    try {
-      for (const m of targets) {
-        try { await eventsApi.updateBooking(accountId, m.eventId!, m.bookingId!, { status }) } catch { failedCount += 1 }
-      }
-      if (currentScope.current !== startScope) return
-      const word = status === 'attended' ? '出席' : '無断欠席'
-      notifyToast(failedCount ? `${formatNumber(failedCount)}人を${word}にできませんでした。` : `${word}にしました。`, failedCount ? { tone: 'error' } : undefined)
-      setRosterId(r.rowId)
-      setRosterRevision(value => value + 1)
-      void load()
-    } finally {
-      inFlightTargetsRef.current.delete(lockKey)
-      if (actionLockRef.current === lockToken) actionLockRef.current = null
-      if (currentScope.current === startScope && actionLockRef.current === null) setActionBusy('')
+    for (const m of targets) {
+      try { await eventsApi.updateBooking(accountId, m.eventId!, m.bookingId!, { status }) } catch { failedCount += 1 }
     }
+    setBusy('')
+    const word = status === 'attended' ? '出席' : '無断欠席'
+    notifyToast(failedCount ? `${formatNumber(failedCount)}人を${word}にできませんでした。` : `${word}にしました。`, failedCount ? { tone: 'error' } : undefined)
+    setRosterId(r.rowId)
+    setRosterRevision(value => value + 1)
+    void load()
   }
 
   const KIND: Record<string, RestaurantClosureKind> = { 貸切: 'private_event', 臨時休業: 'temporary_closed' }
   const saveClosure = async (input: StyleClosureInput) => {
-    const lockKey = targetLockKey(`closure:${input.date}:${input.target}:${input.ids.slice().sort().join(',')}`)
-    if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
-    const lockToken = {}; actionLockRef.current = lockToken; inFlightTargetsRef.current.add(lockKey); const startScope = currentScope.current
-    setActionBusy('closure')
+    setBusy('closure')
     try {
       if (!input.expectedSnapshot) throw new Error('confirmation_unavailable')
       if (style === 'restaurant' && store.store) {
         const res = await restaurantTestApi.createClosure(accountId, { storeId: store.store.id, startDate: input.date, endDate: input.date, allDay: input.allDay, startTime: input.from ?? null, endTime: input.to ?? null, kind: KIND[input.reason] ?? 'other', memo: input.reason, tableIds: input.target === 'seat' ? input.ids : [], expectedSnapshot: input.expectedSnapshot })
-        if (currentScope.current === startScope) notifyToast(res.data.reservations.length ? `休みを入れました。重なる予約が ${formatNumber(res.data.reservations.length)}件あります（取り消していません）。` : '休みを入れました。')
+        notifyToast(res.data.reservations.length ? `休みを入れました。重なる予約が ${formatNumber(res.data.reservations.length)}件あります（取り消していません）。` : '休みを入れました。')
       } else {
         await styleApi.closeHoursConfirmed(accountId, { date: input.date, target: input.target === 'store' ? 'store' : 'staff', staffIds: input.target === 'staff' ? input.ids : [], allDay: input.allDay, startTime: input.from, endTime: input.to, reason: input.reason, expectedSnapshot: input.expectedSnapshot })
-        if (currentScope.current === startScope) notifyToast('休みを入れました。予約は取り消していません。')
+        notifyToast('休みを入れました。予約は取り消していません。')
       }
-      if (currentScope.current === startScope) { setClosureOpen(false); void reload() }
+      setClosureOpen(false)
+      void reload()
     } catch (caught) {
-      if (currentScope.current !== startScope) return
       if (caught instanceof ApiError && caught.status === 409 && (caught.code === 'confirmation_changed' || caught.message === 'confirmation_changed')) {
         const count = (caught.data as { count?: unknown } | null)?.count
         setClosureOpen(false); void reload()
         notifyToast(`予約が変わりました。${typeof count === 'number' ? `現在 ${formatNumber(count)} 件です。` : ''}最新の状態を確認してください。`, { tone: 'error' })
       } else notifyToast(japaneseDetailOf(caught) || '休みを入れられませんでした。', { tone: 'error' })
-    } finally {
-      inFlightTargetsRef.current.delete(lockKey)
-      if (actionLockRef.current === lockToken) actionLockRef.current = null
-      if (currentScope.current === startScope && actionLockRef.current === null) setActionBusy('')
-    }
+    } finally { setBusy('') }
   }
 
   const addNew = (slot?: { date?: string; time?: string; staffId?: string; tableId?: string }) => {
@@ -545,7 +477,7 @@ export function useStyleDashboard(style: IndustryStyle, externalTargets?: Set<st
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy: actionBusy || busy, setBusy: setActionBusy, checkoutBusy: busy, busyAction, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

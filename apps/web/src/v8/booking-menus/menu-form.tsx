@@ -180,7 +180,6 @@ export default function MenuFormV8() {
   const [editTarget, setEditTarget] = useState<BookingMenu | null>(null)
   const [editStatus, setEditStatus] = useState<LoadStatus>(editId ? 'loading' : 'ready')
   const [editError, setEditError] = useState<string | null>(null)
-  const inFlightRevertsRef = useRef(new Set<string>())
 
   /* ---- 入力 ---- */
   const [name, setName] = useState('')
@@ -952,7 +951,7 @@ export default function MenuFormV8() {
     return (
       <SaveErrorScope errors={saveErrors}><PageFrame kind="create" boardId="QqER7" elementRef={formRef}>
         <PageContent>
-          <ListState kind="error" description={editError ?? '読み込めませんでした。'} onRetry={() => loadAll()} />
+          <ListState kind="error" description={editError ?? '読み込めませんでした。'} onRetry={() => void loadAll()} />
         </PageContent>
       </PageFrame></SaveErrorScope>
     )
@@ -1081,7 +1080,7 @@ export default function MenuFormV8() {
               <SaveErrorField names={["folder_id"]}><FolderSelect aria-label="予約メニューのフォルダ" value={folderId ?? ''}
                 folders={menuFolders.folders.map(folder => ({ value: folder.id, label: folder.name, color: folder.color }))}
                 disabled={!canEdit || !menuFolders.loaded || Boolean(menuFolders.error)} onChange={value => setFolderId(value || null)} /></SaveErrorField>
-              {menuFolders.error ? <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => menuFolders.reload()}>読み直す</Button>}>{menuFolders.error}</Notice> : null}
+              {menuFolders.error ? <Notice tone="danger" action={<Button onClick={() => void menuFolders.reload()}>読み直す</Button>}>{menuFolders.error}</Notice> : null}
             </Field>
             <Field label="説明（お客さまに見えます）"><SaveErrorField names={["description"]}><TextField
                 type="text"
@@ -1376,7 +1375,6 @@ export default function MenuFormV8() {
           currentVersion={conflict?.version ?? editTarget?.version ?? 0}
           accountId={selectedAccountId!}
           canRevert={false}
-          inFlightReverts={inFlightRevertsRef.current}
           onReverted={() => void reloadLatest()}
           onClose={() => setComparing(false)}
         />

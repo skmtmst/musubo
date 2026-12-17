@@ -28,68 +28,26 @@ import { formatNumber } from '@/lib/format'
  * 数の帯（5 つまで）と横のカードの出し入れ・上下の入れ替え・型に戻す・カードを足す。
  * 接続の異常の帯は隠せない（必ず出る）。
  */
-export function ViewDrawer({ open, accountId, layout, industry, defaultMetrics = [], busy, onClose, onSave, onReset, onChangeStyle, inFlightDrawerOps }: {
+export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, onClose, onSave, onReset, onChangeStyle }: {
   open: boolean
-  accountId?: string | null
   layout: StyleLayout | null
   industry: IndustryStyle
   defaultMetrics?: StyleKpi[]
   busy: boolean
   onClose: () => void
-  onSave: (next: StyleLayoutItem[], metricIds?: string[]) => unknown
-  onReset: () => unknown
+  onSave: (next: StyleLayoutItem[], metricIds?: string[]) => void
+  onReset: () => void
   /** ［型を変える］（ 追記 6）：業種の型を選び直す。データはそのまま。 */
-  onChangeStyle: (style: 'restaurant' | 'salon' | 'consult' | 'lesson' | 'standard') => unknown
-  inFlightDrawerOps?: Set<string>
+  onChangeStyle: (style: 'restaurant' | 'salon' | 'consult' | 'lesson' | 'standard') => void
 }) {
   const [picking, setPicking] = useState(false)
   const [nextStyle, setNextStyle] = useState<'restaurant' | 'salon' | 'consult' | 'lesson' | 'standard'>('salon')
   const [cards, setCards] = useState<StyleLayoutItem[]>([])
   const [metricIds, setMetricIds] = useState<string[]>([])
-  const [drawerAction, setDrawerAction] = useState<'save' | 'reset' | 'style' | null>(null)
-  const actionLockRef = useRef<object | null>(null)
-  const localDrawerRef = useRef(new Set<string>())
-  const drawerOps = inFlightDrawerOps ?? localDrawerRef.current
-  useEffect(() => { if (!open) { setDrawerAction(null); actionLockRef.current = null } }, [open])
-  useEffect(() => { setDrawerAction(null); actionLockRef.current = null }, [industry, accountId])
-  const runDrawerAction = (kind: 'save' | 'reset' | 'style', fn: () => unknown) => {
-    const lockKey = `${accountId ?? ''}:${industry}:${kind}`
-    if (actionLockRef.current || drawerOps.has(lockKey) || busy) return
-    const lockToken = {}
-    actionLockRef.current = lockToken
-    drawerOps.add(lockKey)
-    setDrawerAction(kind)
-    let pending: unknown
-    try {
-      pending = fn()
-    } catch (caught) {
-      drawerOps.delete(lockKey)
-      if (actionLockRef.current === lockToken) {
-        actionLockRef.current = null
-        setDrawerAction(null)
-      }
-      throw caught
-    }
-    if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
-      return Promise.resolve(pending).finally(() => {
-        drawerOps.delete(lockKey)
-        if (actionLockRef.current === lockToken) {
-          actionLockRef.current = null
-          setDrawerAction(null)
-        }
-      })
-    }
-    drawerOps.delete(lockKey)
-    if (actionLockRef.current === lockToken) {
-      actionLockRef.current = null
-      setDrawerAction(null)
-    }
-    return pending
-  }
   const defaultIdsKey = JSON.stringify(defaultMetrics.map(item => item.metricId ?? item.id))
   const initialIdsKey = layout?.metricsCustomized === true ? JSON.stringify(layout.metricIds ?? []) : defaultIdsKey
   const metricsReady = typeof layout?.metricsCustomized === 'boolean' && Array.isArray(layout.metricIds) && (layout.metricsCustomized || defaultMetrics.length > 0)
-  useEffect(() => { if (open && layout) { setCards(layout.cards); setMetricIds(JSON.parse(initialIdsKey) as string[]) } }, [open, layout, initialIdsKey, accountId, industry])
+  useEffect(() => { if (open && layout) { setCards(layout.cards); setMetricIds(JSON.parse(initialIdsKey) as string[]) } }, [open, layout, initialIdsKey])
   const metricsDirty = metricsReady && JSON.stringify(metricIds) !== initialIdsKey
   const defaultIds = JSON.parse(defaultIdsKey) as string[]
   const metricChanges = layout?.metricsCustomized === true ? Array.from({ length: Math.max(layout.metricIds?.length ?? 0, defaultIds.length) }, (_, index) => layout.metricIds?.[index] !== defaultIds[index]).filter(Boolean).length : 0
@@ -101,20 +59,20 @@ export function ViewDrawer({ open, accountId, layout, industry, defaultMetrics =
   const shown = cards.filter((c) => !c.locked)
   return (
     <Drawer open={open} title="表示を変える" titleAccessory={<HelpTip label="表示を変えるの説明">ダッシュボードに出すカードを選び、上下を入れ替えます。業種の型は初期の組みです。いつでも型に戻せます。</HelpTip>} closeAppearance="box" dirty={dirty} busy={busy} onClose={onClose}
-      footer={<div className={styles.drawerFoot}><Button onClick={onClose} disabled={busy || drawerAction !== null}>キャンセル</Button><Button variant="primary" busy={drawerAction === 'save' || (busy && drawerAction === null)} busyLabel="保存しています" widthReserve="idle" disabled={!dirty || (drawerAction !== null && drawerAction !== 'save') || (busy && drawerAction !== null && drawerAction !== 'save')} onClick={() => { void runDrawerAction('save', () => onSave(cards, metricsDirty ? metricIds : undefined)) }}>保存する</Button></div>}>
+      footer={<div className={styles.drawerFoot}><Button onClick={onClose}>キャンセル</Button><Button variant="primary" busy={busy} busyLabel="保存しています" disabled={!dirty} onClick={() => onSave(cards, metricsDirty ? metricIds : undefined)}>保存する</Button></div>}>
       {layout ? (
         <div className={styles.drawerBody}>
           <div className={styles.drawerBase}>
             <Scissors size={16} aria-hidden="true" />
             <span className={styles.drawerBaseText}><strong>いまの型：{layout.base}</strong><span className={styles.cellMuted}>{layout.changed + metricChanges}か所を変えています</span></span>
             <span className={styles.grow} />
-            <Button size="compact" onClick={() => setPicking(!picking)} disabled={busy || drawerAction !== null} aria-expanded={picking}><Shapes size={16} aria-hidden="true" />型を変更する</Button>
-            <Button size="compact" busy={drawerAction === 'reset'} busyLabel="戻しています…" widthReserve="idle" onClick={() => { void runDrawerAction('reset', onReset) }} disabled={(busy || drawerAction !== null) && drawerAction !== 'reset'}><RotateCcw size={16} aria-hidden="true" />型に戻す</Button>
+            <Button size="compact" onClick={() => setPicking(!picking)} aria-expanded={picking}><Shapes size={16} aria-hidden="true" />型を変更する</Button>
+            <Button size="compact" onClick={onReset} disabled={busy}><RotateCcw size={16} aria-hidden="true" />型に戻す</Button>
           </div>
           {picking ? (
             <div className={styles.drawerPick}>
               <SaveErrorField names={['style']}><Select aria-label="型" value={nextStyle} onChange={(v: string) => setNextStyle(v as typeof nextStyle)} options={[{ value: 'restaurant', label: '飲食店' }, { value: 'salon', label: 'サロン' }, { value: 'consult', label: '面談・相談' }, { value: 'lesson', label: '教室・レッスン' }, { value: 'standard', label: '標準' }]} /></SaveErrorField>
-              <Button size="compact" variant="primary" busy={drawerAction === 'style'} busyLabel="変更中…" widthReserve="idle" disabled={(busy || drawerAction !== null) && drawerAction !== 'style'} onClick={() => { void runDrawerAction('style', () => onChangeStyle(nextStyle)) }}>この型にする</Button>
+              <Button size="compact" variant="primary" disabled={busy} onClick={() => onChangeStyle(nextStyle)}>この型にする</Button>
               <span className={styles.cellMuted}>予約や友だちのデータはそのまま使えます</span>
             </div>
           ) : null}
@@ -159,7 +117,7 @@ export function ViewDrawer({ open, accountId, layout, industry, defaultMetrics =
  * 日付・時間帯（終日／時間を決める）・対象（店全体／担当者／卓）・理由（お客さまには出さない）。
  * 既存の予約は取り消さず、連絡は次の画面で選ぶ。
  */
-export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affectedNote, onClose, onSave, preview, mediaNote, accountId, store, inFlightSaves }: {
+export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affectedNote, onClose, onSave, preview, mediaNote, accountId, store }: {
   open: boolean
   date: string
   targets: { staff: { id: string; name: string }[]; seats: { id: string; name: string }[] }
@@ -174,23 +132,14 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   mediaNote?: string | null
   accountId?: string | null
   store?: { id: string; name?: string | null }
-  inFlightSaves?: Set<string>
 }) {
   const [step, setStep] = useState<1 | 2>(1)
   const [overlap, setOverlap] = useState<OverlapRow[]>([])
   const [checking, setChecking] = useState(false)
   const [previewError, setPreviewError] = useState('')
-  const [confirmedInput, setConfirmedInput] = useState<{ scopeKey: string; input: StyleClosureInput } | null>(null)
-  const savingRef = useRef<object | null>(null)
-  const localSavesRef = useRef(new Set<string>())
-  const savesSet = inFlightSaves ?? localSavesRef.current
-  const aliveRef = useRef(true)
-  useEffect(() => {
-    aliveRef.current = true
-    return () => { aliveRef.current = false }
-  }, [])
+  const [confirmedInput, setConfirmedInput] = useState<StyleClosureInput | null>(null)
+  const savingRef = useRef(false)
   const previewGeneration = useRef(0)
-  const dialogScopeKey = `${accountId ?? ''}:${store?.id ?? ''}`
   const [day, setDay] = useState(date)
   const [allDay, setAllDay] = useState<'all' | 'time'>('time')
   const [from, setFrom] = useState('19:00')
@@ -198,7 +147,7 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const [target, setTarget] = useState<StyleClosureInput['target']>(seatNoun === '卓' ? 'seat' : 'staff')
   const [ids, setIds] = useState<string[]>([])
   const [reason, setReason] = useState('貸切')
-  useEffect(() => { previewGeneration.current += 1; savingRef.current = null; setChecking(false); if (open) { setDay(date); setStep(1); setOverlap([]); setPreviewError(''); setConfirmedInput(null) }; return () => { previewGeneration.current += 1 } }, [open, date, accountId, store?.id])
+  useEffect(() => { previewGeneration.current += 1; if (open) { setDay(date); setStep(1); setOverlap([]); setPreviewError(''); setConfirmedInput(null) }; return () => { previewGeneration.current += 1 } }, [open, date])
   const choices = target === 'seat' ? targets.seats : target === 'staff' ? targets.staff : []
   const current = (): StyleClosureInput => ({ date: day, allDay: allDay === 'all', from: allDay === 'time' ? from : undefined, to: allDay === 'time' ? to : undefined, target, ids: target === 'store' ? [] : ids, reason })
   const currentRef = useRef(current())
@@ -206,29 +155,22 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const confirmClosure = async () => {
     const input = current()
     const save = async (value: StyleClosureInput) => {
-      const lockKey = `${dialogScopeKey}:${value.date}:${value.target}:${value.ids.slice().sort().join(',')}`
-      if (savingRef.current || savesSet.has(lockKey)) return
-      const lockToken = {}
-      savingRef.current = lockToken
-      savesSet.add(lockKey)
-      try { await onSave(value) } finally {
-        savesSet.delete(lockKey)
-        if (savingRef.current === lockToken) savingRef.current = null
-      }
+      if (savingRef.current) return
+      savingRef.current = true
+      try { await onSave(value) } finally { savingRef.current = false }
     }
-    if (step === 2) { if (confirmedInput && confirmedInput.scopeKey === dialogScopeKey) await save(confirmedInput.input); return }
+    if (step === 2) { if (confirmedInput) await save(confirmedInput); return }
     if (!preview) { await save(input); return }
     const generation = ++previewGeneration.current
-    const startScopeKey = dialogScopeKey
     setChecking(true); setPreviewError('')
     try {
       const result = await preview(input)
-      if (!aliveRef.current || generation !== previewGeneration.current || startScopeKey !== dialogScopeKey || JSON.stringify(currentRef.current) !== JSON.stringify(input)) return
+      if (generation !== previewGeneration.current || JSON.stringify(currentRef.current) !== JSON.stringify(input)) return
       const rows = Array.isArray(result) ? result : result.rows
       if (!Array.isArray(result) && (typeof result.snapshot !== 'string' || !result.snapshot)) throw new Error('invalid_confirmation')
       if (!Array.isArray(rows) || !rows.every(row => row && typeof row.time === 'string' && typeof row.name === 'string' && typeof row.sub === 'string')) throw new Error('invalid_confirmation')
       const fixed = Array.isArray(result) ? input : { ...input, expectedSnapshot: result.snapshot }
-      if (rows.length) { setOverlap(rows); setConfirmedInput({ scopeKey: startScopeKey, input: fixed }); setStep(2) } else await save(fixed)
+      if (rows.length) { setOverlap(rows); setConfirmedInput(fixed); setStep(2) } else await save(fixed)
     } catch { if (generation === previewGeneration.current) setPreviewError('予約を確認できませんでした。読み直してから、もう一度お試しください。') }
     finally { if (generation === previewGeneration.current) setChecking(false) }
   }
@@ -237,7 +179,7 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
     <Dialog open={open} designWidth={step === 2 ? 540 : 960} contentLayout="form" titleHelp={<HelpTip label="休みを入れるの説明">臨時休業・貸切・急な休みを入れます。入れた時間は予約を受け付けません。</HelpTip>} busy={busy || checking} error={error || previewError} confirmLabel="休みを入れる" confirmIcon={<CalendarX2 size={16} aria-hidden="true" />} busyLabel="入れています" onCancel={() => (step === 2 ? setStep(1) : onClose())} cancelLabel={step === 2 ? '戻る' : 'キャンセル'} footerAlign="center"
       title={step === 2 ? `重なる予約が ${formatNumber(overlap.length)}件あります` : '休みを入れる'} description={step === 2 ? `${day} を休みにします` : undefined}
       confirmDisabled={target !== 'store' && ids.length === 0} confirmDisabledReason="対象を選んでください" dirty={false}
-      onConfirm={() => confirmClosure()}
+      onConfirm={() => void confirmClosure()}
       steps={overlap.length ? <Steps label="休みを入れる手順" currentKey={String(step)} steps={[{ key: '1', label: '日と時間', state: step > 1 ? 'done' : 'todo' }, { key: '2', label: '重なる予約', state: 'todo' }]} /> : undefined} stepKey={step}
       footerLead={overlap.length ? <span className={styles.cellMuted}>手順 {step} / 2</span> : undefined}>
       {step === 2 ? <>
