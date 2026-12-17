@@ -152,8 +152,8 @@ export default function QaListV8() {
             onChanged={(next) => ai.setSettings(next)}
           />
         ) : null}
-        {ai.status === 'error' ? <ListState kind="error" title="AI の使い方を読み込めませんでした" description="もう一度読み込んでください。" onRetry={() => void ai.reload()} /> : null}
-        {accountId && ai.status === 'ready' && ai.settings && (ai.settings.publishedQaCount === null || ai.settings.draftQaCount === null) ? <ListState kind="error" title="Q&A の件数を読み込めませんでした" onRetry={() => void ai.reload()} /> : null}
+        {ai.status === 'error' ? <ListState kind="error" title="AI の使い方を読み込めませんでした" description="もう一度読み込んでください。" onRetry={() => ai.reload()} /> : null}
+        {accountId && ai.status === 'ready' && ai.settings && (ai.settings.publishedQaCount === null || ai.settings.draftQaCount === null) ? <ListState kind="error" title="Q&A の件数を読み込めませんでした" onRetry={() => ai.reload()} /> : null}
       </div>}
       toolbar={<ListToolbarFrame singleRow><ListToolbarRow>
         <ListToolbarSearchSlot search={{ placeholder: '質問・答えで探す', value: url.q, onChange: (q) => setUrl({ q, page: '1' }), width: 280 }} />
@@ -184,7 +184,7 @@ export default function QaListV8() {
           destructive={pending?.kind === 'delete'}
           busy={pendingBusy}
           error={pendingError || undefined}
-          onConfirm={() => void runPending()}
+          onConfirm={() => runPending()}
           onCancel={() => { if (!pendingBusy) { setPending(null); setPendingError('') } }}
         >
           {pending ? <OperationTargetSummary accounts={[{ id: pending.accountId }]} /> : null}
@@ -193,7 +193,7 @@ export default function QaListV8() {
       </>}
     >
       {load.kind === 'loading' ? <ListState kind="loading" /> : null}
-      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => void fetchList() : undefined} /> : null}
+      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => fetchList() : undefined} /> : null}
       {load.kind === 'ready' && load.items.length === 0 ? (
         <EmptyList
           icon={<MessageSquareText aria-hidden="true" />}

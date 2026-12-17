@@ -115,7 +115,7 @@ export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
         <Button onClick={onClose} disabled={saving}>キャンセル</Button>
         <Button variant="primary" onClick={() => void save()} disabled={!dirty || saving} busy={saving}>保存する</Button>
       </div>}>
-      {loadError ? <ListState kind="error" error={loadError} onRetry={() => { setLoadError(null); void inboxRoutingApi.get(accountId).then((res) => { setSettings(res.data); setDraft(res.data); setMinutesText(String(res.data.firstResponseMinutes)) }, setLoadError) }} />
+      {loadError ? <ListState kind="error" error={loadError} onRetry={() => { setLoadError(null); return inboxRoutingApi.get(accountId).then((res) => { setSettings(res.data); setDraft(res.data); setMinutesText(String(res.data.firstResponseMinutes)) }, setLoadError) }} />
         : !draft ? <ListState kind="loading" />
           : (
             <div className={styles.body}>

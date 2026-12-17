@@ -186,7 +186,7 @@ export default function AnswerLogV8() {
         >
 <DetailContent>
           {detail?.kind === 'loading' ? <ListState kind="loading" /> : null}
-          {detail?.kind === 'error' ? <ListState kind="error" title="記録を読み込めませんでした" description={detail.message} onRetry={() => void openLog(url.log)} /> : null}
+          {detail?.kind === 'error' ? <ListState kind="error" title="記録を読み込めませんでした" description={detail.message} onRetry={() => openLog(url.log)} /> : null}
           {opened ? <LogDetailBody log={opened} /> : null}
 
 </DetailContent>
@@ -206,13 +206,13 @@ export default function AnswerLogV8() {
           confirmLabel="止める"
           busy={stopBusy && stopLock.current === stopTarget?.ticket}
           error={stopError || undefined}
-          onConfirm={() => void stopAnswer()}
+          onConfirm={() => stopAnswer()}
           onCancel={() => { if (stopLock.current !== stopTarget?.ticket) { stopTicket.current = null; setStopTarget(null) } }}
         ><OperationTargetSummary accounts={[{ id: stopTarget?.scope.accountId ?? '' }]} /></ConfirmDialog>
       </>}
     >
       {load.kind === 'loading' ? <ListState kind="loading" /> : null}
-      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => void fetchList() : undefined} /> : null}
+      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => fetchList() : undefined} /> : null}
       {load.kind === 'ready' && load.items.length === 0 ? (
         <EmptyList
           icon={<History aria-hidden="true" />}

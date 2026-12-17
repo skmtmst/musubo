@@ -265,7 +265,7 @@ export function WebhookBand({
 }: {
   cells: BandCell[]
   summaryError?: boolean
-  onRetrySummary?: () => void
+  onRetrySummary?: () => unknown
 }) {
   return (
     <>
@@ -286,7 +286,7 @@ export function WebhookBand({
       {summaryError && onRetrySummary ? (
         <Notice tone="danger">
           直近30日のやり取り集計を読み込めませんでした。
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={onRetrySummary}>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onRetrySummary}>
             もう一度読み込む
           </Button>
         </Notice>

@@ -144,7 +144,9 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const [restoredCrossRun, setRestoredCrossRun] = useState(false)
   const [crossStorageRestored, setCrossStorageRestored] = useState(false)
   const [error, setError] = useState('')
-  const [audienceBusy, setAudienceBusy] = useState(false)
+  const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
+  const audienceLockRef = useRef(false)
+  useEffect(() => { setAudienceBusy(null); audienceLockRef.current = false }, [accountId])
   const [pickedKey, setPickedKey] = useState<{ rowKey: string; columnKey: string } | null>(null)
   // 結果を出した時の軸ラベル（表の題・CSV）。選ぶ欄を変えても、出ている表の軸ラベルは変えない。
   const [resultAxes, setResultAxes] = useState<{ row: string; column: string; unit: string } | null>(null)
@@ -369,9 +371,10 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   useRegisterExport(exportCross, !crossResult, exportReason, Boolean(fieldsError || error))
 
   const openAudience = async (to: 'friends' | 'broadcast') => {
-    if (!picked || !crossResultId) return
+    if (!picked || !crossResultId || audienceLockRef.current) return
     const generation = viewGeneration.current
-    setError(''); setAudienceBusy(true)
+    audienceLockRef.current = true
+    setError(''); setAudienceBusy(to)
     try {
       const response = await api.analytics.createResultAudience(accountId, crossResultId, { sourceKind: 'cross', rowKey: picked.rowKey, columnKey: picked.columnKey })
       if (!response.success) throw new Error(response.error)
@@ -385,7 +388,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
 
 
       setError(describeApiFailure(caught, '対象者の準備')) }
-    } finally { setAudienceBusy(false) }
+    } finally { audienceLockRef.current = false; if (viewGeneration.current === generation) setAudienceBusy(null) }
   }
 
   const unit = resultAxes?.unit ?? (measureKind === 'events' ? '回' : '人')
@@ -471,8 +474,8 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
           <aside className={styles.funnelSide} data-w="cross" aria-labelledby="cross-picked-title">
             <h2 id="cross-picked-title" className={styles.hoursTitle}>{picked ? `${picked.rowLabel} × ${picked.columnLabel}（${formatNumber(picked.value)}${unit}${unit === '回' ? `・${formatNumber(picked.uniqueFriends)} 人` : ''}）` : 'マスを選んでください'}</h2>
             {picked && canManage ? <>
-              <span><Button variant="secondary" disabled={audienceBusy} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</Button></span>
-              <span><Button variant="secondary" disabled={audienceBusy} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</Button></span>
+              <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={audienceBusy === 'friends'} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</Button></span>
+              <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={audienceBusy === 'broadcast'} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</Button></span>
             </> : picked ? <p className={styles.caption}>結果の保存と対象者づくりは、統括・管理者だけが行えます。</p> : null}
             {readings.length > 0 ? <>
               <h3 className={styles.compareTitle}>この表から読めること</h3>

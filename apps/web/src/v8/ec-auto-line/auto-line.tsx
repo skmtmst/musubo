@@ -185,7 +185,7 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
 
   if (!accountId) return <ListState kind="empty" emptyPreset="readonly" title="LINEアカウントを選んでください" description="共通メニューで、自動の LINE を設定するアカウントを選んでください。" />
   if (status === 'loading' && rules.length === 0) return <ListState kind="loading" title="自動の LINE を読み込んでいます" />
-  if (status === 'error') return <ListState kind="error" error={error} onRetry={() => void load({ userInitiated: true })} />
+  if (status === 'error') return <ListState kind="error" error={error} onRetry={() => load({ userInitiated: true })} />
 
   return (
     <SaveErrorScope errors={errors}><section className={styles.panel} aria-label="自動の LINE">
@@ -201,7 +201,8 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
           action={
             <Button
               variant="secondary"
-              onClick={() => void reloadCounts()}
+              widthReserve="idle"
+              onClick={() => reloadCounts()}
               disabled={countsLoading}
               busy={countsLoading}
               busyLabel="読み込んでいます…"

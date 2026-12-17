@@ -121,7 +121,7 @@ export default function SegmentsV8({ accountId, canManage }: { accountId: string
   const cellAt = (r: number, f: number): Cell | undefined => data?.cells.find((cell) => cell.r === r && cell.f === f)
 
   if (status === 'loading' && !data) return <ListPageSection><ListState kind="loading" title="お客さまの分け方を読み込んでいます" /></ListPageSection>
-  if (status === 'error') return <ListPageSection><ListState kind="error" error={error} onRetry={() => void load()} /></ListPageSection>
+  if (status === 'error') return <ListPageSection><ListState kind="error" error={error} onRetry={() => load()} /></ListPageSection>
   if (!data) return null
 
   const notComputed = data.status === 'not_computed' || data.computedAt === null
@@ -241,7 +241,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
   }
 
   if (status === 'loading') return <ListState kind="loading" title="お客さまを読み込んでいます" />
-  if (status === 'error' || !page) return <ListState kind="error" onRetry={() => void first()} />
+  if (status === 'error' || !page) return <ListState kind="error" onRetry={() => first()} />
   const remaining = validNonNegInt(page.total) ? Math.max(0, page.total - page.items.length) : null
   return (
     <div className={styles.drawerBody}>
@@ -265,7 +265,7 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
       </DataTable>
       {moreError ? <Notice tone="danger" message={moreError} /> : null}
       {page.nextCursor ? (
-        <Button variant="secondary" onClick={() => void loadMore()} disabled={more} busy={more}>
+        <Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMore()} disabled={more} busy={more}>
           {remaining !== null ? `ほか ${formatNumber(remaining)} 人を見る` : '続きを見る'}
         </Button>
       ) : null}

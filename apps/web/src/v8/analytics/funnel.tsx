@@ -133,7 +133,9 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [usageNotice, setUsageNotice] = useState('')
   const { days: funnelDays, setDays: setFunnelDays, customRange, setRange } = useReportPeriod()
   const [audienceSelection, setAudienceSelection] = useState<'reached' | 'stopped' | 'in_progress'>('stopped')
-  const [audienceBusy, setAudienceBusy] = useState(false)
+  const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
+  const audienceLockRef = useRef(false)
+  useEffect(() => { setAudienceBusy(null); audienceLockRef.current = false }, [accountId])
   // アカウント・ファネル・期間を切り替えた瞬間に世代を進め、古い応答を出さない。
   const viewGeneration = useRef(0)
   const scope = `${accountId}:${selected}:${funnelDays}`
@@ -316,9 +318,10 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
 
   /** 選んだ段の対象者を24時間の対象者として作り、その先（友だち一覧・配信）へ進む。 */
   const openAudience = async (to: 'friends' | 'broadcast') => {
-    if (!canManageRef.current || !measurable || !run?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active') return
+    if (!canManageRef.current || !measurable || !run?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active' || audienceLockRef.current) return
     const generation = viewGeneration.current
-    setRunError(''); setAudienceBusy(true)
+    audienceLockRef.current = true
+    setRunError(''); setAudienceBusy(to)
     try {
       const response = await api.analytics.createResultAudience(accountId, run.runId, { sourceKind: 'funnel', groupKey: activeGroup.key, stepOrder: result[shownPick].stepOrder, selection: audienceSelection })
       if (!response.success) throw new Error(response.error)
@@ -330,7 +333,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       const fieldFailure = saveErrors.capture(error)
       { if (!fieldFailure)
       setRunError(explainStartError(error instanceof Error ? error.message : '', describeApiFailureForRole(error, '対象者の準備', staffRoleRef.current, 'store'))) }
-    } finally { setAudienceBusy(false) }
+    } finally { audienceLockRef.current = false; if (generation === viewGeneration.current) setAudienceBusy(null) }
   }
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.body} data-gap="tab"><ListState kind="loading" title="ファネルを読み込んでいます" /></div></SaveErrorScope>
@@ -403,8 +406,8 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
                 <p className={styles.audienceCount}>{`${audienceTitle} ${formatNumber(audienceCount)} 人`}</p>
                 <p className={styles.caption}>{audienceNote}</p>
                 <>
-                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" disabled={audienceBusy || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</PermissionGatedButton></span>
-                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" disabled={audienceBusy || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</PermissionGatedButton></span>
+                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" widthReserve="idle" disabled={audienceBusy !== null || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={audienceBusy === 'friends'} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</PermissionGatedButton></span>
+                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" widthReserve="idle" disabled={audienceBusy !== null || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={audienceBusy === 'broadcast'} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</PermissionGatedButton></span>
                 </>
               </> : <p className={styles.caption}>停止中・保管したファネルでは対象者づくりはできません。結果の確認だけができます。</p>)
                 : <p className={styles.caption}>{run && !measurable ? 'この結果は判定不能のため、対象者は選べません。' : '段を押すと、到達・停止・進行中の人を選べます。'}</p>}

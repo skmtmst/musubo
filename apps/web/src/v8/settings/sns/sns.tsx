@@ -163,6 +163,7 @@ export default function SnsSettingsPage() {
   const [removePlan, setRemovePlan] = useState<SnsRemovalPlan | null>(null)
   const [confirmAccountId, setConfirmAccountId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'google-connect' | 'instagram-check' | 'primary' | 'disconnect' | null>(null)
   const [actionError, setActionError] = useState('')
   const [instagramGuide, setInstagramGuide] = useState<{ scope: { id: string | null }; target: InstagramConnectTarget } | null>(null)
   const instagramAttempt = useRef<InstagramAttempt | null>(null)
@@ -383,12 +384,14 @@ export default function SnsSettingsPage() {
     }
     const startGoogle = async () => {
       setBusy(true)
+      setBusyKind('google-connect')
       setActionError('')
       try {
         const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
         window.location.assign(res.authorizeUrl)
       } catch (saveFailure) {
         setBusy(false)
+        setBusyKind(null)
         if (!saveErrors.capture(saveFailure)) {
           setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
         }
@@ -404,8 +407,9 @@ export default function SnsSettingsPage() {
    * 札はカードに1つなので、この段に見えている接続をすべて確かめる（承認デザイン F8 のまま）。
    */
   const checkInstagram = async () => {
-    if (!accountId) return
+    if (!accountId || busy) return
     setBusy(true)
+    setBusyKind('instagram-check')
     setActionError('')
     try {
       const targets = slots.instagram.connections
@@ -417,6 +421,7 @@ export default function SnsSettingsPage() {
       if (!fieldFailure) setActionError('接続を確かめられませんでした。もう一度お試しください。')
     } finally {
       setBusy(false)
+      setBusyKind(null)
     }
   }
 
@@ -465,6 +470,7 @@ export default function SnsSettingsPage() {
     const ticket = renderedDisconnectTicket
     if (!ticket || ticket !== disconnectTicket.current || !canManage || !accountId || confirmAccountId !== accountId || renderedAccountScope !== accountScope.current || confirmScope.current !== renderedAccountScope || loadedAccountId !== accountId) return false
     setBusy(true)
+    setBusyKind('disconnect')
     setActionError('')
     try {
       if (ticket.service === 'instagram') {
@@ -490,6 +496,7 @@ export default function SnsSettingsPage() {
       return false
     } finally {
       setBusy(false)
+      setBusyKind(null)
     }
   }
 
@@ -503,6 +510,7 @@ export default function SnsSettingsPage() {
     const scope = accountScope.current
     setPrimaryBusyId(connection.id)
     setBusy(true)
+    setBusyKind('primary')
     setActionError('')
     try {
       await api.snsConnections.setGooglePrimary({
@@ -523,6 +531,7 @@ export default function SnsSettingsPage() {
       if (!fieldFailure) setActionError('主連携を切り替えられませんでした。もう一度お試しください。')
     } finally {
       setBusy(false)
+      setBusyKind(null)
       setPrimaryBusyId(null)
     }
   }
@@ -670,10 +679,11 @@ export default function SnsSettingsPage() {
               <div className={styles.actions}>
                 <Button
                   variant="secondary"
+                  widthReserve="idle"
                   data-guide-anchor="hours.googleConnect"
                   onClick={() => startAddition('googleBusiness')}
-                  disabled={busy}
-                  busy={Boolean(busy)}
+                  disabled={busy && busyKind !== 'google-connect'}
+                  busy={busy && busyKind === 'google-connect'}
                   busyLabel="処理中…"
                   lockedReason={canManageGoogle ? additionLockedReason('googleBusiness') : LOCKED_REASON}
                 >
@@ -715,8 +725,8 @@ export default function SnsSettingsPage() {
                     variant="secondary"
                     widthReserve="idle"
                     onClick={() => checkInstagram()}
-                    disabled={busy}
-                    busy={Boolean(busy)}
+                    disabled={busy && busyKind !== 'instagram-check'}
+                    busy={busy && busyKind === 'instagram-check'}
                     busyLabel="処理中…"
                     lockedReason={canManage ? undefined : LOCKED_REASON}
                   >
