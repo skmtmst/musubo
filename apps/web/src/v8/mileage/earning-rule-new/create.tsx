@@ -295,15 +295,18 @@ function EarningRuleForm({ focusName, inFlightSaveAccounts, onContinue }: { focu
   }
 
   const runTrial = async () => {
-    if (!selectedAccountId || trialBusy || trialLockRef.current) return
+    const trialKey = `trial:${selectedAccountId ?? ''}`
+    if (!selectedAccountId || trialBusy || trialLockRef.current || inFlightSaveAccountsRef.current.has(trialKey)) return
     if (!validate()) return
+    const targetAccount = selectedAccountId
     const generation = accountGenerationRef.current
     const lockToken = {}
     trialLockRef.current = lockToken
+    inFlightSaveAccountsRef.current.add(trialKey)
     setTrialBusy(true)
     setTrialError('')
     try {
-      const response = await api.mileage.testEarningRule(selectedAccountId, draftBody())
+      const response = await api.mileage.testEarningRule(targetAccount, draftBody())
       if (generation !== accountGenerationRef.current) return
       if (!response.success) throw new Error(response.error)
       setTrial({ matchedFriends: response.data.matchedFriends, estimatedTotalMiles: response.data.estimatedTotalMiles })
@@ -314,6 +317,7 @@ function EarningRuleForm({ focusName, inFlightSaveAccounts, onContinue }: { focu
       { if (!fieldFailure)
       setTrialError(describeApiFailure(caught, '試算')) }
     } finally {
+      inFlightSaveAccountsRef.current.delete(trialKey)
       if (trialLockRef.current === lockToken) trialLockRef.current = null
       if (generation === accountGenerationRef.current && trialLockRef.current === null) setTrialBusy(false)
     }

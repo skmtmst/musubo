@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1',
+  search: 'tab=points',
   definitions: vi.fn(),
   report: vi.fn(),
   issueIngestSecret: vi.fn(),
@@ -13,7 +14,11 @@ const fx = vi.hoisted(() => ({
   ingestionEvents: vi.fn(),
 }))
 
-vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useSearchParams: () => new URLSearchParams(fx.search),
+}))
+vi.mock('@/v8/affiliates/affiliators', () => ({ default: () => <div data-testid="affiliators-tab">紹介者一覧</div> }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: fx.accountId, accounts: [{ id: 'acc-1', name: '本店' }, { id: 'acc-2', name: '支店' }] }),
@@ -40,6 +45,7 @@ vi.mock('@/lib/api', async (original) => {
 })
 
 import ConversionListV8 from './list'
+import AffiliatesV8 from '@/v8/affiliates/affiliates'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -127,6 +133,35 @@ describe('成果地点一覧の店切替時の旧窓クローズと対象別ロ�
     fireEvent.click(await screen.findByRole('menuitem', { name: '成果地点の詳細を見る' }))
     const dialogBack = await screen.findByRole('dialog')
     fireEvent.click(within(dialogBack).getByRole('button', { name: '鍵を出し直す' }))
+    expect(fx.issueIngestSecret).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdIssue.resolve({ success: true, data: { secret: 'sec-1' } })
+      await Promise.resolve()
+    })
+  })
+
+  it('affiliates 配下を未変更のまま実際の親ページ AffiliatesV8（?tab=points）で鍵発行の通信中に別タブへ切り替えて戻しても issueIngestSecret を2回呼ばない', async () => {
+    const holdIssue = deferred<{ success: boolean; data: { secret: string } }>()
+    fx.issueIngestSecret.mockReturnValue(holdIssue.promise)
+    fx.search = 'tab=points'
+
+    const view = render(<AffiliatesV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: /購入完了.*操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '成果地点の詳細を見る' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '鍵を出し直す' }))
+    await waitFor(() => expect(fx.issueIngestSecret).toHaveBeenCalledTimes(1))
+
+    // 別タブへ切り替えて ConversionListV8（key=tab）をアンマウントし、再度 points タブへ戻す
+    fx.search = 'tab=affiliates'
+    view.rerender(<AffiliatesV8 />)
+    expect(screen.getByTestId('affiliators-tab')).toBeTruthy()
+
+    fx.search = 'tab=points'
+    view.rerender(<AffiliatesV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: /購入完了.*操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '成果地点の詳細を見る' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '鍵を出し直す' }))
     expect(fx.issueIngestSecret).toHaveBeenCalledTimes(1)
 
     await act(async () => {

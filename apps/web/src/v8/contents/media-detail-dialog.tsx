@@ -210,6 +210,10 @@ export default function MediaDetailDialog({
 
   async function downloadItem() {
     if (!item || !accountId || downloading) return
+    const lockKey = `${accountId}:${item.id}:download`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    opsSet.add(lockKey)
     setDownloading(true)
     setDownloadError('')
     try {
@@ -221,18 +225,24 @@ export default function MediaDetailDialog({
       anchor.click()
       URL.revokeObjectURL(href)
     } catch (caught) {
+      if (!context.active) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
       setDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
-      setDownloading(false)
+      opsSet.delete(lockKey)
+      if (context.active) setDownloading(false)
     }
   }
 
   /** 指定した版を認証・監査つきの口から取り出す。第1版＝登録時の元ファイル。 */
   async function downloadVersion(versionNo: number) {
     if (!item || !accountId || downloadingVersion !== null) return
+    const lockKey = `${accountId}:${item.id}:download:${versionNo}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    opsSet.add(lockKey)
     setDownloadingVersion(versionNo)
     setVersionDownloadError('')
     try {
@@ -244,12 +254,14 @@ export default function MediaDetailDialog({
       anchor.click()
       URL.revokeObjectURL(href)
     } catch (caught) {
+      if (!context.active) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
       setVersionDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
-      setDownloadingVersion(null)
+      opsSet.delete(lockKey)
+      if (context.active) setDownloadingVersion(null)
     }
   }
 

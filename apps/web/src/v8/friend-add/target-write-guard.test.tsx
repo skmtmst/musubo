@@ -9,6 +9,7 @@ const fx = vi.hoisted(() => ({
   getRule: vi.fn(),
   listRules: vi.fn(),
   saveDraft: vi.fn(),
+  testRule: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -40,6 +41,7 @@ vi.mock('@/lib/api', async (original) => {
         get: (...args: unknown[]) => fx.getRule(...args),
         list: (...args: unknown[]) => fx.listRules(...args),
         saveDraft: (...args: unknown[]) => fx.saveDraft(...args),
+        test: (...args: unknown[]) => fx.testRule(...args),
       },
     },
   }
@@ -144,6 +146,31 @@ describe('友だち追加時配信エディタの対象切替時の旧データ�
 
     await act(async () => {
       holdSaveA.resolve({ success: true, data: { id: 'rule-a', version: 2 } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際のルート入口 FriendAddSettingsPage の確認ステップでテスト実行（runTest）の通信中に一覧へ移って戻しても test API を2回呼ばない', async () => {
+    const holdTest = deferred<{ success: boolean; data: { matched: boolean; actions: string[] } }>()
+    fx.getRule.mockResolvedValue(makeRulePayload('rule-a', '初回案内A'))
+    fx.testRule.mockReturnValue(holdTest.promise)
+    fx.search = 'view=edit&id=rule-a&step=preview'
+
+    const view = render(<FriendAddSettingsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'テストする（送らずに判定）' }))
+    await waitFor(() => expect(fx.testRule).toHaveBeenCalledTimes(1))
+
+    fx.search = ''
+    view.rerender(<FriendAddSettingsPage />)
+    expect(screen.getByTestId('friend-add-list')).toBeTruthy()
+
+    fx.search = 'view=edit&id=rule-a&step=preview'
+    view.rerender(<FriendAddSettingsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'テストする（送らずに判定）' }))
+    expect(fx.testRule).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdTest.resolve({ success: true, data: { matched: true, actions: [] } })
       await Promise.resolve()
     })
   })

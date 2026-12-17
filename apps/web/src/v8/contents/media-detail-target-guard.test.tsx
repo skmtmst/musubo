@@ -9,6 +9,7 @@ const fx = vi.hoisted(() => {
   return {
     deleteImpact: vi.fn(),
     update: vi.fn(),
+    download: vi.fn(),
   }
 })
 
@@ -33,6 +34,7 @@ vi.mock('@/lib/api', async (original) => {
         contentUrl: (id: string) => `https://example.com/${id}`,
         deleteImpact: (...args: unknown[]) => fx.deleteImpact(...args),
         update: (...args: unknown[]) => fx.update(...args),
+        download: (...args: unknown[]) => fx.download(...args),
       },
     },
   }
@@ -118,6 +120,46 @@ describe('登録メディア詳細のアンマウント時の対象別ロック�
 
     await act(async () => {
       holdUpdate.resolve({ success: true, data: sampleItem })
+      await Promise.resolve()
+    })
+  })
+
+  it('メディア詳細でダウンロード（downloadItem）の通信中に詳細を閉じて同じ詳細を開き直しても通信完了まで download を2回呼ばない', async () => {
+    const holdDownload = deferred<Blob>()
+    fx.download.mockReturnValue(holdDownload.promise)
+    const sharedLocks = new Set<string>()
+
+    const view = render(
+      <MediaDetailDialog
+        item={sampleItem}
+        accountId="acc-1"
+        folderName="未分類"
+        canManage
+        onClose={vi.fn()}
+        onVersionCreated={vi.fn()}
+        inFlightOps={sharedLocks}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'ダウンロード' }))
+    await waitFor(() => expect(fx.download).toHaveBeenCalledTimes(1))
+
+    view.unmount()
+    render(
+      <MediaDetailDialog
+        item={sampleItem}
+        accountId="acc-1"
+        folderName="未分類"
+        canManage
+        onClose={vi.fn()}
+        onVersionCreated={vi.fn()}
+        inFlightOps={sharedLocks}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'ダウンロード' }))
+    expect(fx.download).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdDownload.resolve(new Blob(['img'], { type: 'image/png' }))
       await Promise.resolve()
     })
   })

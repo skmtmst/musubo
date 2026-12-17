@@ -240,11 +240,12 @@ function ListSkeleton() {
   )
 }
 
+const sharedInFlightConversionWrites = new Set<string>()
+
 export default function ConversionListV8({ accountId, editId, embedded = false, inFlightWrites: externalWrites }: { accountId: string | null; editId?: string | null; embedded?: boolean; inFlightWrites?: Set<string> }) {
-  const localWritesRef = useRef(new Set<string>())
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <ConversionList accountId={accountId} editId={editId} embedded={embedded} inFlightWrites={externalWrites ?? localWritesRef.current} />
+      <ConversionList accountId={accountId} editId={editId} embedded={embedded} inFlightWrites={externalWrites ?? sharedInFlightConversionWrites} />
     </Suspense>
   )
 }

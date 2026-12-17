@@ -229,31 +229,39 @@ export function DetailV8({
 
   const downloadOriginal = async (code: string) => {
     if (!detailPhoto) throw new Error('写真を読み直してください。')
+    const photoId = text(detailPhoto.id)
+    const lockKey = `${accountId}:download:${photoId}`
+    if (inFlightDetailWritesRef.current.has(lockKey)) return
     const method = readSessionSnapshot()?.stepUpMethod ?? 'totp'
     if (method === 'none') throw new Error('原本の保存には再認証が必要です。管理者にご相談ください。')
-    let grant
-    try { grant = await api.nenMembers.photoOriginalStepUp({ method, value: code }) }
-    catch (error) {
-      saveErrors.capture(error);
+    inFlightDetailWritesRef.current.add(lockKey)
+    try {
+      let grant
+      try { grant = await api.nenMembers.photoOriginalStepUp({ method, value: code }) }
+      catch (error) {
+        saveErrors.capture(error);
 
-      if (error instanceof ApiError && (error.status === 400 || error.status === 401)) throw new Error('再認証コードを確認してください。')
-      throw error
+        if (error instanceof ApiError && (error.status === 400 || error.status === 401)) throw new Error('再認証コードを確認してください。')
+        throw error
+      }
+      if (!grant.success) throw new Error(grant.error)
+      const issued = await api.nenMembers.issuePhotoOriginalDownload(
+        photoId,
+        { lineAccountId: accountId, expectedVersion: reviewVersionOf(detailPhoto) },
+        grant.data.token,
+        crypto.randomUUID(),
+      )
+      if (!issued.success) throw new Error(issued.error)
+      const blob = await api.nenMembers.downloadPhotoOriginal(issued.data.downloadUrl)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `photo-${photoId}-original`
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      inFlightDetailWritesRef.current.delete(lockKey)
     }
-    if (!grant.success) throw new Error(grant.error)
-    const issued = await api.nenMembers.issuePhotoOriginalDownload(
-      text(detailPhoto.id),
-      { lineAccountId: accountId, expectedVersion: reviewVersionOf(detailPhoto) },
-      grant.data.token,
-      crypto.randomUUID(),
-    )
-    if (!issued.success) throw new Error(issued.error)
-    const blob = await api.nenMembers.downloadPhotoOriginal(issued.data.downloadUrl)
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `photo-${text(detailPhoto.id)}-original`
-    anchor.click()
-    URL.revokeObjectURL(url)
   }
 
   const move = (direction: 1 | -1) => {

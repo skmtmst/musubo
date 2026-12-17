@@ -158,7 +158,7 @@ function actionScoreAdjustmentErrorMessage(error: unknown): string {
   return error instanceof Error ? '通信に失敗しました。接続を確認してもう一度お試しください。' : '通信に失敗しました。接続を確認してもう一度お試しください。'
 }
 
-export default function ScoreTab({ inFlightAdjusts: externalAdjusts }: { inFlightAdjusts?: Set<string> } = {}) {
+export default function ScoreTab({ inFlightAdjusts: externalAdjusts, inFlightRuleOps: externalRuleOps }: { inFlightAdjusts?: Set<string>; inFlightRuleOps?: Set<string> } = {}) {
   const saveErrors = useSaveFormErrors()
   const { readonly, narrow } = useMileageShell()
   const router = useRouter()
@@ -178,6 +178,8 @@ export default function ScoreTab({ inFlightAdjusts: externalAdjusts }: { inFligh
   }, [accountId])
   const localAdjustsRef = useRef(new Set<string>())
   const inFlightAdjusts = externalAdjusts ?? localAdjustsRef.current
+  const localRuleOpsRef = useRef(new Set<string>())
+  const inFlightRuleOps = externalRuleOps ?? localRuleOpsRef.current
   const adjustWindowRef = useRef<object>({})
   useEffect(() => { adjustWindowRef.current = {} }, [accountId])
   const [overview, setOverview] = useState<ActionScoreOverview | null>(null)
@@ -370,15 +372,20 @@ export default function ScoreTab({ inFlightAdjusts: externalAdjusts }: { inFligh
   const draftVersionId = config?.currentDraftVersionId ?? null
 
   const publishDraft = async () => {
-    if (readonly || !accountId || !draftVersionId) return
+    const lockKey = `${accountId}:rules`
+    if (readonly || !accountId || !draftVersionId || rulesBusy || inFlightRuleOps.has(lockKey)) return
+    const startedAccount = accountId
+    inFlightRuleOps.add(lockKey)
     setRulesBusy(true)
     setRulesActionError('')
     try {
-      const response = await api.actionScores.publishRules({ accountId, draftVersionId })
+      const response = await api.actionScores.publishRules({ accountId: startedAccount, draftVersionId })
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       if (!response.success) throw new Error(response.error)
       setPublishConfirm(false)
       setConfig(response.data)
     } catch (caught) {
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -386,46 +393,58 @@ export default function ScoreTab({ inFlightAdjusts: externalAdjusts }: { inFligh
         ? 'ほかの人が先に公開しています。読み直してからやり直してください。'
         : '公開できませんでした。もう一度お試しください。') }
     } finally {
-      setRulesBusy(false)
+      inFlightRuleOps.delete(lockKey)
+      if (alive.current) setRulesBusy(false)
     }
   }
 
   const stopPublished = async () => {
-    if (readonly || !accountId) return
+    const lockKey = `${accountId}:rules`
+    if (readonly || !accountId || rulesBusy || inFlightRuleOps.has(lockKey)) return
+    const startedAccount = accountId
+    inFlightRuleOps.add(lockKey)
     setRulesBusy(true)
     setRulesActionError('')
     try {
-      const response = await api.actionScores.stopRules(accountId)
+      const response = await api.actionScores.stopRules(startedAccount)
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       if (!response.success) throw new Error(response.error)
       setStopConfirm(false)
       setConfig(response.data)
     } catch (saveFailure) {
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setRulesActionError('公開中のルールを止められませんでした。もう一度お試しください。') }
     } finally {
-      setRulesBusy(false)
+      inFlightRuleOps.delete(lockKey)
+      if (alive.current) setRulesBusy(false)
     }
   }
 
   const removeRule = async (rule: ActionScoreRule) => {
-    if (readonly || !accountId || !editable || !draftVersionId) return
+    const lockKey = `${accountId}:rules`
+    if (readonly || !accountId || !editable || !draftVersionId || rulesBusy || inFlightRuleOps.has(lockKey)) return
+    const startedAccount = accountId
+    inFlightRuleOps.add(lockKey)
     setRulesBusy(true)
     setRulesActionError('')
     try {
       const response = await api.actionScores.saveDraft({
-        accountId,
+        accountId: startedAccount,
         expectedDraftVersionId: draftVersionId,
         configuration: {
           rules: editable.rules.map((item) => (item.id === rule.id ? { ...item, enabled: false } : item)),
           bands: editable.bands,
         },
       }, { idempotencyKey: crypto.randomUUID() })
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       if (!response.success) throw new Error(response.error)
       setRemoveTarget(null)
       setConfig(response.data)
     } catch (caught) {
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -433,7 +452,8 @@ export default function ScoreTab({ inFlightAdjusts: externalAdjusts }: { inFligh
         ? 'ほかの人が先に変えています。読み直してからやり直してください。'
         : '外せませんでした。もう一度お試しください。') }
     } finally {
-      setRulesBusy(false)
+      inFlightRuleOps.delete(lockKey)
+      if (alive.current) setRulesBusy(false)
     }
   }
 

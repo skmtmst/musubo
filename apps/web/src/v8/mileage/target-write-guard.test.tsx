@@ -12,6 +12,7 @@ const fx = vi.hoisted(() => ({
   tags: vi.fn(),
   createRule: vi.fn(),
   saveEarningDraft: vi.fn(),
+  testEarningRule: vi.fn(),
 }))
 
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
@@ -40,6 +41,7 @@ vi.mock('@/lib/api', async (original) => {
         ...actual.api.mileage,
         createRule: (...args: unknown[]) => fx.createRule(...args),
         saveEarningRuleDraft: (...args: unknown[]) => fx.saveEarningDraft(...args),
+        testEarningRule: (...args: unknown[]) => fx.testEarningRule(...args),
       },
     },
   }
@@ -192,6 +194,32 @@ describe('マイル・行動スコアルールの店切替時の旧データ書�
     await act(async () => {
       fx.saveEarningDraft.mockResolvedValue({ success: true, data: {} })
       holdCreate.resolve({ success: true, data: { id: 'er-1' } })
+      await Promise.resolve()
+    })
+  })
+
+  it('EarningRuleCreateV8 で試算（runTrial）の通信中に一時的に !canManage の早期 return を挟んで戻っても testEarningRule を2回呼ばない', async () => {
+    const holdTrial = deferred<{ success: boolean; data: { matchedFriends: number; estimatedTotalMiles: number } }>()
+    fx.testEarningRule.mockReturnValue(holdTrial.promise)
+
+    const view = render(<EarningRuleCreateV8 />)
+    fireEvent.change(await screen.findByLabelText('名前'), { target: { value: '予約特典' } })
+    fireEvent.change(screen.getByLabelText('マイル'), { target: { value: '50' } })
+    fireEvent.click(screen.getByRole('button', { name: /試算する|数え直す|計算する|試す/ }))
+    await waitFor(() => expect(fx.testEarningRule).toHaveBeenCalledTimes(1))
+
+    fx.role = null
+    view.rerender(<EarningRuleCreateV8 />)
+    fx.role = 'owner'
+    view.rerender(<EarningRuleCreateV8 />)
+
+    fireEvent.change(await screen.findByLabelText('名前'), { target: { value: '予約特典' } })
+    fireEvent.change(screen.getByLabelText('マイル'), { target: { value: '50' } })
+    fireEvent.click(screen.getByRole('button', { name: /試算する|数え直す|計算する|試す/ }))
+    expect(fx.testEarningRule).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdTrial.resolve({ success: true, data: { matchedFriends: 10, estimatedTotalMiles: 500 } })
       await Promise.resolve()
     })
   })

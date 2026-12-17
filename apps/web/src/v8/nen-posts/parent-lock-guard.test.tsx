@@ -14,7 +14,7 @@ vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNod
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/nen-members',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: fx.accountId, accounts: [{ id: fx.accountId, name: '本店' }], loading: false }),
@@ -195,6 +195,72 @@ describe('投稿審査（PhotoReviewsPage / PhotoSafetyQueue / PhotoPolicyHistor
 
     await act(async () => {
       holdDecide.resolve(json({ success: true, data: safetyHistory }))
+      await Promise.resolve()
+    })
+  })
+
+  it('実際のルート入口 PhotoReviewsPage の詳細画面でもとの画像保存（downloadOriginal）の通信中に店A→店B→店Aと切り替えても原本発行 API を2回呼ばない', async () => {
+    const holdDownload = deferred<Response>()
+    let issueCalls = 0
+    const pendingPhoto = {
+      id: 'ph-1',
+      pet_name: 'こむぎ',
+      pet_call_name: 'こむぎちゃん',
+      pet_gender: 'female',
+      owner_name: '見本太郎',
+      customer_id: '10234',
+      caption: '散歩のあと',
+      status: 'pending',
+      created_at: '2026-09-30T01:00:00.000Z',
+      review_version: 1,
+      latest_risk_flag: 'safe',
+      publication_consent_at: '2026-09-01T00:00:00.000Z',
+      publication_withdrawn_at: null,
+      review_notification_status: 'sent',
+    }
+
+    window.innerWidth = 1440
+    window.history.replaceState(null, '', '/nen-members?view=detail&photo=ph-1')
+    flushListUrlState()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'me', name: 'K', role: 'owner', readOnly: false, email: null } })
+      if (url.pathname === '/api/nen-members/photos') return json({ success: true, data: [pendingPhoto] })
+      if (url.pathname === '/api/nen-members/photos/ph-1') return json({ success: true, data: pendingPhoto })
+      if (url.pathname === '/api/nen-members/photos/ph-1/assets') return json({ success: true, data: { jobs: [] } })
+      if (url.pathname === '/api/nen-members/photos/ph-1/derivatives') return json({ success: true, data: { items: [] } })
+      if (url.pathname === '/api/nen-members/photos/review-metrics') return json({ success: true, data: { pendingCount: 1, reviewedCount: 0, averageReviewMinutes: null, oldestPendingAt: null, attentionCount: 0 } })
+      if (url.pathname.includes('/step-up')) return json({ success: true, data: { token: 'step-1' } })
+      if (url.pathname.includes('/original')) {
+        issueCalls += 1
+        return holdDownload.promise
+      }
+      return json({ success: true, data: null })
+    })
+
+    const view = render(<PhotoReviewsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'もとの画像を保存する' }))
+    fireEvent.change(await screen.findByPlaceholderText('6桁のコード'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '再認証して保存する' }))
+    await waitFor(() => expect(issueCalls).toBe(1))
+
+    fx.accountId = 'account-b'
+    view.rerender(<PhotoReviewsPage />)
+    window.history.replaceState(null, '', '/nen-members?view=detail&photo=ph-1')
+    flushListUrlState()
+    fx.accountId = 'account-a'
+    view.rerender(<PhotoReviewsPage />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'もとの画像を保存する' }))
+    fireEvent.change(await screen.findByPlaceholderText('6桁のコード'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '再認証して保存する' }))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(issueCalls).toBe(1)
+
+    await act(async () => {
+      holdDownload.resolve(json({ success: false, error: 'done' }))
       await Promise.resolve()
     })
   })

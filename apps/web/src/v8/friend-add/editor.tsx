@@ -421,6 +421,9 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     const request = loadRequestRef.current
     const activeId = ruleId ?? await save('preview')
     if (!activeId || !selectedAccountId || loadedAccountId !== selectedAccountId) return
+    const testLockKey = `${selectedAccountId}:test:${activeId}`
+    if (inFlightTargetsRef.current.has(testLockKey)) return
+    inFlightTargetsRef.current.add(testLockKey)
     setSaving(true)
     setError('')
     try {
@@ -445,6 +448,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
 
       setError('テストを実行できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(testLockKey)
       if (loadRequestRef.current === request) setSaving(false)
     }
   }
