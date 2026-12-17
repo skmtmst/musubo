@@ -100,6 +100,10 @@ export function StopDialog({ account, onClose, onDone }: {
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
+  const inFlightOpsRef = useRef(new Set<string>())
+  const currentAccountIdRef = useRef(account?.id ?? null)
+  currentAccountIdRef.current = account?.id ?? null
+  useEffect(() => { setBusy(false); setError(''); setStepUp(null) }, [account?.id])
   const inputId = useId()
   useInvalidFocus(fieldErrors, { reason: inputId })
   const stopping = account?.isActive ?? true
@@ -115,24 +119,29 @@ export function StopDialog({ account, onClose, onDone }: {
   }
 
   const run = async (stepUpToken?: string) => {
-    if (!account || (stopping && !countKnown)) return
+    if (!account || busy || (stopping && !countKnown)) return
+    const targetId = account.id
+    if (inFlightOpsRef.current.has(targetId)) return
     const trimmed = reason.trim()
     if (!trimmed) {
       setFieldErrors({ reason: '理由を入れてください。あとから「なぜ止めたか」を追えるようにします。' })
       setError('')
       return
     }
+    inFlightOpsRef.current.add(targetId)
     setBusy(true)
     setError('')
     try {
       const res = stopping
-        ? await api.lineAccounts.deactivate(account.id, trimmed, stepUpToken)
-        : await api.lineAccounts.activate(account.id, trimmed, stepUpToken)
+        ? await api.lineAccounts.deactivate(targetId, trimmed, stepUpToken)
+        : await api.lineAccounts.activate(targetId, trimmed, stepUpToken)
+      if (currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       setReason('')
       onClose()
       await onDone()
     } catch (caught) {
+      if (currentAccountIdRef.current !== targetId) return
       // 大事な操作。本人確認を求められたら窓を立ててやり直す（V-1）。
       if (!stepUpToken && isStepUpRequired(caught)) {
         setStepUp({
@@ -145,7 +154,8 @@ export function StopDialog({ account, onClose, onDone }: {
       // 接続が通らなくて再開できない等の理由は、API の言葉をそのまま見せる。
       setError(withPermissionFailure(caught, describeSaveFailure(caught), 'store'))
     } finally {
-      setBusy(false)
+      inFlightOpsRef.current.delete(targetId)
+      if (currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
 
@@ -376,17 +386,19 @@ export function CredentialsDialog({ account, kind, onClose, onSaved }: {
   onClose: () => void
   onSaved: () => void
 }) {
+  const inFlightSavesRef = useRef(new Set<string>())
   /*
    * 対象のアカウント・種類ごとに中身を作り直す。A で入れかけた値を B へ持ち越して保存しない。
    * 登録の編集（EditDialog）と同じ形。
    */
   if (!account) return null
-  return <CredentialsDialogBody key={`${account.id}:${kind}`} account={account} kind={kind} onClose={onClose} onSaved={onSaved} />
+  return <CredentialsDialogBody key={`${account.id}:${kind}`} account={account} kind={kind} inFlightSaves={inFlightSavesRef.current} onClose={onClose} onSaved={onSaved} />
 }
 
-function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
+function CredentialsDialogBody({ account, kind, inFlightSaves, onClose, onSaved }: {
   account: LineAccount
   kind: CredentialKind
+  inFlightSaves: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
@@ -420,12 +432,15 @@ function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
   const requestClose = () => guard.guarded(() => { if (!dirty) close() })
 
   const save = async (stepUpToken?: string) => {
+    const lockKey = `${account.id}:${kind}`
+    if (busy || inFlightSaves.has(lockKey)) return
     const value = secret.trim()
     if (!value) {
       setFieldErrors({ secret: '差し替える値を入れてください。空の欄は今の値のままにします。' })
       setError('')
       return
     }
+    inFlightSaves.add(lockKey)
     setBusy(true)
     setError('')
     try {
@@ -446,6 +461,7 @@ function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
       { if (!fieldFailure)
       setError('保存に失敗しました。通信を確かめて、もう一度お試しください。') }
     } finally {
+      inFlightSaves.delete(lockKey)
       if (alive.current) setBusy(false)
     }
   }
@@ -493,17 +509,24 @@ export function EditDialog({ account, canEditTimezone, onClose, onSaved }: {
   onClose: () => void
   onSaved: () => void
 }) {
+  const inFlightSavesRef = useRef(new Set<string>())
   if (!account) return null
-  return <EditDialogBody key={account.id} account={account} canEditTimezone={canEditTimezone} onClose={onClose} onSaved={onSaved} />
+  return <EditDialogBody key={account.id} account={account} canEditTimezone={canEditTimezone} inFlightSaves={inFlightSavesRef.current} onClose={onClose} onSaved={onSaved} />
 }
 
-function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
+function EditDialogBody({ account, canEditTimezone, inFlightSaves, onClose, onSaved }: {
   account: AccountDetailView
   canEditTimezone: boolean
+  inFlightSaves: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const initialTimezone = account.timezone ?? 'Asia/Tokyo'
   const [name, setName] = useState(account.name)
   const [timezone, setTimezone] = useState(initialTimezone)
@@ -542,6 +565,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
   const fieldProps = (key: string) => ({ ...fields.bind(key), invalid: fields.invalid(key) })
 
   const save = async (stepUpToken?: string) => {
+    if (busy || inFlightSaves.has(account.id)) return
     if (fields.submit().length > 0) {
       setError('')
       return
@@ -568,14 +592,17 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       onClose()
       return
     }
+    inFlightSaves.add(account.id)
     setBusy(true)
     setError('')
     try {
       const res = await api.lineAccounts.update(account.id, payload, stepUpToken)
+      if (!alive.current) return
       if (!res.success) throw new Error(res.error)
       onSaved()
       onClose()
     } catch (caught) {
+      if (!alive.current) return
       const fieldFailure = saveErrors.capture(caught);
 
       if (!stepUpToken && isStepUpRequired(caught)) {
@@ -586,7 +613,8 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       { if (!fieldFailure)
       setError('保存に失敗しました。通信を確かめて、もう一度お試しください。') }
     } finally {
-      setBusy(false)
+      inFlightSaves.delete(account.id)
+      if (alive.current) setBusy(false)
     }
   }
 

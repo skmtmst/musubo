@@ -103,42 +103,72 @@ export default function AdConnectionsV8() {
    */
   const accountRef = useRef(accountId)
   accountRef.current = accountId
+  const inFlightMappingsRef = useRef(new Set<string>())
+  const editingWindowRef = useRef<object>({})
+  const savingTokenRef = useRef<object | null>(null)
+  const openEditing = (item: AdEventMapping) => {
+    editingWindowRef.current = {}
+    setEditing(item)
+  }
+  const closeEditing = () => {
+    editingWindowRef.current = {}
+    setEditing(null)
+  }
   useEffect(() => {
+    editingWindowRef.current = {}
+    savingTokenRef.current = null
     setSavingKey(null)
     setSaveError('')
     setEditing(null)
   }, [accountId])
 
   const saveMapping = async (item: AdEventMapping, values: Pick<AdEventMapping, 'mode' | 'eventName' | 'googleActionId'>) => {
-    if (!accountId || !manage || savingKey) return false
+    const key = `${item.pointId}:${item.provider}`
+    const lockKey = `${accountId ?? ''}:${key}`
+    if (!accountId || !manage || savingKey || inFlightMappingsRef.current.has(lockKey)) return false
     const accountAtStart = accountId
-    setSavingKey(`${item.pointId}:${item.provider}`)
+    const windowAtStart = editingWindowRef.current
+    const token = {}
+    savingTokenRef.current = token
+    inFlightMappingsRef.current.add(lockKey)
+    setSavingKey(key)
     try {
       const result = await api.adPlatforms.saveMapping(item.pointId, {
-        account_id: accountId, provider: item.provider, ...values, expectedVersion: item.version,
+        account_id: accountAtStart, provider: item.provider, ...values, expectedVersion: item.version,
       })
       if (accountRef.current !== accountAtStart) return false
       if (!result.success) throw new Error(result.error ?? '対応を保存できませんでした。読み直してからもう一度お試しください。')
       await loadMappings()
       if (accountRef.current !== accountAtStart) return false
-      setEditing(null)
+      if (editingWindowRef.current === windowAtStart) {
+        editingWindowRef.current = {}
+        setEditing(null)
+      }
       return true
     } finally {
-      if (accountRef.current === accountAtStart) setSavingKey(null)
+      inFlightMappingsRef.current.delete(lockKey)
+      if (accountRef.current === accountAtStart && savingTokenRef.current === token) {
+        savingTokenRef.current = null
+        setSavingKey(null)
+      }
     }
   }
 
   /* 結びつけない ⇔ 自動で返す（口が出す自動の名前）。版が合わないと 409（ほかの人が先に変えた）。 */
   const saveMode = async (item: AdEventMapping, mode: 'auto' | 'off') => {
-    if (!accountId || savingKey) return
     const key = `${item.pointId}:${item.provider}`
+    const lockKey = `${accountId ?? ''}:${key}`
+    if (!accountId || savingKey || inFlightMappingsRef.current.has(lockKey)) return
     const accountAtStart = accountId
+    const token = {}
+    savingTokenRef.current = token
     const moved = () => accountRef.current !== accountAtStart
+    inFlightMappingsRef.current.add(lockKey)
     setSavingKey(key)
     setSaveError('')
     try {
       const res = await api.adPlatforms.saveMapping(item.pointId, {
-        account_id: accountId,
+        account_id: accountAtStart,
         provider: item.provider,
         mode,
         expectedVersion: item.version,
@@ -152,13 +182,17 @@ export default function AdConnectionsV8() {
       { if (!fieldFailure)
       setSaveError('対応を保存できませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      if (!moved()) setSavingKey(null)
+      inFlightMappingsRef.current.delete(lockKey)
+      if (!moved() && savingTokenRef.current === token) {
+        savingTokenRef.current = null
+        setSavingKey(null)
+      }
     }
   }
 
   const nameCell = (item: AdEventMapping | null, label: string) => {
     if (adMappingReturns(item)) return manage
-      ? <button type="button" className={styles.cellText} title={item!.eventName ?? ''} aria-label={`${item!.pointName} ${item!.provider}の対応を編集`} onClick={() => setEditing(item)}>{item!.eventName}</button>
+      ? <button type="button" className={styles.cellText} title={item!.eventName ?? ''} aria-label={`${item!.pointName} ${item!.provider}の対応を編集`} onClick={() => openEditing(item!)}>{item!.eventName}</button>
       : <span className={styles.cellText} title={item!.eventName ?? ''}>{item!.eventName}</span>
     if (item && manage && item.automaticEventName) {
       return (
@@ -167,7 +201,7 @@ export default function AdConnectionsV8() {
           value={item.mode === 'off' ? 'off' : 'auto'}
           width={180}
           disabled={savingKey !== null}
-          onChange={(value) => value === 'manual' ? setEditing(item) : void saveMode(item, value === 'auto' ? 'auto' : 'off')}
+          onChange={(value) => value === 'manual' ? openEditing(item) : void saveMode(item, value === 'auto' ? 'auto' : 'off')}
           options={[
             { value: 'off', label: '結びつけない' },
             { value: 'auto', label: `自動で返す（${item.automaticEventName}）` },
@@ -177,7 +211,7 @@ export default function AdConnectionsV8() {
       )
     }
     return item && manage
-      ? <button type="button" className={styles.cellFaint} aria-label={`${item.pointName} ${item.provider}の対応を編集`} onClick={() => setEditing(item)}>{emptyValue('unknown')}</button>
+      ? <button type="button" className={styles.cellFaint} aria-label={`${item.pointName} ${item.provider}の対応を編集`} onClick={() => openEditing(item)}>{emptyValue('unknown')}</button>
       : <EmptyCell />
   }
 
@@ -233,7 +267,7 @@ export default function AdConnectionsV8() {
         actions={<><Button href="/inflow-links?tab=connections&view=history"><History size={16} aria-hidden="true" />送信履歴を見る</Button></>}>
 
       <div className={adsStyles.body}>
-        {editing && manage ? <AdMappingDialog key={`${accountId}:${editing.pointId}:${editing.provider}`} item={editing} onClose={() => setEditing(null)} onSave={(values) => saveMapping(editing, values)} /> : null}
+        {editing && manage ? <AdMappingDialog key={`${accountId}:${editing.pointId}:${editing.provider}`} item={editing} onClose={closeEditing} onSave={(values) => saveMapping(editing, values)} /> : null}
         {readonly ? (
           <div className={adsStyles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
         ) : null}

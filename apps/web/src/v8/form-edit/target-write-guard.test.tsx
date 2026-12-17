@@ -123,4 +123,48 @@ describe('回答フォーム編集の対象切替時の対象別ロック保持'
       await Promise.resolve()
     })
   })
+
+  it('通常モードのフォーム保存通信中に店A→店B→店Aと切り替えてPageResourceScopeが張り直されても通信完了まで二重保存しない', async () => {
+    const holdUpdate = deferred<{ success: boolean; data: { id: string } }>()
+    formsGet.mockImplementation(async () => ({
+      success: true,
+      data: {
+        id: 'form-a',
+        lineAccountId: account.id,
+        name: account.id === 'acc-1' ? '来店アンケート' : 'B店アンケート',
+        description: '',
+        layout: sampleLayout,
+        isActive: false,
+        contentRevision: 1,
+        publishedVersionId: null,
+        onSubmitTagId: null,
+        ogTitle: null,
+        ogDescription: null,
+        ogImageUrl: null,
+      },
+    }))
+    formsUpdate.mockReturnValue(holdUpdate.promise)
+
+    const view = render(<FormEditV8 />)
+    await screen.findByDisplayValue('来店アンケート')
+    fireEvent.change(screen.getByDisplayValue('来店アンケート'), { target: { value: '来店アンケート改' } })
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(formsUpdate).toHaveBeenCalledTimes(1))
+
+    account.id = 'acc-2'
+    view.rerender(<FormEditV8 />)
+    await screen.findByDisplayValue('B店アンケート')
+
+    account.id = 'acc-1'
+    view.rerender(<FormEditV8 />)
+    await screen.findByDisplayValue('来店アンケート')
+    fireEvent.change(screen.getByDisplayValue('来店アンケート'), { target: { value: '来店アンケート改2' } })
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    expect(formsUpdate).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdUpdate.resolve({ success: true, data: { id: 'form-a' } })
+      await Promise.resolve()
+    })
+  })
 })

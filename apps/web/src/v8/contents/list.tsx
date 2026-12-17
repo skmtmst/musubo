@@ -81,6 +81,7 @@ export default function MediaLibraryListV8() {
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
+  const inFlightDetailOpsRef = useRef(new Set<string>())
   const accountScope = useRef({ id: selectedAccountId, generation: 0 })
   if (accountScope.current.id !== selectedAccountId) accountScope.current = { id: selectedAccountId, generation: accountScope.current.generation + 1 }
   const renderedScope = accountScope.current
@@ -873,20 +874,27 @@ export default function MediaLibraryListV8() {
   }
 
   if (detailsFor) {
+    const detailAccount = selectedAccountId
+    const detailTargetId = detailsFor.id
     return (
       <SaveErrorScope errors={saveErrors}><MediaDetailDialog
         item={detailsFor}
         accountId={selectedAccountId}
         folderName={detailsFor.folderId ? detailFolderName ?? '—（未取得）' : '未分類'}
         canManage={canManageMedia}
+        inFlightOps={inFlightDetailOpsRef.current}
         onClose={() => setDetailUrl(null)}
         onVersionCreated={(message) => {
+          if (latestAccountRef.current !== detailAccount) return
           setDetailUrl(null)
           notifyToast(message)
           void load()
           void loadKpis()
         }}
-        onItemUpdated={(updated) => setDetailsFor(updated)}
+        onItemUpdated={(updated) => {
+          if (latestAccountRef.current !== detailAccount || updated.id !== detailTargetId) return
+          setDetailsFor(updated)
+        }}
       /></SaveErrorScope>
     )
   }

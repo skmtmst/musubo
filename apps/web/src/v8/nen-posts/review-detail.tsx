@@ -18,6 +18,9 @@ export function DetailV8({
   photos,
   initialPhotoId,
   canEdit,
+  inFlightDetailWrites: externalDetailWrites,
+  reviewKeysMap: externalReviewKeys,
+  rotationKeysMap: externalRotationKeys,
   onPhotoChange,
   onReject,
   onBack,
@@ -26,6 +29,9 @@ export function DetailV8({
   accountId: string
   initialPhotoId?: string
   canEdit: boolean
+  inFlightDetailWrites?: Set<string>
+  reviewKeysMap?: Map<string, string>
+  rotationKeysMap?: Map<string, string>
   onPhotoChange: (id: string) => void
   onReject: (id: string) => void
   photos: Array<Record<string, unknown>>
@@ -47,9 +53,12 @@ export function DetailV8({
   const [pointActionBusy, setPointActionBusy] = useState<'retry' | 'reconcile' | null>(null)
   const sequenceRef = useRef(0)
   const targetGenerationRef = useRef(0)
-  const reviewKeys = useRef(new Map<string, string>())
-  const rotationKeys = useRef(new Map<string, string>())
-  const inFlightDetailWritesRef = useRef(new Set<string>())
+  const localReviewKeys = useRef(new Map<string, string>())
+  const localRotationKeys = useRef(new Map<string, string>())
+  const localDetailWrites = useRef(new Set<string>())
+  const reviewKeys = { current: externalReviewKeys ?? localReviewKeys.current }
+  const rotationKeys = { current: externalRotationKeys ?? localRotationKeys.current }
+  const inFlightDetailWritesRef = { current: externalDetailWrites ?? localDetailWrites.current }
   const [loadedPhotoKey, setLoadedPhotoKey] = useState('')
 
   const position = photoId ? Math.max(0, photos.findIndex((photo) => text(photo.id) === photoId)) : 0

@@ -334,4 +334,44 @@ describe('投稿写真審査の処理中スピナーと連動防止', () => {
       await Promise.resolve()
     })
   })
+
+  it('写真審査画面で詳細表示から向き保存の通信中に一覧へ戻って同じ詳細を開き直しても通信完了まで二重保存しない', async () => {
+    window.innerWidth = 1440
+    window.history.replaceState(null, '', '/nen-members?status=pending')
+    const holdRotation = deferred<Response>()
+    let rotationCalls = 0
+    const p1 = makePhoto('p-1', 'こむぎ', 'pending')
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'me', name: 'K', role: 'owner', readOnly: false, email: null } })
+      if (url.pathname === '/api/nen-members/photos' && (!init?.method || init.method === 'GET')) return json({ success: true, data: [p1] })
+      if (url.pathname === '/api/nen-members/photos/review-metrics') return json({ success: true, data: { pendingCount: 1, reviewedCount: 0, averageReviewMinutes: null, oldestPendingAt: null, attentionCount: 0 } })
+      if (url.pathname === '/api/nen-members/photos/p-1' && (!init?.method || init.method === 'GET')) return json({ success: true, data: p1 })
+      if (url.pathname === '/api/nen-members/photos/p-1/rotation') {
+        rotationCalls += 1
+        return holdRotation.promise
+      }
+      return json({ success: true, data: null })
+    })
+
+    render(<PhotoReviewV8 accountId="account-a" />)
+    fireEvent.click(await screen.findByRole('button', { name: /1枚ずつ/ }))
+    await screen.findByRole('button', { name: '回す' })
+    fireEvent.click(screen.getByRole('button', { name: '回す' }))
+    fireEvent.click(await screen.findByRole('button', { name: '向きを保存する' }))
+    await waitFor(() => expect(rotationCalls).toBe(1))
+
+    fireEvent.click(screen.getByRole('tab', { name: /審査待ち/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /1枚ずつ/ }))
+    await screen.findByRole('button', { name: '回す' })
+    fireEvent.click(screen.getByRole('button', { name: '回す' }))
+    fireEvent.click(await screen.findByRole('button', { name: '向きを保存する' }))
+    expect(rotationCalls).toBe(1)
+
+    await act(async () => {
+      holdRotation.resolve(json({ success: true, data: { reviewVersion: 2 } }))
+      await Promise.resolve()
+    })
+  })
 })

@@ -262,27 +262,41 @@ function QaImportDialog({ open, accountId, onClose }: { open: boolean; accountId
   current.current = { open, busy, accountId, target: guard.leaveTarget }
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const inFlightImportsRef = useRef(new Set<string>())
+  const windowRef = useRef<object>({})
   const discardAndLeave = () => {
     const target = guard.leaveTarget
     if (!alive.current || !current.current.open || current.current.busy || current.current.accountId !== accountId || !target || current.current.target !== target) return
     current.current.target = null
     guard.disarm(); guard.confirmLeave()
   }
-  useEffect(() => { if (open) { setAddress(''); setError(''); setFieldError('') } }, [open])
+  useEffect(() => {
+    windowRef.current = {}
+    setBusy(false)
+    if (open) { setAddress(''); setError(''); setFieldError('') }
+  }, [open, accountId])
   const run = async () => {
     const value = address.trim()
     if (!/^https?:\/\/\S+$/.test(value)) { setFieldError('https:// から始まるページの URL を入れてください'); return }
+    const targetAccountId = accountId
+    const startedWindow = windowRef.current
+    const lockKey = `${targetAccountId}:${value}`
+    if (busy || inFlightImportsRef.current.has(lockKey)) return
     setFieldError('')
+    inFlightImportsRef.current.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      await aiReplyApi.importQa(accountId, { kind: 'web', url: value })
+      await aiReplyApi.importQa(targetAccountId, { kind: 'web', url: value })
+      if (!alive.current || windowRef.current !== startedWindow || current.current.accountId !== targetAccountId || !current.current.open) return
       notifyToast('取り込みを始めました。できたら知らせます（案は下書きで入ります）')
       onClose()
     } catch (caught) {
+      if (!alive.current || windowRef.current !== startedWindow || current.current.accountId !== targetAccountId || !current.current.open) return
       setError(describeApiFailure(caught, '取り込み'))
     } finally {
-      setBusy(false)
+      inFlightImportsRef.current.delete(lockKey)
+      if (alive.current && windowRef.current === startedWindow) setBusy(false)
     }
   }
   return (

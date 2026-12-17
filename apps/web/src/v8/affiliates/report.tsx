@@ -339,6 +339,9 @@ export default function ReportTab() {
         range={{ total: shown.length, first: (currentPage - 1) * Math.max(1, pageSize) + 1, last: (currentPage - 1) * Math.max(1, pageSize) + paged.length }} />
     </ListPagePagination>
   ) : undefined
+  const inFlightAffiliateOpsRef = useRef(new Set<string>())
+  const latestAccountRef = useRef(accountId)
+  latestAccountRef.current = accountId
 
   return (
     <AffiliateFrame
@@ -358,12 +361,19 @@ export default function ReportTab() {
             readonly={readonly}
             startInEdit={false}
             linkBaseUrl={null}
+            inFlightOps={inFlightAffiliateOpsRef.current}
             onClose={() => setDrawerId(null)}
-            onChanged={() => { void load() }}
+            onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
             onStopRequest={(id, name) => setArchiveTarget({ id, name })}
           />
         ) : null}
-        <AffiliateArchiveDialog target={archiveTarget} accountId={accountId} onClose={() => setArchiveTarget(null)} onChanged={() => { void load() }} />
+        <AffiliateArchiveDialog
+          target={archiveTarget}
+          accountId={accountId}
+          inFlightArchives={inFlightAffiliateOpsRef.current}
+          onClose={() => setArchiveTarget(null)}
+          onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
+        />
       </>}
     >
       {body}

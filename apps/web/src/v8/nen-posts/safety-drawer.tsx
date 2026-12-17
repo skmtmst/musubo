@@ -74,8 +74,9 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
   const [staffNames, setStaffNames] = useState<Record<string, string>>({})
   /** 結果が分からない・ほかの人と重なったあと。読み直しが成功するまで、判断と再確認を止める。 */
   const [stale, setStale] = useState(false)
-  /** 二重押しの門。描き直しより前の2回目のクリックもここで止める。 */
-  const inFlight = useRef(false)
+  /** 二重押しの門。写真・アカウント別に通信完了まで保持し、表示の待ちは切替時に解く。 */
+  const inFlight = useRef<object | null>(null)
+  const inFlightPhotoOpsRef = useRef(new Set<string>())
   /** 写真・アカウントを切り替えたあとに、古い読み込みの結果を書き込まない。 */
   const generation = useRef(0)
   /** 表示中の object URL を1か所で管理し、切替・失敗・閉鎖で確実に片づける。 */
@@ -103,8 +104,8 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
     }
   }, [open, photoId, accountId, canDecide])
 
-  // 別の写真・別の店を開いたら、確認待ちの停止状態を持ち越さない（読み直しで最新を読むため）。
-  useEffect(() => { setStale(false) }, [photoId, accountId])
+  // 別の写真・別の店を開いたら、確認待ちの停止状態と表示の待ちを持ち越さない（読み直しで最新を読むため）。
+  useEffect(() => { setStale(false); setBusy(false); inFlight.current = null }, [open, photoId, accountId])
   useEffect(() => { void reload() }, [reload])
   useEffect(() => {
     if (!open || !accountId || canDecide !== true) return
@@ -226,9 +227,13 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
 
   async function run(action: SafetyAction) {
     if (inFlight.current || !history || !photoId || !accountId || canDecide !== true) return
+    const lockKey = `${accountId}:${photoId}`
+    if (inFlightPhotoOpsRef.current.has(lockKey)) return
     if (action === 'approve' && previewStatus !== 'loaded') return
     if (action === 'interrupt' && !reason.trim()) { setReasonError('隔離する理由を入力してください'); return }
-    inFlight.current = true
+    const lockToken = {}
+    inFlight.current = lockToken
+    inFlightPhotoOpsRef.current.add(lockKey)
     setBusy(true)
     setFailure(null)
     const ticket = generation.current
@@ -257,9 +262,11 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
       // 再確認の結果が「出し直し」「確認失敗」なら、記録は進んでいるので状態だけ読み直す。
       if (kind.kind === 'reupload' || kind.kind === 'checkFailed') { onChanged?.(); await reload(); setFailure(kind) }
     } finally {
-      // 成功のあとの読み直しで世代が進んでも、処理中の表示は必ず外す。
-      setBusy(false)
-      inFlight.current = false
+      inFlightPhotoOpsRef.current.delete(lockKey)
+      if (inFlight.current === lockToken) {
+        inFlight.current = null
+        setBusy(false)
+      }
     }
   }
 

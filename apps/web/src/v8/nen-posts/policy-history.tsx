@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { api, type PhotoRewardPolicyVersion } from '@/lib/api'
 import Button from '@/components/shared/button'
@@ -48,6 +48,12 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
   const [effective, setEffective] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const savingLockRef = useRef(false)
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const [saveError, setSaveError] = useState('')
   const [revertOpen, setRevertOpen] = useState(false)
   const value = Number(points)
@@ -76,9 +82,10 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
   }, [saveErrors])
   useEffect(() => { if (open) void load() }, [open, load])
   const save = async () => {
-    if (!canEdit || saving) return
+    if (!canEdit || saving || savingLockRef.current) return
     setSaveError('')
     if (!fields.submit()) return
+    savingLockRef.current = true
     setSaving(true); setSaveError('')
     try {
       const response = await api.nenMembers.createPhotoRewardPolicyVersion({
@@ -86,24 +93,29 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
         effectiveFrom: effective ? `${effective}:00+09:00` : null,
         ...(versions.length ? { expectedVersion: Math.max(...versions.map((version) => version.versionNumber)) } : {}),
       })
+      if (!aliveRef.current) return
       if (!response.success) throw new Error(response.error)
-      setPoints(''); setPublicationPoints('0'); setSummary(''); setEffective(''); fields.reset(); setCreateOpen(false); await load(); onChanged()
+      setPoints(''); setPublicationPoints('0'); setSummary(''); setEffective(''); fields.reset(); setCreateOpen(false); await load(); if (aliveRef.current) onChanged()
     } catch (saveFailure) {
+      if (!aliveRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
  { if (!fieldFailure) setSaveError('新しい版を保存できませんでした。最新の版を読み直して、もう一度お試しください。') } }
-    finally { setSaving(false) }
+    finally { savingLockRef.current = false; if (aliveRef.current) setSaving(false) }
   }
   const revert = async () => {
-    if (!selected || !canEdit || saving) return
+    if (!selected || !canEdit || saving || savingLockRef.current) return
+    savingLockRef.current = true
     setSaving(true); setSaveError('')
     try {
       const response = await api.nenMembers.revertPhotoRewardPolicyVersion({ versionNumber: selected.versionNumber })
+      if (!aliveRef.current) return
       if (!response.success) throw new Error(response.error)
-      setRevertOpen(false); setSelected(null); await load(); onChanged()
+      setRevertOpen(false); setSelected(null); await load(); if (aliveRef.current) onChanged()
     } catch (saveFailure) {
+      if (!aliveRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
  { if (!fieldFailure) setSaveError('この版に戻せませんでした。もう一度お試しください。') } }
-    finally { setSaving(false) }
+    finally { savingLockRef.current = false; if (aliveRef.current) setSaving(false) }
   }
   return <SaveErrorScope errors={saveErrors}><>
     <Dialog open={open && !(createOpen && canEdit)} designNode="N1br7" designWidth={640} designTop={220} title="版の履歴（報酬の決まり）" description="保存するたびに版が1つ増えます。前の版は変わりません。「この版に戻す」は、その中身で新しい版を作ります。" busy={saving} onCancel={onClose} footer={canEdit ? <DialogActions><Button variant="secondary" icon={<Plus size={16} aria-hidden="true" />} disabled={saving} onClick={() => setCreateOpen(true)}>新しい版を作る</Button></DialogActions> : undefined}>

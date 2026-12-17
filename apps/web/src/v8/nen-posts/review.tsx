@@ -78,6 +78,12 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const [photos, setPhotos] = useState<Array<Record<string, unknown>>>([])
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
   const inFlightPhotoWritesRef = useRef(new Set<string>())
+  const inFlightPubWritesRef = useRef(new Set<string>())
+  const inFlightDetailWritesRef = useRef(new Set<string>())
+  const detailReviewKeysRef = useRef(new Map<string, string>())
+  const detailRotationKeysRef = useRef(new Map<string, string>())
+  const latestAccountRef = useRef(accountId)
+  latestAccountRef.current = accountId
   const [reviewMetrics, setReviewMetrics] = useState<PhotoReviewMetrics | null>(null)
   const [policyPoints, setPolicyPoints] = useState<number | null>(null)
   // 掲載されたときの追加マイル（版に無いときは null＝「—」）。
@@ -704,7 +710,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
           <PhotoPolicyHistoryV8 canEdit={canEdit}
             open={historyOpen}
             onClose={() => setHistoryOpen(false)}
-            onChanged={() => void load()}
+            onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
           />
         </>
       }
@@ -724,7 +730,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
             accountId={accountId}
             canEdit={canEdit}
             publishedCount={publishedCount}
-            onChanged={() => void load()}
+            inFlightPubWrites={inFlightPubWritesRef.current}
+            onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
           />
         </div>
       ) : view === 'detail' ? (
@@ -734,11 +741,14 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
             accountId={accountId}
             initialPhotoId={entry.photoId}
             canEdit={canEdit}
+            inFlightDetailWrites={inFlightDetailWritesRef.current}
+            reviewKeysMap={detailReviewKeysRef.current}
+            rotationKeysMap={detailRotationKeysRef.current}
             onPhotoChange={(photoId) => navigate({ view: 'detail', status, photoId, q: searchQuery || undefined })}
             onReject={(id) => { setView('list'); openRejectDialog(id) }}
             photos={visiblePhotos}
-            onBack={() => navigate({ view: 'list', status, q: searchQuery || undefined })}
-            onReload={() => void load()}
+            onBack={() => { if (latestAccountRef.current === accountId) navigate({ view: 'list', status, q: searchQuery || undefined }) }}
+            onReload={() => { if (latestAccountRef.current === accountId) void load() }}
           />
         </div>
       ) : (
@@ -811,11 +821,13 @@ function PublicationsV8({
   accountId,
   canEdit,
   publishedCount,
+  inFlightPubWrites,
   onChanged,
 }: {
   accountId: string
   canEdit: boolean
   publishedCount: number | null
+  inFlightPubWrites: Set<string>
   onChanged: () => void
 }) {
   const saveErrors = useSaveFormErrors()
@@ -837,7 +849,7 @@ function PublicationsV8({
   const generation = useRef(0)
   const loadSequence = useRef(0)
   const publicationBusyLock = useRef<object | null>(null)
-  const inFlightPubWritesRef = useRef(new Set<string>())
+  const inFlightPubWritesRef = { current: inFlightPubWrites }
   const [loadedPubAccountId, setLoadedPubAccountId] = useState<string | null>(null)
   const placementChoices = [{ type: 'site', label: 'サイト' }, { type: 'column', label: 'NENコラム' }, { type: 'rich_menu', label: 'リッチメニュー' }, { type: 'form', label: '回答フォーム' }] as const
   const openPlacements = (item: PublicationItem) => {

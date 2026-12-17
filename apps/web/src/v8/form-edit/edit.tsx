@@ -62,7 +62,17 @@ import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/s
 import { TAB_ITEMS, TAB_NODE, type Snapshot } from "./edit-gap-parts"
 const subscribeSessionSnapshot = (onStoreChange: () => void) => { if (typeof window === 'undefined') return () => {}; window.addEventListener(SESSION_SNAPSHOT_CHANGED, onStoreChange); return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, onStoreChange) }
 const serverSessionSnapshot = () => null
-function FormEditInner({ host }: { host?: FormEditHost }) {
+function FormEditInner({
+  host,
+  inFlightHostSavesRef,
+  inFlightNormalSavesRef,
+  inFlightTestsRef,
+}: {
+  host?: FormEditHost
+  inFlightHostSavesRef: React.RefObject<Set<string>>
+  inFlightNormalSavesRef: React.RefObject<Set<string>>
+  inFlightTestsRef: React.RefObject<Set<string>>
+}) {
   const captureResource = usePageResourceTask()
   const saveErrors = useSaveFormErrors()
   const params = useSearchParams()
@@ -698,8 +708,6 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
    */
   const saveInFlight = useRef<Promise<unknown> | null>(null)
   const hostSaving = useRef<object | null>(null)
-  const inFlightHostSavesRef = useRef(new Set<string>())
-  const inFlightTestsRef = useRef(new Set<string>())
   const resourceScopeRef = useRef(0)
   useEffect(() => {
     if (id && locallyCreatedId.current === id) return
@@ -749,11 +757,16 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       }
     }
     if (!selectedAccountId) return false
+    const initialSaveKey = `${selectedAccountId}:${id || locallyCreatedId.current || draftToken || 'new'}`
+    if (!saveInFlight.current && inFlightNormalSavesRef.current.has(initialSaveKey)) return false
     while (saveInFlight.current) await saveInFlight.current.catch(() => undefined)
     if (!isCurrent()) return false
     let targetId = id || locallyCreatedId.current || ''
+    const normalSaveKey = `${selectedAccountId}:${targetId || draftToken || 'new'}`
+    if (inFlightNormalSavesRef.current.has(normalSaveKey)) return false
     let expectedRevision = contentRevisionRef.current
     if (expectedRevision === null && (targetId || !draftToken)) return false
+    inFlightNormalSavesRef.current.add(normalSaveKey)
     if (!silent && isCurrent()) {
       setSaving(true)
       setError('')
@@ -895,6 +908,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       })) }
       return false
     } finally {
+      inFlightNormalSavesRef.current.delete(normalSaveKey)
       saveInFlight.current = null
       settle()
       if (!silent && isCurrent()) setSaving(false)
@@ -1275,10 +1289,20 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
 }
 
 export default function FormEditV8({ host }: { host?: FormEditHost } = {}) {
+  const inFlightHostSavesRef = useRef(new Set<string>())
+  const inFlightNormalSavesRef = useRef(new Set<string>())
+  const inFlightTestsRef = useRef(new Set<string>())
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <PageResourceScope enabled={!host} queryKeys={['id', 'new']}><FormEditInner host={host} /></PageResourceScope>
+      <PageResourceScope enabled={!host} queryKeys={['id', 'new']}>
+        <FormEditInner
+          host={host}
+          inFlightHostSavesRef={inFlightHostSavesRef}
+          inFlightNormalSavesRef={inFlightNormalSavesRef}
+          inFlightTestsRef={inFlightTestsRef}
+        />
+      </PageResourceScope>
     </Suspense>
   )
 }

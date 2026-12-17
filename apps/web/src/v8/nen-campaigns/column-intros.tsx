@@ -33,16 +33,21 @@ type Column = Pick<NenColumn, 'id' | 'slug' | 'title' | 'introText' | 'published
  */
 export default function ColumnIntros({ columnId = '' }: { columnId?: string } = {}) {
   const { selectedAccountId } = useAccount()
-  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} />
+  const saveLocksRef = useRef(new Set<string>())
+  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} saveLocks={saveLocksRef.current} />
 }
 
-function ColumnIntrosEditor({ columnId }: { columnId: string }) {
+function ColumnIntrosEditor({ columnId, saveLocks }: { columnId: string; saveLocks: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('コラムの紹介文')
   usePageCrumbs([{ label: 'NEN配信', href: '/nen-campaigns' }, { label: 'コラムの紹介文' }])
   const canEdit = canManageRole(useStaffRole())
-  const saveLocks = useRef(new Set<string>())
   const { selectedAccountId } = useAccount()
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   const [columns, setColumns] = useState<Column[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -133,10 +138,11 @@ function ColumnIntrosEditor({ columnId }: { columnId: string }) {
   }, [load])
 
   const save = async (column: Column) => {
-    if (!selectedAccountId || !canEdit || saveLocks.current.has(column.id)) return
-    saveLocks.current.add(column.id)
     const accountId = selectedAccountId
-    const stale = () => accountRef.current !== accountId
+    const lockKey = `${accountId ?? ''}:${column.id}`
+    if (!accountId || !canEdit || saveLocks.has(lockKey)) return
+    saveLocks.add(lockKey)
+    const stale = () => !aliveRef.current || accountRef.current !== accountId
     setSavingId(column.id)
     setError('')
     setSaveError(null)
@@ -178,8 +184,8 @@ function ColumnIntrosEditor({ columnId }: { columnId: string }) {
       }
       setSaveError({ id: column.id, message: describeApiFailure(e, '保存') })
     } finally {
-      saveLocks.current.delete(column.id)
-      setSavingId(null)
+      saveLocks.delete(lockKey)
+      if (!stale()) setSavingId(null)
     }
   }
 

@@ -449,6 +449,9 @@ export default function PaymentTab() {
   const pager = ready ? (
     <PaymentPagination total={shown.length} page={currentPage} pageSize={pageSize} pageCount={pageCount} onPageChange={setPage} />
   ) : undefined
+  const inFlightPaymentOpsRef = useRef(new Set<string>())
+  const latestAccountRef = useRef(accountId)
+  latestAccountRef.current = accountId
 
   const actions = readonly ? undefined : (
     <span className={styles.headActions}>
@@ -496,8 +499,9 @@ export default function PaymentTab() {
           accountId={accountId}
           settlement={preview?.affiliates.find((item) => item.affiliateId === confirmTarget?.id) ?? null}
           periodTo={preview?.periodTo ?? null}
+          inFlightOps={inFlightPaymentOpsRef.current}
           onClose={() => setConfirmTarget(null)}
-          onConfirmed={() => { void load() }}
+          onConfirmed={() => { if (latestAccountRef.current === accountId) void load() }}
         />
       </> : null}
     >

@@ -151,6 +151,12 @@ export default function AdsV8() {
   const loadedCostContext = useRef<number | null>(null)
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
+  const inFlightConnectionsRef = useRef(new Set<string>())
+  const inFlightManualRef = useRef(new Set<string>())
+  const inFlightCancelsRef = useRef(new Set<string>())
+  const inFlightImportsRef = useRef(new Set<string>())
+  const connectionWindowRef = useRef<object>({})
+  const manualWindowRef = useRef<object>({})
   const [platforms, setPlatforms] = useState<AdPlatform[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -329,7 +335,19 @@ export default function AdsV8() {
 
   const [manualFieldErrors, setManualFieldErrors] = useState<Record<string, string>>({})
 
+  useEffect(() => {
+    connectionWindowRef.current = {}
+    manualWindowRef.current = {}
+    setConnectionTarget(null)
+    setManualOpen(false)
+    setManualBusy(false)
+    setCancelTarget(null)
+    setCancelBusy(false)
+    setImportingId(null)
+  }, [selectedAccountId])
+
   const openManualEntry = () => {
+    manualWindowRef.current = {}
     setManualError('')
     setManualFieldErrors({})
     setManualOpen(true)
@@ -346,21 +364,28 @@ export default function AdsV8() {
     else if (!Number.isInteger(amount) || amount < 0) errors['ad-cost-amount'] = '費用は0以上の整数（円）で入れてください'
     setManualFieldErrors(errors)
     if (Object.keys(errors).length) { focusField(Object.keys(errors)[0]); return }
+    const accountAtStart = selectedAccountId
+    const windowAtStart = manualWindowRef.current
+    const lockKey = `${accountAtStart}:${manualLabel.trim()}:${manualDay}`
+    if (inFlightManualRef.current.has(lockKey)) return
+    inFlightManualRef.current.add(lockKey)
     setManualBusy(true)
     setManualError('')
     try {
       const res = await api.adCosts.create({
-        lineAccountId: selectedAccountId,
+        lineAccountId: accountAtStart,
         sourceLabel: manualLabel.trim(),
         entryRouteId: manualRouteId || undefined,
         day: manualDay,
         amountMinor: amount,
         currency: 'JPY',
       })
+      if (latestAccountRef.current !== accountAtStart || manualWindowRef.current !== windowAtStart) return
       if (!res.success) {
         setManualError(res.error ?? '記録できませんでした。時間をおいて、もう一度お試しください。')
         return
       }
+      manualWindowRef.current = {}
       setManualOpen(false)
       setManualLabel('')
       setManualRouteId('')
@@ -368,12 +393,14 @@ export default function AdsV8() {
       setManualAmount('')
       void load()
     } catch (saveFailure) {
+      if (latestAccountRef.current !== accountAtStart || manualWindowRef.current !== windowAtStart) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setManualError('記録できませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setManualBusy(false)
+      inFlightManualRef.current.delete(lockKey)
+      if (latestAccountRef.current === accountAtStart && manualWindowRef.current === windowAtStart) setManualBusy(false)
     }
   }
 
@@ -392,6 +419,8 @@ export default function AdsV8() {
 
   const submitCancel = async () => {
     if (!cancelTarget || !openedCancel || cancelRef.current !== openedCancel || openedCancel.target !== cancelTarget || openedCancel.generation !== cancelContext.current.generation || cancelBusy) return
+    const lockKey = `${selectedAccountId ?? ''}:${cancelTarget.id}`
+    if (inFlightCancelsRef.current.has(lockKey)) return
     const reason = cancelReason.trim()
     if (!reason) {
       setCancelError('')
@@ -399,10 +428,13 @@ export default function AdsV8() {
       focusField('ad-cancel-reason')
       return
     }
+    const startedCancel = openedCancel
+    inFlightCancelsRef.current.add(lockKey)
     setCancelBusy(true)
     setCancelError('')
     try {
       const res = await api.adCosts.cancel(cancelTarget.id, reason)
+      if (cancelRef.current !== startedCancel || startedCancel.generation !== cancelContext.current.generation) return
       if (!res.success) {
         setCancelError(res.error ?? '取り消せませんでした')
         return
@@ -412,30 +444,38 @@ export default function AdsV8() {
       setSelectedEntryId(null)
       void load()
     } catch (saveFailure) {
+      if (cancelRef.current !== startedCancel || startedCancel.generation !== cancelContext.current.generation) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setCancelError('取り消せませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setCancelBusy(false)
+      inFlightCancelsRef.current.delete(lockKey)
+      if (cancelRef.current === startedCancel && startedCancel.generation === cancelContext.current.generation) setCancelBusy(false)
     }
   }
 
   const runImportNow = async (platformId: string) => {
-    if (importingId) return
+    const accountAtStart = selectedAccountId
+    const lockKey = `${accountAtStart ?? ''}:${platformId}`
+    if (importingId || inFlightImportsRef.current.has(lockKey)) return
+    inFlightImportsRef.current.add(lockKey)
     setImportingId(platformId)
     setImportError('')
     try {
       const res = await api.adPlatforms.importCost(platformId)
+      if (latestAccountRef.current !== accountAtStart) return
       if (!res.success) setImportError(res.error ?? '取り込めませんでした')
       void load()
     } catch (saveFailure) {
+      if (latestAccountRef.current !== accountAtStart) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setImportError('取り込めませんでした。接続設定を確かめて、もう一度お試しください。') }
     } finally {
-      setImportingId(null)
+      inFlightImportsRef.current.delete(lockKey)
+      if (latestAccountRef.current === accountAtStart) setImportingId(null)
     }
   }
 
@@ -539,7 +579,7 @@ export default function AdsV8() {
                           <RefreshCw size={16} aria-hidden="true" />広告の状態を再読み込み
                         </Button>
                       ) : (
-                        <Button onClick={() => setConnectionTarget({ key: provider.key, label: provider.label })}>
+                        <Button onClick={() => { connectionWindowRef.current = {}; setConnectionTarget({ key: provider.key, label: provider.label }) }}>
                           <Plug size={16} aria-hidden="true" />つなぐ
                         </Button>
                       )}
@@ -712,16 +752,28 @@ export default function AdsV8() {
         <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={editingBusy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
       </OverlayDepthContext.Provider>
 
-      {connectionTarget && selectedAccountId ? (
-        <AdConnectionDialog
-          key={`${selectedAccountId}:${connectionTarget.key}`}
-          provider={connectionTarget}
-          platform={platforms.find((item) => item.name === connectionTarget.key)}
-          accountId={selectedAccountId}
-          onClose={() => setConnectionTarget(null)}
-          onSaved={load}
-        />
-      ) : null}
+      {connectionTarget && selectedAccountId ? (() => {
+        const dialogAccount = selectedAccountId
+        const dialogWindow = connectionWindowRef.current
+        return (
+          <AdConnectionDialog
+            key={`${dialogAccount}:${connectionTarget.key}`}
+            provider={connectionTarget}
+            platform={platforms.find((item) => item.name === connectionTarget.key)}
+            accountId={dialogAccount}
+            inFlightConnections={inFlightConnectionsRef.current}
+            onClose={() => {
+              if (connectionWindowRef.current === dialogWindow) {
+                connectionWindowRef.current = {}
+                setConnectionTarget(null)
+              }
+            }}
+            onSaved={async () => {
+              if (latestAccountRef.current === dialogAccount) await load()
+            }}
+          />
+        )
+      })() : null}
     </DetailPage></SaveErrorScope>
   )
 }

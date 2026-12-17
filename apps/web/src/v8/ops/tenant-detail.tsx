@@ -84,7 +84,9 @@ function DetailContent() {
   const [detail, setDetail] = useState<OpsTenantDetail | null>(null)
   const [tab, setTab] = useUrlTab(TABS.map(t => t.key), 'overview')
   const [error, setError] = useState('')
-  const [statusDialog, setStatusDialog] = useState<{ target: StatusTarget; generation: number } | null>(null)
+  const [statusDialog, setStatusDialog] = useState<{ target: StatusTarget; generation: number; windowToken: object } | null>(null)
+  const inFlightStatusRef = useRef(new Set<string>())
+  const statusWindowRef = useRef<object>({})
   const [busy, setBusy] = useState(false)
   const [impersonateConfirm, setImpersonateConfirm] = useState(false)
   const access = useOpsReadOnlyState()
@@ -92,13 +94,22 @@ function DetailContent() {
   const unknown = access === 'unknown'
 
   const load = useCallback(async () => {
-    if (!id) { setError('契約先が指定されていません'); return }
-    const res = await opsCall(api.ops.tenant(id))
+    const targetId = id
+    const generation = routeScope.current.generation
+    if (!targetId) { setError('契約先が指定されていません'); return }
+    const res = await opsCall(api.ops.tenant(targetId))
+    if (routeScope.current.id !== targetId || routeScope.current.generation !== generation) return
     if (!res.success) { setError(res.error || '読み込めませんでした'); return }
     setDetail(res.data)
   }, [id])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    statusWindowRef.current = {}
+    setStatusDialog(null)
+    setImpersonateConfirm(false)
+    setError('')
+    void load()
+  }, [load])
 
   const impersonate = async () => {
     if (!detail || busy) return
@@ -144,11 +155,11 @@ function DetailContent() {
         band={<TenantOverviewStats detail={detail} />}
         actions={(
           <>
-            {tenant.status === 'active' ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'archived', generation: routeScope.current.generation })}>アーカイブ</Button> : null}
+            {tenant.status === 'active' ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => { const token = {}; statusWindowRef.current = token; setStatusDialog({ target: 'archived', generation: routeScope.current.generation, windowToken: token }) }}>アーカイブ</Button> : null}
             <Button onClick={() => setImpersonateConfirm(true)} disabled={busy || tenant.status === 'archived'}><LogIn aria-hidden="true" />代理ログイン（閲覧のみ）</Button>
             {tenant.status === 'active'
-              ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'suspended', generation: routeScope.current.generation })}>停止</Button>
-              : <Button lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'active', generation: routeScope.current.generation })}>再開</Button>}
+              ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => { const token = {}; statusWindowRef.current = token; setStatusDialog({ target: 'suspended', generation: routeScope.current.generation, windowToken: token }) }}>停止</Button>
+              : <Button lockedReason={lock} disabled={unknown} onClick={() => { const token = {}; statusWindowRef.current = token; setStatusDialog({ target: 'active', generation: routeScope.current.generation, windowToken: token }) }}>再開</Button>}
           </>
         )}
       />
@@ -277,8 +288,19 @@ function DetailContent() {
           accounts={accounts.map(account => ({ id: account.id, name: account.name }))}
           routeScope={routeScope}
           generation={routeScope.current.generation}
-          onClose={() => setStatusDialog(null)}
-          onDone={() => { setStatusDialog(null); void load() }}
+          inFlightStatus={inFlightStatusRef.current}
+          onClose={() => {
+            if (statusWindowRef.current === statusDialog.windowToken) {
+              statusWindowRef.current = {}
+              setStatusDialog(null)
+            }
+          }}
+          onDone={() => {
+            if (routeScope.current.id !== tenant.id || routeScope.current.generation !== statusDialog.generation || statusWindowRef.current !== statusDialog.windowToken) return
+            statusWindowRef.current = {}
+            setStatusDialog(null)
+            void load()
+          }}
         />
       ) : null}
       {impersonateConfirm ? (
@@ -307,7 +329,7 @@ function Kv({ k, v }: { k: string; v: ReactNode }) {
 }
 
 /** 停止・アーカイブ・再開。名前の打ち直しと4文字以上の理由がそろうまで押せない。 */
-function StatusDialog({ tenantId, target, tenantName, accounts, routeScope, generation, onClose, onDone }: { tenantId: string; target: StatusTarget; tenantName: string; accounts: { id: string; name: string }[]; routeScope: React.RefObject<{ id: string; generation: number }>; generation: number; onClose: () => void; onDone: () => void }) {
+function StatusDialog({ tenantId, target, tenantName, accounts, routeScope, generation, inFlightStatus, onClose, onDone }: { tenantId: string; target: StatusTarget; tenantName: string; accounts: { id: string; name: string }[]; routeScope: React.RefObject<{ id: string; generation: number }>; generation: number; inFlightStatus: Set<string>; onClose: () => void; onDone: () => void }) {
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
   const [reason, setReason] = useState('')
@@ -325,17 +347,25 @@ function StatusDialog({ tenantId, target, tenantName, accounts, routeScope, gene
   const accountLabel = `LINEアカウント（${accounts.length}件）${accounts.length > 3 ? `・ほか${accounts.length - 3}件` : ''}`
 
   const submit = async () => {
-    if (!active.current || routeScope.current.generation !== generation || routeScope.current.id !== tenantId || dialogAccess !== 'writer') return
+    const lockKey = `${tenantId}:${target}`
+    if (busy || inFlightStatus.has(lockKey) || !active.current || routeScope.current.generation !== generation || routeScope.current.id !== tenantId || dialogAccess !== 'writer') return
     if (problem) {
       setError(problem)
       return
     }
+    const isStillCurrent = () => active.current && routeScope.current.generation === generation && routeScope.current.id === tenantId
+    inFlightStatus.add(lockKey)
     setBusy(true)
     setError('')
-    const res = await opsCall(api.ops.changeTenantStatus(tenantId, { status: target, reason: reason.trim(), confirmName: needsName ? confirmName : undefined }))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
-    onDone()
+    try {
+      const res = await opsCall(api.ops.changeTenantStatus(tenantId, { status: target, reason: reason.trim(), confirmName: needsName ? confirmName : undefined }))
+      if (!isStillCurrent()) return
+      if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
+      onDone()
+    } finally {
+      inFlightStatus.delete(lockKey)
+      if (isStillCurrent()) setBusy(false)
+    }
   }
 
   return (
@@ -353,7 +383,7 @@ function StatusDialog({ tenantId, target, tenantName, accounts, routeScope, gene
       error={error || undefined}
       designNode={target === 'suspended' ? 'okXoi' : undefined}
       onConfirm={() => submit()}
-      onCancel={() => { active.current = false; onClose() }}
+      onCancel={() => { if (busy) return; active.current = false; onClose() }}
     >
       <div className={parts.dialogBody}>
         <OperationTargetSummary accounts={[]} externalTarget={{ label: accountLabel, name: accountSummary }} />

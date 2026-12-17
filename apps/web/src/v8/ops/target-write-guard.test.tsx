@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { getPageAction } from '@/test-utils/page-action'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,6 +17,8 @@ const state = vi.hoisted(() => ({
   ticket: vi.fn(),
   reply: vi.fn(),
   updateTicket: vi.fn(),
+  tenant: vi.fn(),
+  changeTenantStatus: vi.fn(),
 }))
 
 vi.mock('next/navigation', async () => ({
@@ -63,6 +66,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
           reply: (...args: unknown[]) => state.reply(...args),
           update: (...args: unknown[]) => state.updateTicket(...args),
         },
+        tenant: (...args: unknown[]) => state.tenant(...args),
+        changeTenantStatus: (...args: unknown[]) => state.changeTenantStatus(...args),
       },
       pricingConditions: {
         list: () => Promise.resolve({
@@ -77,6 +82,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 import OpsApplicationDetail from './application-detail'
 import OpsAnnouncementEditV8 from './announcement-edit'
 import OpsSupportV8 from './support'
+import OpsTenantDetailV8 from './tenant-detail'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -262,5 +268,68 @@ describe('運営画面の対象切替時の旧データ書き込み防止と対�
       holdUpdate1.resolve({ success: true, data: { ...t1, priority: 'high', priorityLabel: '高' } })
       await Promise.resolve()
     })
+  })
+
+  it('契約先Aの停止通信中に契約先Bへ切り替えて停止窓を開いているとき、Aの完了でBの窓を閉じず、Aへ戻って開き直しても通信完了まで二重送信しない', async () => {
+    const holdStatusA = deferred<{ success: boolean }>()
+    const makeTenantDetail = (id: string, name: string) => ({
+      tenant: {
+        id,
+        name,
+        status: 'active',
+        plan_key: 'pro',
+        plan_status: 'active',
+        trial_ends_at: null,
+        current_period_ends_at: '2026-12-31T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        last_login_at: '2026-10-01T00:00:00Z',
+      },
+      accounts: [],
+      members: [],
+      audit: [],
+    })
+    state.tenant.mockImplementation(async (targetId: string) => ({
+      success: true,
+      data: targetId === 'ten-b' ? makeTenantDetail('ten-b', '契約先ベータ') : makeTenantDetail('ten-a', '契約先アルファ'),
+    }))
+    state.changeTenantStatus.mockReturnValue(holdStatusA.promise)
+
+    state.search = 'id=ten-a'
+    const view = render(<OpsTenantDetailV8 />)
+    await screen.findByRole('heading', { name: '契約先アルファ' })
+    fireEvent.click(getPageAction({ name: '停止' }))
+    fireEvent.change(screen.getByPlaceholderText('契約先アルファ'), { target: { value: '契約先アルファ' } })
+    fireEvent.change(screen.getByLabelText('理由（4文字以上）'), { target: { value: '支払い遅延のため停止' } })
+    fireEvent.click(screen.getByRole('button', { name: '停止する' }))
+    await waitFor(() => expect(state.changeTenantStatus).toHaveBeenCalledTimes(1))
+
+    state.search = 'id=ten-b'
+    view.rerender(<OpsTenantDetailV8 />)
+    await screen.findByRole('heading', { name: '契約先ベータ' })
+    fireEvent.click(getPageAction({ name: '停止' }))
+    expect(screen.getByText('契約先ベータ を停止する')).toBeTruthy()
+
+    state.search = 'id=ten-a'
+    view.rerender(<OpsTenantDetailV8 />)
+    await screen.findByRole('heading', { name: '契約先アルファ' })
+    fireEvent.click(getPageAction({ name: '停止' }))
+    fireEvent.change(screen.getByPlaceholderText('契約先アルファ'), { target: { value: '契約先アルファ' } })
+    fireEvent.change(screen.getByLabelText('理由（4文字以上）'), { target: { value: '支払い遅延のため停止' } })
+    fireEvent.click(screen.getByRole('button', { name: '停止する' }))
+    expect(state.changeTenantStatus).toHaveBeenCalledTimes(1)
+
+    state.search = 'id=ten-b'
+    view.rerender(<OpsTenantDetailV8 />)
+    await screen.findByRole('heading', { name: '契約先ベータ' })
+    fireEvent.click(getPageAction({ name: '停止' }))
+    const tenantCallsBeforeResolve = state.tenant.mock.calls.length
+
+    await act(async () => {
+      holdStatusA.resolve({ success: true })
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('契約先ベータ を停止する')).toBeTruthy()
+    expect(state.tenant.mock.calls.slice(tenantCallsBeforeResolve)).toEqual([])
   })
 })

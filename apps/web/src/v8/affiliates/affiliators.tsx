@@ -656,6 +656,9 @@ export default function AffiliatorsTab() {
     )
   }
   const drawerRow = drawerId ? rows.find((row) => row.id === drawerId) ?? null : null
+  const inFlightAffiliateOpsRef = useRef(new Set<string>())
+  const latestAccountRef = useRef(accountId)
+  latestAccountRef.current = accountId
 
   return (
     <SaveErrorScope errors={saveErrors}><AffiliateFrame
@@ -679,8 +682,9 @@ export default function AffiliatorsTab() {
         <AffiliateArchiveDialog
           target={archiveTarget}
           accountId={accountId}
+          inFlightArchives={inFlightAffiliateOpsRef.current}
           onClose={() => setArchiveTarget(null)}
-          onChanged={() => { void loadList() }}
+          onChanged={() => { if (latestAccountRef.current === accountId) void loadList() }}
         />
         <ConfirmDialog
           open={bulkConfirm}
@@ -700,10 +704,11 @@ export default function AffiliatorsTab() {
             readonly={readonly}
             startInEdit={drawerEdit}
             linkBaseUrl={linkBaseUrl}
+            inFlightOps={inFlightAffiliateOpsRef.current}
             onClose={() => {
               setDrawerId(null)
             }}
-            onChanged={() => { void loadList(); void loadApprovals({ fresh: true }) }}
+            onChanged={() => { if (latestAccountRef.current === accountId) { void loadList(); void loadApprovals({ fresh: true }) } }}
             onStopRequest={(id, name) => setArchiveTarget({ id, name })}
           />
         ) : null}

@@ -130,6 +130,7 @@ export default function MediaDetailDialog({
   accountId,
   folderName,
   canManage,
+  inFlightOps,
   onClose,
   onVersionCreated,
   onItemUpdated,
@@ -139,6 +140,7 @@ export default function MediaDetailDialog({
   folderName: string
   /** owner/admin のみ true。staff には押して失敗する口を見せない。 */
   canManage: boolean
+  inFlightOps?: Set<string>
   onClose: () => void
   onVersionCreated: (message: string) => void
   /** 利用期限・同意の記録を保存したとき、一覧側の表示を新しい行へ追従させる。 */
@@ -146,6 +148,8 @@ export default function MediaDetailDialog({
 }) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
+  const fallbackOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? fallbackOpsRef.current
   const saveContext = useRef({ accountId, itemId: item?.id, active: true })
   if (saveContext.current.accountId !== accountId || saveContext.current.itemId !== item?.id) {
     saveContext.current = { accountId, itemId: item?.id, active: true }
@@ -262,10 +266,13 @@ export default function MediaDetailDialog({
   async function saveTerms() {
     if (!item || !accountId || termsBusy) return
     if (termsConflict) return
+    const lockKey = `terms:${accountId}:${item.id}`
+    if (opsSet.has(lockKey)) return
     if (!item.revision) {
       setTermsError('現在の版を確認できません。画面を開き直してから保存してください。')
       return
     }
+    opsSet.add(lockKey)
     setTermsBusy(true)
     setTermsError('')
     const context = saveContext.current
@@ -293,16 +300,20 @@ export default function MediaDetailDialog({
         setTermsError(describeApiFailureForRole(caught, '保存', staffRole, 'store'))
       }
     } finally {
+      opsSet.delete(lockKey)
       if (current()) setTermsBusy(false)
     }
   }
 
   async function reloadTerms() {
     if (!item || !accountId || termsBusy) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
     setTermsBusy(true)
     setTermsError('')
     try {
       const response = await api.media.detail(item.id, accountId)
+      if (!current()) return
       if (!response.success || !response.data.item.revision) {
         setTermsError('最新の内容を読み込めませんでした。もう一度お試しください。')
         return
@@ -312,9 +323,9 @@ export default function MediaDetailDialog({
       setTermsConsentNote(response.data.item.usageConsentNote ?? '')
       setTermsConflict(false)
     } catch (caught) {
-      setTermsError(describeApiFailureForRole(caught, '最新の内容の読み込み', staffRole, 'store'))
+      if (current()) setTermsError(describeApiFailureForRole(caught, '最新の内容の読み込み', staffRole, 'store'))
     } finally {
-      setTermsBusy(false)
+      if (current()) setTermsBusy(false)
     }
   }
 
@@ -357,19 +368,27 @@ export default function MediaDetailDialog({
     }
     if (!target) return
     const request = `${reference.refKind}:${reference.refId}`
+    const lockKey = `usage:${accountId}:${item.id}:${request}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
+    opsSet.add(lockKey)
     setUsageSwitching(request)
     setUsageError('')
     try {
       const response = await setMediaUsageReference(item.id, accountId, target)
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       await loadImpact()
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
       setUsageError(describeApiFailureForRole(caught, '切り替え', staffRole, 'store')) }
     } finally {
-      setUsageSwitching(null)
+      opsSet.delete(lockKey)
+      if (current()) setUsageSwitching(null)
     }
   }
 
@@ -393,6 +412,8 @@ export default function MediaDetailDialog({
     setTermsBusy(false)
     setTermsError('')
     setTermsConflict(false)
+    setUsageSwitching(null)
+    setUsageError('')
     setVersionNotice('')
     setPendingVersionMessage(null)
   }, [accountId, item?.id])
@@ -425,6 +446,11 @@ export default function MediaDetailDialog({
 
   async function prepareVersion() {
     if (!item || !accountId || !versionFile || versionPhase === 'uploading') return
+    const lockKey = `prepare:${accountId}:${item.id}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
+    opsSet.add(lockKey)
     setVersionPhase('uploading')
     setVersionProgress(0)
     setVersionError('')
@@ -442,7 +468,7 @@ export default function MediaDetailDialog({
       })
       const session = prepared.success ? prepared.data.sessions[0] : null
       if (!session) throw new Error('送信の準備結果を確認できませんでした。時間をおいて、もう一度お試しください。')
-      const etag = await putMediaFile(session, versionFile, setVersionProgress)
+      const etag = await putMediaFile(session, versionFile, (p) => { if (current()) setVersionProgress(p) })
       const completed = await api.media.completeUpload(session.id, { accountId, etag })
       if (!completed.success || completed.data.status !== 'verified') {
         throw new Error('差し替え用ファイルを確認できませんでした。時間をおいて、もう一度お試しください。')
@@ -451,19 +477,28 @@ export default function MediaDetailDialog({
         accountId,
         uploadSessionId: session.id,
       })
+      if (!current()) return
       if (!previewed.success) throw new Error(previewed.error)
       setVersionPreview(previewed.data)
       setVersionPhase('preview')
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('error')
       { if (!fieldFailure)
       setVersionError(describeApiFailureForRole(caught, '読み込み', staffRole, 'store')) }
+    } finally {
+      opsSet.delete(lockKey)
     }
   }
 
   async function publishVersion() {
-    if (!item || !accountId || !versionPreview?.canReplace || Boolean(changeReasonRequirement.check(changeReason))) return
+    if (!item || !accountId || !versionPreview?.canReplace || Boolean(changeReasonRequirement.check(changeReason)) || versionPhase === 'publishing') return
+    const lockKey = `publish:${accountId}:${item.id}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
+    opsSet.add(lockKey)
     setVersionPhase('publishing')
     setVersionError('')
     try {
@@ -473,6 +508,7 @@ export default function MediaDetailDialog({
         previewToken: versionPreview.previewToken,
         changeReason: changeReason.trim(),
       })
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       const message = `「${item.filename}」へ第${response.data.versionNo}版を追加しました。使用先の固定版は変えていません。`
       setVersionFile(null)
@@ -482,10 +518,13 @@ export default function MediaDetailDialog({
       setVersionNotice(message)
       setPendingVersionMessage(message)
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('preview')
       { if (!fieldFailure)
       setVersionError(describeApiFailureForRole(caught, '保存', staffRole, 'store')) }
+    } finally {
+      opsSet.delete(lockKey)
     }
   }
 
