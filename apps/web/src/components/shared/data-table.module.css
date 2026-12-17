@@ -705,3 +705,20 @@ html:root .frame[data-content-width][data-compare-columns] .table > :is(thead, t
 html:root .frame[data-content-width] .table > tbody > .row:last-child > :is(th, td) {
   box-shadow: none;
 }
+
+/*
+ * スマホ幅（640以下）の一覧の表（Pen 1216-mobile-list-table）。
+ * 列は中身の幅で並べ、入りきらない列は表の中で横に送る（ページは横に動かさない）。
+ * 名前の列を0幅に潰さず、操作の「…」の列は右端に固定して、横に送っても押せるようにする。
+ * 行を自前で並べる表（カレンダー・口コミ・列の段組み）は対象にしない。
+ */
+@media (max-width: 640px) {
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) { overflow-x: auto; }
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) > .table {
+    table-layout: auto; width: max-content; min-width: 100%;
+  }
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) > .table > :is(thead, tbody) > tr > :is(th, td) { min-width: max-content; }
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) > .table > :is(thead, tbody) > tr > :is(th, td):last-child {
+    position: sticky; right: 0; z-index: 1; background: var(--color-canvas);
+  }
+}

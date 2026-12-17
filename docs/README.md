@@ -2107,6 +2107,8 @@
 - [受け取るスタッフの見出しの重なりを直した反映履歴](release-log/unreleased/544-claude-operator-staff-header-narrow.md) — 反映履歴、確認 2026-12-15。
 - [統括の登録メディア一覧の反映履歴（T01）](release-log/unreleased/554-claude-hq-media.md) — 反映履歴、確認 2026-12-17。
 
+- [スマホ幅の一覧の表を直した反映履歴](release-log/unreleased/556-claude-mobile-list-table.md) — 反映履歴、確認 2026-12-17。
+
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
 - [予約のアレルギー選択](release-log/unreleased/216-kenta-reservation-allergy-select.md)
