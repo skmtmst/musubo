@@ -113,4 +113,3 @@ it('for・catch・分割代入・巻き上げvarなどあらゆるスコープ�
     rmSync(root, { recursive: true, force: true })
   }
 })
-
