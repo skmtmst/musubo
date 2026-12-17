@@ -229,3 +229,32 @@ html:root .composedArea .field.multi.composedControl { flex:1; min-height:0; wid
 .areaAction { display:flex; justify-content:flex-end; }
 
 html:root .field[data-text-size='body'] { font-size:14px; font-weight:500; }
+html:root .field[data-text-size='caption'] { font-size:var(--text-caption); }
+html:root .field[data-monospace] { font-family:var(--font-mono); }
+html:root .field[data-tone='secondary'] { color:var(--color-ink-secondary); }
+html:root .field[data-radius='card'] { border-radius:var(--radius-card); }
+html:root .field[data-radius='mini'] { border-radius:var(--radius-mini); }
+html:root .field[data-leading='tight'] { line-height:var(--tpl-rm-small-lh); }
+html:root .field[data-leading='hq'] { line-height:var(--tpl-rm-note-lh); }
+html:root .field[data-leading='compact'] { line-height:var(--tpl-field-label-lh); }
+html:root .field[data-leading='snug'] { line-height:var(--tpl-desc-lh); }
+html:root .field[data-leading='normal'] { line-height:var(--text-caption--line-height); }
+html:root .field[data-leading='body'] { line-height:var(--tpl-inbox-search-text-lh); }
+html:root .field[data-leading='field'] { line-height:var(--tpl-field-lh); }
+html:root .single[data-control-height='tall'] { height:calc(var(--tpl-field-h) + var(--space-4)); }
+html:root .single[data-control-height='xl'] { height:calc(var(--tpl-field-h) + var(--space-8)); }
+html:root .single[data-bordered] { border:1px solid transparent; }
+html:root .single[data-padding='tight'] { padding:var(--space-4) var(--space-8); }
+html:root .single[data-padding='xs'] { padding:var(--space-6) var(--space-8); }
+html:root .single[data-padding='sm'] { padding:var(--space-6) var(--space-12); }
+html:root .single[data-padding='compact'] { padding:var(--space-8) var(--space-10); }
+html:root .single[data-padding='md'] { padding:var(--space-8) var(--space-12); }
+html:root .single[data-padding='lg'] { padding:var(--space-10) var(--space-12); }
+html:root .multi[data-height='dialog'] { min-height:var(--tpl-ml-textarea-h); }
+html:root .multi[data-height='reason'] { min-height:calc(var(--tpl-field-h) * 2); }
+html:root .multi[data-height='compose'] { min-height:var(--tpl-hq-compose-h); height:var(--tpl-hq-compose-h); }
+html:root .multi[data-height='inquiry'] { min-height:var(--tpl-hq-textarea-h); height:var(--tpl-hq-textarea-h); }
+html:root .multi[data-area-padding='snug'] { padding:var(--space-8) var(--space-10); }
+html:root .multi[data-area-padding='compact'] { padding:var(--space-10) var(--space-12); }
+html:root .multi[data-borderless] { border:0; outline:1px solid var(--color-control-border); outline-offset:-1px; }
+html:root .multi[data-borderless][aria-invalid='true'] { outline-color:var(--color-danger); }
