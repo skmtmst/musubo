@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1' as string | null,
   role: 'owner' as string | null,
-  cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(),
+  cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(), pins: vi.fn(async () => ({ success: true, data: [] })), current: vi.fn(async () => ({ success: true, data: { cardId: 'c', cardName: 'c', tier: null, balance: 0, slots: null, hasWallet: false } })), revoke: vi.fn(),
   friendsList: vi.fn(), friendsGet: vi.fn(), staffList: vi.fn(), entries: vi.fn(), paperPhoto: vi.fn(),
   uploadImage: vi.fn(), replace: vi.fn(),
 }))
@@ -34,7 +34,7 @@ vi.mock('@/lib/visit-stamps-api', () => ({
   visitStampsApi: {
     storefrontQr:vi.fn(async()=>({success:true,data:null})),
     cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
-    wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, entries: fx.entries, paperPhoto: fx.paperPhoto,
+    wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
   },
 }))
 vi.mock('@/lib/api', () => ({
@@ -133,19 +133,21 @@ describe('来店スタンプ（管理画面）', () => {
     expect(screen.queryByRole('textbox', { name: '使い方の説明' })).toBeNull()
   })
 
-  it('知らないタブはカードの設定へ戻し、未取得の申請数を0として見せない', async () => {
+  it('知らないタブはカードの設定へ戻し、申請を読み終えるまで紙のカードのタブを出さない', async () => {
     window.history.replaceState(null, '', '/visit-stamps?tab=unknown&friend=f1')
     fx.paperRequests.mockReturnValue(new Promise(() => {}))
     render(<VisitStampsV8 />)
     expect((await screen.findByRole('tab', { name: 'カードの設定' })).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tab', { name: '紙のカードの移行' }).textContent).toBe('紙のカードの移行')
+    expect(screen.queryByRole('tab', { name: /紙のカードの移行/ })).toBeNull()
   })
 
-  it('確認待ち0件は通常の数表示、1件以上は注意色で出す', async () => {
-    fx.paperRequests.mockResolvedValue({ success: true, data: [] })
+  it('確かめていない申請が無ければ紙のカードのタブを出さず、1件以上なら注意色の数で出す', async () => {
+    window.history.replaceState(null, '', '/visit-stamps?tab=paper')
+    fx.paperRequests.mockResolvedValue({ success: true, data: [{ id: 'p0', friend_id: 'f1', photo_url: '', stamps: 1, status: 'approved' }] })
     const view = render(<VisitStampsV8 />)
-    const empty = await screen.findByRole('tab', { name: /紙のカードの移行.*0/ })
-    expect(empty.querySelector('[data-tone="warning"]')).toBeNull()
+    await waitFor(() => expect(fx.paperRequests).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'カードの設定' }).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.queryByRole('tab', { name: /紙のカードの移行/ })).toBeNull()
     view.unmount()
     fx.paperRequests.mockResolvedValue({ success: true, data: [{ id: 'p1', friend_id: 'f1', photo_url: '', stamps: 1, status: 'pending' }] })
     render(<VisitStampsV8 />)
@@ -162,7 +164,7 @@ describe('来店スタンプ（管理画面）', () => {
     render(<VisitStampsV8 />)
     fireEvent.click(await screen.findByRole('tab', { name: /紙のカードの移行.*1/ }))
     fireEvent.click(await screen.findByRole('button', { name: '見本 183さんの 7個を承認' }))
-    expect(await screen.findByRole('tab', { name: /紙のカードの移行.*0/ })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /紙のカードの移行/ })).toBeNull())
   })
 
   it('店舗を切り替えた後の古い申請の返事で、今の店の申請と件数を上書きしない', async () => {
@@ -171,7 +173,7 @@ describe('来店スタンプ（管理画面）', () => {
     fx.paperRequests.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
       .mockResolvedValue({ success: true, data: [{ id: 'new-paper', friend_id: 'f1', photo_url: '', stamps: 2, status: 'pending' }] })
     const { rerender } = render(<VisitStampsV8 />)
-    await screen.findByRole('tab', { name: '紙のカードの移行' })
+    await screen.findByRole('tab', { name: 'カードの設定' })
     fx.accountId = 'acc-2'
     rerender(<VisitStampsV8 />)
     expect(await screen.findByRole('button', { name: '見本 183さんの 2個を承認' })).toBeTruthy()
@@ -356,7 +358,7 @@ describe('来店スタンプ（管理画面）', () => {
     window.history.replaceState(null, '', '/visit-stamps?friend=f1')
     render(<VisitStampsV8 />)
     await screen.findByRole('heading', { name: '店で手入力' })
-    fireEvent.change(screen.getByPlaceholderText('例：レシートを確認済み'), { target: { value: 'レシートあり' } })
+    fireEvent.change(screen.getByPlaceholderText('例：紙のカードを確かめて回収済み'), { target: { value: 'レシートあり' } })
     fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }))
     fireEvent.click(screen.getByRole('button', { name: '押印を足す' }))
     await waitFor(() => expect(fx.grant).toHaveBeenCalledWith('card-1', expect.objectContaining({ friendId: 'f1', count: 2, reason: '紙のカードから移す：レシートあり', source: 'paper' })))
@@ -406,7 +408,7 @@ describe('来店スタンプ（管理画面）', () => {
     expect(screen.queryByDisplayValue('然 来店スタンプカード')).toBeNull()
     expect(screen.getByText('まだ公開していません')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
-    expect(await screen.findByRole('dialog', { name: '押せる店' })).toBeTruthy()
+    await waitFor(() => expect(notifyToast).toHaveBeenCalledWith('③ 店で押すときで、押せる店を1つ以上選んでください。', { tone: 'error' }))
     expect(fx.create).not.toHaveBeenCalled()
     expect(fx.save).not.toHaveBeenCalled()
   })

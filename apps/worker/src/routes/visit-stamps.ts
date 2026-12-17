@@ -4,17 +4,16 @@ import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { issueStampQr, storefrontQr, stampQrStatus, revokeStampQr, redeemStampQr } from '../services/visit-stamp-qr.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
-import { bodyLimit } from 'hono/body-limit';
 import { featureJobCanRun } from '../services/feature-enforcement.js';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import type { VisitStampCardInput, VisitStampPaperInput, VisitStampQrInput } from '@line-crm/shared';
+import type { VisitStampCardInput, VisitStampQrInput } from '@line-crm/shared';
 import { dbFor } from '../services/db-router.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getStaffById } from '@line-crm/db';
 import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, stampEntries, grantStamps, reverseStampEntry,
-  setStampPin, offerStampReward, useStampReward, requestPaperStamps, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked } from '../services/visit-stamps.js';
+  setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked } from '../services/visit-stamps.js';
 
 export const visitStamps=new Hono<Env>();
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{c.header('Cache-Control','private, no-store');await next();});
@@ -67,7 +66,9 @@ visitStamps.get('/api/visit-stamps/cards/:id/wallet',async c=>{
 });
 visitStamps.post('/api/visit-stamps/cards/:id/grants',requireRole('owner','admin','staff'),inputJsonBoundary(), async c=>{
   const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
-  return c.json({success:true,data:await grantStamps(db,{cardId:c.req.param('id'),friendId:stampId(b.friendId),accountId:a,count:b.count as number,reason:b.reason as string,actorId:c.get('staff')!.id,requestId:stampId(b.requestId),kind:b.source==='paper'?'paper':'manual'})});
+  // 種類のカードは、友だちが今使っている種類に押す。
+  const cardId=await currentStampTierCardId(db,c.req.param('id'),stampId(b.friendId));
+  return c.json({success:true,data:await grantStamps(db,{cardId,friendId:stampId(b.friendId),accountId:a,count:b.count as number,reason:b.reason as string,actorId:c.get('staff')!.id,requestId:stampId(b.requestId),kind:b.source==='paper'?'paper':'manual'})});
 });
 visitStamps.post('/api/visit-stamps/entries/:id/reverse',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
   const b=await body(c),db=dbFor(c.env),entry=await db.prepare('SELECT line_account_id FROM visit_stamp_entries WHERE id=?').bind(c.req.param('id')).first<{line_account_id:string}>();
@@ -80,6 +81,17 @@ visitStamps.put('/api/visit-stamps/pins/:staffId',requireRole('owner','admin'),i
     id:member.id,name:member.name,role:member.role,tenantId:member.tenant_id,readOnly:false,accountScope:member.account_scope??'all',
   } as Env['Variables']['staff'])).ids.includes(a))throw new StampError('店員の所属店舗を確認してください',403);
   await setStampPin(db,a,member.id,b.pin as string);return c.json({success:true,data:{staffId:member.id,accountId:a,configured:true}});
+});
+visitStamps.get('/api/visit-stamps/pins',requireRole('owner','admin'),async c=>{
+  const a=await account(c,c.req.query('accountId'));return c.json({success:true,data:await stampPinStatuses(dbFor(c.env),a)});
+});
+visitStamps.get('/api/visit-stamps/cards/:id/current',async c=>{
+  const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(c.req.query('friendId'));
+  await stampFriend(db,c.req.param('id'),friend,a);return c.json({success:true,data:await currentStampTier(db,c.req.param('id'),friend)});
+});
+visitStamps.post('/api/visit-stamps/cards/:id/wallets/:friendId/revoke',requireRole('owner','admin'),inputJsonBoundary(), async c=>{
+  const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
+  return c.json({success:true,data:await revokeStampWallet(db,{cardId:c.req.param('id'),friendId:stampId(c.req.param('friendId')),accountId:a,actorId:c.get('staff')!.id,requestId:stampId(b.requestId)})});
 });
 visitStamps.get('/api/visit-stamps/paper-requests',async c=>{
   const a=await account(c,c.req.query('accountId'));
@@ -146,7 +158,7 @@ visitStamps.post('/api/liff/visit-stamps/qr/redeem',inputJsonBoundary(),async c=
 });
 visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
   const x=await customer(c),rows=(await x.db.prepare('SELECT card_id FROM visit_stamp_card_accounts WHERE line_account_id=?').bind(x.a).all<{card_id:string}>()).results;
-  const data=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);if(card.active&&!await stampCardLocked(x.db,card.id,x.friendId,x.a))data.push({card:await readStampCard(x.db,card),wallet:await stampWallet(x.db,r.card_id,x.friendId,x.a)});}
+  const data=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);if(card.active&&!await stampCardLocked(x.db,card.id,x.friendId,x.a)&&!await stampTierPassed(x.db,card.id,x.friendId))data.push({card:await readStampCard(x.db,card),wallet:await stampWallet(x.db,r.card_id,x.friendId,x.a)});}
   return c.json({success:true,data});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
@@ -161,10 +173,10 @@ visitStamps.post('/api/liff/visit-stamps/redemptions/:id/use',inputJsonBoundary(
   const x=await customer(c),b=await body(c);
   return c.json({success:true,data:await useStampReward(x.db,c.req.param('id'),x.friendId,x.a,null,b.pin as string)});
 });
-visitStamps.post('/api/liff/visit-stamps/cards/:id/paper-requests',inputJsonBoundary(), async c=>{
-  const x=await customer(c),b=await body(c) as unknown as VisitStampPaperInput;await stampCard(x.db,c.req.param('id'),x.tenantId);
-  if(typeof b.photoUrl!=='string'||!b.photoUrl.startsWith(new URL('/api/liff/visit-stamps/paper-photos/',c.req.url).href)||!await x.db.prepare('SELECT id FROM visit_stamp_paper_photos WHERE friend_id=? AND line_account_id=? AND card_id=? AND id=?').bind(x.friendId,x.a,c.req.param('id'),b.photoUrl.split('/').at(-1)?.split('?')[0]??'').first())throw new StampError('本人が預けた写真を指定してください',403);
-  return c.json({success:true,data:await requestPaperStamps(x.db,c.req.param('id'),x.friendId,x.a,b.photoUrl,b.stamps)},201);
+// A24：紙のカードは店で手入力だけ。お客さまからの写真の申請は受け付けない（今までの申請の確認は管理画面に残す）。
+const PAPER_CLOSED='紙のカードは、お店で店員にお見せください';
+visitStamps.post('/api/liff/visit-stamps/cards/:id/paper-requests',async c=>{
+  await customer(c);throw new StampError(PAPER_CLOSED,409);
 });
 
 visitStamps.get('/api/visit-stamps/entries',async c=>{
@@ -188,19 +200,8 @@ visitStamps.get('/api/liff/visit-stamps/cards/:id/paper-requests',async c=>{
  WHERE p.card_id=? AND p.line_account_id=? AND (p.submitted_friend_id=? OR (p.submitted_friend_id IS NULL AND p.friend_id=?)) ORDER BY p.created_at DESC,p.id LIMIT 200`).bind(card,x.a,x.friendId,x.friendId).all()).results;
  return c.json({success:true,data:rows});
 });
-const PHOTO_LIMIT=5*1024*1024;
-visitStamps.post('/api/liff/visit-stamps/cards/:id/paper-photos',bodyLimit({maxSize:PHOTO_LIMIT+65536,onError:c=>c.json({success:false,error:'写真は5MBまでです'},413)}),inputJsonBoundary(), async c=>{
- const x=await customer(c),card=c.req.param('id');await stampCard(x.db,card,x.tenantId);await stampWallet(x.db,card,x.friendId,x.a);
- const form=await c.req.formData().catch(()=>null);if(!form)throw new StampError('写真を選んでください');const file:unknown=form.get('file');
- if(file instanceof File&&file.size>PHOTO_LIMIT)return c.json({success:false,error:'写真は5MBまでです'},413);
- if(!(file instanceof File)||file.size<1||!['image/jpeg','image/png','image/webp'].includes(file.type))throw new StampError('JPEG・PNG・WebPの写真を5MBまでで選んでください');
- const bytes=new Uint8Array(await file.arrayBuffer()),signature=file.type==='image/jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:file.type==='image/png'?[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v):new TextDecoder().decode(bytes.slice(0,4))==='RIFF'&&new TextDecoder().decode(bytes.slice(8,12))==='WEBP';
- if(!signature)throw new StampError('写真の形式が正しくありません');
- const id=crypto.randomUUID(),key=`private/visit-stamps/${x.a}/${x.friendId}/${id}`;
- await c.env.IMAGES.put(key,bytes,{httpMetadata:{contentType:file.type}});
- try{await x.db.prepare('INSERT INTO visit_stamp_paper_photos(id,card_id,friend_id,line_account_id,object_key,content_type,size) VALUES(?,?,?,?,?,?,?)').bind(id,card,x.friendId,x.a,key,file.type,file.size).run();}
- catch(e){await c.env.IMAGES.delete(key);throw e;}
- return c.json({success:true,data:{id,photoUrl:new URL(`/api/liff/visit-stamps/paper-photos/${id}`,c.req.url).href,contentType:file.type,size:file.size}},201);
+visitStamps.post('/api/liff/visit-stamps/cards/:id/paper-photos',async c=>{
+  await customer(c);throw new StampError(PAPER_CLOSED,409);
 });
 visitStamps.get('/api/liff/visit-stamps/paper-photos/:id',async c=>{
  const x=await customer(c),r=await x.db.prepare('SELECT object_key,content_type FROM visit_stamp_paper_photos WHERE id=? AND friend_id=? AND line_account_id=?').bind(c.req.param('id'),x.friendId,x.a).first<{object_key:string;content_type:string}>();
