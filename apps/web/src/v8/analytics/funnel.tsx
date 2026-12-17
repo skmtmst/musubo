@@ -134,10 +134,10 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const { days: funnelDays, setDays: setFunnelDays, customRange, setRange } = useReportPeriod()
   const [audienceSelection, setAudienceSelection] = useState<'reached' | 'stopped' | 'in_progress'>('stopped')
   const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
-  const audienceLockRef = useRef(false)
-  useEffect(() => { setAudienceBusy(null); audienceLockRef.current = false }, [accountId])
+  const audienceLockRef = useRef<object | null>(null)
   // アカウント・ファネル・期間を切り替えた瞬間に世代を進め、古い応答を出さない。
   const viewGeneration = useRef(0)
+  const rangeKey = customRange ? `${customRange.from}:${customRange.to}` : ''
   const scope = `${accountId}:${selected}:${funnelDays}`
   const scopeRef = useRef(scope)
   if (scopeRef.current !== scope) { scopeRef.current = scope; viewGeneration.current += 1 }
@@ -179,7 +179,6 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
     })
     return () => { active = false }
   }, [accountId, selected, runReload])
-  useEffect(() => { setRunning(false) }, [accountId, selected, funnelDays])
 
   const runNow = async () => {
     if (!canRunRef.current || !selected || runningScopes.current.has(scope) || selectedFunnel?.status !== 'active') return
@@ -316,24 +315,40 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const exportReason = loading ? 'ファネルを読み込んでいます。' : listError || (!selected ? 'ファネルを選んでください。' : running ? '集計しています。' : runError || (noRun ? 'まだ集計していません。' : run ? '書き出せる段の集計結果がありません。' : '書き出す集計結果を確認しています。'))
   useRegisterExport(exportFunnel, !result, exportReason, Boolean(listError || runError))
 
+  const audienceScope = `${scope}:${rangeKey}:${run?.runId ?? ''}:${activeGroup?.key ?? ''}:${shownPick ?? ''}:${audienceSelection}`
+  const audienceScopeRef = useRef(audienceScope)
+  const audienceGeneration = useRef(0)
+  if (audienceScopeRef.current !== audienceScope) {
+    audienceScopeRef.current = audienceScope
+    audienceGeneration.current += 1
+  }
+  useEffect(() => {
+    setAudienceBusy(null)
+    audienceLockRef.current = null
+  }, [audienceScope])
+
   /** 選んだ段の対象者を24時間の対象者として作り、その先（友だち一覧・配信）へ進む。 */
   const openAudience = async (to: 'friends' | 'broadcast') => {
     if (!canManageRef.current || !measurable || !run?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active' || audienceLockRef.current) return
-    const generation = viewGeneration.current
-    audienceLockRef.current = true
+    const generation = audienceGeneration.current
+    const lockToken = {}
+    audienceLockRef.current = lockToken
     setRunError(''); setAudienceBusy(to)
     try {
       const response = await api.analytics.createResultAudience(accountId, run.runId, { sourceKind: 'funnel', groupKey: activeGroup.key, stepOrder: result[shownPick].stepOrder, selection: audienceSelection })
       if (!response.success) throw new Error(response.error)
-      if (generation !== viewGeneration.current) return
+      if (generation !== audienceGeneration.current) return
       const id = encodeURIComponent(response.data.id)
       router.push(to === 'friends' ? `/friends?audienceId=${id}` : `/broadcasts/new?audienceId=${id}`)
     } catch (error) {
-      if (generation !== viewGeneration.current) return
+      if (generation !== audienceGeneration.current) return
       const fieldFailure = saveErrors.capture(error)
       { if (!fieldFailure)
       setRunError(explainStartError(error instanceof Error ? error.message : '', describeApiFailureForRole(error, '対象者の準備', staffRoleRef.current, 'store'))) }
-    } finally { audienceLockRef.current = false; if (generation === viewGeneration.current) setAudienceBusy(null) }
+    } finally {
+      if (audienceLockRef.current === lockToken) audienceLockRef.current = null
+      if (generation === audienceGeneration.current && audienceLockRef.current === null) setAudienceBusy(null)
+    }
   }
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.body} data-gap="tab"><ListState kind="loading" title="ファネルを読み込んでいます" /></div></SaveErrorScope>

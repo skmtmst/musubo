@@ -145,13 +145,13 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const [crossStorageRestored, setCrossStorageRestored] = useState(false)
   const [error, setError] = useState('')
   const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
-  const audienceLockRef = useRef(false)
-  useEffect(() => { setAudienceBusy(null); audienceLockRef.current = false }, [accountId])
+  const audienceLockRef = useRef<object | null>(null)
   const [pickedKey, setPickedKey] = useState<{ rowKey: string; columnKey: string } | null>(null)
   // 結果を出した時の軸ラベル（表の題・CSV）。選ぶ欄を変えても、出ている表の軸ラベルは変えない。
   const [resultAxes, setResultAxes] = useState<{ row: string; column: string; unit: string } | null>(null)
   const viewGeneration = useRef(0)
-  const crossStartInFlight = useRef(false)
+  const crossStartInFlight = useRef<object | null>(null)
+  useEffect(() => { crossStartInFlight.current = null }, [accountId])
 
   useEffect(() => {
     let active = true
@@ -282,7 +282,8 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
 
   const runCross = async () => {
     if (!crossStorageRestored || sameAxis || crossRunId || crossStartInFlight.current) return
-    crossStartInFlight.current = true
+    const startToken = {}
+    crossStartInFlight.current = startToken
     setStartedAt(new Date().toISOString())
     const generation = viewGeneration.current
     setLoading(true); setError(''); setPickedKey(null); setCrossResult(null); setCrossQueue(null); setCrossAutoStopped(false); setRestoredCrossRun(false)
@@ -315,7 +316,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
       setError(explainStartError(code, describeApiFailure(caught, 'クロス分析の開始'))) }
       setLoading(false)
     } finally {
-      crossStartInFlight.current = false
+      if (crossStartInFlight.current === startToken) crossStartInFlight.current = null
     }
   }
 
@@ -370,25 +371,41 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const exportReason = fieldsLoading ? '友だち情報欄を読み込んでいます。' : fieldsError || error || (loading ? (crossQueue?.state === 'running' ? '集計しています。' : '集計の完了を待っています。') : crossRunId ? (crossAutoStopped ? '集計結果をもう一度確認してください。' : '集計の完了を待っています。') : '集計してから書き出してください。')
   useRegisterExport(exportCross, !crossResult, exportReason, Boolean(fieldsError || error))
 
+  const audienceScope = `${accountId}:${crossResult ? crossResultId : ''}:${picked?.rowKey ?? ''}:${picked?.columnKey ?? ''}`
+  const audienceScopeRef = useRef(audienceScope)
+  const audienceGeneration = useRef(0)
+  if (audienceScopeRef.current !== audienceScope) {
+    audienceScopeRef.current = audienceScope
+    audienceGeneration.current += 1
+  }
+  useEffect(() => {
+    setAudienceBusy(null)
+    audienceLockRef.current = null
+  }, [audienceScope])
+
   const openAudience = async (to: 'friends' | 'broadcast') => {
     if (!picked || !crossResultId || audienceLockRef.current) return
-    const generation = viewGeneration.current
-    audienceLockRef.current = true
+    const generation = audienceGeneration.current
+    const lockToken = {}
+    audienceLockRef.current = lockToken
     setError(''); setAudienceBusy(to)
     try {
       const response = await api.analytics.createResultAudience(accountId, crossResultId, { sourceKind: 'cross', rowKey: picked.rowKey, columnKey: picked.columnKey })
       if (!response.success) throw new Error(response.error)
-      if (viewGeneration.current !== generation) return
+      if (audienceGeneration.current !== generation) return
       const id = encodeURIComponent(response.data.id)
       router.push(to === 'friends' ? `/friends?audienceId=${id}` : `/broadcasts/new?audienceId=${id}`)
     } catch (caught) {
-      if (viewGeneration.current !== generation) return
+      if (audienceGeneration.current !== generation) return
       const fieldFailure = saveErrors.capture(caught)
       { if (!fieldFailure)
 
 
       setError(describeApiFailure(caught, '対象者の準備')) }
-    } finally { audienceLockRef.current = false; if (viewGeneration.current === generation) setAudienceBusy(null) }
+    } finally {
+      if (audienceLockRef.current === lockToken) audienceLockRef.current = null
+      if (audienceGeneration.current === generation && audienceLockRef.current === null) setAudienceBusy(null)
+    }
   }
 
   const unit = resultAxes?.unit ?? (measureKind === 'events' ? '回' : '人')

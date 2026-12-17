@@ -45,28 +45,36 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
   const [cards, setCards] = useState<StyleLayoutItem[]>([])
   const [metricIds, setMetricIds] = useState<string[]>([])
   const [drawerAction, setDrawerAction] = useState<'save' | 'reset' | 'style' | null>(null)
-  const actionLockRef = useRef(false)
-  useEffect(() => { if (!open) { setDrawerAction(null); actionLockRef.current = false } }, [open])
+  const actionLockRef = useRef<object | null>(null)
+  useEffect(() => { if (!open) { setDrawerAction(null); actionLockRef.current = null } }, [open])
+  useEffect(() => { setDrawerAction(null); actionLockRef.current = null }, [industry])
   const runDrawerAction = (kind: 'save' | 'reset' | 'style', fn: () => unknown) => {
     if (actionLockRef.current || busy) return
-    actionLockRef.current = true
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setDrawerAction(kind)
     let pending: unknown
     try {
       pending = fn()
     } catch (caught) {
-      actionLockRef.current = false
-      setDrawerAction(null)
+      if (actionLockRef.current === lockToken) {
+        actionLockRef.current = null
+        setDrawerAction(null)
+      }
       throw caught
     }
     if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
       return Promise.resolve(pending).finally(() => {
-        actionLockRef.current = false
-        setDrawerAction((cur) => (cur === kind ? null : cur))
+        if (actionLockRef.current === lockToken) {
+          actionLockRef.current = null
+          setDrawerAction(null)
+        }
       })
     }
-    actionLockRef.current = false
-    setDrawerAction(null)
+    if (actionLockRef.current === lockToken) {
+      actionLockRef.current = null
+      setDrawerAction(null)
+    }
     return pending
   }
   const defaultIdsKey = JSON.stringify(defaultMetrics.map(item => item.metricId ?? item.id))
@@ -163,7 +171,7 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const [checking, setChecking] = useState(false)
   const [previewError, setPreviewError] = useState('')
   const [confirmedInput, setConfirmedInput] = useState<StyleClosureInput | null>(null)
-  const savingRef = useRef(false)
+  const savingRef = useRef<object | null>(null)
   const previewGeneration = useRef(0)
   const [day, setDay] = useState(date)
   const [allDay, setAllDay] = useState<'all' | 'time'>('time')
@@ -172,7 +180,7 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const [target, setTarget] = useState<StyleClosureInput['target']>(seatNoun === '卓' ? 'seat' : 'staff')
   const [ids, setIds] = useState<string[]>([])
   const [reason, setReason] = useState('貸切')
-  useEffect(() => { previewGeneration.current += 1; if (open) { setDay(date); setStep(1); setOverlap([]); setPreviewError(''); setConfirmedInput(null) }; return () => { previewGeneration.current += 1 } }, [open, date])
+  useEffect(() => { previewGeneration.current += 1; savingRef.current = null; setChecking(false); if (open) { setDay(date); setStep(1); setOverlap([]); setPreviewError(''); setConfirmedInput(null) }; return () => { previewGeneration.current += 1 } }, [open, date, accountId, store?.id])
   const choices = target === 'seat' ? targets.seats : target === 'staff' ? targets.staff : []
   const current = (): StyleClosureInput => ({ date: day, allDay: allDay === 'all', from: allDay === 'time' ? from : undefined, to: allDay === 'time' ? to : undefined, target, ids: target === 'store' ? [] : ids, reason })
   const currentRef = useRef(current())
@@ -181,8 +189,9 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
     const input = current()
     const save = async (value: StyleClosureInput) => {
       if (savingRef.current) return
-      savingRef.current = true
-      try { await onSave(value) } finally { savingRef.current = false }
+      const lockToken = {}
+      savingRef.current = lockToken
+      try { await onSave(value) } finally { if (savingRef.current === lockToken) savingRef.current = null }
     }
     if (step === 2) { if (confirmedInput) await save(confirmedInput); return }
     if (!preview) { await save(input); return }
