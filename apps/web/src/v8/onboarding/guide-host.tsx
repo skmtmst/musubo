@@ -17,7 +17,7 @@ import { GuideBookingTrial } from './guide-booking-trial'
 import { GuideMenuPicker } from './guide-menu-picker'
 import { GuidePrecheck } from './guide-precheck'
 import { GuidePublishMenu } from './guide-publish-menu'
-import { guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
+import { BOOKING_SITES_SAVED_SIGNAL, guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
 import { GuideSharedProvider, type SharedGuide } from './guide-shared'
 import { useGuideSignal } from './guide-signal'
 import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
@@ -287,6 +287,12 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   useGuideSignal('followup.confirm', Boolean(canOpenGuide && accountId && followupCanConfirm && guide.phase === 'active'),
     () => advance(false, 4), accountId ?? undefined)
   useGuideSignal('accounts.connection', accountsGuideReady && Boolean(accountId), refreshNow, accountId ?? undefined)
+  /* A06：［完了して次へ］の印を保存できたら実測を読み直す（済みになると次の段へ移る）。 */
+  useGuideSignal(BOOKING_SITES_SAVED_SIGNAL, Boolean(canOpenGuide && accountId && guide.stepKey === 'bookingSites' && guide.phase === 'active'), refreshNow, accountId ?? undefined)
+  /* A06：取り込みアドレスを発行済みの店は、手順1（発行）をとばして手順2から案内する。 */
+  const bookingSitesIssued = scripted && guide.phase === 'active' && guide.stepKey === 'bookingSites' && guide.procedureIndex === 1
+    && first.progress?.bookingSitesAddress === true
+  useEffect(() => { if (bookingSitesIssued) advance() }, [bookingSitesIssued, advance])
   useGuideSignal('reception.menuPublished', Boolean(accountId && inPublishReview), advance, accountId ?? undefined)
   /* 公開している店には確認の窓を出さない。型を選んだ直後と、この窓で公開した直後は窓を残す。 */
   const alreadyPublished = step?.done === true && !menuChosen && !publishedHere

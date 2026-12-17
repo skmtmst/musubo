@@ -2109,6 +2109,8 @@
 
 - [スマホ幅の一覧の表を直した反映履歴](release-log/unreleased/556-claude-mobile-list-table.md) — 反映履歴、確認 2026-12-17。
 
+- [Masato側の列車（12/17・2本目）の反映履歴](release-log/unreleased/557-claude-train-1217b.md) — 反映履歴、確認 2026-12-17。
+
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
 - [予約のアレルギー選択](release-log/unreleased/216-kenta-reservation-allergy-select.md)
@@ -2126,3 +2128,11 @@
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
+
+- [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
+
+- [来店スタンプのカードの種類と店で押すときの反映履歴](release-log/unreleased/549-claude-visit-stamps-tiers.md) — 反映履歴、確認 2026-12-16。
+
+- [はじめにやることの後のもっと使いこなすの反映履歴](release-log/unreleased/551-claude-more-guide.md) — 反映履歴、確認 2026-12-16。
+
+- [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
