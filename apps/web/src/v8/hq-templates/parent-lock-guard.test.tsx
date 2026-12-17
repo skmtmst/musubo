@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => {
@@ -299,6 +299,90 @@ describe('HqTemplatesV8 親の早期 return 境界をまたぐ FormEditV8（host
 
     await act(async () => {
       holdUpdate.resolve({ template: { ...messageRow, revision: 2 }, definition: messageDefinition })
+      await Promise.resolve()
+    })
+  })
+
+  it('couponOnly（統括クーポン）の版復元は親ロック hostLocks.ops を触らず base と同じ動きにし、通常テンプレート側の版復元ロックは維持する', async () => {
+    const couponRow = { ...researchRowA, id: 'cp-1', name: '秋クーポン', content_summary: 'クーポン' }
+    const couponDef = {
+      schemaVersion: 1,
+      template: { name: '秋クーポン', category: 'general', messageType: 'text', messageContent: '秋クーポン' },
+      media: [],
+      asset: { kind: 'coupon', payload: { title: '秋クーポン', couponType: 'gift' } },
+    } as unknown as MessageTemplateDefinition
+    const versionRows = [
+      { id: 'v3', version: 3, created_by: 's', creator_name: '担当', created_at: '2026-08-21T09:02:00Z', is_draft: true, is_current: true },
+      { id: 'v2', version: 2, created_by: 's', creator_name: '担当', created_at: '2026-08-20T09:02:00Z', is_draft: false, is_current: false },
+      { id: 'v1', version: 1, created_by: 's', creator_name: '担当', created_at: '2026-08-19T09:02:00Z', is_draft: false, is_current: false },
+    ]
+    const holdCouponRestore = deferred<{ template: typeof couponRow; definition: MessageTemplateDefinition }>()
+    fx.calls.list.mockResolvedValue([couponRow])
+    fx.calls.listByKind.mockResolvedValue([couponRow])
+    fx.calls.kindCounts.mockResolvedValue({ message: 0, carousel: 0, rich_message: 0, question: 0, coupon: 1, research: 0 })
+    fx.calls.get.mockResolvedValue({ template: couponRow, definition: couponDef })
+    fx.calls.versions.mockResolvedValue(versionRows)
+    fx.calls.restoreVersion.mockReturnValue(holdCouponRestore.promise)
+
+    window.history.replaceState(null, '', '/hq/coupons?item=cp-1')
+    notifyListLocation()
+    const view = render(<HqTemplatesV8 type="template" couponOnly />)
+    const region1 = await screen.findByRole('region', { name: '版の履歴' })
+    fireEvent.click(await within(region1).findByRole('button', { name: 'この版に戻す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'この版に戻す' }))
+    await waitFor(() => expect(fx.calls.restoreVersion).toHaveBeenCalledTimes(1))
+
+    // 早期 return で一度破棄して同じ couponOnly 詳細へ戻したとき、親ロック hostLocks.ops に邪魔されず base と同じく restoreVersion が呼ばれる
+    fx.tab = 'fields'
+    view.rerender(<HqTemplatesV8 type="tag" />)
+    expect(screen.getByTestId('hq-attributes')).toBeTruthy()
+
+    fx.tab = 'tags'
+    window.history.replaceState(null, '', '/hq/coupons?item=cp-1')
+    notifyListLocation()
+    view.rerender(<HqTemplatesV8 type="template" couponOnly />)
+    const region2 = await screen.findByRole('region', { name: '版の履歴' })
+    fireEvent.click(await within(region2).findByRole('button', { name: 'この版に戻す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'この版に戻す' }))
+    await waitFor(() => expect(fx.calls.restoreVersion).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      holdCouponRestore.resolve({ template: { ...couponRow, revision: 4 }, definition: couponDef })
+      await Promise.resolve()
+    })
+    cleanup()
+
+    // 一方、通常テンプレート（couponOnly でない時）の版復元は親ロック hostLocks.ops で二重送信を防ぐ
+    const holdMsgRestore = deferred<{ template: typeof messageRow; definition: MessageTemplateDefinition }>()
+    fx.calls.list.mockResolvedValue([messageRow])
+    fx.calls.listByKind.mockResolvedValue([messageRow])
+    fx.calls.kindCounts.mockResolvedValue({ message: 1, carousel: 0, rich_message: 0, question: 0, coupon: 0, research: 0 })
+    fx.calls.get.mockResolvedValue({ template: messageRow, definition: messageDefinition })
+    fx.calls.versions.mockResolvedValue(versionRows)
+    fx.calls.restoreVersion.mockReset()
+    fx.calls.restoreVersion.mockReturnValue(holdMsgRestore.promise)
+
+    window.history.replaceState(null, '', '/hq/templates?item=msg-1')
+    notifyListLocation()
+    const msgView = render(<HqTemplatesV8 type="template" />)
+    const msgRegion1 = await screen.findByRole('region', { name: '版の履歴' })
+    fireEvent.click(await within(msgRegion1).findByRole('button', { name: 'この版に戻す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'この版に戻す' }))
+    await waitFor(() => expect(fx.calls.restoreVersion).toHaveBeenCalledTimes(1))
+
+    fx.tab = 'fields'
+    msgView.rerender(<HqTemplatesV8 type="tag" />)
+    fx.tab = 'tags'
+    window.history.replaceState(null, '', '/hq/templates?item=msg-1')
+    notifyListLocation()
+    msgView.rerender(<HqTemplatesV8 type="template" />)
+    const msgRegion2 = await screen.findByRole('region', { name: '版の履歴' })
+    fireEvent.click(await within(msgRegion2).findByRole('button', { name: 'この版に戻す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'この版に戻す' }))
+    expect(fx.calls.restoreVersion).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdMsgRestore.resolve({ template: { ...messageRow, revision: 3 }, definition: messageDefinition })
       await Promise.resolve()
     })
   })

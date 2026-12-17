@@ -968,8 +968,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         onReloadVersions={() => loadVersions(detail.template.id)}
         onCompare={(from, to) => hqTemplatesApi.compareVersions(detail.template.id, from, to)}
         onRestore={async (version) => {
+          const runRestore = async () => { const restored = await hqTemplatesApi.restoreVersion(detail.template.id, version, detail.template.revision); if (!alive.current) return; loadDetailIntoForm(restored); setTemplates((current) => current.map((item) => (item.id === restored.template.id ? { ...item, ...restored.template } : item))); void reloadKind(); setMessage(`版${version}の内容で新しい版を作りました。配るまで、配った先は今の版のままです。`) }
+          if (couponOnly) return runRestore()
           const opKey = `${type}:restore:${detail.template.id}`; if (hostLocks.ops.has(opKey)) return; hostLocks.ops.add(opKey)
-          try { const restored = await hqTemplatesApi.restoreVersion(detail.template.id, version, detail.template.revision); if (!alive.current) return; loadDetailIntoForm(restored); setTemplates((current) => current.map((item) => (item.id === restored.template.id ? { ...item, ...restored.template } : item))); void reloadKind(); setMessage(`版${version}の内容で新しい版を作りました。配るまで、配った先は今の版のままです。`) } finally { hostLocks.ops.delete(opKey) }
+          try { await runRestore() } finally { hostLocks.ops.delete(opKey) }
         }}
         onBack={toList}
         onEdit={() => { if (detail) open(detail.template.id, 'edit') }}
