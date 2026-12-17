@@ -493,7 +493,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                       <Th style={{ width: '17%' }}>{words.menu}</Th>
                       <Th style={{ width: '10%' }} className="cq-hide-below-830">{words.staff}</Th>
                       <Th style={{ width: '9%' }}>予約経路</Th>
-                      <Th style={{ width: '9%' }} align="right">料金</Th>
+                      <Th style={{ width: 120 }} align="right">料金</Th>
                       <Th style={{ width: '11%' }}>状態</Th>
                       <Th style={{ width: 64 }} align="right">操作</Th>
                     </TableHeadRow>
@@ -529,7 +529,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                         <Td className="cq-hide-below-830"><span className={ledgerStyles.cellText} title={b.staff_name ?? undefined}>{b.staff_name}</span></Td>
                         {/* R88: 受付経路は source で分ける。担当者の代理入力をLINEにしない。 */}
                         <Td>{isLineBooking(b) ? 'LINE' : sourceLabel(b)}</Td>
-                        <Td align="right" className="tabular-nums">
+                        <Td align="right" className="tabular-nums whitespace-nowrap">
                           {bookedRequestPriceLabel(b)}
                         </Td>
                         <StatusCell primary={<BookingStatus state={reservationBookingState({status:b.status,holdExpiresAt:null})}>{statusLabel[b.status] ?? b.status}</BookingStatus>} />
