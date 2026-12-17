@@ -334,6 +334,17 @@ describe('O: LINEの検査APIと公開前の確認口', () => {
     expect(body.data.selfCheck.ok).toBe(false);
     expect(body.data.selfCheck.message).toMatch(/^ページ「.+」に画像を入れてください$/);
   });
+
+  test('画像の無いページがあると、公開はLINEへ出さず400で直す所を返す', async () => {
+    setupBasicMenu();
+    const line = stubLine();
+    sqlite.prepare(`UPDATE rich_menu_pages SET image_r2_key = NULL, image_content_type = NULL WHERE group_id = 'g1'`).run();
+
+    const res = await publish('ko-no-image-1');
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toMatch(/ページ「.+」に画像を入れてください/);
+    expect(line.created).toHaveLength(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
