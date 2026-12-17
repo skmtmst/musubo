@@ -469,6 +469,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
     const requestId = ++requestRef.current
     setDisconnecting(false)
     setSavingRules(false); setSavingBreaks(false); setSavingShift(false)
+    setPreviewLoading(false); setDayAddBusy(false); setDeleting(false); setGenerating(false)
     setConfirmDisconnect(false)
     if (!selectedAccountId) {
       setStaffList([])

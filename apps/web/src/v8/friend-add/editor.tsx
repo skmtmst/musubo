@@ -113,7 +113,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     setTestResult(null)
   }
   const folderKey = useRef(crypto.randomUUID())
-  const saveInFlight = useRef(false)
+  const saveInFlight = useRef<object | null>(null)
   const savedSnapshot = useRef<string | null>(null)
   const loadRequestRef = useRef({ accountId: null as string | null, ruleId: null as string | null, generation: 0 })
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
@@ -132,7 +132,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       && loadRequestRef.current.generation === request.generation
     setLoading(true)
     setLoadedAccountId(null)
-    setSaving(false); setEnabling(false); saveInFlight.current = false
+    setSaving(false); setEnabling(false); saveInFlight.current = null
     setTestResult(null); setValidateChecks(null); setCompare(null); setCompareBusy(false)
     if (!ruleId) { setRule(EMPTY_RULE); setDefinition(EMPTY_DEFINITION); savedSnapshot.current = null }
     setError('')
@@ -274,8 +274,9 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     }
     const request = loadRequestRef.current
     const isCurrent = () => loadRequestRef.current === request
+    const lockToken = {}
     setFieldError(null)
-    saveInFlight.current = true
+    saveInFlight.current = lockToken
     setSaving(true)
     setError('')
     setNotice('')
@@ -309,7 +310,8 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       }
       return null
     } finally {
-      if (isCurrent()) { saveInFlight.current = false; setSaving(false) }
+      if (saveInFlight.current === lockToken) saveInFlight.current = null
+      if (isCurrent() && saveInFlight.current === null) setSaving(false)
     }
   }
 
@@ -318,6 +320,9 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     if (!selectedAccountId || !ruleId || compareBusy) return
     const request = { accountId: selectedAccountId, ruleId, generation: loadRequestRef.current.generation + 1 }
     loadRequestRef.current = request
+    saveInFlight.current = null
+    setSaving(false)
+    setEnabling(false)
     const isCurrent = () => loadRequestRef.current === request
     setCompareBusy(true); setError('')
     try {

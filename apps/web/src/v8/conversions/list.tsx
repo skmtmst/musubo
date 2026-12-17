@@ -332,6 +332,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const canExport = canEditFeature('/conversions', role) && canEditFeature('conversion.report.export', role)
   const stopScope = useRef({ accountId, canEdit, epoch: 0 })
   if (stopScope.current.accountId !== accountId || stopScope.current.canEdit !== canEdit) stopScope.current = { accountId, canEdit, epoch: stopScope.current.epoch + 1 }
+  useEffect(() => { setStopImpactLoading(false) }, [accountId, canEdit])
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
   const [actionNotice, setActionNotice] = useState('')

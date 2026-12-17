@@ -110,19 +110,27 @@ function CommonVarsListInner() {
     samePageUrl.replace(id ? `/contents/vars?folder=${encodeURIComponent(id)}` : '/contents/vars')
   }
 
+  const folderRequestRef = useRef(0)
+  useEffect(() => {
+    folderRequestRef.current += 1
+    setFolderReloading(false)
+  }, [selectedAccountId])
+
   const loadFolders = useCallback(async () => {
     const accountAtRequest = selectedAccountId
+    const request = ++folderRequestRef.current
     if (!accountAtRequest) {
       setFolders([])
       setUnfiledCount(null)
       setFolderFailure(null)
+      setFolderReloading(false)
       return
     }
     setFolderReloading(true)
     setFolderFailure(null)
     try {
       const folderList = await api.folders.list('common_var', accountAtRequest)
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || request !== folderRequestRef.current) return
       if (folderList.success) {
         setFolders(folderList.data)
         setUnfiledCount(folderList.unfiledCount ?? null)
@@ -132,9 +140,9 @@ function CommonVarsListInner() {
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught);
 
-      if (accountAtRequest === latestAccountRef.current) { if (!fieldFailure) setFolderFailure(caught) }
+      if (accountAtRequest === latestAccountRef.current && request === folderRequestRef.current) { if (!fieldFailure) setFolderFailure(caught) }
     } finally {
-      if (accountAtRequest === latestAccountRef.current) setFolderReloading(false)
+      if (accountAtRequest === latestAccountRef.current && request === folderRequestRef.current) setFolderReloading(false)
     }
   }, [selectedAccountId, saveErrors])
 

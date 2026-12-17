@@ -124,13 +124,22 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const [tags, setTags] = useState<Tag[]>([])
   const [saving, setSaving] = useState(false)
   const [savingKind, setSavingKind] = useState<'continue' | 'finish' | null>(null)
-  const saveLockRef = useRef(false)
+  const saveLockRef = useRef<object | null>(null)
   const [saveError, setSaveError] = useState('')
   const [touched, setTouched] = useState(false)
   /** ：保存が 409 で返ったとき。口が返した「だれが・いつ」を持つ。 */
   const [conflict, setConflict] = useState<{ who: string | null; at: string | null } | null>(null)
   const [trialBusy, setTrialBusy] = useState(false)
-  const trialLockRef = useRef(false)
+  const trialLockRef = useRef<object | null>(null)
+  const accountGenerationRef = useRef(0)
+  useEffect(() => {
+    accountGenerationRef.current += 1
+    saveLockRef.current = null
+    trialLockRef.current = null
+    setSaving(false)
+    setSavingKind(null)
+    setTrialBusy(false)
+  }, [selectedAccountId])
   const [trialError, setTrialError] = useState('')
   const [trial, setTrial] = useState<{ matchedFriends: number; estimatedTotalMiles: number } | null>(null)
   const createKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
@@ -206,7 +215,9 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const save = async (continueAfter: boolean) => {
     if (saving || saveLockRef.current) return
     if (!validate()) return
-    saveLockRef.current = true
+    const generation = accountGenerationRef.current
+    const lockToken = {}
+    saveLockRef.current = lockToken
     setSavingKind(continueAfter ? 'continue' : 'finish')
     setSaving(true)
     setSaveError('')
@@ -252,9 +263,11 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         }
         throw new Error(draftResponse.error)
       }
+      if (generation !== accountGenerationRef.current) return
       if (continueAfter) onContinue()
       else router.push(createPageReturnHref(LIST_HREF, res.data.id))
     } catch (caught) {
+      if (generation !== accountGenerationRef.current) return
       const fieldFailure = saveErrors.capture(caught)
       /* ：同時に作られた・版がずれたときは競合の帯で知らせる。 */
       if (caught instanceof ApiError && caught.status === 409) {
@@ -267,30 +280,36 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         setSaveError(describeApiFailure(caught, '保存')) }
       }
     } finally {
-      saveLockRef.current = false
-      setSavingKind(null)
-      setSaving(false)
+      if (saveLockRef.current === lockToken) saveLockRef.current = null
+      if (generation === accountGenerationRef.current && saveLockRef.current === null) {
+        setSavingKind(null)
+        setSaving(false)
+      }
     }
   }
 
   const runTrial = async () => {
     if (!selectedAccountId || trialBusy || trialLockRef.current) return
     if (!validate()) return
-    trialLockRef.current = true
+    const generation = accountGenerationRef.current
+    const lockToken = {}
+    trialLockRef.current = lockToken
     setTrialBusy(true)
     setTrialError('')
     try {
       const response = await api.mileage.testEarningRule(selectedAccountId, draftBody())
+      if (generation !== accountGenerationRef.current) return
       if (!response.success) throw new Error(response.error)
       setTrial({ matchedFriends: response.data.matchedFriends, estimatedTotalMiles: response.data.estimatedTotalMiles })
     } catch (caught) {
+      if (generation !== accountGenerationRef.current) return
       const fieldFailure = saveErrors.capture(caught)
       setTrial(null)
       { if (!fieldFailure)
       setTrialError(describeApiFailure(caught, '試算')) }
     } finally {
-      trialLockRef.current = false
-      setTrialBusy(false)
+      if (trialLockRef.current === lockToken) trialLockRef.current = null
+      if (generation === accountGenerationRef.current && trialLockRef.current === null) setTrialBusy(false)
     }
   }
 

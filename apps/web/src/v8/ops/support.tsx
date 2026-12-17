@@ -304,7 +304,14 @@ export default function OpsSupportV8() {
 
   useEffect(() => { void loadSummary() }, [loadSummary])
   useEffect(() => { void loadList() }, [loadList])
+  const ticketGeneration = useRef(0)
   useEffect(() => {
+    ticketGeneration.current += 1
+    stageLock.current = null
+    replyActionLock.current = null
+    setReplyActionBusy(null)
+    setBusy(false)
+    setConfirmReply(false)
     setReply(''); setSavedReply(''); setTemplateOpen(false); setStageOpen(false)
     detailRequest.current += 1
     detailLoadingRef.current = false
@@ -325,22 +332,27 @@ export default function OpsSupportV8() {
     if (selectedId) await loadDetail(selectedId)
   }, [loadSummary, loadList, loadDetail, selectedId])
 
-  const stageLock = useRef(false)
+  const stageLock = useRef<object | null>(null)
   const changeStage = async (next: OpsSupportStage) => {
     if (!detail || access !== 'writer' || stageLock.current) return
-    stageLock.current = true
+    const generation = ticketGeneration.current
+    const lockToken = {}
+    stageLock.current = lockToken
     setBusy(true)
     setError('')
     try {
       const res = await opsCall(api.ops.support.update(detail.ticket.id, { stage: next }))
+      if (generation !== ticketGeneration.current) return
       if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
       setNotice(`${res.data.ticketLabel} を「${res.data.stageLabel}」にしました`)
       deepLink.current = res.data.id
       setStage(next)
       await Promise.all([loadSummary(), loadDetail(res.data.id)])
     } finally {
-      stageLock.current = false
-      setBusy(false)
+      if (stageLock.current === lockToken) stageLock.current = null
+      if (generation === ticketGeneration.current && stageLock.current === null && replyActionLock.current === null) {
+        setBusy(false)
+      }
     }
   }
 
@@ -364,35 +376,43 @@ export default function OpsSupportV8() {
   }
 
   const [replyActionBusy, setReplyActionBusy] = useState<'send' | 'clear' | null>(null)
-  const replyActionLock = useRef(false)
+  const replyActionLock = useRef<object | null>(null)
 
   const clearDraftFromConfirm = async () => {
     if (!detail || busy || replyActionLock.current || access !== 'writer') return
-    replyActionLock.current = true
+    const generation = ticketGeneration.current
+    const lockToken = {}
+    replyActionLock.current = lockToken
     setReplyActionBusy('clear')
     setBusy(true)
     try {
       const res = await opsCall(api.ops.support.deleteDraft(detail.ticket.id))
+      if (generation !== ticketGeneration.current) return
       if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
       setReply('')
       setSavedReply('')
       setConfirmReply(false)
     } finally {
-      replyActionLock.current = false
-      setReplyActionBusy(null)
-      setBusy(false)
+      if (replyActionLock.current === lockToken) replyActionLock.current = null
+      if (generation === ticketGeneration.current && replyActionLock.current === null) {
+        setReplyActionBusy(null)
+        if (stageLock.current === null) setBusy(false)
+      }
     }
   }
 
   const send = async () => {
     if (!detail || !reply.trim() || busy || replyActionLock.current || access !== 'writer') return
-    replyActionLock.current = true
+    const generation = ticketGeneration.current
+    const lockToken = {}
+    replyActionLock.current = lockToken
     setReplyActionBusy('send')
     setBusy(true)
     setError('')
     try {
       // WEB217：送信時に選んだ状態へ進める。既定は開いたときの状態。
       const res = await opsCall(api.ops.support.reply(detail.ticket.id, { body: reply, nextStage: replyStage }))
+      if (generation !== ticketGeneration.current) return
       if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
       setReply('')
       setSavedReply('')
@@ -404,9 +424,11 @@ export default function OpsSupportV8() {
           : `${res.data.ticket.ticketLabel} に返信しました。メールは送れなかったので、管理画面の履歴で伝わります`)
       await refreshAll()
     } finally {
-      replyActionLock.current = false
-      setReplyActionBusy(null)
-      setBusy(false)
+      if (replyActionLock.current === lockToken) replyActionLock.current = null
+      if (generation === ticketGeneration.current && replyActionLock.current === null) {
+        setReplyActionBusy(null)
+        if (stageLock.current === null) setBusy(false)
+      }
     }
   }
 

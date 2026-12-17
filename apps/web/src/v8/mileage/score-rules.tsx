@@ -163,7 +163,7 @@ export default function ActionScoreRulesPage() {
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'draft' | 'prepare-publish' | 'publish' | 'stop' | 'test' | null>(null)
-  const actionLockRef = useRef<{ generation: number } | null>(null)
+  const actionLockRef = useRef<object | null>(null)
   useEffect(() => {
     actionLockRef.current = null
     setBusyKind(null)
@@ -361,7 +361,8 @@ export default function ActionScoreRulesPage() {
       saveKeyRef.current = { fingerprint, key: crypto.randomUUID() }
     }
     const requestKey = saveKeyRef.current.key
-    actionLockRef.current = { generation: requestScope }
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind(kind)
     setBusy(true)
     setActionError('')
@@ -390,8 +391,8 @@ export default function ActionScoreRulesPage() {
       }
       return null
     } finally {
-      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
-      if (requestScope === scope.current.generation) {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
         setBusy(false)
       }
@@ -411,7 +412,8 @@ export default function ActionScoreRulesPage() {
     if (!selectedAccountId || busy || actionLockRef.current) return
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
-    actionLockRef.current = { generation: requestScope }
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind('publish')
     setBusy(true)
     setActionError('')
@@ -431,8 +433,8 @@ export default function ActionScoreRulesPage() {
         setActionError(fieldError(error))
       }
     } finally {
-      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
-      if (requestScope === scope.current.generation) {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
         setBusy(false)
       }
@@ -443,7 +445,8 @@ export default function ActionScoreRulesPage() {
     if (!selectedAccountId || busy || actionLockRef.current) return
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
-    actionLockRef.current = { generation: requestScope }
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind('stop')
     setBusy(true)
     setActionError('')
@@ -462,8 +465,8 @@ export default function ActionScoreRulesPage() {
         setActionError(fieldError(error))
       }
     } finally {
-      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
-      if (requestScope === scope.current.generation) {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
         setBusy(false)
       }
@@ -482,7 +485,8 @@ export default function ActionScoreRulesPage() {
       return
     }
     const runId = ++testRunRef.current
-    actionLockRef.current = { generation: requestScope }
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind('test')
     setBusy(true)
     setTestError('')
@@ -511,8 +515,8 @@ export default function ActionScoreRulesPage() {
         setTestError(fieldError(error))
       }
     } finally {
-      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
-      if (requestScope === scope.current.generation) {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
         setBusy(false)
       }

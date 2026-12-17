@@ -50,9 +50,9 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
   if (accountScope.current.accountId !== accountId) accountScope.current = { accountId }
   const loadedScope = useRef<object | null>(null)
   const loadSeq = useRef(0)
-  const loadInFlight = useRef(false)
+  const loadInFlight = useRef<object | null>(null)
   const countsSeq = useRef(0)
-  const countsInFlight = useRef(false)
+  const countsInFlight = useRef<object | null>(null)
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
   const errors = useSaveFormErrors()
@@ -60,7 +60,8 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
   const fetchCounts = useCallback(async (targetAccountId: string, scope: object, { userInitiated = false } = {}) => {
     if (userInitiated && countsInFlight.current) return
     const seq = ++countsSeq.current
-    countsInFlight.current = true
+    const lockToken = {}
+    countsInFlight.current = lockToken
     setCountsLoading(true)
     try {
       /* 送った数（試験運転で記録した件数）。取れなかった種類は「—」のままにし、再取得できる案内を出す。 */
@@ -75,8 +76,8 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
       setCounts(next)
       setCountsFailed(failed)
     } finally {
+      if (countsInFlight.current === lockToken) countsInFlight.current = null
       if (countsSeq.current === seq) {
-        countsInFlight.current = false
         setCountsLoading(false)
       }
     }
@@ -92,7 +93,8 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
     if (userInitiated && loadInFlight.current) return
     const scope = accountScope.current
     const seq = ++loadSeq.current
-    loadInFlight.current = true
+    const lockToken = {}
+    loadInFlight.current = lockToken
     loadedScope.current = null
     current.current = accountId
     setStatus('loading')
@@ -112,37 +114,42 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
       setError(reason)
       setStatus('error')
     } finally {
-      if (loadSeq.current === seq) loadInFlight.current = false
+      if (loadInFlight.current === lockToken) loadInFlight.current = null
     }
     if (loadedRules) await fetchCounts(accountId, scope)
   }, [accountId, fetchCounts])
 
-  useEffect(() => { void load() }, [load])
   useEffect(() => {
+    loadSeq.current += 1
+    loadInFlight.current = null
     countsSeq.current += 1
-    countsInFlight.current = false
+    countsInFlight.current = null
     setCountsLoading(false)
     setCountsFailed(false)
     setConfirmTarget(null)
     setBusyKind(null)
   }, [accountId])
+  useEffect(() => { void load() }, [load])
 
   const ruleOf = (kind: AutoLineKind) => rules.find((rule) => rule.kind === kind)
 
   const turnOff = async (rule: AutoLineRule) => {
     if (!accountId) return
+    const scope = accountScope.current
     setBusyKind(rule.kind)
     setNotice('')
     try {
       const response = await ecAutoLineApi.save(accountId, rule.kind, { waitMinutes: rule.waitMinutes, messages: rule.messages, expectedVersion: rule.version, enabled: false })
       if (!response.success) throw new Error('save_failed')
+      if (accountScope.current !== scope) return
       notifySaved(`${KIND_LABEL[rule.kind]}の自動の LINE をオフにしました。`)
       await load()
     } catch (reason) {
+      if (accountScope.current !== scope) return
       if (!errors.capture(reason)) setNotice(failureText(reason, 'オフにする'))
       await load()
     } finally {
-      setBusyKind(null)
+      if (accountScope.current === scope) setBusyKind(null)
     }
   }
 

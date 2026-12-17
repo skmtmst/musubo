@@ -150,6 +150,7 @@ export function ConflictDialog({
   const [notify, setNotify] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => { setBusy(false) }, [scopeKey])
   const targetName = targets.find((t) => t.staffId === targetId)?.displayName ?? ''
   const move = async () => {
     if (!canEdit || busy || openedScope.current !== scope.current) return

@@ -757,7 +757,7 @@ function LineNotificationsPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<CustomerLoadState>('loading')
   const [busyState, setBusyState] = useState<{ eventType: string; kind: 'save' | 'publish' | 'test' | 'toggle' } | null>(null)
-  const busy = busyState?.eventType ?? null; const customerLockRef = useRef(false)
+  const busy = busyState?.eventType ?? null; const customerLockRef = useRef<object | null>(null)
   const [pendingToggle, setPendingToggle] = useState<{ setting: EcNotificationSetting; accountId: string; accountName: string | null; scope: object; generation: number } | null>(null)
   const [definitionsFailed, setDefinitionsFailed] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
@@ -825,7 +825,7 @@ function LineNotificationsPage() {
     setOperatorCountError(null)
     setCustomerLoadError(null)
     setDirtyEvents([])
-    setBusyState(null); customerLockRef.current = false
+    setBusyState(null); customerLockRef.current = null
     lastSavedRef.current = new Map()
     editFingerprintRef.current = new Map()
     if (!selectedAccountId) {
@@ -1180,13 +1180,14 @@ function LineNotificationsPage() {
     }
     const accountId = selectedAccountId
     const guard = guardFor(setting)
-    customerLockRef.current = true; setBusyState({ eventType: setting.eventType, kind: enabled === setting.isEnabled ? 'save' : 'toggle' })
+    const lockToken = {}
+    customerLockRef.current = lockToken; setBusyState({ eventType: setting.eventType, kind: enabled === setting.isEnabled ? 'save' : 'toggle' })
     try {
       const outcome = await saveCustomerNotification({ api: mutationApi, accountId, setting, definition: definitionByEvent.get(setting.eventType) ?? null, enabled, guard })
       applyOutcome(accountId, setting, guard.generation, outcome)
       if (guard.generation !== loadGeneration.current || outcome.kind === 'stale') return
       return outcome.kind === 'applied' && outcome.tone === 'success'
-    } finally { customerLockRef.current = false; if (guard.generation === loadGeneration.current) setBusyState(null) }
+    } finally { if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const publish = async (setting: EcNotificationSetting) => {
@@ -1196,11 +1197,12 @@ function LineNotificationsPage() {
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
     const accountId = selectedAccountId
     const guard = guardFor(setting)
-    customerLockRef.current = true; setBusyState({ eventType: setting.eventType, kind: 'publish' })
+    const lockToken = {}
+    customerLockRef.current = lockToken; setBusyState({ eventType: setting.eventType, kind: 'publish' })
     try {
       const outcome = await publishCustomerNotification({ api: mutationApi, setting, definition, guard })
       applyOutcome(accountId, setting, guard.generation, outcome)
-    } finally { customerLockRef.current = false; if (guard.generation === loadGeneration.current) setBusyState(null) }
+    } finally { if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   /*
@@ -1243,13 +1245,14 @@ function LineNotificationsPage() {
     // 保存・公開とまったく同じ見張りを渡す。テスト送信の結果も「返った時点で
     // 同じアカウント・同じ世代を見ているか」で入れる・入れないを決める。
     const guard = guardFor(setting)
-    customerLockRef.current = true; setBusyState({ eventType: setting.eventType, kind: 'test' })
+    const lockToken = {}
+    customerLockRef.current = lockToken; setBusyState({ eventType: setting.eventType, kind: 'test' })
     try {
       const outcome = await sendCustomerTestNotification({ api: { testSend: api.ecCommerce.testSend }, setting, accountId, expectedRecipientIds, expectedConfirmationRevision, guard })
       if (outcome.kind === 'stale') return
       setNotice({ tone: outcome.tone, text: outcome.message })
       return outcome.tone === 'success'
-    } finally { customerLockRef.current = false; if (guard.generation === loadGeneration.current) setBusyState(null) }
+    } finally { if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const tabHref: Record<string, string> = {

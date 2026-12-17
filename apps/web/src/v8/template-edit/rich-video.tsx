@@ -81,7 +81,7 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
   const [clean,setClean] = useState(snapshot)
   const { leaveTarget,confirmLeave,cancelLeave,disarm,guarded } = useUnsavedGuard({dirty:snapshot !== clean,busy,subject:'リッチビデオの作成内容'})
   const generation = useRef(0)
-  const saveLock = useRef(false)
+  const saveLock = useRef<object | null>(null)
   const editVersion = useRef<{ expectedVersion: number; expectedDraftRevision: number } | null>(null)
   const patch = (next: Partial<RichVideoDraft>) => {setIssue(null);setDraft(current=>({...current,...next}))}
   /* H-18原文の再読込対策：入力が変わるたび呼ぶ側へ一時下書きを渡す。保存と同じ形。 */
@@ -108,7 +108,7 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
     return ()=>{cancelled=true}
   },[scopeAccountId,Boolean(host),folderRetry])
   // アカウントを替えた後の動画・画像のアップロード結果を受け取らない。
-  useEffect(()=>{generation.current++;if(!id){setDraft(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft);setSavedId(null);setFileName('');setNeedsImage(false);setBusy(false);setClean(snapshotOf(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft));setIssue(null);setError('')}},[scopeAccountId,id,visual])
+  useEffect(()=>{generation.current++;saveLock.current=null;setBusy(false);if(!id){setDraft(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft);setSavedId(null);setFileName('');setNeedsImage(false);setClean(snapshotOf(visual ? {...emptyDraft,name:'新メニュー紹介の動画',actionUrl:'https://example.com/new-menu',altText:'新メニューの動画が届きました'} : emptyDraft));setIssue(null);setError('')}},[scopeAccountId,id,visual])
   useEffect(()=> {
     const current = ++generation.current
     if (!id) {
@@ -229,13 +229,14 @@ setError(describeApiFailure(cause, '画像の登録')) }}
       if (!media.current.some(item => item.kind === 'video' && item.publicUrl === draft.originalContentUrl) || !media.current.some(item => item.publicUrl === draft.previewImageUrl) || validateImagemapMessage({ ...content, altText: maskInterpolationTokensForValidation(content.altText) })) {
         setError('統括の動画とプレビュー画像を取り込み直してください。');return
       }
-      saveLock.current = true;setBusy(true);setError('')
+      const lockToken = {}
+      saveLock.current = lockToken;setBusy(true);setError('')
       try {
         const saved = await host.onSave({kind:'rich_video',name:draft.name.trim(),messageContent:JSON.stringify(content),media:[...media.current]},distribute)
         if (current === generation.current && saved !== false) {setClean(snapshot);disarm()}
       } catch (cause) { if (current === generation.current && !saveErrors.capture(cause))
  setError(japaneseDetailOf(cause) || '保存できませんでした。もう一度お試しください。') }
-      finally {saveLock.current=false;if(current===generation.current)setBusy(false)}
+      finally {if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null)setBusy(false)}
       return
     }
     if (host?.composer && !alsoSave) {
@@ -248,7 +249,8 @@ setError(describeApiFailure(cause, '画像の登録')) }}
       if (initial?.kind !== 'message' || !content?.video || content.video.originalContentUrl !== draft.originalContentUrl || content.video.previewImageUrl !== draft.previewImageUrl || content.baseSize.height !== draft.height) {
         setError('新しいリッチビデオを入れるには「テンプレートとしても保存する」にチェックを入れてください。');return
       }
-      saveLock.current = true;setBusy(true);setError('')
+      const lockToken = {}
+      saveLock.current = lockToken;setBusy(true);setError('')
       try {
         const inserted = await host.onSave({...initial,name:draft.name.trim(),messageContent:JSON.stringify({...content,altText:draft.altText.trim(),video:richVideoContent(draft).video})},false)
         if (current === generation.current && inserted !== false) disarm()
@@ -257,10 +259,11 @@ setError(describeApiFailure(cause, '画像の登録')) }}
  if(current===generation.current){ if (!fieldFailure)
 
 setError('この吹き出しに入れられませんでした。もう一度お試しください。') } }
-      finally {saveLock.current=false;if(current===generation.current)setBusy(false)}
+      finally {if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null)setBusy(false)}
       return
     }
-    saveLock.current=true;setBusy(true);setError('')
+    const lockToken = {}
+    saveLock.current=lockToken;setBusy(true);setError('')
     try{
       const data = {category:'general',name:draft.name.trim(),folderId:draft.folderId||null,messageType:'imagemap',messageContent:JSON.stringify(richVideoContent(draft))}
       const res = savedId ? await api.templates.update(savedId,{...data,...editVersion.current}) : await api.templates.create({...data,accountId:selectedAccountId!})
@@ -283,7 +286,7 @@ setError('この吹き出しに入れられませんでした。もう一度お�
 if(current===generation.current){ if (!fieldFailure)
 
 setError(describeApiFailure(cause, '保存')) }}
-    finally{saveLock.current=false;if(current===generation.current)setBusy(false)}
+    finally{if(saveLock.current===lockToken)saveLock.current=null;if(current===generation.current&&saveLock.current===null)setBusy(false)}
   }
   const fieldError=(field:RichVideoIssue['field'])=>fieldProblem(field)?<FieldError id={`rv-${field}-error`}>{fieldProblem(field)}</FieldError>:null
   const accountName=accounts.find(a=>a.id===selectedAccountId)?.name??'公式アカウント'

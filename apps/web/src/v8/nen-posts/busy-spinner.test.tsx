@@ -160,4 +160,60 @@ describe('投稿写真審査の処理中スピナーと連動防止', () => {
     })
     await waitFor(() => expect(confirmButton.getAttribute('aria-busy')).toBeNull())
   })
+
+  it('公式サイト掲載一覧で掲載順の読込通信中にアカウントを切り替えると古い busyId が残らず新しい店ですぐ操作できる', async () => {
+    window.innerWidth = 1440
+    window.history.replaceState(null, '', '/nen-members?tab=publications')
+    const holdOrder = deferred<Response>()
+    let orderCalls = 0
+    const pubPayload = {
+      items: [
+        { id: 'pub-1', pet_name: 'こむぎ', owner_name: '見本太郎', version: 1, placements: [{ placement_type: 'site', active: 1 }] },
+      ],
+      pendingWithdrawals: [],
+      withdrawnItems: [],
+      summary: { publishedCount: 1, topPhoto30Days: null },
+    }
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'me', name: 'K', role: 'owner', readOnly: false, email: null } })
+      if (url.pathname === '/api/nen-members/photos' && (!init?.method || init.method === 'GET')) return json({ success: true, data: [] })
+      if (url.pathname === '/api/nen-members/photos/review-metrics') return json({ success: true, data: { pendingCount: 0, reviewedCount: 0, averageReviewMinutes: null, oldestPendingAt: null, attentionCount: 0 } })
+      if (url.pathname === '/api/nen-members/photos/publications') return json({ success: true, data: pubPayload })
+      if (url.pathname === '/api/nen-members/photos/publications/order') {
+        orderCalls += 1
+        if (orderCalls === 1) return holdOrder.promise
+        return json({ success: true, data: { items: pubPayload.items } })
+      }
+      return json({ success: true, data: null })
+    })
+
+    const view = render(<PhotoReviewV8 accountId="account-a" />)
+    fireEvent.click(await screen.findByRole('tab', { name: '公式サイト掲載' }))
+
+    const maybeToggle = screen.queryByRole('button', { name: /出すときの決めごと/ })
+    if (maybeToggle && maybeToggle.getAttribute('aria-expanded') === 'false') fireEvent.click(maybeToggle)
+    const orderButton = await screen.findByRole('button', { name: '並び順を変更する' })
+    fireEvent.click(orderButton)
+    await waitFor(() => expect(orderCalls).toBe(1))
+    await waitFor(() => expect(orderButton.getAttribute('aria-busy')).toBe('true'))
+
+    view.rerender(<PhotoReviewV8 accountId="account-b" />)
+    const pubTabAfter = await screen.findByRole('tab', { name: '公式サイト掲載' })
+    if (pubTabAfter.getAttribute('aria-selected') !== 'true') fireEvent.click(pubTabAfter)
+
+    await act(async () => {
+      holdOrder.resolve(json({ success: true, data: { items: pubPayload.items } }))
+      await Promise.resolve()
+    })
+
+    const maybeToggleAfter = screen.queryByRole('button', { name: /出すときの決めごと/ })
+    if (maybeToggleAfter && maybeToggleAfter.getAttribute('aria-expanded') === 'false') fireEvent.click(maybeToggleAfter)
+    const nextOrderButton = await screen.findByRole('button', { name: '並び順を変更する' })
+    await waitFor(() => expect(nextOrderButton.getAttribute('aria-busy')).toBeNull())
+    expect((nextOrderButton as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(nextOrderButton)
+    await waitFor(() => expect(orderCalls).toBe(2))
+  })
 })

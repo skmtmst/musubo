@@ -75,7 +75,7 @@ export default function RankSettingsV8({
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'save' | 'resync' | 'remove' | 'init' | null>(null)
-  const busyLockRef = useRef<{ target: { id: string | null } } | null>(null)
+  const busyLockRef = useRef<object | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */
@@ -185,7 +185,8 @@ export default function RankSettingsV8({
     }))
     setError('')
     if (!fields.submit()) return
-    busyLockRef.current = { target }
+    const lockToken = {}
+    busyLockRef.current = lockToken
     setBusyKind('save')
     setBusy(true)
     setError('')
@@ -216,8 +217,8 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
-      if (busyLockRef.current?.target === target) busyLockRef.current = null
-      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
+      if (busyLockRef.current === lockToken) busyLockRef.current = null
+      if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
   }
 
@@ -254,7 +255,8 @@ export default function RankSettingsV8({
     if (!ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeAccount.current || draftAccountId !== accountId || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
     const row = drafts[removeTarget]
     if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId || busy || busyLockRef.current) return
-    busyLockRef.current = { target }
+    const lockToken = {}
+    busyLockRef.current = lockToken
     setBusyKind('remove')
     setBusy(true)
     setError('')
@@ -286,8 +288,8 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
-      if (busyLockRef.current?.target === target) busyLockRef.current = null
-      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
+      if (busyLockRef.current === lockToken) busyLockRef.current = null
+      if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
   }
 
@@ -305,7 +307,8 @@ export default function RankSettingsV8({
   const resync = async () => {
     const target = activeAccount.current
     if (busy || busyLockRef.current) return
-    busyLockRef.current = { target }
+    const lockToken = {}
+    busyLockRef.current = lockToken
     setBusyKind('resync')
     setBusy(true)
     setError('')
@@ -325,15 +328,16 @@ export default function RankSettingsV8({
         scope: 'store',
       })) }
     } finally {
-      if (busyLockRef.current?.target === target) busyLockRef.current = null
-      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
+      if (busyLockRef.current === lockToken) busyLockRef.current = null
+      if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
   }
 
   const initialize = async () => {
     const target = activeAccount.current
     if (readonly || busy || busyLockRef.current) return
-    busyLockRef.current = { target }
+    const lockToken = {}
+    busyLockRef.current = lockToken
     setBusyKind('init')
     setBusy(true)
     setError('')
@@ -345,8 +349,8 @@ export default function RankSettingsV8({
     } catch (caught) {
       if (activeAccount.current === target) setError(describeApiFailure(caught, '初期ランクの作成', { scope: 'store' }))
     } finally {
-      if (busyLockRef.current?.target === target) busyLockRef.current = null
-      if (activeAccount.current === target) { setBusyKind(null); setBusy(false) }
+      if (busyLockRef.current === lockToken) busyLockRef.current = null
+      if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
   }
 

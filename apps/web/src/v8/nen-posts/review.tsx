@@ -97,7 +97,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const [allPhotosError, setAllPhotosError] = useState('')
   const [allPhotosLoading, setAllPhotosLoading] = useState(false)
   const [reviewing, setReviewing] = useState<PhotoReviewBusy>(null)
-  const reviewActionLock = useRef<{ generation: number } | null>(null)
+  const reviewActionLock = useRef<object | null>(null)
   // 審査・見送りの口は owner/admin だけ。staff は見るだけ。
   const staffRole = useStaffRole()
   const canEdit = canManageRole(staffRole)
@@ -271,7 +271,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const preparePublication = async (id: string) => {
     if (!accountId || !canEdit || reviewing || reviewActionLock.current) return
     const generation = accountGeneration.current
-    reviewActionLock.current = { generation }
+    const lockToken = {}
+    reviewActionLock.current = lockToken
     setReviewing({ id, kind: 'prepare-publish' })
     setNotice('')
     try {
@@ -284,14 +285,15 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       const fieldFailure = saveErrors.capture(error);
  if (generation === accountGeneration.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載状態を読み込めませんでした。')) } }
     finally {
-      if (reviewActionLock.current?.generation === generation) reviewActionLock.current = null
-      if (generation === accountGeneration.current) setReviewing(null)
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
   }
   const confirmPublication = async () => {
     if (!accountId || !publicationCandidate || reviewing || reviewActionLock.current) return
     const generation = accountGeneration.current
-    reviewActionLock.current = { generation }
+    const lockToken = {}
+    reviewActionLock.current = lockToken
     setReviewing({ id: publicationCandidate.id, kind: 'confirm-publish' })
     setNotice('')
     try {
@@ -305,8 +307,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       const fieldFailure = saveErrors.capture(error);
  if (generation === accountGeneration.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載できませんでした。掲載状態と同意を読み直してください。')) } }
     finally {
-      if (reviewActionLock.current?.generation === generation) reviewActionLock.current = null
-      if (generation === accountGeneration.current) setReviewing(null)
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
   }
   useEffect(() => { setPublicationCandidate(null) }, [accountId])
@@ -320,7 +322,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     const generation = accountGeneration.current
     const idempotencyKey = reviewKeys.current.get(id) ?? crypto.randomUUID()
     reviewKeys.current.set(id, idempotencyKey)
-    reviewActionLock.current = { generation }
+    const lockToken = {}
+    reviewActionLock.current = lockToken
     setReviewing({ id, kind: nextStatus === 'adopted' ? 'approve' : 'reject' })
     try {
       const response = await api.nenMembers.reviewPhoto(id, {
@@ -377,8 +380,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         }
       }
     } finally {
-      if (reviewActionLock.current?.generation === generation) reviewActionLock.current = null
-      if (generation === accountGeneration.current) setReviewing(null)
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
   }
 
@@ -525,14 +528,15 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     }
   }
 
-  const retryNotificationLock = useRef(false)
+  const retryNotificationLock = useRef<object | null>(null)
   const retryNotification = async (id: string) => {
     if (!accountId || !canEdit || reviewing || reviewActionLock.current || retryNotificationLock.current) return
-    retryNotificationLock.current = true
+    const lockToken = {}
+    retryNotificationLock.current = lockToken
     const generation = accountGeneration.current
     const idempotencyKey = retryKeys.current.get(id) ?? crypto.randomUUID()
     retryKeys.current.set(id, idempotencyKey)
-    reviewActionLock.current = { generation }
+    reviewActionLock.current = lockToken
     setReviewing({ id, kind: 'notify' })
     try {
       const response = await api.nenMembers.retryPhotoReviewNotification(id, accountId, idempotencyKey)
@@ -550,9 +554,9 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         setNotice(describeApiFailure(error, '保存')) }
       }
     } finally {
-      retryNotificationLock.current = false
-      if (reviewActionLock.current?.generation === generation) reviewActionLock.current = null
-      if (generation === accountGeneration.current) setReviewing(null)
+      if (retryNotificationLock.current === lockToken) retryNotificationLock.current = null
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
   }
 
@@ -808,14 +812,17 @@ function PublicationsV8({
   const [selectedPlacements, setSelectedPlacements] = useState<string[]>([])
   const generation = useRef(0)
   const loadSequence = useRef(0)
+  const publicationBusyLock = useRef<object | null>(null)
   const placementChoices = [{ type: 'site', label: 'サイト' }, { type: 'column', label: 'NENコラム' }, { type: 'rich_menu', label: 'リッチメニュー' }, { type: 'form', label: '回答フォーム' }] as const
   const openPlacements = (item: PublicationItem) => {
     placementWindow.open(); setEditing(item); setNotice('')
     setSelectedPlacements((item.placements ?? []).filter((placement) => Number(placement.active ?? 1) === 1).map((placement) => text(placement.placement_type)))
   }
   const savePlacements = async () => {
-    if (!editing || !canEdit || busyId) return
+    if (!editing || !canEdit || busyId || publicationBusyLock.current) return
     const accountGeneration = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
     setBusyId(text(editing.id)); setNotice('')
     try {
       const response = await api.nenMembers.updatePhotoPublicationPlacements(text(editing.id), {
@@ -827,7 +834,10 @@ function PublicationsV8({
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure);
  if (accountGeneration === generation.current) { if (!fieldFailure) setNotice('使う場所を保存できませんでした。最新の状態を読み直してください。') } }
-    finally { if (accountGeneration === generation.current) setBusyId('') }
+    finally {
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (accountGeneration === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
 
 
@@ -858,11 +868,22 @@ function PublicationsV8({
   }
   }, [accountId, saveErrors])
 
-  useEffect(() => { void load(); return () => { generation.current += 1; loadSequence.current += 1 } }, [load])
+  useEffect(() => {
+    publicationBusyLock.current = null
+    setBusyId('')
+    setEditing(null)
+    setOrderItems(null)
+    setWithdrawTarget(null)
+    setNotice('')
+    void load()
+    return () => { generation.current += 1; loadSequence.current += 1 }
+  }, [load])
 
   const withdraw = async (item: PublicationItem) => {
-    if (!canEdit || busyId) return
+    if (!canEdit || busyId || publicationBusyLock.current) return
     const accountGeneration = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
     setBusyId(text(item.id))
     setNotice('')
     try {
@@ -878,16 +899,21 @@ function PublicationsV8({
     } catch (error) {
       const fieldFailure = saveErrors.capture(error)
 
-      { if (!fieldFailure)
+      if (accountGeneration === generation.current && !fieldFailure) {
       setNotice(error instanceof ApiError && error.status === 409
         ? '別の人が先に掲載状態を変更しました。最新の状態を読み直してください。'
         : '写真を掲載先から外せませんでした。') }
-    } finally { setBusyId('') }
+    } finally {
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (accountGeneration === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
 
   const openOrder = async () => {
-    if (!canEdit || busyId) return
+    if (!canEdit || busyId || publicationBusyLock.current) return
     const token = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
     setBusyId('order-load')
     try {
       const response = await api.nenMembers.photoPublicationOrder(accountId)
@@ -897,7 +923,10 @@ function PublicationsV8({
     } catch (error) {
       const fieldFailure = saveErrors.capture(error);
  if (token === generation.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載順を読み込めませんでした。')) } }
-    finally { if (token === generation.current) setBusyId('') }
+    finally {
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (token === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
   const moveOrder = (index: number, delta: number) => {
     setOrderItems((current) => {
@@ -907,8 +936,10 @@ function PublicationsV8({
     })
   }
   const saveOrder = async () => {
-    if (!orderItems || busyId) return
+    if (!orderItems || busyId || publicationBusyLock.current) return
     const token = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
     setBusyId('order')
     setNotice('')
     try {
@@ -926,7 +957,10 @@ function PublicationsV8({
       if (token === generation.current) { if (!fieldFailure) setNotice(error instanceof ApiError && error.status === 409
         ? '掲載の集合か版が変わりました。キャンセルして最新の全件を読み直してください。'
         : '掲載順を保存できませんでした。時間をおいて、もう一度お試しください。') }
-    } finally { if (busyId === 'order' || token === generation.current) setBusyId('') }
+    } finally {
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (token === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
 
   return (

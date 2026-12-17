@@ -51,7 +51,15 @@ function Detail() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'contact' | 'approve' | 'resend' | null>(null)
-  const actionLockRef = useRef(false)
+  const actionLockRef = useRef<object | null>(null)
+  const targetGeneration = useRef(0)
+  useEffect(() => {
+    targetGeneration.current += 1
+    actionLockRef.current = null
+    setBusyKind(null)
+    setBusy(false)
+    setConfirmOpen(false)
+  }, [id])
   const [navigatingQuote, startQuoteTransition] = useTransition()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [error, setError] = useState('')
@@ -89,44 +97,65 @@ function Detail() {
 
   const contact = async () => {
     if (!application || busy || actionLockRef.current || !note.trim() || access !== 'writer') return
-    actionLockRef.current = true
+    const generation = targetGeneration.current
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind('contact')
     setBusy(true); setError(''); setMessage('')
     try {
       const result = await api.ops.applications.contact(application.id, note.trim())
+      if (generation !== targetGeneration.current) return
       if (!result.success) { setError(result.error || '保存できませんでした'); return }
       setApplication(result.data); setMessage('連絡内容を保存しました')
-    } catch (caught) { setError(japaneseDetailOf(caught) || '保存できませんでした') }
-    finally { actionLockRef.current = false; setBusyKind(null); setBusy(false) }
+    } catch (caught) {
+      if (generation === targetGeneration.current) setError(japaneseDetailOf(caught) || '保存できませんでした')
+    } finally {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (generation === targetGeneration.current && actionLockRef.current === null) { setBusyKind(null); setBusy(false) }
+    }
   }
 
   const approve = async () => {
     if (!application || busy || actionLockRef.current || access !== 'writer' || !conditionsReady
       || !applicableConditions.some((condition) => condition.id === selectedConditionId)) return
-    actionLockRef.current = true
+    const generation = targetGeneration.current
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind('approve')
     setBusy(true); setError(''); setMessage('')
     try {
       const result = await api.ops.applications.approve(application.id, selectedConditionId)
+      if (generation !== targetGeneration.current) return
       if (!result.success) { setError(result.error || '承認できませんでした'); return }
       setApplication(result.data.application)
       setConfirmOpen(false)
       setMessage(result.data.mailSent ? '承認し、招待メールを送りました' : '承認しました。招待メールの送信に失敗したため、再送してください')
-    } catch (caught) { setError(japaneseDetailOf(caught) || '承認できませんでした') }
-    finally { actionLockRef.current = false; setBusyKind(null); setBusy(false) }
+    } catch (caught) {
+      if (generation === targetGeneration.current) setError(japaneseDetailOf(caught) || '承認できませんでした')
+    } finally {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (generation === targetGeneration.current && actionLockRef.current === null) { setBusyKind(null); setBusy(false) }
+    }
   }
 
   const resend = async () => {
     if (!application || busy || actionLockRef.current || access !== 'writer') return
-    actionLockRef.current = true
+    const generation = targetGeneration.current
+    const lockToken = {}
+    actionLockRef.current = lockToken
     setBusyKind('resend')
     setBusy(true); setError(''); setMessage('')
     try {
       const result = await api.ops.applications.resendInvite(application.id)
+      if (generation !== targetGeneration.current) return
       if (!result.success) { setError(result.error || '再送できませんでした'); return }
       setApplication(result.data); setMessage('招待メールを再送しました')
-    } catch (caught) { setError(japaneseDetailOf(caught) || '再送できませんでした') }
-    finally { actionLockRef.current = false; setBusyKind(null); setBusy(false) }
+    } catch (caught) {
+      if (generation === targetGeneration.current) setError(japaneseDetailOf(caught) || '再送できませんでした')
+    } finally {
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (generation === targetGeneration.current && actionLockRef.current === null) { setBusyKind(null); setBusy(false) }
+    }
   }
 
   const canEdit = !!application && ['pending', 'contacted'].includes(application.status)

@@ -123,7 +123,7 @@ export default function BalancesTab() {
   const [approvalFailed, setApprovalFailed] = useState(false)
   const [approvalLoading, setApprovalLoading] = useState(false)
   const [approvalBusy, setApprovalBusy] = useState<{ id: string; kind: 'approve' | 'reject' } | null>(null)
-  const approvalLockRef = useRef<{ generation: number } | null>(null)
+  const approvalLockRef = useRef<object | null>(null)
   const [manualReloading, setManualReloading] = useState(false)
   const [approvalError, setApprovalError] = useState('')
   const [rejectTarget, setRejectTarget] = useState<MileageAdjustmentApprovalRequest | null>(null)
@@ -310,7 +310,8 @@ export default function BalancesTab() {
     if (!alive.current || !canDecide.current || !selectedAccountId || approvalBusy || approvalLockRef.current || loadedApprovalScope.current !== scope.current.generation) return
     const requestGeneration = scope.current.generation
     const requestAccountId = selectedAccountId
-    approvalLockRef.current = { generation: requestGeneration }
+    const lockToken = {}
+    approvalLockRef.current = lockToken
     setApprovalBusy({ id: requestId, kind: action })
     setApprovalError('')
     try {
@@ -328,8 +329,8 @@ export default function BalancesTab() {
         setApprovalError(describeApiFailure(caught, '保存'))
       }
     } finally {
-      if (approvalLockRef.current?.generation === requestGeneration) approvalLockRef.current = null
-      if (alive.current && requestGeneration === scope.current.generation) setApprovalBusy(null)
+      if (approvalLockRef.current === lockToken) approvalLockRef.current = null
+      if (alive.current && requestGeneration === scope.current.generation && approvalLockRef.current === null) setApprovalBusy(null)
     }
   }
 

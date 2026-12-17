@@ -98,6 +98,7 @@ export function DetailV8({
 
   useEffect(() => {
     if (photoId) void openDetail(photoId)
+    else setDetailLoading(false)
     return () => { sequenceRef.current += 1 }
   }, [photoId, openDetail])
   useEffect(() => { if (initialPhotoId) setPhotoId(initialPhotoId) }, [initialPhotoId])

@@ -85,13 +85,16 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const [picker, setPicker] = useState<Target | null>(null)
   const generation = useRef(0)
-  const savingRef = useRef(false)
+  const savingRef = useRef<object | null>(null)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const load = useCallback(async () => {
     const request = ++generation.current
+    savingRef.current = null
+    setSavingKey(null)
+    setBusy(false)
     setLoading(true)
     setLoadErrorCause(null)
     try {
@@ -110,7 +113,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     }
   }, [accountId])
   useEffect(() => {
-    setCatalog(null); setDrafts({}); setOrder(null); setVisibilityDraft({}); setPicker(null); setBusy(false); setSavingKey(null); savingRef.current = false
+    setCatalog(null); setDrafts({}); setOrder(null); setVisibilityDraft({}); setPicker(null); setBusy(false); setSavingKey(null); savingRef.current = null
     saveErrors.reset()
     void load()
     return () => { generation.current += 1 }
@@ -144,7 +147,8 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     if (target.owner === 'menu' ? !canEditMenus : !canEditSettings) return
     saveErrors.clear(keyOf(target))
     if (target.owner === 'store') for (const slot of storeOrder) { saveErrors.clear(`store:${slot}`); saveErrors.clear(`store:visibility:${slot}`) }
-    savingRef.current = true; setSavingKey(keyOf(target)); setBusy(true); setError('')
+    const lockToken = {}
+    savingRef.current = lockToken; setSavingKey(keyOf(target)); setBusy(true); setError('')
     const request = generation.current
     try {
       if (target.owner === 'store' && store) {
@@ -191,7 +195,8 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
         setError('ほかの人が更新しました。入力を残して最新の写真を読み直し、確認してから保存してください。')
       } else setError('写真を保存できませんでした。入力は残しています。')
     } finally {
-      if (request === generation.current) { savingRef.current = false; setSavingKey(null); setBusy(false) }
+      if (savingRef.current === lockToken) savingRef.current = null
+      if (request === generation.current && savingRef.current === null) { setSavingKey(null); setBusy(false) }
     }
   }
 

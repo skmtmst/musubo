@@ -119,7 +119,7 @@ function Bookings({ eventId }: { eventId: string }) {
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
   const [decideBusy, setDecideBusy] = useState<{ id: string; action: 'confirm' | 'reject' } | null>(null)
-  const decideLockRef = useRef<{ scope: string } | null>(null)
+  const decideLockRef = useRef<object | null>(null)
   const [marking, setMarking] = useState<ReadonlySet<string>>(new Set())
   const [csvBusy, setCsvBusy] = useState(false)
   const [cancelApplicant, setCancelApplicant] = useState<{ applicant: EventOccurrenceApplicant; accountId: string } | null>(null)
@@ -324,8 +324,8 @@ function Bookings({ eventId }: { eventId: string }) {
     if (!selectedAccountId || busy || decideLockRef.current) return
     const request = operations.start('decide')
     if (!request) return
-    const requestScope = operationScope
-    decideLockRef.current = { scope: requestScope }
+    const lockToken = {}
+    decideLockRef.current = lockToken
     setDecideBusy({ id: applicant.id, action })
     setBusy(true)
     setActionError('')
@@ -351,8 +351,8 @@ function Bookings({ eventId }: { eventId: string }) {
         setActionError('予約を確定できませんでした。ほかの操作で状態が変わっている場合があります。一覧を読み直してから、もう一度お試しください。') }
       }
     } finally {
-      if (decideLockRef.current?.scope === requestScope) decideLockRef.current = null
-      if (request.isCurrent()) {
+      if (decideLockRef.current === lockToken) decideLockRef.current = null
+      if (request.isCurrent() && decideLockRef.current === null) {
         setDecideBusy(null)
         setBusy(false)
       }

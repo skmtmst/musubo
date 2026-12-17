@@ -696,7 +696,14 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
    * 送っている途中の保存を待ち、最新の版で送る。
    */
   const saveInFlight = useRef<Promise<unknown> | null>(null)
-  const hostSaving = useRef(false)
+  const hostSaving = useRef<object | null>(null)
+  const resourceScopeRef = useRef(0)
+  useEffect(() => {
+    if (id && locallyCreatedId.current === id) return
+    resourceScopeRef.current += 1
+    hostSaving.current = null
+    setSaving(false)
+  }, [id, selectedAccountId])
 
   /**
    * 保存する。silent は自動保存：保存中の印・赤い帯・トーストを出さない（失敗は保存の帯に出る）。
@@ -716,20 +723,22 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     if (host) {
       /* 統括：保存（と配る）は呼ぶ側。publishAfter は［保存して配る］。 */
       if (host.busy || hostSaving.current) return false
-      hostSaving.current = true
+      const generation = resourceScopeRef.current
+      const lockToken = {}
+      hostSaving.current = lockToken
       setSaving(true)
       setError('')
       try {
         const saved = await host.onSave({ name: name.trim(), description: description.trim(), layout, onSubmitTagId }, publishAfter)
-        if (!isCurrent() || !saved) return false
+        if (!isCurrent() || generation !== resourceScopeRef.current || !saved) return false
         savedSnapshot.current = currentSnapshot
         return true
       } catch (cause) {
-        if (isCurrent() && !saveErrors.capture(cause)) setError(describeApiFailure(cause, '保存'))
+        if (isCurrent() && generation === resourceScopeRef.current && !saveErrors.capture(cause)) setError(describeApiFailure(cause, '保存'))
         return false
       } finally {
-        hostSaving.current = false
-        if (isCurrent()) setSaving(false)
+        if (hostSaving.current === lockToken) hostSaving.current = null
+        if (isCurrent() && generation === resourceScopeRef.current && hostSaving.current === null) setSaving(false)
       }
     }
     if (!selectedAccountId) return false
