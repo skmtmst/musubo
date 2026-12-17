@@ -389,15 +389,22 @@ function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves
   /* 統括の入口：中身を組み立てて呼ぶ側へ渡す（保存・配る・失敗の知らせは呼ぶ側）。 */
   const hostSave = async (distribute: boolean) => {
     if (!host || !canMutate) return
+    const lockKey = `host:${kind}:${host.targetId ?? existing?.id ?? 'new'}`
+    if (saving || publishing || inFlightSaves.has(lockKey)) return
     if (fields.submit().length > 0) { setError(''); return }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return }
+    inFlightSaves.add(lockKey)
+    setSaving(true)
     setError('')
     try {
       const result = await host.onSave({ kind, name: name.trim(), payload: built.payload }, distribute)
       if (result !== false) setClean(snapshot)
     } catch (caught) {
       if (!saveErrors.capture(caught, fields)) setError(japaneseDetailOf(caught) || '保存できませんでした。もう一度お試しください。')
+    } finally {
+      inFlightSaves.delete(lockKey)
+      setSaving(false)
     }
   }
   const onSaveDraft = async () => {

@@ -145,9 +145,11 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
   const effectiveLoading = loading || Boolean(id && loadedTargetKey !== targetKey)
 
   const upload = async (file: File, image = false) => {
-    if(!canMutate || (!hqHost && !selectedAccountId) || busy || effectiveLoading)return
+    const uploadKey = `upload:${scopeAccountId ?? 'host'}:${id ?? savedId ?? host?.targetId ?? 'new'}`
+    if(!canMutate || (!hqHost && !selectedAccountId) || busy || effectiveLoading || inFlightSavesRef.current.has(uploadKey))return
     if(image ? !['image/jpeg','image/png'].includes(file.type) || file.size>1024*1024 : file.type!=='video/mp4' || file.size>200*1024*1024){setIssue({field:image?'preview':'video',message:image?'プレビュー画像はJPEG・PNG、1MBまでです。':'動画はMP4・200MBまでです。'});return}
     const current = generation.current
+    inFlightSavesRef.current.add(uploadKey)
     setBusy(true);setError('')
 
     try {
@@ -192,7 +194,7 @@ if(current===generation.current)setNeedsImage(true)}
 if(current===generation.current){ if (!fieldFailure)
 
 setError(describeApiFailure(cause, '画像の登録')) }}
-    finally{if(current===generation.current)setBusy(false)}
+    finally{inFlightSavesRef.current.delete(uploadKey);if(current===generation.current)setBusy(false)}
   }
   const inputReason = effectiveLoading || loadFailed ? null : requiredInputReason([
     { label: 'テンプレート名', value: draft.name },
@@ -224,7 +226,7 @@ setError(describeApiFailure(cause, '画像の登録')) }}
   const mismatch = Boolean(id && !effectiveLoading && !loadFailed && binding !== selectedAccountId)
   const save = async (alsoSave = false, distribute = true) => {
     const activeTargetId = id ?? savedId
-    const saveKey = `${scopeAccountId ?? 'host'}:${activeTargetId ?? 'new'}`
+    const saveKey = `${scopeAccountId ?? 'host'}:${activeTargetId ?? host?.targetId ?? 'new'}`
     if(saveLock.current || inFlightSavesRef.current.has(saveKey) || !canMutate || busy || effectiveLoading || loadFailed || mismatch || (id && savedId !== id) || (!hqHost && !selectedAccountId))return
     const validation = richVideoDraftIssue(draft)
     if(validation){

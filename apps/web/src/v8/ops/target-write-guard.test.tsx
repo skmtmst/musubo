@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   appApprove: vi.fn(),
   annList: vi.fn(),
   annUpdate: vi.fn(),
+  annRemove: vi.fn(),
   annPreview: vi.fn(),
   tickets: vi.fn(),
   ticket: vi.fn(),
@@ -19,6 +20,7 @@ const state = vi.hoisted(() => ({
   updateTicket: vi.fn(),
   tenant: vi.fn(),
   changeTenantStatus: vi.fn(),
+  impersonateStart: vi.fn(),
 }))
 
 vi.mock('next/navigation', async () => ({
@@ -50,6 +52,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
           ...actual.api.ops.announcements,
           list: (...args: unknown[]) => state.annList(...args),
           update: (...args: unknown[]) => state.annUpdate(...args),
+          remove: (...args: unknown[]) => state.annRemove(...args),
           preview: (...args: unknown[]) => state.annPreview(...args),
         },
         support: {
@@ -68,6 +71,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
         },
         tenant: (...args: unknown[]) => state.tenant(...args),
         changeTenantStatus: (...args: unknown[]) => state.changeTenantStatus(...args),
+        impersonation: {
+          ...actual.api.ops.impersonation,
+          start: (...args: unknown[]) => state.impersonateStart(...args),
+        },
       },
       pricingConditions: {
         list: () => Promise.resolve({
@@ -331,5 +338,86 @@ describe('運営画面の対象切替時の旧データ書き込み防止と対�
 
     expect(screen.getByText('契約先ベータ を停止する')).toBeTruthy()
     expect(state.tenant.mock.calls.slice(tenantCallsBeforeResolve)).toEqual([])
+  })
+
+  it('お知らせの削除APIが失敗したとき finally で対象ロックが解除され、同じお知らせの削除を再試行できる', async () => {
+    state.search = 'id=ann-a'
+    state.annList.mockResolvedValue({ success: true, noticeLineConfigured: true, data: [announcementA] })
+    state.annRemove
+      .mockResolvedValueOnce({ success: false, error: '一時エラー' })
+      .mockResolvedValueOnce({ success: true })
+
+    render(<OpsAnnouncementEditV8 />)
+    await screen.findByDisplayValue('お知らせA')
+    fireEvent.click(screen.getByRole('button', { name: '削除する' }))
+    const confirmDialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '削除する' }))
+    await waitFor(() => expect(state.annRemove).toHaveBeenCalledTimes(1))
+    await screen.findAllByText('一時エラー')
+
+    // finally で inFlightTargetsRef が解除されていれば同じ窓から削除を再試行できる
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '削除する' }))
+    await waitFor(() => expect(state.annRemove).toHaveBeenCalledTimes(2))
+  })
+
+  it('契約先Aの代理ログイン通信中にURLを契約先Bへ切り替えるとBの読込中はAの古い画面を操作できず、B読込完了後はBの操作が解け、Aへ戻しても通信完了までAへ二重送信しない', async () => {
+    const holdImpersonateA = deferred<{ success: boolean }>()
+    const holdTenantB = deferred<{ success: boolean; data: unknown }>()
+    const makeTenantDetail = (id: string, name: string) => ({
+      tenant: {
+        id,
+        name,
+        status: 'active',
+        plan_key: 'pro',
+        plan_status: 'active',
+        trial_ends_at: null,
+        current_period_ends_at: '2026-12-31T00:00:00Z',
+        created_at: '2026-01-01T00:00:00Z',
+        last_login_at: '2026-10-01T00:00:00Z',
+      },
+      accounts: [],
+      members: [],
+      audit: [],
+    })
+    state.tenant.mockImplementation((targetId: string) =>
+      targetId === 'ten-b'
+        ? holdTenantB.promise
+        : Promise.resolve({ success: true, data: makeTenantDetail('ten-a', '契約先アルファ') }),
+    )
+    state.impersonateStart.mockReturnValue(holdImpersonateA.promise)
+
+    state.search = 'id=ten-a'
+    const view = render(<OpsTenantDetailV8 />)
+    await screen.findByRole('heading', { name: '契約先アルファ' })
+    fireEvent.click(getPageAction({ name: '代理ログイン（閲覧のみ）' }))
+    fireEvent.click(screen.getByRole('button', { name: '代理ログインを始める' }))
+    await waitFor(() => expect(state.impersonateStart).toHaveBeenCalledTimes(1))
+    expect(state.impersonateStart).toHaveBeenLastCalledWith('ten-a')
+
+    // URL を ten-b に切り替えた直後（ten-b 読込中）は ten-a の古い画面を見せない
+    state.search = 'id=ten-b'
+    view.rerender(<OpsTenantDetailV8 />)
+    expect(screen.queryByRole('heading', { name: '契約先アルファ' })).toBeNull()
+
+    // ten-b 読込完了後は busy が解けて ten-b の代理ログインボタンが押せる
+    await act(async () => {
+      holdTenantB.resolve({ success: true, data: makeTenantDetail('ten-b', '契約先ベータ') })
+      await Promise.resolve()
+    })
+    await screen.findByRole('heading', { name: '契約先ベータ' })
+    expect(getPageAction({ name: '代理ログイン（閲覧のみ）' }).hasAttribute('disabled')).toBe(false)
+
+    // ten-a に戻しても通信完了まで ten-a への2回目の代理ログインは送らない
+    state.search = 'id=ten-a'
+    view.rerender(<OpsTenantDetailV8 />)
+    await screen.findByRole('heading', { name: '契約先アルファ' })
+    fireEvent.click(getPageAction({ name: '代理ログイン（閲覧のみ）' }))
+    fireEvent.click(screen.getByRole('button', { name: '代理ログインを始める' }))
+    expect(state.impersonateStart).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdImpersonateA.resolve({ success: false, error: '中断' })
+      await Promise.resolve()
+    })
   })
 })

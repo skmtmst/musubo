@@ -734,7 +734,7 @@ function FormEditInner({
     if (!silent) setNameError(null)
     if (host) {
       /* 統括：保存（と配る）は呼ぶ側。publishAfter は［保存して配る］。 */
-      const hostLockKey = `${selectedAccountId ?? 'host'}:${id || 'host'}`
+      const hostLockKey = `${selectedAccountId ?? 'host'}:${host.targetId || id || 'new'}`
       if (host.busy || hostSaving.current || inFlightHostSavesRef.current.has(hostLockKey)) return false
       const generation = resourceScopeRef.current
       const lockToken = {}

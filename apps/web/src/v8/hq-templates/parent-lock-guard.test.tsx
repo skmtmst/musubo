@@ -51,8 +51,9 @@ vi.mock('@/lib/hq-templates-api', async (original) => ({
 }))
 
 import { getPageAction } from '@/test-utils/page-action'
+import { notifyListLocation } from '@/components/shared/list-url-state'
 import HqTemplatesV8 from './console'
-import type { FormDefinition } from '@/lib/hq-templates-api'
+import type { FormDefinition, MessageTemplateDefinition } from '@/lib/hq-templates-api'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -62,6 +63,74 @@ function deferred<T>() {
     reject = rej
   })
   return { promise, resolve, reject }
+}
+
+const researchDefinition = (name: string): MessageTemplateDefinition => ({
+  schemaVersion: 1,
+  template: {
+    name,
+    category: 'general',
+    messageType: 'text',
+    messageContent: name,
+  },
+  media: [],
+  asset: {
+    kind: 'research',
+    payload: {
+      description: '来店後アンケート',
+      startsAt: null,
+      endsAt: null,
+      targetTagId: null,
+      questions: [
+        {
+          text: '満足度を教えてください',
+          format: 'single',
+          required: true,
+          choices: ['満足', 'ふつう'],
+          choiceTapExtras: [{}, {}],
+        },
+      ],
+      questionCount: 1,
+      answerActions: [],
+    },
+  },
+} as unknown as MessageTemplateDefinition)
+
+const researchRowA = {
+  id: 'res-1',
+  name: 'リサーチA',
+  description: '',
+  template_type: 'template',
+  folder_id: null,
+  revision: 1,
+  updated_at: '2026-10-31T00:00:00Z',
+  content_summary: 'リサーチ',
+  distributed_account_count: 0,
+  distributed_account_names: [],
+  distributed_account_more: 0,
+}
+
+const researchRowB = {
+  ...researchRowA,
+  id: 'res-2',
+  name: 'リサーチB',
+}
+
+const messageDefinition: MessageTemplateDefinition = {
+  schemaVersion: 1,
+  template: {
+    name: '挨拶メッセージ',
+    category: 'general',
+    messageType: 'text',
+    messageContent: 'こんにちは',
+  },
+  media: [],
+} as unknown as MessageTemplateDefinition
+
+const messageRow = {
+  ...researchRowA,
+  id: 'msg-1',
+  name: '挨拶メッセージ',
 }
 
 const formDefinition: FormDefinition = {
@@ -142,6 +211,94 @@ describe('HqTemplatesV8 親の早期 return 境界をまたぐ FormEditV8（host
 
     await act(async () => {
       holdUpdate.resolve({ template: { ...formRow, revision: 4 }, definition: formDefinition })
+      await Promise.resolve()
+    })
+  })
+
+  it('統括リサーチの保存通信中（hostSave）に属性画面（type=tag & tab=fields の早期 return）へ移って同じリサーチへ戻り保存を押しても update を2回呼ばず、別のリサーチは保存できる', async () => {
+    const holdUpdateA = deferred<{ template: typeof researchRowA; definition: MessageTemplateDefinition }>()
+    fx.calls.list.mockResolvedValue([researchRowA, researchRowB])
+    fx.calls.listByKind.mockResolvedValue([researchRowA, researchRowB])
+    fx.calls.kindCounts.mockResolvedValue({ message: 0, carousel: 0, rich_message: 0, question: 0, coupon: 0, research: 2 })
+    fx.calls.get.mockImplementation(async (id: string) =>
+      id === 'res-2'
+        ? { template: researchRowB, definition: researchDefinition('リサーチB') }
+        : { template: researchRowA, definition: researchDefinition('リサーチA') },
+    )
+    fx.calls.update.mockImplementation((id: string) =>
+      id === 'res-2'
+        ? Promise.resolve({ template: { ...researchRowB, revision: 2 }, definition: researchDefinition('リサーチB') })
+        : holdUpdateA.promise,
+    )
+
+    window.history.replaceState(null, '', '/hq/templates?item=res-1&mode=edit')
+    notifyListLocation()
+    const view = render(<HqTemplatesV8 type="template" />)
+    await screen.findByDisplayValue('リサーチA')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(fx.calls.update).toHaveBeenCalledTimes(1))
+
+    // 属性画面（早期 return）へ移って HqTemplatesBody と TemplateAssetEditor を破棄
+    fx.tab = 'fields'
+    view.rerender(<HqTemplatesV8 type="tag" />)
+    expect(screen.getByTestId('hq-attributes')).toBeTruthy()
+
+    // 同じリサーチ（res-1）へ戻って再度保存を押しても update は 1 回のまま
+    fx.tab = 'tags'
+    window.history.replaceState(null, '', '/hq/templates?item=res-1&mode=edit')
+    notifyListLocation()
+    view.rerender(<HqTemplatesV8 type="template" />)
+    await screen.findByDisplayValue('リサーチA')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    expect(fx.calls.update).toHaveBeenCalledTimes(1)
+
+    // 別のリサーチ（res-2）は対象IDが異なるためロックされず保存できる
+    fx.tab = 'fields'
+    view.rerender(<HqTemplatesV8 type="tag" />)
+    fx.tab = 'tags'
+    window.history.replaceState(null, '', '/hq/templates?item=res-2&mode=edit')
+    notifyListLocation()
+    view.rerender(<HqTemplatesV8 type="template" />)
+    await screen.findByDisplayValue('リサーチB')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(fx.calls.update).toHaveBeenCalledTimes(2))
+    expect(fx.calls.update.mock.calls.map((c) => c[0])).toEqual(['res-1', 'res-2'])
+
+    await act(async () => {
+      holdUpdateA.resolve({ template: { ...researchRowA, revision: 2 }, definition: researchDefinition('リサーチA') })
+      await Promise.resolve()
+    })
+  })
+
+  it('統括テキストメッセージの保存通信中に属性画面（早期 return）へ移って同じメッセージへ戻り保存を押しても update を2回呼ばない', async () => {
+    const holdUpdate = deferred<{ template: typeof messageRow; definition: MessageTemplateDefinition }>()
+    fx.calls.list.mockResolvedValue([messageRow])
+    fx.calls.listByKind.mockResolvedValue([messageRow])
+    fx.calls.kindCounts.mockResolvedValue({ message: 1, carousel: 0, rich_message: 0, question: 0, coupon: 0, research: 0 })
+    fx.calls.get.mockResolvedValue({ template: messageRow, definition: messageDefinition })
+    fx.calls.update.mockReturnValue(holdUpdate.promise)
+
+    window.history.replaceState(null, '', '/hq/templates?item=msg-1&mode=edit')
+    notifyListLocation()
+    const view = render(<HqTemplatesV8 type="template" />)
+    await screen.findByDisplayValue('挨拶メッセージ')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(fx.calls.update).toHaveBeenCalledTimes(1))
+
+    fx.tab = 'fields'
+    view.rerender(<HqTemplatesV8 type="tag" />)
+    expect(screen.getByTestId('hq-attributes')).toBeTruthy()
+
+    fx.tab = 'tags'
+    window.history.replaceState(null, '', '/hq/templates?item=msg-1&mode=edit')
+    notifyListLocation()
+    view.rerender(<HqTemplatesV8 type="template" />)
+    await screen.findByDisplayValue('挨拶メッセージ')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    expect(fx.calls.update).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdUpdate.resolve({ template: { ...messageRow, revision: 2 }, definition: messageDefinition })
       await Promise.resolve()
     })
   })

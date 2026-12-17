@@ -413,6 +413,7 @@ export default function OpsAnnouncementEditV8() {
       setDeleting(false)
       router.push('/ops/announcements')
     } finally {
+      inFlightTargetsRef.current.delete(targetKey)
       if (submitInFlight.current === lockToken) submitInFlight.current = null
       if (routeContext.current.generation === generation && submitInFlight.current === null) {
         setSubmitKind(null)

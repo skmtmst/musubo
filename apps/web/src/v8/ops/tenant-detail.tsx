@@ -107,18 +107,32 @@ function DetailContent() {
     statusWindowRef.current = {}
     setStatusDialog(null)
     setImpersonateConfirm(false)
+    setBusy(false)
     setError('')
     void load()
   }, [load])
 
+  const activeDetail = detail && detail.tenant.id === id ? detail : null
+
   const impersonate = async () => {
-    if (!detail || busy) return
+    if (!activeDetail || busy) return
+    const targetTenantId = activeDetail.tenant.id
+    const lockKey = `${targetTenantId}:impersonate`
+    if (inFlightStatusRef.current.has(lockKey)) return
+    const generation = routeScope.current.generation
+    const isStillCurrent = () => routeScope.current.id === targetTenantId && routeScope.current.generation === generation
+    inFlightStatusRef.current.add(lockKey)
     setBusy(true)
-    const res = await opsCall(api.ops.impersonation.start(detail.tenant.id))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '代理ログインを始められませんでした'); return }
-    setImpersonateConfirm(false)
-    window.location.assign('/hq')
+    try {
+      const res = await opsCall(api.ops.impersonation.start(targetTenantId))
+      if (!isStillCurrent()) return
+      if (!res.success) { setError(res.error || '代理ログインを始められませんでした'); return }
+      setImpersonateConfirm(false)
+      window.location.assign('/hq')
+    } finally {
+      inFlightStatusRef.current.delete(lockKey)
+      if (isStillCurrent()) setBusy(false)
+    }
   }
 
   if (!id) {
@@ -130,7 +144,7 @@ function DetailContent() {
     )
   }
 
-  if (!detail) {
+  if (!activeDetail) {
     return (
       <PageFrame kind="detail" boardId="Oub6x" standalone>
         <OpsHead title="契約先アカウント" />
@@ -141,7 +155,7 @@ function DetailContent() {
     )
   }
 
-  const { tenant, accounts, members, audit } = detail
+  const { tenant, accounts, members, audit } = activeDetail
   const owner = members.find((m) => m.role === 'owner' && m.email) ?? members.find((m) => m.email)
   const billing = tenant.plan_status === 'trialing' && tenant.trial_ends_at
     ? `トライアル（${formatDate(tenant.trial_ends_at)} まで）`
@@ -152,7 +166,7 @@ function DetailContent() {
       <OpsHead
         title={tenant.name}
         description={`${planLabel(tenant.plan_key)}・${PLAN_STATUS_LABEL[tenant.plan_status] ?? tenant.plan_status}・${formatDate(tenant.created_at).replace(/-/g, '/')} から`}
-        band={<TenantOverviewStats detail={detail} />}
+        band={<TenantOverviewStats detail={activeDetail} />}
         actions={(
           <>
             {tenant.status === 'active' ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => { const token = {}; statusWindowRef.current = token; setStatusDialog({ target: 'archived', generation: routeScope.current.generation, windowToken: token }) }}>アーカイブ</Button> : null}
