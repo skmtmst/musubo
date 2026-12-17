@@ -47,7 +47,7 @@ const MEMBER_ROLE_LABEL: Record<string, string> = {
   staff: 'スタッフ',
 }
 
-export function StaffTabV8({ accountId, staff, status, error, matrices, extras, members, canEdit, onReload }: {
+export function StaffTabV8({ accountId, staff, status, error, matrices, extras, members, canEdit, onReload, inFlightCalendarWrites: externalCalendarWrites }: {
   accountId: string
   staff: BookingStaff[]
   status: LoadStatus
@@ -57,7 +57,10 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
   members: StaffMember[]
   canEdit: boolean
   onReload: () => void
+  inFlightCalendarWrites?: Set<string>
 }) {
+  const localCalendarWritesRef = useRef(new Set<string>())
+  const inFlightCalendarWrites = externalCalendarWrites ?? localCalendarWritesRef.current
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
@@ -325,7 +328,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
 
       {preparing.dialog}
       <StaffCalendarPanel accountId={accountId} person={calendarPerson} menuCount={calendarPerson ? (matrices[calendarPerson.id] ?? []).filter((entry) => entry.is_offered).length : 0}
-        canEdit={canEdit} onClose={() => setCalendarStaffId(null)} />
+        canEdit={canEdit} inFlightWrites={inFlightCalendarWrites} onClose={() => setCalendarStaffId(null)} />
       <AssignmentRowDialog open={assignTarget !== null} name={assignTarget?.name ?? ''} unit="件"
         value={assignTarget ? assignment.resources[assignTarget.id] : undefined}
         onClose={() => setAssignTarget(null)}

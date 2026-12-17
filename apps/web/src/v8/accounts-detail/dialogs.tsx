@@ -90,8 +90,9 @@ function ErrorLine({ message }: { message: string }) {
 /* ------------------------------------------------------------------ */
 /* 送受信を止める・再開する。理由は必須。 */
 
-export function StopDialog({ account, onClose, onDone }: {
+export function StopDialog({ account, inFlightOps: externalOps, onClose, onDone }: {
   account: AccountDetailView | null
+  inFlightOps?: Set<string>
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
@@ -100,7 +101,13 @@ export function StopDialog({ account, onClose, onDone }: {
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
-  const inFlightOpsRef = useRef(new Set<string>())
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightOps = externalOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const currentAccountIdRef = useRef(account?.id ?? null)
   currentAccountIdRef.current = account?.id ?? null
   useEffect(() => { setBusy(false); setError(''); setStepUp(null) }, [account?.id])
@@ -121,27 +128,28 @@ export function StopDialog({ account, onClose, onDone }: {
   const run = async (stepUpToken?: string) => {
     if (!account || busy || (stopping && !countKnown)) return
     const targetId = account.id
-    if (inFlightOpsRef.current.has(targetId)) return
+    const lockKey = `stop:${targetId}`
+    if (inFlightOps.has(lockKey)) return
     const trimmed = reason.trim()
     if (!trimmed) {
       setFieldErrors({ reason: '理由を入れてください。あとから「なぜ止めたか」を追えるようにします。' })
       setError('')
       return
     }
-    inFlightOpsRef.current.add(targetId)
+    inFlightOps.add(lockKey)
     setBusy(true)
     setError('')
     try {
       const res = stopping
         ? await api.lineAccounts.deactivate(targetId, trimmed, stepUpToken)
         : await api.lineAccounts.activate(targetId, trimmed, stepUpToken)
-      if (currentAccountIdRef.current !== targetId) return
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       setReason('')
       onClose()
       await onDone()
     } catch (caught) {
-      if (currentAccountIdRef.current !== targetId) return
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       // 大事な操作。本人確認を求められたら窓を立ててやり直す（V-1）。
       if (!stepUpToken && isStepUpRequired(caught)) {
         setStepUp({
@@ -154,8 +162,8 @@ export function StopDialog({ account, onClose, onDone }: {
       // 接続が通らなくて再開できない等の理由は、API の言葉をそのまま見せる。
       setError(withPermissionFailure(caught, describeSaveFailure(caught), 'store'))
     } finally {
-      inFlightOpsRef.current.delete(targetId)
-      if (currentAccountIdRef.current === targetId) setBusy(false)
+      inFlightOps.delete(lockKey)
+      if (aliveRef.current && currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
 
@@ -218,8 +226,9 @@ function archiveFailureMessage(caught: unknown): string {
   return withPermissionFailure(caught, describeSaveFailure(caught), 'store')
 }
 
-export function ArchiveDialog({ account, onClose, onDone }: {
+export function ArchiveDialog({ account, inFlightOps: externalOps, onClose, onDone }: {
   account: LineAccount | null
+  inFlightOps?: Set<string>
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
@@ -227,6 +236,16 @@ export function ArchiveDialog({ account, onClose, onDone }: {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightOps = externalOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const currentAccountIdRef = useRef(account?.id ?? null)
+  currentAccountIdRef.current = account?.id ?? null
+  useEffect(() => { setBusy(false); setError('') }, [account?.id])
   const reasonId = useId()
   const secretId = useId()
   const method = readSessionSnapshot()?.stepUpMethod ?? 'totp'
@@ -245,32 +264,42 @@ export function ArchiveDialog({ account, onClose, onDone }: {
     const value = entered ?? secret
     const valueReady = method === 'none' || (method === 'totp' ? /^\d{6}$/.test(value) : value.length > 0)
     if (!account || !valueReady || busy) return
+    const targetId = account.id
+    const lockKey = `archive:${targetId}`
+    if (inFlightOps.has(lockKey)) return
+    inFlightOps.add(lockKey)
     setBusy(true)
     setError('')
     let token: string | undefined
-    if (method !== 'none') {
-      try {
-        const res = await api.auth.stepUp({ method, value, purpose: 'line_account.archive' })
-        if (!res.success) throw new Error(res.error)
-        token = res.data.token
-      } catch (caught) {
-        setError(stepUpFailureMessage(caught))
-        setSecret('')
-        setBusy(false)
-        return
-      }
-    }
     try {
-      const res = await api.lineAccounts.archive(account.id, reason.trim() || undefined, token)
+      if (method !== 'none') {
+        try {
+          const res = await api.auth.stepUp({ method, value, purpose: 'line_account.archive' })
+          if (!res.success) throw new Error(res.error)
+          token = res.data.token
+        } catch (caught) {
+          if (aliveRef.current && currentAccountIdRef.current === targetId) {
+            setError(stepUpFailureMessage(caught))
+            setSecret('')
+          }
+          return
+        }
+      }
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
+      const res = await api.lineAccounts.archive(targetId, reason.trim() || undefined, token)
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       setReason('')
       setSecret('')
       onClose()
       await onDone()
     } catch (caught) {
-      setError(archiveFailureMessage(caught))
+      if (aliveRef.current && currentAccountIdRef.current === targetId) {
+        setError(archiveFailureMessage(caught))
+      }
     } finally {
-      setBusy(false)
+      inFlightOps.delete(lockKey)
+      if (aliveRef.current && currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
 
@@ -321,36 +350,55 @@ export function ArchiveDialog({ account, onClose, onDone }: {
 /* ------------------------------------------------------------------ */
 /* アーカイブから戻す。戻った直後は「止まっている」状態。 */
 
-export function RestoreDialog({ account, onClose, onDone }: {
+export function RestoreDialog({ account, inFlightOps: externalOps, onClose, onDone }: {
   account: LineAccount | null
+  inFlightOps?: Set<string>
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightOps = externalOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const currentAccountIdRef = useRef(account?.id ?? null)
+  currentAccountIdRef.current = account?.id ?? null
+  useEffect(() => { setBusy(false); setError(''); setStepUp(null) }, [account?.id])
   const close = () => {
     if (busy) return
     setError('')
     onClose()
   }
   const run = async (stepUpToken?: string) => {
-    if (!account) return
+    if (!account || busy) return
+    const targetId = account.id
+    const targetName = account.name
+    const lockKey = `restore:${targetId}`
+    if (inFlightOps.has(lockKey)) return
+    inFlightOps.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      const res = await api.lineAccounts.restore(account.id, stepUpToken)
+      const res = await api.lineAccounts.restore(targetId, stepUpToken)
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       onClose()
       await onDone()
     } catch (caught) {
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!stepUpToken && isStepUpRequired(caught)) {
-        setStepUp({ purpose: 'line_account.credentials', action: `「${account.name}」をアーカイブから戻す`, retry: run })
+        setStepUp({ purpose: 'line_account.credentials', action: `「${targetName}」をアーカイブから戻す`, retry: run })
         return
       }
       setError(withPermissionFailure(caught, describeSaveFailure(caught), 'store'))
     } finally {
-      setBusy(false)
+      inFlightOps.delete(lockKey)
+      if (aliveRef.current && currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
   return (
@@ -380,19 +428,21 @@ export function RestoreDialog({ account, onClose, onDone }: {
 
 export type CredentialKind = 'messaging' | 'login'
 
-export function CredentialsDialog({ account, kind, onClose, onSaved }: {
+export function CredentialsDialog({ account, kind, inFlightSaves: externalSaves, onClose, onSaved }: {
   account: LineAccount | null
   kind: CredentialKind
+  inFlightSaves?: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
-  const inFlightSavesRef = useRef(new Set<string>())
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   /*
    * 対象のアカウント・種類ごとに中身を作り直す。A で入れかけた値を B へ持ち越して保存しない。
    * 登録の編集（EditDialog）と同じ形。
    */
   if (!account) return null
-  return <CredentialsDialogBody key={`${account.id}:${kind}`} account={account} kind={kind} inFlightSaves={inFlightSavesRef.current} onClose={onClose} onSaved={onSaved} />
+  return <CredentialsDialogBody key={`${account.id}:${kind}`} account={account} kind={kind} inFlightSaves={inFlightSaves} onClose={onClose} onSaved={onSaved} />
 }
 
 function CredentialsDialogBody({ account, kind, inFlightSaves, onClose, onSaved }: {
@@ -502,16 +552,18 @@ function CredentialsDialogBody({ account, kind, inFlightSaves, onClose, onSaved 
 /* ------------------------------------------------------------------ */
 /* 登録の内容を編集する。変えた欄だけ送る。 */
 
-export function EditDialog({ account, canEditTimezone, onClose, onSaved }: {
+export function EditDialog({ account, canEditTimezone, inFlightSaves: externalSaves, onClose, onSaved }: {
   account: AccountDetailView | null
   /** タイムゾーンはオーナーだけが変えられる。 */
   canEditTimezone: boolean
+  inFlightSaves?: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
-  const inFlightSavesRef = useRef(new Set<string>())
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   if (!account) return null
-  return <EditDialogBody key={account.id} account={account} canEditTimezone={canEditTimezone} inFlightSaves={inFlightSavesRef.current} onClose={onClose} onSaved={onSaved} />
+  return <EditDialogBody key={account.id} account={account} canEditTimezone={canEditTimezone} inFlightSaves={inFlightSaves} onClose={onClose} onSaved={onSaved} />
 }
 
 function EditDialogBody({ account, canEditTimezone, inFlightSaves, onClose, onSaved }: {

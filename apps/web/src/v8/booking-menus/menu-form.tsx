@@ -180,6 +180,7 @@ export default function MenuFormV8() {
   const [editTarget, setEditTarget] = useState<BookingMenu | null>(null)
   const [editStatus, setEditStatus] = useState<LoadStatus>(editId ? 'loading' : 'ready')
   const [editError, setEditError] = useState<string | null>(null)
+  const inFlightRevertsRef = useRef(new Set<string>())
 
   /* ---- 入力 ---- */
   const [name, setName] = useState('')
@@ -1377,6 +1378,7 @@ export default function MenuFormV8() {
           currentVersion={conflict?.version ?? editTarget?.version ?? 0}
           accountId={selectedAccountId!}
           canRevert={false}
+          inFlightReverts={inFlightRevertsRef.current}
           onReverted={() => void reloadLatest()}
           onClose={() => setComparing(false)}
         />

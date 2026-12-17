@@ -85,6 +85,7 @@ export default function AccountDetailV8() {
   const loadSeq = useRef(0)
   const recipientsSeq = useRef(0)
   const allSeq = useRef(0)
+  const inFlightAccountOpsRef = useRef(new Set<string>())
 
   const loadAll = useCallback(async () => {
     const seq = ++allSeq.current
@@ -423,11 +424,11 @@ export default function AccountDetailV8() {
         </div>
       </SettingsPage>
 
-      <StopDialog account={stopTarget} onClose={() => setStopTarget(null)} onDone={load} />
-      <ArchiveDialog account={archiveTarget} onClose={() => setArchiveTarget(null)} onDone={load} />
-      <RestoreDialog account={restoreTarget} onClose={() => setRestoreTarget(null)} onDone={load} />
-      <EditDialog account={editing ? account : null} canEditTimezone={role === 'owner'} onClose={() => setEditing(false)} onSaved={() => void load()} />
-      <CredentialsDialog account={credentials ? account : null} kind={credentials ?? 'messaging'} onClose={() => setCredentials(null)} onSaved={() => void load()} />
+      <StopDialog account={stopTarget} inFlightOps={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setStopTarget(null) }} onDone={() => { if (shownId.current === account.id) return load() }} />
+      <ArchiveDialog account={archiveTarget} inFlightOps={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setArchiveTarget(null) }} onDone={() => { if (shownId.current === account.id) return load() }} />
+      <RestoreDialog account={restoreTarget} inFlightOps={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setRestoreTarget(null) }} onDone={() => { if (shownId.current === account.id) return load() }} />
+      <EditDialog account={editing ? account : null} canEditTimezone={role === 'owner'} inFlightSaves={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setEditing(false) }} onSaved={() => { if (shownId.current === account.id) void load() }} />
+      <CredentialsDialog account={credentials ? account : null} kind={credentials ?? 'messaging'} inFlightSaves={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setCredentials(null) }} onSaved={() => { if (shownId.current === account.id) void load() }} />
       <TestRecipientsDialog accountId={account.id} open={recipientsOpen} onClose={() => { setRecipientsOpen(false); void loadRecipients() }} />
     </div>
   )

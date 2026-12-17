@@ -42,7 +42,9 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 
 /* ① メニュー（settings-v8.tsx から分割。見た目・動きは変えない） */
 
-export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit, onReload, onOpenStaff }: MenusTabProps) {
+export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit, onReload, onOpenStaff, inFlightReverts: externalReverts }: MenusTabProps) {
+  const localRevertsRef = useRef(new Set<string>())
+  const inFlightReverts = externalReverts ?? localRevertsRef.current
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [query, setQuery] = useListUrlValue('q', '')
@@ -410,6 +412,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
           currentVersion={historyTarget.version ?? 1}
           accountId={accountId}
           canRevert={canEdit}
+          inFlightReverts={inFlightReverts}
           onReverted={(version) => {
             setHistoryTarget((current) => current && current.id === historyTarget.id ? { ...current, version } : current)
             onReload()

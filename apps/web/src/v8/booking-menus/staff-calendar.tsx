@@ -53,11 +53,12 @@ function saveError(cause: unknown): string {
   return '保存できませんでした。もう一度お試しください。'
 }
 
-export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onClose }: {
+export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, inFlightWrites: externalWrites, onClose }: {
   accountId: string
   person: BookingStaff | null
   menuCount: number
   canEdit: boolean
+  inFlightWrites?: Set<string>
   onClose: () => void
 }) {
   const saveErrors = useSaveFormErrors()
@@ -73,7 +74,8 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
   const alive = useRef(false)
   const requestRef = useRef(0)
   const partRef = useRef({ store: 0, url: 0 })
-  const inFlightWritesRef = useRef(new Set<string>())
+  const localWritesRef = useRef(new Set<string>())
+  const inFlightWrites = externalWrites ?? localWritesRef.current
   const [loadScope, setLoadScope] = useState(scope)
   useEffect(() => { alive.current = true; return () => { alive.current = false; requestRef.current += 1 } }, [])
   const reload = useCallback(async () => {
@@ -119,8 +121,8 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
   async function saveSwitch(next: { readEnabled: boolean; writeEnabled: boolean }, extra?: { removeFutureEvents: boolean }) {
     if (busy || load.state !== 'ready' || loadScope !== scope || !staffId) return
     const lockKey = `${accountId}:${staffId}:switch`
-    if (inFlightWritesRef.current.has(lockKey)) return
-    inFlightWritesRef.current.add(lockKey)
+    if (inFlightWrites.has(lockKey)) return
+    inFlightWrites.add(lockKey)
     setBusy(true); setError(null)
     try {
       const response = await bookingCalendarApi.saveSwitches(accountId, { ...next, expectedVersion: load.mine.version, ...(extra ? { confirmed: true, removeFutureEvents: extra.removeFutureEvents } : {}) }, staffId)
@@ -133,7 +135,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
       saveErrors.capture(cause)
       setError(saveError(cause))
     } finally {
-      inFlightWritesRef.current.delete(lockKey)
+      inFlightWrites.delete(lockKey)
       if (alive.current && scopeRef.current === scope) setBusy(false)
     }
   }
@@ -141,8 +143,8 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
   async function saveUrl() {
     if (!canEdit || busy || urlInvalid || load.state !== 'ready' || loadScope !== scope || !load.url || !staffId) return
     const lockKey = `${accountId}:${staffId}:url`
-    if (inFlightWritesRef.current.has(lockKey)) return
-    inFlightWritesRef.current.add(lockKey)
+    if (inFlightWrites.has(lockKey)) return
+    inFlightWrites.add(lockKey)
     setBusy(true); setError(null)
     try {
       const response = await bookingCalendarApi.saveStaffUrl(accountId, staffId, load.url.value.trim() || null, load.url.version)
@@ -154,7 +156,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
       saveErrors.capture(cause)
       setError(saveError(cause))
     } finally {
-      inFlightWritesRef.current.delete(lockKey)
+      inFlightWrites.delete(lockKey)
       if (alive.current && scopeRef.current === scope) setBusy(false)
     }
   }

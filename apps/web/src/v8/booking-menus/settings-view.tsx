@@ -26,6 +26,8 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
   const [noticePreview, setNoticePreview] = useState<ReactNode | null>(null)
   const [channelsSummary, setChannelsSummary] = useState<ChannelsSummary | null>(null)
   const inFlightPhotoSavesRef = useRef(new Set<string>())
+  const inFlightMenuRevertsRef = useRef(new Set<string>())
+  const inFlightStaffCalendarWritesRef = useRef(new Set<string>())
   const inFlightChannelConnectsRef = useRef(new Set<string>())
   const inFlightChannelConflictMovesRef = useRef(new Set<string>())
   const inFlightChannelAssignAccountsRef = useRef(new Set<string>())
@@ -129,6 +131,7 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
                 canEdit={canEditMenus}
                 onReload={reloadCore}
                 onOpenStaff={() => requestTab('staff')}
+                inFlightReverts={inFlightMenuRevertsRef.current}
               />
             ) : tab === 'hours' ? (
               <HoursTabV8
@@ -185,6 +188,7 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
                 members={members}
                 canEdit={canEditSettings}
                 onReload={reloadCore}
+                inFlightCalendarWrites={inFlightStaffCalendarWritesRef.current}
               />
             ) : tab === 'photos' ? (
               <PhotosTabV8 key={accountId} accountId={accountId} canEditMenus={canEditMenus} canEditSettings={canEditSettings} onSaved={reloadCore} inFlightSaves={inFlightPhotoSavesRef.current} />

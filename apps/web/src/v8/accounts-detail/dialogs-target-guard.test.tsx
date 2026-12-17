@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fx = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL ||= 'http://worker.test'
   return {
+    search: 'id=acc-a',
+    get: vi.fn(),
+    list: vi.fn(),
+    getTestRecipients: vi.fn(),
     update: vi.fn(),
   }
 })
@@ -13,8 +17,22 @@ const fx = vi.hoisted(() => {
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => '/settings/accounts/detail',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(fx.search),
 }))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-a', setSelectedAccountId: vi.fn(), accounts: [], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...(await original<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/ops-status-access', () => ({
+  OPS_STATUS_PATH: '/ops-status',
+  useOpsStatusVisible: () => false,
+}))
+vi.mock('./senders-card', () => ({ default: () => null }))
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return {
@@ -23,12 +41,19 @@ vi.mock('@/lib/api', async (original) => {
       ...actual.api,
       lineAccounts: {
         ...actual.api.lineAccounts,
+        get: (...args: unknown[]) => fx.get(...args),
+        list: (...args: unknown[]) => fx.list(...args),
         update: (...args: unknown[]) => fx.update(...args),
+      },
+      accountSettings: {
+        ...actual.api.accountSettings,
+        getTestRecipients: (...args: unknown[]) => fx.getTestRecipients(...args),
       },
     },
   }
 })
 
+import AccountDetailV8 from './detail'
 import { EditDialog } from './dialogs'
 import type { AccountDetailView } from './view'
 
@@ -64,6 +89,9 @@ const makeAccount = (id: string, name: string): AccountDetailView => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fx.search = 'id=acc-a'
+  fx.list.mockResolvedValue({ success: true, data: [] })
+  fx.getTestRecipients.mockResolvedValue({ success: true, data: [] })
 })
 
 afterEach(() => {
@@ -104,5 +132,56 @@ describe('アカウント詳細ダイアログの対象切替時のロック保�
     expect(onClose).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
     expect(screen.getByDisplayValue('B店アカウント')).toBeTruthy()
+  })
+
+  it('実際の親ページ AccountDetailV8 で保存中に A→B（読込中の早期 return）→A と戻しても A への更新 API を2回呼ばず、B での完了も B の窓を閉じない', async () => {
+    const holdUpdateA = deferred<{ success: boolean }>()
+    const holdGetB = deferred<{ success: boolean; data: AccountDetailView }>()
+    const accA = makeAccount('acc-a', 'A店アカウント')
+    const accB = makeAccount('acc-b', 'B店アカウント')
+
+    fx.get.mockImplementation((targetId: string) => {
+      if (targetId === 'acc-a') return Promise.resolve({ success: true, data: accA })
+      return holdGetB.promise
+    })
+    fx.update.mockReturnValue(holdUpdateA.promise)
+
+    const view = render(<AccountDetailV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '編集する' }))
+    fireEvent.change(await screen.findByLabelText(/アカウント名/), { target: { value: 'A店アカウント改' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.update).toHaveBeenCalledTimes(1))
+
+    // ?id=acc-b に切り替え → get('acc-b') が保留中なので detail.tsx:215 の読込早期 return を通り、EditDialog ラッパーごと破棄される
+    fx.search = 'id=acc-b'
+    view.rerender(<AccountDetailV8 />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // ?id=acc-a に戻す → 再マウントされた EditDialog を開いて再度保存しても、通信中のロックが残り2回目の API は呼ばれない
+    fx.search = 'id=acc-a'
+    view.rerender(<AccountDetailV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '編集する' }))
+    fireEvent.change(await screen.findByLabelText(/アカウント名/), { target: { value: 'A店アカウント改2' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    expect(fx.update).toHaveBeenCalledTimes(1)
+
+    // 再び ?id=acc-b へ移り、B の読込完了後に B の編集窓を開いてから A の保存が完了しても、B の窓は閉じず B の再読込も邪魔しない
+    fx.search = 'id=acc-b'
+    view.rerender(<AccountDetailV8 />)
+    await act(async () => {
+      holdGetB.resolve({ success: true, data: accB })
+      await Promise.resolve()
+    })
+    fireEvent.click(await screen.findByRole('button', { name: '編集する' }))
+    expect(await screen.findByDisplayValue('B店アカウント')).toBeTruthy()
+    const getCallsBeforeResolveA = fx.get.mock.calls.length
+
+    await act(async () => {
+      holdUpdateA.resolve({ success: true })
+      await Promise.resolve()
+    })
+
+    expect(screen.getByDisplayValue('B店アカウント')).toBeTruthy()
+    expect(fx.get.mock.calls.length).toBe(getCallsBeforeResolveA)
   })
 })
