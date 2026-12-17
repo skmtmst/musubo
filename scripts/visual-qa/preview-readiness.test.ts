@@ -1,6 +1,7 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { waitForDateVisibility, fetchPreviewRoute } from './preview-readiness.mjs'
+// @ts-expect-error ブラウザ検査の道具は素のJSで型定義を持たない。
+import { waitForDateVisibility, fetchPreviewRoute } from '../../apps/web/scripts/v8-guard/preview-readiness.mjs'
 
 test('日付の復元は100msを超えて配置が遅れても実際に見えるまで待つ', async () => {
   const started = Date.now()
