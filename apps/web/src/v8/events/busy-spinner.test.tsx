@@ -103,4 +103,28 @@ describe('イベント申込者一覧の処理中スピナーと連動回転防�
     await waitFor(() => expect(approveButtons[0].getAttribute('aria-busy')).toBeNull())
     expect((approveButtons[0] as HTMLButtonElement).disabled).toBe(false)
   })
+
+  it('申込の承認通信中に店を切り替えて元の店へ戻しても通信完了まで同じ申込へ二重送信しない', async () => {
+    const hold = deferred<unknown>()
+    fx.decideBooking.mockReturnValue(hold.promise)
+
+    const view = render(<EventBookingsV8 />)
+    const approveButtons = await screen.findAllByRole('button', { name: '承認する' })
+    fireEvent.click(approveButtons[0])
+    await waitFor(() => expect(fx.decideBooking).toHaveBeenCalledTimes(1))
+
+    fx.accountId = 'acc-2'
+    view.rerender(<EventBookingsV8 />)
+    fx.accountId = 'acc-1'
+    view.rerender(<EventBookingsV8 />)
+
+    const approveButtonsAfter = await screen.findAllByRole('button', { name: '承認する' })
+    fireEvent.click(approveButtonsAfter[0])
+    expect(fx.decideBooking).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      hold.resolve({})
+      await Promise.resolve()
+    })
+  })
 })

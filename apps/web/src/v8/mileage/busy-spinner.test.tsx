@@ -146,4 +146,36 @@ describe('マイル残高の処理中スピナーと連動防止・二度押し�
     })
     await waitFor(() => expect(reloadButton.getAttribute('aria-busy')).toBeNull())
   })
+
+  it('承認の通信中に店を切り替えて元の店へ戻しても通信完了まで同じ申請へ二重承認を送らない', async () => {
+    const hold = deferred<{ success: boolean }>()
+    state.approve.mockReturnValue(hold.promise)
+    state.approvals.mockImplementation(async (accountId: string) => ({
+      success: true,
+      data: accountId === 'acc-2'
+        ? []
+        : [{ id: 'r1', friend_id: 'f1', friend_display_name: '顧客A', direction: 'increase', amount: 500, reason: '補填1', requested_by_staff_name: '担当1', created_at: '2026-09-20T10:00:00+09:00' }],
+    }))
+
+    const view = render(<BalancesTab />)
+    const approveButtons = await screen.findAllByRole('button', { name: '承認する' })
+    fireEvent.click(approveButtons[0])
+    await waitFor(() => expect(state.approve).toHaveBeenCalledTimes(1))
+
+    state.account = 'acc-2'
+    view.rerender(<BalancesTab />)
+    await waitFor(() => expect(screen.queryByRole('button', { name: '承認する' })).toBeNull())
+
+    state.account = 'acc-1'
+    view.rerender(<BalancesTab />)
+
+    const approveButtonsAfter = await screen.findAllByRole('button', { name: '承認する' })
+    fireEvent.click(approveButtonsAfter[0])
+    expect(state.approve).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      hold.resolve({ success: true })
+      await Promise.resolve()
+    })
+  })
 })

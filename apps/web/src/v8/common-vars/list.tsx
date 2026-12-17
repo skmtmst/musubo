@@ -78,6 +78,8 @@ function CommonVarsListInner() {
   const canExport = useFeatureAccess('commonVars', 'export')
 
   const [items, setItems] = useState<CommonVar[]>([])
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const inFlightVarWritesRef = useRef(new Set<string>())
   const [filterMenuOpen, setFilterMenuOpen] = useState(false)
   const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
@@ -150,6 +152,7 @@ function CommonVarsListInner() {
     const accountAtRequest = selectedAccountId
     if (!accountAtRequest) {
       setItems([])
+      setLoadedAccountId(null)
       setLoading(false)
       return
     }
@@ -161,8 +164,11 @@ function CommonVarsListInner() {
       if (accountAtRequest !== latestAccountRef.current) return
       if (vars.success) {
         setItems(vars.data)
+        setLoadedAccountId(accountAtRequest)
         setListLimited(vars.meta?.limited ?? false)
       } else {
+        setItems([])
+        setLoadedAccountId(accountAtRequest)
         setListFailure(new ApiError(500, vars.error))
         setError('読み込みに失敗しました。接続を確かめて、もう一度お試しください。')
       }
@@ -170,6 +176,8 @@ function CommonVarsListInner() {
       const fieldFailure = saveErrors.capture(e);
 
       if (accountAtRequest === latestAccountRef.current) {
+        setItems([])
+        setLoadedAccountId(accountAtRequest)
         { if (!fieldFailure)
         setListFailure(e) }
         { if (!fieldFailure)
@@ -193,17 +201,25 @@ function CommonVarsListInner() {
   useEffect(() => {
     setSelected(new Set())
     setListLimited(false)
+    setOpenMenuId(null)
+    setContextId(null)
   }, [selectedAccountId])
 
+  const visibleItems = useMemo(
+    () => (loadedAccountId === selectedAccountId ? items : []),
+    [items, loadedAccountId, selectedAccountId],
+  )
+  const effectiveLoading = loading || Boolean(selectedAccountId && loadedAccountId !== selectedAccountId)
+
   const baseFiltered = useMemo(
-    () => filterAndSortCommonVars(items, {
+    () => filterAndSortCommonVars(visibleItems, {
       query,
       folderId: folderFilter,
       ungroupedValue: UNGROUPED,
       filter: CHIP_FILTER[chip],
       order,
     }),
-    [folderFilter, items, order, query, chip],
+    [folderFilter, visibleItems, order, query, chip],
   )
   /*
    * 「下書き・止めた」は1枚の札にまとめる。絞り込みの共有関数に
@@ -227,18 +243,18 @@ function CommonVarsListInner() {
   }, [page, pageCount])
 
   /** 数の帯と黄色の帯の素。取れていない数字は 0 にしない。 */
-  const listFailed = listFailure != null
+  const listFailed = !effectiveLoading && listFailure != null
   const stats = useMemo(() => {
-    const usageCounts = items.map((item) => item.usageCount)
+    const usageCounts = visibleItems.map((item) => item.usageCount)
     const knownUsage = usageCounts.filter((count): count is number => typeof count === 'number')
     return {
-      total: items.length,
-      draftCount: items.filter((item) => (item.state ?? 'active') === 'draft').length,
-      stoppedCount: items.filter((item) => (item.state ?? 'active') === 'stopped').length,
-      expiredCount: items.filter((item) => (item.state ?? 'active') === 'expired').length,
-      usageTotal: knownUsage.length === 0 && items.length > 0 ? null : knownUsage.reduce((sum, count) => sum + count, 0),
-      emptyInUse: items.filter((item) => item.value === '' && typeof item.usageCount === 'number' && item.usageCount > 0),
-      expiringSoon: items.filter((item) => {
+      total: visibleItems.length,
+      draftCount: visibleItems.filter((item) => (item.state ?? 'active') === 'draft').length,
+      stoppedCount: visibleItems.filter((item) => (item.state ?? 'active') === 'stopped').length,
+      expiredCount: visibleItems.filter((item) => (item.state ?? 'active') === 'expired').length,
+      usageTotal: knownUsage.length === 0 && visibleItems.length > 0 ? null : knownUsage.reduce((sum, count) => sum + count, 0),
+      emptyInUse: visibleItems.filter((item) => item.value === '' && typeof item.usageCount === 'number' && item.usageCount > 0),
+      expiringSoon: visibleItems.filter((item) => {
         if (!item.validUntil || (item.state ?? 'active') === 'expired') return false
         const until = new Date(item.validUntil).getTime()
         if (Number.isNaN(until)) return false
@@ -246,7 +262,7 @@ function CommonVarsListInner() {
         return rest > 0 && rest <= EXPIRING_SOON_MS
       }).length,
     }
-  }, [items])
+  }, [visibleItems])
 
   const clearVarFilters = () => {
     setQuery('')
@@ -326,11 +342,14 @@ function CommonVarsListInner() {
 
   const applyStatus = async () => {
     if (!statusTarget || !selectedAccountId || statusTarget.lineAccountId !== selectedAccountId || latestAccountRef.current !== selectedAccountId || statusWindow.current !== renderedStatusWindow || statusBusy) return
+    const lockKey = `${selectedAccountId}:${statusTarget.id}`
+    if (inFlightVarWritesRef.current.has(lockKey)) return
     const reason = statusReason.trim()
     if (reasonRequirement.check(reason)) {
       setStatusError(statusAction === 'stop' ? '止める理由を入力してください' : '再開する理由を入力してください')
       return
     }
+    inFlightVarWritesRef.current.add(lockKey)
     setStatusBusy(true)
     setStatusError('')
     try {
@@ -358,6 +377,7 @@ function CommonVarsListInner() {
           : '状態を変えられませんでした。通信を確かめて、もう一度お試しください。',
       ) }
     } finally {
+      inFlightVarWritesRef.current.delete(lockKey)
       if (statusWindow.current === renderedStatusWindow && latestAccountRef.current === selectedAccountId) setStatusBusy(false)
     }
   }
@@ -455,6 +475,8 @@ function CommonVarsListInner() {
 
   const confirmReplacement = async () => {
     if (!deleteTarget || !selectedAccountId || deleteWindow.current !== renderedDeleteWindow || deleteTarget.lineAccountId !== selectedAccountId || latestAccountRef.current !== selectedAccountId || !replacementImpact?.canReplace || deleteBusy) return
+    const lockKey = `${selectedAccountId}:${deleteTarget.id}`
+    if (inFlightVarWritesRef.current.has(lockKey)) return
     if (reasonRequirement.check(deleteReason)) {
       setDeleteError('消した理由を入力してください。')
       return
@@ -465,6 +487,7 @@ function CommonVarsListInner() {
       generation: deleteRequestRef.current.generation + 1,
     }
     deleteRequestRef.current = request
+    inFlightVarWritesRef.current.add(lockKey)
     setDeleteBusy(true)
     setDeleteError('')
     try {
@@ -491,12 +514,15 @@ function CommonVarsListInner() {
         setDeleteError('差し替えを完了できませんでした。状態を読み直して、もう一度お試しください。') }
       }
     } finally {
+      inFlightVarWritesRef.current.delete(lockKey)
       if (deleteWindow.current === renderedDeleteWindow) setDeleteBusy(false)
     }
   }
 
   const confirmDirectDelete = async () => {
     if (!deleteTarget || !selectedAccountId || deleteWindow.current !== renderedDeleteWindow || deleteTarget.lineAccountId !== selectedAccountId || latestAccountRef.current !== selectedAccountId || deleteBusy) return
+    const lockKey = `${selectedAccountId}:${deleteTarget.id}`
+    if (inFlightVarWritesRef.current.has(lockKey)) return
     const request = {
       accountId: selectedAccountId,
       itemId: deleteTarget.id,
@@ -507,6 +533,7 @@ function CommonVarsListInner() {
       deleteRequestRef.current.accountId === request.accountId &&
       deleteRequestRef.current.itemId === request.itemId &&
       deleteRequestRef.current.generation === request.generation
+    inFlightVarWritesRef.current.add(lockKey)
     setDeleteBusy(true)
     setDeleteError('')
     try {
@@ -536,6 +563,7 @@ function CommonVarsListInner() {
       { if (!fieldFailure)
       setDeleteError('削除できませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
+      inFlightVarWritesRef.current.delete(lockKey)
       if (isCurrentRequest()) setDeleteBusy(false)
     }
   }
@@ -543,17 +571,22 @@ function CommonVarsListInner() {
   /** 「消さずに止める」を選んだとき。理由を止める理由として使う。 */
   const confirmStopInstead = async () => {
     if (!deleteTarget || !selectedAccountId || deleteWindow.current !== renderedDeleteWindow || deleteTarget.lineAccountId !== selectedAccountId || latestAccountRef.current !== selectedAccountId || deleteBusy) return
+    const lockKey = `${selectedAccountId}:${deleteTarget.id}`
+    if (inFlightVarWritesRef.current.has(lockKey)) return
     if (reasonRequirement.check(deleteReason)) {
       setDeleteError('止める理由を入力してください。')
       return
     }
+    const targetAccountId = selectedAccountId
+    inFlightVarWritesRef.current.add(lockKey)
     setDeleteBusy(true)
     setDeleteError('')
     try {
-      const res = await api.commonVars.setStatus(deleteTarget.id, selectedAccountId, {
+      const res = await api.commonVars.setStatus(deleteTarget.id, targetAccountId, {
         to: 'stopped',
         changeReason: deleteReason.trim(),
       })
+      if (deleteWindow.current !== renderedDeleteWindow || latestAccountRef.current !== targetAccountId) return
       if (!res.success) {
         setDeleteError(res.error)
         return
@@ -561,12 +594,14 @@ function CommonVarsListInner() {
       resetDeleteState()
       await load()
     } catch (saveFailure) {
+      if (deleteWindow.current !== renderedDeleteWindow || latestAccountRef.current !== targetAccountId) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setDeleteError('止められませんでした。通信を確かめて、もう一度お試しください。') }
     } finally {
-      setDeleteBusy(false)
+      inFlightVarWritesRef.current.delete(lockKey)
+      if (deleteWindow.current === renderedDeleteWindow && latestAccountRef.current === targetAccountId) setDeleteBusy(false)
     }
   }
 
@@ -640,23 +675,32 @@ function CommonVarsListInner() {
   }
 
   /* 右から出る詳細パネルの今の行。 */
-  const activeItem = activeId ? (items.find((v) => v.id === activeId) ?? null) : null
+  const activeItem = activeId ? (visibleItems.find((v) => v.id === activeId) ?? null) : null
   const activeIndex = activeItem ? current.findIndex((v) => v.id === activeItem.id) : -1
   const activeStopped = (activeItem?.status ?? 'active') === 'stopped'
 
   /* 名前のその場の書き換え。Enter で保存・Esc でやめる。 */
   const renameVar = async (item: CommonVar, next: string) => {
     const accountId = selectedAccountId
-    if (!accountId) return
+    if (!accountId || loadedAccountId !== accountId || item.lineAccountId !== accountId) return
     const name = next.trim()
     if (!name || name === item.name) return
-    const res = await api.commonVars.update(item.id, accountId, { name })
-    if (!res.success) throw new Error(res.error ?? 'rename_failed')
-    setItems((rows) => rows.map((v) => (v.id === item.id ? { ...v, name } : v)))
+    const lockKey = `${accountId}:${item.id}`
+    if (inFlightVarWritesRef.current.has(lockKey)) return
+    inFlightVarWritesRef.current.add(lockKey)
+    try {
+      const res = await api.commonVars.update(item.id, accountId, { name })
+      if (!res.success) throw new Error(res.error ?? 'rename_failed')
+      if (latestAccountRef.current === accountId) {
+        setItems((rows) => rows.map((v) => (v.id === item.id ? { ...v, name } : v)))
+      }
+    } finally {
+      inFlightVarWritesRef.current.delete(lockKey)
+    }
   }
 
   /* 右クリックは「…」と同じ項目。消す操作は赤くする。 */
-  const contextItem = contextId ? (items.find((v) => v.id === contextId) ?? null) : null
+  const contextItem = contextId ? (visibleItems.find((v) => v.id === contextId) ?? null) : null
   const contextMenuItems: ContextMenuItem[] = contextItem
     ? rowMenuItems(contextItem).map((entry) => ({
       id: entry.id,
@@ -667,11 +711,16 @@ function CommonVarsListInner() {
     }))
     : []
 
-  const prepareRemoveSelected = () => prepareCommonVarRemoval({ batchRequestRef, items, saveErrors, selected, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setError })
+  const prepareRemoveSelected = () => prepareCommonVarRemoval({ batchRequestRef, items: visibleItems, saveErrors, selected, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setError })
 
   const removeSelected = () => {
-    if (!selectedAccountId || latestAccountRef.current !== selectedAccountId || batchRequestRef.current.generation !== renderedBatchGeneration || batchRequestRef.current.accountId !== selectedAccountId || deleteTargets.some(item => item.lineAccountId !== selectedAccountId)) return Promise.resolve()
-    return removeCommonVars({ batchReason, batchRequestRef, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected })
+    if (!selectedAccountId || loadedAccountId !== selectedAccountId || latestAccountRef.current !== selectedAccountId || batchRequestRef.current.generation !== renderedBatchGeneration || batchRequestRef.current.accountId !== selectedAccountId || deleteTargets.some(item => item.lineAccountId !== selectedAccountId)) return Promise.resolve()
+    const targetKeys = deleteTargets.map((item) => `${selectedAccountId}:${item.id}`)
+    if (targetKeys.some((key) => inFlightVarWritesRef.current.has(key))) return Promise.resolve()
+    for (const key of targetKeys) inFlightVarWritesRef.current.add(key)
+    return removeCommonVars({ batchReason, batchRequestRef, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected }).finally(() => {
+      for (const key of targetKeys) inFlightVarWritesRef.current.delete(key)
+    })
   }
 
   const toggle = (id: string) =>
@@ -736,7 +785,7 @@ function CommonVarsListInner() {
       onSelect={setFolderFilter}
       allId=""
       unfiledId={UNGROUPED}
-      allCount={listFailed ? null : items.length}
+      allCount={listFailed || effectiveLoading ? null : visibleItems.length}
       unfiledCount={unfiledCount}
       placeholder="例：01_店舗案内"
       controlRef={folderControlRef}
@@ -837,7 +886,7 @@ function CommonVarsListInner() {
   const hasAlerts = Boolean((firstEmpty && !listFailed) || (listLimited && !listFailed) || (error && !listFailed))
 
   /* ===== 一覧の中身（読込中・読み込めない・空・0件を分ける。状態の板 ） ===== */
-  const listBody = renderCommonVarList({ filterActive: Boolean(query.trim() || folderFilter || chip !== 'all'), accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle })
+  const listBody = renderCommonVarList({ filterActive: Boolean(query.trim() || folderFilter || chip !== 'all'), accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items: visibleItems, listFailed, listFailure, load, loading: effectiveLoading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle })
 
   const listPager = listFailed || !selectedAccountId || filtered.length === 0 ? null : (
     <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total: filtered.length, first: (page - 1) * pageSize + 1, last: Math.min(page * pageSize, filtered.length) }} />
@@ -886,7 +935,7 @@ function CommonVarsListInner() {
     ungrouped: folderFilter === UNGROUPED,
   })
 
-  const overlays = <>{renderCommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus, batchReason, batchRequestRef, canWrite, closeDelete, closeStatusDialog, confirmDirectDelete, confirmReplacement, confirmStopInstead, current, deleteBatchError, deleteBusy, deleteChoice, deleteError, deleteImpact, deletePhase, deleteReason, deleteTarget, deleteTargets, deleting, folderDotOf, items, openDelete, openStatusDialog, panelStatus, removeSelected, renameVar, replacementCandidates, replacementId, replacementImpact, replacementPhase, router, selectedAccountId, selectReplacement, setActiveId, setBatchReason, setDeleteBatchError, setDeleteChoice, setDeleteReason, setDeleteTargets, setPanelStatus, setStatusError, setStatusReason, setTypedKey, setUsageExpanded, statusAction, statusBusy, statusError, statusReason, statusScheduled, statusTarget, typedKey, usageExpanded, nameSaving, nameReset, setNameDirty, setNameSaving, protect })}<OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={savingChanges} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
+  const overlays = <>{renderCommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus, batchReason, batchRequestRef, canWrite, closeDelete, closeStatusDialog, confirmDirectDelete, confirmReplacement, confirmStopInstead, current, deleteBatchError, deleteBusy, deleteChoice, deleteError, deleteImpact, deletePhase, deleteReason, deleteTarget, deleteTargets, deleting, folderDotOf, items: visibleItems, openDelete, openStatusDialog, panelStatus, removeSelected, renameVar, replacementCandidates, replacementId, replacementImpact, replacementPhase, router, selectedAccountId, selectReplacement, setActiveId, setBatchReason, setDeleteBatchError, setDeleteChoice, setDeleteReason, setDeleteTargets, setPanelStatus, setStatusError, setStatusReason, setTypedKey, setUsageExpanded, statusAction, statusBusy, statusError, statusReason, statusScheduled, statusTarget, typedKey, usageExpanded, nameSaving, nameReset, setNameDirty, setNameSaving, protect })}<OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={savingChanges} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading"

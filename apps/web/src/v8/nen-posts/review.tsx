@@ -76,6 +76,8 @@ function isThisMonth(value: string): boolean {
 export default function PhotoReviewV8({ accountId }: { accountId: string | null }) {
   const saveErrors = useSaveFormErrors()
   const [photos, setPhotos] = useState<Array<Record<string, unknown>>>([])
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const inFlightPhotoWritesRef = useRef(new Set<string>())
   const [reviewMetrics, setReviewMetrics] = useState<PhotoReviewMetrics | null>(null)
   const [policyPoints, setPolicyPoints] = useState<number | null>(null)
   // 掲載されたときの追加マイル（版に無いときは null＝「—」）。
@@ -119,6 +121,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     setAllPhotosLoading(false)
     if (!accountId) {
       setPhotos([])
+      setLoadedAccountId(null)
       setReviewMetrics(null)
       setPolicyPoints(null)
       setPublicationPoints(null)
@@ -162,12 +165,14 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       if (sequence !== loadSequence.current) return
       if (!response.success) throw new Error('load_failed')
       setPhotos(response.data)
+      setLoadedAccountId(accountId)
       setHasMorePhotos(response.data.length === PHOTO_PAGE_SIZE)
     } catch (error) {
       const fieldFailure = saveErrors.capture(error);
 
       if (sequence === loadSequence.current) {
         setPhotos([])
+        setLoadedAccountId(accountId)
         setHasMorePhotos(false);
 
         const forbidden = error instanceof ApiError && error.status === 403
@@ -191,7 +196,6 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     const next = photoReviewEntryFrom(window.location.search)
     setEntry(next); setStatus(next.status); setView(next.view)
     setSearchInput(next.q ?? ''); setSearchQuery(next.q ?? '')
-    reviewKeys.current.clear(); retryKeys.current.clear()
     try {
       const saved = JSON.parse(window.sessionStorage.getItem(`nen-photo-review:selection:${accountId}`) ?? '[]')
       setSelectedPhotoIds(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [])
@@ -244,15 +248,17 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     }
   }, [accountId, loadingMore, hasMorePhotos, photos.length, searchQuery, saveErrors])
 
+  const currentPhotos = loadedAccountId === accountId ? photos : []
+  const effectiveLoading = loading || Boolean(accountId && loadedAccountId !== accountId)
   const counts = {
-    pending: photos.filter((photo) => text(photo.status) === 'pending').length,
-    adopted: photos.filter((photo) => text(photo.status) === 'adopted').length,
-    rejected: photos.filter((photo) => text(photo.status) === 'rejected').length,
+    pending: currentPhotos.filter((photo) => text(photo.status) === 'pending').length,
+    adopted: currentPhotos.filter((photo) => text(photo.status) === 'adopted').length,
+    rejected: currentPhotos.filter((photo) => text(photo.status) === 'rejected').length,
   }
-  const visiblePhotos = photos.filter((photo) => text(photo.status) === status)
-  const countsReady = Boolean(accountId) && !loading && !loadError
-  const adoptedThisMonth = photos.filter((photo) => text(photo.status) === 'adopted' && isThisMonth(text(photo.reviewed_at))).length
-  const rejectedThisMonth = photos.filter((photo) => text(photo.status) === 'rejected' && isThisMonth(text(photo.reviewed_at)))
+  const visiblePhotos = currentPhotos.filter((photo) => text(photo.status) === status)
+  const countsReady = Boolean(accountId) && !effectiveLoading && !loadError
+  const adoptedThisMonth = currentPhotos.filter((photo) => text(photo.status) === 'adopted' && isThisMonth(text(photo.reviewed_at))).length
+  const rejectedThisMonth = currentPhotos.filter((photo) => text(photo.status) === 'rejected' && isThisMonth(text(photo.reviewed_at)))
   const reasonCounts = (() => {
     const tally = new Map<string, number>()
     for (const photo of rejectedThisMonth) {
@@ -290,10 +296,13 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     }
   }
   const confirmPublication = async () => {
-    if (!accountId || !publicationCandidate || reviewing || reviewActionLock.current) return
+    if (!accountId || loadedAccountId !== accountId || !publicationCandidate || reviewing || reviewActionLock.current) return
+    const lockKey = `${accountId}:publish:${publicationCandidate.id}`
+    if (inFlightPhotoWritesRef.current.has(lockKey)) return
     const generation = accountGeneration.current
     const lockToken = {}
     reviewActionLock.current = lockToken
+    inFlightPhotoWritesRef.current.add(lockKey)
     setReviewing({ id: publicationCandidate.id, kind: 'confirm-publish' })
     setNotice('')
     try {
@@ -307,6 +316,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       const fieldFailure = saveErrors.capture(error);
  if (generation === accountGeneration.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載できませんでした。掲載状態と同意を読み直してください。')) } }
     finally {
+      inFlightPhotoWritesRef.current.delete(lockKey)
       if (reviewActionLock.current === lockToken) reviewActionLock.current = null
       if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
@@ -318,18 +328,22 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     nextStatus: 'adopted' | 'rejected',
     rejection?: { reasonCode: ReviewReasonCode; reasonNote: string; resubmitInvite: boolean; watchSubmitter: boolean },
   ) => {
-    if (!accountId || !canEdit || reviewing || reviewActionLock.current) return
+    if (!accountId || loadedAccountId !== accountId || !canEdit || reviewing || reviewActionLock.current) return
+    const lockKey = `${accountId}:review:${id}`
+    if (inFlightPhotoWritesRef.current.has(lockKey)) return
     const generation = accountGeneration.current
-    const idempotencyKey = reviewKeys.current.get(id) ?? crypto.randomUUID()
-    reviewKeys.current.set(id, idempotencyKey)
+    const keySlot = `${accountId}:${id}`
+    const idempotencyKey = reviewKeys.current.get(keySlot) ?? crypto.randomUUID()
+    reviewKeys.current.set(keySlot, idempotencyKey)
     const lockToken = {}
     reviewActionLock.current = lockToken
+    inFlightPhotoWritesRef.current.add(lockKey)
     setReviewing({ id, kind: nextStatus === 'adopted' ? 'approve' : 'reject' })
     try {
       const response = await api.nenMembers.reviewPhoto(id, {
         accountId,
         status: nextStatus,
-        expectedVersion: reviewVersionOf(photos.find((photo) => text(photo.id) === id) ?? (text(rejectingPhoto?.id) === id ? rejectingPhoto : null)),
+        expectedVersion: reviewVersionOf(currentPhotos.find((photo) => text(photo.id) === id) ?? (text(rejectingPhoto?.id) === id ? rejectingPhoto : null)),
         ...(rejection
           ? {
               reasonCode: rejection.reasonCode,
@@ -339,9 +353,9 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
             }
           : {}),
       }, idempotencyKey)
-      if (generation !== accountGeneration.current) return
       if (!response.success) throw new Error(response.error)
-      reviewKeys.current.delete(id)
+      reviewKeys.current.delete(keySlot)
+      if (generation !== accountGeneration.current) return
       setNotice('')
       const notification = response.data.notificationStatus === 'sent'
         ? '投稿者へLINEで通知しました。'
@@ -375,11 +389,12 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         // WEB225：見送りの窓が開いたままなら、失敗の理由を窓の中に出す（裏の一覧にだけ出さない）。
         if (nextStatus === 'rejected') { if (!fieldFailure) setReasonError(message) }
         if (error instanceof ApiError && error.status === 409) {
-          reviewKeys.current.delete(id)
+          reviewKeys.current.delete(keySlot)
           await load()
         }
       }
     } finally {
+      inFlightPhotoWritesRef.current.delete(lockKey)
       if (reviewActionLock.current === lockToken) reviewActionLock.current = null
       if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
@@ -447,7 +462,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     setSelectedPhotoIds(allPhotoRows.filter(photo => text(photo.status) === 'pending').map(photo => text(photo.id)))
   }
 
-  const pendingPhotos = photos.filter((photo) => text(photo.status) === 'pending')
+  const pendingPhotos = currentPhotos.filter((photo) => text(photo.status) === 'pending')
   const selectedPendingPhotos = pendingPhotos.filter((photo) => selectedPhotoIds.includes(text(photo.id)))
   const bulkScope = useRef({ accountId, canEdit })
   if (bulkScope.current.accountId !== accountId || bulkScope.current.canEdit !== canEdit) bulkScope.current = { accountId, canEdit }
@@ -472,7 +487,10 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     decision: 'approve' | 'return',
     rejection?: { reasonCode: ReviewReasonCode; reasonNote: string },
   ) => {
-    if (!accountId || selectedPendingPhotos.length === 0 || bulkBusy.current) return
+    if (!accountId || loadedAccountId !== accountId || selectedPendingPhotos.length === 0 || bulkBusy.current) return
+    const targetKeys = selectedPendingPhotos.map((photo) => `${accountId}:review:${text(photo.id)}`)
+    if (targetKeys.some((key) => inFlightPhotoWritesRef.current.has(key))) return
+    for (const key of targetKeys) inFlightPhotoWritesRef.current.add(key)
     bulkBusy.current = true
     const generation = accountGeneration.current
     setBulkReviewing(true)
@@ -523,26 +541,31 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         if (decision === 'return') { if (!fieldFailure) setReasonError(message) }
       }
     } finally {
+      for (const key of targetKeys) inFlightPhotoWritesRef.current.delete(key)
       bulkBusy.current = false
-      setBulkReviewing(false)
+      if (generation === accountGeneration.current) setBulkReviewing(false)
     }
   }
 
   const retryNotificationLock = useRef<object | null>(null)
   const retryNotification = async (id: string) => {
-    if (!accountId || !canEdit || reviewing || reviewActionLock.current || retryNotificationLock.current) return
+    if (!accountId || loadedAccountId !== accountId || !canEdit || reviewing || reviewActionLock.current || retryNotificationLock.current) return
+    const lockKey = `${accountId}:notify:${id}`
+    if (inFlightPhotoWritesRef.current.has(lockKey)) return
     const lockToken = {}
     retryNotificationLock.current = lockToken
+    inFlightPhotoWritesRef.current.add(lockKey)
     const generation = accountGeneration.current
-    const idempotencyKey = retryKeys.current.get(id) ?? crypto.randomUUID()
-    retryKeys.current.set(id, idempotencyKey)
+    const keySlot = `${accountId}:${id}`
+    const idempotencyKey = retryKeys.current.get(keySlot) ?? crypto.randomUUID()
+    retryKeys.current.set(keySlot, idempotencyKey)
     reviewActionLock.current = lockToken
     setReviewing({ id, kind: 'notify' })
     try {
       const response = await api.nenMembers.retryPhotoReviewNotification(id, accountId, idempotencyKey)
-      if (generation !== accountGeneration.current) return
       if (!response.success) throw new Error(response.error)
-      retryKeys.current.delete(id)
+      retryKeys.current.delete(keySlot)
+      if (generation !== accountGeneration.current) return
       setBulkFailed((items) => items.filter((item) => item.photoId !== id))
       setNotice('審査結果を投稿者へLINEで再送しました。')
       await load()
@@ -554,6 +577,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         setNotice(describeApiFailure(error, '保存')) }
       }
     } finally {
+      inFlightPhotoWritesRef.current.delete(lockKey)
       if (retryNotificationLock.current === lockToken) retryNotificationLock.current = null
       if (reviewActionLock.current === lockToken) reviewActionLock.current = null
       if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
@@ -722,7 +746,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
           accountId={accountId}
           status={status}
           photos={visiblePhotos}
-          loading={loading}
+          loading={effectiveLoading}
           loadError={loadError}
           loadForbidden={loadForbidden}
           canEdit={canEdit}
@@ -813,16 +837,21 @@ function PublicationsV8({
   const generation = useRef(0)
   const loadSequence = useRef(0)
   const publicationBusyLock = useRef<object | null>(null)
+  const inFlightPubWritesRef = useRef(new Set<string>())
+  const [loadedPubAccountId, setLoadedPubAccountId] = useState<string | null>(null)
   const placementChoices = [{ type: 'site', label: 'サイト' }, { type: 'column', label: 'NENコラム' }, { type: 'rich_menu', label: 'リッチメニュー' }, { type: 'form', label: '回答フォーム' }] as const
   const openPlacements = (item: PublicationItem) => {
     placementWindow.open(); setEditing(item); setNotice('')
     setSelectedPlacements((item.placements ?? []).filter((placement) => Number(placement.active ?? 1) === 1).map((placement) => text(placement.placement_type)))
   }
   const savePlacements = async () => {
-    if (!editing || !canEdit || busyId || publicationBusyLock.current) return
+    if (!editing || loadedPubAccountId !== accountId || !canEdit || busyId || publicationBusyLock.current) return
+    const lockKey = `${accountId}:placements:${text(editing.id)}`
+    if (inFlightPubWritesRef.current.has(lockKey)) return
     const accountGeneration = generation.current
     const lockToken = {}
     publicationBusyLock.current = lockToken
+    inFlightPubWritesRef.current.add(lockKey)
     setBusyId(text(editing.id)); setNotice('')
     try {
       const response = await api.nenMembers.updatePhotoPublicationPlacements(text(editing.id), {
@@ -835,6 +864,7 @@ function PublicationsV8({
       const fieldFailure = saveErrors.capture(saveFailure);
  if (accountGeneration === generation.current) { if (!fieldFailure) setNotice('使う場所を保存できませんでした。最新の状態を読み直してください。') } }
     finally {
+      inFlightPubWritesRef.current.delete(lockKey)
       if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
       if (accountGeneration === generation.current && publicationBusyLock.current === null) setBusyId('')
     }
@@ -857,11 +887,13 @@ function PublicationsV8({
         setWithdrawnItems(response.data.withdrawnItems ?? [])
         setTopPhotoId(response.data.summary.topPhoto30Days ? text(response.data.summary.topPhoto30Days.id) : null)
       }
+      setLoadedPubAccountId(accountId)
       setState('ready')
     } catch (error) {
       if (sequence !== loadSequence.current) return
       const fieldFailure = saveErrors.capture(error)
       setItems([])
+      setLoadedPubAccountId(accountId)
       { if (!fieldFailure)
       setState(error instanceof ApiError && error.status === 403 ? 'forbidden' : 'error')
     }
@@ -880,10 +912,13 @@ function PublicationsV8({
   }, [load])
 
   const withdraw = async (item: PublicationItem) => {
-    if (!canEdit || busyId || publicationBusyLock.current) return
+    if (!canEdit || loadedPubAccountId !== accountId || busyId || publicationBusyLock.current) return
+    const lockKey = `${accountId}:withdraw:${text(item.id)}`
+    if (inFlightPubWritesRef.current.has(lockKey)) return
     const accountGeneration = generation.current
     const lockToken = {}
     publicationBusyLock.current = lockToken
+    inFlightPubWritesRef.current.add(lockKey)
     setBusyId(text(item.id))
     setNotice('')
     try {
@@ -904,6 +939,7 @@ function PublicationsV8({
         ? '別の人が先に掲載状態を変更しました。最新の状態を読み直してください。'
         : '写真を掲載先から外せませんでした。') }
     } finally {
+      inFlightPubWritesRef.current.delete(lockKey)
       if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
       if (accountGeneration === generation.current && publicationBusyLock.current === null) setBusyId('')
     }
@@ -936,10 +972,13 @@ function PublicationsV8({
     })
   }
   const saveOrder = async () => {
-    if (!orderItems || busyId || publicationBusyLock.current) return
+    if (!orderItems || loadedPubAccountId !== accountId || busyId || publicationBusyLock.current) return
+    const lockKey = `${accountId}:order`
+    if (inFlightPubWritesRef.current.has(lockKey)) return
     const token = generation.current
     const lockToken = {}
     publicationBusyLock.current = lockToken
+    inFlightPubWritesRef.current.add(lockKey)
     setBusyId('order')
     setNotice('')
     try {
@@ -958,10 +997,13 @@ function PublicationsV8({
         ? '掲載の集合か版が変わりました。キャンセルして最新の全件を読み直してください。'
         : '掲載順を保存できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
+      inFlightPubWritesRef.current.delete(lockKey)
       if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
       if (token === generation.current && publicationBusyLock.current === null) setBusyId('')
     }
   }
+
+  const effectivePubState = loadedPubAccountId !== accountId ? 'loading' : state
 
   return (
     <SaveErrorScope errors={saveErrors}><>
@@ -982,11 +1024,11 @@ function PublicationsV8({
         </li>)}</ol>
       </Dialog>
       {notice && !withdrawTarget && !editing && !orderItems ? <Notice tone="danger" message={notice} /> : null}
-      {state === 'loading' ? (
+      {effectivePubState === 'loading' ? (
         <ListState kind="loading" title="公式サイト掲載中の写真を読み込んでいます" />
-      ) : state === 'forbidden' ? (
+      ) : effectivePubState === 'forbidden' ? (
         <ListState kind="forbidden" />
-      ) : state === 'error' ? (
+      ) : effectivePubState === 'error' ? (
         <ListState kind="error" title="公式サイト掲載中の写真を読み込めませんでした" onRetry={() => load()} />
       ) : items.length === 0 && pendingWithdrawals.length === 0 && withdrawnItems.length === 0 ? (
         <ListState kind="empty" emptyPreset="readonly" title="公式サイト掲載中の写真はありません" description="同意のある写真を掲載すると、使っている場所と表示回数がここに出ます。" />

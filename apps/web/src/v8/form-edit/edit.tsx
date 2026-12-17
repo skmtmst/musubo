@@ -193,8 +193,9 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
   /** フォーム本体の読み込み。初回と、競合で「最新を読み込んで続ける」を押したとき。 */
   const loadForm = useCallback(async () => {
     if (!id || !selectedAccountId) return false
+    const isCurrent = captureResource()
     const res = await api.forms.get(id, selectedAccountId)
-    if (!res.success) return false
+    if (!isCurrent() || !res.success || res.data.id !== id) return false
     const nextLayout = res.data.layout ?? emptyLayout()
     const loaded: Snapshot = {
       name: res.data.name,
@@ -697,12 +698,15 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
    */
   const saveInFlight = useRef<Promise<unknown> | null>(null)
   const hostSaving = useRef<object | null>(null)
+  const inFlightHostSavesRef = useRef(new Set<string>())
+  const inFlightTestsRef = useRef(new Set<string>())
   const resourceScopeRef = useRef(0)
   useEffect(() => {
     if (id && locallyCreatedId.current === id) return
     resourceScopeRef.current += 1
     hostSaving.current = null
     setSaving(false)
+    setTestBusy(false)
   }, [id, selectedAccountId])
 
   /**
@@ -722,10 +726,12 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     if (!silent) setNameError(null)
     if (host) {
       /* 統括：保存（と配る）は呼ぶ側。publishAfter は［保存して配る］。 */
-      if (host.busy || hostSaving.current) return false
+      const hostLockKey = `${selectedAccountId ?? 'host'}:${id || 'host'}`
+      if (host.busy || hostSaving.current || inFlightHostSavesRef.current.has(hostLockKey)) return false
       const generation = resourceScopeRef.current
       const lockToken = {}
       hostSaving.current = lockToken
+      inFlightHostSavesRef.current.add(hostLockKey)
       setSaving(true)
       setError('')
       try {
@@ -737,6 +743,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         if (isCurrent() && generation === resourceScopeRef.current && !saveErrors.capture(cause)) setError(describeApiFailure(cause, '保存'))
         return false
       } finally {
+        inFlightHostSavesRef.current.delete(hostLockKey)
         if (hostSaving.current === lockToken) hostSaving.current = null
         if (isCurrent() && generation === resourceScopeRef.current && hostSaving.current === null) setSaving(false)
       }
@@ -909,20 +916,28 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
 
   /* 公開前の試し：試し合言葉を取って試しURLを作る。試しは保存済みの下書きに出る。 */
   const startTest = async () => {
-    if (!canEdit || !selectedAccountId || !id || testBusy) return
+    if (!canEdit || !selectedAccountId || !id || !formLoaded || testBusy) return
+    const testLockKey = `${selectedAccountId}:${id}`
+    if (inFlightTestsRef.current.has(testLockKey)) return
+    const isCurrent = captureResource()
+    const generation = resourceScopeRef.current
+    inFlightTestsRef.current.add(testLockKey)
     setTestBusy(true)
     setTestError('')
     try {
       const res = await api.forms.issueTestToken(id, selectedAccountId)
+      if (!isCurrent() || generation !== resourceScopeRef.current) return
       if (!res.success) throw new Error(res.error)
       setTestToken(res.data.token)
     } catch (saveFailure) {
+      if (!isCurrent() || generation !== resourceScopeRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setTestError('試し合言葉を作れませんでした。もう一度お試しください。') }
     } finally {
-      setTestBusy(false)
+      inFlightTestsRef.current.delete(testLockKey)
+      if (isCurrent() && generation === resourceScopeRef.current) setTestBusy(false)
     }
   }
   const testUrl = answerUrl && testToken ? `${answerUrl}${answerUrl.includes('?') ? '&' : '?'}test_token=${encodeURIComponent(testToken)}` : null

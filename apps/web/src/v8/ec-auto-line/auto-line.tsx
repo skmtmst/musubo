@@ -131,11 +131,15 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
   }, [accountId])
   useEffect(() => { void load() }, [load])
 
-  const ruleOf = (kind: AutoLineKind) => rules.find((rule) => rule.kind === kind)
+  const inFlightRuleWritesRef = useRef(new Set<string>())
+  const ruleOf = (kind: AutoLineKind) => (loadedScope.current === accountScope.current ? rules.find((rule) => rule.kind === kind) : undefined)
 
   const turnOff = async (rule: AutoLineRule) => {
-    if (!accountId) return
+    if (!accountId || loadedScope.current !== accountScope.current) return
+    const lockKey = `${accountId}:${rule.kind}`
+    if (inFlightRuleWritesRef.current.has(lockKey)) return
     const scope = accountScope.current
+    inFlightRuleWritesRef.current.add(lockKey)
     setBusyKind(rule.kind)
     setNotice('')
     try {
@@ -149,6 +153,7 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
       if (!errors.capture(reason)) setNotice(failureText(reason, 'オフにする'))
       await load()
     } finally {
+      inFlightRuleWritesRef.current.delete(lockKey)
       if (accountScope.current === scope) setBusyKind(null)
     }
   }
@@ -157,7 +162,10 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
   const turnOn = async (kind: AutoLineKind) => {
     const rule = ruleOf(kind)
     const target = confirmTarget
-    if (!target || !canEditRef.current || target.scope !== accountScope.current || target.kind !== kind || !rule || enableReviewRequired) return
+    if (!target || !canEditRef.current || loadedScope.current !== accountScope.current || target.scope !== accountScope.current || target.kind !== kind || !rule || enableReviewRequired) return
+    const lockKey = `${target.accountId}:${kind}`
+    if (inFlightRuleWritesRef.current.has(lockKey)) return
+    inFlightRuleWritesRef.current.add(lockKey)
     setBusyKind(kind)
     setNotice('')
     try {
@@ -175,23 +183,30 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
       setNotice(`${failureText(reason, 'オンにする')} 閉じて、最新の運用状態を確認してください。`)
       return false
     } finally {
+      inFlightRuleWritesRef.current.delete(lockKey)
       if (target.scope === accountScope.current) setBusyKind(null)
     }
   }
 
   const testRule = async (kind: AutoLineKind) => {
-    if (!accountId) return
+    if (!accountId || loadedScope.current !== accountScope.current) return
+    const lockKey = `test:${accountId}:${kind}`
+    if (inFlightRuleWritesRef.current.has(lockKey)) return
+    const scope = accountScope.current
+    inFlightRuleWritesRef.current.add(lockKey)
     try {
       const response = await ecAutoLineApi.test(accountId, kind)
       if (!response.success) throw new Error('test_failed')
-      notifyToast(`${KIND_LABEL[kind]}の見本を作りました。LINE へは送っていません。`)
+      if (accountScope.current === scope) notifyToast(`${KIND_LABEL[kind]}の見本を作りました。LINE へは送っていません。`)
     } catch (reason) {
-      if (!errors.capture(reason)) setNotice(failureText(reason, '見本を作る'))
+      if (accountScope.current === scope && !errors.capture(reason)) setNotice(failureText(reason, '見本を作る'))
+    } finally {
+      inFlightRuleWritesRef.current.delete(lockKey)
     }
   }
 
   if (!accountId) return <ListState kind="empty" emptyPreset="readonly" title="LINEアカウントを選んでください" description="共通メニューで、自動の LINE を設定するアカウントを選んでください。" />
-  if (status === 'loading' && rules.length === 0) return <ListState kind="loading" title="自動の LINE を読み込んでいます" />
+  if (status === 'loading' || (status !== 'error' && loadedScope.current !== accountScope.current)) return <ListState kind="loading" title="自動の LINE を読み込んでいます" />
   if (status === 'error') return <ListState kind="error" error={error} onRetry={() => load({ userInitiated: true })} />
 
   return (

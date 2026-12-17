@@ -757,7 +757,7 @@ function LineNotificationsPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<CustomerLoadState>('loading')
   const [busyState, setBusyState] = useState<{ eventType: string; kind: 'save' | 'publish' | 'test' | 'toggle' } | null>(null)
-  const busy = busyState?.eventType ?? null; const customerLockRef = useRef<object | null>(null)
+  const busy = busyState?.eventType ?? null; const customerLockRef = useRef<object | null>(null); const inFlightCustomerOpsRef = useRef(new Set<string>())
   const [pendingToggle, setPendingToggle] = useState<{ setting: EcNotificationSetting; accountId: string; accountName: string | null; scope: object; generation: number } | null>(null)
   const [definitionsFailed, setDefinitionsFailed] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
@@ -1170,7 +1170,7 @@ function LineNotificationsPage() {
   }
 
   const save = async (setting: EcNotificationSetting, enabled = setting.isEnabled) => {
-    if (!canChange || customerLockRef.current) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     if (enabled === setting.isEnabled && !dirtyEvents.includes(setting.eventType)) return
     if (notificationTitleRequirement.check(setting.title ?? '')) { setNotice({ tone: 'error', text: '通知の見出しを入力してください。' }); return }
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
@@ -1178,31 +1178,33 @@ function LineNotificationsPage() {
       setNotice({ tone: 'error', text: 'お知らせの設定を読み込めなかったため、保存できません。読み直してから、もう一度お試しください。' })
       return
     }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     const guard = guardFor(setting)
     const lockToken = {}
-    customerLockRef.current = lockToken; setBusyState({ eventType: setting.eventType, kind: enabled === setting.isEnabled ? 'save' : 'toggle' })
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: enabled === setting.isEnabled ? 'save' : 'toggle' })
     try {
       const outcome = await saveCustomerNotification({ api: mutationApi, accountId, setting, definition: definitionByEvent.get(setting.eventType) ?? null, enabled, guard })
       applyOutcome(accountId, setting, guard.generation, outcome)
       if (guard.generation !== loadGeneration.current || outcome.kind === 'stale') return
       return outcome.kind === 'applied' && outcome.tone === 'success'
-    } finally { if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const publish = async (setting: EcNotificationSetting) => {
-    if (!canChange || customerLockRef.current) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     const definition = definitionByEvent.get(setting.eventType)
     if (!definition) return
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     const guard = guardFor(setting)
     const lockToken = {}
-    customerLockRef.current = lockToken; setBusyState({ eventType: setting.eventType, kind: 'publish' })
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: 'publish' })
     try {
       const outcome = await publishCustomerNotification({ api: mutationApi, setting, definition, guard })
       applyOutcome(accountId, setting, guard.generation, outcome)
-    } finally { if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   /*
@@ -1239,20 +1241,21 @@ function LineNotificationsPage() {
   }
 
   const testSend = async (setting: EcNotificationSetting, expectedRecipientIds: string[], expectedConfirmationRevision: number) => {
-    if (!canChange || customerLockRef.current) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:test:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     // 保存・公開とまったく同じ見張りを渡す。テスト送信の結果も「返った時点で
     // 同じアカウント・同じ世代を見ているか」で入れる・入れないを決める。
     const guard = guardFor(setting)
     const lockToken = {}
-    customerLockRef.current = lockToken; setBusyState({ eventType: setting.eventType, kind: 'test' })
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: 'test' })
     try {
       const outcome = await sendCustomerTestNotification({ api: { testSend: api.ecCommerce.testSend }, setting, accountId, expectedRecipientIds, expectedConfirmationRevision, guard })
       if (outcome.kind === 'stale') return
       setNotice({ tone: outcome.tone, text: outcome.message })
       return outcome.tone === 'success'
-    } finally { if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const tabHref: Record<string, string> = {

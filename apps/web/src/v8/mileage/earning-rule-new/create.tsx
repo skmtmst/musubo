@@ -125,6 +125,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const [saving, setSaving] = useState(false)
   const [savingKind, setSavingKind] = useState<'continue' | 'finish' | null>(null)
   const saveLockRef = useRef<object | null>(null)
+  const inFlightSaveAccountsRef = useRef(new Set<string>())
   const [saveError, setSaveError] = useState('')
   const [touched, setTouched] = useState(false)
   /** ：保存が 409 で返ったとき。口が返した「だれが・いつ」を持つ。 */
@@ -215,9 +216,12 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const save = async (continueAfter: boolean) => {
     if (saving || saveLockRef.current) return
     if (!validate()) return
+    const targetAccountId = selectedAccountId!
+    if (inFlightSaveAccountsRef.current.has(targetAccountId)) return
     const generation = accountGenerationRef.current
     const lockToken = {}
     saveLockRef.current = lockToken
+    inFlightSaveAccountsRef.current.add(targetAccountId)
     setSavingKind(continueAfter ? 'continue' : 'finish')
     setSaving(true)
     setSaveError('')
@@ -229,7 +233,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         source: source || null,
         amount: value,
         initialStatus,
-        lineAccountId: selectedAccountId!,
+        lineAccountId: targetAccountId,
         conditions: {
           ...(dailyCap ? { dailyCapActions: Number(dailyCap) } : {}),
           ...(uniqueMode === 'subject' ? { uniquePerSubject: true } : {}),
@@ -248,7 +252,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       const res = await api.mileage.createRule(payload, { idempotencyKey: createKeyRef.current.key })
       if (!res.success) throw new Error(res.error)
       const draftResponse = await api.mileage.saveEarningRuleDraft(res.data.id, {
-        accountId: selectedAccountId!,
+        accountId: targetAccountId,
         expectedVersion: 0,
         draft: {
           ...draftBody(),
@@ -280,6 +284,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         setSaveError(describeApiFailure(caught, '保存')) }
       }
     } finally {
+      inFlightSaveAccountsRef.current.delete(targetAccountId)
       if (saveLockRef.current === lockToken) saveLockRef.current = null
       if (generation === accountGenerationRef.current && saveLockRef.current === null) {
         setSavingKind(null)

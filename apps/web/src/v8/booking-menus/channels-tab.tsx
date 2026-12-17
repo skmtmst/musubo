@@ -85,12 +85,16 @@ function ConnectDialog({
   const [calendarId, setCalendarId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const inFlightConnectRef = useRef(new Set<string>())
   const save = async () => {
+    const lockKey = `${accountId}:${staff.staffId}`
+    if (busy || inFlightConnectRef.current.has(lockKey)) return
     const id = calendarId.trim()
     if (!id) {
       setError('カレンダーの ID を入れてください。')
       return
     }
+    inFlightConnectRef.current.add(lockKey)
     setBusy(true)
     setError('')
     try {
@@ -104,6 +108,7 @@ function ConnectDialog({
 
       setError(describeApiFailure(e, 'つなげませんでした。ID を確かめてやり直してください。')) }
     } finally {
+      inFlightConnectRef.current.delete(lockKey)
       setBusy(false)
     }
   }
@@ -150,15 +155,17 @@ export function ConflictDialog({
   const [notify, setNotify] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const inFlightMoveRef = useRef(new Set<string>())
   useEffect(() => { setBusy(false) }, [scopeKey])
   const targetName = targets.find((t) => t.staffId === targetId)?.displayName ?? ''
   const move = async () => {
-    if (!canEdit || busy || openedScope.current !== scope.current) return
+    if (!canEdit || busy || inFlightMoveRef.current.has(scopeKey) || openedScope.current !== scope.current) return
     const requestScope = scope.current
     if (!targetId) {
       setError('移す先のスタッフを選んでください。')
       return
     }
+    inFlightMoveRef.current.add(scopeKey)
     setBusy(true)
     setError('')
     try {
@@ -170,6 +177,7 @@ export function ConflictDialog({
       if (requestScope !== scope.current) return
       setError(`${describeApiFailure(e, '予約の移動')} 空きを確かめてやり直してください。`)
     } finally {
+      inFlightMoveRef.current.delete(scopeKey)
       if (requestScope === scope.current) setBusy(false)
     }
   }
@@ -230,6 +238,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [error, setError] = useState('')
   const [data, setData] = useState<BookingChannelsData | null>(null)
+  const [loadedAccountState, setLoadedAccountState] = useState('')
   const loadedAccountId = useRef('')
   const [calendars, setCalendars] = useState<Record<string, string>>({})
   const [conflicts, setConflicts] = useState<BookingConflict[]>([])
@@ -241,47 +250,54 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
   const [conflictOpen, setConflictOpen] = useState(false)
   const [savingAssign, setSavingAssign] = useState(false)
   const [assignError, setAssignError] = useState('')
-  const assignBusy = useRef(false)
+  const inFlightAssignAccountsRef = useRef(new Set<string>())
   const loadInFlightRef = useRef(false)
   const latestAccountId = useRef(accountId)
   latestAccountId.current = accountId
   /* 名前の下の1行（役割）。予約設定の担当スタッフと同じ人だけ出す。 */
   const roles = useMemo(() => Object.fromEntries(staff.map((person) => [person.id, person.role ?? ''])), [staff])
+  const activeData = loadedAccountState === accountId ? data : null
 
   async function saveAutoAssign(next: boolean) {
-    if (!canEdit || assignBusy.current || !data) return
-    assignBusy.current = true
+    const targetAccount = accountId
+    if (!canEdit || !activeData || loadedAccountId.current !== targetAccount || inFlightAssignAccountsRef.current.has(targetAccount)) return
+    inFlightAssignAccountsRef.current.add(targetAccount)
     setSavingAssign(true)
     setAssignError('')
     try {
       await fetchApi(
-        `/api/booking/admin/channels/settings?account_id=${encodeURIComponent(accountId)}`,
+        `/api/booking/admin/channels/settings?account_id=${encodeURIComponent(targetAccount)}`,
         { method: 'PUT', body: JSON.stringify({ autoAssign: next }) },
       )
-      if (latestAccountId.current !== accountId) return
+      if (latestAccountId.current !== targetAccount) return
       setData((current) => current ? { ...current, autoAssign: next } : current)
       notifyToast(next ? '自動割り当てを入れました。' : '自動割り当てを止めました。')
     } catch (e) {
       const fieldFailure = saveErrors.capture(e);
 
-      if (latestAccountId.current === accountId) {
+      if (latestAccountId.current === targetAccount) {
         { if (!fieldFailure)
         setAssignError(describeApiFailure(e, '自動割り当てを保存できませんでした。')) }
       }
     } finally {
-      assignBusy.current = false
-      setSavingAssign(false)
+      inFlightAssignAccountsRef.current.delete(targetAccount)
+      if (latestAccountId.current === targetAccount) setSavingAssign(false)
     }
   }
   /* WEB058：アカウントを変えたら、前のアカウントの遅い応答（一覧・重なり・カレンダー）を捨てる。 */
   const loadGeneration = useRef(0)
   useEffect(() => {
     setData(null)
+    setLoadedAccountState('')
     setCalendars({})
     setConflicts([])
     setConflictsError(false)
     setCalendarDetailsError(false)
     setConflictOpen(false)
+    setConnectTarget(null)
+    setDetailTarget(null)
+    setSavingAssign(false)
+    setAssignError('')
     loadInFlightRef.current = false
     return () => {
       loadGeneration.current += 1
@@ -306,6 +322,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
       if (channelsResult.status !== 'fulfilled') throw channelsResult.reason
       if (!channelsResult.value.success) throw new Error(channelsResult.value.error)
       loadedAccountId.current = accountId
+      setLoadedAccountState(accountId)
       setData(channelsResult.value.data)
       if (conflictsResult.status === 'fulfilled' && conflictsResult.value.success) {
         setConflicts(conflictsResult.value.data.conflicts)
@@ -361,8 +378,9 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
 
   const firstConflict = conflicts[0] ?? null
 
-  if (status === 'loading') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" /></SaveErrorScope>
-  if (status === 'error' || !data) {
+  const effectiveStatus: LoadStatus = loadedAccountState !== accountId && status !== 'error' ? 'loading' : status
+  if (effectiveStatus === 'loading') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" /></SaveErrorScope>
+  if (effectiveStatus === 'error' || !activeData) {
     return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="予約経路を読み込めませんでした" description={error} onRetry={() => load()} /></SaveErrorScope>
   }
 
@@ -386,7 +404,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
         </Notice>
       ) : null}
 
-      <ChannelsTables data={data} canEdit={canEdit} roles={roles} calendars={calendars} onDetail={setDetailTarget} onConnect={setConnectTarget} />
+      <ChannelsTables data={activeData} canEdit={canEdit} roles={roles} calendars={calendars} onDetail={setDetailTarget} onConnect={setConnectTarget} />
 
       <Card padding="roomy" layout="vertical" gap="normal" data-design-node="wJYQb" aria-labelledby="channels-assign-heading">
         <CardHeader size="content" titleId="channels-assign-heading" title="外から予約が入ったとき" />
@@ -395,7 +413,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
             <span className={styles.ruleLineLabel}>指名なしの予約は、その時間に空いているスタッフへ自動で割り当て</span>
             <SaveErrorField names={["autoAssign","data.autoAssign","auto_assign","data.auto_assign"]}><Toggle
               label="指名なしの予約は、その時間に空いているスタッフへ自動で割り当て"
-              checked={data.autoAssign}
+              checked={activeData.autoAssign}
               onChange={(next) => void saveAutoAssign(next)}
             /></SaveErrorField>
           </fieldset>
@@ -403,7 +421,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
           // 閲覧のみ：トグルは置かず現在の設定値をテキストで表示する。
           <p className={styles.ruleLine}>
             <span className={styles.ruleLineLabel}>指名なしの予約は、その時間に空いているスタッフへ自動で割り当て</span>
-            <span className={ch.cardDesc}>{data.autoAssign ? 'オン' : 'オフ'}</span>
+            <span className={ch.cardDesc}>{activeData.autoAssign ? 'オン' : 'オフ'}</span>
           </p>
         )}
         {assignError ? <Notice tone="danger" className={ch.cardDescNoticePlacement} >{assignError}</Notice> : null}
@@ -422,7 +440,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
         <ConnectDialog accountId={accountId} staff={connectTarget} onClose={() => setConnectTarget(null)} onDone={() => { setConnectTarget(null); void load({ force: true }) }} />
       ) : null}
       {conflictOpen && firstConflict ? (
-        <ConflictDialog canEdit={canEdit} accountId={accountId} conflict={firstConflict} staff={data.staff} onClose={() => setConflictOpen(false)} onDone={() => { setConflictOpen(false); void load({ force: true }) }} />
+        <ConflictDialog canEdit={canEdit} accountId={accountId} conflict={firstConflict} staff={activeData.staff} onClose={() => setConflictOpen(false)} onDone={() => { setConflictOpen(false); void load({ force: true }) }} />
       ) : null}
     </div></SaveErrorScope>
   )

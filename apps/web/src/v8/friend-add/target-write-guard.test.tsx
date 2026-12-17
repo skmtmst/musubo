@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const fx = vi.hoisted(() => ({
+  accountId: 'acc-1',
+  getRule: vi.fn(),
+  listRules: vi.fn(),
+  saveDraft: vi.fn(),
+}))
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/friend-add-settings',
+  useSearchParams: () => new URLSearchParams('view=edit&id=rule-a&step=basic'),
+}))
+vi.mock('@/components/shared/list-navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/shared/list-navigation')>()),
+  useListNavigationRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}))
+vi.mock('@/lib/use-same-page-url', () => ({ useSamePageUrl: () => ({ replace: vi.fn() }) }))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: fx.accountId, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (original) => ({ ...(await original<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
+vi.mock('@/lib/use-insert-token-names', () => ({ useInsertTokenNames: () => new Map() }))
+vi.mock('@/components/shared/toast', () => ({ notifySaved: vi.fn(), notifyToast: vi.fn() }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      friendAddRules: {
+        ...actual.api.friendAddRules,
+        get: (...args: unknown[]) => fx.getRule(...args),
+        list: (...args: unknown[]) => fx.listRules(...args),
+        saveDraft: (...args: unknown[]) => fx.saveDraft(...args),
+      },
+    },
+  }
+})
+
+import FriendAddEditorV8 from './editor'
+import { EMPTY_DEFINITION } from './editor-model'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const makeRulePayload = (id: string, name: string) => ({
+  success: true,
+  data: {
+    rule: {
+      id,
+      name,
+      folderName: null,
+      friendKind: 'first_time' as const,
+      priority: 1,
+      status: 'draft' as const,
+      isFallback: false,
+      version: 1,
+      definition: { ...EMPTY_DEFINITION, routeIds: ['rt-1'], scenarioId: 'sc-1' },
+    },
+    options: { routes: [{ id: 'rt-1', name: '経路1' }], scenarios: [{ id: 'sc-1', name: 'シナリオ1' }], tags: [], folders: [] },
+    staffNotification: { status: 'connected' as const },
+  },
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  fx.accountId = 'acc-1'
+  fx.listRules.mockResolvedValue({ success: true, data: { items: [], options: { routes: [], scenarios: [], tags: [], folders: [] } } })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('友だち追加時配信エディタの対象切替時の旧データ書き込み防止と対象別ロック保持', () => {
+  it('ルールAの下書き保存中にルールBへ切り替えると読み込み中表示でAの内容を隠し、Aへ戻しても通信完了まで二重保存しない', async () => {
+    const holdSaveA = deferred<{ success: boolean; data: { id: string; version: number } }>()
+    const holdLoadB = deferred<ReturnType<typeof makeRulePayload>>()
+    fx.getRule.mockImplementation((_accountId: string, ruleId: string) => {
+      if (ruleId === 'rule-a') return Promise.resolve(makeRulePayload('rule-a', '初回案内A'))
+      return holdLoadB.promise
+    })
+    fx.saveDraft.mockReturnValue(holdSaveA.promise)
+
+    const view = render(<FriendAddEditorV8 ruleId="rule-a" />)
+    await screen.findByDisplayValue('初回案内A')
+
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
+    await waitFor(() => expect(fx.saveDraft).toHaveBeenCalledTimes(1))
+
+    view.rerender(<FriendAddEditorV8 ruleId="rule-b" />)
+    expect(screen.queryByDisplayValue('初回案内A')).toBeNull()
+
+    view.rerender(<FriendAddEditorV8 ruleId="rule-a" />)
+    await screen.findByDisplayValue('初回案内A')
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
+    expect(fx.saveDraft).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdLoadB.resolve(makeRulePayload('rule-b', '初回案内B'))
+      holdSaveA.resolve({ success: true, data: { id: 'rule-a', version: 2 } })
+      await Promise.resolve()
+    })
+  })
+})

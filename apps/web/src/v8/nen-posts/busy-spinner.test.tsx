@@ -19,6 +19,7 @@ vi.mock('@/contexts/account-context', () => ({
 
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import PhotoReviewV8 from './review'
+import { DetailV8 } from './review-detail'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -215,5 +216,122 @@ describe('投稿写真審査の処理中スピナーと連動防止', () => {
     expect((nextOrderButton as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(nextOrderButton)
     await waitFor(() => expect(orderCalls).toBe(2))
+  })
+
+  it('審査待ちカードの「見送る」通信中に店を切り替えて元の店へ戻しても通信完了まで同じ写真へ二重送信しない', async () => {
+    window.innerWidth = 1440
+    window.history.replaceState(null, '', '/nen-members?status=pending')
+    const holdReview = deferred<Response>()
+    let reviewCalls = 0
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'me', name: 'K', role: 'owner', readOnly: false, email: null } })
+      if (url.pathname === '/api/nen-members/photos' && (!init?.method || init.method === 'GET')) {
+        const acc = url.searchParams.get('accountId')
+        return json({ success: true, data: acc === 'account-b' ? [] : [makePhoto('p-1', 'こむぎ', 'pending')] })
+      }
+      if (url.pathname === '/api/nen-members/photos/review-metrics') return json({ success: true, data: { pendingCount: 1, reviewedCount: 0, averageReviewMinutes: null, oldestPendingAt: null, attentionCount: 0 } })
+      if (url.pathname === '/api/nen-members/photos/p-1/review') {
+        reviewCalls += 1
+        return holdReview.promise
+      }
+      return json({ success: true, data: null })
+    })
+
+    const view = render(<PhotoReviewV8 accountId="account-a" />)
+    fireEvent.click(await screen.findByRole('button', { name: /の写真を見送る/ }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getAllByRole('radio')[0])
+    fireEvent.click(within(dialog).getByRole('button', { name: '見送る' }))
+    await waitFor(() => expect(reviewCalls).toBe(1))
+
+    view.rerender(<PhotoReviewV8 accountId="account-b" />)
+    view.rerender(<PhotoReviewV8 accountId="account-a" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /の写真を見送る/ }))
+    const dialog2 = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog2).getAllByRole('radio')[0])
+    fireEvent.click(within(dialog2).getByRole('button', { name: '見送る' }))
+    expect(reviewCalls).toBe(1)
+
+    await act(async () => {
+      holdReview.resolve(json({ success: true, data: { notificationStatus: 'sent' } }))
+      await Promise.resolve()
+    })
+  })
+
+  it('写真詳細で向き保存の通信中に別の写真へ切り替えて元の写真へ戻しても通信完了まで同じ写真へ二重送信しない', async () => {
+    const holdRotation = deferred<Response>()
+    let rotationCalls = 0
+    const p1 = makePhoto('p-1', 'こむぎ', 'pending')
+    const p2 = makePhoto('p-2', 'きなこ', 'pending')
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/nen-members/photos/p-1' && (!init?.method || init.method === 'GET')) return json({ success: true, data: p1 })
+      if (url.pathname === '/api/nen-members/photos/p-2' && (!init?.method || init.method === 'GET')) return json({ success: true, data: p2 })
+      if (url.pathname === '/api/nen-members/photos/p-1/rotation') {
+        rotationCalls += 1
+        return holdRotation.promise
+      }
+      return json({ success: true, data: null })
+    })
+
+    const view = render(
+      <DetailV8
+        accountId="account-a"
+        photos={[p1, p2]}
+        initialPhotoId="p-1"
+        canEdit
+        onPhotoChange={vi.fn()}
+        onReject={vi.fn()}
+        onBack={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    )
+    await screen.findAllByText(/こむぎ/)
+    fireEvent.click(await screen.findByRole('button', { name: '回す' }))
+    fireEvent.click(await screen.findByRole('button', { name: '向きを保存する' }))
+    await waitFor(() => expect(rotationCalls).toBe(1))
+
+    view.rerender(
+      <DetailV8
+        accountId="account-a"
+        photos={[p1, p2]}
+        initialPhotoId="p-2"
+        canEdit
+        onPhotoChange={vi.fn()}
+        onReject={vi.fn()}
+        onBack={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    )
+    await screen.findAllByText(/きなこ/)
+    expect(screen.queryByRole('button', { name: '保存中…' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: '回す' }))
+    expect((await screen.findByRole('button', { name: '向きを保存する' }) as HTMLButtonElement).disabled).toBe(false)
+
+    view.rerender(
+      <DetailV8
+        accountId="account-a"
+        photos={[p1, p2]}
+        initialPhotoId="p-1"
+        canEdit
+        onPhotoChange={vi.fn()}
+        onReject={vi.fn()}
+        onBack={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    )
+    await screen.findAllByText(/こむぎ/)
+    fireEvent.click(await screen.findByRole('button', { name: '回す' }))
+    fireEvent.click(await screen.findByRole('button', { name: '向きを保存する' }))
+    expect(rotationCalls).toBe(1)
+
+    await act(async () => {
+      holdRotation.resolve(json({ success: true, data: { reviewVersion: 2 } }))
+      await Promise.resolve()
+    })
   })
 })

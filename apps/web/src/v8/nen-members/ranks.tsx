@@ -76,6 +76,7 @@ export default function RankSettingsV8({
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'save' | 'resync' | 'remove' | 'init' | null>(null)
   const busyLockRef = useRef<object | null>(null)
+  const inFlightAccountOpsRef = useRef(new Set<string>())
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */
@@ -176,7 +177,8 @@ export default function RankSettingsV8({
 
   const save = async (force = false) => {
     const target = activeAccount.current
-    if (busy || busyLockRef.current || draftAccountId !== accountId) return
+    const lockKey = `${accountId}:ranks`
+    if (status !== 'ready' || busy || busyLockRef.current || inFlightAccountOpsRef.current.has(lockKey) || draftAccountId !== accountId) return
     const rows = drafts.map((row) => ({
       id: row.id,
       name: row.name.trim(),
@@ -187,6 +189,7 @@ export default function RankSettingsV8({
     if (!fields.submit()) return
     const lockToken = {}
     busyLockRef.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusyKind('save')
     setBusy(true)
     setError('')
@@ -217,6 +220,7 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
+      inFlightAccountOpsRef.current.delete(lockKey)
       if (busyLockRef.current === lockToken) busyLockRef.current = null
       if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
@@ -252,11 +256,13 @@ export default function RankSettingsV8({
   const removeRank = async (ticket: object | null) => {
     const target = activeAccount.current
     const context = removeContext.current
-    if (!ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeAccount.current || draftAccountId !== accountId || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
+    const lockKey = `${accountId}:ranks`
+    if (status !== 'ready' || !ticket || !context || context.ticket !== ticket || removeTarget === null || removeAccount.current !== activeAccount.current || draftAccountId !== accountId || !settings?.rules || !removePreview || removePreview.version !== settings.rules.version || context.version !== removePreview.version) return
     const row = drafts[removeTarget]
-    if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId || busy || busyLockRef.current) return
+    if (!row?.id || row.id !== context.rowId || row.id !== removePreview.rankId || busy || busyLockRef.current || inFlightAccountOpsRef.current.has(lockKey)) return
     const lockToken = {}
     busyLockRef.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusyKind('remove')
     setBusy(true)
     setError('')
@@ -288,6 +294,7 @@ export default function RankSettingsV8({
         })) }
       }
     } finally {
+      inFlightAccountOpsRef.current.delete(lockKey)
       if (busyLockRef.current === lockToken) busyLockRef.current = null
       if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
@@ -306,9 +313,11 @@ export default function RankSettingsV8({
 
   const resync = async () => {
     const target = activeAccount.current
-    if (busy || busyLockRef.current) return
+    const lockKey = `${accountId}:resync`
+    if (status !== 'ready' || draftAccountId !== accountId || busy || busyLockRef.current || inFlightAccountOpsRef.current.has(lockKey)) return
     const lockToken = {}
     busyLockRef.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusyKind('resync')
     setBusy(true)
     setError('')
@@ -328,6 +337,7 @@ export default function RankSettingsV8({
         scope: 'store',
       })) }
     } finally {
+      inFlightAccountOpsRef.current.delete(lockKey)
       if (busyLockRef.current === lockToken) busyLockRef.current = null
       if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }
@@ -335,9 +345,11 @@ export default function RankSettingsV8({
 
   const initialize = async () => {
     const target = activeAccount.current
-    if (readonly || busy || busyLockRef.current) return
+    const lockKey = `${accountId}:ranks`
+    if (status !== 'ready' || draftAccountId !== accountId || readonly || busy || busyLockRef.current || inFlightAccountOpsRef.current.has(lockKey)) return
     const lockToken = {}
     busyLockRef.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusyKind('init')
     setBusy(true)
     setError('')
@@ -349,6 +361,7 @@ export default function RankSettingsV8({
     } catch (caught) {
       if (activeAccount.current === target) setError(describeApiFailure(caught, '初期ランクの作成', { scope: 'store' }))
     } finally {
+      inFlightAccountOpsRef.current.delete(lockKey)
       if (busyLockRef.current === lockToken) busyLockRef.current = null
       if (activeAccount.current === target && busyLockRef.current === null) { setBusyKind(null); setBusy(false) }
     }

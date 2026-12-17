@@ -319,13 +319,17 @@ function Bookings({ eventId }: { eventId: string }) {
   const attendance = applicants?.attendance ?? null
 
 
+  const inFlightTargetsRef = useRef(new Set<string>())
   async function decide(applicant: EventOccurrenceApplicant, action: 'confirm' | 'reject') {
     if (!canChangeBookings || bookingLockReason) return
-    if (!selectedAccountId || busy || decideLockRef.current) return
+    if (!selectedAccountId || applicantsStatus !== 'ready' || busy || decideLockRef.current) return
+    const lockKey = `${selectedAccountId}:${eventId}:booking:${applicant.id}`
+    if (inFlightTargetsRef.current.has(lockKey)) return
     const request = operations.start('decide')
     if (!request) return
     const lockToken = {}
     decideLockRef.current = lockToken
+    inFlightTargetsRef.current.add(lockKey)
     setDecideBusy({ id: applicant.id, action })
     setBusy(true)
     setActionError('')
@@ -351,6 +355,7 @@ function Bookings({ eventId }: { eventId: string }) {
         setActionError('予約を確定できませんでした。ほかの操作で状態が変わっている場合があります。一覧を読み直してから、もう一度お試しください。') }
       }
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (decideLockRef.current === lockToken) decideLockRef.current = null
       if (request.isCurrent() && decideLockRef.current === null) {
         setDecideBusy(null)
@@ -362,10 +367,13 @@ function Bookings({ eventId }: { eventId: string }) {
 
   async function runAdminCancel() {
     if (!canChangeBookings || bookingLockReason) return
-    if (!cancelApplicant || cancelling) return
+    if (!cancelApplicant || cancelling || applicantsStatus !== 'ready') return
     if (cancelApplicant.accountId !== selectedAccountId) return
+    const lockKey = `${cancelApplicant.accountId}:${eventId}:booking:${cancelApplicant.applicant.id}`
+    if (inFlightTargetsRef.current.has(lockKey)) return
     const request = operations.start('cancel')
     if (!request) return
+    inFlightTargetsRef.current.add(lockKey)
     setCancelling(true)
     setCancelError('')
     try {
@@ -381,6 +389,7 @@ function Bookings({ eventId }: { eventId: string }) {
       { if (!fieldFailure)
       setCancelError('この予約をキャンセルできませんでした。ほかの操作で状態が変わっている場合があります。一覧を読み直してから、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (request.isCurrent()) setCancelling(false)
       request.finish()
     }
@@ -389,9 +398,12 @@ function Bookings({ eventId }: { eventId: string }) {
   async function markStatus(applicant: EventOccurrenceApplicant, status: 'attended' | 'no_show') {
     const accountId = selectedAccountId
     if (!canChangeBookings || bookingLockReason) return
-    if (!accountId || marking.has(applicant.id)) return
+    if (!accountId || applicantsStatus !== 'ready' || marking.has(applicant.id)) return
+    const lockKey = `${accountId}:${eventId}:booking:${applicant.id}`
+    if (inFlightTargetsRef.current.has(lockKey)) return
     const request = operations.start(`mark:${applicant.id}`)
     if (!request) return
+    inFlightTargetsRef.current.add(lockKey)
     setMarking((current) => new Set(current).add(applicant.id))
     try {
       await eventsApi.updateBooking(accountId, eventId, applicant.id, { status })
@@ -404,6 +416,7 @@ function Bookings({ eventId }: { eventId: string }) {
       { if (!fieldFailure)
       setActionError('来場・不参加の記録を変えられませんでした。一覧を読み直してから、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (request.isCurrent()) setMarking((current) => {
         const next = new Set(current)
         next.delete(applicant.id)
@@ -433,11 +446,14 @@ function Bookings({ eventId }: { eventId: string }) {
 
   async function runWaitlistOperation() {
     if (!canChangeBookings || bookingLockReason) return
-    if (!selectedAccountId || selectedAccountId !== waitlistAccount || !occurrence || !waitlistDialog || waitlistBusy) return
+    if (!selectedAccountId || applicantsStatus !== 'ready' || selectedAccountId !== waitlistAccount || !occurrence || !waitlistDialog || waitlistBusy) return
+    const lockKey = `${selectedAccountId}:${eventId}:waitlist:${occurrence.id}`
+    if (inFlightTargetsRef.current.has(lockKey)) return
     const trimmed = waitlistReason.trim()
     if (trimmed === '') return
     const request = operations.start('waitlist')
     if (!request) return
+    inFlightTargetsRef.current.add(lockKey)
     setWaitlistBusy(true)
     setWaitlistError('')
     setActionError('')
@@ -474,6 +490,7 @@ function Bookings({ eventId }: { eventId: string }) {
       { if (!fieldFailure)
       setWaitlistError('変えられませんでした。ほかの操作で順番や空席が変わった可能性があります。最新の状態を確かめてから、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (request.isCurrent()) setWaitlistBusy(false)
       request.finish()
     }
@@ -531,9 +548,12 @@ function Bookings({ eventId }: { eventId: string }) {
 
   async function sendBroadcast() {
     if (!canBroadcast || broadcastLockReason) return
-    if (!broadcastPreview || broadcastBusy) return
+    if (!broadcastPreview || broadcastPreview.accountId !== selectedAccountId || broadcastBusy) return
+    const lockKey = `${broadcastPreview.accountId}:broadcast:${broadcastPreview.broadcastId}`
+    if (inFlightTargetsRef.current.has(lockKey)) return
     const request = operations.start('broadcast')
     if (!request) return
+    inFlightTargetsRef.current.add(lockKey)
     setBroadcastBusy(true)
     setBroadcastError('')
     try {
@@ -549,6 +569,7 @@ function Bookings({ eventId }: { eventId: string }) {
       { if (!fieldFailure)
       setBroadcastError('送信を開始できませんでした。まだ送られていない可能性があるため、配信一覧で状態を確認してから再試行してください。') }
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (request.isCurrent()) setBroadcastBusy(false)
       request.finish()
     }

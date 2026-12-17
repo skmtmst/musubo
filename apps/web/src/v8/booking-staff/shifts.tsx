@@ -417,6 +417,10 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [dayAddBusy, setDayAddBusy] = useState(false)
   const [editingDayRow, setEditingDayRow] = useState<string | null>(null)
   const requestRef = useRef(0)
+  const inFlightWritesRef = useRef(new Set<string>())
+  const [loadedScopeKey, setLoadedScopeKey] = useState('')
+  const scopeKey = `${selectedAccountId ?? ''}:${staffId}`
+  const isScopeReady = loadedScopeKey === scopeKey && loadStatus === 'ready'
 
   const staff = useMemo(() => staffList.find((item) => item.id === staffId) ?? null, [staffList, staffId])
 
@@ -467,12 +471,14 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   const load = useCallback(async () => {
     const requestId = ++requestRef.current
-    setDisconnecting(false)
+    const targetScopeKey = `${selectedAccountId ?? ''}:${staffId}`
+    setDisconnecting(false); setSavingCalendar(false)
     setSavingRules(false); setSavingBreaks(false); setSavingShift(false)
     setPreviewLoading(false); setDayAddBusy(false); setDeleting(false); setGenerating(false)
     setConfirmDisconnect(false)
     if (!selectedAccountId) {
       setStaffList([])
+      setLoadedScopeKey(targetScopeKey)
       setLoadStatus('ready')
       return
     }
@@ -501,6 +507,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         setStaffList(staffRes.staff)
         if (isSelf && staffRes.staff.length > 0) setOwnStaffId(staffRes.staff[0].id)
         setStaffMissing(true)
+        setLoadedScopeKey(targetScopeKey)
         setLoadStatus('ready')
         return
       }
@@ -553,6 +560,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setServiceConfigured(calendarRes.service_account.configured)
       setCalendarInput('')
       setCalendarFormError(null)
+      setLoadedScopeKey(targetScopeKey)
       setLoadStatus('ready')
       if (activeMenu) await loadAvailability(selectedAccountId, activeMenu.id, zone, requestId)
       else setSlots([])
@@ -562,10 +570,12 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
       if (error instanceof ApiError && error.status === 404) {
         setStaffMissing(true)
+        setLoadedScopeKey(targetScopeKey)
         setLoadStatus('ready');
 
         return
       }
+      setLoadedScopeKey(targetScopeKey)
       setLoadStatus('error')
     }
   }, [selectedAccountId, staffId, isSelf, loadAvailability, saveErrors])
@@ -611,7 +621,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   async function saveRules() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:rules`
+    if (!selectedAccountId || !isScopeReady || savingRules || inFlightWritesRef.current.has(lockKey)) return
     const payload: Array<{ weekday: number; start_time: string; end_time: string }> = []
     for (const day of STAFF_DAYS) {
       const row = draft[day.weekday] ?? EMPTY_RULE_DRAFT
@@ -623,6 +634,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       }
       payload.push({ weekday: day.weekday, start_time: row.start, end_time: row.end })
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingRules(true)
     setRuleError(null)
     try {
@@ -638,10 +650,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setRuleError(staffErrorMessage(error, '保存')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setSavingRules(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingRules(false)
     }
   }
 
@@ -659,7 +669,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   async function saveBreaks() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:breaks`
+    if (!selectedAccountId || !isScopeReady || savingBreaks || inFlightWritesRef.current.has(lockKey)) return
     for (const group of breakGroups) {
       if (group.weekdays.length === 0) {
         setBreakError('休憩の曜日を1つ以上選んでください。入力はそのまま残しています。')
@@ -682,6 +693,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         seen.add(k)
       }
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingBreaks(true)
     setBreakError(null)
     try {
@@ -713,8 +725,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setBreakError(staffErrorMessage(error, '保存')) }
     } finally {
-      if (saveGeneration !== requestRef.current) return
-      setSavingBreaks(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingBreaks(false)
     }
   }
 
@@ -768,13 +780,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   /** この日だけの休憩は、足す・消すの時点で版付きの全体置き換えを送る（下書きを持たない）。 */
   async function saveBreakDates(nextRows: Array<{ key: string; id: string | null; date: string; start: string; end: string }>) {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return false
+    const lockKey = `${scopeKey}:break-dates`
+    if (!selectedAccountId || !isScopeReady || inFlightWritesRef.current.has(lockKey)) return false
     for (const row of nextRows) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !validRange(row.start, row.end)) {
         setShiftError(`${shortDay(row.date)}の日時を正しく入れてください。入力はそのまま残しています。`)
         return false
       }
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingShift(true)
     setShiftError(null)
     try {
@@ -801,6 +815,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setShiftError(staffErrorMessage(error, '保存')) }
       return false
     } finally {
+      inFlightWritesRef.current.delete(lockKey)
       if (saveGeneration !== requestRef.current) return false
       setSavingShift(false)
     }
@@ -812,13 +827,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   async function saveShiftRow(shift: BookingShift) {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:shift:${shift.id}`
+    if (!selectedAccountId || !isScopeReady || savingShift || inFlightWritesRef.current.has(lockKey)) return
     const row = shiftRows[shift.id] ?? { start: shift.start_time, end: shift.end_time }
     if (!validRange(row.start, row.end)) {
       setShiftError(`${shortDay(shift.work_date)}の時間を正しく入れてください（終わりは始まりより後にします）。入力はそのまま残しています。`)
       markBadTimes([`${shortDay(shift.work_date)}の始まり`, `${shortDay(shift.work_date)}の終わり`])
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingShift(true)
     setShiftError(null)
     try {
@@ -834,17 +851,16 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setShiftError(staffErrorMessage(error, '保存')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setSavingShift(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingShift(false)
     }
   }
 
   /** 「この日を足す」の確定。種別ごとに今までの口へ送る。 */
   async function addDayEntry() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:day-add`
+    if (!selectedAccountId || !isScopeReady || dayAddBusy || inFlightWritesRef.current.has(lockKey)) return
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dayAddDate)) {
       setShiftError('日付をカレンダーから選んでください。入力はそのまま残しています。')
       return
@@ -854,6 +870,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       markBadTimes(['この日の始まり', 'この日の終わり'])
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setDayAddBusy(true)
     setShiftError(null)
     try {
@@ -891,16 +908,17 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setShiftError(staffErrorMessage(error, '追加')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setDayAddBusy(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setDayAddBusy(false)
     }
   }
 
   async function removeDayEntry() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId || !removeTarget || removeTargetContext !== removeContext) return
+    if (!selectedAccountId || !isScopeReady || !removeTarget || removeTargetContext !== removeContext || deleting) return
+    const lockKey = `${scopeKey}:remove:${removeTarget.kind}:${removeTarget.kind === 'break' ? removeTarget.item.key : removeTarget.item.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    inFlightWritesRef.current.add(lockKey)
     setDeleting(true)
     try {
       if (removeTarget.kind === 'shift') {
@@ -924,16 +942,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setShiftError(staffErrorMessage(error, '削除')) }
       return false
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setDeleting(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setDeleting(false)
     }
   }
 
   async function generateFromRules() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:generate`
+    if (!selectedAccountId || !isScopeReady || generating || inFlightWritesRef.current.has(lockKey)) return
     const weeks = Number.parseInt(genWeeks, 10)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(genFrom) || !Number.isInteger(weeks) || weeks < 1 || weeks > 12) {
       setGenError('開始日と週の数（1〜12）を正しく入れてください。')
@@ -949,6 +966,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setGenError('いつもの勤務時間が空なので作れません。先に曜日ごとの時間を保存してください。')
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setGenerating(true)
     setGenError(null)
     try {
@@ -964,51 +982,52 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setGenError(staffErrorMessage(error, '作成')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setGenerating(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setGenerating(false)
     }
   }
 
   async function connectCalendar() {
-    if (!selectedAccountId) return
+    const saveGeneration = requestRef.current
+    const lockKey = `${scopeKey}:calendar`
+    if (!selectedAccountId || !isScopeReady || savingCalendar || inFlightWritesRef.current.has(lockKey)) return
     const trimmed = (calendarInput || calendarId || '').trim()
     if (!trimmed) {
       setCalendarFormError('カレンダーのIDを入れてください。')
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingCalendar(true)
     setCalendarFormError(null)
     try {
       const result = await bookingApi.putGoogleCalendar(selectedAccountId, staffId, trimmed)
+      if (saveGeneration !== requestRef.current) return
       setCalendarId(result.calendar_id)
       setCalendarVerifiedAt(result.last_verified_at)
       setCalendarError(null)
       setCalendarInput('')
-      if (menuId) await loadAvailability(selectedAccountId, menuId, timeZone, requestRef.current)
+      if (menuId) await loadAvailability(selectedAccountId, menuId, timeZone, saveGeneration)
     } catch (error) {
+      if (saveGeneration !== requestRef.current) return
       const fieldFailure = saveErrors.capture(error);
-
       if (error instanceof ApiError && error.status === 503) {
-        { if (!fieldFailure)
-        setCalendarFormError('Googleの接続設定がまだなのでつなげません。管理者に連絡してください。入力はそのまま残しています。') }
+        if (!fieldFailure) setCalendarFormError('Googleの接続設定がまだなのでつなげません。管理者に連絡してください。入力はそのまま残しています。')
       } else if (error instanceof ApiError && error.status === 422) {
-        { if (!fieldFailure)
-        setCalendarFormError('そのカレンダーに届きませんでした。IDを確かめてください。入力はそのまま残しています。')
-      }
-      } else {
-        { if (!fieldFailure)
-        setCalendarFormError(staffErrorMessage(error, '保存')) }
+        if (!fieldFailure) setCalendarFormError('そのカレンダーに届きませんでした。IDを確かめてください。入力はそのまま残しています。')
+      } else if (!fieldFailure) {
+        setCalendarFormError(staffErrorMessage(error, '保存'))
       }
     } finally {
-      setSavingCalendar(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingCalendar(false)
     }
   }
 
   async function disconnectCalendar() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:calendar`
+    if (!selectedAccountId || !isScopeReady || disconnecting || inFlightWritesRef.current.has(lockKey)) return
+    inFlightWritesRef.current.add(lockKey)
     setDisconnecting(true)
     try {
       await bookingApi.deleteGoogleCalendar(selectedAccountId, staffId)
@@ -1027,6 +1046,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setCalendarFormError(staffErrorMessage(error, '削除')) }
       return false
     } finally {
+      inFlightWritesRef.current.delete(lockKey)
       if (saveGeneration === requestRef.current) setDisconnecting(false)
     }
   }
@@ -1201,7 +1221,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       </Notice>}
 
           {/* 閲覧のみのときは選ぶ部品・押す口を置かず、いまの値を文字で見せる（API も 403 で断る。2026-10-06 オーナー決定）。 */}
-          <fieldset className={styles.fieldset}>
+          <fieldset disabled={!isScopeReady} className={styles.fieldset}>
             {/* いつもの勤務時間 */}
             <Card variant="form" gap="normal" aria-labelledby="bks-week" data-design="Week"><fieldset disabled={savingRules} className={styles.fieldset}>
               <CardHeader size="stacked" titleId="bks-week" title="いつもの勤務時間" action={canEdit ? <Button onClick={() => void saveRules()} disabled={savingRules} busy={savingRules} widthReserve="idle">保存する</Button> : undefined} />

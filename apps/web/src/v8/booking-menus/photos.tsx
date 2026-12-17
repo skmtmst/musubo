@@ -74,6 +74,8 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
 }) {
   const saveErrors = useSaveFormErrors()
   const [catalog, setCatalog] = useState<BookingPhotoCatalog | null>(null)
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const inFlightSavesRef = useRef(new Set<string>())
   const [drafts, setDrafts] = useState<Record<string, BookingPhoto | null>>({})
   const [order, setOrder] = useState<BookingStorePhotoSlot[] | null>(null)
   const [visibilityDraft, setVisibilityDraft] = useState<Partial<BookingStorePhotoVisibility>>({})
@@ -101,10 +103,12 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
       const result = await bookingPhotosApi.list(accountId)
       if (request !== generation.current) return
       setCatalog(result.data)
+      setLoadedAccountId(accountId)
       setConflict(false)
       setError('')
     } catch (caught) {
       if (request === generation.current) {
+        setLoadedAccountId(accountId)
         setLoadErrorCause(caught)
         setError('写真を読み込めませんでした。入力は残しています。')
       }
@@ -113,13 +117,15 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     }
   }, [accountId])
   useEffect(() => {
-    setCatalog(null); setDrafts({}); setOrder(null); setVisibilityDraft({}); setPicker(null); setBusy(false); setSavingKey(null); savingRef.current = null
+    setCatalog(null); setLoadedAccountId(null); setDrafts({}); setOrder(null); setVisibilityDraft({}); setPicker(null); setBusy(false); setSavingKey(null); savingRef.current = null
     saveErrors.reset()
     void load()
     return () => { generation.current += 1 }
   }, [load, saveErrors])
 
-  const store = catalog?.store
+  const activeCatalog = loadedAccountId === accountId ? catalog : null
+  const effectiveLoading = loading || loadedAccountId !== accountId
+  const store = activeCatalog?.store
   const storeOrder = order ?? store?.order ?? []
   const visibility: BookingStorePhotoVisibility = { exterior: false, interior: false, waiting: false, ...store?.visibility, ...visibilityDraft }
   const dirty = Object.keys(drafts).length > 0 || order !== null || Object.keys(visibilityDraft).length > 0
@@ -143,12 +149,14 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
   }
 
   async function save(target: Target) {
-    if (!catalog || savingRef.current || conflict || loading) return
+    if (!activeCatalog || savingRef.current || conflict || effectiveLoading) return
     if (target.owner === 'menu' ? !canEditMenus : !canEditSettings) return
+    const saveLockKey = `${accountId}:${target.owner === 'store' ? 'store' : keyOf(target)}`
+    if (inFlightSavesRef.current.has(saveLockKey)) return
     saveErrors.clear(keyOf(target))
     if (target.owner === 'store') for (const slot of storeOrder) { saveErrors.clear(`store:${slot}`); saveErrors.clear(`store:visibility:${slot}`) }
     const lockToken = {}
-    savingRef.current = lockToken; setSavingKey(keyOf(target)); setBusy(true); setError('')
+    savingRef.current = lockToken; inFlightSavesRef.current.add(saveLockKey); setSavingKey(keyOf(target)); setBusy(true); setError('')
     const request = generation.current
     try {
       if (target.owner === 'store' && store) {
@@ -167,7 +175,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
         setOrder(null); setVisibilityDraft({})
       } else if (target.owner !== 'store') {
         const owner = target.owner === 'menu' ? 'menus' : 'staff'
-        const item = catalog[owner].find(row => row.id === target.id)
+        const item = activeCatalog[owner].find(row => row.id === target.id)
         if (!item) return
         const photo = value(target, item.photo)
         const body = { expectedVersion: item.version, mediaId: photo?.mediaId ?? null }
@@ -195,14 +203,15 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
         setError('ほかの人が更新しました。入力を残して最新の写真を読み直し、確認してから保存してください。')
       } else setError('写真を保存できませんでした。入力は残しています。')
     } finally {
+      inFlightSavesRef.current.delete(saveLockKey)
       if (savingRef.current === lockToken) savingRef.current = null
       if (request === generation.current && savingRef.current === null) { setSavingKey(null); setBusy(false) }
     }
   }
 
-  if (loading && !catalog) return <ListState kind="loading" title="写真を読み込んでいます" />
-  if (!catalog) return <ListState kind="error" title="写真を読み込めませんでした" error={loadErrorCause ?? undefined} onRetry={() => load()} retrying={loading} />
-  const disabled = busy || loading || conflict
+  if (effectiveLoading && !activeCatalog) return <ListState kind="loading" title="写真を読み込んでいます" />
+  if (!activeCatalog) return <ListState kind="error" title="写真を読み込めませんでした" error={loadErrorCause ?? undefined} onRetry={() => load()} retrying={effectiveLoading} />
+  const disabled = busy || effectiveLoading || conflict
   const disabledReason = conflict ? '最新の写真を読み直してから保存してください。' : busy ? '写真を保存しています。' : loading ? '写真を読み直しています。' : undefined
   const storeChanged = Object.keys(visibilityDraft).length > 0 || order !== null || Object.keys(drafts).some(key => key.startsWith('store:'))
   const positionOf = (id: unknown) => storeOrder.indexOf(id as BookingStorePhotoSlot) + 1
@@ -246,7 +255,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
       </DndContext>
     </section></SaveErrorField>
     {(['menu', 'staff'] as const).map(owner => {
-      const rows = owner === 'menu' ? catalog.menus : catalog.staff
+      const rows = owner === 'menu' ? activeCatalog.menus : activeCatalog.staff
       const label = owner === 'menu' ? 'メニュー' : 'スタッフ'
       return <section key={owner} className={styles.section} aria-label={`${label}の写真`}>
         <SectionHeader title={label} description={owner === 'menu' ? 'メニューごとに1枚を登録できます。' : 'スタッフごとに1枚を登録できます。'} />

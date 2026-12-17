@@ -164,10 +164,20 @@ export default function ActionScoreRulesPage() {
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'draft' | 'prepare-publish' | 'publish' | 'stop' | 'test' | null>(null)
   const actionLockRef = useRef<object | null>(null)
+  const inFlightWriteAccountsRef = useRef(new Set<string>())
+  const [loadedGeneration, setLoadedGeneration] = useState(-1)
   useEffect(() => {
     actionLockRef.current = null
     setBusyKind(null)
     setBusy(false)
+    setConfiguration(null)
+    setBundle(null)
+    setSavedBundleSnapshot(null)
+    setConfirmAction(null)
+    setEditRuleIndex(null)
+    setEditDraft(null)
+    setDeleteRuleIndex(null)
+    setActionError('')
   }, [selectedAccountId])
   const canEdit = canManageRole(useStaffRole())
   const canEditRef = useRef(canEdit)
@@ -230,6 +240,7 @@ export default function ActionScoreRulesPage() {
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
       loadedScope.current = requestScope
+      setLoadedGeneration(requestScope)
       const nextBundle = cloneBundle(response.data)
       setBundle(nextBundle)
       setSavedBundleSnapshot(JSON.stringify(nextBundle))
@@ -350,27 +361,32 @@ export default function ActionScoreRulesPage() {
     } : current)
   }
 
+  const isCurrentAccountLoaded = Boolean(selectedAccountId && loadedGeneration === scope.current.generation && loadedScope.current === scope.current.generation)
+  const activeConfiguration = isCurrentAccountLoaded ? configuration : null
+  const activeBundle = isCurrentAccountLoaded ? bundle : null
+
   const saveDraft = async (kind: 'draft' | 'prepare-publish' = 'draft') => {
-    if (!selectedAccountId || !bundle || busy || actionLockRef.current) return null
+    if (!selectedAccountId || !isCurrentAccountLoaded || !activeBundle || busy || actionLockRef.current || inFlightWriteAccountsRef.current.has(selectedAccountId)) return null
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
     // M505: 同じ内容のやり直しは同じ要求キーで送る。応答消失後の再送は
     // 保存済みの結果として復帰し、「ほかの人が先に保存」の輪にならない。
-    const fingerprint = JSON.stringify(bundle)
+    const fingerprint = `${accountAtRequest}:${JSON.stringify(activeBundle)}`
     if (saveKeyRef.current?.fingerprint !== fingerprint) {
       saveKeyRef.current = { fingerprint, key: crypto.randomUUID() }
     }
     const requestKey = saveKeyRef.current.key
     const lockToken = {}
     actionLockRef.current = lockToken
+    inFlightWriteAccountsRef.current.add(accountAtRequest)
     setBusyKind(kind)
     setBusy(true)
     setActionError('')
     try {
       const response = await api.actionScores.saveDraft({
         accountId: accountAtRequest,
-        expectedDraftVersionId: configuration?.currentDraftVersionId ?? null,
-        configuration: bundle,
+        expectedDraftVersionId: activeConfiguration?.currentDraftVersionId ?? null,
+        configuration: activeBundle,
       }, { idempotencyKey: requestKey })
       if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation || !alive.current) return null
       if (!response.success) throw new Error(response.error)
@@ -391,6 +407,7 @@ export default function ActionScoreRulesPage() {
       }
       return null
     } finally {
+      inFlightWriteAccountsRef.current.delete(accountAtRequest)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
@@ -400,7 +417,7 @@ export default function ActionScoreRulesPage() {
   }
 
   const preparePublish = async () => {
-    if (!selectedAccountId || !canEditRef.current || loadedScope.current !== scope.current.generation) return
+    if (!selectedAccountId || !canEditRef.current || !isCurrentAccountLoaded) return
     const target = { accountId: selectedAccountId, generation: scope.current.generation }
     const saved = await saveDraft('prepare-publish')
     if (saved?.currentDraftVersionId && alive.current && canEditRef.current && target.generation === scope.current.generation) {
@@ -409,11 +426,12 @@ export default function ActionScoreRulesPage() {
   }
 
   const publish = async (draftVersionId: string) => {
-    if (!selectedAccountId || busy || actionLockRef.current) return
+    if (!selectedAccountId || !isCurrentAccountLoaded || busy || actionLockRef.current || inFlightWriteAccountsRef.current.has(selectedAccountId)) return
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
     const lockToken = {}
     actionLockRef.current = lockToken
+    inFlightWriteAccountsRef.current.add(accountAtRequest)
     setBusyKind('publish')
     setBusy(true)
     setActionError('')
@@ -433,6 +451,7 @@ export default function ActionScoreRulesPage() {
         setActionError(fieldError(error))
       }
     } finally {
+      inFlightWriteAccountsRef.current.delete(accountAtRequest)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
@@ -442,11 +461,12 @@ export default function ActionScoreRulesPage() {
   }
 
   const stop = async () => {
-    if (!selectedAccountId || busy || actionLockRef.current) return
+    if (!selectedAccountId || !isCurrentAccountLoaded || busy || actionLockRef.current || inFlightWriteAccountsRef.current.has(selectedAccountId)) return
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
     const lockToken = {}
     actionLockRef.current = lockToken
+    inFlightWriteAccountsRef.current.add(accountAtRequest)
     setBusyKind('stop')
     setBusy(true)
     setActionError('')
@@ -465,6 +485,7 @@ export default function ActionScoreRulesPage() {
         setActionError(fieldError(error))
       }
     } finally {
+      inFlightWriteAccountsRef.current.delete(accountAtRequest)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (requestScope === scope.current.generation && actionLockRef.current === null) {
         setBusyKind(null)
@@ -532,15 +553,15 @@ export default function ActionScoreRulesPage() {
   }, [configuration])
   const RuleName = canEdit ? 'button' : 'span'
 
-  const dirty = Boolean(canEdit && bundle && savedBundleSnapshot !== null && JSON.stringify(bundle) !== savedBundleSnapshot)
+  const dirty = Boolean(canEdit && activeBundle && savedBundleSnapshot !== null && JSON.stringify(activeBundle) !== savedBundleSnapshot)
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage title="スコアのルール"
       dirty={dirty}
       busy={busy}
-      readOnly={configuration !== null && !canEdit}
+      readOnly={activeConfiguration !== null && !canEdit}
       actions={<Button onClick={() => setTestOpen(true)}>1人で試す</Button>}
-      preview={bundle && configuration ? <>
+      preview={activeBundle && activeConfiguration ? <>
             <Notice tone="warn">
               <p className="text-xs font-semibold">マイルとの違い</p>
               <div className="mt-3 grid gap-3">
@@ -564,31 +585,31 @@ export default function ActionScoreRulesPage() {
             </Card>
 </> : null}
       hidePreviewWhenNarrow
-      status={bundle && configuration ? <p className="text-xs text-ink-faint">{versionLabel}。公開後に起きたことから新しい点数が付きます。</p> : null}
-      footerActions={bundle && configuration && canEdit ? <>          {configuration.currentPublishedVersionId ? <Button onClick={() => { if (selectedAccountId && loadedScope.current === scope.current.generation && canEditRef.current) setConfirmAction({ kind: 'stop', accountId: selectedAccountId, generation: scope.current.generation }) }} disabled={busy}>公開中のルールを停止</Button> : null}
-          <Button onClick={() => saveDraft('draft')} disabled={busy} busy={busyKind === 'draft'} busyLabel="保存しています…" widthReserve="idle">下書きを保存する</Button>
-          <Button variant="primary" onClick={() => preparePublish()} disabled={busy || bundle.rules.every((rule) => !rule.enabled)} busy={busyKind === 'prepare-publish'} busyLabel="準備中…" widthReserve="idle">スコアのルールを公開</Button></> : null}
+      status={activeBundle && activeConfiguration ? <p className="text-xs text-ink-faint">{versionLabel}。公開後に起きたことから新しい点数が付きます。</p> : null}
+      footerActions={activeBundle && activeConfiguration && canEdit ? <>          {activeConfiguration.currentPublishedVersionId ? <Button key={`stop:${selectedAccountId}`} onClick={() => { if (selectedAccountId && isCurrentAccountLoaded && canEditRef.current) setConfirmAction({ kind: 'stop', accountId: selectedAccountId, generation: scope.current.generation }) }} disabled={busy}>公開中のルールを停止</Button> : null}
+          <Button key={`draft:${selectedAccountId}`} onClick={() => saveDraft('draft')} disabled={busy} busy={busyKind === 'draft'} busyLabel="保存しています…" widthReserve="idle">下書きを保存する</Button>
+          <Button key={`publish:${selectedAccountId}`} variant="primary" onClick={() => preparePublish()} disabled={busy || activeBundle.rules.every((rule) => !rule.enabled)} busy={busyKind === 'prepare-publish'} busyLabel="準備中…" widthReserve="idle">スコアのルールを公開</Button></> : null}
     >
       {!selectedAccountId && !accountLoading ? (
         <ListState kind="empty" title="LINEアカウントを選択してください" description="スコアのルールは、共通トップバーで選んだLINEアカウントごとに保存します。" />
-      ) : loading || accountLoading ? (
+      ) : loading || accountLoading || (!isCurrentAccountLoaded && !forbidden && !loadError) ? (
         <ListState kind="loading" title="スコアのルールを読み込んでいます" description="下書きと公開中の版を確認しています。" />
       ) : forbidden ? (
         <ListState kind="forbidden" />
       ) : loadError ? (
         <ListState kind="error" title="スコアのルールを表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => load()} />
-      ) : bundle && configuration ? <>
+      ) : activeBundle && activeConfiguration ? <>
 
             <Card spacing="normal">
               <div className="mb-3">
                 <p className="text-sm font-semibold text-ink">点をつける・引くこと</p>
                 <p className="mt-1 text-xs text-ink-faint">上から順にあてはめます。同じことが2回起きたら、2回ぶん動きます。</p>
               </div>
-              {bundle.rules.length === 0 ? (
+              {activeBundle.rules.length === 0 ? (
                 <ListState kind="empty" title="スコアのルールがありません" description="公開するには、動かすルールを1件以上追加してください。" action={canEdit ? <Button onClick={addRule}>できごとを足す</Button> : undefined} />
               ) : (
                 <div className="grid gap-2">
-                  {bundle.rules.map((rule, index) => (
+                  {activeBundle.rules.map((rule, index) => (
                     /*
                      * 狭い幅では表示名の省略や頻度・編集・削除の密集を防ぐため、
                      * 390px前後では名称を1段目の全幅にし、点数・頻度・削除を2段目へ下げる。
@@ -634,9 +655,9 @@ export default function ActionScoreRulesPage() {
               <p className="text-sm font-semibold text-ink">帯の分けかた</p>
               <p className="mt-1 text-xs text-ink-faint">この分けかたで、配信の相手を選べます。</p>
               <div className="mt-4 grid max-w-2xl grid-cols-3 gap-3">
-                <Field label="高い（以上）" htmlFor="score-high"><SaveErrorField names={["highMin","bands.highMin","bands.high_min"]}><TextInput id="score-high" type="number" value={bundle.bands.highMin} readOnly={!canEdit} onChange={(event) => updateBands({ highMin: Number(event.target.value) })} /></SaveErrorField></Field>
-                <Field label="ふつう（以上）" htmlFor="score-normal"><SaveErrorField names={["normalMin","bands.normalMin","bands.normal_min"]}><TextInput id="score-normal" type="number" value={bundle.bands.normalMin} readOnly={!canEdit} onChange={(event) => updateBands({ normalMin: Number(event.target.value) })} /></SaveErrorField></Field>
-                <Field label="点の上限" htmlFor="score-max"><SaveErrorField names={["max","bands.max"]}><TextInput id="score-max" type="number" value={bundle.bands.max} readOnly={!canEdit} onChange={(event) => updateBands({ max: Number(event.target.value) })} /></SaveErrorField></Field>
+                <Field label="高い（以上）" htmlFor="score-high"><SaveErrorField names={["highMin","bands.highMin","bands.high_min"]}><TextInput id="score-high" type="number" value={activeBundle.bands.highMin} readOnly={!canEdit} onChange={(event) => updateBands({ highMin: Number(event.target.value) })} /></SaveErrorField></Field>
+                <Field label="ふつう（以上）" htmlFor="score-normal"><SaveErrorField names={["normalMin","bands.normalMin","bands.normal_min"]}><TextInput id="score-normal" type="number" value={activeBundle.bands.normalMin} readOnly={!canEdit} onChange={(event) => updateBands({ normalMin: Number(event.target.value) })} /></SaveErrorField></Field>
+                <Field label="点の上限" htmlFor="score-max"><SaveErrorField names={["max","bands.max"]}><TextInput id="score-max" type="number" value={activeBundle.bands.max} readOnly={!canEdit} onChange={(event) => updateBands({ max: Number(event.target.value) })} /></SaveErrorField></Field>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {<PermissionGatedButton allowed={canEdit} onClick={() => void previewBands()} disabled={bandPreviewBusy} busy={bandPreviewBusy} busyLabel="数えています">この分けかただと何人入るか見る</PermissionGatedButton>}

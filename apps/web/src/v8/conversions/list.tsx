@@ -261,6 +261,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const highlightId = useSearchParams().get('highlight')
 
   const [definitions, setDefinitions] = useState<ConversionDefinitionList | null>(null)
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null | undefined>(undefined)
+  const inFlightWritesRef = useRef(new Set<string>())
   const [summaryReport, setSummaryReport] = useState<ConversionDefinitionReport | null>(null)
   const [listTruncated, setListTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -332,7 +334,27 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const canExport = canEditFeature('/conversions', role) && canEditFeature('conversion.report.export', role)
   const stopScope = useRef({ accountId, canEdit, epoch: 0 })
   if (stopScope.current.accountId !== accountId || stopScope.current.canEdit !== canEdit) stopScope.current = { accountId, canEdit, epoch: stopScope.current.epoch + 1 }
-  useEffect(() => { setStopImpactLoading(false) }, [accountId, canEdit])
+  useEffect(() => {
+    setStopImpactLoading(false)
+    setOpenMenuId(null)
+    setDetailTarget(null)
+    setEditTarget(null)
+    setEditForm(null)
+    setEditFieldIssue(null)
+    setEditValueModeNotice(null)
+    setStopTarget(null)
+    setStopImpact(null)
+    setReversalTarget(null)
+    setReversalScope(null)
+    setIssuedSecret('')
+    setIngestBusy('')
+    setIngestError('')
+    setEditSaving(false)
+    setPublishing(false)
+    setStopping(false)
+    setReversalBusy(false)
+    setDuplicatingId(null)
+  }, [accountId, canEdit])
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
   const [actionNotice, setActionNotice] = useState('')
@@ -380,7 +402,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       fetchAllDefinitions(),
       api.conversions.definitionReport({ ...range, lineAccountId: accountId ?? undefined }),
     ])
-    if (loadSeq.current !== seq) return
+    if (loadSeq.current !== seq || accountIdRef.current !== accountId) return
+    setLoadedAccountId(accountId)
     if (listResult.status === 'fulfilled' && listResult.value !== null) {
       setDefinitions(listResult.value.data)
       setListTruncated(listResult.value.truncated)
@@ -487,7 +510,10 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     if (target) beginEdit(target)
   }, [editId, definitions])
   const submitEdit = async () => {
-    if (!editTarget || !editForm || editSaving || !canEdit) return
+    if (!editTarget || !editForm || editSaving || !canEdit || loadedAccountId !== accountId) return
+    const lockKey = `${accountId ?? ''}:def:${editTarget.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    const startEpoch = stopScope.current.epoch
     const invalid = (field: string, message: string) => {
       setEditError('')
       setEditFieldIssue({ field, message })
@@ -521,6 +547,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     }
     if (exclusionIssue && !(unchangedExclusion && editForm.exclusion && exclusionHasEmptyGroup(editForm.exclusion))) { invalid('cv-edit-exclusion', exclusionIssue); return }
     setEditFieldIssue(null)
+    inFlightWritesRef.current.add(lockKey)
     setEditSaving(true)
     setEditError('')
     try {
@@ -543,12 +570,14 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         reason: '管理画面で成果地点を編集',
       })
       if (!res.success) throw new Error(res.error)
+      if (stopScope.current.epoch !== startEpoch) return
       setEditTarget(null)
       setEditForm(null)
       setEditValueModeNotice(null)
       await load()
       if (editId !== undefined) router.push('/conversions')
     } catch (error) {
+      if (stopScope.current.epoch !== startEpoch) return
       const fieldFailure = saveErrors.capture(error);
 
 
@@ -558,7 +587,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         ? 'ほかの人がこの成果地点を先に直しました。上書きしていません。画面を閉じて読み直してから、もう一度お試しください。'
         : withPermissionFailure(error, describeSaveFailure(error), 'store')) }
     } finally {
-      setEditSaving(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === startEpoch) setEditSaving(false)
     }
   }
 
@@ -573,9 +603,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   /* 成果の取り消し・戻し。元の行は消さず、理由つきの追記を足す。 */
   const submitReversal = async () => {
-    if (!reversalTarget || !reversalScope || !detailTarget || !canEdit || reversalScope.epoch !== stopScope.current.epoch || reversalScope.definitionId !== detailTarget.id) return
+    if (!reversalTarget || !reversalScope || !detailTarget || !canEdit || reversalBusy || reversalScope.epoch !== stopScope.current.epoch || reversalScope.definitionId !== detailTarget.id) return
+    const lockKey = `${accountId ?? ''}:rev:${reversalTarget.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
     if (reversalTarget.latestReversalId === undefined || (reversalTarget.approvalRevision !== null && (typeof reversalTarget.approvalRevision !== 'number' || !Number.isSafeInteger(reversalTarget.approvalRevision) || reversalTarget.approvalRevision < 1))) { setReversalError('確認情報を読み直してから、もう一度お試しください。'); return }
     if (!reversalReason.trim()) { setReversalError('理由を入れてください'); return }
+    inFlightWritesRef.current.add(lockKey)
     setReversalBusy(true)
     setReversalError('')
     try {
@@ -603,47 +636,62 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       { if (!fieldFailure)
       setReversalError(describeApiFailure(err, '保存')) }
     } finally {
-      setReversalBusy(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === reversalScope.epoch) setReversalBusy(false)
     }
   }
 
   /* 下書きを計測中へ。開いた時点の版を渡す。 */
   const publishDraft = async (target: ConversionDefinitionListItem) => {
-    if (publishing || !canEdit) return
+    if (publishing || !canEdit || loadedAccountId !== accountId) return
+    const lockKey = `${accountId ?? ''}:def:${target.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    const startEpoch = stopScope.current.epoch
+    inFlightWritesRef.current.add(lockKey)
     setPublishing(true)
     setIngestError('')
     try {
       const res = await api.conversions.publishDefinition(target.id, { expectedVersion: target.version })
       if (!res.success) throw new Error(res.error)
+      if (stopScope.current.epoch !== startEpoch) return
       setDetailTarget(null)
       await load()
     } catch (saveFailure) {
+      if (stopScope.current.epoch !== startEpoch) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setIngestError('公開できませんでした。画面を閉じて読み直してから、もう一度お試しください。') }
     } finally {
-      setPublishing(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === startEpoch) setPublishing(false)
     }
   }
 
   /* 受信鍵の発行・再発行。平文はこの応答でだけ返る。 */
   const issueIngest = async (target: ConversionDefinitionListItem) => {
-    if (ingestBusy || !canEdit) return
+    if (ingestBusy || !canEdit || loadedAccountId !== accountId) return
+    const lockKey = `${accountId ?? ''}:ingest:${target.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    const startEpoch = stopScope.current.epoch
+    inFlightWritesRef.current.add(lockKey)
     setIngestBusy('issue')
     setIngestError('')
     try {
       const res = await api.conversions.issueIngestSecret(target.id, { expectedVersion: target.version })
       if (!res.success) throw new Error(res.error)
+      if (stopScope.current.epoch !== startEpoch) return
       await load()
-      setIssuedSecret(res.data.secret)
+      if (stopScope.current.epoch === startEpoch) setIssuedSecret(res.data.secret)
     } catch (saveFailure) {
+      if (stopScope.current.epoch !== startEpoch) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setIngestError('鍵を発行できませんでした。画面を閉じて読み直してから、もう一度お試しください。') }
     } finally {
-      setIngestBusy('')
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === startEpoch) setIngestBusy('')
     }
   }
 
@@ -652,15 +700,22 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
    * （触り心地 5 回目）。成功したら返ってきた版に置き換える。失敗したら元に戻してトーストで知らせる。
    */
   const toggleIngest = async (target: ConversionDefinitionListItem) => {
-    if (ingestBusy || !canEdit) return
+    if (ingestBusy || !canEdit || loadedAccountId !== accountId) return
+    const lockKey = `${accountId ?? ''}:ingest:${target.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    const startEpoch = stopScope.current.epoch
     const before = target.ingest.disabledAt
     const disable = !before
-    const patch = (id: string, change: Partial<Pick<ConversionDefinitionListItem, 'version'>> & { disabledAt: string | null }) => setDefinitions((current) => current && ({
-      ...current,
-      items: current.items.map((item) => (item.id === id
-        ? { ...item, ...(change.version !== undefined ? { version: change.version } : {}), ingest: { ...item.ingest, disabledAt: change.disabledAt } }
-        : item)),
-    }))
+    const patch = (id: string, change: Partial<Pick<ConversionDefinitionListItem, 'version'>> & { disabledAt: string | null }) => {
+      if (stopScope.current.epoch !== startEpoch) return
+      setDefinitions((current) => current && ({
+        ...current,
+        items: current.items.map((item) => (item.id === id
+          ? { ...item, ...(change.version !== undefined ? { version: change.version } : {}), ingest: { ...item.ingest, disabledAt: change.disabledAt } }
+          : item)),
+      }))
+    }
+    inFlightWritesRef.current.add(lockKey)
     setIngestBusy('toggle')
     setIngestError('')
     setDetailTarget(null)
@@ -670,6 +725,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       if (!res.success) throw new Error(res.error)
       patch(target.id, { disabledAt: res.data.disabledAt, version: res.data.version })
     } catch (saveFailure) {
+      if (stopScope.current.epoch !== startEpoch) return
       const fieldFailure = saveErrors.capture(saveFailure)
       patch(target.id, { disabledAt: before })
       { if (!fieldFailure)
@@ -679,7 +735,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         onAction: () => { void load() },
       }) }
     } finally {
-      setIngestBusy('')
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === startEpoch) setIngestBusy('')
     }
   }
 
@@ -716,6 +773,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   /* 止める・差し替える・削除する。影響が読めていないまま確定しない。理由は必須。 */
   const runStop = async () => {
     if (!stopTarget || stopping || !canEdit || stopImpactLoading || stopEpoch !== stopScope.current.epoch) return
+    const lockKey = `${accountId ?? ''}:def:${stopTarget.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
     if (!stopImpact) {
       setStopError('利用先と停止の影響を読み込めませんでした。画面を閉じて、もう一度お試しください。')
       return
@@ -724,6 +783,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       setStopError('止める・差し替える・削除する理由を入力してください')
       return
     }
+    const startEpoch = stopScope.current.epoch
+    inFlightWritesRef.current.add(lockKey)
     setStopping(true)
     setStopError('')
     try {
@@ -741,9 +802,11 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           ? await api.conversions.deleteDefinition(stopTarget.id, { expectedVersion: stopImpact.definition.version, reason: stopReason.trim() })
           : await api.conversions.stopDefinition(stopTarget.id, { expectedVersion: stopImpact.definition.version, reason: stopReason.trim() })
       if (!res.success) throw new Error(res.error)
+      if (stopScope.current.epoch !== startEpoch) return
       setStopTarget(null)
       await load()
     } catch (saveFailure) {
+      if (stopScope.current.epoch !== startEpoch) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -753,18 +816,23 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           ? 'この成果地点は削除できませんでした。利用先と成果件数を確認してください。'
           : 'この成果地点の計測を止められませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
-      setStopping(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === startEpoch) setStopping(false)
     }
   }
 
   /* 複製：同じ数え方で「〇〇のコピー」を作る。使う場所は版が違うと結び直せないので引き継がない。 */
   const duplicatePoint = async (point: ConversionDefinitionListItem) => {
-    if (!canEdit || duplicatingId) return
+    if (!canEdit || duplicatingId || loadedAccountId !== accountId) return
+    const lockKey = `${accountId ?? ''}:dup:${point.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
     const lineAccountId = point.lineAccountId ?? selectedAccountId ?? ''
     if (!lineAccountId) {
       setActionError('集計対象のアカウントが無いため、コピーを作れませんでした。')
       return
     }
+    const startEpoch = stopScope.current.epoch
+    inFlightWritesRef.current.add(lockKey)
     setDuplicatingId(point.id)
     setActionError('')
     setActionNotice('')
@@ -784,15 +852,18 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         usages: [],
       })
       if (!res.success) throw new Error(res.error)
+      if (stopScope.current.epoch !== startEpoch) return
       setActionNotice(`「${point.name}」のコピーを作りました。使う場所は引き継がないので、要れば足してください。`)
       await load()
     } catch (saveFailure) {
+      if (stopScope.current.epoch !== startEpoch) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setActionError('コピーを作れませんでした。読み直してから、もう一度お試しください。') }
     } finally {
-      setDuplicatingId(null)
+      inFlightWritesRef.current.delete(lockKey)
+      if (stopScope.current.epoch === startEpoch) setDuplicatingId(null)
     }
   }
 
@@ -813,9 +884,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     }
   }
 
-  const points = useMemo(() => definitions?.items ?? [], [definitions])
-  const total = definitions?.pagination.total ?? null
-  const stateCounts = definitions?.stateCounts ?? null
+  const activeDefinitions = loadedAccountId === accountId ? definitions : null
+  const activeSummaryReport = loadedAccountId === accountId ? summaryReport : null
+  const effectiveLoading = loading || loadedAccountId !== accountId
+  const points = useMemo(() => activeDefinitions?.items ?? [], [activeDefinitions])
+  const total = activeDefinitions?.pagination.total ?? null
+  const stateCounts = activeDefinitions?.stateCounts ?? null
 
   /* 画面で絞るのは状態だけ（探す言葉と並びは口が済ませている）。 */
   const shown = useMemo(() => points.filter((point) => {
@@ -852,11 +926,11 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const panelPoint = panelId ? points.find((point) => point.id === panelId) ?? null : null
 
   const kpi = useMemo(() => ({
-    currentCount: summaryReport?.kpis.netCount ?? points.reduce((sum, row) => sum + row.metrics.netCount, 0),
-    previousCount: summaryReport?.kpis.previousNetCount ?? null,
-    currentValue: summaryReport?.kpis.netValue ?? points.reduce((sum, row) => sum + row.metrics.netValue, 0),
+    currentCount: activeSummaryReport?.kpis.netCount ?? points.reduce((sum, row) => sum + row.metrics.netCount, 0),
+    previousCount: activeSummaryReport?.kpis.previousNetCount ?? null,
+    currentValue: activeSummaryReport?.kpis.netValue ?? points.reduce((sum, row) => sum + row.metrics.netValue, 0),
     unusedCount: stateCounts?.unused ?? null,
-  }), [points, summaryReport, stateCounts])
+  }), [points, activeSummaryReport, stateCounts])
 
   const addUsageHref = (point: ConversionDefinitionListItem) =>
     `/analytics?tab=funnel&conversionPointId=${encodeURIComponent(point.id)}&conversionPointName=${encodeURIComponent(point.name)}`
@@ -1057,7 +1131,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   /* ===== 表 ===== */
   let listBody: ReactNode
-  if (loading) {
+  if (effectiveLoading) {
     listBody = <ListSkeleton />
   } else if (loadFailed) {
     listBody = (
