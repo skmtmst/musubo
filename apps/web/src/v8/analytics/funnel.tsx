@@ -95,7 +95,17 @@ function funnelCohortRange(days: number, now = new Date()) {
 }
 const circled = (n: number) => '①②③④⑤⑥⑦⑧⑨⑩'[n - 1] ?? String(n)
 
-export default function FunnelV8({ accountId, canManage, canRun = canManage, presetConversion, renderForm, renderSave, stepKindsLabel }: {
+export default function FunnelV8({
+  accountId,
+  canManage,
+  canRun = canManage,
+  presetConversion,
+  renderForm,
+  renderSave,
+  stepKindsLabel,
+  inFlightAudiences: externalAudiences,
+  inFlightStatus: externalStatus,
+}: {
   accountId: string
   canManage: boolean
   canRun?: boolean
@@ -104,6 +114,8 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   renderSave?: FunnelSaveSlot
   /** 段に置ける種類（入口が正本の一覧から渡す）。 */
   stepKindsLabel?: string
+  inFlightAudiences?: Set<string>
+  inFlightStatus?: Set<string>
 }) {
   const canRunRef = useRef(canRun)
   canRunRef.current = canRun
@@ -136,8 +148,10 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [audienceSelection, setAudienceSelection] = useState<'reached' | 'stopped' | 'in_progress'>('stopped')
   const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
   const audienceLockRef = useRef<object | null>(null)
-  const inFlightAudiencesRef = useRef(new Set<string>())
-  const inFlightStatusRef = useRef(new Set<string>())
+  const localAudiencesRef = useRef(new Set<string>())
+  const localStatusRef = useRef(new Set<string>())
+  const inFlightAudiencesRef = { current: externalAudiences ?? localAudiencesRef.current }
+  const inFlightStatusRef = { current: externalStatus ?? localStatusRef.current }
   // アカウント・ファネル・期間を切り替えた瞬間に世代を進め、古い応答を出さない。
   const viewGeneration = useRef(0)
   const rangeKey = customRange ? `${customRange.from}:${customRange.to}` : ''

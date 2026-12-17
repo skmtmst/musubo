@@ -3,13 +3,17 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const fx = vi.hoisted(() => ({
-  accountId: 'acc-1',
-  getEvent: vi.fn(),
-  listSlots: vi.fn(),
-  getApplicants: vi.fn(),
-  decideBooking: vi.fn(),
-}))
+const fx = vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL ||= 'http://worker.test'
+  return {
+    accountId: 'acc-1',
+    getEvent: vi.fn(),
+    listSlots: vi.fn(),
+    listOccurrenceSelector: vi.fn(),
+    getApplicants: vi.fn(),
+    decideBooking: vi.fn(),
+  }
+})
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -37,6 +41,7 @@ vi.mock('@/lib/api', async (original) => {
       ...actual.eventsApi,
       getEvent: (...args: unknown[]) => fx.getEvent(...args),
       listSlots: (...args: unknown[]) => fx.listSlots(...args),
+      listOccurrenceSelector: (...args: unknown[]) => fx.listOccurrenceSelector(...args),
       getOccurrenceApplicants: (...args: unknown[]) => fx.getApplicants(...args),
       decideBooking: (...args: unknown[]) => fx.decideBooking(...args),
     },
@@ -61,6 +66,11 @@ beforeEach(() => {
   fx.listSlots.mockResolvedValue([
     { id: 'slot-1', starts_at: '2026-10-12T05:00:00.000Z', ends_at: '2026-10-12T06:00:00.000Z', capacity: 10, is_active: 1 },
   ])
+  fx.listOccurrenceSelector.mockResolvedValue({
+    items: [
+      { id: 'slot-1', starts_at: '2026-10-12T05:00:00.000Z', ends_at: '2026-10-12T06:00:00.000Z', capacity: 10, is_active: 1 },
+    ],
+  })
   fx.getApplicants.mockResolvedValue({
     occurrence: { id: 'slot-1', startsAt: '2026-10-12T05:00:00.000Z', capacity: 10 },
     applicants: [

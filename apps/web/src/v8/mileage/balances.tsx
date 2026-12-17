@@ -88,7 +88,7 @@ function signed(value: number): string {
   return '0'
 }
 
-export default function BalancesTab() {
+export default function BalancesTab({ inFlightApprovals: externalApprovals }: { inFlightApprovals?: Set<string> } = {}) {
   const { readonly, narrow, setCount } = useMileageShell()
   const router = useRouter()
   const { selectedAccountId, loading: accountLoading } = useAccount()
@@ -124,7 +124,8 @@ export default function BalancesTab() {
   const [approvalLoading, setApprovalLoading] = useState(false)
   const [approvalBusy, setApprovalBusy] = useState<{ id: string; kind: 'approve' | 'reject' } | null>(null)
   const approvalLockRef = useRef<object | null>(null)
-  const inFlightApprovalsRef = useRef(new Set<string>())
+  const localApprovalsRef = useRef(new Set<string>())
+  const inFlightApprovalsRef = { current: externalApprovals ?? localApprovalsRef.current }
   const [manualReloading, setManualReloading] = useState(false)
   const [approvalError, setApprovalError] = useState('')
   const [rejectTarget, setRejectTarget] = useState<MileageAdjustmentApprovalRequest | null>(null)

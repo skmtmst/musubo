@@ -121,7 +121,19 @@ function axisOf(value: string): AnalyticsCrossAxis {
   return { kind: value as Exclude<AnalyticsCrossAxis['kind'], 'field_choice'> } as AnalyticsCrossAxis
 }
 
-export default function CrossV8({ accountId, canManage, renderSave }: { accountId: string; canManage: boolean; renderSave?: CrossSaveSlot }) {
+export default function CrossV8({
+  accountId,
+  canManage,
+  renderSave,
+  inFlightAudiences: externalAudiences,
+  inFlightCrossStarts: externalCrossStarts,
+}: {
+  accountId: string
+  canManage: boolean
+  renderSave?: CrossSaveSlot
+  inFlightAudiences?: Set<string>
+  inFlightCrossStarts?: Set<string>
+}) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [fields, setFields] = useState<FriendField[]>([])
@@ -147,13 +159,15 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const [error, setError] = useState('')
   const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
   const audienceLockRef = useRef<object | null>(null)
-  const inFlightAudiencesRef = useRef(new Set<string>())
+  const localAudiencesRef = useRef(new Set<string>())
+  const inFlightAudiencesRef = { current: externalAudiences ?? localAudiencesRef.current }
   const [pickedKey, setPickedKey] = useState<{ rowKey: string; columnKey: string } | null>(null)
   // 結果を出した時の軸ラベル（表の題・CSV）。選ぶ欄を変えても、出ている表の軸ラベルは変えない。
   const [resultAxes, setResultAxes] = useState<{ row: string; column: string; unit: string } | null>(null)
   const viewGeneration = useRef(0)
   const crossStartInFlight = useRef<object | null>(null)
-  const inFlightCrossStartsRef = useRef(new Set<string>())
+  const localCrossStartsRef = useRef(new Set<string>())
+  const inFlightCrossStartsRef = { current: externalCrossStarts ?? localCrossStartsRef.current }
   useEffect(() => { crossStartInFlight.current = null }, [accountId])
 
   useEffect(() => {

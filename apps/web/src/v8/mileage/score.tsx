@@ -158,7 +158,7 @@ function actionScoreAdjustmentErrorMessage(error: unknown): string {
   return error instanceof Error ? '通信に失敗しました。接続を確認してもう一度お試しください。' : '通信に失敗しました。接続を確認してもう一度お試しください。'
 }
 
-export default function ScoreTab() {
+export default function ScoreTab({ inFlightAdjusts: externalAdjusts }: { inFlightAdjusts?: Set<string> } = {}) {
   const saveErrors = useSaveFormErrors()
   const { readonly, narrow } = useMileageShell()
   const router = useRouter()
@@ -176,6 +176,10 @@ export default function ScoreTab() {
   useEffect(() => {
     latestAccountRef.current = accountId
   }, [accountId])
+  const localAdjustsRef = useRef(new Set<string>())
+  const inFlightAdjusts = externalAdjusts ?? localAdjustsRef.current
+  const adjustWindowRef = useRef<object>({})
+  useEffect(() => { adjustWindowRef.current = {} }, [accountId])
   const [overview, setOverview] = useState<ActionScoreOverview | null>(null)
   const [filter, setFilter] = useListUrlValue<ActionScoreFilter>('filter', 'all')
   const [sort, setSort] = useListUrlValue<ActionScoreSort>('sort', 'score_desc')
@@ -187,7 +191,7 @@ export default function ScoreTab() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [adjustTarget, setAdjustTarget] = useState<FriendsItem | null>(null)
-  const [adjustScope, setAdjustScope] = useState<{ id: string; generation: number } | null>(null)
+  const [adjustScope, setAdjustScope] = useState<{ id: string; generation: number; windowToken?: object } | null>(null)
   const [historyTarget, setHistoryTarget] = useState<FriendsItem | null>(null)
   /* できごとの決めごと。 */
   const [config, setConfig] = useState<ActionScoreRuleConfiguration | null>(null)
@@ -594,7 +598,7 @@ export default function ScoreTab() {
                         onOpenChange={(next) => setMenuId(next ? item.friendId : null)}
                         items={[
                           /* 閲覧のみの人には「点数を直す」を出さない。 */
-                          ...(readonly ? [] : [{ id: 'adjust', label: '点数を直す', onSelect: () => { if (accountId && !readonlyRef.current && friendsLoadedScope.current === scope.current.generation) { setAdjustScope({ id: accountId, generation: scope.current.generation }); setAdjustTarget(item) } } }]),
+                          ...(readonly ? [] : [{ id: 'adjust', label: '点数を直す', onSelect: () => { if (accountId && !readonlyRef.current && friendsLoadedScope.current === scope.current.generation) { const token = {}; adjustWindowRef.current = token; setAdjustScope({ id: accountId, generation: scope.current.generation, windowToken: token }); setAdjustTarget(item) } } }]),
                           {
                             id: 'friend',
                             label: 'この人を見る',
@@ -802,8 +806,17 @@ export default function ScoreTab() {
             highMin={highMin}
             normalMin={normalMin}
             band={adjustTarget.band}
-            onCancel={() => setAdjustTarget(null)}
-            onCompleted={async () => { await loadFriends() }}
+            inFlightAdjusts={inFlightAdjusts}
+            onCancel={() => {
+              if (!adjustScope.windowToken || adjustWindowRef.current === adjustScope.windowToken) {
+                adjustWindowRef.current = {}
+                setAdjustTarget(null)
+              }
+            }}
+            onCompleted={async () => {
+              if (scope.current.id !== adjustScope.id || scope.current.generation !== adjustScope.generation) return
+              await loadFriends()
+            }}
           />
         ) : null}
         {historyTarget ? (
@@ -897,6 +910,7 @@ export function ScoreAdjustDialog({
   band,
   onCancel,
   onCompleted,
+  inFlightAdjusts: externalAdjusts,
 }: {
   accountId: string
   friendId: string
@@ -907,6 +921,7 @@ export function ScoreAdjustDialog({
   band: ActionScoreBand
   onCancel: () => void
   onCompleted: () => Promise<void>
+  inFlightAdjusts?: Set<string>
 }) {
   const saveErrors = useSaveFormErrors()
 
@@ -914,6 +929,8 @@ export function ScoreAdjustDialog({
   if (initialTarget.current.accountId !== accountId || initialTarget.current.friendId !== friendId) initialTarget.current.changed = true
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const localAdjustsRef = useRef(new Set<string>())
+  const inFlightAdjusts = externalAdjusts ?? localAdjustsRef.current
 
   const [direction, setDirection] = useState<'increase' | 'decrease'>('decrease')
   const [amountText, setAmountText] = useState('10')
@@ -933,11 +950,14 @@ export function ScoreAdjustDialog({
   fields.define('reason', '理由', () => ((FIELD_REQUIREMENTS.reason.check(reason) !== null) ? '理由を入力してください。' : reason.trim().length > 500 ? '理由は500文字以内で入力してください' : null), { required: true })
 
   const submit = async () => {
-    if (!alive.current || initialTarget.current.changed) return
+    const lockKey = `${accountId}:${friendId}`
+    if (busy || inFlightAdjusts.has(lockKey) || !alive.current || initialTarget.current.changed) return
     if (fields.submit().length > 0) {
       setError('')
       return
     }
+    const isStillCurrent = () => alive.current && !initialTarget.current.changed
+    inFlightAdjusts.add(lockKey)
     setBusy(true)
     setError('')
     try {
@@ -945,17 +965,21 @@ export function ScoreAdjustDialog({
         { accountId, friendId, direction, amount, reason: reason.trim() },
         idempotencyKey.current,
       )
+      if (!isStillCurrent()) return
       if (!response.success) throw new Error(response.error)
       await onCompleted()
+      if (!isStillCurrent()) return
       onCancel()
     } catch (caught) {
+      if (!isStillCurrent()) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
 
       setError(actionScoreAdjustmentErrorMessage(caught)) }
     } finally {
-      setBusy(false)
+      inFlightAdjusts.delete(lockKey)
+      if (isStillCurrent()) setBusy(false)
     }
   }
 
