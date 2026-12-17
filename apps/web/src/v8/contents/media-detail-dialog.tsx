@@ -564,7 +564,7 @@ export default function MediaDetailDialog({
               </Notice>
             ) : null}
             {versionPreview?.canReplace ? (
-              <div className="mt-3"><Field contentGap={12} label="変更理由" htmlFor={`${fileInputId}-reason`} requirement={changeReasonRequirement}><SaveErrorField names={["changeReason","change_reason"]}><SharedTextField id={`${fileInputId}-reason`} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} textSize="body" placeholder="例：秋の写真へ更新" /></SaveErrorField></Field></div>
+              <div className="mt-3"><Field label="変更理由" htmlFor={`${fileInputId}-reason`} requirement={changeReasonRequirement}><div className="mt-1"><SaveErrorField names={["changeReason","change_reason"]}><SharedTextField id={`${fileInputId}-reason`} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} textSize="body" placeholder="例：秋の写真へ更新" /></SaveErrorField></div></Field></div>
             ) : null}
             {versionNotice ? <Notice tone="success" message={versionNotice} className="mt-3" /> : null}
             {versionError ? <Notice tone="danger" message={versionError} className="mt-3" /> : null}
@@ -643,7 +643,7 @@ export default function MediaDetailDialog({
                     onChange={setTermsExpiresAt}
                     className="mt-1"
                   /></SaveErrorField></Field></div>
-                <div><Field contentGap={12} label="同意・権利の記録（確認した内容だけ）" htmlFor={`${fileInputId}-consent`}><SaveErrorField names={["termsConsentNote","usageConsentNote","terms_consent_note"]}><SharedTextField
+                <div><Field label="同意・権利の記録（確認した内容だけ）" htmlFor={`${fileInputId}-consent`}><div className="mt-1"><SaveErrorField names={["termsConsentNote","usageConsentNote","terms_consent_note"]}><SharedTextField
                     id={`${fileInputId}-consent`}
                     type="text"
                     value={termsConsentNote}
@@ -651,7 +651,7 @@ export default function MediaDetailDialog({
                     maxLength={500}
                     textSize="body"
                     placeholder="例：出演者の同意書を確認済み（2026-01-10）"
-                  /></SaveErrorField></Field></div>
+                  /></SaveErrorField></div></Field></div>
                 {termsError ? <Notice tone="danger" message={termsError} /> : null}
                 {termsConflict ? <SaveConflictBand title="ほかの人が先に利用の期限・同意を変更しました" description="入力中の内容は保存されていません。最新を読み込んでから編集してください。" reloadVariant="secondary" onReload={() => void reloadTerms()} /> : null}
                 <div className="flex justify-end gap-2">
