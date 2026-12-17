@@ -7,6 +7,7 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { TextField } from '@/components/shared/text-field'
 import type { FormRequirement } from '@/lib/form-requirement'
 import { placeholderText, reasonRequirement, typedKeyRequirement } from './model'
+import styles from './list.module.css'
 
 function DeleteField({ label, value, onChange, placeholder, requirement, names, submitted }: {
   label: string
@@ -20,7 +21,7 @@ function DeleteField({ label, value, onChange, placeholder, requirement, names, 
   const [visited, setVisited] = useState(false)
   return <Field label={label} requirement={requirement} error={visited || submitted ? requirement.check(value) : undefined}>
     <SaveErrorField names={names}><TextField value={value} onChange={event => onChange(event.target.value)}
-      onBlur={() => setVisited(true)} placeholder={placeholder} /></SaveErrorField>
+      onBlur={() => setVisited(true)} placeholder={placeholder} className={styles.dialogInput} /></SaveErrorField>
   </Field>
 }
 

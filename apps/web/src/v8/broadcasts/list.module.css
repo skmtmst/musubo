@@ -95,8 +95,12 @@
 }
 
 .saveInput {
-  width: 100%;
   min-width: var(--tpl-bc-save-input-w);
+  height: var(--tpl-chip-h);
+  padding: var(--tpl-kw-input-pad);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  font-size: var(--text-label);
 }
 
 .createForm { padding: 0 var(--tpl-toolbar-pad-side) var(--tpl-toolbar-pad-block); }

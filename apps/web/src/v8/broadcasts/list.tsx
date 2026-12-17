@@ -1014,13 +1014,14 @@ export default function BroadcastListV8() {
       </ListToolbarRow>
       {savedViewOpen ? (
         <div className={styles.saveRow}>
-          <div className={styles.saveInput}><SaveErrorField names={["savedViewName","name","saved_view_name"]}><SharedTextField
+          <SaveErrorField names={["savedViewName","name","saved_view_name"]}><SharedTextField
             aria-label="保存する検索の名前"
             placeholder="検索条件の名前"
             disabled={!management.allowed}
             value={savedViewName}
             onChange={(event) => setSavedViewName(event.target.value)}
-          /></SaveErrorField></div>
+            className={styles.saveInput}
+          /></SaveErrorField>
           <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || savedViewBusy} missingInput={{ reason: missingInputsReason([{ label: '保存する検索の名前', value: savedViewName }]), onPress: () => { setSavedViewError(''); saveErrors.apply({ savedViewName: '保存する検索の名前を入力してください。' }) } }} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
           <Button type="button" onClick={() => setSavedViewOpen(false)}>閉じる</Button>
         </div>

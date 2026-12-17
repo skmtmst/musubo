@@ -156,6 +156,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                 value={statusReason}
                 onChange={(e) => { setStatusError(''); setStatusReason(e.target.value) }}
                 placeholder={statusAction === 'stop' ? 'キャンペーンが終わったため' : '新しい期間の案内を始めるため'}
+                className={styles.dialogInput}
               /></SaveErrorField></Field>
             {statusAction === 'stop' && statusScheduled.length > 0 ? (
               <Notice tone="warn" appearance="soft" icon={<TriangleAlert size={16} aria-hidden="true" />}>
@@ -403,6 +404,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
             value={batchReason}
             onChange={(e) => setBatchReason(e.target.value)}
             placeholder="店舗情報の変更のため"
+            className={styles.dialogInput}
           /></SaveErrorField></Field>
       </ConfirmDialog>
 
@@ -464,6 +466,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                     placeholder={statusAction === 'stop' ? 'キャンペーンが終わったため' : '新しい期間の案内を始めるため'}
                     aria-label={statusAction === 'stop' ? '止める理由' : '再開する理由'}
                     disabled={statusBusy}
+                    className={styles.dialogInput}
                   /></SaveErrorField>
                   <Button
                     type="button"

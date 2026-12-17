@@ -346,6 +346,7 @@ export function renderFormDialogs({ active, activeIndex, canEditForms, closeDele
             onChange={(e) => setRenameName(e.target.value)}
             disabled={renaming}
             maxLength={100}
+            className={styles.panelInput}
           /></SaveErrorField><FieldError id="form-rename-name-error">{renameFields.error('renameName')}</FieldError></Field>
         {renameError ? <p className={styles.alertText} role="alert">{renameError}</p> : null}
       </Dialog>
