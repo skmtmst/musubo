@@ -6,7 +6,7 @@ import { FolderDotName } from '@/components/shared/folder-dot'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import type { MenusTabProps } from './menus-tab-types'
 
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import StatusAction from '@/components/shared/status-action'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import TagPill from '@/components/shared/tag-pill'
@@ -366,10 +366,10 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                   {/* 公開していても担当が 0 人だと予約を受けられない。理由を札で言い、押すと担当スタッフのタブへ。 */}
                   {(visOverride[menu.id] ?? menu.is_active) && staffNames.length === 0 ? (
                     <StatusAction onClick={onOpenStaff} title="担当スタッフのタブで担当を決める">
-                      <SharedStatusPill tone="caution">担当がいないため停止中</SharedStatusPill>
+                      <StatusBadge tone="caution">担当がいないため停止中</StatusBadge>
                     </StatusAction>
                   ) : (
-                    <SharedStatusPill tone={(visOverride[menu.id] ?? menu.is_active) ? 'success' : 'neutral'}>{(visOverride[menu.id] ?? menu.is_active) ? '公開中' : '停止中'}</SharedStatusPill>
+                    <StatusBadge tone={(visOverride[menu.id] ?? menu.is_active) ? 'success' : 'neutral'}>{(visOverride[menu.id] ?? menu.is_active) ? '公開中' : '停止中'}</StatusBadge>
                   )}
                 </Td>
                 <Td className={styles.colMenu}>

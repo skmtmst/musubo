@@ -3,7 +3,7 @@
 import FavoriteFiltersMenu, { favoriteFilterChoices, type FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
 
 import { statusLabel } from '@/lib/status-labels'
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { type ReactNode } from 'react'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -109,7 +109,7 @@ export function AffiliateToolbar({ notices, search, chips, trailing, singleRow }
 /** 状態の札（点つき）。tone は色の種類。 */
 export function StatusPill({ tone, children }: { tone: 'active' | 'warn' | 'danger' | 'neutral'; children: ReactNode }) {
   return (
-    <SharedStatusPill tone={tone === 'active' ? 'success' : tone === 'warn' ? 'warning' : tone}>{typeof children === 'string' ? statusLabel(children) : children}</SharedStatusPill>
+    <StatusBadge tone={tone === 'active' ? 'success' : tone === 'warn' ? 'warning' : tone}>{typeof children === 'string' ? statusLabel(children) : children}</StatusBadge>
   )
 }
 
