@@ -184,7 +184,7 @@ export default function SavedViewDialog({
                 {/* 残りではなく「11 / 40文字」。上限が何文字かが分かる。 */}
                 <span className="text-ink-faint text-micro tabular-nums">{name.length} / {NAME_LIMIT}文字</span>
               </div>
-              <div className="mt-1.5"><SaveErrorField names={["name"]}><SharedTextField
+              <SaveErrorField names={["name"]}><SharedTextField
                 id="saved-view-name"
                 value={name}
                 onChange={(event) => { setName(event.target.value); setNameTouched(true); setError('') }}
@@ -196,11 +196,10 @@ export default function SavedViewDialog({
                   赤い断りは「入力してから消した」「保存に失敗した」
                   ときだけにする。
                 */
-                invalid={nameInvalid}
                 aria-invalid={nameInvalid}
                 aria-describedby={error ? 'saved-view-error' : nameMissing ? 'saved-view-name-hint' : undefined}
-                textSize="body"
-              /></SaveErrorField></div>
+                className={`rounded-control text-ink mt-1.5 h-11 w-full border px-3 text-sm outline-none ${nameInvalid ? 'border-danger' : 'border-hairline'}`}
+              /></SaveErrorField>
             </div>
 
             <div>

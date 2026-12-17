@@ -902,7 +902,7 @@ const EmergencyControlV8 = (
                   rows={2}
                   maxLength={1000}
                   placeholder="発生していることを短く入力"
-                  size="short"
+                  className={styles.detailTextarea}
                 /></SaveErrorField>
               </Field></DialogFormRow>
             </>
