@@ -69,13 +69,14 @@ function StorePhotoCard({ slot, index, disabled, ...props }: Omit<React.Componen
   </span>} />
 }
 
-export default function PhotosTab({ accountId, canEditMenus, canEditSettings, onSaved }: {
-  accountId: string; canEditMenus: boolean; canEditSettings: boolean; onSaved?: () => void
+export default function PhotosTab({ accountId, canEditMenus, canEditSettings, onSaved, inFlightSaves: externalInFlightSaves }: {
+  accountId: string; canEditMenus: boolean; canEditSettings: boolean; onSaved?: () => void; inFlightSaves?: Set<string>
 }) {
   const saveErrors = useSaveFormErrors()
   const [catalog, setCatalog] = useState<BookingPhotoCatalog | null>(null)
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
-  const inFlightSavesRef = useRef(new Set<string>())
+  const localInFlightSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalInFlightSaves ?? localInFlightSavesRef.current
   const [drafts, setDrafts] = useState<Record<string, BookingPhoto | null>>({})
   const [order, setOrder] = useState<BookingStorePhotoSlot[] | null>(null)
   const [visibilityDraft, setVisibilityDraft] = useState<Partial<BookingStorePhotoVisibility>>({})
@@ -152,11 +153,11 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
     if (!activeCatalog || savingRef.current || conflict || effectiveLoading) return
     if (target.owner === 'menu' ? !canEditMenus : !canEditSettings) return
     const saveLockKey = `${accountId}:${target.owner === 'store' ? 'store' : keyOf(target)}`
-    if (inFlightSavesRef.current.has(saveLockKey)) return
+    if (inFlightSaves.has(saveLockKey)) return
     saveErrors.clear(keyOf(target))
     if (target.owner === 'store') for (const slot of storeOrder) { saveErrors.clear(`store:${slot}`); saveErrors.clear(`store:visibility:${slot}`) }
     const lockToken = {}
-    savingRef.current = lockToken; inFlightSavesRef.current.add(saveLockKey); setSavingKey(keyOf(target)); setBusy(true); setError('')
+    savingRef.current = lockToken; inFlightSaves.add(saveLockKey); setSavingKey(keyOf(target)); setBusy(true); setError('')
     const request = generation.current
     try {
       if (target.owner === 'store' && store) {
@@ -203,7 +204,7 @@ export default function PhotosTab({ accountId, canEditMenus, canEditSettings, on
         setError('ほかの人が更新しました。入力を残して最新の写真を読み直し、確認してから保存してください。')
       } else setError('写真を保存できませんでした。入力は残しています。')
     } finally {
-      inFlightSavesRef.current.delete(saveLockKey)
+      inFlightSaves.delete(saveLockKey)
       if (savingRef.current === lockToken) savingRef.current = null
       if (request === generation.current && savingRef.current === null) { setSavingKey(null); setBusy(false) }
     }

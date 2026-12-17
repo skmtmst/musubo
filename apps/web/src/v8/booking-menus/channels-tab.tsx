@@ -72,11 +72,13 @@ function CalendarDetailDialog({
 function ConnectDialog({
   accountId,
   staff,
+  inFlightConnects,
   onClose,
   onDone,
 }: {
   accountId: string
   staff: BookingChannelStaff
+  inFlightConnects: Set<string>
   onClose: () => void
   onDone: () => void
 }) {
@@ -85,31 +87,45 @@ function ConnectDialog({
   const [calendarId, setCalendarId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const inFlightConnectRef = useRef(new Set<string>())
+  const aliveRef = useRef(true)
+  const currentTargetRef = useRef({ accountId, staffId: staff.staffId })
+  currentTargetRef.current = { accountId, staffId: staff.staffId }
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const save = async () => {
-    const lockKey = `${accountId}:${staff.staffId}`
-    if (busy || inFlightConnectRef.current.has(lockKey)) return
+    const startedAccount = accountId
+    const startedStaff = staff.staffId
+    const lockKey = `${startedAccount}:${startedStaff}`
+    if (busy || inFlightConnects.has(lockKey)) return
     const id = calendarId.trim()
     if (!id) {
       setError('カレンダーの ID を入れてください。')
       return
     }
-    inFlightConnectRef.current.add(lockKey)
+    const isStillCurrent = () =>
+      aliveRef.current &&
+      currentTargetRef.current.accountId === startedAccount &&
+      currentTargetRef.current.staffId === startedStaff
+    inFlightConnects.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      await bookingChannelsApi.connectCalendar(accountId, staff.staffId, id)
+      await bookingChannelsApi.connectCalendar(startedAccount, startedStaff, id)
+      if (!isStillCurrent()) return
       notifyToast(`${staff.displayName}の Google カレンダーをつなぎました。`)
       onDone()
     } catch (e) {
+      if (!isStillCurrent()) return
       const fieldFailure = saveErrors.capture(e)
 
       { if (!fieldFailure)
 
       setError(describeApiFailure(e, 'つなげませんでした。ID を確かめてやり直してください。')) }
     } finally {
-      inFlightConnectRef.current.delete(lockKey)
-      setBusy(false)
+      inFlightConnects.delete(lockKey)
+      if (isStillCurrent()) setBusy(false)
     }
   }
   return (
@@ -135,6 +151,7 @@ export function ConflictDialog({
   accountId,
   conflict,
   staff,
+  inFlightMoves,
   onClose,
   onDone,
 }: {
@@ -142,6 +159,7 @@ export function ConflictDialog({
   accountId: string
   conflict: BookingConflict
   staff: BookingChannelStaff[]
+  inFlightMoves?: Set<string>
   onClose: () => void
   onDone: () => void
 }) {
@@ -150,35 +168,41 @@ export function ConflictDialog({
   if (scope.current.key !== scopeKey) scope.current = { key: scopeKey }
   const openedScope = useRef(scope.current)
   const currentScope = openedScope.current === scope.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const targets = useMemo(() => staff.filter((s) => s.staffId !== conflict.staffId), [staff, conflict.staffId])
   const [targetId, setTargetId] = useState(targets[0]?.staffId ?? '')
   const [notify, setNotify] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const inFlightMoveRef = useRef(new Set<string>())
+  const fallbackMoveRef = useRef(new Set<string>())
+  const moveLocks = inFlightMoves ?? fallbackMoveRef.current
   useEffect(() => { setBusy(false) }, [scopeKey])
   const targetName = targets.find((t) => t.staffId === targetId)?.displayName ?? ''
   const move = async () => {
-    if (!canEdit || busy || inFlightMoveRef.current.has(scopeKey) || openedScope.current !== scope.current) return
+    if (!canEdit || busy || moveLocks.has(scopeKey) || openedScope.current !== scope.current) return
     const requestScope = scope.current
     if (!targetId) {
       setError('移す先のスタッフを選んでください。')
       return
     }
-    inFlightMoveRef.current.add(scopeKey)
+    moveLocks.add(scopeKey)
     setBusy(true)
     setError('')
     try {
       await bookingChannelsApi.reassign(accountId, conflict.bookingId, { staffId: targetId, notifyCustomer: notify })
-      if (requestScope !== scope.current) return
+      if (!aliveRef.current || requestScope !== scope.current) return
       notifyToast(notify ? `${targetName}へ移して知らせました。` : `${targetName}へ移しました。`)
       onDone()
     } catch (e) {
-      if (requestScope !== scope.current) return
+      if (!aliveRef.current || requestScope !== scope.current) return
       setError(`${describeApiFailure(e, '予約の移動')} 空きを確かめてやり直してください。`)
     } finally {
-      inFlightMoveRef.current.delete(scopeKey)
-      if (requestScope === scope.current) setBusy(false)
+      moveLocks.delete(scopeKey)
+      if (aliveRef.current && requestScope === scope.current) setBusy(false)
     }
   }
   return (
@@ -232,7 +256,23 @@ export function ConflictDialog({
 }
 
 /** 予約経路の連携タブ。スタッフの Google カレンダーと予約経路の一覧。 */
-export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummaryChange }: { accountId: string; canEdit: boolean; staff?: BookingStaff[]; onSummaryChange?: (summary: ChannelsSummary) => void }) {
+export default function ChannelsTabV8({
+  accountId,
+  canEdit,
+  staff = [],
+  onSummaryChange,
+  inFlightConnects: externalConnects,
+  inFlightConflictMoves: externalConflictMoves,
+  inFlightAssignAccounts: externalAssignAccounts,
+}: {
+  accountId: string
+  canEdit: boolean
+  staff?: BookingStaff[]
+  onSummaryChange?: (summary: ChannelsSummary) => void
+  inFlightConnects?: Set<string>
+  inFlightConflictMoves?: Set<string>
+  inFlightAssignAccounts?: Set<string>
+}) {
   const saveErrors = useSaveFormErrors()
 
   const [status, setStatus] = useState<LoadStatus>('loading')
@@ -250,7 +290,14 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
   const [conflictOpen, setConflictOpen] = useState(false)
   const [savingAssign, setSavingAssign] = useState(false)
   const [assignError, setAssignError] = useState('')
-  const inFlightAssignAccountsRef = useRef(new Set<string>())
+  const localAssignAccountsRef = useRef(new Set<string>())
+  const localConnectsRef = useRef(new Set<string>())
+  const localConflictMovesRef = useRef(new Set<string>())
+  const inFlightAssignAccounts = externalAssignAccounts ?? localAssignAccountsRef.current
+  const inFlightConnects = externalConnects ?? localConnectsRef.current
+  const inFlightConflictMoves = externalConflictMoves ?? localConflictMovesRef.current
+  const connectWindowRef = useRef<object>({})
+  const conflictWindowRef = useRef<object>({})
   const loadInFlightRef = useRef(false)
   const latestAccountId = useRef(accountId)
   latestAccountId.current = accountId
@@ -260,8 +307,8 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
 
   async function saveAutoAssign(next: boolean) {
     const targetAccount = accountId
-    if (!canEdit || !activeData || loadedAccountId.current !== targetAccount || inFlightAssignAccountsRef.current.has(targetAccount)) return
-    inFlightAssignAccountsRef.current.add(targetAccount)
+    if (!canEdit || !activeData || loadedAccountId.current !== targetAccount || inFlightAssignAccounts.has(targetAccount)) return
+    inFlightAssignAccounts.add(targetAccount)
     setSavingAssign(true)
     setAssignError('')
     try {
@@ -280,13 +327,15 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
         setAssignError(describeApiFailure(e, '自動割り当てを保存できませんでした。')) }
       }
     } finally {
-      inFlightAssignAccountsRef.current.delete(targetAccount)
+      inFlightAssignAccounts.delete(targetAccount)
       if (latestAccountId.current === targetAccount) setSavingAssign(false)
     }
   }
   /* WEB058：アカウントを変えたら、前のアカウントの遅い応答（一覧・重なり・カレンダー）を捨てる。 */
   const loadGeneration = useRef(0)
   useEffect(() => {
+    connectWindowRef.current = {}
+    conflictWindowRef.current = {}
     setData(null)
     setLoadedAccountState('')
     setCalendars({})
@@ -300,6 +349,8 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
     setAssignError('')
     loadInFlightRef.current = false
     return () => {
+      connectWindowRef.current = {}
+      conflictWindowRef.current = {}
       loadGeneration.current += 1
       loadInFlightRef.current = false
     }
@@ -384,13 +435,33 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
     return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="予約経路を読み込めませんでした" description={error} onRetry={() => load()} /></SaveErrorScope>
   }
 
+  const openConnect = (person: BookingChannelStaff) => {
+    connectWindowRef.current = {}
+    setConnectTarget(person)
+  }
+  const closeConnect = () => {
+    connectWindowRef.current = {}
+    setConnectTarget(null)
+  }
+  const openConflict = () => {
+    conflictWindowRef.current = {}
+    setConflictOpen(true)
+  }
+  const closeConflict = () => {
+    conflictWindowRef.current = {}
+    setConflictOpen(false)
+  }
+  const connectWindowToken = connectWindowRef.current
+  const conflictWindowToken = conflictWindowRef.current
+  const renderedAccountId = accountId
+
   return (
     <SaveErrorScope errors={saveErrors}><div className={styles.tabStack}>
       {firstConflict ? (
         <NoteBar tone="warn">
           予約が {formatNumber(conflicts.length)} 件重なっています。
           {/* WEB059：閲覧のみには、付け替え（書き込み）へ進む口を置かない。重なりの知らせは出す。 */}
-          <Button size="compact" onClick={() => setConflictOpen(true)}>{canEdit ? '重なりを解消する' : '重なりを見る'}</Button>
+          <Button size="compact" onClick={openConflict}>{canEdit ? '重なりを解消する' : '重なりを見る'}</Button>
         </NoteBar>
       ) : null}
       {conflictsError ? (
@@ -404,7 +475,7 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
         </Notice>
       ) : null}
 
-      <ChannelsTables data={activeData} canEdit={canEdit} roles={roles} calendars={calendars} onDetail={setDetailTarget} onConnect={setConnectTarget} />
+      <ChannelsTables data={activeData} canEdit={canEdit} roles={roles} calendars={calendars} onDetail={setDetailTarget} onConnect={openConnect} />
 
       <Card padding="roomy" layout="vertical" gap="normal" data-design-node="wJYQb" aria-labelledby="channels-assign-heading">
         <CardHeader size="content" titleId="channels-assign-heading" title="外から予約が入ったとき" />
@@ -433,14 +504,38 @@ export default function ChannelsTabV8({ accountId, canEdit, staff = [], onSummar
           calendarId={calendars[detailTarget.staffId] ?? ''}
           canEdit={canEdit}
           onClose={() => setDetailTarget(null)}
-          onReconnect={() => { setConnectTarget(detailTarget); setDetailTarget(null) }}
+          onReconnect={() => { openConnect(detailTarget); setDetailTarget(null) }}
         />
       ) : null}
       {connectTarget ? (
-        <ConnectDialog accountId={accountId} staff={connectTarget} onClose={() => setConnectTarget(null)} onDone={() => { setConnectTarget(null); void load({ force: true }) }} />
+        <ConnectDialog
+          accountId={accountId}
+          staff={connectTarget}
+          inFlightConnects={inFlightConnects}
+          onClose={closeConnect}
+          onDone={() => {
+            if (latestAccountId.current !== renderedAccountId || connectWindowRef.current !== connectWindowToken) return
+            connectWindowRef.current = {}
+            setConnectTarget(null)
+            void load({ force: true })
+          }}
+        />
       ) : null}
       {conflictOpen && firstConflict ? (
-        <ConflictDialog canEdit={canEdit} accountId={accountId} conflict={firstConflict} staff={activeData.staff} onClose={() => setConflictOpen(false)} onDone={() => { setConflictOpen(false); void load({ force: true }) }} />
+        <ConflictDialog
+          canEdit={canEdit}
+          accountId={accountId}
+          conflict={firstConflict}
+          staff={activeData.staff}
+          inFlightMoves={inFlightConflictMoves}
+          onClose={closeConflict}
+          onDone={() => {
+            if (latestAccountId.current !== renderedAccountId || conflictWindowRef.current !== conflictWindowToken) return
+            conflictWindowRef.current = {}
+            setConflictOpen(false)
+            void load({ force: true })
+          }}
+        />
       ) : null}
     </div></SaveErrorScope>
   )

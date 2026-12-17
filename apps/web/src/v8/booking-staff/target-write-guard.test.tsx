@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1',
+  role: 'owner' as 'owner' | null,
   channels: vi.fn(),
   conflicts: vi.fn(),
   reassign: vi.fn(),
@@ -32,8 +33,8 @@ vi.mock('@/contexts/account-context', () => ({
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/staff-role', async (original) => ({
   ...(await original<typeof import('@/lib/staff-role')>()),
-  useStaffRole: () => 'owner',
-  useServerStaffRole: () => 'owner',
+  useStaffRole: () => fx.role,
+  useServerStaffRole: () => fx.role,
 }))
 vi.mock('@/lib/use-permission-access', () => ({ usePermissionAccess: () => true }))
 vi.mock('@/lib/use-same-page-url', () => ({ useSamePageUrl: () => ({ replace: vi.fn() }) }))
@@ -87,6 +88,7 @@ function deferred<T>() {
 beforeEach(() => {
   vi.clearAllMocks()
   fx.accountId = 'acc-1'
+  fx.role = 'owner'
   fx.channels.mockResolvedValue({
     success: true,
     data: {
@@ -133,6 +135,7 @@ describe('予約スタッフ勤務・予約経路の店切替時の旧データ�
     await waitFor(() => expect(screen.queryByRole('region', { name: 'いつもの勤務時間' })).toBeNull())
 
     fx.accountId = 'acc-1'
+  fx.role = 'owner'
     view.rerender(<StaffShiftsV8 staffId="st-1" />)
 
     const mondayToggleAfter = await screen.findByRole('switch', { name: '月曜日は出勤する' })
@@ -173,6 +176,35 @@ describe('予約スタッフ勤務・予約経路の店切替時の旧データ�
     await act(async () => {
       holdAcc1.resolve({ success: true })
       holdAcc2.resolve({ success: true })
+      await Promise.resolve()
+    })
+  })
+
+  it('店切替で権限確認中（role=null）を挟んでStaffShiftsDetailが張り直されても通信完了まで同じスタッフへ二重保存しない', async () => {
+    const holdPut = deferred<{ rules: unknown[] }>()
+    fx.putRules.mockReturnValue(holdPut.promise)
+
+    const view = render(<StaffShiftsV8 staffId="st-1" />)
+    const mondayToggle = await screen.findByRole('switch', { name: '月曜日は出勤する' })
+    fireEvent.click(mondayToggle)
+    fireEvent.click(within(screen.getByRole('region', { name: 'いつもの勤務時間' })).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.putRules).toHaveBeenCalledTimes(1))
+
+    fx.accountId = 'acc-2'
+    fx.role = null
+    view.rerender(<StaffShiftsV8 staffId="st-1" />)
+    expect(screen.queryByRole('region', { name: 'いつもの勤務時間' })).toBeNull()
+
+    fx.accountId = 'acc-1'
+    fx.role = 'owner'
+    view.rerender(<StaffShiftsV8 staffId="st-1" />)
+    const mondayToggleAfter = await screen.findByRole('switch', { name: '月曜日は出勤する' })
+    fireEvent.click(mondayToggleAfter)
+    fireEvent.click(within(screen.getByRole('region', { name: 'いつもの勤務時間' })).getByRole('button', { name: '保存する' }))
+    expect(fx.putRules).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdPut.resolve({ rules: [] })
       await Promise.resolve()
     })
   })

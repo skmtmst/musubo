@@ -171,6 +171,7 @@ function exceptionBadge(item: BookingException): string {
  */
 export default function StaffShiftsV8({ staffId }: { staffId: string }) {
   const role = useServerStaffRole()
+  const inFlightWritesRef = useRef(new Set<string>())
   // 本人は左メニューの「自分の勤務」から来るので、上の帯の画面名もそれにそろえる。
   /*
    * 管理者がほかの人の勤務を開いたときは、上の帯のパンくず「予約設定」で担当スタッフ一覧へ戻る。
@@ -180,7 +181,7 @@ export default function StaffShiftsV8({ staffId }: { staffId: string }) {
   usePageCrumbs(role !== null && role !== 'staff' && staffId ? [{ label: '予約設定', href: '/booking/menus?tab=staff' }] : null)
   if (role === null) return <PageState node={staffId ? 'd5fmnM' : 'wvGke'} self={false} title="読み込み中" desc="勤務とシフトを読み込んでいます。" />
   const isSelf = role === 'staff'
-  if (staffId) return <StaffShiftsDetail staffId={staffId} isSelf={isSelf} />
+  if (staffId) return <StaffShiftsDetail staffId={staffId} isSelf={isSelf} inFlightWritesRef={inFlightWritesRef} />
   if (isSelf) return <OwnShiftEntry />
   return <StoreHoursRedirect />
 }
@@ -316,7 +317,7 @@ function OwnShiftEntry() {
 
 /* ───────────── 勤務とシフト（・） ───────────── */
 
-function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boolean }) {
+function StaffShiftsDetail({ staffId, isSelf, inFlightWritesRef }: { staffId: string; isSelf: boolean; inFlightWritesRef: React.RefObject<Set<string>> }) {
   const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
@@ -417,7 +418,6 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [dayAddBusy, setDayAddBusy] = useState(false)
   const [editingDayRow, setEditingDayRow] = useState<string | null>(null)
   const requestRef = useRef(0)
-  const inFlightWritesRef = useRef(new Set<string>())
   const [loadedScopeKey, setLoadedScopeKey] = useState('')
   const scopeKey = `${selectedAccountId ?? ''}:${staffId}`
   const isScopeReady = loadedScopeKey === scopeKey && loadStatus === 'ready'

@@ -73,6 +73,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
   const alive = useRef(false)
   const requestRef = useRef(0)
   const partRef = useRef({ store: 0, url: 0 })
+  const inFlightWritesRef = useRef(new Set<string>())
   const [loadScope, setLoadScope] = useState(scope)
   useEffect(() => { alive.current = true; return () => { alive.current = false; requestRef.current += 1 } }, [])
   const reload = useCallback(async () => {
@@ -116,7 +117,10 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
   }
 
   async function saveSwitch(next: { readEnabled: boolean; writeEnabled: boolean }, extra?: { removeFutureEvents: boolean }) {
-    if (load.state !== 'ready' || loadScope !== scope || !staffId) return
+    if (busy || load.state !== 'ready' || loadScope !== scope || !staffId) return
+    const lockKey = `${accountId}:${staffId}:switch`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    inFlightWritesRef.current.add(lockKey)
     setBusy(true); setError(null)
     try {
       const response = await bookingCalendarApi.saveSwitches(accountId, { ...next, expectedVersion: load.mine.version, ...(extra ? { confirmed: true, removeFutureEvents: extra.removeFutureEvents } : {}) }, staffId)
@@ -129,12 +133,16 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
       saveErrors.capture(cause)
       setError(saveError(cause))
     } finally {
+      inFlightWritesRef.current.delete(lockKey)
       if (alive.current && scopeRef.current === scope) setBusy(false)
     }
   }
 
   async function saveUrl() {
     if (!canEdit || busy || urlInvalid || load.state !== 'ready' || loadScope !== scope || !load.url || !staffId) return
+    const lockKey = `${accountId}:${staffId}:url`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    inFlightWritesRef.current.add(lockKey)
     setBusy(true); setError(null)
     try {
       const response = await bookingCalendarApi.saveStaffUrl(accountId, staffId, load.url.value.trim() || null, load.url.version)
@@ -146,6 +154,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, onCl
       saveErrors.capture(cause)
       setError(saveError(cause))
     } finally {
+      inFlightWritesRef.current.delete(lockKey)
       if (alive.current && scopeRef.current === scope) setBusy(false)
     }
   }

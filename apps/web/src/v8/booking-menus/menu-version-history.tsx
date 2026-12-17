@@ -31,6 +31,7 @@ export default function MenuVersionHistory({
   canRevert,
   onReverted,
   onClose,
+  inFlightReverts: externalReverts,
 }: {
   menuId: string
   menuName: string
@@ -39,6 +40,7 @@ export default function MenuVersionHistory({
   canRevert: boolean
   onReverted: (version: number) => void
   onClose: () => void
+  inFlightReverts?: Set<string>
 }) {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [versions, setVersions] = useState<BookingMenuVersion[]>([])
@@ -48,6 +50,18 @@ export default function MenuVersionHistory({
   const [reverting, setReverting] = useState(false)
   const [reviewRequired, setReviewRequired] = useState(false)
   const loadSequence = useRef(0)
+  const aliveRef = useRef(true)
+  const scopeRef = useRef({ accountId, menuId })
+  scopeRef.current = { accountId, menuId }
+  const localRevertsRef = useRef(new Set<string>())
+  const inFlightReverts = externalReverts ?? localRevertsRef.current
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  useEffect(() => {
+    setReverting(false)
+  }, [accountId, menuId])
   const { error: revertError, setError: setRevertError } = useActionError(`${accountId}:${menuId}`)
 
   /*
@@ -108,21 +122,30 @@ export default function MenuVersionHistory({
     setConfirming({ accountId, menuId, menuName, selected, expectedVersion })
   }
   const doRevert = async () => {
-    if (!confirming || reviewRequired || !currentKnown || !canRevert) return false
+    if (!confirming || reverting || reviewRequired || !currentKnown || !canRevert) return false
     if (confirming.accountId !== accountId || confirming.menuId !== menuId || confirming.selected !== selected || confirming.expectedVersion !== expectedVersion) {
       setRevertError('対象が変わりました。閉じて内容を確かめ、もう一度選んでください。')
       return false
     }
+    const lockKey = `${confirming.accountId}:${confirming.menuId}`
+    if (inFlightReverts.has(lockKey)) return false
+    const isStillCurrent = () =>
+      aliveRef.current &&
+      scopeRef.current.accountId === confirming.accountId &&
+      scopeRef.current.menuId === confirming.menuId
+    inFlightReverts.add(lockKey)
     setReverting(true)
     setRevertError('')
     try {
       const response = await bookingApi.revertMenuVersion(confirming.accountId, confirming.menuId, confirming.selected, confirming.expectedVersion)
+      if (!isStillCurrent()) return false
       setConfirming(null)
       notifyToast(`第${confirming.selected}版の中身で新しい版（第${response.version}版）を作りました。`)
       onReverted(response.version)
       await load()
       return true
     } catch (error) {
+      if (!isStillCurrent()) return false
       if (error instanceof ApiError && error.status === 409) {
         setReviewRequired(true)
         // WEB051：口が返した今の版を、次に送る版にする。
@@ -137,7 +160,8 @@ export default function MenuVersionHistory({
       }
       return false
     } finally {
-      setReverting(false)
+      inFlightReverts.delete(lockKey)
+      if (isStillCurrent()) setReverting(false)
     }
   }
 
