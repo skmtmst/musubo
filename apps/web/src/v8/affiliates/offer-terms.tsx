@@ -198,7 +198,7 @@ export default function OfferTermsDialog({
           kind="error"
           title="決まりを読み込めませんでした"
           description="通信を確かめて、もう一度お試しください。"
-          onRetry={() => { void load() }}
+          onRetry={() => load()}
         />
       ) : (
         <div className="space-y-4">

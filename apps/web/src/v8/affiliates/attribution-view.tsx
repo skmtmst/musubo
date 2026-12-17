@@ -79,7 +79,7 @@ export default function AttributionSection({ eventId }: { eventId: string }) {
         kind="error"
         title="付け方を読み込めませんでした"
         description="通信を確かめて、もう一度お試しください。"
-        onRetry={() => { void load() }}
+        onRetry={() => load()}
       />
     )
   }

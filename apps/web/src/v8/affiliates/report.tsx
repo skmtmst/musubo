@@ -322,7 +322,7 @@ export default function ReportTab() {
   const body = state === 'loading' ? (
     <ListState kind="loading" title="レポートを読み込んでいます" />
   ) : state === 'error' ? (
-    <StateCard tone="error" title="レポートを読み込めませんでした" description={loadError || '数の帯は「—」にしています。道具はそのまま使えます。'} action={<RetryButton onRetry={() => { void load() }} />} />
+    <StateCard tone="error" title="レポートを読み込めませんでした" description={loadError || '数の帯は「—」にしています。道具はそのまま使えます。'} action={<RetryButton onRetry={() => load()} />} />
   ) : rows.length === 0 ? (
     <StateCard icon={<Trophy size={16} aria-hidden="true" />} title="この期間の成果はありません" description="期間を変えると、ほかの月の成果が出ます" action={<Button type="button" onClick={() => setPeriod('all')}>過去90日にする</Button>} />
   ) : shown.length === 0 ? (

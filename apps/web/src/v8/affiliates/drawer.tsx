@@ -420,7 +420,7 @@ export default function AffiliateDrawer({
       kind="error"
       title="紹介で増えた友だちを読み込めませんでした"
       description="記録は消えていません。"
-      onRetry={() => { void loadJourneys(affiliate.id, genRef.current) }}
+      onRetry={() => loadJourneys(affiliate.id, genRef.current)}
     />
   ) : journeys.length === 0 ? (
     <p className={styles.empty}>この人の紹介で増えた友だちはまだいません。</p>
@@ -443,8 +443,8 @@ export default function AffiliateDrawer({
         })}
       </div>
       {journeyMore ? (
-        <Button type="button" disabled={journeyLoadingMore} onClick={() => { void loadMoreJourneys(affiliate.id, genRef.current) }}>
-          {journeyLoadingMore ? '読み込んでいます' : 'さらに読み込む'}
+        <Button type="button" disabled={journeyLoadingMore} busy={journeyLoadingMore} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMoreJourneys(affiliate.id, genRef.current)}>
+          さらに読み込む
         </Button>
       ) : null}
     </section>

@@ -196,7 +196,7 @@ export default function AdConnectionsV8() {
         kind="error"
         title="対応表を読み込めませんでした"
         description="対応は消えていません。読み直して、もう一度お試しください。"
-        onRetry={() => void loadMappings({ userInitiated: true })}
+        onRetry={() => loadMappings({ userInitiated: true })}
       />
     )
   } else if (mapping.rows.length === 0) {
@@ -256,7 +256,7 @@ export default function AdConnectionsV8() {
             kind="error"
             title="広告への送信の数を表示できませんでした"
             description="送信の記録は消えていません。読み直して、もう一度お試しください。"
-            onRetry={() => { if (!model.loading) void model.reload() }}
+            onRetry={() => (!model.loading ? model.reload() : undefined)}
           />
         ) : (
           <KpiBand aria-label="広告への送信の概要">

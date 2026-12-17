@@ -131,8 +131,8 @@ export function StateCard({
 }
 
 /** 失敗の1枚の「もう一度試す」。 */
-export function RetryButton({ onRetry }: { onRetry: () => void }) {
-  return <Button type="button" onClick={onRetry}>もう一度読み込む</Button>
+export function RetryButton({ onRetry }: { onRetry: () => unknown }) {
+  return <Button type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onRetry}>もう一度読み込む</Button>
 }
 
 /** 行の右端の「…」。メニューの目印が行を1段増やさないよう箱で包む。 */

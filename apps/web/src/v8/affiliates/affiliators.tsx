@@ -607,7 +607,7 @@ export default function AffiliatorsTab() {
       tone="error"
       title="アフィリエイターを読み込めませんでした"
       description="数の帯は「—」にしています。道具はそのまま使えます。"
-      action={<RetryButton onRetry={() => { void loadList() }} />}
+      action={<RetryButton onRetry={() => loadList()} />}
     />
   ) : shownRows.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */

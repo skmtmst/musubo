@@ -129,7 +129,7 @@ export default function AdHistoryV8() {
         kind="error"
         title="広告への送信履歴を表示できませんでした"
         description="送信の記録は消えていません。読み直して、もう一度お試しください。"
-        onRetry={() => void model.reload()}
+        onRetry={() => model.reload()}
       />
     )
   } else if (visible.length === 0) {
@@ -165,7 +165,7 @@ export default function AdHistoryV8() {
               </Td>
               <Td className={styles.colOps}>
                 {log.status === 'failed' && canRetry ? (
-                  <Button onClick={() => void retry(log)} busy={retryingId === log.id} busyLabel="やり直しています…" disabled={retryingId !== null}>
+                  <Button onClick={() => retry(log)} busy={retryingId === log.id} busyLabel="やり直しています…" widthReserve="idle" disabled={retryingId !== null}>
                     <RotateCw size={16} aria-hidden="true" />やり直す
                   </Button>
                 ) : <EmptyCell />}

@@ -148,7 +148,7 @@ export function AffiliateArchiveDialog({
           kind="error"
           title="使われている場所を確認できませんでした"
           description="件数を0とは扱いません。読み直してから選んでください。"
-          onRetry={() => { void load() }}
+          onRetry={() => load()}
         />
       ) : impact ? (
         <div className="space-y-4">

@@ -480,7 +480,7 @@ export default function AdsV8() {
             kind="error"
             title="広告との接続状況を表示できませんでした"
             description="接続設定は消えていません。状態を読み直して、もう一度お試しください。"
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : <>
           {/* 数の帯は共通部品（KpiBand）。絵は離れた4枚だが、帯の決まり（数の帯は共通部品）を優先する。 */}
@@ -490,7 +490,7 @@ export default function AdsV8() {
                 loading={costLoading}
                 valueText={costFailed ? emptyValue('unknown') : jpyTotal != null ? `¥${formatNumber(jpyTotal)}` : otherTotal ? formatMinor(otherTotal[1], otherTotal[0]) : emptyValue('unknown')}
                 detail={costFailed ? '広告費を読み込めませんでした' : '選んだ LINE アカウントの分だけ'}
-                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
+                onRetry={costFailed && !costLoading ? () => reloadCosts() : undefined} />
               <KpiCard icon={<Plug size={16} aria-hidden="true" />} title="つないだ広告" value={connected.length} unit="件"
                 detail={connected.length > 0 ? connected.map(platformLabel).join('・') : 'まだ接続がありません'} />
               <KpiCard icon={<UserPlus size={16} aria-hidden="true" />} title="友だち1人あたり"
@@ -498,13 +498,13 @@ export default function AdsV8() {
                 loading={costLoading}
                 valueText={costFailed ? emptyValue('unknown') : avgCostPerFriend != null ? `¥${formatNumber(avgCostPerFriend)}` : emptyValue('unknown')}
                 detail={costFailed ? '広告費を読み込めませんでした' : `友だち追加 ${formatNumber(linkedFriendAdds)} 人`}
-                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
+                onRetry={costFailed && !costLoading ? () => reloadCosts() : undefined} />
               <KpiCard icon={<Target size={16} aria-hidden="true" />} title="成果1件あたり"
                 value={null} unit=""
                 loading={costLoading}
                 valueText={costFailed ? emptyValue('unknown') : conversionCost?.costPerConversionMinor != null && conversionCost.currency ? formatMinor(conversionCost.costPerConversionMinor, conversionCost.currency) : emptyValue('unknown')}
                 detail={costFailed ? '広告費を読み込めませんでした' : conversionCost ? `成果 ${formatNumber(conversionCost.confirmedConversionCount)} 件` : '成果の件数を読み込めませんでした'}
-                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
+                onRetry={costFailed && !costLoading ? () => reloadCosts() : undefined} />
           </KpiBand>
 
           <div className={styles.providers} role="list" aria-label="媒体ごとの接続">
@@ -534,7 +534,7 @@ export default function AdsV8() {
                           disabled={importingId === platform.id}
                           busy={importingId === platform.id}
                           busyLabel="取り込んでいます…"
-                          onClick={() => void runImportNow(platform.id)}
+                          onClick={() => runImportNow(platform.id)}
                         >
                           <RefreshCw size={16} aria-hidden="true" />広告の状態を再読み込み
                         </Button>
@@ -559,7 +559,7 @@ export default function AdsV8() {
               kind="error"
               title="広告費を読み込めませんでした"
               description="記録は消えていません。もう一度読み込んでください。"
-              onRetry={() => void reloadCosts()}
+              onRetry={() => reloadCosts()}
               retrying={costLoading}
             />
           ) : costRows.length === 0 ? (
