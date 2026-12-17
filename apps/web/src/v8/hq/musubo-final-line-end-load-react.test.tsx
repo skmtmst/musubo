@@ -8,7 +8,7 @@ import MusuboFinalLineEndPage from './musubo-final-line-end-page'
 /*
  * 統括の料金まわりの読み込み失敗。どの失敗も「表示できませんでした＋もう一度」に
  * 畳むと、権限不足・対象外・設定不足の人が押しても直らない再試行を繰り返す。
- * 理由と次の行動を言い分け、通信の失敗だけ再試行を残す。成功の表示は推測で出さない。
+ * 理由と次の行動を言い分け、理由が不明な失敗にも再試行を残す。成功の表示は推測で出さない。
  */
 const nav = vi.hoisted(() => {
   const state = { query: '', push: vi.fn(), replace: vi.fn() }
@@ -78,18 +78,40 @@ describe('最後のLINEの利用終了を開いたとき', () => {
     expect(button('もう一度読み込む')).toBeDefined()
   })
 
-  it.each([undefined, 'CONFLICT', 'UNKNOWN_REASON'])('409（%s）は理由と請求・問い合わせへの案内を出し、再試行や終了操作を出さない', async (code) => {
-    calls.finalLineEnd.get.mockRejectedValue(new ApiError(409, 'private-detail', code))
+  it('codeなしの409は再試行と請求・問い合わせへの案内を出す', async () => {
+    calls.finalLineEnd.get.mockRejectedValue(new ApiError(409, 'private-detail'))
     await render(<MusuboFinalLineEndPage />)
     expect(host.textContent).toContain('最後のLINEの利用状態を確認できないため、利用終了の手続きを進められません。')
     expect(host.textContent).toContain('請求の画面で契約の状態を確かめてください。')
     expect(host.querySelector('a[href="/hq/billing"]')?.textContent).toBe('請求の画面を開く')
     expect(host.querySelector('a[href="/hq/support"]')?.textContent).toBe('サポートに質問する')
-    expect(button('もう一度読み込む')).toBeUndefined()
+    expect(button('もう一度読み込む')).toBeDefined()
     expect(host.textContent).not.toContain('利用終了の画面（試験の印）')
     expect(host.textContent).not.toContain('private-detail')
     expect(calls.finalLineEnd.change).not.toHaveBeenCalled()
     expect(calls.finalLineEnd.get).toHaveBeenCalledTimes(1)
+    calls.finalLineEnd.get.mockResolvedValueOnce({ success: true, data: {
+      lineName: '店舗', billingState: 'active', interval: 'month', phase: 'active', scheduledEndAt: null,
+      unpaidInvoiceYen: 0, firstChargeDate: null, nextMonthlyChargeDate: null, nextAnnualRenewalDate: null } })
+    await act(async () => { button('もう一度読み込む')!.click() })
+    expect(calls.finalLineEnd.get).toHaveBeenCalledTimes(2)
+    expect(host.textContent).toContain('利用終了の画面（試験の印）')
+    expect(host.querySelector('a[href="/hq/support"]')).toBeNull()
+    expect(calls.finalLineEnd.change).not.toHaveBeenCalled()
+  })
+
+  it.each(['CONFLICT', 'UNKNOWN_REASON'])('未知のcode付き409（%s）は通常のエラーとして再試行でき、請求案内を出さない', async (code) => {
+    calls.finalLineEnd.get.mockRejectedValue(new ApiError(409, 'private-detail', code))
+    await render(<MusuboFinalLineEndPage />)
+    expect(host.textContent).toContain('利用終了の状態を読み込めませんでした')
+    expect(button('もう一度読み込む')).toBeDefined()
+    expect(host.querySelector('a[href="/hq/billing"]')).toBeNull()
+    expect(host.querySelector('a[href="/hq/support"]')).toBeNull()
+    expect(host.textContent).not.toContain('private-detail')
+    expect(host.textContent).not.toContain('利用終了の画面（試験の印）')
+    expect(calls.finalLineEnd.change).not.toHaveBeenCalled()
+    await act(async () => { button('もう一度読み込む')!.click() })
+    expect(calls.finalLineEnd.get).toHaveBeenCalledTimes(2)
   })
 
   it('通信の失敗はページを読み込み直さず、その場で読み直せる', async () => {
