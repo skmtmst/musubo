@@ -1393,7 +1393,7 @@ describe('POST /api/rich-menu-groups/:groupId/publish', () => {
       pages: [{
         id: 'p1', group_id: 'gid12345-aaaa', order_index: 0, name: 'p1',
         alias_id: 'lhx-gid12345-0', line_richmenu_id: null,
-        image_r2_key: null, image_content_type: null,
+        image_r2_key: 'menu.png', image_content_type: 'image/png',
         created_at: '', updated_at: '',
         areas: [{
           id: 'a1', page_id: 'p1',
@@ -1418,6 +1418,52 @@ describe('POST /api/rich-menu-groups/:groupId/publish', () => {
         method: 'POST', headers: { 'Idempotency-Key': 'manual-publish-3' },
       });
       expect(res.status).toBe(500);
+      expect(dbMocks.releasePublishLease).toHaveBeenCalledWith(
+        expect.anything(),
+        'gid12345-aaaa',
+        { owner: expect.stringMatching(/^manual-/), generation: 1 },
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+  test('画像の無いページがあると、LINEへ出さず400で直す所を返す — releases lock', async () => {
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue({
+      id: 'gid12345-aaaa', account_id: 'acc-1',
+      name: 'x', chat_bar_text: 'メニュー', size: 'large',
+      default_page_id: 'p1', is_default_for_all: 0, status: 'draft', publishing_at: null,
+      created_at: '', updated_at: '',
+      pages: [{
+        id: 'p1', group_id: 'gid12345-aaaa', order_index: 0, name: 'p1',
+        alias_id: 'lhx-gid12345-0', line_richmenu_id: null,
+        image_r2_key: null, image_content_type: null,
+        created_at: '', updated_at: '',
+        areas: [{
+          id: 'a1', page_id: 'p1',
+          bounds_x: 0, bounds_y: 0, bounds_width: 100, bounds_height: 100,
+          action_type: 'uri', action_data: '{"uri":"https://x.example"}',
+          actionData: { uri: 'https://x.example' },
+          label: 'リンク',
+          created_at: '', updated_at: '',
+        }],
+      }],
+    });
+    dbMocks.getLineAccountById.mockResolvedValue({ channel_access_token: 'tk' });
+    dbMocks.isPublishLeaseHeld.mockResolvedValue(false);
+    dbMocks.acquirePublishLease.mockResolvedValue(1);
+    // LINE への到達は環境で変わる（遮断なら投げる・通れば 401 が返る）ため、
+    // 「fetch が投げる」前提はここで固定し、実網に触れず決定論的に落とす。
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('LINE fetch failed'));
+
+    const app = setupApp();
+    try {
+      const res = await app.request('/api/rich-menu-groups/gid12345-aaaa/publish', {
+        method: 'POST', headers: { 'Idempotency-Key': 'manual-publish-no-image' },
+      });
+      expect(res.status).toBe(400);
+      const body = await res.json() as { error?: unknown };
+      expect(JSON.stringify(body)).toContain('ページ「p1」に画像を入れてください');
+      expect(fetchSpy).not.toHaveBeenCalled();
       expect(dbMocks.releasePublishLease).toHaveBeenCalledWith(
         expect.anything(),
         'gid12345-aaaa',

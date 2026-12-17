@@ -323,6 +323,17 @@ describe('O: LINEの検査APIと公開前の確認口', () => {
     const afterBody = await after.json() as { data: { deviceConfirmed: boolean } };
     expect(afterBody.data.deviceConfirmed).toBe(true);
   });
+
+  test('画像の無いページがあると、公開前の確認で直す所を返す', async () => {
+    setupBasicMenu();
+    stubLine();
+    sqlite.prepare(`UPDATE rich_menu_pages SET image_r2_key = NULL, image_content_type = NULL WHERE group_id = 'g1'`).run();
+
+    const res = await setupApp(db, r2).request('/api/rich-menu-groups/g1/prepublish-check');
+    const body = await res.json() as { data: { selfCheck: { ok: boolean; message: string } } };
+    expect(body.data.selfCheck.ok).toBe(false);
+    expect(body.data.selfCheck.message).toMatch(/^ページ「.+」に画像を入れてください$/);
+  });
 });
 
 // ---------------------------------------------------------------------------
