@@ -9,8 +9,13 @@ let mainlineSchema: Buffer;
 const directory = new URL('../migrations/', import.meta.url);
 const laterMigrations = readdirSync(directory).filter(name => name.endsWith('.sql') && Number(name.split('_')[0]) > 807)
   .sort((a, b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b));
-function applyLaterMigrations(db: Database.Database) {
-  for (const name of laterMigrations) db.exec(readFileSync(new URL(name, directory), 'utf8'));
+const folderIndex = '814_booking_menu_folder_index.sql';
+function applyLaterMigrations(db: Database.Database, beforeFolderColumn = false) {
+  for (const name of laterMigrations) {
+    // 814 depends on the folder_id column introduced by the migration under test.
+    if (beforeFolderColumn && name === folderIndex) continue;
+    db.exec(readFileSync(new URL(name, directory), 'utf8'));
+  }
 }
 beforeAll(() => {
   const raw = new Database(':memory:');
@@ -22,7 +27,7 @@ beforeAll(() => {
       }
     }
     previousSchema = raw.serialize();
-    applyLaterMigrations(raw);
+    applyLaterMigrations(raw, true);
     mainlineSchema = raw.serialize();
   } finally { raw.close(); }
 });
@@ -33,7 +38,12 @@ function database(before = true) {
   db.pragma('recursive_triggers=ON');
   return db;
 }
-function migrate(db: Database.Database) { db.transaction(() => db.exec(migration))(); }
+function migrate(db: Database.Database, applyFolderIndex = true) {
+  db.transaction(() => {
+    db.exec(migration);
+    if (applyFolderIndex) db.exec(readFileSync(new URL(folderIndex, directory), 'utf8'));
+  })();
+}
 function seed(db: Database.Database) {
   db.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token) VALUES('a','見本の店A','a','s','t'),('b','見本の店B','b','s','t');
     INSERT INTO folders(id,kind,name,account_id,color,revision) VALUES('parent','template','親','a','#123456',8);
@@ -80,7 +90,7 @@ describe('807 予約メニューの共通フォルダ', () => {
     try {
       ordered.pragma('foreign_keys=ON');
       ordered.pragma('recursive_triggers=ON');
-      migrate(ordered);
+      migrate(ordered, false);
       applyLaterMigrations(ordered);
       migrate(current);
       const schema = (target: Database.Database) => target.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name").all();
