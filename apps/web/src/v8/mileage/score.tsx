@@ -617,7 +617,7 @@ export default function ScoreTab() {
   const friendsBody = loading ? (
     <ListState kind="loading" title="行動スコアを読み込んでいます" />
   ) : loadError ? (
-    <StateCard tone="error" title="行動スコアを読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void loadFriends()} />} />
+    <StateCard tone="error" title="行動スコアを読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => loadFriends()} />} />
   ) : !overview?.items.length ? (
     <StateCard title="条件に合う友だちがいません" description="帯または検索条件を変えてください。" action={<Button type="button" onClick={resetFriendFilters}>条件を外す</Button>} />
   ) : friendsTable
@@ -682,7 +682,7 @@ export default function ScoreTab() {
         {rulesLoading ? (
           <ListState kind="loading" title="できごとの決めごとを読み込んでいます" />
         ) : rulesError || !editable ? (
-          <StateCard tone="error" title="できごとの決めごとを読み込めませんでした" action={<RetryButton onRetry={() => void loadRules()} />} />
+          <StateCard tone="error" title="できごとの決めごとを読み込めませんでした" action={<RetryButton onRetry={() => loadRules()} />} />
         ) : rules.length === 0 ? (
           <StateCard title="条件に合うできごとはありません" description="検索や絞り込みを外すと、すべて出ます" action={<Button type="button" onClick={resetRuleFilters}>条件を外す</Button>} />
         ) : (

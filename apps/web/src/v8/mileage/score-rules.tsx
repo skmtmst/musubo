@@ -162,6 +162,13 @@ export default function ActionScoreRulesPage() {
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'draft' | 'prepare-publish' | 'publish' | 'stop' | 'test' | null>(null)
+  const actionLockRef = useRef<{ generation: number } | null>(null)
+  useEffect(() => {
+    actionLockRef.current = null
+    setBusyKind(null)
+    setBusy(false)
+  }, [selectedAccountId])
   const canEdit = canManageRole(useStaffRole())
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
@@ -343,8 +350,8 @@ export default function ActionScoreRulesPage() {
     } : current)
   }
 
-  const saveDraft = async () => {
-    if (!selectedAccountId || !bundle) return null
+  const saveDraft = async (kind: 'draft' | 'prepare-publish' = 'draft') => {
+    if (!selectedAccountId || !bundle || busy || actionLockRef.current) return null
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
     // M505: 同じ内容のやり直しは同じ要求キーで送る。応答消失後の再送は
@@ -354,6 +361,8 @@ export default function ActionScoreRulesPage() {
       saveKeyRef.current = { fingerprint, key: crypto.randomUUID() }
     }
     const requestKey = saveKeyRef.current.key
+    actionLockRef.current = { generation: requestScope }
+    setBusyKind(kind)
     setBusy(true)
     setActionError('')
     try {
@@ -375,31 +384,40 @@ export default function ActionScoreRulesPage() {
       }
       return response.data
     } catch (error) {
-      saveErrors.capture(error)
-      setActionError(fieldError(error))
+      if (accountAtRequest === latestAccountRef.current && requestScope === scope.current.generation) {
+        saveErrors.capture(error)
+        setActionError(fieldError(error))
+      }
       return null
     } finally {
-      setBusy(false)
+      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
+      if (requestScope === scope.current.generation) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const preparePublish = async () => {
     if (!selectedAccountId || !canEditRef.current || loadedScope.current !== scope.current.generation) return
     const target = { accountId: selectedAccountId, generation: scope.current.generation }
-    const saved = await saveDraft()
+    const saved = await saveDraft('prepare-publish')
     if (saved?.currentDraftVersionId && alive.current && canEditRef.current && target.generation === scope.current.generation) {
       setConfirmAction({ kind: 'publish', draftVersionId: saved.currentDraftVersionId, ...target })
     }
   }
 
   const publish = async (draftVersionId: string) => {
-    if (!selectedAccountId) return
+    if (!selectedAccountId || busy || actionLockRef.current) return
     const accountAtRequest = selectedAccountId
+    const requestScope = scope.current.generation
+    actionLockRef.current = { generation: requestScope }
+    setBusyKind('publish')
     setBusy(true)
     setActionError('')
     try {
       const response = await api.actionScores.publishRules({ accountId: accountAtRequest, draftVersionId })
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
       const nextBundle = cloneBundle(response.data)
@@ -408,21 +426,30 @@ export default function ActionScoreRulesPage() {
       setConfirmAction(null)
       notifyToast(`第${response.data.publishedVersion?.versionNumber ?? '—'}版を公開しました。利用先は公開した版に固定されます。`)
     } catch (error) {
-      saveErrors.capture(error)
-      setActionError(fieldError(error))
+      if (accountAtRequest === latestAccountRef.current && requestScope === scope.current.generation) {
+        saveErrors.capture(error)
+        setActionError(fieldError(error))
+      }
     } finally {
-      setBusy(false)
+      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
+      if (requestScope === scope.current.generation) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const stop = async () => {
-    if (!selectedAccountId) return
+    if (!selectedAccountId || busy || actionLockRef.current) return
     const accountAtRequest = selectedAccountId
+    const requestScope = scope.current.generation
+    actionLockRef.current = { generation: requestScope }
+    setBusyKind('stop')
     setBusy(true)
     setActionError('')
     try {
       const response = await api.actionScores.stopRules(accountAtRequest)
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
       const nextBundle = cloneBundle(response.data)
@@ -431,15 +458,22 @@ export default function ActionScoreRulesPage() {
       setConfirmAction(null)
       notifyToast('公開中のルールを止めました。過去の点数と履歴は残ります。')
     } catch (error) {
-      setActionError(fieldError(error))
+      if (accountAtRequest === latestAccountRef.current && requestScope === scope.current.generation) {
+        setActionError(fieldError(error))
+      }
     } finally {
-      setBusy(false)
+      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
+      if (requestScope === scope.current.generation) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const runTest = async () => {
-    if (!selectedAccountId || !bundle) return
+    if (!selectedAccountId || !bundle || busy || actionLockRef.current) return
     const accountAtRequest = selectedAccountId
+    const requestScope = scope.current.generation
     const [eventType, source] = testEvent.split('|')
     // 空欄・空白だけは必須エラーにし、0として送らない。
     const checked = validateTestScore(testScore, bundle.bands)
@@ -448,6 +482,8 @@ export default function ActionScoreRulesPage() {
       return
     }
     const runId = ++testRunRef.current
+    actionLockRef.current = { generation: requestScope }
+    setBusyKind('test')
     setBusy(true)
     setTestError('')
     setTestScoreError('')
@@ -460,12 +496,13 @@ export default function ActionScoreRulesPage() {
         eventType,
         source: source || null,
       })
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       // 待っている間に点数・行動が変わったら、古い応答は捨てる。
       if (testRunRef.current !== runId) return
       if (!response.success) throw new Error(response.error)
       setTestResult(response.data)
     } catch (error) {
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       // 点数の範囲ミスは欄の下で上限とともに説明し、窓の中に留める。
       // 窓の外の帯へ出すと通信障害に見えて直し方が分からない。
       if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
@@ -474,7 +511,11 @@ export default function ActionScoreRulesPage() {
         setTestError(fieldError(error))
       }
     } finally {
-      setBusy(false)
+      if (actionLockRef.current?.generation === requestScope) actionLockRef.current = null
+      if (requestScope === scope.current.generation) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
@@ -521,8 +562,8 @@ export default function ActionScoreRulesPage() {
       hidePreviewWhenNarrow
       status={bundle && configuration ? <p className="text-xs text-ink-faint">{versionLabel}。公開後に起きたことから新しい点数が付きます。</p> : null}
       footerActions={bundle && configuration && canEdit ? <>          {configuration.currentPublishedVersionId ? <Button onClick={() => { if (selectedAccountId && loadedScope.current === scope.current.generation && canEditRef.current) setConfirmAction({ kind: 'stop', accountId: selectedAccountId, generation: scope.current.generation }) }} disabled={busy}>公開中のルールを停止</Button> : null}
-          <Button onClick={() => void saveDraft()} disabled={busy}>下書きを保存する</Button>
-          <Button variant="primary" onClick={() => void preparePublish()} disabled={busy || bundle.rules.every((rule) => !rule.enabled)}>スコアのルールを公開</Button></> : null}
+          <Button onClick={() => saveDraft('draft')} disabled={busy} busy={busyKind === 'draft'} busyLabel="保存しています…" widthReserve="idle">下書きを保存する</Button>
+          <Button variant="primary" onClick={() => preparePublish()} disabled={busy || bundle.rules.every((rule) => !rule.enabled)} busy={busyKind === 'prepare-publish'} busyLabel="準備中…" widthReserve="idle">スコアのルールを公開</Button></> : null}
     >
       {!selectedAccountId && !accountLoading ? (
         <ListState kind="empty" title="LINEアカウントを選択してください" description="スコアのルールは、共通トップバーで選んだLINEアカウントごとに保存します。" />
@@ -531,7 +572,7 @@ export default function ActionScoreRulesPage() {
       ) : forbidden ? (
         <ListState kind="forbidden" />
       ) : loadError ? (
-        <ListState kind="error" title="スコアのルールを表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => void load()} />
+        <ListState kind="error" title="スコアのルールを表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => load()} />
       ) : bundle && configuration ? <>
 
             <Card spacing="normal">
@@ -619,7 +660,7 @@ export default function ActionScoreRulesPage() {
         description="友だちの点数や履歴は変えません。"
         error={testError || undefined}
         onCancel={() => { if (!busy) { setTestOpen(false); setTestError(''); setTestScoreError('') } }}
-        footer={<DialogActions><Button variant="primary" onClick={() => void runTest()} disabled={busy}>この条件をテスト</Button></DialogActions>}
+        footer={<DialogActions><Button variant="primary" onClick={() => runTest()} disabled={busy} busy={busyKind === 'test'} busyLabel="確認しています…" widthReserve="idle">この条件をテスト</Button></DialogActions>}
       >
         <div className="grid gap-3">
           <Field label="テスト前の点数" htmlFor="test-score" note={`${bundle?.bands.min ?? 0}〜${bundle?.bands.max ?? 100}の整数で入力`} error={testScoreError || undefined}><SaveErrorField names={["testScore","test_score"]}><TextInput id="test-score" type="number" value={testScore} invalid={Boolean(testScoreError)} onChange={(event) => { setTestScore(event.target.value); setTestScoreError(''); setTestResult(null); testRunRef.current += 1 }} /></SaveErrorField></Field>
@@ -672,11 +713,11 @@ export default function ActionScoreRulesPage() {
         title="この版を公開しますか"
         description="公開後の行動から、新しいルールで点数が変わります。過去の履歴は書き換えません。公開した版自体も編集できません。"
         confirmLabel="この版を公開"
-        busy={busy}
+        busy={busyKind === 'publish'}
         error={actionError}
         onCancel={() => !busy && setConfirmAction(null)}
         onConfirm={() => {
-          if (alive.current && canEditRef.current && confirmAction?.kind === 'publish' && confirmAction.generation === scope.current.generation) void publish(confirmAction.draftVersionId)
+          if (alive.current && canEditRef.current && confirmAction?.kind === 'publish' && confirmAction.generation === scope.current.generation) return publish(confirmAction.draftVersionId)
         }}
       >{confirmAction ? <OperationTargetSummary accounts={[{ id: confirmAction.accountId }]} /> : null}</ConfirmDialog>
       <ConfirmDialog
@@ -685,10 +726,10 @@ export default function ActionScoreRulesPage() {
         description="これ以降の行動では点数を変えません。現在の点数と過去の履歴はそのまま残ります。"
         confirmLabel="公開中のルールを停止"
         destructive
-        busy={busy}
+        busy={busyKind === 'stop'}
         error={actionError}
         onCancel={() => !busy && setConfirmAction(null)}
-        onConfirm={() => { if (alive.current && canEditRef.current && confirmAction?.kind === 'stop' && confirmAction.generation === scope.current.generation) void stop() }}
+        onConfirm={() => { if (alive.current && canEditRef.current && confirmAction?.kind === 'stop' && confirmAction.generation === scope.current.generation) return stop() }}
       >{confirmAction ? <OperationTargetSummary accounts={[{ id: confirmAction.accountId }]} /> : null}</ConfirmDialog>
       <ConfirmDialog
         open={deleteRuleIndex !== null}

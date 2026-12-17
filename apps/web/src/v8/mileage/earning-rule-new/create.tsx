@@ -123,11 +123,14 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const [notifyFriend, setNotifyFriend] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
   const [saving, setSaving] = useState(false)
+  const [savingKind, setSavingKind] = useState<'continue' | 'finish' | null>(null)
+  const saveLockRef = useRef(false)
   const [saveError, setSaveError] = useState('')
   const [touched, setTouched] = useState(false)
   /** ：保存が 409 で返ったとき。口が返した「だれが・いつ」を持つ。 */
   const [conflict, setConflict] = useState<{ who: string | null; at: string | null } | null>(null)
   const [trialBusy, setTrialBusy] = useState(false)
+  const trialLockRef = useRef(false)
   const [trialError, setTrialError] = useState('')
   const [trial, setTrial] = useState<{ matchedFriends: number; estimatedTotalMiles: number } | null>(null)
   const createKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
@@ -201,7 +204,10 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   })
 
   const save = async (continueAfter: boolean) => {
+    if (saving || saveLockRef.current) return
     if (!validate()) return
+    saveLockRef.current = true
+    setSavingKind(continueAfter ? 'continue' : 'finish')
     setSaving(true)
     setSaveError('')
     setConflict(null)
@@ -261,13 +267,16 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         setSaveError(describeApiFailure(caught, '保存')) }
       }
     } finally {
+      saveLockRef.current = false
+      setSavingKind(null)
       setSaving(false)
     }
   }
 
   const runTrial = async () => {
-    if (!selectedAccountId || trialBusy) return
+    if (!selectedAccountId || trialBusy || trialLockRef.current) return
     if (!validate()) return
+    trialLockRef.current = true
     setTrialBusy(true)
     setTrialError('')
     try {
@@ -280,6 +289,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       { if (!fieldFailure)
       setTrialError(describeApiFailure(caught, '試算')) }
     } finally {
+      trialLockRef.current = false
       setTrialBusy(false)
     }
   }
@@ -297,8 +307,8 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       <Card variant="aside" aria-labelledby="er-new-trial">
         <div className={styles.sideHead}>
           <h2 className={styles.sideTitle} id="er-new-trial">この設定だとこう貯まります</h2>
-          <Button variant="text" onClick={() => void runTrial()} disabled={trialBusy}>
-            {trialBusy ? '数えています' : '試算する'}
+          <Button variant="text" onClick={() => runTrial()} disabled={trialBusy} busy={trialBusy} busyLabel="数えています…" widthReserve="idle">
+            試算する
           </Button>
         </div>
         <p className={styles.sideNote}>過去30日にあてはめた見込み</p>
@@ -348,10 +358,10 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       footerActions={(
         <>
           <Button href={LIST_HREF}>キャンセル</Button>
-          <Button onClick={() => void save(true)} disabled={saving} busy={saving} busyLabel="保存しています">
+          <Button onClick={() => save(true)} disabled={saving} busy={savingKind === 'continue'} busyLabel="保存しています…" widthReserve="idle">
             保存して続けて作る
           </Button>
-          <Button variant="primary" onClick={() => void save(false)} disabled={saving} busy={saving} busyLabel="保存しています">
+          <Button variant="primary" onClick={() => save(false)} disabled={saving} busy={savingKind === 'finish'} busyLabel="保存しています…" widthReserve="idle">
             <Check size={16} aria-hidden="true" />{conflict ? '比べてから保存' : isActive ? '保存して動かす' : '停止して保存'}
           </Button>
         </>
