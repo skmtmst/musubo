@@ -39,7 +39,7 @@ it('下見は運営だけが見られ、何も書かない', async () => {
   expect(preview.status).toBe(200);
   expect(await preview.json()).toMatchObject({ success: true, data: {
     tenantId: 'tenant-shed', interval: 'month', condition: { id: 'normal', trialPeriod: { unit: 'days', value: 30 } },
-    lines: [{ id: 'line-1' }, { id: 'line-2' }],
+    lines: [{ id: 'line-1' }, { id: 'line-2' }], carriedOver: [],
     price: { lineCount: 2, lineBasicMonthlyYen: 13_800, headquartersMonthlyYen: 5_500, monthlyTotalYen: 19_300 },
   } });
   expect(count('musubo_tenant_billing')).toBe(0);
@@ -52,6 +52,9 @@ it('実行は書き込める運営だけができ、下見と同じLINEのとき
   expect((await app(viewer).request(route, body(request), environment())).status).toBe(403);
   expect((await app(outsider).request(route, body(request), environment())).status).toBe(403);
   expect((await app(admin).request(route, body({ interval: 'month', expectedLineIds: [] }), environment())).status).toBe(400);
+  for (const expectedCarriedOverLineIds of [['line-9'], ['line-1', 'line-1'], 'line-1']) {
+    expect((await app(admin).request(route, body({ ...request, expectedCarriedOverLineIds }), environment())).status).toBe(400);
+  }
   const stale = await app(admin).request(route, body({ interval: 'month', expectedLineIds: ['line-1'] }), environment());
   expect(stale.status).toBe(409);
   expect(await stale.json()).toMatchObject({ reason: 'changed' });
