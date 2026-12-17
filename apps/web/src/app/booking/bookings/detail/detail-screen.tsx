@@ -281,7 +281,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       min={0}
                       value={editPrice}
                       onChange={(event) => setEditPrice(event.target.value)}
-                      className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                      textSize="body"
                     />
                   </EditField>
                   <EditField label="変更理由（記録に残ります・任意）">
@@ -291,7 +291,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       value={editReason}
                       onChange={(event) => setEditReason(event.target.value)}
                       placeholder="例: お客様の都合で時間変更"
-                      className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                      textSize="body"
                     />
                   </EditField>
                 </div>
@@ -302,7 +302,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       value={editCustomerNote}
                       onChange={(event) => setEditCustomerNote(event.target.value)}
                       rows={3}
-                      className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                      textSize="body"
                     />
                   </EditField>
                   <EditField label="店内メモ（お客様には見えません）">
@@ -311,7 +311,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       value={editInternalNote}
                       onChange={(event) => setEditInternalNote(event.target.value)}
                       rows={2}
-                      className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                      textSize="body"
                     />
                   </EditField>
                 </div>
