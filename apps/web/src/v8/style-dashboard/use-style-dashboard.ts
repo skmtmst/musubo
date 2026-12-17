@@ -44,7 +44,7 @@ function readRememberedDashboardView(key: string | null, style: IndustryStyle): 
   }
 }
 
-export function useStyleDashboard(style: IndustryStyle) {
+export function useStyleDashboard(style: IndustryStyle, externalTargets?: Set<string>) {
   const cfg = STYLE_CONFIG[style]
   usePageTitle(cfg.title)
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
@@ -119,7 +119,8 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [busy, setBusy] = useState('')
   const [busyAction, setBusyAction] = useState<'visit' | 'no_show' | 'approve' | 'depart' | 'undo' | ''>('')
   const actionLockRef = useRef<object | null>(null)
-  const inFlightTargetsRef = useRef(new Set<string>())
+  const localTargetsRef = useRef(new Set<string>())
+  const inFlightTargetsRef = { current: externalTargets ?? localTargetsRef.current }
   useEffect(() => { setBusy(''); setBusyAction(''); actionLockRef.current = null }, [accountId, style])
   useEffect(() => {
     actionLockRef.current = null

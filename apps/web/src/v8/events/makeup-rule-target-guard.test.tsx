@@ -7,12 +7,31 @@ import type { EventDetail } from '@/lib/api'
 const fx = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL ||= 'http://worker.test'
   return {
+    accountId: 'acc-1',
     listEvents: vi.fn(),
     getEvent: vi.fn(),
+    listSlots: vi.fn(),
+    listTags: vi.fn(),
     saveRule: vi.fn(),
   }
 })
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  usePathname: () => '/events/edit',
+  useSearchParams: () => new URLSearchParams('id=ev-1'),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    selectedAccountId: fx.accountId,
+    accounts: [
+      { id: 'acc-1', name: '本店', liffId: 'liff-1' },
+      { id: 'acc-2', name: '支店', liffId: 'liff-2' },
+    ],
+    loading: false,
+  }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/staff-role', async (original) => ({
   ...(await original<typeof import('@/lib/staff-role')>()),
   useStaffRole: () => 'owner',
@@ -22,10 +41,19 @@ vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return {
     ...actual,
+    api: {
+      ...actual.api,
+      tags: {
+        ...actual.api.tags,
+        list: (...args: unknown[]) => fx.listTags(...args),
+      },
+    },
     eventsApi: {
       ...actual.eventsApi,
       listEvents: (...args: unknown[]) => fx.listEvents(...args),
       getEvent: (...args: unknown[]) => fx.getEvent(...args),
+      listSlots: (...args: unknown[]) => fx.listSlots(...args),
+      getBookingSummary: vi.fn(async () => ({ confirmedSeats: 0, requestedSeats: 0, waitingSeats: 0, totalCapacity: 0, occurrenceCount: 0 })),
     },
   }
 })
@@ -40,6 +68,7 @@ vi.mock('@/lib/api/helpers/gap2', async (original) => {
   }
 })
 
+import EventEditV8 from './edit'
 import { MakeupRuleSection } from './makeup-rule-section'
 
 function deferred<T>() {
@@ -69,7 +98,11 @@ const makeEvent = (accountId: string): EventDetail => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fx.accountId = 'acc-1'
   fx.listEvents.mockResolvedValue({ items: [], total: 0 })
+  fx.listSlots.mockResolvedValue([])
+  fx.listTags.mockResolvedValue({ success: true, data: [] })
+  fx.getEvent.mockImplementation(async (accountId: string) => makeEvent(accountId))
 })
 
 afterEach(() => {
@@ -94,6 +127,31 @@ describe('振替の決まり窓のアンマウント・店切替時のロック�
     view.rerender(
       <MakeupRuleSection accountId="acc-1" event={makeEvent('acc-1')} busy={false} onEditState={vi.fn()} onSaved={vi.fn()} />,
     )
+    fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+    expect(fx.saveRule).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdSave.resolve({ data: { rule: {}, revision: 2 } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際の親ページ EventEditV8（EventForm key=form:scope:statusSeq）で振替保存中に店A→店B→店Aと切り替えても saveRule を2回呼ばない', async () => {
+    const holdSave = deferred<{ data: { rule: unknown; revision: number } }>()
+    fx.saveRule.mockReturnValue(holdSave.promise)
+
+    const view = render(<EventEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '振替の決まりを編集する' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.saveRule).toHaveBeenCalledTimes(1))
+
+    fx.accountId = 'acc-2'
+    view.rerender(<EventEditV8 />)
+    await screen.findByRole('button', { name: '振替の決まりを編集する' })
+
+    fx.accountId = 'acc-1'
+    view.rerender(<EventEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '振替の決まりを編集する' }))
     fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
     expect(fx.saveRule).toHaveBeenCalledTimes(1)
 

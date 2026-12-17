@@ -1,4 +1,5 @@
 'use client'
+import { useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import StyleGate, { AllStoresGate, RESTAURANT_DASHBOARD_ROUTE } from '@/components/shared/style-gate'
 import { StyleDashboard } from '@/v8/style-dashboard/public/style-dashboard/index'
@@ -10,7 +11,8 @@ import StoresDashboardV8 from './stores'
  */
 export default function RestaurantDashboard() {
   const params = useSearchParams()
+  const styleLocksRef = useRef({ targets: new Set<string>(), viewOps: new Set<string>(), closureSaves: new Set<string>() })
   return params.get('view') === 'stores'
     ? <AllStoresGate><StoresDashboardV8 /></AllStoresGate>
-    : <StyleGate route={RESTAURANT_DASHBOARD_ROUTE}><StyleDashboard style="restaurant" /></StyleGate>
+    : <StyleGate route={RESTAURANT_DASHBOARD_ROUTE}><StyleDashboard style="restaurant" inFlightLocks={styleLocksRef.current} /></StyleGate>
 }

@@ -103,13 +103,13 @@ type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 
 const DRAFT_RESTORE_KINDS = ['message', 'carousel', 'question', 'rich_message', 'rich_video', 'coupon', 'research'] as const
 
 export default function HqTemplatesV8(props: ConsoleProps) {
-  const attribute = useAttributeTab('/hq/friend-attributes')
+  const attribute = useAttributeTab('/hq/friend-attributes'), hostLocks = useRef({ richVideo: new Set<string>(), form: new Set<string>(), asset: new Set<string>() })
   if (props.type === 'tag' && (attribute.tab === 'fields' || attribute.tab === 'marks')) return <HqAttributes key={attribute.tab} type={attribute.tab === 'fields' ? 'friend_field' : 'mark'} tab={attribute.tab} onTab={attribute.select} />
-  return <HqTemplatesBody {...props} />
+  return <HqTemplatesBody {...props} hostLocks={hostLocks.current} />
 }
 
 /* couponOnly：統括の左メニュー「クーポン」（/hq/coupons）。テンプレートのクーポンだけを、種類のタブ無しで出す。 */
-function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false }: ConsoleProps) {
+function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false, hostLocks }: ConsoleProps & { hostLocks: { richVideo: Set<string>; form: Set<string>; asset: Set<string> } }) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const canEdit = useTenantWideAccess()
@@ -1100,12 +1100,12 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     }
     const editorKey = `${editKind}-${detail?.template.id ?? 'new'}-${formKey}`
     const scoped = (node: React.ReactNode) => !usesHqInsert ? node : <HqInterpolationProvider key={editorKey} surface="hq_template" targetAccountIds={selected} permissionKey={String(canEdit)}>{node}</HqInterpolationProvider>
-    if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} />)
+    if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} inFlightSaves={hostLocks.richVideo} />)
     if (editKind === 'rich_message') return scoped(<>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>)
     if (editKind === 'message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>)
     if (editKind === 'carousel') return scoped(<SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>)
     if (editKind === 'question') return scoped(<SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>)
-    return scoped(<SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} /></SaveErrorScope>)
+    return scoped(<SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} inFlightSaves={hostLocks.asset} /></SaveErrorScope>)
   }
 
   /*
@@ -1227,7 +1227,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       onCancel: toList,
       readOnly: !canEdit,
     }
-    return <SaveErrorScope errors={saveErrors}><FormEditV8 key={`form-${detail?.template.id ?? 'new'}-${formKey}`} host={host} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><FormEditV8 key={`form-${detail?.template.id ?? 'new'}-${formKey}`} host={host} inFlightHostSaves={hostLocks.form} /></SaveErrorScope>
   }
 
   /* ───── 作る・編集（：前回の保存の再確認・カード型・カルーセル・質問・リッチメッセージ） ───── */

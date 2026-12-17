@@ -1288,8 +1288,9 @@ function FormEditInner({
   )
 }
 
-export default function FormEditV8({ host }: { host?: FormEditHost } = {}) {
-  const inFlightHostSavesRef = useRef(new Set<string>())
+export default function FormEditV8({ host, inFlightHostSaves }: { host?: FormEditHost; inFlightHostSaves?: Set<string> } = {}) {
+  const localHostSavesRef = useRef(new Set<string>())
+  const inFlightHostSavesRef = { current: inFlightHostSaves ?? localHostSavesRef.current }
   const inFlightNormalSavesRef = useRef(new Set<string>())
   const inFlightTestsRef = useRef(new Set<string>())
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。

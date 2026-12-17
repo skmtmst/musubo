@@ -28,8 +28,9 @@ const subscribeSession = (listener: () => void) => {
   return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 
-export function MakeupRuleSection({ accountId, event, busy, onSaved, onEditState }: {
+export function MakeupRuleSection({ accountId, event, busy, inFlightSaves: externalSaves, onSaved, onEditState }: {
   accountId: string; event: EventDetail; busy: boolean
+  inFlightSaves?: Set<string>
   onEditState: (state: { dirty: boolean; busy: boolean }) => void
   onSaved: (rule: EventMakeupRule, revision: number, previousRevision: number) => void
 }) {
@@ -42,7 +43,8 @@ export function MakeupRuleSection({ accountId, event, busy, onSaved, onEditState
     : !ownerAccount ? 'このクラスを持つLINE公式アカウントで編集してください。' : roleLock
   const rule = readMakeupRule(event.makeup_rule_json)
   const [open, setOpen] = useState(false)
-  const inFlightSavesRef = useRef(new Set<string>())
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   const dialogWindowRef = useRef<object>({})
   const latestScopeRef = useRef(`${accountId}:${event.id}`)
   latestScopeRef.current = `${accountId}:${event.id}`
@@ -65,7 +67,7 @@ export function MakeupRuleSection({ accountId, event, busy, onSaved, onEditState
     action={<Button lockedReason={lock} disabled={!allowed} onClick={openDialog}>振替の決まりを編集する</Button>}>
     {rule ? <p className="text-body">{makeupRuleSummary(rule)}</p> : <Notice tone="warn" message="振替の決まりを読み戻せませんでした。イベントを読み直してから設定してください。" />}
     {open && rule ? <MakeupRuleDialog key={`${accountId}:${event.id}`} accountId={accountId} event={event} initial={rule}
-      inFlightSaves={inFlightSavesRef.current}
+      inFlightSaves={inFlightSaves}
       lockedReason={lock} allowed={allowed} onEditState={onEditState} onCancel={closeDialog} onSaved={(saved, revision, previousRevision) => {
         if (latestScopeRef.current !== renderedScope || dialogWindowRef.current !== renderedWindow) return
         dialogWindowRef.current = {}

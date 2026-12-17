@@ -117,11 +117,19 @@ function Kpi({ kpi, onPreparing }: { kpi: StyleKpi; onPreparing: () => void }) {
   )
 }
 
-export default function StyleDashboard({ style }: { style: IndustryStyle }) {
+export type StyleDashboardInFlightLocks = {
+  targets: Set<string>
+  viewOps: Set<string>
+  closureSaves: Set<string>
+}
+
+export default function StyleDashboard({ style, inFlightLocks }: { style: IndustryStyle; inFlightLocks?: StyleDashboardInFlightLocks }) {
   const [floorView,setFloorView]=useState(initialFloorView)
-  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, busyAction, rosterId, setRosterId, asideOpen, setAsideOpen, floor, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
-  const inFlightViewOpsRef = useRef(new Set<string>())
-  const inFlightClosureSavesRef = useRef(new Set<string>())
+  const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, busyAction, rosterId, setRosterId, asideOpen, setAsideOpen, floor, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style, inFlightLocks?.targets)
+  const localViewOpsRef = useRef(new Set<string>())
+  const localClosureSavesRef = useRef(new Set<string>())
+  const inFlightViewOpsRef = { current: inFlightLocks?.viewOps ?? localViewOpsRef.current }
+  const inFlightClosureSavesRef = { current: inFlightLocks?.closureSaves ?? localClosureSavesRef.current }
   const latestAccountIdRef = useRef(accountId)
   latestAccountIdRef.current = accountId
   const viewWindowRef = useRef<object>({})

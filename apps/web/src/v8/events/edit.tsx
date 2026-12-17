@@ -260,6 +260,7 @@ function EditEntry() {
   const [statusSeq, setStatusSeq] = useState(0)
   const [hasInvalidSlotEndTime, setHasInvalidSlotEndTime] = useState(false)
   const [name, setName] = useState<string | null>(null)
+  const inFlightMakeupSavesRef = useRef(new Set<string>())
   usePageTitle(name || 'イベントの編集')
   usePageCrumbs([{ label: 'イベント予約', href: '/events' }])
   useEffect(() => {
@@ -281,7 +282,7 @@ function EditEntry() {
     actions={<><LifecycleSection key={scope} accountId={selectedAccountId} eventId={id} onChanged={() => setStatusSeq((value) => value + 1)} onInvalidEndTimeChange={setHasInvalidSlotEndTime} /><Button href={`/events/change-review?id=${encodeURIComponent(id)}`}>変更の影響を確認</Button><Button href={`/events/preview?id=${encodeURIComponent(id)}`}>お客様表示を確認</Button><Button href={`/events/bookings?id=${encodeURIComponent(id)}`}>申込の一覧を見る</Button></>}
     stats={<BookingStatus key={scope} accountId={selectedAccountId} eventId={id} refreshKey={statusSeq} />}>
     {hasInvalidSlotEndTime ? <Notice tone="warn" role="status">{INVALID_END_TIME_NOTICE}</Notice> : null}
-    <EventForm key={`form:${scope}:${statusSeq}`} accountId={selectedAccountId} eventId={id} beforeSave={<FormSection id="ev-edit-notes" title="気をつけること">
+    <EventForm key={`form:${scope}:${statusSeq}`} accountId={selectedAccountId} eventId={id} inFlightMakeupSaves={inFlightMakeupSavesRef.current} beforeSave={<FormSection id="ev-edit-notes" title="気をつけること">
       <p className="text-body">承認制の申込は承認待ちの時点から残席を使います。承認・拒否・期限切れで確定または解放されます。</p>
       <p className="text-body">定員に達するとキャンセル待ちに切り替わります。</p>
       <p className="text-body">公開後に定員を減らしても、すでに確定した申込は取り消されません。</p>

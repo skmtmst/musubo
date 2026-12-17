@@ -79,9 +79,10 @@ export interface EventFormProps {
   accountId: string
   eventId: string | null
   beforeSave?: ReactNode
+  inFlightMakeupSaves?: Set<string>
 }
 
-export default function EventForm({ accountId, eventId, beforeSave }: EventFormProps) {
+export default function EventForm({ accountId, eventId, beforeSave, inFlightMakeupSaves }: EventFormProps) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccount, accounts } = useAccount()
@@ -401,7 +402,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
     }))} />
     {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
-        <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
+        <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} inFlightSaves={inFlightMakeupSaves} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
           setDraft(updateRule)
           setSavedDraft(updateRule)

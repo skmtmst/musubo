@@ -46,7 +46,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
 const emptyDraft: RichVideoDraft = {name:'',folderId:'',originalContentUrl:'',previewImageUrl:'',height:1040,buttonEnabled:true,actionLabel:'詳しく見る',actionUrl:'',altText:''}
 
-export default function TemplateRichVideoEditor({ id = null, visual = false, host }: { id?: string | null; visual?: boolean; host?: TemplateEditHost }) {
+export default function TemplateRichVideoEditor({ id = null, visual = false, host, inFlightSaves: externalSaves }: { id?: string | null; visual?: boolean; host?: TemplateEditHost; inFlightSaves?: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccountId, accounts } = useAccount()
@@ -82,7 +82,8 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
   const { leaveTarget,confirmLeave,cancelLeave,disarm,guarded } = useUnsavedGuard({dirty:snapshot !== clean,busy,subject:'リッチビデオの作成内容'})
   const generation = useRef(0)
   const saveLock = useRef<object | null>(null)
-  const inFlightSavesRef = useRef(new Set<string>())
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSavesRef = { current: externalSaves ?? localSavesRef.current }
   const [loadedTargetKey, setLoadedTargetKey] = useState('')
   const targetKey = `${scopeAccountId ?? ''}:${id ?? ''}`
   const editVersion = useRef<{ expectedVersion: number; expectedDraftRevision: number } | null>(null)

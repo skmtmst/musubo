@@ -6,8 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fx = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL ||= 'http://worker.test'
   return {
+    search: '',
+    getWebinar: vi.fn(),
+    getEditor: vi.fn(),
+    listCtas: vi.fn(),
     mediaList: vi.fn(),
     update: vi.fn(),
+    saveEditor: vi.fn(),
     videoAsset: vi.fn(),
   }
 })
@@ -15,7 +20,14 @@ const fx = vi.hoisted(() => {
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/webinars/edit',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(fx.search),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '本店', liffId: 'liff-1' }], loading: false }),
+}))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...(await original<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/api', async (original) => {
@@ -24,7 +36,12 @@ vi.mock('@/lib/api', async (original) => {
     ...actual,
     webinarApi: {
       ...actual.webinarApi,
+      get: (...args: unknown[]) => fx.getWebinar(...args),
+      editor: (...args: unknown[]) => fx.getEditor(...args),
+      listCtas: (...args: unknown[]) => fx.listCtas(...args),
+      listFolders: vi.fn(async () => ({ data: [] })),
       update: (...args: unknown[]) => fx.update(...args),
+      saveEditor: (...args: unknown[]) => fx.saveEditor(...args),
       videoAsset: (...args: unknown[]) => fx.videoAsset(...args),
     },
     api: {
@@ -37,6 +54,7 @@ vi.mock('@/lib/api', async (original) => {
   }
 })
 
+import WebinarEditV8 from './edit'
 import VideoPane from './video'
 import type { EditContext, WizardChrome } from './types'
 
@@ -83,8 +101,11 @@ const makeCtx = (id: string, onWebinarSaved = vi.fn()): EditContext => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fx.search = ''
   fx.mediaList.mockResolvedValue({ success: true, data: { items: [{ id: 'med-1', filename: 'intro.mp4', kind: 'video' }] } })
   fx.videoAsset.mockResolvedValue({ data: { asset: null } })
+  fx.listCtas.mockResolvedValue({ data: { items: [] } })
+  fx.saveEditor.mockResolvedValue({ data: { version: 2, deliveryKind: 'on_demand', publicPage: { url: null }, actionPolicy: { missingResultPolicy: 'retry_next_day' } } })
 })
 
 afterEach(() => {
@@ -123,5 +144,119 @@ describe('ウェビナー動画差し替え窓の対象切替・アンマウン�
     expect(screen.getByRole('dialog', { name: '動画を差し替える' })).toBeTruthy()
     expect(onSavedA).not.toHaveBeenCalled()
     expect(onSavedB).not.toHaveBeenCalled()
+  })
+
+  it('実際の親ページ WebinarEditV8 で動画差し替え保存中に ?id=wb-a→wb-b（読込中早期 return）→wb-a と戻っても webinarApi.update を2回呼ばない', async () => {
+    const holdUpdateA = deferred<{ data: { id: string } }>()
+    const holdGetB = deferred<{ data: unknown }>()
+    fx.update.mockReturnValue(holdUpdateA.promise)
+    fx.getWebinar.mockImplementation((targetId: string) => {
+      if (targetId === 'wb-a') {
+        return Promise.resolve({
+          data: {
+            id: 'wb-a',
+            accountId: 'acc-1',
+            title: '見本wb-a',
+            slug: 'sample-wb-a',
+            status: 'draft',
+            durationSeconds: 1800,
+            videoMediaId: 'med-1',
+            videoPrefix: null,
+            publicationStartsAt: null,
+            publicationEndsAt: null,
+            schedule: [],
+          },
+        })
+      }
+      return holdGetB.promise
+    })
+    fx.getEditor.mockResolvedValue({
+      data: {
+        version: 1,
+        deliveryKind: 'on_demand',
+        viewingCondition: { kind: 'registered', label: '申込者向け' },
+        publicPage: { url: null },
+        actionPolicy: { missingResultPolicy: 'retry_next_day' },
+      },
+    })
+    fx.search = 'id=wb-a&pane=video'
+
+    const view = render(<WebinarEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: /動画を差し替える|差し替える/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.update).toHaveBeenCalledTimes(1))
+
+    // ?id=wb-b へ切り替え → get('wb-b') が保留中なので edit.tsx:301 の loading 早期 return を通り VideoPane が破棄される
+    fx.search = 'id=wb-b&pane=video'
+    view.rerender(<WebinarEditV8 />)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '動画を差し替える' })).toBeNull())
+
+    // ?id=wb-a へ戻して再マウントされた VideoPane で再度保存を押しても、通信中のロックが残り二重送信しない
+    fx.search = 'id=wb-a&pane=video'
+    view.rerender(<WebinarEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: /動画を差し替える|差し替える/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
+    expect(fx.update).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdUpdateA.resolve({ data: { id: 'wb-a' } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際の親ページ WebinarEditV8 の基本設定（BasicPane）でも下書き保存中に ?id=wb-a→wb-b（読込中早期 return）→wb-a と戻っても webinarApi.update を2回呼ばない', async () => {
+    const holdUpdateA = deferred<{ data: { id: string } }>()
+    const holdGetB = deferred<{ data: unknown }>()
+    fx.update.mockReturnValue(holdUpdateA.promise)
+    fx.getWebinar.mockImplementation((targetId: string) => {
+      if (targetId === 'wb-a') {
+        return Promise.resolve({
+          data: {
+            id: 'wb-a',
+            accountId: 'acc-1',
+            title: '見本wb-a',
+            slug: 'sample-wb-a',
+            status: 'draft',
+            durationSeconds: 1800,
+            videoMediaId: 'med-1',
+            videoPrefix: null,
+            publicationStartsAt: null,
+            publicationEndsAt: null,
+            schedule: [],
+          },
+        })
+      }
+      return holdGetB.promise
+    })
+    fx.getEditor.mockResolvedValue({
+      data: {
+        version: 1,
+        deliveryKind: 'on_demand',
+        viewingCondition: { kind: 'registered', label: '申込者向け' },
+        publicPage: { url: null },
+        actionPolicy: { missingResultPolicy: 'retry_next_day' },
+      },
+    })
+    fx.search = 'id=wb-a&pane=basic'
+
+    const view = render(<WebinarEditV8 />)
+    fireEvent.change(await screen.findByDisplayValue('見本wb-a'), { target: { value: '見本wb-a改' } })
+    fireEvent.click(screen.getAllByRole('button', { name: '下書きを保存' })[0])
+    await waitFor(() => expect(fx.update).toHaveBeenCalledTimes(1))
+
+    fx.search = 'id=wb-b&pane=basic'
+    view.rerender(<WebinarEditV8 />)
+    await waitFor(() => expect(screen.queryByDisplayValue('見本wb-a改')).toBeNull())
+
+    fx.search = 'id=wb-a&pane=basic'
+    view.rerender(<WebinarEditV8 />)
+    fireEvent.change(await screen.findByDisplayValue('見本wb-a'), { target: { value: '見本wb-a改2' } })
+    fireEvent.click(screen.getAllByRole('button', { name: '下書きを保存' })[0])
+    expect(fx.update).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdUpdateA.resolve({ data: { id: 'wb-a' } })
+      await Promise.resolve()
+    })
   })
 })

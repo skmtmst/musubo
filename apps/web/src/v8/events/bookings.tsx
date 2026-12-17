@@ -120,6 +120,7 @@ function Bookings({ eventId }: { eventId: string }) {
   const [busy, setBusy] = useState(false)
   const [decideBusy, setDecideBusy] = useState<{ id: string; action: 'confirm' | 'reject' } | null>(null)
   const decideLockRef = useRef<object | null>(null)
+  const inFlightTargetsRef = useRef(new Set<string>())
   const [marking, setMarking] = useState<ReadonlySet<string>>(new Set())
   const [csvBusy, setCsvBusy] = useState(false)
   const [cancelApplicant, setCancelApplicant] = useState<{ applicant: EventOccurrenceApplicant; accountId: string } | null>(null)
@@ -318,8 +319,6 @@ function Bookings({ eventId }: { eventId: string }) {
   const cancelledCount = history.filter((entry) => entry.status === 'cancelled').length
   const attendance = applicants?.attendance ?? null
 
-
-  const inFlightTargetsRef = useRef(new Set<string>())
   async function decide(applicant: EventOccurrenceApplicant, action: 'confirm' | 'reject') {
     if (!canChangeBookings || bookingLockReason) return
     if (!selectedAccountId || applicantsStatus !== 'ready' || busy || decideLockRef.current) return

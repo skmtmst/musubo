@@ -106,6 +106,12 @@ function EditInner() {
   const [pauseVersion, setPauseVersion] = useState<number | null>(null)
   const pauseScope = useRef<{ id: string; version: number } | null>(null)
   const pauseLock = useRef(false)
+  const videoLocksRef = useRef({
+    paneOps: new Set<string>(),
+    replaceOps: new Set<string>(),
+    sessionSaves: new Set<string>(),
+  })
+  const inFlightBasicSavesRef = useRef(new Set<string>())
   if (pauseScope.current && pauseScope.current.id !== id) pauseScope.current = null
   const [pausing, setPausing] = useState(false)
   const [pauseError, setPauseError] = useState('')
@@ -458,8 +464,8 @@ function EditInner() {
 
   return (
     <SaveErrorScope errors={saveErrors}><StepContent step={STEP_KEYS.includes(pane) ? STEP_KEYS.indexOf(pane) : null} className="min-w-0" data-wc-editor="v8">
-      {keep('basic', <BasicPane ctx={ctx} chrome={wizardChrome('basic')} onDirtyChange={dirtyReporterFor('basic')} registerSave={saveRegistrarFor('basic')} />)}
-      {keep('video', <VideoPane ctx={ctx} chrome={wizardChrome('video')} onDirtyChange={dirtyReporterFor('video')} registerSave={saveRegistrarFor('video')} />)}
+      {keep('basic', <BasicPane ctx={ctx} chrome={wizardChrome('basic')} inFlightSaves={inFlightBasicSavesRef.current} onDirtyChange={dirtyReporterFor('basic')} registerSave={saveRegistrarFor('basic')} />)}
+      {keep('video', <VideoPane ctx={ctx} chrome={wizardChrome('video')} inFlightLocks={videoLocksRef.current} onDirtyChange={dirtyReporterFor('video')} registerSave={saveRegistrarFor('video')} />)}
       {keep('cta', <CtaPane ctx={ctx} chrome={wizardChrome('cta')} onDirtyChange={dirtyReporterFor('cta')} registerSave={saveRegistrarFor('cta')} />)}
       {keep('notifications', <NotificationsPane ctx={ctx} chrome={wizardChrome('notifications')} onDirtyChange={dirtyReporterFor('notifications')} registerSave={saveRegistrarFor('notifications')} />)}
       {pane === 'review' ? <ReviewPane ctx={ctx} chromeFor={(primary) => wizardChrome('review', primary)} /> : null}

@@ -114,13 +114,17 @@ export function couponPeriodLine(startsAt: string, endsAt: string, once: boolean
  * `host` を渡すと、統括のテンプレートの入口から同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］、
  * 店のアカウントに結びつく欄（登録メディア・行うこと・答えてもらう人）は出さない。
  */
-type EditorProps = { kind: AssetKind; visual?: boolean; host?: TemplateEditHost; existing?: BroadcastMessageAsset }
+type EditorProps = { kind: AssetKind; visual?: boolean; host?: TemplateEditHost; existing?: BroadcastMessageAsset; inFlightSaves?: Set<string> }
 export default function TemplateAssetEditor({ id, ...props }: EditorProps & { id?: string | null }) {
-  if (id && props.kind === 'coupon' && !props.host) return <StoredAssetEditor id={id}>{asset => <TemplateAssetForm key={`${asset.id}:${asset.lineAccountId}`} {...props} existing={asset} />}</StoredAssetEditor>
-  return <TemplateAssetForm {...props} />
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = props.inFlightSaves ?? localSavesRef.current
+  if (id && props.kind === 'coupon' && !props.host) return <StoredAssetEditor id={id}>{asset => <TemplateAssetForm key={`${asset.id}:${asset.lineAccountId}`} {...props} inFlightSaves={inFlightSaves} existing={asset} />}</StoredAssetEditor>
+  return <TemplateAssetForm {...props} inFlightSaves={inFlightSaves} />
 }
 
-function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps) {
+function TemplateAssetForm({ kind, visual = false, host, existing, inFlightSaves: externalSaves }: EditorProps) {
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   const saveErrors = useSaveFormErrors()
   const meta = META[kind]
   const router = useRouter()
@@ -334,9 +338,12 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
   const save = async (publishAsset = false): Promise<string | false> => {
     if (host || !canMutate) return false
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください。'); return false }
+    const lockKey = `${selectedAccountId}:${kind}:${existing?.id ?? 'new'}`
+    if (saving || publishing || inFlightSaves.has(lockKey)) return false
     if (fields.submit().length > 0) { setError(''); return false }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return false }
+    inFlightSaves.add(lockKey)
     setSaving(true)
     setError('')
     try {
@@ -364,6 +371,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
       if (!fieldFailure) setError(japaneseDetailOf(caught) || '保存できませんでした。通信状態を確認して、もう一度お試しください。')
       return false
     } finally {
+      inFlightSaves.delete(lockKey)
       setSaving(false)
     }
   }

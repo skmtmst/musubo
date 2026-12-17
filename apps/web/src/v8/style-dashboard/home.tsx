@@ -1,4 +1,5 @@
 'use client'
+import { useRef } from 'react'
 import dynamic from 'next/dynamic'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import StaleStyleNotice from '@/components/shared/stale-style-notice'
@@ -27,6 +28,7 @@ const INDUSTRY: readonly UsageStyle[] = ['restaurant', 'salon', 'consult', 'less
 export default function HomeDashboard() {
   const { selectedAccountId, loading: accountsLoading, error: accountsError, accounts, refreshAccounts } = useAccount()
   const profile = useAccountStyle(selectedAccountId)
+  const styleLocksRef = useRef({ targets: new Set<string>(), viewOps: new Set<string>(), closureSaves: new Set<string>() })
   if (!accountsLoading && !selectedAccountId && accountsError) return <PagePending variant="dashboard" stage="style" failed error={accountsError} errorTitle="アカウント一覧を読み込めませんでした" onRetry={() => refreshAccounts()} />
   if (!accountsLoading && !selectedAccountId && accounts.length > 1) return <PageFrame kind="dashboard"><PageHeading title="ダッシュボード" /><PageContent layout="stats"><ListState kind="empty" title="上部でLINE公式アカウントを選んでください" /></PageContent></PageFrame>
   // 店が1件も無い時だけ共通画面へ。それ以外は業種が分かるまで読み込み中の同じ形。
@@ -35,6 +37,6 @@ export default function HomeDashboard() {
   if (profile.error && !profile.data) return <HomeLoading error={profile.error} onRetry={profile.reload} />
   const style = profile.data?.style ?? 'standard'
   const stale = profile.stale ? <StaleStyleNotice onRetry={profile.reload} /> : null
-  if (INDUSTRY.includes(style)) return <>{stale}<StyleDashboard key={style} style={style as IndustryStyle} /></>
+  if (INDUSTRY.includes(style)) return <>{stale}<StyleDashboard key={style} style={style as IndustryStyle} inFlightLocks={styleLocksRef.current} /></>
   return <>{stale}<StandardDashboard key={selectedAccountId} usageStyle={style === 'ec' ? 'ec' : 'standard'} accountStyle={style} /></>
 }

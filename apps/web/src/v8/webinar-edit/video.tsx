@@ -112,7 +112,13 @@ const NEXT_LABEL: Record<string, string> = {
   thumbnail: '表紙へ進める', ready: '準備完了にする', failed: '失敗にする',
 }
 
-export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome } & PaneSaveProps) {
+export type VideoPaneInFlightLocks = {
+  paneOps: Set<string>
+  replaceOps: Set<string>
+  sessionSaves: Set<string>
+}
+
+export default function VideoPane({ ctx, chrome, inFlightLocks, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome; inFlightLocks?: VideoPaneInFlightLocks } & PaneSaveProps) {
   const saveErrors = useSaveFormErrors()
 
   const { webinar, editor, readOnly } = ctx
@@ -120,9 +126,12 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
   const hasVideo = Boolean(webinar.videoPrefix || webinar.videoMediaId)
   const latestWebinarIdRef = useRef(webinar.id)
   latestWebinarIdRef.current = webinar.id
-  const inFlightPaneOpsRef = useRef(new Set<string>())
-  const inFlightReplaceOpsRef = useRef(new Set<string>())
-  const inFlightSessionSavesRef = useRef(new Set<string>())
+  const localPaneOpsRef = useRef(new Set<string>())
+  const localReplaceOpsRef = useRef(new Set<string>())
+  const localSessionSavesRef = useRef(new Set<string>())
+  const inFlightPaneOpsRef = { current: inFlightLocks?.paneOps ?? localPaneOpsRef.current }
+  const inFlightReplaceOpsRef = { current: inFlightLocks?.replaceOps ?? localReplaceOpsRef.current }
+  const inFlightSessionSavesRef = { current: inFlightLocks?.sessionSaves ?? localSessionSavesRef.current }
   const replaceWindowRef = useRef<object>({})
   const assetGenRef = useRef(0)
 
