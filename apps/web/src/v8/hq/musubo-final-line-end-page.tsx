@@ -73,6 +73,7 @@ export default function MusuboFinalLineEndPage() {
   if (!end && loadFailure instanceof ApiError && loadFailure.status === 409 && !loadFailure.code) {
     return <PageLoadFrame title="LINEの利用終了"><ListState kind="error" title="利用終了の手続きを進められません"
       description="最後のLINEの利用状態を確認できないため、利用終了の手続きを進められません。請求の画面で契約の状態を確かめてください。解決しない場合は、サポートへお問い合わせください。"
+      actionLayout="row"
       action={<>
         <Button type="button" variant="secondary" onClick={retryLoad}><RotateCw aria-hidden="true" size={16} />もう一度読み込む</Button>
         <Button href="/hq/billing" variant="secondary">請求の画面を開く</Button>
