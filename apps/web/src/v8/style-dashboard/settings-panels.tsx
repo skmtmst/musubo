@@ -46,17 +46,21 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
   const [metricIds, setMetricIds] = useState<string[]>([])
   const [drawerAction, setDrawerAction] = useState<'save' | 'reset' | 'style' | null>(null)
   const actionLockRef = useRef<object | null>(null)
+  const inFlightDrawerRef = useRef(new Set<string>())
   useEffect(() => { if (!open) { setDrawerAction(null); actionLockRef.current = null } }, [open])
   useEffect(() => { setDrawerAction(null); actionLockRef.current = null }, [industry])
   const runDrawerAction = (kind: 'save' | 'reset' | 'style', fn: () => unknown) => {
-    if (actionLockRef.current || busy) return
+    const lockKey = `${industry}:${kind}`
+    if (actionLockRef.current || inFlightDrawerRef.current.has(lockKey) || busy) return
     const lockToken = {}
     actionLockRef.current = lockToken
+    inFlightDrawerRef.current.add(lockKey)
     setDrawerAction(kind)
     let pending: unknown
     try {
       pending = fn()
     } catch (caught) {
+      inFlightDrawerRef.current.delete(lockKey)
       if (actionLockRef.current === lockToken) {
         actionLockRef.current = null
         setDrawerAction(null)
@@ -65,12 +69,14 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
     }
     if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
       return Promise.resolve(pending).finally(() => {
+        inFlightDrawerRef.current.delete(lockKey)
         if (actionLockRef.current === lockToken) {
           actionLockRef.current = null
           setDrawerAction(null)
         }
       })
     }
+    inFlightDrawerRef.current.delete(lockKey)
     if (actionLockRef.current === lockToken) {
       actionLockRef.current = null
       setDrawerAction(null)
@@ -170,9 +176,11 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const [overlap, setOverlap] = useState<OverlapRow[]>([])
   const [checking, setChecking] = useState(false)
   const [previewError, setPreviewError] = useState('')
-  const [confirmedInput, setConfirmedInput] = useState<StyleClosureInput | null>(null)
+  const [confirmedInput, setConfirmedInput] = useState<{ scopeKey: string; input: StyleClosureInput } | null>(null)
   const savingRef = useRef<object | null>(null)
+  const inFlightSavesRef = useRef(new Set<string>())
   const previewGeneration = useRef(0)
+  const dialogScopeKey = `${accountId ?? ''}:${store?.id ?? ''}`
   const [day, setDay] = useState(date)
   const [allDay, setAllDay] = useState<'all' | 'time'>('time')
   const [from, setFrom] = useState('19:00')
@@ -188,23 +196,29 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const confirmClosure = async () => {
     const input = current()
     const save = async (value: StyleClosureInput) => {
-      if (savingRef.current) return
+      const lockKey = `${dialogScopeKey}:${value.date}:${value.target}:${value.ids.slice().sort().join(',')}`
+      if (savingRef.current || inFlightSavesRef.current.has(lockKey)) return
       const lockToken = {}
       savingRef.current = lockToken
-      try { await onSave(value) } finally { if (savingRef.current === lockToken) savingRef.current = null }
+      inFlightSavesRef.current.add(lockKey)
+      try { await onSave(value) } finally {
+        inFlightSavesRef.current.delete(lockKey)
+        if (savingRef.current === lockToken) savingRef.current = null
+      }
     }
-    if (step === 2) { if (confirmedInput) await save(confirmedInput); return }
+    if (step === 2) { if (confirmedInput && confirmedInput.scopeKey === dialogScopeKey) await save(confirmedInput.input); return }
     if (!preview) { await save(input); return }
     const generation = ++previewGeneration.current
+    const startScopeKey = dialogScopeKey
     setChecking(true); setPreviewError('')
     try {
       const result = await preview(input)
-      if (generation !== previewGeneration.current || JSON.stringify(currentRef.current) !== JSON.stringify(input)) return
+      if (generation !== previewGeneration.current || startScopeKey !== dialogScopeKey || JSON.stringify(currentRef.current) !== JSON.stringify(input)) return
       const rows = Array.isArray(result) ? result : result.rows
       if (!Array.isArray(result) && (typeof result.snapshot !== 'string' || !result.snapshot)) throw new Error('invalid_confirmation')
       if (!Array.isArray(rows) || !rows.every(row => row && typeof row.time === 'string' && typeof row.name === 'string' && typeof row.sub === 'string')) throw new Error('invalid_confirmation')
       const fixed = Array.isArray(result) ? input : { ...input, expectedSnapshot: result.snapshot }
-      if (rows.length) { setOverlap(rows); setConfirmedInput(fixed); setStep(2) } else await save(fixed)
+      if (rows.length) { setOverlap(rows); setConfirmedInput({ scopeKey: startScopeKey, input: fixed }); setStep(2) } else await save(fixed)
     } catch { if (generation === previewGeneration.current) setPreviewError('予約を確認できませんでした。読み直してから、もう一度お試しください。') }
     finally { if (generation === previewGeneration.current) setChecking(false) }
   }

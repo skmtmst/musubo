@@ -116,6 +116,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [funnels, setFunnels] = useState<FunnelSummary[]>([])
   const [selected, setSelected] = useState('')
   const [run, setRun] = useState<AnalyticsFunnelRunResult | null>(null)
+  const [loadedRunKey, setLoadedRunKey] = useState('')
   const [groupKey, setGroupKey] = useState('all')
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
@@ -135,6 +136,8 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [audienceSelection, setAudienceSelection] = useState<'reached' | 'stopped' | 'in_progress'>('stopped')
   const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
   const audienceLockRef = useRef<object | null>(null)
+  const inFlightAudiencesRef = useRef(new Set<string>())
+  const inFlightStatusRef = useRef(new Set<string>())
   // アカウント・ファネル・期間を切り替えた瞬間に世代を進め、古い応答を出さない。
   const viewGeneration = useRef(0)
   const rangeKey = customRange ? `${customRange.from}:${customRange.to}` : ''
@@ -144,7 +147,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
 
   useEffect(() => {
     let active = true
-    setLoading(true); setListError(''); setListErrorCause(null); setFunnels([]); setSelected(''); setRun(null); setGroupKey('all'); setPicked(null)
+    setLoading(true); setListError(''); setListErrorCause(null); setFunnels([]); setSelected(''); setRun(null); setLoadedRunKey(''); setGroupKey('all'); setPicked(null)
     void api.analytics.v6Funnels.list(accountId, { includeInactive: true }).then((res) => {
       if (!active) return
       if (res.success) {
@@ -166,10 +169,11 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   useEffect(() => {
     if (!selected) return
     let active = true
-    setPicked(null); setRun(null); setRunError(''); setNoRun(false); setRunning(false)
+    setPicked(null); setRun(null); setLoadedRunKey(''); setRunError(''); setNoRun(false); setRunning(false)
+    const targetRunKey = `${accountId}:${selected}`
     void api.analytics.v6Funnels.latestRun(accountId, selected).then((res) => {
       if (!active) return
-      if (res.success) { setRun(res.data); setGroupKey(res.data.groups[0]?.key ?? 'all') }
+      if (res.success) { setRun(res.data); setLoadedRunKey(targetRunKey); setGroupKey(res.data.groups[0]?.key ?? 'all') }
       else if (res.error === 'Not found') setNoRun(true)
       else setRunError(res.error)
     }).catch((error) => {
@@ -190,7 +194,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       const response = await api.analytics.v6Funnels.run(accountId, selected, (customRange ? { cohortFrom: `${customRange.from}T00:00:00.000+09:00`, cohortTo: new Date(Math.min(Date.now(), Date.parse(`${customRange.to}T23:59:59.999+09:00`))).toISOString() } : funnelCohortRange(funnelDays)))
       if (!response.success) throw new Error(response.error)
       if (generation !== viewGeneration.current) return
-      setRun(response.data); setGroupKey(response.data.groups[0]?.key ?? 'all')
+      setRun(response.data); setLoadedRunKey(`${accountId}:${selected}`); setGroupKey(response.data.groups[0]?.key ?? 'all')
     } catch (error) {
       if (generation !== viewGeneration.current) return
       const fieldFailure = saveErrors.capture(error);
@@ -254,6 +258,9 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [statusBusy, setStatusBusy] = useState(false)
   const applyStatusChange = async () => {
     if (!canManageRef.current || !statusTarget || statusBusy || !statusMounted.current || currentAccount.current !== statusTarget.accountId || statusWindow.current !== statusTarget.window) return
+    const lockKey = `${statusTarget.accountId}:${statusTarget.funnel.id}`
+    if (inFlightStatusRef.current.has(lockKey)) return
+    inFlightStatusRef.current.add(lockKey)
     setStatusBusy(true); setRunError('')
     try {
       const res = await api.analytics.v6Funnels.setStatus(accountId, statusTarget.funnel.id, { status: statusTarget.to, expectedStatus: statusTarget.funnel.status, expectedRevision: statusTarget.funnel.confirmationRevision })
@@ -263,13 +270,17 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       await reloadFunnels()
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure)
- { if (!fieldFailure) setRunError('状態を変えられませんでした') } } finally { setStatusBusy(false) }
+ { if (!fieldFailure) setRunError('状態を変えられませんでした') } } finally {
+      inFlightStatusRef.current.delete(lockKey)
+      setStatusBusy(false)
+    }
   }
 
-  const activeGroup = run?.groups.find((group) => group.key === groupKey) ?? run?.groups[0] ?? null
+  const currentRun = loadedRunKey === `${accountId}:${selected}` ? run : null
+  const activeGroup = currentRun?.groups.find((group) => group.key === groupKey) ?? currentRun?.groups[0] ?? null
   const result = activeGroup?.steps ?? null
   // 未取得・失敗の結果では人数を出さない（「離脱100%」のような結論に読めるため）。
-  const measurable = !!run && (run.state === 'available' || run.state === 'partial')
+  const measurable = !!currentRun && (currentRun.state === 'available' || currentRun.state === 'partial')
   // いちばん落ちる段：人数の差ではなく、落ちた割合で選ぶ。途中の人は「落ちた」に入れない。
   const worst = useMemo(() => {
     if (!measurable || !result || result.length < 2) return null
@@ -315,7 +326,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const exportReason = loading ? 'ファネルを読み込んでいます。' : listError || (!selected ? 'ファネルを選んでください。' : running ? '集計しています。' : runError || (noRun ? 'まだ集計していません。' : run ? '書き出せる段の集計結果がありません。' : '書き出す集計結果を確認しています。'))
   useRegisterExport(exportFunnel, !result, exportReason, Boolean(listError || runError))
 
-  const audienceScope = `${scope}:${rangeKey}:${run?.runId ?? ''}:${activeGroup?.key ?? ''}:${shownPick ?? ''}:${audienceSelection}`
+  const audienceScope = `${scope}:${rangeKey}:${currentRun?.runId ?? ''}:${activeGroup?.key ?? ''}:${shownPick ?? ''}:${audienceSelection}`
   const audienceScopeRef = useRef(audienceScope)
   const audienceGeneration = useRef(0)
   if (audienceScopeRef.current !== audienceScope) {
@@ -329,13 +340,16 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
 
   /** 選んだ段の対象者を24時間の対象者として作り、その先（友だち一覧・配信）へ進む。 */
   const openAudience = async (to: 'friends' | 'broadcast') => {
-    if (!canManageRef.current || !measurable || !run?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active' || audienceLockRef.current) return
+    if (!canManageRef.current || !measurable || !currentRun?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active' || audienceLockRef.current) return
+    const lockKey = `${accountId}:${currentRun.runId}:${activeGroup.key}:${result[shownPick].stepOrder}:${audienceSelection}:${to}`
+    if (inFlightAudiencesRef.current.has(lockKey)) return
     const generation = audienceGeneration.current
     const lockToken = {}
     audienceLockRef.current = lockToken
+    inFlightAudiencesRef.current.add(lockKey)
     setRunError(''); setAudienceBusy(to)
     try {
-      const response = await api.analytics.createResultAudience(accountId, run.runId, { sourceKind: 'funnel', groupKey: activeGroup.key, stepOrder: result[shownPick].stepOrder, selection: audienceSelection })
+      const response = await api.analytics.createResultAudience(accountId, currentRun.runId, { sourceKind: 'funnel', groupKey: activeGroup.key, stepOrder: result[shownPick].stepOrder, selection: audienceSelection })
       if (!response.success) throw new Error(response.error)
       if (generation !== audienceGeneration.current) return
       const id = encodeURIComponent(response.data.id)
@@ -346,6 +360,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       { if (!fieldFailure)
       setRunError(explainStartError(error instanceof Error ? error.message : '', describeApiFailureForRole(error, '対象者の準備', staffRoleRef.current, 'store'))) }
     } finally {
+      inFlightAudiencesRef.current.delete(lockKey)
       if (audienceLockRef.current === lockToken) audienceLockRef.current = null
       if (generation === audienceGeneration.current && audienceLockRef.current === null) setAudienceBusy(null)
     }

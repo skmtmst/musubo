@@ -157,6 +157,7 @@ export default function OpsAnnouncementEditV8() {
   const sourceInFlight = useRef<object | null>(null)
   const tenantsInFlight = useRef<object | null>(null)
   const submitInFlight = useRef<object | null>(null)
+  const inFlightTargetsRef = useRef(new Set<string>())
   const [form, setForm] = useState<Form>(EMPTY)
   const [editingId, setEditingId] = useState<string | null>(null)
   // 作る欄の再実行キー。二重押し・通信再送でも1件だけ作る。
@@ -322,12 +323,16 @@ export default function OpsAnnouncementEditV8() {
 
   const submit = async (mode: OpsAnnouncementInput['mode']) => {
     if (readOnly || submitInFlight.current) return
+    if (loadedRouteKey !== routeKey || (editId === null ? editingId !== null : editingId !== editId)) return
+    const targetKey = editingId ? `edit:${editingId}` : `create:${routeKey}`
+    if (inFlightTargetsRef.current.has(targetKey)) return
     if (mode !== 'draft' && (!sendContext.current || sendContext.current.generation !== routeContext.current.generation || sendContext.current.form !== JSON.stringify(form) || sendContext.current.id !== editingId || (editId !== null && editId !== editingId))) return
     if (fields.submit().length > 0) { setFormError(''); setConfirmSend(false); return }
     if (validation) { setFormError(validation); setConfirmSend(false); return }
     const generation = routeContext.current.generation
     const lockToken = {}
     submitInFlight.current = lockToken
+    inFlightTargetsRef.current.add(targetKey)
     setSubmitKind(mode === 'draft' ? 'draft' : 'send')
     setBusy(true)
     setFormError('')
@@ -382,6 +387,7 @@ export default function OpsAnnouncementEditV8() {
       { if (!fieldFailure)
       setFormError(error instanceof ApiError ? opsErrorMessage(error) : '保存できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(targetKey)
       if (submitInFlight.current === lockToken) submitInFlight.current = null
       if (routeContext.current.generation === generation && submitInFlight.current === null) {
         setSubmitKind(null)
@@ -391,10 +397,13 @@ export default function OpsAnnouncementEditV8() {
   }
 
   const remove = async () => {
-    if (readOnly || submitInFlight.current || !editingId || !deleteContext.current || deleteContext.current.generation !== routeContext.current.generation || deleteContext.current.id !== editingId || editId !== editingId) return
+    if (readOnly || submitInFlight.current || loadedRouteKey !== routeKey || !editingId || !deleteContext.current || deleteContext.current.generation !== routeContext.current.generation || deleteContext.current.id !== editingId || editId !== editingId) return
+    const targetKey = `edit:${editingId}`
+    if (inFlightTargetsRef.current.has(targetKey)) return
     const generation = routeContext.current.generation
     const lockToken = {}
     submitInFlight.current = lockToken
+    inFlightTargetsRef.current.add(targetKey)
     setSubmitKind('delete')
     setBusy(true)
     try {

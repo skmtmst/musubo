@@ -9,6 +9,9 @@ const net = vi.hoisted(() => ({
   latestRun: vi.fn(),
   run: vi.fn(),
   createResultAudience: vi.fn(),
+  fields: vi.fn(),
+  runCross: vi.fn(),
+  crossResult: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -27,8 +30,14 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
+      friendFields: {
+        ...actual.api.friendFields,
+        list: (...args: unknown[]) => net.fields(...args),
+      },
       analytics: {
         ...actual.api.analytics,
+        runCross: (...args: unknown[]) => net.runCross(...args),
+        crossResult: (...args: unknown[]) => net.crossResult(...args),
         createResultAudience: (...args: unknown[]) => net.createResultAudience(...args),
         v6Funnels: {
           ...actual.api.analytics.v6Funnels,
@@ -66,6 +75,9 @@ vi.mock('./common', async (importOriginal) => {
         <button type="button" onClick={() => onChange(7)}>
           7日に切り替え
         </button>
+        <button type="button" onClick={() => onChange(30)}>
+          30日に切り替え
+        </button>
         <button type="button" onClick={() => onRangeChange({ from: '2026-10-01', to: '2026-10-10' })}>
           カスタム期間に切り替え
         </button>
@@ -75,6 +87,7 @@ vi.mock('./common', async (importOriginal) => {
 })
 
 import FunnelV8 from './funnel'
+import CrossV8 from './cross'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -117,6 +130,7 @@ beforeEach(() => {
     ],
   })
   net.latestRun.mockResolvedValue({ success: true, data: measurableRun })
+  net.fields.mockResolvedValue({ success: true, data: [] })
 })
 
 afterEach(() => {
@@ -241,5 +255,28 @@ describe('ファネルの対象者作成における条件変更時の待ち状�
     })
     await waitFor(() => expect(nextFriendsButton.getAttribute('aria-busy')).toBeNull())
     expect(net.push).toHaveBeenCalledExactlyOnceWith('/friends?audienceId=aud-funnel-2')
+  })
+
+  it('対象者作成の通信中に期間を切り替えて元の期間へ戻しても通信が終わるまで同じ条件へ二重送信しない', async () => {
+    const hold = deferred<{ success: boolean; data: { id: string } }>()
+    net.createResultAudience.mockReturnValue(hold.promise)
+
+    render(<FunnelV8 accountId="acc-1" canManage />)
+
+    const friendsButton = await screen.findByRole('button', { name: '対象者を開く' })
+    fireEvent.click(friendsButton)
+    await waitFor(() => expect(net.createResultAudience).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(screen.getByRole('button', { name: '7日に切り替え' }))
+    await waitFor(() => expect(friendsButton.getAttribute('aria-busy')).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: '30日に切り替え' }))
+    fireEvent.click(friendsButton)
+    expect(net.createResultAudience).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      hold.resolve({ success: true, data: { id: 'aud-30d' } })
+      await Promise.resolve()
+    })
   })
 })

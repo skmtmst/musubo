@@ -215,19 +215,22 @@ describe('用途別ホームの条件変更時の待ち状態とロック解除'
     expect((confirmButton as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('来店印の通信中に担当者を切り替えると待ち状態とロックが即座に解け、新しい条件で操作できる', async () => {
+  it('承認や来店印の通信中に担当者を切り替えると別の予約はすぐ操作できるが、元の担当者へ戻しても通信が終わるまで同じ予約へ2回目は送れない', async () => {
     const hold1 = deferred<{ status: string }>()
     const hold2 = deferred<{ status: string }>()
-    fx.postVisitMark.mockReturnValueOnce(hold1.promise).mockReturnValueOnce(hold2.promise)
+    fx.decide.mockReturnValueOnce(hold1.promise).mockReturnValueOnce(hold2.promise)
+    const holdVisit = deferred<{ status: string }>()
+    fx.postVisitMark.mockReturnValueOnce(holdVisit.promise)
 
     const view = renderHook(() => useStyleDashboard('salon'))
 
-    let firstOp!: Promise<void> | undefined
+    let firstApprove!: Promise<void>
     act(() => {
-      firstOp = view.result.current.markVisit(row1)
+      firstApprove = view.result.current.approve(row1)
     })
     expect(view.result.current.busy).toBe(row1.id)
-    expect(view.result.current.busyAction).toBe('visit')
+    expect(view.result.current.busyAction).toBe('approve')
+    expect(fx.decide).toHaveBeenCalledTimes(1)
 
     act(() => {
       view.result.current.setStaff('staff-2')
@@ -238,28 +241,103 @@ describe('用途別ホームの条件変更時の待ち状態とロック解除'
       expect(view.result.current.busyAction).toBe('')
     })
 
-    let secondOp!: Promise<void> | undefined
+    let secondApprove!: Promise<void>
     act(() => {
-      secondOp = view.result.current.markVisit(row1)
+      secondApprove = view.result.current.approve(row2)
     })
-    expect(fx.postVisitMark).toHaveBeenCalledTimes(2)
-    expect(view.result.current.busy).toBe(row1.id)
-    expect(view.result.current.busyAction).toBe('visit')
+    expect(fx.decide).toHaveBeenCalledTimes(2)
+    expect(view.result.current.busy).toBe(row2.id)
+
+    act(() => {
+      view.result.current.setStaff('all')
+    })
+    await waitFor(() => expect(view.result.current.busy).toBe(''))
+
+    act(() => {
+      void view.result.current.approve(row1)
+      void view.result.current.markVisit(row1)
+    })
+    expect(fx.decide).toHaveBeenCalledTimes(2)
+    expect(fx.postVisitMark).not.toHaveBeenCalled()
 
     await act(async () => {
-      hold1.resolve({ status: 'visited' })
-      await firstOp
+      hold1.resolve({ status: 'confirmed' })
+      hold2.resolve({ status: 'confirmed' })
+      await Promise.all([firstApprove, secondApprove])
     })
 
-    expect(view.result.current.busy).toBe(row1.id)
-    expect(view.result.current.busyAction).toBe('visit')
+    let visitAfterFinish!: Promise<void> | undefined
+    act(() => {
+      visitAfterFinish = view.result.current.markVisit(row1)
+    })
+    expect(fx.postVisitMark).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      hold2.resolve({ status: 'visited' })
-      await secondOp
+      holdVisit.resolve({ status: 'visited' })
+      await visitAfterFinish
     })
-
     expect(view.result.current.busy).toBe('')
-    expect(view.result.current.busyAction).toBe('')
+  })
+
+  it('休みを入れる窓で保存通信中に店を切り替えて戻しても通信完了まで同じ休みを二重送信しない', async () => {
+    const holdSave = deferred<void>()
+    const onSave = vi.fn(() => holdSave.promise)
+    const preview = vi.fn(async () => ({ rows: [{ time: '19:00', name: 'お客さま', sub: '1名' }], snapshot: 'snap-1' }))
+
+    const view = render(
+      <ClosureDialog
+        open
+        date="2026-11-02"
+        targets={{ staff: [{ id: 'st-1', name: '山田' }], seats: [] }}
+        seatNoun="担当者"
+        busy={false}
+        onClose={vi.fn()}
+        onSave={onSave}
+        preview={preview}
+        accountId="acc-1"
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '休みを入れる' }))
+    await screen.findByRole('dialog', { name: /重なる予約が/ })
+    fireEvent.click(screen.getByRole('button', { name: '休みを入れる' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+
+    view.rerender(
+      <ClosureDialog
+        open={false}
+        date="2026-11-02"
+        targets={{ staff: [{ id: 'st-1', name: '山田' }], seats: [] }}
+        seatNoun="担当者"
+        busy={false}
+        onClose={vi.fn()}
+        onSave={onSave}
+        preview={preview}
+        accountId="acc-2"
+      />,
+    )
+    view.rerender(
+      <ClosureDialog
+        open
+        date="2026-11-02"
+        targets={{ staff: [{ id: 'st-1', name: '山田' }], seats: [] }}
+        seatNoun="担当者"
+        busy={false}
+        onClose={vi.fn()}
+        onSave={onSave}
+        preview={preview}
+        accountId="acc-1"
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '休みを入れる' }))
+    await screen.findByRole('dialog', { name: /重なる予約が/ })
+    fireEvent.click(screen.getByRole('button', { name: '休みを入れる' }))
+    expect(onSave).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdSave.resolve()
+      await Promise.resolve()
+    })
   })
 })

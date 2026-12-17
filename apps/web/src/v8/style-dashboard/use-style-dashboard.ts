@@ -119,11 +119,15 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [busy, setBusy] = useState('')
   const [busyAction, setBusyAction] = useState<'visit' | 'no_show' | 'approve' | 'depart' | 'undo' | ''>('')
   const actionLockRef = useRef<object | null>(null)
+  const inFlightTargetsRef = useRef(new Set<string>())
   useEffect(() => { setBusy(''); setBusyAction(''); actionLockRef.current = null }, [accountId, style])
   useEffect(() => {
     actionLockRef.current = null
     setBusy((value) => (value === 'cancel' ? value : ''))
     setBusyAction('')
+    setRefundRow(null)
+    setResultRow(null)
+    setClassRow(null)
   }, [scope])
   const [rosterId, setRosterId] = useState<string | null | undefined>(undefined)
   const [asideOpen, setAsideOpen] = useState(false)
@@ -298,10 +302,13 @@ export function useStyleDashboard(style: IndustryStyle) {
     }
   }
   const version = (row: StyleRow) => row.booking?.version ?? store.today?.find((r) => r.id === row.reservationId)?.customer_version ?? 1
+  const targetLockKey = (targetKey: string) => `${accountId}:${style}:${style === 'restaurant' ? store.store?.id ?? '' : ''}:${targetKey}`
   const run = async (row: StyleRow, kind: 'visit' | 'no_show' | 'approve' | 'undo', fn: () => Promise<unknown>, ok: string, fail: string) => {
-    if (actionLockRef.current) return
+    const lockKey = targetLockKey(`booking:${bookingId(row)}`)
+    if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
     const lockToken = {}
     actionLockRef.current = lockToken
+    inFlightTargetsRef.current.add(lockKey)
     const startScope = currentScope.current
     setBusy(row.id)
     setBusyAction(kind)
@@ -311,6 +318,7 @@ export function useStyleDashboard(style: IndustryStyle) {
     } catch (caught) {
       if (currentScope.current === startScope) notifyToast(japaneseDetailOf(caught) || fail, { tone: 'error' })
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (currentScope.current === startScope && actionLockRef.current === null) {
         await reload()
@@ -363,16 +371,19 @@ export function useStyleDashboard(style: IndustryStyle) {
   const openCheckout=(row:StyleRow)=>{if(canWriteRef.current&&currentScope.current===scope&&!busy)setCheckoutTarget({row,scope,version:version(row)})}
   const closeCheckout=()=>setCheckoutTarget(null)
   const saveCheckout=async(checkoutAmount:number,requestId:string)=>{
-    if(!canWriteRef.current||!checkoutTarget||checkoutTarget.scope!==currentScope.current||actionLockRef.current)throw new ApiError(409,'最新の予約を読み直してください。')
+    const lockKey=checkoutTarget?targetLockKey(`booking:${bookingId(checkoutTarget.row)}`):''
+    if(!canWriteRef.current||!checkoutTarget||checkoutTarget.scope!==currentScope.current||actionLockRef.current||inFlightTargetsRef.current.has(lockKey))throw new ApiError(409,'最新の予約を読み直してください。')
     const target=checkoutTarget
     const lockToken={}
     actionLockRef.current=lockToken
+    inFlightTargetsRef.current.add(lockKey)
     setBusy(target.row.id)
     setBusyAction('depart')
     try {
       await restaurantTestApi.attendance(accountId,target.row.reservationId??target.row.id,{action:'depart',expectedVersion:target.version,requestId,checkoutAmount})
       if(currentScope.current===target.scope){setCheckoutTarget(null);notifyToast('退店にしました。卓が空きました。');await reload()}
     }finally{
+      inFlightTargetsRef.current.delete(lockKey)
       if(actionLockRef.current===lockToken)actionLockRef.current=null
       if(currentScope.current===target.scope&&actionLockRef.current===null){setBusy('');setBusyAction('')}
     }
@@ -400,6 +411,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   const confirmCancel = async (row: StyleRow, input: CancelReservationInput) => {
     if (!canWriteRef.current || !cancelTarget || cancelTarget !== cancelTargetRef.current || cancelTarget.row !== row || cancelTarget.generation !== cancelScope.current.generation || !accountId) return
     if (style === 'restaurant' && (!cancelScope.current.storeId || (row.booking?.storeId && row.booking.storeId !== cancelScope.current.storeId))) return
+    const lockKey = targetLockKey(`booking:${bookingId(row)}`)
+    if (inFlightTargetsRef.current.has(lockKey)) return
+    inFlightTargetsRef.current.add(lockKey)
     const generation = cancelTarget.generation
     let reasonSaved = false
     setBusy('cancel')
@@ -423,12 +437,13 @@ export function useStyleDashboard(style: IndustryStyle) {
       setCancelRow(null)
       notifyToast('予約を取り消しました。')
       if (input.refund !== 'none' || input.notify) openPayment()
-    } catch (caught) { if (caught instanceof ApiError && caught.status === 409 && cancelScope.current.generation === generation && cancelTargetRef.current === cancelTarget) setCancelRow(null); notifyToast(caught instanceof ApiError && caught.code === 'confirmation_missing' ? '予約の版を確認できません。最新の予約を確認してください。' : caught instanceof ApiError && caught.status === 409 ? (reasonSaved ? '理由の保存後に予約が変更されたため、取消しませんでした。最新の予約を確認してください。' : '確認した予約が変更されました。最新の予約を確認してください。') : reasonSaved ? '理由は保存されましたが、取消の結果を確認できません。元のアカウントで予約を確認してください。' : (japaneseDetailOf(caught) || '取り消せませんでした。'), { tone: 'error' }) } finally { if (cancelScope.current.generation === generation) { setBusy((value) => (value === 'cancel' ? '' : value)); void reload() } }
+    } catch (caught) { if (caught instanceof ApiError && caught.status === 409 && cancelScope.current.generation === generation && cancelTargetRef.current === cancelTarget) setCancelRow(null); notifyToast(caught instanceof ApiError && caught.code === 'confirmation_missing' ? '予約の版を確認できません。最新の予約を確認してください。' : caught instanceof ApiError && caught.status === 409 ? (reasonSaved ? '理由の保存後に予約が変更されたため、取消しませんでした。最新の予約を確認してください。' : '確認した予約が変更されました。最新の予約を確認してください。') : reasonSaved ? '理由は保存されましたが、取消の結果を確認できません。元のアカウントで予約を確認してください。' : (japaneseDetailOf(caught) || '取り消せませんでした。'), { tone: 'error' }) } finally { inFlightTargetsRef.current.delete(lockKey); if (cancelScope.current.generation === generation) { setBusy((value) => (value === 'cancel' ? '' : value)); void reload() } }
   }
   /** 面談の結果（検討中・成約・見送り）。予約ごとに持つ（ 追記 4 ⑤）。 */
   const saveResult = async (row: StyleRow, outcome: 'considering' | 'won' | 'lost') => {
-    if (actionLockRef.current) return
-    const lockToken = {}; actionLockRef.current = lockToken; const startScope = currentScope.current
+    const lockKey = targetLockKey(`booking:${bookingId(row)}`)
+    if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
+    const lockToken = {}; actionLockRef.current = lockToken; inFlightTargetsRef.current.add(lockKey); const startScope = currentScope.current
     setBusy('result')
     try {
       if (row.booking?.kind === 'meet' && row.booking.updatedAt) await styleApi.saveMeetResult(accountId, row.booking.id, { expectedUpdatedAt: row.booking.updatedAt, outcome })
@@ -436,6 +451,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       if (currentScope.current !== startScope) return
       setResultRow(null); notifyToast('結果を付けました。分析の成約率に入ります。')
     } catch (caught) { if (currentScope.current === startScope) notifyToast(japaneseDetailOf(caught) || '結果を付けられませんでした。', { tone: 'error' }) } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (currentScope.current === startScope && actionLockRef.current === null) { setBusy(''); void reload() }
     }
@@ -445,12 +461,14 @@ export function useStyleDashboard(style: IndustryStyle) {
 
   const alertAction = async (action: StyleAlertAction) => {
     if (action.taskId && style === 'restaurant') {
-      if (actionLockRef.current) return
-      const lockToken = {}; actionLockRef.current = lockToken; const startScope = currentScope.current
+      const lockKey = targetLockKey(`alert:${action.taskId}`)
+      if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
+      const lockToken = {}; actionLockRef.current = lockToken; inFlightTargetsRef.current.add(lockKey); const startScope = currentScope.current
       setBusy(action.id)
       try { await restaurantTestApi.completeChannelCloseTask(accountId, action.taskId); if (currentScope.current === startScope) notifyToast('枠を閉じた印を付けました。') } catch (caught) {
         if (currentScope.current === startScope) notifyToast(japaneseDetailOf(caught) || '印を付けられませんでした。', { tone: 'error' })
       } finally {
+        inFlightTargetsRef.current.delete(lockKey)
         if (actionLockRef.current === lockToken) actionLockRef.current = null
         if (currentScope.current === startScope && actionLockRef.current === null) { await reload(); if (currentScope.current === startScope && actionLockRef.current === null) setBusy('') }
       }
@@ -460,9 +478,11 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
   const attend = async (r: StyleRoster, bookingId: string | null, status: 'attended' | 'no_show' = 'attended') => {
-    if (busy || actionLockRef.current) return
+    const lockKey = targetLockKey(`attend:${r.rowId}:${bookingId ?? 'all'}`)
+    if (busy || actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
     const lockToken = {}
     actionLockRef.current = lockToken
+    inFlightTargetsRef.current.add(lockKey)
     const startScope = currentScope.current
     const targets = attendanceTargets(r, bookingId)
     setBusy('attend')
@@ -478,6 +498,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       setRosterRevision(value => value + 1)
       void load()
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (currentScope.current === startScope && actionLockRef.current === null) setBusy('')
     }
@@ -485,8 +506,9 @@ export function useStyleDashboard(style: IndustryStyle) {
 
   const KIND: Record<string, RestaurantClosureKind> = { 貸切: 'private_event', 臨時休業: 'temporary_closed' }
   const saveClosure = async (input: StyleClosureInput) => {
-    if (actionLockRef.current) return
-    const lockToken = {}; actionLockRef.current = lockToken; const startScope = currentScope.current
+    const lockKey = targetLockKey(`closure:${input.date}:${input.target}:${input.ids.slice().sort().join(',')}`)
+    if (actionLockRef.current || inFlightTargetsRef.current.has(lockKey)) return
+    const lockToken = {}; actionLockRef.current = lockToken; inFlightTargetsRef.current.add(lockKey); const startScope = currentScope.current
     setBusy('closure')
     try {
       if (!input.expectedSnapshot) throw new Error('confirmation_unavailable')
@@ -506,6 +528,7 @@ export function useStyleDashboard(style: IndustryStyle) {
         notifyToast(`予約が変わりました。${typeof count === 'number' ? `現在 ${formatNumber(count)} 件です。` : ''}最新の状態を確認してください。`, { tone: 'error' })
       } else notifyToast(japaneseDetailOf(caught) || '休みを入れられませんでした。', { tone: 'error' })
     } finally {
+      inFlightTargetsRef.current.delete(lockKey)
       if (actionLockRef.current === lockToken) actionLockRef.current = null
       if (currentScope.current === startScope && actionLockRef.current === null) setBusy('')
     }
