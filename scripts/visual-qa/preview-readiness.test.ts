@@ -22,7 +22,7 @@ test('見本の通信切断は1回だけ取り直して元の応答を返す', a
   assert.equal(calls, 2)
 })
 test('切断が続けば2回で失敗し、別の通信エラーは再試行しない', async () => {
-  for (const [message, expectedCalls] of [['ECONNRESET', 2], ['ETIMEDOUT', 1]]) {
+  for (const [message, expectedCalls] of [['ECONNRESET', 2], ['ETIMEDOUT', 1]] as const) {
     let calls = 0
     await assert.rejects(fetchPreviewRoute({ fetch: async () => { calls++; throw new Error(message) } }), new RegExp(message))
     assert.equal(calls, expectedCalls)
