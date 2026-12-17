@@ -199,13 +199,25 @@ export async function verifyPhoneShadowRoom(browser, baseUrl) {
       assert.deepEqual(await clips(), [], `端末の影も切らない ${width}`)
       if (width === 1440) {
         const phone = page.getByRole('group', {name:'来店後のお礼の端末見本',exact:true})
-        const original = await phone.evaluate(el => {
-          const wrap=el.parentElement, zoom=wrap.style.zoom
-          wrap.style.zoom=String(el.closest('section').clientWidth / el.offsetWidth)
-          return zoom
+        const original = await phone.evaluate(async el => {
+          const wrap=el.parentElement, sample=el.closest('section').parentElement
+          const state={zoom:wrap.style.zoom,sampleStyle:sample.style.cssText}
+          // 小さい見本の幅上限も外し、影の余白を使い切る故障を作る。
+          sample.style.maxWidth='none'
+          // 幅変更へのResizeObserverとReactの反映を先に済ませ、故障の倍率を上書きさせない。
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return state
+        })
+        await phone.evaluate(async el => {
+          el.parentElement.style.zoom=String(el.closest('section').clientWidth / el.offsetWidth)
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         })
         assert.ok((await clips()).length > 0, '影の余白を外すと切れを検出する')
-        await phone.evaluate((el,zoom) => { el.parentElement.style.zoom=zoom }, original)
+        await phone.evaluate(async (el,state) => {
+          el.closest('section').parentElement.style.cssText=state.sampleStyle
+          el.parentElement.style.zoom=state.zoom
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        }, original)
         assert.deepEqual(await clips(), [], '影の余白を戻すと切れがなくなる')
       }
       console.log(`phone shadows ${width}: healthy / missing room rejected / restored`)
