@@ -178,13 +178,13 @@ export function AffiliateArchiveDialog({
             ))}
           </RadioCardGroup></SaveErrorField>
 
-          <Field contentGap={16} label={`確認のため「${target?.name ?? ''}」と打ってください`}><SaveErrorField names={["confirmationName","confirmation_name"]}><SharedTextField
+          <Field label={`確認のため「${target?.name ?? ''}」と打ってください`}><div className="mt-2"><SaveErrorField names={["confirmationName","confirmation_name"]}><SharedTextField
                 type="text"
                 aria-label={`確認のため「${target?.name ?? ''}」と打ってください`}
                 value={confirmationName}
                 onChange={(event) => setConfirmationName(event.target.value)}
                 autoComplete="off"
-              /></SaveErrorField></Field>
+              /></SaveErrorField></div></Field>
         </div>
       ) : (
         <ListState kind="empty" title="確認できる情報がありません" />
