@@ -86,19 +86,20 @@ function conflictWho(data: unknown): { who: string | null; at: string | null } {
 
 export default function EarningRuleCreateV8() {
   const canManage = canManageRole(useStaffRole())
+  const inFlightSaveAccountsRef = useRef(new Set<string>())
   usePageTitle('たまる決めごとを作る')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'マイル', href: LIST_HREF }])
   if (!canManage) return <CreatePage boardId="ctLwT" title="たまる決めごとを作る" readOnly dirty={false}
     footerActions={<Button href={LIST_HREF}>一覧へ戻る</Button>}>{null}</CreatePage>
-  return <EarningRuleCreateBody />
+  return <EarningRuleCreateBody inFlightSaveAccounts={inFlightSaveAccountsRef.current} />
 }
 
-function EarningRuleCreateBody() {
+function EarningRuleCreateBody({ inFlightSaveAccounts }: { inFlightSaveAccounts: Set<string> }) {
   const [formNumber, setFormNumber] = useState(0)
-  return <EarningRuleForm key={formNumber} focusName={formNumber > 0} onContinue={() => setFormNumber((number) => number + 1)} />
+  return <EarningRuleForm key={formNumber} focusName={formNumber > 0} inFlightSaveAccounts={inFlightSaveAccounts} onContinue={() => setFormNumber((number) => number + 1)} />
 }
 
-function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onContinue: () => void }) {
+function EarningRuleForm({ focusName, inFlightSaveAccounts, onContinue }: { focusName: boolean; inFlightSaveAccounts: Set<string>; onContinue: () => void }) {
   const nameRef = useRef<HTMLInputElement>(null)
   useEffect(() => { if (focusName) nameRef.current?.focus() }, [focusName])
   const saveErrors = useSaveFormErrors()
@@ -125,7 +126,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const [saving, setSaving] = useState(false)
   const [savingKind, setSavingKind] = useState<'continue' | 'finish' | null>(null)
   const saveLockRef = useRef<object | null>(null)
-  const inFlightSaveAccountsRef = useRef(new Set<string>())
+  const inFlightSaveAccountsRef = { current: inFlightSaveAccounts }
   const [saveError, setSaveError] = useState('')
   const [touched, setTouched] = useState(false)
   /** ：保存が 409 で返ったとき。口が返した「だれが・いつ」を持つ。 */

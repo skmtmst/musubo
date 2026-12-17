@@ -33,8 +33,8 @@ function shortWhen(value: string | null | undefined): string {
 }
 
 /** .html の表＋予約中の版＋新しい版の入力。保存は既存の版APIへ送る。 */
-export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged }: {
-  open: boolean; canEdit: boolean; onClose: () => void; onChanged: () => void
+export default function PhotoPolicyHistoryV8({ open, canEdit, inFlightSaves: externalSaves, onClose, onChanged }: {
+  open: boolean; canEdit: boolean; inFlightSaves?: Set<string>; onClose: () => void; onChanged: () => void
 }) {
   const saveErrors = useSaveFormErrors()
   const formId = useId()
@@ -49,6 +49,8 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
   const [createOpen, setCreateOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const savingLockRef = useRef(false)
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   const aliveRef = useRef(true)
   useEffect(() => {
     aliveRef.current = true
@@ -82,10 +84,12 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
   }, [saveErrors])
   useEffect(() => { if (open) void load() }, [open, load])
   const save = async () => {
-    if (!canEdit || saving || savingLockRef.current) return
+    const lockKey = 'policy'
+    if (!canEdit || saving || savingLockRef.current || inFlightSaves.has(lockKey)) return
     setSaveError('')
     if (!fields.submit()) return
     savingLockRef.current = true
+    inFlightSaves.add(lockKey)
     setSaving(true); setSaveError('')
     try {
       const response = await api.nenMembers.createPhotoRewardPolicyVersion({
@@ -100,11 +104,13 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
       if (!aliveRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
  { if (!fieldFailure) setSaveError('新しい版を保存できませんでした。最新の版を読み直して、もう一度お試しください。') } }
-    finally { savingLockRef.current = false; if (aliveRef.current) setSaving(false) }
+    finally { inFlightSaves.delete(lockKey); savingLockRef.current = false; if (aliveRef.current) setSaving(false) }
   }
   const revert = async () => {
-    if (!selected || !canEdit || saving || savingLockRef.current) return
+    const lockKey = 'policy'
+    if (!selected || !canEdit || saving || savingLockRef.current || inFlightSaves.has(lockKey)) return
     savingLockRef.current = true
+    inFlightSaves.add(lockKey)
     setSaving(true); setSaveError('')
     try {
       const response = await api.nenMembers.revertPhotoRewardPolicyVersion({ versionNumber: selected.versionNumber })
@@ -115,7 +121,7 @@ export default function PhotoPolicyHistoryV8({ open, canEdit, onClose, onChanged
       if (!aliveRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
  { if (!fieldFailure) setSaveError('この版に戻せませんでした。もう一度お試しください。') } }
-    finally { savingLockRef.current = false; if (aliveRef.current) setSaving(false) }
+    finally { inFlightSaves.delete(lockKey); savingLockRef.current = false; if (aliveRef.current) setSaving(false) }
   }
   return <SaveErrorScope errors={saveErrors}><>
     <Dialog open={open && !(createOpen && canEdit)} designNode="N1br7" designWidth={640} designTop={220} title="版の履歴（報酬の決まり）" description="保存するたびに版が1つ増えます。前の版は変わりません。「この版に戻す」は、その中身で新しい版を作ります。" busy={saving} onCancel={onClose} footer={canEdit ? <DialogActions><Button variant="secondary" icon={<Plus size={16} aria-hidden="true" />} disabled={saving} onClick={() => setCreateOpen(true)}>新しい版を作る</Button></DialogActions> : undefined}>

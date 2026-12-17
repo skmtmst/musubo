@@ -61,11 +61,15 @@ type Pending = { kind: 'publish' | 'stop' | 'delete'; entry: QaEntry; accountId:
 
 export const QA_HELP = 'よくある質問と店の答えを登録します。公開した Q&A は返信案の元になり、自動で答えるをオンにした店では答えの文をそのまま返します。'
 
-export default function QaListV8() {
+export default function QaListV8({ inFlightImports: externalImports, inFlightOps: externalOps }: { inFlightImports?: Set<string>; inFlightOps?: Set<string> } = {}) {
   const { selectedAccountId, selectedAccount } = useAccount()
   const accountId = selectedAccountId ?? ''
   const accountScope = useRef({ accountId })
   if (accountScope.current.accountId !== accountId) accountScope.current = { accountId }
+  const localImportsRef = useRef(new Set<string>())
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightImports = externalImports ?? localImportsRef.current
+  const inFlightOps = externalOps ?? localOpsRef.current
   const ai = useAiSettings(selectedAccountId)
   usePageTitle('Q&A')
   usePageCrumbs([{ label: '自動応答', href: '/auto-replies' }])
@@ -103,6 +107,9 @@ export default function QaListV8() {
 
   const runPending = async () => {
     if (!pending || pending.scope !== accountScope.current || pendingBusy) return
+    const lockKey = `${pending.accountId}:${pending.entry.id}`
+    if (inFlightOps.has(lockKey)) return
+    inFlightOps.add(lockKey)
     setPendingBusy(true)
     setPendingError('')
     try {
@@ -118,6 +125,7 @@ export default function QaListV8() {
       if (pending.scope !== accountScope.current) return
       if (!saveErrors.capture(caught)) setPendingError(describeApiFailure(caught, pending.kind === 'publish' ? '公開' : pending.kind === 'stop' ? '止める操作' : '削除'))
     } finally {
+      inFlightOps.delete(lockKey)
       if (pending.scope === accountScope.current) setPendingBusy(false)
     }
   }
@@ -189,7 +197,7 @@ export default function QaListV8() {
         >
           {pending ? <OperationTargetSummary accounts={[{ id: pending.accountId }]} /> : null}
         </ConfirmDialog>
-        <QaImportDialog open={importOpen} accountId={accountId} onClose={() => setImportOpen(false)} />
+        <QaImportDialog open={importOpen} accountId={accountId} inFlightImports={inFlightImports} onClose={() => setImportOpen(false)} />
       </>}
     >
       {load.kind === 'loading' ? <ListState kind="loading" /> : null}
@@ -249,7 +257,7 @@ export default function QaListV8() {
 }
 
 /** 取り込む（Web）。案は下書きで入り、裏で続く（閉じても止まらない）。PDF は口ができてから足す。 */
-function QaImportDialog({ open, accountId, onClose }: { open: boolean; accountId: string; onClose: () => void }) {
+function QaImportDialog({ open, accountId, inFlightImports, onClose }: { open: boolean; accountId: string; inFlightImports: Set<string>; onClose: () => void }) {
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -262,7 +270,7 @@ function QaImportDialog({ open, accountId, onClose }: { open: boolean; accountId
   current.current = { open, busy, accountId, target: guard.leaveTarget }
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const inFlightImportsRef = useRef(new Set<string>())
+  const inFlightImportsRef = { current: inFlightImports }
   const windowRef = useRef<object>({})
   const discardAndLeave = () => {
     const target = guard.leaveTarget

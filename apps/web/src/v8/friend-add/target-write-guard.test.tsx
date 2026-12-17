@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1',
+  search: 'view=edit&id=rule-a&step=basic',
   getRule: vi.fn(),
   listRules: vi.fn(),
   saveDraft: vi.fn(),
@@ -13,8 +14,9 @@ const fx = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/friend-add-settings',
-  useSearchParams: () => new URLSearchParams('view=edit&id=rule-a&step=basic'),
+  useSearchParams: () => new URLSearchParams(fx.search),
 }))
+vi.mock('@/v8/friend-add/list', () => ({ default: () => <div data-testid="friend-add-list">一覧</div> }))
 vi.mock('@/components/shared/list-navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/shared/list-navigation')>()),
   useListNavigationRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -43,6 +45,7 @@ vi.mock('@/lib/api', async (original) => {
   }
 })
 
+import FriendAddSettingsPage from '@/app/friend-add-settings/page'
 import FriendAddEditorV8 from './editor'
 import { EMPTY_DEFINITION } from './editor-model'
 
@@ -78,6 +81,7 @@ const makeRulePayload = (id: string, name: string) => ({
 beforeEach(() => {
   vi.clearAllMocks()
   fx.accountId = 'acc-1'
+  fx.search = 'view=edit&id=rule-a&step=basic'
   fx.listRules.mockResolvedValue({ success: true, data: { items: [], options: { routes: [], scenarios: [], tags: [], folders: [] } } })
 })
 
@@ -111,6 +115,34 @@ describe('友だち追加時配信エディタの対象切替時の旧データ�
 
     await act(async () => {
       holdLoadB.resolve(makeRulePayload('rule-b', '初回案内B'))
+      holdSaveA.resolve({ success: true, data: { id: 'rule-a', version: 2 } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際のルート入口 FriendAddSettingsPage で下書き保存中に一覧（view 未指定）へ移って戻しても saveDraft を2回呼ばない', async () => {
+    const holdSaveA = deferred<{ success: boolean; data: { id: string; version: number } }>()
+    fx.getRule.mockResolvedValue(makeRulePayload('rule-a', '初回案内A'))
+    fx.saveDraft.mockReturnValue(holdSaveA.promise)
+    fx.search = 'view=edit&id=rule-a&step=basic'
+
+    const view = render(<FriendAddSettingsPage />)
+    await screen.findByDisplayValue('初回案内A')
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
+    await waitFor(() => expect(fx.saveDraft).toHaveBeenCalledTimes(1))
+
+    // 一覧表示へ切り替えて FriendAddEditorV8 をアンマウントし、再度 edit へ戻す
+    fx.search = ''
+    view.rerender(<FriendAddSettingsPage />)
+    expect(screen.getByTestId('friend-add-list')).toBeTruthy()
+
+    fx.search = 'view=edit&id=rule-a&step=basic'
+    view.rerender(<FriendAddSettingsPage />)
+    await screen.findByDisplayValue('初回案内A')
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
+    expect(fx.saveDraft).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
       holdSaveA.resolve({ success: true, data: { id: 'rule-a', version: 2 } })
       await Promise.resolve()
     })

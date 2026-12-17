@@ -32,7 +32,7 @@ import { EmptyCell } from '@/components/shared/empty-value'
 type Status = 'loading' | 'ready' | 'error'
 type Counts = Partial<Record<AutoLineKind, number>>
 
-export default function EcAutoLine({ accountId, canEdit }: { accountId: string | null; canEdit: boolean }) {
+export default function EcAutoLine({ accountId, canEdit, inFlightRuleWrites: externalRuleWrites }: { accountId: string | null; canEdit: boolean; inFlightRuleWrites?: Set<string> }) {
   const preparing = usePreparingDialog()
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState<unknown>(null)
@@ -131,7 +131,8 @@ export default function EcAutoLine({ accountId, canEdit }: { accountId: string |
   }, [accountId])
   useEffect(() => { void load() }, [load])
 
-  const inFlightRuleWritesRef = useRef(new Set<string>())
+  const localRuleWritesRef = useRef(new Set<string>())
+  const inFlightRuleWritesRef = { current: externalRuleWrites ?? localRuleWritesRef.current }
   const ruleOf = (kind: AutoLineKind) => (loadedScope.current === accountScope.current ? rules.find((rule) => rule.kind === kind) : undefined)
 
   const turnOff = async (rule: AutoLineRule) => {

@@ -58,6 +58,7 @@ export default function RankSettingsV8({
   onRetry,
   readonly,
   onTopBand,
+  inFlightAccountOps: externalAccountOps,
 }: {
   accountId: string
   status: LoadStatus
@@ -67,6 +68,7 @@ export default function RankSettingsV8({
   readonly: boolean
   /** 競合の帯を外枠（タブの下）へ置く。null で外す。 */
   onTopBand: (band: ReactNode) => void
+  inFlightAccountOps?: Set<string>
 }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
@@ -76,7 +78,8 @@ export default function RankSettingsV8({
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'save' | 'resync' | 'remove' | 'init' | null>(null)
   const busyLockRef = useRef<object | null>(null)
-  const inFlightAccountOpsRef = useRef(new Set<string>())
+  const localAccountOpsRef = useRef(new Set<string>())
+  const inFlightAccountOpsRef = { current: externalAccountOps ?? localAccountOpsRef.current }
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */

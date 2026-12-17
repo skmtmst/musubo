@@ -4,7 +4,7 @@ import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/
 
 import { AD_UNAVAILABLE_TITLE, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
 import { useListUrlValue } from '@/components/shared/list-url-state'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, RotateCw } from 'lucide-react'
 import { api, type AdConversionLog } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
@@ -57,7 +57,7 @@ export function adLogsCsv(logs: AdConversionLog[]): string {
   return ['"日時","成果","クリックの種類","状態"', ...rows].join('\n')
 }
 
-export default function AdHistoryV8() {
+export default function AdHistoryV8({ inFlightRetries: externalRetries }: { inFlightRetries?: Set<string> } = {}) {
   usePageTitle('広告への送信履歴')
   usePageCrumbs([
     { label: 'ホーム', href: '/' },
@@ -74,6 +74,19 @@ export default function AdHistoryV8() {
   const [retryingId, setRetryingId] = useState<string | null>(null)
   const [retryError, setRetryError] = useState('')
   const model = useAdLogs({ page, status, query })
+  const localRetriesRef = useRef(new Set<string>())
+  const inFlightRetries = externalRetries ?? localRetriesRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const latestAccountRef = useRef(model.selectedAccountId)
+  latestAccountRef.current = model.selectedAccountId
+  useEffect(() => {
+    setRetryingId(null)
+    setRetryError('')
+  }, [model.selectedAccountId])
 
   const mediaOptions = useMemo(() => [
     { value: 'all', label: 'すべて' },
@@ -95,11 +108,16 @@ export default function AdHistoryV8() {
   }
 
   const retry = async (log: AdConversionLog) => {
-    if (retryingId) return
+    const targetAccountId = model.selectedAccountId
+    if (!targetAccountId || retryingId) return
+    const lockKey = `${targetAccountId}:${log.id}`
+    if (inFlightRetries.has(lockKey)) return
+    inFlightRetries.add(lockKey)
     setRetryingId(log.id)
     setRetryError('')
     try {
       const res = await api.adPlatforms.retryLog(log.id)
+      if (!aliveRef.current || latestAccountRef.current !== targetAccountId) return
       if (!res.success) {
         setRetryError(res.error ?? '広告への送信をやり直せませんでした')
       } else {
@@ -108,9 +126,11 @@ export default function AdHistoryV8() {
       }
       await model.reload()
     } catch {
+      if (!aliveRef.current || latestAccountRef.current !== targetAccountId) return
       setRetryError('広告への送信をやり直せませんでした。通信状態を確かめて、もう一度お試しください。')
     } finally {
-      setRetryingId(null)
+      inFlightRetries.delete(lockKey)
+      if (aliveRef.current && latestAccountRef.current === targetAccountId) setRetryingId(null)
     }
   }
 

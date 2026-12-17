@@ -240,15 +240,16 @@ function ListSkeleton() {
   )
 }
 
-export default function ConversionListV8({ accountId, editId, embedded = false }: { accountId: string | null; editId?: string | null; embedded?: boolean }) {
+export default function ConversionListV8({ accountId, editId, embedded = false, inFlightWrites: externalWrites }: { accountId: string | null; editId?: string | null; embedded?: boolean; inFlightWrites?: Set<string> }) {
+  const localWritesRef = useRef(new Set<string>())
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <ConversionList accountId={accountId} editId={editId} embedded={embedded} />
+      <ConversionList accountId={accountId} editId={editId} embedded={embedded} inFlightWrites={externalWrites ?? localWritesRef.current} />
     </Suspense>
   )
 }
 
-function ConversionList({ accountId, editId, embedded }: { accountId: string | null; editId?: string | null; embedded: boolean }) {
+function ConversionList({ accountId, editId, embedded, inFlightWrites }: { accountId: string | null; editId?: string | null; embedded: boolean; inFlightWrites: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const affiliateShell = useAffiliateShell()
   const inAffiliateTabs = embedded && affiliateShell.tab === 'points'
@@ -262,7 +263,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   const [definitions, setDefinitions] = useState<ConversionDefinitionList | null>(null)
   const [loadedAccountId, setLoadedAccountId] = useState<string | null | undefined>(undefined)
-  const inFlightWritesRef = useRef(new Set<string>())
+  const inFlightWritesRef = { current: inFlightWrites }
   const [summaryReport, setSummaryReport] = useState<ConversionDefinitionReport | null>(null)
   const [listTruncated, setListTruncated] = useState(false)
   const [loading, setLoading] = useState(true)

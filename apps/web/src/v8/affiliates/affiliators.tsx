@@ -106,7 +106,7 @@ const GROUPS: Array<{ key: GroupKey; label: string; match: (row: AffiliateListRo
   { key: 'stopped', label: '停止中', match: (row) => !row.isActive },
 ]
 
-export default function AffiliatorsTab() {
+export default function AffiliatorsTab({ inFlightOps: externalOps }: { inFlightOps?: Set<string> } = {}) {
   const saveErrors = useSaveFormErrors()
   const samePageUrl = useSamePageUrl()
   const { readonly, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
@@ -656,7 +656,8 @@ export default function AffiliatorsTab() {
     )
   }
   const drawerRow = drawerId ? rows.find((row) => row.id === drawerId) ?? null : null
-  const inFlightAffiliateOpsRef = useRef(new Set<string>())
+  const localAffiliateOpsRef = useRef(new Set<string>())
+  const inFlightAffiliateOps = externalOps ?? localAffiliateOpsRef.current
   const latestAccountRef = useRef(accountId)
   latestAccountRef.current = accountId
 
@@ -682,7 +683,7 @@ export default function AffiliatorsTab() {
         <AffiliateArchiveDialog
           target={archiveTarget}
           accountId={accountId}
-          inFlightArchives={inFlightAffiliateOpsRef.current}
+          inFlightArchives={inFlightAffiliateOps}
           onClose={() => setArchiveTarget(null)}
           onChanged={() => { if (latestAccountRef.current === accountId) void loadList() }}
         />
@@ -704,7 +705,7 @@ export default function AffiliatorsTab() {
             readonly={readonly}
             startInEdit={drawerEdit}
             linkBaseUrl={linkBaseUrl}
-            inFlightOps={inFlightAffiliateOpsRef.current}
+            inFlightOps={inFlightAffiliateOps}
             onClose={() => {
               setDrawerId(null)
             }}

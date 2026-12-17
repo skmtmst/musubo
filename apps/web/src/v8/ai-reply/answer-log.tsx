@@ -66,11 +66,18 @@ type Detail = { kind: 'loading' } | { kind: 'ready'; data: AiAnswerLogDetail } |
 
 const at = (value: string) => formatDate(value, { style: 'list', fallback: '—' })
 
-export default function AnswerLogV8() {
+export default function AnswerLogV8({ inFlightStops: externalStops }: { inFlightStops?: Set<string> } = {}) {
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
   const accountScope = useRef({ accountId })
   if (accountScope.current.accountId !== accountId) accountScope.current = { accountId }
+  const localStopsRef = useRef(new Set<string>())
+  const inFlightStops = externalStops ?? localStopsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const { permissions } = useAiSettings(selectedAccountId)
   usePageTitle('AI が答えた記録')
   usePageCrumbs([{ label: '自動応答', href: '/auto-replies' }])
@@ -127,20 +134,24 @@ export default function AnswerLogV8() {
 
   const stopAnswer = async () => {
     if (!stopTarget || stopTarget.scope !== accountScope.current || stopTarget.ticket !== stopTicket.current || stopLock.current === stopTarget.ticket || !stopTarget.scope.accountId) return
+    const lockKey = `${stopTarget.scope.accountId}:${stopTarget.qaEntryId}`
+    if (inFlightStops.has(lockKey)) return
     stopLock.current = stopTarget.ticket
+    inFlightStops.add(lockKey)
     setStopBusy(true)
     setStopError('')
     try {
       await aiReplyApi.stopQa(stopTarget.scope.accountId, stopTarget.qaEntryId, stopTarget.version)
-      if (stopTarget.scope !== accountScope.current || stopTicket.current !== stopTarget.ticket) return
+      if (!aliveRef.current || stopTarget.scope !== accountScope.current || stopTicket.current !== stopTarget.ticket) return
       stopTicket.current = null
       notifyToast('この答えを止めました。返信案にも自動の答えにも使いません')
       setStopTarget(null)
       if (url.log) void openLog(url.log)
     } catch (caught) {
-      if (stopTarget.scope === accountScope.current && stopTicket.current === stopTarget.ticket) setStopError(describeApiFailure(caught, '止める操作'))
+      if (aliveRef.current && stopTarget.scope === accountScope.current && stopTicket.current === stopTarget.ticket) setStopError(describeApiFailure(caught, '止める操作'))
     } finally {
-      if (stopLock.current === stopTarget.ticket) { stopLock.current = null; setStopBusy(false) }
+      inFlightStops.delete(lockKey)
+      if (stopLock.current === stopTarget.ticket) { stopLock.current = null; if (aliveRef.current) setStopBusy(false) }
     }
   }
 

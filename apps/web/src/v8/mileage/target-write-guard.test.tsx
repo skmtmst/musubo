@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1',
+  role: 'owner' as string | null,
   rules: vi.fn(),
   saveDraft: vi.fn(),
   tags: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: fx.accountId, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
-vi.mock('@/lib/staff-role', async (original) => ({ ...(await original<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
+vi.mock('@/lib/staff-role', async (original) => ({ ...(await original<typeof import('@/lib/staff-role')>()), useStaffRole: () => fx.role }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return {
@@ -92,6 +93,7 @@ const sampleConfig = {
 beforeEach(() => {
   vi.clearAllMocks()
   fx.accountId = 'acc-1'
+  fx.role = 'owner'
   fx.tags.mockResolvedValue({ success: true, data: [] })
   fx.rules.mockResolvedValue({ success: true, data: sampleConfig })
 })
@@ -153,6 +155,37 @@ describe('マイル・行動スコアルールの店切替時の旧データ書�
     fx.accountId = 'acc-1'
     view.rerender(<EarningRuleCreateV8 />)
 
+    fireEvent.click(getPageAction({ name: '保存して動かす' }))
+    expect(fx.createRule).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      fx.saveEarningDraft.mockResolvedValue({ success: true, data: {} })
+      holdCreate.resolve({ success: true, data: { id: 'er-1' } })
+      await Promise.resolve()
+    })
+  })
+
+  it('たまる決めごとの作成保存中に店切替の一瞬で権限読込中（!canManage の早期 return）を挟んで戻っても同じ店へ二重作成しない', async () => {
+    const holdCreate = deferred<{ success: boolean; data: { id: string } }>()
+    fx.createRule.mockReturnValue(holdCreate.promise)
+
+    const view = render(<EarningRuleCreateV8 />)
+    fireEvent.change(await screen.findByLabelText('名前'), { target: { value: '予約特典' } })
+    fireEvent.change(screen.getByLabelText('マイル'), { target: { value: '50' } })
+    fireEvent.click(getPageAction({ name: '保存して続けて作る' }))
+    await waitFor(() => expect(fx.createRule).toHaveBeenCalledTimes(1))
+
+    // 店切替中の一時的な role=null で EarningRuleCreateV8 の !canManage 早期 return を通る
+    fx.accountId = 'acc-2'
+    fx.role = null
+    view.rerender(<EarningRuleCreateV8 />)
+
+    fx.accountId = 'acc-1'
+    fx.role = 'owner'
+    view.rerender(<EarningRuleCreateV8 />)
+
+    fireEvent.change(await screen.findByLabelText('名前'), { target: { value: '予約特典2' } })
+    fireEvent.change(screen.getByLabelText('マイル'), { target: { value: '50' } })
     fireEvent.click(getPageAction({ name: '保存して動かす' }))
     expect(fx.createRule).toHaveBeenCalledTimes(1)
 

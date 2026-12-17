@@ -48,7 +48,7 @@ type PreviewState =
   | { kind: 'conflict'; key: string }
   | { kind: 'error'; key: string }
 
-export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel, scanStatus, canDecide, onClose, onChanged, now = Date.now }: {
+export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel, scanStatus, canDecide, inFlightPhotoOps: externalPhotoOps, onClose, onChanged, now = Date.now }: {
   open: boolean
   photoId: string | null
   accountId: string | null
@@ -58,6 +58,7 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
   canDecide: boolean | null
   /** 一覧の行の検査記録の状態。隔離と却下を見分けるのに使う。 */
   scanStatus?: PhotoSafetyScanStatus
+  inFlightPhotoOps?: Set<string>
   onClose: () => void
   /** 判断・再確認が記録されたあと。一覧を読み直すのに使う。 */
   onChanged?: () => void
@@ -76,7 +77,8 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
   const [stale, setStale] = useState(false)
   /** 二重押しの門。写真・アカウント別に通信完了まで保持し、表示の待ちは切替時に解く。 */
   const inFlight = useRef<object | null>(null)
-  const inFlightPhotoOpsRef = useRef(new Set<string>())
+  const localPhotoOpsRef = useRef(new Set<string>())
+  const inFlightPhotoOpsRef = { current: externalPhotoOps ?? localPhotoOpsRef.current }
   /** 写真・アカウントを切り替えたあとに、古い読み込みの結果を書き込まない。 */
   const generation = useRef(0)
   /** 表示中の object URL を1か所で管理し、切替・失敗・閉鎖で確実に片づける。 */

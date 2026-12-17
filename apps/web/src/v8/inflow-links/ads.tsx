@@ -136,7 +136,14 @@ function legacyMonthlyCost(platform: AdPlatform | undefined, rows: AdCostRow[]):
   }
 }
 
-export default function AdsV8() {
+export type AdPageInFlightLocks = {
+  connections: Set<string>
+  manual: Set<string>
+  cancels: Set<string>
+  imports: Set<string>
+}
+
+export default function AdsV8({ inFlightLocks }: { inFlightLocks?: AdPageInFlightLocks } = {}) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告連携')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
@@ -151,10 +158,14 @@ export default function AdsV8() {
   const loadedCostContext = useRef<number | null>(null)
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
-  const inFlightConnectionsRef = useRef(new Set<string>())
-  const inFlightManualRef = useRef(new Set<string>())
-  const inFlightCancelsRef = useRef(new Set<string>())
-  const inFlightImportsRef = useRef(new Set<string>())
+  const localConnectionsRef = useRef(new Set<string>())
+  const localManualRef = useRef(new Set<string>())
+  const localCancelsRef = useRef(new Set<string>())
+  const localImportsRef = useRef(new Set<string>())
+  const inFlightConnectionsRef = { current: inFlightLocks?.connections ?? localConnectionsRef.current }
+  const inFlightManualRef = { current: inFlightLocks?.manual ?? localManualRef.current }
+  const inFlightCancelsRef = { current: inFlightLocks?.cancels ?? localCancelsRef.current }
+  const inFlightImportsRef = { current: inFlightLocks?.imports ?? localImportsRef.current }
   const connectionWindowRef = useRef<object>({})
   const manualWindowRef = useRef<object>({})
   const [platforms, setPlatforms] = useState<AdPlatform[]>([])

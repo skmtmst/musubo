@@ -46,9 +46,10 @@ const STRATEGIES = [
 
 type Team = { id: string; name: string }
 
-export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
+export default function RoutingDrawer({ accountId, open, inFlightSaves: externalSaves, onClose, onSaved }: {
   accountId: string
   open: boolean
+  inFlightSaves?: Set<string>
   onClose: () => void
   /** 保存したあと、一覧の札を取り直す。 */
   onSaved: (settings: InboxFirstResponseSettings) => void
@@ -57,7 +58,8 @@ export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
   contextRef.current = { accountId, open }
   const aliveRef = useRef(true)
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
-  const inFlightSavesRef = useRef(new Set<string>())
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSavesRef = { current: externalSaves ?? localSavesRef.current }
   const windowRef = useRef<object>({})
   const saveErrors = useSaveFormErrors()
   const [settings, setSettings] = useState<InboxFirstResponseSettings | null>(null)

@@ -1,5 +1,5 @@
 'use client'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
 import MergedTabs, { useMergedTab } from '@/components/layout/merged-tabs'
@@ -13,7 +13,7 @@ import type { FeatureKey } from '../../lib/feature-key'
 import AdConnectionsV8 from '@/v8/inflow-links/ad-connections'
 import AdHistoryV8 from '@/v8/inflow-links/ad-history'
 import SiteScriptV8 from '@/v8/inflow-links/site-script'
-import AdsV8 from '@/v8/inflow-links/ads'
+import AdsV8, { type AdPageInFlightLocks } from '@/v8/inflow-links/ads'
 import InflowListV8 from '@/v8/inflow-links/list'
 
 /*
@@ -39,7 +39,9 @@ const TAB_FEATURE: Partial<Record<string, FeatureKey>> = {
   script: 'site_tracking',
 }
 
-function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
+type InflowAdLocks = AdPageInFlightLocks & { mappings: Set<string>; retries: Set<string> }
+
+function InflowLinksPageHost({ onRetry, adLocks }: { onRetry: () => void; adLocks: InflowAdLocks }) {
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const tab = useMergedTab(MERGED_TABS)
@@ -120,8 +122,8 @@ function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
               一瞬に計測APIを呼ぶと、offのaccountで403が画面全体のゲートを
               起こしてしまう。 */}
           {tab === 'script' && visibility.status === 'ready' && (<SiteScriptV8 />)}
-          {tab === 'ads' && (<AdsV8 />)}
-          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 /> : <AdConnectionsV8 />)}
+          {tab === 'ads' && (<AdsV8 inFlightLocks={adLocks} />)}
+          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 inFlightRetries={adLocks.retries} /> : <AdConnectionsV8 inFlightMappings={adLocks.mappings} />)}
         </>
       )}
     </div>
@@ -131,10 +133,18 @@ function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
 export default function InflowLinksPage() {
   const [attempt, setAttempt] = useState(0)
   const { selectedAccountId } = useAccount()
+  const adLocksRef = useRef({
+    connections: new Set<string>(),
+    manual: new Set<string>(),
+    cancels: new Set<string>(),
+    imports: new Set<string>(),
+    mappings: new Set<string>(),
+    retries: new Set<string>(),
+  })
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
-      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} onRetry={() => setAttempt(value => value + 1)} />
+      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} adLocks={adLocksRef.current} onRetry={() => setAttempt(value => value + 1)} />
     </Suspense>
   )
 }

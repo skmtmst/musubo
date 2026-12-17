@@ -41,7 +41,7 @@ const STEPS = [
 
 type MappingState = { kind: 'loading' } | { kind: 'ready'; rows: AdMappingRow[] } | { kind: 'error' } | { kind: 'unavailable' }
 
-export default function AdConnectionsV8() {
+export default function AdConnectionsV8({ inFlightMappings: externalMappings }: { inFlightMappings?: Set<string> } = {}) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告とのつなぎ')
   usePageCrumbs([
@@ -103,7 +103,8 @@ export default function AdConnectionsV8() {
    */
   const accountRef = useRef(accountId)
   accountRef.current = accountId
-  const inFlightMappingsRef = useRef(new Set<string>())
+  const localMappingsRef = useRef(new Set<string>())
+  const inFlightMappingsRef = { current: externalMappings ?? localMappingsRef.current }
   const editingWindowRef = useRef<object>({})
   const savingTokenRef = useRef<object | null>(null)
   const openEditing = (item: AdEventMapping) => {

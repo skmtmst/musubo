@@ -31,10 +31,10 @@ type Column = Pick<NenColumn, 'id' | 'slug' | 'title' | 'introText' | 'published
  * 一言」だけ。本文まで編集できるように見せると、変更しても反映されない、
  * という食い違いになる。
  */
-export default function ColumnIntros({ columnId = '' }: { columnId?: string } = {}) {
+export default function ColumnIntros({ columnId = '', saveLocks: externalLocks }: { columnId?: string; saveLocks?: Set<string> } = {}) {
   const { selectedAccountId } = useAccount()
   const saveLocksRef = useRef(new Set<string>())
-  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} saveLocks={saveLocksRef.current} />
+  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} saveLocks={externalLocks ?? saveLocksRef.current} />
 }
 
 function ColumnIntrosEditor({ columnId, saveLocks }: { columnId: string; saveLocks: Set<string> }) {

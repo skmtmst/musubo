@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fx = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL ||= 'http://worker.test'
   return {
+    search: '',
+    listAffiliates: vi.fn(),
+    listOffers: vi.fn(),
     archiveImpact: vi.fn(),
     getAffiliate: vi.fn(),
     archive: vi.fn(),
@@ -21,9 +24,25 @@ const fx = vi.hoisted(() => {
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => '/affiliates',
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => new URLSearchParams(fx.search),
 }))
-vi.mock('@/components/shared/toast', () => ({ notifyToast: vi.fn(), notifySaved: vi.fn() }))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...(await original<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/components/shared/managed-folder-panel', () => ({
+  default: () => null,
+  managedFolderNavRows: () => [],
+  folderDotFor: () => null,
+  useManagedFolders: () => ({ folders: [], loaded: true, error: null, reload: vi.fn() }),
+}))
+vi.mock('@/components/shared/detail-panel', () => ({
+  useDetailPanelUrl: (param: string) => [new URLSearchParams(fx.search).get(param), vi.fn()],
+}))
 vi.mock('./display', async (original) => ({
   ...(await original<typeof import('./display')>()),
   listAllConversionApprovals: (...args: unknown[]) => fx.listApprovals(...args),
@@ -36,6 +55,8 @@ vi.mock('@/lib/api', async (original) => {
       ...actual.api,
       affiliates: {
         ...actual.api.affiliates,
+        list: (...args: unknown[]) => fx.listAffiliates(...args),
+        allReport: vi.fn(async () => ({ success: true, data: [] })),
         archiveImpact: (...args: unknown[]) => fx.archiveImpact(...args),
         get: (...args: unknown[]) => fx.getAffiliate(...args),
         archive: (...args: unknown[]) => fx.archive(...args),
@@ -43,6 +64,14 @@ vi.mock('@/lib/api', async (original) => {
         links: (...args: unknown[]) => fx.links(...args),
         journeys: (...args: unknown[]) => fx.journeys(...args),
         settlementPreview: (...args: unknown[]) => fx.settlementPreview(...args),
+      },
+      lineAccounts: {
+        ...actual.api.lineAccounts,
+        get: vi.fn(async () => ({ success: true, data: { id: 'acc-1', name: '本店', liffId: 'liff-1' } })),
+      },
+      affiliateOffers: {
+        ...actual.api.affiliateOffers,
+        list: (...args: unknown[]) => fx.listOffers(...args),
       },
       conversionApprovals: {
         ...actual.api.conversionApprovals,
@@ -52,6 +81,7 @@ vi.mock('@/lib/api', async (original) => {
   }
 })
 
+import AffiliatesV8 from './affiliates'
 import { AffiliateArchiveDialog } from './dialogs'
 import AffiliateDrawer from './drawer'
 
@@ -67,6 +97,26 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fx.search = ''
+  fx.listAffiliates.mockResolvedValue({
+    success: true,
+    data: [
+      {
+        id: 'af-1',
+        name: '紹介者1',
+        code: 'AF1',
+        isActive: true,
+        commissionRate: 0,
+        rewardMode: 'fixed',
+        email: null,
+        holdDays: null,
+        payoutCycle: null,
+        notifyOnConversion: false,
+        friendId: null,
+      },
+    ],
+  })
+  fx.listOffers.mockResolvedValue({ success: true, data: [] })
   fx.archiveImpact.mockResolvedValue({
     success: true,
     data: { activeLinks: 1, unsettledReward: 1000, pendingConversions: 0 },
@@ -193,5 +243,31 @@ describe('アフィリエイト引き出し・アーカイブ窓の対象切替�
 
     expect(onChanged).not.toHaveBeenCalled()
     expect(fx.reportV2.mock.calls.slice(reportCallsBeforeResolve)).toEqual([])
+  })
+
+  it('実際の親ページ AffiliatesV8（key=tab）で紹介者詳細の成果承認通信中に別タブへ切り替えて戻っても approveConversion を2回呼ばない', async () => {
+    vi.spyOn(await import('@/components/shared/toast'), 'notifyToast').mockImplementation(() => {})
+    const holdApprove = deferred<{ success: boolean }>()
+    fx.approveConversion.mockReturnValue(holdApprove.promise)
+    fx.search = 'tab=affiliates&affiliate=af-1'
+    window.history.replaceState(null, '', '/affiliates?tab=affiliates&affiliate=af-1')
+
+    const view = render(<AffiliatesV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+    await waitFor(() => expect(fx.approveConversion).toHaveBeenCalledTimes(1))
+
+    // 別タブ（案件）へ切り替えて AffiliatorsTab を key=tab ごと破棄し、再び affiliates タブへ戻す
+    fx.search = 'tab=offers'
+    view.rerender(<AffiliatesV8 />)
+    fx.search = 'tab=affiliates&affiliate=af-1'
+    view.rerender(<AffiliatesV8 />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+    expect(fx.approveConversion).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdApprove.resolve({ success: true })
+      await Promise.resolve()
+    })
   })
 })

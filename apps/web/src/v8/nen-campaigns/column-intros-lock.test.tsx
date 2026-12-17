@@ -41,6 +41,7 @@ vi.mock('@/lib/api', async (original) => {
 })
 
 import ColumnIntros from './column-intros'
+import NenColumnEditPage from '@/app/nen-campaigns/edit/page'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -91,6 +92,33 @@ describe('コラム紹介文の店切替アンマウント時の対象別ロッ�
 
     fx.accountId = 'acc-1'
     view.rerender(<ColumnIntros />)
+    await screen.findByText('春のごはん特集')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '新しい紹介文2' } })
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }))
+    expect(fx.updateColumnMessage).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdSave.resolve({ success: true, data: { updatedAt: '2026-10-02T00:00:00Z' } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際のルート入口 NenColumnEditPage（key=[selectedAccountId, columnId]）で店A→店B→店Aと切り替えても通信完了まで同じコラムへ二重保存しない', async () => {
+    const holdSave = deferred<{ success: boolean; data: { updatedAt: string } }>()
+    fx.updateColumnMessage.mockReturnValue(holdSave.promise)
+
+    const view = render(<NenColumnEditPage />)
+    await screen.findByText('春のごはん特集')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '新しい紹介文' } })
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }))
+    await waitFor(() => expect(fx.updateColumnMessage).toHaveBeenCalledTimes(1))
+
+    fx.accountId = 'acc-2'
+    view.rerender(<NenColumnEditPage />)
+    await screen.findByText('B店のコラム')
+
+    fx.accountId = 'acc-1'
+    view.rerender(<NenColumnEditPage />)
     await screen.findByText('春のごはん特集')
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '新しい紹介文2' } })
     fireEvent.click(screen.getByRole('button', { name: /保存/ }))

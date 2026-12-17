@@ -42,7 +42,7 @@ const SAVED_VIEWS = [
   { value: 'offer-last', label: '案件ごと・前の期間' },
 ]
 
-export default function ReportTab() {
+export default function ReportTab({ inFlightOps: externalOps }: { inFlightOps?: Set<string> } = {}) {
   const router = useRouter()
   const { readonly, narrow, accountId } = useAffiliateShell()
   const [items, setItems] = useState<ConversionApprovalItem[]>([])
@@ -339,7 +339,8 @@ export default function ReportTab() {
         range={{ total: shown.length, first: (currentPage - 1) * Math.max(1, pageSize) + 1, last: (currentPage - 1) * Math.max(1, pageSize) + paged.length }} />
     </ListPagePagination>
   ) : undefined
-  const inFlightAffiliateOpsRef = useRef(new Set<string>())
+  const localAffiliateOpsRef = useRef(new Set<string>())
+  const inFlightAffiliateOps = externalOps ?? localAffiliateOpsRef.current
   const latestAccountRef = useRef(accountId)
   latestAccountRef.current = accountId
 
@@ -361,7 +362,7 @@ export default function ReportTab() {
             readonly={readonly}
             startInEdit={false}
             linkBaseUrl={null}
-            inFlightOps={inFlightAffiliateOpsRef.current}
+            inFlightOps={inFlightAffiliateOps}
             onClose={() => setDrawerId(null)}
             onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
             onStopRequest={(id, name) => setArchiveTarget({ id, name })}
@@ -370,7 +371,7 @@ export default function ReportTab() {
         <AffiliateArchiveDialog
           target={archiveTarget}
           accountId={accountId}
-          inFlightArchives={inFlightAffiliateOpsRef.current}
+          inFlightArchives={inFlightAffiliateOps}
           onClose={() => setArchiveTarget(null)}
           onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
         />

@@ -51,15 +51,16 @@ import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
 import { formatNumber } from '@/lib/format'
 
-export default function FriendAddEditorV8({ ruleId }: { ruleId?: string }) {
+export default function FriendAddEditorV8({ ruleId, inFlightTargets: externalTargets }: { ruleId?: string; inFlightTargets?: Set<string> }) {
+  const localTargetsRef = useRef(new Set<string>())
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <FriendAddEditor ruleId={ruleId} />
+      <FriendAddEditor ruleId={ruleId} inFlightTargets={externalTargets ?? localTargetsRef.current} />
     </Suspense>
   )
 }
 
-function FriendAddEditor({ ruleId }: { ruleId?: string }) {
+function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFlightTargets: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const samePageUrl = useSamePageUrl()
@@ -114,7 +115,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
   }
   const folderKey = useRef(crypto.randomUUID())
   const saveInFlight = useRef<object | null>(null)
-  const inFlightTargetsRef = useRef(new Set<string>())
+  const inFlightTargetsRef = { current: inFlightTargets }
   const savedSnapshot = useRef<string | null>(null)
   const loadRequestRef = useRef({ accountId: null as string | null, ruleId: null as string | null, generation: 0 })
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)

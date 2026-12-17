@@ -73,15 +73,44 @@ function isThisMonth(value: string): boolean {
 /**
  * 投稿の V8 画面。外枠（見出し・版の履歴・札・数の帯）は全部の札で同じ。
  */
-export default function PhotoReviewV8({ accountId }: { accountId: string | null }) {
+export type PhotoReviewInFlightLocks = {
+  photoWrites: Set<string>
+  pubWrites: Set<string>
+  detailWrites: Set<string>
+  safetyOps: Set<string>
+  policySaves: Set<string>
+  reviewKeys: Map<string, string>
+  retryKeys: Map<string, string>
+  detailReviewKeys: Map<string, string>
+  detailRotationKeys: Map<string, string>
+}
+
+export function createPhotoReviewInFlightLocks(): PhotoReviewInFlightLocks {
+  return {
+    photoWrites: new Set<string>(),
+    pubWrites: new Set<string>(),
+    detailWrites: new Set<string>(),
+    safetyOps: new Set<string>(),
+    policySaves: new Set<string>(),
+    reviewKeys: new Map<string, string>(),
+    retryKeys: new Map<string, string>(),
+    detailReviewKeys: new Map<string, string>(),
+    detailRotationKeys: new Map<string, string>(),
+  }
+}
+
+export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId: string | null; inFlightLocks?: PhotoReviewInFlightLocks }) {
   const saveErrors = useSaveFormErrors()
   const [photos, setPhotos] = useState<Array<Record<string, unknown>>>([])
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
-  const inFlightPhotoWritesRef = useRef(new Set<string>())
-  const inFlightPubWritesRef = useRef(new Set<string>())
-  const inFlightDetailWritesRef = useRef(new Set<string>())
-  const detailReviewKeysRef = useRef(new Map<string, string>())
-  const detailRotationKeysRef = useRef(new Map<string, string>())
+  const localLocksRef = useRef<PhotoReviewInFlightLocks | null>(null)
+  if (!localLocksRef.current) localLocksRef.current = createPhotoReviewInFlightLocks()
+  const sharedLocks = inFlightLocks ?? localLocksRef.current
+  const inFlightPhotoWritesRef = { current: sharedLocks.photoWrites }
+  const inFlightPubWritesRef = { current: sharedLocks.pubWrites }
+  const inFlightDetailWritesRef = { current: sharedLocks.detailWrites }
+  const detailReviewKeysRef = { current: sharedLocks.detailReviewKeys }
+  const detailRotationKeysRef = { current: sharedLocks.detailRotationKeys }
   const latestAccountRef = useRef(accountId)
   latestAccountRef.current = accountId
   const [reviewMetrics, setReviewMetrics] = useState<PhotoReviewMetrics | null>(null)
@@ -114,8 +143,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const [historyOpen, setHistoryOpen] = useState(false)
   const loadSequence = useRef(0)
   const accountGeneration = useRef(0)
-  const reviewKeys = useRef(new Map<string, string>())
-  const retryKeys = useRef(new Map<string, string>())
+  const reviewKeys = { current: sharedLocks.reviewKeys }
+  const retryKeys = { current: sharedLocks.retryKeys }
   const [bulkFailed, setBulkFailed] = useState<Array<{ photoId: string; petName: string; error: string }>>([])
 
 
@@ -633,7 +662,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
               <ReadOnlyNotice role="status" data-design-node="photo-viewer-band">閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice>
             </div>
           ) : null}
-          <PhotoSafetyQueue accountId={accountId} canDecide={canDecideSafety} bandClassName={styles.viewerRow} />
+          <PhotoSafetyQueue accountId={accountId} canDecide={canDecideSafety} bandClassName={styles.viewerRow} inFlightPhotoOps={sharedLocks.safetyOps} />
           <div className={styles.stats}>
             <KpiBand data-design="KPIs" aria-label="投稿の数の帯">
               <KpiCard presentation="band" title="審査待ち" icon={<History size={16} aria-hidden="true" />}
@@ -709,6 +738,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
           </Dialog>
           <PhotoPolicyHistoryV8 canEdit={canEdit}
             open={historyOpen}
+            inFlightSaves={sharedLocks.policySaves}
             onClose={() => setHistoryOpen(false)}
             onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
           />
