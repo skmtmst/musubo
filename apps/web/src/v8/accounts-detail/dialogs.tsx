@@ -173,7 +173,7 @@ export function StopDialog({ account, onClose, onDone }: {
         </Notice>
         {stopping && (countKnown ? <p className="text-body">登録されている友だち：{friendCount.toLocaleString('ja-JP')}人</p> : <Notice tone="warn">
           友だちの人数を確認できません。読み直してから停止してください。
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => { close(); void onDone() }}>読み直す</Button>
+          <Button type="button" variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" disabled={busy} onClick={() => { close(); return onDone() }}>読み直す</Button>
         </Notice>)}
         <Field label={stopping ? '止める理由（必須）' : '再開する理由（必須）'} htmlFor={inputId} error={fieldErrors.reason}>
           <SaveErrorField names={["reason"]}><TextField

@@ -35,15 +35,40 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
   defaultMetrics?: StyleKpi[]
   busy: boolean
   onClose: () => void
-  onSave: (next: StyleLayoutItem[], metricIds?: string[]) => void
-  onReset: () => void
+  onSave: (next: StyleLayoutItem[], metricIds?: string[]) => unknown
+  onReset: () => unknown
   /** ［型を変える］（ 追記 6）：業種の型を選び直す。データはそのまま。 */
-  onChangeStyle: (style: 'restaurant' | 'salon' | 'consult' | 'lesson' | 'standard') => void
+  onChangeStyle: (style: 'restaurant' | 'salon' | 'consult' | 'lesson' | 'standard') => unknown
 }) {
   const [picking, setPicking] = useState(false)
   const [nextStyle, setNextStyle] = useState<'restaurant' | 'salon' | 'consult' | 'lesson' | 'standard'>('salon')
   const [cards, setCards] = useState<StyleLayoutItem[]>([])
   const [metricIds, setMetricIds] = useState<string[]>([])
+  const [drawerAction, setDrawerAction] = useState<'save' | 'reset' | 'style' | null>(null)
+  const actionLockRef = useRef(false)
+  useEffect(() => { if (!open) { setDrawerAction(null); actionLockRef.current = false } }, [open])
+  const runDrawerAction = (kind: 'save' | 'reset' | 'style', fn: () => unknown) => {
+    if (actionLockRef.current || busy) return
+    actionLockRef.current = true
+    setDrawerAction(kind)
+    let pending: unknown
+    try {
+      pending = fn()
+    } catch (caught) {
+      actionLockRef.current = false
+      setDrawerAction(null)
+      throw caught
+    }
+    if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
+      return Promise.resolve(pending).finally(() => {
+        actionLockRef.current = false
+        setDrawerAction((cur) => (cur === kind ? null : cur))
+      })
+    }
+    actionLockRef.current = false
+    setDrawerAction(null)
+    return pending
+  }
   const defaultIdsKey = JSON.stringify(defaultMetrics.map(item => item.metricId ?? item.id))
   const initialIdsKey = layout?.metricsCustomized === true ? JSON.stringify(layout.metricIds ?? []) : defaultIdsKey
   const metricsReady = typeof layout?.metricsCustomized === 'boolean' && Array.isArray(layout.metricIds) && (layout.metricsCustomized || defaultMetrics.length > 0)
@@ -59,20 +84,20 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
   const shown = cards.filter((c) => !c.locked)
   return (
     <Drawer open={open} title="表示を変える" titleAccessory={<HelpTip label="表示を変えるの説明">ダッシュボードに出すカードを選び、上下を入れ替えます。業種の型は初期の組みです。いつでも型に戻せます。</HelpTip>} closeAppearance="box" dirty={dirty} busy={busy} onClose={onClose}
-      footer={<div className={styles.drawerFoot}><Button onClick={onClose}>キャンセル</Button><Button variant="primary" busy={busy} busyLabel="保存しています" disabled={!dirty} onClick={() => onSave(cards, metricsDirty ? metricIds : undefined)}>保存する</Button></div>}>
+      footer={<div className={styles.drawerFoot}><Button onClick={onClose} disabled={busy || drawerAction !== null}>キャンセル</Button><Button variant="primary" busy={drawerAction === 'save' || (busy && drawerAction === null)} busyLabel="保存しています" widthReserve="idle" disabled={!dirty || (drawerAction !== null && drawerAction !== 'save') || (busy && drawerAction !== null && drawerAction !== 'save')} onClick={() => runDrawerAction('save', () => onSave(cards, metricsDirty ? metricIds : undefined))}>保存する</Button></div>}>
       {layout ? (
         <div className={styles.drawerBody}>
           <div className={styles.drawerBase}>
             <Scissors size={16} aria-hidden="true" />
             <span className={styles.drawerBaseText}><strong>いまの型：{layout.base}</strong><span className={styles.cellMuted}>{layout.changed + metricChanges}か所を変えています</span></span>
             <span className={styles.grow} />
-            <Button size="compact" onClick={() => setPicking(!picking)} aria-expanded={picking}><Shapes size={16} aria-hidden="true" />型を変更する</Button>
-            <Button size="compact" onClick={onReset} disabled={busy}><RotateCcw size={16} aria-hidden="true" />型に戻す</Button>
+            <Button size="compact" onClick={() => setPicking(!picking)} disabled={busy || drawerAction !== null} aria-expanded={picking}><Shapes size={16} aria-hidden="true" />型を変更する</Button>
+            <Button size="compact" busy={drawerAction === 'reset'} busyLabel="戻しています…" widthReserve="idle" onClick={() => runDrawerAction('reset', onReset)} disabled={(busy || drawerAction !== null) && drawerAction !== 'reset'}><RotateCcw size={16} aria-hidden="true" />型に戻す</Button>
           </div>
           {picking ? (
             <div className={styles.drawerPick}>
               <SaveErrorField names={['style']}><Select aria-label="型" value={nextStyle} onChange={(v: string) => setNextStyle(v as typeof nextStyle)} options={[{ value: 'restaurant', label: '飲食店' }, { value: 'salon', label: 'サロン' }, { value: 'consult', label: '面談・相談' }, { value: 'lesson', label: '教室・レッスン' }, { value: 'standard', label: '標準' }]} /></SaveErrorField>
-              <Button size="compact" variant="primary" disabled={busy} onClick={() => onChangeStyle(nextStyle)}>この型にする</Button>
+              <Button size="compact" variant="primary" busy={drawerAction === 'style'} busyLabel="変更中…" widthReserve="idle" disabled={(busy || drawerAction !== null) && drawerAction !== 'style'} onClick={() => runDrawerAction('style', () => onChangeStyle(nextStyle))}>この型にする</Button>
               <span className={styles.cellMuted}>予約や友だちのデータはそのまま使えます</span>
             </div>
           ) : null}
@@ -179,7 +204,7 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
     <Dialog open={open} designWidth={step === 2 ? 540 : 960} contentLayout="form" titleHelp={<HelpTip label="休みを入れるの説明">臨時休業・貸切・急な休みを入れます。入れた時間は予約を受け付けません。</HelpTip>} busy={busy || checking} error={error || previewError} confirmLabel="休みを入れる" confirmIcon={<CalendarX2 size={16} aria-hidden="true" />} busyLabel="入れています" onCancel={() => (step === 2 ? setStep(1) : onClose())} cancelLabel={step === 2 ? '戻る' : 'キャンセル'} footerAlign="center"
       title={step === 2 ? `重なる予約が ${formatNumber(overlap.length)}件あります` : '休みを入れる'} description={step === 2 ? `${day} を休みにします` : undefined}
       confirmDisabled={target !== 'store' && ids.length === 0} confirmDisabledReason="対象を選んでください" dirty={false}
-      onConfirm={() => void confirmClosure()}
+      onConfirm={() => confirmClosure()}
       steps={overlap.length ? <Steps label="休みを入れる手順" currentKey={String(step)} steps={[{ key: '1', label: '日と時間', state: step > 1 ? 'done' : 'todo' }, { key: '2', label: '重なる予約', state: 'todo' }]} /> : undefined} stepKey={step}
       footerLead={overlap.length ? <span className={styles.cellMuted}>手順 {step} / 2</span> : undefined}>
       {step === 2 ? <>

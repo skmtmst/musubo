@@ -433,7 +433,7 @@ export default function AccountHandoverV8() {
         kind="error"
         title="乗り換えの情報を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     ))
   }

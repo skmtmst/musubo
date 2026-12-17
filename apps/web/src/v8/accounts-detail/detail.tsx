@@ -9,7 +9,7 @@
  * 編集 ）は dialogs.tsx。データの口は今の画面（app/accounts/detail）と同じ。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useAccount } from '@/contexts/account-context';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArchiveRestore, ArrowLeftRight, Pause, Pencil, Play, QrCode } from 'lucide-react';
@@ -50,6 +50,7 @@ const LINKS = [
 
 export default function AccountDetailV8() {
   const router = useRouter()
+  const [qrPending, startQrTransition] = useTransition()
   const { setSelectedAccountId } = useAccount()
   const opsStatusShown = useOpsStatusVisible()
   const archiveReasonId = useId()
@@ -229,7 +230,7 @@ export default function AccountDetailV8() {
         kind="error"
         title="アカウントを読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />,
     )
   }
@@ -292,7 +293,7 @@ export default function AccountDetailV8() {
                 {parentValue ?? (
                   <span className={styles.inline}>
                     読み込めませんでした
-                    <Button type="button" variant="text" presentation="account-inline" onClick={() => loadAll()} busyLabel="処理中…">もう一度読み込む</Button>
+                    <Button type="button" variant="text" presentation="account-inline" onClick={() => loadAll()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
                   </span>
                 )}
               </Row>
@@ -383,7 +384,7 @@ export default function AccountDetailV8() {
             <Card variant="aside" aria-labelledby="acd-cando">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-cando" title="このアカウントでできること" />
               <p className={styles.bullets}>{CAN_DO}</p>
-              {!account.archivedAt && <Button type="button" onClick={() => { setSelectedAccountId(account.id); router.push('/?qr=base') }} className={styles.fit}><QrCode size={16} aria-hidden="true" />友だち追加URLとQRを見る</Button>}
+              {!account.archivedAt && <Button type="button" busy={qrPending} busyLabel="移動中…" widthReserve="idle" onClick={() => startQrTransition(() => { setSelectedAccountId(account.id); router.push('/?qr=base') })} className={styles.fit}><QrCode size={16} aria-hidden="true" />友だち追加URLとQRを見る</Button>}
             </Card>
             <Card variant="aside" aria-labelledby="acd-careful">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-careful" title="気をつけること" />
