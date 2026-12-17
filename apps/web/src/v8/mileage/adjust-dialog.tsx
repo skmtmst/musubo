@@ -497,7 +497,6 @@ export default function MileageAdjustDialog({
                     <p className={`${styles.dlgFieldLabel} ${styles.labelRow}`}>問い合わせ・注文・調整元ID<span className={styles.dlgPersonSub}>任意</span></p>
                     <SaveErrorField names={["sourceReferenceId", "source_reference_id"]}><SharedTextField
                       {...fields.bind('source')}
-                      className={styles.dlgInput}
                       value={sourceReferenceId}
                       onChange={(event) => setSourceReferenceId(event.target.value)}
                       placeholder="例：注文番号など"
