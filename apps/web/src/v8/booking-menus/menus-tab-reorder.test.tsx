@@ -155,7 +155,7 @@ describe('予約メニューの並び替え', () => {
     expect(shownNames(container)).toEqual(['b', 'c', 'a'])
   })
 
-  it('検索中・閲覧のみはつまみを出さず、「…」にも上へ・下へを出さない', async () => {
+  it('検索中はつまみと「…」の上へ・下へを出さず、閲覧のみはつまみを出さない', async () => {
     const { container, unmount } = render(<Harness />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'メニュー名で探す' }), { target: { value: 'カ' } })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)) })
