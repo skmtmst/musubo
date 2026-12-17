@@ -902,7 +902,7 @@ const EmergencyControlV8 = (
                   rows={2}
                   maxLength={1000}
                   placeholder="発生していることを短く入力"
-                  className={styles.detailTextarea}
+                  size="short"
                 /></SaveErrorField>
               </Field></DialogFormRow>
             </>
@@ -940,8 +940,6 @@ const EmergencyControlV8 = (
                   onChange={(event) => setStopPassword(event.target.value)}
                   disabled={!canControl || mutationLocked || running}
                   autoComplete="current-password"
-                  className={styles.dialogInput}
-                  style={{ maxWidth: '100%' }}
                 /></SaveErrorField>
               ) : (
                 <SaveErrorField names={["stopCode"]}><OtpInput
