@@ -1281,7 +1281,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
             <section className={styles.editPanel} aria-label="ひな形の中身">
               <div className={styles.twoCol}>
                 {(createUncertain || !canonicalEditorOwnsSave) && type !== 'rich_menu' ? (
-                  <Field label="ひな形の名前"><SaveErrorField names={["name"]}><SharedTextField aria-label="ひな形の名前" className={styles.input} value={name} maxLength={200} disabled={busy || createUncertain} onChange={(event) => setName(event.target.value)} /></SaveErrorField></Field>
+                  <Field label="ひな形の名前"><SaveErrorField names={["name"]}><SharedTextField aria-label="ひな形の名前" textSize="body" value={name} maxLength={200} disabled={busy || createUncertain} onChange={(event) => setName(event.target.value)} /></SaveErrorField></Field>
                 ) : null}
                 {/* タグは中の「所属フォルダ」で分けるので、上のフォルダは出さない（同じ物が2つに見える・オーナー 10-08）。一覧での分けは「…」の「フォルダへ移す」。 */}
                 {type !== 'tag' ? <div className={styles.field}>
@@ -1290,7 +1290,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
                 </div> : null}
               </div>
               {(createUncertain || !canonicalEditorOwnsSave) && type !== 'rich_menu' ? (
-                <Field label="説明"><SaveErrorField names={["description"]}><SharedTextArea className={styles.textarea} value={description} maxLength={2000} rows={2} disabled={busy || createUncertain} onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
+                <Field label="説明"><SaveErrorField names={["description"]}><SharedTextArea compact density="compact" value={description} maxLength={2000} rows={2} disabled={busy || createUncertain} onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
               ) : null}
               {catalogFailed ? <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadCatalog}>もう一度読み込む</Button>} /> : null}
               {canonicalEditorOwnsSave && createUncertain ? uncertainNotice : DefinitionEditor ? (
@@ -1369,7 +1369,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     collapsedFolders={collapsedFolderSelect}
     received={(id) => { const target = targetVersions?.get(id); return !target ? null : target.version == null ? { label: '未配布', tone: 'neutral' } : target.status === 'latest' ? { label: `版${target.version}を配布済み`, tone: 'info' } : { label: `版${target.version}を配布済み・新しい版あり`, tone: 'warning' } }}
     textAction={textMessage ? (id) => <Button size="compact" variant="text" disabled={Boolean(busy)} onClick={() => setOverrideOpen(overrideOpen === id ? null : id)}>本文を変更する</Button> : undefined}
-    textEditor={textMessage ? (id) => overrideOpen !== id ? null : <Field label={`${accountName(accounts, id)}に配る本文`} htmlFor={`hq-dist-text-${id}`}><SaveErrorField names={['messageContent', 'textOverrides']}><SharedTextArea id={`hq-dist-text-${id}`} aria-label={`${accountName(accounts, id)}に配る本文`} className={styles.textarea} disabled={Boolean(busy)} maxLength={5000} value={textOverrides[id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [id]: event.target.value }))} /></SaveErrorField></Field> : undefined}
+    textEditor={textMessage ? (id) => overrideOpen !== id ? null : <Field label={`${accountName(accounts, id)}に配る本文`} htmlFor={`hq-dist-text-${id}`}><SaveErrorField names={['messageContent', 'textOverrides']}><SharedTextArea id={`hq-dist-text-${id}`} aria-label={`${accountName(accounts, id)}に配る本文`} compact density="compact" disabled={Boolean(busy)} maxLength={5000} value={textOverrides[id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [id]: event.target.value }))} /></SaveErrorField></Field> : undefined}
     itemLabel={(id) => type === 'tag' ? <TagPill name={name} color={tagColor} size="sm" /> : `${summary}（${textOverrides[id] !== undefined || storeOf(id)?.textOverride !== undefined ? '個別' : '一括と同じ'}）`}
     preflight={preflight} choices={choices} onChoice={(key, mode) => setChoices((current) => ({ ...current, [key]: mode }))} storeMode={storeMode} onStoreMode={chooseForStore} bulkMode={bulkMode} onBulk={applyBulk}
     expired={expired} resolvable={Boolean(resolutions)} pendingRun={pendingRun} result={result}
@@ -1462,7 +1462,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
                   </tr>,
                   overrideOpen === account.id && on && textMessage && stage === 'accounts' ? (
                     <tr key={`${account.id}-text`} className={styles.subRow}><td /><td colSpan={4}>
-                      < label className={styles.field}><span className={styles.label}>{`${account.name}に配る本文`}</span><SaveErrorField names={["messageContent","definition.template.messageContent","template.messageContent","textOverrides","message_content","definition.template.message_content","template.message_content","text_overrides"]}><SharedTextArea aria-label={`${account.name}に配る本文`} className={styles.textarea} disabled={busy} maxLength={5000} value={textOverrides[account.id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [account.id]: event.target.value }))} /></SaveErrorField></label>
+                      < label className={styles.field}><span className={styles.label}>{`${account.name}に配る本文`}</span><SaveErrorField names={["messageContent","definition.template.messageContent","template.messageContent","textOverrides","message_content","definition.template.message_content","template.message_content","text_overrides"]}><SharedTextArea aria-label={`${account.name}に配る本文`} compact density="compact" disabled={busy} maxLength={5000} value={textOverrides[account.id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [account.id]: event.target.value }))} /></SaveErrorField></label>
                     </td></tr>
                   ) : null,
                   ...extraItems.map((item) => (
