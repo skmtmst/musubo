@@ -163,3 +163,30 @@ it.each([
     expect(searchHits(root, page, "import { Find } from './barrel'; const view = <Find/>")).toHaveLength(0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+it('最終レビュー低1：検索枠の存在しないメンバーを正しい親として免除しない', () => {
+  const root = mkdtempSync(join(tmpdir(), 'component-fake-search-member-'))
+  try {
+    put(root, owner, 'export default function SearchField(){return <input/>}')
+    put(root, 'apps/web/src/components/shared/inbox-list.tsx', 'export function InboxListSearch(){return <div/>}')
+    const imports = "import Query from '@/components/shared/search-field'; import { InboxListSearch } from '@/components/shared/inbox-list';"
+    const proper = imports + 'const view = <InboxListSearch><Query/></InboxListSearch>'
+    expect(searchHits(root, page, proper)).toHaveLength(0)
+    expect(searchHits(root, page, imports + 'const view = <InboxListSearch.FakeSub><Query/></InboxListSearch.FakeSub>')).toHaveLength(1)
+    expect(searchHits(root, page, proper)).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('最終レビュー低2：constで再公開した名前空間の状態札の上書きを検出する', () => {
+  const root = mkdtempSync(join(tmpdir(), 'component-const-namespace-badge-'))
+  try {
+    put(root, 'apps/web/src/components/shared/status-badge.tsx', 'export function StatusBadge(){return <span/>}')
+    put(root, 'apps/web/src/v8/probe/barrel.ts', "import * as SB from '@/components/shared/status-badge'; export const Box = SB")
+    const pattern = loadCatalog().patterns.find((p: { id: string }) => p.id === 'status-badge')!
+    const scan = (source: string) => scanPropOverrides(pattern, page, source, root).filter((h: { kind: string }) => h.kind === 'prop:className')
+    const proper = "import { Box } from './barrel'; const view = <Box.StatusBadge/>"
+    expect(scan(proper)).toHaveLength(0)
+    expect(scan(proper.replace('<Box.StatusBadge/>', '<Box.StatusBadge className="bg-red-500"/>'))).toHaveLength(1)
+    expect(scan(proper)).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

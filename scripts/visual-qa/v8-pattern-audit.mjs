@@ -139,7 +139,7 @@ function rendersInboxConversation(codeRoot, imported, owners, fromFile) {
 
 function isRegisteredComponent(codeRoot, imported, owners, fromFile, seen = new Set(), staticAttribute) {
   const file = componentFile(codeRoot, imported, fromFile)
-  if (!file || seen.has(`${file}:${imported.name}`)) return false
+  if (!file || imported.members?.length || seen.has(`${file}:${imported.name}`)) return false
   seen.add(`${file}:${imported.name}`)
   const rel = relative(codeRoot, file).replaceAll('\\', '/')
   if (owners.files.includes(rel) && owners.components.includes(imported.name)) return true

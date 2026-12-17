@@ -143,7 +143,7 @@ function importedComponentName(codeRoot, imported, fromFile, seen = new Set(), m
         if (!imported.members?.length && node.name?.text === imported.name && node.modifiers?.some(item => item.kind === ts.SyntaxKind.ExportKeyword) && !node.modifiers.some(item => item.kind === ts.SyntaxKind.DefaultKeyword)) return imported.name
       }
       if (ts.isVariableStatement(node) && node.modifiers?.some(item => item.kind === ts.SyntaxKind.ExportKeyword)
-        && !imported.members?.length && node.declarationList.declarations.some(item => ts.isIdentifier(item.name) && item.name.text === imported.name)) return localName(imported.name)
+        && node.declarationList.declarations.some(item => ts.isIdentifier(item.name) && item.name.text === imported.name)) return localName(imported.name)
     }
     return null
   }
