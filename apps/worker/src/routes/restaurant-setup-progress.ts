@@ -4,6 +4,7 @@ import type { RestaurantBookingExposure, RestaurantSetupProgress } from '@line-c
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { readRestaurantFollowupSetupProgress } from '../services/restaurant-followup-preferences.js';
+import { restaurantFollowupEnabledRowsSql } from '../services/restaurant-followup-enabled.js';
 import { dbFor } from '../services/db-router.js';
 import { tzDateStr } from '../services/availability.js';
 import { customerAvailability, type CustomerStore } from '../services/restaurant-customer-booking.js';
@@ -87,12 +88,17 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
         AND julianday(i.starts_at)>julianday(?) AND i.total_capacity>0
         AND COALESCE(i.auto_line_original,i.line_capacity)>0) AS line_capacity_configured,
       EXISTS(SELECT 1 FROM rt_store_followup_templates f WHERE f.store_id=s.id AND f.sending_status='active'
-        AND EXISTS(SELECT 1 FROM rt_store_followup_step_bindings b WHERE b.store_id=s.id AND b.enabled=1)) AS followup_ready
+        AND EXISTS(SELECT 1 FROM rt_store_followup_step_bindings b WHERE b.store_id=s.id AND b.enabled=1)) AS followup_ready,
+      EXISTS(SELECT 1 FROM entry_routes er WHERE er.line_account_id=s.line_account_id AND er.is_active=1 AND er.stopped_at IS NULL) AS friend_add_url,
+      EXISTS(SELECT 1 FROM broadcast_message_assets a WHERE a.line_account_id=s.line_account_id AND a.kind='coupon' AND a.published_version>0 AND a.coupon_stopped_at IS NULL) AS coupon_published,
+      EXISTS(SELECT 1 FROM visit_stamp_card_accounts va JOIN visit_stamp_cards vc ON vc.id=va.card_id AND vc.active=1 WHERE va.line_account_id=s.line_account_id) AS visit_stamp_card,
+      EXISTS(SELECT 1 FROM (${restaurantFollowupEnabledRowsSql}) fe WHERE fe.store_id=s.id AND fe.trigger='review_request') AS review_request
       FROM rt_stores s WHERE s.id=? AND s.organization_id=? AND s.status='active' AND (? IS NULL OR s.line_account_id=?)`)
       .bind(now.toISOString(), now.toISOString(), storeId, organization.id, selectedAccount, selectedAccount).first<{
         id: string; name: string; timezone: string; line_account_id: string | null; tables_ready: number; hours_json: string | null;
         liff_id: string | null; reservation_token: string | null; next_line_slot_at: string | null; minimum_guest_count: number | null;
         menus_ready: number; course_draft_registered: number; line_capacity_configured: number; followup_ready: number;
+        friend_add_url: number; coupon_published: number; visit_stamp_card: number; review_request: number;
       }>();
     if (!row) return c.json({ success: false, error: '店舗が見つかりません' }, 404);
     // JSON不正は想定外のエラーとして共通の報告経路へ渡す。空配列だけが未設定。
@@ -133,6 +139,7 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
       courseRegistered: Boolean(row.menus_ready || row.course_draft_registered),
       reception,
       followup: Boolean(row.followup_ready),
+      moreGuide: { friendAddUrl: Boolean(row.friend_add_url), couponPublished: Boolean(row.coupon_published), visitStampCard: Boolean(row.visit_stamp_card), reviewRequest: Boolean(row.review_request) },
       ...(reservationForm ? { reservationForm } : {}),
       ...(bookingExposure ? { bookingExposure } : {}),
       ...(followupSetup ? { followupSetup } : {}),

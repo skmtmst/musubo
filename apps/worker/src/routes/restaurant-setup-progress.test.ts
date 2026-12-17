@@ -76,6 +76,27 @@ it('Google とつないだ店は、手で入れた時間が残っていても Go
   googleHours('store-ginza', []);
   expect(await progress()).toMatchObject({ hours: false, hoursSource: 'google', reception: false });
 });
+it('もっと使いこなす：友だち追加URL・公開中のクーポン・来店スタンプのカード・口コミ依頼を店のLINEアカウントで読む', async () => {
+  database.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE trigger='review_request'");
+  expect(await progress()).toMatchObject({ moreGuide: { friendAddUrl: false, couponPublished: false, visitStampCard: false, reviewRequest: false } });
+  const tenant = (database.raw.prepare('SELECT id FROM tenants LIMIT 1').get() as { id: string }).id;
+  database.raw.exec(`
+    INSERT INTO entry_routes(id,ref_code,name,line_account_id,is_active) VALUES('route-stopped','r-stop','止めた','account-2',1);
+    UPDATE entry_routes SET stopped_at=datetime('now') WHERE id='route-stopped';
+    INSERT INTO entry_routes(id,ref_code,name,line_account_id,is_active) VALUES('route-other','r-other','別の店','account-3',1);
+    INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,created_at,updated_at,published_version) VALUES('coupon-draft','account-2','coupon','下書き','{}','2026-12-01','2026-12-01',0);
+  `);
+  expect(await progress()).toMatchObject({ moreGuide: { friendAddUrl: false, couponPublished: false } });
+  database.raw.exec(`
+    INSERT INTO entry_routes(id,ref_code,name,line_account_id,is_active) VALUES('route-live','r-live','店頭','account-2',1);
+    INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,created_at,updated_at,published_version) VALUES('coupon-live','account-2','coupon','公開','{}','2026-12-01','2026-12-01',1);
+  `);
+  database.raw.prepare("INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active) VALUES('card',?,'カード','{}',1)").run(tenant);
+  database.raw.exec(`INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) VALUES('card','account-2');
+    UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE store_id='store-ginza' AND trigger='review_request';`);
+  expect(await progress()).toMatchObject({ moreGuide: { friendAddUrl: true, couponPublished: true, visitStampCard: true, reviewRequest: true } });
+  expect(await progress('store-yokohama')).toMatchObject({ moreGuide: { friendAddUrl: true, couponPublished: false, visitStampCard: false, reviewRequest: false } });
+});
 it('同じ店舗の必須項目がそろった下書きもコース登録済みとして読む', async () => {
   expect(await progress()).toMatchObject({ menus: true, courseRegistered: true });
   database.raw.exec(`

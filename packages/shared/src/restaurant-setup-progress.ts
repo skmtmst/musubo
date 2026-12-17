@@ -26,5 +26,7 @@ export interface RestaurantSetupProgress {
   followup: boolean;
   reservationForm?: RestaurantReservationFormHealth;
   /** 保存機能導入後のSELECT集計。未提供時は従来のfollowupを使う。 */
+  /** はじめにやることの後の「もっと使いこなす」（A08）。店のLINEアカウントで実際に設定できているか。 */
+  moreGuide?: { friendAddUrl: boolean; couponPublished: boolean; visitStampCard: boolean; reviewRequest: boolean };
   followupSetup?: { notUsing: boolean; decidedAt: string | null; version: number; anyEnabled: boolean };
 }
