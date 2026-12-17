@@ -541,7 +541,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const sharedEditorRef = useRef(false)
   const sharedEditorNow = () => sharedEditorRef.current
   const usesMessageForm = () => stage === 'edit' && type === 'template' && 'template' in definition && !sharedEditorNow()
-  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => (usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
+  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => { const saveTargetId = detail?.template.id ?? 'new'; return usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
     const preparedDefinition = definitionForName(type, sourceDefinition, sourceName.trim(), sourceDescription.trim())
     const validation = !sourceName.trim() ? 'ひな形の名前を入力してください。' : definitionError(type, preparedDefinition, creationScope.current?.tenantId)
     if (validation) throw new Error(validation)
@@ -628,7 +628,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       window.history.replaceState(window.history.state, '', destination(entryHref(saved.template.id, 'edit')))
       notifyListLocation()
     }
-  }, `${type}:save:${detail?.template.id ?? 'new'}`))
+  }, `${type}:save:${saveTargetId}`) }
   const textMessage = type === 'template' && 'template' in definition && definition.template.messageType === 'text'
   const batchStorageKey = () => creationScope.current ? `hq-folder-distribution:${creationScope.current.tenantId}:${creationScope.current.actorId}:${type}` : null
   const rememberBatch = (batch: NonNullable<typeof folderBatch>) => {
@@ -666,7 +666,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       throw new Error(`${errorText(cause)} 配布結果が未確認の行は再配布せず「結果を再確認」を押してください。`)
     }
   }
-  const confirmFolder = () => perform(async () => {
+  const confirmFolder = () => { const batchName = folderBatchRef.current?.name ?? ''; return perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || !preflight) return
     const resolved = resolvedItems(preflight, choices)
@@ -678,7 +678,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       setFolderBatch(next)
       await executeFolder(next)
     }
-  })
+  }, `${type}:folder-dist:${batchName}`) }
   const retryFolder = (unsubmitted = false) => void perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || batch.runs.some((run) => run.runId && !settledResult(run.result))) return
@@ -730,7 +730,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     // ひな形IDと配布番号だけ。中身・認証情報は書かない。
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${new URLSearchParams({ template: templateId, run: runId })}`)
   }
-  const run = () => perform(async () => {
+  const run = () => { const distTargetId = detail?.template.id ?? ''; return perform(async () => {
     if (!detail || !preflight || pendingRun) return
     const resolutions = resolvedItems(preflight, choices)
     if (!resolutions || Date.parse(preflight.expiresAt) <= Date.now() || !Number.isFinite(Date.parse(preflight.expiresAt))) throw new Error('確認の有効期限、または未選択の項目を確認してください。')
@@ -751,7 +751,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       } catch (saveFailure) {
         saveErrors.capture(saveFailure); throw new Error('配布結果をまだ確認できません。再配布せず、結果をもう一度確かめてください。') }
     }
-  }, `${type}:dist:${detail?.template.id ?? ''}`)
+  }, `${type}:dist:${distTargetId}`) }
 
   const refreshResult = () => perform(async () => {
     if (!detail || !pendingRun)
@@ -933,14 +933,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
             confirmLabel="削除する"
             busy={busy}
             onCancel={() => { if (!busy) setRemove(null) }}
-            error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => perform(async () => {
-              if (!remove) return
-              await hqTemplatesApi.remove(remove.id, remove.revision)
-              setTemplates((current) => current.filter((t) => t.id !== remove.id))
-              setKindRows((current) => current ? current.filter((t) => t.id !== remove.id) : current)
+            error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => { const target = remove; if (!target) return; return perform(async () => {
+              await hqTemplatesApi.remove(target.id, target.revision)
+              setTemplates((current) => current.filter((t) => t.id !== target.id))
+              setKindRows((current) => current ? current.filter((t) => t.id !== target.id) : current)
               refreshStats()
               setRemove(null); setMessage('ひな形を削除しました。')
-            }, remove ? `${type}:rm:${remove.id}` : undefined)}
+            }, `${type}:rm:${target.id}`) }}
           ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog>
           </>
         )}
@@ -992,15 +991,14 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         confirmLabel="削除する"
         busy={busy}
         onCancel={() => { if (!busy) setRemove(null) }}
-        error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => perform(async () => {
-          if (!remove) return
-          await hqTemplatesApi.remove(remove.id, remove.revision)
-          setTemplates((current) => current.filter((t) => t.id !== remove.id))
-          setKindRows((current) => current ? current.filter((t) => t.id !== remove.id) : current)
+        error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => { const target = remove; if (!target) return; return perform(async () => {
+          await hqTemplatesApi.remove(target.id, target.revision)
+          setTemplates((current) => current.filter((t) => t.id !== target.id))
+          setKindRows((current) => current ? current.filter((t) => t.id !== target.id) : current)
           refreshStats()
           setRemove(null); setMessage('ひな形を削除しました。')
           toList()
-        }, remove ? `${type}:rm:${remove.id}` : undefined)}
+        }, `${type}:rm:${target.id}`) }}
       ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog></SaveErrorScope>
     )
   }
@@ -1317,7 +1315,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
 
   if (stage === 'result' && folderBatch) return <SaveErrorScope errors={saveErrors}><FolderDistributionResult name={folderBatch.name} runs={[...folderBatch.history, ...folderBatch.runs]}
     accounts={accounts} folders={folders} busy={busy} error={error}
-    onBack={toList} onRefresh={() => void perform(() => executeFolder(folderBatch))}
+    onBack={toList} onRefresh={() => void perform(() => executeFolder(folderBatch), `${type}:folder-dist:${folderBatch.name}`)}
     onRetry={() => retryFolder()} onRecheck={() => retryFolder(true)} /></SaveErrorScope>
 
   /* ───── アカウントへ配る：選ぶ → 重複の配り方 → 配る（進み具合） ───── */

@@ -766,7 +766,6 @@ function FormEditInner({
     if (inFlightNormalSavesRef.current.has(normalSaveKey)) return false
     let expectedRevision = contentRevisionRef.current
     if (expectedRevision === null && (targetId || !draftToken)) return false
-    inFlightNormalSavesRef.current.add(normalSaveKey)
     if (!silent && isCurrent()) {
       setSaving(true)
       setError('')
@@ -808,6 +807,7 @@ function FormEditInner({
     let reconciledOwnSave = false
     let settle: () => void = () => {}
     saveInFlight.current = new Promise<void>((resolve) => { settle = resolve })
+    inFlightNormalSavesRef.current.add(normalSaveKey)
     try {
       if (!targetId && draftToken) {
         const created = await api.forms.createDraft(selectedAccountId, undefined, draftToken)
