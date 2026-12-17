@@ -51,6 +51,7 @@ import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { formatNumber } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import {
   CREATION_STEPS,
   chaseHref,
@@ -148,11 +149,11 @@ export interface BroadcastDetailProps {
     reApprovalNote: string
     onApproverChange: (id: string) => void
     onNoteChange: (note: string) => void
-    onRequest: () => void
-    onCancel: () => void
-    onRemind: () => void
-    onReject: (reason: string) => void
-    onApprove: () => void
+    onRequest: () => void | Promise<unknown>
+    onCancel: () => void | Promise<unknown>
+    onRemind: () => void | Promise<unknown>
+    onReject: (reason: string) => void | Promise<unknown>
+    onApprove: () => void | Promise<unknown>
   }
 }
 
@@ -175,12 +176,17 @@ export default function BroadcastDetail({
   onConflictReload,
 }: BroadcastDetailProps) {
   const canTestSend = useFeatureAccess('broadcasts', 'test')
+  const needsTokenNames = Boolean(broadcast.messageContent?.includes('{{'))
+    || Boolean(broadcast.messageBubbles?.some((b) => JSON.stringify(b?.content ?? '').includes('{{')))
+    || Boolean(broadcast.messageOptions?.buttons?.some((b) => b?.label?.includes('{{')))
+  const tokenNames = useInsertTokenNames(needsTokenNames ? (broadcast.lineAccountId ?? broadcast.accountIds?.[0] ?? null) : null)
   const canExport = useFeatureAccess('broadcasts', 'export')
   const router = useRouter()
   const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
   /* G1：A/B の配信は状態を分けて札に出す（試し中・選んでください・残りへ送信中・送信済み）。 */
-  const abResult = useAbResult(broadcast.status === 'draft' ? null : broadcast.id)
-  const abStatus = abStatusDefinition(abResult.result)
+  const hasDeliveryStarted = ['sending', 'sent'].includes(broadcast.status)
+  const abResult = useAbResult(hasDeliveryStarted ? broadcast.id : null)
+  const abStatus = hasDeliveryStarted ? abStatusDefinition(abResult.result) : null
   const statusLabel = abStatus?.label ?? baseStatusLabel
   const badgeTone = abStatus ? (abStatus.tone === 'neutral' ? 'info' : abStatus.tone) : broadcastBadgeTone(displayStatus)
   const isDraft = broadcast.status === 'draft'
@@ -390,6 +396,7 @@ export default function BroadcastDetail({
               compact={false}
               title={null}
               emptyText="テキストを入力すると表示されます"
+              tokenNames={tokenNames}
             />
           </div>
 </>} aside={<>
@@ -405,7 +412,7 @@ export default function BroadcastDetail({
                   : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
               }
             />
-            <Row label="送り方" value={isSent ? 'すぐに全員へ（分けて送らない）' : 'すぐに全員へ'} />
+            <Row label="送り方" value={broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
             <Row
@@ -418,7 +425,7 @@ export default function BroadcastDetail({
 </>}>
 <div className={styles.main}>
           {tab === 'recipients' ? recipients : tab === 'activity' ? activity : (<>
-            <BroadcastAbResult broadcastId={broadcast.id} ab={abResult} canSend={canEdit} accounts={broadcastOperationAccounts(broadcast)} />
+            {hasDeliveryStarted ? <BroadcastAbResult broadcastId={broadcast.id} ab={abResult} canSend={canEdit} accounts={broadcastOperationAccounts(broadcast)} /> : null}
             <Overview
               broadcast={broadcast}
               insight={insight}
@@ -634,7 +641,7 @@ function DeliveryRail({ broadcast, approvalInvolved: withApproval, abWaiting = f
           <li key={step.key} className={`${styles.railItem} ${styles.railDelivery}`} data-delivery-stage={state} data-finished={finished || undefined} data-kind="delivery">
             {index > 0 ? <span className={styles.railLine} data-done={index <= currentIndex || undefined} aria-hidden="true" /> : null}
             <span className={styles.railStep}>
-              <span className={styles.railMark} aria-hidden="true">{state === 'done' && !finished ? <Check size={16} strokeWidth={3} /> : null}</span>
+              <span className={styles.railMark} aria-hidden="true">{state === 'done' ? <Check size={16} strokeWidth={3} /> : null}</span>
               <span className={styles.railLabel} aria-current={state === 'current' ? 'step' : undefined}>{step.label}</span>
             </span>
           </li>
@@ -740,7 +747,7 @@ function Overview({
           />
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div>
-            <Button onClick={approval.onRequest} disabled={approval.busy}>承認を依頼する</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onRequest} disabled={approval.busy}>承認を依頼する</Button>
           </div>
         </section>
       ) : null}
@@ -894,6 +901,7 @@ function ApprovalBox({
   scheduledLabel: string | null
 }) {
   const [reason, setReason] = useState('')
+  const [reasonAttempted, setReasonAttempted] = useState(false)
   const { status, note, requestedAt, rejectReason } = state.approval
   if (status === 'rejected' || status === 'expired') {
     return (
@@ -923,6 +931,7 @@ function ApprovalBox({
         {mine ? 'あなたの承認を待っています' : approval.approverName ? `${approval.approverName}さんの承認を待っています` : '承認を待っています'}
       </p>
       <p className={styles.approvalRequest}>{request}</p>
+      {scheduledLabel ? <p className={styles.desc}>承認しても今すぐには送信されません。予約時刻に送ります。</p> : null}
       <dl className={styles.facts}>
         <div className={styles.fact}><dt>送る相手</dt><dd>{formatNumber(state.gate.recipientCount)} 人</dd></div>
         <div className={styles.fact}><dt>送る日時</dt><dd>{scheduledLabel ?? '今すぐ送る'}</dd></div>
@@ -930,7 +939,7 @@ function ApprovalBox({
       </dl>
       {mine ? (
         <>
-          <div className={styles.field}><Field label="差し戻すときの理由" htmlFor="approval-reject-reason" required><SaveErrorField names={["reason"]}><TextField
+          <div className={styles.field}><Field label="差し戻すときの理由" htmlFor="approval-reject-reason" required error={reasonAttempted && !reason.trim() ? '保存できません。差し戻す理由を入力してください。' : undefined}><SaveErrorField names={["reason"]}><TextField
               id="approval-reject-reason"
               maxLength={1000}
               value={reason}
@@ -940,16 +949,22 @@ function ApprovalBox({
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
             <Button
-              onClick={() => approval.onReject(reason)}
-              disabled={approval.busy || reason.trim() === ''}
+              busyLabel="処理中…"
+              widthReserve="idle"
+              onClick={() => {
+                setReasonAttempted(true)
+                if (reason.trim()) return approval.onReject(reason)
+                document.getElementById('approval-reject-reason')?.focus()
+              }}
+              disabled={approval.busy}
               title={reason.trim() === '' ? '差し戻すときは理由が要ります' : undefined}
             >
               <Undo2 aria-hidden="true" />
               差し戻す
             </Button>
-            <Button variant="primary" onClick={approval.onApprove} disabled={approval.busy}>
+            <Button variant="primary" busyLabel="処理中…" widthReserve="idle" onClick={approval.onApprove} disabled={approval.busy}>
               <Check aria-hidden="true" />
-              承認して送る
+              {scheduledLabel ? '承認して予約を確定する' : '承認して今すぐ送る'}
             </Button>
           </div>
         </>
@@ -957,8 +972,8 @@ function ApprovalBox({
         <>
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
-            <Button onClick={approval.onCancel} disabled={approval.busy}>依頼を取り消す</Button>
-            <Button onClick={approval.onRemind} disabled={approval.busy}>もう一度知らせる</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onCancel} disabled={approval.busy}>依頼を取り消す</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onRemind} disabled={approval.busy}>もう一度知らせる</Button>
           </div>
         </>
       ) : null}

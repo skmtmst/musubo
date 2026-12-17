@@ -147,7 +147,7 @@ function mostSevere(items: HealthCheckItem[]): OperationSeverity {
 }
 
 const ALERT_ACTION_LABEL: Record<OperationAlert['events'][number]['action'], string> = {
-  opened: '検知', escalated: '悪化', acknowledged: '受領', resolved: '解消', reopened: '再発',
+  opened: '検知', escalated: '悪化', acknowledged: '確認済み', resolved: '解消', reopened: '再発',
 }
 
 /* 異常が出たとき、運用者が最初に知りたい3点。断定せず可能性として書く。 */
@@ -168,6 +168,7 @@ export function OpenAlerts({
   alerts,
   failed,
   busyId,
+  busyAction,
   canManage,
   onAcknowledge,
   onRetry,
@@ -175,13 +176,14 @@ export function OpenAlerts({
   alerts: OperationAlert[]
   failed: boolean
   busyId: string | null
+  busyAction?: 'ack' | 'retry' | null
   canManage: boolean
   onAcknowledge: (alert: OperationAlert, note: string) => Promise<void>
   onRetry: (alert: OperationAlert) => Promise<void>
 }) {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [openNoteId, setOpenNoteId] = useState<string | null>(null)
-  if (failed) return <p className={styles.alertsNote} role="status">異常の受領・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
+  if (failed) return <p className={styles.alertsNote} role="status">異常の確認・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
   if (alerts.length === 0) return <p className={styles.alertsNote}>異常の記録はありません。健全性チェックで新しい異常が見つかると、ここで担当者と通知結果を確認できます。</p>
   return (
     <section className={styles.alerts} aria-label="開いている異常">
@@ -211,7 +213,7 @@ export function OpenAlerts({
             lastEvent ? `${knownValue(ALERT_ACTION_LABEL, lastEvent.action, '状態を確認できません')}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
             notification,
             alert.status !== 'resolved' && response ? `お客さまへの影響：${alert.severity === 'unknown' ? 'この項目はまだ確認できていないため、影響の有無も未確認です。' : response.impact}` : null,
-            `担当：${alert.acknowledgedById ?? 'まだ受領されていません'}`,
+            `担当：${alert.acknowledgedById ?? 'まだ確認されていません'}`,
             response ? `直し方：${response.recovery}` : null,
           ].filter(Boolean).join('\n')
           const canRetry = alert.notification.failed + alert.notification.unconfigured > 0
@@ -220,24 +222,24 @@ export function OpenAlerts({
               <div className={styles.alertLine}>
                 <StatusPill severity={alert.severity} />
                 <p className={styles.alertText} title={detail}>{`${checkTitle}：${alert.summary}${formatDetectedSince(alert.firstDetectedAt)}`}</p>
-                {alert.status === 'acknowledged' ? <StatusBadge tone="info">受領済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
+                {alert.status === 'acknowledged' ? <StatusBadge tone="info">確認済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
                 {response ? <Link href={response.href} className={styles.srOnly}>対象画面へ</Link> : null}
                 {canManage && alert.status === 'open' ? (
-                  <Button variant="secondary" disabled={busy} busy={busy} onClick={() => {
+                  <Button variant="secondary" disabled={busy} busy={busy && busyAction !== 'retry'} widthReserve="idle" onClick={() => {
                     if (openNoteId !== alert.id) { setOpenNoteId(alert.id); return }
-                    void onAcknowledge(alert, notes[alert.id] ?? '')
+                    return onAcknowledge(alert, notes[alert.id] ?? '')
                   }}>
-                    {openNoteId === alert.id ? '受領を記録する' : '受領する'}
+                    {openNoteId === alert.id ? '確認済みを記録する' : '確認済みにする'}
                   </Button>
                 ) : null}
                 {canManage ? (
-                  <Button variant="secondary" disabled={busy || !canRetry} title={canRetry ? undefined : 'やり直せる通知はありません'}  onClick={() => void onRetry(alert)}>
+                  <Button variant="secondary" disabled={busy || !canRetry} busy={busy && busyAction === 'retry'} busyLabel="送信中…" widthReserve="idle" title={canRetry ? undefined : 'やり直せる通知はありません'} onClick={() => onRetry(alert)}>
                     {alert.notification.unconfigured > 0 ? '通知先を再確認する' : '通知をやり直す'}
                   </Button>
                 ) : null}
               </div>
               {openNoteId === alert.id && alert.status === 'open' ? (
-                <Field label="受領メモ。「受領を記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
+                <Field label="確認した内容のメモ。「確認済みを記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
                     id={`operation-alert-note-${alert.id}`}
                     value={notes[alert.id] ?? ''}
                     maxLength={500}
@@ -438,7 +440,9 @@ export function HealthPanelV8({
   }, [accountId, applySnapshot, blankChecks, onManualRunSettled])
 
   useEffect(() => {
+    alertBusyRef.current = false
     setAlertBusyId(null)
+    setAlertBusyAction(null)
     setAlertNotice(null)
   }, [accountId])
 
@@ -481,28 +485,38 @@ export function HealthPanelV8({
           ? { tone: 'warn', title: '全体の状態：未確認', body: '前回の確認結果が期限切れです。自動確認が止まっている可能性があります。「いますぐ確かめる」で確かめ直してください。' }
           : { tone: 'info', title: '全体の状態：未確認', body: 'まだ確認できていない項目があります。時間をおいて確かめ直してください。' }
 
+  const [alertBusyAction, setAlertBusyAction] = useState<'ack' | 'retry' | null>(null)
+  const alertBusyRef = useRef(false)
   const acknowledgeAlert = useCallback(async (alert: OperationAlert, note: string) => {
-    if (!accountId) return
+    if (!accountId || alertBusyRef.current) return
     const requestedAccountId = accountId
+    alertBusyRef.current = true
     setAlertBusyId(alert.id)
+    setAlertBusyAction('ack')
     try {
       const response = await api.operations.acknowledgeAlert(alert.id, { lineAccountId: accountId, expectedVersion: alert.version, note })
       if (!response.success) throw new Error(response.error)
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlerts((current) => current.map((item) => item.id === alert.id ? response.data : item))
-      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに受領済みです。' : '異常を受領しました。対応内容は履歴に残ります。' })
+      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに確認済みです。' : '異常を確認済みにしました。対応内容は履歴に残ります。' })
     } catch (error) {
       if (requestedAccountId !== currentAccountIdRef.current) return
-      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を受領できませんでした。最新の状態を読み直してください。') })
+      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を確認済みにできませんでした。最新の状態を読み直してください。') })
     } finally {
-      if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
+      alertBusyRef.current = false
+      if (requestedAccountId === currentAccountIdRef.current) {
+        setAlertBusyId(null)
+        setAlertBusyAction(null)
+      }
     }
   }, [accountId])
 
   const retryAlertNotifications = useCallback(async (alert: OperationAlert) => {
-    if (!accountId) return
+    if (!accountId || alertBusyRef.current) return
     const requestedAccountId = accountId
+    alertBusyRef.current = true
     setAlertBusyId(alert.id)
+    setAlertBusyAction('retry')
     try {
       const response = await api.operations.retryAlertNotifications(alert.id, accountId)
       if (!response.success) throw new Error(response.error)
@@ -513,7 +527,11 @@ export function HealthPanelV8({
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlertNotice({ tone: 'danger', text: operationFailureText(error, '通知を再送待ちへ戻せませんでした。') })
     } finally {
-      if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
+      alertBusyRef.current = false
+      if (requestedAccountId === currentAccountIdRef.current) {
+        setAlertBusyId(null)
+        setAlertBusyAction(null)
+      }
     }
   }, [accountId, load])
 
@@ -540,11 +558,12 @@ export function HealthPanelV8({
           alerts={openAlerts}
           failed={alertsFailed}
           busyId={alertBusyId}
+          busyAction={alertBusyAction}
           canManage={canManage}
           onAcknowledge={acknowledgeAlert}
           onRetry={retryAlertNotifications}
         />
-        {canManage && accountId && lineReceiptsFailed ? <Notice tone="danger" action={<Button variant="secondary" onClick={() => void loadLineReceipts()}>読み直す</Button>}>LINE受信の失敗を読み込めませんでした。失敗なしとは扱いません。</Notice> : null}
+        {canManage && accountId && lineReceiptsFailed ? <Notice tone="danger" action={<Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadLineReceipts()}>読み直す</Button>}>LINE受信の失敗を読み込めませんでした。失敗なしとは扱いません。</Notice> : null}
         {canManage && !lineReceiptsFailed && lineReceipts.some((item) => item.lineAccountId === accountId) ? (
           <section className={styles.alerts} aria-label="LINE受信の失敗">
             <h2 className={styles.alertsTitle}>LINE受信の失敗</h2>
@@ -554,7 +573,7 @@ export function HealthPanelV8({
                   <div className={styles.alertLine}>
                     <StatusBadge tone={item.recoveryStatus === 'needs_review' ? 'caution' : 'warning'}>{item.recoveryStatus === 'needs_review' ? '要確認' : '未完了'}</StatusBadge>
                     <p className={styles.alertText} title={item.webhookEventId}>受信：{formatOperationDate(item.receivedAt)}</p>
-                    {item.canRetry === true && item.recoveryStatus !== 'needs_review' ? <Button variant="secondary" disabled={lineRetryId !== null} busy={lineRetryId === item.webhookEventId} onClick={() => void retryLineReceipt(item)}>やり直す</Button> : null}
+                    {item.canRetry === true && item.recoveryStatus !== 'needs_review' ? <Button variant="secondary" widthReserve="idle" disabled={lineRetryId !== null} busy={lineRetryId === item.webhookEventId} onClick={() => retryLineReceipt(item)}>やり直す</Button> : null}
                   </div>
                   <Notice tone="warn">
                     {item.recoveryReason ?? (item.canRetry ? '保存済みの受信から、やり直せる工程が残っています。' : 'やり直せる工程を確認できません。受信と処理の履歴を照らしてください。')}
@@ -565,7 +584,7 @@ export function HealthPanelV8({
             </div>
           </section>
         ) : null}
-        <GridTable label="確かめていること" framed={false} design={{ columns: 'minmax(0, 1fr) var(--tpl-sb-hc-col-judge) var(--tpl-sb-hc-col-time) var(--tpl-sb-hc-col-how)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
+        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) 70px minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">確かめていること</GridCell>

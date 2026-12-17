@@ -78,7 +78,7 @@ const parseDomains = (text: string) => text.split(/[\s,]+/).map((d) => d.trim())
 
 export default function SiteScriptV8() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('サイトスクリプト')
+  usePageTitle('Webサイト計測タグ')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const role = useStaffRole()
   const readonly = !canManageRole(role)
@@ -406,7 +406,7 @@ export default function SiteScriptV8() {
   )
 
   return (
-    <SaveErrorScope errors={saveErrors}><DetailPage boardId="XjOte" title="サイトスクリプト" help="ホームページに1行貼ると、サイトを見た人と LINE の友だちを結びつけ、成果も数えられます。"
+    <SaveErrorScope errors={saveErrors}><DetailPage boardId="XjOte" title="Webサイト計測タグ" help="ホームページに1行貼ると、サイトを見た人と LINE の友だちを結びつけ、成果も数えられます。"
       contentPadding="var(--tpl-detail-head-pad-bottom) var(--tpl-head-pad-side)"
       actions={<Button onClick={() => setHelpOpen(true)}><CircleHelp size={16} aria-hidden="true" />貼りかたが分からないときは</Button>}>
       <div className={styles.body}>

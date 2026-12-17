@@ -6,7 +6,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearFeatureSettingsCache } from '@/lib/feature-settings-cache'
-import { fireEvent, renderHook, within } from '@testing-library/react'
+import { fireEvent, renderHook, screen, within } from '@testing-library/react'
 import { useFeatureSettings } from './use-feature-settings'
 import { CATALOG_DEFAULT_FEATURES } from './feature-settings-view'
 import type { FeatureGroup } from '@/lib/feature-settings'
@@ -15,10 +15,11 @@ import { READ_ONLY_MESSAGE } from '@/components/shared/read-only-notice'
 import { rememberStaffIdentity, readStaffIdentity } from '@/lib/staff-identity-state'
 
 const fixture = vi.hoisted(() => ({ role: 'owner', identity: 'ready', account: 'account-a', style: 'standard', styleSelected: true }))
-const heldImpact = vi.hoisted(() => ({ confirm: null as null | (() => unknown) }))
+const heldImpact = vi.hoisted(() => ({ confirm: null as null | (() => unknown), groupConfirm: null as null | (() => unknown) }))
 vi.mock('@/components/shared/confirm-dialog', async original => {
   const actual = await original<typeof import('@/components/shared/confirm-dialog')>()
   return { ...actual, default: (props: React.ComponentProps<typeof actual.default>) => {
+    if (props.open && props.title === 'この区分をすべてオフにしますか？' && props.onConfirm) heldImpact.groupConfirm = props.onConfirm
     if (props.open && props.title === 'オフにする前に確認' && props.onConfirm) heldImpact.confirm = props.onConfirm
     return <actual.default {...props} />
   } }
@@ -46,6 +47,7 @@ let root: Root
 
 beforeEach(() => {
   heldImpact.confirm = null
+  heldImpact.groupConfirm = null
   clearFeatureSettingsCache()
   fixture.role = 'owner'
   fixture.identity = 'ready'
@@ -109,7 +111,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
       await act(async () => { fireEvent.change(reason, { target: { value: '運用変更' } }) })
       await act(async () => { fireEvent.click(within(host).getByRole('button', { name: '機能設定を保存' })) })
       await flush()
-      const dialog = within(document.body).getByRole('alertdialog', { name: 'オフにする前に確認' })
+      const dialog = screen.getByRole('alertdialog', { name: 'オフにする前に確認' })
       expect(within(dialog).getByText('LINEアカウント')).toBeTruthy()
       expect(within(dialog).getByText('環境')).toBeTruthy()
       const impactLabel = within(dialog).getByText('止まるもの')
@@ -256,6 +258,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
       const group = host.querySelector('[role="group"][aria-label$="の一括設定"]')!
       const buttons = group.querySelectorAll('button')
       await act(async () => { fireEvent.click(buttons[1]) })
+      await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'この区分をすべてオフにしますか？' })).getByRole('button', { name: '下書きをオフにする' })) })
       expect(group.textContent).toMatch(/件中 0 件オン/)
       await act(async () => { fireEvent.click(buttons[0]) })
       const count = group.textContent?.match(/(\d+) 件中 (\d+) 件オン/)
@@ -438,4 +441,36 @@ it('開いた区分のカードは既定の余白を保ち、畳んだ組だけ�
   await act(async () => { fireEvent.click(within(delivery).getByRole('button', { name: '配信を開く' })) })
   expect(delivery.querySelector('ul')).not.toBeNull()
   expect(delivery.hasAttribute('data-card-collapsed')).toBe(false)
+})
+
+it('すべてオフは対象を確認してから下書きだけを変える', async () => {
+  await act(async () => { root.render(<FeatureSettingsScreen />) }); await flush()
+  const group = host.querySelector('[role="group"][aria-label="配信の一括設定"]') as HTMLElement
+  const before = group.textContent
+  await act(async () => { fireEvent.click(within(group).getByRole('button', { name: '配信をすべてオフ' })) })
+  expect(group.textContent).toBe(before)
+  const dialog = within(screen.getByRole('dialog', { name: 'この区分をすべてオフにしますか？' }))
+  expect(dialog.getByText('保存するまでは、実際の設定は変わりません。')).toBeTruthy()
+  await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '下書きをオフにする' })) })
+  expect(group.textContent).toMatch(/件中 0 件オン/)
+})
+
+it.each(['account', 'permission'])('%s の往復で古い一括オフの確認を使わない', async mode => {
+  await act(async () => { root.render(<FeatureSettingsScreen />) }); await flush()
+  const group = host.querySelector('[role="group"][aria-label="配信の一括設定"]')!
+  await act(async () => { fireEvent.click(within(group).getByRole('button', { name: '配信をすべてオフ' })) })
+  const held = heldImpact.groupConfirm!
+  if (mode === 'account') fixture.account = 'account-b'
+  else {
+    fixture.role = 'viewer'
+    await act(async () => { rememberStaffIdentity({ ...readStaffIdentity()!, role: 'viewer' }) })
+  }
+  await act(async () => { root.render(<FeatureSettingsScreen />) }); await flush()
+  fixture.account = 'account-a'; fixture.role = 'owner'
+  if (mode === 'permission') await act(async () => { rememberStaffIdentity({ ...readStaffIdentity()!, role: 'owner' }) })
+  await act(async () => { root.render(<FeatureSettingsScreen />) }); await flush()
+  const currentGroup = host.querySelector('[role="group"][aria-label="配信の一括設定"]')!
+  const before = currentGroup.textContent
+  await act(async () => { await held() })
+  expect(currentGroup.textContent).toBe(before)
 })

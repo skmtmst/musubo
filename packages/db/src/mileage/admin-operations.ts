@@ -329,8 +329,9 @@ export async function getMileageEarningRulesV6(
       `SELECT
          (SELECT COUNT(*) FROM mileage_earning_rule_drafts WHERE line_account_id = ?) AS total,
          (SELECT COUNT(*) FROM mileage_rules r
-           WHERE NOT EXISTS (SELECT 1 FROM mileage_earning_rule_drafts d WHERE d.rule_id = r.id)) AS unassigned_legacy_count`,
-    ).bind(input.lineAccountId).first<{ total: number; unassigned_legacy_count: number }>(),
+           WHERE r.line_account_id = ?
+             AND NOT EXISTS (SELECT 1 FROM mileage_earning_rule_drafts d WHERE d.rule_id = r.id)) AS unassigned_legacy_count`,
+    ).bind(input.lineAccountId, input.lineAccountId).first<{ total: number; unassigned_legacy_count: number }>(),
   ]);
   return {
     items: rows.results.map((row) => {

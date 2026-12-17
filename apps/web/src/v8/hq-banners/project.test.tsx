@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 /*
  * V8 バナー生成・プロジェクトの中（src/v8/hq-banners/project.tsx）の動きの試験。
  * 札と画像のます・アーカイブの確かめ・画像の詳細→ 一覧から外す確かめ・
@@ -142,9 +144,9 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect(host.textContent).toContain('秋のキャンペーン')
     await act(async () => { (host.querySelector('button[aria-label$="の説明"]') as HTMLButtonElement)?.click() })
     expect(host.textContent).toContain('一斉配信の上の写真・10月。生成パネルで用途とテキストを決めて生成し')
-    expect(host.textContent).toContain('すべて 2')
-    expect(host.textContent).toContain('お気に入り 1')
-    expect(host.textContent).toContain('配布済み 1')
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: 'すべて 2' })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: 'お気に入り 1' })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: '配布済み 1' })).toBeTruthy()
     expect(host.textContent).toContain('リッチメッセージ・1:1')
     // 下の帯のボタンは板 `b1So7a`「生成する（2枚）」＝管理画面 と同じ言葉。
     expect(buttonNamed('生成する（1 枚）') ?? buttonNamed('生成する（4 枚）')).toBeTruthy()
@@ -154,14 +156,14 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     act(() => { root.render(<HqBannerProjectV8 />) })
     await flush()
     expect(buttonNamed('2 枚をアカウントへ配る')).toBeUndefined()
-    act(() => { buttonNamed('お気に入り 1')!.click() })
+    await chooseFavoriteFilter('お気に入り 1')
     await flush()
     const all = host.querySelector('input[type="checkbox"]') as HTMLInputElement
     act(() => all.click())
     await flush()
     expect(buttonNamed('1 枚をアカウントへ配る')).toBeTruthy()
     expect(host.querySelector('[aria-label="画像 1 を選ぶ"]')?.closest('article')?.dataset.selected).toBe('true')
-    act(() => { buttonNamed('すべて 2')!.click() })
+    await chooseFavoriteFilter('すべて 2')
     await flush()
     expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
     expect((host.querySelector('input[type="checkbox"]') as HTMLInputElement).indeterminate).toBe(true)
@@ -202,7 +204,8 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect(dialog()?.textContent).toContain('1 アカウントへ、あわせて 2 枚を配ります')
     expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('確かめる')
     expect(dialog()?.textContent).toContain('銀座店')
-    expect(dialog()?.textContent).toContain('2枚を配る')
+    expect(dialog()?.textContent).toContain('今回配る')
+    expect(dialog()?.textContent).toContain('2枚')
     expect(deliverImage).not.toHaveBeenCalled()
     act(() => { buttonNamed('1 アカウントへ配る')!.click() })
     await flush()
@@ -213,7 +216,7 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     act(() => { buttonNamed('失敗した 1 アカウントをやり直す')!.click() })
     await flush()
     expect(deliverImage.mock.calls).toEqual([['img-1', ['a1']], ['img-2', ['a1']], ['img-1', ['a1']]])
-    expect(dialog()?.textContent).toContain('成功 1 アカウント・失敗 0 アカウント')
+    expect(dialog()?.textContent).toContain('成功1アカウント失敗0アカウント')
     expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('結果')
     expect(buttonNamed('失敗した 1 アカウントをやり直す')).toBeUndefined()
     act(() => { (document.querySelector('[role="dialog"] button[aria-label="閉じる"]') as HTMLButtonElement).click() })
@@ -279,9 +282,9 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     act(() => { send.click(); send.click() })
     await flush()
     expect(deliverImage).toHaveBeenCalledTimes(1)
-    expect((buttonNamed('戻る') as HTMLButtonElement).disabled).toBe(true)
-    expect(document.body.textContent).toContain('1 枚中 1 枚目を配っています')
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配る')
+    expect(buttonNamed('戻る')).toBeUndefined()
+    expect((buttonNamed('配っています…') as HTMLButtonElement).disabled).toBe(true)
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('配る')
     await act(async () => finish({ success: true, data: { image: image(2, { deliveredAccountIds: ['a1'] }), deliveries: [] } }))
     await flush()
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配りました')
@@ -301,7 +304,7 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     await flush()
     act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
     await flush()
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配る（1枚は配り済み）')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚（送らない）')
     act(() => { buttonNamed('1 アカウントへ配る')!.click() })
     await flush()
     expect(deliverImage.mock.calls).toEqual([['img-2', ['a1']]])

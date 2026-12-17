@@ -260,8 +260,8 @@ export async function planAutoReplyInternalMemoStatements(
     receiveSources: previous?.receiveSources ?? ['line'],
     normalizeKeywords: normalizeKeywords ?? (previous?.normalizeKeywords !== false),
     internalMemo: internalMemo === undefined ? previous?.internalMemo ?? null : internalMemo,
-    replyDelaySeconds: previous?.replyDelaySeconds ?? null,
-    unmatchedAction: previous?.unmatchedAction ?? null,
+    replyDelaySeconds: previous?.replyDelaySeconds ?? rule.reply_delay_seconds ?? null,
+    unmatchedAction: previous?.unmatchedAction ?? rule.unmatched_action ?? null,
   });
   const next = await db.prepare(
     `SELECT COALESCE(MAX(version_number), 0) + 1 AS version_number

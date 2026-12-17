@@ -1,5 +1,8 @@
 'use client'
 
+import { useEntityFolders, useMaybeAccount } from './entity-picker-data'
+import { useHqAccountFolders } from './hq-account-picker-data'
+
 import TextLink from '@/components/shared/text-link'
 import choiceStyles from './choice-field.module.css'
 import { usePermissionLockTip } from './permission-lock-tip'
@@ -44,12 +47,13 @@ function folderOf(item: EntityPickerItem, folders: EntityPickerFolder[]) {
 }
 const FREQUENT = '__frequent__'
 function inFolder(item: EntityPickerItem, folder: string) {
+  if (item.isDefault) return true
   if (folder === FREQUENT) return Boolean(item.frequent)
   if (!folder) return true
   if (item.folderIds !== undefined) {
     return folder === UNFILED ? item.folderIds.length === 0 : item.folderIds.includes(folder)
   }
-  return folder === UNFILED ? !item.folderId : item.folderId === folder
+  return folder === UNFILED ? item.folderId === null : item.folderId === folder
 }
 function itemHasFolderInfo(item: EntityPickerItem) {
   return item.folderId !== undefined || item.folderIds !== undefined
@@ -88,7 +92,7 @@ export function EntityPickerWindow(props: EntityPickerWindowProps) {
     </section>
   </div> : props.children
   const content = props.navigation ? <><div className={styles.navigation}>{props.navigation}</div>{body}</> : body
-  return <Dialog open dirty={false} title={props.title} description={props.description}
+  return <Dialog open dirty={false} title={props.title} description={props.description} headerIcon={props.headerIcon}
     designNode={props.designNode} designWidth={props.preview || props.wide ? undefined : 640} widthPreset={props.preview || props.wide ? undefined : 'picker'} size={props.preview || props.wide ? 'wide' : undefined} designHeaderPadding="var(--tpl-inbox-tp-head-pad)"
     contentLayout={props.scrollBody ? 'form' : undefined} designContentPadding={props.scrollBody ? '0' : undefined}
     busy={props.busy} initialFocusId={props.initialFocusId} onCancel={props.onCancel} headerAction={props.headerAction}
@@ -107,7 +111,7 @@ export function EntityPickerDialog(props: SingleProps | EntityPickerWindowProps)
 
 /** 行を選ぶ間は仮の選択。確定したときだけ呼ぶ側の値を変える。 */
 function SingleEntityPickerDialog({
-  title, description, scrollBody = false, confirmLabel = '選択する', items, folders = [], foldersFailed = false, categories = [], initialId = '',
+  title, description, headerIcon, scrollBody = false, confirmLabel = '選択する', items, folders = [], foldersFailed = false, categories = [], initialId = '',
   state, listFooter, preview, error, busy = false, confirmDisabled = false, confirmLockedReason, readOnly = false, createHref, createLabel,
   searchPlaceholder = '名前で探す', designNode = 'M0393', query: controlledQuery, onQueryChange, createAction, onSelect, onConfirm, onCancel, canChangeNow,
 }: SingleProps) {
@@ -146,7 +150,7 @@ function SingleEntityPickerDialog({
   if (items.some((item) => item.frequent !== undefined)) folderRows.unshift ({id: '__frequent__', label: 'よく使う', kind: 'frequent', count: listState ? null : items.filter((item) => item.frequent).length })
   const previewNode = typeof preview === 'function' ? preview(picked) : preview
 
-  return <EntityPickerDialog scrollBody={scrollBody} title={title} description={description} busy={busy || createBusy} error={error || createError} designNode={designNode} onCancel={onCancel} initialFocusId={`${id}-search`}
+  return <EntityPickerDialog scrollBody={scrollBody} title={title} description={description} headerIcon={headerIcon} busy={busy || createBusy} error={error || createError} designNode={designNode} onCancel={onCancel} initialFocusId={`${id}-search`}
     footer={<>
       <div className={styles.tpFootLead}>
         {!readOnly ?
@@ -173,7 +177,7 @@ function SingleEntityPickerDialog({
         <div className={styles.tpCards}>
           {state || (rows.length ? rows.slice(0, visibleLimit).map((item) => <label key={item.id} className={styles.tpCard} data-selected={selected === item.id || undefined} data-disabled={busy || item.disabled || undefined}>
             <input type="radio" name={`${id}-candidate`} className={styles.cardRadio} aria-label={item.name} value={item.id} checked={selected === item.id} disabled={busy || item.disabled} onChange={() => { setSelected(item.id); onSelect?.(item.id) }} />
-            {hasFolders ? <FolderDot folder={folderOf(item, folders)} /> : null}
+            {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
             <span className={styles.tpCardText}>
               <span className={styles.tpCardName} title={item.name}>
                 {item.name}</span>
@@ -189,8 +193,8 @@ function SingleEntityPickerDialog({
 
 /** フォルダの列の行（すべて・各フォルダ・未分類）。件数は候補の数。 */
 export function pickerFolderRows(items: EntityPickerItem[], folders: EntityPickerFolder[], hideCounts = false, leading?: (ids: string[], label: string) => ReactNode): FolderPanelRow[] {
-  const count = (folder: string) => (hideCounts ? null : items.filter((item) => inFolder(item, folder)).length)
-  const ids = (folder: string) => items.filter((item) => inFolder(item, folder) && !item.disabled && !item.locked).map((item) => item.id)
+  const count = (folder: string) => (hideCounts ? null : items.filter((item) => !item.isDefault && inFolder(item, folder)).length)
+  const ids = (folder: string) => items.filter((item) => !item.isDefault && inFolder(item, folder) && !item.disabled && !item.locked).map((item) => item.id)
   const showUnfiled = folders.length > 0 || items.some((item) => item.folderId === null || (item.folderIds !== undefined && item.folderIds.length === 0))
   const rows: FolderPanelRow[] = [
     { id: ALL, label: 'すべて', kind: 'all', count: count(ALL) },
@@ -240,7 +244,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
             <Checkbox id={inputId} aria-label={item.name} checked={checked} disabled={readOnly || busy || changeDisabled || item.locked || (item.disabled && !checked)} lockedReason={lockedReason} onCheckedChange={(on) => toggleMany([item.id], on)} />
             <label className={styles.multiStack} htmlFor={inputId}>
               <span className={styles.multiName} title={item.name}>
-                {hasFolders ? <FolderDot folder={folderOf(item, folders)} /> : null}
+                {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
                 <span className={styles.multiNameText}>{item.name}</span>
               </span>
               {item.meta || rowExtra ? <small className={styles.multiSub}>{item.meta ? <span className={styles.multiSubText} title={item.meta}>{item.meta}</span> : null}{rowExtra ? rowExtra(item) : null}</small> : null}
@@ -249,7 +253,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
           return <div key={item.id} className={styles.multiRow} data-selected={checked || undefined} data-disabled={item.disabled || undefined}>
             <Checkbox id={inputId} aria-label={item.name} checked={checked} disabled={readOnly || busy || changeDisabled || item.locked || (item.disabled && !checked)} lockedReason={lockedReason} onCheckedChange={(on) => toggleMany([item.id], on)} />
             <label className={styles.multiName} htmlFor={inputId} title={item.name}>
-              {hasFolders ? <FolderDot folder={folderOf(item, folders)} /> : null}
+              {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
               <span className={styles.multiNameText}>{item.name}</span>
             </label>
             {rowExtra ? <span className={styles.multiExtra}>{rowExtra(item)}</span> : null}
@@ -263,7 +267,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
 }
 
 /** まとめて選ぶ窓。確定するまでは呼ぶ側の値を変えない。 */
-export function EntityMultiPickerDialog({ title, description, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
+export function EntityMultiPickerDialog({ title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
   const permissionProvided = canChangeNow !== undefined || confirmDisabled !== undefined || confirmLockedReason !== undefined
   const canConfirmNow = usePickerChangeAccess({ canChangeNow, disabled: confirmDisabled, lockedReason: confirmLockedReason }, permissionProvided)
   const changeDisabled = Boolean(!confirmLockedReason && (confirmDisabled || canChangeNow?.() === false))
@@ -299,7 +303,7 @@ export function EntityMultiPickerDialog({ title, description, items, folders, fo
   const pickedNames = selected.map((value) => allItems.find((item) => item.id === value)?.name ?? '見つからないもの').join('・')
   const footNote = note ?? (maxSelected !== undefined ? `${maxSelected}${unit === '件' ? '件' : ` ${unit}`}まで選べます` : 'いくつでも選べます')
   // S2Vgi（正の形）：頭に「＋〇〇を作る」、一覧の下に「選んだもの」の帯、下の段は案内と［キャンセル］［選ぶ（N件）］。
-  return <EntityPickerDialog title={title} description={description} designNode="dJZ7Q" busy={busy} error={error} onCancel={onCancel}
+  return <EntityPickerDialog title={title} description={description} headerIcon={headerIcon} designNode="dJZ7Q" busy={busy} error={error} onCancel={onCancel}
     headerAction={!readOnly && createAction ? <Button size="compact" disabled={busy || creating || changeDisabled} lockedReason={confirmLockedReason} onClick={() => { if (canConfirmNow()) { setCreating(true); setCreateError('') } }}><Plus size={16} aria-hidden="true" />{createAction.label}</Button> : undefined}
     band={selected.length ? <div className={styles.pickedBand} aria-live="polite">
       <strong className={styles.pickedLabel}>選んだもの：</strong>
@@ -407,10 +411,23 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
 
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
-  const { label, noun, icon, items, folders = [], foldersFailed, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const WindowIcon = props.windowIcon ?? props.icon
+  const { label, noun, icon, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const [open, setOpen] = useState(props.defaultOpen ??false)
+  const accountFolders = useHqAccountFolders(open && props.kind === 'line_account')
+  const items = props.kind === 'line_account' ? props.items.map(item => {
+    const membership = accountFolders.membership?.get(item.id)
+    return membership ? { ...item, folderId: membership.folderId } : item
+  }) : props.items
+  const account = useMaybeAccount()
+  const folderData = useEntityFolders(props.kind ?? 'staff', props.folderAccountId === undefined ? account?.selectedAccountId : props.folderAccountId)
+  const hasSuppliedFolders = Boolean(props.folders?.length)
+  const hasFolderInfo = items.every(item => item.isDefault) || items.some(item => item.folderId !== undefined || item.folderIds !== undefined)
+  const folders = props.kind === 'line_account' ? accountFolders.membership ? accountFolders.folders : [] : hasSuppliedFolders ? props.folders! : hasFolderInfo ? folderData.folders ?? props.folders ?? [] : []
+  const foldersFailed = props.kind === 'line_account' ? accountFolders.failed : props.foldersFailed || (!hasSuppliedFolders && hasFolderInfo && folderData.failed)
   const canChangeNow = usePickerChangeAccess({ canChangeNow: props.canChangeNow, disabled, lockedReason })
   const changeDisabled = props.canChangeNow ? !lockedReason && (disabled || (!readOnly && props.canChangeNow() === false)) : disabled
-  const [open, setOpen] = useState(props.defaultOpen ??false)
+  useEffect(() => { if (open && props.kind && !hasSuppliedFolders && hasFolderInfo) folderData.load() }, [open, props.kind, hasSuppliedFolders, hasFolderInfo, folderData.load])
   const title = props.title ?? `${noun}を選ぶ`
   const picked = describePicked(items, folders, props.value, props.multiple ? props.unit : undefined, props.multiple ? props.summarize : undefined, props.multiple ? undefined : noun, props.candidatesStatus)
   const pickedColor = props.multiple ? undefined : items.find(item => item.id === props.value)?.color
@@ -440,7 +457,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
       invalid={invalid || picked.missing} id={id} buttonRef={buttonRef} describedBy={joinDescribedBy(describedBy, props['aria-describedby'])} onOpen={() => { if (!readOnly && (currentLock.current || !canChangeNow())) return; onOpen?.(); setOpen(true) }}
       onClear={!props.multiple && props.clearable ? () => { if (!currentLock.current && canChangeNow()) props.onChange('') } : undefined} />
     {open ? props.multiple
-      ? <EntityMultiPickerDialog title={title} description={description} items={items} folders={folders} foldersFailed={foldersFailed} initialIds={props.value} unit={props.unit} state={state} listFooter={props.listFooter} readOnly={readOnly}
+      ? <EntityMultiPickerDialog title={title} description={description} headerIcon={WindowIcon ? <WindowIcon aria-hidden="true" /> : undefined} items={items} folders={folders} foldersFailed={foldersFailed} initialIds={props.value} unit={props.unit} state={state} listFooter={props.listFooter} readOnly={readOnly}
         query={props.query} onQueryChange={props.onQueryChange} maxSelected={props.maxSelected}
         createHref={createHref} createLabel={createLabel} createAction={props.headerCreate ? { ...props.headerCreate, onCreate: (name) => {
           if (currentLock.current || !canChangeNow()) return Promise.reject(new Error(currentLock.current || '権限が変わったため中止しました。'))
@@ -449,7 +466,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
         } } : undefined} note={props.note} allowEmpty={props.allowEmpty} rowExtra={props.rowExtra} searchPlaceholder={props.searchPlaceholder}
         canChangeNow={props.canChangeNow ? canChangeNow : undefined} confirmDisabled={props.canChangeNow ? changeDisabled : undefined} confirmLockedReason={props.canChangeNow ? lockedReason : undefined}
         onCancel={close} onConfirm={(ids) => { if (currentLock.current || !canChangeNow()) return; props.onChange(ids); close() }} />
-      : <EntityPickerDialog title={title} description={description} items={items} folders={folders} foldersFailed={foldersFailed} categories={props.categories} initialId={props.value ?? ''} state={state} listFooter={props.listFooter}
+      : <EntityPickerDialog title={title} description={description} headerIcon={WindowIcon ? <WindowIcon aria-hidden="true" /> : undefined} items={items} folders={folders} foldersFailed={foldersFailed} categories={props.categories} initialId={props.value ?? ''} state={state} listFooter={props.listFooter}
         query={props.query} onQueryChange={props.onQueryChange}
         createAction={props.createAction ? { ...props.createAction, onCreate: (query) => {
           if (currentLock.current || !canChangeNow()) return

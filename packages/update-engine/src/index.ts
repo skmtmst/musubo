@@ -27,6 +27,7 @@ export * from './types.js';
 export * from './manifest.js';
 export * from './fork-detect.js';
 export * from './bundle.js';
+export { assertBundleFilePath } from './bundle-path.js';
 export * from './materialize.js';
 export * from './snapshot.js';
 export * from './cf-api/workers.js';

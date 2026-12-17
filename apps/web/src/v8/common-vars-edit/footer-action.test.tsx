@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ role: 'owner' as 'owner' | 'viewer', account: 'a', impact: vi.fn(), remove: vi.fn(), setStatus: vi.fn() }))
+const state = vi.hoisted(() => ({ role: 'owner' as 'owner' | 'viewer', account: 'a', impact: vi.fn(), remove: vi.fn(), setStatus: vi.fn(), update: vi.fn(), preview: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams('id=var-1') }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, loading: false }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -12,7 +12,7 @@ vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api,
     folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) },
-    commonVars: { ...actual.api.commonVars,
+    commonVars: { ...actual.api.commonVars, update: state.update, impactPreview: state.preview,
       detail: async () => ({ success: true, data: { id: 'var-1', name: '営業時間', key: 'hours', type: 'text', value: '10時', memo: '', status: 'active', validFrom: null, validUntil: null, version: 1, usages: [], history: [], usageCount: 0, usagePage: { total: 0, shown: 0 } } }),
       schedules: async () => ({ success: true, data: [] }), deleteImpact: state.impact, delete: state.remove, setStatus: state.setStatus,
     },
@@ -28,6 +28,8 @@ beforeEach(() => {
     historicalTotal: 0, unscopedFormTotal: 0, canDelete: true, byKind: {}, items: [],
     unavailableReferences: [], checkedAt: '2026-10-14T00:00:00+09:00', recommendedAction: 'delete',
   } })
+  state.update.mockReset().mockResolvedValue({ success: true })
+  state.preview.mockReset().mockResolvedValue({ success: true, data: { impactProof: 'sample-proof' } })
   state.remove.mockReset()
   state.setStatus.mockReset().mockResolvedValue({ success: true })
 })
@@ -173,4 +175,45 @@ it('所属不明の使用先があるときは反映先の数を断定しない'
 it('確認できた使用先がない場合は、変更が反映される場所がないと示す', async () => {
   render(<Editor />)
   expect(await screen.findByText(/確認できた使用先に変わる場所はありません/)).toBeTruthy()
+})
+
+it('編集の保存は名前が空でも押せて、理由・赤枠・焦点を示し、直すと保存できる', async () => {
+  render(<Editor />)
+  const name = await screen.findByDisplayValue('営業時間')
+  const reason = document.getElementById('cv-change-reason')!
+  fireEvent.change(name, { target: { value: '' } })
+  const save = screen.getByRole('button', { name: '保存する', exact: true }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  expect(document.body.textContent).toContain('保存できません。')
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  expect(reason.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(state.update).not.toHaveBeenCalled()
+  fireEvent.change(name, { target: { value: '直した営業時間' } })
+  fireEvent.change(reason, { target: { value: '入力の修正' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.body.textContent).not.toContain('保存できません。')
+  fireEvent.click(save)
+  await waitFor(() => expect(state.update).toHaveBeenCalledOnce())
+})
+
+// 理由と欄の検査がずれた故障を作る。missingInput.onPress は保存へ進んではいけない。
+const missingReasonOverride = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('@/lib/required-input-reason', async original => {
+  const actual = await original<typeof import('@/lib/required-input-reason')>()
+  return { ...actual, missingInputsReason: (...args: Parameters<typeof actual.missingInputsReason>) => missingReasonOverride.value ?? actual.missingInputsReason(...args) }
+})
+beforeEach(() => { missingReasonOverride.value = null })
+
+it('理由と検査がずれてもAPIを呼ばない（共通情報を編集）', async () => {
+  render(<Editor />)
+  const name = await screen.findByDisplayValue('営業時間')
+  fireEvent.change(document.getElementById('cv-change-reason')!, { target: { value: '保存できる理由' } })
+  missingReasonOverride.value = '故障対照の不足理由です。'
+  fireEvent.change(name, { target: { value: '保存できる名前' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true })) })
+  expect(state.update).not.toHaveBeenCalled()
+  expect(state.preview).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('保存できません。故障対照の不足理由です。')
 })

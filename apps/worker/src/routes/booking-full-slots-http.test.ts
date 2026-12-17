@@ -28,7 +28,7 @@ beforeEach(() => {
     INSERT INTO friends(id,line_user_id,display_name,line_account_id,is_following)
       VALUES('f','U-test','QA','a',1);
     INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
-      VALUES('b','a','f','m','s','${slotDay}T01:00:00.000Z','${slotDay}T02:00:00.000Z','${slotDay}T02:00:00.000Z','confirmed',1000,'2026-12-01T00:00:00Z');
+      VALUES('b','a','f','m','s','${slotDay}T01:00:00.000Z','${slotDay}T02:00:00.000Z','${slotDay}T02:00:00.000Z','confirmed',1000,'${fixtureNow.toISOString()}');
   `);
   app = new Hono<Env>();
   app.route('/', booking);

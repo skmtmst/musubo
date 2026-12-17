@@ -29,6 +29,7 @@ export interface InsertTokenSpec {
 export interface InsertTokenNames {
   fields?: ReadonlyMap<string, string> | Record<string, string>
   vars?: ReadonlyMap<string, string> | Record<string, string>
+  answers?: ReadonlyMap<string, string> | Record<string, string>
   /**
    * `vars` がそのアカウントの共通情報を読み終えた全部の一覧か。true のときだけ、
    * 一覧に無いキーを「名前なし」と言い切る（読込中・失敗は種類の名前だけにする）。
@@ -220,14 +221,16 @@ export function referenceTokenNames(references: {
   friendFields: ReadonlyArray<{ fieldKey: string; name: string }>
   commonVars: ReadonlyArray<{ varKey: string; name: string } & Partial<Omit<CommonVarAvailability, 'varKey'>>>
 }, now = Date.now()): InsertTokenNames {
+  const friendFields = Array.isArray(references?.friendFields) ? references.friendFields : []
+  const commonVars = Array.isArray(references?.commonVars) ? references.commonVars : []
   const unavailable = new Map<string, string>()
-  for (const item of references.commonVars) {
+  for (const item of commonVars) {
     const reason = commonVarUnavailableReason(item, now)
     if (reason) unavailable.set(item.varKey, reason)
   }
   return {
-    fields: Object.fromEntries(references.friendFields.map((field) => [field.fieldKey, field.name])),
-    vars: Object.fromEntries(references.commonVars.map((item) => [item.varKey, item.name])),
+    fields: Object.fromEntries(friendFields.map((field) => [field.fieldKey, field.name])),
+    vars: Object.fromEntries(commonVars.map((item) => [item.varKey, item.name])),
     ...(unavailable.size ? { unavailableVars: unavailable } : {}),
   }
 }

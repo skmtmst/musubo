@@ -62,8 +62,11 @@ export default function KpiBand({
     const strip = stripRef.current
     if (!strip || appearance === 'cards' || hasConnections) return
     const observed = new Set<HTMLElement>()
+    const measuredSizes = new WeakMap<Element, string>()
+    let hasAppliedGap = false
     let frame = 0
     let resize: ResizeObserver | null = null
+    const sizeKey = (width: number, height: number) => `${Math.round(width)}x${Math.round(height)}`
     // 余白は数の行の寸法に含まれない。自然な行の高さを測り、折り返した分だけ
     // 同じ段の隣へ足す。補足の行数・メーター・カードの最低高さは変えない。
     const alignRows = () => {
@@ -71,7 +74,7 @@ export default function KpiBand({
         .filter(card => card.closest('[data-kpi-strip]') === strip)
       const rows = cards.flatMap(card => {
         const row = card.querySelector<HTMLElement>(':scope > [data-kpi-fit]')
-        return row ? [{ card, row }] : []
+        return row ? [{ card, row, trailing: Boolean(row.querySelector('[data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot]')) }] : []
       })
       const current = new Set(rows.map(({ row }) => row))
       for (const row of observed) if (!current.has(row)) {
@@ -83,13 +86,26 @@ export default function KpiBand({
         resize?.observe(row)
         observed.add(row)
       }
+      if (!rows.some(item => item.trailing)) {
+        if (hasAppliedGap) {
+          for (const { row } of rows) {
+            if (row.style.getPropertyValue('--kpi-wrap-gap')) row.style.removeProperty('--kpi-wrap-gap')
+          }
+          hasAppliedGap = false
+        }
+        return
+      }
+      const stripBox = strip.getBoundingClientRect()
+      measuredSizes.set(strip, sizeKey(stripBox.width, stripBox.height))
       const groups: { top: number; rows: { row: HTMLElement; end: number; trailing: boolean }[] }[] = []
-      for (const { card, row } of rows) {
+      for (const { card, row, trailing } of rows) {
+        if (card.closest('[hidden]')) continue
         const box = card.getBoundingClientRect(), value = row.getBoundingClientRect()
-        if (!card.getClientRects().length || card.closest('[hidden]') || !value.width || !value.height) continue
+        measuredSizes.set(row, sizeKey(value.width, value.height))
+        if (!card.getClientRects().length || !value.width || !value.height) continue
         let group = groups.find(group => Math.abs(group.top - box.top) <= 1)
         if (!group) { group = { top: box.top, rows: [] }; groups.push(group) }
-        group.rows.push({ row, end: value.bottom - box.top, trailing: Boolean(row.querySelector('[data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot]')) })
+        group.rows.push({ row, end: value.bottom - box.top, trailing })
       }
       const gaps = new Map<HTMLElement, number>()
       for (const group of groups) {
@@ -97,19 +113,30 @@ export default function KpiBand({
         const end = Math.max(...group.rows.map(row => row.end))
         for (const item of group.rows) gaps.set(item.row, Math.round(Math.max(0, end - item.end) * 100) / 100)
       }
+      let nextHasGap = false
       for (const { row } of rows) {
         const gap = gaps.get(row) ?? 0
         if (gap < 0.5) {
           if (row.style.getPropertyValue('--kpi-wrap-gap')) row.style.removeProperty('--kpi-wrap-gap')
+        } else {
+          nextHasGap = true
+          if (row.style.getPropertyValue('--kpi-wrap-gap') !== `${gap}px`) row.style.setProperty('--kpi-wrap-gap', `${gap}px`)
         }
-        else if (row.style.getPropertyValue('--kpi-wrap-gap') !== `${gap}px`) row.style.setProperty('--kpi-wrap-gap', `${gap}px`)
       }
+      hasAppliedGap = nextHasGap
     }
     // 観測中に書くと帯自身の高さも変わるため、通知からの更新は次の描画へまとめる。
     const schedule = () => {
       if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; alignRows() })
     }
-    resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      if (!hasAppliedGap && !strip.querySelector('[data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot]')) return
+      if (!entries?.length || entries.some((entry) => {
+        const box = entry.borderBoxSize?.[0]
+        const previous = measuredSizes.get(entry.target)
+        return !box || !previous || sizeKey(box.inlineSize, box.blockSize) !== previous
+      })) schedule()
+    })
     const mutations = new MutationObserver(schedule)
     resize?.observe(strip)
     mutations.observe(strip, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })

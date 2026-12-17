@@ -1,6 +1,8 @@
 'use client'
 
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict'
 import { notifySaved } from '@/components/shared/toast'
@@ -24,7 +26,7 @@ import Select from '@/components/shared/select'
 import TimeField from '@/components/shared/time-field-v8'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { MessageBody } from '@/components/shared/message-insert-row'
-import InsertToolbar from '@/components/scenarios/insert-toolbar'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { useAccount } from '@/contexts/account-context'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -34,7 +36,7 @@ import { formatCampaignTiming } from './display'
 import styles from './form.module.css'
 import { FieldError, Field, OptionalBadge } from '@/components/shared/form-controls'
 import { useFieldValidation } from '@/lib/use-field-validation'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { tapActionLiffUrl } from '@/lib/tap-actions'
 import { withPermissionFailure } from '@/components/shared/api-error-message'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -79,12 +81,13 @@ function withCurrent(choices: number[], current: number): number[] {
   return choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b)
 }
 
-function previewBody(value: string): string {
-  return value
+function previewBody(value: string, tokenNames?: InsertTokenNames): string {
+  const replaced = value
     .replaceAll('{{pet_name}}', 'ももちゃん')
     .replaceAll('{{ペットの名前}}', 'もも')
     .replaceAll('{{商品名}}', 'フード')
     .replaceAll('{{name}}', '見本 16')
+  return fillPreviewSample(replaced, tokenNames).text
 }
 
 function openFormUrl(liffId: string | null | undefined, formId: string): string | null {
@@ -421,7 +424,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
     <div className={styles.side}>
       <LinePreview accountName={accountName} caption={timing}>
         <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={isBirthday ? '10:00' : time}>
-          <span className={styles.bubbleText}>{`${previewBody(merged.bodyText)}${merged.buttonLabel ? `\n▶ ${merged.buttonLabel}` : ''}`}</span>
+          <span className={styles.bubbleText}>{`${previewBody(merged.bodyText, tokenNames)}${merged.buttonLabel ? `\n▶ ${fillPreviewSample(merged.buttonLabel, tokenNames).text}` : ''}`}</span>
         </LinePreviewMessage>
       </LinePreview>
       <Card role="region" layout="vertical" padding="compact" surface="standard" spacing="tight" aria-labelledby="nen-edit-tips">
@@ -563,7 +566,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
           <SaveErrorField names={["nen-message-kind"]}><Radio name="nen-message-kind" checked={!kindIsRich} readOnly disabled={kindIsRich}>文字だけ</Radio></SaveErrorField>
         </div>
         <div className={styles.field}>
-          <Field required label="配信本文" htmlFor="nen-edit-body"><MessageBody><SaveErrorField names={["bodyText","merged.bodyText","draft","body_text","merged.body_text"]}><InsertTextField tokenNames={tokenNames}
+          <Field required label="配信本文" htmlFor="nen-edit-body"><MessageBody><SaveErrorField names={["bodyText","merged.bodyText","draft","body_text","merged.body_text"]}><InterpolationInput accountId={selectedAccountId} surface="nen_campaign" permissionKey={String(canEdit)} count={`${formatNumber(merged.bodyText.length)} / ${bodyLimitLabel}`} tokenNames={tokenNames}
             id="nen-edit-body"
             aria-required="true"
             aria-invalid={Boolean((validationSubmitted || !bodyCheck.fits) && bodyError)}
@@ -575,9 +578,6 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
             aria-label="配信本文"
             compact
           /></SaveErrorField>
-          {canEdit ? (
-            <InsertToolbar targetRef={bodyRef} value={merged.bodyText} count={`${formatNumber(merged.bodyText.length)} / ${bodyLimitLabel}`} onChange={(bodyText) => setDraft((previous) => ({ ...previous, bodyText }))} />
-          ) : null}
           </MessageBody></Field>
           <FieldError id="nen-edit-body-error">{(validationSubmitted || !bodyCheck.fits) ? bodyError : undefined}</FieldError>
           {!bodyError && bodyRemaining <= BODY_NOTICE_REMAINING ? (

@@ -26,6 +26,7 @@
   margin-bottom: var(--tpl-fa-notice-after);
 }
 
+.searchBox { width: var(--tpl-fa-search-w); }
 .chips {
   display: flex;
   align-items: center;

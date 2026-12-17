@@ -1,5 +1,7 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { daysUntilClose } from './payment-dates'
@@ -340,16 +342,14 @@ export default function PaymentTab() {
     </>
   )
 
-  const chips = (
-    <SegmentedControl<PaymentFilter> aria-label="振込先で絞り込む" fit="content" value={filter} onClear={() => { setSaved(''); setFilter('all'); setPage(1) }} onChange={(value) => { setSaved(''); setFilter(value); setPage(1) }} options={[
+  const chips = favoriteFilterChoices<PaymentFilter>({ id: 'status', label: "振込先で絞り込む", defaultValue: "all", value: filter, onChange: (value) => { setSaved(''); setFilter(value); setPage(1) }, onClear: () => { setSaved(''); setFilter('all'); setPage(1) }, options: [
       { value: 'all', label: '今回払う人', count: ready ? rows.length : undefined },
       { value: 'bank_missing', label: '振込先が足りない', count: ready ? missingBanks.length : undefined },
-    ]} />
-  )
+    ] })
 
   const trailing = (
     <>
-      <SavedSelect value={saved} options={SAVED_VIEWS} onChange={(value) => { setSaved(value); if (value) { setFilter(value as PaymentFilter); setPage(1) } }} />
+      <SavedSelect groups={[chips]} value={saved} options={SAVED_VIEWS.filter(option => option.value === 'bank_ok')} onChange={(value) => { setSaved(value); if (value) { setFilter(value as PaymentFilter); setPage(1) } }} />
       <PerPageSelect value={pageSize} onChange={(value) => { setPageSize(value); setPage(1) }} />
     </>
   )
@@ -359,7 +359,7 @@ export default function PaymentTab() {
       narrow={narrow}
       notices={notices}
       search={{ placeholder: '名前・振込先で探す', value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-      chips={chips}
+      chips={undefined}
       trailing={trailing}
     />
   )

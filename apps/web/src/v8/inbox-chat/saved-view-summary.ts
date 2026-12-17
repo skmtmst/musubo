@@ -23,6 +23,7 @@ const STATUS_LABELS: Record<string, string> = {
 const CHANNEL_LABELS: Record<string, string> = {
   line: 'LINE',
   email: 'メール',
+  instagram: 'Instagram',
 }
 
 const SORT_LABELS: Record<string, string> = {
@@ -41,7 +42,7 @@ export function savedViewSummary(
 
   if (conditions.query.trim()) parts.push(`語：${conditions.query.trim()}`)
 
-  if (conditions.channels.length > 0 && conditions.channels.length < 2) {
+  if (conditions.channels.length > 0 && conditions.channels.length < 3) {
     parts.push(`受信経路：${conditions.channels.map((c) => knownValue(CHANNEL_LABELS, c, c)).join('・')}`)
   }
 

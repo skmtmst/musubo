@@ -14,7 +14,7 @@ import type { BookingEntitlementEvent, BookingEntitlementOperation, BookingEntit
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
 import DateField from '@/components/shared/date-field'
-import Dialog from '@/components/shared/dialog'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Drawer from '@/components/shared/drawer'
 import { Field } from '@/components/shared/form-controls'
@@ -221,50 +221,55 @@ export function EntitlementDialog({ open, initial, accountId, friendId, friendNa
   }
 
   return (<SaveErrorScope errors={saveErrors}>{(
-    <Dialog open={open && canEdit && openedEpoch === scope.current.epoch} title="回数券を手で入れる" titleNote={`${withHonorific(friendName || 'この友だち', 'さん', { space: true })}・店頭で売った・紙の回数券の引き継ぎなど`} onCancel={onClose} size="medium" busy={busy}
+    <Dialog open={open && canEdit && openedEpoch === scope.current.epoch} title="回数券を手で入れる" titleNote={`${withHonorific(friendName || 'この友だち', 'さん', { space: true })}・店頭で売った・紙の回数券の引き継ぎなど`} onCancel={onClose} size="wide" contentLayout="form" busy={busy}
       cancelLabel="キャンセル" confirmLabel={submitLabel} onConfirm={() => void submit()}>
-      <div className={styles.dialogBody}>
-        <OperationTargetSummary accounts={[{ id: accountId }]} externalTarget={{ label: '友だち', name: friendName }} />
-        <RadioCardGroup legend="すること" legendVisible columns={2}>
-          {ACTIONS.map((choice) => (
-            <RadioCard key={choice.value} name="entitlement-action" value={choice.value} title={choice.title} note={choice.note} icon={choice.icon}
-              checked={action === choice.value} disabled={choice.value !== 'give' && items.length === 0}
-              disabledReason={choice.value !== 'give' && items.length === 0 ? '持っている回数券がありません' : undefined}
-              onChange={(value) => { setAction(value as Action); if (value !== 'give' && targetId === NEW_TICKET && items[0]) chooseTarget(items[0].id) }} />
-          ))}
-        </RadioCardGroup>
-        <div className={styles.fullSelect}><SaveErrorField names={['entitlementId', 'entitlement_id', 'targetId']}><EntitySelect aria-label="対象の回数券" noun="回数券" value={targetId} onChange={chooseTarget} size="full"
-          options={[...items.map((item) => ({ value: item.id, label: optionLabel(item) })), ...(action === 'give' ? [{ value: NEW_TICKET, label: '新しい回数券を付ける' }] : [])]} /></SaveErrorField></div>
-        {isNew ? (
+      <DialogColumns summary={
+        <div className={styles.dialogBody}>
+          <OperationTargetSummary accounts={[{ id: accountId }]} externalTarget={{ label: '友だち', name: friendName }} />
+          <RadioCardGroup legend="すること" legendVisible columns={2}>
+            {ACTIONS.map((choice) => (
+              <RadioCard key={choice.value} name="entitlement-action" value={choice.value} title={choice.title} note={choice.note} icon={choice.icon}
+                checked={action === choice.value} disabled={choice.value !== 'give' && items.length === 0}
+                disabledReason={choice.value !== 'give' && items.length === 0 ? '持っている回数券がありません' : undefined}
+                onChange={(value) => { setAction(value as Action); if (value !== 'give' && targetId === NEW_TICKET && items[0]) chooseTarget(items[0].id) }} />
+            ))}
+          </RadioCardGroup>
+          <div className={styles.fullSelect}><SaveErrorField names={['entitlementId', 'entitlement_id', 'targetId']}><EntitySelect aria-label="対象の回数券" noun="回数券" value={targetId} onChange={chooseTarget} size="full"
+            options={[...items.map((item) => ({ value: item.id, label: optionLabel(item) })), ...(action === 'give' ? [{ value: NEW_TICKET, label: '新しい回数券を付ける' }] : [])]} /></SaveErrorField></div>
+
+        </div>
+      }>
+        <div className={styles.dialogBody}>        {isNew ? (
           <Field label="回数券の名前" required error={submitted && !name.trim() ? '名前を入れてください' : undefined}>
             <SaveErrorField names={['name']}><TextField aria-label="回数券の名前" value={name} maxLength={100} placeholder="例：カット 10回券" onChange={(event) => setName(event.target.value)} /></SaveErrorField>
           </Field>
         ) : null}
-        {action !== 'revoke' ? (
-          <div className={styles.twoCols}>
-            {needsCount ? (
-              <Field label={action === 'adjust' ? '直したあとの残り' : isNew ? '回数' : '足す回数'} required error={submitted && !countValid ? '回数を入れてください' : undefined}>
-                <SaveErrorField names={["count","remaining"]}><NumberInput aria-label="回数" unit="回" type="number" min={action === 'adjust' ? 0 : 1} value={count} onChange={(event) => setCount(event.target.value)} /></SaveErrorField>
+          {action !== 'revoke' ? (
+            <div className={styles.twoCols}>
+              {needsCount ? (
+                <Field label={action === 'adjust' ? '直したあとの残り' : isNew ? '回数' : '足す回数'} required error={submitted && !countValid ? '回数を入れてください' : undefined}>
+                  <SaveErrorField names={["count", "remaining"]}><NumberInput aria-label="回数" unit="回" type="number" min={action === 'adjust' ? 0 : 1} value={count} onChange={(event) => setCount(event.target.value)} /></SaveErrorField>
+                </Field>
+              ) : null}
+              <Field label="期限" required={action === 'extend' || isNew} error={submitted && !expiryValid ? '今の期限より後の日を選んでください' : undefined}>
+                {expiry === '' && !isNew && action !== 'extend'
+                  ? <Select aria-label="期限" value="" onChange={() => setExpiry(target ? jstDate(new Date(target.expires_at)) : '')} options={[...expiryChoices, { value: 'change', label: '日付を選ぶ' }]} />
+                  : <SaveErrorField names={["expiresAt", "expires_at", "expiry"]}><DateField aria-label="期限" value={expiry} onChange={setExpiry} min={jstDate(new Date())} /></SaveErrorField>}
               </Field>
-            ) : null}
-            <Field label="期限" required={action === 'extend' || isNew} error={submitted && !expiryValid ? '今の期限より後の日を選んでください' : undefined}>
-              {expiry === '' && !isNew && action !== 'extend'
-                ? <Select aria-label="期限" value="" onChange={() => setExpiry(target ? jstDate(new Date(target.expires_at)) : '')} options={[...expiryChoices, { value: 'change', label: '日付を選ぶ' }]} />
-                : <SaveErrorField names={["expiresAt","expires_at","expiry"]}><DateField aria-label="期限" value={expiry} onChange={setExpiry} min={jstDate(new Date())} /></SaveErrorField>}
-            </Field>
-          </div>
-        ) : null}
-        <Field label="理由" required error={submitted && !reason.trim() ? '理由を入れてください（履歴に残ります）' : undefined}>
-          <SaveErrorField names={["reason"]}><TextField aria-label="理由" value={reason} maxLength={1000} placeholder="例：店頭で現金で買った（10/15 ¥22,000）" onChange={(event) => setReason(event.target.value)} /></SaveErrorField>
-        </Field>
-        {target || isNew ? (
-          <div className={styles.preview}>
-            <span>残り<strong className={styles.previewNum}>{`${before} 回 → ${after} 回`}</strong></span>
-            <span className={styles.previewNote}>履歴に、あなたの名前と理由が残ります</span>
-          </div>
-        ) : null}
-        {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}
-      </div>
+            </div>
+          ) : null}
+          <Field label="理由" required error={submitted && !reason.trim() ? '理由を入れてください（履歴に残ります）' : undefined}>
+            <SaveErrorField names={["reason"]}><TextField aria-label="理由" value={reason} maxLength={1000} placeholder="例：店頭で現金で買った（10/15 ¥22,000）" onChange={(event) => setReason(event.target.value)} /></SaveErrorField>
+          </Field>
+          {target || isNew ? (
+            <div className={styles.preview}>
+              <span>残り<strong className={styles.previewNum}>{`${before} 回 → ${after} 回`}</strong></span>
+              <span className={styles.previewNote}>履歴に、あなたの名前と理由が残ります</span>
+            </div>
+          ) : null}
+        </div>
+      </DialogColumns>
+      {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}
     </Dialog>
   )}</SaveErrorScope>)
 }

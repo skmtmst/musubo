@@ -25,7 +25,7 @@ import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar
 import { collectListRows } from '@/components/shared/collect-list-rows';
 import { ListPage } from '@/components/templates';
 import SearchField from '@/components/shared/search-field'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useListScrollMemory, useListUrlParam, useListUrlValue } from '@/components/shared/list-url-state';
 import { Activity, AlertCircle, ArrowRight, Bell, CalendarClock, Copy, Folder as FolderIcon, FolderInput, Pause, Pencil, Play, Send, Square, Trash2, TriangleAlert, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -771,9 +771,13 @@ export default function RemindersListV8() {
   /* ===== 行の「…」の中身（★V8 ） ===== */
 
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goDetail = (href: string) => {
-    withViewTransition(() => {
-      router.push(href)
+  const [navigatingDetail, startNavigatingDetail] = useTransition()
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
+  const goDetail = (href: string, kind?: 'detail' | 'edit') => {
+    const start = kind === 'detail' ? startNavigatingDetail : kind === 'edit' ? startNavigatingEdit : null
+    return withViewTransition(() => {
+      if (start) start(() => router.push(href))
+      else router.push(href)
     })
   }
 
@@ -1108,10 +1112,10 @@ export default function RemindersListV8() {
                 }
                 hasPrev={panelIndex > 0}
                 hasNext={panelIndex < reminders.length - 1}
-                actions={{ primary: <Button variant="primary" onClick={() => goDetail(detailHref(panelRow.id))}>
+                actions={{ primary: <Button variant="primary" busy={navigatingDetail} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(detailHref(panelRow.id), 'detail')}>
                       詳細を見る
                     </Button>,
-    secondary: (<Button variant="secondary" onClick={() => goDetail(`/reminders/edit?id=${encodeURIComponent(panelRow.id)}`)}>
+    secondary: (<Button variant="secondary" busy={navigatingEdit} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(`/reminders/edit?id=${encodeURIComponent(panelRow.id)}`, 'edit')}>
                           編集する
                         </Button>),
     menuItems: [...([{ allowed: canEdit, id: 'detail-0', label: "複製する", onSelect: () => {
@@ -1228,6 +1232,8 @@ export default function RemindersListV8() {
             <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
               <Button variant="text" size="inline" data-notice-inline-action
                 type="button"
+                busyLabel="読み込んでいます…"
+                widthReserve="idle"
                 onClick={() => loadFolders()}
               >
                 もう一度

@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
@@ -25,7 +27,7 @@ vi.mock('@/components/shell/page-chrome', () => ({usePageTitle: net.pageTitle}))
 vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({enabled: () => false, status: 'ready'}) }))
 vi.mock('@/components/auto-replies/inline-action-list', () => ({default: () => null, useActionOptions: () => ({tags:[],fields:[],marks:[],scenarios:[],vars:[]})}))
 vi.mock('@/components/shared/select', () => ({ default: ({value,onChange,options,...props}: {value: string; onChange: (value: string) => void; options: Array<{value: string; label: string}>; 'aria-label'?: string}) => <select aria-label={props['aria-label']} value={value} onChange={e=>onChange(e.target.value)}>{options.map((o)=><option key={o.value} value={o.value}>{o.label}</option>)}</select> }))
-vi.mock('@/lib/api', async importOriginal => {const actual = await importOriginal<typeof import('@/lib/api')>(); return {...actual,api:{autoReplies:{createDraft:net.createDraft,getDraft:net.getDraft,get:async()=>({success:true,data:{isActive:net.liveStatus==='published',lifecycleStatus:net.liveStatus}}),list:net.list,conflicts:net.conflicts,validateDraft:net.validateDraft,saveDraft:net.saveDraft,testDraft:net.testDraft,publishDraft:net.publishDraft},templates:{list:net.templates},folders:{list:net.folders},friends:{list:async()=>({success:true,data:{items:[{id:'synthetic-friend',displayName:'試験の友だち'}],total:1}})}}}})
+vi.mock('@/lib/api', async importOriginal => {const actual = await importOriginal<typeof import('@/lib/api')>(); return {...actual,api:{interpolation:{candidates:async(request: InterpolationCandidatesRequest)=>interpolationFixture(request)},autoReplies:{createDraft:net.createDraft,getDraft:net.getDraft,get:async()=>({success:true,data:{isActive:net.liveStatus==='published',lifecycleStatus:net.liveStatus}}),list:net.list,conflicts:net.conflicts,validateDraft:net.validateDraft,saveDraft:net.saveDraft,testDraft:net.testDraft,publishDraft:net.publishDraft},templates:{list:net.templates},folders:{list:net.folders},friends:{list:async()=>({success:true,data:{items:[{id:'synthetic-friend',displayName:'試験の友だち'}],total:1}})}}}})
 import Page from './wizard'
 import { ApiError } from '@/lib/api'
 import { MESSAGE_KIND_WORDS } from '../auto-reply-words'
@@ -280,12 +282,13 @@ it('優先順位は上から動く順で表示し、数値の直接入力欄を�
 it('返信文の入力上限を示し、本文の後ろの差し込み操作が保存する文に反映される', async () => {
   await mount('response', { responseContent: 'こんにちは' })
   const field = screen.getByRole('textbox', { name: '返す文' }) as HTMLTextAreaElement
-  const insert = screen.getByRole('button', { name: '名前', exact: true })
+  const insert = screen.getByRole('button', { name: '項目を選ぶ', exact: true })
   fireEvent.change(field, { target: { value: 'あ'.repeat(5001) } })
   expect(field.value).toBe('あ'.repeat(5000))
   fireEvent.change(field, { target: { value: 'こんにちは' } })
   expect(field.compareDocumentPosition(insert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(insert)
+  fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
   expect(field.value).toBe('こんにちは{{name}}')
   await save()
   expect(saved().responseContent).toBe('こんにちは{{name}}')
@@ -409,4 +412,175 @@ it.each([
   await save()
   expect(net.createDraft).toHaveBeenCalledTimes(2)
   expect(net.createDraft.mock.calls[1][1]).toBe(net.createDraft.mock.calls[0][1])
+})
+
+it('新規作成で入力が足りないまま下書き保存を押すと保存できません＋赤枠＋該当欄へ移り、入力後に消えて保存できる', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  net.query = 'step=basic'
+  const view = render(<Page />); await act(async () => {})
+  await save()
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=trigger')
+  view.rerender(<Page />); await act(async () => {})
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。反応する言葉・返す文を入れてください。')
+  const keywordField = screen.getByRole('textbox', { name: '反応する言葉を足す' })
+  await waitFor(() => expect(document.activeElement).toBe(keywordField))
+  expect(keywordField.getAttribute('aria-invalid')).toBe('true')
+
+  fireEvent.change(keywordField, { target: { value: '予約変更' } })
+  fireEvent.keyDown(keywordField, { key: 'Enter' })
+  expect(keywordField.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。返す文を入れてください。')
+
+  await save()
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=response')
+  view.rerender(<Page />); await act(async () => {})
+  const contentField = screen.getByRole('textbox', { name: '返す文' })
+  await waitFor(() => expect(document.activeElement).toBe(contentField))
+  expect(contentField.getAttribute('aria-invalid')).toBe('true')
+
+  fireEvent.change(contentField, { target: { value: '承りました' } })
+  expect(contentField.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  await save()
+  expect(net.createDraft).toHaveBeenCalledTimes(1)
+})
+
+it('編集で返す文を空にして下書き保存を押すと保存できません＋赤枠＋欄へ移り、入力すると消えて保存できる', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  await mount('response')
+  const contentField = screen.getByRole('textbox', { name: '返す文' })
+  fireEvent.change(contentField, { target: { value: '   ' } })
+  await save()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。返す文を入れてください。')
+  await waitFor(() => expect(document.activeElement).toBe(contentField))
+  expect(contentField.getAttribute('aria-invalid')).toBe('true')
+
+  fireEvent.change(contentField, { target: { value: '新しい返信文' } })
+  expect(contentField.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  await save()
+  expect(net.saveDraft).toHaveBeenCalledTimes(1)
+  expect(saved().responseContent).toBe('新しい返信文')
+})
+
+it('続けて返さない時間が空のまま下書き保存を押しても保存APIも公開APIも1回も呼ばれない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  await mount('response')
+  const cooldownSwitch = screen.getByRole('switch', { name: '同じ人へ続けて返さない' })
+  if (cooldownSwitch.getAttribute('aria-checked') !== 'true') {
+    fireEvent.click(cooldownSwitch)
+  }
+  const cooldownInput = screen.getByLabelText('あける時間（分）') as HTMLInputElement
+  fireEvent.change(cooldownInput, { target: { value: '' } })
+
+  await save()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。続けて返さない時間を入れてください。')
+  await waitFor(() => expect(document.activeElement).toBe(cooldownInput))
+  expect(cooldownInput.getAttribute('aria-invalid')).toBe('true')
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+})
+
+it('確認手順で不足理由があるときは下書きのまま保存を押してもこの内容で更新するを押しても保存APIも公開APIも1回も呼ばれない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  net.getDraft.mockResolvedValueOnce({
+    success: true,
+    data: { ...DRAFT, settings: { ...DRAFT.settings, responseContent: '' } },
+  })
+  net.query = 'id=synthetic-rule&step=confirm'
+  const view = render(<Page />)
+  await act(async () => {})
+  await waitFor(() => expect(screen.getByRole('button', { name: /有効にする|この内容で更新する/ })).toBeTruthy())
+
+  fireEvent.click(getPageAction({ name: '下書きのまま保存' }))
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=response')
+
+  net.query = 'id=synthetic-rule&step=confirm'
+  view.rerender(<Page />)
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: /有効にする|この内容で更新する/ }))
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=response')
+})
+
+it('返信文が空のまま反応する言葉をEnterで確定せずに保存を押しても手順移動で言葉が消えず保存APIも呼ばれない', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  net.query = 'step=trigger'
+  const view = render(<Page />)
+  await act(async () => {})
+
+  const keywordField = screen.getByRole('textbox', { name: '反応する言葉を足す' })
+  fireEvent.input(keywordField, { target: { value: '営業時間' } })
+  fireEvent.change(keywordField, { target: { value: '営業時間' } })
+
+  await save()
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=response')
+
+  view.rerender(<Page />)
+  await act(async () => {})
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。返す文を入れてください。')
+  const contentField = screen.getByRole('textbox', { name: '返す文' })
+  await waitFor(() => expect(document.activeElement).toBe(contentField))
+  expect(contentField.getAttribute('aria-invalid')).toBe('true')
+
+  fireEvent.change(contentField, { target: { value: '10時から営業しています' } })
+  expect(contentField.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  await save()
+  expect(net.createDraft).toHaveBeenCalledTimes(1)
+  expect(net.createDraft.mock.calls[0]?.[0]).toMatchObject({
+    keyword: '営業時間',
+    responseContent: '10時から営業しています',
+  })
+})
+
+it('受け取る場所のLINEとメールを両方外して保存を押すと保存APIを呼ばず受け取る場所が赤枠になり選び直すと消えて保存できる', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  const view = await mount('trigger', { receiveSources: ['line'] })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'LINE' }))
+
+  net.query = 'id=synthetic-rule&step=response'
+  view.rerender(<Page />)
+  await act(async () => {})
+
+  await save()
+  expect(net.createDraft).not.toHaveBeenCalled()
+  expect(net.saveDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.query).toContain('step=trigger')
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。受け取る場所を入れてください。')
+
+  view.rerender(<Page />)
+  await act(async () => {})
+  const receiveGroup = screen.getByRole('group', { name: '受け取る場所' })
+  const errorFrame = receiveGroup.closest('[data-invalid]')
+  expect(errorFrame).not.toBeNull()
+  const lineCheckbox = screen.getByRole('checkbox', { name: 'LINE' })
+  expect(lineCheckbox.getAttribute('aria-invalid')).toBe('true')
+  expect(within(errorFrame!.parentElement!).getByRole('alert').textContent).toBe('受信元を1つ以上選んでください')
+  await waitFor(() => expect(document.activeElement).toBe(lineCheckbox))
+
+  fireEvent.click(lineCheckbox)
+  await waitFor(() => expect(receiveGroup.closest('[data-invalid]')).toBeNull())
+  expect(lineCheckbox.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+  await save()
+  expect(net.saveDraft).toHaveBeenCalledTimes(1)
+  expect(saved().receiveSources).toEqual(['line'])
 })

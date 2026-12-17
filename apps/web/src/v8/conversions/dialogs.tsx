@@ -1,4 +1,6 @@
 'use client'
+
+import ConversionNameField from './name-field'
 import { formatYen } from '@line-crm/shared';
 import type { Dispatch, SetStateAction } from 'react'
 import Button from '@/components/shared/button'
@@ -555,17 +557,12 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
           <p className="bg-canvas-sunken rounded-control px-3 py-2 text-xs text-ink-secondary">
             起点：{originInfoOf(editForm.sourceType).trigger}／{originInfoOf(editForm.sourceType).target}
           </p>
-          <Field label="名前" htmlFor="cv-edit-name" error={editFieldIssue?.field === 'cv-edit-name' ? editFieldIssue.message : undefined}>
-            <SaveErrorField names={["name","editForm.name","edit_form.name","edit_form"]}><TextField
-              aria-label="成果地点の名前"
-              value={editForm.name}
-              maxLength={120}
-              onChange={(event) => setEditForm({ ...editForm, name: event.target.value })}
-            /></SaveErrorField>
-          </Field>
+          <ConversionNameField id="cv-edit-name" aria-label="成果地点の名前" value={editForm.name}
+            error={editFieldIssue?.field === 'cv-edit-name' ? editFieldIssue.message : undefined} names={['name', 'editForm.name', 'edit_form.name', 'edit_form']}
+            onChange={event => setEditForm({ ...editForm, name: event.target.value })} />
           {/* R281: ページ到達の対象URLも編集できる。URL以外は起点が固定で入力欄は出さない。 */}
           {editForm.sourceType === 'url_reach' ? (
-            <Field label="数えてよいページ" htmlFor="cv-edit-url" error={editFieldIssue?.field === 'cv-edit-url' ? editFieldIssue.message : undefined}>
+            <Field required label="数えてよいページ" htmlFor="cv-edit-url" error={editFieldIssue?.field === 'cv-edit-url' ? editFieldIssue.message : undefined}>
               <SaveErrorField names={["targetUrl","editForm.targetUrl","target_url","edit_form.target_url","edit_form"]}><TextField
                 aria-label="数えてよいページ"
                 inputMode="url"
@@ -598,7 +595,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
               </span>
             ) : null}</Field>
           {editForm.valueMode === 'fixed' ? (
-            <Field label="1件あたりの金額" htmlFor="cv-edit-value" error={editFieldIssue?.field === 'cv-edit-value' ? editFieldIssue.message : undefined}>
+            <Field required label="1件あたりの金額" htmlFor="cv-edit-value" error={editFieldIssue?.field === 'cv-edit-value' ? editFieldIssue.message : undefined}>
               <SaveErrorField names={["fixedValue","editForm.fixedValue","fixed_value","edit_form.fixed_value","edit_form"]}><NumberInput numericText
                 aria-label="1件あたりの金額"
                 inputMode="numeric"
@@ -615,7 +612,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
               onChange={(value) => setEditForm({ ...editForm, deduplicationMode: value as EditForm['deduplicationMode'] })}
             /></SaveErrorField></Field>
           {editForm.deduplicationMode === 'window' ? (
-            <Field label="数えない日数（1〜365）" htmlFor="cv-edit-window" error={editFieldIssue?.field === 'cv-edit-window' ? editFieldIssue.message : undefined}>
+            <Field required label="数えない日数（1〜365）" htmlFor="cv-edit-window" error={editFieldIssue?.field === 'cv-edit-window' ? editFieldIssue.message : undefined}>
               <SaveErrorField names={["deduplicationWindowDays","editForm.deduplicationWindowDays","deduplication_window_days","edit_form.deduplication_window_days","edit_form"]}><NumberInput numericText
                 aria-label="数えない日数"
                 inputMode="numeric"

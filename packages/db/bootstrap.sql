@@ -95,12 +95,85 @@ CREATE TABLE _617_backup_templates (id TEXT PRIMARY KEY, folder_id TEXT);
 
 CREATE TABLE _617_backup_webinars (id TEXT PRIMARY KEY, folder_id TEXT);
 
+CREATE TABLE _807_backup_folder_memberships (entity_table TEXT NOT NULL, entity_id TEXT NOT NULL, folder_id TEXT NOT NULL, PRIMARY KEY(entity_table,entity_id));
+
+CREATE TABLE _807_backup_folders(
+  id TEXT,
+  kind TEXT,
+  name TEXT,
+  parent_id TEXT,
+  display_order INT,
+  created_at TEXT,
+  updated_at TEXT,
+  color TEXT,
+  account_id TEXT,
+  revision INT
+);
+
 CREATE TABLE account_ai_features (
  account_id TEXT NOT NULL REFERENCES line_accounts(id),feature TEXT NOT NULL CHECK(feature IN('banner','google_review')),
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN(0,1)),version INTEGER NOT NULL DEFAULT 1,
  consent_by TEXT,consent_at TEXT,disclosure_version TEXT,
  CHECK(enabled=0 OR (consent_by IS NOT NULL AND consent_at IS NOT NULL AND disclosure_version IS NOT NULL)),
  PRIMARY KEY(account_id,feature)
+);
+
+CREATE TABLE account_email_attachment_parts (
+  attachment_id TEXT NOT NULL REFERENCES account_email_attachments(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL,
+  content BLOB NOT NULL,
+  PRIMARY KEY(attachment_id,part)
+);
+
+CREATE TABLE account_email_attachments (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL REFERENCES account_email_messages(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size INTEGER NOT NULL
+);
+
+CREATE TABLE account_email_connections (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  address TEXT NOT NULL UNIQUE,
+  mailbox TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('setup','pending','connected','revoked')),
+  challenge_hash TEXT,
+  challenge_sent INTEGER,
+  forwarding_confirmation TEXT,
+  checked_at TEXT,
+  automated_at INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE account_email_messages (
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES account_email_threads(id) ON DELETE CASCADE,
+  dedup_key TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body_text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(thread_id,dedup_key)
+);
+
+CREATE TABLE account_email_reads (
+  thread_id TEXT NOT NULL REFERENCES account_email_threads(id) ON DELETE CASCADE,
+  staff_id TEXT NOT NULL,
+  last_message_id TEXT NOT NULL,
+  PRIMARY KEY(thread_id,staff_id)
+);
+
+CREATE TABLE account_email_threads (
+  id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES account_email_connections(id) ON DELETE CASCADE,
+  customer_email TEXT NOT NULL,
+  customer_name TEXT,
+  status TEXT NOT NULL DEFAULT 'unread' CHECK(status IN ('unread','in_progress','on_hold','resolved')),
+  revision INTEGER NOT NULL DEFAULT 0,
+  subject TEXT NOT NULL,
+  last_message_at TEXT NOT NULL,
+  UNIQUE(connection_id,customer_email)
 );
 
 CREATE TABLE account_handover_decisions (
@@ -3503,7 +3576,7 @@ CREATE TABLE "folders" (
                   'tag','template','scenario','reminder','auto_reply',
                   'rich_menu','webinar','form','media','common_var',
                   'mileage_rule','automation','event','entry_route','broadcast',
-                  'friend_field','common_action','webhook','conversion','affiliate','affiliate_offer','mileage_reward','friend_add_rule')),
+                  'friend_field','common_action','webhook','conversion','affiliate','affiliate_offer','mileage_reward','friend_add_rule','booking_menu')),
   name          TEXT NOT NULL,
   parent_id     TEXT REFERENCES folders(id) ON DELETE CASCADE,
   display_order INTEGER NOT NULL DEFAULT 0,
@@ -4282,6 +4355,36 @@ CREATE TABLE hq_form_test_tokens (
   FOREIGN KEY(template_version_id,template_id,tenant_id) REFERENCES hq_template_versions(id,template_id,tenant_id)
 );
 
+CREATE TABLE hq_media (
+  id          TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL,
+  media_id    TEXT NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE,
+  folder_id   TEXT REFERENCES hq_media_groups(id) ON DELETE SET NULL,
+  source      TEXT NOT NULL CHECK (source IN ('upload', 'banner')),
+  archived_at TEXT,
+  created_by  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE hq_media_deliveries (
+  hq_media_id     TEXT NOT NULL REFERENCES hq_media(id) ON DELETE CASCADE,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  media_id        TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+  delivered_by    TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (hq_media_id, line_account_id)
+);
+
+CREATE TABLE hq_media_groups (
+  id            TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  name          TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  color         TEXT,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE TABLE hq_store_comparison_export_jobs (
  id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL REFERENCES tenants(id),requested_by TEXT NOT NULL REFERENCES staff_members(id),
  request_key TEXT NOT NULL,filters_json TEXT NOT NULL CHECK(json_valid(filters_json)),account_ids_json TEXT NOT NULL CHECK(json_valid(account_ids_json)),
@@ -4361,7 +4464,7 @@ CREATE TABLE hq_template_distribution_results (
   error_code TEXT,
   attempt_count INTEGER NOT NULL DEFAULT 1 CHECK (attempt_count >= 1),
   started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  finished_at TEXT, created_name TEXT,
+  finished_at TEXT, created_name TEXT, target_asset_id TEXT,
   PRIMARY KEY (run_id, tenant_id, target_account_id),
   UNIQUE (tenant_id, target_account_id, idempotency_fingerprint),
   UNIQUE (preflight_id, tenant_id),
@@ -4786,6 +4889,14 @@ CREATE TABLE "instagram_connections" (
   sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0)
 );
 
+CREATE TABLE instagram_inbox_reads (
+  staff_id TEXT NOT NULL,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  sender_id TEXT NOT NULL,
+  last_read_at TEXT NOT NULL,
+  PRIMARY KEY (staff_id, line_account_id, sender_id)
+);
+
 CREATE TABLE "instagram_messages" (
  id TEXT NOT NULL, line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
  instagram_id TEXT NOT NULL, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL,
@@ -4798,6 +4909,45 @@ CREATE TABLE instagram_oauth_states (
  staff_id TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('started','exchanging','selecting','connecting')),
  candidates_encrypted TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL
 , connection_id TEXT REFERENCES instagram_connections(id) ON DELETE SET NULL);
+
+CREATE TABLE instagram_outbound_messages (
+  idempotency_key TEXT PRIMARY KEY,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  instagram_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  staff_id TEXT NOT NULL,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','sent','unknown','not_sent_confirmed')),
+  meta_message_id TEXT,
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  resolved_by_staff_id TEXT,
+  resolved_at TEXT,
+  resolution_kind TEXT CHECK(resolution_kind IS NULL OR resolution_kind IN ('reason','meta_conversation_absent')),
+  resolution_evidence TEXT,
+  CHECK(
+    status <> 'not_sent_confirmed'
+    OR (
+      resolved_by_staff_id IS NOT NULL AND length(trim(resolved_by_staff_id)) > 0
+      AND resolved_at IS NOT NULL AND length(trim(resolved_at)) > 0
+      AND resolution_kind IS NOT NULL AND resolution_kind IN ('reason','meta_conversation_absent')
+      AND resolution_evidence IS NOT NULL AND length(trim(resolution_evidence)) > 0
+    )
+  )
+);
+
+CREATE TABLE instagram_sender_profiles (
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  instagram_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  username TEXT,
+  name TEXT,
+  picture_url TEXT,
+  picture_fetched_at TEXT,
+  last_failed_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (line_account_id, instagram_id, sender_id)
+);
 
 CREATE TABLE integration_api_tokens (
   id              TEXT PRIMARY KEY,
@@ -5247,7 +5397,7 @@ CREATE TABLE menu_versions (
   -- 空は「店舗の決まりを使う」。
   rules_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(rules_json)),
   created_by_staff_id TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')), folder_id TEXT, folder_name TEXT,
   UNIQUE (menu_id, version_number)
 );
 
@@ -5266,7 +5416,7 @@ CREATE TABLE menus (
   auto_tag_id           TEXT,                  -- 予約申込時に friend に自動付与するタグ
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')), concurrent_capacity INTEGER NOT NULL DEFAULT 1, booking_window_days INTEGER, cutoff_hours_before INTEGER, cancel_deadline_hours_before INTEGER, intake_question TEXT, price_mode TEXT NOT NULL DEFAULT 'fixed'
-  CHECK (price_mode IN ('fixed', 'free', 'inquiry') AND (price_mode = 'fixed' OR base_price = 0)), version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0), meeting_mode TEXT NOT NULL DEFAULT 'in_person' CHECK(meeting_mode IN('online','in_person','customer_choice')), meeting_location TEXT, fixed_meeting_url TEXT, audience_mode TEXT NOT NULL DEFAULT 'all' CHECK(audience_mode IN('all','include_tags','exclude_tags')), audience_tag_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(audience_tag_ids_json)), customer_recurring_enabled INTEGER NOT NULL DEFAULT 0 CHECK(customer_recurring_enabled IN(0,1)), recurring_freqs_json TEXT NOT NULL DEFAULT '["weekly"]' CHECK(json_valid(recurring_freqs_json)), recurring_max_count INTEGER NOT NULL DEFAULT 12 CHECK(recurring_max_count BETWEEN 2 AND 12), max_party_size INTEGER NOT NULL DEFAULT 1 CHECK(max_party_size BETWEEN 1 AND 6), addon_menu_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(addon_menu_ids_json)), addon_only INTEGER NOT NULL DEFAULT 0 CHECK(addon_only IN(0,1)), hq_template_id TEXT, hq_template_version_id TEXT, hq_customized INTEGER NOT NULL DEFAULT 0 CHECK(hq_customized IN(0,1)), image_url TEXT, photo_media_id TEXT,
+  CHECK (price_mode IN ('fixed', 'free', 'inquiry') AND (price_mode = 'fixed' OR base_price = 0)), version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0), meeting_mode TEXT NOT NULL DEFAULT 'in_person' CHECK(meeting_mode IN('online','in_person','customer_choice')), meeting_location TEXT, fixed_meeting_url TEXT, audience_mode TEXT NOT NULL DEFAULT 'all' CHECK(audience_mode IN('all','include_tags','exclude_tags')), audience_tag_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(audience_tag_ids_json)), customer_recurring_enabled INTEGER NOT NULL DEFAULT 0 CHECK(customer_recurring_enabled IN(0,1)), recurring_freqs_json TEXT NOT NULL DEFAULT '["weekly"]' CHECK(json_valid(recurring_freqs_json)), recurring_max_count INTEGER NOT NULL DEFAULT 12 CHECK(recurring_max_count BETWEEN 2 AND 12), max_party_size INTEGER NOT NULL DEFAULT 1 CHECK(max_party_size BETWEEN 1 AND 6), addon_menu_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(addon_menu_ids_json)), addon_only INTEGER NOT NULL DEFAULT 0 CHECK(addon_only IN(0,1)), hq_template_id TEXT, hq_template_version_id TEXT, hq_customized INTEGER NOT NULL DEFAULT 0 CHECK(hq_customized IN(0,1)), image_url TEXT, photo_media_id TEXT, folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
   FOREIGN KEY (line_account_id) REFERENCES line_accounts(id),
   FOREIGN KEY (auto_tag_id) REFERENCES tags(id) ON DELETE SET NULL
 );
@@ -8005,6 +8155,20 @@ CREATE TABLE rt_google_write_log (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 , connection_id TEXT REFERENCES rt_google_connections(id) ON DELETE SET NULL);
 
+CREATE TABLE rt_held_reservation_emails (
+  inbound_email_id TEXT PRIMARY KEY REFERENCES rt_inbound_emails(id) ON DELETE CASCADE,
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES rt_media(id),
+  sync_event_id TEXT NOT NULL UNIQUE REFERENCES rt_sync_events(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (state IN ('held', 'processing', 'archived', 'processed', 'expiring', 'expired')),
+  claim_token TEXT UNIQUE,
+  claim_expires_at TEXT,
+  last_error TEXT,
+  held_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE rt_inbound_emails (
   id TEXT PRIMARY KEY,
   message_id TEXT NOT NULL UNIQUE,
@@ -8439,6 +8603,16 @@ CREATE TABLE rt_store_groups (
  id TEXT PRIMARY KEY,
  organization_id TEXT NOT NULL REFERENCES rt_organizations(id) ON DELETE CASCADE,
  name TEXT NOT NULL
+);
+
+CREATE TABLE rt_store_media_email_settings (
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES rt_media(id),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (store_id, media_id)
 );
 
 CREATE TABLE rt_store_media_links (
@@ -9940,6 +10114,16 @@ CREATE TABLE workflow_steps (
       OR (status <> 'running' AND lease_owner IS NULL AND lease_expires_at IS NULL))
 );
 
+CREATE UNIQUE INDEX account_email_active ON account_email_connections(account_id) WHERE status <> 'revoked';
+
+CREATE INDEX account_email_files ON account_email_attachments(message_id);
+
+CREATE INDEX account_email_history ON account_email_connections(account_id, created_at DESC);
+
+CREATE INDEX account_email_latest ON account_email_threads(connection_id,last_message_at DESC,id);
+
+CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_at,id);
+
 CREATE INDEX ai_answer_logs_account ON ai_answer_logs(account_id,created_at,id);
 
 CREATE INDEX booking_entitlement_notices_due ON booking_entitlement_notices(status,scheduled_at);
@@ -11015,6 +11199,12 @@ CREATE UNIQUE INDEX idx_hq_folder_name ON hq_template_folders(tenant_id, name) W
 
 CREATE INDEX idx_hq_form_test_tokens_active ON hq_form_test_tokens(tenant_id,template_id,expires_at);
 
+CREATE INDEX idx_hq_media_folder ON hq_media(tenant_id, folder_id);
+
+CREATE UNIQUE INDEX idx_hq_media_folder_name ON hq_media_groups(tenant_id, name);
+
+CREATE INDEX idx_hq_media_tenant ON hq_media(tenant_id, archived_at, created_at DESC);
+
 CREATE INDEX idx_hq_support_messages_request
   ON hq_support_messages(request_id, created_at);
 
@@ -11122,8 +11312,20 @@ CREATE INDEX idx_instagram_messages_account_time_754 ON instagram_messages(line_
 CREATE INDEX idx_instagram_messages_connection_772
   ON instagram_messages(connection_id, received_at, id);
 
+CREATE INDEX idx_instagram_messages_conversation
+  ON instagram_messages(line_account_id, sender_id, received_at DESC, id DESC);
+
 CREATE INDEX idx_instagram_oauth_states_connection_772
   ON instagram_oauth_states(connection_id);
+
+CREATE INDEX idx_instagram_outbound_conversation ON instagram_outbound_messages(line_account_id,instagram_id,sender_id,status,sent_at DESC);
+
+CREATE UNIQUE INDEX idx_instagram_outbound_pending ON instagram_outbound_messages(instagram_id,sender_id) WHERE status IN ('pending','unknown');
+
+CREATE INDEX idx_instagram_outbound_retention ON instagram_outbound_messages(status,created_at);
+
+CREATE INDEX idx_instagram_sender_profiles_refresh
+  ON instagram_sender_profiles(line_account_id, instagram_id, picture_fetched_at, last_failed_at);
 
 CREATE INDEX idx_integration_api_tokens_account
   ON integration_api_tokens (line_account_id, revoked_at);
@@ -11237,6 +11439,8 @@ CREATE INDEX idx_menu_versions_menu
   ON menu_versions (menu_id, version_number DESC);
 
 CREATE INDEX idx_menus_account_sort ON menus (line_account_id, sort_order);
+
+CREATE INDEX idx_menus_folder ON menus(line_account_id,folder_id) WHERE deleted_at IS NULL;
 
 CREATE INDEX idx_message_correction_of ON messages_log(correction_of_message_id) WHERE correction_of_message_id IS NOT NULL;
 
@@ -11883,6 +12087,10 @@ CREATE INDEX idx_rt_google_write_log_connection_772
 
 CREATE INDEX idx_rt_google_write_log_store ON rt_google_write_log(store_id, created_at DESC);
 
+CREATE INDEX idx_rt_held_reservation_emails_expiry ON rt_held_reservation_emails(state, expires_at);
+
+CREATE INDEX idx_rt_held_reservation_emails_media ON rt_held_reservation_emails(store_id, media_id, state, expires_at);
+
 CREATE INDEX idx_rt_inbound_emails_retention
   ON rt_inbound_emails (received_at, status);
 
@@ -12446,6 +12654,27 @@ BEGIN SELECT RAISE(ABORT,'ab_test_requires_test_transport'); END;
 
 CREATE TRIGGER ab_stop_broadcast AFTER UPDATE OF stopped_at ON broadcasts WHEN NEW.stopped_at IS NOT NULL
 BEGIN UPDATE broadcast_ab_tests SET status='stopped',version=version+1 WHERE broadcast_id=NEW.id AND status NOT IN('finished','expired','stopped'); END;
+
+CREATE TRIGGER account_email_received AFTER INSERT ON account_email_messages BEGIN
+  UPDATE account_email_threads SET status='unread', revision=revision+1, last_message_at = MAX(last_message_at, NEW.created_at),
+    subject = CASE WHEN NEW.created_at >= last_message_at THEN NEW.subject ELSE subject END
+  WHERE id = NEW.thread_id; END;
+
+CREATE TRIGGER account_email_retire_notices AFTER UPDATE OF status ON account_email_connections
+WHEN NEW.status='revoked' AND OLD.status<>'revoked' BEGIN
+  DELETE FROM notifications WHERE line_account_id=NEW.account_id AND event_type='account_email_received'
+    AND id IN (SELECT m.id FROM account_email_messages m JOIN account_email_threads t ON t.id=m.thread_id
+               WHERE t.connection_id=NEW.id); END;
+
+CREATE TRIGGER account_email_store_deactivated AFTER UPDATE OF archived_at,is_active ON line_accounts
+WHEN NEW.archived_at IS NOT NULL OR NEW.is_active=0 BEGIN
+  UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
+    WHERE account_id=NEW.id AND status<>'revoked'; END;
+
+CREATE TRIGGER account_email_tenant_change AFTER UPDATE OF tenant_id ON line_accounts
+WHEN OLD.tenant_id IS NOT NEW.tenant_id BEGIN
+  UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
+    WHERE account_id=OLD.id AND status <> 'revoked'; END;
 
 CREATE TRIGGER affiliate_offers_folder_insert BEFORE INSERT ON affiliate_offers WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='affiliate_offer' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
@@ -13076,6 +13305,16 @@ WHEN NEW.friend_attribute_mode IS NOT NULL AND NOT EXISTS (
     AND t.friend_attribute_type=NEW.item_kind)
 BEGIN SELECT RAISE(ABORT,'HQ_ATTRIBUTE_SKIP_INVALID'); END;
 
+CREATE TRIGGER hq_media_banner_delivery_insert AFTER INSERT ON banner_image_deliveries BEGIN INSERT OR IGNORE INTO hq_media_deliveries (hq_media_id, line_account_id, media_id, delivered_by, created_at) SELECT h.id, NEW.line_account_id, NEW.media_id, NEW.delivered_by, NEW.created_at FROM banner_images b JOIN hq_media h ON h.media_id = b.media_id WHERE b.id = NEW.banner_image_id; END;
+
+CREATE TRIGGER hq_media_banner_image_insert AFTER INSERT ON banner_images BEGIN INSERT OR IGNORE INTO hq_media_groups (id, tenant_id, name, color, display_order) VALUES ('hqmf-banner-' || NEW.tenant_id, NEW.tenant_id, 'バナー生成', '#f97316', 0); INSERT OR IGNORE INTO hq_media (id, tenant_id, media_id, folder_id, source, created_by, created_at) VALUES ('hqm-' || NEW.media_id, NEW.tenant_id, NEW.media_id, (SELECT id FROM hq_media_groups WHERE tenant_id = NEW.tenant_id AND name = 'バナー生成'), 'banner', NEW.created_by, NEW.created_at); END;
+
+CREATE TRIGGER hq_media_banner_image_removed AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL BEGIN UPDATE hq_media SET archived_at = COALESCE(archived_at, NEW.deleted_at) WHERE media_id = NEW.media_id AND source = 'banner'; END;
+
+CREATE TRIGGER hq_media_folder_scope_insert BEFORE INSERT ON hq_media WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM hq_media_groups WHERE id = NEW.folder_id AND tenant_id = NEW.tenant_id) BEGIN SELECT RAISE(ABORT, 'HQ_MEDIA_FOLDER_SCOPE_INVALID'); END;
+
+CREATE TRIGGER hq_media_folder_scope_update BEFORE UPDATE OF folder_id, tenant_id ON hq_media WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM hq_media_groups WHERE id = NEW.folder_id AND tenant_id = NEW.tenant_id) BEGIN SELECT RAISE(ABORT, 'HQ_MEDIA_FOLDER_SCOPE_INVALID'); END;
+
 CREATE TRIGGER hq_store_first_response_sample AFTER UPDATE OF first_response_at ON chats WHEN NEW.first_response_at IS NOT NULL AND NEW.pending_since IS NOT NULL AND julianday(NEW.first_response_at)>=julianday(NEW.pending_since) BEGIN INSERT OR IGNORE INTO hq_store_response_samples(account_id,chat_id,pending_since,responded_at,minutes) SELECT f.line_account_id,NEW.id,NEW.pending_since,NEW.first_response_at,(julianday(NEW.first_response_at)-julianday(NEW.pending_since))*1440 FROM friends f WHERE f.id=NEW.friend_id AND f.line_account_id IS NOT NULL; END;
 
 CREATE TRIGGER hq_template_binding_guard
@@ -13285,6 +13524,27 @@ BEGIN UPDATE booking_makeup_credits SET status=CASE WHEN julianday(expires_at)>j
  WHERE used_event_booking_id=NEW.id AND status='used' AND (NEW.cancelled_by IN('admin','system') OR julianday('now') <= julianday((SELECT starts_at FROM event_slots WHERE id=NEW.slot_id))-COALESCE(json_extract(rule_snapshot_json,'$.cutoffHours'),3)/24.0); END;
 
 CREATE TRIGGER meet_run_snapshot AFTER INSERT ON meet_consultation_notification_runs WHEN NEW.retry_key='' BEGIN UPDATE meet_consultation_notification_runs SET retry_key=NEW.id,booking_id=(SELECT booking_id FROM meet_consultations WHERE id=NEW.consultation_id),booking_version=(SELECT booking_version FROM meet_consultations WHERE id=NEW.consultation_id),line_account_id=(SELECT f.line_account_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),friend_id=(SELECT friend_id FROM meet_consultations WHERE id=NEW.consultation_id),recipient_id=(SELECT f.line_platform_user_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),starts_at=(SELECT starts_at FROM meet_consultations WHERE id=NEW.consultation_id),ends_at=(SELECT ends_at FROM meet_consultations WHERE id=NEW.consultation_id),meet_url=(SELECT meet_url FROM meet_consultations WHERE id=NEW.consultation_id),schedule_revision=(SELECT schedule_revision FROM meet_consultations WHERE id=NEW.consultation_id) WHERE id=NEW.id; END;
+
+CREATE TRIGGER menus_folder_insert BEFORE INSERT ON menus
+WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='booking_menu' AND account_id=NEW.line_account_id)
+BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
+
+CREATE TRIGGER menus_folder_revision_delete AFTER DELETE ON menus WHEN OLD.folder_id IS NOT NULL
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_revision_insert AFTER INSERT ON menus WHEN NEW.folder_id IS NOT NULL
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=NEW.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_revision_move AFTER UPDATE OF folder_id,line_account_id ON menus WHEN NEW.folder_id IS NOT OLD.folder_id OR NEW.line_account_id IS NOT OLD.line_account_id
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.folder_id OR id=NEW.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_revision_visibility AFTER UPDATE OF deleted_at ON menus
+WHEN (NEW.deleted_at IS NULL) IS NOT (OLD.deleted_at IS NULL) AND NEW.folder_id IS NOT NULL
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=NEW.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_update BEFORE UPDATE OF folder_id,line_account_id ON menus
+WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='booking_menu' AND account_id=NEW.line_account_id)
+BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
 CREATE TRIGGER messages_log_coupon_receipt
 AFTER INSERT ON messages_log

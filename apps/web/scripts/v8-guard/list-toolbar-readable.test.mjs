@@ -408,3 +408,25 @@ for (const width of [1440, 1152]) {
     } finally { await browser.close() }
   })
 }
+
+test('expanded optional controls keep their width while the readable search yields space', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    await page.setContent(`<html data-theme="v8"><style>${read('../../src/app/globals.css')}\n${css('list-toolbar')}\n*{box-sizing:border-box}button{height:36px;flex:none}</style>
+      <div class="slots" data-toolbar-layout="slots" data-toolbar-fit="single" style="width:1140px;--tpl-list-gap:8px;--tpl-toolbar-gap:8px"><div class="slotsRow" data-toolbar-row data-toolbar-tools>
+        <div class="searchSlot" data-toolbar-search style="--list-search-width:220px;--list-search-content-min:178px"><input aria-label="探す" /></div>
+        <button style="width:152px">期間</button><button style="width:168px">よく使う絞り込み</button><div style="width:231px;flex:none">表示</div>
+        <span class="slotsEnd"><details class="optional" data-toolbar-optional data-toolbar-overflow-group open style="--toolbar-optional-width:372px"><summary>ほかの操作</summary><div data-toolbar-optional-content><button style="width:108px">件数</button><button style="width:170px">受信データを試す</button><button style="width:78px">印刷</button></div></details></span>
+      </div></div></html>`)
+    const band = page.locator('.slots')
+    const fits = () => band.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1))
+    assert.equal((await band.evaluate(toolbarContentFit)).fits, true, '検索の読みやすい最小幅と全操作は入る')
+    assert.equal(await fits(), true, '操作群の中身をはみ出させず、検索だけが余地を譲る')
+    assert.ok(await page.locator('[data-toolbar-search]').evaluate(el => el.getBoundingClientRect().width >= 178), '検索の読みやすい幅を保つ')
+    await page.locator('.slotsEnd').evaluate(el => { el.style.flexShrink = '1' })
+    assert.equal(await fits(), false, '操作群だけ縮める故障を検出する')
+    await page.locator('.slotsEnd').evaluate(el => { el.style.removeProperty('flex-shrink') })
+    assert.equal(await fits(), true, '共通の幅配分へ戻すと収まる')
+  } finally { await browser.close() }
+})

@@ -16,6 +16,7 @@ import { getPageAction, querySupplementaryPageAction } from '@/test-utils/page-a
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { findPickerDialog } from '@/components/shared/entity-picker-test-helpers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 
@@ -764,4 +765,162 @@ it('古い0始まりや欠番のある通は並び順で1から表示し、操�
   expect(host.textContent).not.toContain('0 通目')
   expect(host.textContent).not.toContain('8 通目')
   expect(screen.getByTitle('1 通目と2 通目のあいだに足します')).toBeTruthy()
+})
+
+describe('共通シナリオの店別の試算と記録', () => {
+  async function chooseStore(name: string) {
+    fireEvent.click(screen.getByRole('button', { name: 'どの店で見るか' }))
+    const dialog = await findPickerDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name, exact: true }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する', exact: true }))
+  }
+  async function openStart() {
+    fireEvent.click(screen.getByRole('button', { name: /配信を再開する/ }))
+    return (await screen.findByText('配信をはじめますか')).closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')!
+  }
+  it('現在の店を補完せず、店を選ぶまでは試算と記録を読む案内を出しエラーにしない', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    await render()
+    expect(screen.getByText('店を選んでください')).toBeTruthy()
+    expect(screen.getByText('店を選ぶと試算と記録が出ます')).toBeTruthy()
+    expect(calls.simulate).not.toHaveBeenCalled()
+    expect(calls.runs).not.toHaveBeenCalled()
+    expect(calls.update).not.toHaveBeenCalled()
+    expect(screen.queryByText('保存できません')).toBeNull()
+  })
+  it('選んだ店で試算と記録だけを読み、共通の所属を変更しない', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    await render()
+    await chooseStore('本店')
+    await waitFor(() => expect(calls.simulate).toHaveBeenCalledWith('sc-1', 'account-a'))
+    expect(calls.runs).toHaveBeenCalledWith('sc-1', 'account-a', { limit: 50 })
+    expect(calls.update).not.toHaveBeenCalled()
+    expect(screen.queryByText('店を選ぶと試算と記録が出ます')).toBeNull()
+    const dialog = await openStart()
+    expect(within(dialog).getByText('全店共通で動きます')).toBeTruthy()
+    expect(dialog.textContent).toContain('本店')
+  })
+  it('店を変えたら以前の人数と記録を捨て、遅れた返事も混ぜない', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    let oldSimulation!: (value: unknown) => void
+    let oldRuns!: (value: unknown) => void
+    calls.simulate.mockImplementation((_id: string, account: string) => account === 'account-a'
+      ? new Promise(resolve => { oldSimulation = resolve })
+      : Promise.resolve(ok({ audience: { matched: 320, newStartPlanned: 320, excluded: 0, alreadySubscribed: 0 }, steps: [] })))
+    calls.runs.mockImplementation((_id: string, account: string) => account === 'account-a'
+      ? new Promise(resolve => { oldRuns = resolve })
+      : Promise.resolve(ok({ steps: [], subscriptions: [], testSends: [], quota: { remaining: 222, state: 'ok' } })))
+    await render()
+    await chooseStore('本店')
+    await waitFor(() => expect(calls.simulate).toHaveBeenCalledWith('sc-1', 'account-a'))
+    await chooseStore('選択中')
+    await waitFor(() => expect(calls.runs).toHaveBeenCalledWith('sc-1', 'account-selected', { limit: 50 }))
+    await settle()
+    const dialog = await openStart()
+    expect(dialog.textContent).toContain('対象：320 人')
+    await act(async () => {
+      oldSimulation(ok({ audience: { matched: 128, newStartPlanned: 128, excluded: 0, alreadySubscribed: 0 }, steps: [] }))
+      oldRuns(ok({ steps: [], subscriptions: [], testSends: [], quota: { remaining: 111, state: 'ok' } }))
+    })
+    expect(dialog.textContent).toContain('対象：320 人')
+    expect(dialog.textContent).toContain('残り222 通')
+    expect(dialog.textContent).not.toContain('対象：128 人')
+    expect(dialog.textContent).not.toContain('残り111 通')
+    expect(calls.update).not.toHaveBeenCalled()
+  })
+  it('店選択を解除したら案内へ戻し、現在の店で読み直さない', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    await render()
+    await chooseStore('本店')
+    await waitFor(() => expect(calls.simulate).toHaveBeenCalledTimes(1))
+    await chooseStore('店を選んでください')
+    await screen.findByText('店を選ぶと試算と記録が出ます')
+    await settle()
+    expect(calls.simulate).toHaveBeenCalledTimes(1)
+    expect(calls.runs).toHaveBeenCalledTimes(1)
+    expect(calls.update).not.toHaveBeenCalled()
+  })
+  it('開始は店選択によらず全店共通のまま、所属を変えず有効化だけを送る', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    await render()
+    const dialog = await openStart()
+    expect(within(dialog).getByText('全店共通で動きます')).toBeTruthy()
+    expect(dialog.textContent).toContain('店を選ぶと試算と記録が出ます')
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '内容と対象を確かめました' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'この内容ではじめる' }))
+    await waitFor(() => expect(calls.update).toHaveBeenCalledWith('sc-1', { isActive: true }))
+    expect(calls.update).toHaveBeenCalledTimes(1)
+    expect(calls.simulate).not.toHaveBeenCalled()
+    expect(calls.runs).not.toHaveBeenCalled()
+  })
+  it('所属済みは店選択を出さず、元の店の試算と開始確認を維持する', async () => {
+    stubScenario({ isActive: false })
+    await render()
+    expect(screen.queryByRole('button', { name: 'どの店で見るか' })).toBeNull()
+    expect(calls.simulate).toHaveBeenCalledWith('sc-1', 'account-a')
+    await openStart()
+    expect(screen.queryByText('全店共通で動きます')).toBeNull()
+    expect(calls.update).not.toHaveBeenCalled()
+  })
+  it('表示先を選んでいても開始の対象は全店共通で、所属更新は送らない', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    await render()
+    await chooseStore('本店')
+    await waitFor(() => expect(calls.runs).toHaveBeenCalledWith('sc-1', 'account-a', { limit: 50 }))
+    const dialog = await openStart()
+    expect(within(dialog).getByText('全店共通で動きます')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '内容と対象を確かめました' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'この内容ではじめる' }))
+    await waitFor(() => expect(calls.update).toHaveBeenCalledWith('sc-1', { isActive: true }))
+    expect(calls.update).toHaveBeenCalledTimes(1)
+  })
+  it('共通シナリオの開始直後に、選んだ店の人数を全店の人数として出さない', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    stubStats(undefined)
+    await render({ showStarted: true })
+    await chooseStore('本店')
+    await waitFor(() => expect(calls.simulate).toHaveBeenCalledWith('sc-1', 'account-a'))
+    await settle()
+    expect(screen.getByText('配信を始めました。人数を確認できません。')).toBeTruthy()
+    expect(host.textContent).not.toContain('予約中の 128 人へ')
+  })
+  it('別の共通シナリオへ移ったら、前の表示先を自動で持ち込まない', async () => {
+    calls.scenario.mockImplementation(async (id: string) => ok({ ...base, id, name: id === 'sc-1' ? base.name : '別の共通', lineAccountId: null, isActive: false }))
+    await render()
+    await chooseStore('本店')
+    await waitFor(() => expect(calls.simulate).toHaveBeenCalledWith('sc-1', 'account-a'))
+    act(() => root.render(<ScenarioDetailV8 scenarioId="sc-2" />))
+    await screen.findByRole('heading', { level: 1, name: '別の共通' })
+    await settle()
+    expect(screen.getByText('店を選んでください')).toBeTruthy()
+    expect(calls.simulate.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
+    expect(calls.runs.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
+  })
+
+  it('所属済みから共通シナリオへ移る間も、前の店を新しいシナリオへ補完しない', async () => {
+    calls.scenario.mockImplementation(async (id: string) => ok({ ...base, id, name: id === 'sc-1' ? base.name : '別の共通', lineAccountId: id === 'sc-1' ? 'account-a' : null, isActive: false }))
+    await render()
+    expect(calls.simulate).toHaveBeenCalledWith('sc-1', 'account-a')
+    act(() => root.render(<ScenarioDetailV8 scenarioId="sc-2" />))
+    await screen.findByRole('heading', { level: 1, name: '別の共通' })
+    await settle()
+    expect(screen.getByText('店を選んでください')).toBeTruthy()
+    expect(calls.simulate.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
+    expect(calls.runs.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
+  })
+  it('店別の読取失敗を読み直している間は試算中に戻る', async () => {
+    stubScenario({ lineAccountId: null, isActive: false })
+    calls.simulate.mockResolvedValueOnce({ success: false, error: 'offline' }).mockReturnValue(new Promise(() => {}))
+    calls.runs.mockResolvedValueOnce({ success: false, error: 'offline' }).mockReturnValue(new Promise(() => {}))
+    await render()
+    await chooseStore('本店')
+    await settle()
+    const dialog = await openStart()
+    expect(dialog.textContent).toContain('対象人数を試算できなかったため')
+    fireEvent.click(within(dialog).getByRole('button', { name: '読み直す' }))
+    await waitFor(() => expect(calls.simulate).toHaveBeenCalledTimes(2))
+    expect(dialog.textContent).toContain('対象：試算中…')
+    expect(within(dialog).queryByRole('button', { name: 'この内容ではじめる' })).toBeNull()
+  })
+
 })

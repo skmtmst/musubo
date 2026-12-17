@@ -8,7 +8,7 @@ export interface TapActionSourceItem {
   note?: string
   /** 新しくは選べない（受け付けを止めた回答フォームなど）。選んであるときは名前と補足を出す。 */
   disabled?: boolean
-  /** フォルダ（回答フォーム）。undefined＝フォルダの無い種類。 */
+  /** フォルダ（回答フォーム・予約メニュー）。undefined＝フォルダの無い種類。 */
   folderId?: string | null
   /** 最後に直した日時（選ぶ窓の行の補足）。 */
   updatedAt?: string | null

@@ -225,23 +225,18 @@ function groupStatus(): string {
 // 実機で見た門番
 // ---------------------------------------------------------------------------
 
-describe('O: 実機で見た確認が無いと公開できない', () => {
-  test('確認なしの公開は409で、前のメニューのまま。台帳に失敗が残る', async () => {
+describe('O: 実機で見た確認は任意', () => {
+  test('確認なしでも公開できる', async () => {
     setupBasicMenu();
     stubLine();
 
     const res = await publish('ko-no-confirm-1');
-    expect(res.status).toBe(409);
-    const body = await res.json() as { error: string };
-    expect(body.error).toContain('実機で見た');
-    expect(groupStatus()).toBe('draft');
-    expect(tableCount('rich_menu_versions')).toBe(1);
-    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string };
-    expect(run.s).toBe('failed');
-    expect(run.c).toBe('device_confirm_missing');
+    expect(res.status).toBe(200);
+    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string | null };
+    expect(run.c).not.toBe('device_confirm_missing');
   });
 
-  test('確認してから公開すると通る。下書きを変えると確認は無効になる', async () => {
+  test('確認してからでも、下書きを変えたあとでも公開できる', async () => {
     setupBasicMenu();
     stubLine();
     await confirmDevice();
@@ -251,7 +246,7 @@ describe('O: 実機で見た確認が無いと公開できない', () => {
 
     sqlite.prepare(`UPDATE rich_menu_areas SET label = ? WHERE id = 'a1'`).run('別の呼び名');
     const second = await publish('ko-confirm-2');
-    expect(second.status).toBe(409);
+    expect(second.status).not.toBe(409);
   });
 
   test('staffは確認を押せない（owner/admin限定）', async () => {
@@ -539,5 +534,32 @@ describe('K: LINE側との照合', () => {
     expect(res.status).toBe(200);
     const run = sqlite.prepare(`SELECT mode AS m, status AS s FROM rich_menu_publish_runs`).get() as { m: string; s: string };
     expect(run).toMatchObject({ m: 'unpublish', s: 'succeeded' });
+  });
+});
+
+describe('ボタンの先のページが未公開なら、どのページかを返す', () => {
+  test('未公開のフォームにつながると409で、名前と開く先を返す。前のメニューのまま', async () => {
+    insertGroup('g1');
+    insertPage('g1', 'p1', 0);
+    sqlite.prepare(`INSERT INTO forms (id, name, fields) VALUES ('f-access', 'アクセス', '[]')`).run();
+    sqlite.prepare(`INSERT INTO form_accounts (form_id, line_account_id) VALUES ('f-access', 'acc-1')`).run();
+    // 初期セットのフォームは、お店が中身を入れて公開するまで公開版を持たない。
+    sqlite.prepare(`UPDATE forms SET is_active = 0, current_published_version_id = NULL WHERE id = 'f-access'`).run();
+    insertArea('p1', 'a1', { intent: 'form', actionData: {}, label: 'アクセス' });
+    sqlite.prepare(`UPDATE rich_menu_areas SET form_id = 'f-access' WHERE id = 'a1'`).run();
+    sqlite.prepare(`UPDATE line_accounts SET liff_id = 'liff-1' WHERE id = 'acc-1'`).run();
+    stubLine();
+
+    const res = await publish('ko-form-not-ready-1');
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string; code: string; data: unknown };
+    expect(body).toMatchObject({
+      code: 'RICH_MENU_FORM_NOT_READY',
+      error: 'ボタンの先のページ「アクセス」がまだ公開されていません。中身を入れて公開してから、もう一度公開してください。',
+      data: { formId: 'f-access', formName: 'アクセス' },
+    });
+    expect(groupStatus()).toBe('draft');
+    const run = sqlite.prepare(`SELECT status AS s, last_error_code AS c FROM rich_menu_publish_runs`).get() as { s: string; c: string };
+    expect(run).toMatchObject({ s: 'failed', c: 'validation_failed' });
   });
 });

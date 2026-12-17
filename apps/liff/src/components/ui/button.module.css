@@ -2,3 +2,18 @@
 
 /* Worker の utility が後から読まれても、全幅+左右余白にはしない。 */
 .skin.nightAction { width: auto; align-self: stretch; border-radius: var(--liff-radius-night-action); }
+
+/* 白いカードと分かれる副操作。ほかの選択札の色には連動させない。 */
+.cardAction {
+  --liff-card-action-bg: #f1f3f5;
+  --liff-card-action-pressed: #e3e7ec;
+  --liff-card-danger-ink: #b3261e;
+  background-color: var(--liff-card-action-bg);
+}
+.cardAction:active { background-color: var(--liff-card-action-pressed); }
+.cardDanger { color: var(--liff-card-danger-ink); }
+:global([data-liff-theme="night"]) .cardAction {
+  --liff-card-action-bg: #1d2d47;
+  --liff-card-action-pressed: #293f60;
+  --liff-card-danger-ink: #ffb4ab;
+}

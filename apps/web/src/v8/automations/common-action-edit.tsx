@@ -1,9 +1,12 @@
 'use client'
 
+import CommonActionDetailsFields from './common-action-details-fields'
+
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import {
   api,
   ApiError,
@@ -50,6 +53,8 @@ function EditCommonActionInner() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [nameMissing, setNameMissing] = useState(false)
+  const [stepsMissing, setStepsMissing] = useState(false)
   /** 取得の失敗の内訳（保存の失敗とは分ける）。 */
   const [loadFailure, setLoadFailure] = useState<'missing' | 'forbidden' | 'no-draft' | 'error' | null>(null)
   /** 失敗したあとの「もう一度読み込む」で取り直すための番号。 */
@@ -98,6 +103,8 @@ function EditCommonActionInner() {
       setName(detail.name)
       setDescription(detail.description ?? '')
       setActions(draft.actions)
+      setNameMissing(false)
+      setStepsMissing(false)
       setBaseline(JSON.stringify({ name: detail.name, description: detail.description ?? '', actions: draft.actions }))
       setDraftVersionId(draft.id)
       setDraftRevision(draft.draftRevision ?? 1)
@@ -127,15 +134,41 @@ function EditCommonActionInner() {
     return () => { cancelled = true }
   }, [accountLoading, canManage, id, reloadKey, selectedAccountId])
 
+  const nameError = nameMissing && !name.trim() ? '共通アクション名を入力してください' : undefined
+  const stepsError = stepsMissing && actions.length === 0 ? '処理を1つ以上追加してください' : undefined
+  const missingReason = !saveConflict && Boolean(selectedAccountId) && Boolean(draftVersionId)
+    ? missingInputsReason([
+        { label: '共通アクション名', value: name },
+        { label: '処理', value: actions.length > 0 },
+      ])
+    : null
+
+  const revealMissingInputs = () => {
+    setError('')
+    const missingName = !name.trim()
+    const missingSteps = actions.length === 0
+    setNameMissing(missingName)
+    setStepsMissing(missingSteps)
+    const control = missingName
+      ? document.getElementById('ca-edit-name')
+      : missingSteps
+        ? (document.querySelector<HTMLElement>('#ca-edit-steps button') ?? document.getElementById('ca-edit-add-branch'))
+        : null
+    control?.focus()
+    control?.scrollIntoView?.({ block: 'center' })
+  }
+
   const save = async () => {
     if (!selectedAccountId || !draftVersionId) {
       setError('編集中の下書きを確認できません')
       return
     }
     if (!name.trim() || actions.length === 0) {
-      setError(!name.trim() ? '共通アクション名を入力してください' : '処理を1つ以上追加してください')
+      revealMissingInputs()
       return
     }
+    setNameMissing(false)
+    setStepsMissing(false)
     const scope = saveScope.current
     const current = () => scope.active && saveScope.current === scope
     setSaving(true)
@@ -255,7 +288,14 @@ function EditCommonActionInner() {
       footerActions={(
           <>
             <Button href={`/common-actions/versions?id=${encodeURIComponent(id)}`}>キャンセル</Button>
-            <Button variant="primary" onClick={() => void save()} disabled={saving}>下書きを保存する</Button>
+            <Button
+              variant="primary"
+              onClick={() => void save()}
+              disabled={saving}
+              missingInput={{ reason: missingReason, onPress: revealMissingInputs }}
+            >
+              下書きを保存する
+            </Button>
           </>
         )}
       preview={<>
@@ -263,31 +303,48 @@ function EditCommonActionInner() {
             <CardHeader title="保存しても利用先は変わりません" />
             <p className="text-ink-secondary mt-2 text-sm leading-6">下書きを保存したあと、版の画面で公開します。さらに利用先ごとの更新が必要です。</p>
           </Card>
-          <Card spacing="normal">
-            <CardHeader title="公開前の確認" />
-            <p className="text-ink-secondary mt-2 text-sm leading-6">参照先、失敗時の動き、処理の順番が正しいかを確認してください。循環や使えない参照は公開時に止まります。</p>
-          </Card>
         </>} hidePreviewWhenNarrow
     >
         <div className="space-y-4">
-          <Card spacing="normal">
-            <CardHeader title="名前と説明" />
-            <div className="mt-4 space-y-4">
-              <Field label="共通アクション名"><SaveErrorField names={["name"]}><TextField value={name} onChange={(event) => setName(event.target.value)} maxLength={120} className="mt-1" /></SaveErrorField></Field>
-              <Field label="説明"><SaveErrorField names={["description"]}><TextArea value={description} onChange={(event) => setDescription(event.target.value)} rows={3} className="mt-1" /></SaveErrorField></Field>
-            </div>
-          </Card>
-          <section>
+          <CommonActionDetailsFields
+            nameId="ca-edit-name"
+            name={name}
+            nameError={nameError}
+            description={description}
+            onNameChange={(value) => { setName(value); if (value.trim()) setNameMissing(false) }}
+            onDescriptionChange={setDescription}
+          />
+          <section id="ca-edit-steps">
             <h2 className="text-ink mb-3 font-semibold">順番に動かす処理</h2>
-            {/* 監査 R474: 分岐の位置を保ち、通常処理の編集で順序を変えない。番号は実行順。 */}
-            <CommonActionEditor value={plainActions} resources={resources} stepNumbers={stepNumbers(actions)} onChange={(next) => setActions((current) => mergeOrderedActions(current, next))} />
-            <BranchEditors
-              steps={actions}
-              resources={resources}
-              onUpdate={updateBranch}
-              onRemove={(branchId) => setActions((current) => current.filter((step) => step.id !== branchId))}
-            />
-            <Button className="mt-3" onClick={() => setActions((current) => [...current, newBranchStep()])}>条件で分ける</Button>
+            <Field label="処理" labelHidden error={stepsError} errorFrame={Boolean(stepsError)}>
+              {/* 監査 R474: 分岐の位置を保ち、通常処理の編集で順序を変えない。番号は実行順。 */}
+              <CommonActionEditor
+                value={plainActions}
+                resources={resources}
+                stepNumbers={stepNumbers(actions)}
+                onChange={(next) => setActions((current) => {
+                  const merged = mergeOrderedActions(current, next)
+                  if (merged.length > 0) setStepsMissing(false)
+                  return merged
+                })}
+              />
+              <BranchEditors
+                steps={actions}
+                resources={resources}
+                onUpdate={updateBranch}
+                onRemove={(branchId) => setActions((current) => current.filter((step) => step.id !== branchId))}
+              />
+              <Button
+                id="ca-edit-add-branch"
+                className="mt-3"
+                onClick={() => {
+                  setStepsMissing(false)
+                  setActions((current) => [...current, newBranchStep()])
+                }}
+              >
+                条件で分ける
+              </Button>
+            </Field>
           </section>
         </div>
 

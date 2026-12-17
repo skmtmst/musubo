@@ -180,7 +180,7 @@ function validPublishKey(value: string | null | undefined): value is string {
  */
 function validatePayload(kind: BroadcastMessageAssetKind, payload: unknown): string | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'payload must be an object';
-  return validateAssetPayload(kind, payload as Record<string, unknown>);
+  return validateAssetPayload(kind, payload as Record<string, unknown>,{template:true});
 }
 
 broadcastMessageAssets.get('/api/broadcast-message-assets', async (c) => {

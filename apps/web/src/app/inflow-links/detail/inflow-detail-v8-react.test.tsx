@@ -2,6 +2,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { fireEvent, getByRole, screen } from '@testing-library/react'
 
 // apiクライアントは起動時にAPI URLを要求する。実通信はfetch差替で止める。
 vi.hoisted(() => {
@@ -146,10 +147,12 @@ test('v8 の下では Pencil Q5le3 の詳細に切り替わる', async () => {
     expect(host.querySelector('[data-design-node="Q5le3"]')).toBeTruthy()
   })
   expect(host.textContent).toContain('夏のInstagram投稿')
-  // ★V8 は src/v8/inflow-links/detail.tsx（絵どおり「QR コード」「URL を」の間に空白）。
-  expect(host.textContent).toContain('QR コードを表示')
-  expect(host.textContent).toContain('URL をコピー')
-  expect(host.textContent).toContain('リンクを編集')
+  // 見出しはコピーが副操作、編集が主操作。QRはその他の操作から開ける。
+  expect(getByRole(host, 'button', { name: 'URL をコピー', exact: true }).getAttribute('data-variant')).toBe('text')
+  expect(getByRole(host, 'button', { name: 'リンクを編集', exact: true }).getAttribute('data-variant')).toBe('primary')
+  await act(async () => { fireEvent.click(getByRole(host, 'button', { name: 'その他の操作', exact: true })) })
+  expect(await screen.findByRole('menuitem', { name: 'QR コードを表示', exact: true })).toBeTruthy()
+  await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
   // 数の帯
   expect(host.textContent).toContain('今月 友だちになった')
   expect(host.textContent).toContain('成果（コンバージョン）')

@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MessageTemplateDefinition } from '@line-crm/shared'
 import { BubblePreview } from '@/components/broadcasts/broadcast-form'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import Button from '@/components/shared/button'
 import { EntityPickerDialog, type EntityPickerFolder } from '@/components/shared/entity-picker'
 import LinePreview from '@/components/shared/line-preview'
@@ -35,7 +36,7 @@ function TemplatePreview({ id }: { id: string | null }) {
       const read = bubbleFromTemplate(id, detail.definition as MessageTemplateDefinition)
       if ('error' in read) { setNode(<Notice tone="warn">{read.error}</Notice>); return }
       const bubble = previewBubbleOf(read.bubble, read.bubble.body)
-      setNode(bubble ? <BubblePreview bubble={bubble} /> : null)
+      setNode(bubble ? <BubblePreview bubble={bubble} tokenNames={HQ_FIXED_TOKEN_NAMES} /> : null)
     }).catch(() => { if (current) setNode(<Notice tone="warn">見え方を読み込めませんでした。</Notice>) })
     return () => { current = false }
   }, [id])

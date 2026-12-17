@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 import { lockMenuItems } from '@/components/shared/permission-lock'
@@ -335,10 +337,10 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
     <>
       <ListToolbarFrame>
         <ListToolbarRow>
-          <Select label="状態" aria-label="状態で絞り込み" value={filter} onChange={(value) => { setFilter(value as GooglePostFilter); setPage(1) }} options={FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 }))} />
+
           <Select label="種類" aria-label="種類で絞り込み" value={kind} onChange={(value) => { setKind(value as typeof kind); setPage(1) }} options={[{ value: 'all', label: 'すべて' }, ...(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))]} />
-          <ListToolbarEnd>
-            <Button key={accountId} onClick={() => void sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="確認中…"><RefreshCw aria-hidden className={styles.icon16} />Googleの状態を確認する</Button>
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "posts-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 })), onChange: (value) => { setFilter(value as GooglePostFilter); setPage(1) } })]} />
+            <Button key={accountId} widthReserve="idle" onClick={() => sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="確認中…"><RefreshCw aria-hidden className={styles.icon16} />Googleの状態を確認する</Button>
             <Button variant="primary" disabled={!canSync} lockedReason={lockedReason} onClick={() => { if (canSync) go({ tab: 'posts', view: 'new', kind: 'standard' }) }}><Plus aria-hidden className={styles.icon16} />投稿を作る</Button>
             <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           </ListToolbarEnd>
@@ -348,7 +350,7 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
       {syncError ? <Notice tone="warn">{syncError}</Notice> : null}
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       {loading && !data ? <div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div> : null}
-      {loadError ? <div className={styles.stateBox}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => void load()} /></div> : null}
+      {loadError ? <div className={styles.stateBox}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => load()} /></div> : null}
       {data ? (
         validTotal === 0 && !loading ? (
           <div className={styles.stateBox}>
@@ -533,23 +535,19 @@ function PostImages({ images, instagram, editable, busy, lockedReason, onFile, o
   children?: ReactNode
 }) {
   const fileInput = useRef<HTMLInputElement>(null)
-  /* 同じ「ファイルを選ぶ窓」を、1枚目と2枚目からの追加で使い分ける。 */
-  const pickFor = useRef<'first' | 'extra'>('first')
-  const pickFile = (mode: 'first' | 'extra') => { pickFor.current = mode; fileInput.current?.click() }
   return <div className={styles.platformImagePanel} data-post-images>
     <div className={styles.platformImageHead}><strong>画像</strong><span className={styles.optionalLabel}>任意</span></div>
     {/* 端末の画像を選ぶ入口。スマホではドロップできないので、ボタンからも選べるようにしておく。 */}
-    <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) (pickFor.current === 'extra' ? onExtraFile : onFile)(file); event.target.value = '' }} />
+    {images.length > 0 ? <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onExtraFile(file); event.target.value = '' }} /> : null}
     {images.length ? editable
       ? <PostImageRow images={images} instagram={instagram} busy={busy} lockedReason={lockedReason}
-          onAddFile={() => pickFile('extra')} onMediaPick={onExtraMediaPick} onAdjust={onAdjust} onRemove={onRemove} onReorder={onReorder} />
+          onAddFile={() => fileInput.current?.click()} onMediaPick={onExtraMediaPick} onAdjust={onAdjust} onRemove={onRemove} onReorder={onReorder} />
       : <div className={styles.postImageThumbs}>
           {images.map((image, index) => <div key={image.id} className={styles.postImageFrame}><img src={image.url} alt={`${index + 1}枚目の投稿画像`} title={image.filename ?? undefined} /></div>)}
         </div>
     : editable ? <>
-      <MediaSlot kind="image" title="画像を追加" accept="image/png,image/jpeg" maxBytes={10 * 1024 * 1024}
+      <MediaSlot kind="image" title="画像を追加" accept="image/png,image/jpeg,image/webp,image/gif" maxBytes={10 * 1024 * 1024}
         disabled={busy} lockedReason={lockedReason} onFile={onFile} onMediaPick={onMediaPick} />
-      <div className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={() => pickFile('first')} disabled={busy}>画像を選択する</Button></div>
     </> : <p className={styles.platformImageHelp}>画像はありません。</p>}
     {children || onEditCaption ? <div className={styles.postImageInstagram}>
       {children}
@@ -1122,7 +1120,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
   }
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div></SaveErrorScope>
-  if (loadError || !post) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => void load()} /></SaveErrorScope>
+  if (loadError || !post) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => load()} /></SaveErrorScope>
 
   const done = post.status === 'published' || post.status === 'accepted' || post.status === 'rejected'
   const reserved = post.status === 'scheduled'
@@ -1155,7 +1153,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
       <p className={styles.preText}>{post.summary}</p>
       {reserved ? (
         <div className={styles.formActions}>
-          <Button onClick={() => void unschedule()} lockedReason={lockedReason} disabled={!canSend || busy} busy={busy} busyLabel="取り消し中…">予約を取り消す</Button>
+          <Button widthReserve="idle" onClick={() => unschedule()} lockedReason={lockedReason} disabled={!canSend || busy} busy={busy} busyLabel="取り消し中…">予約を取り消す</Button>
         </div>
       ) : !done && post.status !== 'cancelled' ? (
         <>
@@ -1163,7 +1161,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
           <p className={styles.grayNote}>予約後も編集・取消できます。送信後はGoogleとInstagramの状態を確認できます。</p>
           <div className={styles.formActions}>
             <Button lockedReason={editReason} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id }) }} disabled={!canEdit || busy}>修正する</Button>
-            <Button variant="primary" onClick={() => void publish()} lockedReason={lockedReason} disabled={!canPress} busy={busy} busyLabel="送信中…">この内容で予約する</Button>
+            <Button variant="primary" widthReserve="idle" onClick={() => publish()} lockedReason={lockedReason} disabled={!canPress} busy={busy} busyLabel="送信中…">この内容で予約する</Button>
           </div>
         </>
       ) : (

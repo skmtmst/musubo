@@ -18,6 +18,7 @@ import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { processBookingWaitlists } from '../services/waitlist-tick.js';
 import { dbFor } from '../services/db-router.js';
 import { issueRestaurantIntakeAddress, listRestaurantIntakeAddresses, RestaurantIntakeConfigurationError } from '../services/restaurant-email-intake.js';
+import { loadStoreMediaEmailImportStates } from '../services/restaurant-media-email-import.js';
 import { issueLineAccessToken, LineTokenIssueError } from '../services/token-refresh.js';
 import { fetchBotProfile } from '../lib/bot-profile.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds } from '../services/restaurant-booking.js';
@@ -643,24 +644,45 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
     FROM rt_media m ORDER BY m.code`).bind(storeId, from, to, storeId, storeId)
     .all<{ id: string; code: string; name: string; is_active: number; todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
   // 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに出す。
-  const verifications = await listMediaVerifications(c.env, storeId);
+  const [importStates, verifications] = await Promise.all([
+    loadStoreMediaEmailImportStates(db, storeId),
+    listMediaVerifications(c.env, storeId),
+  ]);
   const canSeeSecrets = ['owner', 'admin'].includes(c.get('staff')?.role ?? '');
+  const unsupportedImportState = {
+    emailImportSupported: false,
+    emailImportEnabled: false,
+    emailImportVersion: 0,
+    heldCount: 0,
+    expiringHeldCount: 0,
+    nearestHeldExpiresAt: null as string | null,
+    daysUntilNearestHeldExpiry: null as number | null,
+    overdueCount: 0,
+    upcomingExpiringCount: 0,
+    daysUntilNearestUpcomingHeldExpiry: null as number | null,
+  };
   const data = media.results.map(({ is_active, ...row }) => {
     const found = verifications.get(row.id);
     const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null } : null;
-    return { ...row, receiveMethod: 'email_forward', verification, ...restaurantChannelState(row.lastReceivedAt, is_active === 1) };
+    return {
+      ...row,
+      receiveMethod: 'email_forward',
+      verification,
+      ...restaurantChannelState(row.lastReceivedAt, is_active === 1),
+      ...(importStates.get(row.id) ?? unsupportedImportState),
+    };
   });
   for (const [code, name] of [['restaurant_board', 'レストランボード'], ['reszaiko', 'レス在庫']] as const) {
     const row = await db.prepare(`SELECT COUNT(CASE WHEN datetime(received_at) >= datetime(?) AND datetime(received_at) < datetime(?) THEN 1 END) AS todayCount,
       MAX(received_at) AS lastReceivedAt, COUNT(CASE WHEN status = 'failed' THEN 1 END) AS unreadableCount
       FROM rt_sync_events WHERE store_id = ? AND provider = ?`).bind(from, to, storeId, code)
       .first<{ todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
-    data.push({ id: code, code, name, ...row!, receiveMethod: 'direct', verification: null, ...restaurantChannelState(row!.lastReceivedAt, true) });
+    data.push({ id: code, code, name, ...row!, receiveMethod: 'direct', verification: null, ...restaurantChannelState(row!.lastReceivedAt, true), ...unsupportedImportState });
   }
   const manual = await db.prepare(`SELECT COUNT(CASE WHEN datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?) THEN 1 END) AS todayCount,
     MAX(created_at) AS lastReceivedAt FROM rt_reservations WHERE store_id = ? AND source IN ('manual', 'phone', 'line') AND inbound_email_id IS NULL`)
     .bind(from, to, storeId).first<{ todayCount: number; lastReceivedAt: string | null }>();
-  data.push({ id: 'manual', code: 'manual', name: '手入力・電話・LINE', ...manual!, unreadableCount: 0, receiveMethod: 'manual', verification: null, ...restaurantChannelState(manual!.lastReceivedAt, true) });
+  data.push({ id: 'manual', code: 'manual', name: '手入力・電話・LINE', ...manual!, unreadableCount: 0, receiveMethod: 'manual', verification: null, ...restaurantChannelState(manual!.lastReceivedAt, true), ...unsupportedImportState });
   return c.json({ success: true, data });
 };
 

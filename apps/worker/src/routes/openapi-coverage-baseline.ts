@@ -1,3 +1,4 @@
+import { ACCOUNT_EMAIL_BASELINE } from './openapi-coverage-account-email-baseline.js';
 import { AUTHENTICATION_BASELINE } from './openapi-coverage-authentication-baseline.js';
 import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
 import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
@@ -12,6 +13,14 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
+  ...ACCOUNT_EMAIL_BASELINE,
+  'GET /api/interpolation/candidates',
+  'GET /api/instagram/inbox',
+  'GET /api/instagram/inbox-status',
+  'GET /api/instagram/conversations/{senderId}',
+  'POST /api/instagram/conversations/{senderId}/read',
+  'POST /api/instagram/conversations/{senderId}/resolve',
+  'POST /api/instagram/messages/{id}/reply',
   'GET /api/liff/booking/me/{id}/reminders',
   ...AUTHENTICATION_BASELINE,
   ...STYLE_BASELINE,
@@ -511,7 +520,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/instagram/profile',
   'GET /api/instagram/posts',
   'GET /api/instagram/messages',
-  'POST /api/instagram/messages/{id}/reply',
   'GET /api/instagram/webhook',
   'POST /api/instagram/webhook',
   'GET /api/booking/admin/sync-rules',
@@ -537,9 +545,12 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/visit-stamps/cards',
   'PUT /api/visit-stamps/cards/{id}',
   'GET /api/visit-stamps/cards/{id}/wallet',
+  'GET /api/visit-stamps/cards/{id}/current',
+  'POST /api/visit-stamps/cards/{id}/wallets/{friendId}/revoke',
   'POST /api/visit-stamps/cards/{id}/grants',
   'POST /api/visit-stamps/entries/{id}/reverse',
   'PUT /api/visit-stamps/pins/{staffId}',
+  'GET /api/visit-stamps/pins',
   'GET /api/visit-stamps/paper-requests',
   'POST /api/visit-stamps/paper-requests/{id}/review',
   'POST /api/visit-stamps/visits/{kind}/{id}/checkout',
@@ -1160,4 +1171,17 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'PUT /api/booking/admin/channels/settings',
   'PUT /api/line-accounts/{id}/tags',
   'PUT /api/webinars/{id}/sessions/{startAt}',
+  'GET /api/hq/media',
+  'POST /api/hq/media',
+  'GET /api/hq/media/summary',
+  'GET /api/hq/media/folders',
+  'POST /api/hq/media/folders',
+  'PATCH /api/hq/media/folders/{id}',
+  'DELETE /api/hq/media/folders/{id}',
+  'GET /api/hq/media/{id}',
+  'PATCH /api/hq/media/{id}',
+  'DELETE /api/hq/media/{id}',
+  'POST /api/hq/media/{id}/archive',
+  'POST /api/hq/media/{id}/restore',
+  'POST /api/hq/media/{id}/deliver',
 ]);

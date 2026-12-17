@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 
@@ -337,7 +338,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         }
         setRefs({
           tags: rowsOf(tagRes).map((t) => ({ id: t.id, name: t.name, groupId: t.groupId ?? null })),
-          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
+          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster, folderId: f.folderId })),
           scenarios: rowsOf(scenarioRes).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })),
           reminders: rowsOf(reminderRes).map((r) => ({ id: r.id, name: r.name, folderId: (r as { folderId?: string | null }).folderId ?? null })),
           templates: rowsOf(templateRes).map((t) => ({ id: t.id, name: t.name, type: t.messageType, folderId: t.folderId ?? null, updatedAt: t.updatedAt })),
@@ -380,14 +381,14 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     void bookingApi.listMenus(accountId).then((result) => {
       if (cancelled) return
       if (!Array.isArray(result.menus)) throw new Error('booking_menus_unavailable')
-      setBookingMenusRead({ accountId, status: 'ready', items: result.menus.filter((menu) => menu.is_active === 1).map((menu) => ({ id: menu.id, name: menu.name, durationMinutes: menu.duration_minutes })) })
+      setBookingMenusRead({ accountId, status: 'ready', items: result.menus.filter((menu) => menu.is_active === 1).map((menu) => ({ id: menu.id, name: menu.name, durationMinutes: menu.duration_minutes, folderId: menu.folder_id ?? null })) })
     }).catch(() => { if (!cancelled) setBookingMenusRead({ accountId, status: 'error' }) })
     return () => { cancelled = true }
   }, [selectedAccountId, bookingMenusAttempt])
 
   const currentBookingMenus = bookingMenusRead?.accountId === selectedAccountId ? bookingMenusRead : null
   const bookingMenusStatus: 'loading' | 'ready' | 'error' | undefined = host ? undefined : currentBookingMenus?.status ?? (selectedAccountId ? 'loading' : undefined)
-  const visibleRefs = host ? refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
+  const visibleRefs = host ? host.refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
 
   useEffect(() => {
     if (bookingStaffAccount.current !== selectedAccountId) {
@@ -676,6 +677,20 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     return null
   }
 
+  const showSaveProblem = (problem: SaveProblem) => {
+    setAttempted(true)
+    setNameError(problem.name ? problem.message : null)
+    /* 欄に結び付く誤りは、そのタブ・ページ・ブロックを開いて欄へ移り、欄の真下に出す。 */
+    setError(problem.inline ? '' : problem.message)
+    if (problem.tab) {
+      if (problem.tab !== editTab) changeTab(problem.tab)
+      if (problem.page !== undefined) setPage(problem.page)
+      if (problem.blockId) setSelectedBlockId(problem.blockId)
+      if (problem.target) focusFieldById(problem.target)
+    }
+  }
+  const validateFields = () => { const problem = saveProblem(false); if (problem) showSaveProblem(problem) }
+
   /*
    * 自動保存と手の保存が重なると、同じ版を2回送って競合に見える。
    * 送っている途中の保存を待ち、最新の版で送る。
@@ -694,16 +709,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     const problem = saveProblem(publishAfter)
     if (problem) {
       if (silent) return false
-      setAttempted(true)
-      setNameError(problem.name ? problem.message : null)
-      /* 欄に結び付く誤りは、そのタブ・ページ・ブロックを開いて欄へ移り、欄の真下に出す。 */
-      setError(problem.inline ? '' : problem.message)
-      if (problem.tab) {
-        if (problem.tab !== editTab) changeTab(problem.tab)
-        if (problem.page !== undefined) setPage(problem.page)
-        if (problem.blockId) setSelectedBlockId(problem.blockId)
-        if (problem.target) focusFieldById(problem.target)
-      }
+      showSaveProblem(problem)
       return false
     }
     if (!silent) setNameError(null)
@@ -952,6 +958,10 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     ? <span aria-live="polite" data-autosave-status>{autosave.failed ? '自動保存できませんでした' : autosave.label}</span>
     : dirty ? '保存していない変更があります' : undefined
   const shortState = statusLine.split('（')[0]
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: 'フォーム名', value: name },
+    { label: '質問のタイトル', value: !layout.header.concat(layout.sections.flatMap(section => section.blocks)).some(block => block.kind === 'input' && !block.label.trim()) },
+  ]), onPress: () => { validateFields() } }
   const retryAutosave = autosave.failed && !conflict
 
   const savedSide: ConflictSide | null = (() => {
@@ -1019,10 +1029,10 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       <Button onClick={() => requestUnsavedAction(host.onCancel)} disabled={hostBusy}>キャンセル</Button>
       {host.readOnly ? null : (
         <>
-          <Button onClick={() => void save(false)} disabled={hostBusy} busy={hostBusy} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
+          <Button onClick={() => void save(false)} disabled={hostBusy} missingInput={saveMissingInput} busy={hostBusy} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
             下書きを保存
           </Button>
-          <Button variant="primary" onClick={() => void save(true)} disabled={hostBusy} title="保存したあとに、配るアカウントを選べます" busy={Boolean(hostBusy)} busyLabel="処理中…">
+          <Button variant="primary" onClick={() => void save(true)} disabled={hostBusy} missingInput={saveMissingInput} title="保存したあとに、配るアカウントを選べます" busy={Boolean(hostBusy)} busyLabel="処理中…">
             保存して配る
           </Button>
         </>
@@ -1033,7 +1043,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       <Button href="/form-submissions">キャンセル</Button>
       {canEdit ? (
         <>
-          {!conflict ? <Button variant={retryAutosave ? 'primary' : 'secondary'} onClick={() => void save(false).then((ok) => { if (ok) autosave.markSaved() })} disabled={saving} busy={saving} busyLabel="保存中…" title="フォームを保存（公開中の内容は変わりません）">
+          {!conflict ? <Button variant={retryAutosave ? 'primary' : 'secondary'} onClick={() => void save(false).then((ok) => { if (ok) autosave.markSaved() })} disabled={saving} missingInput={saveMissingInput} busy={saving} busyLabel="保存中…" title="フォームを保存（公開中の内容は変わりません）">
             下書きを保存
           </Button> : null}
           {conflict ? (
@@ -1041,7 +1051,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
               比べてから保存
             </Button>
           ) : (
-            <Button variant={retryAutosave ? 'secondary' : 'primary'} onClick={() => setShowPublish(true)} disabled={saving}>
+            <Button variant={retryAutosave ? 'secondary' : 'primary'} onClick={() => setShowPublish(true)} disabled={saving} missingInput={saveMissingInput}>
               <Upload size={16} aria-hidden="true" />
               この版を公開
             </Button>
@@ -1077,7 +1087,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       notice={readOnly ? <ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice> : conflictBand}
       preview={preview}
       footerActions={footerActions}
-      status={<span className={styles.saveSummary} data-status-line><span>{saveStatus ?? shortState}</span><HelpTip label="公開・配布の状態">{statusLine}</HelpTip></span>} dirty={false}
+      status={<span className={styles.saveSummary} data-status-line><span>{saveStatus ?? shortState}</span><HelpTip label="公開・配布の状態">{statusLine}</HelpTip></span>} dirty={false} saveDirty={dirty} saveGuide={canEdit}
     >
       <FormEditAttemptContext.Provider value={attempted}>
       <div className={styles.root} data-fe-root>

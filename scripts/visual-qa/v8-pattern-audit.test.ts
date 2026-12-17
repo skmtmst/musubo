@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -625,4 +625,146 @@ describe('画面の押し口は共通部品を通す', () => {
     expect(scan(common + '; const sample = "<button>詳細</button>"')).toHaveLength(0)
     expect(scan(common)).toHaveLength(0)
   })
+})
+
+
+it('受信箱の既存顧客欄のimportは自作とせず、欄の定義と隣の自作は拾う', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-customer-'))
+  const file = 'apps/web/src/v8/demo/panel.tsx'
+  put(root, file, "import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'\nexport default function Panel() { return <FriendInfoSidebar /> }")
+  const audit = () => run({ code: root, only: ['customer-info'] }).code.a['customer-info']
+  expect(audit().some((hit: { line: number }) => hit.line === 1)).toBe(false)
+  put(root, file, "import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'\nexport function CustomerPanel() { return <div>顧客情報をすべて表示</div> }")
+  expect(audit().length).toBeGreaterThan(0)
+})
+
+it('実会話枠に委譲する入口をスマホ見本とせず、偽の枠・上書き・隣の自作を拒む', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-conversation-'))
+  const file = 'apps/web/src/v8/demo/panel.tsx'
+  const conversation = 'apps/web/src/v8/demo/conversation.tsx'
+  put(root, 'apps/web/src/components/templates/inbox-page.tsx', 'export function InboxConversationPane() { return <div /> }')
+  const proper = "import { InboxConversationPane } from '@/components/templates/inbox-page'\nexport default function Conversation() { return <InboxConversationPane selected /> }"
+  put(root, conversation, proper)
+  const entry = "import Conversation from './conversation'\nexport function InstagramTalk() { return <Conversation /> }"
+  put(root, file, entry)
+  const audit = () => run({ code: root, only: ['phone-preview'] }).code.a['phone-preview']
+  expect(audit()).toEqual([])
+  put(root, conversation, proper.replace("@/components/templates/inbox-page", './fake'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('<InboxConversationPane selected />', '<div />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('<InboxConversationPane selected />', '<InboxConversationPane selected className="phone" />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('Conversation()', 'Conversation({ InboxConversationPane })'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper)
+  put(root, file, entry.replace('<Conversation />', '<Conversation className="phone" />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, file, entry + '\nexport function OtherPhone() { return <div /> }')
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, file, entry)
+  expect(audit()).toEqual([])
+})
+
+it('受信箱の登録済み検索枠は通し、偽の枠・上書き・名前の横取り・隣の検索欄は拒む', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-search-'))
+  try {
+    const file = 'apps/web/src/v8/demo/inbox.tsx'
+    put(root, 'apps/web/src/components/shared/inbox-list.tsx', 'export function InboxListSearch() { return <div /> }')
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function SearchField() { return <div /> }')
+    const proper = "import { InboxListSearch } from '@/components/shared/inbox-list'\nimport SearchField from '@/components/shared/search-field'\nexport function Inbox() { return <InboxListSearch><SearchField aria-label=\"検索\" value=\"\" onChange={() => {}} /></InboxListSearch> }"
+    const audit = () => run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+    put(root, file, proper)
+    expect(audit()).toEqual([])
+    put(root, file, proper.replace("@/components/shared/inbox-list", './fake'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('Inbox()', 'Inbox({ InboxListSearch })'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, "import SearchField from '@/components/shared/search-field'\nconst InboxListSearch = 'div'\nexport function Inbox() { return <InboxListSearch><SearchField aria-label=\"検索\" value=\"\" onChange={() => {}} /></InboxListSearch> }")
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('<InboxListSearch>', '<InboxListSearch className="own">'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('<SearchField', '<SearchField className="own"'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper.replace('</InboxListSearch>', '</InboxListSearch><SearchField aria-label="隣" value="" onChange={() => {}} />').replace('<InboxListSearch>', '<><InboxListSearch>').replace(' /> }', ' /></> }'))
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper)
+    expect(audit()).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('受信箱の検索枠と検索欄の途中に見た目や配置の上書きがあれば免除しない', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-search-path-'))
+  try {
+    const file = 'apps/web/src/v8/demo/inbox-path.tsx'
+    put(root, 'apps/web/src/components/shared/inbox-list.tsx', 'export function InboxListSearch() { return <div /> }')
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function SearchField() { return <div /> }')
+    const head = "import { InboxListSearch } from '@/components/shared/inbox-list'\nimport SearchField from '@/components/shared/search-field'\n"
+    const audit = () => run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+
+    put(root, file, `${head}export function Inbox() { return <InboxListSearch><div style={{ position: 'fixed' }}><SearchField aria-label="検索" value="" onChange={() => {}} /></div></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { return <InboxListSearch><div className="fixed"><SearchField aria-label="検索" value="" onChange={() => {}} /></div></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox(extra: Record<string, unknown>) { return <InboxListSearch><div {...extra}><SearchField aria-label="検索" value="" onChange={() => {}} /></div></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { return <InboxListSearch><InboxListSearch className="own"><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}function Fixed({ children }: { children: unknown }) { return <div style={{ position: 'fixed' }}>{children as never}</div> }\nexport function Inbox() { return <InboxListSearch><Fixed><SearchField aria-label="検索" value="" onChange={() => {}} /></Fixed></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}const wrap = (node: unknown) => <div style={{ position: 'fixed' }}>{node as never}</div>\nexport function Inbox() { return <InboxListSearch>{wrap(<SearchField aria-label="検索" value="" onChange={() => {}} />)}</InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('for・catch・分割代入・巻き上げvarなどあらゆるスコープ束縛による検索枠名の横取りを拒む', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-search-scope-'))
+  try {
+    const file = 'apps/web/src/v8/demo/inbox-scope.tsx'
+    put(root, 'apps/web/src/components/shared/inbox-list.tsx', 'export function InboxListSearch() { return <div /> }')
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function SearchField() { return <div /> }')
+    const head = "import { InboxListSearch } from '@/components/shared/inbox-list'\nimport SearchField from '@/components/shared/search-field'\n"
+    const audit = () => run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+
+    put(root, file, `${head}export function Inbox() { for (const InboxListSearch of ['div'] as const) { return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> } return null }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { for (let InboxListSearch: 'div' = 'div'; InboxListSearch;) { return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> } return null }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox(map: Record<string, string>) { for (const InboxListSearch in map) { const Tag = InboxListSearch as 'div'; void Tag; return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> } return null }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { try { throw 'div' } catch (InboxListSearch: any) { return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> } }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { try { throw { InboxListSearch: 'div' } } catch ({ InboxListSearch }: any) { return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> } }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox({ slot: [InboxListSearch] }: { slot: ['div'] }) { return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { const { box: [InboxListSearch] } = { box: ['div' as const] }; return <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch> }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, `${head}export function Inbox() { const node = <InboxListSearch><SearchField aria-label="検索" value="" onChange={() => {}} /></InboxListSearch>; var InboxListSearch: any = 'div'; void InboxListSearch; return node }`)
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, "import type { InboxListSearch } from '@/components/shared/inbox-list'\nimport SearchField from '@/components/shared/search-field'\nexport function Inbox() { return <InboxListSearch><SearchField aria-label=\"検索\" value=\"\" onChange={() => {}} /></InboxListSearch> }")
+    expect(audit()).toHaveLength(1)
+
+    put(root, file, "import { InboxListSearch as SearchSlot } from '@/components/shared/inbox-list'\nimport SearchField from '@/components/shared/search-field'\nexport function Inbox() { return <SearchSlot>{(<SearchField aria-label=\"検索\" value=\"\" onChange={() => {}} />)}</SearchSlot> }")
+    expect(audit()).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

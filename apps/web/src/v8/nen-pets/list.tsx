@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd, ListToolbarSort } from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -120,13 +122,7 @@ export default function PetsListV8({
             { value: 'none', label: '主食：未設定' },
           ]}
         /></SaveErrorField>
-        <SaveErrorField names={["weight","query.weight"]}><Select
-          aria-label="体重の更新で絞り込む"
-          width={140}
-          value={query.weight}
-          onChange={(value) => change({ weight: value === 'stale' || value === 'fresh' ? value : '' })}
-          options={[{ value: '', label: '体重更新：すべて' }, { value: 'fresh', label: '体重更新：90日以内' }, { value: 'stale', label: '体重更新：90日以上前' }]}
-        /></SaveErrorField>
+
         <SaveErrorField names={["sort","query.sort"]}><ListToolbarSort
           aria-label="並び順"
           width={170}
@@ -139,7 +135,7 @@ export default function PetsListV8({
             { value: 'age_desc', label: '並び：年齢が高い順' },
           ]}
         /></SaveErrorField>
-        <ListToolbarEnd>
+        <ListToolbarEnd><SaveErrorField names={["weight","query.weight"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "list-state", label: "体重の更新で絞り込む", defaultValue: "", value: query.weight, options: [{ value: '', label: '体重更新：すべて' }, { value: 'fresh', label: '体重更新：90日以内' }, { value: 'stale', label: '体重更新：90日以上前' }], onChange: (value) => change({ weight: value === 'stale' || value === 'fresh' ? value : '' }) })]} /></SaveErrorField>
           <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="1ページに出す件数" size="page-size" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1) }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size}件表示` }))} /></SaveErrorField>
         </ListToolbarEnd>
       </ListToolbarRow>

@@ -58,7 +58,7 @@ function expectActiveHead(field: HTMLElement, head: string, value: string) {
 test('担当者を選ぶと「担当者：Kenta」を選択中で出す', async () => {
   window.history.replaceState(null, '', '/friends?operatorId=u1')
   render(<List />)
-  fireEvent.click(screen.getByRole('button', { name: /絞り込み/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^絞り込み(?:\s|$)/ }))
   await screen.findByText('Kenta')
   expectActiveHead(fieldOf('担当で絞り込む'), '担当者：', 'Kenta')
 })
@@ -66,7 +66,7 @@ test('担当者を選ぶと「担当者：Kenta」を選択中で出す', async 
 test('シナリオを選ぶと「シナリオ：あいさつ」を選択中で出す', async () => {
   window.history.replaceState(null, '', '/friends?scenarioId=s1')
   render(<List />)
-  fireEvent.click(screen.getByRole('button', { name: /絞り込み/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^絞り込み(?:\s|$)/ }))
   await screen.findByText('あいさつ')
   expectActiveHead(fieldOf('シナリオで絞り込む'), 'シナリオ：', 'あいさつ')
 })

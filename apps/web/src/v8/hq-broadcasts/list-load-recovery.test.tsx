@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hq = vi.hoisted(() => ({
@@ -164,4 +165,51 @@ it('配信が0件でもフォルダ側から新しい配信を作れる', async 
   const folder = screen.getByRole('complementary', { name: 'フォルダ' })
   const create = folder.querySelector('a[href="/hq/broadcasts/new"]')
   expect(create).not.toBeNull()
+})
+
+it('道具の段は検索・よく使う絞り込み・並び・件数を1行にそろえ、フォルダ読込失敗の知らせは道具の段の下に出す', async () => {
+  hq.list.mockResolvedValue({ success: true, data: [RUN] })
+  hq.folders.mockRejectedValueOnce(new Error('folders offline'))
+
+  const { container } = render(<HqBroadcastList />)
+  await screen.findByText('春キャンペーン配信')
+  await screen.findByText(/フォルダを読み込めませんでした/)
+
+  const toolbars = container.querySelectorAll('[data-shared-part="list-toolbar"]')
+  expect(toolbars).toHaveLength(1)
+  const toolbar = toolbars[0] as HTMLElement
+  expect(toolbar.getAttribute('data-toolbar-layout')).toBe('band')
+  expect(toolbar.hasAttribute('data-toolbar-single-row')).toBe(true)
+
+  const notice = container.querySelector('[data-design-part="notice"]') as HTMLElement
+  expect(notice).not.toBeNull()
+  expect(toolbar.contains(notice)).toBe(false)
+  expect(Boolean(toolbar.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+
+  const searchInput = within(toolbar).getByLabelText('タイトル・内容で探す') as HTMLInputElement
+  const favoriteBtn = toolbar.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLElement
+  const sortBtn = within(toolbar).getByRole('button', { name: '並び' })
+  const pageSizeBtn = within(toolbar).getByRole('button', { name: '表示件数' })
+  expect(searchInput.value).toBe('')
+  expect(favoriteBtn).not.toBeNull()
+  expect(favoriteBtn.getAttribute('data-filter-active')).not.toBe('true')
+  expect(sortBtn.textContent).toContain('新しい順')
+  expect(pageSizeBtn.textContent).toMatch(/20\s*件表示/)
+
+  await chooseFavoriteFilter(/送信済み/)
+  expect(favoriteBtn.getAttribute('data-filter-active')).toBe('true')
+
+  fireEvent.change(searchInput, { target: { value: '春' } })
+  fireEvent.click(sortBtn)
+  fireEvent.click(within(screen.getByRole('option', { name: '古い順' })).getByRole('button'))
+  fireEvent.click(pageSizeBtn)
+  fireEvent.click(within(screen.getByRole('option', { name: /50\s*件表示/ })).getByRole('button'))
+  flushListUrlState()
+
+  await waitFor(() => {
+    const params = new URLSearchParams(window.location.search)
+    expect(params.get('q')).toBe('春')
+    expect(params.get('sortKey')).toBe('oldest')
+    expect(params.get('pageSize')).toBe('50')
+  })
 })

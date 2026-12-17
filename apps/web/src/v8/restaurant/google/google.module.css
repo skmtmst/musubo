@@ -226,6 +226,12 @@
   flex: 0 0 var(--tpl-rt-side-w);
 }
 
+/* 狭い板では返信の確かめを縦に並べ、右の列を本文の下へ回す（重ならないように）。 */
+@container v8-page (max-width: 1099px) {
+  .split { flex-direction: column; align-items: stretch; }
+  .sideColumn { flex: 0 0 auto; }
+}
+
 .reviewMeta {
   display: flex;
   align-items: center;
@@ -288,14 +294,6 @@
   margin: 0;
   color: var(--color-success);
   font-size: var(--text-caption);
-}
-
-.checklist {
-  margin: 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  line-height: var(--tpl-rt-draft-lh);
-  white-space: pre-line;
 }
 
 /* 投稿の一覧：本文と状態札の並び。 */

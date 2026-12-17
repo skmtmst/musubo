@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -10,7 +12,7 @@ import ListDateTime from '@/components/shared/list-date-time'
 
 import { canManageRole, useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
 import { RowNameLink, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
-import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd, ListToolbarSort } from '@/components/shared/list-toolbar'
+import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
 import Link, { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -20,7 +22,7 @@ import { type HqBroadcastRun, FOLDER_SELECT_COLORS } from '@line-crm/shared'
 import { ListPage, ListPagePagination } from '@/components/templates/list-page';
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
-import SegmentedControl from '@/components/shared/segmented'
+
 import FolderPanel, { FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -29,12 +31,11 @@ import Notice from '@/components/shared/notice'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
-import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot'
+import { FolderDotName } from '@/components/shared/folder-dot'
 import { deleteFolderDescription } from '@/components/shared/folder-row-actions';
 import { describeFolderFailure } from '@/components/shared/folder-failure';
 import { notifyToast } from '@/components/shared/toast';
 import Pagination from '@/components/shared/pagination'
-import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import { RowActions } from '@/components/shared/row-actions';
@@ -139,7 +140,7 @@ export default function HqBroadcastList() {
   const [folderBusy, setFolderBusy] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? folderDisplayColor(folderDialog.editing) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
+    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? (folderDialog.editing.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialog !== null && folderBusy,
     onDiscard: () => setFolderDialog(null),
   })
@@ -254,7 +255,7 @@ export default function HqBroadcastList() {
       color: folder.color,
       count: ready ? countIn(folder.id) : null,
       ...(canManage ? {
-        onEdit: () => { setFolderError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor(folderDisplayColor(folder)); setFolderDialog({ editing: folder }) },
+        onEdit: () => { setFolderError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor((folder.color ?? null)); setFolderDialog({ editing: folder }) },
         onDelete: () => { folderDeleteTicket.current = {}; setFolderError(''); setDeletingFolder(folder) },
       } : {}),
     })),
@@ -324,9 +325,43 @@ export default function HqBroadcastList() {
     }
   }
 
-  /* 店の一覧と同じ2段：探す／札 … 件数・並び。1段にまとめると件数と並びが縦に割れる。 */
   const toolbar = (
-    <ListToolbarFrame layout="stacked">
+    <>
+      <ListToolbar
+        singleRow
+        search={{
+          label: 'タイトル・内容で探す',
+          placeholder: 'タイトル・内容で探す',
+          value: query,
+          onChange: (value) => { setQuery(value); setPage(1) },
+        }}
+        favoriteFilters={{
+          groups: [favoriteFilterChoices<StatusKey>({
+            id: 'list-state',
+            label: '状態で絞る',
+            defaultValue: 'all',
+            value: status,
+            options: STATUS_CHIPS.map((chip) => ({ value: chip.key, label: chip.label, count: counts[chip.key] })),
+            onChange: (next) => { setStatus(next); setPage(1) },
+          })],
+        }}
+        sort={{
+          value: sortKey,
+          onChange: (value) => { setSortKey(value as typeof sortKey); setPage(1) },
+          options: [{ value: 'newest', label: '新しい順' }, { value: 'oldest', label: '古い順' }],
+        }}
+        trailing={
+          <SaveErrorField names={['pageSize', 'page_size']}>
+            <Select
+              aria-label="表示件数"
+              size="page-size"
+              value={String(pageSize)}
+              onChange={(value) => { setPageSize(Number(value) || 20); setPage(1) }}
+              options={[{ value: '10', label: '10件表示' }, { value: '20', label: '20件表示' }, { value: '50', label: '50件表示' }]}
+            />
+          </SaveErrorField>
+        }
+      />
       {folderLoadError ? (
         <Notice
           tone="warn"
@@ -345,32 +380,7 @@ export default function HqBroadcastList() {
           }
         />
       ) : null}
-      <ListToolbarRow>
-        <ListToolbarSearchSlot>
-          <SearchField aria-label="タイトル・内容で探す" placeholder="タイトル・内容で探す" value={query} onChange={(value) => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
-        </ListToolbarSearchSlot>
-      </ListToolbarRow>
-      <ListToolbarRow>
-        <SegmentedControl<StatusKey>
-          aria-label="状態で絞る"
-          value={status}
-          onChange={(next) => { setStatus(next); setPage(1) }}
-          options={STATUS_CHIPS.map((chip) => ({ value: chip.key, label: chip.label, count: counts[chip.key] }))}
-        />
-        <ListToolbarEnd>
-        <div className={styles.pageSizeBox}>
-          <SaveErrorField names={["pageSize","page_size"]}><Select
-            aria-label="表示件数"
-            size="page-size"
-            value={String(pageSize)}
-            onChange={(value) => { setPageSize(Number(value) || 20); setPage(1) }}
-            options={[{ value: '10', label: '10件表示' }, { value: '20', label: '20件表示' }, { value: '50', label: '50件表示' }]}
-          /></SaveErrorField>
-        </div>
-<ListToolbarSort value={sortKey} onChange={(value) => { setSortKey(value as typeof sortKey); setPage(1) }} options={[{ value: 'newest', label: '新しい順' }, { value: 'oldest', label: '古い順' }]} />
-        </ListToolbarEnd>
-      </ListToolbarRow>
-    </ListToolbarFrame>
+    </>
   )
 
   /* 0件でもフォルダ側の作成操作を保ち、空の案内と絞り込み結果だけを分ける。 */
@@ -378,7 +388,7 @@ export default function HqBroadcastList() {
 
   let content
   if (loading && !runs) content = <ListState permissionScope="hq" kind="loading" />
-  else if (error && !runs) content = <ListState permissionScope="hq" kind="error" error={error} onRetry={() => void load()} />
+  else if (error && !runs) content = <ListState permissionScope="hq" kind="error" error={error} onRetry={() => load()} />
   else if (!runs) content = <ListState permissionScope="hq" kind="loading" />
   else if (filtered.length === 0) {
     content = (
@@ -475,6 +485,7 @@ export default function HqBroadcastList() {
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       skeleton
       boardId="U4Eep0"
       headingSize="regular"
@@ -512,8 +523,8 @@ export default function HqBroadcastList() {
             description="一括配信を分けてしまう箱です。消しても、中の配信は未分類に残ります。"
             busy={folderBusy}
             error={folderError || undefined}
-            confirmLabel={folderDialog?.editing ? '保存する' : '追加する'}
-            cancelLabel="やめる"
+            confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'}
+            cancelLabel="キャンセル"
             onCancel={() => { if (!folderBusy) setFolderDialog(null) }}
             onConfirm={() => saveFolder()}
           />

@@ -8,9 +8,11 @@ import ColumnIntros from '@/v8/nen-campaigns/column-intros'
 import ListState from '@/components/shared/list-state'
 
 function NenEditRoute() {
-  const campaignKey = useSearchParams().get('key') ?? ''
+  const search = useSearchParams()
+  const campaignKey = search.get('key') ?? ''
+  const columnId = search.get('campaignKey') ?? ''
   const { selectedAccountId } = useAccount()
-  return campaignKey ? <CampaignEdit campaignKey={campaignKey} /> : <ColumnIntros key={selectedAccountId} />
+  return campaignKey ? <CampaignEdit campaignKey={campaignKey} /> : <ColumnIntros key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} />
 }
 
 export default function NenColumnEditPage() {

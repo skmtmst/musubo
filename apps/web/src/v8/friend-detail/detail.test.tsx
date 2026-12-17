@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
+
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 友だち詳細（src/v8/friend-detail）の動きの試験。BEHAVIOR.md の主要な動きを守る。
@@ -313,7 +315,7 @@ describe('V8 友だち詳細（src/v8）の動き', () => {
     params.current = new URLSearchParams('id=friend-1&tab=history')
     await render()
     expect(host.textContent).toContain('『10月5日に発送予定です』')
-    act(() => { (links('受信')[0] as HTMLButtonElement).click() })
+    await chooseFavoriteFilter('受信')
     await flush()
     expect(host.textContent).toContain('『秋の新商品はいつ届きますか？』')
     expect(host.textContent).not.toContain('『10月5日に発送予定です』')

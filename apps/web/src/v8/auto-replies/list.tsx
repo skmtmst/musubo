@@ -29,7 +29,7 @@ import { useEscapeToClearSelection } from '@/components/shared/bulk-bar'
 import { useListScrollMemory,useListUrlFlag,useListUrlParam,useListUrlValue } from '@/components/shared/list-url-state'
 import { ListPage,ListPagePagination } from '@/components/templates'
 import { useFeatureAccess } from '@/lib/use-feature-access'
-import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
+import { useCallback,useEffect,useMemo,useRef,useState,useTransition } from 'react'
 
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -65,6 +65,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { ConfirmedUndoHandle } from '@/lib/undoable'
 import { runUndoable } from '@/lib/undoable'
 import { useLiveReorder } from '@/lib/use-live-reorder'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { AutoReplyTabs } from '@/v8/ai-reply/public/auto-reply-tabs/index'
 import styles from './list.module.css'
@@ -105,6 +106,7 @@ export default function AutoRepliesListV8() {
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId, accounts } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
   const staffRole = useStaffRole()
   const featureAccess = useFeatureAccess('autoReplies')
@@ -730,9 +732,17 @@ export default function AutoRepliesListV8() {
   /* ===== 行の詳細パネル（V8「サクサク感」C①・D・E） ===== */
 
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goEdit = (id: string) => {
-    withViewTransition(() => {
-      router.push(`/auto-replies/edit?id=${id}`)
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
+  const [navigatingRuns, startNavigatingRuns] = useTransition()
+  const goEdit = (id: string, trackTransition = false) => {
+    return withViewTransition(() => {
+      if (trackTransition) startNavigatingEdit(() => router.push(`/auto-replies/edit?id=${id}`))
+      else router.push(`/auto-replies/edit?id=${id}`)
+    })
+  }
+  const goRuns = (id: string) => {
+    return withViewTransition(() => {
+      startNavigatingRuns(() => router.push(`/auto-replies/runs?id=${encodeURIComponent(id)}`))
     })
   }
 
@@ -875,13 +885,13 @@ export default function AutoRepliesListV8() {
       <Th aria-label="並び替え" />
       <Th className={styles.headCell}>ルール（どんなときに動くか）</Th>
       <Th className={styles.headCell}>返すもの</Th>
-      {!narrow && <Th className={styles.headCell}>今月動いた回数</Th>}
+      {!narrow && <Th align="right" className={styles.headCell}>今月動いた回数</Th>}
       <Th className={styles.headCell}>状態</Th>
       <Th aria-label="操作" />
     </>
   )
 
-  const listBody = renderAutoReplyList({ activeAccountName, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
+  const listBody = renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
 
   /* ページ送りは型の pagination 枠へ（余白は型）。 */
   const listPager = ready ? (
@@ -954,12 +964,12 @@ export default function AutoRepliesListV8() {
 
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
+    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" createPlacement="narrow-heading" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
         自動応答
       </>} help={<>{<>
         届いたメッセージに、決めた言葉・曜日・時間帯で自動で返します。上のルールから順に、最初に当たった1つだけが動きます。
       </>}{canEdit ? '□ で選ぶと、下に「まとめて止める・再開・フォルダへ移す」の帯が出ます。行を押すと編集。「…」に 停止・複製・実行結果・削除。' : 'ルールの内容と実行結果を確認できます。'}{'「重なり」の印は、同じ受信に先に当たるルールがあるという印（押すと重なりのあるルールだけを表示します）。'}{kpis.map((kpi) => kpi.help).filter(Boolean).join(" ")}</>}
-      explanation={canEdit ? '上のルールから順に見て、最初に当たった1つだけが動きます。順番は行の左のつまみで入れ替えます。' : '上のルールから順に見て、最初に当たった1つだけが動きます。'}
+      explanation={<>お客さまからメッセージを受け取ったときに、条件に合う返信を送ります。友だち追加のあいさつは「友だち追加時の配信」、数日後に送る内容は「シナリオ配信」で設定します。メッセージ受信をきっかけにオートメーションも動かすと、それぞれ動くため二重送信に注意してください。{canEdit ? '上のルールから順に見て、最初に当たった1つだけが動きます。順番は行の左のつまみで入れ替えます。' : '上のルールから順に見て、最初に当たった1つだけが動きます。'}</>}
       stats={<>
         {/* 見るだけの人への帯（`Q5lOCc`）。数の帯の上。 */}
         {lockedReason && (
@@ -1231,7 +1241,7 @@ export default function AutoRepliesListV8() {
           pagination={listPager}
       >
         {actionError ? (
-          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
+          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="確認中…" widthReserve="idle" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         {listBody}
       </ListPage></SaveErrorScope>

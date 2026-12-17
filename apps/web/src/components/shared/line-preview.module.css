@@ -140,7 +140,7 @@
   overflow-y: auto;
 }
 
-.talk > :not(.emptyNote) {
+[data-phone-preview-sizing="card"] .talk > :not(.emptyNote) {
   flex-shrink: 0;
 }
 

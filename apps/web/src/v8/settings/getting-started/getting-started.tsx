@@ -86,10 +86,10 @@ export default function GettingStartedV8() {
   const qrReason = role ? lockUnless(qrLockKind === null, qrLockKind ?? 'feature') : undefined
   const scenarioReason = role ? lockUnless(scenarioLockKind === null, scenarioLockKind ?? 'feature') : undefined
 
-  const reasons = stoppedReasons(steps)
   const done = doneCount(steps)
   const firstPending = steps.find(step => step.state !== 'done' && canOpenStep(step, role, identity))
   const nextKey = role && role !== 'viewer' ? firstPending?.key : null
+  const reasons = stoppedReasons(steps, firstPending)
   const guideMatchesAccount = !shared?.setup || shared.setup.accountId === selectedAccountId
   const needsReview = shared?.guide.stepKey === 'richMenu' ||
     (shared?.guide.stepKey === 'attributes' && shared.guide.procedureIndex === 3) ||
@@ -145,7 +145,7 @@ export default function GettingStartedV8() {
             <Card id="first-message" variant="form" aria-label="最初の1通の確認方法">
               <CardHeader size="stacked" title="最初の1通の確認方法"
                 help={<HelpTip label="最初の1通の判定と確認方法">QRからは友だち追加時の配信を受け取ります。シナリオは「まとめてテストを送る」で自分をテスト受信者に選びます。完了は友だち追加時の配信かシナリオの1通目の送信記録で判定します。送らずに判定するテストと受信箱の手動返信は完了に数えません。</HelpTip>}
-                action={<Button size="compact" aria-label="受信後に状態を読み直す" onClick={reload}>読み直す</Button>}
+                action={<Button size="compact" aria-label="受信後に状態を読み直す" busy={revalidating} busyLabel="読み込んでいます…" widthReserve="idle" onClick={reload}>読み直す</Button>}
               />
               <p className={styles.cardLine}>QRから友だち追加するか、シナリオを選んで自分にテスト送信してください。受け取ったらLINEで本文を確かめてください。</p>
               {role ? <div className={styles.messageActions}>
@@ -154,14 +154,23 @@ export default function GettingStartedV8() {
               </div> : null}
             </Card>
 
+            {firstPending && steps.some(step => step.state === 'stalled' && step.key !== firstPending.key) ? <Card variant="form" aria-label="このあと確認すること">
+              <CardHeader size="stacked" title="このあと確認すること" />
+              {steps.filter(step => step.state === 'stalled' && step.key !== firstPending.key).map(step => <div key={step.key}>
+                <p className={styles.cardLine}>{`手順${step.ordinal}：${step.next}`}</p>
+                {canOpenStep(step, role, identity) && step.action ? <div className={styles.messageActions}><Button href={step.action.href}>この設定を開く</Button></div> : null}
+              </div>)}
+            </Card> : null}
+
             <div className={styles.bottom}>
               {reasons.length > 0 ? (
-                <Card variant="form" className={styles.card} aria-label="いま止まっている理由">
-                  <CardHeader size="stacked" title="いま止まっている理由" />
+                <Card padding="default" layout="vertical" gap="tight" className={styles.card} aria-label={firstPending ? '次に進めること' : '設定状況の確認'}>
+                  <CardHeader size="stacked" title={firstPending ? '次に進めること' : '設定状況の確認'} />
                   {reasons.map((line) => <p key={line} className={styles.cardLine}>{line}</p>)}
+                  {firstPending?.action ? <div className={styles.messageActions}><Button href={firstPending.action.href}>この手順を開く</Button></div> : null}
                 </Card>
               ) : null}
-              <Card variant="form" className={styles.card} aria-label="気をつけること">
+              <Card padding="default" layout="vertical" gap="tight" className={styles.card} aria-label="気をつけること">
                 <CardHeader size="stacked" title="気をつけること" />
                 <p className={styles.cardLine}>
                   {CARE_LINES[0]}

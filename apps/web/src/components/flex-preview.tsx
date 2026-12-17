@@ -6,6 +6,7 @@
  * Covers: text, button, separator, image, box, icon, spacer, span.
  */
 
+import type { InsertTokenNames } from './shared/insert-tokens'
 import { fillPreviewSample } from './shared/preview-sample'
 
 interface FlexNode {
@@ -314,17 +315,17 @@ function FlexUnavailable({ raw, parsed }: { raw: string; parsed?: unknown }) {
 }
 
 /** 画面に表示する文字だけを置き換え、操作先や元のデータは変えない。 */
-export function sampleFlexText(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sampleFlexText)
+export function sampleFlexText(value: unknown, tokenNames?: InsertTokenNames): unknown {
+  if (Array.isArray(value)) return value.map((entry) => sampleFlexText(entry, tokenNames))
   if (!value || typeof value !== 'object') return value
   const source = value as Record<string, unknown>
   return Object.fromEntries(Object.entries(source).map(([key, item]) => [key,
     typeof item === 'string' && (key === 'text' || key === 'label' || key === 'title')
-      ? fillPreviewSample(item).text : sampleFlexText(item),
+      ? fillPreviewSample(item, tokenNames).text : sampleFlexText(item, tokenNames),
   ]))
 }
 
-export default function FlexPreview({ content, maxWidth, sample = false }: { content: string; maxWidth?: number; sample?: boolean }) {
+export default function FlexPreview({ content, maxWidth, sample = false, tokenNames }: { content: string; maxWidth?: number; sample?: boolean; tokenNames?: InsertTokenNames }) {
   let parsed: unknown
   try {
     parsed = JSON.parse(content)
@@ -332,7 +333,7 @@ export default function FlexPreview({ content, maxWidth, sample = false }: { con
     return <FlexUnavailable raw={content} />
   }
 
-  if (sample) parsed = sampleFlexText(parsed)
+  if (sample) parsed = sampleFlexText(parsed, tokenNames)
   const container = normalizeFlexContainer(parsed)
 
   if (container?.type === 'bubble') {
@@ -341,7 +342,7 @@ export default function FlexPreview({ content, maxWidth, sample = false }: { con
 
   if (container?.type === 'carousel' && Array.isArray(container.contents) && container.contents.length > 0) {
     return (
-      <div style={{ display: 'flex', flexShrink: 0, gap: '8px', overflowX: 'auto', padding: '4px 0' }}>
+      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', padding: '4px 0' }}>
         {container.contents.map((bubble: FlexNode, i: number) => (
           <FlexBubble key={i} bubble={bubble} maxWidth={maxWidth} />
         ))}

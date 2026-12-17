@@ -110,9 +110,9 @@ describe('飲食店向け予約台帳のAPIと操作', () => {
     expect(state.snapshot).toHaveBeenCalledWith('account-1', expect.objectContaining({ from: expect.any(String) }))
     expect(screen.getByRole('navigation', { name: '予約台帳のページ送り' })).toBeTruthy()
     expect(document.body.textContent).toContain('今後の予約')
-    fireEvent.click(screen.getByRole('button', { name: /状態/ }))
-    expect(await screen.findByRole('option', { name: '有効のみ' })).toBeTruthy()
-    expect(screen.getByRole('option', { name: '取消・無断のみ' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+    expect(await screen.findByRole('menuitem', { name: '有効のみ' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '取消・無断のみ' })).toBeTruthy()
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
 
     const moreBtn = screen.getByRole('button', { name: '山田 太郎のその他操作' })

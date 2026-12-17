@@ -1,3 +1,4 @@
+import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { readRestaurantFollowupResourceManagement } from '../services/restaurant-followup-resource-management.js';
 import { logger } from '@line-crm/shared/server';
 import { publicReminder } from './reminder-display.js';
@@ -438,7 +439,14 @@ export const post__api_reminders_id_message_preview_9 = async (c: Context<Env, "
   if(step.template_id){const template=await getTemplateById(c.env.DB,step.template_id);if(!template||template.line_account_id!==settings.lineAccountId)return c.json({success:false,error:'テンプレートが見つかりません'},404);}
   const deliveredAt=input.deliveredAt===undefined?new Date():new Date(input.deliveredAt);
   if(Number.isNaN(deliveredAt.getTime()))return inputError(c,{success:false,error:'日時を確認してください'},400,['deliveredAt']);
-  const built=await buildReminderStepMessage(c.env.DB,step,friend,deliveredAt,'test_send',{previewOnly:true});
+  let built: Awaited<ReturnType<typeof buildReminderStepMessage>>;
+  try {
+    built=await buildReminderStepMessage(c.env.DB,step,friend,deliveredAt,'test_send',{previewOnly:true});
+  } catch (error) {
+    if (!(error instanceof RecipientInterpolationError)) throw error;
+    c.header('Cache-Control','no-store');
+    return c.json({success:false,error:'差し込みに必要な情報を確認してください',code:'recipient_interpolation_unresolved',failures:error.failures},422);
+  }
   const current=await getReminderDraftVersion(c.env.DB,c.req.param('id'));
   if(current?.id!==draft.id||current.updated_at!==draft.updated_at)return c.json({success:false,error:'下書きが更新されました。読み直してください'},409);
   c.header('Cache-Control','no-store');

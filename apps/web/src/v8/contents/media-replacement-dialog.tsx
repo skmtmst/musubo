@@ -222,7 +222,7 @@ export default function MediaReplacementDialog({
           ) : (
             <>
               <SaveErrorField names={["replacementId","replacement_id"]}><EntitySelect
-                aria-label="差し替え先"
+                kind="media" aria-label="差し替え先"
                 value={replacementId}
                 options={[{ value: '', label: '別のメディアを選択' }, ...candidates.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.filename }))]}
                 onChange={(value) => void selectReplacement(value)}

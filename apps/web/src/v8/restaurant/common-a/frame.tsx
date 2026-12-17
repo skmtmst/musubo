@@ -5,7 +5,7 @@ import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
 import { notifySaved } from '@/components/shared/toast'
-import { type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from '@/contexts/account-context'
 import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import {
@@ -188,7 +188,10 @@ export default function RestaurantFrame({
   }, [selectedAccountId, query, allStores])
   useEffect(() => { void load() }, [load])
 
+  const mutating = useRef(false)
   const mutate = useCallback(async (action: () => Promise<unknown>, success: string) => {
+    if (mutating.current) return false
+    mutating.current = true
     setBusy(true)
     try {
       await action()
@@ -199,6 +202,7 @@ export default function RestaurantFrame({
       setNotice({ tone: 'error', text: describeApiFailure(error, '保存') })
       return false
     } finally {
+      mutating.current = false
       setBusy(false)
     }
   }, [load])
@@ -259,7 +263,7 @@ export default function RestaurantFrame({
       {loading ? (
         <div className={styles.stateBox}><ListState kind="loading" /></div>
       ) : loadError !== null && !snapshot?.organization ? (
-        <ListState kind="error" error={loadError} onRetry={() => void load()} />
+        <ListState kind="error" error={loadError} onRetry={() => load()} />
       ) : !snapshot?.organization ? (
         <div className={styles.stateBox}>
           <ListState kind="empty" title="店舗が登録されていません" description="統括から店舗を登録してください。" />

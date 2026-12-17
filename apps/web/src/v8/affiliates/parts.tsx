@@ -1,12 +1,14 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices, type FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
+
 import { statusLabel } from '@/lib/status-labels'
 import SharedStatusPill from '@/components/shared/status-pill'
 import { type ReactNode } from 'react'
-import { Bookmark } from 'lucide-react'
+
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
-import ListToolbar, { ListToolbarOptional } from '@/components/shared/list-toolbar'
+import ListToolbar from '@/components/shared/list-toolbar';
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
 import { RowMenu as SharedRowMenu } from '@/components/shared/row-actions'
@@ -24,20 +26,16 @@ import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
 export const PAGE_SIZE_OPTIONS = PAGE_SIZE_SELECT_OPTIONS
 
 /** 道具の段の右：「よく使う絞り込み」（左に印）。 */
-export function SavedSelect({
-  value,
-  options,
-  onChange,
-}: {
+export function SavedSelect({ value, options, onChange, groups = [], defaultValue = '' }: {
   value: string
-  options: Array<{ value: string; label: string }>
+  options: Array<{ value: string; label: string; count?: number | string }>
   onChange: (value: string) => void
+  groups?: FavoriteFilterGroup[]
+  defaultValue?: string
 }) {
-  return (
-    <ListToolbarOptional label="保存した絞り込み">
-      <SaveErrorField names={["value"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} aria-label="よく使う絞り込み" showChevron={false} value={value} options={options} onChange={onChange} /></SaveErrorField>
-    </ListToolbarOptional>
-  )
+  return <SaveErrorField names={["value"]}><FavoriteFiltersMenu groups={[
+    ...groups, favoriteFilterChoices({ id: 'saved', label: '保存した絞り込み', value, defaultValue, options: options.map(option => option.label === 'よく使う絞り込み' ? { ...option, label: '保存した絞り込みを外す' } : option), onChange }),
+  ]} /></SaveErrorField>
 }
 
 /** 道具の段の右端：1ページに出す件数（10・20・50）。 */

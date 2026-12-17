@@ -8,6 +8,7 @@ export interface BookingMenu {
   id: string;
   name: string;
   category_label: string | null;
+  folder_id?: string | null;
   description: string | null;
   duration_minutes: number;
   buffer_after_minutes: number;

@@ -7,6 +7,7 @@ import { utcToJstHm, utcToJstMd } from '../lib/datetime.js';
 import Card from './ui/card.js';
 import Badge from './ui/badge.js';
 import Button from './ui/button/index.js';
+import ActionGroup from './ui/action-group.js';
 import Icon from './ui/icon.js';
 import UnpaidPaymentNote from './unpaid-payment-note.js';
 import OnlineMeetingCard from './online-meeting-card.js';
@@ -87,22 +88,22 @@ export default function HistoryCard({
         {/* 未払い（nWby5）：払う期限と、［お支払いへ進む］を日時を変えるの位置に（主ボタン）。 */}
         {payment?.kind === 'unpaid' && payment.holdUntil ? <UnpaidPaymentNote holdUntil={payment.holdUntil} /> : <BookingCancelDeadline deadline={booking.cancel_deadline_at} />}
         {hasActions && (
-          <div className="flex gap-2">
+          <ActionGroup equalWidth>
             {onPay ? (
-              <Button variant="primary" className="flex-1" disabled={disabled} onClick={onPay}>
+              <Button variant="primary" disabled={disabled} onClick={onPay}>
                 お支払いへ進む
               </Button>
             ) : onChange && (
-              <Button variant="secondary" className="flex-1" disabled={disabled} onClick={onChange}>
+              <Button variant="card-action" disabled={disabled} onClick={onChange}>
                 日時を変える
               </Button>
             )}
             {onCancel && (
-              <Button variant="secondary" className="flex-1" disabled={disabled} onClick={onCancel}>
+              <Button variant="card-danger" disabled={disabled} onClick={onCancel}>
                 キャンセル
               </Button>
             )}
-          </div>
+          </ActionGroup>
         )}
       </Card>
     </li>

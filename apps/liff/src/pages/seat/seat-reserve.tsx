@@ -18,7 +18,7 @@ import ConfirmDialog from '../../components/ui/confirm-dialog.js';
 import LoadingView from '../../components/loading-view.js';
 import LoadErrorView from '../../components/load-error-view.js';
 import StatusView from '../../components/ui/status-view.js';
-import { restaurantBookingApi } from '../../lib/api.js';
+import { api, restaurantBookingApi } from '../../lib/api.js';
 import { logFailure } from '../../lib/user-message.js';
 import {
   addDays,
@@ -105,9 +105,10 @@ export default function SeatReserve() {
   /* 空きが無い日の理由と、店の遅れたときの決まり（空きの口が返す）。 */
   const [reasons, setReasons] = useState<Record<string, RestaurantUnavailableReason | undefined>>({});
   const [late, setLate] = useState<RestaurantLateArrivalPolicy | null>(null);
-  /* ご要望・電話（任意）。確定の口へ送る。 */
+  /* ご要望・電話・生年月日（任意）。確定の口へ送る。 */
   const [note, setNote] = useState('');
   const [phone, setPhone] = useState('');
+  const [birthday, setBirthday] = useState('');
   const [allergy,setAllergy]=useState('');
   const [guestCount, setGuestCount] = useState(defaultGuests);
   const [date, setDate] = useState('');
@@ -149,6 +150,7 @@ export default function SeatReserve() {
   const mutation = useRequestGeneration(requestContext);
   useLayoutEffect(() => { busyRef.current = false; setBusy(false); }, [requestContext]);
 
+  const [waitlistEnabled,setWaitlistEnabled]=useState(false);
   const [waitlistSlot, setWaitlistSlot] = useState<{ startsAt: string; guestCount: number } | null>(null);
   const currentSlots=Array.isArray(days[date]) ? days[date] as import('@line-crm/shared').RestaurantCustomerSlot[] : null;
   const fullStartsAt=currentSlots?.find(s=>!s.available)?.startsAt;
@@ -207,8 +209,10 @@ export default function SeatReserve() {
 
   const load = useCallback(async () => {
     setLoadState('loading');
+    setWaitlistEnabled(false);
     try {
-      const link = await restaurantBookingApi.link(token);
+      const [link,settings] = await Promise.all([restaurantBookingApi.link(token),api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;})]);
+      setWaitlistEnabled(!!settings&&settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
       const s = link.data;
       const t = zonedToday(s.timezone);
       const cset = await restaurantBookingApi.courses(s.id);
@@ -434,7 +438,7 @@ export default function SeatReserve() {
     if (!store || busyRef.current) return;
     // 変更は、今の空きで時刻が空いている時だけ送る（端末の戻る・進むで開いた確認から満席の時刻を送らない）。
     if (target && !(slot && slotOpen)) return;
-    const problem = target ? '' : restaurantReservationAnswerError(store.reservationForm?.definition??defaultRestaurantReservationForm(),{customerName,customerPhone:phone,allergyNote:allergy,note}) || noteProblem(note) || phoneProblem(phone);
+    const problem = target ? '' : restaurantReservationAnswerError(store.reservationForm?.definition??defaultRestaurantReservationForm(),{customerName,customerPhone:phone,customerBirthday:birthday,allergyNote:allergy,note}) || noteProblem(note) || phoneProblem(phone);
     if (problem) {
       setError(problem);
       return;
@@ -455,6 +459,7 @@ export default function SeatReserve() {
             note: note.trim() || null,
             customerPhone: normalizePhone(phone) || null,
             customerName:customerName.trim(),allergyNote:allergy.trim()||null,expectedFormVersion:store.reservationForm?.version??0,
+            ...(birthday.trim() ? {customerBirthday:birthday.trim()} : {}),
             ...(params.get('referralId') ? {referralId:params.get('referralId')!} : {}),
           });
       if (!mutation.isCurrent(requestGeneration)) return;
@@ -542,6 +547,7 @@ export default function SeatReserve() {
     setCourseId(null);
     setNote('');
     setPhone('');
+    setBirthday('');
     setAllergy('');
     setTarget(null);
     setResult(null);
@@ -642,8 +648,8 @@ export default function SeatReserve() {
               onTime={pickTime}
               onRetry={() => void fetchDay(store, date, guestCount, generation.current)}
             />
-            {currentSlots?.filter(s => !s.available && (!s.unavailableReason || s.unavailableReason === 'full') && !reasons[date]?.includes('closed') && reasons[date] !== 'private_event' && Date.parse(s.startsAt) > Date.now() + 3600000).map(s => <Button key={s.startsAt} variant="notify-text" aria-label={`${zonedParts(s.startsAt, store.timezone).hm} 空いたら知らせる`} onClick={() => setWaitlistSlot({ startsAt: s.startsAt, guestCount })}>{zonedParts(s.startsAt, store.timezone).hm} 空いたら知らせる</Button>)}
-            {waitlistSlot && <SeatWaitlistSheet storeId={store.id} storeName={store.name} startsAt={waitlistSlot.startsAt} guestCount={waitlistSlot.guestCount} onClose={() => setWaitlistSlot(null)} />}
+            {waitlistEnabled && currentSlots?.filter(s => !s.available && (!s.unavailableReason || s.unavailableReason === 'full') && !reasons[date]?.includes('closed') && reasons[date] !== 'private_event' && Date.parse(s.startsAt) > Date.now() + 3600000).map(s => <Button key={s.startsAt} variant="notify-text" aria-label={`${zonedParts(s.startsAt, store.timezone).hm} 空いたら知らせる`} onClick={() => setWaitlistSlot({ startsAt: s.startsAt, guestCount })}>{zonedParts(s.startsAt, store.timezone).hm} 空いたら知らせる</Button>)}
+            {waitlistEnabled && waitlistSlot && <SeatWaitlistSheet storeId={store.id} storeName={store.name} startsAt={waitlistSlot.startsAt} guestCount={waitlistSlot.guestCount} onClose={() => setWaitlistSlot(null)} />}
             {canRefer && <section className="space-y-3" aria-label="系列店の案内">
               {referrals.length>0 && <h2 className="text-[13px] leading-5 font-bold text-ink">近くの系列店なら空いています</h2>}
               {referralError && <><FieldError tone="inherit">空きを読み込めませんでした。</FieldError><Button variant="restaurant-control" disabled={busy} onClick={async()=>{
@@ -680,6 +686,8 @@ export default function SeatReserve() {
                 customerName={target?.customerName??customerName}
                 definition={store.reservationForm?.definition}
                 onName={setCustomerName}
+                birthday={birthday}
+                onBirthday={setBirthday}
                 allergy={target?.allergyNote??allergy}
                 onAllergy={setAllergy}
                 // 確認は仮押さえした中身で出す（確定はこの仮押さえを送る）。

@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = join(HERE, '..')
@@ -56,6 +56,13 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     const path = String(input)
+    if (path.includes('/api/folders')) {
+      const url = new URL(path, 'http://localhost')
+      if (url.searchParams.get('kind') === 'booking_menu') {
+        expect(url.searchParams.get('account_id')).toBe('account-a')
+        return response({ success: true, data: [], unfiledCount: 1 })
+      }
+    }
     if (path.includes('/api/staff/me')) return response({ success: true, data: { role: 'owner' } })
     if (path.includes('/api/settings/features')) {
       return response({
@@ -189,7 +196,7 @@ describe('28: V8予約メニューは狭い板でも操作を残す', () => {
       <MenusTabV8
         accountId="account-a"
         menus={[{
-          id: 'm-1', name: '初回相談', description: '', duration_minutes: 30, price_yen: 0,
+          id: 'm-1', name: '初回相談', folder_id: null, description: '', duration_minutes: 30, price_yen: 0,
           is_active: true, sort_order: 0, version: 1, staffCount: 1, staffNames: ['佐藤'], upcomingCount: 0,
         } as never]}
         status="ready"
@@ -200,7 +207,7 @@ describe('28: V8予約メニューは狭い板でも操作を残す', () => {
         onOpenStaff={vi.fn()}
       />,
     )
-    const menuTrigger = host.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
+    const menuTrigger = screen.getByRole('button', { name: '「初回相談」のそのほかの操作' })
     expect(menuTrigger).not.toBeNull()
     await act(async () => { fireEvent.click(menuTrigger) })
     const items = [...document.body.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent ?? '')

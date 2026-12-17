@@ -49,7 +49,7 @@ describe('UploadDialogV8 のプロジェクト一覧読み込み失敗', () => {
     const retry = screen.getByRole('button', { name: 'もう一度読み込む' })
     fireEvent.click(retry)
 
-    await screen.findByLabelText('選択中の入れるプロジェクト：春の感謝祭')
+    await screen.findByLabelText('選択中のプロジェクト：春の感謝祭')
     expect(screen.queryByText('プロジェクトを読み込めませんでした。')).toBeNull()
     expect(mocks.list).toHaveBeenCalledTimes(2)
   })

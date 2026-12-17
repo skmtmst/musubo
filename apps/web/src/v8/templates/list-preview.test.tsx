@@ -131,8 +131,8 @@ describe('テンプレート一覧の列構成と右パネルの実物スマホ�
     expect(excerpt.getAttribute('title')).toBe('見本 花子さま、おまかせコースのご予約ありがとうございます。')
 
     expect(document.querySelector('tr[data-row-id="image"] [data-list-name-description]')?.textContent).toBe('画像 1枚')
-    expect(document.querySelector('tr[data-row-id="flex"] [data-list-name-description]')?.textContent).toBe('秋の新メニュー')
-    expect(document.querySelector('tr[data-row-id="broken"] [data-list-name-description]')?.textContent).toBe('カード型')
+    expect(document.querySelector('tr[data-row-id="flex"] [data-list-name-description]')?.textContent).toBe('カード：秋の新メニュー')
+    expect(document.querySelector('tr[data-row-id="broken"] [data-list-name-description]')?.textContent).toBe('カード（内容を読み取れません）')
     expect(screen.getByRole('button', { name: 'テンプレート「テンプレートbroken」の操作' })).toBeTruthy()
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /^カルーセル/ })) })
     const carouselName = await screen.findByRole('link', { name: 'テンプレートcarousel' })

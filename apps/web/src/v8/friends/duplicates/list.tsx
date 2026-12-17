@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { jstDate } from '@/lib/jst-datetime';
 import { Inbox, Download, RotateCw } from 'lucide-react';
 
@@ -12,7 +14,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import SegmentedControl from '@/components/shared/segmented'
+
 import StatusBadge from '@/components/shared/status-badge'
 import { ActionCell, DataTable, TableHeadRow, Th, Tr, Td, RowNameLink } from '@/components/shared/table';
 import { loadFailureCopy, isForbidden } from '@/components/shared/api-error-message';
@@ -150,12 +152,7 @@ export default function DuplicatesListV8() {
 
         <ListToolbar layout="stacked"
           search={{ label: '名前・メール・電話で探す', value: d.query, onChange: d.setQuery, placeholder: narrow ? '名前・電話で探す' : '名前・メール・電話で探す', width: 220 }}
-          filters={<SegmentedControl
-            aria-label="状態で絞り込む"
-            value={d.status}
-            onChange={(next) => d.setStatus(next)}
-            options={STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label }))}
-          />}
+          favoriteFilters={{ groups: [favoriteFilterChoices({ id: "list-state", label: "状態で絞り込む", defaultValue: "", value: d.status, options: STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label })), onChange: (next) => d.setStatus(next) })] }}
           trailing={<>{d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
           <Button type="button" variant="secondary" onClick={() => void d.detect()} disabled={d.refreshing} busy={d.refreshing} busyLabel="見直し中…">
             <RotateCw size={16} aria-hidden="true" />
@@ -186,7 +183,7 @@ export default function DuplicatesListV8() {
             <tbody>
               {d.candidateError ? (
                 <tr><td colSpan={6} className={styles.stateCell}>
-                  <ListState kind="error" title="重複の候補を読み込めませんでした" description="数の帯は「—」のまま、探す・絞り込みはそのまま使えます。" onRetry={() => void d.loadCandidates()} />
+                  <ListState kind="error" title="重複の候補を読み込めませんでした" description="数の帯は「—」のまま、探す・絞り込みはそのまま使えます。" onRetry={() => d.loadCandidates()} />
                 </td></tr>
               ) : d.candidatesLoading && d.candidates.length === 0 ? (
                 <tr><td colSpan={6} className={styles.stateCell}><ListState kind="loading" title="読み込んでいます" /></td></tr>

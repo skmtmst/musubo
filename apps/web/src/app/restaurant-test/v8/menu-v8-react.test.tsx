@@ -112,13 +112,14 @@ describe('MJoJR メニュー管理のV8', () => {
       expect(screen.getByRole('button', { name: '提供時間', exact: true }).textContent).toContain('提供時間帯を選ぶ')
       fireEvent.change(screen.getByLabelText('メニュー名'), { target: { value: '新コース' } })
       fireEvent.change(screen.getByLabelText('価格（税込）'), { target: { value: '5000' } })
+      /* 押せる保存：所要時間が空でも押せ、押すと保存せずに「保存できません」と所要時間の赤枠を出す。 */
       const submit = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
-      expect(submit.disabled).toBe(true)
-      expect(submit.getAttribute('aria-description')).toBe('所要時間を入力してください。')
-      expect(submit.title).toBe('所要時間を入力してください。')
-      expect(screen.queryByText('所要時間を入力してください。')).toBeNull()
+      expect(submit.disabled).toBe(false)
+      expect(submit.getAttribute('aria-description')).toBeNull()
       fireEvent.click(submit)
       expect(fixture.createMenu).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。所要時間を入れてください。')
+      expect(screen.getByText('所要時間を入力してください。')).toBeTruthy()
       expect((screen.getByLabelText('メニュー名') as HTMLInputElement).value).toBe('新コース')
       fireEvent.click(duration)
       fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', { name: '2時間30分（150分）' }))
@@ -195,15 +196,21 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getByDisplayValue('変更した名前')).toBeTruthy()
   })
 
-  it('必須項目がない時は保存できない理由を表示する', async () => {
+  /* 押せる保存：必須が空でも押せ、押すと保存せずに足りない欄を赤くして名前へ移る。 */
+  it('メニューを追加する：必須項目が空でも押せ、押すと保存せずに「保存できません」と足りない欄の赤枠を出して名前へ移る', async () => {
     nav.params = new URLSearchParams('store=store-1')
     try {
       render(<MenuEditV8 />)
       const submit = await screen.findByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
-      await waitFor(() => expect(submit.disabled).toBe(true))
-      expect(submit.getAttribute('aria-description')).toBe('名前と値段を入力してください。')
-      expect(submit.title).toBe('名前と値段を入力してください。')
-      expect(screen.queryByText('名前と値段を入力してください。')).toBeNull()
+      await waitFor(() => expect(submit.disabled).toBe(false))
+      expect(submit.getAttribute('aria-description')).toBeNull()
+      fireEvent.click(submit)
+      expect(fixture.createMenu).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。コースの名前・1名の値段・所要時間を入れてください。')
+      const name = screen.getByLabelText('メニュー名')
+      await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+      expect(screen.getByLabelText('価格（税込）').getAttribute('aria-invalid')).toBe('true')
+      await waitFor(() => expect(document.activeElement).toBe(name))
     } finally { nav.params = new URLSearchParams('id=m1') }
   })
 

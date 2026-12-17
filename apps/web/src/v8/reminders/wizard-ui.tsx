@@ -195,6 +195,8 @@ export function WizardFooterV8({
   onNext,
   nextDisabled = false,
   nextBusy = false,
+  draftMissingInput,
+  nextMissingInput,
 }: {
   embedded?: boolean
   onCancel: () => void
@@ -209,6 +211,8 @@ export function WizardFooterV8({
   onNext: () => void
   nextDisabled?: boolean
   nextBusy?: boolean
+  draftMissingInput?: { reason?: string | null; onPress: () => void }
+  nextMissingInput?: { reason?: string | null; onPress: () => void }
 }) {
   const anyBusy = draftBusy || nextBusy
   const cancelOff = cancelDisabled || anyBusy
@@ -238,7 +242,7 @@ export function WizardFooterV8({
               type="button"
               variant="secondary"
               onClick={handleDraft}
-              disabled={draftOff}
+              disabled={draftOff} missingInput={draftMissingInput}
               busy={draftBusy}
               busyLabel="保存中…"
             >
@@ -249,7 +253,7 @@ export function WizardFooterV8({
             type="button"
             variant="primary"
             onClick={handleNext}
-            disabled={nextOff}
+            disabled={nextOff} missingInput={nextMissingInput}
             busy={nextBusy}
             busyLabel="処理中…"
           >

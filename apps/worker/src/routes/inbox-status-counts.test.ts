@@ -22,6 +22,8 @@ beforeEach(() => {
   db = createTestD1();
   db.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-a', 'channel-a', '本店', 'token', 'secret')`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active)
+    VALUES ('reader-a', 'reader-a', 'reader-a-key', 'owner', 'all', 1)`).run();
 });
 afterEach(() => { db.raw.close(); vi.restoreAllMocks(); });
 
@@ -72,21 +74,25 @@ async function seedMixed() {
 describe('受信箱の対応状況は正本と一致する', () => {
   test('quick-counts の合計と正本の合計が一致する（LINE＋MAIL）', async () => {
     await seedMixed();
-    const scope = { allowedAccountIds: ['account-a'], includeUnassigned: true };
-    const counts = await getInboxStatusCounts(db.db, scope);
-    expect(counts).toMatchObject({
+    const hqCounts = await getInboxStatusCounts(db.db, { allowedAccountIds: ['account-a'], includeUnassigned: true });
+    expect(hqCounts).toMatchObject({
       unanswered: 3, inProgress: 2, onHold: 2, resolved: 3,
       line: { unanswered: 1, inProgress: 1, onHold: 1, resolved: 2 },
       email: { unanswered: 2, inProgress: 1, onHold: 1, resolved: 1 },
     });
 
+    const storeCounts = await getInboxStatusCounts(db.db, {
+      allowedAccountIds: ['account-a'],
+      includeUnassigned: true,
+      includeSharedEmail: false,
+    });
     const res = await app().request('/api/chats/quick-counts?channel=all', {}, { DB: db.db });
     expect(res.status).toBe(200);
     const body = await res.json() as { success: boolean; data: { all: number; reply: number; line: { all: number }; email: { all: number } } };
-    expect(body.data.all).toBe(counts.unanswered + counts.inProgress + counts.onHold + counts.resolved);
-    expect(body.data.reply).toBe(counts.unanswered);
+    expect(body.data.all).toBe(storeCounts.unanswered + storeCounts.inProgress + storeCounts.onHold + storeCounts.resolved);
+    expect(body.data.reply).toBe(storeCounts.unanswered);
     expect(body.data.line.all).toBe(5);
-    expect(body.data.email.all).toBe(5);
+    expect(body.data.email.all).toBe(0);
   });
 
   test('状態で絞った一覧の件数が正本の状態別件数と一致する', async () => {
@@ -117,11 +123,10 @@ describe('受信箱の対応状況は正本と一致する', () => {
     }
   });
 
-  test('LINEアカウント選択中もMAILを数える（受信箱の一覧と同じ）', async () => {
+  test('LINEアカウント選択中は共有メールを数えず正本と一致する', async () => {
     await seedMixed();
-    // メールはLINEアカウントに所属しない。選択中のアカウントがあっても、
-    // 未割り当てが見える範囲ではメールを数える。一覧と同じ条件。
-    const scope = { allowedAccountIds: ['account-a'], includeUnassigned: true };
+    // 所属のない共有メールは店舗受信箱の件数に含めず、一覧と同じ範囲を数える。
+    const scope = { allowedAccountIds: ['account-a'], includeUnassigned: false, includeSharedEmail: false };
     const counts = await getInboxStatusCounts(db.db, scope);
     const res = await app().request('/api/chats/quick-counts?channel=all&lineAccountId=account-a', {}, { DB: db.db });
     const body = await res.json() as {

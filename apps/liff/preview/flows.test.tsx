@@ -26,7 +26,7 @@ it.each(['salon','consult'] as const)('本物の %s はメニュー→担当→�
  fireEvent.click((await screen.findByText(kind==='consult'?'相談担当':'担当スタッフ')).closest('button')!);
  await clickButton('日時を選ぶ');
  fireEvent.click(await screen.findByRole('button',{name:'13:00'}));
- await clickButton('内容を確かめる');
+ await clickButton('次へ');
  if(kind==='consult')fireEvent.click(await screen.findByLabelText('対面'));
  const submit=await screen.findByRole('button',{name:'この内容で予約を確定する'});
  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false));

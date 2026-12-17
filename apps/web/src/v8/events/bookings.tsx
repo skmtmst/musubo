@@ -1,5 +1,7 @@
 'use client'
-import { Inbox, Check, Download, Send } from 'lucide-react'
+import { CsvActionButton } from '@/components/shared/button'
+
+import { Inbox, Check, Send } from 'lucide-react'
 import { withHonorific } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { Suspense, useCallback, useEffect, useState } from 'react'
@@ -571,9 +573,8 @@ function Bookings({ eventId }: { eventId: string }) {
       </KpiBand>}
       actions={(
         <div className={styles.headActions}>
-          <Button onClick={() => void exportCsv()} lockedReason={bookingLockReason} disabled={!canChangeBookings || csvBusy || !applicants} busy={csvBusy} busyLabel="書き出しています…">
-            <Download size={16} aria-hidden="true" />CSVで書き出す
-          </Button>
+          <CsvActionButton onClick={() => void exportCsv()} lockedReason={bookingLockReason} disabled={!canChangeBookings || csvBusy || !applicants} busy={csvBusy} busyLabel="書き出しています…">CSVで書き出す
+          </CsvActionButton>
           <div className={styles.occurrencePick}>
             <SaveErrorField names={["selectedOccurrenceId","selected_occurrence_id"]}><EntitySelect
               size="full"

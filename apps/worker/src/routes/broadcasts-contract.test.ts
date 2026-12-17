@@ -82,6 +82,18 @@ describe('broadcast data contracts', () => {
     vi.useRealTimers();
   });
 
+  it.each(['all','tag'])('表示名が空でも名前の札なしの%s配信をキューへ入れる',async targetType=>{
+    vi.setSystemTime(new Date('2026-09-07T03:00:00Z'));
+    insertFriend(testDb.raw,'sample-no-name',{line_account_id:'account-1',display_name:null});
+    if(targetType==='tag')testDb.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES('sample-tag','見本の対象','account-1');INSERT INTO friend_tags(friend_id,tag_id) VALUES('sample-no-name','sample-tag')");
+    seedBroadcast(testDb,'sample-answer',{status:'draft',sent_at:null,total_count:0,success_count:0,target_type:targetType,target_tag_id:targetType==='tag'?'sample-tag':null,message_content:'{{answer:sample-form:sample-block}}'});
+    const req=json('POST',{expectedVersion:1,confirmedRecipientCount:1});
+    const res=await app(testDb.db).request('/api/broadcasts/sample-answer/send',{...req,headers:{...req.headers,'X-Confirm-Irreversible':'broadcast-send'}});
+    expect(res.status,await res.clone().text()).toBe(202);
+    expect(testDb.raw.prepare("SELECT status,total_count FROM broadcasts WHERE id='sample-answer'").get()).toEqual({status:'sending',total_count:1});
+    expect(vi.mocked(fetch).mock.calls.every(([input])=>!/\/message\/(push|multicast|broadcast|reply)(?:$|\?)/.test(String(input)))).toBe(true);
+  });
+
   it('更新口もLINE送信口と同じ最大5通を受け、6通目を拒否する', async () => {
     seedBroadcast(testDb, 'draft-five', { status: 'draft', sent_at: null });
     const bubbles = Array.from({ length: 5 }, (_, index) => ({

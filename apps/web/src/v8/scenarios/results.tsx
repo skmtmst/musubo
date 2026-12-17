@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -18,7 +20,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import NoteBar from '@/components/shared/note-bar'
-import Select from '@/components/shared/select'
+
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge';
 import ScenarioResultSummary from './result-summary'
@@ -274,7 +276,7 @@ export default function ScenarioResultsV8() {
   const loadMoreRuns = () => {
     const cursor = runs?.pagination.nextCursor
     if (!cursor || runsLoadingMore) return
-    void loadRuns(loadSeqRef.current, cursor)
+    return loadRuns(loadSeqRef.current, cursor)
   }
 
   const sortedSteps = useMemo(
@@ -424,7 +426,7 @@ export default function ScenarioResultsV8() {
         kind="error"
         title="配信結果を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void loadMain(loadSeqRef.current)}
+        onRetry={() => loadMain(loadSeqRef.current)}
       />
     )
   }
@@ -521,18 +523,13 @@ export default function ScenarioResultsV8() {
             <div className={styles.tools}>
               {/* 状態の絞り込みはサーバーへ渡して全件へ掛ける（SCENARIO-12）。 */}
               <span className={styles.statusSelect}>
-                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><Select
-                  value={subscriptionStatus}
-                  onChange={(value) => setSubscriptionStatus(value)}
-                  aria-label="購読の状態で絞り込む"
-                  options={[
+                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "results-state", label: "購読の状態で絞り込む", defaultValue: "", value: subscriptionStatus, options: [
                     { value: '', label: '購読の状態：すべて' },
                     { value: 'active', label: '購読の状態：途中' },
                     { value: 'delivering', label: '購読の状態：送信中' },
                     { value: 'paused', label: '購読の状態：止まっている' },
                     { value: 'completed', label: '購読の状態：読み終えた' },
-                  ]}
-                /></SaveErrorField>
+                  ], onChange: (value) => setSubscriptionStatus(value) })]} /></SaveErrorField>
               </span>
               {runs ? (
                 <span className={styles.count}>{`${formatNumber(runs.subscriptions.length)} / ${formatNumber(runs.pagination.total)} 件（購読）`}</span>
@@ -557,7 +554,7 @@ export default function ScenarioResultsV8() {
                 kind="error"
                 title="購読一覧を表示できませんでした"
                 description="登録が消えたわけではありません。もう一度読み込んでください。"
-                onRetry={() => void loadRuns(loadSeqRef.current)}
+                onRetry={() => loadRuns(loadSeqRef.current)}
               />
             ) : !runs || runs.subscriptions.length === 0 ? (
               <ListState
@@ -649,7 +646,7 @@ export default function ScenarioResultsV8() {
                 {/* 続きを読めるかぎり読む。読み込み中の失敗は一覧を消さず、再試行口だけ出す。 */}
                 {runsMoreError ? (
                   <Notice tone="danger" className={styles.moreErrorNoticePlacement} >{runsMoreError}
-                    <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={loadMoreRuns}>もう一度読み込む</Button></Notice>
+                    <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={loadMoreRuns}>もう一度読み込む</Button></Notice>
                 ) : null}
                 {runs.pagination.nextCursor ? (
                   <div className={styles.more}>
@@ -698,7 +695,7 @@ export default function ScenarioResultsV8() {
         {/* 候補の取得失敗は「移せるシナリオがありません」と分ける（SCENARIO-10 と同じ分け方）。 */}
         {moveOptionsError ? (
           <Notice tone="danger" className={styles.moreErrorNoticePlacement} >移し先の候補を読み込めませんでした。
-            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadMoveOptions()} disabled={opBusy !== null}>
+            <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMoveOptions()} disabled={opBusy !== null}>
               もう一度読み込む
             </Button></Notice>
         ) : (
