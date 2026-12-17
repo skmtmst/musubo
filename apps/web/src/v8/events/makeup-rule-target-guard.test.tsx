@@ -13,6 +13,7 @@ const fx = vi.hoisted(() => {
     listSlots: vi.fn(),
     listTags: vi.fn(),
     saveRule: vi.fn(),
+    updateEvent: vi.fn(),
   }
 })
 
@@ -53,6 +54,7 @@ vi.mock('@/lib/api', async (original) => {
       listEvents: (...args: unknown[]) => fx.listEvents(...args),
       getEvent: (...args: unknown[]) => fx.getEvent(...args),
       listSlots: (...args: unknown[]) => fx.listSlots(...args),
+      updateEvent: (...args: unknown[]) => fx.updateEvent(...args),
       getBookingSummary: vi.fn(async () => ({ confirmedSeats: 0, requestedSeats: 0, waitingSeats: 0, totalCapacity: 0, occurrenceCount: 0 })),
     },
   }
@@ -157,6 +159,29 @@ describe('振替の決まり窓のアンマウント・店切替時のロック�
 
     await act(async () => {
       holdSave.resolve({ data: { rule: {}, revision: 2 } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際の親ページ EventEditV8 で概要の保存（EventForm.save）の通信中に店A→店B→店Aと切り替えて EventForm が key 再マウントされても updateEvent を2回呼ばない', async () => {
+    const holdUpdate = deferred<EventDetail>()
+    fx.updateEvent.mockReturnValue(holdUpdate.promise)
+
+    const view = render(<EventEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '概要を保存する' }))
+    await waitFor(() => expect(fx.updateEvent).toHaveBeenCalledTimes(1))
+
+    fx.accountId = 'acc-2'
+    view.rerender(<EventEditV8 />)
+    await screen.findByRole('button', { name: '概要を保存する' })
+
+    fx.accountId = 'acc-1'
+    view.rerender(<EventEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: '概要を保存する' }))
+    expect(fx.updateEvent).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdUpdate.resolve({ ...makeEvent('acc-1'), version: 2 })
       await Promise.resolve()
     })
   })

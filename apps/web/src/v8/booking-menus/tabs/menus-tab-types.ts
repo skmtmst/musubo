@@ -12,4 +12,5 @@ export type MenusTabProps = {
   /** 担当スタッフのタブを開く（担当がいないメニューの札から）。 */
   onOpenStaff: () => void
   inFlightReverts?: Set<string>
+  inFlightMenuOps?: Set<string>
 }

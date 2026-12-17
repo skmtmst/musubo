@@ -179,9 +179,11 @@ export default function BasicPane({ ctx, chrome, inFlightSaves: externalSaves, o
   }, [registerSave, readOnly])
 
   const runTest = async () => {
-    if (testLock.current || testing || readOnly || lock.current || !testConfirm || !testRecipients.preview) return
     const targetId = webinar.id
+    const testKey = `${targetId}:test`
+    if (testLock.current || inFlightSaves.has(testKey) || testing || readOnly || lock.current || !testConfirm || !testRecipients.preview) return
     testLock.current = true
+    inFlightSaves.add(testKey)
     setTesting(true)
     setError('')
     setTestResult('')
@@ -203,6 +205,7 @@ export default function BasicPane({ ctx, chrome, inFlightSaves: externalSaves, o
 
       setError(withPermissionFailure(cause, describeSaveFailure(cause), 'store')) }
     } finally {
+      inFlightSaves.delete(testKey)
       testLock.current = false
       if (aliveRef.current) setTesting(false)
     }

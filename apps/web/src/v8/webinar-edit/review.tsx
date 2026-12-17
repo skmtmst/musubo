@@ -31,9 +31,14 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 
 const FLAGS = ['registrationEnabled', 'dayBeforeEnabled', 'hourBeforeEnabled', 'startEnabled', 'missedEnabled', 'completedEnabled'] as const
 
-export default function ReviewPane({ ctx, chromeFor }: { ctx: EditContext; chromeFor: (primary: ReactNode) => WizardChrome }) {
+export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditContext; chromeFor: (primary: ReactNode) => WizardChrome; inFlightOps?: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const { webinar, editor, readOnly } = ctx
+  const localOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  const webinarIdRef = useRef(webinar.id)
+  webinarIdRef.current = webinar.id
   const [validation, setValidation] = useState<WebinarPublishValidation | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [publishing, setPublishing] = useState(false)
@@ -49,6 +54,10 @@ export default function ReviewPane({ ctx, chromeFor }: { ctx: EditContext; chrom
   const lock = useRef(false)
   const version = useRef(editor.version)
   useEffect(() => { version.current = editor.version }, [editor.version])
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false; lock.current = false }
+  }, [])
 
   const load = useCallback(() => {
     const id = ++requestId.current
@@ -82,30 +91,38 @@ export default function ReviewPane({ ctx, chromeFor }: { ctx: EditContext; chrom
   const canPublish = !readOnly && state === 'ready' && validation !== null && validation.version === editor.version && !publishing && testing === false
 
   const testNotify = async () => {
-    if (lock.current || !notifyConfirm || !testRecipients.isCurrent() || !testRecipients.preview) return
+    const targetId = webinar.id
+    const testKey = `${targetId}:review-test`
+    if (lock.current || opsSet.has(testKey) || !notifyConfirm || !testRecipients.isCurrent() || !testRecipients.preview) return
     lock.current = true
+    opsSet.add(testKey)
     setTesting('notify')
     setNotice('')
     try {
-      const res = await webinarApi.testNotifications(webinar.id, testRecipients.preview!.token, testRecipients.preview!.confirmationId)
+      const res = await webinarApi.testNotifications(targetId, testRecipients.preview!.token, testRecipients.preview!.confirmationId)
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return false
       setNotifyConfirm(false)
       setNotice(`通知をテスト送信しました。成功 ${formatNumber(res.data.sent)} 件・失敗 ${formatNumber(res.data.failed)} 件`)
       // Delivery was acknowledged. A failed refresh must never resend it.
-      void webinarApi.editor(webinar.id).then(refreshed => ctx.onEditorChange(refreshed.data)).catch(cause => { setNotice(webinarErrorText(cause, '表示を読み直してください。')) })
+      void webinarApi.editor(targetId).then(refreshed => { if (aliveRef.current && webinarIdRef.current === targetId) ctx.onEditorChange(refreshed.data) }).catch(cause => { if (aliveRef.current && webinarIdRef.current === targetId) setNotice(webinarErrorText(cause, '表示を読み直してください。')) })
       return true
     } catch (cause) {
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return false
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
       setNotice(webinarErrorText(cause, 'テスト送信できませんでした。時間をおいてもう一度お試しください。')) }
       return false
     } finally {
+      opsSet.delete(testKey)
       lock.current = false
-      setTesting(false)
+      if (aliveRef.current) setTesting(false)
     }
   }
   const publish = async () => {
-    if (!canPublish || lock.current) return
+    const targetId = webinar.id
+    const publishKey = `${targetId}:publish`
+    if (!canPublish || lock.current || opsSet.has(publishKey)) return
     if (state === 'ready' && failed.length > 0) {
       setPublishError(`このままでは公開できません：${failed.map((check) => `${check.label}がまだです。`).join('・')}`)
       return
@@ -113,19 +130,25 @@ export default function ReviewPane({ ctx, chromeFor }: { ctx: EditContext; chrom
     if (!validation) return
     const confirmedVersion = validation.version
     lock.current = true
+    opsSet.add(publishKey)
     setPublishing(true)
     setPublishError('')
     try {
-      await webinarApi.publish(webinar.id, confirmedVersion)
+      await webinarApi.publish(targetId, confirmedVersion)
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return
       ctx.onPublished()
-      window.location.assign(`/webinars/published?id=${encodeURIComponent(webinar.id)}`)
+      window.location.assign(`/webinars/published?id=${encodeURIComponent(targetId)}`)
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause)
+      if (aliveRef.current && webinarIdRef.current === targetId) {
+        const fieldFailure = saveErrors.capture(cause)
 
-      { if (!fieldFailure)
-      setPublishError(webinarErrorText(cause, '公開できませんでした')) }
-      setPublishing(false)
+        { if (!fieldFailure)
+        setPublishError(webinarErrorText(cause, '公開できませんでした')) }
+      }
+    } finally {
+      opsSet.delete(publishKey)
       lock.current = false
+      if (aliveRef.current) setPublishing(false)
     }
   }
 

@@ -9,6 +9,8 @@ const fx = vi.hoisted(() => {
     search: '',
     listMenuVersions: vi.fn(),
     revertMenuVersion: vi.fn(),
+    patchMenu: vi.fn(),
+    updateStaff: vi.fn(),
     getSwitches: vi.fn(),
     saveSwitches: vi.fn(),
     getStaffUrl: vi.fn(),
@@ -64,6 +66,8 @@ vi.mock('@/lib/api', async (original) => {
       ...actual.bookingApi,
       listMenuVersions: (...args: unknown[]) => fx.listMenuVersions(...args),
       revertMenuVersion: (...args: unknown[]) => fx.revertMenuVersion(...args),
+      patchMenu: (...args: unknown[]) => fx.patchMenu(...args),
+      updateStaff: (...args: unknown[]) => fx.updateStaff(...args),
     },
   }
 })
@@ -268,6 +272,54 @@ describe('予約設定の親コンポーネント（BookingSettingsView / MenuSe
 
     await act(async () => {
       holdSave.resolve({ success: true, data: { connected: true, readEnabled: true, writeEnabled: false, version: 2 } })
+      await Promise.resolve()
+    })
+  })
+
+  it('BookingSettingsView のメニュータブでメニュー停止（toggleVisibility）の通信中に別タブへ切り替えて戻し、再度押しても patchMenu を2回呼ばない', async () => {
+    const holdPatch = deferred<{ menu: typeof sampleMenu }>()
+    fx.patchMenu.mockReturnValue(holdPatch.promise)
+
+    const view = render(<BookingSettingsView {...makeViewProps({ tab: 'menus' })} />)
+    fireEvent.click(await screen.findByRole('button', { name: '「カットコース」のそのほかの操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    await waitFor(() => expect(fx.patchMenu).toHaveBeenCalledTimes(1))
+
+    view.rerender(<BookingSettingsView {...makeViewProps({ tab: 'staff' })} />)
+    view.rerender(<BookingSettingsView {...makeViewProps({ tab: 'menus' })} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '「カットコース」のそのほかの操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    expect(fx.patchMenu).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdPatch.resolve({ menu: { ...sampleMenu, is_active: 0 } })
+      await Promise.resolve()
+    })
+  })
+
+  it('BookingSettingsView の担当スタッフタブでスタッフ停止（setActive）の通信中に別タブへ切り替えて戻し、再度停止しても updateStaff を2回呼ばない', async () => {
+    const holdUpdateStaff = deferred<{ staff: typeof sampleStaff }>()
+    fx.updateStaff.mockReturnValue(holdUpdateStaff.promise)
+
+    const view = render(<BookingSettingsView {...makeViewProps({ tab: 'staff' })} />)
+    fireEvent.click(await screen.findByRole('button', { name: /佐藤花子.*操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    const dialog1 = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog1).getByRole('button', { name: '止める' }))
+    await waitFor(() => expect(fx.updateStaff).toHaveBeenCalledTimes(1))
+
+    view.rerender(<BookingSettingsView {...makeViewProps({ tab: 'menus' })} />)
+    view.rerender(<BookingSettingsView {...makeViewProps({ tab: 'staff' })} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /佐藤花子.*操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    const dialog2 = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog2).getByRole('button', { name: '止める' }))
+    expect(fx.updateStaff).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdUpdateStaff.resolve({ staff: { ...sampleStaff, is_active: 0 } })
       await Promise.resolve()
     })
   })

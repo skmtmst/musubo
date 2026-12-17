@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => {
@@ -14,6 +14,11 @@ const fx = vi.hoisted(() => {
     update: vi.fn(),
     saveEditor: vi.fn(),
     videoAsset: vi.fn(),
+    notifications: vi.fn(),
+    actions: vi.fn(),
+    saveNotifications: vi.fn(),
+    testNotifications: vi.fn(),
+    previewTestRecipients: vi.fn(),
   }
 })
 
@@ -43,6 +48,11 @@ vi.mock('@/lib/api', async (original) => {
       update: (...args: unknown[]) => fx.update(...args),
       saveEditor: (...args: unknown[]) => fx.saveEditor(...args),
       videoAsset: (...args: unknown[]) => fx.videoAsset(...args),
+      notifications: (...args: unknown[]) => fx.notifications(...args),
+      actions: (...args: unknown[]) => fx.actions(...args),
+      saveNotifications: (...args: unknown[]) => fx.saveNotifications(...args),
+      testNotifications: (...args: unknown[]) => fx.testNotifications(...args),
+      testNotificationRecipients: (...args: unknown[]) => fx.previewTestRecipients(...args),
     },
     api: {
       ...actual.api,
@@ -256,6 +266,62 @@ describe('ウェビナー動画差し替え窓の対象切替・アンマウン�
 
     await act(async () => {
       holdUpdateA.resolve({ data: { id: 'wb-a' } })
+      await Promise.resolve()
+    })
+  })
+
+  it('実際の親ページ WebinarEditV8 の通知設定（NotificationsPane）でテスト送信（runTest）の通信中に ?id=wb-a→wb-b（読込中早期 return）→wb-a と戻っても testNotifications を2回呼ばない', async () => {
+    const holdTestSend = deferred<{ data: { sent: number; failed: number } }>()
+    const holdGetB = deferred<{ data: unknown }>()
+    const initialSettings = {
+      registrationEnabled: true,
+      dayBeforeEnabled: false,
+      dayBeforeTime: '18:00',
+      hourBeforeEnabled: false,
+      hourBeforeMinutes: 60,
+      startEnabled: false,
+      missedEnabled: false,
+      missedTime: '10:00',
+      missedWindowDays: 7,
+      completedEnabled: false,
+    }
+    fx.notifications.mockResolvedValue({ data: { settings: initialSettings, overview: { sent: 0, failed: 0, skipped: 0, skippedReasons: [] }, testSentAt: null } })
+    fx.actions.mockResolvedValue({ data: [] })
+    fx.previewTestRecipients.mockResolvedValue({ data: { count: 1, recipients: [{ id: 'r1', displayName: '確認者' }], token: 'tok-1', confirmationId: 'conf-1' } })
+    fx.testNotifications.mockReturnValue(holdTestSend.promise)
+    fx.getWebinar.mockImplementation((targetId: string) =>
+      targetId === 'wb-a'
+        ? Promise.resolve({ data: { id: 'wb-a', accountId: 'acc-1', title: '見本wb-a', slug: 'sample-wb-a', status: 'draft', durationSeconds: 1800, videoMediaId: 'med-1', videoPrefix: null, publicationStartsAt: null, publicationEndsAt: null, schedule: [] } })
+        : holdGetB.promise,
+    )
+    fx.getEditor.mockResolvedValue({
+      data: { version: 1, deliveryKind: 'on_demand', viewingCondition: { kind: 'registered', label: '申込者向け' }, publicPage: { url: null }, actionPolicy: { missingResultPolicy: 'retry_next_day' } },
+    })
+    fx.search = 'id=wb-a&pane=notifications'
+
+    const view = render(<WebinarEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: 'テストを送る（全部）' }))
+    const dialog1 = await screen.findByRole('dialog')
+    const confirmBtn1 = within(dialog1).getByRole('button', { name: /テストを送る|送信する/ })
+    await waitFor(() => expect(confirmBtn1.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(confirmBtn1)
+    await waitFor(() => expect(fx.testNotifications).toHaveBeenCalledTimes(1))
+
+    fx.search = 'id=wb-b&pane=notifications'
+    view.rerender(<WebinarEditV8 />)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'テストを送る（全部）' })).toBeNull())
+
+    fx.search = 'id=wb-a&pane=notifications'
+    view.rerender(<WebinarEditV8 />)
+    fireEvent.click(await screen.findByRole('button', { name: 'テストを送る（全部）' }))
+    const dialog2 = await screen.findByRole('dialog')
+    const confirmBtn2 = within(dialog2).getByRole('button', { name: /テストを送る|送信する/ })
+    await waitFor(() => expect(confirmBtn2.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(confirmBtn2)
+    expect(fx.testNotifications).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      holdTestSend.resolve({ data: { sent: 1, failed: 0 } })
       await Promise.resolve()
     })
   })

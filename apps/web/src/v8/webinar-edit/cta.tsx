@@ -55,8 +55,15 @@ const WEBINAR_CTA_KINDS: readonly TapActionKind[] = ['uri', 'form']
 const EMPTY_CARD = (atSeconds: number): WebinarCtaCard => ({ atSeconds, kind: 'form', title: '', body: null, buttonLabel: '', autoOpen: false, formId: null, url: null })
 
 
-export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome } & PaneSaveProps) {
+export default function CtaPane({ ctx, chrome, inFlightOps, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome; inFlightOps?: Set<string> } & PaneSaveProps) {
   const saveErrors = useSaveFormErrors()
+  const localOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false; lock.current = false }
+  }, [])
   const { webinar, editor, readOnly } = ctx
   const webinarId = webinar.id
   const accountId = webinar.accountId
@@ -186,9 +193,12 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
     if (ctas === null) return false
     if (fields.submit().length > 0) { setMessage(null); return false }
     const targetWebinarId = webinarId
+    const cardsKey = `${targetWebinarId}:cta-cards`
+    if (opsSet.has(cardsKey)) return false
     const targetGeneration = webinarScope.current.generation
-    const isSameWebinar = () => webinarScope.current.webinarId === targetWebinarId && webinarScope.current.generation === targetGeneration
+    const isSameWebinar = () => aliveRef.current && webinarScope.current.webinarId === targetWebinarId && webinarScope.current.generation === targetGeneration
     const next = ctas.map((card, i) => ({ ...card, atSeconds: parseMinSec(times[i]) ?? 0 }))
+    opsSet.add(cardsKey)
     try {
       await webinarApi.saveCtas(targetWebinarId, next)
       if (!isSameWebinar()) return false
@@ -207,14 +217,19 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       { if (!fieldFailure)
       setMessage(webinarErrorText(cause, '案内ボタンのカードを保存できませんでした。入力は残っています。もう一度保存してください。')) }
       return false
+    } finally {
+      opsSet.delete(cardsKey)
     }
   }
   const saveForm = async (): Promise<boolean> => {
     if (forms.state !== 'ready') { setRegistrationError('回答フォームの候補を読み込んでから保存してください。'); return false }
     if (registrationFormId && !published.some((item) => item.id === registrationFormId)) { setRegistrationError('選んだ申込フォームは今の候補にありません。公開中のフォームを選び直してください。'); return false }
     const targetWebinarId = webinarId
+    const formKey = `${targetWebinarId}:cta-form`
+    if (opsSet.has(formKey)) return false
     const targetGeneration = webinarScope.current.generation
-    const isSameWebinar = () => webinarScope.current.webinarId === targetWebinarId && webinarScope.current.generation === targetGeneration
+    const isSameWebinar = () => aliveRef.current && webinarScope.current.webinarId === targetWebinarId && webinarScope.current.generation === targetGeneration
+    opsSet.add(formKey)
     setRegistrationError('')
     try {
       const response = await webinarApi.saveEditor(targetWebinarId, {
@@ -235,6 +250,8 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       { if (!fieldFailure)
       setRegistrationError(webinarErrorText(cause, '申込フォームを保存できませんでした。入力は残っています。')) }
       return false
+    } finally {
+      opsSet.delete(formKey)
     }
   }
 
@@ -259,7 +276,7 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       return await saveCards()
     } finally {
       lock.current = false
-      setSaving(false)
+      if (aliveRef.current) setSaving(false)
     }
   }
   useEffect(() => { onDirtyChange(cardsDirty || formDirty) }, [cardsDirty, formDirty, onDirtyChange])
