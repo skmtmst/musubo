@@ -465,7 +465,7 @@ export default function BalancesTab() {
                 variant="primary"
                 disabled={approvalBusy !== null}
                 busy={approvalBusy?.id === request.id && approvalBusy.kind === 'approve'}
-                busyLabel="承認しています…"
+                busyLabel="承認中…"
                 widthReserve="idle"
                 onClick={() => decideApproval(request.id, 'approve')}
               >
