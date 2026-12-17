@@ -231,7 +231,7 @@ function PoolCreateBody() {
             )}
             {inputError?.target === 'pl-add-account' ? <p className={styles.error} role="alert">{inputError.message}</p> : null}
             {accountsError ? (
-              <Notice tone="danger" >{accountsError}{' '}<Button variant="text" onClick={() => void loadAccounts()}>もう一度読み込む</Button></Notice>
+              <Notice tone="danger" >{accountsError}{' '}<Button variant="text" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadAccounts()}>もう一度読み込む</Button></Notice>
             ) : null}
           </Card>
       </form>

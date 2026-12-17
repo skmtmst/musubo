@@ -111,7 +111,7 @@ export default function EcSubscriptions({ accountId, canEdit = true }: { account
         kind={state}
         title={state === 'empty' && !accountId ? 'LINEアカウントを選択してください' : state === 'empty' ? '定期便はまだありません' : undefined}
         description={state === 'empty' && !accountId ? 'LINEアカウントを選ぶ欄で、確認するアカウントを選びます。' : state === 'empty' ? 'ECから定期便が届くと、ここに並びます。' : undefined}
-        onRetry={state === 'error' ? () => void load() : undefined}
+        onRetry={state === 'error' ? () => load() : undefined}
       />
     )
   }

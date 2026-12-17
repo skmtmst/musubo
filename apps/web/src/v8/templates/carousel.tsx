@@ -24,7 +24,9 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
 import LinePreview from '@/components/shared/line-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -221,6 +223,8 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   const actionOptions = useActionOptions()
 
   const folderAccountId = host?.composer?.accountId ?? (id ? templateAccountId : createdId ? createdAccountId : selectedAccountId)
+  const storeTokenNames = useInsertTokenNames(hqHost ? null : folderAccountId)
+  const tokenNames = hqHost ? HQ_FIXED_TOKEN_NAMES : storeTokenNames
   const hq = useHqInterpolation()
   const localInterpolation = useMessageInterpolation(hqHost ? null : folderAccountId, 'template', { permissionKey: String(readOnly) })
   const interpolation = hq?.interpolation ?? localInterpolation
@@ -492,14 +496,14 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
               {/^https?:\/\//.test(item.thumbnailImageUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img width={240} height={110} src={item.thumbnailImageUrl} alt="" className={own.slideImage} />
-              ) : <span className={own.slideImage}>{chipName(item.title)}</span>}
+              ) : <span className={own.slideImage}>{chipName(fillPreviewSample(item.title, tokenNames).text)}</span>}
               {index === 0 ? (
                 <>
                   <span className={own.slideBody}>
-                    <span className={own.slideTitle}>{item.title ? fillPreviewSample(item.title).text : '（タイトル）'}</span>
-                    <span className={own.slideText}>{fillPreviewSample(item.text).text}</span>
+                    <span className={own.slideTitle}>{item.title ? fillPreviewSample(item.title, tokenNames).text : '（タイトル）'}</span>
+                    <span className={own.slideText}>{fillPreviewSample(item.text, tokenNames).text}</span>
                   </span>
-                  {item.actions.map((action, ai) => <span key={ai} className={own.slideButton}>{action.label ? fillPreviewSample(action.label).text : '（ボタン）'}</span>)}
+                  {item.actions.map((action, ai) => <span key={ai} className={own.slideButton}>{action.label ? fillPreviewSample(action.label, tokenNames).text : '（ボタン）'}</span>)}
                 </>
               ) : null}
             </div>

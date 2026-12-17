@@ -1830,6 +1830,27 @@
       "parentColumn": "id"
     }
   },
+  "hq_media": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_deliveries": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "hq_media_groups": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
   "hq_support_messages": {
     "category": "purge",
     "scope": {
@@ -3218,6 +3239,15 @@
       "parentColumn": "id"
     }
   },
+  "rt_held_reservation_emails": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
   "rt_inbound_emails": {
     "category": "purge",
     "scope": {
@@ -4162,6 +4192,15 @@
       "parentColumn": "id"
     }
   },
+  "rt_store_media_email_settings": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
   "visit_stamp_card_accounts": {
     "category": "purge",
     "scope": {
@@ -4267,6 +4306,13 @@
     }
   },
   "instagram_inbox_reads": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "instagram_sender_profiles": {
     "category": "purge",
     "scope": {
       "by": "lineAccount",
@@ -5318,5 +5364,21 @@
   "registration_applications": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "staff_passkey_challenges": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
   "staff_passkeys": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
-  "onboarding_guide_progress": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}}
+  "onboarding_guide_progress": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "_807_backup_folders": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "_807_backup_folder_memberships": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "folder_id",
+      "parent": "_807_backup_folders",
+      "parentColumn": "id"
+    }
+  }
 }

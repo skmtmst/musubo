@@ -6,15 +6,15 @@ import {createContext,useContext,type AriaRole,type CSSProperties,type ReactNode
 import { BatteryFull, Signal, Wifi, X, MoreHorizontal } from 'lucide-react'
 import styles from './liff-phone-frame.module.css'
 export const LiffPhoneHeightContext=createContext<'standard'|'compact'>('compact')
-export default function LiffPhoneFrame({ heightMode,showHeader=true,children, title = 'ご予約', accountName = 'musubo', caption, role, step, steps = ['メニュー', '担当', '日時', '確認'], footer, accent, label = 'お客さまの予約画面の見本', deviceLabel }: {
-  heightMode?:'standard'|'compact';scaleToFit?:boolean;compact?:boolean;showHeader?:boolean;children: ReactNode; role?: AriaRole; title?: string; accountName?: string; caption?: string; step?: number; steps?: string[]; footer?: ReactNode; accent?: string | null; label?: string; deviceLabel?: string
+export default function LiffPhoneFrame({ size="compact",heightMode,showHeader=true,children, title = 'ご予約', accountName = 'musubo', caption, role, step, steps = ['メニュー', '担当', '日時', '確認'], footer, accent, label = 'お客さまの予約画面の見本', deviceLabel }: {
+  size?:"compact"|"full";heightMode?:'standard'|'compact';scaleToFit?:boolean;compact?:boolean;showHeader?:boolean;children: ReactNode; role?: AriaRole; title?: string; accountName?: string; caption?: string; step?: number; steps?: string[]; footer?: ReactNode; accent?: string | null; label?: string; deviceLabel?: string
 }) {
-  const inheritedHeight=useContext(LiffPhoneHeightContext), mode=heightMode??inheritedHeight
+  const inheritedHeight=useContext(LiffPhoneHeightContext), mode=heightMode??(size==='full'?'standard':inheritedHeight)
   const deviceName = deviceLabel?.trim() || undefined
-  const scaled=usePhonePreviewScale(true, mode==='compact'?'content':'fixed')
+  const scaled=usePhonePreviewScale(size!=="full", mode==='compact'?'content':'fixed')
   return <section ref={scaled.ref} role={role} className={styles.root} aria-label={label} data-liff-phone-frame>
     {caption ? <p className={styles.caption}>{caption}</p> : null}
-    <PhonePreviewScale enabled scale={scaled.scale}><div className={styles.phone} data-height-mode={mode} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-line-preview-part="device-frame" style={{ height: mode==='compact'?scaled.height:undefined, ...(accent ? { '--fe-phone-main': accent, '--v8-liff-primary': accent } : {}) } as CSSProperties}>
+    <PhonePreviewScale enabled={size!=="full"} scale={scaled.scale}><div className={styles.phone} data-size={size} data-height-mode={mode} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-line-preview-part="device-frame" style={{ height: mode==='compact'?scaled.height:undefined, ...(accent ? { '--fe-phone-main': accent, '--v8-liff-primary': accent } : {}) } as CSSProperties}>
       {/* 通常は操作の手前まで器を伸ばし、お客さまの見え方では本物の比率を保つ。 */}
       <div className={styles.screen}>
       <div className={styles.status}><span className={styles.time}>9:41</span><span className={styles.island} aria-hidden="true" /><span className={styles.statusIcons} aria-hidden="true"><Signal size={16} strokeWidth={1.8}/><Wifi size={16} strokeWidth={1.8}/><BatteryFull size={20} strokeWidth={1.8}/></span></div>

@@ -76,6 +76,27 @@ it('Google とつないだ店は、手で入れた時間が残っていても Go
   googleHours('store-ginza', []);
   expect(await progress()).toMatchObject({ hours: false, hoursSource: 'google', reception: false });
 });
+it('もっと使いこなす：友だち追加URL・公開中のクーポン・来店スタンプのカード・口コミ依頼を店のLINEアカウントで読む', async () => {
+  database.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE trigger='review_request'");
+  expect(await progress()).toMatchObject({ moreGuide: { friendAddUrl: false, couponPublished: false, visitStampCard: false, reviewRequest: false } });
+  const tenant = (database.raw.prepare('SELECT id FROM tenants LIMIT 1').get() as { id: string }).id;
+  database.raw.exec(`
+    INSERT INTO entry_routes(id,ref_code,name,line_account_id,is_active) VALUES('route-stopped','r-stop','止めた','account-2',1);
+    UPDATE entry_routes SET stopped_at=datetime('now') WHERE id='route-stopped';
+    INSERT INTO entry_routes(id,ref_code,name,line_account_id,is_active) VALUES('route-other','r-other','別の店','account-3',1);
+    INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,created_at,updated_at,published_version) VALUES('coupon-draft','account-2','coupon','下書き','{}','2026-12-01','2026-12-01',0);
+  `);
+  expect(await progress()).toMatchObject({ moreGuide: { friendAddUrl: false, couponPublished: false } });
+  database.raw.exec(`
+    INSERT INTO entry_routes(id,ref_code,name,line_account_id,is_active) VALUES('route-live','r-live','店頭','account-2',1);
+    INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,created_at,updated_at,published_version) VALUES('coupon-live','account-2','coupon','公開','{}','2026-12-01','2026-12-01',1);
+  `);
+  database.raw.prepare("INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active) VALUES('card',?,'カード','{}',1)").run(tenant);
+  database.raw.exec(`INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) VALUES('card','account-2');
+    UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE store_id='store-ginza' AND trigger='review_request';`);
+  expect(await progress()).toMatchObject({ moreGuide: { friendAddUrl: true, couponPublished: true, visitStampCard: true, reviewRequest: true } });
+  expect(await progress('store-yokohama')).toMatchObject({ moreGuide: { friendAddUrl: true, couponPublished: false, visitStampCard: false, reviewRequest: false } });
+});
 it('同じ店舗の必須項目がそろった下書きもコース登録済みとして読む', async () => {
   expect(await progress()).toMatchObject({ menus: true, courseRegistered: true });
   database.raw.exec(`
@@ -203,4 +224,32 @@ it('フォームの破損を他店へ混ぜず、最小項目で受付中の知�
  const before=database.raw.prepare('SELECT count(*) n FROM account_settings').get();
  expect((await progress()).reservationForm).toMatchObject({available:false,repairPath:'/restaurant-test/line-followup?store_id=store-ginza&repair_form=1'});
  expect(database.raw.prepare('SELECT count(*) n FROM account_settings').get()).toEqual(before);
+});
+
+it('グルメサイト連携（A06）は取り込みアドレスと［完了して次へ］の印がそろって済みになり、他店の印を混ぜない', async () => {
+  const complete = (store: string, role: AuthenticatedStaff['role'] = 'owner') => {
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => { c.set('staff', { ...staff, role }); return next(); });
+    app.route('/', restaurantTest);
+    return app.request(`/api/restaurant-test/setup-progress/booking-sites?account_id=account-2`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeId: store }),
+    }, { DB: database.db, DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true' } as Env['Bindings']);
+  };
+  expect(await progress()).toMatchObject({ bookingSites: { address: false, confirmed: false } });
+  // アドレスが無い店は印を残さない。
+  expect((await complete('store-ginza')).status).toBe(409);
+  database.raw.prepare(`INSERT INTO rt_intake_addresses(id,local_part,store_id,status) VALUES(?,?,?,?)`)
+    .run('intake-1', 'r-test-ginza', 'store-ginza', 'active');
+  expect(await progress()).toMatchObject({ bookingSites: { address: true, confirmed: false } });
+  // 担当者は押せない。
+  expect((await complete('store-ginza', 'staff')).status).toBe(403);
+  const done = await complete('store-ginza');
+  expect(done.status).toBe(200);
+  expect(await progress()).toMatchObject({ bookingSites: { address: true, confirmed: true } });
+  // 2回押しても1行のまま。
+  expect((await complete('store-ginza')).status).toBe(200);
+  expect(database.raw.prepare(`SELECT COUNT(*) AS n FROM account_settings WHERE key LIKE 'onboarding.booking-sites:%'`).get()).toEqual({ n: 1 });
+  // 無効にしたアドレスでは済みにしない。
+  database.raw.exec(`UPDATE rt_intake_addresses SET status='revoked' WHERE id='intake-1'`);
+  expect(await progress()).toMatchObject({ bookingSites: { address: false, confirmed: true } });
 });

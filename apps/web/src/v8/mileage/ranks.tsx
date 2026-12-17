@@ -24,6 +24,7 @@ import { TextArea, TextField } from '@/components/shared/text-field'
 import { notifySaved } from '@/components/shared/toast'
 import { ApiError } from '@/lib/api'
 import { useAccount as useAccountContext } from '@/contexts/account-context'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { memberRanksApi } from '@/lib/api/helpers/gap3'
 import { formatNumber } from '@/lib/format'
 import { ListPageSection } from '@/components/templates/list-page'
@@ -93,6 +94,10 @@ export default function RanksTab() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<unknown>(null)
   const [program, setProgram] = useState<RankProgram | null>(null)
+  const hasTierToken = Boolean(program?.tiers?.some((tier) =>
+    tier.upgradeMessages?.some((m) => m?.text?.includes('{{')) || tier.downgradeMessages?.some((m) => m?.text?.includes('{{')),
+  ))
+  const tokenNames = useInsertTokenNames(hasTierToken ? accountId : null)
   const [programAccountId,setProgramAccountId]=useState<string|null>(null)
   const loadEpoch=useRef(0)
   const previewEpoch=useRef(0)
@@ -310,7 +315,7 @@ export default function RanksTab() {
     <>
       <SegmentedControl aria-label="LINE の見本" options={[{ value: 'up', label: '上がったとき' }, { value: 'down', label: '下がる前' }]} value={sample} onChange={setSample} />
       <LinePreview accountName={accountName} empty={previewEmpty} title={sample === 'up' ? '上がったときの LINE' : '下がる前の LINE'} fit note="見本です。通知はまだ送れません。" caption="見本">
-        <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0,1)} time="10:00">{sampleText}</LinePreviewMessage>
+        <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0,1)} time="10:00" tokenNames={tokenNames}>{sampleText}</LinePreviewMessage>
       </LinePreview>
     </>
   )

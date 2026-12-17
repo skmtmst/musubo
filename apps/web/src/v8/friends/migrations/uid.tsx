@@ -158,7 +158,7 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
   if (m.status === 'loading') {
     body = <ListState kind="loading" title="UID移行を読み込んでいます" description="移行履歴とアカウントを確認しています。" />
   } else if (m.status === 'error') {
-    body = <ListState kind="error" title="UID移行を表示できませんでした" description="登録した移行履歴は消えていません。" onRetry={() => void m.load()} />
+    body = <ListState kind="error" title="UID移行を表示できませんでした" description="登録した移行履歴は消えていません。" onRetry={() => m.load()} />
   } else {
     const statusView = active ? runStatusView(active, m.unresolved) : null
     const total = active?.itemTotal ?? active?.items?.length ?? 0

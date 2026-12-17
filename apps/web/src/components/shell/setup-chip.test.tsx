@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const nav = vi.hoisted(() => ({ pathname: '/' }))
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }))
+vi.mock('next/link', () => ({
+  default: ({ children, prefetch, ...props }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a {...props} data-prefetch-mode={String(prefetch)}>{children}</a>
+  ),
+}))
 
 import { GuideSharedProvider, type SharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { SETUP_CHIP_REOPEN_EVENT } from '@/v8/onboarding/public/setup-chip/index'
@@ -24,6 +29,7 @@ describe('開店準備の札', () => {
       render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
       const chip = screen.getByRole('link', { name:'開店準備 2/6。開店準備を開く' })
       expect(chip.getAttribute('href')).toBe('/getting-started')
+      expect(chip.getAttribute('data-prefetch-mode')).toBe('false')
       fireEvent.click(chip)
       expect(heard).not.toHaveBeenCalled()
       expect(sessionStorage.getItem('lh:v8:setup-chip-reopen-pending')).toBeNull()
@@ -98,5 +104,25 @@ describe('開店準備の札', () => {
     expect(screen.getByRole('link', { name: '開店準備 2/8。開店準備を開く' })).toBeTruthy()
     view.rerender(<GuideSharedProvider value={{ ...value(2, 6, false), style: 'ec' }}><SetupChip /></GuideSharedProvider>)
     expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
+  })
+})
+
+describe('もっと使いこなすの札（A08）', () => {
+  const more = (style: 'restaurant' | 'salon', moreGuide: unknown): SharedGuide => ({ ...value(9, 9, true), style, setup: { accountId: 'acc-a', progress: { progress: { style, steps: {}, moreGuide } } } as unknown as SharedGuide['setup'] })
+  const steps = [
+    { key: 'friendAddUrl', label: '友だち追加URLを作る', href: '/inflow-links', done: true },
+    { key: 'reviewRequest', label: '口コミのお願いを送る', href: '/restaurant-test/line-followup', done: false },
+  ]
+  it('はじめにやることが全部済んだ飲食店は、残りがある間だけ「もっと使いこなす」の札からダッシュボードのカードへ', () => {
+    render(<GuideSharedProvider value={more('restaurant', steps)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.getByRole('link', { name: 'もっと使いこなす 1/2。ダッシュボードで開く' }).getAttribute('href')).toBe('/#more-guide')
+  })
+  it('全部済んだ店・飲食店でない店・読めなかった店には札を出さない', () => {
+    const done = steps.map(step => ({ ...step, done: true }))
+    for (const shared of [more('restaurant', done), more('salon', steps), more('restaurant', undefined)]) {
+      const { container, unmount } = render(<GuideSharedProvider value={shared}><SetupChip /></GuideSharedProvider>)
+      expect(container.textContent).toBe('')
+      unmount()
+    }
   })
 })

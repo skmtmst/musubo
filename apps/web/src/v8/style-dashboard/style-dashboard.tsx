@@ -1,7 +1,7 @@
 'use client'
 import dynamic from 'next/dynamic'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
-import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup } from '@/v8/dashboard/public/first-steps/index'
+import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup, MoreGuideCard } from '@/v8/dashboard/public/first-steps/index'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
@@ -31,8 +31,9 @@ import Radio from '@/components/shared/radio'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import RestaurantFloorViewer,{initialFloorView} from '@/components/shared/restaurant-floor-viewer'
 import { DetailColumns } from '@/components/templates/detail-columns'
-import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import SegmentedControl from '@/components/shared/segmented'
+import Select from '@/components/shared/select'
 import { Tabs } from '@/components/shared/tabs'
 import TestModeNote from '@/components/shared/test-mode-note'
 import { notifyToast } from '@/components/shared/toast'
@@ -152,26 +153,21 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   const staffOptions = [{ value: 'all', label: 'すべて' }, ...(today?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]
   const salonPeriodAnalytics = style === 'salon' && tab === 'analytics' && subTab !== 'payments'
-  const filters = tab === 'analytics' ? (
-    <div className={styles.filters}>
-      <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
-      <div className={styles.dateBox} data-short><DateField value={date} onChange={setDate} displayFormat="short" clearable={false} /></div>
+  const analyticsTab = tab === 'analytics'
+  const filters = (
+    <ListToolbarFrame singleRow data-control-row>
+      {analyticsTab
+        ? <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
+        : <SegmentedControl aria-label="期間" value={range} onChange={(v) => setParam({ range: v === 'today' ? null : v })} options={RANGES} />}
+      <div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
-      <span className={styles.grow} />
-      <div className={styles.compare} data-filter-compare><EntitySelect compact size="full" aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} /></div>
-      {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
-    </div>
-  ) : (
-    <div className={styles.filters}>
-      <SegmentedControl aria-label="期間" value={range} onChange={(v) => setParam({ range: v === 'today' ? null : v })} options={RANGES} />
-      <div className={styles.dateBox}><DateField value={date} onChange={setDate} displayFormat="day" clearable={false} /></div>
-      <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
-      <span className={styles.grow} />
-      <div className={styles.compare} data-filter-compare><EntitySelect compact size="full" aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} /></div>
-      {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
-      {/* 上の段を軽くするため、読み直しは文字の押し口にする（題右は型が「…」へ畳む）。 */}
-      <Button variant="text" onClick={() => void reload()}><RefreshCw size={16} aria-hidden="true" />読み直す</Button>
-    </div>
+      <ListToolbarEnd>
+        <Select size="content" label="比べる" aria-label="比べる" value={compare} onChange={setCompare} options={COMPARE} />
+        {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
+        {/* 上の段を軽くするため、読み直しは文字の押し口にする（題右は型が「…」へ畳む）。 */}
+        {analyticsTab ? null : <Button variant="text" onClick={() => void reload()}><RefreshCw size={16} aria-hidden="true" />読み直す</Button>}
+      </ListToolbarEnd>
+    </ListToolbarFrame>
   )
 
   const resultRows = useMemo(() => (style === 'consult' ? (today?.rows ?? []).filter((r) => r.action === 'result') : []), [style, today?.rows])
@@ -347,6 +343,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
           onRecheck={start.watchExpired ? start.rewatch : undefined}
           feedback={<>{start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
             {setup.error && canManageRole(role) ? <ListState kind="error" density="compact" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}</>} /> : null}
+        {/* はじめにやることが全部済んだ飲食店だけ「もっと使いこなす」（A08）。 */}
+        {style === 'restaurant' && accountId && canManageRole(role) && start.summary && start.summary.done >= start.summary.total && !shouldKeepFirstStepsVisible(start, setup) ? <MoreGuideCard accountId={accountId} steps={start.progress?.moreGuide} /> : null}
         {metricSelectionFallback ? <Notice tone="info" action={<Button onClick={reloadPresentation}>表示設定を読み直す</Button>}>保存した表示設定を確認できないため、業種の初期表示にしています。</Notice> : null}
         </>} controls={restaurantListTab ? undefined : <div className={styles.head}>{subtitle ? <DashboardSubtitle>{subtitle}</DashboardSubtitle> : null}{filters}</div>}>
         {salonPeriodAnalytics || restaurantListTab || (today && today.kpis.length === 0) ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>

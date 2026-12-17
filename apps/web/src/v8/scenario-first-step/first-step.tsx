@@ -601,7 +601,7 @@ export default function ScenarioFirstStepV8() {
       empty={bubble ? false : '1通目の内容を入れると、ここに届く形が出ます'}
     >
       {bubble ? (
-        <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={bubbleTime} bare={Boolean(stickerPreview)}>
+        <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={bubbleTime} bare={Boolean(stickerPreview)} tokenNames={tokenNames}>
           {stickerPreview ?? bubble}
         </LinePreviewMessage>
       ) : null}

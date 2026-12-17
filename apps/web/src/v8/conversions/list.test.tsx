@@ -334,6 +334,45 @@ describe('V8 コンバージョンの一覧', () => {
     expect(calls.filter((call) => call === 'GET /api/conversions/definitions')).toHaveLength(1)
   })
 
+  it('道具の段は検索・よく使う絞り込み・並び・件数を1行にそろえ、既定値・選択中の印・URLを保つ', async () => {
+    await mount()
+    const toolbars = host.querySelectorAll('[data-shared-part="list-toolbar"]')
+    expect(toolbars).toHaveLength(1)
+    const toolbar = toolbars[0] as HTMLElement
+    expect(toolbar.getAttribute('data-toolbar-layout')).toBe('band')
+    expect(toolbar.hasAttribute('data-toolbar-single-row')).toBe(true)
+
+    const searchInput = within(toolbar).getByLabelText('成果地点の名前で探す') as HTMLInputElement
+    const favoriteBtn = toolbar.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLElement
+    const sortBtn = within(toolbar).getByRole('button', { name: '並び' })
+    const pageSizeBtn = within(toolbar).getByRole('button', { name: '表示件数' })
+    expect(searchInput.value).toBe('')
+    expect(favoriteBtn).not.toBeNull()
+    expect(favoriteBtn.getAttribute('data-filter-active')).not.toBe('true')
+    expect(sortBtn.textContent).toContain('件数が多い順')
+    expect(pageSizeBtn.textContent).toMatch(/20\s*件表示/)
+
+    await chooseFavoriteFilter(/停止中 1/)
+    await flush()
+    expect(favoriteBtn.getAttribute('data-filter-active')).toBe('true')
+
+    fireEvent.change(searchInput, { target: { value: '資料' } })
+    await flush()
+    fireEvent.click(sortBtn)
+    fireEvent.click(within(screen.getByRole('option', { name: '名前順' })).getByRole('button'))
+    await flush()
+    fireEvent.click(pageSizeBtn)
+    fireEvent.click(within(screen.getByRole('option', { name: /50\s*件表示/ })).getByRole('button'))
+    await flush()
+
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('q')).toBe('資料')
+      expect(params.get('sort')).toBe('name')
+      expect(params.get('pageSize')).toBe('50')
+    })
+  })
+
   it('札で絞ると、その状態の行だけになる', async () => {
     await mount()
     await chooseFavoriteFilter(/停止中 1/)

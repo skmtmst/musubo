@@ -70,6 +70,7 @@ import { tenantPublicBoundaryMiddleware } from './middleware/tenant-public-bound
 import { rateLimitMiddleware, authenticatedRateLimitMiddleware } from './middleware/rate-limit.js';
 
 import { htmlSecurityMiddleware } from './middleware/html-security.js';
+import { isOldBookUrl, oldBookPage } from './services/old-book-page.js';
 import { businessAuditMiddleware } from './middleware/business-audit.js';
 import { featureEnforcementMiddleware } from './middleware/feature-enforcement.js';
 import { webhook } from './routes/webhook.js';
@@ -213,6 +214,7 @@ import { opsIndividualQuotes } from './routes/ops-individual-quotes.js';
 import { piiMaskMiddleware } from './middleware/impersonation.js';
 import { outputAuditMiddleware } from './middleware/output-audit.js';
 import { hqBanners } from './routes/hq-banners.js';
+import { hqMediaLibrary } from './routes/hq-media-library.js';
 import { hqSupport } from './routes/hq-support.js';
 import { hqBilling } from './routes/hq-billing.js';
 import { authEmail } from './routes/auth-email.js';
@@ -537,6 +539,7 @@ app.route('/', googleSheets);
 app.route('/', tiktokPnl);
 app.route('/', tenants);
 app.route('/', hqBanners);
+app.route('/', hqMediaLibrary);
 app.route('/', hqSupport);
 app.route('/', hqBilling);
 app.route('/', authEmail);
@@ -1088,7 +1091,7 @@ body{font-family:'Hiragino Sans','Helvetica Neue',system-ui,sans-serif;backgroun
 });
 
 
-app.get('/book', (c) => c.redirect('/?page=book'));
+app.get('/book', oldBookPage);
 
 // API の未検出は JSON の404、ほかは管理画面・LIFF の静的ファイルへ渡す。
 export async function notFoundHandler(
@@ -1096,6 +1099,7 @@ export async function notFoundHandler(
 ): Promise<Response> {
   const url = new URL(c.req.url);
   const path = url.pathname;
+  if (c.req.method === 'GET' && isOldBookUrl(url)) return oldBookPage(c);
   if (path.startsWith('/api/') || path === '/webhook' || path.startsWith('/webhook/') || path === '/docs' || path === '/openapi.json') {
     return c.json({ success: false, error: 'Not found' }, 404);
   }

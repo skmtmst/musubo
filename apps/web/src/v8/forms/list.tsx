@@ -21,7 +21,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { CircleCheck,ClipboardList,Inbox,Percent,Plus,TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useCallback,useContext,useEffect,useMemo,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode } from 'react'
+import { useCallback,useContext,useEffect,useMemo,useRef,useState,useTransition,type MouseEvent as ReactMouseEvent,type ReactNode } from 'react'
 
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink,StatusCell } from '@/components/shared/table'
@@ -298,9 +298,12 @@ export default function FormsListV8() {
     samePageUrl.replace(listHref(next))
   }
 
+  const [creatingDraft, startCreatingDraft] = useTransition()
   const createDraft = () => {
     if (!selectedAccountId) return
-    router.push(`/form-submissions/edit?new=${crypto.randomUUID()}&tab=basic`)
+    startCreatingDraft(() => {
+      router.push(`/form-submissions/edit?new=${crypto.randomUUID()}&tab=basic`)
+    })
   }
 
   /* ===== 詳細パネル（行の名前→右から出る） ===== */
@@ -923,6 +926,9 @@ export default function FormsListV8() {
       type="button"
       variant="primary"
       className={full ? 'v8-folder-create w-full' : undefined}
+      busy={creatingDraft}
+      busyLabel="移動中…"
+      widthReserve="idle"
       onClick={() => detailGuard.protect(createDraft)}
     >
       <Plus size={16} aria-hidden="true" />フォームを作る
@@ -942,7 +948,7 @@ export default function FormsListV8() {
       <FolderPanelNote>フォルダを消しても、中のフォームは未分類に残ります。</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadForms()}>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadForms()}>
             もう一度
           </Button>
         </>}>{folderError}
@@ -1005,7 +1011,7 @@ export default function FormsListV8() {
     <ListToolbarFrame singleRow>
       <ListToolbar singleRow
         search={{
-          placeholder: 'フォーム名・質問文',
+          placeholder: 'フォーム名・質問文で探す',
           label: 'フォーム名・質問文で探す',
           width: 200,
           value: query,
@@ -1026,6 +1032,7 @@ export default function FormsListV8() {
       <colgroup>
         <col />
         {!narrow && <col className={styles.colDest} />}
+        <col className={styles.colQuestions} />
         <col className={styles.colStatus} />
         <col className={styles.colAnswers} />
         <col className={styles.colUrl} />
@@ -1033,8 +1040,9 @@ export default function FormsListV8() {
       </colgroup>
       <thead>
         <TableHeadRow>
-          <Th className={styles.headCell}>フォーム（質問の数）</Th>
+          <Th className={styles.headCell}>フォーム</Th>
           {!narrow && <Th className={styles.headCell}>保存先</Th>}
+          <Th align="right">質問</Th>
           <Th className={styles.headCell}>状態</Th>
           <Th className={styles.headCell}>回答</Th>
           <Th aria-label="URL" />
@@ -1087,7 +1095,7 @@ export default function FormsListV8() {
       failure.title,
       failure.description,
       failure.retryable ? (
-        <Button type="button" variant="secondary" onClick={() => loadForms()} busyLabel="処理中…">もう一度読み込む</Button>
+        <Button type="button" variant="secondary" onClick={() => loadForms()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
       ) : null,
       true,
     )
@@ -1145,10 +1153,11 @@ export default function FormsListV8() {
               )
               const row = (
                 <Tr highlighted={duplicateFeedback.highlightedId === form.id} key={form.id} data-row-id={form.id} detailKey={reviewMode ? undefined : "form"} onOpen={reviewMode ? undefined : () => openDetail(form.id)}>
-                  <NameCell name={nameNode} description={`質問 ${formQuestionCount(form)}`} folder={folderDotOf(form.folderId)} />
+                  <NameCell name={nameNode} folder={folderDotOf(form.folderId)} />
                   {!narrow && (
                     <Td className={styles.destCell} title={destination}>{destination}</Td>
                   )}
+                  <Td align="right">{formQuestionCount(form)}問</Td>
                   <StatusCell primary={<>
                     <StatusBadge tone={form.isActive ? 'success' : 'neutral'}>
                       {form.isActive ? '公開中' : '下書き'}

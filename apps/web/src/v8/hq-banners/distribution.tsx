@@ -20,25 +20,38 @@ type AccountResult = { accountId: string; sent: number; failed: number; reason: 
 type Stage = 'pick' | 'confirm' | 'result'
 
 /** このアカウントへまだ配っていない画像。配り済みの画像は送らない。 */
-export function imagesToDeliver(images: BannerImage[], accountId: string): BannerImage[] {
+export function imagesToDeliver<T extends Pick<BannerImage, 'id' | 'deliveredAccountIds'>>(images: T[], accountId: string): T[] {
   return images.filter((image) => !image.deliveredAccountIds.includes(accountId))
 }
 
-export function deliverPlanText(total: number, pending: number): string {
-  if (pending === 0) return `配るものはありません（${formatNumber(total)}枚とも配り済み）`
-  return pending === total ? `${formatNumber(pending)}枚を配る` : `${formatNumber(pending)}枚を配る（${formatNumber(total - pending)}枚は配り済み）`
+export function deliverPlanText(total: number, pending: number, unit = '枚'): string {
+  if (pending === 0) return `配るものはありません（${formatNumber(total)}${unit}とも配り済み）`
+  return pending === total ? `${formatNumber(pending)}${unit}を配る` : `${formatNumber(pending)}${unit}を配る（${formatNumber(total - pending)}${unit}は配り済み）`
 }
 
-export function BannerDistributionV8({ projectName, images, accounts, accountsFailed, folders, filter, onFilter, deliverImage, failureMessage, onClose }: {
+/** 配る窓の言葉。既定はバナー生成（画像・枚）。統括の登録メディアは「もの・件」。 */
+export interface DistributionWording {
+  /** 「配る画像：3枚」の「画像」。 */
+  subject: string
+  unit: string
+  /** 確かめる段と結果に出す、配った先の置き場。 */
+  destination: string
+}
+const BANNER_WORDING: DistributionWording = { subject: '画像', unit: '枚', destination: '登録メディアの「02_バナー」' }
+
+type DistributableItem = Pick<BannerImage, 'id' | 'deliveredAccountIds'>
+
+export function BannerDistributionV8<T extends DistributableItem = BannerImage>({ projectName, images, accounts, accountsFailed, folders, filter, onFilter, deliverImage, failureMessage, onClose, wording = BANNER_WORDING }: {
   projectName: string
   /** 配る画像（選んだ画像）。配るたびに親が最新の配布先へ置き換える。 */
-  images: BannerImage[]
+  images: T[]
+  wording?: DistributionWording
   accounts: Target[]
   accountsFailed: boolean
   folders: ReturnType<typeof useDistributionFolders>
   filter: string; onFilter: (id: string) => void
   /** 1枚を、渡したアカウントへ配る。失敗は投げる。 */
-  deliverImage: (image: BannerImage, accountIds: string[]) => Promise<void>
+  deliverImage: (image: T, accountIds: string[]) => Promise<void>
   failureMessage: (caught: unknown) => string
   /** 閉じる。配り終えた画像の番号を渡す（親が選択から外す）。 */
   onClose: (deliveredImageIds: string[]) => void
@@ -58,7 +71,8 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
   const failedImages = useRef(new Map<string, Set<string>>())
 
   const total = images.length
-  const title = `アカウントへ配る：${projectName}（${formatNumber(total)}枚）`
+  const { subject, unit, destination } = wording
+  const title = `アカウントへ配る：${projectName}（${formatNumber(total)}${unit}）`
   const pendingCount = (accountId: string) => imagesToDeliver(images, accountId).length
   const chosen = accounts.filter((account) => selected.includes(account.id))
   const nothingToSend = chosen.every((account) => pendingCount(account.id) === 0)
@@ -109,15 +123,15 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
   }
 
   const outcome = (row: AccountResult): Pick<OutcomeRow, 'state' | 'detail'> => row.failed > 0
-    ? { state: 'failed', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}枚を配りました。` : ''}${formatNumber(row.failed)}枚を配れませんでした：${row.reason}` }
-    : { state: 'succeeded', detail: row.sent > 0 ? `${formatNumber(row.sent)}枚を配りました` : '配り済みでした' }
+    ? { state: 'failed', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました。` : ''}${formatNumber(row.failed)}${unit}を配れませんでした：${row.reason}` }
+    : { state: 'succeeded', detail: row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました` : '配り済みでした' }
 
   const step: DistributionWindowStep = running ? 'run' : stage === 'pick' ? 'choose' : stage === 'confirm' ? 'confirm' : 'result'
 
   if (step === 'choose') {
     const shown = accountsInFolder(accounts, filter, membership).filter((account) => !search.trim() || account.name.includes(search.trim()))
     const folderRows = distributionFolderRows({ accounts, ...folders, selected, onChange: setSelected, disabled: busy })
-    return <DistributionWindow dirty={false} title={title} step={step} onClose={close} lead={`配る画像：${formatNumber(total)}枚`}
+    return <DistributionWindow dirty={false} title={title} step={step} onClose={close} lead={`配る${subject}：${formatNumber(total)}${unit}`}
       actions={<>
         <Button variant="secondary" onClick={close}>キャンセル</Button>
         <Button variant="primary" disabled={total === 0 || selected.length === 0} disabledReason={selected.length === 0 ? '配るアカウントを選んでください。' : undefined}
@@ -131,23 +145,24 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
         accounts={shown.map((account) => accountOf(account.id))} selected={selected} busy={busy} search={search} onSearch={setSearch}
         onToggle={(id, on) => setSelected((current) => on ? [...new Set([...current, id])] : current.filter((item) => item !== id))}
         onToggleAll={(on) => { const ids = shown.map((account) => account.id); setSelected((current) => on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id))) }}
-        status={(id) => { const sent = total - pendingCount(id); return { label: `${formatNumber(total)}枚中 ${formatNumber(sent)}枚を配布済み`, tone: sent > 0 ? 'info' : 'neutral' } }}
-        rowAction={(id) => <span>{pendingCount(id) > 0 ? `今回 ${formatNumber(pendingCount(id))}枚` : '配り済み'}</span>} />
+        status={(id) => { const sent = total - pendingCount(id); return { label: `${formatNumber(total)}${unit}中 ${formatNumber(sent)}${unit}を配布済み`, tone: sent > 0 ? 'info' : 'neutral' } }}
+        rowAction={(id) => <span>{pendingCount(id) > 0 ? `今回 ${formatNumber(pendingCount(id))}${unit}` : '配り済み'}</span>} />
     </DistributionWindow>
   }
 
   if (step === 'confirm') {
-    return <DistributionWindow dirty={false} title={title} step={step} onClose={close} lead="配った画像は登録メディアの「02_バナー」へ"
+    return <DistributionWindow dirty={false} title={title} step={step} onClose={close} lead={`配った${subject}は${destination}へ`}
       actions={<>
         <Button variant="secondary" onClick={() => setStage('pick')}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
         <Button variant="primary" disabled={nothingToSend} disabledReason={nothingToSend ? '選んだアカウントには、もう配り終えています。' : undefined}
-          onClick={() => void run(chosen.map((account) => account.id))}><Send size={16} aria-hidden="true" />{`${formatNumber(chosen.length)} アカウントへ配る`}</Button>
+          busy={busy} busyLabel="配っています…" widthReserve="idle"
+          onClick={() => run(chosen.map((account) => account.id))}><Send size={16} aria-hidden="true" />{`${formatNumber(chosen.length)} アカウントへ配る`}</Button>
       </>}>
-      <PlanStep lead={`${formatNumber(chosen.length)} アカウントへ、あわせて ${formatNumber(totalToSend)} 枚を配ります`}
+      <PlanStep lead={`${formatNumber(chosen.length)} アカウントへ、あわせて ${formatNumber(totalToSend)} ${unit}を配ります`}
         columns={[{ key: 'send', label: '今回配る', weight: 1.6 }, { key: 'done', label: '配り済み', weight: 2.2 }]}
         rows={chosen.map((account) => {
           const sent = total - pendingCount(account.id)
-          return { account: accountOf(account.id), cells: { send: `${formatNumber(pendingCount(account.id))}枚`, done: sent > 0 ? `${formatNumber(sent)}枚（送らない）` : '0枚' } }
+          return { account: accountOf(account.id), cells: { send: `${formatNumber(pendingCount(account.id))}${unit}`, done: sent > 0 ? `${formatNumber(sent)}${unit}（送らない）` : `0${unit}` } }
         })} />
     </DistributionWindow>
   }
@@ -157,7 +172,7 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
       const row = running.done.get(id)
       return { account: accountOf(id), ...(row ? outcome(row) : { state: id === running.current ? 'running' as const : 'waiting' as const }) }
     })
-    return <DistributionWindow dirty={false} title={title} step="run" busy locked onClose={close} actions={<Button key="running" variant="primary" disabled>配っています…</Button>}>
+    return <DistributionWindow dirty={false} title={title} step="run" busy locked onClose={close} actions={<Button key="running" variant="primary" disabled busy busyLabel="配っています…" widthReserve="idle">配っています…</Button>}>
       <RunStep finished={running.done.size} total={running.ids.length} rows={rows} unknown={false} busy />
     </DistributionWindow>
   }
@@ -165,10 +180,10 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
   return <DistributionWindow dirty={false} title={title} step="result" onClose={close}
     actions={<>
       <Button variant="secondary" onClick={close}>閉じる</Button>
-      {failures.length > 0 ? <Button variant="primary" onClick={() => void run(failures.map((row) => row.accountId))}><RetryIcon />{`失敗した ${formatNumber(failures.length)} アカウントをやり直す`}</Button> : null}
+      {failures.length > 0 ? <Button variant="primary" busy={busy} busyLabel="配っています…" widthReserve="idle" onClick={() => run(failures.map((row) => row.accountId))}><RetryIcon />{`失敗した ${formatNumber(failures.length)} アカウントをやり直す`}</Button> : null}
     </>}>
     <ResultStep succeeded={succeeded.length} failed={failures.length} counts=""
       rows={(results ?? []).map((row) => ({ account: accountOf(row.accountId), ...outcome(row) }))}
-      note={failures.length > 0 ? '成功したアカウントはそのまま残ります。やり直すのは失敗したアカウントだけです。' : '配った画像は登録メディアの「02_バナー」に入ります。'} />
+      note={failures.length > 0 ? '成功したアカウントはそのまま残ります。やり直すのは失敗したアカウントだけです。' : `配った${subject}は${destination}に入ります。`} />
   </DistributionWindow>
 }

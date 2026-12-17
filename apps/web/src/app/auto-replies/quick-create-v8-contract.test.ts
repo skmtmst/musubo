@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
@@ -29,6 +29,7 @@ describe('かんたんに作るの用語表示', () => {
   it('画面の文言で漢字表記の「全て」「友達」を使わない', async () => {
     render(React.createElement(QuickCreateV8, { accountId: 'acc-1', onClose: vi.fn(), onCreated: vi.fn() }))
     const dialog = await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: '有効にして保存' }))
     expect(dialog.textContent).toContain('反応する言葉')
     expect(dialog.textContent).not.toMatch(/全て/)
     expect(dialog.textContent).not.toMatch(/友達/)

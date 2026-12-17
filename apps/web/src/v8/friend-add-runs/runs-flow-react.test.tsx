@@ -132,6 +132,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount() })
   host.remove()
+  document.body.querySelectorAll('[data-design-part="dialog"]').forEach((node) => node.remove())
   vi.useRealTimers()
   vi.unstubAllGlobals()
   delete document.documentElement.dataset.theme
@@ -350,6 +351,29 @@ describe('実行結果の数と状態', () => {
     account.id = 'account-b'; await render()
     await act(async () => { resolve(json({ success: true, data: { rule: { version: 3 } } })); await Promise.resolve() })
     expect(stopped).toBe(false)
+  })
+
+  it('アカウントを切り替えると開いていた再実行の確認窓が閉じ、古い確認から再実行しない', async () => {
+    runsResponder = () => json({
+      success: true,
+      data: {
+        items: [run({ id: 'run-f1', status: 'failed', errorCode: 'action_failed' })],
+        total: 1,
+        nextCursor: null,
+        summary: { ...SUMMARY, failed: 1 },
+      },
+    })
+    await render()
+    await act(async () => { buttonByText('失敗した処理をもう一度')?.click() })
+    const confirm = buttonByText('もう一度実行する')!
+    expect(confirm).toBeTruthy()
+    const key = Object.keys(confirm).find((item) => item.startsWith('__reactProps$'))!
+    const handler = (confirm as unknown as Record<string, { onClick: (event: unknown) => unknown }>)[key].onClick
+    account.id = 'account-b'; await render()
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull()
+    account.id = 'account-a'; await render()
+    await act(async () => { await handler({ defaultPrevented: false, preventDefault() {}, stopPropagation() {}, currentTarget: confirm, target: confirm }) })
+    expect(calls.some((call) => call.path.endsWith('/retry'))).toBe(false)
   })
 })
 

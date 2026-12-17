@@ -1,6 +1,11 @@
 import { followTimeSql } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { accountFeatureIsEnabled } from './feature-enforcement.js';
+import {
+  INSTAGRAM_DEFAULT_SENDER_NAME,
+  formatInstagramSenderName,
+  normalizeInstagramSenderPictureUrl,
+} from './instagram-sender-profile.js';
 
 type Database = Env['Bindings']['DB'];
 type Filters = { accounts: string[]; staffId: string; query: string; unreadOnly: boolean; from?: string; to?: string; messageTypes?: readonly string[] };
@@ -38,13 +43,34 @@ const conversations = () => `WITH allowed AS (SELECT value FROM json_each(?)),
     WINDOW conversation AS (PARTITION BY line_account_id,instagram_id,sender_id)
   ), conversations AS (
     SELECT 'ig:' || hex(m.line_account_id) || ':' || hex(m.instagram_id) || ':' || hex(m.sender_id) AS id,
-      m.line_account_id,m.instagram_id,m.sender_id,m.last_incoming,(SELECT username FROM instagram_connections ic WHERE ic.line_account_id=m.line_account_id AND ic.instagram_id=m.instagram_id) AS instagram_username,substr(m.content,1,200) AS content,m.received_at,m.direction,
+      m.line_account_id,m.instagram_id,m.sender_id,m.last_incoming,(SELECT username FROM instagram_connections ic WHERE ic.line_account_id=m.line_account_id AND ic.instagram_id=m.instagram_id) AS instagram_username,
+      sp.username AS sender_username,sp.name AS sender_name,sp.picture_url AS sender_picture_url,
+      substr(m.content,1,200) AS content,m.received_at,m.direction,
       CASE WHEN m.has_unresolved=1 OR COALESCE(m.last_incoming,0)>COALESCE(m.last_sent,0) THEN 1 ELSE 0 END AS needs_reply,
       CASE WHEN m.last_incoming > COALESCE(${followTimeSql('r.last_read_at')},0) THEN 1 ELSE 0 END AS unread
-    FROM ranked m LEFT JOIN instagram_inbox_reads r ON r.line_account_id=m.line_account_id
-      AND r.sender_id=json_array(m.instagram_id,m.sender_id) AND r.staff_id=?
-    WHERE rank=1 AND (content_match>0 OR instr(lower(m.sender_id),lower(?))>0)
+    FROM ranked m
+      LEFT JOIN instagram_inbox_reads r ON r.line_account_id=m.line_account_id
+        AND r.sender_id=json_array(m.instagram_id,m.sender_id) AND r.staff_id=?
+      LEFT JOIN instagram_sender_profiles sp ON sp.line_account_id=m.line_account_id
+        AND sp.instagram_id=m.instagram_id AND sp.sender_id=m.sender_id
+    WHERE rank=1 AND (
+      content_match>0
+      OR instr(lower(m.sender_id),lower(?))>0
+      OR instr(lower(CASE WHEN sp.username IS NOT NULL AND sp.username<>'' THEN '@'||sp.username ELSE COALESCE(NULLIF(sp.name,''),'${INSTAGRAM_DEFAULT_SENDER_NAME}') END),replace(lower(?),'＠','@'))>0
+      OR (sp.name IS NOT NULL AND sp.name<>'' AND instr(lower(sp.name),lower(?))>0)
+    )
   )`;
+
+function conversationBinds(accounts: string[], options: Pick<Filters, 'query' | 'staffId'>): string[] {
+  return [
+    JSON.stringify(accounts),
+    options.query,
+    options.staffId,
+    options.query,
+    options.query,
+    options.query,
+  ];
+}
 
 function extraFilters(options: Filters) {
   const terms: string[] = [];
@@ -67,7 +93,7 @@ export async function instagramInboxList(db: Database, options: Filters & {
 }) {
   const accounts = await readableAccounts(db, options.accounts);
   if (!accounts.length) return [];
-  const bindings: (string | number)[] = [JSON.stringify(accounts), options.query, options.staffId, options.query];
+  const bindings: (string | number)[] = [...conversationBinds(accounts, options)];
   const extra=extraFilters(options);
   const predicates = ['1=1',...extra.terms];
   bindings.push(...extra.binds);
@@ -87,7 +113,10 @@ export async function instagramInboxList(db: Database, options: Filters & {
     .bind(...bindings, options.limit).all<Record<string, unknown>>();
   return rows.results.map(row => ({
     id: String(row.id), channel: 'instagram' as const,
-    instagramId: String(row.instagram_id), instagramUsername: row.instagram_username as string | null, friendId: row.sender_id, friendName: 'Instagramユーザー', friendPictureUrl: null,
+    instagramId: String(row.instagram_id), instagramUsername: row.instagram_username as string | null,
+    friendId: row.sender_id,
+    friendName: formatInstagramSenderName(row.sender_username, row.sender_name),
+    friendPictureUrl: normalizeInstagramSenderPictureUrl(row.sender_picture_url),
     lineAccountId: row.line_account_id, isAttention: false, operatorId: null, operatorName: null,
     status: row.unread ? 'unread' : 'resolved', revision: 0, notes: null, lastMessageAt: String(row.received_at),
     lastMessageContent: row.content, lastMessageDirection: row.direction, lastMessageType: 'text',
@@ -100,7 +129,6 @@ export async function instagramInboxCounts(db: Database, options: Filters) {
   if (!accounts.length) return { all: 0, reply: 0, overdue: 0 };
   const extra=extraFilters(options);
   const row = await db.prepare(`${conversations()} SELECT COUNT(*) AS total,SUM(needs_reply) AS replies
-    FROM conversations WHERE (?=0 OR unread=1) ${extra.terms.length ? 'AND '+extra.terms.join(' AND ') : ''}`).bind(JSON.stringify(accounts), options.query, options.staffId,
-      options.query, Number(options.unreadOnly),...extra.binds).first<{ total: number; replies: number | null }>();
+    FROM conversations WHERE (?=0 OR unread=1) ${extra.terms.length ? 'AND '+extra.terms.join(' AND ') : ''}`).bind(...conversationBinds(accounts, options), Number(options.unreadOnly),...extra.binds).first<{ total: number; replies: number | null }>();
   return { all: row?.total ?? 0, reply: row?.replies ?? 0, overdue: 0 };
 }

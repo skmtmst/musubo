@@ -71,12 +71,12 @@ export default function SelfMfa({ loginPath = '/login', compact = false, onEnabl
   }
   return <>
     {compact ? <section className={styles.authenticatorBlock} aria-label="認証アプリ">
-      {error ? <Notice tone="danger" message={error} action={loadState === 'error' ? <Button size="compact" onClick={() => void load()}>もう一度読み込む</Button> : undefined} /> : null}
+      {error ? <Notice tone="danger" message={error} action={loadState === 'error' ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button> : undefined} /> : null}
       {self?.notice ? <Notice tone="warn" message={self.notice} /> : null}
       <p className={styles.securityState}>認証アプリ　{self ? self.enabledAt ? '登録済み' : '未登録' : loadState === 'error' ? '確認できませんでした' : '確認中'}</p>
       {self?.canEdit ? <Button variant="secondary" fullWidth disabled={busy} onClick={reenroll}>{self.enabledAt ? '登録し直す' : '登録する'}</Button> : null}
     </section> : <FormSection id="self-mfa-title" title="自分の二段階認証" description="このアカウントでログインする時の確かめ">
-      {error ? <Notice tone="danger" message={error} action={loadState === 'error' ? <Button size="compact" onClick={() => void load()}>もう一度読み込む</Button> : undefined} /> : null}
+      {error ? <Notice tone="danger" message={error} action={loadState === 'error' ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button> : undefined} /> : null}
       {self?.notice ? <Notice tone="warn" message={self.notice} /> : null}
       <AuthDetailRow label="認証アプリ" value={self ? self.enabledAt ? `登録済み（${formatDate(self.enabledAt, { style: 'day' })}）` : '未登録' : loadState === 'error' ? '確認できませんでした' : '—'} actions={self?.canEdit ? <Button disabled={busy} onClick={reenroll}>{self.enabledAt ? '登録し直す' : '登録する'}</Button> : undefined} />
     </FormSection>}

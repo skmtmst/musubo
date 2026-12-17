@@ -472,3 +472,24 @@ it('会話を読む前に同じ店の進行中GETキャッシュを失効させ�
   await screen.findByText('こんにちは')
   expect(invalidate).toHaveBeenCalledWith('/api/instagram/conversations', 'a1')
 })
+
+it('会話の見出しに送り主の @ユーザー名 とプロフィール写真を出し、写真が壊れた時はユーザー名の1文字目へ切り替える', async () => {
+  mockConversation({
+    messages: [incoming('m1', 1)],
+    friendName: '@sakura_pet',
+    friendPictureUrl: 'https://cdn.example.test/sakura.jpg',
+  })
+  vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({ success: true })
+  const { container } = render(
+    <Harness target={{ ...chat, friendName: '@sakura_pet', friendPictureUrl: 'https://cdn.example.test/sakura.jpg' }} />,
+  )
+  expect(await screen.findByText('@sakura_pet')).toBeTruthy()
+  const head = container.querySelector('[data-inbox-v8="conversation-head"]') as HTMLElement
+  const avatar = head.querySelector('[data-avatar]') as HTMLElement
+  expect(avatar.getAttribute('data-avatar')).toBe('image')
+  const img = avatar.querySelector('img') as HTMLImageElement
+  expect(img.getAttribute('src')).toBe('https://cdn.example.test/sakura.jpg')
+  fireEvent.error(img)
+  expect(avatar.getAttribute('data-avatar')).toBe('initials')
+  expect(avatar.textContent).toBe('S')
+})

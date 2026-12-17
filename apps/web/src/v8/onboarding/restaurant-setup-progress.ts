@@ -2,8 +2,9 @@ import { api } from '@/lib/api'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import type { StyleSetupProgress } from '@/v8/settings/public/getting-started-steps/index'
 import { isFailedResponse, isRetryableReadError } from './setup-read-failure'
+import { moreGuideSteps } from './more-guide'
 
-const keys = ['attributes', 'friendAdd', 'scenario', 'hours', 'followup', 'richMenu', 'precheck'] as const
+const keys = ['attributes', 'friendAdd', 'scenario', 'hours', 'followup', 'richMenu', 'precheck', 'bookingSites'] as const
 export function unknownRestaurantSetup(reason: string): StyleSetupProgress {
   return { style: 'restaurant', steps: Object.fromEntries(keys.map(key => [key, { complete: null, reason }])) }
 }
@@ -23,11 +24,11 @@ export async function loadRichMenuEvidence(accountId: string): Promise<{ complet
 }
 
 /** ②事前確認。4つの答えが保存されていれば済み。アカウント単位なので、店舗の集計とは別に読む。 */
-export async function loadPrecheckEvidence(accountId: string): Promise<{ complete: boolean | null; reason: string; readFailed?: boolean; googleBusiness?: boolean }> {
+export async function loadPrecheckEvidence(accountId: string): Promise<{ complete: boolean | null; reason: string; readFailed?: boolean; googleBusiness?: boolean; coupons?: boolean; visitStamps?: boolean; bookingSites?: boolean }> {
   try {
     const response = await api.accountSettings.getSetupPrecheck(accountId)
     if (!response.success || !response.data) return { complete: null, reason: '事前確認の答えを確認できませんでした', ...(isFailedResponse(response) ? { readFailed: true } : {}) }
-    return { complete: response.data.answers !== null, reason: '使うものを4つ答えてください', ...(response.data.answers ? { googleBusiness: response.data.answers.googleBusiness } : {}) }
+    return { complete: response.data.answers !== null, reason: '使うものを4つ答えてください', ...(response.data.answers ? { googleBusiness: response.data.answers.googleBusiness, coupons: response.data.answers.coupons, visitStamps: response.data.answers.visitStamps, bookingSites: response.data.answers.bookingSites } : {}) }
   } catch (error) { return { complete: null, reason: '事前確認の答えを確認できませんでした', ...(isRetryableReadError(error) ? { readFailed: true } : {}) } }
 }
 
@@ -41,12 +42,16 @@ export async function loadRestaurantSetupProgress(accountId: string, selectedSto
     : { ...unknownRestaurantSetup('店舗の設定を読み込めませんでした。もう一度読み直してください'), ...(isRetryableReadError(store.reason) ? { readFailed: true } : {}) }
   const { published, draft, readFailed, ...richMenu } = rich.status === 'fulfilled' ? rich.value
     : { complete: null, reason: 'リッチメニューの状態を確認できませんでした', published: undefined, draft: undefined, readFailed: isRetryableReadError(rich.reason) }
-  const { readFailed: precheckReadFailed, googleBusiness, ...precheck } = pre.status === 'fulfilled' ? pre.value
-    : { complete: null, reason: '事前確認の答えを確認できませんでした', readFailed: isRetryableReadError(pre.reason), googleBusiness: undefined }
+  const { readFailed: precheckReadFailed, googleBusiness, coupons, visitStamps, bookingSites: bookingSitesAnswer, ...precheck } = pre.status === 'fulfilled' ? pre.value
+    : { complete: null, reason: '事前確認の答えを確認できませんでした', readFailed: isRetryableReadError(pre.reason), googleBusiness: undefined, coupons: undefined, visitStamps: undefined, bookingSites: undefined }
   /* Google とつないでおらず、事前確認で「つながない」と答えた店は、営業時間を手で入れる画面へ案内する（A04）。 */
-  const { hoursManual: storeHoursManual, ...store0 } = base
+  const { hoursManual: storeHoursManual, moreGuideEvidence, ...store0 } = base as typeof base & { moreGuideEvidence?: Parameters<typeof moreGuideSteps>[0] }
+  const moreGuide = moreGuideSteps(moreGuideEvidence, { coupons, visitStamps })
   const hoursManual = storeHoursManual === true && googleBusiness === false
-  return { ...store0, ...(hoursManual ? { hoursManual } : {}), ...(base.readFailed || readFailed || precheckReadFailed ? { readFailed: true } : {}), richMenuPublished: published, richMenuDraft: draft, steps: { ...base.steps, richMenu, precheck } }
+  /* 「グルメサイト・予約サイトとつなぐ」と答えた店だけ、連携の手順を出す（A06）。答えが読めない間は出さない。 */
+  const bookingSitesWanted = bookingSitesAnswer === true
+  const { bookingSites: bookingSitesStep, ...storeSteps } = base.steps
+  return { ...store0, ...(moreGuide ? { moreGuide } : {}), ...(hoursManual ? { hoursManual } : {}), ...(bookingSitesWanted ? { bookingSitesWanted } : {}), ...(base.readFailed || readFailed || precheckReadFailed ? { readFailed: true } : {}), richMenuPublished: published, richMenuDraft: draft, steps: { ...storeSteps, ...(bookingSitesWanted && bookingSitesStep ? { bookingSites: bookingSitesStep } : {}), richMenu, precheck } }
 }
 
 /** 店舗を混ぜず、選ばれた1店舗だけを読む。前の店の値で未取得を補わない。 */
@@ -78,12 +83,17 @@ async function loadRestaurantStoreProgress(accountId: string, selectedStoreId?: 
   const bookingExposure = exposure && typeof exposure.reservationLink === 'boolean'
     && typeof exposure.publicReservationMenu === 'boolean' && typeof exposure.availableCapacity === 'boolean'
     ? exposure : undefined
-  return { style: 'restaurant', bookingExposure, ...(data.hoursSource === 'manual' ? { hoursManual: true } : {}), ...(data.reservationForm?.available===false?{notices:[{message:data.reservationForm.message,href:data.reservationForm.repairPath}]}:{}), steps: {
+  const sites = data.bookingSites
+  const sitesValid = sites && typeof sites.address === 'boolean' && typeof sites.confirmed === 'boolean'
+  return { style: 'restaurant', bookingExposure, ...(data.moreGuide ? { moreGuideEvidence: data.moreGuide } : {}), ...(data.hoursSource === 'manual' ? { hoursManual: true } : {}), ...(sitesValid && sites.address ? { bookingSitesAddress: true } : {}), ...(data.reservationForm?.available===false?{notices:[{message:data.reservationForm.message,href:data.reservationForm.repairPath}]}:{}), steps: {
     attributes: { complete: data.tables, reason: '卓を作るか、停止中の卓の受付を再開してください' },
     hours: { complete: data.hours, reason: '予約を受け付ける曜日と時間を設定してください' },
     friendAdd: { complete: data.menus || data.courseRegistered === true, reason: 'コースとメニューを登録してください' },
     scenario: { complete: data.reception, reason: 'LINEの予約ページと、これからの受付枠を用意してください' },
     followup: followupEvidence(data.followupSetup, data.followup),
+    bookingSites: sitesValid
+      ? { complete: sites.address && sites.confirmed, reason: sites.address ? '予約サイトの通知先に取り込みアドレスを足して、完了にしてください' : '取り込みアドレスを発行してください' }
+      : { complete: null, reason: 'グルメサイト連携の状態を確認できませんでした' },
   } }
 }
 

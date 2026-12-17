@@ -1,6 +1,6 @@
 'use client'
 
-import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { tokenExpiryBadge, tokenExpirySummary } from '@/lib/line-account-state'
 
@@ -11,14 +11,14 @@ import { DataTable, Tr, Th, Td, PersonCell, TableHeadRow } from '@/components/sh
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import Link from 'next/link';
 import { Folder as FolderIcon, FolderOpen, Inbox, LayoutGrid, List, LogIn, Pencil, Plus, RotateCcw, Settings, MessageCircle } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage, ListPageCards } from '@/components/templates';
 import Card from '@/components/shared/card';
-import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar';
+import ListToolbar from '@/components/shared/list-toolbar';
 import KpiBand from '@/components/shared/kpi-band';
 import KpiCard from '@/components/shared/kpi-card';
 import Button, { AccountActionButton } from '@/components/shared/button';
@@ -33,7 +33,6 @@ import FolderPanel, { type FolderPanelRow } from '@/components/shared/folder-pan
 import ListState from '@/components/shared/list-state';
 import Notice from '@/components/shared/notice';
 import Pagination from '@/components/shared/pagination';
-import SearchField from '@/components/shared/search-field';
 import SegmentedControl from '@/components/shared/segmented';
 import Select from '@/components/shared/select';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog';
@@ -315,28 +314,37 @@ export default function HqHomeV8() {
   }, [accounts, canManage, loading, loadError])
 
   const enteringAccount = useRef<string | null>(null)
+  const [enteringId, setEnteringId] = useState<string | null>(null)
+  const [navigatingAccountId, setNavigatingAccountId] = useState<string | null>(null)
+  const [navigatingEnter, startNavigatingEnter] = useTransition()
   useEffect(() => () => { enteringAccount.current = null }, [])
   const login = async (accountId: string) => {
     if (enteringAccount.current) return
     enteringAccount.current = accountId
+    setEnteringId(accountId)
     try {
       const entry = await resolveLineAccountEntry(accountId)
       if (enteringAccount.current !== accountId) return
       if ('href' in entry || entry.destination === 'unavailable') {
-        router.push('href' in entry ? entry.href : `/accounts/new?resume=${encodeURIComponent(accountId)}`)
+        const dest = 'href' in entry ? entry.href : `/accounts/new?resume=${encodeURIComponent(accountId)}`
+        setNavigatingAccountId(accountId)
+        startNavigatingEnter(() => router.push(dest))
         return
       }
     } catch (failure) {
       if (enteringAccount.current !== accountId) return
       saveErrors.capture(failure)
-      router.push(`/accounts/new/handover?accountId=${encodeURIComponent(accountId)}`)
+      setNavigatingAccountId(accountId)
+      startNavigatingEnter(() => router.push(`/accounts/new/handover?accountId=${encodeURIComponent(accountId)}`))
       return
     } finally {
       enteringAccount.current = null
+      setEnteringId(current => (current === accountId ? null : current))
     }
     setSelectedAccountId(accountId)
     const back = resolveStoreReturnPath(new URLSearchParams(window.location.search).get('return'))
-    router.push(back ?? '/')
+    setNavigatingAccountId(accountId)
+    startNavigatingEnter(() => router.push(back ?? '/'))
   }
 
   const accountsReadable = !loading && !loadError
@@ -551,7 +559,16 @@ export default function HqHomeV8() {
         </Button>
         {canManage ? <AccountActionButton action="restore" lockedReason={restoreLockReason} disabled={!isOwner} onClick={() => openRestore(account)} /> : null}
       </> : <>
-        <AccountActionButton action="enter" className={styles.grow} onClick={() => login(account.id)} aria-label={`${account.displayName || account.name} へ入る`} />
+        <AccountActionButton
+          action="enter"
+          className={styles.grow}
+          disabled={enteringId !== null && enteringId !== account.id}
+          busy={enteringId === account.id || (navigatingAccountId === account.id && navigatingEnter)}
+          busyLabel="移動中…"
+          widthReserve="idle"
+          onClick={() => login(account.id)}
+          aria-label={`${account.displayName || account.name} へ入る`}
+        />
         {canManage ? <AccountActionButton action="settings" onClick={() => setSettingsAccount(account)} aria-label={`${account.displayName || account.name} の設定`} /> : null}
       </>}
     </div>
@@ -589,37 +606,43 @@ export default function HqHomeV8() {
         <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} badge={connectionBadgeText} badgeTone="warning" badgeAction={() => router.push('/hq/attention?kind=connections')} valueAction={{ label: '接続に問題のあるアカウントを開く', expanded: false, onClick: () => router.push('/hq/attention?kind=connections') }} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} badgePlacement="value-row" />
       </KpiBand>
 
-      {accountsReadable && accounts.length > 0 ? <ListToolbarFrame layout="stacked">
-        <ListToolbarRow><div className={styles.searchBox}>
-          <SearchField
-            aria-label="名前・LINE ID・フォルダで探す"
-            placeholder="名前・LINE ID・フォルダで探す"
-            value={query}
-            onChange={(value) => { setQuery(value); resetPage() }}
-            onClear={() => { setQuery(''); resetPage() }}
-          />
-        </div></ListToolbarRow>
-        <ListToolbarRow>
-
-          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices<StatusFilter>({ id: "home-state", label: "状態で絞り込む", defaultValue: "all", value: status, options: STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) })), onChange: (next) => { setStatus(next); resetPage() } })]} />
-          <SaveErrorField names={["view"]}><SegmentedControl<View>
-            aria-label="表示の切り替え"
-            value={view}
-            onChange={setView}
-            options={[{ value: 'cards', label: <LayoutGrid className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: 'カード' }, { value: 'table', label: <List className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: '表' }]}
-          /></SaveErrorField>
-          <SaveErrorField names={["sort"]}><Select label="並び" aria-label="アカウントの並び順" value={sort} size="content" onChange={(value) => { setSort(value); resetPage() }} options={SORT_OPTIONS} /></SaveErrorField>
-          <SaveErrorField names={["size"]}><Select
-            aria-label="アカウントの表示件数"
-            value={String(size)}
-            width={110}
-            onChange={(value) => { setSize(Number(value)); resetPage() }}
-            options={PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} 件表示` }))}
-          /></SaveErrorField>
-          </ListToolbarEnd>
-        </ListToolbarRow>
-        {tokenExpirySummary(filtered) ? <ListToolbarRow><Notice tone="warn" compact message={`表示中のLINE接続の期限（接続に問題とは別の数え方）：${tokenExpirySummary(filtered)}`} /></ListToolbarRow> : null}
-      </ListToolbarFrame> : null}
+      {accountsReadable && accounts.length > 0 ? <>
+        <ListToolbar
+          singleRow
+          search={{
+            label: '名前・LINE ID・フォルダで探す',
+            placeholder: '名前・LINE ID・フォルダで探す',
+            value: query,
+            onChange: (value) => { setQuery(value); resetPage() },
+          }}
+          favoriteFilters={{
+            groups: [favoriteFilterChoices<StatusFilter>({
+              id: 'home-state',
+              label: '状態で絞り込む',
+              defaultValue: 'all',
+              value: status,
+              options: STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) })),
+              onChange: (next) => { setStatus(next); resetPage() },
+            })],
+          }}
+          trailing={<>
+            <SaveErrorField names={['view']}><SegmentedControl<View>
+              aria-label="表示の切り替え"
+              value={view}
+              onChange={setView}
+              options={[{ value: 'cards', label: <LayoutGrid className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: 'カード' }, { value: 'table', label: <List className={styles.buttonIcon} aria-hidden="true" />, ariaLabel: '表' }]}
+            /></SaveErrorField>
+            <SaveErrorField names={['sort']}><Select label="並び" aria-label="アカウントの並び順" value={sort} size="content" onChange={(value) => { setSort(value); resetPage() }} options={SORT_OPTIONS} /></SaveErrorField>
+            <SaveErrorField names={['size']}><Select
+              aria-label="アカウントの表示件数"
+              value={String(size)}
+              onChange={(value) => { setSize(Number(value)); resetPage() }}
+              options={PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} 件表示` }))}
+            /></SaveErrorField>
+          </>}
+        />
+        {tokenExpirySummary(filtered) ? <Notice tone="warn" compact message={`表示中のLINE接続の期限（接続に問題とは別の数え方）：${tokenExpirySummary(filtered)}`} /> : null}
+      </> : null}
   </>
 
   const body = loadError ? (
@@ -651,7 +674,7 @@ export default function HqHomeV8() {
         <Notice
           tone="warn"
           message="保存はできましたが、一覧を読み直せませんでした。"
-          action={<Button type="button" onClick={() => reloadAfterSave()} busyLabel="処理中…">もう一度読み込む</Button>}
+          action={<Button type="button" onClick={() => reloadAfterSave()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}
         />
       ) : null}
 
@@ -780,6 +803,7 @@ export default function HqHomeV8() {
     <KpiValueMotionProvider scope={`hq-accounts:${jstDate().slice(0, 7)}`}>
     <RegistrationWelcome />
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       tableInset={view === 'table'}
       boardId="JKjsE"
       title="統括のアカウント"

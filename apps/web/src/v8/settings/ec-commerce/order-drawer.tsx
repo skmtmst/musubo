@@ -80,7 +80,7 @@ function TimeRow({ time, fullTime, children, extra }: { time: string; fullTime?:
 }
 
 /** 出来事1件。届いて済んだものは1行。止まった・失敗したものは理由と「もう一度やる」を足す。 */
-function EventRow({ event, retryingId, onRetry, canEdit }: { event: EcOrderDetailEvent; retryingId: string | null; canEdit: boolean; onRetry: (action: EcActionExecution) => void }) {
+function EventRow({ event, retryingId, onRetry, canEdit }: { event: EcOrderDetailEvent; retryingId: string | null; canEdit: boolean; onRetry: (action: EcActionExecution) => void | Promise<unknown> }) {
   const statusInfo = knownValue(EVENT_STATUS_TEXT, event.status, { label: '状態を確認できません', tone: 'muted' })
   const stoppedStage = eventStoppedStage(event)
   const troubled = event.actions.filter((action) => action.status !== 'succeeded')
@@ -108,7 +108,7 @@ function EventRow({ event, retryingId, onRetry, canEdit }: { event: EcOrderDetai
                 </span>
                 {kind?.hint && (action.status === 'retryable_failed' || action.status === 'permanent_failed' || action.status === 'skipped') ? <span className={styles.hint}>{kind.hint}</span> : null}
                 {canEdit && action.retryAvailable ? (
-                  <Button type="button" disabled={retryingId === action.id} onClick={() => onRetry(action)} busy={retryingId === action.id} busyLabel="戻しています…">もう一度やる</Button>
+                  <Button type="button" widthReserve="idle" disabled={retryingId === action.id} onClick={() => onRetry(action)} busy={retryingId === action.id} busyLabel="戻しています…">もう一度やる</Button>
                 ) : null}
               </span>
             )
@@ -220,7 +220,7 @@ menuItems: []}}
           ) : state === 'forbidden' ? (
             <ListState kind="empty" title="この注文の状況を見る権限がありません" />
           ) : state === 'error' || !detail || !order ? (
-            <ListState kind="error" title="注文の状況を読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load()} />
+            <ListState kind="error" title="注文の状況を読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => load()} />
           ) : (
             <>
               <section className={styles.section}>
@@ -244,7 +244,7 @@ menuItems: []}}
                 <SectionHeader title="この注文に届いた出来事" helpLabel="もう一度行うときの説明" help="もう一度行う・再取込では、届き済みの通知や入った成果・マイルは重ねません。" />
                 {detail.events.length === 0 ? <p className={styles.empty}>届いた出来事はありません。</p> : (
                   <ul className={styles.timeline}>
-                    {detail.events.map((event) => <EventRow key={event.id} canEdit={canEdit} event={event} retryingId={retryingId} onRetry={(action) => void retry(action)} />)}
+                    {detail.events.map((event) => <EventRow key={event.id} canEdit={canEdit} event={event} retryingId={retryingId} onRetry={(action) => retry(action)} />)}
                   </ul>
                 )}
               </section>

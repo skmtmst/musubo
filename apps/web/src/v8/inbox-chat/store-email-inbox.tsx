@@ -72,7 +72,7 @@ function StoreEmailInboxForAccount({ accountId }: { accountId: string | null }) 
       <InboxListHeader><InboxListHeadline><PageTitle>受信箱</PageTitle></InboxListHeadline><InboxChannelTabs /></InboxListHeader>
       <InboxChannelRows>
         {connectionError ? <Notice tone="danger" message={connectionError} action={<Button variant="text" size="inline" onClick={() => setAttempt(value => value + 1)}>もう一度読み込む</Button>} /> : !connection ? <ListState kind="loading" /> : null}
-        {inbox.error ? <Notice tone="danger" message={inbox.error} action={<Button variant="text" size="inline" onClick={() => void inbox.reload()}>もう一度読み込む</Button>} /> : null}
+        {inbox.error ? <Notice tone="danger" message={inbox.error} action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => inbox.reload()}>もう一度読み込む</Button>} /> : null}
         {inbox.loading ? <ListState kind="loading" /> : null}
         {enabled && !inbox.loading && !inbox.error && inbox.rows.length === 0 ? <ListState kind="empty" title="まだ会話がありません" description="店のメールに問い合わせが届くと、ここに出ます。" /> : null}
         {connection && !enabled && !connectionError && !wideInfoPanel ? <InboxChannelSetupGuide channel="email" staffRole={role} onOpenSettings={href => router.push(href)} /> : null}

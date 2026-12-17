@@ -1,4 +1,5 @@
 import { writeInboxMockResponse } from './mock-inbox-response.mjs'
+import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
 import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
@@ -323,7 +324,7 @@ const mediaUploadSessionTargets = new Map()
 /** 統括の友だち情報欄・対応マークの返事。店の使用先集計は混ぜない。 */
 const HQ_ATTRIBUTE_ROWS = [
   ...FRIEND_ATTRIBUTE_FIELDS.map((field) => ({
-    template: { id: `visual-hq-attr-${field.id}`, name: field.name, description: null, template_type: 'friend_field', folder_id: field.folderId ? ({ 'friend-field-folder-pets': 'visual-hq-folder-inquiry', 'friend-field-folder-contact': 'visual-hq-folder-booking', 'friend-field-folder-purchase': 'visual-hq-folder-ec' }[field.folderId] ?? null) : null, revision: 1, updated_at: field.updatedAt, friend_count: field.usageCount, distributed_account_count: 1, distributed_account_names: ['本店'], distributed_account_more: 0, outdated_account_count: 0, current_version: 1 },
+    template: { id: `visual-hq-attr-${field.id}`, name: field.name, description: null, template_type: 'friend_field', folder_id: field.folderId ? ({ 'friend-field-folder-pets': 'visual-hq-folder-inquiry', 'friend-field-folder-contact': 'visual-hq-folder-booking', 'friend-field-folder-purchase': 'visual-hq-folder-ec' }[field.folderId] ?? null) : null, revision: 1, updated_at: field.updatedAt, friend_count: field.usageCount, distributed_account_count: 1, distributed_account_names: ['本店'], distributed_account_more: 0, outdated_account_count: 0, current_version: 1, manual_assignment_allowed: !field.ecIsMaster },
     definition: { schemaVersion: 1, field: { name: field.name, fieldKey: field.fieldKey, type: field.type, options: field.options, defaultValue: field.defaultValue, source: field.source, isPersonal: field.isPersonal, isStarred: field.isStarred, ecIsMaster: field.ecIsMaster, ecFieldPath: field.ecFieldPath, displayOrder: field.displayOrder, folderId: field.folderId }, folders: field.folderId ? FRIEND_FIELD_FOLDERS.filter((folder) => folder.id === field.folderId).map(({id, name, color}) => ({id, name, color, parentId: null})) : [] },
   })),
   ...SUPPORT_MARKS.map((mark) => ({
@@ -382,7 +383,7 @@ function hqTemplateDefinitionHtn(row) {
     return {
       schemaVersion: 1,
       form: {
-        name: row.name, description: null, fields: FORM_DETAIL.fields, layout: FORM_DETAIL.layout,
+        name: row.name, description: null, fields: FORM_DETAIL.fields, layout: JSON.parse(JSON.stringify(FORM_DETAIL.layout).replaceAll('"field-plan"', '"field_ref:visual-hq-attr-field-dog-name"')),
         on_submit_tag_id: null, on_submit_scenario_id: null, save_to_metadata: true,
       },
     }
@@ -1472,14 +1473,14 @@ const restaurantClosureContact = (id) => id === 'cl-1'
 const RESTAURANT_CLOSE_NOTIFICATION = { storeId: 'store-sby', notifyReopen: true, recipientMode: 'selected', membershipIds: ['mem-2', 'mem-4'], version: 1 }
 /* 板 hQQlt（予約経路の連携）：媒体ごとの受け取り。サーバ（/api/restaurant-test/channels）と同じ形。 */
 const RESTAURANT_CHANNELS = [
-  { id: 'media-hp', code: 'hotpepper', name: 'Hot Pepper グルメ', todayCount: 9, lastReceivedAt: restaurantAt(18, 42), unreadableCount: 0, receiveMethod: 'email_forward', status: 'receiving', daysWithoutReceipt: 0 },
-  { id: 'media-tb', code: 'tabelog', name: '食べログ', todayCount: 6, lastReceivedAt: restaurantAt(18, 20), unreadableCount: 1, receiveMethod: 'email_forward', status: 'receiving', daysWithoutReceipt: 0 },
-  { id: 'media-gn', code: 'gurunavi', name: 'ぐるなび', todayCount: 3, lastReceivedAt: restaurantAt(16, 5), unreadableCount: 0, receiveMethod: 'email_forward', status: 'receiving', daysWithoutReceipt: 0 },
-  { id: 'media-rt', code: 'retty', name: 'Retty', todayCount: 0, lastReceivedAt: restaurantAt(12, 10, -7), unreadableCount: 0, receiveMethod: 'email_forward', status: 'not_receiving', daysWithoutReceipt: 7 },
-  { id: 'restaurant_board', code: 'restaurant_board', name: 'レストランボード', todayCount: 5, lastReceivedAt: restaurantAt(18, 51), unreadableCount: 0, receiveMethod: 'direct', status: 'receiving', daysWithoutReceipt: 0 },
-  { id: 'media-gg', code: 'google', name: 'Google で予約', todayCount: 0, lastReceivedAt: null, unreadableCount: 0, receiveMethod: 'email_forward', status: 'preparing', daysWithoutReceipt: null },
-  { id: 'media-ik', code: 'ikyu', name: '一休.com レストラン', todayCount: 0, lastReceivedAt: null, unreadableCount: 0, receiveMethod: 'email_forward', status: 'preparing', daysWithoutReceipt: null },
-  { id: 'manual', code: 'manual', name: '電話・LINE・店頭', todayCount: 4, lastReceivedAt: restaurantAt(17, 30), unreadableCount: 0, receiveMethod: 'manual', status: 'receiving', daysWithoutReceipt: 0 },
+  { id: 'media-hp', code: 'hotpepper', name: 'Hot Pepper グルメ', todayCount: 9, lastReceivedAt: restaurantAt(18, 42), unreadableCount: 0, receiveMethod: 'email_forward', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: true, emailImportEnabled: true, emailImportVersion: 1, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'media-tb', code: 'tabelog', name: '食べログ', todayCount: 6, lastReceivedAt: restaurantAt(18, 20), unreadableCount: 1, receiveMethod: 'email_forward', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: true, emailImportEnabled: true, emailImportVersion: 1, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'media-gn', code: 'gurunavi', name: 'ぐるなび', todayCount: 3, lastReceivedAt: restaurantAt(16, 5), unreadableCount: 0, receiveMethod: 'email_forward', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: true, emailImportEnabled: true, emailImportVersion: 1, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'media-rt', code: 'retty', name: 'Retty', todayCount: 0, lastReceivedAt: restaurantAt(12, 10, -7), unreadableCount: 0, receiveMethod: 'email_forward', status: 'not_receiving', daysWithoutReceipt: 7, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'restaurant_board', code: 'restaurant_board', name: 'レストランボード', todayCount: 5, lastReceivedAt: restaurantAt(18, 51), unreadableCount: 0, receiveMethod: 'direct', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'media-gg', code: 'google', name: 'Google で予約', todayCount: 0, lastReceivedAt: null, unreadableCount: 0, receiveMethod: 'email_forward', status: 'preparing', daysWithoutReceipt: null, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'media-ik', code: 'ikyu', name: '一休.com レストラン', todayCount: 0, lastReceivedAt: null, unreadableCount: 0, receiveMethod: 'email_forward', status: 'preparing', daysWithoutReceipt: null, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
+  { id: 'manual', code: 'manual', name: '電話・LINE・店頭', todayCount: 4, lastReceivedAt: restaurantAt(17, 30), unreadableCount: 0, receiveMethod: 'manual', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
 ]
 const RESTAURANT_INBOUND_EMAILS = [
   { id: 'mail-1', storeId: 'store-sby', receivedAt: restaurantAt(18, 20), status: 'quarantined', reason: '人数の欄が読めませんでした', mediaCode: 'tabelog', mediaName: '食べログ' },
@@ -2154,6 +2155,8 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
     const row = RESTAURANT_MEDIA_LINKS.find((m) => m.code === pathname.split('/').pop()) ?? RESTAURANT_MEDIA_LINKS[0]
     return { ...row, storeId: 'store-sby', closeOnBooking: !!row.closeOnBooking, version: row.version + 1 }
   }
+  if (method === 'PUT' && pathname.startsWith('/api/restaurant-test/media-email-import/'))
+    return { storeId: 'store-sby', code: pathname.split('/').pop() ?? 'hotpepper', emailImportSupported: true, emailImportEnabled: true, emailImportVersion: 2, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null, importedCount: 0, archivedCount: 0, failedHeldCount: 0 }
   if (method === 'POST' && pathname === '/api/restaurant-test/reservation-link') return RESTAURANT_RESERVATION_LINK
   if (method === 'POST' && pathname === '/api/hq/broadcasts') return { ...HQ_RUN_DRAFT, id: 'hq-run-new', version: 1 }
   /* 下書きを直す（PATCH・版つき）。依頼番号と ID はそのまま、版を1つ上げる。 */
@@ -2653,12 +2656,12 @@ function nenMetricsBody(data, query) {
 
 /* 提案 E-4 予約サイト・グルメ媒体（aSmph）：店ごとの媒体リンク。口（restaurant-test/media-links）と同じ形。 */
 const RESTAURANT_MEDIA_LINKS = [
-  { code: 'hotpepper', name: 'ホットペッパー', acceptsReservations: 1, pageUrl: 'https://example.com/stores/hotpepper', loginUrl: 'https://manager.hotpepper.jp/', closeOnBooking: 1, version: 3 },
-  { code: 'tabelog', name: '食べログ', acceptsReservations: 1, pageUrl: 'https://example.com/stores/tabelog', loginUrl: 'https://owner.tabelog.com/', closeOnBooking: 1, version: 2 },
-  { code: 'gurunavi', name: 'ぐるなび', acceptsReservations: 1, pageUrl: 'https://example.com/stores/gurunavi', loginUrl: 'https://pro.gnavi.co.jp/', closeOnBooking: 1, version: 1 },
-  { code: 'retty', name: 'Retty', acceptsReservations: 0, pageUrl: 'https://example.com/stores/retty', loginUrl: null, closeOnBooking: 0, version: 1 },
-  { code: 'ikyu', name: '一休', acceptsReservations: 1, pageUrl: 'https://example.com/stores/ikyu', loginUrl: 'https://admin.restaurant.ikyu.com/', closeOnBooking: 0, version: 1 },
-  { code: 'google', name: 'Google', acceptsReservations: 1, pageUrl: 'https://example.com/maps/ginza', loginUrl: 'https://business.google.com/', closeOnBooking: 0, version: 1 },
+  { code: 'hotpepper', name: 'ホットペッパー', acceptsReservations: 1, emailImportSupported: 1, pageUrl: 'https://example.com/stores/hotpepper', loginUrl: 'https://manager.hotpepper.jp/', closeOnBooking: 1, version: 3 },
+  { code: 'tabelog', name: '食べログ', acceptsReservations: 1, emailImportSupported: 1, pageUrl: 'https://example.com/stores/tabelog', loginUrl: 'https://owner.tabelog.com/', closeOnBooking: 1, version: 2 },
+  { code: 'gurunavi', name: 'ぐるなび', acceptsReservations: 1, emailImportSupported: 1, pageUrl: 'https://example.com/stores/gurunavi', loginUrl: 'https://pro.gnavi.co.jp/', closeOnBooking: 1, version: 1 },
+  { code: 'retty', name: 'Retty', acceptsReservations: 0, emailImportSupported: 0, pageUrl: 'https://example.com/stores/retty', loginUrl: null, closeOnBooking: 0, version: 1 },
+  { code: 'ikyu', name: '一休', acceptsReservations: 1, emailImportSupported: 0, pageUrl: 'https://example.com/stores/ikyu', loginUrl: 'https://admin.restaurant.ikyu.com/', closeOnBooking: 0, version: 1 },
+  { code: 'google', name: 'Google', acceptsReservations: 1, emailImportSupported: 0, pageUrl: 'https://example.com/maps/ginza', loginUrl: 'https://business.google.com/', closeOnBooking: 0, version: 1 },
 ]
 const RESTAURANT_RESERVATION_LINK = {
   url: 'https://liff.line.me/2001234567-AbCdEf/booking',
@@ -3054,9 +3057,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   if (method === 'GET' && pathname === '/api/restaurant-test/inbound-emails') {
     return { success: true, data: RESTAURANT_INBOUND_EMAILS, total: RESTAURANT_INBOUND_EMAILS.length }
   }
-  if (method === 'GET' && pathname === '/api/restaurant-test/intake-addresses') {
-    return { success: true, data: RESTAURANT_INTAKE_ADDRESSES }
-  }
+  if (method === 'GET' && pathname === '/api/restaurant-test/intake-addresses') return { success: true, data: RESTAURANT_INTAKE_ADDRESSES }
   // SNS 連携（y3GGTs）の Google・Instagram の接続と接続一覧は sns-multi-mode.mjs にまとめた。
   if (method === 'GET' && SNS_CONNECTION_PATHS.has(pathname)) return snsConnectionBody(pathname)
   if (method === 'GET' && pathname === '/api/restaurant-test/google/reviews') {
@@ -6691,36 +6692,9 @@ const server = createServer((req, res) => {
     res.writeHead(200).end(JSON.stringify({ success: true, data: { config: FILE_SCAN_CONFIG } }))
     return
   }
-  if (method === 'GET' && (url.pathname === '/api/media' || url.pathname === '/api/media/counts')) {
-    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 20)))
-    const offset = Math.max(0, Number(url.searchParams.get('offset') || 0))
-    const kind = url.searchParams.get('kind')
-    const query = (url.searchParams.get('query') || '').toLowerCase()
-    const folderId = url.searchParams.get('folderId')
-    const excludeId = url.searchParams.get('excludeId')
-    const sort = url.searchParams.get('sort') || 'newest'
-    const archived = url.searchParams.get('archived')
-    const filtered = MEDIA_ITEMS.filter((item) =>
-      (archived === 'only' ? item.archivedAt != null : archived === 'all' ? true : item.archivedAt == null)
-      && (!kind || item.kind === kind)
-      && (!excludeId || item.id !== excludeId)
-      && (!query || item.filename.toLowerCase().includes(query))
-      && (!folderId || (folderId === '__ungrouped__' ? item.folderId == null : item.folderId === folderId))
-      && (url.searchParams.get('unusedOnly') !== '1' || item.usageCount === 0)
-      && (url.searchParams.get('nearLimitOnly') !== '1' || item.sizeBytes >= (item.kind === 'image' ? 8 : item.kind === 'file' ? 16 : 160) * 1024 * 1024),
-    ).toSorted((left, right) => {
-      if (sort === 'oldest') return left.createdAt.localeCompare(right.createdAt)
-      if (sort === 'name') return left.filename.localeCompare(right.filename, 'ja')
-      if (sort === 'size') return right.sizeBytes - left.sizeBytes
-      if (sort === 'usage') return (right.usageCount ?? -1) - (left.usageCount ?? -1)
-      return right.createdAt.localeCompare(left.createdAt)
-    })
-    const countsOnly = url.pathname === '/api/media/counts', active = MEDIA_ITEMS.filter((item) => item.archivedAt == null) // 本物（apps/worker の mediaTabCounts）と同じ形。絞り込みには左右されない。
-    const counts = { total: active.length, byKind: Object.fromEntries(['image', 'video', 'audio', 'file'].map((kindName) => [kindName, active.filter((item) => item.kind === kindName).length])), unused: active.filter((item) => item.usageCount === 0).length, archived: MEDIA_ITEMS.filter((item) => item.archivedAt != null).length }
-    const data = countsOnly ? counts : { items: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset }
-    res.writeHead(200).end(JSON.stringify({ success: true, data }))
-    return
-  }
+  /* 登録メディア（店の一覧・数）と統括の登録メディア（Pen 1216-t01-hq-media v05）。 */
+  const mediaLibrary = mediaLibraryResponse(method, url, MEDIA_ITEMS)
+  if (mediaLibrary) { res.writeHead(200).end(JSON.stringify({ success: true, data: mediaLibrary })); return }
 
   if (method === 'GET' && url.pathname === '/api/booking/admin/requests') {
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 50)))

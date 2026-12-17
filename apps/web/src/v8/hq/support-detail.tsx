@@ -292,7 +292,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
           ) : detailMissing || (!loadError && !detail) ? (
             <TargetMissing kind="not-found" title="このお問い合わせは見つかりません" description="削除されたか、別の記録です。一覧から選び直してください。" backHref="/hq/support" backLabel="問い合わせの一覧へ戻る" />
           ) : loadError || !detail ? (
-            <TargetMissing kind="error" title="お問い合わせを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => { if (id) void load(id) }} />
+            <TargetMissing kind="error" title="お問い合わせを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => (id ? load(id) : undefined)} />
           ) : (
             <>
               <div className={styles.statusRow}>

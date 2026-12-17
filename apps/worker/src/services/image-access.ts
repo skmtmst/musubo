@@ -18,6 +18,8 @@ export function publicImageKey(key: string): boolean {
   return /^[^/]+\.(?:png|jpg|jpeg|gif|webp)$/i.test(key)
     || /^(?:media|broadcast-media|rich-menus|imagemaps|instagram-jpeg|nen-photo-public)\//.test(key)
     || /^banner\/.+\.(?:png|jpg|jpeg|gif|webp)$/i.test(key)
+    /* 統括の登録メディア（T01）。統括の一括配信でLINEが読むため、画像だけを公開する。 */
+    || /^hq-media\/[^/]+\.(?:png|jpg|jpeg)$/i.test(key)
     || /^hq-templates\/[^/]+\/uploads\//.test(key);
 }
 

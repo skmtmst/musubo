@@ -103,6 +103,32 @@ describe('リマインダ配信の実行記録', () => {
     raw.close();
   });
 
+  it.each([false,true])('友だち情報・共通情報・予約を同じ本文へ解決して送る（テンプレート使用:%s）',async useTemplate=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-08-28T09:00:00Z'));
+    const {db,raw}=createTestD1({now:()=>new Date()});
+    try {
+      seedReminder(raw);
+      raw.exec(`INSERT INTO staff(id,line_account_id,name,display_name) VALUES('staff','account-1','担当者','担当者');
+        INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('menu','account-1','対象のメニュー',60,0);
+        INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+          VALUES('booking','account-1','friend-1','staff','menu','2026-08-28T10:00:00Z','2026-08-28T11:00:00Z','2026-08-28T11:00:00Z','confirmed',0,'2026-08-01');
+        INSERT INTO friend_fields(id,name,field_key,type) VALUES('memo','案内事項','memo','text');
+        INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('friend-1','memo','本人の情報 {{name}}');
+        INSERT INTO common_vars(id,line_account_id,name,var_key,value) VALUES('hours','account-1','営業時間','hours','10時から18時');
+        UPDATE friend_reminders SET source_kind='booking',source_id='booking';`);
+      const content='{{name}}／{{field.memo}}／{{var.hours}}／{{account.name}}／{{date}}／{{reservation.menu_name}}／{{reservation.staff_name}}／{{reservation.reservation_datetime}}';
+      if(useTemplate) {
+        raw.prepare("INSERT INTO templates(id,name,line_account_id,message_type,message_content) VALUES('template','予約案内','account-1','text',?)").run(content);
+        raw.exec("UPDATE reminder_steps SET template_id='template' WHERE id='step-1'");
+      } else raw.prepare("UPDATE reminder_steps SET message_content=? WHERE id='step-1'").run(content);
+      const push=vi.fn(async(_user:string,_messages:unknown[],_key?:string)=>({requestId:'request'})),client={pushMessageWithRequestId:push} as unknown as LineClient;
+      const options={now:new Date(),pause:noPause,resolveClient:async()=>client};
+      await processReminderDeliveries(db,client,options);await processReminderDeliveries(db,client,options);
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(push.mock.calls[0][1]).toEqual([{type:'text',text:'田中さくら／本人の情報 {{name}}／10時から18時／本店／8月28日（金）19:00／対象のメニュー／担当者／2026-08-28 19:00'}]);
+    } finally {raw.close();vi.useRealTimers();}
+  });
+
   it.each(['cron','manual','queued','expired_manual','exhausted_manual'])('holds an ambiguous historical reminder via %s without another request',async mode=>{
     const {db,raw}=createTestD1();seedReminder(raw);let sends=0;
     const client=makeClient(async()=>{sends++;throw Object.assign(new Error('rejected'),{status:429});});

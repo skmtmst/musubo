@@ -16,6 +16,7 @@ import { Field } from '@/components/shared/form-controls'
 import { TextArea } from '@/components/shared/text-field'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
+import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
@@ -122,7 +123,10 @@ function BookingStatus({ accountId, eventId, refreshKey }: { accountId: string; 
     {loadError ? <Notice tone="warn" message="一部を読み込めませんでした。読み込めなかった数は「—」で表示しています。"
       action={<Button onClick={() => setReloadSeq((value) => value + 1)}>読み直す</Button>} /> : null}
     <KpiBand>
-      <KpiCard title="予約 / 定員" value={summary?.confirmedSeats ?? summary?.confirmed} valueText={!loading && summary ? `${summary.confirmedSeats ?? summary.confirmed ?? '—'} / ${summary.totalCapacity ?? '—'}` : undefined} unit="人" detail={null} loading={loading} />
+      {/* 分数は一つの文字列で出し、桁ごとの回転には渡さない。隣の件数の動きは保つ。 */}
+      <KpiValueMotionProvider scope={null}>
+        <KpiCard title="予約 / 定員" value={summary?.confirmedSeats ?? summary?.confirmed} valueText={!loading && summary ? `${summary.confirmedSeats ?? summary.confirmed ?? '—'} / ${summary.totalCapacity ?? '—'}` : undefined} unit="人" detail={null} loading={loading} />
+      </KpiValueMotionProvider>
       <KpiCard title="承認待ち" value={summary?.requested} unit="件" detail="申請した時点から席を使います" loading={loading} />
       <KpiCard title="キャンセル待ち" value={summary?.waitlist} unit="件" detail="空きが出たら順に案内します" loading={loading} />
       <KpiCard title="キャンセル" value={summary?.cancelled} unit="件" detail="申込の履歴は残ります" loading={loading} />
@@ -277,12 +281,11 @@ function EditEntry() {
     actions={<><LifecycleSection key={scope} accountId={selectedAccountId} eventId={id} onChanged={() => setStatusSeq((value) => value + 1)} onInvalidEndTimeChange={setHasInvalidSlotEndTime} /><Button href={`/events/change-review?id=${encodeURIComponent(id)}`}>変更の影響を確認</Button><Button href={`/events/preview?id=${encodeURIComponent(id)}`}>お客様表示を確認</Button><Button href={`/events/bookings?id=${encodeURIComponent(id)}`}>申込の一覧を見る</Button></>}
     stats={<BookingStatus key={scope} accountId={selectedAccountId} eventId={id} refreshKey={statusSeq} />}>
     {hasInvalidSlotEndTime ? <Notice tone="warn" role="status">{INVALID_END_TIME_NOTICE}</Notice> : null}
-    <EventForm key={`form:${scope}:${statusSeq}`} accountId={selectedAccountId} eventId={id} />
-    <FormSection id="ev-edit-notes" title="気をつけること">
+    <EventForm key={`form:${scope}:${statusSeq}`} accountId={selectedAccountId} eventId={id} beforeSave={<FormSection id="ev-edit-notes" title="気をつけること">
       <p className="text-body">承認制の申込は承認待ちの時点から残席を使います。承認・拒否・期限切れで確定または解放されます。</p>
       <p className="text-body">定員に達するとキャンセル待ちに切り替わります。</p>
       <p className="text-body">公開後に定員を減らしても、すでに確定した申込は取り消されません。</p>
-    </FormSection>
+    </FormSection>} />
   </DetailPage>
 }
 

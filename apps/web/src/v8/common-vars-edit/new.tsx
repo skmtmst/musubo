@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 
@@ -267,18 +268,7 @@ export default function NewCommonVarV8() {
 
   const spec = TYPES.find((t) => t.key === type) ?? TYPES[0]
 
-  const save = async (allowSensitive = false, asDraft = false) => {
-    if (saving) return
-    if (!selectedAccountId) {
-      setError('LINEアカウントを選択してください')
-      return
-    }
-    if (selectedAccountId !== boundAccountRef.current) {
-      setSecretWarningFields(null)
-      setError('LINEアカウントが切り替わったため、入力をやり直してください')
-      return
-    }
-    const accountAtRequest = selectedAccountId
+  const validateFields = () => {
     /*
      * 欄の誤りは下の帯ではなく、その欄の真下に全部出し、上から1つ目へ移る。
      * 帯に残すのはアカウントの選び直しなど欄に結び付かないものだけ。
@@ -301,8 +291,24 @@ export default function NewCommonVarV8() {
     if (firstProblem) {
       setError('')
       focusField(firstProblem)
+      return false
+    }
+    return true
+  }
+
+  const save = async (allowSensitive = false, asDraft = false) => {
+    if (saving) return
+    if (!selectedAccountId) {
+      setError('LINEアカウントを選択してください')
       return
     }
+    if (selectedAccountId !== boundAccountRef.current) {
+      setSecretWarningFields(null)
+      setError('LINEアカウントが切り替わったため、入力をやり直してください')
+      return
+    }
+    const accountAtRequest = selectedAccountId
+    if (!validateFields()) return
     if (expiryBehavior === 'fallback') {
       const fallbackError = commonVarValueError(type, fallbackValue, '代替値')
       if (fallbackError) {
@@ -404,6 +410,10 @@ export default function NewCommonVarV8() {
     }
   }
 
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: '共通情報名', value: name }, { label: '差し込み名', value: varKey },
+    { label: '中身', value: !COMMON_VAR_VALUE_REQUIRED.has(type) || Boolean(value) }, { label: '代替値', value: expiryBehavior !== 'fallback' || Boolean(fallbackValue) },
+  ]), onPress: () => { validateFields() } }
   const saveDisabled = saving || !canWrite
   const previewName = name.trim() || '共通情報'
 
@@ -437,13 +447,13 @@ export default function NewCommonVarV8() {
           {/* 閲覧のみには押せない保存を置かない（隠す）。 */}
           {canWrite ? (
             <>
-              <Button type="button" disabled={saveDisabled} onClick={() => save(false, true)} busy={Boolean(saving)} busyLabel="処理中…">
+              <Button type="button" disabled={saveDisabled} missingInput={saveMissingInput} onClick={() => save(false, true)} busy={Boolean(saving)} busyLabel="処理中…">
                 下書きを保存
               </Button>
               <Button
                 type="button"
                 variant="primary"
-                disabled={saveDisabled}
+                disabled={saveDisabled} missingInput={saveMissingInput}
                 onClick={() => save()}
                 busy={saving}
                 busyLabel="保存中…"

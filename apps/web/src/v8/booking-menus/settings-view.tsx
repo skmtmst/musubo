@@ -73,6 +73,7 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
 
 
         actions={tab === 'passes' ? <PermissionGatedButton allowed={canEditSettings} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton> : undefined}
+        hidePreviewWhenNarrow
         preview={tab === 'payments' && accountId && !paymentsWide ? <PaymentsSideV8 accountId={accountId} menus={menus} connected={paymentsConnected} /> : withoutPreview ? undefined : previewContent}
         previewToggle={tab === 'payments' && accountId && !paymentsWide ? (
           /* 狭い幅（1152）：右の欄を畳み、「メニューごとの支払い方法」を窓で開く。 */

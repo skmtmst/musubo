@@ -1,10 +1,10 @@
 import Card from '../../components/ui/card.js';
-import { TextInput, FieldLabel, FieldCount } from '../../components/forms/controls.js';
+import { FormTextControl, TextInput, FieldLabel, FieldCount } from '../../components/forms/controls.js';
 import Button from '../../components/ui/button/index.js';
 import { useEffect, useState } from 'react';
 import PrivacyNote from '../../components/ui/privacy-note.js';
 import { changeRule, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
-import { withHonorific,defaultRestaurantReservationForm,type RestaurantReservationForm } from '@line-crm/shared'
+import { jstDate, withHonorific,defaultRestaurantReservationForm,type RestaurantReservationForm } from '@line-crm/shared'
 
 
 /**
@@ -19,7 +19,7 @@ export default function SeatConfirm({
   storeName,
   courseName,
   customerName,
-  definition=defaultRestaurantReservationForm(),onName,allergy='',onAllergy,
+  definition=defaultRestaurantReservationForm(),onName,birthday='',onBirthday,allergy='',onAllergy,
   startsAt,
   endsAt,
   guestCount,
@@ -41,7 +41,7 @@ export default function SeatConfirm({
   storeName: string;
   courseName?: string | null;
   customerName: string;
-  definition?:RestaurantReservationForm;onName?:(value:string)=>void;allergy?:string;onAllergy?:(value:string)=>void;
+  definition?:RestaurantReservationForm;onName?:(value:string)=>void;birthday?:string;onBirthday?:(value:string)=>void;allergy?:string;onAllergy?:(value:string)=>void;
   startsAt: string;
   endsAt: string;
   guestCount: number;
@@ -81,6 +81,7 @@ export default function SeatConfirm({
   ];
 
   const field=(id:string)=>definition.fields.find(item=>item.id===id)!;
+  const birthdayField=definition.fields.find(item=>item.id==='birthday');
   return (
     <div className="space-y-3.5" data-design-node="B3oGt3">
       <h2 className="text-xl font-bold text-ink">内容を確かめてください</h2>
@@ -127,6 +128,22 @@ export default function SeatConfirm({
               />
             )}
             {!reschedule && <FieldCount value={phone} max={50} />}
+          </dd>
+        </div>}
+        {!reschedule&&birthdayField?.enabled&&<div className="contents">
+          <dt className="shrink-0 text-[13px] leading-5 text-liff-sub">
+            <FieldLabel htmlFor="seat-birthday" required={birthdayField.required}>{birthdayField.label}</FieldLabel>
+          </dt>
+          <dd className="min-w-0 flex-1">
+            <FormTextControl
+              id="seat-birthday"
+              block={{ id: 'seat-birthday', kind: 'input', type: 'date', name: 'birthday', label: birthdayField.label }}
+              required={birthdayField.required}
+              max={jstDate()}
+              autoComplete="bday"
+              value={birthday}
+              onChange={(value) => onBirthday?.(value)}
+            />
           </dd>
         </div>}
         {field('allergy').enabled&&<div className="contents"><dt className="shrink-0 text-[13px] leading-5 text-liff-sub"><FieldLabel htmlFor="seat-allergy" required={field('allergy').required}>{field('allergy').label}</FieldLabel></dt><dd className="min-w-0 flex-1">{reschedule?<span>{allergy||'なし'}</span>:<TextInput id="seat-allergy" value={allergy} maxLength={200} required={field('allergy').required} onChange={e=>onAllergy?.(e.target.value)} placeholder="例：乳製品（ない場合は「なし」）" />}</dd></div>}

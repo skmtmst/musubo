@@ -203,7 +203,7 @@ export function settingsIssue(name: string, s: VisitStampSettings): { field: Sta
   const ranges = settingsRangeIssues(s)
   if (ranges.receiptBonus) return { field: 'receiptBonus', message: ranges.receiptBonus }
   if (ranges.intervalHours) return { field: 'intervalHours', message: ranges.intervalHours }
-  if (s.completion === 'next_card' && !s.nextCardId) return { field: 'nextCardId', message: '次のカードを選んでください。' }
+  if (s.completion === 'next_card' && !s.nextCardId && !s.tier) return { field: 'nextCardId', message: '次のカードを選んでください。' }
   if (!s.rewards.length) return { field: 'rewards', message: '特典を1つ以上足してください。' }
   if (s.rewards.some((r) => !r.name.trim() || !Number.isInteger(r.stamps) || r.stamps < 1)) return { field: 'rewards', message: '特典の名前と個数を確かめてください。' }
   if (s.mode === 'amount' && (!Number.isInteger(s.amountUnit) || s.amountUnit < 1)) return { field: 'amountUnit', message: '何円ごとに 1個 かを入れてください。' }

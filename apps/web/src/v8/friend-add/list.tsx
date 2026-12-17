@@ -41,7 +41,7 @@ import AccountRequiredState from '@/components/shared/account-required-state'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS, type FriendAddRuleFolder } from '@line-crm/shared';
 import FolderPanel, { FolderPanelNote } from '@/components/shared/folder-panel';
-import { FolderDotName } from '@/components/shared/folder-dot';
+import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
 import SearchField from '@/components/shared/search-field'
 
 import KpiBand from '@/components/shared/kpi-band'
@@ -664,7 +664,7 @@ function FriendAddList() {
         value={search}
         onChange={next => { clearHighlight(); setSearch(next) }}
         onClear={() => { clearHighlight(); setSearch('') }}
-        placeholder={narrow ? '設定名で探す' : '設定名・友だち追加URLで探す'}
+        placeholder="設定名・友だち追加URLで探す"
         aria-label="設定名・友だち追加URLで探す"
       />
     </div>
@@ -745,7 +745,7 @@ function FriendAddList() {
   } else if (error) {
     /* 状態の板：読めないときも道具はそのまま。数の帯は「—」。403は権限不足として分ける。 */
     listBody = errorStatus === 403 ? (
-      <ListState kind="forbidden" title="設定を表示する権限がありません" description={error} onRetry={() => void load()} />
+      <ListState kind="forbidden" title="設定を表示する権限がありません" description={error} onRetry={() => load()} />
     ) : (
       <ListState kind="error" title="設定を読み込めませんでした" description="数の帯は「—」、道具はそのまま使えます。条件を変えてから試し直せます。" action={<Button onClick={() => void load()} disabled={loading} busy={loading} busyLabel="読み込んでいます">もう一度読み込む</Button>} />
     )
@@ -977,7 +977,7 @@ function FriendAddList() {
           onCancel={closeDelete}
         >
           {deleteScope ? <OperationTargetSummary accounts={[{ id: deleteScope.id, name: deleteScope.name }]} /> : null}
-          {deleteConflict ? <Button onClick={() => { closeDelete(); void load() }}>読み直す</Button> : null}
+          {deleteConflict ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => { closeDelete(); return load() }}>読み直す</Button> : null}
         </ConfirmDialog>
         <FolderEditorDialog open={folderDialogOpen} title={editingFolder ? 'フォルダを直す' : 'フォルダを追加'}
           description="設定を分けてしまう箱です。"

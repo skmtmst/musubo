@@ -1,6 +1,8 @@
 'use client'
 
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict'
 import { notifySaved } from '@/components/shared/toast'
@@ -79,12 +81,13 @@ function withCurrent(choices: number[], current: number): number[] {
   return choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b)
 }
 
-function previewBody(value: string): string {
-  return value
+function previewBody(value: string, tokenNames?: InsertTokenNames): string {
+  const replaced = value
     .replaceAll('{{pet_name}}', 'ももちゃん')
     .replaceAll('{{ペットの名前}}', 'もも')
     .replaceAll('{{商品名}}', 'フード')
     .replaceAll('{{name}}', '見本 16')
+  return fillPreviewSample(replaced, tokenNames).text
 }
 
 function openFormUrl(liffId: string | null | undefined, formId: string): string | null {
@@ -421,7 +424,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
     <div className={styles.side}>
       <LinePreview accountName={accountName} caption={timing}>
         <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={isBirthday ? '10:00' : time}>
-          <span className={styles.bubbleText}>{`${previewBody(merged.bodyText)}${merged.buttonLabel ? `\n▶ ${merged.buttonLabel}` : ''}`}</span>
+          <span className={styles.bubbleText}>{`${previewBody(merged.bodyText, tokenNames)}${merged.buttonLabel ? `\n▶ ${fillPreviewSample(merged.buttonLabel, tokenNames).text}` : ''}`}</span>
         </LinePreviewMessage>
       </LinePreview>
       <Card role="region" layout="vertical" padding="compact" surface="standard" spacing="tight" aria-labelledby="nen-edit-tips">

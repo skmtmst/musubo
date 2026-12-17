@@ -560,7 +560,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       {textReady || noneMode ? (
         <>
           <p className={styles.talkChip}><span>友だち追加しました</span></p>
-          <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time="今">
+          <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time="今" tokenNames={tokenNames}>
             {noneMode ? '再追加では配信しません。案内後の操作だけを行います。' : definition.messageText}
           </LinePreviewMessage>
         </>

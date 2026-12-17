@@ -14,8 +14,28 @@ afterEach(()=>fixture.raw.close());
 const save=(definition:unknown=defaultRestaurantReservationForm(),expectedVersion=0)=>saveRestaurantReservationForm(fixture.db,{storeId:'store-a',accountId:'a',staffId:'owner',expectedVersion,definition});
 it('未保存の設定は同じ既定値を返し、読むだけでは設定の行を作らない',async()=>{
  const before=fixture.raw.prepare('SELECT count(*) n FROM account_settings').get();
- expect(await readRestaurantReservationForm(fixture.db,'store-a','a')).toEqual({version:0,definition:defaultRestaurantReservationForm()});
+ const current=await readRestaurantReservationForm(fixture.db,'store-a','a');
+ expect(current).toEqual({version:0,definition:defaultRestaurantReservationForm()});
+ expect(current.definition.fields.find(field=>field.id==='birthday')).toEqual({id:'birthday',label:'生年月日',enabled:true,required:false});
  expect(fixture.raw.prepare('SELECT count(*) n FROM account_settings').get()).toEqual(before);
+});
+it('生年月日追加前の6項目の保存済み設定も壊れた設定にせず任意の生年月日を補って読む',async()=>{
+ const legacy={title:'夜のお席',completionMessage:'お待ちしています。',fields:[
+  {id:'name',label:'お名前',enabled:true,required:true},
+  {id:'dateTime',label:'日にち・時間',enabled:true,required:true},
+  {id:'guestCount',label:'人数',enabled:true,required:true},
+  {id:'phone',label:'連絡先',enabled:true,required:true},
+  {id:'allergy',label:'アレルギー',enabled:false,required:false},
+  {id:'note',label:'ご要望',enabled:true,required:false},
+ ]};
+ fixture.raw.prepare("INSERT INTO account_settings(line_account_id,key,value,updated_at) VALUES('a','restaurant.reservation_form:store-a',?,'now')")
+  .run(JSON.stringify({version:3,data:legacy}));
+ const read=await readRestaurantReservationForm(fixture.db,'store-a','a');
+ expect(read.version).toBe(3);
+ expect(read.definition.title).toBe('夜のお席');
+ expect(read.definition.fields.map(field=>field.id)).toEqual(['name','dateTime','guestCount','phone','birthday','allergy','note']);
+ expect(read.definition.fields.find(field=>field.id==='birthday')).toEqual({id:'birthday',label:'生年月日',enabled:true,required:false});
+ expect(await readRestaurantReservationFormHealth(fixture.db,'store-a','a')).toEqual({available:true});
 });
 it('店を分け、未接続や別アカウントの店には書かない',async()=>{
  const definition={...defaultRestaurantReservationForm(),title:'夜のお席のご予約'};

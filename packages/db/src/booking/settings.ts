@@ -694,6 +694,7 @@ export async function updateBookingMenuSettings(
     cancelDeadlineHoursBefore?: number | null;
     /** 公開切替だけ変えるときに使う。送らなければ今のまま。 */
     isActive?: boolean;
+    folderId?: string | null;
     /** 版に残す「誰が」。無ければ空で残す。 */
     staffId?: string | null;
   },
@@ -723,6 +724,7 @@ export async function updateBookingMenuSettings(
     add('cancel_deadline_hours_before', input.cancelDeadlineHoursBefore);
   }
   if (input.isActive !== undefined) add('is_active', input.isActive ? 1 : 0);
+  if (input.folderId !== undefined) add('folder_id', input.folderId);
   if (sets.length === 0) return { status: 'no_changes' };
   sets.push('version = version + 1', 'updated_at = ?');
   values.push(jstNow(), input.id, input.lineAccountId, input.expectedVersion);

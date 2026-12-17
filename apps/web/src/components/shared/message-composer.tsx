@@ -146,15 +146,15 @@ export default function MessageComposer(props: MessageComposerProps) {
 
 
 /** LINE の小さなカルーセル見本も、実際に入れたカードと操作から描く。 */
-export function ComposerCarouselPreview({ bubble }: { bubble: BroadcastBubble }) {
+export function ComposerCarouselPreview({ bubble, tokenNames }: { bubble: BroadcastBubble; tokenNames?: InsertTextFieldProps['tokenNames'] }) {
   let columns: Array<{ title?: string; text?: string; thumbnailImageUrl?: string; actions?: Array<{ label?: string }> }> = []
   try { const parsed: unknown = JSON.parse(String(bubble.content.columnsJson ?? '[]')); if (Array.isArray(parsed)) columns = parsed.filter(column => column && typeof column === 'object') } catch { /* 編集途中のJSONは空の見本にする。 */ }
   return <div className={styles.carouselPreview} aria-label="カルーセルのプレビュー">
     {columns.length ? columns.map((column, index) => <div className={styles.previewCard} key={index}>
       {column.thumbnailImageUrl ? <img width={160} height={62} src={column.thumbnailImageUrl} alt="" /> : null}
-      {column.title ? <strong title={fillPreviewSample(column.title).text}>{fillPreviewSample(column.title).text}</strong> : null}
-      {column.text ? <p className="text-caption">{fillPreviewSample(column.text).text}</p> : null}
-      {(Array.isArray(column.actions) ? column.actions : []).map((action, i) => <span className={styles.previewAction} key={i}>{fillPreviewSample(action?.label || 'ボタン').text}</span>)}
+      {column.title ? <strong title={fillPreviewSample(column.title, tokenNames).text}>{fillPreviewSample(column.title, tokenNames).text}</strong> : null}
+      {column.text ? <p className="text-caption">{fillPreviewSample(column.text, tokenNames).text}</p> : null}
+      {(Array.isArray(column.actions) ? column.actions : []).map((action, i) => <span className={styles.previewAction} key={i}>{fillPreviewSample(action?.label || 'ボタン', tokenNames).text}</span>)}
     </div>) : <span className="text-body">カードを作ると表示されます</span>}
   </div>
 }

@@ -3,7 +3,7 @@ import { DetailContent, DetailField, DetailSection, DetailSectionTitle } from '@
 
 import PeriodPicker from '@/components/shared/period-picker'
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { Download } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { StoreComparisonDetail, HqAttentionKind, StoreComparisonResult, StoreComparisonRow } from '@line-crm/shared'
@@ -213,7 +213,7 @@ export default function StoreComparisonList() {
   const body = status === 'loading' && !data ? (
     <ListState kind="loading" title="比較・分析を読み込んでいます" />
   ) : status === 'error' ? (
-    <ListState kind="error" error={error} onRetry={() => void load()} />
+    <ListState kind="error" error={error} onRetry={() => load()} />
   ) : !data || data.rows.length === 0 ? (
     <ListState kind="empty" emptyPreset="readonly" title="比べる店がまだありません" description="統括に店が入ると、ここで数を並べて見られます。" />
   ) : columns.length === 0 ? (
@@ -394,6 +394,14 @@ function StoreDrawer({ row, period, compare, average, diffOnly, onDiffOnly, onCl
   const current = detail.id === accountId ? detail : { id: '', status: 'loading' as Status, data: null }
 
   const attention = current.data?.attention
+  const [openingHref, setOpeningHref] = useState<string | null>(null)
+  const [navigatingStore, startNavigatingStore] = useTransition()
+  const openStoreHref = ( targetRow: StoreComparisonRow, href: string ) => {
+    notifyToast(`${targetRow.name} に切り替えました`, { tone: 'info' })
+    setSelectedAccountId(targetRow.accountId)
+    setOpeningHref(href)
+    startNavigatingStore(() => router.push(href))
+  }
 
   return (
     <Drawer
@@ -403,7 +411,7 @@ function StoreDrawer({ row, period, compare, average, diffOnly, onDiffOnly, onCl
       closeAppearance="box"
       heightMode="viewport"
       onClose={onClose}
-      actions={{primary: ((row) ? <Button variant="primary" onClick={() => { notifyToast(`${row.name} に切り替えました`, { tone: 'info' }); setSelectedAccountId(row.accountId); router.push('/') }}>この店を開く</Button> : null),
+      actions={{primary: ((row) ? <Button variant="primary" busy={navigatingStore && openingHref === '/'} busyLabel="移動中…" widthReserve="idle" onClick={() => openStoreHref(row, '/')}>この店を開く</Button> : null),
 menuItems: []}}
     >
 <DetailContent>
@@ -463,7 +471,7 @@ menuItems: []}}
             {current.status === 'error' || (current.status === 'ready' && attention?.status !== 'ready') ? <p className={styles.mute}>対応が要るものを読み込めませんでした。</p> : null}
             {current.status === 'ready' && attention?.status === 'ready' ? ATTENTION.map(item => <div key={item.key}>
               <p>{item.label} {attention.counts[item.key]}件</p>
-              {(attention.targets?.[item.key] ?? []).map(target => <Button key={target.href} variant="text" textTone="ink" onClick={() => { notifyToast(`${row.name} に切り替えました`, { tone: 'info' }); setSelectedAccountId(row.accountId); router.push(target.href) }}>{attentionTargetLabel(target.href)} {formatNumber(target.count)}件</Button>)}
+              {(attention.targets?.[item.key] ?? []).map(target => <Button key={target.href} variant="text" textTone="ink" busy={navigatingStore && openingHref === target.href} busyLabel="移動中…" widthReserve="idle" onClick={() => openStoreHref(row, target.href)}>{attentionTargetLabel(target.href)} {formatNumber(target.count)}件</Button>)}
             </div>) : null}
           </DetailSection>
         </div>

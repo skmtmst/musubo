@@ -1,6 +1,6 @@
 'use client'
 import { notifySaved, notifyToast } from '@/components/shared/toast'
-import { Th } from '@/components/shared/table'
+import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Button from '@/components/shared/button'
@@ -21,7 +21,6 @@ import { formatNumber } from '@/lib/format'
 import { menuPriceLabel } from './lib/menu-price'
 import shell from './settings.module.css'
 import styles from './assign.module.css'
-import TruncatedText from '@/components/shared/truncated-text'
 
 import { Field } from '@/components/shared/form-controls'
 import NumberInput from '@/components/shared/number-field'
@@ -72,6 +71,14 @@ function isValidMatrixArray(matrix: unknown): matrix is StaffMenuMatrix[] {
   return Array.isArray(matrix) && matrix.every(isValidMatrixEntry)
 }
 
+const MATRIX_CONTENT_WIDTH = {
+  maxWidth: '100%',
+  leadMinWidth: '176px',
+  leadMaxWidth: '320px',
+  columnWidth: '96px',
+  scrollAllColumns: true,
+} as const
+
 /** 升目表の読み込み待ちの骨組み（見出し行＋5行・メニュー列＋担当3列の形）。 */
 function MatrixSkeleton() {
   return (
@@ -79,28 +86,26 @@ function MatrixSkeleton() {
       <div className={shell.sectionHead}>
         <Skeleton width={200} height={18} />
       </div>
-      <div className={styles.matrixWrap}>
-        <table className={styles.matrix}>
-          <thead>
-            <tr>
-              <Th className={styles.matrixMenuHead} scope="col"><Skeleton width={80} height={14} /></Th>
-              {[0, 1, 2].map((i) => (
-                <Th key={i} className={styles.matrixStaffHead} scope="col"><Skeleton width={64} height={14} /></Th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[0, 1, 2, 3, 4].map((row) => (
-              <tr key={row}>
-                <Th scope="row" className={styles.matrixMenuCell}><Skeleton width="80%" height={15} /></Th>
-                {[0, 1, 2].map((col) => (
-                  <td key={col} className={styles.matrixCell}><Skeleton width={18} height={18} /></td>
-                ))}
-              </tr>
+      <DataTable contentWidth={MATRIX_CONTENT_WIDTH}>
+        <thead>
+          <TableHeadRow>
+            <Th scope="col"><Skeleton width={80} height={14} /></Th>
+            {[0, 1, 2].map((i) => (
+              <Th key={i} scope="col" align="center"><Skeleton width={64} height={14} /></Th>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableHeadRow>
+        </thead>
+        <tbody>
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Tr key={row}>
+              <Th scope="row"><Skeleton width="80%" height={15} /></Th>
+              {[0, 1, 2].map((col) => (
+                <Td key={col} align="center"><Skeleton width={18} height={18} /></Td>
+              ))}
+            </Tr>
+          ))}
+        </tbody>
+      </DataTable>
     </section>
   )
 }
@@ -478,71 +483,66 @@ export default function AssignMatrixV8() {
                   <p className={shell.sectionDesc}>担当が0人のメニューは、出していてもお客さまの画面に枠が出ません</p>
                 </div>
 
-                <div className={styles.matrixWrap}>
-
-                  <table className={styles.matrix}>
-                    <thead>
-                      <tr>
-                        <Th className={styles.matrixMenuHead} scope="col">メニュー</Th>
-                        {staff.map((s) => (
-                          <Th key={s.id} className={styles.matrixStaffHead} scope="col">
-                            {/* 止めている・指名なしは名前の横の小さな印と title で（行の高さを変えない）。 */}
-                            <span
-                              className={styles.matrixStaffName}
-                              title={`${staffLabel(s)}${!s.is_active ? '（止めている）' : ''}${s.is_designation_optional === 1 ? '（指名なしを受ける）' : ''}`}
-                            >
-                              {staffLabel(s)}
-                              {!s.is_active ? <span className={styles.matrixStaffOff}>停止中</span> : null}
-                            </span>
-                          </Th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {menus.map((m) => (
-                        <tr
-                          key={m.id}
-                          id={`menu-${m.id}`}
-                          className={focusMenuId === m.id ? styles.matrixRowFocus : undefined}
+                <DataTable label="メニューごとの担当スタッフ" contentWidth={MATRIX_CONTENT_WIDTH}>
+                  <thead>
+                    <TableHeadRow>
+                      <Th scope="col">メニュー</Th>
+                      {staff.map((s) => (
+                        <Th
+                          key={s.id}
+                          scope="col"
+                          align="center"
+                          truncate
+                          title={`${staffLabel(s)}${!s.is_active ? '（止めている）' : ''}${s.is_designation_optional === 1 ? '（指名なしを受ける）' : ''}`}
                         >
-                          <Th scope="row" className={styles.matrixMenuCell}>
-                            <span className={styles.matrixMenuName} ><TruncatedText value={String(m.name ?? '')} /></span>
-                          </Th>
-                          {staff.map((s) => {
-                            const row = grid[s.id]?.[m.id]
-                            const offered = Boolean(row?.is_offered)
-                            const overridden =
-                              row?.override_duration_minutes != null || row?.override_price != null
-                            const isSelected = selected?.staffId === s.id && selected?.menuId === m.id
-                            return (
-                              <td
-                                key={s.id}
-                                className={styles.matrixCell}
-                                data-selected={isSelected || undefined}
-                                onClick={() => setSelected({ staffId: s.id, menuId: m.id })}
-                                onFocusCapture={() => setSelected({ staffId: s.id, menuId: m.id })}
-                              >
-                                <span className={styles.cellBox}>
-                                  <SaveErrorField names={["offered"]}><Checkbox
-                                    checked={offered}
-                                    disabled={!canEditMenus || saving}
-                                    onCheckedChange={(checked) =>
-                                      update(s.id, m.id, { is_offered: checked ? 1 : 0 })
-                                    }
-                                    aria-label={`${m.name} を ${staffLabel(s)} が受ける`}
-                                  /></SaveErrorField>
-                                  {overridden ? (
-                                    <span className={styles.ovrDot} title="時間・料金をこのスタッフ用に変えています" />
-                                  ) : null}
-                                </span>
-                              </td>
-                            )
-                          })}
-                        </tr>
+                          {staffLabel(s)}
+                          {!s.is_active ? <span className={styles.matrixStaffOff}>停止中</span> : null}
+                        </Th>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableHeadRow>
+                  </thead>
+                  <tbody>
+                    {menus.map((m) => (
+                      <Tr
+                        key={m.id}
+                        id={`menu-${m.id}`}
+                        highlighted={focusMenuId === m.id || undefined}
+                      >
+                        <Th scope="row" truncate>{String(m.name ?? '')}</Th>
+                        {staff.map((s) => {
+                          const row = grid[s.id]?.[m.id]
+                          const offered = Boolean(row?.is_offered)
+                          const overridden =
+                            row?.override_duration_minutes != null || row?.override_price != null
+                          const isSelected = selected?.staffId === s.id && selected?.menuId === m.id
+                          return (
+                            <Td
+                              key={s.id}
+                              align="center"
+                              data-selected={isSelected || undefined}
+                              onClick={() => setSelected({ staffId: s.id, menuId: m.id })}
+                              onFocusCapture={() => setSelected({ staffId: s.id, menuId: m.id })}
+                            >
+                              <span className={styles.cellBox}>
+                                <SaveErrorField names={["offered"]}><Checkbox
+                                  checked={offered}
+                                  disabled={!canEditMenus || saving}
+                                  onCheckedChange={(checked) =>
+                                    update(s.id, m.id, { is_offered: checked ? 1 : 0 })
+                                  }
+                                  aria-label={`${m.name} を ${staffLabel(s)} が受ける`}
+                                /></SaveErrorField>
+                                {overridden ? (
+                                  <span className={styles.ovrDot} title="時間・料金をこのスタッフ用に変えています" />
+                                ) : null}
+                              </span>
+                            </Td>
+                          )
+                        })}
+                      </Tr>
+                    ))}
+                  </tbody>
+                </DataTable>
 
                 {selectedStaff && selectedMenu && selectedRow ? (
                   <div className={styles.overrideCard} data-design="Override">

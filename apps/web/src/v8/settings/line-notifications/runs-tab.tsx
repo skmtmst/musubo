@@ -110,6 +110,7 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
   const [recipientFilter, setRecipientFilter] = useListUrlValue<RecipientFilter>('recipientFilter', 'all')
   const [periodFilter, setPeriodFilter] = useListUrlValue<PeriodFilter>('periodFilter', 'all')
   const [retrying, setRetrying] = useState<ScopedRetrying>({ generation: -1, id: null })
+  const [busyAction, setBusyAction] = useState<'retry' | 'resolve' | null>(null)
   const [notice, setNotice] = useState<ScopedNotice>({ generation: -1, notice: null })
   const [detailId, setDetailId] = useState<string | null>(null)
   /* 再試行はオーナー、対応済みは管理者も可能。操作を残して共通の理由で止める。 */
@@ -210,14 +211,14 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
       </div>
       {mode === 'history' ? <FavoriteFiltersMenu groups={[{ id: 'result', heading: '結果', items: [{ id: 'clicked', label: 'クリック記録あり', selected: filter === 'clicked', onSelect: () => setFilter(filter === 'clicked' ? 'all' : 'clicked') }] }]} /> : null}
       <span className={styles.runSpacer} />
-      <Button onClick={() => load()} busyLabel="処理中…"><RotateCw size={16} aria-hidden="true" />記録を再読み込み</Button>
+      <Button onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle"><RotateCw size={16} aria-hidden="true" />記録を再読み込み</Button>
     </div>
 
     <section className={styles.table} data-design-node={mode === 'failures' ? 'DrwMm-table' : 'PZBVb-table'} data-list-state={listState} aria-label={title}>
       {!lineAccountId ? <ListState kind="empty" title="LINEアカウントを選択してください" description="上のアカウント切り替えから、確認するLINEアカウントを選んでください。" />
         : visibleState === 'loading' ? <ListState kind="loading" title={`${title}を読み込んでいます`} />
-        : visibleState === 'error' ? <ListState kind="error" title={`${title}を表示できませんでした`} description="登録済みの記録は消えていません。時間をおいて読み直してください。" onRetry={() => void load()} />
-        : visibleState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => void load()} />
+        : visibleState === 'error' ? <ListState kind="error" title={`${title}を表示できませんでした`} description="登録済みの記録は消えていません。時間をおいて読み直してください。" onRetry={() => load()} />
+        : visibleState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => load()} />
         : items.length === 0 ? <ListState kind="empty" title={mode === 'failures' ? '送れなかったお知らせはありません' : 'お知らせの記録はまだありません'} description={mode === 'failures' ? '現在の表示範囲には、確認が必要な失敗はありません。' : 'ECからのお知らせを処理すると、ここに記録が残ります。'} />
         : visibleItems.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合う記録はありません" description="検索語か絞り込みを変えてください。" />
         : <DataTable label="お知らせの記録" grid={{ columns: mode === 'failures' ? '90px minmax(0, 1fr) 104px 104px minmax(0, 2fr) 88px' : '90px 150px 104px 154px minmax(0, 1fr) 112px', padding: 'var(--tpl-rest3-run-row-pad)', headPadding: 'var(--tpl-rest3-op-head-pad)' }}>
@@ -284,10 +285,10 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
           <div className={styles.inlineRow}>
             {mode === 'failures' && detail.friendId ? <Button href={`/chats?friend=${encodeURIComponent(detail.friendId)}`}>受信箱で連絡</Button> : null}
             {mode === 'failures' && detail.retryAvailable ? (
-              <Button disabled={retryingId !== null || !canRetry} lockedReason={retryLockReason} busy={retryingId === detail.id} busyLabel="再試行中" onClick={() => { if (canRetry && !retryLockReason) void retryNotificationRun(env, { generation, lineAccountId, item: detail, reload: load }) }}>送信を再試行する</Button>
+              <Button disabled={retryingId !== null || !canRetry} lockedReason={retryLockReason} busy={retryingId === detail.id && busyAction === 'retry'} busyLabel="再試行中" widthReserve="idle" onClick={() => { if (!canRetry || retryLockReason || retryingId !== null) return; setBusyAction('retry'); return retryNotificationRun(env, { generation, lineAccountId, item: detail, reload: load }).finally(() => setBusyAction(null)) }}>送信を再試行する</Button>
             ) : null}
             {mode === 'failures' && (detail.status === 'failed' || detail.status === 'excluded') ? (
-              <Button disabled={retryingId !== null || !canResolve} lockedReason={resolveLockReason} busy={retryingId === detail.id} busyLabel="保存中" onClick={() => { if (canResolve && !resolveLockReason) void resolveNotificationRun(env, { generation, lineAccountId, item: detail, resolved: !detail.resolved, reload: load }) }}>
+              <Button disabled={retryingId !== null || !canResolve} lockedReason={resolveLockReason} busy={retryingId === detail.id && busyAction === 'resolve'} busyLabel="保存中" widthReserve="idle" onClick={() => { if (!canResolve || resolveLockReason || retryingId !== null) return; setBusyAction('resolve'); return resolveNotificationRun(env, { generation, lineAccountId, item: detail, resolved: !detail.resolved, reload: load }).finally(() => setBusyAction(null)) }}>
                 {detail.resolved ? '未対応に戻す' : '対応済みにする'}
               </Button>
             ) : null}

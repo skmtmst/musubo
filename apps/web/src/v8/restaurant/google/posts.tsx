@@ -52,7 +52,8 @@ import Pagination from '@/components/shared/pagination'
 import Select from '@/components/shared/select'
 import Chip from '@/components/shared/chip'
 import { Field } from '@/components/shared/form-controls'
-import type { StatusBadgeTone } from '@/components/shared/status-badge'
+import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
+import { ActionCell, DataTable, DateCell, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import DateTimeField from '@/components/shared/date-time-field'
 import Toggle from '@/components/shared/toggle'
@@ -339,7 +340,7 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
 
           <Select label="種類" aria-label="種類で絞り込み" value={kind} onChange={(value) => { setKind(value as typeof kind); setPage(1) }} options={[{ value: 'all', label: 'すべて' }, ...(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))]} />
           <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "posts-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 })), onChange: (value) => { setFilter(value as GooglePostFilter); setPage(1) } })]} />
-            <Button key={accountId} onClick={() => void sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="確認中…"><RefreshCw aria-hidden className={styles.icon16} />Googleの状態を確認する</Button>
+            <Button key={accountId} widthReserve="idle" onClick={() => sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="確認中…"><RefreshCw aria-hidden className={styles.icon16} />Googleの状態を確認する</Button>
             <Button variant="primary" disabled={!canSync} lockedReason={lockedReason} onClick={() => { if (canSync) go({ tab: 'posts', view: 'new', kind: 'standard' }) }}><Plus aria-hidden className={styles.icon16} />投稿を作る</Button>
             <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           </ListToolbarEnd>
@@ -349,38 +350,61 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
       {syncError ? <Notice tone="warn">{syncError}</Notice> : null}
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       {loading && !data ? <div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div> : null}
-      {loadError ? <div className={styles.stateBox}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => void load()} /></div> : null}
+      {loadError ? <div className={styles.stateBox}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => load()} /></div> : null}
       {data ? (
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
-          <SectionHeader size="small" title={<>{validTotal !== null ? `投稿 ${formatNumber(validTotal)} 件` : '投稿 件数を確認できません'}</>} />
-          {validTotal === 0 && !loading ? (
+        validTotal === 0 && !loading ? (
+          <div className={styles.stateBox}>
             <ListState kind="empty" title={filter === 'all' ? 'まだ投稿がありません' : 'その状態の投稿はありません'} description="「投稿を作る」から最新情報・イベント・特典を作れます。" emptyPreset="readonly" />
-          ) : (
-            <div className={styles.postList}>
-              {data.posts.map((post) => {
-                const badge = statusBadge(post)
-                const igBadge = instagramBadge(post)
-                const name = post.title ?? post.summary
-                return (
-                  <div key={post.id} className={styles.postRow}>
-                    <KindChip kind={post.kind} />
-                    <span className={styles.postTitle} ><TruncatedText value={String(name ?? '')} /></span>
-                    {post.origin === 'google' ? <span className={styles.postMeta}>Googleで作成</span> : null}
-                    <span className={styles.postMeta}>{postWhen(post)}</span>
-                    <Chip tone={badge.tone === 'success' ? 'ok' : badge.tone === 'warning' ? 'warn' : badge.tone === 'danger' ? 'danger' : badge.tone === 'info' ? 'info' : 'neutral'}>{badge.label}</Chip>
-                    {igBadge ? <span title={igBadge.title}><Chip tone={igBadge.tone === 'success' ? 'ok' : igBadge.tone === 'danger' ? 'danger' : 'neutral'}>{igBadge.label}</Chip></span> : null}
-                    <span className={styles.menuBox}>
-                      <RowMenu label={`投稿「${name}」の操作`} items={menuItems(post)} triggerProps={{ disabled: !canView }} open={canView && menuFor === post.id} onOpenChange={(next) => { if (canView || !next) setMenuFor(next ? post.id : null) }} />
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          {validTotal !== null && validTotal > 0 && pageCount > 1 ? (
-            <Pagination page={safePage} pageCount={pageCount} onPageChange={setPage} summary={`${formatNumber(validTotal)} 件・時刻はすべて日本時間（Asia/Tokyo）`} />
-          ) : null}
-        </Card>
+          </div>
+        ) : (
+          <>
+            <DataTable label="投稿一覧" columnSizing="content">
+              <thead>
+                <TableHeadRow>
+                  <Th>種類</Th>
+                  <Th grow>内容</Th>
+                  <Th>日時</Th>
+                  <Th>状態</Th>
+                  <Th columnKind="menu">操作</Th>
+                </TableHeadRow>
+              </thead>
+              <tbody>
+                {data.posts.map((post) => {
+                  const badge = statusBadge(post)
+                  const igBadge = instagramBadge(post)
+                  const name = post.title ?? post.summary
+                  return (
+                    <Tr key={post.id} data-row-id={post.id}>
+                      <Td><KindChip kind={post.kind} /></Td>
+                      <Td grow>
+                        <div className={styles.postContentCell}>
+                          <TruncatedText className={styles.postTitle} value={String(name ?? '')} />
+                          {post.origin === 'google' ? <span className={styles.postMeta}>Googleで作成</span> : null}
+                        </div>
+                      </Td>
+                      <DateCell>{postWhen(post)}</DateCell>
+                      <Td>
+                        <div className={styles.postBadges}>
+                          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                          {igBadge ? <StatusBadge tone={igBadge.tone} title={igBadge.title}>{igBadge.label}</StatusBadge> : null}
+                        </div>
+                      </Td>
+                      <ActionCell>
+                        <RowMenu label={`投稿「${name}」の操作`} items={menuItems(post)} triggerProps={{ disabled: !canView }} open={canView && menuFor === post.id} onOpenChange={(next) => { if (canView || !next) setMenuFor(next ? post.id : null) }} />
+                      </ActionCell>
+                    </Tr>
+                  )
+                })}
+              </tbody>
+            </DataTable>
+            <Pagination
+              page={safePage}
+              pageCount={pageCount}
+              onPageChange={setPage}
+              summary={validTotal !== null ? `投稿 ${formatNumber(validTotal)} 件・時刻はすべて日本時間（Asia/Tokyo）` : '投稿 件数を確認できません'}
+            />
+          </>
+        )
       ) : null}
       <ConfirmDialog
         confirmDisabled={!canPublish}
@@ -1096,7 +1120,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
   }
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div></SaveErrorScope>
-  if (loadError || !post) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => void load()} /></SaveErrorScope>
+  if (loadError || !post) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => load()} /></SaveErrorScope>
 
   const done = post.status === 'published' || post.status === 'accepted' || post.status === 'rejected'
   const reserved = post.status === 'scheduled'
@@ -1129,7 +1153,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
       <p className={styles.preText}>{post.summary}</p>
       {reserved ? (
         <div className={styles.formActions}>
-          <Button onClick={() => void unschedule()} lockedReason={lockedReason} disabled={!canSend || busy} busy={busy} busyLabel="取り消し中…">予約を取り消す</Button>
+          <Button widthReserve="idle" onClick={() => unschedule()} lockedReason={lockedReason} disabled={!canSend || busy} busy={busy} busyLabel="取り消し中…">予約を取り消す</Button>
         </div>
       ) : !done && post.status !== 'cancelled' ? (
         <>
@@ -1137,7 +1161,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
           <p className={styles.grayNote}>予約後も編集・取消できます。送信後はGoogleとInstagramの状態を確認できます。</p>
           <div className={styles.formActions}>
             <Button lockedReason={editReason} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id }) }} disabled={!canEdit || busy}>修正する</Button>
-            <Button variant="primary" onClick={() => void publish()} lockedReason={lockedReason} disabled={!canPress} busy={busy} busyLabel="送信中…">この内容で予約する</Button>
+            <Button variant="primary" widthReserve="idle" onClick={() => publish()} lockedReason={lockedReason} disabled={!canPress} busy={busy} busyLabel="送信中…">この内容で予約する</Button>
           </div>
         </>
       ) : (

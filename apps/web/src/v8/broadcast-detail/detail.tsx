@@ -51,6 +51,7 @@ import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { formatNumber } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import {
   CREATION_STEPS,
   chaseHref,
@@ -148,11 +149,11 @@ export interface BroadcastDetailProps {
     reApprovalNote: string
     onApproverChange: (id: string) => void
     onNoteChange: (note: string) => void
-    onRequest: () => void
-    onCancel: () => void
-    onRemind: () => void
-    onReject: (reason: string) => void
-    onApprove: () => void
+    onRequest: () => void | Promise<unknown>
+    onCancel: () => void | Promise<unknown>
+    onRemind: () => void | Promise<unknown>
+    onReject: (reason: string) => void | Promise<unknown>
+    onApprove: () => void | Promise<unknown>
   }
 }
 
@@ -175,6 +176,10 @@ export default function BroadcastDetail({
   onConflictReload,
 }: BroadcastDetailProps) {
   const canTestSend = useFeatureAccess('broadcasts', 'test')
+  const needsTokenNames = Boolean(broadcast.messageContent?.includes('{{'))
+    || Boolean(broadcast.messageBubbles?.some((b) => JSON.stringify(b?.content ?? '').includes('{{')))
+    || Boolean(broadcast.messageOptions?.buttons?.some((b) => b?.label?.includes('{{')))
+  const tokenNames = useInsertTokenNames(needsTokenNames ? (broadcast.lineAccountId ?? broadcast.accountIds?.[0] ?? null) : null)
   const canExport = useFeatureAccess('broadcasts', 'export')
   const router = useRouter()
   const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
@@ -391,6 +396,7 @@ export default function BroadcastDetail({
               compact={false}
               title={null}
               emptyText="テキストを入力すると表示されます"
+              tokenNames={tokenNames}
             />
           </div>
 </>} aside={<>
@@ -741,7 +747,7 @@ function Overview({
           />
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div>
-            <Button onClick={approval.onRequest} disabled={approval.busy}>承認を依頼する</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onRequest} disabled={approval.busy}>承認を依頼する</Button>
           </div>
         </section>
       ) : null}
@@ -943,14 +949,20 @@ function ApprovalBox({
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
             <Button
-              onClick={() => { setReasonAttempted(true); if (reason.trim()) approval.onReject(reason); else document.getElementById('approval-reject-reason')?.focus() }}
+              busyLabel="処理中…"
+              widthReserve="idle"
+              onClick={() => {
+                setReasonAttempted(true)
+                if (reason.trim()) return approval.onReject(reason)
+                document.getElementById('approval-reject-reason')?.focus()
+              }}
               disabled={approval.busy}
               title={reason.trim() === '' ? '差し戻すときは理由が要ります' : undefined}
             >
               <Undo2 aria-hidden="true" />
               差し戻す
             </Button>
-            <Button variant="primary" onClick={approval.onApprove} disabled={approval.busy}>
+            <Button variant="primary" busyLabel="処理中…" widthReserve="idle" onClick={approval.onApprove} disabled={approval.busy}>
               <Check aria-hidden="true" />
               {scheduledLabel ? '承認して予約を確定する' : '承認して今すぐ送る'}
             </Button>
@@ -960,8 +972,8 @@ function ApprovalBox({
         <>
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
-            <Button onClick={approval.onCancel} disabled={approval.busy}>依頼を取り消す</Button>
-            <Button onClick={approval.onRemind} disabled={approval.busy}>もう一度知らせる</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onCancel} disabled={approval.busy}>依頼を取り消す</Button>
+            <Button busyLabel="処理中…" widthReserve="idle" onClick={approval.onRemind} disabled={approval.busy}>もう一度知らせる</Button>
           </div>
         </>
       ) : null}

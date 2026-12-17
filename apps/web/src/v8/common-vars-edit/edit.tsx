@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
 
@@ -9,7 +10,7 @@ import { knownValue } from '@/lib/known-value'
 import { ImpactRows,readOnlyDate,ReadOnlyValue } from './edit-impact'
 import { loadCommonVar } from './edit-load'
 import { b244Requirements,formatHourMinute,historyStamp,jstNowLocalInput,utcToJstLocalInput } from './edit-model'
-import { saveCommonVar } from './edit-save'
+import { saveCommonVar, validateCommonVarFields } from './edit-save'
 import { renderScheduleCard } from './edit-schedule-card'
 import { renderValueFields } from './edit-value-fields'
 export { historyStamp } from './edit-model'
@@ -51,7 +52,7 @@ import { usePageCrumbs,usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { api,ApiError,type CommonVarDetail } from '@/lib/api'
-import { COMMON_VAR_STATE_LABELS,commonVarValueError,isSecretLikeVarValue,VAR_TYPE_LABELS } from '@/lib/common-vars'
+import { COMMON_VAR_STATE_LABELS,COMMON_VAR_VALUE_REQUIRED,commonVarValueError,isSecretLikeVarValue,VAR_TYPE_LABELS } from '@/lib/common-vars'
 import { csvFileName } from '@/lib/csv-file-name'
 import { formatNumber } from '@/lib/format'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -265,7 +266,13 @@ function EditCommonVarV8Inner() {
     }
   }
 
-  const save = () => saveCommonVar({ changeReason, expiryBehavior, fallbackValue, folderId, item, latestAccountRef, load, memo, name, refreshBaseline, saveErrors, saving, selectedAccountId, setChangeReason, setCompareOpen, setConflict, setError, setFallbackFieldError, setNameFieldError, setPeriodFieldError, setReasonFieldError, setSaved, setSaving, setValueFieldError, validFrom, validUntil, value })
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: '共通情報名', value: name }, { label: '中身', value: !COMMON_VAR_VALUE_REQUIRED.has(item?.type ?? '') || Boolean(value) },
+    { label: '代替値', value: expiryBehavior !== 'fallback' || Boolean(fallbackValue) },
+    { label: '変える理由', value: changeReason },
+  ]), onPress: () => { validateCommonVarFields(saveContext) } }
+  const saveContext = { changeReason, expiryBehavior, fallbackValue, folderId, item, latestAccountRef, load, memo, name, refreshBaseline, saveErrors, saving, selectedAccountId, setChangeReason, setCompareOpen, setConflict, setError, setFallbackFieldError, setNameFieldError, setPeriodFieldError, setReasonFieldError, setSaved, setSaving, setValueFieldError, validFrom, validUntil, value }
+  const save = () => saveCommonVar(saveContext)
 
   /** 最新を読み込んで続ける。打ち込んだ内容は捨て、いまの版から直し直す。 */
   const adoptLatest = () => {
@@ -754,7 +761,7 @@ function EditCommonVarV8Inner() {
               <Button
                 type="button"
                 variant="primary" widthReserve="dynamic" icon={<Check size={16} aria-hidden="true" />}
-                disabled={saving || blocked.length > 0}
+                disabled={saving || blocked.length > 0} missingInput={saveMissingInput}
                 onClick={() => void save()}
                 busy={saving}
                 busyLabel="保存中…"
@@ -823,6 +830,7 @@ function EditCommonVarV8Inner() {
             {valueFieldError ? <p className={styles.fieldError} role="alert">{valueFieldError}</p> : null}
             <div className={styles.field}><Field label="変える理由（記録に残ります）" htmlFor="cv-change-reason" requirement={b244Requirements.changeReason}><SaveErrorField names={["changeReason","saved","change_reason"]}><SharedTextField
                 id="cv-change-reason"
+                invalid={Boolean(reasonFieldError)}
                 type="text"
                 value={changeReason}
                 onChange={(e) => { setSaved(false); setReasonFieldError(''); setChangeReason(e.target.value) }}

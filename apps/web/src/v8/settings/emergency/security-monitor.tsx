@@ -148,7 +148,7 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
     } finally { mutation.current = false; if (active.current) setBusyId(null) }
   }
 
-  if (error) return <ListState kind="error" error={error} onRetry={() => void load()} />
+  if (error) return <ListState kind="error" error={error} onRetry={() => load()} />
   if (!data) return <ListState kind="loading" />
 
   const view = monitorView(data.monitor, now)
@@ -170,7 +170,7 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
         <Notice tone="warn">基準の設定が正しくないため、初期の基準で見張っています。設定を確かめてください。</Notice>
       ) : null}
       {actionError ? actionConflict
-        ? <SaveConflictBand title={actionError} description="一覧を最新の記録へ読み直しました。対象の状態を確かめてから操作してください。" onReload={() => void load(true)} />
+        ? <SaveConflictBand title={actionError} description="一覧を最新の記録へ読み直しました。対象の状態を確かめてから操作してください。" onReload={() => load(true)} />
         : <Notice tone="danger" role="alert">{actionError}</Notice> : null}
 
       <section aria-labelledby="security-alerts-heading" className={styles.listSection}>

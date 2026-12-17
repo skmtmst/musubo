@@ -10,6 +10,7 @@ import { InsertText } from '@/components/shared/insert-text-field'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import LinePreview from '@/components/shared/line-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
 import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
@@ -50,7 +51,7 @@ export function ScenarioDetailBody({
   tags, openAddStep, openAddTemplateStep, openAddQuestionStep,
   shownStep, startAccountLabel, shownTpl, saveErrors,
 }: {
-  FlexPreview: React.ComponentType<{ content: string }>
+  FlexPreview: React.ComponentType<{ content: string; tokenNames?: InsertTokenNames }>
   canEdit: boolean
   justStarted: boolean
   stats: ScenarioStats | null
@@ -131,7 +132,7 @@ export function ScenarioDetailBody({
                 ? (() => {
                     const t = shownTpl ? shownTpl.messageType : shownStep.messageType
                     const c = shownTpl ? shownTpl.messageContent : shownStep.messageContent
-                    if (t === 'flex') return <FlexPreview content={c} />
+                    if (t === 'flex') return <FlexPreview content={c} tokenNames={tokenNames} />
                     if (t === 'image') {
                       try {
                         const parsed = JSON.parse(c)
@@ -151,17 +152,17 @@ export function ScenarioDetailBody({
                       const q = shownStep.question as { intro?: string; text?: string; choices?: { label?: string }[] }
                       return (
                         <div className={styles.talkBubble}>
-                          {q.intro?.trim() ? <p className={styles.talkIntro}>{fillPreviewSample(q.intro).text}</p> : null}
-                          {fillPreviewSample(q.text ?? shownStep.messageContent).text}
+                          {q.intro?.trim() ? <p className={styles.talkIntro}>{fillPreviewSample(q.intro, tokenNames).text}</p> : null}
+                          {fillPreviewSample(q.text ?? shownStep.messageContent, tokenNames).text}
                           {(q.choices ?? []).map((choice, i) => (
                             <span key={i} className={styles.talkChoice}>
-                              {choice.label ? fillPreviewSample(choice.label).text : `選択肢${i + 1}`}
+                              {choice.label ? fillPreviewSample(choice.label, tokenNames).text : `選択肢${i + 1}`}
                             </span>
                           ))}
                         </div>
                       )
                     }
-                    const sample = fillPreviewSample(c)
+                    const sample = fillPreviewSample(c, tokenNames)
                     return <div className={styles.talkBubble}>{sample.text}</div>
                   })()
                 : null}
