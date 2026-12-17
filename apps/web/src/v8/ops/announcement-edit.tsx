@@ -159,6 +159,7 @@ export default function OpsAnnouncementEditV8() {
   const [preview, setPreview] = useState<OpsAudiencePreview | null>(null)
   const [previewError, setPreviewError] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [submitKind, setSubmitKind] = useState<'draft' | 'send' | 'delete' | null>(null)
   const [formError, setFormError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmSend, setConfirmSend] = useState(false)
@@ -316,6 +317,7 @@ export default function OpsAnnouncementEditV8() {
     if (fields.submit().length > 0) { setFormError(''); setConfirmSend(false); return }
     if (validation) { setFormError(validation); setConfirmSend(false); return }
     submitInFlight.current = true
+    setSubmitKind(mode === 'draft' ? 'draft' : 'send')
     setBusy(true)
     setFormError('')
     try {
@@ -368,18 +370,26 @@ export default function OpsAnnouncementEditV8() {
       setFormError(error instanceof ApiError ? opsErrorMessage(error) : '保存できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
       submitInFlight.current = false
+      setSubmitKind(null)
       setBusy(false)
     }
   }
 
   const remove = async () => {
-    if (readOnly || !editingId || !deleteContext.current || deleteContext.current.generation !== routeContext.current.generation || deleteContext.current.id !== editingId || editId !== editingId) return
+    if (readOnly || submitInFlight.current || !editingId || !deleteContext.current || deleteContext.current.generation !== routeContext.current.generation || deleteContext.current.id !== editingId || editId !== editingId) return
+    submitInFlight.current = true
+    setSubmitKind('delete')
     setBusy(true)
-    const res = await opsCall(api.ops.announcements.remove(editingId))
-    setBusy(false)
-    if (!res.success) { setFormError(res.error || '消せませんでした'); return }
-    setDeleting(false)
-    router.push('/ops/announcements')
+    try {
+      const res = await opsCall(api.ops.announcements.remove(editingId))
+      if (!res.success) { setFormError(res.error || '消せませんでした'); return }
+      setDeleting(false)
+      router.push('/ops/announcements')
+    } finally {
+      submitInFlight.current = false
+      setSubmitKind(null)
+      setBusy(false)
+    }
   }
 
   const scheduled = form.publishAt.trim().length > 0
@@ -419,7 +429,7 @@ export default function OpsAnnouncementEditV8() {
         busy={busy}
         footerActions={<>
           <Button href="/ops/announcements">キャンセル</Button>
-          <Button variant="secondary" lockedReason={lock} disabled={busy || unknown} busy={Boolean(busy)} busyLabel="処理中…" onClick={() => submit('draft')}>下書きを保存する</Button>
+          <Button variant="secondary" lockedReason={lock} disabled={busy || unknown} busy={submitKind === 'draft'} busyLabel="保存しています…" widthReserve="idle" onClick={() => submit('draft')}>下書きを保存する</Button>
           <Button variant="primary" lockedReason={lock} disabled={busy || unknown} onClick={() => { setFormError(''); if (fields.submit().length === 0) { sendContext.current = { generation: routeContext.current.generation, form: JSON.stringify(form), id: editingId }; setConfirmSend(true) } }}>
             <Send aria-hidden="true" />{scheduled ? '配信を予約する' : '今すぐ送る'}
           </Button>
@@ -459,7 +469,7 @@ export default function OpsAnnouncementEditV8() {
             {form.audienceKind === 'tenants' ? (
               <div className={`${styles.chips} ${styles.tenantChips}`}>
                 {tenantsState === 'error'
-                  ? <Notice tone="danger">契約先を読み込めませんでした。<Button size="compact" onClick={() => loadTenants({ userInitiated: true })}>もう一度読み込む</Button></Notice>
+                  ? <Notice tone="danger">契約先を読み込めませんでした。<Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadTenants({ userInitiated: true })}>もう一度読み込む</Button></Notice>
                   : tenantsState === 'ready' && tenants.length === 0
                     ? <span className={parts.note}>選べる契約先がありません。</span>
                     : tenantsState !== 'ready'
@@ -501,7 +511,7 @@ export default function OpsAnnouncementEditV8() {
         cancelLabel="戻って直す"
         confirmLabel={scheduled ? `${shortPublishAt(form.publishAt)} に送る` : '今すぐ送る'}
         confirmIcon={<Send size={16} aria-hidden="true" />}
-        busy={busy}
+        busy={submitKind === 'send'}
         error={formError || undefined}
         designNode="TJUUl"
         onConfirm={() => submit(scheduled ? 'schedule' : 'send')}
@@ -527,7 +537,7 @@ export default function OpsAnnouncementEditV8() {
         description="下書き・予約を消します。配信済みのものは消せません。"
         confirmLabel="削除する"
         destructive
-        busy={busy}
+        busy={submitKind === 'delete'}
         error={formError}
         onConfirm={() => remove()}
         onCancel={() => { if (!busy) setDeleting(false) }}

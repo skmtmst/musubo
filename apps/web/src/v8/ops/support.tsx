@@ -363,34 +363,51 @@ export default function OpsSupportV8() {
     notifySaved(res.data ? '下書きを保存しました' : '下書きを消しました')
   }
 
+  const [replyActionBusy, setReplyActionBusy] = useState<'send' | 'clear' | null>(null)
+  const replyActionLock = useRef(false)
+
   const clearDraftFromConfirm = async () => {
-    if (!detail || busy || access !== 'writer') return
+    if (!detail || busy || replyActionLock.current || access !== 'writer') return
+    replyActionLock.current = true
+    setReplyActionBusy('clear')
     setBusy(true)
-    const res = await opsCall(api.ops.support.deleteDraft(detail.ticket.id))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
-    setReply('')
-    setSavedReply('')
-    setConfirmReply(false)
+    try {
+      const res = await opsCall(api.ops.support.deleteDraft(detail.ticket.id))
+      if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
+      setReply('')
+      setSavedReply('')
+      setConfirmReply(false)
+    } finally {
+      replyActionLock.current = false
+      setReplyActionBusy(null)
+      setBusy(false)
+    }
   }
 
   const send = async () => {
-    if (!detail || !reply.trim() || access !== 'writer') return
+    if (!detail || !reply.trim() || busy || replyActionLock.current || access !== 'writer') return
+    replyActionLock.current = true
+    setReplyActionBusy('send')
     setBusy(true)
     setError('')
-    // WEB217：送信時に選んだ状態へ進める。既定は開いたときの状態。
-    const res = await opsCall(api.ops.support.reply(detail.ticket.id, { body: reply, nextStage: replyStage }))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
-    setReply('')
-    setSavedReply('')
-    setConfirmReply(false)
-    setNotice(res.data.mailSent
-      ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
-      : res.data.mailSkippedReason === 'no_email'
-        ? `${res.data.ticket.ticketLabel} に返信しました。起票者のメールが未登録のため、管理画面の履歴だけに載ります`
-        : `${res.data.ticket.ticketLabel} に返信しました。メールは送れなかったので、管理画面の履歴で伝わります`)
-    await refreshAll()
+    try {
+      // WEB217：送信時に選んだ状態へ進める。既定は開いたときの状態。
+      const res = await opsCall(api.ops.support.reply(detail.ticket.id, { body: reply, nextStage: replyStage }))
+      if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
+      setReply('')
+      setSavedReply('')
+      setConfirmReply(false)
+      setNotice(res.data.mailSent
+        ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
+        : res.data.mailSkippedReason === 'no_email'
+          ? `${res.data.ticket.ticketLabel} に返信しました。起票者のメールが未登録のため、管理画面の履歴だけに載ります`
+          : `${res.data.ticket.ticketLabel} に返信しました。メールは送れなかったので、管理画面の履歴で伝わります`)
+      await refreshAll()
+    } finally {
+      replyActionLock.current = false
+      setReplyActionBusy(null)
+      setBusy(false)
+    }
   }
 
   /* 起票の窓で落ちた欄は、その欄の真下に理由を出して移る。 */
@@ -469,7 +486,7 @@ export default function OpsSupportV8() {
       </div>
       {notice || summaryFailed || (error && !listFailed && !detailFailed) ? <div className={styles.notice}><PageContent layout="stats">
         {notice ? <Notice role="status" tone="success">{notice}</Notice> : null}
-        {summaryFailed ? <Notice tone="danger" action={<Button onClick={retrySummary} disabled={summaryLoading} busy={summaryLoading}>もう一度読み込む</Button>}>
+        {summaryFailed ? <Notice tone="danger" action={<Button onClick={retrySummary} disabled={summaryLoading} busy={summaryLoading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
           {summaryError ? `件数の集計を読み込めませんでした（${summaryError}）。` : '件数の集計を読み込めませんでした。通信を確認して、もう一度読み込んでください。'}
         </Notice> : null}
         {error && !listFailed && !detailFailed ? <Notice tone="danger">{error}</Notice> : null}
@@ -495,7 +512,7 @@ export default function OpsSupportV8() {
             </ListToolbarRow>
           </ListToolbarFrame>
           {listFailed && tickets.length > 0 ? (
-            <Notice tone="danger" action={<Button onClick={retryList} disabled={loading} busy={loading}>もう一度読み込む</Button>}>
+            <Notice tone="danger" action={<Button onClick={retryList} disabled={loading} busy={loading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               {listError ? `チケットの一覧を更新できませんでした（${listError}）。以前の一覧を表示しています。` : 'チケットの一覧を更新できませんでした。以前の一覧を表示しています。'}
             </Notice>
           ) : null}
@@ -522,7 +539,7 @@ export default function OpsSupportV8() {
             </ul>
           )}
           {mayHaveMore && !loading ? (
-            <Button onClick={() => void loadMore()} disabled={moreBusy} busy={moreBusy}>続きを読み込む</Button>
+            <Button onClick={() => loadMore()} disabled={moreBusy} busy={moreBusy} busyLabel="読み込んでいます…" widthReserve="idle">続きを読み込む</Button>
           ) : null}
         </section>
 
@@ -534,7 +551,7 @@ export default function OpsSupportV8() {
           ) : (
             <>
               {detailFailed ? (
-                <Notice tone="danger" action={selectedId ? <Button onClick={() => { if (!detailLoadingRef.current) void loadDetail(selectedId, { keepReply: true }) }} disabled={detailLoading} busy={detailLoading}>もう一度読み込む</Button> : undefined}>
+                <Notice tone="danger" action={selectedId ? <Button onClick={() => { if (!detailLoadingRef.current) return loadDetail(selectedId, { keepReply: true }) }} disabled={detailLoading} busy={detailLoading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button> : undefined}>
                   {detailError ? `最新の内容を読み込めませんでした（${detailError}）。` : '最新の内容を読み込めませんでした。'}
                 </Notice>
               ) : null}
@@ -610,7 +627,7 @@ export default function OpsSupportV8() {
       >
         <DialogColumns summary={<DialogFormRow>
           {tenantsError ? (
-            <Notice tone="danger" action={<Button onClick={retryTenants} disabled={tenantsLoading} busy={tenantsLoading}>もう一度読み込む</Button>}>
+            <Notice tone="danger" action={<Button onClick={retryTenants} disabled={tenantsLoading} busy={tenantsLoading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               {tenantsError.includes('契約先') ? tenantsError : `契約先の一覧を読み込めませんでした（${tenantsError}）`}
             </Notice>
           ) : null}
@@ -650,7 +667,7 @@ export default function OpsSupportV8() {
         <Dialog
           open={confirmReply}
           title="この返事を送りますか？"
-          busy={busy}
+          busy={Boolean(replyActionBusy)}
           error={error || undefined}
           designNode="GgP2d"
           /* 絵 ：幅 600・窓の上 202（本文の長さで上下しない）。 */
@@ -658,9 +675,9 @@ export default function OpsSupportV8() {
           designTop={202}
           onCancel={() => { if (!busy) setConfirmReply(false) }}
           footer={(
-            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={Boolean(busy)} busyLabel="処理中…">下書きを削除</Button>}>
+            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={replyActionBusy === 'clear'} busyLabel="削除しています…" widthReserve="idle">下書きを削除</Button>}>
               <Button onClick={() => { if (!busy) setConfirmReply(false) }} disabled={busy}>戻って直す</Button>
-              <Button variant="primary" onClick={() => send()} disabled={busy} busy={busy} busyLabel="送信中…"><Send aria-hidden="true" />送信する</Button>
+              <Button variant="primary" onClick={() => send()} disabled={busy} busy={replyActionBusy === 'send'} busyLabel="送信中…" widthReserve="idle"><Send aria-hidden="true" />送信する</Button>
             </DialogActions>
           )}
         >

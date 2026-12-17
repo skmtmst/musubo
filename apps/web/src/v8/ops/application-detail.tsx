@@ -4,7 +4,7 @@ import PagePending from '@/components/templates/page-pending'
 
 import { formatTime, formatYmd } from '@/lib/format'
 
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { api, type OpsApplication } from '@/lib/api'
@@ -12,6 +12,7 @@ import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import { useOverlayFocus, useOverlayLayer } from '@/components/shared/overlay-utils'
+import { withViewTransition } from '@/components/shared/view-transition'
 import { PageFrame } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
@@ -49,6 +50,9 @@ function Detail() {
   const [note, setNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'contact' | 'approve' | 'resend' | null>(null)
+  const actionLockRef = useRef(false)
+  const [navigatingQuote, startQuoteTransition] = useTransition()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -84,19 +88,23 @@ function Detail() {
   }, [])
 
   const contact = async () => {
-    if (!application || busy || !note.trim() || access !== 'writer') return
+    if (!application || busy || actionLockRef.current || !note.trim() || access !== 'writer') return
+    actionLockRef.current = true
+    setBusyKind('contact')
     setBusy(true); setError(''); setMessage('')
     try {
       const result = await api.ops.applications.contact(application.id, note.trim())
       if (!result.success) { setError(result.error || '保存できませんでした'); return }
       setApplication(result.data); setMessage('連絡内容を保存しました')
     } catch (caught) { setError(japaneseDetailOf(caught) || '保存できませんでした') }
-    finally { setBusy(false) }
+    finally { actionLockRef.current = false; setBusyKind(null); setBusy(false) }
   }
 
   const approve = async () => {
-    if (!application || busy || access !== 'writer' || !conditionsReady
+    if (!application || busy || actionLockRef.current || access !== 'writer' || !conditionsReady
       || !applicableConditions.some((condition) => condition.id === selectedConditionId)) return
+    actionLockRef.current = true
+    setBusyKind('approve')
     setBusy(true); setError(''); setMessage('')
     try {
       const result = await api.ops.applications.approve(application.id, selectedConditionId)
@@ -105,18 +113,20 @@ function Detail() {
       setConfirmOpen(false)
       setMessage(result.data.mailSent ? '承認し、招待メールを送りました' : '承認しました。招待メールの送信に失敗したため、再送してください')
     } catch (caught) { setError(japaneseDetailOf(caught) || '承認できませんでした') }
-    finally { setBusy(false) }
+    finally { actionLockRef.current = false; setBusyKind(null); setBusy(false) }
   }
 
   const resend = async () => {
-    if (!application || busy || access !== 'writer') return
+    if (!application || busy || actionLockRef.current || access !== 'writer') return
+    actionLockRef.current = true
+    setBusyKind('resend')
     setBusy(true); setError(''); setMessage('')
     try {
       const result = await api.ops.applications.resendInvite(application.id)
       if (!result.success) { setError(result.error || '再送できませんでした'); return }
       setApplication(result.data); setMessage('招待メールを再送しました')
     } catch (caught) { setError(japaneseDetailOf(caught) || '再送できませんでした') }
-    finally { setBusy(false) }
+    finally { actionLockRef.current = false; setBusyKind(null); setBusy(false) }
   }
 
   const canEdit = !!application && ['pending', 'contacted'].includes(application.status)
@@ -134,7 +144,7 @@ function Detail() {
     description="申込の一覧から選び直してください。" backHref="/ops/applications" backLabel="申込一覧へ戻る" />
   if (loading || !application) return <PagePending title="申込の詳細" failed={!loading}
     loadingTitle="申込を読み込んでいます" errorTitle="申込を表示できませんでした"
-    description={error && error !== '申込を読み込めませんでした' ? error : undefined} onRetry={() => void load()} />
+    description={error && error !== '申込を読み込めませんでした' ? error : undefined} onRetry={() => load()} />
 
   return <PageFrame kind="detail" boardId="g6NuH" standalone>
     <article className={styles.panel}>
@@ -166,15 +176,15 @@ function Detail() {
             <div className={styles.memo}>
               <label htmlFor="application-contact-note">担当者からの連絡メモ</label>
               <TextArea id="application-contact-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} placeholder="電話・メールで確認した内容を記録" readOnly={!canEdit || !writer} />
-              {canEdit ? <Button variant="secondary" fullWidth lockedReason={lock} disabled={!note.trim() || busy || unknown} busy={busy} busyLabel="保存しています…" onClick={() => void contact()}>連絡済みとして保存</Button> : null}
+              {canEdit ? <Button variant="secondary" fullWidth lockedReason={lock} disabled={!note.trim() || busy || unknown} busy={busyKind === 'contact'} busyLabel="保存しています…" widthReserve="idle" onClick={() => contact()}>連絡済みとして保存</Button> : null}
             </div>
           </section>
         </div>
         <div className={styles.actionBand}>
           <p>担当者から連絡し、内容を確認してから承認してください。<br />連絡済みを保存すると、承認して招待できます。</p>
-          {application.status === 'approved' ? <Button variant="primary" className={styles.approve} lockedReason={lock} disabled={busy || unknown} onClick={() => void resend()}>{application.invite_sent_at ? '招待メールを再送' : '招待メールを送る'}</Button>
-            : application.status === 'activated' ? <Button variant="primary" className={styles.approve} lockedReason={lock} disabled={busy || unknown}
-              onClick={() => router.push(`/ops/applications/quote?id=${encodeURIComponent(application.id)}`)}>個別見積もりを作成・確認</Button>
+          {application.status === 'approved' ? <Button variant="primary" className={styles.approve} lockedReason={lock} disabled={busy || unknown} busy={busyKind === 'resend'} busyLabel="送信中…" widthReserve="idle" onClick={() => resend()}>{application.invite_sent_at ? '招待メールを再送' : '招待メールを送る'}</Button>
+            : application.status === 'activated' ? <Button variant="primary" className={styles.approve} lockedReason={lock} disabled={busy || unknown || navigatingQuote} busy={navigatingQuote} busyLabel="移動中…" widthReserve="idle"
+              onClick={() => withViewTransition(() => { startQuoteTransition(() => { router.push(`/ops/applications/quote?id=${encodeURIComponent(application.id)}`) }) })}>個別見積もりを作成・確認</Button>
               : <Button variant="primary" className={styles.approve} lockedReason={lock}
                 disabled={!canApprove || applicableConditions.length === 0 || busy || unknown}
                 onClick={() => {
@@ -186,10 +196,10 @@ function Detail() {
         </div>
       </>
     </article>
-    <ApprovalConfirm open={confirmOpen} application={application} busy={busy}
+    <ApprovalConfirm open={confirmOpen} application={application} busy={busyKind === 'approve'}
       conditions={applicableConditions} selectedConditionId={selectedConditionId}
       onSelectCondition={setSelectedConditionId}
-      onConfirm={() => void approve()} onCancel={() => setConfirmOpen(false)} />
+      onConfirm={() => approve()} onCancel={() => setConfirmOpen(false)} />
   </PageFrame>
 }
 

@@ -124,7 +124,7 @@ function DetailContent() {
       <PageFrame kind="detail" boardId="Oub6x" standalone>
         <OpsHead title="契約先アカウント" />
         {error
-          ? <ListState permissionScope="hq" kind="error" title="契約先を表示できませんでした" description={error} onRetry={() => void load()} />
+          ? <ListState permissionScope="hq" kind="error" title="契約先を表示できませんでした" description={error} onRetry={() => load()} />
           : <DetailLoading label="契約先を読み込んでいます" />}
       </PageFrame>
     )
