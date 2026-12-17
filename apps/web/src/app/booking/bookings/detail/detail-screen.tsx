@@ -4,7 +4,6 @@ import PageLoadFrame from '@/components/templates/page-load-frame'
 
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { knownValue } from '@/lib/known-value'
-import { formatYen } from '@line-crm/shared';
 
 import { notificationResultUnknown } from './detail-model'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
@@ -41,7 +40,7 @@ import { isForbiddenOrRateLimited, loadFailureCopy } from '@/components/shared/a
 
 import { formatNumber } from '@/lib/format'
 
-import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine, bookedPriceWord } from './detail-model'
+import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine, bookedPriceLabel } from './detail-model'
 
 import type { BookingDetailModel } from '@/app/booking/bookings'
 import { withHonorific } from '@line-crm/shared'
@@ -191,7 +190,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
               <Row label="担当">{detail.staffName}</Row>
               <Row label="料金">
                 <span className="tabular-nums">
-                  {bookedPriceWord(detail.price, detail.menuSnapshot?.priceMode) ?? `${formatYen(detail.price)}（税込）`}
+                  {bookedPriceLabel(detail.price, detail.menuSnapshot?.priceMode, true)}
                 </span>
               </Row>
               <Row label="申込日時">{jpStamp(detail.requestedAt)}</Row>
@@ -240,11 +239,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                   <Row label="時間">{snapshot.durationMinutes} 分</Row>
                   <Row label="料金">
                     <span className="tabular-nums">
-                      {snapshot.priceMode === 'free'
-                        ? '無料'
-                        : snapshot.priceMode === 'inquiry'
-                          ? 'お問い合わせ'
-                          : `${formatYen(snapshot.basePrice)}（税込）`}
+                      {bookedPriceLabel(snapshot.basePrice, snapshot.priceMode, true)}
                     </span>
                   </Row>
                 </section>
