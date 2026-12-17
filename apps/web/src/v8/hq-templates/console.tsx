@@ -1243,12 +1243,12 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   if (stage === 'edit') {
     const uncertainNotice = createUncertain ? <Notice tone="warn" message="前回の保存結果がまだ確定していません。重複を防ぐため入力を固定しています。同じ依頼を再確認し、保存済みならその結果を読み込みます。" /> : null
     const footer = createUncertain
-      ? <Button variant="primary" disabled={busy} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">前回の保存を再確認</Button>
+      ? <Button variant="primary" widthReserve="idle" disabled={busy} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">前回の保存を再確認</Button>
       : canonicalEditorOwnsSave ? null : <>
         <Button disabled={busy} onClick={toList}>キャンセル</Button>
         {/* テキスト・カードは押せるままにし、足りない欄は保存で欄ごとに知らせる（B-139）。 */}
-        <Button disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">下書きを保存</Button>
-        <Button variant="primary" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busy={Boolean(busy)} busyLabel="処理中…">保存する</Button>
+        <Button widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
+        <Button variant="primary" widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busyLabel="保存中…">保存する</Button>
       </>
     return (
       <HqInterpolationProvider key={`${type}-${detail?.template.id ?? 'new'}-${formKey}`} surface="hq_template" targetAccountIds={type === 'template' && 'template' in definition ? selected : []} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">

@@ -1029,10 +1029,10 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       <Button onClick={() => requestUnsavedAction(host.onCancel)} disabled={hostBusy}>キャンセル</Button>
       {host.readOnly ? null : (
         <>
-          <Button onClick={() => void save(false)} disabled={hostBusy} missingInput={saveMissingInput} busy={hostBusy} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
+          <Button widthReserve="idle" onClick={() => save(false)} disabled={hostBusy} missingInput={saveMissingInput} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
             下書きを保存
           </Button>
-          <Button variant="primary" onClick={() => void save(true)} disabled={hostBusy} missingInput={saveMissingInput} title="保存したあとに、配るアカウントを選べます" busy={Boolean(hostBusy)} busyLabel="処理中…">
+          <Button variant="primary" widthReserve="idle" onClick={() => save(true)} disabled={hostBusy} missingInput={saveMissingInput} title="保存したあとに、配るアカウントを選べます" busyLabel="処理中…">
             保存して配る
           </Button>
         </>
@@ -1047,7 +1047,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
             下書きを保存
           </Button> : null}
           {conflict ? (
-            <Button variant="primary" onClick={() => void saveConflict.compare()} disabled={saveConflict.compareBusy || saving}>
+            <Button variant="primary" busy={saveConflict.compareBusy} busyLabel="比べています…" widthReserve="idle" onClick={() => saveConflict.compare()} disabled={saveConflict.compareBusy || saving}>
               比べてから保存
             </Button>
           ) : (
@@ -1067,7 +1067,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         designNode="J1pdB"
         title={conflictTitle(conflict.updatedAt, name)}
         compareBusy={saveConflict.compareBusy}
-        onCompare={() => void saveConflict.compare()}
+        onCompare={() => saveConflict.compare()}
         onReload={() => void saveConflict.reloadLatest()}
       />
   ) : undefined

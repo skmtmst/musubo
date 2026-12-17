@@ -24,7 +24,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { notifySaved } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { GripVertical, Plus, Trash2, Upload, X } from 'lucide-react'
 import { hasTapExtras, tapExtrasError, type TapExtras, type Folder, type MediaItem, type FormBlock, type FormLayout } from '@line-crm/shared'
@@ -124,6 +124,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
   const saveErrors = useSaveFormErrors()
   const meta = META[kind]
   const router = useRouter()
+  const [guideNavPending, startGuideNav] = useTransition()
   const role = useStaffRole()
   const featureAccess = useFeatureAccess('templates')
   const canMutate = host ? !host.readOnly : featureAccess
@@ -828,14 +829,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
       />
       {publishedCoupon && existing ? <CouponHistoryDrawer coupon={historyOpen ? { id: existing.id, name: couponTitle || name } : null} canMutate={canMutate}
         lockedReason={permissionReason ?? undefined} onClose={() => setHistoryOpen(false)} onChanged={() => setStatsVersion(value => value + 1)} /> : null}
-      <Dialog open={confirmPublish} title="変更を保存しますか？" confirmLabel="変更を保存する" cancelLabel="キャンセル"
-        onCancel={() => setConfirmPublish(false)} onConfirm={() => void onPublish()}>
+      <Dialog open={confirmPublish} busy={publishing} title="変更を保存しますか？" confirmLabel="変更を保存する" busyLabel="保存中…" cancelLabel="キャンセル"
+        onCancel={() => setConfirmPublish(false)} onConfirm={() => onPublish()}>
         <p className={styles.cardNote}>{couponStats?.receivedCount ? `受け取り済み ${couponStats.receivedCount.toLocaleString('ja-JP')} 人の内容は変わりません。` : '受け取り済みの人の内容は変わりません。'}変えた内容は、このあとに受け取った人から使われます。</p>
       </Dialog>
       <Dialog open={publishedGuide !== null} title="クーポンを公開しました"
         description="公開しただけでは、まだ誰にも届いていません。お客さまへの渡し方を選んでください。"
         onCancel={() => { if (publishedGuide) router.push(createPageReturnHref(home, publishedGuide)) }}
-        footer={<DialogActions><Button type="button" onClick={() => { if (publishedGuide) router.push(createPageReturnHref(home, publishedGuide)) }}>あとで決める</Button></DialogActions>}>
+        footer={<DialogActions><Button type="button" busy={guideNavPending} busyLabel="移動中…" widthReserve="idle" onClick={() => { if (publishedGuide) startGuideNav(() => router.push(createPageReturnHref(home, publishedGuide))) }}>あとで決める</Button></DialogActions>}>
         <div className={styles.couponChoices}>
           <Button fullWidth href={`/broadcasts/new?contentTemplateId=${encodeURIComponent(publishedGuide ?? '')}`}>配信で送る</Button>
           <p className={styles.cardNote}>このクーポンを入れた一斉配信の下書きを開きます</p>

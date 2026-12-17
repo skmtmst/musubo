@@ -681,8 +681,8 @@ function CommonVarsListInner() {
   const folderForbidden = folderFailure != null && classifyApiFailure(folderFailure) === 'forbidden'
   const folderFailureNote = folderFailure ? (
     <Notice tone="danger" action={<> {folderForbidden ? null : (
-        <Button type="button" onClick={() => void loadFolders()} disabled={folderReloading}>
-          {folderReloading ? '読み込んでいます' : 'もう一度読み込む'}
+        <Button type="button" busy={folderReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()} disabled={folderReloading}>
+          もう一度読み込む
         </Button>
       )} </>} >{folderForbidden
           ? permissionDeniedMessage('store')

@@ -578,7 +578,7 @@ export default function MediaDetailDialog({
                 <Button type="button" variant="primary" onClick={() => void publishVersion()} disabled={Boolean(changeReasonRequirement.check(changeReason)) || versionPhase === 'publishing'} busy={versionPhase === 'publishing'} busyLabel="追加しています…">新しい版を追加する
                 </Button>
               ) : (
-                <Button type="button" variant="primary" onClick={() => void prepareVersion()} disabled={!versionFile || versionPhase === 'uploading'}>
+                <Button type="button" variant="primary" busy={versionPhase === 'uploading'} busyLabel="確認中…" widthReserve="idle" onClick={() => prepareVersion()} disabled={!versionFile || versionPhase === 'uploading'}>
                   差し替え内容を確認
                 </Button>
               )}

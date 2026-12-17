@@ -1015,8 +1015,8 @@ export default function MediaLibraryListV8() {
           >
             {folderFailure ? (
               <Notice tone="danger" action={<> {folderForbidden ? null : (
-                  <Button type="button" onClick={() => void loadFolders()} disabled={folderReloading}>
-                    {folderReloading ? '読み込んでいます' : 'もう一度読み込む'}
+                  <Button type="button" busy={folderReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()} disabled={folderReloading}>
+                    もう一度読み込む
                   </Button>
                 )} </>} >{folderForbidden
                     ? forbiddenMessageForRole(staffRole, 'store', { error: folderFailure })
@@ -1354,7 +1354,7 @@ export default function MediaLibraryListV8() {
               kind="error"
               title="表示できませんでした"
               description="再読み込みしても直らないときは、エラー報告へお知らせください。"
-              onRetry={() => void load()}
+              onRetry={() => load()}
             />
           ) : current.length === 0 ? (
             <div>

@@ -399,7 +399,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       samePageUrl.replace(hrefFor(nextStep))
       return
     }
-    void save(nextStep)
+    return save(nextStep)
   }
 
   const runTest = async () => {
@@ -516,10 +516,10 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
   if (!selectedAccountId) return <SaveErrorScope errors={saveErrors}><ListState kind="empty" title="LINE公式アカウントを選んでください" description={accounts.length ? '上のバーで対象を選ぶと設定を表示します。' : '先にLINE公式アカウントを登録してください。'} /></SaveErrorScope>
   if (loadedAccountId !== selectedAccountId) {
     return error
-      ? <ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => void load()} />
+      ? <ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => load()} />
       : <ListState kind="loading" title="設定を読み込んでいます" />
   }
-  if (error && !rule.name && ruleId) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => void load()} /></SaveErrorScope>
+  if (error && !rule.name && ruleId) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => load()} /></SaveErrorScope>
 
   /* ===== 右の列：設定内容と LINE での見え方 ===== */
   const noneMode = rule.friendKind === 'returning' && definition.returningMode === 'none'
@@ -621,7 +621,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
           title={`ほかの人が先に初回案内「${rule.name}」を保存しました`}
           designNode="h5rm8t"
           compareBusy={compareBusy}
-          onCompare={() => void openCompare()}
+          onCompare={() => openCompare()}
           onReload={() => void reloadAfterConflict()}
         />
       ) : null}
@@ -632,21 +632,22 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       footerActions={canEdit ? (
         <>
           <Button href="/friend-add-settings">キャンセル</Button>
-          <Button type="button" disabled={saving || enabling} busy={saving} busyLabel="保存中…" onClick={() => void save()}>下書きを保存</Button>
+          <Button key={`draft:${selectedAccountId}:${ruleId ?? 'new'}`} type="button" widthReserve="idle" disabled={saving || enabling} busyLabel="保存中…" onClick={() => save()}>下書きを保存</Button>
           {step === 'preview' ? (
             <Button
               type="button"
               variant="primary"
+              widthReserve="idle"
               disabled={!canEnable}
               title={!testOk ? 'テストで判定が通るまで、有効にはできません' : !overlapOk ? '確認の直しを終えてから有効にできます' : undefined}
               busy={enabling}
               busyLabel="有効化中…"
-              onClick={() => void enableRule()}
+              onClick={() => enableRule()}
             >
               <Power size={16} aria-hidden="true" />有効にする
             </Button>
           ) : (
-            <Button type="button" variant="primary" disabled={saving || enabling} onClick={() => moveToStep(nextStep.key)} busy={Boolean(saving)} busyLabel="処理中…">
+            <Button key={`next:${selectedAccountId}:${step}`} type="button" variant="primary" widthReserve="idle" disabled={saving || enabling} onClick={() => moveToStep(nextStep.key)} busyLabel="処理中…">
               次へ：{nextStep.label}
               <ArrowRight size={16} aria-hidden="true" />
             </Button>
