@@ -126,14 +126,16 @@ function SaveAnalysisAction({
       {open ? (
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`saved-analysis-${sourceKind}`} className="sr-only">保存する分析名</label>
-          <SharedTextField
-            id={`saved-analysis-${sourceKind}`}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={120}
-            className="border-hairline rounded-control min-w-64 flex-1 border px-3 py-2 text-sm"
-            placeholder="保存する分析名"
-          />
+          <div className="min-w-64 flex-1">
+            <SharedTextField
+              id={`saved-analysis-${sourceKind}`}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={120}
+              textSize="body"
+              placeholder="保存する分析名"
+            />
+          </div>
           <Button onClick={() => void save()} disabled={saving || !name.trim()} variant="primary" busy={saving} busyLabel="保存中">この名前で保存する
           </Button>
           <Button onClick={() => setOpen(false)} disabled={saving} variant="secondary">
