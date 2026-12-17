@@ -561,9 +561,8 @@ export default function AffiliateDrawer({
           accountId={accountId}
           settlement={settlement}
           periodTo={period.periodTo}
-          inFlightOps={opsSet}
           onClose={() => setPaymentOpen(false)}
-          onConfirmed={() => { if (aliveRef.current) { onChanged(); reloadAll() } }}
+          onConfirmed={() => { onChanged(); reloadAll() }}
         />
       ) : null}
     </></SaveErrorScope>

@@ -216,7 +216,6 @@ export function AffiliatePaymentConfirmDialog({
   accountId,
   settlement,
   periodTo,
-  inFlightOps,
   onClose,
   onConfirmed,
 }: {
@@ -224,15 +223,10 @@ export function AffiliatePaymentConfirmDialog({
   accountId: string
   settlement: AffiliateAccountSettlementPreview['affiliates'][number] | null
   periodTo: string | null
-  inFlightOps?: Set<string>
   onClose: () => void
   onConfirmed: () => void
 }) {
   const saveErrors = useSaveFormErrors()
-  const fallbackOpsRef = useRef(new Set<string>())
-  const opsSet = inFlightOps ?? fallbackOpsRef.current
-  const aliveRef = useRef(true)
-  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
   const confirmedScope = useRef<{ targetId: string; accountId: string; stale: boolean } | null>(null)
   if (!target) {
     if (confirmedScope.current) confirmedScope.current.stale = true
@@ -320,28 +314,17 @@ export function AffiliatePaymentConfirmDialog({
     void load()
   }, [load, targetId])
 
-  useEffect(() => {
-    setBusy(false)
-    confirmLock.current = false
-  }, [targetId, accountId])
-
   const confirmPayment = async () => {
     if (!target || !preview || phase !== 'ready' || !idempotencyKey || confirmLock.current || !session.current || session.current.invalid || session.current.targetId !== target.id || session.current.accountId !== accountId || !scope?.accountId || scope.stale || confirmedScope.current !== scope || scope.accountId !== accountId) return
-    const startedScope = scope
-    const lockKey = `payment:${startedScope.accountId}:${target.id}`
-    if (opsSet.has(lockKey)) return
     confirmLock.current = true
-    opsSet.add(lockKey)
     setBusy(true)
     setError('')
-    const stillCurrent = () => aliveRef.current && confirmedScope.current === startedScope && !startedScope.stale
     try {
       const response = await api.affiliates.confirmPayment(target.id, {
-        lineAccountId: startedScope.accountId,
+        lineAccountId: scope.accountId,
         expectedAmount: preview.amount,
         idempotencyKey,
       })
-      if (!stillCurrent()) return
       if (!response.success) {
         setError(response.error)
         return
@@ -349,14 +332,13 @@ export function AffiliatePaymentConfirmDialog({
       if (issueStatement) {
         try {
           const statement = await api.affiliates.createStatement({
-            lineAccountId: startedScope.accountId,
+            lineAccountId: scope.accountId,
             settlementId: response.data.settlementId,
             affiliateId: target.id,
             expectedVersion: 1,
           }, statementKey)
           if (!statement.success) throw new Error(statement.error)
         } catch (saveFailure) {
-          if (!stillCurrent()) return
           const fieldFailure = saveErrors.capture(saveFailure)
           onConfirmed()
           { if (!fieldFailure)
@@ -365,22 +347,17 @@ export function AffiliatePaymentConfirmDialog({
           return
         }
       }
-      if (!stillCurrent()) return
       onConfirmed()
       onClose()
     } catch (saveFailure) {
-      if (!stillCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
 
       setError('支払いを確定できませんでした。内容を読み直してください。') }
     } finally {
-      opsSet.delete(lockKey)
-      if (stillCurrent()) {
-        confirmLock.current = false
-        setBusy(false)
-      }
+      confirmLock.current = false
+      setBusy(false)
     }
   }
 
