@@ -15,6 +15,7 @@ CREATE VIEW hq_media_storage_usage AS SELECT t.id AS tenant_id, COALESCE(q.limit
 
 -- 予約は単一の INSERT 内で検査するので、同時要求で同じ残量を二重使用しない。
 CREATE TRIGGER hq_media_reservation_capacity BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_storage_usage q WHERE q.tenant_id=NEW.tenant_id AND q.usage_bytes+q.reserved_bytes+NEW.size_bytes<=q.limit_bytes) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_QUOTA_EXCEEDED'); END;
+CREATE TRIGGER hq_media_reservation_check BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error='RESERVATION_CHECK' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_RESERVATION_EXPIRED'); END;
 CREATE TRIGGER hq_media_owner_insert BEFORE INSERT ON hq_media WHEN NOT EXISTS(SELECT 1 FROM media WHERE id=NEW.media_id AND line_account_id IS NULL) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_OWNER_INVALID'); END;
 CREATE TRIGGER hq_media_owner_update BEFORE UPDATE OF media_id,tenant_id ON hq_media BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_OWNER_IMMUTABLE'); END;
 CREATE TRIGGER hq_media_account_immutable BEFORE UPDATE OF line_account_id ON media WHEN NEW.line_account_id IS NOT NULL AND EXISTS(SELECT 1 FROM hq_media WHERE media_id=OLD.id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_OWNER_INVALID'); END;

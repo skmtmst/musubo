@@ -13363,6 +13363,8 @@ CREATE TRIGGER hq_media_publication_capacity BEFORE INSERT ON hq_media_publicati
 
 CREATE TRIGGER hq_media_reservation_capacity BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_storage_usage q WHERE q.tenant_id=NEW.tenant_id AND q.usage_bytes+q.reserved_bytes+NEW.size_bytes<=q.limit_bytes) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_QUOTA_EXCEEDED'); END;
 
+CREATE TRIGGER hq_media_reservation_check BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error='RESERVATION_CHECK' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_RESERVATION_EXPIRED'); END;
+
 CREATE TRIGGER hq_store_first_response_sample AFTER UPDATE OF first_response_at ON chats WHEN NEW.first_response_at IS NOT NULL AND NEW.pending_since IS NOT NULL AND julianday(NEW.first_response_at)>=julianday(NEW.pending_since) BEGIN INSERT OR IGNORE INTO hq_store_response_samples(account_id,chat_id,pending_since,responded_at,minutes) SELECT f.line_account_id,NEW.id,NEW.pending_since,NEW.first_response_at,(julianday(NEW.first_response_at)-julianday(NEW.pending_since))*1440 FROM friends f WHERE f.id=NEW.friend_id AND f.line_account_id IS NOT NULL; END;
 
 CREATE TRIGGER hq_template_binding_guard

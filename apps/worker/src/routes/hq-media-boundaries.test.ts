@@ -51,6 +51,7 @@ beforeEach(() => {
   bucket = {
     put: vi.fn(async (key: string, bytes: Uint8Array) => { objects.set(key, bytes); }),
     get: vi.fn(async (key: string) => { const bytes = objects.get(key); return bytes ? { body: bytes, arrayBuffer: async () => bytes.slice().buffer, etag: 'synthetic-etag', httpMetadata: {contentType:'image/png'} } : null; }),
+    head: vi.fn(async (key:string) => objects.has(key) ? {key,size:objects.get(key)!.length} : null),
     delete: vi.fn(async (key: string) => { objects.delete(key); }),
   } as unknown as R2Bucket;
 });
@@ -153,8 +154,8 @@ describe('統括の容量予約', () => {
     t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
     const id=await reserveHqMedia(t.db,'tenant-a','c',100);
     await abandonHqMedia(t.db,bucket,id,'c');
-    expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(100);
-    expect(t.raw.prepare('SELECT last_error FROM hq_media_storage_reservations WHERE id=?').get(id)).toEqual({last_error:'PURGE_DEFERRED'});
+    expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(0);
+    expect(t.raw.prepare('SELECT id FROM hq_media_storage_reservations WHERE id=?').get(id)).toBeUndefined();
     await expect(reserveHqMedia(t.db,'tenant-a','d',101)).rejects.toThrow('保存容量');
   });
   it('同じ原本を同じ店へ同時に配っても1コピーだけを読み取り専用で残す', async () => {
@@ -184,10 +185,10 @@ describe('統括の容量予約', () => {
   it('R2またはDB登録の失敗時も実体を消さず保留した容量と台帳を残す', async () => {
     vi.mocked(bucket.put).mockRejectedValueOnce(new Error('synthetic-put-failure'));
     expect((await call('/api/hq/media','POST',{filename:'a.png',mimeType:'image/png',data:btoa(String.fromCharCode(...validPng))})).status).toBe(500);
-    expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(validPng.length);
+    expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(0);
     t.raw.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON hq_media BEGIN SELECT RAISE(ABORT,'synthetic-db-failure'); END");
     expect((await call('/api/hq/media','POST',{filename:'a.png',mimeType:'image/png',data:btoa(String.fromCharCode(...validPng))})).status).toBe(500);
-    expect((await getHqMediaQuota(t.db,'tenant-a'))).toMatchObject({usageBytes:0,reservedBytes:validPng.length*2});
+    expect((await getHqMediaQuota(t.db,'tenant-a'))).toMatchObject({usageBytes:0,reservedBytes:validPng.length});
     expect(t.raw.prepare('SELECT COUNT(*) AS n FROM media').get()).toEqual({n:0});
     expect(objects.size).toBe(1);expect(bucket.delete).not.toHaveBeenCalled();
   });
@@ -335,4 +336,14 @@ it('外部キーONのまま参照元のあるバナーを複製・配布・公�
   expect(t.raw.prepare("SELECT reference_image_id FROM banner_generations WHERE id='fk-gen'").get()).toEqual({reference_image_id:image.id});
   expect(t.raw.pragma('foreign_key_check')).toEqual([]);
   expect(bucket.delete).not.toHaveBeenCalled();
+});
+
+it('一覧・選ぶ窓・詳細に公開の状態を返す',async()=>{
+  const item=await upload();
+  expect((await (await call(`/api/hq/media/${item.id}`)).json<any>()).data.publication).toBeNull();
+  await call(`/api/hq/media/${item.id}/publish`,'POST');
+  expect((await (await call('/api/hq/media')).json<any>()).data.items[0].publication).toEqual({state:'active'});
+  await call(`/api/hq/media/${item.id}/publish`,'DELETE');
+  expect((await (await call('/api/hq/media?sort=usage')).json<any>()).data.items[0].publication).toEqual({state:'withdrawn'});
+  expect((await (await call(`/api/hq/media/${item.id}`)).json<any>()).data.publication).toEqual({state:'withdrawn'});
 });

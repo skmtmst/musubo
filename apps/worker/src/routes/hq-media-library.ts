@@ -4,7 +4,7 @@ import { hqMediaContent } from '../services/hq-media-content.js';
 import { Hono, type Context } from 'hono';
 import { requireHqMediaAuthority } from '../services/hq-media-authority.js';
 import { uploadHqMedia } from '../services/hq-media-upload.js';
-import { getHqMediaQuota, HqMediaStorageError } from '../services/hq-media-storage.js';
+import { getHqMediaQuota, HqMediaStorageError, HQ_MEDIA_IMAGE_MAX_BYTES } from '../services/hq-media-storage.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { checkMediaGate } from '../services/file-scan.js';
@@ -36,7 +36,7 @@ import {
  */
 export const hqMediaLibrary = new Hono<Env>();
 
-const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+const UPLOAD_MAX_BYTES = HQ_MEDIA_IMAGE_MAX_BYTES;
 const UPLOAD_ALLOWED: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
 hqMediaLibrary.use('/api/hq/media', requireHqMediaAuthority);
