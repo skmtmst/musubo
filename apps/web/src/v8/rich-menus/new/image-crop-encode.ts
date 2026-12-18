@@ -1,5 +1,12 @@
 import { croppedFileName, JPEG_QUALITIES, RICH_MENU_MAX_BYTES, SOFT_QUALITY, type CropRect } from './image-crop-model'
 
+/** 画像の読み込み・描き直しの失敗。利用者に見せる日本語の理由だけを持つ。 */
+export class ImageCropError extends Error {
+  constructor(readonly reason: string) {
+    super(reason)
+  }
+}
+
 export type CroppedImage = {
   file: File
   /** 1MB 以下にするため画質を下げた（文字がぼやけるかもしれない）。 */
@@ -11,7 +18,7 @@ export function loadSourceImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('画像を読み込めませんでした。ファイルが壊れていないか確かめて、もう一度お試しください。'))
+    img.onerror = () => reject(new ImageCropError('画像を読み込めませんでした。ファイルが壊れていないか確かめて、もう一度お試しください。'))
     img.src = url
   })
 }
@@ -34,7 +41,7 @@ export async function renderCroppedImage(
   canvas.width = dims.width
   canvas.height = dims.height
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('この端末では画像を作れませんでした。別のブラウザでお試しください。')
+  if (!ctx) throw new ImageCropError('この端末では画像を作れませんでした。別のブラウザでお試しください。')
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
   const draw = (background: string | null) => {
@@ -60,5 +67,5 @@ export async function renderCroppedImage(
       return { file: new File([jpeg], croppedFileName(source.name, 'image/jpeg'), { type: 'image/jpeg' }), softened: quality < SOFT_QUALITY }
     }
   }
-  throw new Error('細かい模様が多く、リッチメニュー用の画像にできませんでした。色数を減らした画像でお試しください。')
+  throw new ImageCropError('細かい模様が多く、リッチメニュー用の画像にできませんでした。色数を減らした画像でお試しください。')
 }

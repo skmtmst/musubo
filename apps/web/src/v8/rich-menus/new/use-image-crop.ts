@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadSourceImage, renderCroppedImage } from './image-crop-encode'
+import { ImageCropError, loadSourceImage, renderCroppedImage } from './image-crop-encode'
 import { clampCropRect, CROP_SOURCE_MAX_BYTES, initialCropRect, sourceImageProblem, type CropRect, type CropSize } from './image-crop-model'
 
 /** 範囲を選んでいる（または選んだ）元の画像。［範囲を直す］で同じ画像から選び直せるよう手元に残す。 */
@@ -58,7 +58,7 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
       if (problem) { onError(problem); return }
       setOpen({ index, file, url, size, rect: initialCropRect(size, ratio) })
     } catch (e) {
-      if (mine === token.current) onError(e instanceof Error ? e.message : '画像を読み込めませんでした。もう一度お試しください。')
+      if (mine === token.current) onError(e instanceof ImageCropError ? e.reason : '画像を読み込めませんでした。もう一度お試しください。')
     }
   }, [onError, ratio])
 
@@ -84,7 +84,7 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
       setSoftened((prev) => ({ ...prev, [source.index]: result.softened }))
       setOpen(null)
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'リッチメニュー用の画像にできませんでした。もう一度お試しください。')
+      onError(e instanceof ImageCropError ? e.reason : 'リッチメニュー用の画像にできませんでした。もう一度お試しください。')
     } finally {
       setWorking(false)
     }

@@ -28,6 +28,7 @@ vi.mock('@/contexts/account-context', () => ({
 const push = vi.hoisted(() => vi.fn())
 // 画像の読み込みと描き直し（canvas）はブラウザ頼みなので、決まった大きさの画像として扱う。
 vi.mock('./image-crop-encode', () => ({
+  ImageCropError: class extends Error { reason = '' },
   loadSourceImage: vi.fn(async () => ({ naturalWidth: 3000, naturalHeight: 2400 })),
   renderCroppedImage: vi.fn(async (_img: unknown, _rect: unknown, _dims: unknown, source: { name: string; type: string }) => ({
     file: new File(['cropped'], source.name, { type: source.type }),

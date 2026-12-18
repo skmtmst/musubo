@@ -1290,12 +1290,6 @@
     "reason": "utility text-sm"
   },
   {
-    "file": "apps/web/src/v8/rich-menus/new/create.tsx",
-    "fingerprint": "d665168487538918dca22d1d8190e772167c4de91ff2a5bcf84b221987f96211",
-    "count": 1,
-    "reason": "utility text-sm"
-  },
-  {
     "file": "apps/web/src/v8/scenario-detail/scenario-detail-body.tsx",
     "fingerprint": "836fd7dbcf847229f9e274f2a41513ba83fb4f91aaac9bc7b4fd8ce4d1621c11",
     "count": 1,
