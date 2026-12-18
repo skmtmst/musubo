@@ -1,7 +1,7 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {DEFAULT_TENANT_ID} from '@line-crm/shared';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
-import {abandonHqMedia,getHqMediaQuota,HqMediaStorageError,reservationFence,reserveHqMedia,rethrowHqMediaStorageError} from './hq-media-storage.js';
+import {abandonHqMedia,getHqMediaQuota,HqMediaStorageError,reservationFence,reserveHqMedia,rethrowHqMediaStorageError,retainHqMediaObject} from './hq-media-storage.js';
 
 let t:SqliteD1;
 beforeEach(()=>{t=createTestD1({foreignKeys:true});});
@@ -22,22 +22,22 @@ it('失効した予約のSQL guardだけを予約コード付きの409用エラ�
   expect(t.raw.prepare('SELECT COUNT(*) AS n FROM hq_media_storage_reservations').get()).toEqual({n:0});
 });
 it('有効な予約のguardは予約の追加や消費をしない',async()=>{
-  const id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,'pending-valid',10);
+  const id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,`private/hq-media/${DEFAULT_TENANT_ID}/pending-valid`,10);
   await t.db.batch([reservationFence(t.db,id)]);
   expect((await getHqMediaQuota(t.db,DEFAULT_TENANT_ID)).reservedBytes).toBe(10);
 });
 it('保存失敗でも実体なしを確認できた予約は消して容量を戻す',async()=>{
-  const id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,'absent',10);
+  const id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,`private/hq-media/${DEFAULT_TENANT_ID}/absent`,10);
   const head=vi.fn(async()=>null),remove=vi.fn();
-  await abandonHqMedia(t.db,{head,delete:remove} as unknown as R2Bucket,id,'absent');
-  expect(head).toHaveBeenCalledWith('absent');
+  await abandonHqMedia(t.db,{head,delete:remove} as unknown as R2Bucket,id,`private/hq-media/${DEFAULT_TENANT_ID}/absent`);
+  expect(head).toHaveBeenCalledWith(`private/hq-media/${DEFAULT_TENANT_ID}/absent`);
   expect((await getHqMediaQuota(t.db,DEFAULT_TENANT_ID)).reservedBytes).toBe(0);
   expect(remove).not.toHaveBeenCalled();
 });
 it.each(['present','unknown'])('保存実体が%sなら消さず保留する',async mode=>{
-  const id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,'ambiguous',10);
+  const id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,`private/hq-media/${DEFAULT_TENANT_ID}/ambiguous`,10);
   const head=vi.fn(async()=>{if(mode==='unknown')throw new Error('synthetic-head-error');return {size:10};}),remove=vi.fn();
-  await abandonHqMedia(t.db,{head,delete:remove} as unknown as R2Bucket,id,'ambiguous');
+  await abandonHqMedia(t.db,{head,delete:remove} as unknown as R2Bucket,id,`private/hq-media/${DEFAULT_TENANT_ID}/ambiguous`);
   expect((await getHqMediaQuota(t.db,DEFAULT_TENANT_ID)).reservedBytes).toBe(10);
   expect(t.raw.prepare('SELECT last_error FROM hq_media_storage_reservations WHERE id=?').get(id)).toEqual({last_error:'PURGE_DEFERRED'});
   expect(remove).not.toHaveBeenCalled();
@@ -60,4 +60,13 @@ it('D1の実際のエラー形式でも予約コードとリースのJSONエラ�
 it('予約コードを含むだけの別エラーは容量エラーにしない',()=>{
   const original=new Error('unexpected data: HQ_MEDIA_QUOTA_EXCEEDED');
   try {rethrowHqMediaStorageError(original);}catch(error){expect(error).toBe(original);}
+});
+it.each([
+  [`private/hq-media/${DEFAULT_TENANT_ID}/original.png`,10],['hq-media-published/published.png',10],
+  ['media/shop-copy.png',0],[`hq-templates/${DEFAULT_TENANT_ID}/uploads/video.mp4`,0],
+  ['private/hq-media/other-tenant/original.png',0],['banner/legacy-source',0],['hq-media/legacy.png',0],
+] as const)('予約の保存先%sを統括の容量へ%dだけ数える',async(key,expected)=>{
+  await retainHqMediaObject(t.db,DEFAULT_TENANT_ID,key,10);
+  expect((await getHqMediaQuota(t.db,DEFAULT_TENANT_ID)).reservedBytes).toBe(expected);
+  expect(t.raw.prepare('SELECT COUNT(*) AS n FROM hq_media_storage_reservations WHERE r2_key=?').get(key)).toEqual({n:1});
 });

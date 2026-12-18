@@ -10,7 +10,7 @@ CREATE VIEW hq_media_storage_usage AS SELECT t.id AS tenant_id, COALESCE(q.limit
  COALESCE((SELECT SUM(m.size_bytes) FROM hq_media h JOIN media m ON m.id=h.media_id WHERE h.tenant_id=t.id),0)
  + COALESCE((SELECT SUM(v.size_bytes) FROM hq_media h JOIN media m ON m.id=h.media_id JOIN media_versions v ON v.media_id=m.id WHERE h.tenant_id=t.id AND v.r2_key<>m.r2_key),0)
  + COALESCE((SELECT SUM(p.size_bytes) FROM hq_media_publications p WHERE p.tenant_id=t.id),0) AS usage_bytes,
- COALESCE((SELECT SUM(r.size_bytes) FROM hq_media_storage_reservations r WHERE r.tenant_id=t.id AND (julianday(r.expires_at)>julianday('now') OR r.last_error='PURGE_DEFERRED')),0) AS reserved_bytes
+ COALESCE((SELECT SUM(r.size_bytes) FROM hq_media_storage_reservations r WHERE r.tenant_id=t.id AND (instr(r.r2_key,'private/hq-media/'||r.tenant_id||'/')=1 OR instr(r.r2_key,'hq-media-published/')=1) AND (julianday(r.expires_at)>julianday('now') OR r.last_error='PURGE_DEFERRED')),0) AS reserved_bytes
  FROM tenants t LEFT JOIN hq_media_storage_quotas q ON q.tenant_id=t.id;
 
 -- 予約は単一の INSERT 内で検査するので、同時要求で同じ残量を二重使用しない。
