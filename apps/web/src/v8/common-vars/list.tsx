@@ -156,6 +156,7 @@ function CommonVarsListInner() {
       setLoading(false)
       return
     }
+    setItems([])
     setLoading(true)
     setError('')
     setListFailure(null)
@@ -176,8 +177,6 @@ function CommonVarsListInner() {
       const fieldFailure = saveErrors.capture(e);
 
       if (accountAtRequest === latestAccountRef.current) {
-        setItems([])
-        setLoadedAccountId(accountAtRequest)
         { if (!fieldFailure)
         setListFailure(e) }
         { if (!fieldFailure)
@@ -188,7 +187,10 @@ function CommonVarsListInner() {
       }
     }
     } finally {
-      if (accountAtRequest === latestAccountRef.current) setLoading(false)
+      if (accountAtRequest === latestAccountRef.current) {
+        setLoadedAccountId(accountAtRequest)
+        setLoading(false)
+      }
     }
   }, [selectedAccountId, saveErrors])
 

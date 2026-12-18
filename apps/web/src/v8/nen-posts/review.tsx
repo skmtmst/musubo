@@ -207,7 +207,6 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
 
       if (sequence === loadSequence.current) {
         setPhotos([])
-        setLoadedAccountId(accountId)
         setHasMorePhotos(false);
 
         const forbidden = error instanceof ApiError && error.status === 403
@@ -216,7 +215,10 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
         setLoadError(forbidden ? permissionDeniedMessage('store') : '写真を読み込めませんでした。') }
       }
     } finally {
-      if (sequence === loadSequence.current) setLoading(false)
+      if (sequence === loadSequence.current) {
+        setLoadedAccountId(accountId)
+        setLoading(false)
+      }
     }
   }, [accountId, searchQuery, saveErrors])
 
@@ -935,10 +937,11 @@ function PublicationsV8({
       if (sequence !== loadSequence.current) return
       const fieldFailure = saveErrors.capture(error)
       setItems([])
-      setLoadedPubAccountId(accountId)
       { if (!fieldFailure)
       setState(error instanceof ApiError && error.status === 403 ? 'forbidden' : 'error')
     }
+  } finally {
+    if (sequence === loadSequence.current) setLoadedPubAccountId(accountId)
   }
   }, [accountId, saveErrors])
 
