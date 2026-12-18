@@ -181,3 +181,48 @@ test('read-only list selection is detected, while editable and row-ineligible se
     assert.equal((await page.evaluate(scanListOperations)).findings.length,0)
   } finally { await browser.close() }
 })
+
+for (const state of ['normal', 'selected']) test(`権限ロックの行名は灰色で、ホバーの下線を出さず通常の行名を保つ ${state}`, async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    const table = readFileSync(new URL('../../src/components/shared/table.module.css', import.meta.url), 'utf8')
+    const lock = readFileSync(new URL('../../src/components/shared/permission-lock-tip.module.css', import.meta.url), 'utf8')
+    await page.setContent(`<html><style>:root{--color-ink:rgb(29,29,31);--color-ink-faint:rgb(108,108,112);--color-canvas-sunken:white;--polish-disabled-opacity:0.6}button{font:14px/20px sans-serif}${lock}${table}</style><button id="normal" class="rowNameLink">通常の行名</button><button id="locked" class="rowNameLink lockedControl" data-permission-locked ${state === 'selected' ? 'aria-pressed="true"' : ''}>閲覧のみの行名</button></html>`)
+    const normal = page.locator('#normal'), locked = page.locator('#locked')
+    assert.equal(await normal.evaluate(el => getComputedStyle(el).color), 'rgb(29, 29, 31)')
+    await normal.hover()
+    assert.equal(await normal.evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
+    assert.equal(await locked.evaluate(el => getComputedStyle(el).color), 'rgb(108, 108, 112)')
+    await locked.hover()
+    assert.equal(await locked.evaluate(el => getComputedStyle(el).textDecorationLine), 'none')
+    assert.equal(await locked.evaluate(el => getComputedStyle(el).cursor), 'not-allowed')
+  } finally { await browser.close() }
+})
+
+for (const marker of ['data-status-pill', 'data-design-node="xRvDB"']) {
+  test(`F1は表内の札が切れる故障と復元を検出する ${marker}`, async () => {
+    const browser = await connectGuardBrowser()
+    try {
+      const page = await browser.newPage()
+      await page.setContent(`<style>.badge{display:inline-flex;font:16px/20px sans-serif}.text{display:block;white-space:nowrap}</style><section data-page-template="create"><table><tbody><tr><td><span class="badge" ${marker}><span class="text">予約を受付中</span></span></td></tr></tbody></table></section>`)
+      assert.equal((await page.evaluate(scanFixPatterns)).counts.F1, 0)
+      await page.locator('.text').evaluate(el => { el.style.width = '20px'; el.style.overflow = 'hidden' })
+      assert.ok((await page.evaluate(scanFixPatterns)).counts.F1 > 0, '札の中の文字が切れたら検出する')
+      await page.locator('.text').evaluate(el => { el.style.width = ''; el.style.overflow = '' })
+      assert.equal((await page.evaluate(scanFixPatterns)).counts.F1, 0)
+    } finally { await browser.close() }
+  })
+  test(`F2は札の折り返しと復元を検出する ${marker}`, async () => {
+    const browser = await connectGuardBrowser()
+    try {
+      const page = await browser.newPage()
+      await page.setContent(`<style>.badge{display:inline-block;width:200px;font:16px/20px sans-serif;white-space:normal;word-break:break-all}.text{display:block}</style><section data-page-template="create"><span class="badge" ${marker}><span class="text">予約を受付中</span></span></section>`)
+      assert.equal((await page.evaluate(scanFixPatterns)).counts.F2, 0)
+      await page.locator('.badge').evaluate(el => { el.style.width = '30px' })
+      assert.ok((await page.evaluate(scanFixPatterns)).counts.F2 > 0, '札の文字が折り返したら検出する')
+      await page.locator('.badge').evaluate(el => { el.style.width = '200px' })
+      assert.equal((await page.evaluate(scanFixPatterns)).counts.F2, 0)
+    } finally { await browser.close() }
+  })
+}

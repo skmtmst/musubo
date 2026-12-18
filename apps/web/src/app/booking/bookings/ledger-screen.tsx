@@ -1,6 +1,5 @@
 'use client'
 import { formatDay, formatListDateTime } from '@/lib/format'
-import { formatYen } from '@line-crm/shared';
 
 import ReservationBoard from '@/components/shared/reservation-board'
 import { BookingSourceLegend, BookingStatus } from '@/components/shared/booking-presentation'
@@ -82,6 +81,7 @@ import DetailPanel from '@/components/shared/detail-panel'
 import ContextMenu from '@/components/shared/context-menu'
 
 import BookingDetailV8 from './booking-detail'
+import { bookedRequestPriceLabel } from './detail/detail-model'
 
 import { BookingChargesSection } from '@/v8/booking-payments/public/booking-charges/index'
 
@@ -493,7 +493,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                       <Th style={{ width: '17%' }}>{words.menu}</Th>
                       <Th style={{ width: '10%' }} className="cq-hide-below-830">{words.staff}</Th>
                       <Th style={{ width: '9%' }}>予約経路</Th>
-                      <Th style={{ width: '9%' }} align="right">料金</Th>
+                      <Th style={{ width: 120 }} align="right">料金</Th>
                       <Th style={{ width: '11%' }}>状態</Th>
                       <Th style={{ width: 64 }} align="right">操作</Th>
                     </TableHeadRow>
@@ -529,8 +529,8 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                         <Td className="cq-hide-below-830"><span className={ledgerStyles.cellText} title={b.staff_name ?? undefined}>{b.staff_name}</span></Td>
                         {/* R88: 受付経路は source で分ける。担当者の代理入力をLINEにしない。 */}
                         <Td>{isLineBooking(b) ? 'LINE' : sourceLabel(b)}</Td>
-                        <Td align="right" className="tabular-nums">
-                          {formatYen(b.price_at_booking)}
+                        <Td align="right" className="tabular-nums whitespace-nowrap">
+                          {bookedRequestPriceLabel(b)}
                         </Td>
                         <StatusCell primary={<BookingStatus state={reservationBookingState({status:b.status,holdExpiresAt:null})}>{statusLabel[b.status] ?? b.status}</BookingStatus>} />
                         <ActionCell>
@@ -655,7 +655,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               </DetailRow>
               <DetailRow label={words.staff}>{activeBooking.staff_name}</DetailRow>
               <DetailRow label="料金">
-                <span className="tabular-nums">{formatYen(activeBooking.price_at_booking)}</span>
+                <span className="tabular-nums">{bookedRequestPriceLabel(activeBooking)}</span>
               </DetailRow>
               <DetailRow label="予約経路">{isLineBooking(activeBooking) ? 'LINE' : '電話・店頭'}</DetailRow>
               <DetailRow label="状態">{statusLabel[activeBooking.status] ?? activeBooking.status}</DetailRow>

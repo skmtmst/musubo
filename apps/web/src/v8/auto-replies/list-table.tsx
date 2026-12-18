@@ -22,7 +22,6 @@ import { RovingTbody } from '@/components/shared/row-roving'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { DelayedSkeleton, ListSkeleton } from '@/components/shared/skeleton'
 import StatusBadge from '@/components/shared/status-badge'
-import SharedStatusPill from '@/components/shared/status-pill'
 import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TagOverflow from '@/components/shared/tag-overflow'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -252,7 +251,7 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
                     </Td>
                   )}
                   <Td>
-                    <SharedStatusPill tone={r.isActive ? 'success' : 'neutral'} title={stopNote(r) ?? undefined}>{r.isActive ? '有効' : '停止中'}</SharedStatusPill>
+                    <StatusBadge tone={r.isActive ? 'success' : 'neutral'} title={stopNote(r) ?? undefined}>{r.isActive ? '有効' : '停止中'}</StatusBadge>
                       {conflicts > 0 && (
                         <button
                           type="button"
@@ -343,7 +342,7 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
                       setPanelId(null)
                       requestDelete(panelRow)
                     }}]}}
-             status={<SharedStatusPill tone={panelRow.isActive ? 'success' : 'neutral'} title={stopNote(panelRow) ?? undefined}>{panelRow.isActive ? '有効' : '停止中'}</SharedStatusPill>}>
+             status={<StatusBadge tone={panelRow.isActive ? 'success' : 'neutral'} title={stopNote(panelRow) ?? undefined}>{panelRow.isActive ? '有効' : '停止中'}</StatusBadge>}>
 <DetailContent><PreviewFirst preview={<>{panelRow.responseType !== 'silent' ? <DetailField label="LINEでの見え方"><MessagePhonePreview compact title={null} accountName={activeAccountName} messageType={replyMessageType} messageContent={replyMessageContent} tokenNames={tokenNames} /></DetailField> : null}</>}><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label, index) => <span key={`${label}-${index}`} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField><DetailField label="応答した回数">今月 {panelPeriod === null ? emptyValue('unknown') : formatNumber(panelPeriod)}回・累計 {panelTotal === null ? emptyValue('unknown') : formatNumber(panelTotal)}回</DetailField></PreviewFirst></DetailContent>
 </DetailPanel>
           )
