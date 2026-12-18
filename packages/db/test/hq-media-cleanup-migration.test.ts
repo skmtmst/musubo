@@ -28,3 +28,13 @@ it('統括全体の保存期限でも削除ジョブの担当を先に外して�
   expect(order.indexOf('hq_media_cleanup_checks')).toBeLessThan(order.indexOf('hq_media_cleanup_jobs'));
   expect(order.indexOf('hq_media_cleanup_jobs')).toBeLessThan(order.indexOf('media'));
 });
+it('原本と対象IDから処理中ジョブを探すときに索引を使う',()=>{
+  const raw=new Database(':memory:');
+  try{
+    raw.exec(readFileSync(new URL('../bootstrap.sql',import.meta.url),'utf8'));
+    for(const column of ['media_id','subject_id']){
+      const plan=raw.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM hq_media_cleanup_jobs WHERE ${column}=? AND state='deleting'`).all('fixture') as Array<{detail:string}>;
+      expect(plan.some(row=>/USING (?:COVERING )?INDEX/.test(row.detail) && row.detail.includes(column))).toBe(true);
+    }
+  }finally{raw.close();}
+});

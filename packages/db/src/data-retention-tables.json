@@ -1837,6 +1837,24 @@
       "column": "tenant_id"
     }
   },
+  "hq_media_reference_dirty": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "hq_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_cleanup_alerts": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "hq_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
   "hq_media_cleanup_checks": {
     "category": "purge",
     "scope": {

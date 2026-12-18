@@ -1,7 +1,17 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
-import {assertHqMediaUnused} from './hq-media-references.js';
+import {createReferenceScan,referenceScanChunk} from './hq-media-reference-scan.js';
 
+// The production scanner persists progress between invocations; this test helper drains its chunks.
+async function assertHqMediaUnused(db:D1Database,mediaId:string,keys:string[],identity:boolean,options:{tenantId:string;bucket:R2Bucket;versionId?:string}){
+  const jobId=crypto.randomUUID();
+  await db.prepare("INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json,state) VALUES(?,?,?,'media',?,?,'scanning')")
+    .bind(jobId,options.tenantId,mediaId,jobId,JSON.stringify(keys)).run();
+  const context={jobId,tenantId:options.tenantId,mediaId,keys,identity,versionId:options.versionId};
+  let progress=await createReferenceScan(db,context);
+  for(let i=0;i<10000 && progress.stage!=='ready';i++)progress=await referenceScanChunk(db,options.bucket,context,progress);
+  expect(progress.stage).toBe('ready');
+}
 let t:SqliteD1,bucket:R2Bucket;
 const key='private/hq-media/scan-a/original.png';
 beforeEach(()=>{
@@ -64,4 +74,14 @@ it('生成列も含めてbootstrapの全列を洗い出す',async()=>{
   const {referenceColumns}=await import('./hq-media-references.js');
   const actual=t.raw.prepare("SELECT m.name AS table_name,p.name AS column_name FROM sqlite_master m JOIN pragma_table_xinfo(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%'").all() as Array<{table_name:string;column_name:string}>;
   expect(referenceColumns.map(row=>`${row.table}.${row.column}`).sort()).toEqual(actual.map(row=>`${row.table_name}.${row.column_name}`).sort());
+});
+it('検査・監査の記録だけは画像の使用先にせず、その記録を保持する',async()=>{
+  t.raw.exec("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES('original','image','fixture','image/png',1,'private/hq-media/scan-a/original.png');INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES('hqm-original','scan-a','original','upload')");
+  t.raw.prepare("INSERT INTO audit_events(id,source_kind,source_id,tenant_id,category,actor_principal_id,actor_role,action,target_kind,target_id,result,after_json) VALUES('audit','worker','fixture','scan-a','business','system','system','media.upload','media','original','success',?)").run(JSON.stringify({key}));
+  await expect(scan()).resolves.toBeUndefined();expect(t.raw.prepare('SELECT COUNT(*) AS n FROM audit_events').get()).toEqual({n:1});
+});
+it('バナー画像IDだけの参照も見つける',async()=>{
+  t.raw.exec("INSERT INTO banner_projects(id,tenant_id,name) VALUES('p','scan-a','fixture');INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES('original','image','fixture','image/png',1,'private/hq-media/scan-a/original.png');INSERT INTO banner_images(id,tenant_id,project_id,media_id,source,deleted_at) VALUES('banner-alias','scan-a','p','original','generated','2000-01-01')");
+  t.raw.exec("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES('alias-run','scan-a','alias-request','actor','{\"imageId\":\"banner-alias\"}')");
+  await expect(scan()).rejects.toMatchObject({code:'MEDIA_IN_USE'});
 });

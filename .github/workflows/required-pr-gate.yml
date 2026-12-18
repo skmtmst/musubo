@@ -353,7 +353,10 @@ jobs:
           --filter @line-crm/db
           --filter @line-harness/update-engine
           build
-      - run: pnpm --filter @line-crm/db check:bootstrap
+      - run: |
+          pnpm --filter @line-crm/db check:bootstrap
+          node packages/db/scripts/generate-hq-media-reference-schema.mjs --check
+          pnpm exec tsx packages/db/scripts/generate-hq-media-reference-guards.ts --check
       # 追加のみ方針の静的検査(#742)。release.yml の tag push 時にも同じ
       # 検査が走るため、ここで落として次のリリースを止めない。
       - name: Migration safety check

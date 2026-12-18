@@ -8,7 +8,7 @@ export async function trashHqMedia(db:D1Database,tenantId:string,id:string):Prom
 
 export function restoreHqMediaStatements(db:D1Database,tenantId:string,id:string):D1PreparedStatement[] {
   return [db.prepare('DELETE FROM hq_media_trash WHERE tenant_id=? AND hq_media_id=?').bind(tenantId,id),
-    db.prepare("UPDATE hq_media_cleanup_jobs SET state='canceled' WHERE tenant_id=? AND subject_id=? AND kind='media' AND state='pending'").bind(tenantId,id)];
+    db.prepare("UPDATE hq_media_cleanup_jobs SET state='canceled',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND subject_id=? AND kind='media' AND state IN('pending','scanning','manual') AND destructive_started=0").bind(tenantId,id)];
 }
 
 

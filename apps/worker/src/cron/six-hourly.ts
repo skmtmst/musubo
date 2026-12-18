@@ -192,13 +192,6 @@ export async function runSixHourlyHeavyJobs(
       },
     },
     {
-      name: 'HQ media retention',
-      run: async () => {
-        const {runHqMediaMaintenance}=await import('../services/hq-media-maintenance.js');
-        await runHqMediaMaintenance(env,{limit:1});
-      },
-    },
-    {
       name: 'registration application retention',
       run: async () => {
         const { purgeExpiredRegistrationApplications } = await import('../services/registration-application-retention.js');

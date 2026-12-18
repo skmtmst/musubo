@@ -10,6 +10,9 @@ try {
   const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
   const rows=tables.map(({name})=>[name,db.prepare(`PRAGMA table_xinfo("${name.replaceAll('"','""')}")`).all().map(c=>[c.name,c.type])]);
   const target=fileURLToPath(new URL('../../../apps/worker/src/services/hq-media-reference-schema.json',import.meta.url));
-  writeFileSync(target,'{\n'+rows.map(([name,columns])=>'  '+JSON.stringify(name)+':'+JSON.stringify(columns)).join(',\n')+'\n}\n');
+  const content='{\n'+rows.map(([name,columns])=>'  '+JSON.stringify(name)+':'+JSON.stringify(columns)).join(',\n')+'\n}\n';
+  if(process.argv.includes('--check')){
+    if(readFileSync(target,'utf8')!==content)throw new Error('HQ media reference schema differs from bootstrap; regenerate and review all columns');
+  }else writeFileSync(target,content);
   process.stdout.write(`${rows.length} tables / ${rows.reduce((n,[,c])=>n+c.length,0)} columns\n`);
 } finally {db.close();}

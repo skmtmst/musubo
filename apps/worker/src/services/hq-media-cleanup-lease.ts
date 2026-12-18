@@ -9,7 +9,7 @@ export function cleanupLease(db:D1Database,id:string,token:string,started:Date){
     if(!force && Date.now()-renewed<30_000)return;
     renewed=Date.now();
     const row=await db.prepare(`UPDATE hq_media_cleanup_jobs SET lease_expires_at=?
-      WHERE id=? AND lease_token=? AND state='deleting' RETURNING id`)
+      WHERE id=? AND lease_token=? AND state IN('scanning','deleting') RETURNING id`)
       .bind(new Date(time().getTime()+300_000).toISOString(),id,token).first();
     if(!row){lost=true;throw new HqMediaError('CLEANUP_LEASE_LOST',409,'削除処理の担当が変わったため保留しました');}
   };

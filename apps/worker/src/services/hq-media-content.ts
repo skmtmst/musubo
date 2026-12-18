@@ -10,7 +10,7 @@ export async function hqMediaContent(c: Context<Env>, publish: boolean) {
   const tenantId = c.get('staff')!.tenantId!;
   const row = await getHqMedia(c.env.DB, tenantId, c.req.param('id')!);
   if (!row || publish && (row.archived_at || row.deleted_at)) return c.json({ success: false, error: 'メディアが見つかりません' }, 404);
-  if(await c.env.DB.prepare("SELECT 1 FROM hq_media_cleanup_jobs WHERE tenant_id=? AND media_id=? AND kind='media' AND state='deleting'").bind(tenantId,row.media_id).first())
+  if(await c.env.DB.prepare("SELECT 1 FROM hq_media_cleanup_jobs WHERE tenant_id=? AND media_id=? AND kind='media' AND (state='deleting' OR(state='manual' AND destructive_started=1))").bind(tenantId,row.media_id).first())
     return c.json({success:false,code:'HQ_MEDIA_DELETING',error:'完全削除の処理中です。完了または再試行をお待ちください'},409);
   const existing=()=>c.env.DB.prepare('SELECT id,r2_key,state FROM hq_media_publications WHERE media_id=? AND tenant_id=?').bind(row.media_id,tenantId).first<{id:string;r2_key:string;state:string}>();
   const response=(receipt:{id:string;r2_key:string},status:200|201=200)=>c.json({success:true,data:{id:receipt.id,status:'active',purpose:'line-delivery',url:`${c.env.WORKER_URL || new URL(c.req.url).origin}/images/${receipt.r2_key}`}},status);
