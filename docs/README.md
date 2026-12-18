@@ -2134,7 +2134,7 @@
 
 - [予約メニューのフォルダ索引の検証](qa/menu-folder-index-1218.md) — 検証記録、確認 2026-12-18。
 
-- [予約メニューのフォルダ索引の修正履歴](release-log/unreleased/0000-kenta-menu-folder-index.md) — 反映履歴、確認 2026-12-18。
+- [予約メニューのフォルダ索引の修正履歴](release-log/unreleased/573-kenta-menu-folder-index.md) — 反映履歴、確認 2026-12-18。
 
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
