@@ -78,6 +78,7 @@ async function replayTemplateCreation(db: D1Database, authority: HqTemplateAutho
   return { template: { id: templateId, tenant_id: authority.tenantId, template_type: initial.template_type, name, description, current_version_id: initial.id, revision: 2, created_by: initial.created_by, created_at: initial.template_created_at, updated_at: initial.created_at, archived_at: null, folder_id: folderId }, definition: JSON.parse(initial.definition_json) as unknown };
 }
 export async function saveTemplate(db: D1Database, authority: HqTemplateAuthority, body: Record<string, unknown>, id?: string, runtime?:HqMediaRuntime, commit?:HqMediaMessageCommit):Promise<Awaited<ReturnType<typeof templateDetail>>> {
+  if(!commit&&hqMediaPreviewUrls(body).length)boundedText(body.name,200,'name');
   if(!commit&&hqMediaPreviewUrls(body).length)return withHqMediaMessagePublication(db,authority.tenantId,body,runtime,(normalized,batch)=>saveTemplate(db,authority,normalized,id,undefined,batch));
   assertNoHqMediaPreview(body);
   const requestId = id ? null : templateCreationRequestId(body.requestId);

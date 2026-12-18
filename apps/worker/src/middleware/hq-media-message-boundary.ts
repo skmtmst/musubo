@@ -1,11 +1,17 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Env } from '../worker-env.js';
+import { readBoundedText } from '../lib/input-errors.js';
 import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
+import { matchesLineMessageSaveRoute } from './line-message-save-routes.js';
 
-/** 未知の保存入口も閉じる。公開へ変換する2入口は各サービスのatomic batchに任せる。 */
+export const LINE_MESSAGE_BOUNDARY_MAX_BYTES=1024*1024;
+/** LINE本文の保存入口だけを、全文のclone/JSON解析より先に上限付きで読む。 */
 export const hqMediaMessageBoundary:MiddlewareHandler<Env>=async(c,next)=>{
-  if(['GET','HEAD','OPTIONS'].includes(c.req.method))return next();
-  let body:unknown;try{body=await c.req.raw.clone().json();}catch{return next();}
+  if(!matchesLineMessageSaveRoute(c.req.method,c.req.path))return next();
+  const text=await readBoundedText(c.req.raw,LINE_MESSAGE_BOUNDARY_MAX_BYTES);
+  if(text===null)return c.json({success:false,error:'送信内容が大きすぎます'},413);
+  c.req.raw=new Request(c.req.raw,{body:text});
+  let body:unknown;try{body=JSON.parse(text);}catch{return next();}
   if(!hqMediaPreviewUrls(body).length)return next();
   const publicationSave=c.req.method==='POST'&&/^\/api\/hq\/(broadcasts|templates)$/.test(c.req.path)||c.req.method==='PATCH'&&/^\/api\/hq\/(broadcasts|templates)\/[^/]+$/.test(c.req.path);
   if(publicationSave)return next();

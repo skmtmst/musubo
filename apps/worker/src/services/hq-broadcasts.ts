@@ -43,11 +43,12 @@ export async function hqBroadcastAuthority(db:D1Database,staff:AuthenticatedStaf
   if(result.kind!=='AUTHORIZED'||(!read&&result.authority.readOnly))throw new StampError('統括全体の編集権限が必要です',403);return result.authority;
 }
 export async function prepareHqBroadcast(db:D1Database,tenantId:string,actorId:string,b:HqBroadcastInput, update?:{run:RunRow;expectedVersion:number}, runtime?:HqMediaRuntime, commit?:HqMediaMessageCommit):Promise<RunRow> {
+  if(!b||typeof b.title!=='string'||!b.title.trim()||b.title.length>200||typeof b.messageContent!=='string'||(!b.messageContent.trim()&&!b.messageBubbles&&!b.messageBubblesJson)||b.messageContent.length>200000)throw new StampError('配信名と本文を確認してください', 400, ["title","messageContent","messageBubbles","messageBubblesJson"]);
   if(!commit&&hqMediaPreviewUrls(b).length)return withHqMediaMessagePublication(db,tenantId,b,runtime,(normalized,batch)=>prepareHqBroadcast(db,tenantId,actorId,normalized,update,undefined,batch));
   assertNoHqMediaPreview(b);
   assertHqDeliveryOptions(b);
   await validateHqReferenceSources(db,tenantId,{messageContent:b?.messageContent,messageBubbles:b?.messageBubbles,messageBubblesJson:b?.messageBubblesJson,messageOptions:b?.messageOptions,altText:b?.altText},b?.interpolationMappings);
-  if(!b||typeof b.title!=='string'||!b.title.trim()||b.title.length>200||typeof b.messageContent!=='string'||(!b.messageContent.trim()&&!b.messageBubbles&&!b.messageBubblesJson)||b.messageContent.length>200000)throw new StampError('配信名と本文を確認してください', 400, ["title","messageContent","messageBubbles","messageBubblesJson"]);
+
   stampId(b.requestId);
   if(b.followupOfRunId!==undefined)stampId(b.followupOfRunId);
   if(b.targetType!==undefined&&!['all','tag','segment'].includes(b.targetType))throw new StampError('配信対象の種類を確認してください', 400, ["targetType"]);
