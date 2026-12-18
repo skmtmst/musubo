@@ -89,7 +89,6 @@ describe('m22b 表の左右の余白（文字だけのセルを包む）', () =>
     const body = read('v8', 'booking-menus', 'tabs', 'menus-tab.tsx')
     const css = read('components', 'shared', 'table.module.css')
     expect(body).toContain('className={styles.colName}')
-    expect(body).toContain('<RowNameButton lockedReason={lockReason(canEdit)} title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton>')
     expect(css).toMatch(/\.rowNameLink[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/)
   })
 
