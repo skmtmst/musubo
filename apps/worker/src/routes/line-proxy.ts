@@ -525,6 +525,15 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       let payload: { messages?: unknown } | null = null;
       try { payload = JSON.parse(rawBody); } catch { /* 不正JSONの扱いは既存経路に任せる */ }
       if (hqMediaPreviewUrls(payload?.messages).length) {
+        // 入口の分類だけを固定文字列で残し、本文・URL・顧客IDは渡さない。
+        const events: Record<string, string> = {
+          '/v2/bot/message/push': 'line_proxy_hq_preview_rejected.push',
+          '/v2/bot/message/reply': 'line_proxy_hq_preview_rejected.reply',
+          '/v2/bot/message/multicast': 'line_proxy_hq_preview_rejected.multicast',
+          '/v2/bot/message/broadcast': 'line_proxy_hq_preview_rejected.broadcast',
+          '/v2/bot/message/narrowcast': 'line_proxy_hq_preview_rejected.narrowcast',
+        };
+        logger.warn(events[path] ?? 'line_proxy_hq_preview_rejected');
         return c.json({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE', message: '統括メディアの見本URLは配信できません。統括で公開した画像を選んでください' }, 422);
       }
     }

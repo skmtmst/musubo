@@ -1,6 +1,7 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { logger } from '@line-crm/shared/server';
 
 const lineClientMocks = vi.hoisted(() => ({
   getProfile: vi.fn(),
@@ -217,6 +218,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -1256,6 +1258,7 @@ describe('配信停止・同意の送信直前検査',()=>{
 
 const previewUrl = 'https://worker.example/api/hq/media/sample/content';
 test.each(['push','reply','multicast','broadcast','narrowcast'])('見本URLを含む%sはLINEへ中継せず履歴も残さない', async (endpoint) => {
+  const rejected = vi.spyOn(logger, 'warn').mockImplementation(() => {});
   const {db,executed}=fakeDb();
   const response=await setupApp().request(`/line-api/v2/bot/message/${endpoint}`,{
     method:'POST',headers:{Authorization:'Bearer acc-token','Content-Type':'application/json',...(endpoint==='push'?{'X-Line-Harness-Source':'manual'}:{})},
@@ -1264,11 +1267,14 @@ test.each(['push','reply','multicast','broadcast','narrowcast'])('見本URLを�
   expect(response.status).toBe(422);
   expect(await response.text()).toContain('HQ_MEDIA_PREVIEW_NOT_DELIVERABLE');
   expect(fetchMock).not.toHaveBeenCalled();expect(loggedRows(executed)).toEqual([]);
+  expect(rejected.mock.calls).toEqual([[`line_proxy_hq_preview_rejected.${endpoint}`]]);
 });
 test.each(['普通のお知らせ','https://shop.example/images/public.jpg'])('公開URLと通常文はmanualのまま本文を変えず中継する: %s',async text=>{
+ const rejected = vi.spyOn(logger, 'warn').mockImplementation(() => {});
  const {db,executed}=fakeDb();const body={to:USER_A,messages:[{type:'text',text}]};
  const response=await setupApp().request(pushRequest('acc-token',body,{'X-Line-Harness-Source':'manual'}),{},env(db));
  expect(response.status).toBe(200);expect(fetchMock.mock.calls[0][1].body).toBe(JSON.stringify(body));expect(loggedRows(executed)[0].source).toBe('manual');
+ expect(rejected).not.toHaveBeenCalled();
 });
 
 test('送信本文以外のURLを理由に素通しAPIを拒否しない',async()=>{
