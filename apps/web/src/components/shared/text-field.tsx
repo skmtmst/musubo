@@ -19,7 +19,7 @@ import { usePermissionLockTip } from './permission-lock-tip'
  * 自動で付ける。呼ぶ側が直接渡した値はそのまま残し、足し合わせる。
  */
 
-type ControlLeading = 'tight' | 'hq' | 'compact' | 'snug' | 'normal' | 'body' | 'field'
+type ControlLeading = 'tight' | 'hq' | 'compact' | 'snug' | 'normal' | 'body' | 'field' | 'relaxed'
 type ControlOwnProps = ContentChangeAccess & { invalid?: boolean; className?: string; /** 計算値だけに使う読み取り専用の欄。 */ derived?: boolean; textSize?: 'body' | 'caption'; monospace?: boolean; tone?: 'secondary'; radius?: 'card' | 'mini'; lineHeight?: ControlLeading }
 
 /** 読む・選択する操作は残し、値の変更だけを描画時と現在の両方で拒む。 */
@@ -64,7 +64,7 @@ function useControlA11y(props: {
  */
 export const TextField = forwardRef<
   HTMLInputElement,
-  ControlOwnProps & { controlHeight?: 'tall' | 'xl'; bordered?: boolean; padding?: 'xs' | 'sm' | 'compact' | 'md' | 'lg' } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
+  ControlOwnProps & { controlHeight?: 'tall' | 'xl'; bordered?: boolean; padding?: 'none' | 'xs' | 'sm' | 'compact' | 'md' | 'lg' } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
 >(function TextField({ textSize, monospace, tone, radius, lineHeight, controlHeight, bordered, padding, derived, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
   const a11y = useControlA11y({ id, invalid, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired })
   const access = useTextControlAccess<HTMLInputElement>({ disabled: rest.disabled, lockedReason, canChangeNow }, ref, a11y['aria-describedby'])
@@ -127,7 +127,7 @@ export const AffixedTextField = forwardRef<
  */
 export const TextArea = forwardRef<
   HTMLTextAreaElement,
-  ControlOwnProps & { action?: ReactNode; compact?: boolean; density?: 'regular' | 'compact'; height?: 'post' | 'reply' | 'dialog' | 'reason' | 'compose' | 'inquiry'; padding?: 'snug' | 'compact'; borderless?: boolean; size?: 'short' | 'single-row' | 'expandable' } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
+  ControlOwnProps & { action?: ReactNode; compact?: boolean; density?: 'regular' | 'compact'; height?: 'post' | 'reply' | 'dialog' | 'reason' | 'compose' | 'inquiry' | 'short'; padding?: 'snug' | 'compact' | 'inline' | 'md'; borderless?: boolean; size?: 'short' | 'single-row' | 'expandable' } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
 >(function TextArea({ textSize, monospace, tone, radius, lineHeight, padding, borderless, action, derived, compact, density, height, size, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
   const a11y = useControlA11y({ id, invalid, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired })
   const access = useTextControlAccess<HTMLTextAreaElement>({ disabled: rest.disabled, lockedReason, canChangeNow }, ref, a11y['aria-describedby'])
