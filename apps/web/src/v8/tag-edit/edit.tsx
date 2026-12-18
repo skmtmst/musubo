@@ -254,7 +254,7 @@ export default function TagEditV8() {
         readOnly={!canEdit}
         conflict={conflictValues !== null}
         compareBusy={compareBusy}
-        onCompare={() => void openCompare()}
+        onCompare={() => openCompare()}
         onReloadLatest={() => void reloadAfterConflict()}
         retroactiveReference={retroactiveReference}
         initialActions={(definition.automation?.actions ?? []).map((action) => linkedActionFromDefinition(action, tag.linkedActions?.find((saved) => saved.id === action.id)))}

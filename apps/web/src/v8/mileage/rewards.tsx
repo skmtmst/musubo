@@ -774,7 +774,7 @@ export default function RewardsTab() {
           description={redemptionsLoad === 'forbidden'
             ? permissionDeniedMessage('store')
             : '要対応の交換を読み込めませんでした。'}
-          onRetry={redemptionsLoad === 'error' ? () => void loadFailed(redemptionsPage) : undefined}
+          onRetry={redemptionsLoad === 'error' ? () => loadFailed(redemptionsPage) : undefined}
         />
       ) : (
         <DataTable columnLayout={MILEAGE_TABLE_LAYOUT}>
@@ -848,7 +848,7 @@ export default function RewardsTab() {
   ) : status === 'forbidden' ? (
     <StateCard title="使い道を見る権限がありません" description={permissionDeniedMessage('store')} />
   ) : status === 'error' ? (
-    <StateCard tone="error" title="使い道を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void load()} />} />
+    <StateCard tone="error" title="使い道を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => load()} />} />
   ) : visible.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
     <EmptyList

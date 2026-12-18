@@ -39,7 +39,9 @@ const TAB_FEATURE: Partial<Record<string, FeatureKey>> = {
   script: 'site_tracking',
 }
 
-function InflowLinksPageHost({ onRetry, pendingWrites }: { onRetry: () => void; pendingWrites: Set<string> }) {
+type InflowAdLocks = { mappings: Set<string>; retries: Set<string> }
+
+function InflowLinksPageHost({ onRetry, adLocks, pendingWrites }: { onRetry: () => void; adLocks: InflowAdLocks; pendingWrites: Set<string> }) {
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const tab = useMergedTab(MERGED_TABS)
@@ -121,7 +123,7 @@ function InflowLinksPageHost({ onRetry, pendingWrites }: { onRetry: () => void; 
               起こしてしまう。 */}
           {tab === 'script' && visibility.status === 'ready' && (<SiteScriptV8 />)}
           {tab === 'ads' && (<AdsV8 pendingWrites={pendingWrites} />)}
-          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 /> : <AdConnectionsV8 />)}
+          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 inFlightRetries={adLocks.retries} /> : <AdConnectionsV8 inFlightMappings={adLocks.mappings} />)}
         </>
       )}
     </div>
@@ -132,10 +134,14 @@ export default function InflowLinksPage() {
   const pendingWrites = useRef(new Set<string>())
   const [attempt, setAttempt] = useState(0)
   const { selectedAccountId } = useAccount()
+  const adLocksRef = useRef({
+    mappings: new Set<string>(),
+    retries: new Set<string>(),
+  })
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
-      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} pendingWrites={pendingWrites.current} onRetry={() => setAttempt(value => value + 1)} />
+      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} adLocks={adLocksRef.current} pendingWrites={pendingWrites.current} onRetry={() => setAttempt(value => value + 1)} />
     </Suspense>
   )
 }

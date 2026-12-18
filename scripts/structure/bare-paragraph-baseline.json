@@ -499,7 +499,7 @@
   },
   {
     "file": "apps/web/src/v8/analytics/cross.tsx",
-    "fingerprint": "4f930dc4ba9fc1f43d90ea0540a1c3a71c62b6550aa718e1a7adbde6b889e128",
+    "fingerprint": "476a832673c137a2b97c8b8c84fdce0a46dfe39f0c6513c35d8edf41d53341f3",
     "count": 1,
     "reason": "styles.waitBox: var(--text-label)"
   },
@@ -1081,7 +1081,7 @@
   },
   {
     "file": "apps/web/src/v8/ops/application-detail.tsx",
-    "fingerprint": "b06737eb9d165d5ac415acc6db836d3c6b925b5c144d88f68aabbeec4e81e392",
+    "fingerprint": "53e285b5eeaee9940df6f184cdfc94e1202a5839f2b602b541a7bfc833adc6fa",
     "count": 1,
     "reason": "apps/web/src/v8/ops/application-detail.module.css: .heading p { font-size: var(--text-caption) }"
   },

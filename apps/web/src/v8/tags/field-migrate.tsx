@@ -526,7 +526,7 @@ function FieldMigrate() {
           <Button variant="primary" type="button" onClick={() => void execute()} disabled={executing || running} busy={running} busyLabel="実行中…">移行を実行する</Button>
         ) : null}
         {needsPollAction ? (
-          <Button type="button" onClick={() => void refetchRun()} disabled={executing}>結果を確認する</Button>
+          <Button type="button" busyLabel="確認中…" widthReserve="idle" onClick={() => refetchRun()} disabled={executing}>結果を確認する</Button>
         ) : null}
         {needsPollAction ? (
           <Button variant="primary" type="button" onClick={() => void resume()} disabled={executing} busy={executing} busyLabel="再開中…">続きから再開する</Button>

@@ -582,7 +582,7 @@ const EmergencyControlV8 = (
       {!onAccessChange && lockedReason ? <ReadOnlyNotice need="feature" /> : null}
 
       {stepUpMethod === 'none' ? <Notice tone="warn">緊急停止・復旧には、パスワードまたは二段階認証を設定してください。<TextLink href="/staff" inline>本人確認を設定する</TextLink></Notice> : null}
-      <EmergencyControlFeedback message={feedback} needsReload={needsReload} reloading={reloading} stopBlockers={stopBlockers} onReload={() => void reloadControl()} />
+      <EmergencyControlFeedback message={feedback} needsReload={needsReload} reloading={reloading} stopBlockers={stopBlockers} onReload={() => reloadControl()} />
 
       {/* 数の帯。取れていない数字は「—」（0 とは言わない）。 */}
       <KpiBand aria-label="緊急停止の集計">
@@ -665,7 +665,7 @@ const EmergencyControlV8 = (
           {selectedTargets.map(key => <p key={key} className="text-body">{targetLabels[key].label}：{impactText(key)}</p>)}
         </Notice> : <Notice tone="warn">
           件数を確かめられませんでした。
-          <Button type="button" variant="secondary" disabled={mutationLocked} onClick={() => void reloadControl()}>読み直す</Button>
+          <Button type="button" variant="secondary" busy={reloading} busyLabel="読み直しています…" widthReserve="idle" disabled={mutationLocked || reloading} onClick={() => reloadControl()}>読み直す</Button>
         </Notice>)}
 
         {isStopped && control ? (
@@ -701,7 +701,7 @@ const EmergencyControlV8 = (
                 <>
                   {/* WEB312：読めていないのに「止めていません」と言わない。読み直しを出す。 */}
                   <p className={styles.stoppedText}>いまの停止状態を確認できませんでした。読み直してください。</p>
-                  <Button type="button" variant="secondary" onClick={() => void reloadControl()} busyLabel="読み直しています…" disabled={reloading}>
+                  <Button type="button" variant="secondary" onClick={() => reloadControl()} busy={reloading} busyLabel="読み直しています…" widthReserve="idle" disabled={reloading}>
                     読み直す
                   </Button>
                 </>
@@ -940,8 +940,6 @@ const EmergencyControlV8 = (
                   onChange={(event) => setStopPassword(event.target.value)}
                   disabled={!canControl || mutationLocked || running}
                   autoComplete="current-password"
-                  className={styles.dialogInput}
-                  style={{ maxWidth: '100%' }}
                 /></SaveErrorField>
               ) : (
                 <SaveErrorField names={["stopCode"]}><OtpInput

@@ -168,7 +168,7 @@ export default function OpsTwoFactorV8() {
             title={isForbiddenOrRateLimited(setupError) ? undefined : 'QRコードを用意できませんでした'}
             description={isForbiddenOrRateLimited(setupError) ? undefined : (error || '時間をおいて、もう一度お試しください。')}
             error={setupError}
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : (
           <form onSubmit={(event) => void submit(event)} noValidate className={styles.form}>

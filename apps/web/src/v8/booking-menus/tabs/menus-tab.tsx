@@ -6,7 +6,7 @@ import { FolderDotName } from '@/components/shared/folder-dot'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import type { MenusTabProps } from './menus-tab-types'
 
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import StatusAction from '@/components/shared/status-action'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import TagPill from '@/components/shared/tag-pill'
@@ -36,13 +36,17 @@ import { FOLDER_SELECT_COLORS } from '@line-crm/shared'
 import styles from '../settings.module.css'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
-import { lockReason } from '@/components/shared/permission-lock'
+import { lockReason, lockMenuItems } from '@/components/shared/permission-lock'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 /* ① メニュー（settings-v8.tsx から分割。見た目・動きは変えない） */
 
-export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit, onReload, onOpenStaff }: MenusTabProps) {
+export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit, onReload, onOpenStaff, inFlightReverts: externalReverts, inFlightMenuOps: externalMenuOps }: MenusTabProps) {
+  const localRevertsRef = useRef(new Set<string>())
+  const inFlightReverts = externalReverts ?? localRevertsRef.current
+  const localMenuOpsRef = useRef(new Set<string>())
+  const inFlightMenuOps = externalMenuOps ?? localMenuOpsRef.current
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [query, setQuery] = useListUrlValue('q', '')
@@ -84,7 +88,10 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
 
   async function deleteMenu() {
     if (!deleteTarget || deleting || deleteLock.current || !alive.current || !canEditRef.current || statusRef.current !== 'ready' || scope.current.awaitingLoad || deleteTarget.generation !== scope.current.generation) return
+    const lockKey = `${deleteTarget.accountId}:menu:${deleteTarget.menu.id}`
+    if (inFlightMenuOps.has(lockKey)) return
     deleteLock.current = true
+    inFlightMenuOps.add(lockKey)
     setDeleting(true); setDeleteError('')
     try {
       await bookingApi.deleteMenu(deleteTarget.accountId, deleteTarget.menu.id)
@@ -95,7 +102,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
       setDeleteError(cause instanceof Error && 'status' in cause && cause.status === 409
         ? '予約が付いているため削除できません。新しい予約を止めるには「止める」を使ってください。'
         : '削除できませんでした。状態を読み直してお試しください。')
-    } finally { deleteLock.current = false; if (alive.current) setDeleting(false) }
+    } finally { inFlightMenuOps.delete(lockKey); deleteLock.current = false; if (alive.current) setDeleting(false) }
   }
 
   const orderedBase = useMemo(() => {
@@ -115,6 +122,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
 
   /* 中身の直しはメニュー作成ページ（?menu=<id>、node ）に集約する。 */
   function openMenuForm(menu: BookingMenu) {
+    if (!canEditRef.current) return
     router.push(`/booking/menus/new?menu=${menu.id}`)
   }
 
@@ -125,7 +133,9 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
    * 失敗したときは画面を元の並びへ戻して読み直す。
    */
   async function persistOrder(movedId: string, nextIds: string[], undoable = true) {
-    if (reorderBusyRef.current) return
+    if (!canEditRef.current) return
+    const lockKey = `${accountId}:reorder`
+    if (reorderBusyRef.current || inFlightMenuOps.has(lockKey)) return
     /* 知らせから再実行するときも、再取得した最新の版で計算する。 */
     const ordered = sortedMenus(menusRef.current)
     const byId = new Map(ordered.map((item) => [item.id, item]))
@@ -141,18 +151,22 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
     }
     const fromIndex = ordered.findIndex((item) => item.id === movedId)
     const toIndex = nextIds.indexOf(movedId)
+    const startedGeneration = scope.current.generation
     setOrderOverride(nextIds)
     reorderBusyRef.current = true
+    inFlightMenuOps.add(lockKey)
     setReorderBusy(true)
     setReorderError(null)
     try {
       await bookingApi.reorderMenus(accountId, {
         changes: changes.map(({ menu, sortOrder }) => ({ id: menu.id, expectedVersion: menu.version as number, sortOrder })),
       })
+      if (!alive.current || scope.current.generation !== startedGeneration) return
       setOrderOverride(null)
       onReload()
       notifyToast(`「${moved.name}」を${toIndex < fromIndex ? '上' : '下'}へ移しました。`)
     } catch (cause) {
+      if (!alive.current || scope.current.generation !== startedGeneration) return
       const fieldFailure = saveErrors.capture(cause)
       setOrderOverride(null)
       onReload()
@@ -162,8 +176,9 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
         onAction: () => { void persistOrder(movedId, nextIds, undoable) },
       }) }
     } finally {
+      inFlightMenuOps.delete(lockKey)
       reorderBusyRef.current = false
-      setReorderBusy(false)
+      if (alive.current) setReorderBusy(false)
     }
   }
 
@@ -188,8 +203,12 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
 
   /* 公開・止める。先に札を変えて裏で保存する。 */
   async function toggleVisibility(menu: BookingMenu, force?: boolean) {
-    if (updatingVisibility) return
+    if (!canEditRef.current) return
+    const lockKey = `${accountId}:menu:${menu.id}`
+    if (updatingVisibility || inFlightMenuOps.has(lockKey)) return
+    const startedGeneration = scope.current.generation
     const next = force ?? !(visOverride[menu.id] ?? menu.is_active)
+    inFlightMenuOps.add(lockKey)
     setVisOverride((current) => ({ ...current, [menu.id]: next }))
     setUpdatingVisibility(true)
     setVisibilityError(null)
@@ -199,6 +218,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
         throw new Error('booking_menu_version_missing')
       }
       await bookingApi.patchMenu(accountId, menu.id, version, { is_active: next })
+      if (!alive.current || scope.current.generation !== startedGeneration) return
       setVisOverride((current) => {
         const copy = { ...current }
         delete copy[menu.id]
@@ -207,6 +227,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
       onReload()
       notifyToast(next ? `「${menu.name}」をお客さまの画面へ出しました。` : `「${menu.name}」の新しい予約を止めました。`)
     } catch (cause) {
+      if (!alive.current || scope.current.generation !== startedGeneration) return
       const fieldFailure = saveErrors.capture(cause)
       setVisOverride((current) => {
         const copy = { ...current }
@@ -227,7 +248,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
         })
       }
     } finally {
-      setUpdatingVisibility(false)
+      inFlightMenuOps.delete(lockKey)
+      if (alive.current) setUpdatingVisibility(false)
     }
   }
 
@@ -312,9 +334,9 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
             const staffNames = (menu.assigned_staff ?? []).map((person) => person.display_name)
             const menuItems: ActionMenuItem[] = [
               { id: 'history', label: '版の履歴', onSelect: () => setHistoryTarget(menu) },
-              ...(canEdit ? [
+              ...lockMenuItems(canEdit, [
                 /* つまみと同じ入口の「上へ／下へ」。検索中・保存中は出さない（つまみも出さない）。 */
-                ...reorder.menuItems(menu.id, () => setOpenMenuId(null)),
+                ...reorder.menuItems(menu.id, () => setOpenMenuId(null), !canEdit),
                 { id: 'delete', label: '削除する', tone: 'danger', onSelect: () => { if (renderedScope !== scope.current || renderedScope.awaitingLoad || statusRef.current !== 'ready' || !canEditRef.current || !alive.current) return; setDeleteError(''); setDeleteTarget({ menu, accountId, generation: renderedScope.generation }) } },
                 {
                   id: 'visibility',
@@ -322,7 +344,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                   dividerBefore: !reorder.blocked,
                   onSelect: () => void toggleVisibility(menu),
                 },
-              ] satisfies ActionMenuItem[] : []),
+              ]),
             ]
             return (
               <Tr key={menu.id} className={styles.menuRow} {...reorder.rowProps(menu.id)} data-table-layout="columns">
@@ -340,7 +362,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                 </Td>
                 <Td className={styles.colName} grow>
                   <span className={styles.nameLine}>
-                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
+                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton lockedReason={lockReason(canEdit)} title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
                     {/* 分類には色の項目が無い。絵 owaS3・P6EdLW どおり、色の一覧の先頭（青）の丸で出す。 */}
                     {menu.category_label ? <TagPill name={menu.category_label} color={FOLDER_SELECT_COLORS[0].value} size="sm" aria-label={`分類「${menu.category_label}」`} /> : null}
                   </span>
@@ -366,10 +388,10 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                   {/* 公開していても担当が 0 人だと予約を受けられない。理由を札で言い、押すと担当スタッフのタブへ。 */}
                   {(visOverride[menu.id] ?? menu.is_active) && staffNames.length === 0 ? (
                     <StatusAction onClick={onOpenStaff} title="担当スタッフのタブで担当を決める">
-                      <SharedStatusPill tone="caution">担当がいないため停止中</SharedStatusPill>
+                      <StatusBadge tone="caution">担当がいないため停止中</StatusBadge>
                     </StatusAction>
                   ) : (
-                    <SharedStatusPill tone={(visOverride[menu.id] ?? menu.is_active) ? 'success' : 'neutral'}>{(visOverride[menu.id] ?? menu.is_active) ? '公開中' : '停止中'}</SharedStatusPill>
+                    <StatusBadge tone={(visOverride[menu.id] ?? menu.is_active) ? 'success' : 'neutral'}>{(visOverride[menu.id] ?? menu.is_active) ? '公開中' : '停止中'}</StatusBadge>
                   )}
                 </Td>
                 <Td className={styles.colMenu}>
@@ -381,7 +403,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                     open={openMenuId === menu.id}
                     onOpenChange={(next) => setOpenMenuId(next ? menu.id : null)}
                     items={[
-                      { id: 'edit', label: '中身を編集', onSelect: () => openMenuForm(menu) },
+                      ...lockMenuItems(canEdit, [{ id: 'edit', label: '中身を編集', onSelect: () => openMenuForm(menu) }]),
                       ...menuItems,
                     ]}
                   />
@@ -410,6 +432,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
           currentVersion={historyTarget.version ?? 1}
           accountId={accountId}
           canRevert={canEdit}
+          inFlightReverts={inFlightReverts}
           onReverted={(version) => {
             setHistoryTarget((current) => current && current.id === historyTarget.id ? { ...current, version } : current)
             onReload()

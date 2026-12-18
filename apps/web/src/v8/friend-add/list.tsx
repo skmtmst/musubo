@@ -7,7 +7,7 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { isSaveConflict } from '@/components/shared/save-conflict'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { RowNameLink } from '@/components/shared/table';
 import { useListUrlValue, writeListUrlParam } from '@/components/shared/list-url-state';
 import { useSamePageUrl } from '@/lib/use-same-page-url';
@@ -153,12 +153,6 @@ function statusLabel(rule: FriendAddRule) {
 function statusTone(rule: FriendAddRule) {
   if (rule.isFallback) return 'always'
   return rule.status === 'published' ? 'active' : 'neutral'
-}
-
-function StatusPill({ rule }: { rule: FriendAddRule }) {
-  return (
-    <SharedStatusPill tone={statusTone(rule) === 'neutral' ? 'neutral' : 'success'}>{statusLabel(rule)}</SharedStatusPill>
-  )
 }
 
 function TableHead() {
@@ -816,7 +810,7 @@ function FriendAddList() {
 
                   </Td>
                   {sendCell(rule)}
-                  <Td className={styles.colStatus}><StatusPill rule={rule} /></Td>
+                  <Td className={styles.colStatus}><StatusBadge tone={statusTone(rule) === 'neutral' ? 'neutral' : 'success'}>{statusLabel(rule)}</StatusBadge></Td>
                   <Td className={styles.colRecent}>
                     <span className={styles.num}>{rule.status === 'draft' ? emptyValue('unknown') : countText(rule.matchedLast7Days, '人')}</span>
                   </Td>
@@ -837,7 +831,7 @@ function FriendAddList() {
 
                   </Td>
                   {sendCell(sinkRule)}
-                  <Td className={styles.colStatus}><StatusPill rule={sinkRule} /></Td>
+                  <Td className={styles.colStatus}><StatusBadge tone={statusTone(sinkRule) === 'neutral' ? 'neutral' : 'success'}>{statusLabel(sinkRule)}</StatusBadge></Td>
                   <Td className={styles.colRecent}><span className={styles.num}>{countText(sinkRule.matchedLast7Days, '人')}</span></Td>
                   {menuCell(sinkRule)}
                 </Tr>

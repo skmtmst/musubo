@@ -1,3 +1,6 @@
+import { saveHqMediaDelivery } from '../services/hq-media-delivery.js';
+import { uploadHqMedia } from '../services/hq-media-upload.js';
+import { HqMediaStorageError } from '../services/hq-media-storage.js';
 import { buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { checkMediaGate } from '../services/file-scan.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
@@ -16,9 +19,7 @@ import {
   bannerReferencesFromRow,
   createBannerGeneration,
   createBannerImage,
-  createBannerImageDelivery,
   createBannerProject,
-  createMedia,
   getBannerGeneration,
   getBannerImage,
   getBannerImageDelivery,
@@ -41,7 +42,6 @@ import {
   type BannerGeneration,
   type BannerImageWithDetail,
   type BannerProject,
-  type Media,
 } from '@line-crm/db';
 import { toJstString } from '@line-crm/db';
 
@@ -505,6 +505,7 @@ hqBanners.post('/api/hq/banners/generations/:id/run',inputJsonBoundary(), async(
   let imageId:string|null;
   try{imageId=await processBannerGeneration(c.env,id,tenantId);}
   catch(error){
+    if (error instanceof HqMediaStorageError) return c.json({success:false,code:error.code,error:error.message},409);
     const latest=await getBannerGeneration(c.env.DB,id,tenantId);
     const status=error instanceof BannerJobFailure?error.status:502;
     return inputError(c, {success:false,error:error instanceof BannerJobFailure?error.message:'画像の保存に失敗しました。もう一度お試しください',
@@ -645,41 +646,18 @@ hqBanners.post('/api/hq/banners/projects/:id/uploads', inputJsonBoundary({}, { m
       return inputError(c, { success: false, error: 'ファイルの実際の形式が、選択された形式と一致しません' }, 400, ["mimeType"]);
     }
 
-    const r2Key = `banner/${crypto.randomUUID()}.${spec.ext}`;
-    await c.env.IMAGES.put(r2Key, bytes, {
-      httpMetadata: { contentType: mimeType },
-      customMetadata: { originalFilename: filename, source: 'banner-upload' },
-    });
-    let media: Media;
-    try {
-      media = await createMedia(c.env.DB, {
-        lineAccountId: null,
-        kind: 'image',
-        filename,
-        mimeType,
-        sizeBytes: bytes.byteLength,
-        r2Key,
-        width: typeof body?.width === 'number' ? body.width : null,
-        height: typeof body?.height === 'number' ? body.height : null,
-        uploadedBy: c.get('staff')?.id ?? null,
-      });
-    } catch (error) {
-      await c.env.IMAGES.delete(r2Key).catch(() => undefined);
-      throw error;
-    }
-    const image = await createBannerImage(c.env.DB, {
-      tenantId,
-      projectId: project.id,
-      generationId: null,
-      mediaId: media.id,
-      sequence: Number(project.image_count ?? 0) + 1,
-      source: 'upload',
-      createdBy: c.get('staff')?.id ?? null,
+    const { imageId } = await uploadHqMedia(c.env.DB, c.env.IMAGES, {
+      tenantId, filename, mimeType, bytes,
+      width: typeof body?.width === 'number' ? body.width : null,
+      height: typeof body?.height === 'number' ? body.height : null,
+      actorId: c.get('staff')?.id ?? null,
+      banner: { projectId: project.id, sequence: Number(project.image_count ?? 0) + 1 },
     });
     await touchBannerProject(c.env.DB, project.id);
-    const detail = await getBannerImageWithDetail(c.env.DB, image.id, tenantId);
+    const detail = await getBannerImageWithDetail(c.env.DB, imageId, tenantId);
     return c.json({ success: true, data: serializeImage(detail!, workerUrl(c)) }, 201);
   } catch (err) {
+    if (err instanceof HqMediaStorageError) return c.json({ success: false, code: err.code, error: err.message }, 409);
     throw err;
   }
 });
@@ -730,36 +708,11 @@ hqBanners.post('/api/hq/banners/images/:id/deliver', inputJsonBoundary(), async 
         return c.json({ success: false, error: '画像の実体が見つかりません。もう一度生成してください' }, 409);
       }
       const bytes = new Uint8Array(await source.arrayBuffer());
-      const ext = image.media.r2_key.split('.').pop() || 'jpg';
-      const r2Key = `media/${crypto.randomUUID()}.${ext}`;
-      await c.env.IMAGES.put(r2Key, bytes, {
-        httpMetadata: { contentType: image.media.mime_type },
-        customMetadata: { originalFilename: image.media.filename, source: 'banner-delivery', bannerImageId: image.id },
-      });
-      let media: Media;
-      try {
-        media = await createMedia(c.env.DB, {
-          lineAccountId,
-          kind: 'image',
-          filename: image.media.filename,
-          mimeType: image.media.mime_type,
-          sizeBytes: bytes.byteLength,
-          r2Key,
-          width: image.media.width,
-          height: image.media.height,
-          uploadedBy: staff?.id ?? null,
-        });
-      } catch (error) {
-        await c.env.IMAGES.delete(r2Key).catch(() => undefined);
-        throw error;
-      }
-      await createBannerImageDelivery(c.env.DB, {
-        bannerImageId: image.id,
-        lineAccountId,
-        mediaId: media.id,
-        deliveredBy: staff?.id ?? null,
-      });
-      results.push({ lineAccountId, mediaId: media.id, alreadyDelivered: false });
+      results.push(await saveHqMediaDelivery(c.env.DB, c.env.IMAGES, {
+        tenantId, hqMediaId: `hqm-${image.media.id}`, bannerImageId: image.id, accountId: lineAccountId, bytes,
+        filename: image.media.filename, mimeType: image.media.mime_type,
+        width: image.media.width, height: image.media.height, actorId: staff!.id,
+      }));
     }
     const detail = await getBannerImageWithDetail(c.env.DB, image.id, tenantId);
     return c.json({

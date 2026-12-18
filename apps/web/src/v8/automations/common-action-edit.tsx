@@ -290,7 +290,10 @@ function EditCommonActionInner() {
             <Button href={`/common-actions/versions?id=${encodeURIComponent(id)}`}>キャンセル</Button>
             <Button
               variant="primary"
-              onClick={() => void save()}
+              busy={saving}
+              busyLabel="保存中…"
+              widthReserve="idle"
+              onClick={() => save()}
               disabled={saving}
               missingInput={{ reason: missingReason, onPress: revealMissingInputs }}
             >

@@ -16,7 +16,7 @@ import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { DataTable,NameCell,RowNameLink,StatusCell,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
 import { formatStamp } from '@/lib/common-vars'
@@ -180,7 +180,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                     <Td className={styles.valueCell} title={displayValue(valueText, 'unconfigured')}>
                       {valueText || emptyValue('unconfigured')}
                     </Td>
-                    <StatusCell primary={<SharedStatusPill tone={badge.tone}>{badge.label}</SharedStatusPill>}>
+                    <StatusCell primary={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}>
                       {item.validUntil ? <TruncatedText value={`期限 ${formatMonthDay(item.validUntil)}`} /> : null}
                       {pending ? <TruncatedText value={`変更予定 ${formatListTimestamp(pending.effectiveFrom)}`} /> : null}
                     </StatusCell>

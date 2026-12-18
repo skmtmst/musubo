@@ -163,6 +163,9 @@ export default function SnsSettingsPage() {
   const [removePlan, setRemovePlan] = useState<SnsRemovalPlan | null>(null)
   const [confirmAccountId, setConfirmAccountId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'google-connect' | 'instagram-check' | 'primary' | 'disconnect' | null>(null)
+  const snsActionLock = useRef<object | null>(null)
+  const inFlightAccountOpsRef = useRef(new Set<string>())
   const [actionError, setActionError] = useState('')
   const [instagramGuide, setInstagramGuide] = useState<{ scope: { id: string | null }; target: InstagramConnectTarget } | null>(null)
   const instagramAttempt = useRef<InstagramAttempt | null>(null)
@@ -247,6 +250,10 @@ export default function SnsSettingsPage() {
   }, [instagramResult, instagramResultId, instagramResultCode])
 
   useEffect(() => {
+    snsActionLock.current = null
+    setBusy(false)
+    setBusyKind(null)
+    setPrimaryBusyId(null)
     setInstagramPending(false)
     setInstagramNotice(null)
     const unsubscribe = subscribeToInstagramResult(({ attemptId, result, code }) => {
@@ -333,7 +340,9 @@ export default function SnsSettingsPage() {
   }
 
   const beginInstagramConnect = async (target: InstagramConnectTarget) => {
-    if (!accountId || instagramAttempt.current) return
+    if (!accountId || loadedAccountId !== accountId || instagramAttempt.current) return
+    const lockKey = `${accountId}:instagram-start`
+    if (inFlightAccountOpsRef.current.has(lockKey)) return
     setActionError('')
     setInstagramNotice(null)
     const tab = openPendingExternalTab()
@@ -343,6 +352,7 @@ export default function SnsSettingsPage() {
     }
     const attempt: InstagramAttempt = { tab }
     instagramAttempt.current = attempt
+    inFlightAccountOpsRef.current.add(lockKey)
     setInstagramPending(true)
     try {
       const res = await api.instagram.start(accountId, target)
@@ -368,12 +378,14 @@ export default function SnsSettingsPage() {
       if (!saveErrors.capture(saveFailure)) {
         setInstagramNotice({ tone: 'danger', text: 'Instagram のログイン画面を開けませんでした。もう一度お試しください。' })
       }
+    } finally {
+      inFlightAccountOpsRef.current.delete(lockKey)
     }
   }
 
   /** 行のつなぎ直しはその行の接続、接続を追加する操作は add を送る。 */
   const beginConnect = async (service: SnsService, target?: { connection?: SnsConnectionView; add?: boolean }) => {
-    if (!accountId) return
+    if (!accountId || loadedAccountId !== accountId) return
     const connectionId = target?.add ? null : target?.connection?.connectionId ?? null
     if (service === 'instagram') {
       if (!canManage || instagramAttempt.current) return
@@ -382,15 +394,29 @@ export default function SnsSettingsPage() {
       return
     }
     const startGoogle = async () => {
+      const lockKey = `${accountId}:google-connect`
+      if (snsActionLock.current || inFlightAccountOpsRef.current.has(lockKey) || loadedAccountId !== accountId) return
+      const scope = accountScope.current
+      const lockToken = {}
+      snsActionLock.current = lockToken
+      inFlightAccountOpsRef.current.add(lockKey)
       setBusy(true)
+      setBusyKind('google-connect')
       setActionError('')
       try {
         const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
+        if (scope !== accountScope.current) return
         window.location.assign(res.authorizeUrl)
       } catch (saveFailure) {
-        setBusy(false)
-        if (!saveErrors.capture(saveFailure)) {
+        if (scope === accountScope.current && !saveErrors.capture(saveFailure)) {
           setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+        }
+      } finally {
+        inFlightAccountOpsRef.current.delete(lockKey)
+        if (snsActionLock.current === lockToken) snsActionLock.current = null
+        if (scope === accountScope.current && snsActionLock.current === null) {
+          setBusy(false)
+          setBusyKind(null)
         }
       }
     }
@@ -404,19 +430,32 @@ export default function SnsSettingsPage() {
    * 札はカードに1つなので、この段に見えている接続をすべて確かめる（承認デザイン F8 のまま）。
    */
   const checkInstagram = async () => {
-    if (!accountId) return
+    const lockKey = `${accountId ?? ''}:instagram-check`
+    if (!accountId || loadedAccountId !== accountId || busy || snsActionLock.current || inFlightAccountOpsRef.current.has(lockKey)) return
+    const scope = accountScope.current
+    const lockToken = {}
+    snsActionLock.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusy(true)
+    setBusyKind('instagram-check')
     setActionError('')
     try {
       const targets = slots.instagram.connections
       if (targets.length === 0) await api.instagram.refresh(accountId)
       else for (const connection of targets) await api.instagram.refresh(accountId, connection.connectionId)
+      if (scope !== accountScope.current) return
       await load()
     } catch (saveFailure) {
+      if (scope !== accountScope.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
       if (!fieldFailure) setActionError('接続を確かめられませんでした。もう一度お試しください。')
     } finally {
-      setBusy(false)
+      inFlightAccountOpsRef.current.delete(lockKey)
+      if (snsActionLock.current === lockToken) snsActionLock.current = null
+      if (scope === accountScope.current && snsActionLock.current === null) {
+        setBusy(false)
+        setBusyKind(null)
+      }
     }
   }
 
@@ -463,8 +502,15 @@ export default function SnsSettingsPage() {
 
   const runDisconnect = async () => {
     const ticket = renderedDisconnectTicket
-    if (!ticket || ticket !== disconnectTicket.current || !canManage || !accountId || confirmAccountId !== accountId || renderedAccountScope !== accountScope.current || confirmScope.current !== renderedAccountScope || loadedAccountId !== accountId) return false
+    if (!ticket || ticket !== disconnectTicket.current || !canManage || !accountId || confirmAccountId !== accountId || renderedAccountScope !== accountScope.current || confirmScope.current !== renderedAccountScope || loadedAccountId !== accountId || snsActionLock.current) return false
+    const lockKey = `${accountId}:disconnect:${ticket.service}:${ticket.connectionId}`
+    if (inFlightAccountOpsRef.current.has(lockKey)) return false
+    const scope = accountScope.current
+    const lockToken = {}
+    snsActionLock.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusy(true)
+    setBusyKind('disconnect')
     setActionError('')
     try {
       if (ticket.service === 'instagram') {
@@ -476,11 +522,13 @@ export default function SnsSettingsPage() {
       } else {
         await restaurantGoogleApi.disconnect(accountId, ticket.googleExpected ?? undefined)
       }
+      if (scope !== accountScope.current) return false
       disconnectTicket.current = null
       setRemovePlan(null)
       await load()
       return true
     } catch (saveFailure) {
+      if (scope !== accountScope.current) return false
       const fieldFailure = saveErrors.capture(saveFailure)
       if (!fieldFailure) {
         setActionError(ticket.service === 'googleBusiness'
@@ -489,7 +537,12 @@ export default function SnsSettingsPage() {
       }
       return false
     } finally {
-      setBusy(false)
+      inFlightAccountOpsRef.current.delete(lockKey)
+      if (snsActionLock.current === lockToken) snsActionLock.current = null
+      if (scope === accountScope.current && snsActionLock.current === null) {
+        setBusy(false)
+        setBusyKind(null)
+      }
     }
   }
 
@@ -499,10 +552,15 @@ export default function SnsSettingsPage() {
    * ほかの人が先に切り替えていた場合は版が合わず 409 で返るので、読み直してから理由を出す。
    */
   const setGooglePrimary = async (connection: SnsConnectionView) => {
-    if (!accountId || !canManageGoogle || !visiblePorts) return
+    const lockKey = `${accountId ?? ''}:primary`
+    if (!accountId || loadedAccountId !== accountId || !canManageGoogle || !visiblePorts || snsActionLock.current || inFlightAccountOpsRef.current.has(lockKey)) return
     const scope = accountScope.current
+    const lockToken = {}
+    snsActionLock.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setPrimaryBusyId(connection.id)
     setBusy(true)
+    setBusyKind('primary')
     setActionError('')
     try {
       await api.snsConnections.setGooglePrimary({
@@ -522,8 +580,13 @@ export default function SnsSettingsPage() {
       const fieldFailure = saveErrors.capture(saveFailure)
       if (!fieldFailure) setActionError('主連携を切り替えられませんでした。もう一度お試しください。')
     } finally {
-      setBusy(false)
-      setPrimaryBusyId(null)
+      inFlightAccountOpsRef.current.delete(lockKey)
+      if (snsActionLock.current === lockToken) snsActionLock.current = null
+      if (scope === accountScope.current && snsActionLock.current === null) {
+        setBusy(false)
+        setBusyKind(null)
+        setPrimaryBusyId(null)
+      }
     }
   }
 
@@ -670,10 +733,11 @@ export default function SnsSettingsPage() {
               <div className={styles.actions}>
                 <Button
                   variant="secondary"
+                  widthReserve="idle"
                   data-guide-anchor="hours.googleConnect"
                   onClick={() => startAddition('googleBusiness')}
-                  disabled={busy}
-                  busy={Boolean(busy)}
+                  disabled={busy && busyKind !== 'google-connect'}
+                  busy={busy && busyKind === 'google-connect'}
                   busyLabel="処理中…"
                   lockedReason={canManageGoogle ? additionLockedReason('googleBusiness') : LOCKED_REASON}
                 >
@@ -715,8 +779,8 @@ export default function SnsSettingsPage() {
                     variant="secondary"
                     widthReserve="idle"
                     onClick={() => checkInstagram()}
-                    disabled={busy}
-                    busy={Boolean(busy)}
+                    disabled={busy && busyKind !== 'instagram-check'}
+                    busy={busy && busyKind === 'instagram-check'}
                     busyLabel="処理中…"
                     lockedReason={canManage ? undefined : LOCKED_REASON}
                   >

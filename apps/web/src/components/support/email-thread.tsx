@@ -724,9 +724,9 @@ export default function EmailThread({
             <Button variant="primary" type="button" busy={memoSaving} busyLabel="保存中…" onClick={() => saveMemo()} disabled={memoSaving || memoDraft === (detail.thread.notes ?? '')}>保存する</Button>
           </DialogActions>}>
           <label htmlFor="email-internal-memo" className="text-xs font-semibold text-ink-faint">メモ内容</label>
-          <SharedTextArea id="email-internal-memo" value={memoDraft} disabled={memoSaving}
+          <div className="mt-2"><SharedTextArea id="email-internal-memo" value={memoDraft} disabled={memoSaving}
             onChange={(event) => setMemoDraft(event.target.value)} rows={7} autoFocus placeholder="メモを追加"
-            className="mt-2 w-full resize-y rounded-control border border-hairline bg-canvas px-3 py-2 text-sm leading-6 outline-none focus:border-accent focus:ring-2 focus:ring-accent/15" />
+            textSize="body" /></div>
           {memoError && <p className="text-danger mt-1 text-xs">{memoError}</p>}
         </Dialog>
 

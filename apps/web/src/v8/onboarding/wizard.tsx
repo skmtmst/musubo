@@ -43,7 +43,7 @@ const BOOKING_PLACE: Record<AccountStyle, string> = {
 }
 
 export default function StyleSetupWizard({ accountId, state, initialStep = 0, styleOnly = false, onClose }: Props) {
-  const { style, answers, step, setStep, dirty, busy, error, summary, enabled, setEnabled, resources, resource, setResource, preparing, steps, questions, total, index, question, choice, setChoice, confirm, onNext, discard, saveAndClose, saveStyleMode, chooseStyle, activate } = useWizard({ accountId, state, initialStep, styleOnly, onClose })
+  const { style, answers, step, setStep, dirty, busy, busyMode, error, summary, enabled, setEnabled, resources, resource, setResource, preparing, steps, questions, total, index, question, choice, setChoice, confirm, onNext, discard, saveAndClose, saveStyleMode, chooseStyle, activate } = useWizard({ accountId, state, initialStep, styleOnly, onClose })
 
   const { accounts, selectedAccount } = useAccount()
   const accountName = accounts?.find(account => account.id === accountId)?.name ?? (selectedAccount?.id === accountId ? selectedAccount.name : undefined)
@@ -78,16 +78,16 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
       <Button onClick={() => { if (demoPage < 4) setDemoPage(demoPage + 1) }} aria-disabled={demoPage === 4} disabled={busy}>次のページ</Button>
     </DialogActions> : (
     <DialogActions leadingAction={step === 0 ? styleOnly ? undefined : <>
-          <Button variant="text" onClick={() => void saveStyleMode('later')} disabled={busy}>あとで設定する</Button>
-          <Button variant="text" onClick={() => void saveStyleMode('manual')} disabled={busy}>手動で設定する</Button>
+          <Button variant="text" onClick={() => saveStyleMode('later')} busy={busyMode === 'later'} busyLabel="保存中…" widthReserve="idle" disabled={busy && busyMode !== 'later'}>あとで設定する</Button>
+          <Button variant="text" onClick={() => saveStyleMode('manual')} busy={busyMode === 'manual'} busyLabel="保存中…" widthReserve="idle" disabled={busy && busyMode !== 'manual'}>手動で設定する</Button>
         </> : <>
           <Button onClick={() => setStep(step === 'summary' ? total - 1 : Math.max(0, (step as number) - 1))} disabled={busy}>{step===1?'スタイルを選び直す':'戻る'}</Button>
-          {step !== 'summary' ? <Button onClick={() => void saveAndClose()} busy={busy} busyLabel="保存中…">途中保存して閉じる</Button> : null}
+          {step !== 'summary' ? <Button onClick={() => saveAndClose()} busy={busyMode === 'saveAndClose'} busyLabel="保存中…" widthReserve="idle" disabled={busy && busyMode !== 'saveAndClose'}>途中保存して閉じる</Button> : null}
         </>}>
         {step === 'summary' ? <Button onClick={() => onClose(true)} disabled={busy}>動かさずにダッシュボードへ</Button> : null}
         {step === 'summary'
-          ? <Button variant="primary" onClick={() => void activate()} busy={busy && summary !== null} busyLabel="動かしています…" disabled={!summary || onCount === 0}><Play aria-hidden="true" className={styles.buttonIcon} />{`まとめて動かす（${formatNumber(onCount)}件）`}</Button>
-          : <Button variant="primary" onClick={() => void onNext()} busy={busy} busyLabel="保存中…" widthReserve="idle" disabled={!styleOnly && step === 0 && !chosenStyle} disabledReason={!styleOnly && step === 0 && !chosenStyle ? 'スタイルを選んでください' : null} missingInput={styleOnly ? { reason: styleMissingReason, onPress: () => { setStyleMissingShown(true); focusFieldById(viewingReady ? STYLE_CHOOSE_ACTION_ID : STYLE_SWITCHER_ID) } } : undefined}>{styleOnly ? '保存する' : step===1?'このメニューで進む':'次へ'}<ArrowRight aria-hidden="true" className={styles.buttonIcon} /></Button>}
+          ? <Button variant="primary" onClick={() => activate()} busy={busyMode === 'activate' && summary !== null} busyLabel="動かしています…" widthReserve="idle" disabled={(busy && busyMode !== 'activate') || !summary || onCount === 0}><Play aria-hidden="true" className={styles.buttonIcon} />{`まとめて動かす（${formatNumber(onCount)}件）`}</Button>
+          : <Button variant="primary" onClick={() => onNext()} busy={busy && busyMode === 'next'} busyLabel="保存中…" widthReserve="idle" disabled={(busy && busyMode !== 'next') || (!styleOnly && step === 0 && !chosenStyle)} disabledReason={!styleOnly && step === 0 && !chosenStyle ? 'スタイルを選んでください' : null} missingInput={styleOnly ? { reason: styleMissingReason, onPress: () => { setStyleMissingShown(true); focusFieldById(viewingReady ? STYLE_CHOOSE_ACTION_ID : STYLE_SWITCHER_ID) } } : undefined}>{styleOnly ? '保存する' : step===1?'このメニューで進む':'次へ'}<ArrowRight aria-hidden="true" className={styles.buttonIcon} /></Button>}
     </DialogActions>
   )
 
