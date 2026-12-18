@@ -21,6 +21,23 @@ export async function reserveHqMedia(db: D1Database, tenantId: string, key: stri
   const existing = await db.prepare("SELECT id FROM hq_media_storage_reservations WHERE tenant_id=? AND r2_key=? AND size_bytes=? AND julianday(expires_at)>julianday('now')")
     .bind(tenantId,key,size).first<{id:string}>();
   if (existing) return existing.id;
+  // 同じ処理の再試行では鍵を上書きで回収せず、予約の期限を原子的に取り直す。
+  const renewed=await db.prepare(`UPDATE hq_media_storage_reservations SET expires_at=?,last_error=NULL
+    WHERE tenant_id=? AND r2_key=? AND size_bytes=? AND julianday(expires_at)<=julianday('now')
+      AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.kind='reservation' AND j.subject_id=hq_media_storage_reservations.id AND j.state='deleting')
+      AND EXISTS(SELECT 1 FROM hq_media_storage_usage q WHERE q.tenant_id=hq_media_storage_reservations.tenant_id
+        AND q.usage_bytes+q.reserved_bytes+size_bytes-CASE WHEN last_error='PURGE_DEFERRED' THEN size_bytes ELSE 0 END<=q.limit_bytes)
+    RETURNING id`).bind(new Date(Date.now()+86_400_000).toISOString(),tenantId,key,size).first<{id:string}>();
+  if(renewed){
+    await db.prepare("UPDATE hq_media_cleanup_jobs SET state='canceled' WHERE kind='reservation' AND subject_id=? AND state='pending'").bind(renewed.id).run();
+    return renewed.id;
+  }
+  const concurrentRenewal=await db.prepare("SELECT id FROM hq_media_storage_reservations WHERE tenant_id=? AND r2_key=? AND size_bytes=? AND julianday(expires_at)>julianday('now')")
+    .bind(tenantId,key,size).first<{id:string}>();
+  if(concurrentRenewal)return concurrentRenewal.id;
+  const expired=await db.prepare("SELECT id FROM hq_media_storage_reservations WHERE tenant_id=? AND r2_key=? AND size_bytes=? AND julianday(expires_at)<=julianday('now')")
+    .bind(tenantId,key,size).first<{id:string}>();
+  if(expired && !await db.prepare("SELECT 1 FROM hq_media_cleanup_jobs WHERE kind='reservation' AND subject_id=? AND state='deleting'").bind(expired.id).first())throw new HqMediaStorageError();
   if(await db.prepare('SELECT id FROM hq_media_storage_reservations WHERE r2_key=?').bind(key).first()) {
     throw new HqMediaStorageError('HQ_MEDIA_CLEANUP_PENDING','前の保存の後片付けを待っています。少し待って再試行してください');
   }

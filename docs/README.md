@@ -2142,4 +2142,4 @@
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
 
-- [統括メディアの完全削除（未採用・別PR待ちの控え）](hq-media-purge-design.md)
+- [統括の非公開メディアの完全削除（API・DB・Worker設計）](hq-media-purge-design.md)

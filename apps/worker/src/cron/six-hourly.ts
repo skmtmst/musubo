@@ -195,7 +195,7 @@ export async function runSixHourlyHeavyJobs(
       name: 'HQ media retention',
       run: async () => {
         const {runHqMediaMaintenance}=await import('../services/hq-media-maintenance.js');
-        await runHqMediaMaintenance(env,{now:new Date(event.scheduledTime),limit:10});
+        await runHqMediaMaintenance(env,{limit:1});
       },
     },
     {

@@ -61,3 +61,16 @@ it('予約コードを含むだけの別エラーは容量エラーにしない'
   const original=new Error('unexpected data: HQ_MEDIA_QUOTA_EXCEEDED');
   try {rethrowHqMediaStorageError(original);}catch(error){expect(error).toBe(original);}
 });
+it('期限切れ予約を取り直す容量がない場合は後片付け待ちではなく容量不足',async()=>{
+  t.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,10)').run(DEFAULT_TENANT_ID);
+  const key=`private/hq-media/${DEFAULT_TENANT_ID}/expired.png`;
+  await reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10);
+  t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+  await reserveHqMedia(t.db,DEFAULT_TENANT_ID,`private/hq-media/${DEFAULT_TENANT_ID}/other.png`,10);
+  await expect(reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10)).rejects.toMatchObject({code:'HQ_MEDIA_QUOTA_EXCEEDED'});
+});
+it('期限切れの同じ予約を同時に取り直しても同じ予約を返す',async()=>{
+  const key=`private/hq-media/${DEFAULT_TENANT_ID}/retry.png`,id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10);
+  t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+  expect(await Promise.all([reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10),reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10)])).toEqual([id,id]);
+});

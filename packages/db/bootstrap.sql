@@ -4366,6 +4366,10 @@ CREATE TABLE hq_media (
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+CREATE TABLE hq_media_cleanup_checks(job_id TEXT NOT NULL REFERENCES hq_media_cleanup_jobs(id),lease_token TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(job_id,lease_token));
+
+CREATE TABLE hq_media_cleanup_jobs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), media_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('media','publication','version','reservation')), subject_id TEXT NOT NULL, keys_json TEXT NOT NULL CHECK(json_valid(keys_json)), state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','deleting','done','canceled')), destructive_started INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, lease_token TEXT, lease_expires_at TEXT, next_attempt_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), last_error TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), UNIQUE(kind,subject_id));
+
 CREATE TABLE hq_media_deliveries (
   hq_media_id     TEXT NOT NULL REFERENCES hq_media(id) ON DELETE CASCADE,
   line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
@@ -11209,6 +11213,8 @@ CREATE UNIQUE INDEX idx_hq_folder_name ON hq_template_folders(tenant_id, name) W
 
 CREATE INDEX idx_hq_form_test_tokens_active ON hq_form_test_tokens(tenant_id,template_id,expires_at);
 
+CREATE INDEX idx_hq_media_cleanup_due ON hq_media_cleanup_jobs(state,next_attempt_at);
+
 CREATE INDEX idx_hq_media_folder ON hq_media(tenant_id, folder_id);
 
 CREATE UNIQUE INDEX idx_hq_media_folder_name ON hq_media_groups(tenant_id, name);
@@ -13329,11 +13335,41 @@ CREATE TRIGGER hq_media_banner_image_insert AFTER INSERT ON banner_images BEGIN 
 
 CREATE TRIGGER hq_media_banner_image_removed AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL BEGIN UPDATE hq_media SET archived_at = COALESCE(archived_at, NEW.deleted_at) WHERE media_id = NEW.media_id AND source = 'banner'; END;
 
-CREATE TRIGGER hq_media_banner_restored AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NULL AND OLD.deleted_at IS NOT NULL BEGIN DELETE FROM hq_media_trash WHERE hq_media_id IN (SELECT id FROM hq_media WHERE media_id=NEW.media_id); END;
+CREATE TRIGGER hq_media_banner_restored AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NULL AND OLD.deleted_at IS NOT NULL BEGIN DELETE FROM hq_media_trash WHERE reason='banner' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id); UPDATE hq_media_cleanup_jobs SET state='canceled' WHERE media_id=NEW.media_id AND kind='media' AND state='pending' AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE reason='manual' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id)); END;
 
-CREATE TRIGGER hq_media_banner_reused AFTER INSERT ON banner_images WHEN NEW.deleted_at IS NULL BEGIN DELETE FROM hq_media_trash WHERE hq_media_id IN (SELECT id FROM hq_media WHERE media_id=NEW.media_id); END;
+CREATE TRIGGER hq_media_banner_reused AFTER INSERT ON banner_images WHEN NEW.deleted_at IS NULL BEGIN DELETE FROM hq_media_trash WHERE reason='banner' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id); UPDATE hq_media_cleanup_jobs SET state='canceled' WHERE media_id=NEW.media_id AND kind='media' AND state='pending' AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE reason='manual' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id)); END;
 
-CREATE TRIGGER hq_media_banner_trash AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM banner_images WHERE media_id=NEW.media_id AND deleted_at IS NULL) BEGIN INSERT OR IGNORE INTO hq_media_trash(hq_media_id,tenant_id,deleted_at,reason) SELECT id,tenant_id,NEW.deleted_at,'banner' FROM hq_media WHERE media_id=NEW.media_id; END;
+CREATE TRIGGER hq_media_banner_trash AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM banner_images WHERE media_id=NEW.media_id AND deleted_at IS NULL) BEGIN INSERT INTO hq_media_trash(hq_media_id,tenant_id,deleted_at,reason) SELECT id,tenant_id,NEW.deleted_at,'banner' FROM hq_media WHERE media_id=NEW.media_id ON CONFLICT(hq_media_id) DO UPDATE SET deleted_at=CASE WHEN julianday(excluded.deleted_at)>julianday(hq_media_trash.deleted_at) THEN excluded.deleted_at ELSE hq_media_trash.deleted_at END; END;
+
+CREATE TRIGGER hq_media_cleanup_banner_insert BEFORE INSERT ON banner_images WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind='media' AND state='deleting') BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_banner_restore BEFORE UPDATE OF deleted_at,media_id ON banner_images WHEN NEW.deleted_at IS NULL AND EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind='media' AND state='deleting') BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_check BEFORE INSERT ON hq_media_cleanup_checks WHEN NEW.code='CHECK_FAILED' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_CLEANUP_CONFLICT'); END;
+
+CREATE TRIGGER hq_media_cleanup_delivery BEFORE INSERT ON hq_media_deliveries WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j JOIN hq_media h ON h.media_id=j.media_id WHERE h.id=NEW.hq_media_id AND j.kind='media' AND j.state='deleting') BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_generation_insert BEFORE INSERT ON banner_generations WHEN EXISTS(SELECT 1 FROM banner_images b JOIN hq_media_cleanup_jobs j ON j.media_id=b.media_id WHERE j.state='deleting' AND j.kind='media' AND(b.id=NEW.reference_image_id OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW.reference_images) THEN NEW.reference_images ELSE '[]' END) ref WHERE ref.type='text' AND ref.value=b.id))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_generation_update BEFORE UPDATE OF reference_image_id,reference_images,status ON banner_generations WHEN EXISTS(SELECT 1 FROM banner_images b JOIN hq_media_cleanup_jobs j ON j.media_id=b.media_id WHERE j.state='deleting' AND j.kind='media' AND(b.id=NEW.reference_image_id OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW.reference_images) THEN NEW.reference_images ELSE '[]' END) ref WHERE ref.type='text' AND ref.value=b.id))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_hq_media_trash_delete BEFORE DELETE ON hq_media_trash WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.subject_id=OLD.hq_media_id AND j.state='deleting' AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_hq_media_trash_update BEFORE UPDATE ON hq_media_trash WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.subject_id=OLD.hq_media_id AND j.state='deleting' AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_delete BEFORE DELETE ON media WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.id AND j.state='deleting' AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_update BEFORE UPDATE ON media WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.id AND j.state='deleting' AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_versions_delete BEFORE DELETE ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND j.state='deleting' AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_versions_update BEFORE UPDATE ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND j.state='deleting' AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_preflight BEFORE INSERT ON hq_media_cleanup_checks WHEN NEW.code='PREFLIGHT_READY' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_PREFLIGHT_READY'); END;
+
+CREATE TRIGGER hq_media_cleanup_publication BEFORE INSERT ON hq_media_publications WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind='media' AND state='deleting') BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_version_insert BEFORE INSERT ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind IN('media','version') AND state='deleting') BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
 
 CREATE TRIGGER hq_media_commit_capacity BEFORE INSERT ON hq_media WHEN NOT EXISTS(SELECT 1 FROM hq_media WHERE media_id=NEW.media_id) AND EXISTS(SELECT 1 FROM hq_media_storage_usage q JOIN media m ON m.id=NEW.media_id WHERE q.tenant_id=NEW.tenant_id AND q.usage_bytes+q.reserved_bytes+m.size_bytes-COALESCE((SELECT r.size_bytes FROM hq_media_storage_reservations r WHERE r.tenant_id=NEW.tenant_id AND r.r2_key=m.r2_key AND julianday(r.expires_at)>julianday('now')),0)>q.limit_bytes) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_QUOTA_EXCEEDED'); END;
 
