@@ -1,3 +1,4 @@
+import {logger} from '@line-crm/shared/server';
 import type {Env} from '../worker-env.js';
 import {purgeInvocationBudget} from './hq-media-invocation.js';
 import {runHqMediaMaintenance} from './hq-media-maintenance.js';
@@ -8,7 +9,7 @@ export async function runHqMediaPurgeTick(env:Env['Bindings']){
   if(env.HQ_MEDIA_PURGE_ENABLED!=='true')return;
   // 削除途中の異常を知らせられない環境では破壊処理を開始しない。
   if(!env.SLACK_BOT_TOKEN || !env.SLACK_ERROR_CHANNEL_ID || !env.SLACK_TASK_CHANNEL_ID){
-    console.error('HQ_MEDIA_PURGE_NOTIFICATION_NOT_CONFIGURED');return;
+    logger.error('HQ_MEDIA_PURGE_NOTIFICATION_NOT_CONFIGURED');return;
   }
   const started=Date.now(),budget=purgeInvocationBudget(env.DB,env.HQ_MEDIA_PURGE_D1_PLAN==='paid'?'paid':'free');
   const scoped={...env,DB:budget.db,IMAGES:budget.bucket(env.IMAGES)};
@@ -18,6 +19,8 @@ export async function runHqMediaPurgeTick(env:Env['Bindings']){
     await runHqMediaMaintenance(scoped,{invocation:budget});
     if(budget.remaining>=2)await reportOneHqMediaCleanupAlert(scoped);
   }finally{
-    console.info('HQ_MEDIA_PURGE_TICK',{d1Calls:budget.used,statements:budget.statements,r2Calls:budget.r2Used,elapsedMs:Date.now()-started});
+    logger.info('HQ_MEDIA_PURGE_TICK',{count:budget.used,durationMs:Date.now()-started});
+    logger.info('HQ_MEDIA_PURGE_STATEMENTS',{count:budget.statements});
+    logger.info('HQ_MEDIA_PURGE_R2_CALLS',{count:budget.r2Used});
   }
 }
