@@ -111,15 +111,18 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
         分散する時間 <HelpTip label="分散して送る時間の説明">一度に大量に送るとLINEの制限を受けることがあります。少しずつ配り、途中で止まっても同じ人には二度届けません。</HelpTip>
       </label>
       <div className="flex items-center gap-1.5">
-        <SaveErrorField names={["spreadMinutes","spread_minutes"]}><SharedTextField
+        <div className="w-24"><SaveErrorField names={["spreadMinutes","spread_minutes"]}><SharedTextField
           id="bc-spread"
           type="number"
           min={1}
           max={720}
           value={spreadMinutes}
           onChange={(e) => setSpreadMinutes(e.target.value)}
-          className="border-hairline rounded-control w-24 border px-3 py-2 text-sm tabular-nums"
-        /></SaveErrorField>
+          bordered
+          padding="md"
+          textSize="body"
+          lineHeight="body"
+        /></SaveErrorField></div>
         <span className="text-ink-faint text-xs">分かけて</span>
       </div>
       <p className="text-ink-faint mt-1 text-xs leading-relaxed">
