@@ -30,26 +30,46 @@ function getEntryChecker(treeFile, entry) {
   return entry.checker
 }
 
+/** 名前空間のメンバーを公開名へ投影する。未消費のメンバーは再公開先へ渡す。 */
+export function projectImport(imported, members = []) {
+  if (!imported) return null
+  const rest = [...(imported.members ?? []), ...members]
+  return imported.name === '*' && rest.length
+    ? { path: imported.path, name: rest[0], members: rest.slice(1) }
+    : { ...imported, members: rest }
+}
+
 function resolveImportedJsxTag(treeFile, entry, tagNameNode) {
-  if (!ts.isIdentifier(tagNameNode) || !/^[A-Z]/.test(tagNameNode.text)) return null
-  const symbol = getEntryChecker(treeFile, entry).getSymbolAtLocation(tagNameNode)
-  if (!symbol?.declarations || symbol.declarations.length !== 1) return null
-  const decl = symbol.declarations[0]
-  if (ts.isImportSpecifier(decl)) {
-    if (decl.isTypeOnly) return null
-    const clause = decl.parent?.parent
-    const imp = clause?.parent
+  if (ts.isIdentifier(tagNameNode) && !/^[A-Z]/.test(tagNameNode.text)) return null
+  const resolve = (node, seen = new Set()) => {
+    if (ts.isPropertyAccessExpression(node)) return projectImport(resolve(node.expression, seen), [node.name.text])
+    if (!ts.isIdentifier(node)) return null
+    const symbol = getEntryChecker(treeFile, entry).getSymbolAtLocation(node)
+    if (!symbol?.declarations || symbol.declarations.length !== 1) return null
+    const decl = symbol.declarations[0]
+    if (seen.has(decl)) return null
+    if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) && ts.isVariableDeclarationList(decl.parent)
+      && (decl.parent.flags & ts.NodeFlags.Const) && decl.initializer && ts.isIdentifier(decl.initializer)) {
+      return resolve(decl.initializer, new Set([...seen, decl]))
+    }
+    let clause, name
+    if (ts.isImportSpecifier(decl)) {
+      if (decl.isTypeOnly) return null
+      clause = decl.parent?.parent
+      name = decl.propertyName?.text ?? decl.name.text
+    } else if (ts.isNamespaceImport(decl)) {
+      clause = decl.parent
+      name = '*'
+    } else if (ts.isImportClause(decl) && decl.name) {
+      clause = decl
+      name = 'default'
+    } else return null
     if (!clause || !ts.isImportClause(clause) || clause.isTypeOnly) return null
+    const imp = clause.parent
     if (!imp || !ts.isImportDeclaration(imp) || !ts.isStringLiteral(imp.moduleSpecifier)) return null
-    return { path: imp.moduleSpecifier.text, name: decl.propertyName?.text ?? decl.name.text }
+    return { path: imp.moduleSpecifier.text, name }
   }
-  if (ts.isImportClause(decl)) {
-    if (decl.isTypeOnly || !decl.name) return null
-    const imp = decl.parent
-    if (!imp || !ts.isImportDeclaration(imp) || !ts.isStringLiteral(imp.moduleSpecifier)) return null
-    return { path: imp.moduleSpecifier.text, name: 'default' }
-  }
-  return null
+  return resolve(tagNameNode)
 }
 
 function getTreeEntry(treeFile, source) {
@@ -66,11 +86,22 @@ function getTreeEntry(treeFile, source) {
       if (!ts.isImportDeclaration(node) || !node.importClause || !ts.isStringLiteral(node.moduleSpecifier)) continue
       const path = node.moduleSpecifier.text
       if (node.importClause.name) imports[node.importClause.name.text] = { path, name: 'default' }
+      if (node.importClause.namedBindings && ts.isNamespaceImport(node.importClause.namedBindings)) {
+        imports[node.importClause.namedBindings.name.text] = { path, name: '*' }
+      }
       if (node.importClause.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
         for (const binding of node.importClause.namedBindings.elements) imports[binding.name.text] = { path, name: binding.propertyName?.text ?? binding.name.text }
       }
     }
-    entry = { source, tree, comments, imports, checker: null, printed: new WeakMap(), hashes: new WeakMap(), shapes: new WeakMap() }
+    // 束縛の候補が無いタグではTypeCheckerを起こさない。正当性は呼出し位置で解決する。
+    const constAliases = {}
+    const collectAliases = node => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && ts.isVariableDeclarationList(node.parent)
+        && (node.parent.flags & ts.NodeFlags.Const) && node.initializer && ts.isIdentifier(node.initializer)) constAliases[node.name.text] = true
+      ts.forEachChild(node, collectAliases)
+    }
+    collectAliases(tree)
+    entry = { source, tree, comments, imports, constAliases, checker: null, printed: new WeakMap(), hashes: new WeakMap(), shapes: new WeakMap() }
     trees.set(treeFile, entry)
   }
   return entry
@@ -84,7 +115,10 @@ export function importedJsxTags(file, source) {
   const tags = []
   const visit = node => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const imported = entry.imports[node.tagName.getText(entry.tree)] && resolveImportedJsxTag(treeFile, entry, node.tagName)
+      let root = node.tagName
+      while (ts.isPropertyAccessExpression(root)) root = root.expression
+      const candidate = ts.isIdentifier(root) && (entry.imports[root.text] || entry.constAliases[root.text])
+      const imported = candidate && resolveImportedJsxTag(treeFile, entry, node.tagName)
       if (imported) tags.push({ tag: node.tagName.getText(entry.tree), offset: node.getStart(entry.tree), tagStart: node.tagName.getStart(entry.tree), imported })
     }
     ts.forEachChild(node, visit)

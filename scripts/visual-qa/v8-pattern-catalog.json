@@ -403,6 +403,11 @@
           {
             "id": "search-alone",
             "re": "<SearchField\\b",
+            "component": {
+              "name": "SearchField",
+              "files": ["apps/web/src/components/shared/search-field.tsx"],
+              "components": ["default", "SearchField"]
+            },
             "why": "検索欄を道具の段の外で置いている（import の別名・再公開も照合）",
             "onlyWithoutCanonical": true
           },
