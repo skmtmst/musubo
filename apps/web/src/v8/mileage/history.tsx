@@ -324,10 +324,11 @@ export default function HistoryTab() {
                 <Button
                   variant="text"
                   size="inline"
-                  onClick={() => void reloadPeriodSummary()}
+                  onClick={() => reloadPeriodSummary()}
                   disabled={periodLoading}
                   busy={periodLoading}
                   busyLabel="読み込んでいます"
+                  widthReserve="idle"
                 >
                   集計を読み直す
                 </Button>
@@ -362,7 +363,7 @@ export default function HistoryTab() {
   ) : (periodError ?? inputRejected) ? (
     <StateCard title="日付の条件を確認してください" description={periodError ?? inputRejected ?? undefined} />
   ) : error ? (
-    <StateCard tone="error" title="マイルの履歴を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void load()} />} />
+    <StateCard tone="error" title="マイルの履歴を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => load()} />} />
   ) : items.length === 0 ? (
 
     spentOnly && pageCount > 1 ? (

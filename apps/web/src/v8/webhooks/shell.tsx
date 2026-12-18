@@ -78,8 +78,8 @@ export function useWebhookOverview() {
   accountRef.current = selectedAccountId
   const generationRef = useRef(0)
   const summaryGenerationRef = useRef(0)
-  const loadInFlight = useRef(false)
-  const summaryInFlight = useRef(false)
+  const loadInFlight = useRef<object | null>(null)
+  const summaryInFlight = useRef<object | null>(null)
   const [outgoing, setOutgoing] = useState<OutgoingWebhookOverview[]>([])
   const [outgoingStatus, setOutgoingStatus] = useState<LoadStatus>('loading')
   const [outgoingErrorCause, setOutgoingErrorCause] = useState<unknown>(null)
@@ -94,6 +94,7 @@ export function useWebhookOverview() {
     if (userInitiated && loadInFlight.current) return
     const generation = ++generationRef.current
     const summaryGeneration = ++summaryGenerationRef.current
+    summaryInFlight.current = null
     const accountId = selectedAccountId
     setLoadedAccountId(null)
     setOutgoing([])
@@ -102,13 +103,14 @@ export function useWebhookOverview() {
     setOutgoingErrorCause(null)
     setIncomingErrorCause(null)
     if (!accountId) {
-      loadInFlight.current = false
+      loadInFlight.current = null
       setOutgoingStatus('ready')
       setIncomingStatus('ready')
       setSummaryStatus('ready')
       return
     }
-    loadInFlight.current = true
+    const lockToken = {}
+    loadInFlight.current = lockToken
     setOutgoingStatus('loading')
     setIncomingStatus('loading')
     setSummaryStatus('loading')
@@ -143,7 +145,7 @@ export function useWebhookOverview() {
       }
       setLoadedAccountId(accountId)
     } finally {
-      if (generationRef.current === generation) loadInFlight.current = false
+      if (loadInFlight.current === lockToken) loadInFlight.current = null
     }
   }, [selectedAccountId])
 
@@ -156,7 +158,8 @@ export function useWebhookOverview() {
       setSummaryStatus('ready')
       return
     }
-    summaryInFlight.current = true
+    const lockToken = {}
+    summaryInFlight.current = lockToken
     setSummaryStatus('loading')
     try {
       const res = await api.webhooks.interactions.list(accountId, { periodDays: 30, page: 1, limit: 1 })
@@ -171,11 +174,11 @@ export function useWebhookOverview() {
       if (summaryGenerationRef.current !== summaryGeneration || accountRef.current !== accountId) return
       setSummaryStatus('error')
     } finally {
-      if (summaryGenerationRef.current === summaryGeneration) summaryInFlight.current = false
+      if (summaryInFlight.current === lockToken) summaryInFlight.current = null
     }
   }, [selectedAccountId])
 
-  useEffect(() => { loadInFlight.current = false; summaryInFlight.current = false; void load() }, [load])
+  useEffect(() => { loadInFlight.current = null; summaryInFlight.current = null; void load() }, [load])
 
   return {
     outgoing,
@@ -265,7 +268,7 @@ export function WebhookBand({
 }: {
   cells: BandCell[]
   summaryError?: boolean
-  onRetrySummary?: () => void
+  onRetrySummary?: () => unknown
 }) {
   return (
     <>
@@ -286,7 +289,7 @@ export function WebhookBand({
       {summaryError && onRetrySummary ? (
         <Notice tone="danger">
           直近30日のやり取り集計を読み込めませんでした。
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={onRetrySummary}>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onRetrySummary}>
             もう一度読み込む
           </Button>
         </Notice>

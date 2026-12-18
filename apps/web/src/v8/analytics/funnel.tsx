@@ -95,7 +95,17 @@ function funnelCohortRange(days: number, now = new Date()) {
 }
 const circled = (n: number) => '①②③④⑤⑥⑦⑧⑨⑩'[n - 1] ?? String(n)
 
-export default function FunnelV8({ accountId, canManage, canRun = canManage, presetConversion, renderForm, renderSave, stepKindsLabel }: {
+export default function FunnelV8({
+  accountId,
+  canManage,
+  canRun = canManage,
+  presetConversion,
+  renderForm,
+  renderSave,
+  stepKindsLabel,
+  inFlightAudiences: externalAudiences,
+  inFlightStatus: externalStatus,
+}: {
   accountId: string
   canManage: boolean
   canRun?: boolean
@@ -104,6 +114,8 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   renderSave?: FunnelSaveSlot
   /** 段に置ける種類（入口が正本の一覧から渡す）。 */
   stepKindsLabel?: string
+  inFlightAudiences?: Set<string>
+  inFlightStatus?: Set<string>
 }) {
   const canRunRef = useRef(canRun)
   canRunRef.current = canRun
@@ -116,6 +128,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [funnels, setFunnels] = useState<FunnelSummary[]>([])
   const [selected, setSelected] = useState('')
   const [run, setRun] = useState<AnalyticsFunnelRunResult | null>(null)
+  const [loadedRunKey, setLoadedRunKey] = useState('')
   const [groupKey, setGroupKey] = useState('all')
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
@@ -133,16 +146,22 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [usageNotice, setUsageNotice] = useState('')
   const { days: funnelDays, setDays: setFunnelDays, customRange, setRange } = useReportPeriod()
   const [audienceSelection, setAudienceSelection] = useState<'reached' | 'stopped' | 'in_progress'>('stopped')
-  const [audienceBusy, setAudienceBusy] = useState(false)
+  const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
+  const audienceLockRef = useRef<object | null>(null)
+  const localAudiencesRef = useRef(new Set<string>())
+  const localStatusRef = useRef(new Set<string>())
+  const inFlightAudiencesRef = { current: externalAudiences ?? localAudiencesRef.current }
+  const inFlightStatusRef = { current: externalStatus ?? localStatusRef.current }
   // アカウント・ファネル・期間を切り替えた瞬間に世代を進め、古い応答を出さない。
   const viewGeneration = useRef(0)
+  const rangeKey = customRange ? `${customRange.from}:${customRange.to}` : ''
   const scope = `${accountId}:${selected}:${funnelDays}`
   const scopeRef = useRef(scope)
   if (scopeRef.current !== scope) { scopeRef.current = scope; viewGeneration.current += 1 }
 
   useEffect(() => {
     let active = true
-    setLoading(true); setListError(''); setListErrorCause(null); setFunnels([]); setSelected(''); setRun(null); setGroupKey('all'); setPicked(null)
+    setLoading(true); setListError(''); setListErrorCause(null); setFunnels([]); setSelected(''); setRun(null); setLoadedRunKey(''); setGroupKey('all'); setPicked(null)
     void api.analytics.v6Funnels.list(accountId, { includeInactive: true }).then((res) => {
       if (!active) return
       if (res.success) {
@@ -164,10 +183,11 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   useEffect(() => {
     if (!selected) return
     let active = true
-    setPicked(null); setRun(null); setRunError(''); setNoRun(false); setRunning(false)
+    setPicked(null); setRun(null); setLoadedRunKey(''); setRunError(''); setNoRun(false); setRunning(false)
+    const targetRunKey = `${accountId}:${selected}`
     void api.analytics.v6Funnels.latestRun(accountId, selected).then((res) => {
       if (!active) return
-      if (res.success) { setRun(res.data); setGroupKey(res.data.groups[0]?.key ?? 'all') }
+      if (res.success) { setRun(res.data); setLoadedRunKey(targetRunKey); setGroupKey(res.data.groups[0]?.key ?? 'all') }
       else if (res.error === 'Not found') setNoRun(true)
       else setRunError(res.error)
     }).catch((error) => {
@@ -177,7 +197,6 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
     })
     return () => { active = false }
   }, [accountId, selected, runReload])
-  useEffect(() => { setRunning(false) }, [accountId, selected, funnelDays])
 
   const runNow = async () => {
     if (!canRunRef.current || !selected || runningScopes.current.has(scope) || selectedFunnel?.status !== 'active') return
@@ -189,7 +208,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       const response = await api.analytics.v6Funnels.run(accountId, selected, (customRange ? { cohortFrom: `${customRange.from}T00:00:00.000+09:00`, cohortTo: new Date(Math.min(Date.now(), Date.parse(`${customRange.to}T23:59:59.999+09:00`))).toISOString() } : funnelCohortRange(funnelDays)))
       if (!response.success) throw new Error(response.error)
       if (generation !== viewGeneration.current) return
-      setRun(response.data); setGroupKey(response.data.groups[0]?.key ?? 'all')
+      setRun(response.data); setLoadedRunKey(`${accountId}:${selected}`); setGroupKey(response.data.groups[0]?.key ?? 'all')
     } catch (error) {
       if (generation !== viewGeneration.current) return
       const fieldFailure = saveErrors.capture(error);
@@ -253,6 +272,9 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const [statusBusy, setStatusBusy] = useState(false)
   const applyStatusChange = async () => {
     if (!canManageRef.current || !statusTarget || statusBusy || !statusMounted.current || currentAccount.current !== statusTarget.accountId || statusWindow.current !== statusTarget.window) return
+    const lockKey = `${statusTarget.accountId}:${statusTarget.funnel.id}`
+    if (inFlightStatusRef.current.has(lockKey)) return
+    inFlightStatusRef.current.add(lockKey)
     setStatusBusy(true); setRunError('')
     try {
       const res = await api.analytics.v6Funnels.setStatus(accountId, statusTarget.funnel.id, { status: statusTarget.to, expectedStatus: statusTarget.funnel.status, expectedRevision: statusTarget.funnel.confirmationRevision })
@@ -262,13 +284,17 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       await reloadFunnels()
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure)
- { if (!fieldFailure) setRunError('状態を変えられませんでした') } } finally { setStatusBusy(false) }
+ { if (!fieldFailure) setRunError('状態を変えられませんでした') } } finally {
+      inFlightStatusRef.current.delete(lockKey)
+      setStatusBusy(false)
+    }
   }
 
-  const activeGroup = run?.groups.find((group) => group.key === groupKey) ?? run?.groups[0] ?? null
+  const currentRun = loadedRunKey === `${accountId}:${selected}` ? run : null
+  const activeGroup = currentRun?.groups.find((group) => group.key === groupKey) ?? currentRun?.groups[0] ?? null
   const result = activeGroup?.steps ?? null
   // 未取得・失敗の結果では人数を出さない（「離脱100%」のような結論に読めるため）。
-  const measurable = !!run && (run.state === 'available' || run.state === 'partial')
+  const measurable = !!currentRun && (currentRun.state === 'available' || currentRun.state === 'partial')
   // いちばん落ちる段：人数の差ではなく、落ちた割合で選ぶ。途中の人は「落ちた」に入れない。
   const worst = useMemo(() => {
     if (!measurable || !result || result.length < 2) return null
@@ -314,23 +340,44 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const exportReason = loading ? 'ファネルを読み込んでいます。' : listError || (!selected ? 'ファネルを選んでください。' : running ? '集計しています。' : runError || (noRun ? 'まだ集計していません。' : run ? '書き出せる段の集計結果がありません。' : '書き出す集計結果を確認しています。'))
   useRegisterExport(exportFunnel, !result, exportReason, Boolean(listError || runError))
 
+  const audienceScope = `${scope}:${rangeKey}:${currentRun?.runId ?? ''}:${activeGroup?.key ?? ''}:${shownPick ?? ''}:${audienceSelection}`
+  const audienceScopeRef = useRef(audienceScope)
+  const audienceGeneration = useRef(0)
+  if (audienceScopeRef.current !== audienceScope) {
+    audienceScopeRef.current = audienceScope
+    audienceGeneration.current += 1
+  }
+  useEffect(() => {
+    setAudienceBusy(null)
+    audienceLockRef.current = null
+  }, [audienceScope])
+
   /** 選んだ段の対象者を24時間の対象者として作り、その先（友だち一覧・配信）へ進む。 */
   const openAudience = async (to: 'friends' | 'broadcast') => {
-    if (!canManageRef.current || !measurable || !run?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active') return
-    const generation = viewGeneration.current
-    setRunError(''); setAudienceBusy(true)
+    if (!canManageRef.current || !measurable || !currentRun?.runId || shownPick === null || !result?.[shownPick] || !activeGroup || selectedFunnel?.status !== 'active' || audienceLockRef.current) return
+    const lockKey = `${accountId}:${currentRun.runId}:${activeGroup.key}:${result[shownPick].stepOrder}:${audienceSelection}:${to}`
+    if (inFlightAudiencesRef.current.has(lockKey)) return
+    const generation = audienceGeneration.current
+    const lockToken = {}
+    audienceLockRef.current = lockToken
+    inFlightAudiencesRef.current.add(lockKey)
+    setRunError(''); setAudienceBusy(to)
     try {
-      const response = await api.analytics.createResultAudience(accountId, run.runId, { sourceKind: 'funnel', groupKey: activeGroup.key, stepOrder: result[shownPick].stepOrder, selection: audienceSelection })
+      const response = await api.analytics.createResultAudience(accountId, currentRun.runId, { sourceKind: 'funnel', groupKey: activeGroup.key, stepOrder: result[shownPick].stepOrder, selection: audienceSelection })
       if (!response.success) throw new Error(response.error)
-      if (generation !== viewGeneration.current) return
+      if (generation !== audienceGeneration.current) return
       const id = encodeURIComponent(response.data.id)
       router.push(to === 'friends' ? `/friends?audienceId=${id}` : `/broadcasts/new?audienceId=${id}`)
     } catch (error) {
-      if (generation !== viewGeneration.current) return
+      if (generation !== audienceGeneration.current) return
       const fieldFailure = saveErrors.capture(error)
       { if (!fieldFailure)
       setRunError(explainStartError(error instanceof Error ? error.message : '', describeApiFailureForRole(error, '対象者の準備', staffRoleRef.current, 'store'))) }
-    } finally { setAudienceBusy(false) }
+    } finally {
+      inFlightAudiencesRef.current.delete(lockKey)
+      if (audienceLockRef.current === lockToken) audienceLockRef.current = null
+      if (generation === audienceGeneration.current && audienceLockRef.current === null) setAudienceBusy(null)
+    }
   }
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.body} data-gap="tab"><ListState kind="loading" title="ファネルを読み込んでいます" /></div></SaveErrorScope>
@@ -403,8 +450,8 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
                 <p className={styles.audienceCount}>{`${audienceTitle} ${formatNumber(audienceCount)} 人`}</p>
                 <p className={styles.caption}>{audienceNote}</p>
                 <>
-                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" disabled={audienceBusy || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</PermissionGatedButton></span>
-                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" disabled={audienceBusy || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</PermissionGatedButton></span>
+                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" widthReserve="idle" disabled={audienceBusy !== null || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={audienceBusy === 'friends'} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</PermissionGatedButton></span>
+                  <span><PermissionGatedButton allowed={canManage} need="manager" variant="secondary" widthReserve="idle" disabled={audienceBusy !== null || audienceCount === 0} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={audienceBusy === 'broadcast'} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</PermissionGatedButton></span>
                 </>
               </> : <p className={styles.caption}>停止中・保管したファネルでは対象者づくりはできません。結果の確認だけができます。</p>)
                 : <p className={styles.caption}>{run && !measurable ? 'この結果は判定不能のため、対象者は選べません。' : '段を押すと、到達・停止・進行中の人を選べます。'}</p>}

@@ -31,18 +31,23 @@ type Column = Pick<NenColumn, 'id' | 'slug' | 'title' | 'introText' | 'published
  * 一言」だけ。本文まで編集できるように見せると、変更しても反映されない、
  * という食い違いになる。
  */
-export default function ColumnIntros({ columnId = '' }: { columnId?: string } = {}) {
+export default function ColumnIntros({ columnId = '', saveLocks: externalLocks }: { columnId?: string; saveLocks?: Set<string> } = {}) {
   const { selectedAccountId } = useAccount()
-  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} />
+  const saveLocksRef = useRef(new Set<string>())
+  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} saveLocks={externalLocks ?? saveLocksRef.current} />
 }
 
-function ColumnIntrosEditor({ columnId }: { columnId: string }) {
+function ColumnIntrosEditor({ columnId, saveLocks }: { columnId: string; saveLocks: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('コラムの紹介文')
   usePageCrumbs([{ label: 'NEN配信', href: '/nen-campaigns' }, { label: 'コラムの紹介文' }])
   const canEdit = canManageRole(useStaffRole())
-  const saveLocks = useRef(new Set<string>())
   const { selectedAccountId } = useAccount()
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   const [columns, setColumns] = useState<Column[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -133,10 +138,11 @@ function ColumnIntrosEditor({ columnId }: { columnId: string }) {
   }, [load])
 
   const save = async (column: Column) => {
-    if (!selectedAccountId || !canEdit || saveLocks.current.has(column.id)) return
-    saveLocks.current.add(column.id)
     const accountId = selectedAccountId
-    const stale = () => accountRef.current !== accountId
+    const lockKey = `${accountId ?? ''}:${column.id}`
+    if (!accountId || !canEdit || saveLocks.has(lockKey)) return
+    saveLocks.add(lockKey)
+    const stale = () => !aliveRef.current || accountRef.current !== accountId
     setSavingId(column.id)
     setError('')
     setSaveError(null)
@@ -178,8 +184,8 @@ function ColumnIntrosEditor({ columnId }: { columnId: string }) {
       }
       setSaveError({ id: column.id, message: describeApiFailure(e, '保存') })
     } finally {
-      saveLocks.current.delete(column.id)
-      setSavingId(null)
+      saveLocks.delete(lockKey)
+      if (!stale()) setSavingId(null)
     }
   }
 
@@ -192,9 +198,9 @@ function ColumnIntrosEditor({ columnId }: { columnId: string }) {
       <ListState kind="forbidden" onRetry={() => void load()} />
     ) : (
       <>
-        {error && columns.length > 0 ? <Notice tone="danger" message={error} action={<Button type="button" onClick={() => void load(true)}>読み直す</Button>} /> : null}
+        {error && columns.length > 0 ? <Notice tone="danger" message={error} action={<Button type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(true)}>読み直す</Button>} /> : null}
         {loading && columns.length === 0 ? <ListState kind="loading" /> : columns.length === 0 && error ? (
-          <ListState kind="error" title="コラムの紹介文を読み込めませんでした" description={error} onRetry={() => void load()} />
+          <ListState kind="error" title="コラムの紹介文を読み込めませんでした" description={error} onRetry={() => load()} />
         ) : columns.length === 0 ? (
           <ListState kind="empty" title={columnId ? "指定したコラムが見つかりませんでした" : "コラムがまだありません。EC側で公開されると、ここに出ます。"} description={columnId ? "コラム一覧から、編集するコラムを選び直してください。" : undefined} />
         ) : columns.map((column) => <FormSection

@@ -1885,6 +1885,8 @@
 - [サロン分析の期間集計の反映履歴](release-log/unreleased/0000-kenta-salon-period-metrics.md)
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
+
+- [ログイン直後の料金確認画面の表示修正](release-log/unreleased/512-kenta-pricing-first-load.md)
 - [管理画面の表示と操作の計算・通信削減の反映履歴](release-log/unreleased/0000-kenta-perf-real-causes.md) — 反映履歴、確認 2026-12-13。
 - [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
 - [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
@@ -2149,3 +2151,8 @@
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
+
+- [統括の登録メディアの反映履歴](release-log/unreleased/566-kenta-hq-media-api.md) — 反映履歴、確認 2026-12-18。
+
+- [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-18。
+- [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。

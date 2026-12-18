@@ -88,7 +88,7 @@ function signed(value: number): string {
   return '0'
 }
 
-export default function BalancesTab() {
+export default function BalancesTab({ inFlightApprovals: externalApprovals }: { inFlightApprovals?: Set<string> } = {}) {
   const { readonly, narrow, setCount } = useMileageShell()
   const router = useRouter()
   const { selectedAccountId, loading: accountLoading } = useAccount()
@@ -122,11 +122,25 @@ export default function BalancesTab() {
   const [approvalRequests, setApprovalRequests] = useState<MileageAdjustmentApprovalRequest[] | null>(null)
   const [approvalFailed, setApprovalFailed] = useState(false)
   const [approvalLoading, setApprovalLoading] = useState(false)
-  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null)
+  const [approvalBusy, setApprovalBusy] = useState<{ id: string; kind: 'approve' | 'reject' } | null>(null)
+  const approvalLockRef = useRef<object | null>(null)
+  const localApprovalsRef = useRef(new Set<string>())
+  const inFlightApprovalsRef = { current: externalApprovals ?? localApprovalsRef.current }
+  const [manualReloading, setManualReloading] = useState(false)
   const [approvalError, setApprovalError] = useState('')
   const [rejectTarget, setRejectTarget] = useState<MileageAdjustmentApprovalRequest | null>(null)
   const [rejectScope, setRejectScope] = useState<{ id: string; generation: number } | null>(null)
   const [rejectReason, setRejectReason] = useState('')
+  useEffect(() => {
+    approvalLockRef.current = null
+    approvalLoadingRef.current = false
+    setApprovalRequests(null)
+    setApprovalFailed(false)
+    setApprovalBusy(null)
+    setManualReloading(false)
+    setRejectTarget(null)
+    setApprovalError('')
+  }, [selectedAccountId])
   const isOwner = isOwnerRole(useStaffRole())
   const canDecide = useRef(isOwner && !readonly && overview?.balanceSource === 'musubo')
   canDecide.current = isOwner && !readonly && overview?.balanceSource === 'musubo'
@@ -215,12 +229,12 @@ export default function BalancesTab() {
     void loadHistorySummary(selectedAccountId)
   }, [loadHistorySummary, selectedAccountId])
 
-  const reloadAll = useCallback(async () => {
+  const reloadAll = useCallback(async ({ fromRetry = false } = {}) => {
     const seq = ++reloadSeqRef.current
     const historySeq = ++historySeqRef.current
     historyLoadingRef.current = false
     setLoading(true)
-    setLoadError(false)
+    if (!fromRetry) setLoadError(false)
     setGrantedMiles(null)
     setDecreasedMiles(null)
     setHistoryFailed(false)
@@ -228,6 +242,7 @@ export default function BalancesTab() {
     try {
       const source = await loadOverview()
       if (reloadSeqRef.current !== seq) return
+      setLoadError(false)
       if (source === 'musubo' && selectedAccountId && latestAccountRef.current === selectedAccountId) {
         await loadHistorySummary(selectedAccountId, historySeq)
       }
@@ -286,23 +301,45 @@ export default function BalancesTab() {
     void loadApprovals()
   }, [loadApprovals])
 
+  const manualReload = useCallback(async () => {
+    const requestGeneration = scope.current.generation
+    setManualReloading(true)
+    try {
+      await reloadAll()
+    } finally {
+      if (alive.current && requestGeneration === scope.current.generation) setManualReloading(false)
+    }
+  }, [reloadAll])
+
   const decideApproval = async (requestId: string, action: 'approve' | 'reject', reason?: string) => {
-    if (!alive.current || !canDecide.current || !selectedAccountId || approvalBusyId || loadedApprovalScope.current !== scope.current.generation) return
-    setApprovalBusyId(requestId)
+    if (!alive.current || !canDecide.current || !selectedAccountId || approvalBusy || approvalLockRef.current || loadedApprovalScope.current !== scope.current.generation) return
+    const requestAccountId = selectedAccountId
+    const lockKey = `${requestAccountId}:${requestId}`
+    if (inFlightApprovalsRef.current.has(lockKey)) return
+    const requestGeneration = scope.current.generation
+    const lockToken = {}
+    approvalLockRef.current = lockToken
+    inFlightApprovalsRef.current.add(lockKey)
+    setApprovalBusy({ id: requestId, kind: action })
     setApprovalError('')
     try {
       const response = action === 'approve'
-        ? await api.mileage.approveAdjustment(requestId, selectedAccountId)
-        : await api.mileage.rejectAdjustment(requestId, selectedAccountId, reason)
+        ? await api.mileage.approveAdjustment(requestId, requestAccountId)
+        : await api.mileage.rejectAdjustment(requestId, requestAccountId, reason)
+      if (!alive.current || requestGeneration !== scope.current.generation || requestAccountId !== latestAccountRef.current) return
       if (!response.success) throw new Error(response.error)
       setRejectTarget(null)
       setRejectReason('')
       await loadApprovals()
       await loadOverview().catch(() => {})
     } catch (caught) {
-      setApprovalError(describeApiFailure(caught, '保存'))
+      if (alive.current && requestGeneration === scope.current.generation && requestAccountId === latestAccountRef.current) {
+        setApprovalError(describeApiFailure(caught, '保存'))
+      }
     } finally {
-      setApprovalBusyId(null)
+      inFlightApprovalsRef.current.delete(lockKey)
+      if (approvalLockRef.current === lockToken) approvalLockRef.current = null
+      if (alive.current && requestGeneration === scope.current.generation && approvalLockRef.current === null) setApprovalBusy(null)
     }
   }
 
@@ -429,15 +466,18 @@ export default function BalancesTab() {
               <Td>{canDecide.current ? <CardActionRow>
               <Button
                 variant="secondary"
-                disabled={approvalBusyId !== null}
+                disabled={approvalBusy !== null}
                 onClick={() => { if (!selectedAccountId || !canDecide.current || loadedApprovalScope.current !== scope.current.generation) return; setRejectScope({ id: selectedAccountId, generation: scope.current.generation }); setRejectTarget(request); setRejectReason(''); setApprovalError('') }}
               >
                 <Undo2 size={16} aria-hidden="true" /> 差し戻す
               </Button>
               <Button
                 variant="primary"
-                disabled={approvalBusyId !== null}
-                onClick={() => void decideApproval(request.id, 'approve')}
+                disabled={approvalBusy !== null}
+                busy={approvalBusy?.id === request.id && approvalBusy.kind === 'approve'}
+                busyLabel="承認中…"
+                widthReserve="idle"
+                onClick={() => decideApproval(request.id, 'approve')}
               >
                 <Check size={16} aria-hidden="true" /> 承認する
               </Button>
@@ -449,7 +489,7 @@ export default function BalancesTab() {
       </Notice>
     </>
   ) : approvalFailed ? (
-    <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading="承認待ちのマイル変更" message="承認待ちを読み込めませんでした。依頼があるか分からない状態です。" action={<Button variant="secondary" onClick={() => void loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…">もう一度読み込む</Button>} />
+    <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading="承認待ちのマイル変更" message="承認待ちを読み込めませんでした。依頼があるか分からない状態です。" action={<Button variant="secondary" onClick={() => loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…" widthReserve="idle">もう一度読み込む</Button>} />
   ) : null
 
   const chips: FavoriteFilterGroup = { id: 'status', heading: '状態', items: [
@@ -534,14 +574,14 @@ export default function BalancesTab() {
     </div>
   )
 
-  const body = loading ? (
+  const body = loading && !loadError ? (
     <ListState kind="loading" title="マイルの残高を読み込んでいます" />
   ) : loadError ? (
     <StateCard
       tone="error"
       title="マイルの残高を読み込めませんでした"
       description="数の帯は「—」、道具はそのまま使える。残高の再読み込みもここから"
-      action={<RetryButton onRetry={() => void reloadAll()} />}
+      action={<RetryButton onRetry={() => reloadAll({ fromRetry: true })} />}
     />
   ) : members.length === 0 ? (
     search.trim() || chipActive ? (
@@ -570,7 +610,7 @@ export default function BalancesTab() {
       help={ecSource ? '残高とランクはECから受け取った情報です。' : '行を押すと、その人のマイルの詳細（明細・増やす／減らす）を開きます。CSV はこのページの残高を書き出します。'} explanationInset="content"
       explanation={ecSource ? 'ECと同期した残高とランクを表示しています。未連携の友だちは残高を確認できません。' : '残高は数分ごとに計算し直します。「残高を再読み込み」で今すぐ計算し直せます。'}
       actions={<div className={styles.headActions}>
-        <Button onClick={() => void reloadAll()} disabled={loading}>
+        <Button onClick={() => manualReload()} disabled={loading} busy={manualReloading} busyLabel="読み込んでいます…" widthReserve="idle">
           <RefreshCw size={16} aria-hidden="true" /> 残高を再読み込み
         </Button>
         <Button variant="secondary" onClick={exportCsv} disabled={members.length === 0}>
@@ -589,10 +629,10 @@ export default function BalancesTab() {
           tone="destructive"
           confirmLabel="差し戻す"
           cancelLabel="キャンセル"
-          busy={approvalBusyId !== null}
+          busy={approvalBusy?.kind === 'reject'}
           error={approvalError || undefined}
-          onCancel={() => { if (approvalBusyId === null) setRejectTarget(null) }}
-          onConfirm={() => { if (rejectTarget && rejectScope?.generation === scope.current.generation) void decideApproval(rejectTarget.id, 'reject', rejectReason.trim() || undefined) }}
+          onCancel={() => { if (approvalBusy === null) setRejectTarget(null) }}
+          onConfirm={() => { if (rejectTarget && rejectScope?.generation === scope.current.generation) return decideApproval(rejectTarget.id, 'reject', rejectReason.trim() || undefined) }}
         >
           {rejectScope ? <OperationTargetSummary accounts={[{ id: rejectScope.id }]} /> : null}
           <Field label="差し戻す理由"><SaveErrorField names={["rejectReason","reject_reason"]}><SharedTextArea

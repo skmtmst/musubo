@@ -112,7 +112,7 @@ function MobileTodoBody() {
           {!talkState ? (
             <ListState kind="loading" title="トークを読み込んでいます" />
           ) : talkRows === null ? (
-            <ListState kind="error" title="トークを読み込めませんでした" onRetry={() => { void load() }} />
+            <ListState kind="error" title="トークを読み込めませんでした" onRetry={() => load()} />
           ) : talkRows.length === 0 ? (
             <ListState kind="empty" emptyPreset="readonly" title="返事を待っているトークはありません" />
           ) : (
@@ -124,7 +124,7 @@ function MobileTodoBody() {
         {!noticeState ? (
           <ListState kind="loading" title="お知らせを読み込んでいます" />
         ) : noticeRows === null ? (
-          <ListState kind="error" title="お知らせを読み込めませんでした" onRetry={() => { void load() }} />
+          <ListState kind="error" title="お知らせを読み込めませんでした" onRetry={() => load()} />
         ) : noticeRows.length === 0 ? (
           <ListState kind="empty" emptyPreset="readonly" title="確かめるお知らせはありません" />
         ) : (

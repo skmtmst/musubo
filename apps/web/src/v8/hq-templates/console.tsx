@@ -103,13 +103,13 @@ type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 
 const DRAFT_RESTORE_KINDS = ['message', 'carousel', 'question', 'rich_message', 'rich_video', 'coupon', 'research'] as const
 
 export default function HqTemplatesV8(props: ConsoleProps) {
-  const attribute = useAttributeTab('/hq/friend-attributes')
+  const attribute = useAttributeTab('/hq/friend-attributes'), hostLocks = useRef({ richVideo: new Set<string>(), form: new Set<string>(), ops: new Set<string>() })
   if (props.type === 'tag' && (attribute.tab === 'fields' || attribute.tab === 'marks')) return <HqAttributes key={attribute.tab} type={attribute.tab === 'fields' ? 'friend_field' : 'mark'} tab={attribute.tab} onTab={attribute.select} />
-  return <HqTemplatesBody {...props} />
+  return <HqTemplatesBody {...props} hostLocks={hostLocks.current} />
 }
 
 /* couponOnly：統括の左メニュー「クーポン」（/hq/coupons）。テンプレートのクーポンだけを、種類のタブ無しで出す。 */
-function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false }: ConsoleProps) {
+function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false, hostLocks }: ConsoleProps & { hostLocks: { richVideo: Set<string>; form: Set<string>; ops: Set<string> } }) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const canEdit = useTenantWideAccess()
@@ -385,9 +385,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     },
   })
 
-  const perform = async (action: () => Promise<void>) => {
-    if (lock.current || !ready) return
-    lock.current = true; setBusy(true); setError(''); setConflict(false); setMessage('')
+  const perform = async (action: () => Promise<void>, opKey?: string) => {
+    const activeKey = couponOnly ? undefined : opKey
+    if (lock.current || !ready || (activeKey && hostLocks.ops.has(activeKey))) return
+    lock.current = true; if (activeKey) hostLocks.ops.add(activeKey); setBusy(true); setError(''); setConflict(false); setMessage('')
     try { await action(); return true } catch (e) {
       const fieldFailure = saveErrors.capture(e);
       if (alive.current) {
@@ -398,7 +399,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         }
       }
       return false
-    } finally { lock.current = false; if (alive.current) setBusy(false) }
+    } finally { if (activeKey) hostLocks.ops.delete(activeKey); lock.current = false; if (alive.current) setBusy(false) }
   }
   const toList = () => {
     if (folderBatchRef.current?.runs.some((run) => run.runId && !settledResult(run.result))) { setError('配布結果を確認してから一覧へ戻ってください。'); return }
@@ -541,7 +542,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const sharedEditorRef = useRef(false)
   const sharedEditorNow = () => sharedEditorRef.current
   const usesMessageForm = () => stage === 'edit' && type === 'template' && 'template' in definition && !sharedEditorNow()
-  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => (usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
+  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => { const saveTargetId = detail?.template.id ?? 'new'; return usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
     const preparedDefinition = definitionForName(type, sourceDefinition, sourceName.trim(), sourceDescription.trim())
     const validation = !sourceName.trim() ? 'ひな形の名前を入力してください。' : definitionError(type, preparedDefinition, creationScope.current?.tenantId)
     if (validation) throw new Error(validation)
@@ -628,7 +629,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       window.history.replaceState(window.history.state, '', destination(entryHref(saved.template.id, 'edit')))
       notifyListLocation()
     }
-  }))
+  }, `${type}:save:${saveTargetId}`) }
   const textMessage = type === 'template' && 'template' in definition && definition.template.messageType === 'text'
   const batchStorageKey = () => creationScope.current ? `hq-folder-distribution:${creationScope.current.tenantId}:${creationScope.current.actorId}:${type}` : null
   const rememberBatch = (batch: NonNullable<typeof folderBatch>) => {
@@ -666,7 +667,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       throw new Error(`${errorText(cause)} 配布結果が未確認の行は再配布せず「結果を再確認」を押してください。`)
     }
   }
-  const confirmFolder = () => perform(async () => {
+  const confirmFolder = () => { const batchName = folderBatchRef.current?.name ?? ''; return perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || !preflight) return
     const resolved = resolvedItems(preflight, choices)
@@ -678,7 +679,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       setFolderBatch(next)
       await executeFolder(next)
     }
-  })
+  }, `${type}:folder-dist:${batchName}`) }
   const retryFolder = (unsubmitted = false) => void perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || batch.runs.some((run) => run.runId && !settledResult(run.result))) return
@@ -730,7 +731,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     // ひな形IDと配布番号だけ。中身・認証情報は書かない。
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${new URLSearchParams({ template: templateId, run: runId })}`)
   }
-  const run = () => perform(async () => {
+  const run = () => { const distTargetId = detail?.template.id ?? ''; return perform(async () => {
     if (!detail || !preflight || pendingRun) return
     const resolutions = resolvedItems(preflight, choices)
     if (!resolutions || Date.parse(preflight.expiresAt) <= Date.now() || !Number.isFinite(Date.parse(preflight.expiresAt))) throw new Error('確認の有効期限、または未選択の項目を確認してください。')
@@ -751,7 +752,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       } catch (saveFailure) {
         saveErrors.capture(saveFailure); throw new Error('配布結果をまだ確認できません。再配布せず、結果をもう一度確かめてください。') }
     }
-  });
+  }, `${type}:dist:${distTargetId}`) }
 
   const refreshResult = () => perform(async () => {
     if (!detail || !pendingRun)
@@ -827,8 +828,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     const nextName = definitionName(type, next)
     const nextDescription = 'tag' in next ? next.tag.description ?? '' : 'form' in next ? next.form.description ?? '' : description
     setDefinition(next); setName(nextName); setDescription(nextDescription)
-    await save(false, next, nextName, nextDescription, andAnother)
-  }
+      await save(false, next, nextName, nextDescription, andAnother)
+    }
   const summary = contentSummary(type, definition)
   const tagFolder = 'tag' in definition
     ? definition.folders.find((folder) => folder.id === definition.tag.folderId)
@@ -869,7 +870,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       setTemplates(await hqTemplatesApi.list(type))
       await reloadKind()
       setMessage('ひな形を複製しました。')
-    })
+    }, `${type}:dup:${row.id}`)
     return (
       <SaveErrorScope errors={saveErrors}><HqStoreList
         type={type}
@@ -933,14 +934,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
             confirmLabel="削除する"
             busy={busy}
             onCancel={() => { if (!busy) setRemove(null) }}
-            error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => perform(async () => {
-              if (!remove) return
-              await hqTemplatesApi.remove(remove.id, remove.revision)
-              setTemplates((current) => current.filter((t) => t.id !== remove.id))
-              setKindRows((current) => current ? current.filter((t) => t.id !== remove.id) : current)
+            error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => { const target = remove; if (!target) return; return perform(async () => {
+              await hqTemplatesApi.remove(target.id, target.revision)
+              setTemplates((current) => current.filter((t) => t.id !== target.id))
+              setKindRows((current) => current ? current.filter((t) => t.id !== target.id) : current)
               refreshStats()
               setRemove(null); setMessage('ひな形を削除しました。')
-            })}
+            }, `${type}:rm:${target.id}`) }}
           ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog>
           </>
         )}
@@ -968,12 +968,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         onReloadVersions={() => loadVersions(detail.template.id)}
         onCompare={(from, to) => hqTemplatesApi.compareVersions(detail.template.id, from, to)}
         onRestore={async (version) => {
-          const restored = await hqTemplatesApi.restoreVersion(detail.template.id, version, detail.template.revision)
-          if (!alive.current) return
-          loadDetailIntoForm(restored)
-          setTemplates((current) => current.map((item) => (item.id === restored.template.id ? { ...item, ...restored.template } : item)))
-          void reloadKind()
-          setMessage(`版${version}の内容で新しい版を作りました。配るまで、配った先は今の版のままです。`)
+          const runRestore = async () => { const restored = await hqTemplatesApi.restoreVersion(detail.template.id, version, detail.template.revision); if (!alive.current) return; loadDetailIntoForm(restored); setTemplates((current) => current.map((item) => (item.id === restored.template.id ? { ...item, ...restored.template } : item))); void reloadKind(); setMessage(`版${version}の内容で新しい版を作りました。配るまで、配った先は今の版のままです。`) }
+          if (couponOnly) return runRestore()
+          const opKey = `${type}:restore:${detail.template.id}`; if (hostLocks.ops.has(opKey)) return; hostLocks.ops.add(opKey)
+          try { await runRestore() } finally { hostLocks.ops.delete(opKey) }
         }}
         onBack={toList}
         onEdit={() => { if (detail) open(detail.template.id, 'edit') }}
@@ -983,7 +981,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
           await hqTemplatesApi.duplicate(detail.template.id, `${detail.template.name}のコピー`, detail.template.revision, requestId)
           setTemplates(await hqTemplatesApi.list(type)); await reloadKind()
           setMessage('ひな形を複製しました。')
-        })}
+        }, `${type}:dup:${detail.template.id}`)}
         onEnterAccount={(accountId) => { setSelectedAccountId(accountId); router.push('/templates') }}
         onRemove={canEdit ? () => { setError(''); setRemove(detail.template) } : undefined}
       />
@@ -996,15 +994,14 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         confirmLabel="削除する"
         busy={busy}
         onCancel={() => { if (!busy) setRemove(null) }}
-        error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => perform(async () => {
-          if (!remove) return
-          await hqTemplatesApi.remove(remove.id, remove.revision)
-          setTemplates((current) => current.filter((t) => t.id !== remove.id))
-          setKindRows((current) => current ? current.filter((t) => t.id !== remove.id) : current)
+        error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => { const target = remove; if (!target) return; return perform(async () => {
+          await hqTemplatesApi.remove(target.id, target.revision)
+          setTemplates((current) => current.filter((t) => t.id !== target.id))
+          setKindRows((current) => current ? current.filter((t) => t.id !== target.id) : current)
           refreshStats()
           setRemove(null); setMessage('ひな形を削除しました。')
           toList()
-        })}
+        }, `${type}:rm:${target.id}`) }}
       ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog></SaveErrorScope>
     )
   }
@@ -1025,8 +1022,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   const usesHqInsert = KIND_TABS.some(tab => tab.kind === editKind && tab.interpolation)
   sharedEditorRef.current = sharedEditor
   if (stage === 'edit' && sharedEditor) {
-    const host: TemplateEditHost = {
-      backHref: '/hq/templates',
+    const host: TemplateEditHost = { targetId: detail?.template.id ?? 'new', backHref: '/hq/templates',
       description: '保存後に、配るアカウントを選べます。一覧の「…」からも配れます。',
       primaryLabel: '保存する',
       folders: folders.map((folder) => ({ value: folder.id, label: folder.name, color: folder.color })),
@@ -1100,7 +1096,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
     }
     const editorKey = `${editKind}-${detail?.template.id ?? 'new'}-${formKey}`
     const scoped = (node: React.ReactNode) => !usesHqInsert ? node : <HqInterpolationProvider key={editorKey} surface="hq_template" targetAccountIds={selected} permissionKey={String(canEdit)}>{node}</HqInterpolationProvider>
-    if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} />)
+    if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} inFlightSaves={hostLocks.richVideo} />)
     if (editKind === 'rich_message') return scoped(<>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>)
     if (editKind === 'message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>)
     if (editKind === 'carousel') return scoped(<SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>)
@@ -1188,8 +1184,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   if (stage === 'edit' && type === 'form' && !createUncertain && 'form' in definition) {
     const value = hqFormDefinitionToEditor(definition)
     const listRow = detail ? templates.find((item) => item.id === detail.template.id) as HqTemplateListItem | undefined : undefined
-    const host: FormEditHost = {
-      backHref: '/hq/form-submissions',
+    const host: FormEditHost = { targetId: detail?.template.id ?? 'new', backHref: '/hq/form-submissions',
       initial: (!detail && readFormEditorDraft(restoreDraft)) || { name: value.name, description: value.description, layout: value.layout, onSubmitTagId: value.onSubmitTagId },
       baseline: !detail ? hqFormDefinitionToEditor(freshFormBaseline.current) : undefined,
       onDraftChange: (content) => {
@@ -1227,7 +1222,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       onCancel: toList,
       readOnly: !canEdit,
     }
-    return <SaveErrorScope errors={saveErrors}><FormEditV8 key={`form-${detail?.template.id ?? 'new'}-${formKey}`} host={host} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><FormEditV8 key={`form-${detail?.template.id ?? 'new'}-${formKey}`} host={host} inFlightHostSaves={hostLocks.form} /></SaveErrorScope>
   }
 
   /* ───── 作る・編集（：前回の保存の再確認・カード型・カルーセル・質問・リッチメッセージ） ───── */
@@ -1243,12 +1238,12 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
   if (stage === 'edit') {
     const uncertainNotice = createUncertain ? <Notice tone="warn" message="前回の保存結果がまだ確定していません。重複を防ぐため入力を固定しています。同じ依頼を再確認し、保存済みならその結果を読み込みます。" /> : null
     const footer = createUncertain
-      ? <Button variant="primary" disabled={busy} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">前回の保存を再確認</Button>
+      ? <Button variant="primary" widthReserve="idle" disabled={busy} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">前回の保存を再確認</Button>
       : canonicalEditorOwnsSave ? null : <>
         <Button disabled={busy} onClick={toList}>キャンセル</Button>
         {/* テキスト・カードは押せるままにし、足りない欄は保存で欄ごとに知らせる（B-139）。 */}
-        <Button disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">下書きを保存</Button>
-        <Button variant="primary" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busy={Boolean(busy)} busyLabel="処理中…">保存する</Button>
+        <Button widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
+        <Button variant="primary" widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busyLabel="保存中…">保存する</Button>
       </>
     return (
       <HqInterpolationProvider key={`${type}-${detail?.template.id ?? 'new'}-${formKey}`} surface="hq_template" targetAccountIds={type === 'template' && 'template' in definition ? selected : []} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">
@@ -1323,7 +1318,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
 
   if (stage === 'result' && folderBatch) return <SaveErrorScope errors={saveErrors}><FolderDistributionResult name={folderBatch.name} runs={[...folderBatch.history, ...folderBatch.runs]}
     accounts={accounts} folders={folders} busy={busy} error={error}
-    onBack={toList} onRefresh={() => void perform(() => executeFolder(folderBatch))}
+    onBack={toList} onRefresh={() => void perform(() => executeFolder(folderBatch), `${type}:folder-dist:${folderBatch.name}`)}
     onRetry={() => retryFolder()} onRecheck={() => retryFolder(true)} /></SaveErrorScope>
 
   /* ───── アカウントへ配る：選ぶ → 重複の配り方 → 配る（進み具合） ───── */

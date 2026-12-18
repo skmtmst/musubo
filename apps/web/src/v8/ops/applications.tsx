@@ -64,7 +64,7 @@ export default function OpsApplications() {
     pagination={!loading && !error ? <Pagination page={1} pageCount={1} onPageChange={() => {}} range={{ total: visible.length, first: visible.length ? 1 : 0, last: visible.length }} /> : undefined}
   >
     {loading ? <ListState kind="loading" title="申込を読み込んでいます" />
-      : error ? <ListState kind="error" title="申込を表示できませんでした" description={error} onRetry={() => void load()} />
+      : error ? <ListState kind="error" title="申込を表示できませんでした" description={error} onRetry={() => load()} />
       : visible.length === 0 ? <ListState kind="empty" emptyPreset={q.trim() || filter ? 'filtered' : 'readonly'} title="該当する申し込みがありません" description={q.trim() || filter ? undefined : '申し込みが届くと、ここに表示されます。'} />
       : <DataTable aria-label="申込アカウント" columnSizing="content"><thead><TableHeadRow><Th grow weight={1}>会社名</Th><Th>担当者</Th><Th grow weight={1}>連絡先</Th><Th>きっかけ</Th><Th>状態</Th><Th>受付日</Th></TableHeadRow></thead><tbody>{visible.map((row) => {
         const href = `/ops/applications/detail?id=${encodeURIComponent(row.id)}`

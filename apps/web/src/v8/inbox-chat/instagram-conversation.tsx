@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -56,6 +56,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
   onBack: () => void
 }) {
   const router = useRouter()
+  const [navPending, startNavTransition] = useTransition()
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [confirming, setConfirming] = useState(false)
   const [closedNotice, setClosedNotice] = useState('')
@@ -73,7 +74,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
   }, [messages.length])
 
   const openSettings = canManage && canEdit && detail && detail.replyState !== 'ready'
-    ? <Button variant="text" size="inline" onClick={() => router.push('/settings/sns#instagram')}>設定を開く</Button>
+    ? <Button variant="text" size="inline" busy={navPending} busyLabel="移動中…" widthReserve="idle" onClick={() => startNavTransition(() => router.push('/settings/sns#instagram'))}>設定を開く</Button>
     : undefined
   const resolveActions = pending?.canResolve && canConfirmSent
     ? <>
