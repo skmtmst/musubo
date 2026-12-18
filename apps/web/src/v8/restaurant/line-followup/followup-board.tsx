@@ -10,6 +10,7 @@ import Notice, { NoticeStack } from '@/components/shared/notice'
 import Dialog from '@/components/shared/dialog'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import StickyBar from '@/components/shared/sticky-bar'
+import { PhonePreviewSizingContext } from '@/components/shared/phone-preview-scale'
 import { ListPageCards } from '@/components/templates/list-page'
 import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
@@ -162,7 +163,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   {snapshot.page.template?.sending_status==='pending'&&<Notice tone="info" action={<Button href="/restaurant-test/approvals">承認の状況を見る →</Button>}>以前の送り方は承認を待っています。新しい送り方を保存した後は、この画面でテスト送信と承認を進めてください。</Notice>}
   {snapshot.page.setup?.notUsing&&<Notice tone="info">この店では、今は使わないと設定しています。送り方をオンにして保存すると、この設定は外れます。</Notice>}
   </NoticeStack>
-  <ListPageCards columns={4} narrowColumns={2} inset="parent">
+  <PhonePreviewSizingContext.Provider value="card"><ListPageCards columns={4} narrowColumns={2} inset="parent">
    <Card as="article" padding="default" gap="tight" layout="vertical" aria-label="予約の回答フォーム" lead={<>
     <div className={styles.head}><h2>予約の回答フォーム</h2></div>
     <div className={styles.timing}><p>リッチメニューの「予約」で開く</p><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy} lockedReason={lockedReason} onClick={openFormEditor}>変更する</Button></div>
@@ -182,7 +183,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
     {row.detailPath&&<div className={styles.row}><Button variant="text" size="inline" textTone="accent" href={row.detailPath}>詳しく設定する →</Button><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy||dirty||!row.enabled||!row.targetId} lockedReason={lockedReason} disabledReason={dirty?'先に変更を保存してください':!row.enabled||!row.targetId?'送り方をオンにして保存してください':undefined} onClick={()=>setTest(row.trigger)}>試す・送り始める</Button></div>}
     {row.trigger==='review_request'&&<p className={styles.support} role="status">{snapshot.reviewCount==null?'送信履歴は読めませんでした':`送信履歴 ${snapshot.reviewCount}件`}</p>}
    </Card>)}
-  </ListPageCards>
+  </ListPageCards></PhonePreviewSizingContext.Provider>
   <StickyBar status={`オン ${selectedOn}つ・変更 ${changed.length+(formChanged?1:0)}件`} actions={<><Button variant="secondary" disabled={!canManage||busy||dirty||alreadySelected} lockedReason={lockedReason} disabledReason={dirty?'先に変更を保存してください':alreadySelected?'オンの送り方を止めて保存してから選べます':undefined} onClick={()=>setNotUsing(true)}>今は使わない</Button><Button variant="secondary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} onClick={discardPage}>元に戻す</Button><Button data-guide-anchor="followup.save" variant="primary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} busy={busy} onClick={()=>void save().then(ok=>{if(ok&&alive.current)emitGuideSignal('followup.save',accountId)})}>保存して作る</Button></>}/>
   {editor&&<FollowupEditor key={editor.row.trigger} row={editor.row} initialDraft={editor.initialDraft} accountId={accountId}
    storeName={storeName} pageDirty={dirty} pageBusy={busy} guideSlot={guideEditor}

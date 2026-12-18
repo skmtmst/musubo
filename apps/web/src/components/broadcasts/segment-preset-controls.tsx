@@ -241,14 +241,14 @@ export default function SegmentPresetControls({
         <div className="space-y-4" data-design-node="sqFXf">
           <label className="block">
             <span className="text-ink block text-sm font-bold">条件の名前</span>
-            <SaveErrorField names={["name"]}><SharedTextField
+            <span className="mt-2 block"><SaveErrorField names={["name"]}><SharedTextField
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={80}
               placeholder="例：過去30日で反応した友だち"
-              className="border-hairline rounded-control mt-2 w-full border bg-canvas px-3 py-2 text-sm text-ink"
+              textSize="body"
               autoFocus
-            /></SaveErrorField>
+            /></SaveErrorField></span>
           </label>
           <SaveErrorField names={["isShared","is_shared"]}><Checkbox
             checked={isShared}

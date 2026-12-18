@@ -207,6 +207,8 @@ export interface BookingRequest {
   customer_note: string | null;
   internal_note: string | null;
   price_at_booking: number;
+  /** 一覧APIが返す予約時のメニューの写し。表示専用。 */
+  menu_snapshot_json?: string | null;
   menu_name: string;
   staff_name: string;
   friend_name: string | null;
