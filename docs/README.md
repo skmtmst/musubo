@@ -2144,12 +2144,17 @@
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
 
+- [共通入力欄の見た目の上書き整理（第2弾）の反映履歴](release-log/unreleased/571-kenta-field-classname-2.md) — 反映履歴、確認 2026-12-18。
+- [検索欄の別名検出の修正履歴](release-log/unreleased/570-kenta-audit-search-alias.md) — 反映履歴、確認 2026-12-18。
 - [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
+- [統括の登録メディアの反映履歴](release-log/unreleased/566-kenta-hq-media-api.md) — 反映履歴、確認 2026-12-18。
+
+- [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-18。
 - [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
 
 - [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/0000-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。

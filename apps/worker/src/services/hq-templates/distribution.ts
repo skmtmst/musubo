@@ -1,3 +1,6 @@
+import { withHqMediaMessagePublication, type HqMediaMessageCommit } from '../hq-media-publication.js';
+import { assertNoHqMediaPreview, hqMediaPreviewUrls, HqMediaMessageUrlError } from '../hq-media-message-url.js';
+import type { HqMediaRuntime } from '../hq-media.js';
 import {catalogWarnings} from './catalog.js';
 import { canonicalDefinition } from './canonical-definition.js';
 import { isCatalogType, parseCatalogDefinition, catalogSnapshot, inspectCatalog, planCatalog } from './catalog.js';
@@ -74,7 +77,10 @@ async function replayTemplateCreation(db: D1Database, authority: HqTemplateAutho
   // 現在の行が編集・保管済みでも、同じ作成には最初の応答を返す。
   return { template: { id: templateId, tenant_id: authority.tenantId, template_type: initial.template_type, name, description, current_version_id: initial.id, revision: 2, created_by: initial.created_by, created_at: initial.template_created_at, updated_at: initial.created_at, archived_at: null, folder_id: folderId }, definition: JSON.parse(initial.definition_json) as unknown };
 }
-export async function saveTemplate(db: D1Database, authority: HqTemplateAuthority, body: Record<string, unknown>, id?: string) {
+export async function saveTemplate(db: D1Database, authority: HqTemplateAuthority, body: Record<string, unknown>, id?: string, runtime?:HqMediaRuntime, commit?:HqMediaMessageCommit):Promise<Awaited<ReturnType<typeof templateDetail>>> {
+  if(!commit&&hqMediaPreviewUrls(body).length)boundedText(body.name,200,'name');
+  if(!commit&&hqMediaPreviewUrls(body).length)return withHqMediaMessagePublication(db,authority.tenantId,body,runtime,(normalized,batch)=>saveTemplate(db,authority,normalized,id,undefined,batch));
+  assertNoHqMediaPreview(body);
   const requestId = id ? null : templateCreationRequestId(body.requestId);
   const requestHash = await digest(canonicalCreationBody(body));
   if (requestId) {
@@ -108,8 +114,9 @@ export async function saveTemplate(db: D1Database, authority: HqTemplateAuthorit
   statements.push({ sql: `INSERT INTO hq_template_versions(id,tenant_id,template_id,version,definition_json,content_hash,created_by,created_at) VALUES (?,?,?,(SELECT COALESCE(MAX(version),0)+1 FROM hq_template_versions WHERE tenant_id=? AND template_id=?),?,?,?,?)`, bindings: [versionId, authority.tenantId, templateId, authority.tenantId, templateId, json, await digest(json), authority.actorId, createdAt] });
   statements.push({ sql: `UPDATE hq_templates SET name=?,description=?,current_version_id=?,revision=revision+1,updated_at=? WHERE id=? AND tenant_id=?`, bindings: [name, description, versionId, createdAt, templateId, authority.tenantId] }, audit(authority, current ? 'edited' : 'created', templateId));
   statements.push({ sql: 'UPDATE hq_templates SET folder_id=? WHERE id=? AND tenant_id=?', bindings: [folderId as string | null, templateId, authority.tenantId] });
-  try { await batch(db, statements); }
-  catch {
+  try { if(commit)await commit(statements.map(s=>db.prepare(s.sql).bind(...s.bindings)));else await batch(db, statements); }
+  catch (error) {
+    if(error instanceof HqMediaMessageUrlError)throw error;
     if (type === 'form') {
       const valid = await db.prepare(`SELECT ${validRestaurantCoursesSql} AS valid`).bind(json, null).first<{valid:number}>();
       if (!valid?.valid) throw new HqTemplateError('restaurant_course_unavailable', 409);
