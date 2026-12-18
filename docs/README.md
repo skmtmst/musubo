@@ -2150,4 +2150,4 @@
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
-- [処理中表示と二重送信防止の修正履歴](release-log/unreleased/0000-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
+- [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
