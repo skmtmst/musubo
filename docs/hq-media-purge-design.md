@@ -5,7 +5,7 @@
 
 ## 1. 今回の決定と境界
 
-API確定版58f53bf5a0と815は変更しない。purge枝へはdc049149baで取り込み済み。816は未適用のため、この枝の実装時にだけ整理する。後で適用された816を再生成・変更する仕組みは作らない。全表を再生成するSQL/CIを撤去し、下記の限定した参照とfenceへ変更する。
+APIのR1/S1/S2修正版b5752a3d8bをpurge枝へa1c1024e88で取り込み済み（R1初回mergeはcb62bbbfbb）。815はAPIと差分なし。816は未適用のため、この枝の実装時にだけ整理する。後で適用された816を再生成・変更する仕組みは作らない。全表を再生成するSQL/CIを撤去し、下記の限定した参照とfenceへ変更する。
 
 完全削除は、自統括の `private/hq-media/<tenant>/` にある、一度も公開していない原本・旧版だけ。原本は全バナー参照元が削除されてゴミ箱から30日、旧版は90日以上を守る。`hq_media_publications` にactive/withdrawnを問わず記録がある物は保護し、原本のpublic_urlが空でない物も保護する。旧 `banner/`・`hq-media/`、店の `media/`、`hq-media-published/`、hq-templatesの素材は完全削除の対象外。
 
@@ -45,13 +45,13 @@ hq_media_trash・予約・削除ジョブ・通知は保持条件/進捗の台�
 
 ## 3. 漏れをコード側で検知する最小の見張り
 
-`apps/worker/scripts/hq-media-writer-guard.ts` はTypeScript Compiler APIで関数・callback・SQL文字列・D1 prepare/plan・R2 put/copy/読取を解析する。HQのupload/library/content/delivery/storage/stream、banner、HQ template、対応DBのmedia/form/版保存を入口にし、製品ソース全体からprivate接頭辞・hq-templates接頭辞・hq_media/HqMediaRow・HQの対象HTTP入口も発見する。参照/鍵/定義を渡すlocal importのhelperも拾う。無関係なbilling等の全import閉包には広げない。
+`apps/worker/scripts/hq-media-writer-guard.ts` はTypeScript Compiler APIでINSERT/UPDATEとSQL planを解析し、保存先の **表と列の組の集合** だけを `hq-media-writers.json` と比較する。関数名、関数本文、callback、helperの配置、ソースの指紋、読み取りSQLは比較しない。参照計画16表の参照列と新しい参照らしい列、hq_media系の台帳、private/hq-mediaの鍵/HqMediaRow/getHqMediaを扱う関数の書き込み先を対象にする。店の一般列・監査/検査の記録などは対象外と理由を明示する。
 
-承認した関数ID・SQL保存先・関数のAST指紋を `hq-media-writers.json` に持つ。未知の関数、既存関数内の新しい表/列/metadata、別helperへの移動、動的なSQL/plan、computed/bound putは一覧/指紋の不一致で試験を落とし、保存先と参照計画をレビューしてから更新する。CIで自動的に一覧を増やす処理は付けない。R2の本体・コピーを扱う関数とR2読取の関数も対象にし、R2だけの定義保存/読取を追加すると失敗する。明示的なJSON.stringifyをputの本文に渡す経路は、一覧を更新しても拒否する（既存の画像の付随metadataは本文と区別する）。
+未知の保存先の表/列が増減した場合、非公開原本の動的な保存先/列が解決できない場合は試験を落とす。静的な配列へpushするUPDATE列候補は集合として読む。SQLの値や条件だけを変更しても一覧は変わらない。JSON定義をR2 putの本文へ渡す経路は、保存先一覧を更新しても拒否する。binary bytes/bodyは付随metadataと区別する。computed/bound putとJSON.stringifyのローカル変数も確認する。
 
-これは任意のJSの全データフローの証明ではない。現在の保存関数を明示し、新しい保存処理や判定できないSQL経路を黙って既知としない最小の見張りである。対象外の新しい表を足すだけでは一覧は変わらない。静的な指紋だけを動作の証拠とせず、HQ登録・生成・配布・テンプレート/フォームの既存の動作試験と、限定した正本に参照を書いて実際に削除が止まる試験を併用する。
+これは任意のJSの全データフローの証明ではない。新しいhelperを使う際は保存先を解析できるSQL planで明示する。静的な対象表/列の試験だけを動作の証拠とせず、HQ登録・生成・配布・テンプレート/フォームの動作試験と、正本の参照により実際に削除が止まる試験を併用する。無関係なmigration/表/列や、店・フォーム・file-scan・feature-enforcementの一般の変更では一覧を更新させない。
 
-負の対照は、新しい関数/SQL先/列、generic plan、template SQL、別helper、computed/bound put、R2本文/metadata変更、R2定義readerの追加。正の対照は無関係な817相当のCREATE TABLE/ADD COLUMNと無関係な通常コードで、816を変更しないまま通す。新しい参照を増やす機能では、一覧と読取計画/fenceを同じ変更で見直す。
+**本文URLの境界（R1/S1/S2）**：統括配信・予約・統括ひな形は保存前に認証付き見本URLを公開コピーへ変換し、公開台帳と本文を同じbatchで確定する。店側のLINE保存入口は許可リストのHTTP検査で拒否し、共通parse/buildも拒否する。原本が公開されたら、このpurgeの対象から恒久的に外れる。入口一覧と見張りは `docs/hq-media-message-publication.md` と `scripts/line-message-ingress.test.ts`。エラー報告/問い合わせ/チャットをLINE本文と混同しない。許可リストの後続指摘T1を含む未完了の使用経路の確認はON前の条件に残す。
 
 ## 4. 限定した再確認とtransaction fence
 

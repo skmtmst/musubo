@@ -1,2187 +1,582 @@
 [
   {
-    "id": "apps/worker/src/lib/rich-menu-publisher.ts#readR2Object",
-    "digest": "99d83f1623fe439e58409a4fa2679da377ee6d35c4e719206d21f1082b7982cb",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/middleware/feature-enforcement.ts#resolveBulkApprovalScope",
-    "digest": "17da83f18804756812a34afd5eab8afef6153def56428d104f78a840a037085c",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/middleware/feature-enforcement.ts#resourceOwnerAccountId",
-    "digest": "35741718e777540c1fa844074306bed01339756593462302ba61f6b58643822a",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/file-scan.ts#fileScan.delete:/api/file-scans/:id",
-    "digest": "a38588a34fa3a3afd295561265eee089c7ff98a2ca4b5dc56ac46662d4c8714b",
-    "targets": [
-      "media",
-      "operation_audit",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/file-scan.ts#fileScan.get:/api/file-scans",
-    "digest": "599e30477dcd19fd91ef87e4fd2ca69c83bba093287491c542cdc7b126d41ae8",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/file-scan.ts#fileScan.post:/api/file-scans/:id/release",
-    "digest": "1fe3cec10f9835713949c013670e3abdc8f29af53c9b48dd4b44c001bce50b98",
-    "targets": [
-      "media_file_scans",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/file-scan.ts#fileScan.post:/api/file-scans/:id/retry",
-    "digest": "a6f0e948e2bca20c89ef494acc210ee336613f3005deffecd9836a63f5a66e48",
-    "targets": [
-      "media_file_scans",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/file-scan.ts#fileScan.put:/api/file-scans/config",
-    "digest": "3f45819b55b62646bfacaeda7ef9dfb79c34521cd0c3274a5a508b1da63020c8",
-    "targets": [
-      "file_scan_configs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/file-scan.ts#processDueFileScans",
-    "digest": "7b198184db3bd2545110825dd2738af4003758ce2ea0056059635c2902b5351f",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/routes/hq-banners.ts#hqBanners.post:/api/hq/banners/generations/:id/cancel",
-    "digest": "78242708a855676cf2a8db90aac2bc714a067bd01dd14665238ad257c9f58b5c",
-    "targets": [
-      "banner_generations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/hq-banners.ts#hqBanners.post:/api/hq/banners/generations/:id/run",
-    "digest": "2d4d435bc9e4f565ea87cf2dd5082d68eaf75d1546c48a65e6c9fbd1092ac0bb",
-    "targets": [
-      "banner_generations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/images.ts#images.get:/api/images/:key",
-    "digest": "d992b685fca8fa73dd69a9c202ca28d0696ca76e99f9740458a291a7d0f91862",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/routes/images.ts#images.get:/images/*",
-    "digest": "68360556222df0e97ae9844e8e49e8f5ca1e79a73be50f27e7717aaaf1b8cb10",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/routes/images.ts#images.post:/api/images",
-    "digest": "24457bc154d07daaf25886c857570d545fde8e99e74189e4f6dd0af07891205d",
-    "targets": [],
-    "r2": true,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/routes/images.ts#ownedImage",
-    "digest": "f610e676935bc01ff83a5c39583b4bd67d1cc077ce118e622004b5f9357c3519",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/banner-jobs.ts#processBannerGeneration",
-    "digest": "dd0c7901428b2c0eed4ceb81551a4d87c60623f8b5bf1acf7abdcfac8da2088f",
-    "targets": [
-      "banner_generations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/banner-jobs.ts#processNextImage",
-    "digest": "2d0795f871b705ed4d6afa85d36e8097231d6a9cf5a7d720ca2b321a204f2dc3",
-    "targets": [
-      "banner_generations",
-      "banner_images",
-      "banner_usage_ledger",
-      "media",
-      "media_versions",
-      "workflow_steps"
-    ],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/banner-jobs.ts#reconcileBannerProgress",
-    "digest": "ffb215930633aad9146b9a24e4ae2784fb0097c202cf9165b01bc58abfc8da76",
-    "targets": [
-      "banner_generations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/chat-attachments.ts#ownedAttachment",
-    "digest": "c4e8d4c3a4651a5bb112c344671e2075fba697b6e5e9038188626a3328759a38",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/file-scan.ts#claimDueFileScans",
-    "digest": "da21b12cd4458107177616f7e0c7faf8d1ae65e41d018ebe96d5d807609e97d1",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/file-scan.ts#createFileScan",
-    "digest": "7db78e368ad5643d2b4a81b45e708bbf2657010a564508f9985618ca1595ac6e",
-    "targets": [
-      "media_file_scans"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/file-scan.ts#markFileScanClean",
-    "digest": "eb0d527cec8b3d25be8617fd55d9195f5f098c6687c2fe9b1d9661d013d96e38",
-    "targets": [
-      "media_file_scans",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/file-scan.ts#markFileScanPendingRetry",
-    "digest": "95b30648b6c3c0bf758038c5f257324d8880ec78a06b31c435f0862e441a32e9",
-    "targets": [
-      "media_file_scans",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/file-scan.ts#markFileScanQuarantined",
-    "digest": "659868eef014c9bfb982e10e8ea6fe6982ab5bc8762ce173dda5f287986d0e7d",
-    "targets": [
-      "media_file_scans",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/file-scan.ts#markFileScanRejected",
-    "digest": "491fa11785f7f27ee0d3ad3833a36494b1e1aefa2c565e2e8adcde3b1aa27c35",
-    "targets": [
-      "media_file_scans",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#dispatchHqBroadcast",
-    "digest": "58f6067dc476c16f3b8c1667766cf3d70a3b1e321d26355d37000ac21dabf7ba",
-    "targets": [
-      "broadcast_send_claims",
-      "broadcasts",
-      "hq_broadcast_audit",
-      "hq_broadcast_runs",
-      "hq_broadcast_targets",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#excludeHqBroadcastTargets",
-    "digest": "f31d10b40eec67feee6de6997800f1aa6dec83565c70bf84b8cdc5bb35a17108",
-    "targets": [
-      "hq_broadcast_audit",
-      "hq_broadcast_runs",
-      "hq_broadcast_targets"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#prepareHqBroadcast",
-    "digest": "c3d2218e10cc626a944416ae84d1e44d2d0bc407379b6b9b31e876f2c75b8686",
-    "targets": [
-      "hq_broadcast_audit",
-      "hq_broadcast_runs",
-      "hq_broadcast_targets",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#retryCount",
-    "digest": "1a6e3825ca35aa63fdaee1359f0c0bea664083b920100b3477bfc36c370a89da",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#retryHqBroadcastTarget",
-    "digest": "fc2bc3317582cf29b936a261ec0148cd1eae8cd0eaeb4419a09af39dab158a0b",
-    "targets": [
-      "broadcast_send_claims",
-      "broadcasts",
-      "hq_broadcast_audit",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#retrySnapshot",
-    "digest": "5f6fa3ef1f19d78c331d6b5aaa9609c6d55b9deac3d5062c04b0a279789583fc",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-broadcasts.ts#stopHqBroadcast",
-    "digest": "5025959b3fd55f5b7b1ebbcb5d272f6a53969c7b551a8ea88f17dd579e05cf39",
-    "targets": [
-      "broadcasts",
-      "hq_broadcast_audit",
-      "hq_broadcast_runs",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup-alerts.ts#queueHqMediaCleanupAlert",
-    "digest": "88bf0c15c006fdc30c6bd757c8c1faac01487ef373897526befcb823d806c92f",
-    "targets": [
-      "hq_media_cleanup_alerts",
-      "hq_media_cleanup_jobs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup-alerts.ts#reportOneHqMediaCleanupAlert",
-    "digest": "4cdaff1b96d8ba627071976dd0c798577578a86f4374071b0ccfd5f79b0ae10b",
-    "targets": [
-      "hq_media_cleanup_alerts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup-conditions.ts#cleanupEligibility",
-    "digest": "481dfcab2559002c27359d6a5586dd260000a3ea1b8a8c44357e623b194c6956",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#check",
-    "digest": "932b65de831a6b927dea55dee61ed3ee65c4fe5da3dd2b7b2d21559c253465f9",
-    "targets": [
-      "hq_media_cleanup_checks",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#commit",
-    "digest": "55eebc9833e5ca6fa63b950d3e98423f16e01c0879dcea7648c8c77fb91f6d19",
-    "targets": [
-      "hq_media_cleanup_checks"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#enqueueHqMediaCleanup",
-    "digest": "8dc7bbf794e2c122a1b8e0c188d9b5206ce0832a9fbc92fb57bd29e00f3e38a5",
-    "targets": [
-      "hq_media_cleanup_jobs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#mutations",
-    "digest": "f37a24e733f13aff81ef9489a60ef262f4a7a594708873af4cf615303f9e405c",
-    "targets": [
-      "banner_generations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#pause",
-    "digest": "cc8200ddc71904a4e6cb4fe8bfbb9466d0515d24fc2de40461299df76f2bab9a",
-    "targets": [
-      "hq_media_cleanup_jobs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#retention",
-    "digest": "06f31e42fe4ef33888cb4173e2cc23d546a69d0492a7b14fcf8afbf32e5bbb74",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#runHqMediaCleanupJob",
-    "digest": "e3e8c27a4ee8f9e2e9c0ab9e1e3b90d7509e237c4f02da1270896fc56f6502df",
-    "targets": [
-      "hq_media_cleanup_checks",
-      "hq_media_cleanup_jobs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-cleanup.ts#save",
-    "digest": "7c177a7d2938b4b0035e091661ce98035b93a45f084411d14965d03dbea3378e",
-    "targets": [
-      "hq_media_cleanup_jobs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-content.ts#hqMediaContent",
-    "digest": "96f920b355b24188bf13c9a19ca4224960cb6a0ef87762f6d5d6eacab8188e75",
-    "targets": [
-      "hq_media_publications"
-    ],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-delivery.ts#ensureBannerReceipt",
-    "digest": "82f29f750caabfc775e12c27b00b35384c745a0b4eeb5ad37d3f3719d7ff4cef",
-    "targets": [
-      "banner_image_deliveries"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-delivery.ts#saveHqMediaDelivery",
-    "digest": "7b6e4c0fa02e17cb9c340c52fb4d26ec009bb3d40e279a15341618f3a4611598",
-    "targets": [
-      "banner_image_deliveries",
-      "hq_media_deliveries",
-      "media",
-      "media_versions"
-    ],
-    "r2": true,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#createHqMediaFolder",
-    "digest": "487881ab6706965fd75f59732aaebeb1709bc97abf6093d91b945334cc0889ec",
-    "targets": [
-      "hq_media_groups"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#deleteHqMediaFolder",
-    "digest": "ec6aa52b423db1ea41549ee6018477b011dfeba29e73626432541d2762b7eaec",
-    "targets": [
-      "hq_media"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#getHqMedia",
-    "digest": "f135f95a98bc4975e8e12e88c980dd96ead31c563cdab227420b1a0f921999f2",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#linkHqMedia",
-    "digest": "b79711f29fd17983d4bdb9e88df37f6c5eb6531abce00a52ee5e56b1825fd227",
-    "targets": [
-      "hq_media"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#listHqMedia",
-    "digest": "2eae5d995e4bf1267c9214f35e4e1c31a3dbdd384aa28041ba5e61e33ce95b34",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#listWhere",
-    "digest": "48c3962473100960378348c2ae2d2836241c250fbe17ce8a5c9b421f25639251",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#recordHqMediaDelivery",
-    "digest": "706c43dbd884e7797a538b16dd0b4ef8631e1b4c807d007dfa2c446e3ab6e2f9",
-    "targets": [
-      "hq_media_deliveries"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#setHqMediaArchived",
-    "digest": "40679750ee71ca299ac9d3113059d44236e68f0a6d4e0d71d231be60ee4cd023",
-    "targets": [
-      "hq_media",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#storeFolderFor",
-    "digest": "56c62efc1acaac58ca2d6119073b58a2e8f9be11f70b389ea1bd565cf91f3a28",
-    "targets": [
-      "folders"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#updateHqMedia",
-    "digest": "03d666e97480d1aa3fb8ca615dc54bea0af65d36bba0d94ca1b0e25d7f439e35",
-    "targets": [
-      "hq_media",
-      "media"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-library.ts#updateHqMediaFolder",
-    "digest": "628b341c63458967becf662566f4abee241d54dbc481a5f463e355517996431a",
-    "targets": [
-      "hq_media_groups",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-lifecycle.ts#restoreHqMediaStatements",
-    "digest": "412f078aa63e3291aead82213957029bbd971289ad045e8086a8d4ffdbfd9c10",
-    "targets": [
-      "hq_media_cleanup_jobs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-lifecycle.ts#trashHqMedia",
-    "digest": "895c9d67f6ca7216203e78fd36be65897c63101c6abfc82e056fd90e939e75b9",
-    "targets": [
-      "hq_media_trash"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-lifecycle.ts#unpublishHqMedia",
-    "digest": "7a3407fdb0511a46409f93ce94926829d7b8edaa84e77d16a592a3d79014557f",
-    "targets": [
-      "hq_media_publications"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-maintenance.ts#discover",
-    "digest": "3e7ebee58c7f10a032ba47e80fb33c7c1c4b85e8ceea1cfc1f27fdf7a85fbe1c",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-reference-scan.ts#referenceScanChunk/callback",
-    "digest": "5648332279bf057286e5f51606d6edb42311fdf4a51361fa39448872bd720a81",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-storage.ts#abandonHqMedia",
-    "digest": "32a99f738136f882bb1e038a1af5561d9dc765bb23b874b29975120111104dcc",
-    "targets": [
-      "hq_media_storage_reservations"
-    ],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-storage.ts#reservationFence",
-    "digest": "be27310b40054fdc4e11646ba64f4d694b65f57443512150b3f9ffa9767e868b",
-    "targets": [
-      "hq_media_storage_reservations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-storage.ts#reserveHqMedia",
-    "digest": "55759b3270da4db4d5a8162b5fa3a852fef4b0c60e60293da7ff8563493a0c66",
-    "targets": [
-      "hq_media_cleanup_jobs",
-      "hq_media_storage_reservations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-storage.ts#retainHqMediaObject",
-    "digest": "e90e4429a39be47549e3c690c4e5c842b815f3ff56253d6cdc76d9fd7b2d0b52",
-    "targets": [
-      "hq_media_storage_reservations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-stream.ts#copyHqMediaStream",
-    "digest": "68bee963298098944c5ea6f170e6572c0fa3dcb5ae9eda18eb0b9276656b6fdf",
-    "targets": [],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-stream.ts#hashHqMedia",
-    "digest": "bce844fcc0e9f3b08f646ead967f1b5d19fc1eb48d1ef4526e7f098947a76f4f",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media-upload.ts#uploadHqMedia",
-    "digest": "346c92ad50c904b20465e45c2638fcb268049aec92cd7c61df2a9823f45e32ba",
-    "targets": [
-      "banner_images",
-      "hq_media",
-      "media",
-      "media_versions"
-    ],
-    "r2": true,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media.ts#cancelHqMediaSession",
-    "digest": "2d251318f79c3e2489aef13bf8b6984f5fd4d2ff1a4e89313b13289f81ccc5aa",
-    "targets": [
-      "broadcast_media_upload_sessions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media.ts#completeHqMediaSession",
-    "digest": "eba3caba165d7f2a706b19947fd4628140531b1faa4532fa3275bd75c319dc50",
-    "targets": [
-      "broadcast_media_upload_sessions"
-    ],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media.ts#createHqMediaSession",
-    "digest": "ffc9d8a3a5b16b4adb8f66fea2f018a640efd1a85b2e658396770e1bd59f7eb3",
-    "targets": [
-      "broadcast_media_upload_sessions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-media.ts#listHqRegisteredMedia",
-    "digest": "30f2eb0d19cc01b80032fe5770fc0d5ffc67dbf2b082cfadf11c4fbee287ffde",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media.ts#readRegisteredHqMedia",
-    "digest": "bbc2d68c398060c78e3f296560b19b6eb715617030b149333029f474727a98b1",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-media.ts#resolveHqAudio",
-    "digest": "05b642ce836e3d30655e3752a1cd3fa124962761e114e4727a3b5516bb7835b7",
-    "targets": [
-      "media",
-      "media_versions"
-    ],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-mp4-metadata.ts#read",
-    "digest": "347bec961f9ee72692a27a9c744e35b4a0650c77f3d5c3c49f2ccb1ca254a5f7",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/archive.ts#restoreArchivedTemplate",
-    "digest": "2e3397ff9c0f787991bad6dffca7a8387537f3c7b53829f1199c76165477a0e0",
-    "targets": [
-      "audit_events",
-      "hq_form_test_tokens",
-      "hq_template_preflights",
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/authoring-media.ts#deleteHqImage",
-    "digest": "69eca4985d8fbb692219f2714f51b10ce163b69a4b8b1ba5623c1510c7c0e4fe",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/authoring-media.ts#uploadHqImage",
-    "digest": "3ff483c13525905f62db60d126dd5faae1881f249e2fd8f7fb36c0b8d5ce6f4f",
-    "targets": [],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/authoring-media.ts#uploadHqImagemap",
-    "digest": "0384ff8ccc1afa7c19fe17c025c0a6af11d4a6abd80b4a1b5ff290e3ae641d23",
-    "targets": [],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/catalog.ts#catalogSnapshot",
-    "digest": "428704ca973d689686be6227bb12bc389c9af134aafa35f47770623ee656d4a7",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/catalog.ts#planCatalog",
-    "digest": "b243ed348be2b29dc884ea85bca3479ef08c4ad24df7fe6d753daa96093ab759",
-    "targets": [
-      "booking_payment_menu_settings",
-      "menu_versions",
-      "menus",
-      "mileage_reward_versions",
-      "mileage_rewards"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/coupon-counts.ts#hqCouponCounts",
-    "digest": "1ffa1f1cd2b69aa77b9064190769648fb00a56e7c70e53ca3e8017af7769c0f2",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/delivery.ts#deliveryReferenceItems",
-    "digest": "307505686175f1da5e3bdf23764508b715ff737a3547d188d4c318bb12f84e8a",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/delivery.ts#deliverySnapshot",
-    "digest": "fd21921b1e5c933d08b201dc64e7650e28470af2d7cf82f138cabe88d5cc8676",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/delivery.ts#mapSettings",
-    "digest": "b64c56d655f6f82265cd995d57cb0556d7bccf0a663857f056a217ab367d759a",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/delivery.ts#planDelivery",
-    "digest": "5abb5c3d8fa772d892557e93883c2cd9d5b3dbe90194aaddb659660770899ccd",
-    "targets": [
-      "auto_replies",
-      "auto_reply_versions",
-      "friend_add_rule_versions",
-      "friend_add_rules",
-      "reminder_versions",
-      "reminders"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/delivery.ts#planDelivery/callback",
-    "digest": "7617bec1986c2df95c92419ffec48047baf83737d1f0be5a4ad0c28b43b28f81",
-    "targets": [
-      "reminder_version_steps"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution-display.ts#captureDistributionName",
-    "digest": "6827eb305ded6e6b44cb5c276d4201249ef18787c38e818d4749745656277f6f",
-    "targets": [
-      "hq_template_distribution_results"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#audit",
-    "digest": "27b6d473dd6b7774eaae09099a92e9b52cf7c370960a4fdee243b78b472b9d2b",
-    "targets": [
-      "audit_events"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#batch/callback",
-    "digest": "dc612559ba939d7d801ec7e2434eda0ed1204023147eaa2b1c47ee0941f96be6",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#deleteTemplate",
-    "digest": "232cb2195cf9ce6143b7bec0eb3a06634e1b802c57476eb69509a40f1260b94b",
-    "targets": [
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#distributeTemplate",
-    "digest": "06fbdeeef569b4de2475005214bc48310042edbb444c70cc5013c41cbf165314",
-    "targets": [
-      "audit_events",
-      "hq_template_distribution_runs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#persist",
-    "digest": "eab15befcf7bea482b14d872ee13c5a3a9ceb897b5edcf65fa72018c0f4b2457",
-    "targets": [
-      "hq_template_distribution_results",
-      "hq_template_preflight_resolutions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#preflightDistribution",
-    "digest": "44ecb7867341f44cca7f22433669098613690bd57416808ddac474a80be9895d",
-    "targets": [
-      "hq_template_preflight_resolutions",
-      "hq_template_preflights"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/distribution.ts#saveTemplate",
-    "digest": "cc21e688d3e78b712cc8ff457efb18882d599d9993944e60e1cc4dec590ec808",
-    "targets": [
-      "hq_template_versions",
-      "hq_templates",
-      "operation_request_receipts",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/folders.ts#deleteTemplateFolder",
-    "digest": "2ca06854d7859304c4141dc09ccc9c3a50ea607ed1d75aec2e91e85ebd48a829",
-    "targets": [
-      "hq_template_folders",
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/folders.ts#folderAudit",
-    "digest": "eef0398342300fa249389155c5e840cc0b950aed85e9f88956128a9db2e21ec0",
-    "targets": [
-      "audit_events"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/folders.ts#saveTemplateFolder",
-    "digest": "933c5ed609b854c93bf5543436d28e1996c2723c4cc71f1265f4a122184d8888",
-    "targets": [
-      "hq_template_folders"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/form-friend-fields.ts#planHqFormFriendFields",
-    "digest": "8a4c37bd649424eb6a0c401f4052ad613c7f2f9a19c610b8b955b80eeea46ad3",
-    "targets": [
-      "folders",
-      "friend_field_scopes",
-      "friend_fields"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/form-test.ts#issueHqFormTestToken",
-    "digest": "35956e8e7e752281feb051f9587ae01b57d5e9cdd7b02dbbfae72085dc0d7217",
-    "targets": [
-      "hq_form_test_tokens"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/form-test.ts#revokeHqFormTestToken",
-    "digest": "618aa8ef27bbda5a6b3cd6bb78869e4b78978948842c79b0f1db420e90738bf1",
-    "targets": [
-      "hq_form_test_tokens"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/form.ts#buildIdMap",
-    "digest": "7f8ba8ba87ec0d694c1cb6424b3298801d511246fc59202d19070b44cab4bada",
-    "targets": [
-      "form_accounts",
-      "forms"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/form.ts#formTemplateSnapshot",
-    "digest": "45dc4d2e803331178fe653072f006258e5358933aae3238b187403f750cb8fad",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/form.ts#verifyReferences",
-    "digest": "dfc9f417134fb170f7c5134cf65e63e59a5f6b30fa85b8b2cb07e83d5b16f323",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/friend-attribute-distribution.ts#distributeFriendAttribute",
-    "digest": "75358f9b78ee9d2a09c3eb6c365c0ec632e2c7d1a6caf8dbf4405de28cb7d733",
-    "targets": [
-      "audit_events",
-      "hq_template_distribution_runs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/friend-attribute-distribution.ts#persist",
-    "digest": "48f5741be466054b3d267f8ec4e53f9277f680532cc73a3dc1aeb0d4ff409fc7",
-    "targets": [
-      "audit_events",
-      "hq_template_distribution_results",
-      "hq_template_preflight_resolutions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/friend-attribute-distribution.ts#persist/callback",
-    "digest": "dc612559ba939d7d801ec7e2434eda0ed1204023147eaa2b1c47ee0941f96be6",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/friend-attribute-distribution.ts#plan",
-    "digest": "abfb78c8948fd1747f085146d49a2c2d2b048ce3c10af42130fe9f3d06e32a06",
-    "targets": [
-      "folders",
-      "friend_field_scopes",
-      "friend_fields",
-      "support_mark_scopes",
-      "support_marks"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/friend-attribute-distribution.ts#preflightFriendAttribute",
-    "digest": "2b0194dd2f2010fe4e5dc8b30f953ab880a29cd4bd61a9e5b17dd5e67899168a",
-    "targets": [
-      "hq_template_preflight_resolutions",
-      "hq_template_preflights"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/friend-attribute-distribution.ts#snapshot",
-    "digest": "9f7d42b544a2665c2e6c519a484f7cc839d16fd39d18b617db19bc3818080881",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/liff-actions.ts#read",
-    "digest": "14892c0be4ea4c4e0f75371ca925b84890049efea20821bce252c9fc52ecc2d8",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/message-card-references.ts#messageCardReferences",
-    "digest": "b7b3bb799c6ca18b1de15c0d04b5b4b3083c8af8ee8adefdfaddffc8301b2240",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/message-card-references.ts#readOwners",
-    "digest": "7f18314f2e115494d827651ff2501492405c5bb1dd72583cce22f2f3f4a0b063",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/resource-search.ts#searchHqResources",
-    "digest": "10bddc1d06bb19f09121fa3ef96a84fc1bcab981702502f5e0a309b47d84a8f6",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu-portable-actions.ts#resolvePortableMenuActions",
-    "digest": "ec4907369ab9386e96e4bb76da3cd1dc68e7cc38420e2886e17e2fde988f572e",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu-preview.ts#load",
-    "digest": "34c5f8e56e5a744a21ad581c7c90d0b63b9effb383993311f9d37a03fa7d1051",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu-preview.ts#previewRichMenu",
-    "digest": "8f744240d84c2d6325a97b8058b9df342d065006e55113f8a46bb2247dfacc89",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu.ts#capture",
-    "digest": "509d789f082cf9147de6a5543ef44d4e50571645f2bf89dd1390e421f7c04267",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu.ts#capture/callback",
-    "digest": "6c69127a14b81dc64167c2e35abba3d8f4f8c0cad98addc99b9b92863cb159d3",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu.ts#createRichMenuHqTemplateAdapter/callback",
-    "digest": "d96a00b1244d84598b023014d5dd17ccd5f163d6071fe6c3285f9c9770f3b6a8",
-    "targets": [
-      "rich_menu_groups"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu.ts#createRichMenuHqTemplateAdapter/callback/callback",
-    "digest": "089adce1d7ebb10ea76cbd6bef383ed3ac13793cc6b4a0ecf524b0555c1fdb2f",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu.ts#createRichMenuHqTemplateAdapter/callback/callback:1",
-    "digest": "c2eebd72af2f05f87875667cceb11106f042412c4a5323b48a3078faac936e19",
-    "targets": [
-      "rich_menu_areas",
-      "rich_menu_pages",
-      "tracked_links"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/rich-menu.ts#executeRichMenuHqPlan",
-    "digest": "92dce7a3c783f6d4b3955927b336f1818404057975f1e094c1ab1f7302fd70fb",
-    "targets": [],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#boundedRichBucket/callback",
-    "digest": "1e5701cd0bd6d3ba288b09c34edbcb9f29caed0551cbd89a54ff1582e5ccc82e",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#boundedRichBucket/callback:1",
-    "digest": "0bda2550620abba91ac39aa851fa1d15b307c7e02e4b6415b2e694de43ab2b45",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#cleanupOwnedPlan",
-    "digest": "a9cbceadd0a7a9ddb7702869fdc10b81b83a2a76507aeff99236e5f8e70b4e74",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#executeR2RuntimeStore",
-    "digest": "09df85a25aae8c1c3847c09d4f6d5ebd48f570c58601c27c20d1446b60ef849e",
-    "targets": [
-      "audit_events",
-      "hq_template_distribution_results",
-      "hq_template_owned_r2_keys",
-      "hq_template_preflight_resolutions"
-    ],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#executeR2RuntimeStore/callback",
-    "digest": "dc612559ba939d7d801ec7e2434eda0ed1204023147eaa2b1c47ee0941f96be6",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#insertRow",
-    "digest": "e0d81db69811edd88fb4b7c508db09d2f323fa50db6dc0e0669211e4cfb2219e",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#matchRichReference",
-    "digest": "82a2ecabbdc1ac0edad97e50b5aa9ae7008bc7fa8f79688022bd3a73d103819c",
-    "targets": [
-      "form_accounts",
-      "friend_field_scopes",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#messageAdapter",
-    "digest": "d4d74bbc3525fa260a16865c19297d31f2eee689c52ef89554b679e89b72c429",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#messageAdapter/callback",
-    "digest": "92a5703ca35e1321876126e0b64f058ba6a577195a9912edbad9e6da8e33c8ff",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#messageSnapshot",
-    "digest": "7190994aa2686842b28ee42bbfe24b1868bfb6957a979362eaf5632dfdb68335",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#reconcileFailedOwnedImages",
-    "digest": "ba0d65d8d99b6d84f9866bb8c269661e48da27aaeb7bf46750a09f822248976f",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#renewClaim",
-    "digest": "f7b4caeef2f95b7972224b7806f0e151881323d3d04eed67bc896329bf9956e7",
-    "targets": [
-      "hq_template_distribution_results"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime-r2.ts#scenarioGraphPlan",
-    "digest": "61e254b31ce498b49fae73e4d3a92d9f5a8121089e0883843b6ade9590289769",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#destination",
-    "digest": "27122966be63bdcabaa3d6653202ab1db072d683d1d4f59dc986f97560f37170",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#executeHqAtomicStore",
-    "digest": "e4a2c064b9f03989f2d7fb659e246b0b6930a047a422927da7fd025886e7b144",
-    "targets": [
-      "audit_events",
-      "hq_template_distribution_results",
-      "hq_template_preflight_resolutions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#executeHqAtomicStore/callback",
-    "digest": "dc612559ba939d7d801ec7e2434eda0ed1204023147eaa2b1c47ee0941f96be6",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#insertRow",
-    "digest": "6d2b436142a97f58c0159c4bb1b16b8184095a210c6a6c9e13abc47369c8ae81",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#resolveScenarioGraph",
-    "digest": "b5151cc89524184ba16c67ee12d02fded593afd11f24b209314f9b2ed96af0bc",
-    "targets": [
-      "tags",
-      "templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#resolveTag",
-    "digest": "f3f92dcb7c5230f08417074103460f45a2ec604de07bb82863f66929b3ce4858",
-    "targets": [
-      "tags"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/runtime.ts#updateScenarioRow",
-    "digest": "0ad8b081b5989eb48b47524c0ba24cfd775ebc23dcc53af731e895ba826f3a28",
-    "targets": [
-      "scenarios"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/saved-views.ts#archiveTemplateView",
-    "digest": "8ab36cd7dafca9f41c79ab84a55c938e76bb521ec6bd963d53f1954aa2f30932",
-    "targets": [
-      "hq_template_saved_views",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/saved-views.ts#audit",
-    "digest": "66782d3440b4d17df614bd43a87c42a15cf594257b7940782e9cc4ffa4893d10",
-    "targets": [
-      "audit_events"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/saved-views.ts#listTemplateViews",
-    "digest": "d53757ffbe4df3806fe91d728f929d6b30fc2616dcdf003bc4ede7ab83f18d03",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/saved-views.ts#saveTemplateView",
-    "digest": "50fd58649cfe4a4feecc786ce505c0281d9f62a56d0d316fecb014375ebf3263",
-    "targets": [
-      "hq_template_saved_views",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/scenario.ts#planScenario",
-    "digest": "06d3b865021d026f5a0f56f7642f5fc5058e94877585a3cb16ba18eb3857873d",
-    "targets": [
-      "scenarios"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/scenario.ts#planScenario/callback",
-    "digest": "00d9dc048095648ac60d0ea1b17b047b7b89bb57da74ee9e83f97775d02a6e72",
-    "targets": [
-      "scenario_steps"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/scenario.ts#scenarioSnapshot",
-    "digest": "0aae5b221cd3268c0f8a865f8c655742fbabf8393fdb7bae07339b95c0277099",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/tag.ts#planTags",
-    "digest": "526c811c339d7151590bae4ed1262e7024cc5ba9a4fec445083d9453f41797ca",
-    "targets": [
-      "common_action_bindings",
-      "common_action_versions",
-      "common_actions",
-      "folders",
-      "tags"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/tag.ts#tagSnapshot",
-    "digest": "afb508f45027592cd295b17bdef4de67842a8dd58ac920c8516612994b74dd8d",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/hq-templates/template.ts#planMessageTemplateDistribution",
-    "digest": "7eafb3bcf11eddb4828471e1bef0bee523f9b3541fae56f24043077d9601d78b",
-    "targets": [
-      "broadcast_asset_versions",
-      "broadcast_message_assets",
-      "hq_template_distribution_results",
-      "imagemap_images",
-      "media",
-      "media_file_scans",
-      "media_usages",
-      "media_versions",
-      "template_versions",
-      "templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/image-access.ts#canSignPrivateImage",
-    "digest": "94de203ed839af74898b829b1e629a297e51dce854ca4e28b1daa72f3bd91ebc",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/image-access.ts#walk/callback",
-    "digest": "83acae93303f378d2f42c1a53db644c0ea6d4147eab063db290a2968f5b75358",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-fenced-db.ts#classifySingleStatement",
-    "digest": "3e237a3757555ae6ec33250f0e843510abf0dc66f1d79d15c100c267972ef140",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-fenced-db.ts#get/callback",
-    "digest": "ad64e47091f15c88035b73b75e9971160f6bbdff13d6b51983be2b0dd34c955d",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#claimKnownReceipt",
-    "digest": "89ddeef9a265a1113947b7ed8fb27e22bd6251b057fd399364fc4d399bd7141d",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#complete",
-    "digest": "418298273d17404e1d3283680a1785c347a36a72300c3896a3e122b6ce0bb67c",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#defer",
-    "digest": "6952fe7b789e3e16c8980761385b32865fd2d4b1bb0c123ab177fbc8506240c3",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#fail",
-    "digest": "f464fd266c67f6fde7284ff88469982215a1e159a3d0d6b485c0f6caf305783e",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#renew",
-    "digest": "4032c998715c1a1fd660a4685f3722cc1b70a934be94757e3ca0f9bbe2655ca9",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#reserveIncomingWebhook",
-    "digest": "61a2d94ab4089eede0ecb0df9187b7448f8ff4315f96413d6290192d114f459a",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#saveIncomingWebhookReceiptPlan",
-    "digest": "741e889ac7e7dfce1878e0c8fb2fe4957b43647582f340372c073fc18a1ff7da",
-    "targets": [
-      "incoming_webhook_receipts"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/incoming-webhook-receipts.ts#step",
-    "digest": "28f93b7fec3a1eae272ffcbe1f49408fdd6b676b40a3625972b3c09bfdf715d2",
-    "targets": [
-      "incoming_webhook_steps"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/media-upload-storage.ts#copyMediaUpload",
-    "digest": "0f35ece17d4eabb91edc200e44534563679f51e8e60edf0c0e28bbb99b6da45c",
-    "targets": [],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/media-upload-storage.ts#getPinnedMediaObject",
-    "digest": "3908ec5a8c5de93ef184024bdb027e2fc556f1eb2d25d4a0c1580121262bc556",
-    "targets": [],
-    "r2": false,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/style-initial-assets.ts#materializeInitialMenuAssets",
-    "digest": "c1784e35633b3207d46c4a1505fb1f16b2dde7929dc21273592e4fce55a65d4b",
-    "targets": [],
-    "r2": true,
-    "readsR2": true
-  },
-  {
-    "id": "apps/worker/src/services/style-initial-assets.ts#planInitialMenuHistory",
-    "digest": "d85f22023c5e3372b750caacd4dfd3d95d83d272dade93a5d2b9d4c380fe436e",
-    "targets": [
-      "rt_reservation_links",
-      "style_change_logs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/style-setup.ts#saveProfile",
-    "digest": "063a6c33af3c23327bc61f2bd17027dd397ed47133c019a8b82ac9b1851763af",
-    "targets": [
-      "account_settings",
-      "account_style_preferences",
-      "account_styles",
-      "style_change_logs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/style-starter-catalog-apply.ts#applyCatalogStarter",
-    "digest": "f6331a21412f2ae9bc48820614e2e2151cfb75636b6a90e3f1cb0c1406ce43fe",
-    "targets": [
-      "account_styles",
-      "audit_events",
-      "style_starter_catalog_items"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/style-starter-catalog-apply.ts#applyCatalogStarter/callback",
-    "digest": "4b98e30c708d00851948b567f97508aecdcf0f96ba6d345d1af4a669b9ba3140",
-    "targets": [
-      "hq_template_preflight_resolutions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/style-starter-catalog-distribution.ts#distributeCatalog",
-    "digest": "5b3ab919aab21ee95ba8fa38acc911e0c9beea5cc7f9515d0fe1a4a139d5fe96",
-    "targets": [
-      "notifications"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/style-starter-catalog-resources.ts#catalogResourceCommit",
-    "digest": "674eb46a2c4d9cceea024946f6c05e1c961d10a54d942c8769a0a7f9b8d050c2",
-    "targets": [
-      "style_starter_catalog_resources"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "apps/worker/src/services/style-starter-catalog-resources.ts#catalogResourceSnapshot",
-    "digest": "ee9043836263bbfe26b364be5413fd514be42a17ae7a44a98516021e272737f5",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation-usage.ts#countBannerLineAccounts",
-    "digest": "fed50a893cf54eccd10f1996071212e4cabb764d47fefdf83bf3b2ec96b8afa8",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation-usage.ts#recordBannerUsage",
-    "digest": "c49c67347226a0b5186c1faf806105b5adb28755c25582440e2892087864a7d0",
-    "targets": [
-      "banner_usage_ledger"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#countBannerImages",
-    "digest": "bc7a51bcdd31854fd1da861df957a866f54a2b988f850db1f1ac01ba941c6c90",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#createBannerGeneration",
-    "digest": "491bb20f9d84fd696c52e763623ab7944d606d0e0a8754075d8e2c17d283b9d3",
-    "targets": [
-      "banner_generations"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#createBannerImage",
-    "digest": "f7a8b11eb4316ec1cac1ba4a3892d310db2969418817845de7f8fe7d65af824b",
-    "targets": [
-      "banner_images"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#createBannerImageDelivery",
-    "digest": "97ccc9589767bedb780e16b9538bcf52b64f8ba32c332220af7d0ad2572627e4",
-    "targets": [
-      "banner_image_deliveries"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#createBannerProject",
-    "digest": "43088c80d272d511df07bfe1028c6926027828614b4195db0a80fc6bd16891c5",
-    "targets": [
-      "banner_projects"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#listBannerImages",
-    "digest": "084d2c7322038de2f4f8d761b029b9798b75219147ff13fab8f4a34fe189c85a",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#listBannerImagesById",
-    "digest": "7c492581bd52da5da25115c81a9ce3afc74e69ab264cc531baa9ee08b804e6fd",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#listBannerProjects",
-    "digest": "45e1b53225c0c6838312897597ee80260e9fb5f060bd734ec800ff50d1ca61e1",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#touchBannerProject",
-    "digest": "0e70096b9d3c8d30c26b655b2f28d5c645adbb6d98bf398b2dee424690c895ab",
-    "targets": [
-      "banner_projects"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#updateBannerGenerationProgress",
-    "digest": "b33d8c2d57e24a99bf1ac46b3d1984928a12309bb4da1f5469efe8ad0c712002",
-    "targets": [
-      "banner_generations",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#updateBannerImage",
-    "digest": "1783e57b03af0ac806bf0a3b200e990954089a453d707307292f261555f42299",
-    "targets": [
-      "banner_images",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/banner-generation.ts#updateBannerProject",
-    "digest": "ff39e51ca9ee3e6099a1a5c16f8df89dd667b444f128d26c184faa353c36f93a",
-    "targets": [
-      "banner_projects",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/forms/definitions.ts#archiveFormAtRevision",
-    "digest": "20f0fba0a27e9f88c428bbc5b4bc75bc3f2e938d7e0005181bd6b47d7d102e0f",
-    "targets": [
-      "forms"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/forms/definitions.ts#createForm",
-    "digest": "9ca67021a338bb81a46913aecd0db67051abb82d5b2fefc2311c9803dac6dd3b",
-    "targets": [
-      "forms",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/forms/definitions.ts#setFormFolder",
-    "digest": "768b4fbd870381a60f1f35d7c75f1168691fe0317f015bf27e2e5f551ddcb181",
-    "targets": [
-      "forms"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/forms/definitions.ts#unarchiveFormAtRevision",
-    "digest": "d25895bf78cf8190eea606fa7e2132fee36c85bcb3e3a051d3b70b4b2319a76c",
-    "targets": [
-      "forms"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/forms/definitions.ts#updateForm",
-    "digest": "e62edc2b0fedd86869d8de165d3d49d0181d0280721de391a25d6aa586c0065d",
-    "targets": [
-      "audit_events",
-      "forms",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/forms/versions.ts#publishFormVersion",
-    "digest": "f1ce2f82c6fcbf382818c816b2e6e34803d905c1e16aa71532c92e95a40dfad6",
-    "targets": [
-      "form_versions",
-      "forms"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#archiveHqTemplate",
-    "digest": "c0a6366eae78581bf63df1bd3852a2c3f5d6c51ceb167392ac9b8aef7f8db23d",
-    "targets": [
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#beginHqTemplateDistributionRun",
-    "digest": "4d1187e525e3fa07f3955658dad9037f873cd231d2b8f3457a02af5b896f8054",
-    "targets": [
-      "hq_template_distribution_runs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#beginHqTemplateStoreResult",
-    "digest": "ec315c182fefe067e0f90efb19e103bb9d1fdd00c25aad7b831f381122f886ba",
-    "targets": [
-      "hq_template_distribution_results"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#buildCreateHqTemplateVersionPlan",
-    "digest": "e0d210544a36230af34f3e647fb333860929b0f0ba9d5df038d9a272541d6016",
-    "targets": [
-      "hq_template_versions",
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#createHqTemplate",
-    "digest": "649fa2596fdb68d1e2e14b9ead23bcf8c6e4b5888e8cb18d62ee24f625674389",
-    "targets": [
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#finishHqTemplateDistributionRun",
-    "digest": "4deee27f890d006b4a9762a49ec09f8196e0f1c3fcaea174dcaf7db1d47f3265",
-    "targets": [
-      "hq_template_distribution_runs"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#prepareHqTemplatePlan/callback",
-    "digest": "7d0731c4dfa6175eafd090892bfde3cb2fff30097717ef0d516d2ba91deef03d",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#recordHqTemplateOwnedR2Key",
-    "digest": "f7ca8dd564474408302fbcc75115c75b94da6d6b44a79b60f6dfba986d68b308",
-    "targets": [
-      "hq_template_owned_r2_keys"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#saveHqTemplatePreflight",
-    "digest": "bfbed87fd400974db3b9bfd08e7215d269da2ea7d2e87cd599933c0b41cce792",
-    "targets": [
-      "hq_template_preflights"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#saveHqTemplatePreflightResolution",
-    "digest": "40576a617ad1040887c2112d403abcbcfc29dfc54367a81c9f918c19791930ff",
-    "targets": [
-      "hq_template_preflight_resolutions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#setHqTemplateOwnedR2KeyState",
-    "digest": "da69a6ed66ddf7e66232f2c040626f2e50e1c94971699c3a84f589b577f3291c",
-    "targets": [
-      "hq_template_owned_r2_keys"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#transitionHqTemplateStoreResult",
-    "digest": "340cde8190385f5906882c698ad9d7b21f0d425d47c02d8058d859787960d37a",
-    "targets": [
-      "hq_template_distribution_results"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/hq-templates.ts#updateHqTemplate",
-    "digest": "1a5f48d57a4f39fb156cc47a881971ee0c08d7865dcefdec34ae3f3ab815506e",
-    "targets": [
-      "hq_templates"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-archive.ts#setMediaArchiveState",
-    "digest": "3e4077f66dc4103d156b6673a0a345301feff0d1ba4ef1190e72fc4919af983d",
-    "targets": [
-      "media",
-      "operation_audit"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-reads.ts#applyMediaUsageMutation",
-    "digest": "519a3cbd833dbc99c6f9dddf4bf55abcbf5b23e14ba3becf79b5089ac8894194",
-    "targets": [
-      "media_usages",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-reads.ts#countMedia",
-    "digest": "590e4939d37eed7dbb8865c20f0ec7524c7434c739beb9af5a2fa4c653d55dd3",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-reads.ts#getMedia",
-    "digest": "4263f6ab560a6e22b44507879679191e18684483b0991569eb53e561189877a2",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-writes.ts#createMedia",
-    "digest": "67591cfbe63b7673c9d20196080f6c39c269cacb9ecd2c84953830350eb807d1",
-    "targets": [
-      "media",
-      "media_versions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-writes.ts#deleteMedia",
-    "digest": "df4a2cee2a06dbbc048574478b07c85e6b9bc66c955f450c1e8026f400fafa9c",
-    "targets": [
-      "media_file_scans",
-      "operation_audit"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/definitions-writes.ts#updateMedia",
-    "digest": "c8dda147a86073b491102d83c28f48f81bbf938e94446531da3fc55c68eec524",
-    "targets": [
-      "media",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/impact.ts#describeMediaReplacementUsage",
-    "digest": "74788c6b75026bd178239a8a93c068545bfa7e8c4cee5d0219899da88f69288c",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/references.ts#getMediaUsageMatchTokenMap",
-    "digest": "6866a5241100a973f7650c271fb6bc6cad04030440ac964e625429bd5df9fa18",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/references.ts#loadUsageContent",
-    "digest": "f4ac3723624cb36f1fcd08ae9fece399a7d30aa738d22b9742a7ddf7dd0b2aeb",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/references.ts#retargetMediaUsageReference",
-    "digest": "925fcee86a86268f25ae1b0db382f1b7704005fc4587d8d3557a4e8c5069be3b",
-    "targets": [
-      "media",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/replacement.ts#applyMediaReplacementPlan",
-    "digest": "50d508c5f715116a5ced77621c6e11c3f30d32d91a1e1fceb34bb17f3b4c8146",
-    "targets": [
-      "media_usages",
-      "scenarios",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/replacement.ts#usageReplaceStatements",
-    "digest": "ab3024ff43d429d31956edeb8f12813e36c04e10d9d7afd8a433bb16a7709a15",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#backfillMediaVersionMetadata",
-    "digest": "bc483c6755921e80fcbd8467ea7b8018a4c94b9779fce6ac18ec0e04ebac3f94",
-    "targets": [
-      "media",
-      "media_versions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#completeNewMediaUpload",
-    "digest": "209ebea4c78d203f1078eeadaf6d960d28517f6fc388700699e47345eb0529f0",
-    "targets": [
-      "media",
-      "media_upload_sessions",
-      "media_versions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#createMediaUploadSession",
-    "digest": "24046fdda25b35fac4d1616d39eb16d07c865d850897194b7607754b8f46ad28",
-    "targets": [
-      "media_upload_sessions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#createMediaVersionFromUpload",
-    "digest": "f84e583e364ad821d35a63e1812f0ba8819fc9c5d2bd471933b54cacc8689532",
-    "targets": [
-      "media",
-      "media_file_scans",
-      "media_upload_sessions",
-      "media_versions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#failMediaUploadSession",
-    "digest": "c2b232754fe4560a29b416daa9ee8750ee5cf29061d4c8a1d5205e8d5b2ba674",
-    "targets": [
-      "media_file_scans",
-      "media_upload_sessions"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#getMediaStorageQuota",
-    "digest": "88f3ae0e804fd57d09471f19a0ec4d7979dc66f5bd0a27be8c3d97fdc2a0f03a",
-    "targets": [
-      "media_storage_quotas"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/uploads.ts#verifyMediaUploadSession",
-    "digest": "dea5518faa167f161ab7470077073f17a968aeea1193714e8f64a7faaaa9e8af",
-    "targets": [
-      "media_file_scans",
-      "media_upload_sessions",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/usage.ts#getMediaUsageScanState",
-    "digest": "801b6674ca03c032b69edf3a76aee562c848fe9e2be6b9e210dbc2c61b4fdf70",
-    "targets": [
-      "media_usage_scan_state"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/usage.ts#pruneStaleMediaUsages",
-    "digest": "b415556b41c2b56b2cba9f49722a4fa974fe9893f6b70cd93b98655f99ec722f",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/usage.ts#pruneStaleMediaUsagesBatch",
-    "digest": "8806cf72cc0fa0a3aa1e391e831afc2a4606bc8a132b1a4b7b7127bcf53a1f18",
-    "targets": [
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/usage.ts#recordMediaUsage",
-    "digest": "4fe54e04b3ac7f0022992ae76925ab892f4ef64fba332c0868ac0f74c294140c",
-    "targets": [
-      "media_usages"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/usage.ts#recordMediaUsages",
-    "digest": "88ecb5105ad3a73d54b0e360ebb1e26551f2449ce6b1e7ce7a5178db80100833",
-    "targets": [
-      "media_usages",
-      "<sql-plan-executor>"
-    ],
-    "r2": false,
-    "readsR2": false
-  },
-  {
-    "id": "packages/db/src/media/usage.ts#saveMediaUsageScanState",
-    "digest": "9749be1fa8056acb2eb6f08983abe45040ed68103eb48932d47676fd99dff081",
-    "targets": [
-      "media_usage_scan_state"
-    ],
-    "r2": false,
-    "readsR2": false
+    "table": "banner_generations",
+    "column": "error_message"
+  },
+  {
+    "table": "banner_generations",
+    "column": "failed_count"
+  },
+  {
+    "table": "banner_generations",
+    "column": "finished_at"
+  },
+  {
+    "table": "banner_generations",
+    "column": "preset_key"
+  },
+  {
+    "table": "banner_generations",
+    "column": "reference_image_id"
+  },
+  {
+    "table": "banner_generations",
+    "column": "reference_images"
+  },
+  {
+    "table": "banner_generations",
+    "column": "reference_mode"
+  },
+  {
+    "table": "banner_generations",
+    "column": "status"
+  },
+  {
+    "table": "banner_generations",
+    "column": "units_per_image"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "banner_image_id"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "line_account_id"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "media_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "created_at"
+  },
+  {
+    "table": "banner_images",
+    "column": "created_by"
+  },
+  {
+    "table": "banner_images",
+    "column": "generation_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "id"
+  },
+  {
+    "table": "banner_images",
+    "column": "media_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "parent_image_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "project_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "sequence"
+  },
+  {
+    "table": "banner_images",
+    "column": "source"
+  },
+  {
+    "table": "banner_images",
+    "column": "tenant_id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "created_at"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "generation_id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "reason"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "tenant_id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "units"
+  },
+  {
+    "table": "form_versions",
+    "column": "fields"
+  },
+  {
+    "table": "form_versions",
+    "column": "layout"
+  },
+  {
+    "table": "form_versions",
+    "column": "og_image_url"
+  },
+  {
+    "table": "form_versions",
+    "column": "on_submit_message_content"
+  },
+  {
+    "table": "form_versions",
+    "column": "source_content_revision"
+  },
+  {
+    "table": "forms",
+    "column": "content_revision"
+  },
+  {
+    "table": "forms",
+    "column": "fields"
+  },
+  {
+    "table": "forms",
+    "column": "layout"
+  },
+  {
+    "table": "forms",
+    "column": "og_image_url"
+  },
+  {
+    "table": "forms",
+    "column": "on_submit_message_content"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "failure_count"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "hold_count"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "incident_id"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "job_id"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "reason_code"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "reported_at"
+  },
+  {
+    "table": "hq_media_cleanup_checks",
+    "column": "code"
+  },
+  {
+    "table": "hq_media_cleanup_checks",
+    "column": "job_id"
+  },
+  {
+    "table": "hq_media_cleanup_checks",
+    "column": "lease_token"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "alert_count"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "attempts"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "destructive_started"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "failure_count"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "finished_at"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "hold_count"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "keys_json"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "kind"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "last_error"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "lease_expires_at"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "lease_token"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "next_attempt_at"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "scan_json"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "state"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "subject_id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "tokens_json"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "created_at"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "delivered_by"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "hq_media_id"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "line_account_id"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "color"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "display_order"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "name"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "updated_at"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "r2_key"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "size_bytes"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "source_key"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "state"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "expires_at"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "last_error"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "r2_key"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "size_bytes"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "deleted_at"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "hq_media_id"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "reason"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media",
+    "column": "archived_at"
+  },
+  {
+    "table": "hq_media",
+    "column": "created_by"
+  },
+  {
+    "table": "hq_media",
+    "column": "folder_id"
+  },
+  {
+    "table": "hq_media",
+    "column": "id"
+  },
+  {
+    "table": "hq_media",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media",
+    "column": "source"
+  },
+  {
+    "table": "hq_media",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_template_owned_r2_keys",
+    "column": "object_key"
+  },
+  {
+    "table": "hq_template_preflight_resolutions",
+    "column": "source_id"
+  },
+  {
+    "table": "hq_template_preflight_resolutions",
+    "column": "target_id"
+  },
+  {
+    "table": "hq_template_preflights",
+    "column": "template_version_id"
+  },
+  {
+    "table": "hq_template_preflights",
+    "column": "text_override"
+  },
+  {
+    "table": "hq_template_versions",
+    "column": "content_hash"
+  },
+  {
+    "table": "hq_template_versions",
+    "column": "definition_json"
+  },
+  {
+    "table": "media_usages",
+    "column": "media_id"
+  },
+  {
+    "table": "media_usages",
+    "column": "ref_id"
+  },
+  {
+    "table": "media_versions",
+    "column": "content_hash"
+  },
+  {
+    "table": "media_versions",
+    "column": "created_at"
+  },
+  {
+    "table": "media_versions",
+    "column": "height"
+  },
+  {
+    "table": "media_versions",
+    "column": "id"
+  },
+  {
+    "table": "media_versions",
+    "column": "media_id"
+  },
+  {
+    "table": "media_versions",
+    "column": "mime_type"
+  },
+  {
+    "table": "media_versions",
+    "column": "published_at"
+  },
+  {
+    "table": "media_versions",
+    "column": "r2_key"
+  },
+  {
+    "table": "media_versions",
+    "column": "scan_status"
+  },
+  {
+    "table": "media_versions",
+    "column": "scanned_at"
+  },
+  {
+    "table": "media_versions",
+    "column": "size_bytes"
+  },
+  {
+    "table": "media_versions",
+    "column": "uploaded_by"
+  },
+  {
+    "table": "media_versions",
+    "column": "version_no"
+  },
+  {
+    "table": "media_versions",
+    "column": "width"
+  },
+  {
+    "table": "media",
+    "column": "created_at"
+  },
+  {
+    "table": "media",
+    "column": "filename"
+  },
+  {
+    "table": "media",
+    "column": "height"
+  },
+  {
+    "table": "media",
+    "column": "id"
+  },
+  {
+    "table": "media",
+    "column": "kind"
+  },
+  {
+    "table": "media",
+    "column": "line_account_id"
+  },
+  {
+    "table": "media",
+    "column": "mime_type"
+  },
+  {
+    "table": "media",
+    "column": "public_url"
+  },
+  {
+    "table": "media",
+    "column": "r2_key"
+  },
+  {
+    "table": "media",
+    "column": "size_bytes"
+  },
+  {
+    "table": "media",
+    "column": "uploaded_by"
+  },
+  {
+    "table": "media",
+    "column": "width"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "input_json"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "lease_expires_at"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "lease_owner"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "result_json"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "retry_key"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "status"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "step_key"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "updated_at"
   }
 ]

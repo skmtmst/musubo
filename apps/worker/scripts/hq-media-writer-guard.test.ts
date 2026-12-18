@@ -1,53 +1,69 @@
-import {expect,it} from 'vitest';
+import {it,expect} from 'vitest';
 import approved from './hq-media-writers.json';
 import {readHqWriterSources,auditHqMediaWriters,inspectHqMediaWriters} from './hq-media-writer-guard.js';
-const binary:Record<string,string>={'apps/worker/src/services/hq-templates/fixture.ts':`export async function save(bucket:R2Bucket,key:string,bytes:Uint8Array){await bucket.put('hq-templates/t/'+key,bytes);}`};
-it('登録した関数と保存先は通り、別関数・別のSQL保存先・R2だけの定義追加は落ちる',()=>{
- const known=inspectHqMediaWriters(binary);
- expect(auditHqMediaWriters(binary,known)).toEqual([]);
- const changed={...binary,'apps/worker/src/services/new-fixture.tsx':`export async function store(db:D1Database,id:string){const key='private/hq-media/t/a';await db.prepare('INSERT INTO new_refs(media_id,r2_key) VALUES(?,?)').bind(id,key).run();}`};
- expect(auditHqMediaWriters(changed,known).length).toBeGreaterThan(0);
- const r2={...binary,'apps/worker/src/services/hq-templates/fixture.ts':binary['apps/worker/src/services/hq-templates/fixture.ts']+`export async function saveDefinition(bucket:R2Bucket,id:string){await bucket.put('hq-templates/t/definition.json',JSON.stringify({r2Key:'private/hq-media/t/'+id}));}`};
- expect(auditHqMediaWriters(r2,known).length).toBeGreaterThan(0);
+const path='apps/worker/src/services/hq-media-fixture.ts';
+const original={[path]:`export function save(db:D1Database,id:string){return db.prepare('INSERT INTO hq_media(media_id) VALUES(?)').bind(id).run();}`};
+it('R2: 保存先が同じなら関数名・本文・callback・補助SELECTの変更では落とさない',()=>{
+ const after={[path]:`export function renamed(db:D1Database,id:string){const label='編集';return Promise.resolve().then(()=>db.prepare('INSERT INTO hq_media(media_id) VALUES(?)').bind(id).run());}`};
+ expect(auditHqMediaWriters(after,inspectHqMediaWriters(original))).toEqual([]);
 });
-it('同じ関数内の新しい列/metadata・動的SQL・helperの保存も指紋と関数一覧で見つける',()=>{
- const files={'apps/worker/src/services/hq-media-fixture.ts':`export function store(db:D1Database,mediaId:string){return db.prepare('INSERT INTO hq_media(media_id) VALUES(?)').bind(mediaId).run();}`};
- const known=inspectHqMediaWriters(files);
+it('同じ保存先を別ファイル・別helperへ移しても表と列の集合は同じ',()=>{
+ const after={'apps/worker/src/services/new-helper.ts':original[path].replace('save','newSave')};
+ expect(auditHqMediaWriters(after,inspectHqMediaWriters(original))).toEqual([]);
+});
+it('R2: 店のメディア・フォーム・file-scan・feature-enforcementの関係ない変更では落とさない',()=>{
+ const files={...original,'packages/db/src/forms/definitions.ts':`export function edit(db:D1Database){return db.prepare('UPDATE forms SET name=?,description=? WHERE id=?').run();}`,
+ 'apps/worker/src/services/file-scan.ts':`const prefix='private/hq-media/';export function scan(db:D1Database){return db.prepare('UPDATE media_file_scans SET checked_at=?,error_code=? WHERE id=?').run();}`,
+ 'apps/worker/src/services/feature-enforcement.ts':`export function quota(db:D1Database){return db.prepare('UPDATE feature_limits SET amount=? WHERE id=?').run();}`};
+ expect(auditHqMediaWriters(files,inspectHqMediaWriters(original))).toEqual([]);
+});
+it('新しい表・列の保存先だけを検出する（INSERT/UPDATE/SQL plan）',()=>{
+ const known=inspectHqMediaWriters(original);
  for(const code of [
-  `export function store(db:D1Database,mediaId:string){return db.prepare('INSERT INTO hq_media(media_id,other_media_id) VALUES(?,?)').bind(mediaId,mediaId).run();}`,
-  `export function store(db:D1Database,mediaId:string){return db.prepare('INSERT INTO '+table+'(id) VALUES(?)').bind(mediaId).run();}`,
-  `export function store(db:D1Database,mediaId:string){return helper(db,mediaId);}function helper(db:D1Database,value:string){return db.prepare('INSERT INTO new_refs(id) VALUES(?)').bind(value).run();}`,
- ])expect(auditHqMediaWriters({'apps/worker/src/services/hq-media-fixture.ts':code},known).length).toBeGreaterThan(0);
+  `export function save(db:D1Database,id:string){return db.prepare('INSERT INTO hq_media(media_id,other_media_id) VALUES(?,?)').run();}`,
+  `export function save(db:D1Database,id:string){return {sql:'UPDATE hq_media SET other_media_id=? WHERE media_id=?',bindings:[id,id]};}`,
+  `export function save(db:D1Database,id:string){const key='private/hq-media/t/a';return db.prepare('INSERT INTO new_refs(media_id,r2_key) VALUES(?,?)').bind(id,key).run();}`,
+ ])expect(auditHqMediaWriters({[path]:code},known).length).toBeGreaterThan(0);
 });
-it('無関係なSQL migrationや型の追加はwriter一覧に影響しない',()=>{
- const known=inspectHqMediaWriters(binary);
- expect(auditHqMediaWriters({...binary,'packages/db/migrations/817_unrelated.sql':'CREATE TABLE unrelated(id TEXT);ALTER TABLE unrelated ADD COLUMN other TEXT;','apps/worker/src/services/unrelated.ts':`export function write(db:D1Database){return db.prepare('INSERT INTO unrelated(id) VALUES(1)').run();}`},known)).toEqual([]);
+it('非公開原本の未知の動的な保存先・列は承認リストで通せない',()=>{
+ for(const code of [
+  "export function save(db:D1Database){const key='private/hq-media/t/a';return {sql:`INSERT INTO ${table}(id) VALUES(?)`,bindings:[key]};}",
+  "export function save(db:D1Database){return {sql:`UPDATE hq_media SET ${columns} WHERE id=?`,bindings:[]};}",
+ ]){const files={[path]:code};expect(auditHqMediaWriters(files,inspectHqMediaWriters(files)).length).toBeGreaterThan(0);}
 });
-
-it('現在のHQ書き込み関数・保存先と承認した指紋が一致する',()=>{
+it('16表の参照列はHQというファイル名でなくても検出する',()=>{
+ const files={'apps/worker/src/services/new-ref.ts':`export function edit(db:D1Database){return db.prepare('UPDATE banner_generations SET reference_images=? WHERE id=?').run();}`};
+ expect(inspectHqMediaWriters(files)).toEqual([{table:'banner_generations',column:'reference_images'}]);expect(auditHqMediaWriters(files,[])).not.toEqual([]);
+});
+it('R2のJSON定義保存は関数の指紋ではなくputの本文の意味で拒否する',()=>{
+ for(const put of ["bucket.put(key,definition)","bucket['put'](key,JSON.stringify({r2Key:key}))","save(key,new TextEncoder().encode(JSON.stringify({r2Key:key})))"]){
+  const files={[path]:`export function write(bucket:R2Bucket){const key='hq-templates/t/definition.json';const definition=JSON.stringify({r2Key:'private/hq-media/t/a'});const save=bucket.put.bind(bucket);return ${put};}`};
+  expect(auditHqMediaWriters(files,inspectHqMediaWriters(files))).toEqual(expect.arrayContaining([expect.stringContaining('structured R2 body')]));
+ }
+});
+it('本体とコピーのbinary putは、関数の整理・追加でも拒否しない',()=>{
+ const files={'apps/worker/src/services/hq-templates/copy.ts':`export function write(bucket:R2Bucket,bytes:Uint8Array){return bucket.put('hq-templates/t/x',bytes);}`};
+ expect(auditHqMediaWriters(files,[])).toEqual([]);
+});
+it('無関係な新しいmigration・表・列の追加では一覧も816も変わらない',()=>{
+ const files={...original,'packages/db/migrations/817_unrelated.sql':'CREATE TABLE unrelated(id TEXT);','apps/worker/src/services/unrelated.ts':`export function save(db:D1Database){return db.prepare('INSERT INTO unrelated(id,amount) VALUES(1,2)').run();}`};
+ expect(auditHqMediaWriters(files,inspectHqMediaWriters(original))).toEqual([]);
+});
+it('現在の保存先の表・列と承認した一覧が一致する',()=>{
  expect(auditHqMediaWriters(readHqWriterSources(),approved)).toEqual([]);
 });
-it('既存のR2本体保存を定義JSON/metadata保存へ変えても落ちる',()=>{
- const known=inspectHqMediaWriters(binary),path=Object.keys(binary)[0];
- expect(auditHqMediaWriters({[path]:binary[path].replace(',bytes)',",JSON.stringify({r2Key:'private/hq-media/t/secret'}))")},known).length).toBeGreaterThan(0);
-});
 
-it('関数一覧を更新してもR2だけに定義JSONを書くことは拒否する',()=>{
- const files={'apps/worker/src/services/hq-templates/bad.ts':`export function bad(bucket:R2Bucket){return bucket.put('hq-templates/t/definition.json',JSON.stringify({r2Key:'private/hq-media/t/a'}));}`};
- expect(auditHqMediaWriters(files,inspectHqMediaWriters(files))).toEqual(expect.arrayContaining([expect.stringContaining('structured R2 body')]));
+it('既知16表に新しい参照列の書き込みが増えても一覧へ戻す',()=>{
+ const files={'packages/db/src/forms/definitions.ts':`export function change(db:D1Database){return db.prepare('UPDATE forms SET extra_media_id=? WHERE id=?').run();}`};
+ expect(auditHqMediaWriters(files,[])).toContain('new HQ destination: forms.extra_media_id');
 });
-
-it('R2だけの定義を読む関数を追加しても見張りが落ちる',()=>{
- const known=inspectHqMediaWriters(binary),path=Object.keys(binary)[0];
- const changed=binary[path]+`export async function readDefinition(bucket:R2Bucket){const object=await bucket.get('hq-templates/t/definition.json');return JSON.parse(await object.text());}`;
- expect(auditHqMediaWriters({[path]:changed},known).length).toBeGreaterThan(0);
+it('動的UPDATEは静的な列候補の集合を比較し、条件や値の変更では落とさない',()=>{
+ const before={[path]:"export function update(db:D1Database,v:string){const sets:string[]=[];sets.push('folder_id = ?');return db.prepare(`UPDATE hq_media SET ${sets.join(',')} WHERE id=?`).bind(v).run();}"};
+ const after={[path]:before[path].replace("const sets:string[]=[];","const sets:string[]=[];if(v.length>0)")};
+ expect(inspectHqMediaWriters(before)).toEqual([{table:'hq_media',column:'folder_id'}]);
+ expect(auditHqMediaWriters(after,inspectHqMediaWriters(before))).toEqual([]);
 });
-it('template SQL・plan・computed put・bound putでも新しい保存関数を見つける',()=>{
- const path='apps/worker/src/services/hq-templates/fixture.ts',known=inspectHqMediaWriters(binary);
- const extra=[
-  'export function added(db:D1Database,table:string){return {sql:`INSERT INTO ${table}(id) VALUES(?)`,bindings:[]};}',
-  `export function added(bucket:R2Bucket){return bucket['put']('hq-templates/t/x',new Uint8Array());}`,
-  `export function added(bucket:R2Bucket){const save=bucket.put.bind(bucket);return save('hq-templates/t/x',new Uint8Array());}`,
- ];
- for(const code of extra)expect(auditHqMediaWriters({...binary,[path]:binary[path]+code},known).length).toBeGreaterThan(0);
+it('private原本を扱う関数が未知のSQL本文をprepareする場合も拒否する',()=>{
+ const files={[path]:`export function save(db:D1Database,sql:string){const key='private/hq-media/t/a';return db.prepare(sql).bind(key).run();}`};
+ expect(auditHqMediaWriters(files,inspectHqMediaWriters(files)).length).toBeGreaterThan(0);
 });

@@ -1,96 +1,126 @@
-/** HQの保存関数の追加・変更をレビューへ戻す。migrationの一覧やbytesは生成しない。 */
+/** HQ原本の保存先（表・列の集合）だけを確認する。関数名・本文・migrationは固定しない。 */
 import ts from 'typescript';
-import {createHash} from 'node:crypto';
 import {readFileSync,readdirSync} from 'node:fs';
-import {dirname,join,posix,relative} from 'node:path';
+import {dirname,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
-export type Writer={id:string;digest:string;targets:string[];r2:boolean;readsR2:boolean};
-const printer=ts.createPrinter({removeComments:true});
-const seed=(path:string,text:string)=>/\/(?:hq-media-(?:upload|library|content|delivery|storage|stream)|banner-jobs)\.ts$/.test(path)
- || path.includes('/hq-templates/') || /packages\/db\/src\/(?:banner-generation|hq-templates|media\/|forms\/(?:definitions|versions))/.test(path)
- || /private\/hq-media|hq-templates\/|\bhq_media\b|\bHqMediaRow\b|\/api\/hq\/(?:media|banners|templates)/.test(text);
-function callable(node:ts.Node):node is ts.FunctionDeclaration|ts.FunctionExpression|ts.ArrowFunction|ts.MethodDeclaration{
+import {referenceSchema,REFERENCE_TABLE_EXCLUSIONS} from '../src/services/hq-media-reference-plan.js';
+export type Writer={table:string;column:string};
+const referenceTables=new Set(Object.keys(referenceSchema));
+function callable(node:ts.Node):node is ts.FunctionDeclaration|ts.FunctionExpression|ts.ArrowFunction|ts.MethodDeclaration {
  return ts.isFunctionDeclaration(node)||ts.isFunctionExpression(node)||ts.isArrowFunction(node)||ts.isMethodDeclaration(node);
 }
-function label(node:ts.Node,file:ts.SourceFile):string{
- if((ts.isFunctionDeclaration(node)||ts.isFunctionExpression(node)||ts.isMethodDeclaration(node))&&node.name)return node.name.getText(file);
- if(ts.isVariableDeclaration(node.parent))return node.parent.name.getText(file);
- if(ts.isCallExpression(node.parent)){
-  const p=node.parent,route=p.arguments.find(ts.isStringLiteralLike);
-  if(route)return p.expression.getText(file)+':'+route.text;
- }
- let p:ts.Node|undefined=node.parent;
- while(p && !callable(p))p=p.parent;
- return (p?label(p,file):'module')+'/callback';
+function context(node:ts.Node,file:ts.SourceFile):string {
+ let parent:ts.Node=node;while(parent.parent&&!callable(parent))parent=parent.parent;
+ return parent.getText(file);
 }
-export function inspectHqMediaWriters(sources:Record<string,string>):Writer[]{
- const parsed=new Map(Object.entries(sources).filter(([p])=>/\.tsx?$/.test(p)&&!/[.](test|spec)[.]tsx?$/.test(p)).map(([path,text])=>[path,ts.createSourceFile(path,text,ts.ScriptTarget.Latest,true)]));
- const watched=new Set([...parsed].filter(([p,f])=>seed(p,f.text)).map(([p])=>p));
- // 参照/鍵/定義を渡すlocal helperを追う。無関係なbilling等の全import閉包へ広げない。
- const pending=[...watched];
- for(let i=0;i<pending.length;i++){
-  const path=pending[i],file=parsed.get(path)!;
-  const calls=new Set<string>();
-  const discover=(n:ts.Node)=>{if(ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&n.arguments.some(a=>/media|r2|key|definition|payload|source/i.test(a.getText(file))))calls.add(n.expression.text);ts.forEachChild(n,discover);};discover(file);
-  for(const stmt of file.statements){
-   if(!ts.isImportDeclaration(stmt)||!ts.isStringLiteral(stmt.moduleSpecifier)||stmt.importClause?.isTypeOnly)continue;
-   const bindings=stmt.importClause?.namedBindings;
-   if(!bindings||!ts.isNamedImports(bindings)||!bindings.elements.some(e=>!e.isTypeOnly&&calls.has(e.name.text)))continue;
-   const spec=stmt.moduleSpecifier.text;if(!spec.startsWith('.'))continue;
-   const base=posix.normalize(posix.join(posix.dirname(path),spec.replace(/\.js$/,'')));
-   const found=[base+'.ts',base+'/index.ts'].find(p=>parsed.has(p));
-   if(found&&!watched.has(found)){watched.add(found);pending.push(found);}
-  }
+function splitTopLevel(value:string):string[] {
+ let depth=0,quote='',start=0;const parts:string[]=[];
+ for(let i=0;i<value.length;i++){
+  const c=value[i];if(quote){if(c===quote){if(value[i+1]===quote)i++;else quote='';}continue;}
+  if(c==="'"||c==='"'||c==='`'){quote=c;continue;}
+  if(c==='(')depth++;else if(c===')')depth--;else if(c===','&&depth===0){parts.push(value.slice(start,i));start=i+1;}
  }
- const writers:Writer[]=[];
- for(const path of [...watched].sort()){
-  const file=parsed.get(path)!,ordinals=new Map<string,number>();
+ parts.push(value.slice(start));return parts;
+}
+function sqlText(node:ts.Node,file:ts.SourceFile):string|null {
+ if(ts.isStringLiteralLike(node))return node.text;
+ if(ts.isTemplateExpression(node))return node.head.text+node.templateSpans.map(span=>{
+  const expression=span.expression;
+  if(ts.isCallExpression(expression)&&ts.isPropertyAccessExpression(expression.expression)&&expression.expression.name.text==='join'&&ts.isIdentifier(expression.expression.expression)){
+   const name=expression.expression.expression.text,parts:string[]=[];let scope:ts.Node=node;while(scope.parent&&!callable(scope))scope=scope.parent;
+   const visit=(part:ts.Node)=>{if(part!==scope&&callable(part))return;if(ts.isCallExpression(part)&&ts.isPropertyAccessExpression(part.expression)&&part.expression.name.text==='push'&&part.expression.expression.getText(file)===name)for(const value of part.arguments){if(ts.isStringLiteralLike(value))parts.push(value.text);else parts.push('__DYNAMIC__');}ts.forEachChild(part,visit);};visit(scope);
+   if(parts.length)return parts.join(', ')+span.literal.text;
+  }
+  return '__DYNAMIC__'+span.literal.text;
+ }).join('');
+ if(ts.isBinaryExpression(node)&&node.operatorToken.kind===ts.SyntaxKind.PlusToken){const a=sqlText(node.left,file),b=sqlText(node.right,file);return a===null&&b===null?null:(a??'__DYNAMIC__')+(b??'__DYNAMIC__');}
+ return null;
+}
+function memberName(node:ts.Expression):string|undefined {
+ if(ts.isPropertyAccessExpression(node))return node.name.text;
+ if(ts.isElementAccessExpression(node)&&node.argumentExpression&&ts.isStringLiteralLike(node.argumentExpression))return node.argumentExpression.text;
+ return ts.isIdentifier(node)?node.text:undefined;
+}
+function analyze(sources:Record<string,string>) {
+ const destinations=new Map<string,Writer>(),errors=new Set<string>();
+ for(const [path,text] of Object.entries(sources)){
+  if(!/\.tsx?$/.test(path)||/[.](test|spec)[.]tsx?$/.test(path))continue;
+  const file=ts.createSourceFile(path,text,ts.ScriptTarget.Latest,true),variables=new Map<string,ts.Expression>();
+  const declarations=(node:ts.Node)=>{if(ts.isVariableDeclaration(node)&&ts.isIdentifier(node.name)&&node.initializer)variables.set(node.name.text,node.initializer);ts.forEachChild(node,declarations);};declarations(file);
+  const structured=(node:ts.Node,seen=new Set<string>()):boolean=>{
+   // R2/生成結果のbytes・bodyはバイナリ。受け手のmetadataや入力JSONとは混ぜない。
+   if(ts.isPropertyAccessExpression(node)&&['bytes','body','buffer'].includes(node.name.text)){
+    const owner=ts.isIdentifier(node.expression)?variables.get(node.expression.text):undefined;
+    if(owner&&ts.isObjectLiteralExpression(owner)){const member=owner.properties.find(p=>ts.isPropertyAssignment(p)&&p.name.getText(file)===node.name.text);if(member&&ts.isPropertyAssignment(member))return structured(member.initializer,seen);}
+    return false;
+   }
+   if(ts.isIdentifier(node)&&variables.has(node.text)&&!seen.has(node.text)){seen.add(node.text);return structured(variables.get(node.text)!,seen);}
+   if(ts.isIdentifier(node)&&/definition|json|manifest|payload/i.test(node.text))return true;
+   if(ts.isCallExpression(node)&&node.expression.getText(file)==='JSON.stringify')return true;
+   if(ts.isStringLiteralLike(node)&&/^\s*[\[{]/.test(node.text))return true;
+   let found=false;ts.forEachChild(node,child=>{if(structured(child,new Set(seen)))found=true;});return found;
+  };
+  const isPut=(expression:ts.Expression,seen=new Set<string>()):boolean=>{
+   if(memberName(expression)==='put')return true;
+   if(ts.isIdentifier(expression)&&variables.has(expression.text)&&!seen.has(expression.text)){
+    seen.add(expression.text);const bound=variables.get(expression.text)!;
+    if(ts.isCallExpression(bound)&&ts.isPropertyAccessExpression(bound.expression)&&bound.expression.name.text==='bind')return isPut(bound.expression.expression,seen);
+    return ts.isPropertyAccessExpression(bound)||ts.isElementAccessExpression(bound)?memberName(bound)==='put':false;
+   }return false;
+  };
+  const add=(table:string,column:string,privateContext:boolean)=>{
+   table=table.toLowerCase();column=column.toLowerCase();
+   if(REFERENCE_TABLE_EXCLUSIONS[table])return;
+   if(!table.startsWith('hq_media')&&!privateContext&&!(referenceTables.has(table)&&(referenceSchema[table].includes(column)||/(?:media|image|r2|definition|reference|content)|_(?:json|key)$/.test(column))))return;
+   destinations.set(`${table}.${column}`,{table,column});
+  };
   const visit=(node:ts.Node)=>{
-   if(callable(node)&&node.body){
-    const targets=new Set<string>();let r2=false,readsR2=false,dynamic=false;
-    const own=(part:ts.Node)=>{
-     if(part!==node && callable(part))return;
-     if(ts.isStringLiteralLike(part)||ts.isTemplateExpression(part)){
-      const value=ts.isTemplateExpression(part)?part.getText(file):part.text;
-      if(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s*\$\{|\bUPDATE\s*\$\{/i.test(value))dynamic=true;
-      for(const match of value.matchAll(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?([a-z_][a-z0-9_]*)|\bUPDATE\s+["`]?([a-z_][a-z0-9_]*)["`]?\s+SET\b/gi))targets.add((match[1]??match[2]).toLowerCase());
+   const sql=sqlText(node,file);
+   // 親の結合文字列で処理する。SQL断片を「未知」と誤認しない。
+   if(sql!==null&&!(ts.isBinaryExpression(node.parent)&&node.parent.operatorToken.kind===ts.SyntaxKind.PlusToken)){
+    const own=context(node,file),privateContext=/private\/hq-media|\bHqMediaRow\b|\bgetHqMedia\s*\(/.test(own);
+    for(const match of sql.matchAll(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?([a-z_][\w]*)["`]?\s*\(([^)]+)\)/gi)){
+     for(const name of match[2].split(',')){
+      const column=name.trim().replace(/["`]/g,'');
+      if(/^\w+$/.test(column))add(match[1],column,privateContext);
+      else if(privateContext||match[1].startsWith('hq_media'))errors.add(`unresolved HQ INSERT columns: ${path}`);
      }
-     if(ts.isPropertyAssignment(part)&&part.name.getText(file)==='sql'&&!ts.isStringLiteralLike(part.initializer)&&!ts.isTemplateExpression(part.initializer))dynamic=true;
-     if(ts.isPropertyAccessExpression(part)&&part.name.text==='put')r2=true;
-     if(ts.isElementAccessExpression(part)&&ts.isStringLiteralLike(part.argumentExpression)&&part.argumentExpression.text==='put')r2=true;
-     if(ts.isCallExpression(part)){
-      const name=ts.isPropertyAccessExpression(part.expression)?part.expression.name.text:ts.isIdentifier(part.expression)?part.expression.text:'';
-      if(name==='put'||name==='copyHqMediaStream')r2=true;
-      if(ts.isPropertyAccessExpression(part.expression)&&['get','head','list','text','arrayBuffer'].includes(name)&&/bucket|IMAGES|r2|object/i.test(part.expression.expression.getText(file)))readsR2=true;
-      if(name==='prepare' && part.arguments[0] && !ts.isStringLiteralLike(part.arguments[0]))dynamic=true;
-     }
-     ts.forEachChild(part,own);
-    };own(node);
-    if(targets.size||r2||readsR2||dynamic){
-     const name=label(node,file),ordinal=ordinals.get(name)??0;ordinals.set(name,ordinal+1);
-     writers.push({id:`${path}#${name}${ordinal?':'+ordinal:''}`,digest:createHash('sha256').update(printer.printNode(ts.EmitHint.Unspecified,node,file)).digest('hex'),targets:[...targets].sort().concat(dynamic?['<sql-plan-executor>']:[]),r2,readsR2});
     }
+    for(const match of sql.matchAll(/\bUPDATE\s+["`]?([a-z_][\w]*)["`]?\s+SET\s+([\s\S]*?)(?=;|$)/gi)){
+     for(const assignment of splitTopLevel(match[2])){
+      const name=/^\s*["`]?([a-z_][\w]*)["`]?\s*=/i.exec(assignment);
+      if(name)add(match[1],name[1],privateContext);
+      else if(/__DYNAMIC__/.test(assignment)&&(privateContext||match[1].startsWith('hq_media')))errors.add(`unresolved HQ UPDATE columns: ${path}`);
+     }
+    }
+    if(privateContext&&/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE)\s+__DYNAMIC__/i.test(sql))errors.add(`unresolved HQ destination: ${path}`);
+   }
+   if(ts.isCallExpression(node)&&memberName(node.expression)==='prepare'&&node.arguments[0]){
+    const own=context(node,file),argument=node.arguments[0];
+    if(/private\/hq-media|\bHqMediaRow\b|\bgetHqMedia\s*\(/.test(own)){
+     const resolveSql=(value:ts.Node,seen=new Set<string>()):boolean=>{
+      if(sqlText(value,file)!==null)return true;
+      if(ts.isIdentifier(value)&&variables.has(value.text)&&!seen.has(value.text)){seen.add(value.text);return resolveSql(variables.get(value.text)!,seen);}
+      if(ts.isConditionalExpression(value))return resolveSql(value.whenTrue,new Set(seen))&&resolveSql(value.whenFalse,new Set(seen));
+      return false;
+     };
+     if(!resolveSql(argument))errors.add(`unresolved HQ SQL body: ${path}`);
+    }
+   }
+   if(ts.isCallExpression(node)&&isPut(node.expression)&&node.arguments[1]){
+    const own=context(node,file),hq=/private\/hq-media|hq-templates\/|hq_media/.test(own)||/\/hq-templates\//.test(path);
+    if(hq&&structured(node.arguments[1]))errors.add(`structured R2 body requires an explicit separate design: ${path}`);
    }
    ts.forEachChild(node,visit);
   };visit(file);
  }
- return writers.sort((a,b)=>a.id.localeCompare(b.id));
+ return {writers:[...destinations.values()].sort((a,b)=>`${a.table}.${a.column}`.localeCompare(`${b.table}.${b.column}`)),errors:[...errors].sort()};
 }
+export function inspectHqMediaWriters(sources:Record<string,string>):Writer[]{return analyze(sources).writers;}
 export function auditHqMediaWriters(sources:Record<string,string>,expected:Writer[]):string[]{
- const actual=inspectHqMediaWriters(sources),known=new Map(expected.map(w=>[w.id,w])),errors:string[]=[];
- // 明示的な定義JSONをR2 putの本文へ渡す経路は、登録済み関数でも認めない。
- for(const writer of actual.filter(w=>w.r2)){
-  const [path]=writer.id.split('#'),file=ts.createSourceFile(path,sources[path],ts.ScriptTarget.Latest,true);
-  const visit=(n:ts.Node)=>{
-   if(ts.isCallExpression(n)&&ts.isPropertyAccessExpression(n.expression)&&n.expression.name.text==='put'){
-    const body=n.arguments[1];
-    if(body&&ts.isCallExpression(body)&&body.expression.getText(file)==='JSON.stringify')errors.push(`structured R2 body requires an explicit separate design: ${path}`);
-   }
-   ts.forEachChild(n,visit);
-  };visit(file);
- }
- for(const writer of actual){const old=known.get(writer.id);if(!old)errors.push(`new HQ writer: ${writer.id}`);else if(JSON.stringify(writer)!==JSON.stringify(old))errors.push(`changed HQ writer: ${writer.id}`);known.delete(writer.id);}
- for(const id of known.keys())errors.push(`removed HQ writer: ${id}`);
+ const {writers,errors}=analyze(sources),known=new Set(expected.map(w=>`${w.table}.${w.column}`));
+ for(const writer of writers){const key=`${writer.table}.${writer.column}`;if(!known.delete(key))errors.push(`new HQ destination: ${key}`);}
+ for(const key of known)errors.push(`removed HQ destination: ${key}`);
  return errors;
 }
 export function readHqWriterSources(root=join(dirname(fileURLToPath(import.meta.url)),'../../..')){
