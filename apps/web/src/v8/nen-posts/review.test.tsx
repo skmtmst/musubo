@@ -508,3 +508,20 @@ it('公式サイト掲載の写真を読み込めない時は、壊れた絵を�
   /* 代わりの印は元の写真と同じ枠の中に収まる。 */
   expect(fallback.parentElement).toBe(frame)
 })
+
+
+it.each([
+  ['photos', 403], ['photos', 500], ['publications', 403], ['publications', 500],
+] as const)('写真一覧 %s の取得失敗 %s は読込中で止まらず理由を表示する', async (view, status) => {
+  const original = globalThis.fetch
+  if (view === 'publications') window.history.replaceState(null, '', '/nen-members?tab=publications')
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://worker.test')
+    const target = view === 'publications' ? '/api/nen-members/photos/publications' : '/api/nen-members/photos'
+    if (url.pathname === target) return new Response(JSON.stringify({ success: false, error: 'offline' }), { status, headers: { 'Content-Type': 'application/json' } })
+    return original(input, init)
+  })
+  await render()
+  expect(host.textContent).not.toContain(view === 'publications' ? '公式サイト掲載中の写真を読み込んでいます' : '写真を読み込んでいます')
+  expect(host.textContent).toMatch(status === 403 ? /権限/ : /写真を読み込めませんでした/)
+})

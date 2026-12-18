@@ -412,7 +412,7 @@ export default function WebhooksInteractionsV8() {
         kind="error"
         title="やり取りの記録を表示できませんでした"
         description="記録は消えていません。通信の状態を確認して、もう一度お試しください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else if (data.items.length === 0) {

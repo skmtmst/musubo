@@ -61,11 +61,15 @@ type Pending = { kind: 'publish' | 'stop' | 'delete'; entry: QaEntry; accountId:
 
 export const QA_HELP = 'よくある質問と店の答えを登録します。公開した Q&A は返信案の元になり、自動で答えるをオンにした店では答えの文をそのまま返します。'
 
-export default function QaListV8() {
+export default function QaListV8({ inFlightImports: externalImports, inFlightOps: externalOps }: { inFlightImports?: Set<string>; inFlightOps?: Set<string> } = {}) {
   const { selectedAccountId, selectedAccount } = useAccount()
   const accountId = selectedAccountId ?? ''
   const accountScope = useRef({ accountId })
   if (accountScope.current.accountId !== accountId) accountScope.current = { accountId }
+  const localImportsRef = useRef(new Set<string>())
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightImports = externalImports ?? localImportsRef.current
+  const inFlightOps = externalOps ?? localOpsRef.current
   const ai = useAiSettings(selectedAccountId)
   usePageTitle('Q&A')
   usePageCrumbs([{ label: '自動応答', href: '/auto-replies' }])
@@ -103,6 +107,9 @@ export default function QaListV8() {
 
   const runPending = async () => {
     if (!pending || pending.scope !== accountScope.current || pendingBusy) return
+    const lockKey = `${pending.accountId}:${pending.entry.id}`
+    if (inFlightOps.has(lockKey)) return
+    inFlightOps.add(lockKey)
     setPendingBusy(true)
     setPendingError('')
     try {
@@ -118,6 +125,7 @@ export default function QaListV8() {
       if (pending.scope !== accountScope.current) return
       if (!saveErrors.capture(caught)) setPendingError(describeApiFailure(caught, pending.kind === 'publish' ? '公開' : pending.kind === 'stop' ? '止める操作' : '削除'))
     } finally {
+      inFlightOps.delete(lockKey)
       if (pending.scope === accountScope.current) setPendingBusy(false)
     }
   }
@@ -152,8 +160,8 @@ export default function QaListV8() {
             onChanged={(next) => ai.setSettings(next)}
           />
         ) : null}
-        {ai.status === 'error' ? <ListState kind="error" title="AI の使い方を読み込めませんでした" description="もう一度読み込んでください。" onRetry={() => void ai.reload()} /> : null}
-        {accountId && ai.status === 'ready' && ai.settings && (ai.settings.publishedQaCount === null || ai.settings.draftQaCount === null) ? <ListState kind="error" title="Q&A の件数を読み込めませんでした" onRetry={() => void ai.reload()} /> : null}
+        {ai.status === 'error' ? <ListState kind="error" title="AI の使い方を読み込めませんでした" description="もう一度読み込んでください。" onRetry={() => ai.reload()} /> : null}
+        {accountId && ai.status === 'ready' && ai.settings && (ai.settings.publishedQaCount === null || ai.settings.draftQaCount === null) ? <ListState kind="error" title="Q&A の件数を読み込めませんでした" onRetry={() => ai.reload()} /> : null}
       </div>}
       toolbar={<ListToolbarFrame singleRow><ListToolbarRow>
         <ListToolbarSearchSlot search={{ placeholder: '質問・答えで探す', value: url.q, onChange: (q) => setUrl({ q, page: '1' }), width: 280 }} />
@@ -184,16 +192,16 @@ export default function QaListV8() {
           destructive={pending?.kind === 'delete'}
           busy={pendingBusy}
           error={pendingError || undefined}
-          onConfirm={() => void runPending()}
+          onConfirm={() => runPending()}
           onCancel={() => { if (!pendingBusy) { setPending(null); setPendingError('') } }}
         >
           {pending ? <OperationTargetSummary accounts={[{ id: pending.accountId }]} /> : null}
         </ConfirmDialog>
-        <QaImportDialog open={importOpen} accountId={accountId} onClose={() => setImportOpen(false)} />
+        <QaImportDialog open={importOpen} accountId={accountId} inFlightImports={inFlightImports} onClose={() => setImportOpen(false)} />
       </>}
     >
       {load.kind === 'loading' ? <ListState kind="loading" /> : null}
-      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => void fetchList() : undefined} /> : null}
+      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => fetchList() : undefined} /> : null}
       {load.kind === 'ready' && load.items.length === 0 ? (
         <EmptyList
           icon={<MessageSquareText aria-hidden="true" />}
@@ -249,7 +257,7 @@ export default function QaListV8() {
 }
 
 /** 取り込む（Web）。案は下書きで入り、裏で続く（閉じても止まらない）。PDF は口ができてから足す。 */
-function QaImportDialog({ open, accountId, onClose }: { open: boolean; accountId: string; onClose: () => void }) {
+function QaImportDialog({ open, accountId, inFlightImports, onClose }: { open: boolean; accountId: string; inFlightImports: Set<string>; onClose: () => void }) {
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -262,27 +270,41 @@ function QaImportDialog({ open, accountId, onClose }: { open: boolean; accountId
   current.current = { open, busy, accountId, target: guard.leaveTarget }
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const inFlightImportsRef = { current: inFlightImports }
+  const windowRef = useRef<object>({})
   const discardAndLeave = () => {
     const target = guard.leaveTarget
     if (!alive.current || !current.current.open || current.current.busy || current.current.accountId !== accountId || !target || current.current.target !== target) return
     current.current.target = null
     guard.disarm(); guard.confirmLeave()
   }
-  useEffect(() => { if (open) { setAddress(''); setError(''); setFieldError('') } }, [open])
+  useEffect(() => {
+    windowRef.current = {}
+    setBusy(false)
+    if (open) { setAddress(''); setError(''); setFieldError('') }
+  }, [open, accountId])
   const run = async () => {
     const value = address.trim()
     if (!/^https?:\/\/\S+$/.test(value)) { setFieldError('https:// から始まるページの URL を入れてください'); return }
+    const targetAccountId = accountId
+    const startedWindow = windowRef.current
+    const lockKey = `${targetAccountId}:${value}`
+    if (busy || inFlightImportsRef.current.has(lockKey)) return
     setFieldError('')
+    inFlightImportsRef.current.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      await aiReplyApi.importQa(accountId, { kind: 'web', url: value })
+      await aiReplyApi.importQa(targetAccountId, { kind: 'web', url: value })
+      if (!alive.current || windowRef.current !== startedWindow || current.current.accountId !== targetAccountId || !current.current.open) return
       notifyToast('取り込みを始めました。できたら知らせます（案は下書きで入ります）')
       onClose()
     } catch (caught) {
+      if (!alive.current || windowRef.current !== startedWindow || current.current.accountId !== targetAccountId || !current.current.open) return
       setError(describeApiFailure(caught, '取り込み'))
     } finally {
-      setBusy(false)
+      inFlightImportsRef.current.delete(lockKey)
+      if (alive.current && windowRef.current === startedWindow) setBusy(false)
     }
   }
   return (

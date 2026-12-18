@@ -304,7 +304,7 @@ function FriendDetailInner() {
   if (error || !friend || (!mileage && balanceSource !== 'ec')) {
     return (
       <div data-design-node="R6kIG">
-        <TargetMissing kind="error" title="マイル明細を表示できませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} />
+        <TargetMissing kind="error" title="マイル明細を表示できませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => load()} />
       </div>
     )
   }
@@ -316,7 +316,7 @@ function FriendDetailInner() {
     </DetailPage>
   }
 
-  if (!mileage) return <div data-design-node="R6kIG"><TargetMissing kind="error" title="マイル明細を表示できませんでした" description="もう一度読み込んでください。" onRetry={() => void load()} /></div>
+  if (!mileage) return <div data-design-node="R6kIG"><TargetMissing kind="error" title="マイル明細を表示できませんでした" description="もう一度読み込んでください。" onRetry={() => load()} /></div>
 
   const displayName = v6Friend?.displayName || friend.displayName || '名前未設定'
   const rankLabel = v6Friend?.rank === 'gold'

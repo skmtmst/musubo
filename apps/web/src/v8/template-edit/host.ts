@@ -39,6 +39,8 @@ export type TemplateHostContent =
   | { kind: 'rich_video'; name: string; messageContent: string; media: MessageTemplateMediaDefinition[] }
 
 export interface TemplateEditHost {
+  /** 統括など呼ぶ側が持つ編集対象の識別子（新規は 'new'）。対象別の二重送信防止キーに使う。 */
+  targetId?: string | null
   /** G-9: テンプレートの同じ編集部品を吹き出しへ入れる引き出しで使う。 */
   composer?: { index: number; accountId: string | null; canSaveTemplate?: boolean }
   /** 見え方のスマホの上に出す名前。1つのアカウントへ送る吹き出しの引き出しは、そのアカウント名。渡さなければ「公式アカウント」。 */

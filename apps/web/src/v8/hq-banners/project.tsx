@@ -55,7 +55,7 @@ type BannerUsage
 import { canManageRole,useStaffRole } from '@/lib/staff-role'
 import { Archive,ArchiveRestore,Copy,Hourglass,LoaderCircle,Pencil,Send,Sparkles,Star,Upload,X } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { Suspense,useCallback,useContext,useEffect,useId,useMemo,useRef,useState } from 'react'
+import { Suspense,useCallback,useContext,useEffect,useId,useMemo,useRef,useState,useTransition } from 'react'
 import { useDistributionFolders } from '@/v8/hq-templates/public/distribution-accounts/index'
 import { BANNER_UPLOAD_ACCEPT,BannerConfirmDialogV8,CreateProjectDialogV8,uploadRefusal } from './dialogs'
 import { BannerDistributionV8 } from './distribution'
@@ -85,6 +85,7 @@ function ProjectInner() {
   const attentionMotion = useAttentionStarMotion()
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
+  const [settingsNavPending, startSettingsNav] = useTransition()
   const { setSelectedAccountId } = useAccount()
   const params = useSearchParams()
   const projectId = params.get('id') ?? ''
@@ -689,7 +690,7 @@ function ProjectInner() {
                 </Notice>
                 <div className={styles.aiSettingsActions}>
                   {settingsAccounts.length > 1 ? <EntitySelect size="full" kind="line_account" aria-label="設定する店舗" noun="店舗" placeholder="店舗を選んでください" value={settingsAccountId} options={settingsAccounts.map(account => ({ value: account.id, label: account.displayName ?? account.name }))} onChange={setSettingsAccountId} /> : null}
-                  {settingsAccounts.length > 0 ? <Button variant="secondary" size="compact" disabled={!settingsTarget} disabledReason={!settingsTarget ? '店舗を選んでください' : undefined} onClick={() => { if (settingsTarget) guard.guarded(() => { setSelectedAccountId(settingsTarget); router.push('/settings#ai-features') }) }}>機能設定を開く</Button> : <Button href="/hq" variant="secondary" size="compact">アカウント一覧を確認</Button>}
+                  {settingsAccounts.length > 0 ? <Button variant="secondary" size="compact" busy={settingsNavPending} busyLabel="移動中…" widthReserve="idle" disabled={!settingsTarget} disabledReason={!settingsTarget ? '店舗を選んでください' : undefined} onClick={() => { if (settingsTarget) guard.guarded(() => startSettingsNav(() => { setSelectedAccountId(settingsTarget); router.push('/settings#ai-features') })) }}>機能設定を開く</Button> : <Button href="/hq" variant="secondary" size="compact">アカウント一覧を確認</Button>}
                 </div>
               </> : <p className="text-caption text-ink-secondary">{accountReason}</p>}
             </div>} presets={presets} maxCount={maxCount} value={input}

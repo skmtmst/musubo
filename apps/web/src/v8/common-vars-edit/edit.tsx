@@ -595,7 +595,7 @@ function EditCommonVarV8Inner() {
         kind="error"
         title="共通情報を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       /></SaveErrorScope>
     )}</PageLoadFrame>
   }

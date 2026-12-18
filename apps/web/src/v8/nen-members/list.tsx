@@ -168,7 +168,7 @@ export default function MembersListV8({
         ) : status === 'forbidden' ? (
           <ListState kind="forbidden" />
         ) : status === 'error' ? (
-          <ListState kind="error" title="会員を読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load()} />
+          <ListState kind="error" title="会員を読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => load()} />
         ) : data && data.items.length === 0 ? (
           filtering ? (
             <ListState

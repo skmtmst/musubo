@@ -399,7 +399,7 @@ export default function NewReminderV8() {
           designNode="k32cn"
           title={saveConflictTitle(saveConflict.conflict.updatedAt, 'リマインダ', value.name)}
           compareBusy={saveConflict.compareBusy}
-          onCompare={() => void saveConflict.compare()}
+          onCompare={() => saveConflict.compare()}
           onReload={() => void saveConflict.reloadLatest()}
         />
       ) : error ? <Notice tone="danger" message={error} /> : null}

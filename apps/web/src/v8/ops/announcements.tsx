@@ -144,7 +144,7 @@ export default function OpsAnnouncementsV8() {
     >
       {actionError && !deleting ? <Notice tone="danger">{actionError}</Notice> : null}
       {!loaded ? <ListState permissionScope="hq" kind="loading" title="読み込んでいます" />
-        : loadError ? <ListState permissionScope="hq" kind="error" title="お知らせを表示できませんでした" description={loadDescription(loadError)} error={loadError ?? undefined} onRetry={() => void load()} />
+        : loadError ? <ListState permissionScope="hq" kind="error" title="お知らせを表示できませんでした" description={loadDescription(loadError)} error={loadError ?? undefined} onRetry={() => load()} />
         : rows.length === 0 ? <ListState permissionScope="hq" kind="empty" title="まだお知らせはありません" description="右上の「お知らせを作る」から作ると、ここに並びます。" />
         : <DataTable label="配信済み・予約・下書き" columnSizing="content">
           <thead><TableHeadRow><Th grow>件名</Th><Th>宛先</Th><Th>状態</Th><Th align="right">画面で既読</Th><Th align="right">LINE送達</Th><Th>操作</Th></TableHeadRow></thead>

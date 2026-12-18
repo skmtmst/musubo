@@ -97,7 +97,7 @@ function PreviewInner({ eventId }: { eventId: string }) {
       <ListState
         kind="error"
         description="イベントは消えていません。開き直しても直らない場合はエラー報告へ。"
-        action={<Button onClick={() => void refresh()}>開き直す</Button>}
+        action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => refresh()}>開き直す</Button>}
       />
     )
   }
