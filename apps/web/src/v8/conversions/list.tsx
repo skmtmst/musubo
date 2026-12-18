@@ -1,29 +1,20 @@
 'use client'
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
-
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import { formatYen } from '@line-crm/shared';
-
-import { definitionRange } from './list-export'
-
-import { downloadCsvBlob } from './list-export'
-
+import { definitionRange, downloadCsvBlob } from './list-export'
 import { useStaffRole } from '@/lib/staff-role';
 import ListToolbar, { ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar';
 import { useListUrlValue, useListUrlParam } from '@/components/shared/list-url-state';
 import TruncatedText from '@/components/shared/truncated-text'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
-
-
 import { useFolderMove } from '@/components/shared/use-folder-move';
 import { moveConversionToFolder } from '@/lib/move-to-folder';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation';
 import { Banknote, CircleOff, CirclePause, Download, FilePen, KeyRound, Pause, Play, Plus, Target, TriangleAlert, Trophy, Unplug } from 'lucide-react';
-
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage } from '@/components/templates';
 import { ListPager } from '@/components/templates/list-page';
@@ -337,11 +328,13 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
   const role = useStaffRole()
   const canEdit = canEditFeature('/conversions', role) && canEditFeature('conversion.definition.edit', role)
   const canExport = canEditFeature('/conversions', role) && canEditFeature('conversion.report.export', role)
-  const stopScope = useRef({ accountId, canEdit, epoch: 0 })
-  if (stopScope.current.accountId !== accountId || stopScope.current.canEdit !== canEdit) stopScope.current = { accountId, canEdit, epoch: stopScope.current.epoch + 1 }
-  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
-  const [actionError, setActionError] = useState('')
-  const [actionNotice, setActionNotice] = useState('')
+  const stopScope = useRef({ accountId, canEdit, canExport, epoch: 0 })
+  if (stopScope.current.accountId !== accountId || stopScope.current.canEdit !== canEdit || stopScope.current.canExport !== canExport) {
+    stopScope.current = { accountId, canEdit, canExport, epoch: stopScope.current.epoch + 1 }
+  }
+  const activeAttempts = useRef<Record<string, object | null>>({})
+  const startAttempt = (slot: string) => { const token = {}; activeAttempts.current[slot] = token; return () => mounted.current && activeAttempts.current[slot] === token }
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null), [actionError, setActionError] = useState(''), [actionNotice, setActionNotice] = useState('')
 
   const scopeKey = accountId ?? selectedAccountId ?? ''
   const lockKey = (kind: string, id = '') => JSON.stringify([kind, scopeKey, id])
@@ -359,18 +352,25 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
   const exportWaiting = exporting || pendingWrites.has(exportLock)
   if (stopTarget) stopDialogKey.current = `${scopeKey}:${stopTarget.id}`
 
-  const resetAccountRef = useRef(accountId)
+  const resetScopeRef = useRef({ accountId, epoch: stopScope.current.epoch })
   useEffect(() => {
-    if (resetAccountRef.current === accountId) return
-    resetAccountRef.current = accountId
-    editWindow.current += 1; stopWindow.current += 1; reversalWindow.current += 1
-    setOpenMenuId(null); setDetailTarget(null)
-    setEditTarget(null); setEditForm(null); setEditSaving(false); setEditError(''); setEditFieldIssue(null); setEditValueModeNotice(null)
-    setStopTarget(null); setStopImpact(null); setStopImpactLoading(false); setStopping(false); setStopError(''); setStopReason(''); setReplacementId('')
-    setPublishingId(null); setIssuingId(null); setTogglingId(null); setIssuedSecret(''); setIngestError('')
-    setReversalTarget(null); setReversalScope(null); setReversalReason(''); setReversalBusy(false); setReversalError('')
-    setDuplicatingId(null); setActionError(''); setActionNotice(''); setExporting(false); setExportError('')
-  }, [accountId])
+    const prev = resetScopeRef.current
+    if (prev.accountId === accountId && prev.epoch === stopScope.current.epoch) return
+    const accountChanged = prev.accountId !== accountId
+    resetScopeRef.current = { accountId, epoch: stopScope.current.epoch }
+    activeAttempts.current = {}; editWindow.current += 1; stopWindow.current += 1; reversalWindow.current += 1
+    setOpenMenuId(null); setEditSaving(false); setStopping(false); setReversalBusy(false)
+    setPublishingId(null); setIssuingId(null); setTogglingId(null); setDuplicatingId(null); setExporting(false)
+    setIssuedSecret(''); setIngestError('')
+    setStopTarget(null); setStopImpact(null); setStopImpactLoading(false); setStopError(''); setStopReason(''); setReplacementId('')
+    setReversalTarget(null); setReversalScope(null); setReversalReason(''); setReversalError('')
+    if (accountChanged) {
+      setDetailTarget(null); setEditTarget(null); setEditForm(null); setEditError(''); setEditFieldIssue(null); setEditValueModeNotice(null)
+      setActionError(''); setActionNotice(''); setExportError('')
+    } else if (!canEdit && editId === undefined) {
+      setEditTarget(null); setEditForm(null); setEditError(''); setEditFieldIssue(null); setEditValueModeNotice(null)
+    }
+  }, [accountId, canEdit, canExport])
 
   useEffect(() => {
     setDebouncedQuery(query.trim())
@@ -494,38 +494,31 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
   }, [detailTarget, accountId, canEdit])
 
   /* 鍵の平文は、見せた相手が変わったら消す（別の行に見せない）。 */
-  useEffect(() => {
-    setIssuedSecret('')
-    setIngestError('')
-  }, [panelId, detailTarget])
+  useEffect(() => { setIssuedSecret(''); setIngestError('') }, [panelId, detailTarget])
 
   const beginEdit = (target: ConversionDefinitionListItem) => {
     if (!canEdit) return
-    editWindow.current += 1
-    setEditSaving(false)
-    setDetailTarget(null)
-    setEditTarget(target)
-    const form = toEditForm(target)
-    const allowed = originInfoOf(form.sourceType).valueModes
+    editWindow.current += 1; setEditSaving(false); setDetailTarget(null); setEditTarget(target)
+    const form = toEditForm(target), allowed = originInfoOf(form.sourceType).valueModes
     if (!allowed.includes(form.valueMode)) {
       const fallback = originInfoOf(form.sourceType).defaultValueMode
       setEditForm({ ...form, valueMode: fallback })
       setEditValueModeNotice(`起点に注文の金額が無いため、金額の決め方を「${EDIT_VALUE_MODE_LABELS[fallback]}」に戻しました。`)
     } else {
-      setEditForm(form)
-      setEditValueModeNotice(null)
+      setEditForm(form); setEditValueModeNotice(null)
     }
-    setEditError('')
-    setEditFieldIssue(null)
+    setEditError(''); setEditFieldIssue(null)
   }
 
   /* 編集を送る。開いたときの版をそのまま渡し、409 は上書きせずに読み直しを促す。 */
   const openEdit = (target: ConversionDefinitionListItem) => router.push(`/conversions/edit?id=${encodeURIComponent(target.id)}`)
+  const openedEditDefsRef = useRef<ConversionDefinitionList | null>(null)
   useEffect(() => {
-    if (loadedAccountId !== accountId) return
+    if (loadedAccountId !== accountId || !canEdit) return
+    if (openedEditDefsRef.current === definitions && editTarget?.id === editId) return
     const target = definitions?.items.find((item) => item.id === editId)
-    if (target) beginEdit(target)
-  }, [accountId, editId, definitions, loadedAccountId])
+    if (target) { openedEditDefsRef.current = definitions; beginEdit(target) }
+  }, [accountId, canEdit, editId, editTarget, definitions, loadedAccountId])
   const submitEdit = async () => {
     if (!editTarget || !editForm || editSaving || !canEdit) return
     const invalid = (field: string, message: string) => {
@@ -563,6 +556,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = editLock(editTarget.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt('edit')
     const startedEpoch = stopScope.current.epoch
     const startedWindow = editWindow.current
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch && editWindow.current === startedWindow
@@ -608,7 +602,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
         : withPermissionFailure(error, describeSaveFailure(error), 'store')) }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setEditSaving(false)
+      if (isLatestAttempt()) { activeAttempts.current.edit = null; setEditSaving(false) }
     }
   }
 
@@ -631,6 +625,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = reversalLock(reversalTarget.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt('reversal')
     const startedEpoch = reversalScope.epoch
     const startedWindow = reversalWindow.current
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch && reversalWindow.current === startedWindow
@@ -663,7 +658,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       setReversalError(describeApiFailure(err, '保存')) }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setReversalBusy(false)
+      if (isLatestAttempt()) { activeAttempts.current.reversal = null; setReversalBusy(false) }
     }
   }
 
@@ -673,6 +668,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = publishLock(target.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt(`publish:${target.id}`)
     const startedEpoch = stopScope.current.epoch
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     setPublishingId(target.id)
@@ -692,7 +688,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       setIngestError('公開できませんでした。画面を閉じて読み直してから、もう一度お試しください。') }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setPublishingId((current) => (current === target.id ? null : current))
+      if (isLatestAttempt()) { activeAttempts.current[`publish:${target.id}`] = null; setPublishingId((current) => (current === target.id ? null : current)) }
     }
   }
 
@@ -702,6 +698,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = issueLock(target.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt(`issue:${target.id}`)
     const startedEpoch = stopScope.current.epoch
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     setIssuingId(target.id)
@@ -723,7 +720,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       setIngestError('鍵を発行できませんでした。画面を閉じて読み直してから、もう一度お試しください。') }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setIssuingId((current) => (current === target.id ? null : current))
+      if (isLatestAttempt()) { activeAttempts.current[`issue:${target.id}`] = null; setIssuingId((current) => (current === target.id ? null : current)) }
     }
   }
 
@@ -736,6 +733,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = toggleLock(target.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt(`toggle:${target.id}`)
     const startedEpoch = stopScope.current.epoch
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     const before = target.ingest.disabledAt
@@ -767,7 +765,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       }) }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setTogglingId((current) => (current === target.id ? null : current))
+      if (isLatestAttempt()) { activeAttempts.current[`toggle:${target.id}`] = null; setTogglingId((current) => (current === target.id ? null : current)) }
     }
   }
 
@@ -817,6 +815,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = stopLock(stopTarget.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt('stop')
     const startedEpoch = stopScope.current.epoch
     const startedWindow = stopWindow.current
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch && stopWindow.current === startedWindow
@@ -853,7 +852,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
           : 'この成果地点の計測を止められませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setStopping(false)
+      if (isLatestAttempt()) { activeAttempts.current.stop = null; setStopping(false) }
     }
   }
 
@@ -868,6 +867,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     const lock = duplicateLock(point.id)
     if (pendingWrites.has(lock)) return
     writes.add(lock)
+    const isLatestAttempt = startAttempt(`duplicate:${point.id}`)
     const startedEpoch = stopScope.current.epoch
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     setDuplicatingId(point.id)
@@ -900,7 +900,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       setActionError('コピーを作れませんでした。読み直してから、もう一度お試しください。') }
     } finally {
       writes.delete(lock)
-      if (isCurrent()) setDuplicatingId((current) => (current === point.id ? null : current))
+      if (isLatestAttempt()) { activeAttempts.current[`duplicate:${point.id}`] = null; setDuplicatingId((current) => (current === point.id ? null : current)) }
     }
   }
 
@@ -908,6 +908,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     if (exportWaiting) return
     if (pendingWrites.has(exportLock)) return
     writes.add(exportLock)
+    const isLatestAttempt = startAttempt('export')
     const startedEpoch = stopScope.current.epoch
     const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     setExporting(true)
@@ -924,7 +925,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       setExportError('CSVを書き出せませんでした。権限を確認して、もう一度お試しください。') }
     } finally {
       writes.delete(exportLock)
-      if (isCurrent()) setExporting(false)
+      if (isLatestAttempt()) { activeAttempts.current.export = null; setExporting(false) }
     }
   }
 

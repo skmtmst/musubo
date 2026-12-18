@@ -6,6 +6,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const state = vi.hoisted(() => ({
   account: 'a' as string | null,
+  role: 'owner' as 'owner' | 'viewer',
   tab: 'points',
   push: vi.fn(),
   definitions: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock('@/contexts/account-context', () => ({
 
 vi.mock('@/lib/staff-role', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/staff-role')>()
-  return { ...actual, useStaffRole: () => verifiedStaffRole('owner') }
+  return { ...actual, useStaffRole: () => verifiedStaffRole(state.role) }
 })
 
 vi.mock('@/lib/use-narrow-viewport', () => ({
@@ -170,6 +171,7 @@ async function flush() {
 beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   state.account = 'a'
+  state.role = 'owner'
   state.tab = 'points'
   state.push.mockReset()
   state.definitions.mockReset().mockImplementation(async () => makeListResponse([
@@ -718,5 +720,166 @@ it('StrictModeの下でも保存の成功と失敗後の再試行が正常に動
   await flush()
   expect(state.reviseDefinition).toHaveBeenCalledTimes(2)
   expect(state.push).toHaveBeenCalledWith('/affiliates?tab=points')
+})
+
+it.each([
+  'edit',
+  'issue',
+  'toggle',
+  'publish',
+  'reversal',
+  'stop',
+  'replace',
+  'delete',
+  'duplicate',
+  'csv',
+] as const)('通信中に同じ店で権限があり→なし→ありと変わっても、完了までロックを保ち完了後に再操作できる(%s)', async (operation) => {
+  const pending = deferred<unknown>()
+  state.definitionDeleteImpact.mockImplementation(async (id: string) => ({
+    success: true,
+    data: {
+      definition: { ...makePoint(id, '定期購入'), version: 3 },
+      usages: [],
+      eventCount: 0,
+      canDelete: true,
+      stopImpact: { affectedUsageCount: 0, preservesPastEvents: true, preservesUsages: true },
+      replacementCandidates: [{ ...makePoint('cp-9', '後継地点'), version: 2 }],
+    },
+  }))
+
+  const mockMap = {
+    edit: () => state.reviseDefinition.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'cp-1' } }),
+    issue: () => state.issueIngestSecret.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { secret: 'sec-next' } }),
+    toggle: () => state.setIngestDisabled.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { disabledAt: '2026-09-10T00:00:00.000Z', version: 4 } }),
+    publish: () => state.publishDefinition.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'cp-draft' } }),
+    reversal: () => state.appendReversal.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'rev-next', kind: 'reverse' } }),
+    stop: () => state.stopDefinition.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'cp-1' } }),
+    replace: () => state.replaceDefinition.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'cp-1' } }),
+    delete: () => state.deleteDefinition.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'cp-1' } }),
+    duplicate: () => state.createDefinition.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true, data: { id: 'cp-copy' } }),
+    csv: () => state.exportDefinitions.mockReturnValueOnce(pending.promise).mockResolvedValue(new Blob(['id\n'])),
+  }
+  const spyMap = {
+    edit: state.reviseDefinition,
+    issue: state.issueIngestSecret,
+    toggle: state.setIngestDisabled,
+    publish: state.publishDefinition,
+    reversal: state.appendReversal,
+    stop: state.stopDefinition,
+    replace: state.replaceDefinition,
+    delete: state.deleteDefinition,
+    duplicate: state.createDefinition,
+    csv: state.exportDefinitions,
+  }
+  mockMap[operation]()
+  const spy = spyMap[operation]
+
+  const hostNode = () => (operation === 'edit' ? <EditHost /> : <AffiliatesV8 />)
+  const view = render(hostNode())
+  await flush()
+
+  const openDetailFor = async (label: string) => {
+    if (!screen.queryByRole('dialog', { name: label })) {
+      fireEvent.click(screen.getByRole('button', { name: `成果地点「${label}」の操作` }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '成果地点の詳細を見る' }))
+      await flush()
+    }
+  }
+
+  const openStopWithMode = async () => {
+    if (!screen.queryByRole('dialog', { name: '「定期購入」を止めますか？' })) {
+      fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '止める' }))
+      await flush()
+    }
+    const stopDlg = screen.getByRole('dialog', { name: '「定期購入」を止めますか？' })
+    if (operation === 'replace') {
+      fireEvent.click(within(stopDlg).getByRole('radio', { name: /別の成果地点に差し替えてから止める/ }))
+      fireEvent.click(screen.getByRole('button', { name: '差し替え先の成果地点' }))
+      const picker = screen.getAllByRole('dialog').at(-1)!
+      fireEvent.click(within(picker).getByRole('radio', { name: /後継地点/ }))
+      fireEvent.click(within(picker).getByRole('button', { name: '選択する' }))
+      await flush()
+    } else if (operation === 'delete') {
+      fireEvent.click(within(stopDlg).getByRole('radio', { name: /削除する/ }))
+    }
+    fireEvent.change(screen.getByLabelText('止める理由'), { target: { value: '権限変化の確認' } })
+  }
+
+  const trigger = async () => {
+    if (operation === 'edit') {
+      await act(async () => { fireEvent.click(editSaveButton()) })
+    } else if (operation === 'issue') {
+      await openDetailFor('定期購入')
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^(鍵を出し直す|発行しています…)$/ })) })
+    } else if (operation === 'toggle') {
+      await openDetailFor('定期購入')
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^(受け口を止める|受け口を再開する|止めています…|再開しています…)$/ })) })
+    } else if (operation === 'publish') {
+      await openDetailFor('下書き地点')
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^(計測をはじめる（公開）|公開しています)$/ })) })
+    } else if (operation === 'reversal') {
+      await openDetailFor('定期購入')
+      if (!screen.queryByRole('alertdialog', { name: 'この成果を取り消す' })) {
+        const detail = screen.getByRole('dialog', { name: '定期購入' })
+        fireEvent.click(within(detail).getByRole('button', { name: '取り消す' }))
+        await flush()
+      }
+      const dlg = screen.getByRole('alertdialog', { name: 'この成果を取り消す' })
+      fireEvent.change(within(dlg).getByLabelText('理由'), { target: { value: '重複計上' } })
+      await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: /^(取り消す|処理中…)$/ })) })
+    } else if (operation === 'stop' || operation === 'replace' || operation === 'delete') {
+      await openStopWithMode()
+      const dlg = screen.getByRole('dialog', { name: '「定期購入」を止めますか？' })
+      await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: /^(止める|削除する|止めています)$/ })) })
+    } else if (operation === 'duplicate') {
+      fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+      const item = screen.getByRole('menuitem', { name: /^(複製する|複製しています…)$/ })
+      await act(async () => { fireEvent.click(item) })
+    } else if (operation === 'csv') {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^(CSVで書き出す|書き出しています…)$/ })) })
+    }
+  }
+
+  // 1. 通信を開始
+  await trigger()
+  expect(spy).toHaveBeenCalledTimes(1)
+
+  // 2. 同じ店のまま権限が「あり → なし → あり」と変化
+  state.role = 'viewer'
+  view.rerender(hostNode())
+  await flush()
+  state.role = 'owner'
+  view.rerender(hostNode())
+  await flush()
+
+  // 3. 通信完了までは Set のロックが効いており、二重送信されない
+  if (operation === 'duplicate') {
+    fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+    const dupItem = screen.getByRole('menuitem', { name: /複製/ })
+    expect(dupItem.hasAttribute('disabled') || dupItem.getAttribute('aria-disabled') === 'true').toBe(true)
+    fireEvent.click(dupItem)
+  } else {
+    await trigger()
+  }
+  expect(spy).toHaveBeenCalledTimes(1)
+
+  // 4. 通信が完了したら待ち表示もロックも外れ、再操作で2回目を送信できる
+  await act(async () => {
+    pending.resolve(operation === 'csv' ? new Blob(['id\n']) : { success: true, data: { id: 'cp-1', secret: 'sec-1', disabledAt: null, version: 4 } })
+  })
+  await flush()
+
+  if (operation === 'duplicate') {
+    if (!screen.queryByRole('menuitem', { name: '複製する' })) {
+      fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: '複製する' }))
+    await flush()
+  } else {
+    await trigger()
+    await flush()
+  }
+  expect(spy).toHaveBeenCalledTimes(2)
 })
 
