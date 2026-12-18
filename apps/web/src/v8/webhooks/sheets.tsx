@@ -162,7 +162,7 @@ export default function WebhooksSheetsV8() {
         kind="error"
         title="連携の状態を読み込めませんでした"
         description="連携の内容は変わっていません。上で選んでいるLINEアカウントが合っているか確かめてください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else {
@@ -188,7 +188,7 @@ export default function WebhooksSheetsV8() {
             {runsError ? (
               <div className={styles.buttonRow}>
                 <span className={styles.cardNote}>{runsError}表示中の記録は、最後に読み込めた時点のものです。</span>
-                <Button onClick={() => selectedAccountId && void loadRuns(selectedAccountId)} busy={runsLoading} busyLabel="読み込んでいます…">記録を読み直す</Button>
+                <Button widthReserve="idle" onClick={() => (selectedAccountId ? loadRuns(selectedAccountId) : undefined)} busy={runsLoading} busyLabel="読み込んでいます…">記録を読み直す</Button>
               </div>
             ) : null}
             {groups.length === 0 && !runsError ? (

@@ -521,13 +521,13 @@ describe('V8-B 申込者（Mu8qW）', () => {
     expect(document.querySelector<HTMLInputElement>('#ev-bk-message')!.value).toBe('Bの未保存の案内')
   })
 
-  it('参加印の二重押しは一度だけ送り、戻った後の再操作は古い応答で終わらない', async () => {
+  it('参加印は戻っても同じ予約へ再送せず、別の店の処理を古い応答が終わらせない', async () => {
     const old = deferred<unknown>()
     const fresh = deferred<unknown>()
     const payload = applicantsPayload()
     payload.applicants[0].status = 'confirmed'
     getOccurrenceApplicants.mockResolvedValue(payload)
-    updateBooking.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    updateBooking.mockResolvedValue({ ok: true }).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
     await renderV8()
     const initialMark = bookingPrimaryAction('b1', 'attended')
     await act(async () => { initialMark.click(); initialMark.click() })
@@ -536,7 +536,10 @@ describe('V8-B 申込者（Mu8qW）', () => {
     await renderV8()
     account.id = 'acc-1'
     await renderV8()
-    expect(bookingPrimaryAction('b1', 'attended').disabled).toBe(false)
+    await act(async () => { bookingPrimaryAction('b1', 'attended').click() })
+    expect(updateBooking).toHaveBeenCalledTimes(1)
+    account.id = 'acc-2'
+    await renderV8()
     await act(async () => { bookingPrimaryAction('b1', 'attended').click() })
     expect(updateBooking).toHaveBeenCalledTimes(2)
     old.resolve({ ok: true })
@@ -545,6 +548,10 @@ describe('V8-B 申込者（Mu8qW）', () => {
     fresh.resolve({ ok: true })
     await flush()
     expect(bookingPrimaryAction('b1', 'attended').disabled).toBe(false)
+    account.id = 'acc-1'
+    await renderV8()
+    await act(async () => { bookingPrimaryAction('b1', 'attended').click() })
+    expect(updateBooking).toHaveBeenCalledTimes(3)
   })
 
   it('別の行の参加印は並行更新でき、成功の再読込で他方の失敗を消さない', async () => {

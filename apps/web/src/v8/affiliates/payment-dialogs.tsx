@@ -221,7 +221,6 @@ export function PayoutStepUpDialog({
               onChange={(event) => setCode(event.target.value)}
               autoFocus
               autoComplete="current-password"
-              className={styles.stepInput}
             /></SaveErrorField></Field>
         ) : stepUpMethod === 'totp' ? (
           <SaveErrorField names={["code"]}><OtpInput

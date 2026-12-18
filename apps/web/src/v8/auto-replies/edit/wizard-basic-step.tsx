@@ -63,7 +63,7 @@ export function WizardBasicStep({ accountId, canManage, disabled = false, locked
                         : undefined}
                     /></SaveErrorField></Field></div>
                 </SettingsFormRow>
-                {folderState === 'error' ? <Notice tone="info" action={<Button onClick={() => void loadFolders()}>フォルダをもう一度読み込む</Button>}>フォルダを読み込めませんでした。選択済みのフォルダは保存時も保持します。</Notice> : null}
+                {folderState === 'error' ? <Notice tone="info" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>フォルダをもう一度読み込む</Button>}>フォルダを読み込めませんでした。選択済みのフォルダは保存時も保持します。</Notice> : null}
                 <div className={styles.field}><Field label="社内メモ" htmlFor="wiz-memo"><SaveErrorField names={["internalMemo","form.internalMemo","internal_memo","form.internal_memo"]}><TextField
                     id="wiz-memo" disabled={disabled}
                     value={form.internalMemo}

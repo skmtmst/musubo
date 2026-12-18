@@ -13,7 +13,6 @@ import ListToolbar from '@/components/shared/list-toolbar';
 
 import { RowNameLink } from '@/components/shared/table';
 import StatusBadge from '@/components/shared/status-badge'
-import SharedStatusPill from '@/components/shared/status-pill'
 import { collectListRows } from '@/components/shared/collect-list-rows';
 import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar';
 import { useListUrlValue, readListUrlParam, useListScrollMemory, useListUrlFlag, useListUrlParam } from '@/components/shared/list-url-state';
@@ -1186,7 +1185,7 @@ export default function ScenariosListV8() {
                       })()}
                     </Td>
                     <Td>
-                      <SharedStatusPill tone={s.isActive ? 'success' : 'neutral'}>{s.isActive ? '有効' : '停止中'}</SharedStatusPill>
+                      <StatusBadge tone={s.isActive ? 'success' : 'neutral'}>{s.isActive ? '有効' : '停止中'}</StatusBadge>
                     </Td>
                     <Td className={styles.menuCell}>
                       {/* 横並びにして、メニューの位置の目印（空の span）が行を1段増やさないようにする。 */}

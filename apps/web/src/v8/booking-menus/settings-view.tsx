@@ -4,7 +4,7 @@ import BookingSetupGuide from './setup-guide'
 import { bookingSetupReadiness } from './setup-readiness'
 import { PreviewFirst } from '@/components/templates/preview-first'
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import ChannelsSummaryBand, { type ChannelsSummary } from './channels-summary'
 import { Check, Smartphone } from 'lucide-react'
 import { CreatePage } from '@/components/templates/create-page'
@@ -25,6 +25,14 @@ import { useSearchParams } from 'next/navigation'
 export default function BookingSettingsView({ accountId, tab, previewUrl, tabNode, canEditMenus, canEditSettings, tabReadOnly, menus, menusStatus, menusError, settings, settingsStatus, settingsError, staff, staffStatus, staffError, staffMatrices, staffExtras, members, resources, resourcesStatus, resourcesError, closedBookingCount, storeExceptions, tabEdit, hasChanges, registerTabEdit, switchTarget, setSwitchTarget, requestTab, confirmSwitch, reloadCore, saveSettings, saveResource, createResource, deleteResource, retryResources, closedWeekdays, phone }: ReturnType<typeof useBookingSettings> & { phone: ReactNode }) {
   const [noticePreview, setNoticePreview] = useState<ReactNode | null>(null)
   const [channelsSummary, setChannelsSummary] = useState<ChannelsSummary | null>(null)
+  const inFlightPhotoSavesRef = useRef(new Set<string>())
+  const inFlightMenuRevertsRef = useRef(new Set<string>())
+  const inFlightMenuOpsRef = useRef(new Set<string>())
+  const inFlightStaffCalendarWritesRef = useRef(new Set<string>())
+  const inFlightStaffOpsRef = useRef(new Set<string>())
+  const inFlightChannelConnectsRef = useRef(new Set<string>())
+  const inFlightChannelConflictMovesRef = useRef(new Set<string>())
+  const inFlightChannelAssignAccountsRef = useRef(new Set<string>())
   /* お支払いタブ：記録・届いた知らせ（?view=）は横いっぱい。設定のときは右の欄に「メニューごとの支払い方法」。 */
   const paymentsView = useSearchParams().get('view')
   const [paymentsConnected, setPaymentsConnected] = useState(true)
@@ -125,6 +133,8 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
                 canEdit={canEditMenus}
                 onReload={reloadCore}
                 onOpenStaff={() => requestTab('staff')}
+                inFlightReverts={inFlightMenuRevertsRef.current}
+                inFlightMenuOps={inFlightMenuOpsRef.current}
               />
             ) : tab === 'hours' ? (
               <HoursTabV8
@@ -181,16 +191,26 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
                 members={members}
                 canEdit={canEditSettings}
                 onReload={reloadCore}
+                inFlightCalendarWrites={inFlightStaffCalendarWritesRef.current}
+                inFlightStaffOps={inFlightStaffOpsRef.current}
               />
             ) : tab === 'photos' ? (
-              <PhotosTabV8 key={accountId} accountId={accountId} canEditMenus={canEditMenus} canEditSettings={canEditSettings} onSaved={reloadCore} />
+              <PhotosTabV8 key={accountId} accountId={accountId} canEditMenus={canEditMenus} canEditSettings={canEditSettings} onSaved={reloadCore} inFlightSaves={inFlightPhotoSavesRef.current} />
             ) : tab === 'passes' ? (
               <PassesTabV8 accountId={accountId} canEdit={canEditSettings} />
             ) : tab === 'payments' ? (
               <PaymentsTabV8 accountId={accountId} canEdit={canEditSettings} onConnectedChange={setPaymentsConnected} />
             ) : (
               <><ChannelsSummaryBand summary={currentSummary} />
-              <ChannelsTabV8 accountId={accountId} canEdit={canEditSettings} staff={staff} onSummaryChange={setChannelsSummary} /></>
+              <ChannelsTabV8
+                accountId={accountId}
+                canEdit={canEditSettings}
+                staff={staff}
+                onSummaryChange={setChannelsSummary}
+                inFlightConnects={inFlightChannelConnectsRef.current}
+                inFlightConflictMoves={inFlightChannelConflictMovesRef.current}
+                inFlightAssignAccounts={inFlightChannelAssignAccountsRef.current}
+              /></>
             )}
       </CreatePage>
 
