@@ -221,7 +221,7 @@ it('815前後で既存の店の全行・一覧/詳細/容量/件数のHTTP応答
     const evidence = {base:'ac00b164667395d1d0f05b5268ef36d9f0411934',tables,valuesBeforeSha256:sha(values),valuesAfterSha256:sha(afterValues),httpBeforeSha256:sha(responses),httpAfterSha256:sha(afterResponses),unchanged:true};
     if(process.env.HQ_MEDIA_COMPATIBILITY_FILE) writeFileSync(process.env.HQ_MEDIA_COMPATIBILITY_FILE, JSON.stringify(evidence,null,2)+'\n');
   } finally {t.raw.close();rmSync(dir,{recursive:true,force:true});t=createTestD1();}
-});
+},60_000);
 
 
 it('アーカイブ済み原本は統括が見本を読めるが新しく公開できない',async()=>{

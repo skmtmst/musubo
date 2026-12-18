@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const bootstrap = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/807_booking_menu_folders.sql', import.meta.url), 'utf8');
+// CIでは全migrationの適用と表再建に時間がかかる。比較条件は変えず上限を明示する。
+const MIGRATION_TIMEOUT_MS = 60_000;
 let previousSchema: Buffer;
 let mainlineSchema: Buffer;
 const directory = new URL('../migrations/', import.meta.url);
@@ -31,7 +33,7 @@ beforeAll(() => {
     applyLaterMigrations(raw, true);
     mainlineSchema = raw.serialize();
   } finally { raw.close(); }
-});
+}, MIGRATION_TIMEOUT_MS);
 function database(before = true) {
   const db = new Database(before ? mainlineSchema : ':memory:');
   if (!before) db.exec(bootstrap);
@@ -60,7 +62,7 @@ function seed(db: Database.Database) {
 }
 function rows(db: Database.Database, table: string) { return db.prepare(`SELECT * FROM ${table} ORDER BY id`).all(); }
 
-describe('807 予約メニューの共通フォルダ', () => {
+describe('807 予約メニューの共通フォルダ', { timeout: MIGRATION_TIMEOUT_MS }, () => {
   it('外部キーを有効にした再建で既存の所属・親子・色・版・子の更新日時を保つ', () => {
     const db = database();
     try {
