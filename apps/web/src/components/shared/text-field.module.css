@@ -258,3 +258,8 @@ html:root .multi[data-area-padding='snug'] { padding:var(--space-8) var(--space-
 html:root .multi[data-area-padding='compact'] { padding:var(--space-10) var(--space-12); }
 html:root .multi[data-borderless] { border:0; outline:1px solid var(--color-control-border); outline-offset:-1px; }
 html:root .multi[data-borderless][aria-invalid='true'] { outline-color:var(--color-danger); }
+html:root .field[data-leading='relaxed'] { line-height:1.6; }
+html:root .single[data-padding='none'] { padding:0; }
+html:root .multi[data-height='short'] { min-height:var(--tpl-nm-textarea-h); }
+html:root .multi[data-area-padding='inline'] { padding:0 var(--tpl-field-pad-x); }
+html:root .multi[data-area-padding='md'] { padding:var(--space-8) var(--space-12); }

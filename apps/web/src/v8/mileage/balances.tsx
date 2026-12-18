@@ -636,7 +636,9 @@ export default function BalancesTab({ inFlightApprovals: externalApprovals }: { 
         >
           {rejectScope ? <OperationTargetSummary accounts={[{ id: rejectScope.id }]} /> : null}
           <Field label="差し戻す理由"><SaveErrorField names={["rejectReason","reject_reason"]}><SharedTextArea
-              className={styles.textarea}
+              padding="inline"
+              textSize="caption"
+              lineHeight="relaxed"
               value={rejectReason}
               onChange={(event) => setRejectReason(event.target.value)}
               placeholder="例：調整の根拠となる資料を確認できませんでした"
