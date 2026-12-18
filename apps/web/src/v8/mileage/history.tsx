@@ -437,7 +437,9 @@ export default function HistoryTab() {
         >
           {pendingAction ? <OperationTargetSummary accounts={[{ id: pendingAction.accountId }]} /> : null}
           <Field label="理由" required><SaveErrorField names={["pendingReason","pending_reason"]}><SharedTextArea
-              className={styles.textarea}
+              padding="inline"
+              textSize="caption"
+              lineHeight="relaxed"
               value={pendingReason}
               onChange={(event) => setPendingReason(event.target.value)}
               placeholder={pendingAction?.kind === 'confirm' ? '例：入金を確認しました' : '例：予約がキャンセルされました'}

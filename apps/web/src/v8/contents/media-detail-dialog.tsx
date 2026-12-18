@@ -615,7 +615,7 @@ export default function MediaDetailDialog({
               </Notice>
             ) : null}
             {versionPreview?.canReplace ? (
-              <div className="mt-3"><Field label="変更理由" htmlFor={`${fileInputId}-reason`} requirement={changeReasonRequirement}><SaveErrorField names={["changeReason","change_reason"]}><SharedTextField id={`${fileInputId}-reason`} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} className="border-hairline rounded-control mt-1 min-h-10 w-full border px-3 text-sm" placeholder="例：秋の写真へ更新" /></SaveErrorField></Field></div>
+              <div className="mt-3"><Field label="変更理由" htmlFor={`${fileInputId}-reason`} requirement={changeReasonRequirement}><div className="mt-1"><SaveErrorField names={["changeReason","change_reason"]}><SharedTextField id={`${fileInputId}-reason`} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} controlHeight="tall" bordered textSize="body" lineHeight="body" placeholder="例：秋の写真へ更新" /></SaveErrorField></div></Field></div>
             ) : null}
             {versionNotice ? <Notice tone="success" message={versionNotice} className="mt-3" /> : null}
             {versionError ? <Notice tone="danger" message={versionError} className="mt-3" /> : null}
