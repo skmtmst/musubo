@@ -110,3 +110,14 @@ describe('notFoundHandler — SPA fallback', () => {
     expect(assets.fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('notFoundHandler — 指紋付きのファイルは長く使い回させる', () => {
+  const assets = { fetch: vi.fn(async () => new Response('x', { status: 200, headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' } })) } as unknown as Fetcher;
+  it('/assets/ 直下の指紋付き js・css だけ immutable にする', async () => {
+    const fetchApp = makeApp({ DB: {} as D1Database, ASSETS: assets });
+    expect((await fetchApp('/assets/main-DtLZm_7L.js')).headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expect((await fetchApp('/assets/index-BTDI6Tzp.css')).headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expect((await fetchApp('/assets/nen/rich-menu-v2.jpg')).headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate');
+    expect((await fetchApp('/')).headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate');
+  });
+});
