@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
+import { waitForDateVisibility, fetchPreviewRoute } from './preview-readiness.mjs'
 import scanOwnerRules from './owner-rules-browser.mjs'
 
 export async function phoneFitGeometry(phone) {
@@ -47,7 +48,7 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
     return response
   })
   await page.route('**/customer-booking-preview/**', async route => {
-    const response = await route.fetch()
+    const response = await fetchPreviewRoute(route)
     await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } })
   })
   await page.addInitScript(init => { if (window.parent === window) for (const [key, value] of Object.entries(init)) localStorage.setItem(key, value) }, PARITY_INIT)
@@ -111,11 +112,13 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
         return box.bottom <= innerHeight && hit && day.contains(hit)
       }))
       assert.equal(await dateVisible(), true, '日付の下部を次へ帯が覆わない')
-      await phone.evaluate(el => { el.style.height = '410px' }); await page.waitForTimeout(100)
+      await phone.evaluate(el => { el.style.height = '410px' })
+      await waitForDateVisibility(dateVisible, false)
       const broken = await phoneFitGeometry(phone)
       assert.throws(() => assertPhoneFits(broken), /縦横比/, '短い器への逆変異を検出する')
       assert.equal(await dateVisible(), false, '短い器で日付が固定帯に隠れる故障を検出する')
-      await phone.evaluate(el => { el.style.height = '' }); await page.waitForTimeout(100)
+      await phone.evaluate(el => { el.style.height = '' })
+      await waitForDateVisibility(dateVisible, true)
       assert.equal(await dateVisible(), true)
       await assertPhoneEndReachable(phone)
       if (height === 720) assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight), '縦が不足すると本文をスクロールできる')
@@ -196,13 +199,25 @@ export async function verifyPhoneShadowRoom(browser, baseUrl) {
       assert.deepEqual(await clips(), [], `端末の影も切らない ${width}`)
       if (width === 1440) {
         const phone = page.getByRole('group', {name:'来店後のお礼の端末見本',exact:true})
-        const original = await phone.evaluate(el => {
-          const wrap=el.parentElement, zoom=wrap.style.zoom
-          wrap.style.zoom=String(el.closest('section').clientWidth / el.offsetWidth)
-          return zoom
+        const original = await phone.evaluate(async el => {
+          const wrap=el.parentElement, sample=el.closest('section').parentElement
+          const state={zoom:wrap.style.zoom,sampleStyle:sample.style.cssText}
+          // 小さい見本の幅上限も外し、影の余白を使い切る故障を作る。
+          sample.style.maxWidth='none'
+          // 幅変更へのResizeObserverとReactの反映を先に済ませ、故障の倍率を上書きさせない。
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return state
+        })
+        await phone.evaluate(async el => {
+          el.parentElement.style.zoom=String(el.closest('section').clientWidth / el.offsetWidth)
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         })
         assert.ok((await clips()).length > 0, '影の余白を外すと切れを検出する')
-        await phone.evaluate((el,zoom) => { el.parentElement.style.zoom=zoom }, original)
+        await phone.evaluate(async (el,state) => {
+          el.closest('section').parentElement.style.cssText=state.sampleStyle
+          el.parentElement.style.zoom=state.zoom
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        }, original)
         assert.deepEqual(await clips(), [], '影の余白を戻すと切れがなくなる')
       }
       console.log(`phone shadows ${width}: healthy / missing room rejected / restored`)
