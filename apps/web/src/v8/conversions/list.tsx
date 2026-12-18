@@ -1000,7 +1000,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
           : point.status !== 'stopped'
             ? [{ id: 'stop', label: '止める', onSelect: () => void openStop(point, 'stop') }]
             : []),
-        { id: 'duplicate', label: pointDuplicating ? '複製しています…' : '複製する', disabled: pointDuplicating, onSelect: () => void duplicatePoint(point) },
+        { id: 'duplicate', label: '複製する', disabled: pointDuplicating, disabledReason: pointDuplicating ? '複製しています…' : undefined, onSelect: () => void duplicatePoint(point) },
       ] : []),
     ]
   }
@@ -1053,7 +1053,8 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
         ...([
             ...(panelPoint.measureMethod === 'webhook' && panelPoint.ingest.configured && panelPoint.status !== 'stopped' ? [{
                     allowed: canEdit,
-                    id: 'toggle-ingest', label: panelToggling ? (panelPoint.ingest.disabledAt ? '再開しています…' : '止めています…') : (panelPoint.ingest.disabledAt ? '受け口を再開する' : '受け口を止める'),
+                    id: 'toggle-ingest', label: panelPoint.ingest.disabledAt ? '受け口を再開する' : '受け口を止める',
+                    disabledReason: panelToggling ? (panelPoint.ingest.disabledAt ? '再開しています…' : '止めています…') : panelIssuing ? '受信の鍵を発行しています…' : undefined,
                     disabled: panelIngestBusy, onSelect: () => { void toggleIngest(panelPoint) }
                 }] : []),
             { id: 'events', label: "成果地点の詳細を見る", onSelect: () => setDetailTarget(panelPoint) },
