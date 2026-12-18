@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -8,6 +9,11 @@ const baselineBytes = readFileSync(baselinePath)
 const baseline = JSON.parse(baselineBytes.toString()) as BareParagraphException[]
 
 describe('段落の文字サイズ', () => {
+  it('既存の確認待ち一覧を無断で増やさない', () => {
+    expect(createHash('sha256').update(baselineBytes).digest('hex')).toBe('289bbba2b5e3702fca790d129c4ef8007218f32f8a77f507b14e635e36d824ac')
+    expect(baseline.every(item => item.reason.trim())).toBe(true)
+  })
+
   it('文字の大きさを決めない className だけの段落を見つける', () => {
     const sample = `
       import styles from './sample.module.css'

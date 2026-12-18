@@ -588,7 +588,7 @@ export default function ActionScoreRulesPage() {
       status={activeBundle && activeConfiguration ? <p className="text-xs text-ink-faint">{versionLabel}。公開後に起きたことから新しい点数が付きます。</p> : null}
       footerActions={activeBundle && activeConfiguration && canEdit ? <>          {activeConfiguration.currentPublishedVersionId ? <Button key={`stop:${selectedAccountId}`} onClick={() => { if (selectedAccountId && isCurrentAccountLoaded && canEditRef.current) setConfirmAction({ kind: 'stop', accountId: selectedAccountId, generation: scope.current.generation }) }} disabled={busy}>公開中のルールを停止</Button> : null}
           <Button key={`draft:${selectedAccountId}`} onClick={() => saveDraft('draft')} disabled={busy} busy={busyKind === 'draft'} busyLabel="保存しています…" widthReserve="idle">下書きを保存する</Button>
-          <Button key={`publish:${selectedAccountId}`} variant="primary" onClick={() => preparePublish()} disabled={busy || activeBundle.rules.every((rule) => !rule.enabled)} busy={busyKind === 'prepare-publish'} busyLabel="準備中…" widthReserve="idle">スコアのルールを公開</Button></> : null}
+          <Button key={`publish:${selectedAccountId}`} variant="primary" onClick={() => preparePublish()} disabled={busy || activeBundle.rules.every((rule) => !rule.enabled)} busy={busyKind === 'prepare-publish'} busyLabel="保存しています…" widthReserve="idle">スコアのルールを公開</Button></> : null}
     >
       {!selectedAccountId && !accountLoading ? (
         <ListState kind="empty" title="LINEアカウントを選択してください" description="スコアのルールは、共通トップバーで選んだLINEアカウントごとに保存します。" />

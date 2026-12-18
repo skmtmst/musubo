@@ -75,11 +75,11 @@ export default function SelfMfa({ loginPath = '/login', compact = false, onEnabl
       {error ? <Notice tone="danger" message={error} action={loadState === 'error' ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button> : undefined} /> : null}
       {self?.notice ? <Notice tone="warn" message={self.notice} /> : null}
       <p className={styles.securityState}>認証アプリ　{self ? self.enabledAt ? '登録済み' : '未登録' : loadState === 'error' ? '確認できませんでした' : '確認中'}</p>
-      {self?.canEdit ? <Button variant="secondary" fullWidth busy={busy && !setup} busyLabel="準備中…" widthReserve="idle" disabled={busy} onClick={() => void reenroll()}>{self.enabledAt ? '登録し直す' : '登録する'}</Button> : null}
+      {self?.canEdit ? <Button variant="secondary" fullWidth busy={busy && !setup} busyLabel="開いています…" widthReserve="idle" disabled={busy} onClick={() => void reenroll()}>{self.enabledAt ? '登録し直す' : '登録する'}</Button> : null}
     </section> : <FormSection id="self-mfa-title" title="自分の二段階認証" description="このアカウントでログインする時の確かめ">
       {error ? <Notice tone="danger" message={error} action={loadState === 'error' ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>もう一度読み込む</Button> : undefined} /> : null}
       {self?.notice ? <Notice tone="warn" message={self.notice} /> : null}
-      <AuthDetailRow label="認証アプリ" value={self ? self.enabledAt ? `登録済み（${formatDate(self.enabledAt, { style: 'day' })}）` : '未登録' : loadState === 'error' ? '確認できませんでした' : '—'} actions={self?.canEdit ? <Button busy={busy && !setup} busyLabel="準備中…" widthReserve="idle" disabled={busy} onClick={() => void reenroll()}>{self.enabledAt ? '登録し直す' : '登録する'}</Button> : undefined} />
+      <AuthDetailRow label="認証アプリ" value={self ? self.enabledAt ? `登録済み（${formatDate(self.enabledAt, { style: 'day' })}）` : '未登録' : loadState === 'error' ? '確認できませんでした' : '—'} actions={self?.canEdit ? <Button busy={busy && !setup} busyLabel="開いています…" widthReserve="idle" disabled={busy} onClick={() => void reenroll()}>{self.enabledAt ? '登録し直す' : '登録する'}</Button> : undefined} />
     </FormSection>}
     <Dialog open={Boolean(setup)} title="二段階認証を設定" onCancel={() => setSetup(null)} confirmLabel="登録する" onConfirm={() => confirmSetup()} confirmDisabled={code.length !== 6} busy={busy} error={error}>
       {setup ? <><TotpQr {...setup} /><OtpInput visualLabel="認証コード（6桁）" label="認証コード（6桁）" value={code} onChange={setCode} busy={busy} /></> : null}
