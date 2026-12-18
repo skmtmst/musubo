@@ -117,7 +117,7 @@ export default function FieldEditor({
   folders: Folder[]
   foldersState: 'loading' | 'ready' | 'error'
   foldersReloading?: boolean
-  onRetryFolders?: () => void
+  onRetryFolders?: () => unknown
   /** フォルダを選ぶ欄からその場で作る（dLffh）。閲覧のみ・引き継いだ項目は渡さない。 */
   onCreateFolder?: FolderSelectCreate
   /** 同名・同じ差し込み名の確認に使う既存の項目（IDEA-04）。 */
@@ -409,7 +409,7 @@ export default function FieldEditor({
             {foldersState === 'error' ? (
               <div className={styles.inlineRetry}>
                 <Notice tone="danger" className={styles.fieldErrorNoticePlacement} >{mode === 'create' ? 'フォルダを読み込めませんでした。今は未分類にしか入れられません。' : '所属を読み込めませんでした。今の所属は変わらず保存されます。'}</Notice>
-                {onRetryFolders ? <Button type="button" variant="text" onClick={onRetryFolders} disabled={foldersReloading}>もう一度読み込む</Button> : null}
+                {onRetryFolders ? <Button type="button" variant="text" busy={foldersReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={onRetryFolders} disabled={foldersReloading}>もう一度読み込む</Button> : null}
               </div>
             ) : (
               <span className={styles.selectBox}>

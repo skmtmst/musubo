@@ -1,5 +1,5 @@
 'use client'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
 import MergedTabs, { useMergedTab } from '@/components/layout/merged-tabs'
@@ -39,7 +39,9 @@ const TAB_FEATURE: Partial<Record<string, FeatureKey>> = {
   script: 'site_tracking',
 }
 
-function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
+type InflowAdLocks = { mappings: Set<string>; retries: Set<string> }
+
+function InflowLinksPageHost({ onRetry, adLocks }: { onRetry: () => void; adLocks: InflowAdLocks }) {
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const tab = useMergedTab(MERGED_TABS)
@@ -121,7 +123,7 @@ function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
               起こしてしまう。 */}
           {tab === 'script' && visibility.status === 'ready' && (<SiteScriptV8 />)}
           {tab === 'ads' && (<AdsV8 />)}
-          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 /> : <AdConnectionsV8 />)}
+          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 inFlightRetries={adLocks.retries} /> : <AdConnectionsV8 inFlightMappings={adLocks.mappings} />)}
         </>
       )}
     </div>
@@ -131,10 +133,14 @@ function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
 export default function InflowLinksPage() {
   const [attempt, setAttempt] = useState(0)
   const { selectedAccountId } = useAccount()
+  const adLocksRef = useRef({
+    mappings: new Set<string>(),
+    retries: new Set<string>(),
+  })
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
-      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} onRetry={() => setAttempt(value => value + 1)} />
+      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} adLocks={adLocksRef.current} onRetry={() => setAttempt(value => value + 1)} />
     </Suspense>
   )
 }

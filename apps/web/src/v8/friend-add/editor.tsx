@@ -51,15 +51,16 @@ import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
 import { formatNumber } from '@/lib/format'
 
-export default function FriendAddEditorV8({ ruleId }: { ruleId?: string }) {
+export default function FriendAddEditorV8({ ruleId, inFlightTargets: externalTargets }: { ruleId?: string; inFlightTargets?: Set<string> }) {
+  const localTargetsRef = useRef(new Set<string>())
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <FriendAddEditor ruleId={ruleId} />
+      <FriendAddEditor ruleId={ruleId} inFlightTargets={externalTargets ?? localTargetsRef.current} />
     </Suspense>
   )
 }
 
-function FriendAddEditor({ ruleId }: { ruleId?: string }) {
+function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFlightTargets: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const samePageUrl = useSamePageUrl()
@@ -113,10 +114,12 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     setTestResult(null)
   }
   const folderKey = useRef(crypto.randomUUID())
-  const saveInFlight = useRef(false)
+  const saveInFlight = useRef<object | null>(null)
+  const inFlightTargetsRef = { current: inFlightTargets }
   const savedSnapshot = useRef<string | null>(null)
   const loadRequestRef = useRef({ accountId: null as string | null, ruleId: null as string | null, generation: 0 })
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const [loadedRuleId, setLoadedRuleId] = useState<string | null | undefined>(undefined)
 
   const load = useCallback(async () => {
     if (!selectedAccountId) { setLoading(false); return }
@@ -132,7 +135,8 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       && loadRequestRef.current.generation === request.generation
     setLoading(true)
     setLoadedAccountId(null)
-    setSaving(false); setEnabling(false); saveInFlight.current = false
+    setLoadedRuleId(undefined)
+    setSaving(false); setEnabling(false); setDuplicating(false); saveInFlight.current = null
     setTestResult(null); setValidateChecks(null); setCompare(null); setCompareBusy(false)
     if (!ruleId) { setRule(EMPTY_RULE); setDefinition(EMPTY_DEFINITION); savedSnapshot.current = null }
     setError('')
@@ -181,6 +185,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
         return
       }
       setLoadedAccountId(request.accountId)
+      setLoadedRuleId(request.ruleId)
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught);
 
@@ -198,8 +203,9 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
   const hrefFor = (next: Step, extra = '') => ruleId
     ? `/friend-add-settings?view=edit&id=${encodeURIComponent(ruleId)}&step=${next}${extra}`
     : `/friend-add-settings?view=new&step=${next}${extra}`
+  const isTargetLoaded = Boolean(selectedAccountId && loadedAccountId === selectedAccountId && loadedRuleId === (ruleId ?? null))
   const input = () => {
-    if (!selectedAccountId || loadedAccountId !== selectedAccountId) return null
+    if (!selectedAccountId || !isTargetLoaded) return null
     return {
       accountId: selectedAccountId,
       friendKind: rule.friendKind,
@@ -259,11 +265,13 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     if (saveInFlight.current) return null
     const payload = input()
     if (!payload) {
-      setError(selectedAccountId && loadedAccountId !== selectedAccountId
-        ? 'アカウントを切り替えています。読み込みが終わってから保存してください。'
+      setError(selectedAccountId && !isTargetLoaded
+        ? '読み込みが終わってから保存してください。'
         : 'LINE公式アカウントを選んでください。')
       return null
     }
+    const targetLockKey = `${payload.accountId}:${ruleId ?? 'new'}`
+    if (inFlightTargetsRef.current.has(targetLockKey)) return null
     if ((b244Requirements.rule_name.check(rule.name) !== null)) {
       showFieldError({ step: 'basic', message: '設定名を入力してください。' })
       return null
@@ -274,8 +282,10 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     }
     const request = loadRequestRef.current
     const isCurrent = () => loadRequestRef.current === request
+    const lockToken = {}
     setFieldError(null)
-    saveInFlight.current = true
+    saveInFlight.current = lockToken
+    inFlightTargetsRef.current.add(targetLockKey)
     setSaving(true)
     setError('')
     setNotice('')
@@ -309,7 +319,9 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       }
       return null
     } finally {
-      if (isCurrent()) { saveInFlight.current = false; setSaving(false) }
+      inFlightTargetsRef.current.delete(targetLockKey)
+      if (saveInFlight.current === lockToken) saveInFlight.current = null
+      if (isCurrent() && saveInFlight.current === null) setSaving(false)
     }
   }
 
@@ -318,6 +330,9 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     if (!selectedAccountId || !ruleId || compareBusy) return
     const request = { accountId: selectedAccountId, ruleId, generation: loadRequestRef.current.generation + 1 }
     loadRequestRef.current = request
+    saveInFlight.current = null
+    setSaving(false)
+    setEnabling(false)
     const isCurrent = () => loadRequestRef.current === request
     setCompareBusy(true); setError('')
     try {
@@ -338,7 +353,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       savedSnapshot.current = editorSnapshot(loadedRule, response.data.rule.definition)
       setOptions({ ...response.data.options, folders: response.data.options.folders ?? [] })
       setSlackConnected(response.data.staffNotification?.status === 'connected' ? true : response.data.staffNotification?.status == null ? null : false)
-      setRouteUses(uses); setLoadedAccountId(request.accountId)
+      setRouteUses(uses); setLoadedAccountId(request.accountId); setLoadedRuleId(request.ruleId)
       setConflict(false); setCompare(null); setTestResult(null); setValidateChecks(null)
       return true
     } catch (caught) {
@@ -399,13 +414,16 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       samePageUrl.replace(hrefFor(nextStep))
       return
     }
-    void save(nextStep)
+    return save(nextStep)
   }
 
   const runTest = async () => {
     const request = loadRequestRef.current
     const activeId = ruleId ?? await save('preview')
     if (!activeId || !selectedAccountId || loadedAccountId !== selectedAccountId) return
+    const testLockKey = `${selectedAccountId}:test:${activeId}`
+    if (inFlightTargetsRef.current.has(testLockKey)) return
+    inFlightTargetsRef.current.add(testLockKey)
     setSaving(true)
     setError('')
     try {
@@ -430,6 +448,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
 
       setError('テストを実行できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(testLockKey)
       if (loadRequestRef.current === request) setSaving(false)
     }
   }
@@ -480,8 +499,11 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
 
   const enableRule = async () => {
     const activeId = ruleId ?? await save('preview')
-    if (!activeId || !selectedAccountId || loadedAccountId !== selectedAccountId || enabling) return
+    if (!activeId || !selectedAccountId || !isTargetLoaded || enabling) return
+    const targetLockKey = `${selectedAccountId}:${activeId}`
+    if (inFlightTargetsRef.current.has(targetLockKey)) return
     const request = loadRequestRef.current
+    inFlightTargetsRef.current.add(targetLockKey)
     setEnabling(true)
     setError('')
     try {
@@ -499,6 +521,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
 
       setError('有効化できませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
+      inFlightTargetsRef.current.delete(targetLockKey)
       if (loadRequestRef.current === request) setEnabling(false)
     }
   }
@@ -514,12 +537,12 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
 
   if (accountLoading || loading) return <SaveErrorScope errors={saveErrors}><ListState kind="loading" title="設定を読み込んでいます" /></SaveErrorScope>
   if (!selectedAccountId) return <SaveErrorScope errors={saveErrors}><ListState kind="empty" title="LINE公式アカウントを選んでください" description={accounts.length ? '上のバーで対象を選ぶと設定を表示します。' : '先にLINE公式アカウントを登録してください。'} /></SaveErrorScope>
-  if (loadedAccountId !== selectedAccountId) {
+  if (!isTargetLoaded) {
     return error
-      ? <ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => void load()} />
+      ? <ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => load()} />
       : <ListState kind="loading" title="設定を読み込んでいます" />
   }
-  if (error && !rule.name && ruleId) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => void load()} /></SaveErrorScope>
+  if (error && !rule.name && ruleId) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="設定を表示できませんでした" description={error} onRetry={() => load()} /></SaveErrorScope>
 
   /* ===== 右の列：設定内容と LINE での見え方 ===== */
   const noneMode = rule.friendKind === 'returning' && definition.returningMode === 'none'
@@ -581,17 +604,25 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
   )
 
   const duplicateSaved = async () => {
-    if (!ruleId || !selectedAccountId || !canEdit || duplicating) return
+    if (!ruleId || !selectedAccountId || !isTargetLoaded || !canEdit || duplicating) return
+    const targetLockKey = `dup:${selectedAccountId}:${ruleId}`
+    if (inFlightTargetsRef.current.has(targetLockKey)) return
+    const request = loadRequestRef.current
+    inFlightTargetsRef.current.add(targetLockKey)
     setDuplicating(true); setError('')
     try {
       const response = await api.friendAddRules.duplicate(selectedAccountId, ruleId, rule.version, duplicateKey.current)
       if (!response.success) throw new Error(response.error)
+      if (loadRequestRef.current !== request) return
       notifyToast('複製した下書きを追加しました')
       router.push(`/friend-add-settings?kind=${rule.friendKind}&highlight=${encodeURIComponent(response.data.id)}&status=draft`)
-    } catch (cause) { if (!saveErrors.capture(cause))
+    } catch (cause) { if (loadRequestRef.current === request && !saveErrors.capture(cause))
 
  setError('複製できませんでした。保存済みの内容を読み直してお試しください。') }
-    finally { setDuplicating(false) }
+    finally {
+      inFlightTargetsRef.current.delete(targetLockKey)
+      if (loadRequestRef.current === request) setDuplicating(false)
+    }
   }
 
   const nextStep = STEPS[Math.min(currentIndex + 1, STEPS.length - 1)]
@@ -621,7 +652,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
           title={`ほかの人が先に初回案内「${rule.name}」を保存しました`}
           designNode="h5rm8t"
           compareBusy={compareBusy}
-          onCompare={() => void openCompare()}
+          onCompare={() => openCompare()}
           onReload={() => void reloadAfterConflict()}
         />
       ) : null}
@@ -632,21 +663,22 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
       footerActions={canEdit ? (
         <>
           <Button href="/friend-add-settings">キャンセル</Button>
-          <Button type="button" disabled={saving || enabling} busy={saving} busyLabel="保存中…" onClick={() => void save()}>下書きを保存</Button>
+          <Button key={`draft:${selectedAccountId}:${ruleId ?? 'new'}`} type="button" widthReserve="idle" disabled={saving || enabling} busyLabel="保存中…" onClick={() => save()}>下書きを保存</Button>
           {step === 'preview' ? (
             <Button
               type="button"
               variant="primary"
+              widthReserve="idle"
               disabled={!canEnable}
               title={!testOk ? 'テストで判定が通るまで、有効にはできません' : !overlapOk ? '確認の直しを終えてから有効にできます' : undefined}
               busy={enabling}
               busyLabel="有効化中…"
-              onClick={() => void enableRule()}
+              onClick={() => enableRule()}
             >
               <Power size={16} aria-hidden="true" />有効にする
             </Button>
           ) : (
-            <Button type="button" variant="primary" disabled={saving || enabling} onClick={() => moveToStep(nextStep.key)} busy={Boolean(saving)} busyLabel="処理中…">
+            <Button key={`next:${selectedAccountId}:${step}`} type="button" variant="primary" widthReserve="idle" disabled={saving || enabling} onClick={() => moveToStep(nextStep.key)} busyLabel="処理中…">
               次へ：{nextStep.label}
               <ArrowRight size={16} aria-hidden="true" />
             </Button>

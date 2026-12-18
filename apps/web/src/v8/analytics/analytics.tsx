@@ -12,7 +12,7 @@
  *
  * 受け付ける URL・呼ぶ口・権限は今の画面と同じ（BEHAVIOR.md）。
  */
-import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Tabs } from '@/components/shared/tabs'
 import SegmentedControl from '@/components/shared/segmented'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -104,6 +104,11 @@ function AnalyticsInnerV8({ slots }: { slots?: AnalyticsSlotsV8 }) {
   const [exportAction, setExportAction] = useState<(ExportAction & { scope: string }) | null>(null)
   const registerExport = useCallback((action: ExportAction | null) => setExportAction(action ? { ...action, scope } : null), [scope])
   const [savedCount, setSavedCount] = useState<number | null>(null)
+  const inFlightFunnelAudiencesRef = useRef(new Set<string>())
+  const inFlightFunnelStatusRef = useRef(new Set<string>())
+  const inFlightCrossAudiencesRef = useRef(new Set<string>())
+  const inFlightCrossStartsRef = useRef(new Set<string>())
+  const inFlightSegmentSearchesRef = useRef(new Set<string>())
   useEffect(() => { setSavedCount(null) }, [selectedAccountId])
 
   if (accountLoading) return <div className={styles.waiting}>分析を読み込んでいます</div>
@@ -128,14 +133,18 @@ function AnalyticsInnerV8({ slots }: { slots?: AnalyticsSlotsV8 }) {
     : tab === 'routes' ? <RoutesV8 key={selectedAccountId} accountId={selectedAccountId} />
     : tab === 'conversion-report' ? <ConversionReportV8 key={selectedAccountId} accountId={selectedAccountId} />
     : tab === 'cross' ? <CrossV8 key={selectedAccountId} accountId={selectedAccountId} canManage={canManage}
+      inFlightAudiences={inFlightCrossAudiencesRef.current}
+      inFlightCrossStarts={inFlightCrossStartsRef.current}
       renderSave={slots?.renderSave ? (props) => slots.renderSave?.({ ...props, accountId: selectedAccountId, sourceKind: 'cross' }) : undefined} />
     : tab === 'funnel' ? <FunnelV8 key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} canRun={canRun}
+      inFlightAudiences={inFlightFunnelAudiencesRef.current}
+      inFlightStatus={inFlightFunnelStatusRef.current}
       presetConversion={params.get('conversionPointId') ? { id: params.get('conversionPointId') ?? '', name: params.get('conversionPointName') ?? '' } : null}
       renderForm={slots?.renderFunnelForm ? (props) => slots.renderFunnelForm?.({ ...props, accountId: selectedAccountId }) : undefined}
       renderSave={slots?.renderSave ? (props) => slots.renderSave?.({ ...props, accountId: selectedAccountId, sourceKind: 'funnel' }) : undefined}
       stepKindsLabel={slots?.funnelStepKindsLabel} />
     : tab === 'saved' ? <SavedV8 key={selectedAccountId} accountId={selectedAccountId} onCountChange={setSavedCount} canManage={canManage} />
-    : tab === 'segments' ? <SegmentsV8 key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} />
+    : tab === 'segments' ? <SegmentsV8 key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} inFlightSaveSearches={inFlightSegmentSearchesRef.current} />
     : tab === 'usage' ? <UsageV8 key={selectedAccountId} accountId={selectedAccountId} />
     : <UrlClicksV8 key={selectedAccountId} accountId={selectedAccountId} />
 

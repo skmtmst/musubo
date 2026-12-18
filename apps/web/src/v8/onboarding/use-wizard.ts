@@ -20,6 +20,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
   const [step, setStep] = useState<WizardStep>(initialStep)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [busyMode, setBusyMode] = useState<'next' | 'saveAndClose' | 'later' | 'manual' | 'activate' | null>(null)
   const busyRef = useRef(false)
   const mountedRef = useRef(true)
   useEffect(() => {
@@ -112,6 +113,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
     setError('')
     if (next === 'summary') {
       setBusy(true)
+      setBusyMode('next')
       try {
         if (!(await confirmThenSave(nextAnswers, nextChoices))) return
         setSummary(null)
@@ -120,6 +122,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
         setError(describeApiFailure(caught, '保存'))
       } finally {
         setBusy(false)
+        setBusyMode(null)
       }
       return
     }
@@ -168,6 +171,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
         if (state.styleSelected && choice === state.style) { onClose(false); return }
         busyRef.current = true
         setBusy(true)
+        setBusyMode('next')
         setError('')
         try {
           const res = await styleApi.save(accountId, { expectedVersion: version, style: choice as AccountStyle })
@@ -175,7 +179,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
           accountStyleUpdated(accountId)
           onClose(true)
         } catch (caught) { if (mountedRef.current) setError(describeApiFailure(caught, '保存')) }
-        finally { busyRef.current = false; if (mountedRef.current) setBusy(false) }
+        finally { busyRef.current = false; if (mountedRef.current) { setBusy(false); setBusyMode(null) } }
         return
       }
       setStyleChosen(true)
@@ -188,6 +192,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
     if (needsFetch) {
       busyRef.current = true
       setBusy(true)
+      setBusyMode('next')
       setError('')
     }
     let selected: Awaited<ReturnType<typeof selectedAnswer>>
@@ -199,7 +204,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
     } finally {
       if (needsFetch) {
         busyRef.current = false
-        if (mountedRef.current) setBusy(false)
+        if (mountedRef.current) { setBusy(false); setBusyMode(null) }
       }
     }
     if (!mountedRef.current) return
@@ -221,6 +226,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
     if (busy || busyRef.current) return
     busyRef.current = true
     setBusy(true)
+    setBusyMode('saveAndClose')
     setError('')
     try {
       /* 途中保存では、予約設定を変更する答えは最後の確認まで送らない。 */
@@ -234,7 +240,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
       if (mountedRef.current) setError(describeApiFailure(caught, '保存'))
     } finally {
       busyRef.current = false
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) { setBusy(false); setBusyMode(null) }
     }
   }
 
@@ -243,6 +249,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
     if (busy || busyRef.current) return
     busyRef.current = true
     setBusy(true)
+    setBusyMode(mode)
     setError('')
     try {
       const res = await styleApi.save(accountId, { expectedVersion: version, styleMode: mode })
@@ -253,7 +260,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
       if (mountedRef.current) setError(describeApiFailure(caught, '保存'))
     } finally {
       busyRef.current = false
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) { setBusy(false); setBusyMode(null) }
     }
   }
 
@@ -262,6 +269,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
     const targets = (summary?.activation ?? []).filter((pair) => enabled[pair.state.target_id])
     busyRef.current = true
     setBusy(true)
+    setBusyMode('activate')
     setError('')
     try {
       /* 予約メニューは今の版を読んで渡す。オートメーションは下書きの版（draftRevision）。 */
@@ -287,12 +295,12 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
       if (mountedRef.current) setError(describeApiFailure(caught, '動かす操作'))
     } finally {
       busyRef.current = false
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) { setBusy(false); setBusyMode(null) }
     }
   }
 
 
- return { style, setStyle, answers, setAnswers, choices, setChoices, version, setVersion, step, setStep, dirty, setDirty, busy, setBusy, error, setError, router, summary, setSummary, enabled, setEnabled, resources, setResources, resource, setResource, preparing, steps, questions, total, index, question, current, choice, setChoice, answer, saved, setSaved, confirm, setConfirm, save, confirmThenSave, loadSummary, go, nextOf, commitAndNext, onNext, chooseStyle, discard, saveAndClose, saveStyleMode, activate }
+ return { style, setStyle, answers, setAnswers, choices, setChoices, version, setVersion, step, setStep, dirty, setDirty, busy, busyMode, setBusy, error, setError, router, summary, setSummary, enabled, setEnabled, resources, setResources, resource, setResource, preparing, steps, questions, total, index, question, current, choice, setChoice, answer, saved, setSaved, confirm, setConfirm, save, confirmThenSave, loadSummary, go, nextOf, commitAndNext, onNext, chooseStyle, discard, saveAndClose, saveStyleMode, activate }
 }
 
 import { KIND_WORD } from './wizard-item-kinds'

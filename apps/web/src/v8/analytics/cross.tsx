@@ -121,7 +121,19 @@ function axisOf(value: string): AnalyticsCrossAxis {
   return { kind: value as Exclude<AnalyticsCrossAxis['kind'], 'field_choice'> } as AnalyticsCrossAxis
 }
 
-export default function CrossV8({ accountId, canManage, renderSave }: { accountId: string; canManage: boolean; renderSave?: CrossSaveSlot }) {
+export default function CrossV8({
+  accountId,
+  canManage,
+  renderSave,
+  inFlightAudiences: externalAudiences,
+  inFlightCrossStarts: externalCrossStarts,
+}: {
+  accountId: string
+  canManage: boolean
+  renderSave?: CrossSaveSlot
+  inFlightAudiences?: Set<string>
+  inFlightCrossStarts?: Set<string>
+}) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [fields, setFields] = useState<FriendField[]>([])
@@ -134,6 +146,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const [columnAxis, setColumnAxis] = useState<string>('route')
   const { days: crossDays, setDays: setCrossDays, customRange, setRange } = useReportPeriod()
   const [crossResult, setCrossResult] = useState<AnalyticsCrossResult | null>(null)
+  const [resultAccountId, setResultAccountId] = useState<string | null>(null)
   const [crossRunId, setCrossRunId] = useState('')
   const [startedAt, setStartedAt] = useState<string | null>(null)
   const [crossResultId, setCrossResultId] = useState('')
@@ -144,12 +157,18 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const [restoredCrossRun, setRestoredCrossRun] = useState(false)
   const [crossStorageRestored, setCrossStorageRestored] = useState(false)
   const [error, setError] = useState('')
-  const [audienceBusy, setAudienceBusy] = useState(false)
+  const [audienceBusy, setAudienceBusy] = useState<'friends' | 'broadcast' | null>(null)
+  const audienceLockRef = useRef<object | null>(null)
+  const localAudiencesRef = useRef(new Set<string>())
+  const inFlightAudiencesRef = { current: externalAudiences ?? localAudiencesRef.current }
   const [pickedKey, setPickedKey] = useState<{ rowKey: string; columnKey: string } | null>(null)
   // 結果を出した時の軸ラベル（表の題・CSV）。選ぶ欄を変えても、出ている表の軸ラベルは変えない。
   const [resultAxes, setResultAxes] = useState<{ row: string; column: string; unit: string } | null>(null)
   const viewGeneration = useRef(0)
-  const crossStartInFlight = useRef(false)
+  const crossStartInFlight = useRef<object | null>(null)
+  const localCrossStartsRef = useRef(new Set<string>())
+  const inFlightCrossStartsRef = { current: externalCrossStarts ?? localCrossStartsRef.current }
+  useEffect(() => { crossStartInFlight.current = null }, [accountId])
 
   useEffect(() => {
     let active = true
@@ -165,6 +184,11 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
 
   // 同じアカウントの実行中の集計だけを、hydration の後に一度だけ復元する。
   useEffect(() => {
+    setCrossResult(null)
+    setResultAccountId(null)
+    setPickedKey(null)
+    setError('')
+    setCrossAutoStopped(false)
     const stored = readStoredCrossRun(accountId)
     if (stored) {
       setStartedAt(new Date(stored.createdAt).toISOString())
@@ -177,6 +201,14 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
       if (stored.resultAxes) setResultAxes(stored.resultAxes)
       setLoading(true)
       setRestoredCrossRun(true)
+    } else {
+      setStartedAt(null)
+      setCrossRunId('')
+      setCrossResultId('')
+      setCrossQueue(null)
+      setResultAxes(null)
+      setLoading(false)
+      setRestoredCrossRun(false)
     }
     setCrossStorageRestored(true)
   }, [accountId])
@@ -218,6 +250,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
         if (waitMs != null) deadline = Math.min(pollStart + CROSS_AUTO_POLL_MAX_MS, Math.max(deadline, Date.now() + waitMs + CROSS_AUTO_POLL_MARGIN_MS))
         if (response.data.result) {
           setCrossResult(response.data.result)
+          setResultAccountId(accountId)
           clearCrossRun()
           // 待ち順の控えは消すが、保存に使う完成した結果のIDは残す。
           setCrossResultId(response.data.id)
@@ -279,17 +312,20 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const sameAxis = rowAxis === columnAxis
 
   const runCross = async () => {
-    if (!crossStorageRestored || sameAxis || crossRunId || crossStartInFlight.current) return
-    crossStartInFlight.current = true
+    if (!crossStorageRestored || sameAxis || crossRunId || crossStartInFlight.current || inFlightCrossStartsRef.current.has(accountId)) return
+    const targetAccountId = accountId
+    const startToken = {}
+    crossStartInFlight.current = startToken
+    inFlightCrossStartsRef.current.add(targetAccountId)
     setStartedAt(new Date().toISOString())
     const generation = viewGeneration.current
-    setLoading(true); setError(''); setPickedKey(null); setCrossResult(null); setCrossQueue(null); setCrossAutoStopped(false); setRestoredCrossRun(false)
+    setLoading(true); setError(''); setPickedKey(null); setCrossResult(null); setResultAccountId(null); setCrossQueue(null); setCrossAutoStopped(false); setRestoredCrossRun(false)
     const axes = { row: axisLabel(rowAxis), column: axisLabel(columnAxis), unit: measureKind === 'events' ? '回' : '人' }
     setResultAxes(axes)
     const now = new Date()
     const from = new Date(now.getTime() - crossDays * 24 * 3600_000)
     try {
-      const response = await api.analytics.runCross(accountId, {
+      const response = await api.analytics.runCross(targetAccountId, {
         rowAxis: axisOf(rowAxis),
         columnAxis: axisOf(columnAxis),
         measure: measureKind === 'events' ? { kind: 'events', eventType: measureEventType } : { kind: 'unique_friends' },
@@ -299,7 +335,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
       })
       if (!response.success) throw new Error(response.error)
       if (viewGeneration.current !== generation) return
-      saveStoredCrossRun(accountId, { id: response.data.id, createdAt: Date.now(), measureKind, measureEventType, rowAxis, columnAxis, resultAxes: axes })
+      saveStoredCrossRun(targetAccountId, { id: response.data.id, createdAt: Date.now(), measureKind, measureEventType, rowAxis, columnAxis, resultAxes: axes })
       setCrossResultId(response.data.id)
       setCrossRunId(response.data.id)
     } catch (caught) {
@@ -313,13 +349,16 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
       setError(explainStartError(code, describeApiFailure(caught, 'クロス分析の開始'))) }
       setLoading(false)
     } finally {
-      crossStartInFlight.current = false
+      inFlightCrossStartsRef.current.delete(targetAccountId)
+      if (crossStartInFlight.current === startToken) crossStartInFlight.current = null
     }
   }
 
-  const rows = crossResult?.rowValues ?? []
-  const cols = crossResult?.columnValues ?? []
-  const cells = useMemo(() => crossResult?.cells ?? [], [crossResult])
+  const activeCrossResult = resultAccountId === accountId ? crossResult : null
+  const activeCrossResultId = resultAccountId === accountId ? crossResultId : ''
+  const rows = activeCrossResult?.rowValues ?? []
+  const cols = activeCrossResult?.columnValues ?? []
+  const cells = useMemo(() => activeCrossResult?.cells ?? [], [activeCrossResult])
   const lookup = useMemo(() => {
     const map = new Map<string, (typeof cells)[number]>()
     for (const cell of cells) map.set(`${cell.rowKey}\u0000${cell.columnKey}`, cell)
@@ -358,7 +397,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   }, [summary, rowTotals, rows, lookup])
 
   const exportCross = () => {
-    if (!crossResult) return
+    if (!activeCrossResult) return
     downloadCsv(csvFileName("掛け合わせ集計"), [
       [`${resultAxes?.row ?? 'たて'} ＼ ${resultAxes?.column ?? 'よこ'}`, ...cols.map((column) => column.label), '合計'],
       ...rows.map((row) => [row.label, ...cols.map((column) => lookup.get(`${row.key}\u0000${column.key}`)?.value ?? 0), rowTotals.get(row.key) ?? 0]),
@@ -366,32 +405,53 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     ])
   }
   const exportReason = fieldsLoading ? '友だち情報欄を読み込んでいます。' : fieldsError || error || (loading ? (crossQueue?.state === 'running' ? '集計しています。' : '集計の完了を待っています。') : crossRunId ? (crossAutoStopped ? '集計結果をもう一度確認してください。' : '集計の完了を待っています。') : '集計してから書き出してください。')
-  useRegisterExport(exportCross, !crossResult, exportReason, Boolean(fieldsError || error))
+  useRegisterExport(exportCross, !activeCrossResult, exportReason, Boolean(fieldsError || error))
+
+  const audienceScope = `${accountId}:${activeCrossResult ? activeCrossResultId : ''}:${picked?.rowKey ?? ''}:${picked?.columnKey ?? ''}`
+  const audienceScopeRef = useRef(audienceScope)
+  const audienceGeneration = useRef(0)
+  if (audienceScopeRef.current !== audienceScope) {
+    audienceScopeRef.current = audienceScope
+    audienceGeneration.current += 1
+  }
+  useEffect(() => {
+    setAudienceBusy(null)
+    audienceLockRef.current = null
+  }, [audienceScope])
 
   const openAudience = async (to: 'friends' | 'broadcast') => {
-    if (!picked || !crossResultId) return
-    const generation = viewGeneration.current
-    setError(''); setAudienceBusy(true)
+    if (!picked || !activeCrossResult || !activeCrossResultId || audienceLockRef.current) return
+    const lockKey = `${audienceScope}:${to}`
+    if (inFlightAudiencesRef.current.has(lockKey)) return
+    const generation = audienceGeneration.current
+    const lockToken = {}
+    audienceLockRef.current = lockToken
+    inFlightAudiencesRef.current.add(lockKey)
+    setError(''); setAudienceBusy(to)
     try {
-      const response = await api.analytics.createResultAudience(accountId, crossResultId, { sourceKind: 'cross', rowKey: picked.rowKey, columnKey: picked.columnKey })
+      const response = await api.analytics.createResultAudience(accountId, activeCrossResultId, { sourceKind: 'cross', rowKey: picked.rowKey, columnKey: picked.columnKey })
       if (!response.success) throw new Error(response.error)
-      if (viewGeneration.current !== generation) return
+      if (audienceGeneration.current !== generation) return
       const id = encodeURIComponent(response.data.id)
       router.push(to === 'friends' ? `/friends?audienceId=${id}` : `/broadcasts/new?audienceId=${id}`)
     } catch (caught) {
-      if (viewGeneration.current !== generation) return
+      if (audienceGeneration.current !== generation) return
       const fieldFailure = saveErrors.capture(caught)
       { if (!fieldFailure)
 
 
       setError(describeApiFailure(caught, '対象者の準備')) }
-    } finally { setAudienceBusy(false) }
+    } finally {
+      inFlightAudiencesRef.current.delete(lockKey)
+      if (audienceLockRef.current === lockToken) audienceLockRef.current = null
+      if (audienceGeneration.current === generation && audienceLockRef.current === null) setAudienceBusy(null)
+    }
   }
 
   const unit = resultAxes?.unit ?? (measureKind === 'events' ? '回' : '人')
   const kpis = <ListPageStats><KpiBand className={styles.band}>
     {/* 表の合計は延べ人数。集計対象は口が数えた実際の人数（重複なし）。 */}
-    <KpiCard presentation="band" title="集計対象" icon={<Users size={16} aria-hidden="true" />} value={crossResult ? crossResult.totalFriends : null} unit="人" detail={crossResult ? `表の延べ ${formatNumber(grandTotal)} ${unit}` : '結果が出ると数えます'} loading={loading} />
+    <KpiCard presentation="band" title="集計対象" icon={<Users size={16} aria-hidden="true" />} value={activeCrossResult ? activeCrossResult.totalFriends : null} unit="人" detail={activeCrossResult ? `表の延べ ${formatNumber(grandTotal)} ${unit}` : '結果が出ると数えます'} loading={loading} />
     <KpiCard presentation="band" title="いちばん多い組み合わせ" icon={<Grid2x2 size={16} aria-hidden="true" />} value={summary?.top.value ?? null} unit={unit} detail={summary ? `${summary.top.rowLabel} × ${summary.top.columnLabel}` : emptyValue('unknown')} loading={loading} />
     <KpiCard presentation="band" title="空のマス" icon={<Square size={16} aria-hidden="true" />} value={summary?.empty ?? null} unit="マス" detail={summary ? (summary.emptyLabels.slice(0, 2).join('・') || '該当者なし') : '該当者なし'} loading={loading} />
     {/* その項目に値が入っていない人は集計が数えていない。 */}
@@ -417,12 +477,12 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
         <Field label="よこの軸"><SaveErrorField names={["columnAxis","column_axis"]}><EntitySelect id="cross-field" aria-label="よこの軸" value={columnAxis} onChange={setColumnAxis} size="full" options={axisOptions(COLUMN_AXES)} /></SaveErrorField></Field>
         <SaveErrorField names={["crossDays","cross_days"]}><PeriodPicker size="small" days={crossDays} onChange={setCrossDays} customRange={customRange} onRangeChange={setRange} /></SaveErrorField>
         <ListToolbarEnd>
-        {crossResult && crossResultId && canManage && renderSave ? <span title="条件の定義と、いま表示している結果を別々に固定して残します">{renderSave({ sourceResultId: crossResultId, defaultName: `クロス分析 ${resultAxes?.row ?? ''} × ${resultAxes?.column ?? ''}` })}</span> : null}
+        {activeCrossResult && activeCrossResultId && canManage && renderSave ? <span title="条件の定義と、いま表示している結果を別々に固定して残します">{renderSave({ sourceResultId: activeCrossResultId, defaultName: `クロス分析 ${resultAxes?.row ?? ''} × ${resultAxes?.column ?? ''}` })}</span> : null}
         </ListToolbarEnd>
       </ListToolbarRow></ListToolbarFrame>
       {sameAxis ? <p className={styles.warnText}>たてとよこに同じ軸は選べません</p> : null}
-      <AggregationStatus state={error ? { kind: 'failed', reason: error } : crossRunId || loading ? { kind: 'running', startedAt } : crossResult ? { kind: 'complete', dataAt: crossResult.dataCutoffAt } : { kind: 'empty' }} onRun={() => requestUnsavedAction(() => { if (crossRunId) recheckCross(); else void runCross() })} disabled={!crossStorageRestored || sameAxis} />
-      {crossResult?.stateReason ? <p className={styles.warnText}>{crossResult.stateReason}</p> : null}
+      <AggregationStatus state={error ? { kind: 'failed', reason: error } : crossRunId || loading ? { kind: 'running', startedAt } : activeCrossResult ? { kind: 'complete', dataAt: activeCrossResult.dataCutoffAt } : { kind: 'empty' }} onRun={() => requestUnsavedAction(() => { if (crossRunId) recheckCross(); else void runCross() })} disabled={!crossStorageRestored || sameAxis} />
+      {activeCrossResult?.stateReason ? <p className={styles.warnText}>{activeCrossResult.stateReason}</p> : null}
 
       {loading ? <div className={styles.waitBox} role="status">
         <p className={styles.audienceCount}>{restoredCrossRun ? '進行中の集計を確認しています。' : '集計を受け付けました。終わるまでこの画面で確認しています。'}</p>
@@ -431,14 +491,14 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
         {crossQueue?.estimatedWaitMs != null && crossQueue.estimatedWaitMs > 0 ? <p>{`最短で約${formatWait(crossQueue.estimatedWaitMs)}分です。他の処理状況により延びることがあります${crossQueue.nextTickAt && formatNextTick(crossQueue.nextTickAt) ? `（次回処理は${formatNextTick(crossQueue.nextTickAt)}ごろ）` : ''}`}</p> : null}
         <p className={styles.caption}>同じ分析をもう一度押す必要はありません。このままお待ちください。結果が出た後はこの画面で確認でき、失敗・時間切れのときも集計し直せます。</p>
       </div>
-        : !crossResult && crossAutoStopped && crossRunId ? <div className={styles.waitBox} role="status">
+        : !activeCrossResult && crossAutoStopped && crossRunId ? <div className={styles.waitBox} role="status">
           <p className={styles.audienceCount}>自動の確認を止めました。集計はこのまま続いています。</p>
           {crossQueue?.queuePosition != null ? <p>{`このLINEアカウント内の順番は${crossQueue.queuePosition}番目です`}</p> : null}
           <p>「結果をもう一度確認」を押すと同じ集計の続きを確認できます。もう一度集計を送り直す必要はありません。</p>
           <span><Button onClick={() => recheckCross()} variant="primary">結果をもう一度確認</Button></span>
         </div>
-        : !crossResult ? <div className={styles.waitBox}><p>{fields.length === 0 && (rowAxis.startsWith('field:') || columnAxis.startsWith('field:')) ? '友だち情報欄の項目がまだありません。' : 'たて・よこの軸と期間を選び、集計を始めてください。'}{fields.length === 0 ? <TextLink href="/tags/fields/new" inline>友だち情報の項目を追加</TextLink> : null}</p></div>
-        : cells.length === 0 ? <div className={styles.waitBox}><p>{crossResult.state === 'unavailable' ? crossResult.stateReason || '未取得' : 'この条件に該当する人はいません。'}</p></div>
+        : !activeCrossResult ? <div className={styles.waitBox}><p>{fields.length === 0 && (rowAxis.startsWith('field:') || columnAxis.startsWith('field:')) ? '友だち情報欄の項目がまだありません。' : 'たて・よこの軸と期間を選び、集計を始めてください。'}{fields.length === 0 ? <TextLink href="/tags/fields/new" inline>友だち情報の項目を追加</TextLink> : null}</p></div>
+        : cells.length === 0 ? <div className={styles.waitBox}><p>{activeCrossResult.state === 'unavailable' ? activeCrossResult.stateReason || '未取得' : 'この条件に該当する人はいません。'}</p></div>
         : <div className={styles.routesSplit}>
           <section className={styles.funnelFlow} aria-labelledby="cross-table-title">
             <h2 id="cross-table-title" className={styles.hoursTitle}>{tableTitle}</h2>
@@ -471,8 +531,8 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
           <aside className={styles.funnelSide} data-w="cross" aria-labelledby="cross-picked-title">
             <h2 id="cross-picked-title" className={styles.hoursTitle}>{picked ? `${picked.rowLabel} × ${picked.columnLabel}（${formatNumber(picked.value)}${unit}${unit === '回' ? `・${formatNumber(picked.uniqueFriends)} 人` : ''}）` : 'マスを選んでください'}</h2>
             {picked && canManage ? <>
-              <span><Button variant="secondary" disabled={audienceBusy} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</Button></span>
-              <span><Button variant="secondary" disabled={audienceBusy} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={Boolean(audienceBusy)} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</Button></span>
+              <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={audienceBusy === 'friends'} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</Button></span>
+              <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={audienceBusy === 'broadcast'} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</Button></span>
             </> : picked ? <p className={styles.caption}>結果の保存と対象者づくりは、統括・管理者だけが行えます。</p> : null}
             {readings.length > 0 ? <>
               <h3 className={styles.compareTitle}>この表から読めること</h3>
