@@ -1,6 +1,5 @@
 'use client'
 
-import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useEffect, useRef, useState } from 'react'
 import { RowNameLink, DataTable, TableHeadRow, Tr, Th, Td } from '@/components/shared/table'
@@ -290,7 +289,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
               <span className={styles.staffCellSub}>ログイン：{memberLabel(person)}</span>
             </Td>
             <Td className={styles.staffColStatus}>
-              <SharedStatusPill tone={person.is_active ? 'success' : 'neutral'}>{person.is_active ? '受付中' : '停止中'}</SharedStatusPill>
+              <StatusBadge tone={person.is_active ? 'success' : 'neutral'}>{person.is_active ? '受付中' : '停止中'}</StatusBadge>
             </Td>
             <Td className={styles.staffColMenu}>
               <RowMenu

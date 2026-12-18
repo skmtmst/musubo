@@ -2141,3 +2141,7 @@
 - [はじめにやることの後のもっと使いこなすの反映履歴](release-log/unreleased/551-claude-more-guide.md) — 反映履歴、確認 2026-12-16。
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
+
+- [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
+
+- [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)

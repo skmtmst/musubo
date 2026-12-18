@@ -1,3 +1,4 @@
+import { formatYen } from '@line-crm/shared'
 import { type BookingAdminDetail, type BookingAuditLog, type BookingNotificationPolicy, type BookingOperationResult } from '@/lib/api'
 
 import { formatDateTime, formatTime } from '@/lib/format'
@@ -166,6 +167,23 @@ export function bookedPriceWord(price: number, priceMode: string | null | undefi
   if (priceMode === 'inquiry') return 'お問い合わせ'
   if (priceMode === 'free') return '無料'
   return null
+}
+
+/** 料金の表示は詳細・小窓・一覧で共通にする。数値の計算や保存には使わない。 */
+export function bookedPriceLabel(price: number, priceMode: string | null | undefined, taxIncluded = false): string {
+  return bookedPriceWord(price, priceMode) ?? `${formatYen(price)}${taxIncluded ? '（税込）' : ''}`
+}
+
+/** 一覧に含まれる予約時の写しを読む。現在のメニューや名前から料金種別を推測しない。 */
+export function bookedRequestPriceLabel(booking: { price_at_booking: number; menu_snapshot_json?: string | null }): string {
+  let mode: string | null = null
+  try {
+    const snapshot: unknown = booking.menu_snapshot_json ? JSON.parse(booking.menu_snapshot_json) : null
+    if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && 'price_mode' in snapshot && typeof snapshot.price_mode === 'string') {
+      mode = snapshot.price_mode
+    }
+  } catch { /* 写しの無い古い予約と同じ金額表示を保つ。 */ }
+  return bookedPriceLabel(booking.price_at_booking, mode)
 }
 
 /** 予約番号。id は UUID なので、そのままだと読み上げられない。 */
