@@ -143,20 +143,20 @@ describe('配布コピーでも店の整理を妨げない', () => {
 describe('統括の容量予約', () => {
   it.each([[79,'normal'],[80,'notice'],[90,'warning'],[100,'full']] as const)('%i%%の状態を実集計する',async (size,state)=>{
     t.raw.exec("INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES('tenant-a',100)");
-    await reserveHqMedia(t.db,'tenant-a','pending',size);
+    await reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/pending',size);
     expect(await getHqMediaQuota(t.db,'tenant-a')).toMatchObject({scope:'hq-media-library',excludedScopes:['hq-templates'],usageBytes:0,reservedBytes:size,state});
   });
   it('同時予約で上限を越えず、期限切れと失敗解放後は再予約できる', async () => {
     t.raw.exec("INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES('tenant-a',100)");
-    const results=await Promise.allSettled([reserveHqMedia(t.db,'tenant-a','a',60),reserveHqMedia(t.db,'tenant-a','b',60)]);
+    const results=await Promise.allSettled([reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/a',60),reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/b',60)]);
     expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
     expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(60);
     t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
-    const id=await reserveHqMedia(t.db,'tenant-a','c',100);
-    await abandonHqMedia(t.db,bucket,id,'c');
+    const id=await reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/c',100);
+    await abandonHqMedia(t.db,bucket,id,'private/hq-media/tenant-a/c');
     expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(0);
     expect(t.raw.prepare('SELECT id FROM hq_media_storage_reservations WHERE id=?').get(id)).toBeUndefined();
-    await expect(reserveHqMedia(t.db,'tenant-a','d',101)).rejects.toThrow('保存容量');
+    await expect(reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/d',101)).rejects.toThrow('保存容量');
   });
   it('同じ原本を同じ店へ同時に配っても1コピーだけを読み取り専用で残す', async () => {
     const item = await upload();
@@ -285,7 +285,7 @@ it('ゴミ箱の印は長期間でも実体・容量・送信済み画像を消�
 });
 
 it('同じ保存キーの同時予約は二重に数えない',async()=>{
-  const result=await Promise.all([reserveHqMedia(t.db,'tenant-a','same-key',10),reserveHqMedia(t.db,'tenant-a','same-key',10)]);
+  const result=await Promise.all([reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/same-key',10),reserveHqMedia(t.db,'tenant-a','private/hq-media/tenant-a/same-key',10)]);
   expect(result[0]).toBe(result[1]);expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(10);
 });
 
@@ -352,4 +352,14 @@ it('完全削除が始まった原本の復元と見本取得は409で保留す�
   t.raw.prepare("INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json,state,destructive_started) VALUES('deleting','tenant-a',?,'media',?,'[]','deleting',1)").run(item.mediaId,item.id);
   expect((await call(`/api/hq/media/${item.id}/restore`,'POST')).status).toBe(409);
   expect((await call(`/api/hq/media/${item.id}/content`)).status).toBe(409);
+});
+it('配布の保存失敗で残した店コピーは実体と台帳を保ち、統括容量には数えない',async()=>{
+  const item=await upload(),before=await getHqMediaQuota(t.db,'tenant-a');
+  t.raw.exec("CREATE TRIGGER synthetic_copy_failure BEFORE INSERT ON media WHEN NEW.line_account_id='shop-a' BEGIN SELECT RAISE(ABORT,'synthetic-delivery-failure'); END");
+  expect((await call(`/api/hq/media/${item.id}/deliver`,'POST',{lineAccountIds:['shop-a']})).status).toBe(500);
+  expect(t.raw.prepare("SELECT COUNT(*) AS n FROM media WHERE line_account_id='shop-a'").get()).toEqual({n:0});
+  const orphan=t.raw.prepare("SELECT r2_key,last_error FROM hq_media_storage_reservations WHERE substr(r2_key,1,6)='media/'").get() as {r2_key:string;last_error:string};
+  expect(orphan.last_error).toBe('PURGE_DEFERRED');expect(objects.has(orphan.r2_key)).toBe(true);
+  expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes-before.reservedBytes).toBe(0);
+  expect(bucket.delete).not.toHaveBeenCalled();expect(t.raw.pragma('foreign_key_check')).toEqual([]);
 });
