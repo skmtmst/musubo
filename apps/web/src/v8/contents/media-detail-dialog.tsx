@@ -694,15 +694,15 @@ export default function MediaDetailDialog({
                     onChange={setTermsExpiresAt}
                     className="mt-1"
                   /></SaveErrorField></Field></div>
-                <div><Field label="同意・権利の記録（確認した内容だけ）" htmlFor={`${fileInputId}-consent`}><SaveErrorField names={["termsConsentNote","usageConsentNote","terms_consent_note"]}><SharedTextField
+                <div><Field label="同意・権利の記録（確認した内容だけ）" htmlFor={`${fileInputId}-consent`}><div className="mt-1"><SaveErrorField names={["termsConsentNote","usageConsentNote","terms_consent_note"]}><SharedTextField
                     id={`${fileInputId}-consent`}
                     type="text"
                     value={termsConsentNote}
                     onChange={(event) => setTermsConsentNote(event.target.value)}
                     maxLength={500}
-                    className="border-hairline rounded-control mt-1 w-full border px-3 py-2 text-sm"
+                    textSize="body"
                     placeholder="例：出演者の同意書を確認済み（2026-01-10）"
-                  /></SaveErrorField></Field></div>
+                  /></SaveErrorField></div></Field></div>
                 {termsError ? <Notice tone="danger" message={termsError} /> : null}
                 {termsConflict ? <SaveConflictBand title="ほかの人が先に利用の期限・同意を変更しました" description="入力中の内容は保存されていません。最新を読み込んでから編集してください。" reloadVariant="secondary" onReload={() => void reloadTerms()} /> : null}
                 <div className="flex justify-end gap-2">

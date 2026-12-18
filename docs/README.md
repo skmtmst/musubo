@@ -2114,6 +2114,7 @@
 - [新料金へ移すときの利用の記録の引き継ぎの反映履歴](release-log/unreleased/558-claude-shed-switch-carry-over.md) — 反映履歴、確認 2026-12-17。
 
 - [カード確認のときに決済の契約を作る直しの反映履歴](release-log/unreleased/559-claude-musubo-card-contract.md) — 反映履歴、確認 2026-12-17。
+- [リッチメニューの画像なしを公開前に止める直しの反映履歴](release-log/unreleased/560-claude-rich-menu-image-required.md) — 反映履歴、確認 2026-12-17。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
@@ -2140,3 +2141,7 @@
 - [はじめにやることの後のもっと使いこなすの反映履歴](release-log/unreleased/551-claude-more-guide.md) — 反映履歴、確認 2026-12-16。
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
+
+- [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
+
+- [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)

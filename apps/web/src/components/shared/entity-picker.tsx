@@ -145,6 +145,8 @@ function SingleEntityPickerDialog({
   const folderItems = items.filter((item) => folder === '__frequent__' ? item.frequent : inFolder(item, folder))
   const rows = folderItems.filter((item) => (!category || item.category === category) && (controlledQuery !== undefined || matches(item, query)))
   const visibleLimit = controlledQuery !== undefined ? rows.length : limit
+  const countedRows = rows.filter(item => !item.isDefault)
+  const visibleCount = rows.slice(0, visibleLimit).filter(item => !item.isDefault).length
   const picked = items.find((item) => item.id === selected) ?? null
   const folderRows = pickerFolderRows(items, folders, listState)
   if (items.some((item) => item.frequent !== undefined)) folderRows.unshift ({id: '__frequent__', label: 'よく使う', kind: 'frequent', count: listState ? null : items.filter((item) => item.frequent).length })
@@ -185,7 +187,7 @@ function SingleEntityPickerDialog({
             </span>{item.categoryLabel ? <StatusBadge tone={item.tone} dot={false} size="compact">{item.categoryLabel}</StatusBadge> : null}</label>) : <p className={styles.tpNote}>当てはまる候補がありません。</p>)}
         </div>
         {createAction && !readOnly && query.trim() && !items.some((item) => item.name === query.trim()) ? <Button disabled={busy || listState || createBusy || changeDisabled} busy={canChangeNow ? createBusy : undefined} lockedReason={confirmLockedReason} onClick={() => { if (canChangeNow) void runCreate(); else if (!confirmLockedReason) createAction.onCreate(query.trim()) }}>{createAction.label(query.trim())}</Button> : null}
-        {!listState ? <div className={shell.more}><span>{`${formatNumber(rows.length)}件中 ${rows.length ? 1 : 0}〜${Math.min(visibleLimit, rows.length)}件`}</span>{rows.length > visibleLimit ? <Button size="compact" onClick={() => setLimit((value) => value + 20)}>続きを読み込む</Button> : null}</div> : null}
+        {!listState ? <div className={shell.more}><span>{`${formatNumber(countedRows.length)}件中 ${visibleCount ? 1 : 0}〜${visibleCount}件`}</span>{rows.length > visibleLimit ? <Button size="compact" onClick={() => setLimit((value) => value + 20)}>続きを読み込む</Button> : null}</div> : null}
       {listFooter}
         {preview !== undefined && picked ? <div className={styles.itemPreview} aria-label="選んだ候補の見え方">{previewNode}</div> : null}
     </section></div></EntityPickerDialog>

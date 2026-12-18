@@ -940,8 +940,6 @@ const EmergencyControlV8 = (
                   onChange={(event) => setStopPassword(event.target.value)}
                   disabled={!canControl || mutationLocked || running}
                   autoComplete="current-password"
-                  className={styles.dialogInput}
-                  style={{ maxWidth: '100%' }}
                 /></SaveErrorField>
               ) : (
                 <SaveErrorField names={["stopCode"]}><OtpInput

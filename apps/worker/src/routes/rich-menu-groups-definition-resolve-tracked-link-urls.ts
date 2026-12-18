@@ -7,7 +7,7 @@ import { getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, re
 import { fail } from '../lib/fail.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
+import { assertRichMenuPagesHaveImages, createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
 import { manualPublishFingerprint, serializeGroupWithPages, recoverManualPublishShellsFromLine, manualPublishShellName } from './rich-menu-groups-definition-serialize-group-with-pages.js';
 
 export // ----- Publish -----
@@ -413,6 +413,7 @@ async function handleManualPublish(
       ...groupInput,
       pages: resolveSwitcherActions(groupInput.pages, groupInput.id),
     });
+    assertRichMenuPagesHaveImages(groupInput);
     // 実機で見た確認は任意。無くても公開できる。
     // 自前検査のあと、公開する形のまま LINE の検査 API に通す。
     const heartbeat = async () => {

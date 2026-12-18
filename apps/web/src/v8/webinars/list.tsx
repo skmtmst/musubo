@@ -11,7 +11,7 @@ import ListToolbar, { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListTool
 import { RowNameLink } from '@/components/shared/table';
 
 
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -156,12 +156,6 @@ function toContextItems(items: ActionMenuItem[]): ContextMenuItem[] {
     disabled: item.disabled,
     onSelect: () => item.onSelect?.(),
   }))
-}
-
-function StatusPill({ webinar }: { webinar: WebinarListItem }) {
-  return (
-    <SharedStatusPill tone={statusTone(webinar) === 'active' ? 'success' : statusTone(webinar) === 'scheduled' ? 'neutral' : 'neutral'}>{statusLabel(webinar)}</SharedStatusPill>
-  )
 }
 
 /*
@@ -914,7 +908,7 @@ function WebinarList() {
                       </ContextMenu>
 
                     </Td>
-                    <Td className={styles.colStatus}><StatusPill webinar={w} /></Td>
+                    <Td className={styles.colStatus}><StatusBadge tone={statusTone(w) === 'active' ? 'success' : 'neutral'}>{statusLabel(w)}</StatusBadge></Td>
                     <Td className={styles.colCount}>
                       <span className={styles.numMain}>{counts ? peopleText(w.registrationCount) : emptyValue('unknown')}</span>
                     </Td>
@@ -1077,7 +1071,7 @@ function WebinarList() {
           actions={{ primary: (active ? <Button variant="primary" href={`/webinars/edit?id=${active.id}`}>編集する</Button> : null),
     menuItems: [...(active ? [{ id: 'body-1', label: "分析を見る", onSelect: () => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=analytics`) }] : []),
         ...(active ? [{ id: 'body-2', label: "コメント演出を開く", onSelect: () => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=comments`) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: (active.status === 'archived' ? '下書きに戻す' : 'アーカイブする'), onSelect: () => detailGuard.protect(() => { closeDetail(); openArchive(active) }) }] : [])], secondary: (active ? <Button variant="secondary" onClick={() => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=participants`)}>参加者を見る</Button> : null), primaryAllowed: canEdit }}
-         status={active ? <StatusPill webinar={active} /> : null}>
+         status={active ? <StatusBadge tone={statusTone(active) === 'active' ? 'success' : 'neutral'}>{statusLabel(active)}</StatusBadge> : null}>
 <DetailContent>
           {active ? (
             <div className={styles.detail}>

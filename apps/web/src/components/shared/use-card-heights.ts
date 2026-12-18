@@ -95,7 +95,7 @@ export function useCardHeights() {
       observer?.observe(parent)
       const Observer = parent.ownerDocument.defaultView?.MutationObserver
       const mutations = Observer ? new Observer(measure) : null
-      mutations?.observe(parent, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-card-height'] })
+      mutations?.observe(parent, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-card-height', 'data-phone-preview-scale'] })
       parent.addEventListener('load', measure, true)
       void document.fonts?.ready.then(measure)
       measure()
