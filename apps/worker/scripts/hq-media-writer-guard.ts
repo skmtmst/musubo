@@ -6,6 +6,9 @@ import {fileURLToPath} from 'node:url';
 import {referenceSchema,REFERENCE_TABLE_EXCLUSIONS} from '../src/services/hq-media-reference-plan.js';
 export type Writer={table:string;column:string};
 const referenceTables=new Set(Object.keys(referenceSchema));
+// 原本の鍵だけでなく、本文・一覧から受け取った統括メディアIDも新しい保存先の候補にする。
+const HQ_REFERENCE_CONTEXT=/private\/hq-media|\bHqMedia(?:Row|Item|LibraryItem)\b|\bhqMediaIds?\b|\bhq_media_id\b|\bhqm-|\b(?:get|list|serialize)HqMedia\b/;
+function hasHqMediaReference(code:string):boolean{return HQ_REFERENCE_CONTEXT.test(code);}
 function callable(node:ts.Node):node is ts.FunctionDeclaration|ts.FunctionExpression|ts.ArrowFunction|ts.MethodDeclaration {
  return ts.isFunctionDeclaration(node)||ts.isFunctionExpression(node)||ts.isArrowFunction(node)||ts.isMethodDeclaration(node);
 }
@@ -78,7 +81,7 @@ function analyze(sources:Record<string,string>) {
    const sql=sqlText(node,file);
    // 親の結合文字列で処理する。SQL断片を「未知」と誤認しない。
    if(sql!==null&&!(ts.isBinaryExpression(node.parent)&&node.parent.operatorToken.kind===ts.SyntaxKind.PlusToken)){
-    const own=context(node,file),privateContext=/private\/hq-media|\bHqMediaRow\b|\bgetHqMedia\s*\(/.test(own);
+    const own=context(node,file),privateContext=hasHqMediaReference(own);
     for(const match of sql.matchAll(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?([a-z_][\w]*)["`]?\s*\(([^)]+)\)/gi)){
      for(const name of match[2].split(',')){
       const column=name.trim().replace(/["`]/g,'');
@@ -97,7 +100,7 @@ function analyze(sources:Record<string,string>) {
    }
    if(ts.isCallExpression(node)&&memberName(node.expression)==='prepare'&&node.arguments[0]){
     const own=context(node,file),argument=node.arguments[0];
-    if(/private\/hq-media|\bHqMediaRow\b|\bgetHqMedia\s*\(/.test(own)){
+    if(hasHqMediaReference(own)){
      const resolveSql=(value:ts.Node,seen=new Set<string>()):boolean=>{
       if(sqlText(value,file)!==null)return true;
       if(ts.isIdentifier(value)&&variables.has(value.text)&&!seen.has(value.text)){seen.add(value.text);return resolveSql(variables.get(value.text)!,seen);}
@@ -108,7 +111,7 @@ function analyze(sources:Record<string,string>) {
     }
    }
    if(ts.isCallExpression(node)&&isPut(node.expression)&&node.arguments[1]){
-    const own=context(node,file),hq=/private\/hq-media|hq-templates\/|hq_media/.test(own)||/\/hq-templates\//.test(path);
+    const own=context(node,file),hq=hasHqMediaReference(own)||/hq-templates\/|hq_media/.test(own)||/\/hq-templates\//.test(path);
     if(hq&&structured(node.arguments[1]))errors.add(`structured R2 body requires an explicit separate design: ${path}`);
    }
    ts.forEachChild(node,visit);

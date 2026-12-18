@@ -67,3 +67,18 @@ it('private原本を扱う関数が未知のSQL本文をprepareする場合も�
  const files={[path]:`export function save(db:D1Database,sql:string){const key='private/hq-media/t/a';return db.prepare(sql).bind(key).run();}`};
  expect(auditHqMediaWriters(files,inspectHqMediaWriters(files)).length).toBeGreaterThan(0);
 });
+
+it.each([
+ `export function save(db:D1Database,item:HqMediaItem){return db.prepare('INSERT INTO hq_coupons(image_media_id) VALUES(?)').bind(item.id).run();}`,
+ `export async function save(db:D1Database,c:Context){const {hqMediaId}=await c.req.json();return db.prepare('UPDATE hq_coupons SET image_media_id=? WHERE id=?').bind(hqMediaId,'coupon').run();}`,
+ `export function save(db:D1Database,id:string){if(!id.startsWith('hqm-'))throw new Error();return db.prepare('INSERT INTO hq_coupons(image_media_id) VALUES(?)').bind(id).run();}`,
+ `export async function save(db:D1Database){const items=await listHqMedia(db,'tenant',{});return db.prepare('INSERT INTO hq_coupons(image_media_id) VALUES(?)').bind(items.rows[0].id).run();}`,
+ `export function save(db:D1Database,row:unknown){const item=serializeHqMedia(row,'https://worker.test');return db.prepare('INSERT INTO hq_coupons(image_media_id) VALUES(?)').bind(item.id).run();}`,
+])('LOW: 統括メディアIDを受け取り16表外の保存先へ書く経路を見逃さない: %s',code=>{
+ const files={'apps/worker/src/services/new-coupon.ts':code};
+ expect(auditHqMediaWriters(files,[])).toContain('new HQ destination: hq_coupons.image_media_id');
+});
+it('LOW: IDを扱う関数の未知の動的SQLも通さない',()=>{
+ const files={'apps/worker/src/services/new-coupon.ts':`export function save(db:D1Database,hqMediaId:string,sql:string){return db.prepare(sql).bind(hqMediaId).run();}`};
+ expect(auditHqMediaWriters(files,inspectHqMediaWriters(files))).toContain('unresolved HQ SQL body: apps/worker/src/services/new-coupon.ts');
+});

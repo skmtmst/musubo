@@ -41,6 +41,18 @@
   },
   {
     "table": "banner_image_deliveries",
+    "column": "created_at"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "delivered_by"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "id"
+  },
+  {
+    "table": "banner_image_deliveries",
     "column": "line_account_id"
   },
   {
@@ -506,6 +518,10 @@
   {
     "table": "media",
     "column": "filename"
+  },
+  {
+    "table": "media",
+    "column": "folder_id"
   },
   {
     "table": "media",

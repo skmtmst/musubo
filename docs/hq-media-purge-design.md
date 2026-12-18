@@ -45,13 +45,13 @@ hq_media_trash・予約・削除ジョブ・通知は保持条件/進捗の台�
 
 ## 3. 漏れをコード側で検知する最小の見張り
 
-`apps/worker/scripts/hq-media-writer-guard.ts` はTypeScript Compiler APIでINSERT/UPDATEとSQL planを解析し、保存先の **表と列の組の集合** だけを `hq-media-writers.json` と比較する。関数名、関数本文、callback、helperの配置、ソースの指紋、読み取りSQLは比較しない。参照計画16表の参照列と新しい参照らしい列、hq_media系の台帳、private/hq-mediaの鍵/HqMediaRow/getHqMediaを扱う関数の書き込み先を対象にする。店の一般列・監査/検査の記録などは対象外と理由を明示する。
+`apps/worker/scripts/hq-media-writer-guard.ts` はTypeScript Compiler APIでINSERT/UPDATEとSQL planを解析し、保存先の **表と列の組の集合** だけを `hq-media-writers.json` と比較する。関数名、関数本文、callback、helperの配置、ソースの指紋、読み取りSQLは比較しない。参照計画16表の参照列と新しい参照らしい列、hq_media系の台帳、private/hq-mediaの鍵、HqMediaRow/HqMediaItem/HqMediaLibraryItem、hqMediaId/hq_media_id、hqm-、getHqMedia/listHqMedia/serializeHqMediaを扱う関数の書き込み先を対象にする。店の一般列・監査/検査の記録などは対象外と理由を明示する。
 
 未知の保存先の表/列が増減した場合、非公開原本の動的な保存先/列が解決できない場合は試験を落とす。静的な配列へpushするUPDATE列候補は集合として読む。SQLの値や条件だけを変更しても一覧は変わらない。JSON定義をR2 putの本文へ渡す経路は、保存先一覧を更新しても拒否する。binary bytes/bodyは付随metadataと区別する。computed/bound putとJSON.stringifyのローカル変数も確認する。
 
 これは任意のJSの全データフローの証明ではない。新しいhelperを使う際は保存先を解析できるSQL planで明示する。静的な対象表/列の試験だけを動作の証拠とせず、HQ登録・生成・配布・テンプレート/フォームの動作試験と、正本の参照により実際に削除が止まる試験を併用する。無関係なmigration/表/列や、店・フォーム・file-scan・feature-enforcementの一般の変更では一覧を更新させない。
 
-**本文URLの境界（R1/S1/S2）**：統括配信・予約・統括ひな形は保存前に認証付き見本URLを公開コピーへ変換し、公開台帳と本文を同じbatchで確定する。店側のLINE保存入口は許可リストのHTTP検査で拒否し、共通parse/buildも拒否する。原本が公開されたら、このpurgeの対象から恒久的に外れる。入口一覧と見張りは `docs/hq-media-message-publication.md` と `scripts/line-message-ingress.test.ts`。エラー報告/問い合わせ/チャットをLINE本文と混同しない。許可リストの後続指摘T1を含む未完了の使用経路の確認はON前の条件に残す。
+**本文URLの境界（R1/S1/S2）**：統括配信・予約・統括ひな形は保存前に認証付き見本URLを公開コピーへ変換し、公開台帳と本文を同じbatchで確定する。店側のLINE保存入口は許可リストのHTTP検査で拒否し、共通parse/buildも拒否する。原本が公開されたら、このpurgeの対象から恒久的に外れる。入口一覧と見張りは `docs/hq-media-message-publication.md` と `scripts/line-message-ingress.test.ts`。エラー報告/問い合わせ/チャットをLINE本文と混同しない。T1で保存入口の一覧に含まれない本文も送信直前のparse/buildで拒否される。司令塔のレビュー判断に従い、T1はこの限定削除の正しさに影響しない。
 
 ## 4. 限定した再確認とtransaction fence
 
@@ -82,6 +82,7 @@ ON前に、対象統括の原本/版・バナー・定義/版・フォームが�
 ## 7. 3点の決定と後日の別件
 
 - 保存途中の予約のR2実体は今回の完全削除から外す。保存失敗時に実体なしをheadで確認できた予約行だけを解放する既存のabandonHqMediaは維持する。**private側に実体が残るPURGE_DEFERRED予約は統括容量に残り、回収は後日の別件**（ローンチ前なので司令塔了承済み）。店のmedia/の残存コピーはP5どおり台帳/実体を保持し統括容量から除外する。
+- **既知の残り：公開コピーの保留予約**。`hq-media-published/` に実体があり `PURGE_DEFERRED` となった予約は、この完全削除でも回収しない。原本ごとの固定公開キーを再利用するため最大1件分で、入力を修正して保存に成功した時は同じ実体を公開台帳へ移して予約を解放する。成功するまで容量に数え続け、不要な公開コピーの回収は後日の別件とする。
 - 配布はA。正しい独立コピー（新しいID/鍵・所属・初版とreadonlyの確認）は原本の使用中に数えず、店のコピーとreadonlyの印を残す。ID/鍵が欠ける/不正、原本と同じID/鍵、コピーの所属や初版/readonlyが確認できない行は原本を保護する。
 - R2だけの定義保存は実在する経路として示された指摘ではなかった。DBの正本だけを照合し、R2だけの定義を追加しないことを関数の見張りで守る。etag比較や汎用lockは追加しない。
 
