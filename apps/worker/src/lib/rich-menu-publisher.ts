@@ -120,6 +120,16 @@ export class RichMenuValidationError extends Error {
   }
 }
 
+/**
+ * 公開する前に、どのページにも画像が入っているかを見る。
+ * 画像の無いページがあると LINE へ出せないので、直す所が分かる言葉で止める。
+ */
+export function assertRichMenuPagesHaveImages(group: Pick<GroupInput, 'pages'>): void {
+  const missing = [...group.pages].sort((a, b) => a.orderIndex - b.orderIndex)
+    .find((page) => !page.imageR2Key || !page.imageContentType);
+  if (missing) throw new RichMenuValidationError(`ページ「${missing.name}」に画像を入れてください`);
+}
+
 export interface LineRichMenuClient {
   createRichMenu(payload: unknown): Promise<{ richMenuId: string }>;
   /**
