@@ -1,49 +1,52 @@
-import ts from 'typescript';
-import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {dirname,join,resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {expect,it} from 'vitest';
-import {matchesLineMessageSaveRoute} from '../src/middleware/line-message-save-routes.js';
+import { expect, it } from 'vitest';
+import { Hono } from 'hono';
+import type { Env } from '../src/worker-env.js';
+import { hqMediaMessageBoundary } from '../src/middleware/hq-media-message-boundary.js';
+import { lineMessageBoundaryExclusion, matchesLineMessageSaveRoute } from '../src/middleware/line-message-save-routes.js';
 
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'../src/routes');
-const payload=/\b(?:messageContent|messageBubbles|onSubmitMessageContent|responseContent)\b/;
-/** 登録時のshape/handlerがLINE本文を受け取る新しいHTTP入口を一覧へ戻す。 */
-function inspect(path:string,text:string,load=(p:string)=>existsSync(p)?readFileSync(p,'utf8'):'') {
- const file=ts.createSourceFile(path,text,ts.ScriptTarget.Latest,true), findings:{method:string;path:string}[]=[];
- const handlers=new Map<string,string>(), imports=new Map<string,{path:string;name:string}>();
- for(const statement of file.statements) {
-  if(ts.isFunctionDeclaration(statement)&&statement.name)handlers.set(statement.name.text,statement.getText(file));
-  if(ts.isVariableStatement(statement))for(const declaration of statement.declarationList.declarations)if(ts.isIdentifier(declaration.name)&&declaration.initializer)handlers.set(declaration.name.text,declaration.initializer.getText(file));
-  if(ts.isImportDeclaration(statement)&&ts.isStringLiteral(statement.moduleSpecifier)&&statement.moduleSpecifier.text.startsWith('.')&&statement.importClause?.namedBindings&&ts.isNamedImports(statement.importClause.namedBindings)){
-   const source=resolve(dirname(path),statement.moduleSpecifier.text.replace(/\.js$/,'.ts'));
-   for(const name of statement.importClause.namedBindings.elements)imports.set(name.name.text,{path:source,name:(name.propertyName??name.name).text});
+// Honoが実際に登録した入口を使用する。import先のハンドラー、.on、ループ、
+// 子ルーターのprefixも解決済みで、JSONを読む方法や項目名には依存しない。
+import { app as workerApp } from '../src/index.js';
+
+it('本文を受ける入口を含む全登録が対象または理由付き除外に分類され、実際の境界も一致する', async () => {
+  expect(workerApp.routes.some(route => route.path === '/api/*' && route.handler === hqMediaMessageBoundary)).toBe(true);
+  const routes = workerApp.routes.filter(route => route.path.startsWith('/api/'))
+    .map(route => ({ method: route.method, path: route.path }));
+  expect(routes.length).toBeGreaterThan(500);
+  expect(routes.filter(route => !matchesLineMessageSaveRoute(route.method, route.path)
+    && !lineMessageBoundaryExclusion(route.method, route.path))).toEqual([]);
+  const app = new Hono<Env>();
+  app.use('*', async (c,next) => { c.set('staff',{id:'synthetic',name:'Synthetic',role:'owner',readOnly:false,tenantId:'synthetic'}); await next(); });
+  app.use('/api/*', hqMediaMessageBoundary);
+  app.all('*', async c => c.json(await c.req.json()));
+  const failures = [];
+  for (const route of routes.filter(route => !['GET', 'OPTIONS'].includes(route.method))) {
+    const path = route.path.replace(/:[^/]+/g, 'synthetic').replace(/\*/g, 'synthetic');
+    const response = await app.request(path, {
+      method: route.method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unknownField: '/api/hq/media/synthetic/content' }),
+    });
+    const publication = route.method === 'POST' && /^\/api\/hq\/(broadcasts|templates)$/.test(path)
+      || route.method === 'PATCH' && /^\/api\/hq\/(broadcasts|templates)\/[^/]+$/.test(path);
+    const expected = lineMessageBoundaryExclusion(route.method, path) || publication ? 200 : 422;
+    if (response.status !== expected) failures.push({ ...route, status: response.status, expected });
   }
- }
- const imported=(name:string)=>{
-  const binding=imports.get(name);if(!binding)return handlers.get(name)??'';
-  const source=load(binding.path);if(!source)return '';
-  const parsed=ts.createSourceFile(binding.path,source,ts.ScriptTarget.Latest,true);
-  for(const statement of parsed.statements){
-   if(ts.isFunctionDeclaration(statement)&&statement.name?.text===binding.name)return statement.getText(parsed);
-   if(ts.isVariableStatement(statement))for(const d of statement.declarationList.declarations)if(d.name.getText(parsed)===binding.name)return d.initializer?.getText(parsed)??'';
-  }
-  return '';
- };
- const visit=(node:ts.Node)=>{
-  if(ts.isCallExpression(node)&&ts.isPropertyAccessExpression(node.expression)&&['post','put','patch'].includes(node.expression.name.text)){
-   const first=node.arguments[0],route=first&&ts.isStringLiteralLike(first)?first.text:undefined;
-   const code=node.arguments.slice(1).map(arg=>ts.isIdentifier(arg)?imported(arg.text):arg.getText(file)).join('\n');
-   if(route&&payload.test(code)&&/req\.json|validatedInputBody|inputJsonBoundary/.test(code))findings.push({method:node.expression.name.text.toUpperCase(),path:route});
-  }
-  ts.forEachChild(node,visit);
- };visit(file);return findings;
-}
-it('LINE本文を直接受ける保存ルートは共通境界の一覧に登録されている',()=>{
- const findings:{method:string;path:string}[]=[];
- const walk=(dir:string)=>{for(const entry of readdirSync(dir,{withFileTypes:true})){const path=join(dir,entry.name);if(entry.isDirectory())walk(path);else if(entry.name.endsWith('.ts')&&!entry.name.endsWith('.test.ts'))findings.push(...inspect(path,readFileSync(path,'utf8')));}};walk(root);
- expect(findings.filter(route=>!matchesLineMessageSaveRoute(route.method,route.path))).toEqual([]);
+  expect(failures).toEqual([]);
 });
-it('一覧にない本文の保存ルートを追加すると検査対象になり、登録漏れを検出する',()=>{
- const found=inspect('/synthetic.ts',`app.post('/api/new-line-message',inputJsonBoundary({messageContent:['string']}),async c=>{const body=await c.req.json();return save(body.messageContent);});`,()=> '');
- expect(found).toEqual([{method:'POST',path:'/api/new-line-message'}]);expect(matchesLineMessageSaveRoute(found[0].method,found[0].path)).toBe(false);
+
+it('別名の項目・validatedInputBody・サービスへの委譲を含め、新しいAPIも登録不要で保護する', async () => {
+  const app = new Hono<Env>();
+  app.use('*', async (c,next) => { c.set('staff',{id:'synthetic',name:'Synthetic',role:'owner',readOnly:false,tenantId:'synthetic'}); await next(); });
+  app.use('/api/*', hqMediaMessageBoundary);
+  const saved: unknown[] = [];
+  const save = (value: unknown) => { saved.push(value); return { success: true }; };
+  app.post('/api/new-a', async c => c.json(save(await c.req.json())));
+  app.put('/api/new-b', async c => { c.set('validatedInputBody', await c.req.json<Record<string, unknown>>()); return c.json(save(c.get('validatedInputBody'))); });
+  app.on(['PATCH','DELETE'], '/api/new-c', async c => c.json(save(await c.req.json())));
+  for (const [method, path] of [['POST','/api/new-a'],['PUT','/api/new-b'],['PATCH','/api/new-c'],['DELETE','/api/new-c']]) {
+    const response = await app.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anotherName: '/api/hq/media/synthetic/content' }) });
+    expect(response.status).toBe(422);
+  }
+  expect(saved).toEqual([]);
 });

@@ -125,13 +125,15 @@ export function FriendAddLink({ officialProfileUrl, visualQa, canManage, dialogO
         ) : null}
       </div>
       <div className={styles.linkRow}>
-        <SaveErrorField names={["link"]}><SharedTextField
+        <div className="min-w-0 flex-1"><SaveErrorField names={["link"]}><SharedTextField
           readOnly
           value={link}
           onFocus={(event) => event.currentTarget.select()}
           aria-label="友だち追加リンク"
-          className={styles.urlField}
-        /></SaveErrorField>
+          textSize="caption"
+          lineHeight="compact"
+          tone="secondary"
+        /></SaveErrorField></div>
         <CopyTextButton value={link} label="コピーする" icon={<Copy size={16} aria-hidden="true" />} variant="secondary" aria-label="友だち追加URLをコピー" />
         <Button type="button" onClick={() => writeQr(routeId || 'base')}>
           <QrCode size={16} aria-hidden="true" />QRを表示

@@ -1068,7 +1068,10 @@ export function ScoreAdjustDialog({
 
         <DialogFormRow><Field label="理由" htmlFor="ml-score-reason" requirement={FIELD_REQUIREMENTS.reason}><SaveErrorField names={["reason"]}><SharedTextArea
             id="ml-score-reason"
-            className={styles.dlgTextarea}
+            height="dialog"
+            padding="compact"
+            radius="mini"
+            textSize="caption"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             rows={2}

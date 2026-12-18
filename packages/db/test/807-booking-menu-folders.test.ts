@@ -108,6 +108,7 @@ describe('807 予約メニューの共通フォルダ', { timeout: MIGRATION_TIM
     const db = database();
     try {
       seed(db);
+      migrate(db, false);
       for (const name of laterMigrations.filter(name => afterRebuild.has(name))) db.exec(readFileSync(new URL(name, directory), 'utf8'));
       const before = rows(db, 'folders');
       const schema = db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name").all();

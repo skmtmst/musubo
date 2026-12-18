@@ -32,7 +32,7 @@ import ListState from '@/components/shared/list-state'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
-import AdConnectionDialog from './ad-connection-dialog'
+import AdConnectionDialog, { useAdWriteLock } from './ad-connection-dialog'
 import { DetailPage } from '@/components/templates'
 import { focusField } from './focus-field'
 import styles from './ads.module.css'
@@ -136,7 +136,13 @@ function legacyMonthlyCost(platform: AdPlatform | undefined, rows: AdCostRow[]):
   }
 }
 
-export default function AdsV8() {
+export default function AdsV8({ pendingWrites }: { pendingWrites?: Set<string> } = {}) {
+  const localPending = useRef(new Set<string>())
+  const pending = pendingWrites ?? localPending.current
+  const writes = useAdWriteLock(pending)
+  const mounted = useRef(true)
+  const manualWindow = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告連携')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
@@ -183,7 +189,9 @@ export default function AdsV8() {
   const [manualDay, setManualDay] = useState('')
   const [manualAmount, setManualAmount] = useState('')
   const depth = useContext(OverlayDepthContext)
-  const editingBusy = (manualOpen && manualBusy) || (cancelTarget !== null && cancelBusy)
+  const manualWaiting = manualBusy || pending.has(JSON.stringify(['manual', selectedAccountId, manualLabel.trim(), manualDay]))
+  const cancelWaiting = cancelBusy || Boolean(cancelTarget && pending.has(JSON.stringify(['cancel', selectedAccountId, cancelTarget.id])))
+  const editingBusy = (manualOpen && manualWaiting) || (cancelTarget !== null && cancelWaiting)
   const guard = useUnsavedGuard({
     dirty: Boolean((manualOpen && (manualLabel || manualRouteId || manualDay || manualAmount)) || (cancelTarget && cancelReason) || editingBusy),
     busy: editingBusy,
@@ -315,6 +323,14 @@ export default function AdsV8() {
   }, [selectedAccountId])
 
   useEffect(() => {
+    manualWindow.current += 1
+    setManualOpen(false)
+    setManualBusy(false)
+    setManualLabel(''); setManualRouteId(''); setManualDay(''); setManualAmount('')
+    cancelRef.current = null
+    setCancelTarget(null); setCancelBusy(false); setImportingId(null)
+    setConnectionTarget(null)
+    setImportError(''); setStaleCancelNotice('')
     setPlatforms([])
     setManualEntries([])
     void load()
@@ -330,6 +346,8 @@ export default function AdsV8() {
   const [manualFieldErrors, setManualFieldErrors] = useState<Record<string, string>>({})
 
   const openManualEntry = () => {
+    manualWindow.current += 1
+    setManualBusy(false)
     setManualError('')
     setManualFieldErrors({})
     setManualOpen(true)
@@ -346,6 +364,12 @@ export default function AdsV8() {
     else if (!Number.isInteger(amount) || amount < 0) errors['ad-cost-amount'] = '費用は0以上の整数（円）で入れてください'
     setManualFieldErrors(errors)
     if (Object.keys(errors).length) { focusField(Object.keys(errors)[0]); return }
+    const lock = JSON.stringify(['manual', selectedAccountId, manualLabel.trim(), manualDay])
+    if (pending.has(lock)) return
+    writes.add(lock)
+    const context = cancelContext.current
+    const window = manualWindow.current
+    const isCurrent = () => mounted.current && cancelContext.current === context && manualWindow.current === window
     setManualBusy(true)
     setManualError('')
     try {
@@ -357,6 +381,7 @@ export default function AdsV8() {
         amountMinor: amount,
         currency: 'JPY',
       })
+      if (!isCurrent()) return
       if (!res.success) {
         setManualError(res.error ?? '記録できませんでした。時間をおいて、もう一度お試しください。')
         return
@@ -368,12 +393,14 @@ export default function AdsV8() {
       setManualAmount('')
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setManualError('記録できませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setManualBusy(false)
+      writes.delete(lock)
+      if (isCurrent()) setManualBusy(false)
     }
   }
 
@@ -399,43 +426,59 @@ export default function AdsV8() {
       focusField('ad-cancel-reason')
       return
     }
+    const lock = JSON.stringify(['cancel', selectedAccountId, cancelTarget.id])
+    if (pending.has(lock)) return
+    writes.add(lock)
+    const context = cancelContext.current
+    const isCurrent = () => mounted.current && cancelContext.current === context && cancelRef.current === openedCancel
     setCancelBusy(true)
     setCancelError('')
     try {
       const res = await api.adCosts.cancel(cancelTarget.id, reason)
+      if (!isCurrent()) return
       if (!res.success) {
         setCancelError(res.error ?? '取り消せませんでした')
         return
       }
+      setCancelBusy(false)
       cancelRef.current = null
       setCancelTarget(null)
       setSelectedEntryId(null)
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setCancelError('取り消せませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setCancelBusy(false)
+      writes.delete(lock)
+      if (isCurrent()) setCancelBusy(false)
     }
   }
 
   const runImportNow = async (platformId: string) => {
-    if (importingId) return
+    const lock = JSON.stringify(['import', selectedAccountId, platformId])
+    if (importingId || pending.has(lock)) return
+    writes.add(lock)
+    const context = cancelContext.current
+    const isCurrent = () => mounted.current && cancelContext.current === context
     setImportingId(platformId)
     setImportError('')
     try {
       const res = await api.adPlatforms.importCost(platformId)
+      if (!isCurrent()) return
       if (!res.success) setImportError(res.error ?? '取り込めませんでした')
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setImportError('取り込めませんでした。接続設定を確かめて、もう一度お試しください。') }
     } finally {
-      setImportingId(null)
+      writes.delete(lock)
+      if (isCurrent()) setImportingId(null)
     }
   }
 
@@ -531,8 +574,8 @@ export default function AdsV8() {
                     <span>
                       {active && platform ? (
                         <Button
-                          disabled={importingId === platform.id}
-                          busy={importingId === platform.id}
+                          disabled={importingId === platform.id || pending.has(JSON.stringify(['import', selectedAccountId, platform.id]))}
+                          busy={importingId === platform.id || pending.has(JSON.stringify(['import', selectedAccountId, platform.id]))}
                           busyLabel="取り込んでいます…"
                           onClick={() => void runImportNow(platform.id)}
                         >
@@ -652,10 +695,10 @@ export default function AdsV8() {
         designTop={225}
         confirmLabel="記録する"
         confirmIcon={<Check size={16} aria-hidden="true" />}
-        busy={manualBusy}
+        busy={manualWaiting}
         error={manualError || undefined}
         onConfirm={() => submitManualEntry()}
-        onCancel={() => { if (!manualBusy) setManualOpen(false) }}
+        onCancel={() => { if (!manualWaiting) setManualOpen(false) }}
       >
         <div className={styles.dialogBody}>
           <Field label="流入元の名前" requirement={FIELD_REQUIREMENTS.manualLabel}><SaveErrorField names={["manualLabel","sourceLabel","manual_label"]}><TextField id="ad-cost-name" aria-invalid={Boolean(manualFieldErrors['ad-cost-name'])} aria-describedby={manualFieldErrors['ad-cost-name'] ? 'ad-cost-name-error' : undefined} value={manualLabel} onChange={(event) => { setManualLabel(event.target.value); setManualFieldErrors((old) => ({ ...old, 'ad-cost-name': '' })) }} placeholder="例：駅前の看板" maxLength={100} title="同じ流入元・同じ日に入れ直すと上書きになります" /></SaveErrorField>
@@ -693,10 +736,10 @@ export default function AdsV8() {
         confirmLabel="取り消す"
         confirmDisabled={!openedCancel || openedCancel.generation !== cancelContext.current.generation}
         confirmDisabledReason="対象が変わりました。閉じてから確認し直してください。"
-        busy={cancelBusy}
+        busy={cancelWaiting}
         error={cancelError || undefined}
         onConfirm={() => submitCancel()}
-        onCancel={() => { if (!cancelBusy) { cancelRef.current = null; setCancelTarget(null) } }}
+        onCancel={() => { if (!cancelWaiting) { cancelRef.current = null; setCancelTarget(null) } }}
       >
         {cancelTarget ? (
           <div className={styles.dialogBody}>
@@ -715,6 +758,7 @@ export default function AdsV8() {
       {connectionTarget && selectedAccountId ? (
         <AdConnectionDialog
           key={`${selectedAccountId}:${connectionTarget.key}`}
+          pendingWrites={pending}
           provider={connectionTarget}
           platform={platforms.find((item) => item.name === connectionTarget.key)}
           accountId={selectedAccountId}
