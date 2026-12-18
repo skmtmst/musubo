@@ -2,7 +2,7 @@
 
 import ConversionNameField from './name-field'
 import { formatYen } from '@line-crm/shared';
-import type { Dispatch, SetStateAction } from 'react'
+import { useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import Button from '@/components/shared/button'
 import ConditionBuilder from '@/components/shared/condition-builder'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
@@ -27,6 +27,26 @@ import { readExclusionView, type ExclusionCondition } from './exclusion'
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { emptyValue } from '@/components/shared/empty-value'
+
+// 同じSetを使う画面・窓へ開始と完了を通知する。店の切替ではロックを消さない。
+const writeStores = new WeakMap<Set<string>, ReturnType<typeof createWriteStore>>()
+function createWriteStore(pending: Set<string>) {
+  let version = 0
+  const listeners = new Set<() => void>()
+  const notify = () => { version += 1; listeners.forEach((listener) => listener()) }
+  return {
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    snapshot: () => version,
+    add: (key: string) => { pending.add(key); notify() },
+    delete: (key: string) => { pending.delete(key); notify() },
+  }
+}
+export function useConversionWriteLock(pending: Set<string>) {
+  let store = writeStores.get(pending)
+  if (!store) { store = createWriteStore(pending); writeStores.set(pending, store) }
+  useSyncExternalStore(store.subscribe, store.snapshot, () => 0)
+  return store
+}
 
 function validNonNegInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
@@ -233,10 +253,13 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
     openReversal,
   } = props
   const detailBusy = publishing || ingestBusy !== ''
+  const dialogKey = useRef('')
+  if (detailTarget) dialogKey.current = `${detailTarget.lineAccountId ?? ''}:${detailTarget.id}`
   const safeDefinitionEvents = Array.isArray(definitionEvents) ? definitionEvents : []
   const safeIngestEvents = Array.isArray(ingestEvents) ? ingestEvents : []
   return (
     <Dialog
+      key={dialogKey.current}
       open={detailTarget !== null}
       busy={detailBusy}
       title={detailTarget?.name ?? ''}
@@ -246,12 +269,12 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
           {canReverse && detailTarget.state === 'draft' ? (<Button
               variant="primary"
               disabled={detailBusy}
-              onClick={() => { if (!detailBusy) void publishDraft(detailTarget) }} busy={publishing} busyLabel="公開しています">計測をはじめる（公開）
+              onClick={() => { if (!detailBusy) publishDraft(detailTarget) }} busy={publishing} busyLabel="公開しています">計測をはじめる（公開）
             </Button>) : null}
           {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) openEdit(detailTarget) }}>
               編集
             </Button>) : null}
-          {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) void openStop(detailTarget) }}>
+          {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) openStop(detailTarget) }}>
               停止・削除する
             </Button>) : null}
         </DialogActions>) : null}
@@ -402,15 +425,21 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
               </p>
               {canReverse ? <div className="mt-2 flex flex-wrap gap-2">
                 <Button
+                  widthReserve="idle"
+                  busy={ingestBusy === 'issue'}
+                  busyLabel="発行しています…"
                   disabled={detailBusy || detailTarget.state !== 'active'}
-                  onClick={() => { if (!detailBusy && detailTarget.state === 'active') void issueIngest(detailTarget) }}
+                  onClick={() => { if (!detailBusy && detailTarget.state === 'active') issueIngest(detailTarget) }}
                 >
                   {detailTarget.ingest?.configured ? '鍵を出し直す' : '鍵を発行する'}
                 </Button>
                 {detailTarget.ingest?.configured ? (
                   <Button
+                    widthReserve="idle"
+                    busy={ingestBusy === 'toggle'}
+                    busyLabel={detailTarget.ingest.disabledAt ? '再開しています…' : '止めています…'}
                     disabled={detailBusy}
-                    onClick={() => { if (!detailBusy) void toggleIngest(detailTarget) }}
+                    onClick={() => { if (!detailBusy) toggleIngest(detailTarget) }}
                   >
                     {detailTarget.ingest.disabledAt ? '受け口を再開する' : '受け口を止める'}
                   </Button>
@@ -470,6 +499,8 @@ export function ConversionReversalDialog(props: ConversionReversalDialogProps) {
     setReversalReason,
     submitReversal,
   } = props
+  const dialogKey = useRef('')
+  if (reversalTarget) dialogKey.current = `${account.id}:${reversalTarget.id}:${reversalKind}`
   return (
     <>
     {/*
@@ -477,6 +508,7 @@ export function ConversionReversalDialog(props: ConversionReversalDialogProps) {
      * 追記として台帳へ残る。二重取消・未取消への取消の取消は口が 409 で返す。
      */}
     <Dialog
+      key={dialogKey.current}
       open={reversalTarget !== null}
       title={reversalKind === 'restore' ? 'この成果の取消を戻す' : 'この成果を取り消す'}
       description={
@@ -536,8 +568,10 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
     editFieldIssue,
     submitEdit,
   } = props
+  const surfaceKey = useRef('')
+  if (editTarget) surfaceKey.current = `${editTarget.lineAccountId ?? ''}:${editTarget.id ?? editTarget.name}`
   return (
-    <EditorSurface surface={props.surface}
+    <EditorSurface key={surfaceKey.current} surface={props.surface}
       open={editTarget !== null && editForm !== null}
       busy={editSaving}
       title={editTarget ? `「${editTarget.name}」を編集` : ''}
@@ -546,7 +580,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
       footer={(
         <div className="flex justify-end gap-2">
           <Button disabled={editSaving} onClick={() => { if (!editSaving) { setEditTarget(null); setEditForm(null); setEditValueModeNotice(null) } }}>キャンセル</Button>
-          <Button variant="primary" disabled={editSaving} onClick={() => { if (!editSaving) void submitEdit() }} busy={editSaving} busyLabel="保存中…">この内容にする
+          <Button variant="primary" disabled={editSaving} onClick={() => { if (!editSaving) submitEdit() }} busy={editSaving} busyLabel="保存中…">この内容にする
           </Button>
         </div>
       )}
