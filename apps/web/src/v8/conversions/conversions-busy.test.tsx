@@ -1059,4 +1059,3 @@ it('取消確認窓や編集画面を開いたまま編集権限を維持してC
   editView.unmount()
   await flush()
 })
-
