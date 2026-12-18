@@ -2132,6 +2132,10 @@
 
 - [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
 
+- [予約メニューのフォルダ索引の検証](qa/menu-folder-index-1218.md) — 検証記録、確認 2026-12-18。
+
+- [予約メニューのフォルダ索引の修正履歴](release-log/unreleased/573-kenta-menu-folder-index.md) — 反映履歴、確認 2026-12-18。
+
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
@@ -2145,6 +2149,8 @@
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
 
 - [成果地点の処理中表示と二重送信防止の反映履歴](release-log/unreleased/572-kenta-money-conversions-spinner.md) — 反映履歴、確認 2026-12-18。
+- [広告費の画面の処理中表示の反映履歴](release-log/unreleased/574-kenta-money-ads-spinner.md) — 反映履歴、確認 2026-12-18。
+
 - [共通入力欄の見た目の上書き整理（第2弾）の反映履歴](release-log/unreleased/571-kenta-field-classname-2.md) — 反映履歴、確認 2026-12-18。
 - [検索欄の別名検出の修正履歴](release-log/unreleased/570-kenta-audit-search-alias.md) — 反映履歴、確認 2026-12-18。
 - [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
@@ -2157,3 +2163,6 @@
 
 - [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-18。
 - [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
+
+- [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/576-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。
+- [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)
