@@ -187,7 +187,9 @@ export function renderAudienceStep({ aggregateOnly, audience, canOperate, condit
             <Notice tone="info" icon={<span><Repeat size={16} aria-hidden /></span>}>
               <span>
                 公開すると LINE の既定のメニューになります。
-                {currentDefaultMenu
+                {currentDefaultMenu && currentDefaultMenu.id === editGroupId
+                  ? 'いまもこのメニューが既定です。'
+                  : currentDefaultMenu
                   ? `いまの既定「${currentDefaultMenu.name}」と入れ替わります。`
                   : 'いま既定のメニューはありません。'}
               </span>

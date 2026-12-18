@@ -125,7 +125,7 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
         </Card>
 
         <Card variant="form" gap="normal">
-          <SectionHeader title="足りないもの" help="配る前に、この画面で分かる足りないものです。アカウントごとに無いタグ・テンプレートなどは、保存したあとの配る前の確認で一覧にします。" helpLabel="足りないものの説明" />
+          <SectionHeader title="公開に要るもの" help="配る前に、この画面で分かる足りないものです。アカウントごとに無いタグ・テンプレートなどは、保存したあとの配る前の確認で一覧にします。" helpLabel="公開に要るものの説明" />
           {!sizeKnown ? (
             <Notice tone="danger">メニューのサイズを確認できないため配布できません。</Notice>
           ) : null}
@@ -271,7 +271,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
       )
     }
     /*
-     * 板 ：公開の前に「確かめる」（見本と面ごとの動き）と「足りないもの」を上に置く。
+     * 板 ：公開の前に「確かめる」（見本と面ごとの動き）と「公開に要るもの」を上に置く。
      * 面の動きは②、画像は①で決めるので、足りないときはその手順へ戻る口を出す。
      */
     const reviewSize = group?.size ?? size
@@ -313,8 +313,8 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
             </div>
           </div>
         </Card>
-        <Card variant="form" gap="normal" aria-label="足りないもの">
-          <SectionHeader title="足りないもの" help="公開する前に、押しても何も起きない面や画像の抜けがないかを見ます。直すときは、それを決める手順へ戻ります。" helpLabel="足りないものの説明" />
+        <Card variant="form" gap="normal" aria-label="公開に要るもの">
+          <SectionHeader title="公開に要るもの" help="公開する前に、押しても何も起きない面や画像の抜けがないかを見ます。直すときは、それを決める手順へ戻ります。" helpLabel="公開に要るものの説明" />
           <ul className={styles.checkList}>
             {missingPages.map(page => {
               const unset = page.areas.filter(area => !isAreaActionConfigured(area))
@@ -457,7 +457,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <li className={styles.checkRow}>
                 <CheckIcon state={checks.self.state} />
                 <div className={styles.checkBody}>
-                  <p className={styles.checkName}>自前の検査</p>
+                  <p className={styles.checkName}>musuboで確かめる</p>
                   <p className={styles.checkNote}>
                     {checks.self.message ?? '未設定の面・重なり・画像・参照先・文字数・面の数'}
                     {conditionUnsaved && !conditionEmpty ? '・人数は未保存の条件で計算しています' : ''}
@@ -472,9 +472,9 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <li className={styles.checkRow}>
                 <CheckIcon state={checks.line.state} />
                 <div className={styles.checkBody}>
-                  <p className={styles.checkName}>LINE の検査</p>
+                  <p className={styles.checkName}>LINEで確かめる</p>
                   <p className={styles.checkNote}>
-                    {checks.line.message ?? '下の「見直す」でLINEの受付へ確かめます。'}
+                    {checks.line.message ?? 'LINEに送れる形かを確かめます'}
                   </p>
                 </div>
                 <span className={styles.checkAction}>

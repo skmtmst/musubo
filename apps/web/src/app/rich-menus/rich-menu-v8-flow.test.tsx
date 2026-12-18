@@ -335,7 +335,7 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
     fireEvent.click(await screen.findByRole('radio', { name: 'URLを開く', exact: true }))
     const urlInput = await screen.findByPlaceholderText('例：https://...')
     fireEvent.change(urlInput, { target: { value: 'https://example.com/menu' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'ボタン名 管理用の呼び名。友だちには表示されません。' }), { target: { value: '予約サイト' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'ボタン名 空のときは、押したときの動きの名前を使います。' }), { target: { value: '予約サイト' } })
     // 動きが付いた印に変わる。
     await waitFor(() => expect(screen.queryByText('未設定')).toBeNull())
 
@@ -355,10 +355,10 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
     // LINE の検査と実機確認を通して公開する。
     // 確認の一覧は公開の口の応答を待ってから出る。決め打ちで掴むと、
     // 遅い環境で読み込み中のまま落ちる（#1304 の CI 落ち）。
-    const lineCheckName = await screen.findByText('LINE の検査')
+    const lineCheckName = await screen.findByText('LINEで確かめる')
     const lineCheckRow = lineCheckName.closest('li') as HTMLElement
     fireEvent.click(within(lineCheckRow).getByRole('button', { name: '見直す' }))
-    await waitFor(() => expect(screen.getByText('LINEの受付に通りました。')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('LINEに送れる形です。')).toBeTruthy())
     const publishButton = screen.getByRole('button', { name: '公開する' }) as HTMLButtonElement
     await waitFor(() => expect(publishButton.disabled).toBe(false))
     fireEvent.click(publishButton)
@@ -374,7 +374,7 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
 })
 
 
-it.each(['公開する', '予約する'] as const)('未命名の面は下書きを保存でき、%sでは該当欄へ移りAPIを呼ばない', async (action) => {
+it.each(['公開する', '予約する'] as const)('未命名の面は下書きを保存でき、動きの名前で呼ばれ、%sの確認まで進める', async (action) => {
   renderNode(<NewRichMenuPage />)
   await flush()
   await act(async () => { setInputValue(host.querySelector('#rm-name') as HTMLInputElement, '未命名の下書き') })
@@ -384,7 +384,10 @@ it.each(['公開する', '予約する'] as const)('未命名の面は下書き�
   fireEvent.click(await screen.findByRole('button', { name: /未設定/ }))
   fireEvent.click(await screen.findByRole('radio', { name: 'URLを開く', exact: true }))
   fireEvent.change(await screen.findByPlaceholderText('例：https://...'), { target: { value: 'https://example.com/menu' } })
-  expect((screen.getByRole('textbox', { name: 'ボタン名 管理用の呼び名。友だちには表示されません。' }) as HTMLInputElement).value).toBe('')
+  const nameField = screen.getByRole('textbox', { name: 'ボタン名 空のときは、押したときの動きの名前を使います。' }) as HTMLInputElement
+  expect(nameField.value).toBe('')
+  expect(nameField.placeholder).toBe('URLを開く')
+  expect(screen.getByRole('heading', { name: '面 A「URLを開く」の動き' })).toBeTruthy()
   fireEvent.click(getPageAction({ name: '下書きを保存' }))
   await waitFor(() => expect(updateGroup).toHaveBeenCalled())
   expect(updateGroup.mock.calls.at(-1)?.[1].pages[0].areas[0].label).toBeNull()
@@ -392,18 +395,14 @@ it.each(['公開する', '予約する'] as const)('未命名の面は下書き�
   await screen.findByText('誰に出すか')
   fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
   await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
-  const line = (await screen.findByText('LINE の検査')).closest('li') as HTMLElement
+  const line = (await screen.findByText('LINEで確かめる')).closest('li') as HTMLElement
   fireEvent.click(within(line).getByRole('button', { name: '見直す' }))
-  await screen.findByText('LINEの受付に通りました。')
+  await screen.findByText('LINEに送れる形です。')
   if (action === '予約する') fireEvent.click(screen.getByRole('radio', { name: '日時を決めて公開する キャンペーンの始まりに合わせる' }))
   const submit = screen.getByRole('button', { name: action, exact: true }) as HTMLButtonElement
   await waitFor(() => expect(submit.disabled).toBe(false))
   fireEvent.click(submit)
-  const name = await screen.findByRole('textbox', { name: 'ボタン名 管理用の呼び名。友だちには表示されません。 ボタン名（読み上げラベル）を入力してください' }) as HTMLInputElement
-  await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
-  expect(screen.getByText('ボタン名（読み上げラベル）を入力してください')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: '面 A「1番目のボタン」の動き' })).toBeTruthy()
-  await waitFor(() => expect(document.activeElement).toBe(name))
-  expect(publishGroup).not.toHaveBeenCalled()
-  expect(scheduleGroup).not.toHaveBeenCalled()
+  if (action === '公開する') await waitFor(() => expect(screen.queryAllByRole('dialog').length + screen.queryAllByRole('alertdialog').length).toBeGreaterThan(0))
+  expect(screen.queryByText('ボタン名は20文字以内にしてください')).toBeNull()
+  expect(screen.queryByRole('heading', { name: /の動き$/ })).toBeNull()
 })

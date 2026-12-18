@@ -553,13 +553,13 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
    */
   saveErrors.define('name', 'メニュー名', () => null, { required: true, reveal: () => setStep('shape') })
   saveErrors.define('chatBarText', 'トーク画面の下の文言', () => null, { required: true, reveal: () => setStep('shape') })
-  const unnamedArea = pages.flatMap(page => page.areas.map(area => ({ page, area }))).find(({ area }) => !area.label?.trim())
+  const longLabelArea = pages.flatMap(page => page.areas.map(area => ({ page, area }))).find(({ area }) => [...(area.label?.trim() ?? '')].length > 20)
   const publishLabelErrors = useSaveFormErrors()
   publishLabelErrors.define('label', 'ボタン名', () => null, { reveal: () => {
-    if (!unnamedArea) return
+    if (!longLabelArea) return
     setStep('buttons')
-    setActivePageId(unnamedArea.page.id)
-    setSelectedAreaId(unnamedArea.area.id)
+    setActivePageId(longLabelArea.page.id)
+    setSelectedAreaId(longLabelArea.area.id)
   } })
   const fields = useFormErrors()
   fields.define('name', 'メニュー名', () => (name.trim() ? null : '名前を入力してください。'), { required: true, reveal: () => setStep('shape') })
@@ -942,7 +942,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
           ? {
               ...prev,
               self: self && !self.ok ? { state: 'ng', message: self.message } : prev.self,
-              line: { state: line?.ok ? 'ok' : 'ng', message: line?.ok ? 'LINEの受付に通りました。' : (line?.message ?? 'LINEの検査を通りませんでした。') },
+              line: { state: line?.ok ? 'ok' : 'ng', message: line?.ok ? 'LINEに送れる形です。' : (line?.message ?? 'LINEに送れない所があります。') },
             }
           : prev,
       )
@@ -996,8 +996,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   })
 
   function validatePublishLabels() {
-    if (!unnamedArea) return true
-    publishLabelErrors.fail('label', 'ボタン名（読み上げラベル）を入力してください')
+    if (!longLabelArea) return true
+    publishLabelErrors.fail('label', 'ボタン名は20文字以内にしてください')
     return false
   }
   function handlePublish() {
@@ -1080,9 +1080,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       }))
     : pages.map((p) => ({ id: p.id, name: p.name }))
 
-  const currentDefaultMenu = otherMenus.find(
-    (m) => m.id !== group?.id && m.isDefaultForAll && m.status === 'published',
-  )
+  // 直しているメニューが今の既定なら、それを「今の既定」として出す（自分を除くと（なし）に見えてしまう）。
+  const currentDefaultMenu = otherMenus.find((m) => m.isDefaultForAll && m.status === 'published')
 
   /*
    * 出す順番の並び：条件つきメニューが順番（小さいほど先）に並び、
