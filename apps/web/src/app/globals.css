@@ -617,6 +617,10 @@
   --tpl-slot-links-gap: 14px;         /* 文字リンクの間 */
   --tpl-slot-pill-shadow: 0 1px 2px rgb(15 23 32 / 0.12); /* ［差し替える］［消す］の薄い影 */
   --tpl-slot-disabled-opacity: var(--polish-disabled-opacity);
+  /* リッチメニューの画像：使う範囲を選ぶ（pen v02「3」「3-2」）。 */
+  --tpl-rm-crop-handle: 12px; --tpl-rm-crop-handle-radius: 2px; --tpl-rm-crop-side-min: 240px;
+  --tpl-rm-crop-dim: 0 0 0 9999px rgb(31 42 34 / 0.55); --tpl-rm-crop-working-bg: rgb(31 42 34 / 0.7); --tpl-rm-crop-guide: rgb(255 255 255 / 0.9);
+  --tpl-rm-crop-title: 14px; --tpl-rm-crop-text: 15px; --tpl-rm-crop-hint: 12px; --tpl-rm-soft-title: 13px; --tpl-rm-soft-text: 12px;
 }
 
 :root {

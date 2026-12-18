@@ -76,10 +76,10 @@ export function guidePercents(areas: { x: number; y: number; w: number; h: numbe
 /** 保存する画像の名前。元の名前の拡張子だけを、保存する形式に合わせる。 */
 export function croppedFileName(sourceName: string, type: 'image/png' | 'image/jpeg'): string {
   const base = sourceName.replace(/\.[^./\\]+$/, '') || 'rich-menu'
-  return `${base}.${type === 'image/png' ? 'png' : 'jpg'}`
+  return `${base}.${type === 'image/png' ? 'png' : 'jpeg'}`
 }
 
-/** JPEG の画質を下げていく順。最初に 1MB 以下に収まった画質を使う。 */
+/** JPEG の画質を下げていく順。最初に LINE の重さの上限へ収まった画質を使う。 */
 export const JPEG_QUALITIES = [0.92, 0.86, 0.8, 0.72, 0.64, 0.56, 0.48, 0.4] as const
 /** これより下の画質になったら「文字がぼやけるかもしれません」と知らせる。 */
 export const SOFT_QUALITY = 0.72

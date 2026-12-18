@@ -642,7 +642,7 @@
 .cropFrame {
   position: absolute;
   border: 2px solid var(--color-canvas);
-  box-shadow: 0 0 0 9999px rgb(31 42 34 / 0.55);
+  box-shadow: var(--tpl-rm-crop-dim);
   cursor: move;
   outline: none;
 }
@@ -654,16 +654,16 @@
 /* ボタンの区切り：今の形の面を白い線で重ねる。 */
 .cropGuide {
   position: absolute;
-  border: 1px solid rgb(255 255 255 / 0.9);
+  border: 1px solid var(--tpl-rm-crop-guide);
   pointer-events: none;
 }
 
 .cropHandle {
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: var(--tpl-rm-crop-handle);
+  height: var(--tpl-rm-crop-handle);
   border: 1px solid var(--color-ink-secondary);
-  border-radius: 2px;
+  border-radius: var(--tpl-rm-crop-handle-radius);
   background: var(--color-canvas);
 }
 
@@ -682,9 +682,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: rgb(31 42 34 / 0.7);
+  background: var(--tpl-rm-crop-working-bg);
   color: var(--color-canvas);
-  font-size: 14px;
+  font-size: var(--tpl-rm-crop-title);
   font-weight: 700;
   text-align: center;
 }
@@ -699,30 +699,30 @@
 
 .cropSide {
   display: flex;
-  flex: 1 1 240px;
+  flex: 1 1 var(--tpl-rm-crop-side-min);
   flex-direction: column;
   gap: 8px;
-  min-width: 240px;
+  min-width: var(--tpl-rm-crop-side-min);
 }
 
 .cropSideTitle {
   margin: 0;
   color: var(--color-ink);
-  font-size: 14px;
+  font-size: var(--tpl-rm-crop-title);
   font-weight: 700;
 }
 
 .cropSideText {
   margin: 0;
   color: var(--color-ink-secondary);
-  font-size: 15px;
+  font-size: var(--tpl-rm-crop-text);
   line-height: 1.5;
 }
 
 .cropSideHint {
   margin: 0;
   color: var(--color-warning);
-  font-size: 12px;
+  font-size: var(--tpl-rm-crop-hint);
 }
 
 /* ［この範囲で使う］［選び直す］：同じ幅・同じ高さで横に並べる。 */
@@ -743,14 +743,14 @@
   border-radius: var(--radius-card);
   background: var(--color-warning-bg);
   color: var(--color-ink);
-  font-size: 12px;
+  font-size: var(--tpl-rm-soft-text);
   line-height: 1.6;
 }
 
 .softNoticeTitle {
   margin: 0;
   color: var(--color-warning);
-  font-size: 13px;
+  font-size: var(--tpl-rm-soft-title);
   font-weight: 700;
 }
 

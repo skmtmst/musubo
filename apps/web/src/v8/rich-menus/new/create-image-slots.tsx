@@ -28,7 +28,7 @@ function SoftNotice({ crop, index }: { crop: ImageCrop; index: number }) {
   return (
     <div className={styles.softNotice} role="status">
       <p className={styles.softNoticeTitle}>文字がぼやけるかもしれません</p>
-      <span>1MB 以下にするため画質を下げました。決まった画像で文字が読めるか見てください。</span>
+      <span>LINE の決まりの重さに収めるため画質を下げました。決まった画像で文字が読めるか見てください。</span>
       <span className={styles.softNoticeActions}>
         <Button type="button" variant="primary" size="compact" onClick={() => crop.dismissSoftened(index)}>このまま使う</Button>
         {crop.canAdjust(index) ? <Button type="button" size="compact" onClick={() => crop.adjust(index)}>範囲を直す</Button> : null}

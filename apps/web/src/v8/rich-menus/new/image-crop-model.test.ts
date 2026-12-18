@@ -58,7 +58,7 @@ describe('リッチメニュー画像の使う範囲', () => {
   })
 
   it('保存する名前の拡張子は保存する形式に合わせる', () => {
-    expect(croppedFileName('menu.PNG', 'image/jpeg')).toBe('menu.jpg')
+    expect(croppedFileName('menu.PNG', 'image/jpeg')).toBe('menu.jpeg')
     expect(croppedFileName('menu.v2.png', 'image/png')).toBe('menu.v2.png')
   })
 })

@@ -1370,7 +1370,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
       <Dialog open={imageGuideOpen} title="画像の作り方" cancelLabel="閉じる" onCancel={() => setImageGuideOpen(false)}>
         <div className="space-y-3 text-sm">
-          <p>大きい画像は2500×1686px、小さい画像は2500×843pxで作るときれいに出ます。PNGかJPEGなら、どの大きさでも入れられます（20MBまで・幅800px以上）。入れたあと使う範囲を選ぶと、リッチメニュー用の画像にして保存します。</p>
+          <p>大きい画像は2500×1686px、小さい画像は2500×843pxで作るときれいに出ます。PNGかJPEGなら、どの大きさでも入れられます（重さは20MBを上限に、幅は800px以上）。入れたあと使う範囲を選ぶと、リッチメニュー用の画像にして保存します。</p>
           <p>選んだ面の分け方に合わせて文字や絵を置きます。大切な文字や絵は面の区切りから離して、押す場所が分かるようにしてください。</p>
           <p>手順②で画像の上から面を選び、押したときの動きを設定します。公開前に「LINEでの見え方」と実際のスマートフォンで確認してください。</p>
         </div>
