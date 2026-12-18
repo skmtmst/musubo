@@ -79,3 +79,7 @@ it('fenceを故意に外して参照を増やしても、最終確定batchで保
  expect(await run()).not.toBe('done');expect(t.raw.prepare("SELECT id FROM media WHERE id='original'").get()).toBeDefined();
  expect(t.raw.prepare('SELECT COUNT(*) n FROM hq_media_cleanup_alerts').get()).toEqual({n:1});
 });
+it('旧版の作成日時を解釈できなければ90日経過と見なさず原本も保護する',async()=>{
+ t.raw.exec("INSERT INTO media_versions(id,media_id,version_no,r2_key,mime_type,size_bytes,created_at) VALUES('unknown-age','original',2,'private/hq-media/scoped/unknown-age.png','image/png',1,'invalid-date')");
+ expect(await run()).toBe('held');expect(bucket.delete).not.toHaveBeenCalled();
+});

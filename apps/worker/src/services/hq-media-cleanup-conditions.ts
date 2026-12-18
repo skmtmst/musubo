@@ -30,7 +30,7 @@ export function cleanupEligibility(job:HqCleanupJob,scan:ReferenceScan|undefined
     add(`NOT EXISTS(SELECT 1 FROM banner_generations g JOIN banner_images b ON(g.reference_image_id=b.id OR g.id=b.generation_id) WHERE b.media_id=? AND g.status IN('queued','running'))`,media);
     add(`NOT EXISTS(SELECT 1 FROM banner_generations WHERE tenant_id=? AND status IN('queued','running') AND reference_images IS NOT NULL AND NOT json_valid(reference_images))`,tenant);
     add(`NOT EXISTS(SELECT 1 FROM banner_generations g,json_tree(CASE WHEN json_valid(g.reference_images) THEN g.reference_images ELSE '[]' END) ref JOIN banner_images b ON b.id=ref.value WHERE b.media_id=? AND g.tenant_id=? AND g.status IN('queued','running') AND ref.type='text')`,media,tenant);
-    add('NOT EXISTS(SELECT 1 FROM media_versions v JOIN media m ON m.id=v.media_id WHERE v.media_id=? AND v.r2_key<>m.r2_key AND julianday(v.created_at)>julianday(?)-90)',media,iso);
+    add('NOT EXISTS(SELECT 1 FROM media_versions v JOIN media m ON m.id=v.media_id WHERE v.media_id=? AND v.r2_key<>m.r2_key AND(julianday(v.created_at) IS NULL OR julianday(v.created_at)>julianday(?)-90))',media,iso);
     if(scan)add('(SELECT json_group_array(r2_key) FROM(SELECT r2_key FROM media WHERE id=? UNION SELECT r2_key FROM media_versions WHERE media_id=? UNION SELECT r2_key FROM hq_media_publications WHERE media_id=? ORDER BY r2_key))=?',media,media,media,JSON.stringify(scan.keys));
   }
   return {sql:clauses.join(' AND '),values};

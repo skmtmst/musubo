@@ -323,7 +323,7 @@
   },
   {
     "id": "apps/worker/src/services/hq-media-cleanup-conditions.ts#cleanupEligibility",
-    "digest": "6a979dc43a1c81ff61cb2dc12afaae89d0fde66102efd71ec0805ab1c1ba7121",
+    "digest": "481dfcab2559002c27359d6a5586dd260000a3ea1b8a8c44357e623b194c6956",
     "targets": [
       "<sql-plan-executor>"
     ],
