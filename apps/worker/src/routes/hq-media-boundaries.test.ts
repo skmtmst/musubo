@@ -8,6 +8,9 @@ import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { hqMediaLibrary } from './hq-media-library.js';
+import { hqBroadcasts } from './hq-broadcasts.js';
+import { hqTemplates } from './hq-templates.js';
+import { broadcasts } from './broadcasts.js';
 import { contents } from './contents.js';
 import { images } from './images.js';
 import { hqBanners } from './hq-banners.js';
@@ -34,7 +37,7 @@ function seed() {
 function app(staff: AuthenticatedStaff = admin) {
   const a = new Hono<Env>();
   a.use('*', async (c, next) => { c.set('staff', staff); return next(); });
-  a.route('/', hqMediaLibrary); a.route('/', contents); a.route('/', images); a.route('/', hqBanners);
+  a.route('/', hqBroadcasts); a.route('/', hqTemplates); a.route('/', broadcasts); a.route('/', hqMediaLibrary); a.route('/', contents); a.route('/', images); a.route('/', hqBanners);
   return a;
 }
 async function call(path: string, method = 'GET', body?: unknown, staff = admin) {
@@ -363,3 +366,81 @@ it('配布の保存失敗で残した店コピーは実体と台帳を保ち、�
   expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes-before.reservedBytes).toBe(0);
   expect(bucket.delete).not.toHaveBeenCalled();expect(t.raw.pragma('foreign_key_check')).toEqual([]);
 });
+
+
+describe('R1: LINE本文に統括のログイン必須URLを残さない（外部キーON）', () => {
+  const draft = (url:string, requestId=crypto.randomUUID()) => ({requestId,title:'画像のお知らせ',messageType:'image',messageContent:JSON.stringify({originalContentUrl:url,previewImageUrl:url}),accountIds:['shop-a'],accountTagIds:[],excludedAccountIds:[],audience:{kind:'all'},scheduledAt:null});
+  it('統括の保存と公開台帳を同時に確定し、繰り返しは同じ公開コピーで店へ写す',async()=>{
+    const item=await upload();
+    t.raw.exec("UPDATE line_accounts SET channel_access_token='synthetic-token' WHERE id='shop-a'; INSERT INTO friends(id,line_user_id,line_account_id) VALUES('r1-friend','U-synthetic','shop-a')");
+    const response=await call('/api/hq/broadcasts','POST',draft(item.url));
+    expect(response.status).toBe(201);
+    const run=(await response.json<any>()).data;
+    const stored=JSON.parse((t.raw.prepare('SELECT input_json FROM hq_broadcast_runs WHERE id=?').get(run.id) as {input_json:string}).input_json);
+    const content=JSON.parse(stored.messageContent);
+    expect(content.originalContentUrl).toMatch(/^https:\/\/media.example.test\/images\/hq-media-published\//);
+    expect(content.previewImageUrl).toBe(content.originalContentUrl);
+    expect((await app().request(content.originalContentUrl,{}, {DB:t.db,IMAGES:bucket} as Env['Bindings'])).status).toBe(200);
+    expect((await call('/api/hq/broadcasts','POST',draft(item.url))).status).toBe(201);
+    expect(t.raw.prepare('SELECT count(*) n FROM hq_media_publications').get()).toEqual({n:1});
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({type:'limited',value:100,totalUsage:0}))));
+    try {
+      const sent=await app().request(`/api/hq/broadcasts/${run.id}/send`,{method:'POST',headers:{'Content-Type':'application/json','X-Confirm-Irreversible':'broadcast-send'},body:JSON.stringify({expectedVersion:1})},{DB:t.db,IMAGES:bucket,WORKER_URL:'https://media.example.test'} as Env['Bindings']);
+      expect(sent.status,await sent.clone().text()).toBe(200);
+      expect(t.raw.prepare('SELECT message_content FROM broadcasts').get()).toEqual({message_content:stored.messageContent});
+    } finally {vi.unstubAllGlobals();}
+  });
+  it.each(['withdrawn','trash','other'])('%s は422で保存せず、公開しない',async kind=>{
+    const item=await upload();
+    if(kind==='withdrawn'){await call(`/api/hq/media/${item.id}/publish`,'POST');await call(`/api/hq/media/${item.id}/publish`,'DELETE');}
+    if(kind==='trash')await call(`/api/hq/media/${item.id}`,'DELETE');
+    const response=await call('/api/hq/broadcasts','POST',draft(item.url),kind==='other'?{...admin,id:'hq-b',tenantId:'tenant-b'}:admin);
+    expect(response.status).toBe(422);expect((await response.json<any>()).error).toMatch(/公開|統括|ゴミ箱|取消/);
+    expect(t.raw.prepare('SELECT count(*) n FROM hq_broadcast_runs').get()).toEqual({n:0});
+  });
+  it('店の配信に見本URLを貼ると422にする',async()=>{
+    const item=await upload();
+    const response=await call('/api/broadcasts','POST',{...draft(item.url),lineAccountId:'shop-a',status:'draft'});
+    expect(response.status).toBe(422);
+    expect(t.raw.prepare('SELECT count(*) n FROM broadcasts').get()).toEqual({n:0});
+  });
+  it.each(['https://media.example.test/images/hq-media/old.png','https://media.example.test/images/hq-media-published/public.png'])('既存の公開URL %s をそのまま保存する',async url=>{
+    const response=await call('/api/hq/broadcasts','POST',draft(url));expect(response.status).toBe(201);
+    expect(JSON.parse((t.raw.prepare('SELECT input_json FROM hq_broadcast_runs').get() as {input_json:string}).input_json).messageContent).toBe(draft(url).messageContent);
+  });
+  it('予約送信のJSON吹き出し内も公開URLへ置換する',async()=>{
+    const item=await upload(),input={...draft(item.url),scheduledAt:new Date(Date.now()+3600000).toISOString(),messageBubblesJson:JSON.stringify([{id:'image',type:'image',content:{originalContentUrl:item.url,previewImageUrl:item.url}}])};
+    const response=await call('/api/hq/broadcasts','POST',input);expect(response.status).toBe(201);
+    const stored=(t.raw.prepare('SELECT input_json FROM hq_broadcast_runs').get() as {input_json:string}).input_json;
+    expect(stored).toContain('/images/hq-media-published/');expect(stored).not.toContain('/api/hq/media/');
+  });
+  it('他のWorkerの見本URLは公開・保存しない',async()=>{
+    const item=await upload();
+    expect((await call('/api/hq/broadcasts','POST',draft(item.url.replace('media.example.test','other.example.test')))).status).toBe(422);
+    expect(t.raw.prepare('SELECT count(*) n FROM hq_media_publications').get()).toEqual({n:0});
+  });
+  it('同じ画像を同時保存しても、公開コピーは1件だけになる',async()=>{
+    const item=await upload();
+    const responses=await Promise.all([call('/api/hq/broadcasts','POST',draft(item.url)),call('/api/hq/broadcasts','POST',draft(item.url))]);
+    expect(responses.map(r=>r.status)).toEqual([201,201]);
+    expect(t.raw.prepare('SELECT count(*) n FROM hq_media_publications').get()).toEqual({n:1});
+    const inputs=t.raw.prepare('SELECT input_json FROM hq_broadcast_runs').all() as {input_json:string}[];
+    expect(JSON.parse(inputs[0].input_json).messageContent).toBe(JSON.parse(inputs[1].input_json).messageContent);
+  });
+  it('本文のDB保存に失敗したら公開台帳も確定しない',async()=>{
+    const item=await upload();
+    t.raw.exec("CREATE TRIGGER synthetic_reject_run BEFORE INSERT ON hq_broadcast_runs BEGIN SELECT RAISE(ABORT,'synthetic');END");
+    expect((await call('/api/hq/broadcasts','POST',draft(item.url))).status).not.toBe(201);
+    expect(t.raw.prepare('SELECT count(*) n FROM hq_media_publications').get()).toEqual({n:0});
+  });
+});
+
+ it('R1: 統括テンプレートの定義も公開URLへ置換して保存する',async()=>{
+   const item=await upload();
+   const definition={schemaVersion:1,template:{id:'source-template',name:'画像',messageType:'image',messageContent:JSON.stringify({originalContentUrl:item.url,previewImageUrl:item.url})},media:[]};
+   const response=await call('/api/hq/templates','POST',{requestId:crypto.randomUUID(),type:'template',name:'画像ひな形',definition});
+   expect(response.status,await response.clone().text()).toBe(201);
+   const stored=(t.raw.prepare('SELECT definition_json FROM hq_template_versions').get() as {definition_json:string}).definition_json;
+   expect(stored).toContain('/images/hq-media-published/');expect(stored).not.toContain('/api/hq/media/');
+   expect(t.raw.prepare('SELECT count(*) n FROM hq_media_publications').get()).toEqual({n:1});
+ });

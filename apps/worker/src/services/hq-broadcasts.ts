@@ -1,3 +1,5 @@
+import { withHqMediaMessagePublication, type HqMediaMessageCommit } from './hq-media-publication.js';
+import { assertNoHqMediaPreview, hqMediaPreviewUrls, HqMediaMessageUrlError } from './hq-media-message-url.js';
 import { assertRecipientInterpolationPlacement } from './interpolation-placement.js';
 import { validateHqReferenceSources, mapHqInterpolationReferences } from '../features/interpolation/index.js';
 import { hqAudienceSnapshot, HqAudienceConflict, type HqConfirmedAudience } from '../features/hq-broadcasts/hq-audience-confirmation/index.js';
@@ -40,7 +42,9 @@ export async function hqBroadcastAuthority(db:D1Database,staff:AuthenticatedStaf
     readOnly:read&&staff.hqRole!=='viewer'?false:staff.readOnly||member.access_level==='read_only',accountScoped:member.account_scope==='accounts'});
   if(result.kind!=='AUTHORIZED'||(!read&&result.authority.readOnly))throw new StampError('統括全体の編集権限が必要です',403);return result.authority;
 }
-export async function prepareHqBroadcast(db:D1Database,tenantId:string,actorId:string,b:HqBroadcastInput, update?:{run:RunRow;expectedVersion:number}) {
+export async function prepareHqBroadcast(db:D1Database,tenantId:string,actorId:string,b:HqBroadcastInput, update?:{run:RunRow;expectedVersion:number}, runtime?:HqMediaRuntime, commit?:HqMediaMessageCommit):Promise<RunRow> {
+  if(!commit&&hqMediaPreviewUrls(b).length)return withHqMediaMessagePublication(db,tenantId,b,runtime,(normalized,batch)=>prepareHqBroadcast(db,tenantId,actorId,normalized,update,undefined,batch));
+  assertNoHqMediaPreview(b);
   assertHqDeliveryOptions(b);
   await validateHqReferenceSources(db,tenantId,{messageContent:b?.messageContent,messageBubbles:b?.messageBubbles,messageBubblesJson:b?.messageBubblesJson,messageOptions:b?.messageOptions,altText:b?.altText},b?.interpolationMappings);
   if(!b||typeof b.title!=='string'||!b.title.trim()||b.title.length>200||typeof b.messageContent!=='string'||(!b.messageContent.trim()&&!b.messageBubbles&&!b.messageBubblesJson)||b.messageContent.length>200000)throw new StampError('配信名と本文を確認してください', 400, ["title","messageContent","messageBubbles","messageBubblesJson"]);
@@ -86,7 +90,7 @@ export async function prepareHqBroadcast(db:D1Database,tenantId:string,actorId:s
     statements.push(db.prepare(`INSERT INTO hq_broadcast_targets(run_id,line_account_id,account_name,tag_id,excluded) SELECT ?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND dispatch_token=?)`).bind(id,a.id,a.name,tag,b.excludedAccountIds.includes(a.id)?1:0,Number(!!update),id,token));
     statements.push(db.prepare(`INSERT INTO hq_broadcast_audit(id,run_id,line_account_id,actor_id,action) SELECT ?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND dispatch_token=?)`).bind(crypto.randomUUID(),id,a.id,actorId,update?'draft_updated':'target_fixed',Number(!!update),id,token));
   }
-  try {const result=await db.batch(statements);if(update&&!result[0].meta.changes)throw new StampError('下書きが更新されました。読み直してください',409);}catch(e){if(update)throw e;const winner=await db.prepare('SELECT id,input_json FROM hq_broadcast_runs WHERE tenant_id=? AND request_id=?').bind(tenantId,b.requestId).first<{id:string;input_json:string}>();if(!winner)throw e;if(winner.input_json!==canonical)throw new StampError('同じ実行の依頼で内容が変わっています',409);return getHqBroadcastRun(db,tenantId,winner.id);}
+  try {const result=await (commit??(ops=>db.batch(ops)))(statements);if(update&&!result[0].meta.changes)throw new StampError('下書きが更新されました。読み直してください',409);}catch(e){if(update||e instanceof HqMediaMessageUrlError)throw e;const winner=await db.prepare('SELECT id,input_json FROM hq_broadcast_runs WHERE tenant_id=? AND request_id=?').bind(tenantId,b.requestId).first<{id:string;input_json:string}>();if(!winner)throw e;if(winner.input_json!==canonical)throw new StampError('同じ実行の依頼で内容が変わっています',409);return getHqBroadcastRun(db,tenantId,winner.id);}
   return getHqBroadcastRun(db,tenantId,id);
 }
 export async function excludeHqBroadcastTargets(db:D1Database,run:RunRow,actorId:string,ids:string[],version:number) {
