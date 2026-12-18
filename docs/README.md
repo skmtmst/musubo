@@ -2132,6 +2132,10 @@
 
 - [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
 
+- [予約メニューのフォルダ索引の検証](qa/menu-folder-index-1218.md) — 検証記録、確認 2026-12-18。
+
+- [予約メニューのフォルダ索引の修正履歴](release-log/unreleased/573-kenta-menu-folder-index.md) — 反映履歴、確認 2026-12-18。
+
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
@@ -2144,6 +2148,10 @@
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
 
+- [広告費の画面の処理中表示の反映履歴](release-log/unreleased/574-kenta-money-ads-spinner.md) — 反映履歴、確認 2026-12-18。
+
+- [共通入力欄の見た目の上書き整理（第2弾）の反映履歴](release-log/unreleased/571-kenta-field-classname-2.md) — 反映履歴、確認 2026-12-18。
+- [検索欄の別名検出の修正履歴](release-log/unreleased/570-kenta-audit-search-alias.md) — 反映履歴、確認 2026-12-18。
 - [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
