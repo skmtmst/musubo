@@ -694,7 +694,7 @@ export default function AutoReplyRunsV8() {
         <OperationTargetSummary allAccounts={Boolean(stopAccount && stopAccount.ruleId === data?.rule.id && stopAccount.accountId === null)} accounts={stopAccount && stopAccount.ruleId === data?.rule.id && stopAccount.accountId === null ? [] : [{ id: stopAccount && stopAccount.ruleId === data?.rule.id ? stopAccount.accountId ?? '' : '' }]} />
         <SaveErrorField names={["stopReason","reason","stop_reason"]}><SharedTextField
           type="text"
-          className={styles.stopReason}
+          textSize="caption"
           placeholder="止める理由（任意・記録に残ります）"
           aria-label="止める理由（任意）"
           value={stopReason}

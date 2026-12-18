@@ -142,7 +142,12 @@ export function AccountFormSections({
               value={state.channelId}
               readOnly
               disabled
-              className="w-full border border-hairline rounded-control px-3 py-2 text-sm font-mono bg-surface-pearl text-ink-faint cursor-not-allowed"
+              bordered
+              padding="md"
+              textSize="body"
+              lineHeight="body"
+              monospace
+              tone="secondary"
             />
             <p className="text-micro text-ink-faint mt-1">
               Channel ID は変更できません（LINE 側で固定の識別子）

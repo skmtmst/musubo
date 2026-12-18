@@ -309,7 +309,10 @@ export default function HqSupportV8() {
               disabled={sending}
               placeholder="困っていること・期待する動き・起きた日時"
               onChange={(e) => set('body', e.target.value)}
-              className={styles.textarea}
+              height="inquiry"
+              padding="compact"
+              textSize="caption"
+              lineHeight="hq"
             /></SaveErrorField>
           </Field>
 
