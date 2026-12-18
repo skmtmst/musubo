@@ -335,7 +335,7 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
     fireEvent.click(await screen.findByRole('radio', { name: 'URLを開く', exact: true }))
     const urlInput = await screen.findByPlaceholderText('例：https://...')
     fireEvent.change(urlInput, { target: { value: 'https://example.com/menu' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'ボタン名 空のときは、押したときの動きの名前を使います。' }), { target: { value: '予約サイト' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'ボタン名 空のときは、選んだ動きの名前を使います。' }), { target: { value: '予約サイト' } })
     // 動きが付いた印に変わる。
     await waitFor(() => expect(screen.queryByText('未設定')).toBeNull())
 
@@ -384,7 +384,7 @@ it.each(['公開する', '予約する'] as const)('未命名の面は下書き�
   fireEvent.click(await screen.findByRole('button', { name: /未設定/ }))
   fireEvent.click(await screen.findByRole('radio', { name: 'URLを開く', exact: true }))
   fireEvent.change(await screen.findByPlaceholderText('例：https://...'), { target: { value: 'https://example.com/menu' } })
-  const nameField = screen.getByRole('textbox', { name: 'ボタン名 空のときは、押したときの動きの名前を使います。' }) as HTMLInputElement
+  const nameField = screen.getByRole('textbox', { name: 'ボタン名 空のときは、選んだ動きの名前を使います。' }) as HTMLInputElement
   expect(nameField.value).toBe('')
   expect(nameField.placeholder).toBe('URLを開く')
   expect(screen.getByRole('heading', { name: '面 A「URLを開く」の動き' })).toBeTruthy()

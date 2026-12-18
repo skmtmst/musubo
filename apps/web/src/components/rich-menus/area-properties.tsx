@@ -382,7 +382,7 @@ export function AreaProperties({
         ) : null}
       </div> : null}
 
-      <Field label="ボタン名" htmlFor={`${inputId}-name`} hint="空のときは、押したときの動きの名前を使います。">
+      <Field label="ボタン名" htmlFor={`${inputId}-name`} hint="空のときは、選んだ動きの名前を使います。">
         <SaveErrorField names={["label","area.label"]}><SharedTextField
           id={`${inputId}-name`}
           value={area.label ?? ''}
