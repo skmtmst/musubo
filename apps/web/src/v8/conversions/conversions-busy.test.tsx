@@ -2,11 +2,13 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const state = vi.hoisted(() => ({
   account: 'a' as string | null,
-  role: 'owner' as 'owner' | 'viewer',
+  role: 'owner' as 'owner' | 'staff' | 'viewer',
+  permissionKeys: null as string[] | null,
   tab: 'points',
   push: vi.fn(),
   definitions: vi.fn(),
@@ -55,7 +57,31 @@ vi.mock('@/contexts/account-context', () => ({
 
 vi.mock('@/lib/staff-role', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/staff-role')>()
-  return { ...actual, useStaffRole: () => verifiedStaffRole(state.role) }
+  return {
+    ...actual,
+    useStaffRole: () => {
+      const currentRole = verifiedStaffRole(state.role)
+      if (state.role === 'staff' && state.permissionKeys) {
+        rememberStaffIdentity({
+          id: 'staff-fixture',
+          name: '本人',
+          email: null,
+          role: 'staff',
+          lineLinked: false,
+          twoFactorEnabled: false,
+          isActive: true,
+          permissionKeys: state.permissionKeys,
+          notificationPreferences: {},
+          inviteStatus: 'active',
+          createdAt: '',
+          updatedAt: '',
+          assignedLineAccountId: null,
+          canAccessDescendantAccounts: false,
+        })
+      }
+      return currentRole
+    },
+  }
 })
 
 vi.mock('@/lib/use-narrow-viewport', () => ({
@@ -172,6 +198,7 @@ beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   state.account = 'a'
   state.role = 'owner'
+  state.permissionKeys = null
   state.tab = 'points'
   state.push.mockReset()
   state.definitions.mockReset().mockImplementation(async () => makeListResponse([
@@ -881,5 +908,155 @@ it.each([
     await flush()
   }
   expect(spy).toHaveBeenCalledTimes(2)
+})
+
+it('詳細窓を開いたまま編集権限を維持してCSV権限だけを往復させても、成果履歴・外部受信履歴と取消操作が戻る', async () => {
+  state.ingestionEvents.mockResolvedValue({
+    success: true,
+    data: {
+      items: [
+        {
+          id: 'ing-1',
+          conversionPointId: 'cp-1',
+          result: 'recorded',
+          reason: null,
+          isTest: false,
+          sourceEventId: 'ev-src-1',
+          friendId: 'f-1',
+          payloadShape: null,
+          signatureSha256: null,
+          createdAt: '2026-09-02T10:00:00.000Z',
+        },
+      ],
+    },
+  })
+  state.appendReversal.mockResolvedValue({ success: true, data: { id: 'rev-1', kind: 'reverse' } })
+
+  const view = render(<AffiliatesV8 />)
+  await flush()
+
+  fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '成果地点の詳細を見る' }))
+  await flush()
+
+  const detail = () => screen.getByRole('dialog', { name: '定期購入' })
+  expect(within(detail()).getByText('佐藤')).toBeTruthy()
+  expect(within(detail()).getByText('検知して数えた')).toBeTruthy()
+  expect(within(detail()).getByRole('button', { name: '取り消す' })).toBeTruthy()
+
+  // 編集権限（/conversions と conversion.definition.edit）は維持したまま、CSV権限（conversion.report.export）だけ「あり → なし → あり」と往復
+  state.role = 'staff'
+  state.permissionKeys = ['/conversions', 'conversion.definition.edit']
+  view.rerender(<AffiliatesV8 />)
+  await flush()
+
+  state.role = 'owner'
+  state.permissionKeys = null
+  view.rerender(<AffiliatesV8 />)
+  await flush()
+
+  expect(within(detail()).getByText('佐藤')).toBeTruthy()
+  expect(within(detail()).getByText('検知して数えた')).toBeTruthy()
+  fireEvent.click(within(detail()).getByRole('button', { name: '取り消す' }))
+  await flush()
+
+  const reversalDialog = screen.getByRole('alertdialog', { name: 'この成果を取り消す' })
+  fireEvent.change(within(reversalDialog).getByLabelText('理由'), { target: { value: 'CSV権限変化後の取消確認' } })
+  await act(async () => {
+    fireEvent.click(within(reversalDialog).getByRole('button', { name: '取り消す' }))
+  })
+  await flush()
+  expect(state.appendReversal).toHaveBeenCalledTimes(1)
+})
+
+it('停止確認窓を開いたまま編集権限を維持してCSV権限だけを往復させても、影響表示を新世代で保ち停止できる', async () => {
+  state.stopDefinition.mockResolvedValue({ success: true, data: { id: 'cp-1' } })
+  const view = render(<AffiliatesV8 />)
+  await flush()
+
+  fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '止める' }))
+  await flush()
+
+  expect(screen.getByRole('dialog', { name: '「定期購入」を止めますか？' }).textContent).toContain('1か所で使われています。どうしますか。')
+
+  // 編集権限はそのまま、CSV権限だけ「あり → なし → あり」と往復
+  state.role = 'staff'
+  state.permissionKeys = ['/conversions', 'conversion.definition.edit']
+  view.rerender(<AffiliatesV8 />)
+  await flush()
+
+  state.role = 'owner'
+  state.permissionKeys = null
+  view.rerender(<AffiliatesV8 />)
+  await flush()
+
+  const stopDlg = screen.getByRole('dialog', { name: '「定期購入」を止めますか？' })
+  expect(stopDlg.textContent).toContain('1か所で使われています。どうしますか。')
+  fireEvent.change(within(stopDlg).getByLabelText('止める理由'), { target: { value: 'CSV権限変化後の停止確認' } })
+  await act(async () => {
+    fireEvent.click(within(stopDlg).getByRole('button', { name: '止める' }))
+  })
+  await flush()
+  expect(state.stopDefinition).toHaveBeenCalledTimes(1)
+})
+
+it('取消確認窓や編集画面を開いたまま編集権限を維持してCSV権限だけを往復させても、入力を保ったまま送信できる', async () => {
+  state.appendReversal.mockResolvedValue({ success: true, data: { id: 'rev-2', kind: 'reverse' } })
+  state.reviseDefinition.mockResolvedValue({ success: true, data: { id: 'cp-1' } })
+
+  // 1. 取消確認窓を開いて理由を入れた状態で CSV 権限だけ往復
+  const listView = render(<AffiliatesV8 />)
+  await flush()
+  fireEvent.click(screen.getByRole('button', { name: '成果地点「定期購入」の操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '成果地点の詳細を見る' }))
+  await flush()
+  fireEvent.click(within(screen.getByRole('dialog', { name: '定期購入' })).getByRole('button', { name: '取り消す' }))
+  await flush()
+
+  const reversalDlg = screen.getByRole('alertdialog', { name: 'この成果を取り消す' })
+  fireEvent.change(within(reversalDlg).getByLabelText('理由'), { target: { value: '入力途中の取消理由' } })
+
+  state.role = 'staff'
+  state.permissionKeys = ['/conversions', 'conversion.definition.edit']
+  listView.rerender(<AffiliatesV8 />)
+  await flush()
+  state.role = 'owner'
+  state.permissionKeys = null
+  listView.rerender(<AffiliatesV8 />)
+  await flush()
+
+  const keptReversalDlg = screen.getByRole('alertdialog', { name: 'この成果を取り消す' })
+  expect((within(keptReversalDlg).getByLabelText('理由') as HTMLInputElement).value).toBe('入力途中の取消理由')
+  await act(async () => {
+    fireEvent.click(within(keptReversalDlg).getByRole('button', { name: '取り消す' }))
+  })
+  await flush()
+  expect(state.appendReversal).toHaveBeenCalledTimes(1)
+  listView.unmount()
+
+  // 2. 編集画面（editId指定）を開いて金額を変えた状態で CSV 権限だけ往復しても入力が消えず保存できる
+  const editView = render(<EditHost />)
+  await flush()
+  fireEvent.change(screen.getByLabelText('1件あたりの金額'), { target: { value: '18000' } })
+
+  state.role = 'staff'
+  state.permissionKeys = ['/conversions', 'conversion.definition.edit']
+  editView.rerender(<EditHost />)
+  await flush()
+  state.role = 'owner'
+  state.permissionKeys = null
+  editView.rerender(<EditHost />)
+  await flush()
+
+  expect((screen.getByLabelText('1件あたりの金額') as HTMLInputElement).value).toBe('18000')
+  await act(async () => {
+    fireEvent.click(editSaveButton())
+  })
+  await flush()
+  expect(state.reviseDefinition).toHaveBeenCalledTimes(1)
+  expect(state.reviseDefinition).toHaveBeenCalledWith('cp-1', expect.objectContaining({ fixedValue: 18000 }))
+  editView.unmount()
+  await flush()
 })
 

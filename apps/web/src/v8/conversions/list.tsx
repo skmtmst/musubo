@@ -289,15 +289,12 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
   panelIdRef.current = panelId
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [stopTarget, setStopTarget] = useState<ConversionDefinitionListItem | null>(null)
-  const [stopEpoch, setStopEpoch] = useState(-1)
+  const [stopEpoch, setStopEpoch] = useState(-1), [stopReloadSeq, setStopReloadSeq] = useState(0)
   const stopRequest = useRef(0)
   const [stopImpact, setStopImpact] = useState<ConversionDefinitionDeleteImpact | null>(null)
-  const [stopImpactLoading, setStopImpactLoading] = useState(false)
+  const [stopImpactLoading, setStopImpactLoading] = useState(false), [stopping, setStopping] = useState(false)
   const [stopAction, setStopAction] = useState<ConversionStopAction>('stop')
-  const [replacementId, setReplacementId] = useState('')
-  const [stopping, setStopping] = useState(false)
-  const [stopError, setStopError] = useState('')
-  const [stopReason, setStopReason] = useState('')
+  const [replacementId, setReplacementId] = useState(''), [stopError, setStopError] = useState(''), [stopReason, setStopReason] = useState('')
   /* 中身を見る窓・編集の窓・取消の窓（今の画面と同じ窓）。 */
   const [detailTarget, setDetailTarget] = useState<ConversionDefinitionListItem | null>(null)
   const detailTargetRef = useRef(detailTarget)
@@ -316,7 +313,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
   const [ingestError, setIngestError] = useState('')
   const [ingestEvents, setIngestEvents] = useState<ConversionIngestionEvent[]>([])
   const [definitionEvents, setDefinitionEvents] = useState<ConversionDefinitionEvent[]>([])
-  const [eventsSource, setEventsSource] = useState<{ id: string; epoch: number } | null>(null)
+  const [eventsSource, setEventsSource] = useState<{ id: string; epoch: number } | null>(null), [ingestSource, setIngestSource] = useState<{ id: string; epoch: number } | null>(null)
   const [eventsFailed, setEventsFailed] = useState(false)
   const [reversalTarget, setReversalTarget] = useState<ConversionDefinitionEvent | null>(null)
   const [reversalScope, setReversalScope] = useState<{ epoch: number; definitionId: string; lineAccountId: string | null } | null>(null)
@@ -352,18 +349,24 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
   const exportWaiting = exporting || pendingWrites.has(exportLock)
   if (stopTarget) stopDialogKey.current = `${scopeKey}:${stopTarget.id}`
 
-  const resetScopeRef = useRef({ accountId, epoch: stopScope.current.epoch })
+  const resetScopeRef = useRef({ accountId, canEdit, epoch: stopScope.current.epoch })
   useEffect(() => {
     const prev = resetScopeRef.current
     if (prev.accountId === accountId && prev.epoch === stopScope.current.epoch) return
     const accountChanged = prev.accountId !== accountId
-    resetScopeRef.current = { accountId, epoch: stopScope.current.epoch }
+    const editScopeChanged = accountChanged || prev.canEdit !== canEdit || !canEdit
+    resetScopeRef.current = { accountId, canEdit, epoch: stopScope.current.epoch }
     activeAttempts.current = {}; editWindow.current += 1; stopWindow.current += 1; reversalWindow.current += 1
     setOpenMenuId(null); setEditSaving(false); setStopping(false); setReversalBusy(false)
     setPublishingId(null); setIssuingId(null); setTogglingId(null); setDuplicatingId(null); setExporting(false)
-    setIssuedSecret(''); setIngestError('')
-    setStopTarget(null); setStopImpact(null); setStopImpactLoading(false); setStopError(''); setStopReason(''); setReplacementId('')
-    setReversalTarget(null); setReversalScope(null); setReversalReason(''); setReversalError('')
+    if (accountChanged || !canExport) setExportError('')
+    if (editScopeChanged) {
+      setIssuedSecret(''); setIngestError('')
+      setStopTarget(null); setStopImpact(null); setStopImpactLoading(false); setStopError(''); setStopReason(''); setReplacementId('')
+      setReversalTarget(null); setReversalScope(null); setReversalReason(''); setReversalError('')
+    } else {
+      setReversalScope((current) => (current ? { ...current, epoch: stopScope.current.epoch } : null))
+    }
     if (accountChanged) {
       setDetailTarget(null); setEditTarget(null); setEditForm(null); setEditError(''); setEditFieldIssue(null); setEditValueModeNotice(null)
       setActionError(''); setActionNotice(''); setExportError('')
@@ -473,7 +476,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     let active = true
     setIngestEvents([])
     setDefinitionEvents([])
-    setEventsSource(null)
+    setEventsSource(null); setIngestSource(null)
     setEventsFailed(false)
     if (!detailTarget) return () => { active = false }
     const id = detailTarget.id
@@ -487,11 +490,11 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
       .catch(() => { if (active && stopScope.current.epoch === epoch) setEventsFailed(true) })
     if (detailTarget.measureMethod === 'webhook') {
       void api.conversions.ingestionEvents(id, 5)
-        .then((response) => { if (active && stopScope.current.epoch === epoch && response.success) setIngestEvents(response.data.items) })
+        .then((response) => { if (active && stopScope.current.epoch === epoch && response.success) { setIngestEvents(response.data.items); setIngestSource({ id, epoch }) } })
         .catch(() => undefined)
     }
     return () => { active = false }
-  }, [detailTarget, accountId, canEdit])
+  }, [detailTarget, accountId, canEdit, canExport])
 
   /* 鍵の平文は、見せた相手が変わったら消す（別の行に見せない）。 */
   useEffect(() => { setIssuedSecret(''); setIngestError('') }, [panelId, detailTarget])
@@ -518,7 +521,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     if (openedEditDefsRef.current === definitions && editTarget?.id === editId) return
     const target = definitions?.items.find((item) => item.id === editId)
     if (target) { openedEditDefsRef.current = definitions; beginEdit(target) }
-  }, [accountId, canEdit, editId, editTarget, definitions, loadedAccountId])
+  }, [accountId, canEdit, canExport, editId, editTarget, definitions, loadedAccountId])
   const submitEdit = async () => {
     if (!editTarget || !editForm || editSaving || !canEdit) return
     const invalid = (field: string, message: string) => {
@@ -769,37 +772,35 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
     }
   }
 
-  const openStop = async (target: ConversionDefinitionListItem, action: ConversionStopAction = 'stop') => {
+  const openStop = (target: ConversionDefinitionListItem, action: ConversionStopAction = 'stop') => {
     if (!canEdit) return
-    stopWindow.current += 1
-    setStopping(false)
-    const epoch = stopScope.current.epoch
-    const request = ++stopRequest.current
-    setStopEpoch(epoch)
-    setStopReason('')
-    setDetailTarget(null)
-    setStopTarget(target)
-    setStopImpact(null)
-    setStopError('')
-    setStopAction(action)
-    setReplacementId('')
-    setStopImpactLoading(true)
-    try {
-      const response = await api.conversions.definitionDeleteImpact(target.id)
-      if (!mounted.current || stopRequest.current !== request || stopScope.current.epoch !== epoch) return
-      if (!response.success) throw new Error(response.error)
-      if (response.data.definition.id !== target.id || response.data.definition.version !== target.version) throw new Error('stale')
-      setStopImpact(response.data)
-    } catch (saveFailure) {
-      if (!mounted.current || stopRequest.current !== request || stopScope.current.epoch !== epoch) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setStopError('利用先と停止の影響を読み込めませんでした。画面を閉じて、もう一度お試しください。') }
-    } finally {
-      if (mounted.current && stopRequest.current === request && stopScope.current.epoch === epoch) setStopImpactLoading(false)
-    }
+    stopWindow.current += 1; setStopping(false); setStopEpoch(stopScope.current.epoch); setStopReason('')
+    setDetailTarget(null); setStopAction(action); setReplacementId(''); setStopImpact(null); setStopError('')
+    setStopImpactLoading(true); setStopTarget(target); setStopReloadSeq((seq) => seq + 1)
   }
+  useEffect(() => {
+    const target = stopTarget
+    if (!target || !canEdit) return
+    let active = true
+    const epoch = stopScope.current.epoch, request = ++stopRequest.current
+    setStopEpoch(epoch); setStopImpact(null); setStopError(''); setStopImpactLoading(true)
+    void api.conversions.definitionDeleteImpact(target.id)
+      .then((response) => {
+        if (!active || !mounted.current || stopRequest.current !== request || stopScope.current.epoch !== epoch) return
+        if (!response.success) throw new Error(response.error)
+        if (response.data.definition.id !== target.id || response.data.definition.version !== target.version) throw new Error('stale')
+        setStopImpact(response.data)
+      })
+      .catch((saveFailure) => {
+        if (!active || !mounted.current || stopRequest.current !== request || stopScope.current.epoch !== epoch) return
+        const fieldFailure = saveErrors.capture(saveFailure)
+        { if (!fieldFailure) setStopError('利用先と停止の影響を読み込めませんでした。画面を閉じて、もう一度お試しください。') }
+      })
+      .finally(() => {
+        if (active && mounted.current && stopRequest.current === request && stopScope.current.epoch === epoch) setStopImpactLoading(false)
+      })
+    return () => { active = false }
+  }, [stopTarget, stopReloadSeq, accountId, canEdit, canExport])
 
   /* 止める・差し替える・削除する。影響が読めていないまま確定しない。理由は必須。 */
   const runStop = async () => {
@@ -1466,7 +1467,7 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
           ingestBusy={detailTarget ? (isIssuing(detailTarget.id) ? 'issue' : isToggling(detailTarget.id) ? 'toggle' : '') : ''}
           ingestError={ingestError}
           issuedSecret={issuedSecret}
-          ingestEvents={ingestEvents}
+          ingestEvents={ingestSource?.id === detailTarget?.id && ingestSource?.epoch === stopScope.current.epoch ? ingestEvents : []}
           definitionEvents={eventsSource?.id === detailTarget?.id && eventsSource?.epoch === stopScope.current.epoch ? definitionEvents : []}
           eventsFailed={eventsFailed}
           canReverse={canEdit}
