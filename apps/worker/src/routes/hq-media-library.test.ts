@@ -185,7 +185,8 @@ describe('統括の登録メディア', () => {
     expect(list.data.items).toEqual([expect.objectContaining({ filename: 'banner-1.png', source: 'banner', deliveredAccountIds: ['account-1'] })]);
     const summary = await (await call('GET', '/api/hq/media/summary')).json<{ data: { folders: Array<{ name: string; count: number }> } }>();
     expect(summary.data.folders).toEqual([expect.objectContaining({ name: 'バナー生成', count: 1 })]);
-    expect((await call('DELETE', `/api/hq/media/${list.data.items[0].id}`)).status).toBe(409);
+    expect((await call('DELETE', `/api/hq/media/${list.data.items[0].id}`)).status).toBe(200);
+    expect(testDb.raw.prepare("SELECT id FROM media WHERE id='m1'").get()).toBeDefined();
 
     testDb.raw.prepare("UPDATE banner_images SET deleted_at = '2026-12-16T00:00:00Z' WHERE id = 'b1'").run();
     expect((await (await call('GET', '/api/hq/media')).json<{ data: { total: number } }>()).data.total).toBe(0);

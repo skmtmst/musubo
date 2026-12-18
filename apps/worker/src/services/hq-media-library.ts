@@ -17,6 +17,7 @@ export interface HqMediaRow {
   folder_id: string | null;
   source: 'upload' | 'banner';
   deleted_at?: string | null;
+  publication_state?: 'active' | 'withdrawn' | null;
   archived_at: string | null;
   created_by: string | null;
   created_at: string;
@@ -44,6 +45,7 @@ export interface HqMediaFolder {
 
 const SELECT = `SELECT h.id, h.tenant_id, h.media_id, h.folder_id, h.source, h.archived_at, h.created_by, h.created_at,
   (SELECT deleted_at FROM hq_media_trash WHERE hq_media_id=h.id) AS deleted_at, m.kind, m.filename, m.mime_type, m.size_bytes, m.width, m.height, m.r2_key, m.public_url,
+  (SELECT state FROM hq_media_publications p WHERE p.media_id=h.media_id AND p.tenant_id=h.tenant_id) AS publication_state,
   (SELECT group_concat(d.line_account_id) FROM hq_media_deliveries d WHERE d.hq_media_id = h.id) AS delivered_account_ids
   FROM hq_media h JOIN media m ON m.id = h.media_id`;
 
@@ -62,6 +64,7 @@ export function serializeHqMedia(row: HqMediaRow, base: string): HqMediaItem {
     source: row.source,
     archivedAt: row.archived_at,
     deletedAt: row.deleted_at ?? null,
+    publication: row.publication_state ? {state:row.publication_state} : null,
     createdAt: row.created_at,
     deliveredAccountIds: row.delivered_account_ids ? row.delivered_account_ids.split(',') : [],
   };
@@ -258,10 +261,7 @@ export async function setHqMediaArchived(db: D1Database, tenantId: string, id: s
   }
 }
 
-/**
- * 消せるのは、この一覧で登録して、まだどこにも配っていないものだけ。
- * バナー生成の画像はプロジェクトの物なので、ここでは消さない。
- */
+/** ゴミ箱の印だけを付ける。原本・公開画像・配布コピーと容量は保つ。 */
 export async function deleteHqMedia(db:D1Database,_bucket:R2Bucket,tenantId:string,id:string):Promise<void> {
   await trashHqMedia(db,tenantId,id);
 }

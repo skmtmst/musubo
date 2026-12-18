@@ -1,3 +1,4 @@
+import { retainHqMediaObject } from './hq-media-storage.js';
 import { toJstString } from '@line-crm/db';
 
 /** コピーの原本・初版・配布記録を同時確定し、競合時に編集可能な孤児を店へ残さない。 */
@@ -36,7 +37,7 @@ export async function saveHqMediaDelivery(db: D1Database, bucket: R2Bucket, inpu
   } catch (error) {
     const existing = await receipt();
     // 確定済みの応答喪失と、別要求が先に配布した競合を区別する。
-    if (existing?.media_id !== id) await bucket.delete(key).catch(() => undefined);
+    if (existing?.media_id !== id) await retainHqMediaObject(db,input.tenantId,key,input.bytes.length);
     if (existing) { await ensureBannerReceipt(existing.media_id); return {lineAccountId:input.accountId,mediaId:existing.media_id,alreadyDelivered:existing.media_id !== id}; }
     throw error;
   }

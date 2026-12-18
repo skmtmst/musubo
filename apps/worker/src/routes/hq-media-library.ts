@@ -4,7 +4,7 @@ import { hqMediaContent } from '../services/hq-media-content.js';
 import { Hono, type Context } from 'hono';
 import { requireHqMediaAuthority } from '../services/hq-media-authority.js';
 import { uploadHqMedia } from '../services/hq-media-upload.js';
-import { cleanExpiredHqMedia, getHqMediaQuota, HqMediaStorageError } from '../services/hq-media-storage.js';
+import { getHqMediaQuota, HqMediaStorageError, HQ_MEDIA_IMAGE_MAX_BYTES } from '../services/hq-media-storage.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { checkMediaGate } from '../services/file-scan.js';
@@ -36,7 +36,7 @@ import {
  */
 export const hqMediaLibrary = new Hono<Env>();
 
-const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+const UPLOAD_MAX_BYTES = HQ_MEDIA_IMAGE_MAX_BYTES;
 const UPLOAD_ALLOWED: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
 hqMediaLibrary.use('/api/hq/media', requireHqMediaAuthority);
@@ -150,7 +150,6 @@ hqMediaLibrary.post('/api/hq/media', inputJsonBoundary({}, { maxBytes: Math.ceil
     if (bytes.byteLength > UPLOAD_MAX_BYTES) return c.json({ success: false, error: 'ファイルが大きすぎます（上限 10MB）' }, 413);
     if (!hasImageSignature(bytes, mimeType)) return inputError(c, { success: false, error: 'ファイルの実際の形式が、選んだ形式と一致しません' }, 400, ['mimeType']);
     const folderId = await ensureHqMediaFolder(c.env.DB, tenantId, body.folderId);
-    await cleanExpiredHqMedia(c.env.DB, c.env.IMAGES, tenantId);
     const { hqMediaId: id } = await uploadHqMedia(c.env.DB, c.env.IMAGES, {
       tenantId, filename, mimeType, bytes, folderId,
       width: typeof body.width === 'number' ? body.width : null,
@@ -165,7 +164,7 @@ hqMediaLibrary.post('/api/hq/media', inputJsonBoundary({}, { maxBytes: Math.ceil
 hqMediaLibrary.get('/api/hq/media/:id/content', async c => {try{return await hqMediaContent(c,false);}catch(error){return fail(c,error);}});
 hqMediaLibrary.post('/api/hq/media/:id/publish', async c => {try{return await hqMediaContent(c,true);}catch(error){return fail(c,error);}});
 hqMediaLibrary.delete('/api/hq/media/:id/publish',async c=>{try{
-  await unpublishHqMedia(c.env.DB,c.env.IMAGES,tenantOf(c),c.req.param('id'));return c.json({success:true,data:null});
+  const data=await unpublishHqMedia(c.env.DB,c.env.IMAGES,tenantOf(c),c.req.param('id'));return c.json({success:true,data});
 }catch(error){return fail(c,error);}});
 
 hqMediaLibrary.get('/api/hq/media/:id', async (c) => {

@@ -1,4 +1,3 @@
-import { runHqMediaMaintenance } from '../services/hq-media-maintenance.js';
 import { deleteFolder } from '@line-crm/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -48,10 +47,11 @@ async function upload() {
   return (await res.json<{data: {id:string; mediaId:string; url:string}}>()).data;
 }
 beforeEach(() => {
-  t = createTestD1(); seed(); objects = new Map();
+  t = createTestD1({foreignKeys:true}); seed(); objects = new Map();
   bucket = {
     put: vi.fn(async (key: string, bytes: Uint8Array) => { objects.set(key, bytes); }),
     get: vi.fn(async (key: string) => { const bytes = objects.get(key); return bytes ? { body: bytes, arrayBuffer: async () => bytes.slice().buffer, etag: 'synthetic-etag', httpMetadata: {contentType:'image/png'} } : null; }),
+    head: vi.fn(async (key:string) => objects.has(key) ? {key,size:objects.get(key)!.length} : null),
     delete: vi.fn(async (key: string) => { objects.delete(key); }),
   } as unknown as R2Bucket;
 });
@@ -155,6 +155,7 @@ describe('統括の容量予約', () => {
     const id=await reserveHqMedia(t.db,'tenant-a','c',100);
     await abandonHqMedia(t.db,bucket,id,'c');
     expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(0);
+    expect(t.raw.prepare('SELECT id FROM hq_media_storage_reservations WHERE id=?').get(id)).toBeUndefined();
     await expect(reserveHqMedia(t.db,'tenant-a','d',101)).rejects.toThrow('保存容量');
   });
   it('同じ原本を同じ店へ同時に配っても1コピーだけを読み取り専用で残す', async () => {
@@ -163,7 +164,7 @@ describe('統括の容量予約', () => {
     expect(responses.map(r=>r.status)).toEqual([200,200]);
     expect(t.raw.prepare("SELECT COUNT(*) AS n FROM media WHERE line_account_id='shop-a'").get()).toEqual({n:1});
     expect(t.raw.prepare('SELECT COUNT(*) AS n FROM hq_media_readonly_copies').get()).toEqual({n:1});
-    expect(objects.size).toBe(2);
+    expect(objects.size).toBe(3);expect(bucket.delete).not.toHaveBeenCalled();
   });
   it('原本・旧版・アーカイブ・バナーを含み、店とhq-templatesは含めない', async () => {
     const item=await upload();
@@ -181,15 +182,15 @@ describe('統括の容量予約', () => {
     expect((await call('/api/hq/banners/projects/banner/uploads','POST',{filename:'next.png',mimeType:'image/png',data:btoa(String.fromCharCode(...validPng))})).status).toBe(409);
     expect(objects.size).toBe(count);
   });
-  it('R2またはDB登録の失敗時に予約と未公開実体を片付ける', async () => {
+  it('R2またはDB登録の失敗時も実体を消さず保留した容量と台帳を残す', async () => {
     vi.mocked(bucket.put).mockRejectedValueOnce(new Error('synthetic-put-failure'));
     expect((await call('/api/hq/media','POST',{filename:'a.png',mimeType:'image/png',data:btoa(String.fromCharCode(...validPng))})).status).toBe(500);
     expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(0);
     t.raw.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON hq_media BEGIN SELECT RAISE(ABORT,'synthetic-db-failure'); END");
     expect((await call('/api/hq/media','POST',{filename:'a.png',mimeType:'image/png',data:btoa(String.fromCharCode(...validPng))})).status).toBe(500);
-    expect((await getHqMediaQuota(t.db,'tenant-a'))).toMatchObject({usageBytes:0,reservedBytes:0});
+    expect((await getHqMediaQuota(t.db,'tenant-a'))).toMatchObject({usageBytes:0,reservedBytes:validPng.length});
     expect(t.raw.prepare('SELECT COUNT(*) AS n FROM media').get()).toEqual({n:0});
-    expect(objects.size).toBe(0);
+    expect(objects.size).toBe(1);expect(bucket.delete).not.toHaveBeenCalled();
   });
 });
 
@@ -199,7 +200,7 @@ it('815前後で既存の店の全行・一覧/詳細/容量/件数のHTTP応答
   const Database=(await import('better-sqlite3')).default;
   const {mkdtempSync,rmSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');
   const dir=mkdtempSync(join(tmpdir(),'hq-media-compat-')),file=join(dir,'before.sqlite');
-  const old=new Database(file);old.exec(beforeSql);old.close();t=createTestD1({file,attach:true});
+  const old=new Database(file);old.exec(beforeSql);old.close();t=createTestD1({file,attach:true,foreignKeys:true});
   try {
     seed();
     t.raw.exec("INSERT INTO media(id,line_account_id,kind,filename,mime_type,size_bytes,r2_key) VALUES('existing-store','shop-a','image','existing.png','image/png',17,'media/existing.png');INSERT INTO media_versions(id,media_id,version_no,r2_key,mime_type,size_bytes,scan_status) VALUES('existing-version','existing-store',1,'media/existing.png','image/png',17,'verified');INSERT INTO media_upload_sessions(id,line_account_id,filename,kind,expected_mime,expected_size,r2_key,status,expires_at,created_at) VALUES('pending','shop-a','pending.png','image','image/png',3,'private/media-uploads/pending','pending','2099-01-01','2026-12-18');INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES('existing-hq','image','hq.png','image/png',7,'hq-media/existing.png');INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES('existing-hqm','tenant-a','existing-hq','upload');INSERT INTO hq_media_deliveries(hq_media_id,line_account_id,media_id) VALUES('existing-hqm','shop-a','existing-store');");
@@ -262,77 +263,25 @@ it('削除は30日のゴミ箱へ入れ、保管中も容量を数える',async(
   expect((await call(`/api/hq/media/${item.id}/restore`,'POST')).status).toBe(200);
   expect(t.raw.prepare('SELECT hq_media_id FROM hq_media_trash WHERE hq_media_id=?').get(item.id)).toBeUndefined();
 });
-it('公開取消は未使用なら容量を戻し、使用中・走査不明なら消さない',async()=>{
-  const item=await upload();const published=await call(`/api/hq/media/${item.id}/publish`,'POST');const pub=(await published.json<any>()).data;
-  t.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES('use','tenant-a','use','hq-admin',?)").run(JSON.stringify({image:pub.url}));
-  expect((await call(`/api/hq/media/${item.id}/publish`,'DELETE')).status).toBe(409);
-  t.raw.exec("DELETE FROM hq_broadcast_runs WHERE id='use'; DROP TABLE hq_support_messages");
-  expect((await call(`/api/hq/media/${item.id}/publish`,'DELETE')).status).toBe(409);
-  expect(objects.has(new URL(pub.url).pathname.slice('/images/'.length))).toBe(true);
+it('公開取消は新しい選択だけを止め、実体・容量・旧URLを保って再公開できる',async()=>{
+  const item=await upload();const published=(await (await call(`/api/hq/media/${item.id}/publish`,'POST')).json<any>()).data;
+  const before=await getHqMediaQuota(t.db,'tenant-a');
+  const revoked=await call(`/api/hq/media/${item.id}/publish`,'DELETE');expect(revoked.status).toBe(200);
+  expect((await revoked.json<any>()).data).toMatchObject({status:'withdrawn',existingDeliveryUrlsRemainAvailable:true,message:expect.stringContaining('画像は表示され続けます')});
+  expect(t.raw.prepare('SELECT state FROM hq_media_publications WHERE id=?').get(published.id)).toEqual({state:'withdrawn'});
+  const publicApp=new Hono<Env>();publicApp.route('/',images);
+  expect((await publicApp.request(new URL(published.url).pathname,{}, {DB:t.db,IMAGES:bucket} as Env['Bindings'])).status).toBe(200);
+  expect(await getHqMediaQuota(t.db,'tenant-a')).toEqual(before);
+  expect((await (await call(`/api/hq/media/${item.id}/publish`,'POST')).json<any>()).data).toEqual(published);
+  expect(objects.size).toBe(2);expect(bucket.delete).not.toHaveBeenCalled();
 });
-
-
-describe('統括の保管期間と再開可能な完全削除',()=>{
-  const env=()=>({DB:t.db,IMAGES:bucket});
-  it('未使用の公開を取り消すと原本を残して派生分だけ容量が戻る',async()=>{
-    const item=await upload();await call(`/api/hq/media/${item.id}/publish`,'POST');
-    expect((await call(`/api/hq/media/${item.id}/publish`,'DELETE')).status).toBe(200);
-    expect((await getHqMediaQuota(t.db,'tenant-a')).usageBytes).toBe(validPng.length);
-    expect(objects.size).toBe(1);
-  });
-  it('全参照元の削除から30日たった共有バナーだけを完全削除する',async()=>{
-    t.raw.exec("INSERT INTO banner_projects(id,tenant_id,name) VALUES('p1','tenant-a','one'),('p2','tenant-a','two');INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES('shared','image','shared.png','image/png',1,'private/hq-media/shared.png');INSERT INTO banner_images(id,tenant_id,project_id,media_id,source) VALUES('b1','tenant-a','p1','shared','generated'),('b2','tenant-a','p2','shared','generated');UPDATE banner_images SET deleted_at='2029-12-01T00:00:00Z' WHERE id='b1';");
-    objects.set('private/hq-media/shared.png',validPng);
-    await runHqMediaMaintenance(env(),{now:new Date('2030-02-01')});
-    expect(t.raw.prepare("SELECT id FROM media WHERE id='shared'").get()).toBeDefined();
-    expect(t.raw.prepare('SELECT * FROM hq_media_trash').all()).toHaveLength(0);
-    t.raw.exec("UPDATE banner_images SET deleted_at='2030-01-01T00:00:00Z' WHERE id='b2'");
-    expect(t.raw.prepare('SELECT deleted_at FROM hq_media_trash').get()).toEqual({deleted_at:'2030-01-01T00:00:00Z'});
-    await runHqMediaMaintenance(env(),{now:new Date('2030-01-30T23:59:59Z')});
-    expect(objects.size).toBe(1);
-    await runHqMediaMaintenance(env(),{now:new Date('2030-01-31T00:00:00Z')});
-    expect(t.raw.prepare("SELECT id FROM media WHERE id='shared'").get()).toBeUndefined();
-    expect(objects.size).toBe(0);expect((await getHqMediaQuota(t.db,'tenant-a')).usageBytes).toBe(0);
-  });
-  it('ゴミ箱の送信履歴・走査失敗は保留し、R2を消さない',async()=>{
-    const item=await upload();await call(`/api/hq/media/${item.id}`,'DELETE');
-    t.raw.exec("UPDATE hq_media_trash SET deleted_at='2030-01-01'");
-    t.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES('history','tenant-a','history','hq-admin',?)").run(JSON.stringify({media:item.mediaId}));
-    expect((await runHqMediaMaintenance(env(),{now:new Date('2030-02-01')})).held).toBe(1);
-    expect(objects.size).toBe(1);
-    t.raw.exec("DELETE FROM hq_broadcast_runs;DROP TABLE hq_support_messages");
-    expect((await runHqMediaMaintenance(env(),{now:new Date('2030-02-02')})).held).toBe(1);
-    expect(objects.size).toBe(1);
-  });
-  it('R2削除失敗は台帳・容量を保持し、復元を止めて次回再開する',async()=>{
-    const item=await upload();await call(`/api/hq/media/${item.id}`,'DELETE');
-    t.raw.exec("UPDATE hq_media_trash SET deleted_at='2030-01-01'");
-    vi.mocked(bucket.delete).mockRejectedValueOnce(new Error('synthetic-r2-failure'));
-    expect((await runHqMediaMaintenance(env(),{now:new Date('2030-02-01')})).failed).toBe(1);
-    expect((await getHqMediaQuota(t.db,'tenant-a')).usageBytes).toBe(validPng.length);
-    expect((await call(`/api/hq/media/${item.id}/restore`,'POST')).status).toBe(409);
-    expect((await runHqMediaMaintenance(env(),{now:new Date('2030-02-01T02:00:00Z')})).done).toBe(1);
-    expect((await getHqMediaQuota(t.db,'tenant-a')).usageBytes).toBe(0);
-    expect(objects.size).toBe(0);
-  });
-  it('古い版は90日保ち、使用していない別キーだけを消す',async()=>{
-    const item=await upload();
-    t.raw.prepare("INSERT INTO media_versions(id,media_id,version_no,r2_key,mime_type,size_bytes,scan_status,created_at) VALUES('old',?,2,'old-version-key','image/png',7,'verified','2030-01-01')").run(item.mediaId);
-    objects.set('old-version-key',validPng);
-    await runHqMediaMaintenance(env(),{now:new Date('2030-03-31')});expect(objects.has('old-version-key')).toBe(true);
-    await runHqMediaMaintenance(env(),{now:new Date('2030-04-01')});expect(objects.has('old-version-key')).toBe(false);
-    expect((await getHqMediaQuota(t.db,'tenant-a')).usageBytes).toBe(validPng.length);
-  });
-  it('失敗した予約の掃除を飛ばし、次の予約を片付ける',async()=>{
-    const a=await reserveHqMedia(t.db,'tenant-a','expired-a',1),b=await reserveHqMedia(t.db,'tenant-a','expired-b',1);
-    objects.set('expired-a',validPng);objects.set('expired-b',validPng);t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
-    vi.mocked(bucket.delete).mockRejectedValueOnce(new Error('retry'));
-    await runHqMediaMaintenance(env(),{limit:1});
-    await runHqMediaMaintenance(env(),{limit:1});
-    expect(t.raw.prepare('SELECT id,last_error FROM hq_media_storage_reservations WHERE id IN (?,?)').all(a,b)).toHaveLength(1);
-    expect(objects.size).toBe(1);
-    await expect(reserveHqMedia(t.db,'tenant-a',[...objects.keys()][0],1)).rejects.toMatchObject({code:'HQ_MEDIA_CLEANUP_PENDING'});
-  });
+it('ゴミ箱の印は長期間でも実体・容量・送信済み画像を消さず、戻せる',async()=>{
+  const item=await upload();await call(`/api/hq/media/${item.id}`,'DELETE');
+  t.raw.exec("UPDATE hq_media_trash SET deleted_at='2000-01-01'");
+  expect((await getHqMediaQuota(t.db,'tenant-a')).usageBytes).toBe(validPng.length);
+  expect((await call(`/api/hq/media/${item.id}/content`)).status).toBe(200);
+  expect((await call(`/api/hq/media/${item.id}/restore`,'POST')).status).toBe(200);
+  expect(objects.size).toBe(1);expect(bucket.delete).not.toHaveBeenCalled();
 });
 
 it('同じ保存キーの同時予約は二重に数えない',async()=>{
@@ -367,4 +316,34 @@ it('共有バナーを復元してから再削除した場合は30日の起点�
   expect(t.raw.prepare('SELECT * FROM hq_media_trash').all()).toHaveLength(0);
   t.raw.exec("UPDATE banner_images SET deleted_at='2030-02-01' WHERE id='b'");
   expect(t.raw.prepare('SELECT deleted_at FROM hq_media_trash').get()).toEqual({deleted_at:'2030-02-01'});
+});
+
+it('外部キーONのまま参照元のあるバナーを複製・配布・公開取消・ゴミ箱復元できる',async()=>{
+  expect(t.raw.pragma('foreign_keys',{simple:true})).toBe(1);
+  t.raw.exec("INSERT INTO banner_projects(id,tenant_id,name) VALUES('fk-project','tenant-a','FK');");
+  const result=await call('/api/hq/banners/projects/fk-project/uploads','POST',{filename:'fk.png',mimeType:'image/png',data:btoa(String.fromCharCode(...validPng))});expect(result.status).toBe(201);
+  const image=(await result.json<any>()).data;
+  t.raw.prepare("INSERT INTO banner_generations(id,tenant_id,project_id,mode,preset_key,aspect_ratio,api_size,quality,final_prompt,reference_image_id) VALUES('fk-gen','tenant-a','fk-project','banner','line_rich_message','1:1','1024x1024','low','synthetic',?)").run(image.id);
+  const duplicated=await call('/api/hq/banners/projects/fk-project/duplicate','POST',{});expect(duplicated.status).toBe(201);
+  const project=(await duplicated.json<any>()).data;
+  const copied=t.raw.prepare('SELECT id FROM banner_images WHERE project_id=?').get(project.id) as {id:string};
+  expect((await call(`/api/hq/banners/images/${copied.id}/deliver`,'POST',{lineAccountIds:['shop-a']})).status).toBe(200);
+  const id=`hqm-${image.media.id}`;
+  expect((await call(`/api/hq/media/${id}/publish`,'POST')).status).toBe(201);
+  expect((await call(`/api/hq/media/${id}/publish`,'DELETE')).status).toBe(200);
+  expect((await call(`/api/hq/media/${id}`,'DELETE')).status).toBe(200);
+  expect((await call(`/api/hq/media/${id}/restore`,'POST')).status).toBe(200);
+  expect(t.raw.prepare("SELECT reference_image_id FROM banner_generations WHERE id='fk-gen'").get()).toEqual({reference_image_id:image.id});
+  expect(t.raw.pragma('foreign_key_check')).toEqual([]);
+  expect(bucket.delete).not.toHaveBeenCalled();
+});
+
+it('一覧・選ぶ窓・詳細に公開の状態を返す',async()=>{
+  const item=await upload();
+  expect((await (await call(`/api/hq/media/${item.id}`)).json<any>()).data.publication).toBeNull();
+  await call(`/api/hq/media/${item.id}/publish`,'POST');
+  expect((await (await call('/api/hq/media')).json<any>()).data.items[0].publication).toEqual({state:'active'});
+  await call(`/api/hq/media/${item.id}/publish`,'DELETE');
+  expect((await (await call('/api/hq/media?sort=usage')).json<any>()).data.items[0].publication).toEqual({state:'withdrawn'});
+  expect((await (await call(`/api/hq/media/${item.id}`)).json<any>()).data.publication).toEqual({state:'withdrawn'});
 });

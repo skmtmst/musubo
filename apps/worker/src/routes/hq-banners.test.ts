@@ -38,6 +38,7 @@ function fakeBucket() {
         if (!hit) return null;
         return { arrayBuffer: async () => hit.bytes.buffer.slice(hit.bytes.byteOffset, hit.bytes.byteOffset + hit.bytes.byteLength) };
       }),
+      head: vi.fn(async (key:string) => store.has(key) ? {key,size:store.get(key)!.bytes.length} : null),
       delete: vi.fn(async (key: string) => { store.delete(key); }),
     } as unknown as R2Bucket,
   };
@@ -987,4 +988,34 @@ it('複製したバナーを同じ店へ配っても複製側の配布記録を�
   expect((await call('POST',`/api/hq/banners/images/${copied.id}/deliver`,{lineAccountIds:['account-1']})).status).toBe(200);
   expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM banner_image_deliveries WHERE banner_image_id=?').get(copied.id)).toEqual({n:1});
   expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM media WHERE line_account_id=?').get('account-1')).toEqual({n:1});
+});
+
+it.each(['lease','reservation'])('画像保存時の%s失効を生成全体の失敗に読み替えない',async mode=>{
+  const {processBannerGeneration}=await import('../services/banner-jobs.js');
+  const project=await createProject();
+  const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,{...GENERATE_BODY,count:1});
+  const generation=(await created.json<{data:{id:string}}>()).data;
+  openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
+  const put=vi.mocked(r2.bucket.put).getMockImplementation()!;
+  vi.mocked(r2.bucket.put).mockImplementation(async(key,value,options)=>{
+    const result=await put(key,value,options);
+    if(key.startsWith('private/hq-media/')) {
+      if(mode==='lease')testDb.raw.prepare("UPDATE workflow_steps SET lease_owner='next-image-owner' WHERE subject_id=? AND step_key='image:1'").run(generation.id);
+      else testDb.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+    }
+    return result;
+  });
+  await expect(processBannerGeneration(env(),generation.id,DEFAULT_TENANT_ID)).rejects.toThrow();
+  const row=testDb.raw.prepare('SELECT status FROM banner_generations WHERE id=?').get(generation.id) as {status:string};
+  expect(['queued','running']).toContain(row.status);
+  expect(openai.generate).toHaveBeenCalledOnce();
+});
+it('残り容量が画像1枚の上限未満なら有料生成の前に止める',async()=>{
+  const project=await createProject();
+  const created=await call('POST',`/api/hq/banners/projects/${project.id}/generations`,{...GENERATE_BODY,count:1});
+  const generation=(await created.json<{data:{id:string}}>()).data;
+  testDb.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,?)').run(DEFAULT_TENANT_ID,10*1024*1024-1);
+  openai.generate.mockResolvedValue({bytes:JPEG,mimeType:'image/jpeg'});
+  expect((await call('POST',`/api/hq/banners/generations/${generation.id}/run`)).status).toBe(409);
+  expect(openai.generate).not.toHaveBeenCalled();
 });

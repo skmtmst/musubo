@@ -10,12 +10,12 @@ export async function hqMediaContent(c: Context<Env>, publish: boolean) {
   const tenantId = c.get('staff')!.tenantId!;
   const row = await getHqMedia(c.env.DB, tenantId, c.req.param('id')!);
   if (!row || publish && (row.archived_at || row.deleted_at)) return c.json({ success: false, error: 'メディアが見つかりません' }, 404);
-  if(await c.env.DB.prepare("SELECT id FROM hq_media_cleanup_jobs WHERE media_id=? AND kind='media' AND state='deleting'").bind(row.media_id).first()) {
-    return c.json({success:false,code:'CLEANUP_PENDING',error:'完全削除の処理中です'},409);
-  }
   const existing=()=>c.env.DB.prepare('SELECT id,r2_key,state FROM hq_media_publications WHERE media_id=? AND tenant_id=?').bind(row.media_id,tenantId).first<{id:string;r2_key:string;state:string}>();
-  const response=(receipt:{id:string;r2_key:string},status:200|201=200)=>c.json({success:true,data:{id:receipt.id,purpose:'line-delivery',url:`${c.env.WORKER_URL || new URL(c.req.url).origin}/images/${receipt.r2_key}`}},status);
-  if(publish){const prior=await existing();if(prior){if(prior.state==='active')return response(prior);return c.json({success:false,error:'公開取り消しの処理中です',code:'CLEANUP_PENDING'},409);}}
+  const response=(receipt:{id:string;r2_key:string},status:200|201=200)=>c.json({success:true,data:{id:receipt.id,status:'active',purpose:'line-delivery',url:`${c.env.WORKER_URL || new URL(c.req.url).origin}/images/${receipt.r2_key}`}},status);
+  if(publish){const prior=await existing();if(prior){
+    await c.env.DB.prepare("UPDATE hq_media_publications SET state='active' WHERE id=? AND tenant_id=?").bind(prior.id,tenantId).run();
+    return response(prior);
+  }}
   const gate = await checkMediaGate(c.env.DB, c.env.IMAGES, { id: row.media_id, lineAccountId: null, r2Key: row.r2_key,
     filename: row.filename, mimeType: row.mime_type, sizeBytes: row.size_bytes, width: row.width, height: row.height });
   if (!gate.allowed) return c.json({ success: false, code: gate.code, error: gate.message }, 409);
@@ -43,5 +43,5 @@ export async function hqMediaContent(c: Context<Env>, publish: boolean) {
     rethrowHqMediaStorageError(error);
   }
   const base = c.env.WORKER_URL || new URL(c.req.url).origin;
-  return c.json({ success: true, data: { id, purpose: 'line-delivery', url: `${base}/images/${key}` } }, 201);
+  return c.json({ success: true, data: { id, status:'active', purpose: 'line-delivery', url: `${base}/images/${key}` } }, 201);
 }

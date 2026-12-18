@@ -24,6 +24,7 @@ export interface HqMediaLibraryItem {
   source: 'upload' | 'banner';
   archivedAt: string | null;
   deletedAt?: string | null;
+  publication: {state:'active' | 'withdrawn'} | null;
   createdAt: string;
   deliveredAccountIds: string[];
 }

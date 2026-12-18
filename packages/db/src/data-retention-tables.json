@@ -5419,12 +5419,5 @@
       "parent": "hq_media",
       "parentColumn": "id"
     }
-  },
-  "hq_media_cleanup_jobs": {
-    "category": "purge",
-    "scope": {
-      "by": "tenant",
-      "column": "tenant_id"
-    }
   }
 }

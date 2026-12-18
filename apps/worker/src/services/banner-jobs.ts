@@ -1,4 +1,4 @@
-import { abandonHqMedia, reserveHqMedia, reservationFence, getHqMediaQuota, HqMediaStorageError, rethrowHqMediaStorageError } from './hq-media-storage.js';
+import { abandonHqMedia, reserveHqMedia, reservationFence, getHqMediaQuota, HqMediaStorageError, rethrowHqMediaStorageError, HQ_MEDIA_IMAGE_MAX_BYTES } from './hq-media-storage.js';
 import { checkMediaGate } from './file-scan.js';
 import { getPinnedMediaObject } from './media-upload-storage.js';
 import {requireAccountAi} from './account-ai-features.js';
@@ -67,7 +67,7 @@ export async function processBannerGeneration(env:Env['Bindings'],generationId:s
     return imageId;
   }catch(error){
     const latest=await getBannerGeneration(db,generationId,tenantId);
-    if(error instanceof HqMediaStorageError) {
+    if(error instanceof HqMediaStorageError && error.code==='HQ_MEDIA_QUOTA_EXCEEDED') {
       await finishWorkflowStep(db,ref,owner,{statements:[db.prepare("UPDATE banner_generations SET status='failed',error_message=?,finished_at=? WHERE id=? AND tenant_id=? AND status IN ('queued','running')").bind(error.message,toJstString(new Date()),generationId,tenantId)]});
       throw error;
     }
@@ -92,7 +92,6 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
       }continue;
     }
     if(previous.status==='succeeded')continue;
-    if ((await getHqMediaQuota(db,g.tenant_id)).remainingBytes === 0) throw new HqMediaStorageError();
     const claim=await claimWorkflowStep(db,slot);
     if(!claim)return null;
     const slotOwner=claim.lease_owner!;
@@ -100,6 +99,7 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
       const rawKey=`banner/${g.id}/${sequence}/source`;
       let source=await env.IMAGES.get(rawKey);
       if(!source){
+        if((await getHqMediaQuota(db,g.tenant_id)).remainingBytes < HQ_MEDIA_IMAGE_MAX_BYTES)throw new HqMediaStorageError();
         const render={...root,stepKey:`render:${sequence}`};
         const prior=await ensureWorkflowStep(db,render,{maxAttempts:1});
         // 実行中断や応答喪失で外部生成を再実行しない。保存済み R2 オブジェクトだけを回復の根拠にする。
