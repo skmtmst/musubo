@@ -11458,6 +11458,8 @@ CREATE INDEX idx_menus_account_sort ON menus (line_account_id, sort_order);
 
 CREATE INDEX idx_menus_folder ON menus(line_account_id,folder_id) WHERE deleted_at IS NULL;
 
+CREATE INDEX idx_menus_folder_id ON menus(folder_id);
+
 CREATE INDEX idx_message_correction_of ON messages_log(correction_of_message_id) WHERE correction_of_message_id IS NOT NULL;
 
 CREATE INDEX idx_messages_account_direction_created ON messages_log(line_account_id, direction, created_at);
