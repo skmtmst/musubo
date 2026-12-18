@@ -1,3 +1,4 @@
+import { HqMediaMessageUrlError } from '../services/hq-media-message-url.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { searchHqResources } from '../services/hq-templates/resource-search.js';
 import { listDistributionTargets } from '../services/hq-templates/distribution-display.js';
@@ -75,6 +76,7 @@ async function body(c: { req: { text(): Promise<string> } }): Promise<Record<str
   return value as Record<string, unknown>;
 }
 hqTemplates.onError((error, c) => {
+  if(error instanceof HqMediaMessageUrlError)return c.json({success:false,error:error.message},422);
   if (error instanceof UnexpectedRouteError) throw error;
   if (!(error instanceof HqTemplateError)) throw new UnexpectedRouteError(c, { success: false, code: 'UNAVAILABLE', error: '処理結果を確認できません。再確認してください' });
   const code = error.code;
@@ -229,12 +231,12 @@ hqTemplates.post('/api/hq/templates', inputJsonBoundary(), async c => {
   const auth = await authority(c), input = await body(c), headerKey = c.req.header('Idempotency-Key');
   if (headerKey !== undefined && input.requestId !== undefined && headerKey !== input.requestId) throw new HqTemplateError('INVALID_REQUEST_ID');
   input.requestId = templateCreationRequestId(headerKey ?? input.requestId);
-  const data = await saveTemplate(dbFor(c.env), auth, input);
+  const data = await saveTemplate(dbFor(c.env), auth, input,undefined,{bucket:c.env.IMAGES,publicBaseUrl:c.env.WORKER_URL||new URL(c.req.url).origin});
   c.set('auditRecorded', true);
   return c.json({ success: true, data }, 201);
 });
 hqTemplates.patch('/api/hq/templates/:id', inputJsonBoundary(), async c => {
-  const data = await saveTemplate(dbFor(c.env), await authority(c), await body(c), c.req.param('id'));
+  const data = await saveTemplate(dbFor(c.env), await authority(c), await body(c), c.req.param('id'),{bucket:c.env.IMAGES,publicBaseUrl:c.env.WORKER_URL||new URL(c.req.url).origin});
   c.set('auditRecorded', true); return c.json({ success: true, data });
 });
 hqTemplates.delete('/api/hq/templates/:id', async c => {
