@@ -1253,3 +1253,27 @@ describe('配信停止・同意の送信直前検査',()=>{
   expect(response.status).toBe(200);expect(fetchMock).toHaveBeenCalledOnce();
  });
 });
+
+const previewUrl = 'https://worker.example/api/hq/media/sample/content';
+test.each(['push','reply','multicast','broadcast','narrowcast'])('見本URLを含む%sはLINEへ中継せず履歴も残さない', async (endpoint) => {
+  const {db,executed}=fakeDb();
+  const response=await setupApp().request(`/line-api/v2/bot/message/${endpoint}`,{
+    method:'POST',headers:{Authorization:'Bearer acc-token','Content-Type':'application/json',...(endpoint==='push'?{'X-Line-Harness-Source':'manual'}:{})},
+    body:JSON.stringify({to:endpoint==='multicast'?[USER_A]:USER_A,replyToken:'test-reply',messages:[{type:'flex',altText:'見本',contents:{type:'bubble',hero:{type:'image',url:previewUrl}}}]}),
+  },env(db));
+  expect(response.status).toBe(422);
+  expect(await response.text()).toContain('HQ_MEDIA_PREVIEW_NOT_DELIVERABLE');
+  expect(fetchMock).not.toHaveBeenCalled();expect(loggedRows(executed)).toEqual([]);
+});
+test.each(['普通のお知らせ','https://shop.example/images/public.jpg'])('公開URLと通常文はmanualのまま本文を変えず中継する: %s',async text=>{
+ const {db,executed}=fakeDb();const body={to:USER_A,messages:[{type:'text',text}]};
+ const response=await setupApp().request(pushRequest('acc-token',body,{'X-Line-Harness-Source':'manual'}),{},env(db));
+ expect(response.status).toBe(200);expect(fetchMock.mock.calls[0][1].body).toBe(JSON.stringify(body));expect(loggedRows(executed)[0].source).toBe('manual');
+});
+
+test('送信本文以外のURLを理由に素通しAPIを拒否しない',async()=>{
+ const {db}=fakeDb();const body=JSON.stringify({size:{width:2500,height:1686},selected:false,name:previewUrl,chatBarText:'メニュー',areas:[]});
+ const response=await setupApp().request('/line-api/v2/bot/richmenu',{method:'POST',headers:{Authorization:'Bearer acc-token','Content-Type':'application/json'},body},env(db));
+ expect(response.status).toBe(200);expect(fetchMock).toHaveBeenCalledTimes(1);
+ expect(new TextDecoder().decode(fetchMock.mock.calls[0][1].body)).toBe(body);
+});

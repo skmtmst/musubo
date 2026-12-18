@@ -1,3 +1,4 @@
+import {assertNoHqMediaPreview} from './hq-media-message-url.js';
 import {toJstString} from '@line-crm/db';
 import {GapError} from './gap-common.js';
 import {assertChanged,clearAssertions} from '../features/booking/booking-series/index.js';
@@ -9,6 +10,9 @@ export async function requestMcpBroadcast(db:D1Database,input:{connectionId:stri
  const owner=await db.prepare('SELECT tenant_id FROM staff_members WHERE id=? AND is_active=1').bind(actor).first<{tenant_id:string}>();
  const approver=await db.prepare("SELECT id,name,role FROM staff_members WHERE id=? AND tenant_id=? AND is_active=1 AND role IN('owner','admin') AND access_level='full'").bind(args.approverStaffId,owner?.tenant_id??'').first<{id:string;name:string;role:'owner'|'admin'}>();
  if(!approver||!await canAccessAllLineAccounts(db,{...approver,tenantId:owner?.tenant_id,readOnly:false},[account]))throw new GapError('invalid_approver',403);
+ // 旧版で保存された下書きも、承認依頼・再送の前に本文を確認する。
+ const broadcast=await db.prepare('SELECT message_content,message_bubbles_json FROM broadcasts WHERE id=? AND line_account_id=? AND EXISTS(SELECT 1 FROM broadcast_execution_contexts x WHERE x.broadcast_id=broadcasts.id AND x.mcp_connection_id=?)').bind(args.broadcastId,account,connectionId).first();
+ assertNoHqMediaPreview(broadcast);
  const key='mcp-send:'+await sha256Hex(JSON.stringify([connectionId,args.idempotencyKey])),request=await sha256Hex(JSON.stringify({broadcastId:args.broadcastId,version:args.expectedVersion,approver:args.approverStaffId}));
  const old=await db.prepare("SELECT target_id,refused_reason FROM mcp_call_logs WHERE id=? AND connection_id=? AND tool='request_broadcast_send' AND result='ok'").bind(key,connectionId).first<{target_id:string;refused_reason:string}>();
  if(old){if(old.target_id!==args.broadcastId||old.refused_reason!==request)throw new GapError('idempotency_conflict',409);return {broadcastId:old.target_id,approvalStatus:'pending',sent:false,testMode:true,replayed:true};}

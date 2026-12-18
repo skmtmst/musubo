@@ -1,3 +1,4 @@
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { getFriendsByLineUserIds, readProxyPushRecipient } from './line-proxy-recipients.js';
 import { hasSuppressedDeliveryRecipients } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -516,6 +517,15 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
           return c.json({ message: 'Payload too large' }, 413);
         }
         binaryBody = bytes.buffer as ArrayBuffer;
+      }
+    }
+
+    if (isMessageSend && rawBody) {
+      // LINEへ渡すメッセージだけを検査し、他のAPI本文・バイナリはそのまま中継する。
+      let payload: { messages?: unknown } | null = null;
+      try { payload = JSON.parse(rawBody); } catch { /* 不正JSONの扱いは既存経路に任せる */ }
+      if (hqMediaPreviewUrls(payload?.messages).length) {
+        return c.json({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE', message: '統括メディアの見本URLは配信できません。統括で公開した画像を選んでください' }, 422);
       }
     }
 

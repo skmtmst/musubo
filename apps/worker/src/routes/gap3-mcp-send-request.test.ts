@@ -61,3 +61,22 @@ test('MCP-MIGRATION-01: 旧版で下書き作成の再送記録が複数でも72
  expect(()=>d.raw.exec(sql)).not.toThrow();
  expect(d.raw.prepare('SELECT broadcast_id,execution_mode FROM broadcast_execution_contexts').all()).toEqual([{broadcast_id:b.broadcastId,execution_mode:'simulation'}]);
 });
+
+test('既存下書きに見本URLがあれば承認依頼を断り、状態と版を保持する',async()=>{
+ const c=await connect(),b=await draft(c.key);const preview='https://worker.example/api/hq/media/sample/content';
+ d.raw.prepare('UPDATE broadcasts SET message_content=? WHERE id=?').run(preview,b.broadcastId);
+ expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toEqual({error:true});
+ expect(d.raw.prepare('SELECT approval_status,lock_version FROM broadcasts').get()).toEqual({approval_status:'none',lock_version:1});
+ expect(d.raw.prepare('SELECT count(*) n FROM broadcast_approval_events').get()).toEqual({n:0});
+ expect(JSON.stringify(d.raw.prepare('SELECT * FROM mcp_call_logs').all())).not.toContain(preview);
+});
+
+test.each(['普通のお知らせ','https://shop.example/images/public.jpg'])('通常文・公開URLの承認依頼は通る: %s',async text=>{
+ const c=await connect();const b=await rpc(c.key,'create_broadcast_draft',{accountId:'a',title:'お知らせ',text,idempotencyKey:'public'});
+ expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toMatchObject({approvalStatus:'pending',sent:false});
+});
+test('既存下書きの吹き出し内にある見本URLも承認依頼を断る',async()=>{
+ const c=await connect(),b=await draft(c.key);d.raw.prepare('UPDATE broadcasts SET message_bubbles_json=? WHERE id=?').run(JSON.stringify([{type:'text',text:'https://worker.example/api/hq/media/sample/content'}]),b.broadcastId);
+ expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toEqual({error:true});
+ expect(d.raw.prepare('SELECT approval_status,lock_version FROM broadcasts').get()).toEqual({approval_status:'none',lock_version:1});
+});
