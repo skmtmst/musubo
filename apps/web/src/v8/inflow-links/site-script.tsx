@@ -421,7 +421,7 @@ export default function SiteScriptV8() {
             kind="error"
             title="サイトの計測を読み込めませんでした"
             description={`${lastSeen ? `最後に受け取ったのは ${lastSeen} です。` : ''}タグが外れていないか、サイトの公開先が変わっていないかを確かめてください。`}
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : <>
           <Card variant="panel" contentPadding="var(--polish-space-card)" gap="var(--polish-space-field)" aria-labelledby="ss-sites">
@@ -499,7 +499,7 @@ export default function SiteScriptV8() {
                       <p className={styles.faint}>コードを貼ったあと、サイトを開くと数分で表示されます。</p>
                     </>
                   )}
-                  <span><Button onClick={() => void load()} disabled={loading} busy={loading} busyLabel="処理中…"><RefreshCw size={16} aria-hidden="true" />いま届いているか確かめる</Button></span>
+                  <span><Button onClick={() => load()} disabled={loading} busy={loading} busyLabel="確認しています…" widthReserve="idle"><RefreshCw size={16} aria-hidden="true" />いま届いているか確かめる</Button></span>
                 </div>
                 {pagesFailed ? (
                   <Notice
@@ -509,10 +509,11 @@ export default function SiteScriptV8() {
                       <Button
                         variant="text"
                         size="inline"
-                        onClick={() => void reloadPages()}
+                        onClick={() => reloadPages()}
                         disabled={pagesLoading || loading}
                         busy={pagesLoading}
                         busyLabel="読み込んでいます"
+                        widthReserve="idle"
                       >
                         ページ表示を読み直す
                       </Button>

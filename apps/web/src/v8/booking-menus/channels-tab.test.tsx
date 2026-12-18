@@ -165,3 +165,167 @@ it('外から予約が入ったときも共通カードの余白と題で表示�
   expect(card?.querySelector('fieldset')?.disabled).toBe(false)
   expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
 })
+
+describe('予約経路の窓アンマウント時のロック保持と完了時の店・窓照合', () => {
+  it('カレンダー接続窓で接続通信中にA店→B店→A店と戻って接続窓を開き直しても通信完了まで同じスタッフへ二重送信しない', async () => {
+    let resolveConnectA: () => void = () => undefined
+    api.connectCalendar.mockImplementation(() => new Promise<void>((resolve) => { resolveConnectA = resolve }))
+    api.channels.mockImplementation(async (accountId: string) => ({
+      success: true,
+      data: {
+        ...channelsData,
+        staff: [
+          {
+            staffId: 's2',
+            displayName: accountId === 'account-a' ? '佐野直人' : 'B店の担当',
+            status: 'not_connected',
+            externalEventsThisWeek: null,
+            lastReadAt: null,
+            readError: null,
+          },
+        ],
+      },
+    }))
+
+    const view = render(<ChannelsTabV8 accountId="account-a" canEdit staff={staff} />)
+    await screen.findByText('佐野直人')
+
+    fireEvent.click(screen.getByRole('button', { name: 'つなぐ' }))
+    expect(screen.getByText('佐野直人の Google カレンダーをつなぐ')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('カレンダーの ID'), { target: { value: 'sano@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'つないで確かめる' }))
+    expect(api.connectCalendar).toHaveBeenCalledTimes(1)
+
+    view.rerender(<ChannelsTabV8 accountId="account-b" canEdit staff={staff} />)
+    await screen.findByText('B店の担当')
+
+    view.rerender(<ChannelsTabV8 accountId="account-a" canEdit staff={staff} />)
+    await screen.findByText('佐野直人')
+
+    fireEvent.click(screen.getByRole('button', { name: 'つなぐ' }))
+    expect(screen.getByText('佐野直人の Google カレンダーをつなぐ')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('カレンダーの ID'), { target: { value: 'sano@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'つないで確かめる' }))
+    expect(api.connectCalendar).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveConnectA()
+      await Promise.resolve()
+    })
+  })
+
+  it('A店のカレンダー接続通信中にB店へ切り替えてB店の接続窓を開いているとき、A店の完了でB店の窓を閉じたりA店の再読込を走らせたりしない', async () => {
+    let resolveConnectA: () => void = () => undefined
+    api.connectCalendar.mockImplementation(() => new Promise<void>((resolve) => { resolveConnectA = resolve }))
+    api.channels.mockImplementation(async (accountId: string) => ({
+      success: true,
+      data: {
+        ...channelsData,
+        staff: [
+          {
+            staffId: accountId === 'account-a' ? 's2' : 'sb',
+            displayName: accountId === 'account-a' ? '佐野直人' : 'B店の担当',
+            status: 'not_connected',
+            externalEventsThisWeek: null,
+            lastReadAt: null,
+            readError: null,
+          },
+        ],
+      },
+    }))
+
+    const view = render(<ChannelsTabV8 accountId="account-a" canEdit staff={staff} />)
+    await screen.findByText('佐野直人')
+
+    fireEvent.click(screen.getByRole('button', { name: 'つなぐ' }))
+    fireEvent.change(screen.getByLabelText('カレンダーの ID'), { target: { value: 'sano@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'つないで確かめる' }))
+    expect(api.connectCalendar).toHaveBeenCalledTimes(1)
+
+    view.rerender(<ChannelsTabV8 accountId="account-b" canEdit staff={staff} />)
+    await screen.findByText('B店の担当')
+
+    fireEvent.click(screen.getByRole('button', { name: 'つなぐ' }))
+    expect(screen.getByText('B店の担当の Google カレンダーをつなぐ')).toBeTruthy()
+    const channelCallsBeforeResolve = api.channels.mock.calls.length
+
+    await act(async () => {
+      resolveConnectA()
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('B店の担当の Google カレンダーをつなぐ')).not.toBeNull()
+    expect(screen.queryByText('B店の担当')).not.toBeNull()
+    expect(api.channels.mock.calls.slice(channelCallsBeforeResolve)).toEqual([])
+  })
+
+  it('重なり解消窓で移動通信中にA店→B店へ切り替えてB店の窓を開いてもA店の完了で閉じず、A店へ戻って開き直しても通信完了まで二重送信しない', async () => {
+    let resolveMoveA: () => void = () => undefined
+    api.reassign.mockImplementation(() => new Promise<void>((resolve) => { resolveMoveA = resolve }))
+    const makeConflict = (bookingId: string, staffName: string): BookingConflict => {
+      const reservation: BookingConflictReservation = {
+        bookingId,
+        customerName: '花子さん',
+        menuName: 'カット',
+        staffId: 's1',
+        staffName,
+        startsAt: '2026-10-03T04:00:00Z',
+        endsAt: '2026-10-03T05:00:00Z',
+        source: 'line',
+        sourceLabel: 'LINE',
+        version: 1,
+      }
+      return {
+        staffId: 's1',
+        staffName,
+        bookingId,
+        otherBookingId: `${bookingId}-other`,
+        startsAt: reservation.startsAt,
+        endsAt: reservation.endsAt,
+        otherStartsAt: reservation.startsAt,
+        otherEndsAt: reservation.endsAt,
+        version: 1,
+        otherVersion: 1,
+        bookings: [reservation, { ...reservation, bookingId: `${bookingId}-other` }],
+        reasonCode: 'same_staff_time_overlap',
+        reason: '同じ担当の予約時間が重なっています。',
+        calendarConnected: false,
+        guidance: null,
+      }
+    }
+    api.conflicts.mockImplementation(async (accountId: string) => ({
+      success: true,
+      data: { conflicts: [accountId === 'account-a' ? makeConflict('bk-a', '高田誠') : makeConflict('bk-b', 'B店高田')] },
+    }))
+
+    const view = render(<ChannelsTabV8 accountId="account-a" canEdit staff={staff} />)
+    await screen.findByRole('button', { name: '重なりを解消する' })
+    fireEvent.click(screen.getByRole('button', { name: '重なりを解消する' }))
+    fireEvent.click(screen.getByRole('button', { name: '移して知らせる' }))
+    expect(api.reassign).toHaveBeenCalledTimes(1)
+
+    view.rerender(<ChannelsTabV8 accountId="account-b" canEdit staff={staff} />)
+    await screen.findByRole('button', { name: '重なりを解消する' })
+    fireEvent.click(screen.getByRole('button', { name: '重なりを解消する' }))
+    expect(screen.getByText(/B店高田/)).toBeTruthy()
+
+    view.rerender(<ChannelsTabV8 accountId="account-a" canEdit staff={staff} />)
+    await screen.findByRole('button', { name: '重なりを解消する' })
+    fireEvent.click(screen.getByRole('button', { name: '重なりを解消する' }))
+    fireEvent.click(screen.getByRole('button', { name: '移して知らせる' }))
+    expect(api.reassign).toHaveBeenCalledTimes(1)
+
+    view.rerender(<ChannelsTabV8 accountId="account-b" canEdit staff={staff} />)
+    await screen.findByRole('button', { name: '重なりを解消する' })
+    fireEvent.click(screen.getByRole('button', { name: '重なりを解消する' }))
+    const channelCallsBeforeResolve = api.channels.mock.calls.length
+
+    await act(async () => {
+      resolveMoveA()
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('button', { name: '移して知らせる' })).toBeTruthy()
+    expect(api.channels.mock.calls.slice(channelCallsBeforeResolve)).toEqual([])
+  })
+})

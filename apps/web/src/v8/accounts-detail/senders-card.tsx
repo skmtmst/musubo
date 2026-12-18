@@ -128,7 +128,7 @@ export default function SendersCard({ accountId, accountName }: { accountId: str
         meta="メッセージの送り主として、名前とアイコンを切り替えられます（LINE の決まり：名前は 20 文字まで・公式アカウントの名前と並んで出ます）"
         action={canAdd ? <Button onClick={() => { setError(''); setAdding(true) }}><Plus size={16} aria-hidden="true" />送り手を追加</Button> : undefined} />
       {failed ? (
-        <ListState kind="error" title="送り手を読み込めませんでした" onRetry={() => void load()} />
+        <ListState kind="error" title="送り手を読み込めませんでした" onRetry={() => load()} />
       ) : senders === null ? (
         <ListState kind="loading" title="送り手を読み込んでいます" />
       ) : (

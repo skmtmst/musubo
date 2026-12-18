@@ -193,7 +193,7 @@ function ImageReferenceDialog({ accountId, initialAlt, onClose, onConfirm }: { a
       onConfirm={canConfirm && versionNo !== null ? () => onConfirm(picked.id, versionNo, alt.trim()) : undefined}
       onCancel={onClose}
     >
-      {versionsError ? <ListState kind="error" title="版を読み込めませんでした" onRetry={() => void loadVersions(picked)} /> : null}
+      {versionsError ? <ListState kind="error" title="版を読み込めませんでした" onRetry={() => loadVersions(picked)} /> : null}
       {!versionsError && !versions ? <p className="text-body">版を読み込んでいます…</p> : null}
       {versions ? (
         <div className={styles.dialogBody}>

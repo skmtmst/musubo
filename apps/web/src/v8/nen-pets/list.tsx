@@ -145,7 +145,7 @@ export default function PetsListV8({
       ) : status === 'forbidden' ? (
         <ListState kind="forbidden" onRetry={() => void load()} />
       ) : status === 'error' ? (
-        <ListState kind="error" title="ペットを読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load()} />
+        <ListState kind="error" title="ペットを読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => load()} />
       ) : data && data.items.length === 0 ? (
         filtering ? (
           <ListState kind="empty" title="条件に合うペットはいません" description="検索や絞り込みを外すと、すべて出ます。" action={<Button onClick={clearFilters}>条件を外す</Button>} />
