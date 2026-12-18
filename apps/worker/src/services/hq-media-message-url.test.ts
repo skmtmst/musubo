@@ -54,3 +54,10 @@ it('S2: 長さの宣言が無いストリームも超過したチャンクで止
  const response=await app.request(new Request('https://worker.test/api/templates',{method:'POST',body,duplex:'half'} as RequestInit));
  expect(response.status).toBe(413);expect(reads).toBe(1);
 });
+
+it('本文なしの送信操作はJSON本文を作らず、後続の認可・送信へ渡す',async()=>{
+ const {inputJsonBoundary}=await import('../lib/input-errors.js');
+ const app=new Hono<Env>();app.use('*',hqMediaMessageBoundary);app.post('/api/broadcasts/:id/send',inputJsonBoundary(),c=>c.json({bodyAbsent:c.req.raw.body===null}));
+ const response=await app.request('/api/broadcasts/id/send',{method:'POST',headers:{'Content-Type':'application/json'}});
+ expect(response.status).toBe(200);expect(await response.json()).toEqual({bodyAbsent:true});
+});

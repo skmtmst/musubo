@@ -7,7 +7,7 @@ import { matchesLineMessageSaveRoute } from './line-message-save-routes.js';
 export const LINE_MESSAGE_BOUNDARY_MAX_BYTES=1024*1024;
 /** LINE本文の保存入口だけを、全文のclone/JSON解析より先に上限付きで読む。 */
 export const hqMediaMessageBoundary:MiddlewareHandler<Env>=async(c,next)=>{
-  if(!matchesLineMessageSaveRoute(c.req.method,c.req.path))return next();
+  if(!matchesLineMessageSaveRoute(c.req.method,c.req.path)||c.req.raw.body===null)return next();
   const text=await readBoundedText(c.req.raw,LINE_MESSAGE_BOUNDARY_MAX_BYTES);
   if(text===null)return c.json({success:false,error:'送信内容が大きすぎます'},413);
   c.req.raw=new Request(c.req.raw,{body:text});
