@@ -1,3 +1,4 @@
+import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
@@ -311,6 +312,7 @@ app.use('/api/events/liff/*', timingMiddleware('tenant', tenantPublicBoundaryMid
 
 // /webhook と /docs はスタッフ認証の対象外とする。
 app.use('*', authMiddleware);
+app.use('/api/*', hqMediaMessageBoundary);
 app.use('*', timingMiddleware('rate', authenticatedRateLimitMiddleware));
 app.use('/api/*', timingMiddleware('audit', outputAuditMiddleware));
 
