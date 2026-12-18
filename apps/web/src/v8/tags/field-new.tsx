@@ -142,7 +142,7 @@ export default function FieldNew() {
       folders={foldersGeneration === generation ? folders : []}
       foldersState={foldersGeneration === generation ? foldersState : 'loading'}
       foldersReloading={reloading}
-      onRetryFolders={() => void loadFolders()}
+      onRetryFolders={() => loadFolders()}
       onCreateFolder={canCreateFolder
         ? folderCreator((name, color) => {
           if (context.current.generation !== generation) throw new Error('アカウントが変わりました。開き直してください。')
@@ -160,7 +160,7 @@ export default function FieldNew() {
           kind="error"
           title="既存の項目を読み込めませんでした"
           description="重複を確認できないため、読み直すまで保存できません。入力内容はそのままです。"
-          onRetry={() => void loadExisting()}
+          onRetry={() => loadExisting()}
           retrying={reloading}
         />
       ) : null}

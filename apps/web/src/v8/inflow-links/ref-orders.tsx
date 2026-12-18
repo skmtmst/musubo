@@ -155,7 +155,7 @@ export default function RefOrdersPanel({
           kind="error"
           className="mt-2"
           description="注文を読み込めませんでした。再読み込みしてください。"
-          onRetry={() => void load()}
+          onRetry={() => load()}
         />
       ) : total === 0 ? (
         <ListState

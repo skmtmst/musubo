@@ -102,7 +102,7 @@ function OperatorEditInner() {
     setTeamsSettled(false)
     if (!accountId) { setTeamsSettled(true); return }
     setTeamError('')
-    void api.notifications.teams.list(accountId).then(result => {
+    return api.notifications.teams.list(accountId).then(result => {
       if (generation !== teamGeneration.current) return
       if (!result.success) throw new Error(result.error)
       if (!Array.isArray(result.data) || result.data.some(team => !team || typeof team.id !== 'string' || typeof team.name !== 'string' || !Array.isArray(team.staffIds) || !team.staffIds.every(id => typeof id === 'string'))) throw new Error('invalid teams')
@@ -121,7 +121,7 @@ function OperatorEditInner() {
     })
   }
   useEffect(() => {
-    setTeamId(''); teamIdRef.current = ''; autoTeamRef.current = null; setTeamName(''); loadTeams()
+    setTeamId(''); teamIdRef.current = ''; autoTeamRef.current = null; setTeamName(''); void loadTeams()
     return () => { teamGeneration.current++ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId])
@@ -166,6 +166,8 @@ function OperatorEditInner() {
   const sawLoadingRef = useRef(false)
   const [publishing, setPublishing] = useState(false)
   const [preparingPublish, setPreparingPublish] = useState(false)
+  const [testingSend, setTestingSend] = useState(false)
+  useEffect(() => { setTestingSend(false) }, [selectedAccountId])
 
   // 保存ずみのお知らせを全項目そのまま復元する。一部だけ戻すと、保存した時点で初期値へ上書きされる。
   useEffect(() => {
@@ -214,7 +216,7 @@ function OperatorEditInner() {
     if (!accountId) { setRecipients(null); setRecipientIds([]); return }
     const generation = ++recipientsGeneration.current
     setRecipientsError(null)
-    void api.lineNotifications.operatorRules.previewRecipients({
+    return api.lineNotifications.operatorRules.previewRecipients({
       lineAccountId: accountId,
       channels: ['dashboard', 'line'],
     }).then((result) => {
@@ -239,7 +241,7 @@ function OperatorEditInner() {
   }
 
   useEffect(() => {
-    loadRecipients()
+    void loadRecipients()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId, editId])
 
@@ -416,11 +418,12 @@ function OperatorEditInner() {
   }
 
   const testSend = async () => {
-    if (!selectedAccountId || saving || ruleLoading) return
-    const ruleId = await saveDraft(true)
-    if (!ruleId) return
-    setSaving(true); setError(''); setNotice('')
+    if (!selectedAccountId || saving || ruleLoading || publishing || testingSend) return
+    setTestingSend(true)
     try {
+      const ruleId = await saveDraft(true)
+      if (!ruleId) return
+      setError(''); setNotice('')
       const result = await api.lineNotifications.operatorRules.test(ruleId, selectedAccountId)
       if (!result.success) throw new Error(result.error)
       setNotice(result.data.accepted > 0 ? '自分へのテスト送信を受け付けました。' : '受け取れる通知方法がありません。受信設定を確認してください。')
@@ -433,13 +436,13 @@ function OperatorEditInner() {
       setError(describeApiFailure(caught, 'テスト送信', {
         scope: 'store',
       })) }
-    } finally { setSaving(false) }
+    } finally { setTestingSend(false) }
   }
 
   const items = recipients?.items ?? []
   const selectedRecipients = items.filter((item) => recipientIds.includes(item.id))
   const lineReachable = selectedRecipients.filter((item) => item.channels.line)
-  const saveDisabled = saving || ruleLoading || publishing
+  const saveDisabled = saving || ruleLoading || publishing || testingSend
   const title = editId
     ? `「${loadedName ?? (ruleLoading ? '…' : name.trim() || 'お知らせ')}」を編集する`
     : '運用者へのお知らせを作る'
@@ -473,7 +476,7 @@ function OperatorEditInner() {
                   </LinePreviewMessage>
                 </div>
                 {canWrite ? (
-                  <Button type="button" variant="secondary" className={styles.wideButton} onClick={() => testSend()} disabled={saveDisabled} busy={Boolean(saving)} busyLabel="処理中…">
+                  <Button type="button" variant="secondary" className={styles.wideButton} widthReserve="idle" onClick={() => testSend()} disabled={saveDisabled} busy={testingSend} busyLabel="送信中…">
                     <Send size={16} aria-hidden="true" />自分にテストを送る
                   </Button>
                 ) : null}
@@ -538,7 +541,7 @@ function OperatorEditInner() {
                 {teamId ? (teamError ? (
                   <div className={styles.teamError}>
                     <Notice tone="danger" >{teamError}</Notice>
-                    <Button variant="secondary" onClick={loadTeams}>チームをもう一度読み込む</Button>
+                    <Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadTeams()}>チームをもう一度読み込む</Button>
                   </div>
                 ) : null) : (
                 <Card variant="form" className={styles.recipientsCard}>
@@ -572,7 +575,7 @@ function OperatorEditInner() {
                               ? loadFailureNotice(recipientsError, '受け取る人')
                               : '受け取る人を読み込めませんでした。時間をおいて、もう一度お試しください。'}</Notice>
                           {isForbidden(recipientsError) ? null : (
-                            <Button variant="secondary" onClick={() => loadRecipients()}>もう一度読み込む</Button>
+                            <Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadRecipients()}>もう一度読み込む</Button>
                           )}
                         </div>
                       )
@@ -594,7 +597,7 @@ function OperatorEditInner() {
                   {teamError ? (
                     <div className={styles.teamError}>
                       <Notice tone="danger" >{teamError}</Notice>
-                      <Button variant="secondary" onClick={loadTeams}>チームをもう一度読み込む</Button>
+                      <Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadTeams()}>チームをもう一度読み込む</Button>
                     </div>
                   ) : null}
                 </Card>
@@ -632,8 +635,8 @@ function OperatorEditInner() {
                 <Button href="/line-notifications?tab=operator" variant="secondary">キャンセル</Button>
                 {canWrite ? (
                   <>
-                    <Button onClick={() => saveDraft()} disabled={saveDisabled} busy={saving && !preparingPublish}>{editId ? '下書きを保存する' : '下書きを保存'}</Button>
-                    <Button onClick={() => openPublishConfirm()} disabled={saveDisabled} busy={preparingPublish} variant="primary">
+                    <Button onClick={() => saveDraft()} widthReserve="idle" disabled={saveDisabled} busy={saving && !preparingPublish && !testingSend}>{editId ? '下書きを保存する' : '下書きを保存'}</Button>
+                    <Button onClick={() => openPublishConfirm()} busyLabel="公開しています…" widthReserve="idle" disabled={saveDisabled} busy={preparingPublish} variant="primary">
                       <Check size={16} aria-hidden="true" />運用者へのお知らせを公開
                     </Button>
                   </>

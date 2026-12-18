@@ -120,7 +120,7 @@ function MobileTalkInbox() {
       {pending || (loading && chats.length === 0) ? (
         <ListState kind="loading" title="トークを読み込んでいます" />
       ) : chatListFailed ? (
-        <ListState kind="error" title="トークを読み込めませんでした" onRetry={() => { void loadChats() }} />
+        <ListState kind="error" title="トークを読み込めませんでした" onRetry={() => loadChats()} />
       ) : items.length === 0 ? (
         <ListState kind="empty" emptyPreset={nameQuery.trim() || filter !== 'all' ? 'filtered' : 'readonly'} title={nameQuery.trim() || filter !== 'all' ? '条件に合うトークはありません' : 'トークはまだありません'} />
       ) : (
@@ -128,7 +128,7 @@ function MobileTalkInbox() {
           <MobileTalkList label="トーク" items={items} onOpen={open} />
           {hasMoreChats ? (
             <div className={styles.more}>
-              <InboxHistoryButton context="list" busy={loadingMore} onClick={() => { void loadMoreChats() }}>さらに読み込む</InboxHistoryButton>
+              <InboxHistoryButton context="list" busy={loadingMore} onClick={() => loadMoreChats()}>さらに読み込む</InboxHistoryButton>
             </div>
           ) : null}
         </>

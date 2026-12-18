@@ -175,9 +175,9 @@ export default function MessageForm({
         {current.messageType === 'flex' || current.messageType === 'image' ? <Notice tone="warn" message={LEGACY_MESSAGE_NOTICE} /> : null}
         <h2 className={styles.editTitle}>ひな形の中身</h2>
         <div className={styles.twoCol}>
-          <Field label="ひな形の名前" requirement={fields?.requirement('name')}><SaveErrorField names={["name"]}><SharedTextField aria-label="ひな形の名前" {...bindField('name', 'hq-msg-name')} className={styles.input} value={name} maxLength={200} disabled={disabled} onChange={(event) => onNameChange(event.target.value)} /></SaveErrorField>
+          <Field label="ひな形の名前" requirement={fields?.requirement('name')}><SaveErrorField names={["name"]}><SharedTextField aria-label="ひな形の名前" {...bindField('name', 'hq-msg-name')} textSize="body" value={name} maxLength={200} disabled={disabled} onChange={(event) => onNameChange(event.target.value)} /></SaveErrorField>
 <FieldError id="hq-msg-name-error">{fields?.error('name')}</FieldError></Field>
-          <Field label="分類"><SaveErrorField names={["category","current.category"]}><SharedTextField aria-label="テンプレートの分類" className={styles.input} value={current.category} maxLength={100} disabled={disabled} onChange={(event) => onChange({ ...value, template: { ...current, category: event.target.value } })} /></SaveErrorField></Field>
+          <Field label="分類"><SaveErrorField names={["category","current.category"]}><SharedTextField aria-label="テンプレートの分類" textSize="body" value={current.category} maxLength={100} disabled={disabled} onChange={(event) => onChange({ ...value, template: { ...current, category: event.target.value } })} /></SaveErrorField></Field>
         </div>
         <div className={styles.field}>
           <span className={styles.folderPick}>

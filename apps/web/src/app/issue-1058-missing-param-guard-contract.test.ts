@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
@@ -84,7 +84,7 @@ describe('静的書き出し向けに既定の出口が Suspense で包む', () 
   ] as const
 
   it.each(suspensePages)('%s の既定の出口が最上位で React.Suspense を返す', (_label, Page) => {
-    const element = (Page as () => React.ReactElement)()
-    expect(element.type).toBe(React.Suspense)
+    const { result } = renderHook(() => (Page as () => React.ReactElement)())
+    expect(result.current.type).toBe(React.Suspense)
   })
 })

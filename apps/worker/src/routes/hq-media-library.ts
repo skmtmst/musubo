@@ -1,8 +1,11 @@
+import { unpublishHqMedia } from '../services/hq-media-lifecycle.js';
+import { saveHqMediaDelivery } from '../services/hq-media-delivery.js';
+import { hqMediaContent } from '../services/hq-media-content.js';
 import { Hono, type Context } from 'hono';
-import { createMedia, type Media } from '@line-crm/db';
-import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { requireHqMediaAuthority } from '../services/hq-media-authority.js';
+import { uploadHqMedia } from '../services/hq-media-upload.js';
+import { getHqMediaQuota, HqMediaStorageError, HQ_MEDIA_IMAGE_MAX_BYTES } from '../services/hq-media-storage.js';
 import type { Env } from '../worker-env.js';
-import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { checkMediaGate } from '../services/file-scan.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
@@ -16,10 +19,8 @@ import {
   getHqMedia,
   getHqMediaDelivery,
   hqFolderNameOf,
-  linkHqMedia,
   listHqMedia,
   listHqMediaFolders,
-  recordHqMediaDelivery,
   serializeHqMedia,
   setHqMediaArchived,
   storeFolderFor,
@@ -35,14 +36,14 @@ import {
  */
 export const hqMediaLibrary = new Hono<Env>();
 
-const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+const UPLOAD_MAX_BYTES = HQ_MEDIA_IMAGE_MAX_BYTES;
 const UPLOAD_ALLOWED: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
-hqMediaLibrary.use('/api/hq/media', requireRole('owner', 'admin'));
-hqMediaLibrary.use('/api/hq/media/*', requireRole('owner', 'admin'));
+hqMediaLibrary.use('/api/hq/media', requireHqMediaAuthority);
+hqMediaLibrary.use('/api/hq/media/*', requireHqMediaAuthority);
 
 function tenantOf(c: Context<Env>): string {
-  return c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
+  return c.get('staff')!.tenantId!;
 }
 
 function base(c: Context<Env>): string {
@@ -55,6 +56,7 @@ async function readJson(c: Context<Env>): Promise<Record<string, unknown>> {
 }
 
 function fail(c: Context<Env>, error: unknown) {
+  if (error instanceof HqMediaStorageError) return c.json({ success: false, code: error.code, error: error.message }, 409);
   if (error instanceof HqMediaError) {
     if (error.fields.length) return inputError(c, { success: false, error: error.message, code: error.code }, error.status, error.fields);
     return c.json({ success: false, error: error.message, code: error.code }, error.status);
@@ -89,6 +91,16 @@ hqMediaLibrary.get('/api/hq/media', async (c) => {
     });
     return c.json({ success: true, data: { items: rows.map((row) => serializeHqMedia(row, base(c))), total, limit, offset } });
   } catch (error) { return fail(c, error); }
+});
+
+hqMediaLibrary.get('/api/hq/media/trash',async(c)=>{
+  const limit=Math.max(1,pageNumber(c.req.query('limit'),20,100)),offset=pageNumber(c.req.query('offset'),0,1_000_000);
+  const {rows,total}=await listHqMedia(c.env.DB,tenantOf(c),{trashed:true,limit,offset});
+  return c.json({success:true,data:{items:rows.map(row=>serializeHqMedia(row,base(c))),total,limit,offset}});
+});
+
+hqMediaLibrary.get('/api/hq/media/quota', async (c) => {
+  return c.json({ success: true, data: await getHqMediaQuota(c.env.DB, tenantOf(c)) });
 });
 
 hqMediaLibrary.get('/api/hq/media/summary', async (c) => {
@@ -138,25 +150,22 @@ hqMediaLibrary.post('/api/hq/media', inputJsonBoundary({}, { maxBytes: Math.ceil
     if (bytes.byteLength > UPLOAD_MAX_BYTES) return c.json({ success: false, error: 'ファイルが大きすぎます（上限 10MB）' }, 413);
     if (!hasImageSignature(bytes, mimeType)) return inputError(c, { success: false, error: 'ファイルの実際の形式が、選んだ形式と一致しません' }, 400, ['mimeType']);
     const folderId = await ensureHqMediaFolder(c.env.DB, tenantId, body.folderId);
-    const r2Key = `hq-media/${crypto.randomUUID()}.${ext}`;
-    await c.env.IMAGES.put(r2Key, bytes, { httpMetadata: { contentType: mimeType }, customMetadata: { originalFilename: filename, source: 'hq-media-upload' } });
-    let media: Media;
-    try {
-      media = await createMedia(c.env.DB, {
-        lineAccountId: null, kind: 'image', filename, mimeType, sizeBytes: bytes.byteLength, r2Key,
-        width: typeof body.width === 'number' ? body.width : null,
-        height: typeof body.height === 'number' ? body.height : null,
-        uploadedBy: c.get('staff')?.id ?? null,
-      });
-    } catch (error) {
-      await c.env.IMAGES.delete(r2Key).catch(() => undefined);
-      throw error;
-    }
-    const id = await linkHqMedia(c.env.DB, { tenantId, mediaId: media.id, folderId, createdBy: c.get('staff')?.id ?? null });
+    const { hqMediaId: id } = await uploadHqMedia(c.env.DB, c.env.IMAGES, {
+      tenantId, filename, mimeType, bytes, folderId,
+      width: typeof body.width === 'number' ? body.width : null,
+      height: typeof body.height === 'number' ? body.height : null,
+      actorId: c.get('staff')!.id,
+    });
     const row = await getHqMedia(c.env.DB, tenantId, id);
     return c.json({ success: true, data: serializeHqMedia(row!, base(c)) }, 201);
   } catch (error) { return fail(c, error); }
 });
+
+hqMediaLibrary.get('/api/hq/media/:id/content', async c => {try{return await hqMediaContent(c,false);}catch(error){return fail(c,error);}});
+hqMediaLibrary.post('/api/hq/media/:id/publish', async c => {try{return await hqMediaContent(c,true);}catch(error){return fail(c,error);}});
+hqMediaLibrary.delete('/api/hq/media/:id/publish',async c=>{try{
+  const data=await unpublishHqMedia(c.env.DB,c.env.IMAGES,tenantOf(c),c.req.param('id'));return c.json({success:true,data});
+}catch(error){return fail(c,error);}});
 
 hqMediaLibrary.get('/api/hq/media/:id', async (c) => {
   const row = await getHqMedia(c.env.DB, tenantOf(c), c.req.param('id'));
@@ -202,7 +211,7 @@ hqMediaLibrary.post('/api/hq/media/:id/deliver', inputJsonBoundary(), async (c) 
     const tenantId = tenantOf(c);
     const staff = c.get('staff');
     const row = await getHqMedia(c.env.DB, tenantId, c.req.param('id'));
-    if (!row || row.archived_at) return c.json({ success: false, error: 'メディアが見つかりません' }, 404);
+    if (!row || row.archived_at || row.deleted_at) return c.json({ success: false, error: 'メディアが見つかりません' }, 404);
     const body = await readJson(c);
     const rawIds = Array.isArray(body.lineAccountIds) ? body.lineAccountIds : [];
     const lineAccountIds = [...new Set(rawIds.filter((v): v is string => typeof v === 'string' && v.trim() !== ''))];
@@ -224,25 +233,11 @@ hqMediaLibrary.post('/api/hq/media/:id/deliver', inputJsonBoundary(), async (c) 
       const source = await getPinnedMediaObject(c.env.IMAGES, row.r2_key, gate.etag);
       if (!source) return c.json({ success: false, error: 'メディアの実体が見つかりません。登録し直してください' }, 409);
       const bytes = new Uint8Array(await source.arrayBuffer());
-      const ext = row.r2_key.split('.').pop() || 'jpg';
-      const r2Key = `media/${crypto.randomUUID()}.${ext}`;
-      await c.env.IMAGES.put(r2Key, bytes, {
-        httpMetadata: { contentType: row.mime_type },
-        customMetadata: { originalFilename: row.filename, source: 'hq-media-delivery', hqMediaId: row.id },
-      });
-      let media: Media;
-      try {
-        media = await createMedia(c.env.DB, {
-          lineAccountId, kind: row.kind, filename: row.filename, mimeType: row.mime_type, sizeBytes: bytes.byteLength, r2Key,
-          folderId: await storeFolderFor(c.env.DB, lineAccountId, folderName),
-          width: row.width, height: row.height, uploadedBy: staff?.id ?? null,
-        });
-      } catch (error) {
-        await c.env.IMAGES.delete(r2Key).catch(() => undefined);
-        throw error;
-      }
-      await recordHqMediaDelivery(c.env.DB, { hqMediaId: row.id, lineAccountId, mediaId: media.id, deliveredBy: staff?.id ?? null });
-      results.push({ lineAccountId, mediaId: media.id, alreadyDelivered: false });
+      results.push(await saveHqMediaDelivery(c.env.DB, c.env.IMAGES, {
+        tenantId, hqMediaId: row.id, accountId: lineAccountId, bytes,
+        filename: row.filename, mimeType: row.mime_type, width: row.width, height: row.height,
+        folderId: await storeFolderFor(c.env.DB, lineAccountId, folderName), actorId: staff!.id,
+      }));
     }
     const detail = await getHqMedia(c.env.DB, tenantId, row.id);
     return c.json({ success: true, data: { item: serializeHqMedia(detail!, base(c)), deliveries: results } });

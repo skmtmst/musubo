@@ -341,7 +341,9 @@ export default function SupportMarkRulesPanel({
           <label className={styles.field}>
             <span className={styles.label}>ルールの名前</span>
             <SaveErrorField names={["name","draft.name"]}><SharedTextField
-              className={styles.input}
+              bordered
+              padding="compact"
+              textSize="caption"
               value={draft.name}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
               placeholder="例: 担当者が決まったら対応中へ"
@@ -372,7 +374,9 @@ export default function SupportMarkRulesPanel({
             <label className={styles.field}>
               <span className={styles.label}>優先順位</span>
               <SaveErrorField names={["priority","draft.priority"]}><SharedTextField
-                className={styles.input}
+                bordered
+                padding="compact"
+                textSize="caption"
                 type="number"
                 min={PRIORITY_MIN}
                 max={PRIORITY_MAX}
@@ -385,7 +389,9 @@ export default function SupportMarkRulesPanel({
             <label className={styles.field}>
               <span className={styles.label}>手動変更のあと自動で変えない時間（分）</span>
               <SaveErrorField names={["manualProtectionMinutes","draft.manualProtectionMinutes","manual_protection_minutes","draft.manual_protection_minutes"]}><SharedTextField
-                className={styles.input}
+                bordered
+                padding="compact"
+                textSize="caption"
                 type="number"
                 min={0}
                 max={PROTECTION_MAX}

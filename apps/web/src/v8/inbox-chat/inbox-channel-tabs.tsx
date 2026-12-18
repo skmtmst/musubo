@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Tabs } from '@/components/shared/tabs'
 import Notice from '@/components/shared/notice'
@@ -112,6 +112,7 @@ function InboxChannelTabsView({ state }: { state: InboxChannelTabsState }) {
 export function InstagramInboxPermissionNotice({ state }: { state: InboxChannelTabsState }) {
   const role = useStaffRole()
   const router = useRouter()
+  const [navPending, startNavTransition] = useTransition()
   if (!state.requestedInstagram || state.connection !== 'permission_required') return null
   return <Notice
     tone="warn"
@@ -120,9 +121,12 @@ export function InstagramInboxPermissionNotice({ state }: { state: InboxChannelT
     action={<Button
       variant="text"
       size="inline"
+      busy={navPending}
+      busyLabel="移動中…"
+      widthReserve="idle"
       disabled={role === null}
       lockedReason={role !== null && !canManageRole(role) ? 'オーナーか管理者だけが接続を変更できます' : undefined}
-      onClick={() => router.push('/settings/sns#instagram')}
+      onClick={() => startNavTransition(() => router.push('/settings/sns#instagram'))}
     >Instagram の接続を確認する</Button>}
   />
 }

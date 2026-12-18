@@ -9,7 +9,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import { JST_LOCAL, dateTimeLocalJst } from './detail-dates'
 export { dateTimeLocalJst } from './detail-dates'
 import { scheduledJstIso } from '@/lib/jst-datetime';
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useSamePageUrl } from '@/lib/use-same-page-url';
@@ -166,10 +166,8 @@ function csvFor(items: ReminderDeliveryRun[]): string {
   return `﻿${rows.map((row) => row.map(csvCell).join(',')).join('\n')}`
 }
 
-function StatusPill({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: ReactNode }) {
-  return (
-    <SharedStatusPill tone={tone === 'ok' ? 'success' : tone === 'warn' ? 'warning' : 'neutral'}>{children}</SharedStatusPill>
-  )
+function reminderBadgeTone(tone: 'ok' | 'warn' | 'muted') {
+  return tone === 'ok' ? 'success' : tone === 'warn' ? 'warning' : 'neutral'
 }
 
 export default function ReminderDetailV8Page() {
@@ -736,7 +734,7 @@ function OverviewTab({
                   </span>
                   <span role="cell" className={styles.colStep}>{item.stepNumber}</span>
                   <span role="cell" className={styles.colResult}>
-                    <StatusPill tone={reminderStatusView(item.domainStatus).tone}>{reminderStatusView(item.domainStatus).label}</StatusPill>
+                    <StatusBadge tone={reminderBadgeTone(reminderStatusView(item.domainStatus).tone)}>{reminderStatusView(item.domainStatus).label}</StatusBadge>
                   </span>
                 </div>
               ))}
@@ -813,7 +811,7 @@ function ScheduleTab({ reminderId, steps }: { reminderId: string; steps: Reminde
                 </span>
                 <span role="cell" className={styles.colWide} title={stepNameByNumber[item.stepNumber] ?? ''}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
-                  <StatusPill tone={reminderStatusView(item.domainStatus).tone}>{reminderStatusView(item.domainStatus).label}</StatusPill>
+                  <StatusBadge tone={reminderBadgeTone(reminderStatusView(item.domainStatus).tone)}>{reminderStatusView(item.domainStatus).label}</StatusBadge>
                 </span>
               </div>
             ))}
@@ -955,7 +953,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
                 </span>
                 <span role="cell" className={styles.colStep}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
-                  <StatusPill tone={reminderStatusView(item.domainStatus).tone}>{reminderStatusView(item.domainStatus).label}</StatusPill>
+                  <StatusBadge tone={reminderBadgeTone(reminderStatusView(item.domainStatus).tone)}>{reminderStatusView(item.domainStatus).label}</StatusBadge>
                 </span>
                 <span role="cell" className={styles.colReason} title={item.lastErrorMessage ?? undefined}>{item.lastErrorMessage ?? `${item.attemptCount} 回試行`}</span>
                 <span role="cell" className={styles.colOps}>
@@ -1154,9 +1152,9 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
                       /></SaveErrorField>
                     </GridCell>
                     <GridCell>
-                      <StatusPill tone={item.status === 'active' ? 'ok' : 'muted'}>
+                      <StatusBadge tone={item.status === 'active' ? 'success' : 'neutral'}>
                         {item.status === 'active' ? '有効' : item.status === 'cancelled' ? '取消済み' : item.status}
-                      </StatusPill>
+                      </StatusBadge>
                     </GridCell>
                     <GridCell data-list-action-cell="">
                       {/* 閲覧のみの人には、押せない操作を置かない。 */}

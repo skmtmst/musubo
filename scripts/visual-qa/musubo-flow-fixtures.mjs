@@ -1,7 +1,16 @@
+import { DEFAULT_MUSUBO_PRICE_SCHEDULE } from '../../packages/shared/dist/musubo-pricing.js'
+
 export function musuboFlowRead(method, pathname) {
   // Billing/onboarding routes are included in the all-screen presentation audit.
   // Keep one coherent company and quote so the audit sees the actual flow screens.
   if (method === 'GET') {
+    if (pathname === '/api/hq/onboarding/pricing') return { success: true, data: {
+      condition: { name: '通常条件', trialPeriod: { unit: 'days', value: 30 },
+        lineBasicDiscountPercent: 0, schedule: { ...DEFAULT_MUSUBO_PRICE_SCHEDULE }, discountEndsOn: null },
+      selection: { lineCount: 1, friendCountExcludingBlocked: 2_800,
+        googleBusinessCount: 1, instagramCount: 1, interval: 'month' },
+      consentedAt: null, status: 'awaiting_first_line', quoteId: null,
+    } }
     const quote = {
       quoteNumber: 'MQ-VISUAL-01', companyName: 'Shed Products株式会社',
       issuedAt: '2026-09-30T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z',
