@@ -149,6 +149,10 @@ export interface MediaSlotProps {
   onRemove?: () => void
   /** false で［消す］を出さない（登録済みで外せないものなど。差し替えはできる）。 */
   removable?: boolean
+  /** 入ったときの［差し替える］の文言（リッチメニューの画像は［選び直す］）。 */
+  replaceLabel?: string
+  /** 入ったときに［差し替える］の後ろへ足す操作（リッチメニューの画像の［範囲を直す］など）。 */
+  extraActions?: ReadonlyArray<{ label: string; onClick: () => void }>
   /**
    * 渡すと［登録メディアから選択する］を出す。ふだんの大きさの枠は、枠の中にボタンを置き、枠を押すと選ぶ窓を開く
    * （ファイルは選ぶ窓の中で足す。枠へのドロップは受ける）。小さい枠も空状態は同じ選択ボタンを枠内に置く。
@@ -217,6 +221,8 @@ export default function MediaSlot({
   onFile,
   onRemove,
   removable = true,
+  replaceLabel = '差し替える',
+  extraActions,
   onMediaPick,
   selectionSource,
   libraryLabel,
@@ -467,9 +473,14 @@ export default function MediaSlot({
     <span className={styles.actions}>
       {canFile ? (
         <MediaSlotButton lockedReason={lockedReason} canPressNow={canChange} type="button" className={styles.pill} disabled={disabled || permissionBlocked} onClick={(event) => { stop(event); openPicker() }}>
-          差し替える
+          {replaceLabel}
         </MediaSlotButton>
       ) : null}
+      {extraActions?.map((action) => (
+        <MediaSlotButton key={action.label} lockedReason={lockedReason} canPressNow={canChange} type="button" className={styles.pill} disabled={disabled || permissionBlocked} onClick={(event) => { stop(event); action.onClick() }}>
+          {action.label}
+        </MediaSlotButton>
+      ))}
       {removable ? (
         <MediaSlotButton lockedReason={lockedReason} canPressNow={canChange} type="button" className={styles.pill} disabled={disabled || permissionBlocked} onClick={(event) => { stop(event); clear() }}>
           消す

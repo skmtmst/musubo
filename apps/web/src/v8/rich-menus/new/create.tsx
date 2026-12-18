@@ -14,7 +14,9 @@ import { applyMenuTabCount,requestMenuTabCount } from './create-tab-actions'
 import { renderAudienceStep,renderHqAudienceStep } from './create-audience-step'
 import { renderButtonsStep } from './create-buttons-step'
 import { hydrateMenuDraft } from './create-hydration'
-import { getSlotImage,renderSingleImageSlot,renderTabSlot } from './create-image-slots'
+import { getSlotImage,renderSingleImageSlot,renderTabCropPanel,renderTabSlot } from './create-image-slots'
+import { guidePercents,RICH_MENU_MAX_BYTES } from './image-crop-model'
+import { useImageCrop } from './use-image-crop'
 import { firstUnconfiguredArea, groupFromSeed, publishConfirmNoteFor, publishEffectNoteFor } from './create-model'
 import { renderMenuLinePreview,renderPreviewRail } from './create-preview-rail'
 import { renderHqPublishStep,renderPublishStep } from './create-publish-step'
@@ -619,6 +621,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /** 「次へ」。内容を保存してから次の手順へ進む。 */
   async function goNext() {
+    if (imageCrop.open) return
     const idx = STEP_KEYS.indexOf(step)
     if (idx >= STEP_KEYS.length - 1) return
     const missing = step === 'buttons' ? firstUnconfiguredArea(pages) : null
@@ -774,9 +777,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     }
   }
 
-  /** ①の画像の枠（タブの順）にファイルを入れる。未作成の間は手元に保持し、作成後はそのページへ上げる。 */
-  function handlePickedFile(file: File | null, tabIndex: number) {
-    if (!file) return
+  /** ①の画像の枠（タブの順）に、範囲を選んで決まった画像を入れる。未作成の間は手元に保持し、作成後はそのページへ上げる。 */
+  async function commitImage(tabIndex: number, file: File) {
     if (!group) {
       const url = URL.createObjectURL(file)
       setPendingImageAt(tabIndex, { file, url, dims: null, media: null })
@@ -797,11 +799,40 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       setError('新しいタブは、先に下書きを保存してから画像を入れてください。')
       return
     }
-    void uploadPageImage(target.id, file)
+    await uploadPageImage(target.id, file)
+  }
+
+  /** 画像を入れてから決まるまで（範囲を選ぶ→リッチメニュー用の画像にする）。pen v02「3」「3-2」。 */
+  // 大きさが分からないメニュー（古い・壊れた下書き）でも落とさない。範囲の比は大で代える。
+  const cropDims = RICH_MENU_DIMENSIONS[group?.size ?? size] ?? RICH_MENU_DIMENSIONS.large
+  const imageCrop = useImageCrop({
+    dims: cropDims,
+    onCommit: commitImage,
+    onError: (text) => setError(text),
+    onRepick: (index) => { if (!host && accountId) { setImagePickTarget(index); setMediaPickerOpen(true) } },
+  })
+  /** 範囲の枠に重ねるボタンの区切り。下書きがあれば今のボタン、無ければ選んだ面の分け方。 */
+  function cropGuidesFor(index: number) {
+    const dims = cropDims
+    const areas = group
+      ? (pages[index]?.areas ?? []).map((area) => ({ x: area.boundsX, y: area.boundsY, w: area.boundsWidth, h: area.boundsHeight }))
+      : (TEMPLATES.find((item) => item.key === templateKey)?.areas ?? [])
+    return guidePercents(areas, dims)
   }
 
   function handlePickedMedia(item: MediaItem) {
     setMediaPickerOpen(false)
+    const dims = cropDims
+    const mismatch = item.width != null && item.height != null && (item.width !== dims.width || item.height !== dims.height)
+    const heavy = typeof item.sizeBytes === 'number' && item.sizeBytes > RICH_MENU_MAX_BYTES
+    if ((mismatch || heavy) && accountId) {
+      // 大きさか重さが合わない画像は、使う範囲を選んでリッチメニュー用の画像にしてから入れる。
+      const index = imagePickTarget
+      void mediaToFile(item, accountId)
+        .then((file) => imageCrop.start(index, file))
+        .catch(() => setError('登録メディアの画像を読み込めませんでした。もう一度お試しください。'))
+      return
+    }
     if (!group) {
       setPendingImageAt(imagePickTarget, { file: null, url: null, dims: null, media: item })
       return
@@ -1251,7 +1282,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
           </div>
         ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount}タブ`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
           !host && !canOperate ? <Button href="/rich-menus">一覧へ戻る</Button> : host ? (
-            <HqRichMenuFooterActions host={{ ...host, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} saving={saving} sizeKnown={publishSizeKnown}
+            <HqRichMenuFooterActions host={{ ...host, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy || Boolean(imageCrop.open)} saving={saving} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />
           ) : <>
             <Button href="/rich-menus">キャンセル</Button>
@@ -1291,7 +1322,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
                 <Button
                   type="button"
                   variant="primary"
-                  disabled={busy}
+                  disabled={busy || Boolean(imageCrop.open)}
+                  disabledReason={imageCrop.open ? '画像の範囲を決めてください' : undefined}
                   busy={saving}
                   busyLabel="保存中…"
                   onClick={() => void goNext()}
@@ -1338,7 +1370,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
       <Dialog open={imageGuideOpen} title="画像の作り方" cancelLabel="閉じる" onCancel={() => setImageGuideOpen(false)}>
         <div className="space-y-3 text-sm">
-          <p>大きい画像は2500×1686px、小さい画像は2500×843pxで作ります。PNGかJPEGで、1MB以下にしてください。</p>
+          <p>大きい画像は2500×1686px、小さい画像は2500×843pxで作るときれいに出ます。PNGかJPEGなら、どの大きさでも入れられます（20MBまで・幅800px以上）。入れたあと使う範囲を選ぶと、リッチメニュー用の画像にして保存します。</p>
           <p>選んだ面の分け方に合わせて文字や絵を置きます。大切な文字や絵は面の区切りから離して、押す場所が分かるようにしてください。</p>
           <p>手順②で画像の上から面を選び、押したときの動きを設定します。公開前に「LINEでの見え方」と実際のスマートフォンで確認してください。</p>
         </div>
@@ -1392,19 +1424,19 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   )
 
   /* ======== 手順①：形と画像 ======== */
-  function renderShape() { return renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }) }
+  function renderShape() { return renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabCrop: () => renderTabCropPanel({ busy, crop: imageCrop, guidesFor: cropGuidesFor, size: group?.size ?? size, tabLabel: (index) => `タブ${index + 1}「${group ? pages[index]?.name ?? '' : tabNameAt(index)}」` }), renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }) }
 
   /** ①の画像の枠（タブの順）に入っている画像。未作成の間は選んだもの、作成後はページの画像。 */
   function slotImage(index: number): { src: string; name: string; dims: { w: number; h: number } | null; kb: number | null; removable: boolean } | null { return getSlotImage({ accountId, group, host, imageVersion, pages, pendingImages }, index) }
 
   /*
    * 画像の枠は共通の「画像を追加する所」（MediaSlot・Z7vd2・）。
-   * 入れ方は既存と同じ（ファイル・登録メディア）。未作成の間は選んだファイルを手元に置き、作成後はページへ送る（handlePickedFile）。
+   * 入れ方は既存と同じ（ファイル・登録メディア）。入れた画像は使う範囲を選んでリッチメニュー用の画像にし、未作成の間は手元に置き、作成後はページへ送る（commitImage）。
    */
-  function renderSingleImage() { return renderSingleImageSlot({ accountId, busy, clearPendingImage, handlePickedFile, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }) }
+  function renderSingleImage() { return renderSingleImageSlot({ accountId, busy, clearPendingImage, crop: imageCrop, guidesFor: cropGuidesFor, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }) }
 
   /** タブがあるときの画像の枠（タブ〇「名前」の見出し付き）。 */
-  function renderTabImageSlot(index: number) { return renderTabSlot({ accountId, busy, clearPendingImage, group, handlePickedFile, host, pages, setImagePickTarget, setMediaPickerOpen, size, slotImage, tabNameAt }, index) }
+  function renderTabImageSlot(index: number) { return renderTabSlot({ accountId, busy, clearPendingImage, crop: imageCrop, group, host, pages, setImagePickTarget, setMediaPickerOpen, size, slotImage, tabNameAt }, index) }
 
   /* ======== 手順②：ボタンの動き ======== */
   function renderButtons() { return renderButtonsStep({ activePage, addArea, areaActionSummary, deleteArea, fields, forms, goToStep, group, host, pageImageUrl, pages, publishLabelErrors, selectedArea, selectedAreaId, setActivePageId, setSelectedAreaId, size, tags, templates, trackedLinks, updateArea }) }

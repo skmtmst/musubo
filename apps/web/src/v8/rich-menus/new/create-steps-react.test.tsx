@@ -26,6 +26,14 @@ vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: accountState.id, selectedAccount: { ...ACCOUNT, id: accountState.id }, loading: false }),
 }))
 const push = vi.hoisted(() => vi.fn())
+// 画像の読み込みと描き直し（canvas）はブラウザ頼みなので、決まった大きさの画像として扱う。
+vi.mock('./image-crop-encode', () => ({
+  loadSourceImage: vi.fn(async () => ({ naturalWidth: 3000, naturalHeight: 2400 })),
+  renderCroppedImage: vi.fn(async (_img: unknown, _rect: unknown, _dims: unknown, source: { name: string; type: string }) => ({
+    file: new File(['cropped'], source.name, { type: source.type }),
+    softened: false,
+  })),
+}))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -543,6 +551,13 @@ it('統括の画像ファイルも再読込後に残す', async () => {
   const input = host.querySelector('input[type="file"]') as HTMLInputElement
   await act(async () => { fireEvent.change(input, { target:{ files:[file] } }) })
   await settle()
+  // 入れた後は使う範囲を選ぶ形になり、［次へ］は範囲が決まるまで押せない。
+  expect(screen.getByTestId('rich-menu-image-crop')).toBeTruthy()
+  expect(screen.getByText(/3000×2400 → 2500×1686/)).toBeTruthy()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name:'この範囲で使う' })) })
+  await settle()
+  expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
+  expect(screen.getByRole('button', { name:'範囲を直す' })).toBeTruthy()
   const saved = hqDraftMemory.get('test-hq-image') as {pendingImages:Array<{file:File}>}
   expect(saved.pendingImages[0]?.file.name).toBe('架空.png')
   await act(async () => { root.unmount(); root = createRoot(host) })
