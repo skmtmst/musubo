@@ -2147,3 +2147,7 @@
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
+
+- [統括の登録メディアの反映履歴](release-log/unreleased/566-kenta-hq-media-api.md) — 反映履歴、確認 2026-12-18。
+
+- [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-18。
