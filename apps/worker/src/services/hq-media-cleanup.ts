@@ -1,5 +1,5 @@
 import {HqMediaError} from './hq-media-errors.js';
-import {createReferenceScan,referenceScanChunk,type ReferenceScan} from './hq-media-reference-scan.js';
+import {createReferenceScan,referenceScanChunk,hqReferenceQueries,type ReferenceScan} from './hq-media-reference-scan.js';
 import {cleanupEligibility} from './hq-media-cleanup-conditions.js';
 import {queueHqMediaCleanupAlert} from './hq-media-cleanup-alerts.js';
 import {purgeInvocationBudget,type HqMediaInvocation} from './hq-media-invocation.js';
@@ -52,10 +52,9 @@ function preflightReady(error:unknown):boolean{
 }
 async function retention(db:D1Database,job:HqCleanupJob,now:Date):Promise<string[]>{
   if(job.kind==='publication')throw held('PUBLICATION_PURGE_UNVERIFIED');
+  if(job.kind==='reservation')throw held('RESERVATION_PURGE_DEFERRED');
   const condition=cleanupEligibility(job,undefined,now);
-  const source=job.kind==='reservation'
-    ?db.prepare('SELECT r2_key FROM hq_media_storage_reservations WHERE id=? AND tenant_id=?').bind(job.subject_id,job.tenant_id)
-    :job.kind==='version'?db.prepare('SELECT r2_key FROM media_versions WHERE id=? AND media_id=?').bind(job.subject_id,job.media_id)
+  const source=job.kind==='version'?db.prepare('SELECT r2_key FROM media_versions WHERE id=? AND media_id=?').bind(job.subject_id,job.media_id)
     :db.prepare('SELECT r2_key FROM media WHERE id=? UNION SELECT r2_key FROM media_versions WHERE media_id=? UNION SELECT r2_key FROM hq_media_publications WHERE media_id=? ORDER BY r2_key').bind(job.media_id,job.media_id,job.media_id);
   const result=await db.batch<{r2_key:string}>([db.prepare(`SELECT 1 AS allowed WHERE ${condition.sql}`).bind(...condition.values),source]);
   if(!result[0].results.length)throw held('RETENTION_ACTIVE');
@@ -85,10 +84,10 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
     const keys=await retention(db,job,now);
     if(!keys.length || !keys.every(key=>privateHqKey(key,job.tenant_id)))throw held('LEGACY_OBJECT_PROTECTED');
     const context={jobId:id,tenantId:job.tenant_id,mediaId:job.media_id,keys,identity:job.kind==='media',versionId:job.kind==='version'?job.subject_id:undefined};
-    if(job.scan_json)await assertReferenceCoverage(db);
+    await assertReferenceCoverage(db);
     scan=job.scan_json?JSON.parse(job.scan_json) as ReferenceScan:await createReferenceScan(db,context);
     if(JSON.stringify(scan.keys)!==JSON.stringify([...keys].sort()))throw held('SOURCE_CHANGED');
-    // readyもdirtyを読み直す。前の起動と今回の間に増えた使用先を飛ばさない。
+    // 初期確認を続きから進め、確定batchで全ての限定参照先を読み直す。
     do{
       if(!room())return await pause();
       await lease.refresh();
@@ -97,8 +96,8 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
         scan.progressAlerted=true;await queueHqMediaCleanupAlert(db,job,'SCAN_PROGRESS_LIMIT',job.hold_count,job.failure_count);await save();
       }
     }while(scan.stage!=='ready');
-    const eligible=()=>{const c=cleanupEligibility(job,scan,now);return check(db,id,token,c.sql,c.values);};
-    const commit=()=>[owned(db,job,token),eligible(),
+    const eligible=()=>{const c=cleanupEligibility(job,scan,now);return [check(db,id,token,c.sql,c.values),...hqReferenceQueries(context,scan!).map(q=>check(db,id,token,`NOT EXISTS(${q.sql})`,q.values))];};
+    const commit=()=>[owned(db,job,token),...eligible(),
       db.prepare("INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) VALUES(?,?,'COMMIT')").bind(id,token),...mutations(db,job),
       db.prepare('DELETE FROM hq_media_cleanup_checks WHERE job_id=? AND lease_token=?').bind(id,token)];
     if(!room())return await pause();
@@ -107,14 +106,14 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
         await db.batch([...commit(),db.prepare("INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) VALUES(?,?,'PREFLIGHT_READY')").bind(id,token)]);
         throw held('DB_COMMIT_UNVERIFIED');
       }catch(error){if(!preflightReady(error))throw held('DB_COMMIT_UNVERIFIED');}
-      await db.batch([owned(db,job,token),eligible(),db.prepare("UPDATE hq_media_cleanup_jobs SET destructive_started=1,state='deleting' WHERE id=? AND lease_token=?").bind(id,token)]);
+      await db.batch([owned(db,job,token),...eligible(),db.prepare("UPDATE hq_media_cleanup_jobs SET destructive_started=1,state='deleting',tokens_json=? WHERE id=? AND lease_token=?").bind(JSON.stringify([...new Set([...scan.tokens,job.media_id,...scan.hqIds,...scan.bannerIds])]),id,token)]);
       job.destructive_started=1;
     }
     for(let i=scan.deleteIndex??0;i<keys.length;i++){
       if(!room())return await pause();
       await lease.refresh(true);await bucket.delete(keys[i]);scan.deleteIndex=i+1;await save();
     }
-    // R2着手後の変更も照合してから、最終batch内で保持条件を再評価する。
+    // 最終batch内で参照と保持条件を再評価する。R2後の失敗は通知へ残す。
     do{
       if(!room())return await pause();
       scan=await referenceScanChunk(db,bucket,context,scan);await save();

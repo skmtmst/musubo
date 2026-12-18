@@ -7,9 +7,10 @@ export function cleanupEligibility(job:HqCleanupJob,scan:ReferenceScan|undefined
   const clauses:string[]=[],values:unknown[]=[];
   const add=(sql:string,...args:unknown[])=>{clauses.push(sql);values.push(...args);};
   const media=job.media_id,tenant=job.tenant_id,iso=now.toISOString();
-  if(scan)add('NOT EXISTS(SELECT 1 FROM hq_media_reference_dirty WHERE job_id=?)',job.id);
+
   add('NOT EXISTS(SELECT 1 FROM hq_media_publications WHERE media_id=?)',media);
   add('NOT EXISTS(SELECT 1 FROM media_usages WHERE media_id=?)',media);
+  add("NOT EXISTS(SELECT 1 FROM media WHERE id=? AND COALESCE(public_url,'')<>'')",media);
   if(scan)add('(SELECT json_group_array(id) FROM(SELECT id FROM line_accounts WHERE tenant_id=? ORDER BY id))=?',tenant,JSON.stringify(scan.accounts));
   if(job.kind==='reservation'){
     add('EXISTS(SELECT 1 FROM hq_media_storage_reservations WHERE id=? AND tenant_id=? AND julianday(expires_at)<=julianday(?))',job.subject_id,tenant,iso);

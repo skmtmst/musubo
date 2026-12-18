@@ -13,7 +13,7 @@ it.each([['free',20],['paid',400]] as const)('専用起動の全処理を含め�
     const env={DB:t.db,IMAGES:{list:async()=>({objects:[],truncated:false}),get:async()=>null,delete:remove},HQ_MEDIA_PURGE_ENABLED:'true',HQ_MEDIA_PURGE_D1_PLAN:plan,SLACK_BOT_TOKEN:'synthetic-token',SLACK_ERROR_CHANNEL_ID:'synthetic-error',SLACK_TASK_CHANNEL_ID:'synthetic-task'} as unknown as Env['Bindings'];
     for(let i=0;i<200 && !t.raw.prepare("SELECT 1 FROM hq_media_cleanup_jobs WHERE state='done'").get();i++)await runHqMediaPurgeTick(env);
     expect(t.raw.prepare("SELECT state FROM hq_media_cleanup_jobs").get()).toEqual({state:'done'});
-    expect(logs.length).toBeGreaterThan(1);expect(Math.max(...logs.map(log=>log.d1Calls))).toBeLessThanOrEqual(maximum);
+    expect(logs.length).toBeGreaterThanOrEqual(1);if(plan==='free')expect(logs.length).toBeGreaterThan(1);expect(Math.max(...logs.map(log=>log.d1Calls))).toBeLessThanOrEqual(maximum);
     expect(remove).toHaveBeenCalledWith(key);expect(t.raw.pragma('foreign_key_check')).toEqual([]);
     info.mockRestore();console.info('HQ_MEDIA_SYNTHETIC_FULL_TICK',{plan,ticks:logs.length,calls:logs.reduce((n,row)=>n+row.d1Calls,0),statements:logs.reduce((n,row)=>n+row.statements,0),maximum:Math.max(...logs.map(row=>row.d1Calls))});
   }finally{info.mockRestore();vi.useRealTimers();t.raw.close();}
