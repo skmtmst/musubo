@@ -438,3 +438,31 @@ describe('R1: LINE本文に統括のログイン必須URLを残さない（外�
    expect(stored).toContain('/images/hq-media-published/');expect(stored).not.toContain('/api/hq/media/');
    expect(t.raw.prepare('SELECT count(*) n FROM hq_media_publications').get()).toEqual({n:1});
  });
+
+it('S1: 入力エラーを繰り返しても公開コピーと予約は原本1件分だけ',async()=>{
+  const item=await upload();
+  t.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,?)').run('tenant-a',validPng.length*2);
+  const input={requestId:'s1-invalid',title:'入力エラー',messageType:'image',messageContent:JSON.stringify({originalContentUrl:item.url,previewImageUrl:item.url}),accountIds:['shop-a'],accountTagIds:[],excludedAccountIds:[],audience:{kind:'all'},scheduledAt:null};
+  for(let i=0;i<3;i++)expect((await call('/api/hq/broadcasts','POST',{...input,accountIds:[]})).status).toBe(400);
+  expect([...objects.keys()].filter(key=>key.startsWith('hq-media-published/'))).toHaveLength(1);
+  expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(validPng.length);
+  // 24時間を過ぎても同じ予約と実体を再利用し、追加容量を取らない。
+  t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+  expect((await call('/api/hq/broadcasts','POST',{...input,title:'再試行'})).status).toBe(201);
+  expect([...objects.keys()].filter(key=>key.startsWith('hq-media-published/'))).toHaveLength(1);
+  expect((await getHqMediaQuota(t.db,'tenant-a'))).toMatchObject({usageBytes:validPng.length*2,reservedBytes:0});
+});
+it('S1: 同時保存の負け側の実体・予約も追加で容量に残さない',async()=>{
+  const item=await upload();
+  const input={title:'同時',messageType:'image',messageContent:JSON.stringify({originalContentUrl:item.url,previewImageUrl:item.url}),accountIds:['shop-a'],accountTagIds:[],excludedAccountIds:[],audience:{kind:'all'},scheduledAt:null};
+  const responses=await Promise.all([call('/api/hq/broadcasts','POST',{...input,requestId:'s1-a'}),call('/api/hq/broadcasts','POST',{...input,requestId:'s1-b'})]);
+  expect(responses.map(r=>r.status)).toEqual([201,201]);
+  expect([...objects.keys()].filter(key=>key.startsWith('hq-media-published/'))).toHaveLength(1);
+  expect((await getHqMediaQuota(t.db,'tenant-a'))).toMatchObject({usageBytes:validPng.length*2,reservedBytes:0});
+});
+
+it('S1: 配信名の必須チェックは公開コピーの作成前に行う',async()=>{
+ const item=await upload();const before=objects.size;
+ expect((await call('/api/hq/broadcasts','POST',{requestId:'s1-title',title:'',messageType:'image',messageContent:JSON.stringify({originalContentUrl:item.url,previewImageUrl:item.url}),accountIds:['shop-a'],accountTagIds:[],excludedAccountIds:[],audience:{kind:'all'},scheduledAt:null})).status).toBe(400);
+ expect(objects.size).toBe(before);expect((await getHqMediaQuota(t.db,'tenant-a')).reservedBytes).toBe(0);
+});
