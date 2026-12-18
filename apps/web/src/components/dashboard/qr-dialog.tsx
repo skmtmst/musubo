@@ -489,14 +489,16 @@ export default function QrDialog({
                 URL と重なり、狭い幅では右側が切れていた。狭い幅では下へ。
               */}
               <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                <SaveErrorField names={["link"]}><SharedTextArea
+                <div className="min-w-0 flex-1"><SaveErrorField names={["link"]}><SharedTextArea
                   id="qr-link"
                   readOnly
                   rows={3}
                   value={blocked ? '' : link}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="border-hairline bg-canvas-sunken text-ink-secondary rounded-control min-w-0 flex-1 resize-none border px-3 py-2 font-mono text-xs leading-relaxed focus:outline-none"
-                /></SaveErrorField>
+                  textSize="caption"
+                  monospace
+                  tone="secondary"
+                /></SaveErrorField></div>
                 <Button
                   variant="secondary"
                   type="button"
