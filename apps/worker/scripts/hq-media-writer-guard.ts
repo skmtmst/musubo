@@ -24,7 +24,7 @@ function label(node:ts.Node,file:ts.SourceFile):string{
  return (p?label(p,file):'module')+'/callback';
 }
 export function inspectHqMediaWriters(sources:Record<string,string>):Writer[]{
- const parsed=new Map(Object.entries(sources).filter(([p])=>/\.tsx?$/.test(p)&&!p.endsWith('.test.ts')).map(([path,text])=>[path,ts.createSourceFile(path,text,ts.ScriptTarget.Latest,true)]));
+ const parsed=new Map(Object.entries(sources).filter(([p])=>/\.tsx?$/.test(p)&&!/[.](test|spec)[.]tsx?$/.test(p)).map(([path,text])=>[path,ts.createSourceFile(path,text,ts.ScriptTarget.Latest,true)]));
  const watched=new Set([...parsed].filter(([p,f])=>seed(p,f.text)).map(([p])=>p));
  // 参照/鍵/定義を渡すlocal helperを追う。無関係なbilling等の全import閉包へ広げない。
  const pending=[...watched];
@@ -97,8 +97,8 @@ export function readHqWriterSources(root=join(dirname(fileURLToPath(import.meta.
  const result:Record<string,string>={};
  for(const directory of ['apps/worker/src','packages/db/src']){
   const visit=(path:string)=>{for(const entry of readdirSync(path,{withFileTypes:true})){
-   const full=join(path,entry.name);if(entry.isDirectory()){if(!['test-utils','__tests__','__fixtures__','fixtures'].includes(entry.name))visit(full);}
-   else if(entry.name.endsWith('.ts')&&!entry.name.endsWith('.test.ts')&&!entry.name.endsWith('.d.ts'))result[relative(root,full).split('\\').join('/')]=readFileSync(full,'utf8');
+   const full=join(path,entry.name);if(entry.isDirectory()){if(!['test-utils','__tests__','__fixtures__','fixtures','client'].includes(entry.name))visit(full);}
+   else if(/[.]tsx?$/.test(entry.name)&&!/[.](test|spec)[.]tsx?$/.test(entry.name)&&!entry.name.endsWith('.d.ts'))result[relative(root,full).split('\\').join('/')]=readFileSync(full,'utf8');
   }};visit(join(root,directory));
  }return result;
 }

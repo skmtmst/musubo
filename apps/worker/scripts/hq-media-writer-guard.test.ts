@@ -5,7 +5,7 @@ const binary:Record<string,string>={'apps/worker/src/services/hq-templates/fixtu
 it('登録した関数と保存先は通り、別関数・別のSQL保存先・R2だけの定義追加は落ちる',()=>{
  const known=inspectHqMediaWriters(binary);
  expect(auditHqMediaWriters(binary,known)).toEqual([]);
- const changed={...binary,'apps/worker/src/services/new-fixture.ts':`export async function store(db:D1Database,id:string){const key='private/hq-media/t/a';await db.prepare('INSERT INTO new_refs(media_id,r2_key) VALUES(?,?)').bind(id,key).run();}`};
+ const changed={...binary,'apps/worker/src/services/new-fixture.tsx':`export async function store(db:D1Database,id:string){const key='private/hq-media/t/a';await db.prepare('INSERT INTO new_refs(media_id,r2_key) VALUES(?,?)').bind(id,key).run();}`};
  expect(auditHqMediaWriters(changed,known).length).toBeGreaterThan(0);
  const r2={...binary,'apps/worker/src/services/hq-templates/fixture.ts':binary['apps/worker/src/services/hq-templates/fixture.ts']+`export async function saveDefinition(bucket:R2Bucket,id:string){await bucket.put('hq-templates/t/definition.json',JSON.stringify({r2Key:'private/hq-media/t/'+id}));}`};
  expect(auditHqMediaWriters(r2,known).length).toBeGreaterThan(0);

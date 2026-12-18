@@ -71,6 +71,8 @@ hq_media_trash・予約・削除ジョブ・通知は保持条件/進捗の台�
 
 ## 6. ON前の条件とQ2の測定
 
+[Cloudflare D1公式制限](https://developers.cloudflare.com/d1/platform/limits/)（2026-11-30更新を12/18確認）はPaid1000/Free50 queries per invocation。db.batch()はstatement数とは別に1 call=1 queryで、個別SQLとbatch全体は30秒以内。この公式枠の半分以下を採用上限にしている。
+
 専用cron `3-58/5 * * * *`、Paid400/Free20、R2操作の上限、`HQ_MEDIA_PURGE_ENABLED="false"` とD1_PLAN="free"は維持する。前の「Paid415queries」等の結果を新方式の性能の証拠には使わない。新方式の合成試験の回数と実D1の測定は区別する。
 
 ON前に、対象統括の原本/版・バナー・定義/版・フォームが本番相当の量のときに、(a)1件が完了するまでの期間と起動数、(b)入力の増加件数と処理済み件数/日、保留の回数/滞留、(c)HQ定義・バナー等の保存のp50/p95/最大の遅れ、(d)最終batchのSQL/全体時間とD1/R2回数、(e)書き込み競合/失敗と保留の再試行を測る。既存の保持期限処理への影響も確認する。
