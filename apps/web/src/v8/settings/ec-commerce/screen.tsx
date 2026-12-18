@@ -518,6 +518,7 @@ export default function EcCommerceScreen({
   const { selectedAccountId } = useAccount()
   const staffRole = useStaffRole()
   const canEdit = canManageRole(staffRole)
+  const inFlightAutoLineWritesRef = useRef(new Set<string>())
   const actions = <Button href="/ec-commerce?tab=connector" variant="secondary"><Plug className={styles.btnIcon} aria-hidden="true" />つなぎ先の設定</Button>
   return (
     <SbSettingsScreen
@@ -531,7 +532,7 @@ export default function EcCommerceScreen({
       <EcTabsV8 accountId={selectedAccountId} active={tab} />
       {tab === 'events' ? <EventsPanel accountId={selectedAccountId} canEdit={canEdit} /> : null}
       {tab === 'subscriptions' ? <EcSubscriptions accountId={selectedAccountId} canEdit={canEdit} /> : null}
-      {tab === 'auto-line' ? <EcAutoLine accountId={selectedAccountId} canEdit={canEdit} /> : null}
+      {tab === 'auto-line' ? <EcAutoLine accountId={selectedAccountId} canEdit={canEdit} inFlightRuleWrites={inFlightAutoLineWritesRef.current} /> : null}
       {tab === 'connector' ? (renderConnector ? renderConnector(selectedAccountId, canEdit) : <EcConnector accountId={selectedAccountId} canEdit={canEdit} />) : null}
     </SbSettingsScreen>
   )

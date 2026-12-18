@@ -66,10 +66,17 @@ function SecondsInput({ value, label, disabled, onChange }: { value: number; lab
   )
 }
 
-export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave }: { ctx: EditContext; chrome: DetailChrome } & PaneSaveProps) {
+export default function CommentsPane({ ctx, chrome, inFlightOps, onDirtyChange, registerSave }: { ctx: EditContext; chrome: DetailChrome; inFlightOps?: Set<string> } & PaneSaveProps) {
   const saveErrors = useSaveFormErrors()
   const webinarId = ctx.webinar.id
   const readOnly = ctx.readOnly
+  const localOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false; locked.current = false }
+  }, [])
   const [comments, setComments] = useState<WebinarSakuraComment[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error' | 'denied'>('loading')
   const [loadError, setLoadError] = useState('')
@@ -113,7 +120,9 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
     setComments((prev) => prev.map((comment, j) => (j === index ? { ...comment, ...patch } : comment)))
 
   const save = async (): Promise<boolean> => {
-    if (state !== 'ready' || locked.current || readOnly) return false
+    const targetId = webinarId
+    const saveKey = `${targetId}:comments`
+    if (state !== 'ready' || locked.current || opsSet.has(saveKey) || readOnly) return false
     setMessage(null)
     if (importJson.trim()) { setMessage({ text: '貼り付けたJSONを読み込んでから保存してください。', error: true }); return false }
     if (comments.length > WEBINAR_SAKURA_COMMENTS_MAX) {
@@ -128,11 +137,12 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
     }
     const request = generation.current
     locked.current = true
+    opsSet.add(saveKey)
     setSaving(true)
     try {
       const sorted = cleaned.sort((a, b) => a.atSeconds - b.atSeconds)
-      const response = await webinarApi.saveComments(webinarId, sorted)
-      if (request !== generation.current) return false
+      const response = await webinarApi.saveComments(targetId, sorted)
+      if (!aliveRef.current || request !== generation.current) return false
       setComments(sorted)
       setBaseline(JSON.stringify(sorted))
       notifySaved(`${formatNumber(response.data.count)}件保存しました`)
@@ -140,11 +150,12 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause);
 
-      if (request === generation.current) { if (!fieldFailure) setMessage({ text: `保存できませんでした。入力を残しました。${webinarErrorText(cause, '通信を確認して、もう一度保存してください。')}`, error: true }) }
+      if (aliveRef.current && request === generation.current) { if (!fieldFailure) setMessage({ text: `保存できませんでした。入力を残しました。${webinarErrorText(cause, '通信を確認して、もう一度保存してください。')}`, error: true }) }
       return false
     } finally {
+      opsSet.delete(saveKey)
       locked.current = false
-      if (request === generation.current) setSaving(false)
+      if (aliveRef.current && request === generation.current) setSaving(false)
     }
   }
   useEffect(() => {

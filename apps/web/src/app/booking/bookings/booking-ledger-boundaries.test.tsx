@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BookingRequest } from '@/lib/api'
 import type { BookingLedgerModel } from './use-booking-ledger'
@@ -230,3 +230,31 @@ it.each([['line', 'liff'], ['phone', 'phone'], ['other', 'other']] as const)('�
   expect(h.result.current.page).toBe(1)
   expect(m.list.mock.calls.at(-1)?.[2]?.source).toBeUndefined()
 })
+
+// 料金の数値は同じ0でも、予約した時の写しでお問い合わせと無料を区別する。
+for (const surface of ['一覧', '右の小窓'] as const) {
+  it.each([
+    ['inquiry', 0, 'お問い合わせ'],
+    ['free', 0, '無料'],
+    ['fixed', 8400, '¥8,400'],
+  ] as const)(`${surface}は予約時の%sの料金を表示する`, async (mode, price, label) => {
+    m.realView = true
+    const booking = { ...row('price-case'), price_at_booking: price, menu_snapshot_json: JSON.stringify({ price_mode: mode }) }
+    m.list.mockResolvedValue({ requests: [booking], total: 1 })
+    // 現在のメニューは予約時と違う。現在の金額・料金種別から推測しない。
+    m.menus.mockResolvedValue({ menus: [{ id: 'menu-now', name: 'カット', base_price: 1000, price_mode: 'fixed', is_active: 1 }] })
+    const h = mountController()
+    await waitFor(() => expect(h.result.current.loading).toBe(false))
+    if (surface === '一覧') {
+      const rowElement = screen.getByText('price-case').closest('tr')!
+      expect(rowElement.cells[5].textContent).toBe(label)
+    } else {
+      await act(async () => { await h.result.current.openBookingDetail('price-case') })
+      const drawer = await screen.findByRole('dialog')
+      const priceRow = within(drawer).getByText('料金', { exact: true }).closest('dl') ?? within(drawer).getByText('料金', { exact: true }).parentElement!
+      expect(priceRow.textContent).toContain(label)
+      if (mode !== 'fixed') expect(priceRow.textContent).not.toContain('¥0')
+    }
+    expect(m.decide).not.toHaveBeenCalled()
+  })
+}

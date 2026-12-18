@@ -15,7 +15,6 @@ import { RowNameLink } from '@/components/shared/table';
 
 
 import SharedStatusBadge from '@/components/shared/status-badge'
-import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue, useListScrollMemory, useListUrlParam } from '@/components/shared/list-url-state';
 import { RovingTbody } from '@/components/shared/row-roving';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
@@ -211,7 +210,7 @@ function StatusBadge({ broadcast }: { broadcast: ApiBroadcast }) {
   const key = broadcast.displayStatus ?? broadcast.status
   const label = broadcast.displayStatusLabel ?? key
   return (
-    <SharedStatusPill tone={BADGE_TONE[key] ?? 'neutral'}>{label}</SharedStatusPill>
+    <SharedStatusBadge tone={BADGE_TONE[key] ?? 'neutral'}>{label}</SharedStatusBadge>
   )
 }
 

@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import LinePreview from './line-preview'
 import LiffPhoneFrame from './liff-phone-frame'
+import { PhonePreviewSizingContext } from './phone-preview-scale'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 const rect = (top: number, width: number, height: number) => ({ top, bottom: top + height, width, height, left: 0, right: width, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
@@ -144,4 +145,32 @@ it('本物の比率を選んだLIFFは幅に合わせ、窓の高さや内容量
   act(() => { window.dispatchEvent(new Event('resize')); vi.advanceTimersByTime(40) })
   expect(zoom()).toBeCloseTo(300 / 330)
   expect(device().style.height).toBe('')
+})
+
+it('並ぶカードの格子では画面下端に掛かる下の段も同じ幅基準の倍率にそろえ、内側の窓では高さ制限を保つ', () => {
+  vi.useFakeTimers(); vi.stubGlobal('innerHeight', 900)
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const css = original(element, pseudo)
+    if ((element as HTMLElement).dataset.linePreviewPart === 'device-frame') {
+      return new Proxy(css, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '410px' : Reflect.get(target, key) })
+    }
+    return css
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const rowTop = this.closest('[data-row="bottom"]') ? 796 : this.closest('[role="dialog"]') ? 680 : 353
+    return rect(rowTop, this.dataset.linePreviewPart === 'device-frame' ? 330 : 232, 410)
+  })
+  const { container } = render(
+    <><PhonePreviewSizingContext.Provider value="card"><div data-card-height="equal">
+      <article data-row="top"><LiffPhoneFrame><p>予約フォーム</p></LiffPhoneFrame></article>
+      <article data-row="top"><LinePreview title={null}><p>上の段</p></LinePreview></article>
+      <article data-row="bottom"><LinePreview title={null}><p>下の段</p></LinePreview></article>
+      <div role="dialog"><LinePreview title={null}><p>編集窓</p></LinePreview></div>
+    </div></PhonePreviewSizingContext.Provider><div data-card-height="equal" data-row="bottom"><LinePreview title={null}><p>既定の見本</p></LinePreview></div></>,
+  )
+  const zooms = [...container.querySelectorAll<HTMLElement>('[data-phone-preview-scale]')].map(el => Number(el.style.zoom))
+  expect(zooms.slice(0, 3)).toEqual([232 / 330, 232 / 330, 232 / 330].map(value => expect.closeTo(value, 5)))
+  expect(zooms[3]).toBeCloseTo((900 - 680 - 12) / 410)
+  expect(zooms[4]).toBeCloseTo(0.4) // 既定の見本は従来の最小倍率まで縮む。
 })

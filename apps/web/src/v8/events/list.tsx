@@ -9,7 +9,7 @@ import { useListUrlValue } from '@/components/shared/list-url-state'
 import { RowNameLink } from '@/components/shared/table'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { moveEventToFolder } from '@/lib/move-to-folder'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
 import Link from '@/components/shared/list-navigation'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -122,6 +122,7 @@ export default function EventsListV8() {
   usePageTitle('イベント予約')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
+  const [navigatingApplicants, startApplicantsTransition] = useTransition()
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   /* 作る・名前の変更・削除・フォルダの追加は統括と管理者だけ（Worker も同じ権限）。 */
@@ -397,7 +398,7 @@ export default function EventsListV8() {
     >
       {foldersError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} >フォルダを読み込めませんでした。
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadFolders()}>もう一度</Button></Notice>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度</Button></Notice>
       ) : null}
     </ManagedFolderPanel>
   )
@@ -620,7 +621,7 @@ export default function EventsListV8() {
         onPrev={activeIndex > 0 ? () => goDetail(-1) : undefined}
         onNext={activeIndex >= 0 && activeIndex < items.length - 1 ? () => goDetail(1) : undefined}
         actions={{permissionNeed: "manager", primary: (active ? <Button variant="primary" href={`/events/edit?id=${active.id}`}>中身を見る</Button> : null),
-    menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])], secondary: (active ? <Button variant="secondary" onClick={() => detailGuard.protect(() => router.push(`/events/bookings?id=${active.id}`))}>申込者を見る</Button> : null) }}
+    menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])], secondary: (active ? <Button variant="secondary" disabled={navigatingApplicants} busy={navigatingApplicants} busyLabel="移動中…" widthReserve="idle" onClick={() => detailGuard.protect(() => withViewTransition(() => { startApplicantsTransition(() => { router.push(`/events/bookings?id=${active.id}`) }) }))}>申込者を見る</Button> : null) }}
        status={active ? <StatusBadge tone={eventRowState(active) === 'open' ? 'success' : 'neutral'}>{STATE_LABEL[eventRowState(active)]}</StatusBadge> : null}>
 <DetailContent>
         {active ? (

@@ -165,7 +165,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
   const reloadSchedules = useCallback(() => {
     const gen = (schedulesGen.current += 1)
     setSchedulesLoading(true)
-    void api.analytics.reportSchedules.list(accountId).then((response) => {
+    return api.analytics.reportSchedules.list(accountId).then((response) => {
       if (!schedulesAlive.current || gen !== schedulesGen.current) return
       if (!response.success) throw new Error(response.error)
       setSchedules(response.data.items)
@@ -288,7 +288,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
         : items.length === 0 ? <ListState kind="empty" title="保存した分析はまだありません" description="クロス分析かファネルを集計し、その結果を保存してください。" />
         : <DetailColumns presentation="analysis" variant="analysis-history" asideLabel="選んだ分析の履歴を開く" expanded={historyExpanded} onExpandedChange={setHistoryExpanded} aside={<DetailPreview titleId="saved-history-title" title={selected ? `選んだ分析の履歴：${selected.name}` : '選んだ分析の履歴'} description={selected ? `定期レポート ${schedulesLoading ? '確認中' : schedulesError ? emptyValue('unknown') : `${formatNumber(schedules.filter(schedule => schedule.savedAnalysisIds.includes(selected.id)).length)}件`}` : undefined} actions={{ primary: (selected ? <Button variant="primary" href={`/analytics?tab=${selected.kind}`} title="条件を変えるときは、元の分析で集計し直してから保存します"><FilePen size={16} aria-hidden="true"/>内容を変更する</Button> : null), secondary: (selected ? <CsvExportButton unavailable={Boolean(snapshotError)} variant="secondary" disabled={snapshots.length === 0} disabledReason={snapshotExportReason} onClick={exportSnapshots}><Download size={16} aria-hidden="true"/>CSVで書き出す</CsvExportButton> : null), primaryAllowed: canManage }}>
             {/* 履歴だけ取れないときは、その場所に小さく1行。一覧の失敗とは分ける。 */}
-            {snapshotError ? <Notice tone="danger" className={styles.captionNoticePlacement} >結果の履歴を読み込めませんでした。<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => setSnapshotReload((n) => n + 1)}>もう一度</Button></Notice> : null}
+            {snapshotError ? <Notice tone="danger" className={styles.captionNoticePlacement} >結果の履歴を読み込めませんでした。<Button variant="text" size="inline" data-notice-inline-action type="button" busy={snapshotLoading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => setSnapshotReload((n) => n + 1)}>もう一度</Button></Notice> : null}
             {snapshotLoading ? <p data-card-footer className={styles.caption}>結果を読み込んでいます</p>
               : !selected ? <p data-card-footer className={styles.caption}>一覧から分析を選んでください</p>
               : snapshots.length === 0 ? <p data-card-footer className={styles.caption}>保存された結果はありません</p>
@@ -328,7 +328,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
         {schedulesLoading ? <span className={styles.caption}>確認中</span> : null}
         {<PermissionGatedButton allowed={canManage} href="/analytics/reports/new" variant="secondary"><Plus size={16} aria-hidden="true" />定期レポートを作る</PermissionGatedButton>}
       </div>
-      {schedulesError ? <Notice tone="danger" ><span>{schedulesError}</span>{/* 版ずれの通知は reloadSchedules で消さない。消すのは手でやり直したこの入口だけ。 */}<Button variant="secondary" disabled={schedulesLoading} onClick={() => { setSchedulesError(''); reloadSchedules() }}>もう一度確認</Button></Notice> : null}
+      {schedulesError ? <Notice tone="danger" ><span>{schedulesError}</span>{/* 版ずれの通知は reloadSchedules で消さない。消すのは手でやり直したこの入口だけ。 */}<Button variant="secondary" busy={schedulesLoading} busyLabel="確認中…" widthReserve="idle" disabled={schedulesLoading} onClick={() => { setSchedulesError(''); return reloadSchedules() }}>もう一度確認</Button></Notice> : null}
       {schedulesLoading ? null : schedules.length === 0 ? (schedulesError ? null : <ListState kind="empty" title="定期レポートはまだありません" description="決まった曜日や日に、集計結果をメールやLINEへ届けられます。" />)
         : <Card variant="records" contentPadding="0" aria-label="定期レポートの一覧">{/* 表を本文の直下に置くと、一覧の型が本文の左右の余白を 0 にする。枠で包んで余白を保つ。 */}<DataTable aria-label="定期レポート" columnSizing="content" columnLayout={TABLE_LAYOUT}>
           <thead><TableHeadRow data-table-layout="columns">

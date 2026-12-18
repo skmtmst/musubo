@@ -4,16 +4,19 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const bootstrap = readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/807_booking_menu_folders.sql', import.meta.url), 'utf8');
+// CIでは全migrationの適用と表再建に時間がかかる。比較条件は変えず上限を明示する。
+const MIGRATION_TIMEOUT_MS = 60_000;
 let previousSchema: Buffer;
 let mainlineSchema: Buffer;
 const directory = new URL('../migrations/', import.meta.url);
 const laterMigrations = readdirSync(directory).filter(name => name.endsWith('.sql') && Number(name.split('_')[0]) > 807)
   .sort((a, b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b));
-const folderIndex = '814_booking_menu_folder_index.sql';
-function applyLaterMigrations(db: Database.Database, beforeFolderColumn = false) {
+// 814 needs the rebuilt folder column; 815 adds media triggers that 807 must
+// reject as unknown. Apply these only after the rebuild, in both test paths.
+const afterRebuild = new Set(['814_booking_menu_folder_index.sql', '815_hq_media_boundaries.sql']);
+function applyLaterMigrations(db: Database.Database, beforeRebuild = false) {
   for (const name of laterMigrations) {
-    // 814 depends on the folder_id column introduced by the migration under test.
-    if (beforeFolderColumn && name === folderIndex) continue;
+    if (beforeRebuild && afterRebuild.has(name)) continue;
     db.exec(readFileSync(new URL(name, directory), 'utf8'));
   }
 }
@@ -30,7 +33,7 @@ beforeAll(() => {
     applyLaterMigrations(raw, true);
     mainlineSchema = raw.serialize();
   } finally { raw.close(); }
-});
+}, MIGRATION_TIMEOUT_MS);
 function database(before = true) {
   const db = new Database(before ? mainlineSchema : ':memory:');
   if (!before) db.exec(bootstrap);
@@ -38,10 +41,12 @@ function database(before = true) {
   db.pragma('recursive_triggers=ON');
   return db;
 }
-function migrate(db: Database.Database, applyFolderIndex = true) {
+function migrate(db: Database.Database, finishRebuild = true) {
   db.transaction(() => {
     db.exec(migration);
-    if (applyFolderIndex) db.exec(readFileSync(new URL(folderIndex, directory), 'utf8'));
+    if (finishRebuild) for (const name of laterMigrations.filter(name => afterRebuild.has(name))) {
+      db.exec(readFileSync(new URL(name, directory), 'utf8'));
+    }
   })();
 }
 function seed(db: Database.Database) {
@@ -57,7 +62,7 @@ function seed(db: Database.Database) {
 }
 function rows(db: Database.Database, table: string) { return db.prepare(`SELECT * FROM ${table} ORDER BY id`).all(); }
 
-describe('807 予約メニューの共通フォルダ', () => {
+describe('807 予約メニューの共通フォルダ', { timeout: MIGRATION_TIMEOUT_MS }, () => {
   it('外部キーを有効にした再建で既存の所属・親子・色・版・子の更新日時を保つ', () => {
     const db = database();
     try {
@@ -98,6 +103,22 @@ describe('807 予約メニューの共通フォルダ', () => {
       expect(ordered.pragma('foreign_key_check')).toEqual([]);
       expect(current.pragma('foreign_key_check')).toEqual([]);
     } finally { ordered.close(); current.close(); }
+  });
+  it('815の追加トリガーがあるDBへの807再実行を拒み、既存行とスキーマを保つ', () => {
+    const db = database();
+    try {
+      seed(db);
+      migrate(db, false);
+      for (const name of laterMigrations.filter(name => afterRebuild.has(name))) db.exec(readFileSync(new URL(name, directory), 'utf8'));
+      const before = rows(db, 'folders');
+      const schema = db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name").all();
+      expect(db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name='hq_media_copy_update'").get()).toBeDefined();
+      expect(() => db.transaction(() => db.exec(migration))()).toThrow(/malformed JSON/);
+      expect(rows(db, 'folders')).toEqual(before);
+      expect(db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name").all()).toEqual(schema);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+      expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+    } finally { db.close(); }
   });
   it.each(['reference', 'trigger'])('未知の%sがあれば変更前に止まり元データを残す', variant => {
     const db = database();
