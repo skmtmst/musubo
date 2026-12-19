@@ -2081,6 +2081,7 @@
 - [統括のクーポン一覧の修正履歴](release-log/unreleased/523-claude-hq-coupons.md)
 
 - [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
+- [リッチメニューの画像をどの大きさでも入れ、使う範囲を選べるようにした反映履歴](release-log/unreleased/565-masato-rich-menu-image-range.md) — 反映履歴、確認 2026-12-18。
 
 - [検証環境の版の指紋の修正履歴](release-log/unreleased/526-claude-staging-build-hashes.md)
 
@@ -2166,4 +2167,3 @@
 
 - [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/576-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。
 - [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)
-- [リッチメニューの画像をどの大きさでも入れ、使う範囲を選べるようにした反映履歴](release-log/unreleased/565-masato-rich-menu-image-range.md) — 反映履歴、確認 2026-12-18。
