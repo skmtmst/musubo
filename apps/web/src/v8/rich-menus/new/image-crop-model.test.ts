@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampCropRect, croppedFileName, guidePercents, initialCropRect, moveCropRect, resizeCropRect, sourceImageProblem } from './image-crop-model'
+import { clampCropRect, cropStageScale, croppedFileName, guidePercents, initialCropRect, moveCropRect, resizeCropRect, sourceImageProblem } from './image-crop-model'
 
 const LARGE = 2500 / 1686
 
@@ -60,5 +60,28 @@ describe('リッチメニュー画像の使う範囲', () => {
   it('保存する名前の拡張子は保存する形式に合わせる', () => {
     expect(croppedFileName('menu.PNG', 'image/jpeg')).toBe('menu.jpeg')
     expect(croppedFileName('menu.v2.png', 'image/png')).toBe('menu.v2.png')
+  })
+})
+
+describe('入れた画像を見せる大きさ', () => {
+  it('説明が横に並ぶ幅では、決まった大きさの中に収める', () => {
+    const scale = cropStageScale({ w: 3000, h: 2400 }, 900)
+    expect(3000 * scale).toBeCloseTo(420)
+    expect(2400 * scale).toBeCloseTo(336)
+  })
+
+  it('説明が下へ回る狭い幅では、カードの幅いっぱいに見せてはみ出さない', () => {
+    const scale = cropStageScale({ w: 3000, h: 2400 }, 310)
+    expect(3000 * scale).toBeCloseTo(310)
+    expect(2400 * scale).toBeLessThanOrEqual(310)
+  })
+
+  it('縦に長い画像も、狭い幅の高さをこえない', () => {
+    const scale = cropStageScale({ w: 1000, h: 3000 }, 310)
+    expect(3000 * scale).toBeCloseTo(310)
+  })
+
+  it('幅をまだ測れていないときは、横並びの大きさで出す', () => {
+    expect(cropStageScale({ w: 3000, h: 2400 }, 0)).toBe(420 / 3000)
   })
 })

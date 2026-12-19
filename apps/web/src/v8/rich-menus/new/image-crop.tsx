@@ -2,14 +2,11 @@
 
 import Button from '@/components/shared/button'
 import { Loader } from 'lucide-react'
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
-import { moveCropRect, resizeCropRect, type CropCorner, type CropRect } from './image-crop-model'
+import { cropStageScale, moveCropRect, resizeCropRect, type CropCorner, type CropRect } from './image-crop-model'
 import type { ImageCrop } from './use-image-crop'
 
-/** 入れた画像を見せる場所の大きさ（PC の画像カードの左側）。 */
-const STAGE_MAX_W = 420
-const STAGE_MAX_H = 336
 const CORNERS: CropCorner[] = ['nw', 'ne', 'sw', 'se']
 const CORNER_LABEL: Record<CropCorner, string> = { nw: '左上', ne: '右上', sw: '左下', se: '右下' }
 
@@ -30,8 +27,17 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled }: {
 }) {
   const source = crop.open
   const drag = useRef<{ kind: 'move' | CropCorner; x: number; y: number; rect: CropRect } | null>(null)
+  const row = useRef<HTMLDivElement | null>(null)
+  const [rowWidth, setRowWidth] = useState(0)
+  useEffect(() => {
+    const node = row.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => setRowWidth(entries[0]?.contentRect.width ?? 0))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [source])
   if (!source) return null
-  const scale = Math.min(STAGE_MAX_W / source.size.w, STAGE_MAX_H / source.size.h)
+  const scale = cropStageScale(source.size, rowWidth)
   const rect = source.rect
   const locked = disabled || crop.working
 
@@ -62,7 +68,7 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled }: {
   }
 
   return (
-    <div className={styles.cropRow} data-testid="rich-menu-image-crop">
+    <div ref={row} className={styles.cropRow} data-testid="rich-menu-image-crop">
       <div className={styles.cropStage} style={{ width: source.size.w * scale, height: source.size.h * scale }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- 手元の blob を枠と同じ座標で重ねるため素の img を使う */}
         <img className={styles.cropImage} src={source.url} alt={label ? `${label}に入れた画像` : '入れた画像'} draggable={false} />
