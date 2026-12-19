@@ -283,7 +283,7 @@ export default function FieldEdit() {
       folders={folders}
       foldersState={foldersState}
       foldersReloading={foldersReloading}
-      onRetryFolders={() => void loadFolders()}
+      onRetryFolders={() => loadFolders()}
       onCreateFolder={canCreateFolder
         ? folderCreator((name, color) => {
           if (context.current.generation !== createGeneration) throw new Error('アカウントが変わりました。開き直してください。')

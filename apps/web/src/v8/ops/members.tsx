@@ -242,7 +242,7 @@ export default function OpsMembersV8() {
             ) : null}
             {error && !listFailed ? <Notice tone="danger" className={parts.alertNoticePlacement}>{error}</Notice> : null}
             {!loaded || (loading && members.length === 0) ? <ListState permissionScope="hq" kind="loading" title="運営メンバーを読み込んでいます" />
-              : listFailed ? <ListState permissionScope="hq" kind="error" title="運営メンバーを読み込めませんでした" description={error} onRetry={() => void load()} />
+              : listFailed ? <ListState permissionScope="hq" kind="error" title="運営メンバーを読み込めませんでした" description={error} onRetry={() => load()} />
               : <section className={styles.listCard}>
                 <h2 className={styles.listTitle}>運営メンバー</h2><p className={styles.listCount}>{/* 絞り込み中は、下の「n人中」と同じ数を先に出し、全体の数は括弧で添える。 */}{filtered.length === members.length ? `${members.length}人` : `${filtered.length}人（全${members.length}人）`}</p>
                 {members.length === 0 ? <ListState permissionScope="hq" kind="empty" title="運営メンバーがいません" /> :

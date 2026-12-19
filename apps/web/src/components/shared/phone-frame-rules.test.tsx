@@ -3,6 +3,9 @@ import React from 'react'
 import { render, screen, cleanup } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import LinePreview, { LinePreviewFlex } from './line-preview'
+import { PhonePreviewSizingContext } from './phone-preview-scale'
+import previewStyles from './line-preview.module.css'
+import { installSharedStyles } from './shared-style-test-support'
 import LiffPhoneFrame,{LiffPhoneHeightContext} from './liff-phone-frame'
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 it('Flex の内容をトーク枠の中に描き、時計は1つだけ出す', () => {
@@ -59,4 +62,32 @@ it('本物の比率の指定はその見本の中だけへ引き継ぎ、通常�
  const {container}=render(<><LiffPhoneHeightContext.Provider value="standard"><LiffPhoneFrame>お客さまの見え方</LiffPhoneFrame><LiffPhoneFrame heightMode="compact">体験の見本</LiffPhoneFrame></LiffPhoneHeightContext.Provider><LiffPhoneFrame>通常の見本</LiffPhoneFrame></>)
  const frames=[...container.querySelectorAll('[data-line-preview-part="device-frame"]')]
  expect(frames.map(frame=>frame.getAttribute('data-height-mode'))).toEqual(['standard','compact','compact'])
+})
+
+it('カード表示を選んだトーク枠のボタン型テンプレートは縦に潰れず、既定の見本へ漏らさない', async () => {
+ const removeStyles = await installSharedStyles([['line-preview', previewStyles]])
+ try {
+ const content = JSON.stringify({
+  type: 'template',
+  altText: 'ご予約について',
+  template: {
+   type: 'buttons',
+   title: 'ご予約について',
+   text: '内容をご確認ください',
+   actions: [
+    { type: 'postback', label: '行きます', data: 'go' },
+    { type: 'postback', label: '変更したい', data: 'change' },
+    { type: 'postback', label: '取り消す', data: 'cancel' },
+   ],
+  },
+ })
+ const { container } = render(<><PhonePreviewSizingContext.Provider value="card"><LinePreview title={null}><LinePreviewFlex maxWidth={210} content={content} /></LinePreview></PhonePreviewSizingContext.Provider><LinePreview title={null}><LinePreviewFlex maxWidth={210} content={content} /></LinePreview></>)
+ const talk = container.querySelector('[data-line-preview-part="talk"]')!
+ const card = talk.lastElementChild as HTMLElement
+ expect(card.textContent).toContain('行きます')
+ expect(card.textContent).toContain('取り消す')
+ expect(getComputedStyle(card).flexShrink).toBe('0')
+ const ordinary = container.querySelectorAll('[data-line-preview-part="talk"]')[1].lastElementChild as HTMLElement
+ expect(getComputedStyle(ordinary).flexShrink).not.toBe('0')
+ } finally { removeStyles() }
 })

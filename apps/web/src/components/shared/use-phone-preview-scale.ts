@@ -1,6 +1,8 @@
 'use client'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { phonePreviewHeight, phonePreviewNaturalHeight, phonePreviewScale, previewFooterBoundary, previewTrailingHeight } from './phone-preview-sizing'
+
+import { PhonePreviewSizingContext } from './phone-preview-scale'
 
 const pixels = (value: string) => /^\d+(?:\.\d+)?px$/.test(value) ? parseFloat(value) : null
 
@@ -51,6 +53,7 @@ function heightBoundary(parent: HTMLElement): number | null {
 
 /** 通常の見本は中身へ縦に伸ばし、固定の器を選んだ見本は幅だけに合わせる。 */
 export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixed' = 'content') {
+  const previewSizing = useContext(PhonePreviewSizingContext)
   const ref = useRef<HTMLElement>(null)
   const [scale, setScale] = useState(1)
   const [height, setHeight] = useState<number>()
@@ -81,6 +84,14 @@ export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixe
       const minimum = parseFloat(rootStyle.getPropertyValue('--v8-line-phone-compact-height')) || 410
       const preferred = parseFloat(rootStyle.getPropertyValue('--v8-line-preview-width')) || width
       const roomWidth = Math.min(widthScale * width, preferred)
+      const region = node.closest('[role="dialog"], [data-phone-preview-boundary], [data-template-region="preview"], aside, [data-card-height="equal"]')
+      if (previewSizing === 'card' && region?.getAttribute('data-card-height') === 'equal') {
+        // 並ぶカードでは画面下端に掛かる段も幅基準にそろえる。窓と右欄は従来の高さ調整を保つ。
+        const next = phonePreviewScale(roomWidth, minimum, width, minimum)
+        setScale(current => Math.abs(current - next) < 0.001 ? current : next)
+        setHeight(undefined)
+        return
+      }
       const top = phone.getBoundingClientRect().top
       const viewport = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight
       let bottom = viewport, clipBottom = Infinity
@@ -164,6 +175,6 @@ export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixe
       window.visualViewport?.removeEventListener('resize', queue)
       document.removeEventListener('scroll', onScroll, true)
     }
-  }, [enabled, sizing])
+  }, [enabled, sizing, previewSizing])
   return { ref, scale, height }
 }

@@ -116,6 +116,7 @@ export default function ListState({
   forbiddenDescription,
   permissionReason,
   action,
+  actionLayout,
   onRetry,
   retrying = false,
   emptyPreset = 'createable',
@@ -143,6 +144,8 @@ export default function ListState({
   permissionReason?: string
   /** 作成導線つきの空状態（設計 `fRgeK`）。押せる操作が画面の他所にあるなら渡さない。 */
   action?: ReactNode
+  /** 失敗のカード内の複数操作を横に並べる。 */
+  actionLayout?: 'row'
   /** もう一度読み込む。`error`・`forbidden` で押し口を出す。 */
   onRetry?: () => void
   /** 読み直している間。二度押しを止める。 */
@@ -181,6 +184,7 @@ export default function ListState({
           onRetry={onRetry ?? (() => window.location.reload())}
           retrying={retrying}
           action={onRetry ? undefined : action}
+          actionLayout={actionLayout}
         />
         {onRetry ? action : null}
       </div>

@@ -314,7 +314,10 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                   placeholder="運営の返信への返事や、追加で分かったこと"
                   maxLength={SUPPORT_BODY_MAX}
                   disabled={sending}
-                  className={styles.textarea}
+                  height="compose"
+                  padding="snug"
+                  textSize="caption"
+                  lineHeight="snug"
                 /></SaveErrorField></Field>
 {attachments.length > 0 ? (
                   <ul className={styles.thumbs}>

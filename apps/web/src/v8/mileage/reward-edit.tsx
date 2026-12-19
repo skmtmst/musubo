@@ -384,7 +384,7 @@ function RewardEditorInner() {
   if (state === 'error') {
     return (
       <SaveErrorScope errors={saveErrors}><div data-design-node="L2Bzp">
-        <ListState kind="error" title="使い道を表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => void load()} />
+        <ListState kind="error" title="使い道を表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => load()} />
       </div></SaveErrorScope>
     )
   }
@@ -414,7 +414,7 @@ function RewardEditorInner() {
       <Card variant="aside" aria-label="出す前に">
         <h2 className={styles.sideTitle}>出す前に</h2>
         <div>
-          <Button onClick={() => void testExchange()} disabled={saving || testing} busy={testing} busyLabel="交換テスト中">
+          <Button onClick={() => testExchange()} disabled={saving || testing} busy={testing} busyLabel="交換テスト中" widthReserve="idle">
             <FlaskConical size={16} aria-hidden="true" /> 自分で交換をテスト
           </Button>
         </div>
@@ -434,7 +434,7 @@ function RewardEditorInner() {
       hidePreviewWhenNarrow
       footerActions={<>
         <Button variant="secondary" href="/mileage?tab=rewards">キャンセル</Button>
-        <Button onClick={() => void save(false)} disabled={saving || testing} busy={saving} busyLabel="保存しています…">
+        <Button onClick={() => save(false)} disabled={saving || testing} busy={saving && !publishTarget} busyLabel="保存しています…" widthReserve="idle">
           下書きを保存
         </Button>
         <Button variant="primary" onClick={requestPublish} disabled={saving || testing}>

@@ -873,7 +873,7 @@ export default function EarningRulesTab() {
     <ListState kind="error"
       title="たまる決めごとを読み込めませんでした"
       description="数の帯は「—」にしています。道具はそのまま使えます。"
-      onRetry={() => void load()}
+      onRetry={() => load()}
     />
   ) : visible.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
@@ -905,7 +905,7 @@ export default function EarningRulesTab() {
       help={readonly ? '行の「…」から この決めごとの履歴を見る。' : '行の「…」から 編集・止める・複製・この決めごとの履歴を見る。'}
       explanation="決めごとを変えると、変えたあとの行動から新しい数で付きます。前に付いたマイルは変わりません。"
       actions={
-        <Button onClick={() => void exportCsv()} disabled={exporting || rules.length === 0}>
+        <Button onClick={() => exportCsv()} disabled={exporting || rules.length === 0} busy={exporting} busyLabel="書き出しています…" widthReserve="idle">
           <Download size={16} aria-hidden="true" /> CSVで書き出す
         </Button>
       }

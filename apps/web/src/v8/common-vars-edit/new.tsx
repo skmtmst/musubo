@@ -447,15 +447,16 @@ export default function NewCommonVarV8() {
           {/* 閲覧のみには押せない保存を置かない（隠す）。 */}
           {canWrite ? (
             <>
-              <Button type="button" disabled={saveDisabled} missingInput={saveMissingInput} onClick={() => save(false, true)} busy={Boolean(saving)} busyLabel="処理中…">
+              <Button key={`draft:${selectedAccountId ?? ''}`} type="button" widthReserve="idle" disabled={saveDisabled} missingInput={saveMissingInput} onClick={() => save(false, true)} busyLabel="保存中…">
                 下書きを保存
               </Button>
               <Button
+                key={`publish:${selectedAccountId ?? ''}`}
                 type="button"
                 variant="primary"
+                widthReserve="idle"
                 disabled={saveDisabled} missingInput={saveMissingInput}
                 onClick={() => save()}
-                busy={saving}
                 busyLabel="保存中…"
               >
                 <Upload size={16} aria-hidden="true" />
@@ -509,7 +510,7 @@ export default function NewCommonVarV8() {
 {foldersError ? (
               <div className={styles.folderError} data-folders-state="error">
                 <p className={styles.fieldHint}>フォルダの一覧を読み込めませんでした。未分類のまま登録できます。</p>
-                <Button type="button" onClick={() => loadFolders()} busyLabel="処理中…">
+                <Button type="button" onClick={() => loadFolders()} busyLabel="読み込んでいます…" widthReserve="idle">
                   再読み込み
                 </Button>
               </div>
@@ -672,7 +673,7 @@ export default function NewCommonVarV8() {
             >
               入力に戻って修正する
             </Button>
-            <Button type="button" disabled={saving} onClick={() => save(true, pendingAsDraft)} busy={Boolean(saving)} busyLabel="処理中…">
+            <Button key={`confirm:${selectedAccountId ?? ''}`} type="button" widthReserve="idle" disabled={saving} onClick={() => save(true, pendingAsDraft)} busyLabel="処理中…">
               内容を確認して作る
             </Button>
           </div>

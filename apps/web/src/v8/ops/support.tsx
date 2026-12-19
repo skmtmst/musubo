@@ -133,6 +133,10 @@ export default function OpsSupportV8() {
   const replyCaretKnown = useRef(false)
   const detailRequest = useRef(0)
   const detailLoadingRef = useRef(false)
+  const currentSelectedIdRef = useRef(selectedId)
+  currentSelectedIdRef.current = selectedId
+  const inFlightTicketOpsRef = useRef(new Set<string>())
+  const createInFlightRef = useRef(false)
   const listRequest = useRef(0)
   const listLoadingRef = useRef(false)
   const selectionProtectedRef = useRef<string | null>(null)
@@ -257,11 +261,11 @@ export default function OpsSupportV8() {
     setDetailFailed(false)
     setDetailError('')
     const res = await opsCall(api.ops.support.ticket(id))
-    if (sequence !== detailRequest.current) return
+    if (sequence !== detailRequest.current || currentSelectedIdRef.current !== id) return
     detailLoadingRef.current = false
     setDetailLoading(false)
-    if (!res.success) {
-      const msg = res.error || '内容を読み込めませんでした'
+    if (!res.success || res.data.ticket.id !== id) {
+      const msg = (!res.success && res.error) || '内容を読み込めませんでした'
       setDetailError(msg)
       setError(msg)
       setDetailFailed(true)
@@ -304,7 +308,14 @@ export default function OpsSupportV8() {
 
   useEffect(() => { void loadSummary() }, [loadSummary])
   useEffect(() => { void loadList() }, [loadList])
+  const ticketGeneration = useRef(0)
   useEffect(() => {
+    ticketGeneration.current += 1
+    stageLock.current = null
+    replyActionLock.current = null
+    setReplyActionBusy(null)
+    setBusy(false)
+    setConfirmReply(false)
     setReply(''); setSavedReply(''); setTemplateOpen(false); setStageOpen(false)
     detailRequest.current += 1
     detailLoadingRef.current = false
@@ -325,72 +336,142 @@ export default function OpsSupportV8() {
     if (selectedId) await loadDetail(selectedId)
   }, [loadSummary, loadList, loadDetail, selectedId])
 
-  const stageLock = useRef(false)
+  const activeDetail = detail && detail.ticket.id === selectedId ? detail : null
+
+  const stageLock = useRef<object | null>(null)
   const changeStage = async (next: OpsSupportStage) => {
-    if (!detail || access !== 'writer' || stageLock.current) return
-    stageLock.current = true
+    if (!activeDetail || activeDetail.ticket.id !== selectedId || access !== 'writer' || stageLock.current) return
+    const targetId = activeDetail.ticket.id
+    const lockKey = `stage:${targetId}`
+    if (inFlightTicketOpsRef.current.has(lockKey)) return
+    const generation = ticketGeneration.current
+    const lockToken = {}
+    stageLock.current = lockToken
+    inFlightTicketOpsRef.current.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      const res = await opsCall(api.ops.support.update(detail.ticket.id, { stage: next }))
+      const res = await opsCall(api.ops.support.update(targetId, { stage: next }))
+      if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
       if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
       setNotice(`${res.data.ticketLabel} を「${res.data.stageLabel}」にしました`)
       deepLink.current = res.data.id
       setStage(next)
       await Promise.all([loadSummary(), loadDetail(res.data.id)])
     } finally {
-      stageLock.current = false
-      setBusy(false)
+      inFlightTicketOpsRef.current.delete(lockKey)
+      if (stageLock.current === lockToken) stageLock.current = null
+      if (generation === ticketGeneration.current && stageLock.current === null && replyActionLock.current === null) {
+        setBusy(false)
+      }
     }
   }
 
   const changePriority = async (next: OpsSupportPriority) => {
-    if (!detail || access !== 'writer') return
-    const res = await opsCall(api.ops.support.update(detail.ticket.id, { priority: next }))
-    if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
-    await Promise.all([loadSummary(), loadList()])
-    if (selectedId) await loadDetail(selectedId, { keepReply: true })
+    if (!activeDetail || activeDetail.ticket.id !== selectedId || access !== 'writer') return
+    const targetId = activeDetail.ticket.id
+    const lockKey = `priority:${targetId}`
+    if (inFlightTicketOpsRef.current.has(lockKey)) return
+    const generation = ticketGeneration.current
+    inFlightTicketOpsRef.current.add(lockKey)
+    try {
+      const res = await opsCall(api.ops.support.update(targetId, { priority: next }))
+      if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
+      if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
+      await Promise.all([loadSummary(), loadList()])
+      if (currentSelectedIdRef.current === targetId) await loadDetail(targetId, { keepReply: true })
+    } finally {
+      inFlightTicketOpsRef.current.delete(lockKey)
+    }
   }
 
   const saveDraft = async () => {
-    if (!detail || access !== 'writer') return
+    if (!activeDetail || activeDetail.ticket.id !== selectedId || draftSaving || access !== 'writer') return
+    const targetId = activeDetail.ticket.id
+    const lockKey = `draft:${targetId}`
+    if (inFlightTicketOpsRef.current.has(lockKey)) return
+    const generation = ticketGeneration.current
+    const draftBody = reply
+    inFlightTicketOpsRef.current.add(lockKey)
     setDraftSaving(true)
     setError('')
-    const res = await opsCall(api.ops.support.saveDraft(detail.ticket.id, reply))
-    setDraftSaving(false)
-    if (!res.success) { setError(res.error || '下書きを保存できませんでした。時間をおいて、もう一度お試しください。'); return }
-    setSavedReply(reply)
-    notifySaved(res.data ? '下書きを保存しました' : '下書きを消しました')
+    try {
+      const res = await opsCall(api.ops.support.saveDraft(targetId, draftBody))
+      if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
+      if (!res.success) { setError(res.error || '下書きを保存できませんでした。時間をおいて、もう一度お試しください。'); return }
+      setSavedReply(draftBody)
+      notifySaved(res.data ? '下書きを保存しました' : '下書きを消しました')
+    } finally {
+      inFlightTicketOpsRef.current.delete(lockKey)
+      if (generation === ticketGeneration.current && currentSelectedIdRef.current === targetId) setDraftSaving(false)
+    }
   }
 
+  const [replyActionBusy, setReplyActionBusy] = useState<'send' | 'clear' | null>(null)
+  const replyActionLock = useRef<object | null>(null)
+
   const clearDraftFromConfirm = async () => {
-    if (!detail || busy || access !== 'writer') return
+    if (!activeDetail || activeDetail.ticket.id !== selectedId || busy || replyActionLock.current || access !== 'writer') return
+    const targetId = activeDetail.ticket.id
+    const lockKey = `reply:${targetId}`
+    if (inFlightTicketOpsRef.current.has(lockKey)) return
+    const generation = ticketGeneration.current
+    const lockToken = {}
+    replyActionLock.current = lockToken
+    inFlightTicketOpsRef.current.add(lockKey)
+    setReplyActionBusy('clear')
     setBusy(true)
-    const res = await opsCall(api.ops.support.deleteDraft(detail.ticket.id))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
-    setReply('')
-    setSavedReply('')
-    setConfirmReply(false)
+    try {
+      const res = await opsCall(api.ops.support.deleteDraft(targetId))
+      if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
+      if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
+      setReply('')
+      setSavedReply('')
+      setConfirmReply(false)
+    } finally {
+      inFlightTicketOpsRef.current.delete(lockKey)
+      if (replyActionLock.current === lockToken) replyActionLock.current = null
+      if (generation === ticketGeneration.current && replyActionLock.current === null) {
+        setReplyActionBusy(null)
+        if (stageLock.current === null) setBusy(false)
+      }
+    }
   }
 
   const send = async () => {
-    if (!detail || !reply.trim() || access !== 'writer') return
+    if (!activeDetail || activeDetail.ticket.id !== selectedId || !reply.trim() || busy || replyActionLock.current || access !== 'writer') return
+    const targetId = activeDetail.ticket.id
+    const lockKey = `reply:${targetId}`
+    if (inFlightTicketOpsRef.current.has(lockKey)) return
+    const generation = ticketGeneration.current
+    const lockToken = {}
+    replyActionLock.current = lockToken
+    inFlightTicketOpsRef.current.add(lockKey)
+    setReplyActionBusy('send')
     setBusy(true)
     setError('')
-    // WEB217：送信時に選んだ状態へ進める。既定は開いたときの状態。
-    const res = await opsCall(api.ops.support.reply(detail.ticket.id, { body: reply, nextStage: replyStage }))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
-    setReply('')
-    setSavedReply('')
-    setConfirmReply(false)
-    setNotice(res.data.mailSent
-      ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
-      : res.data.mailSkippedReason === 'no_email'
-        ? `${res.data.ticket.ticketLabel} に返信しました。起票者のメールが未登録のため、管理画面の履歴だけに載ります`
-        : `${res.data.ticket.ticketLabel} に返信しました。メールは送れなかったので、管理画面の履歴で伝わります`)
-    await refreshAll()
+    try {
+      // WEB217：送信時に選んだ状態へ進める。既定は開いたときの状態。
+      const res = await opsCall(api.ops.support.reply(targetId, { body: reply, nextStage: replyStage }))
+      if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
+      if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
+      setReply('')
+      setSavedReply('')
+      setConfirmReply(false)
+      setNotice(res.data.mailSent
+        ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
+        : res.data.mailSkippedReason === 'no_email'
+          ? `${res.data.ticket.ticketLabel} に返信しました。起票者のメールが未登録のため、管理画面の履歴だけに載ります`
+          : `${res.data.ticket.ticketLabel} に返信しました。メールは送れなかったので、管理画面の履歴で伝わります`)
+      await refreshAll()
+    } finally {
+      inFlightTicketOpsRef.current.delete(lockKey)
+      if (replyActionLock.current === lockToken) replyActionLock.current = null
+      if (generation === ticketGeneration.current && replyActionLock.current === null) {
+        setReplyActionBusy(null)
+        if (stageLock.current === null) setBusy(false)
+      }
+    }
   }
 
   /* 起票の窓で落ちた欄は、その欄の真下に理由を出して移る。 */
@@ -400,21 +481,26 @@ export default function OpsSupportV8() {
   createFields.define('body', '内容', () => (form.body.trim() ? null : '内容を入れてください'), { required: true })
 
   const create = async () => {
-    if (busy || access !== 'writer') return
+    if (busy || createInFlightRef.current || access !== 'writer') return
     if (createFields.submit().length > 0) { setCreateError(''); return }
+    createInFlightRef.current = true
     setBusy(true)
     setCreateError('')
-    const res = await opsCall(api.ops.support.create({ tenantId: form.tenantId, subject: form.subject.trim(), body: form.body.trim(), kind: form.kind, priority: form.priority }))
-    setBusy(false)
-    if (!res.success) { setCreateError(res.error || '作れませんでした'); return }
-    setCreating(false)
-    setForm({ tenantId: '', subject: '', body: '', kind: 'usage', priority: 'medium' })
-    setNotice(`${res.data.ticketLabel} を作りました`)
-    setStage('new')
-    setSelectedId(res.data.id)
-    await refreshAll()
+    try {
+      const res = await opsCall(api.ops.support.create({ tenantId: form.tenantId, subject: form.subject.trim(), body: form.body.trim(), kind: form.kind, priority: form.priority }))
+      if (!res.success) { setCreateError(res.error || '作れませんでした'); return }
+      setCreating(false)
+      setForm({ tenantId: '', subject: '', body: '', kind: 'usage', priority: 'medium' })
+      setNotice(`${res.data.ticketLabel} を作りました`)
+      setStage('new')
+      setSelectedId(res.data.id)
+      await refreshAll()
+    } finally {
+      createInFlightRef.current = false
+      setBusy(false)
+    }
   }
-  const ticket = detail?.ticket ?? null
+  const ticket = activeDetail?.ticket ?? null
   const closed = ticket?.stage === 'closed'
   const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
   // 取得を始めた後に書き始める場合も、遅い一覧応答で返信の相手を変えない。
@@ -469,7 +555,7 @@ export default function OpsSupportV8() {
       </div>
       {notice || summaryFailed || (error && !listFailed && !detailFailed) ? <div className={styles.notice}><PageContent layout="stats">
         {notice ? <Notice role="status" tone="success">{notice}</Notice> : null}
-        {summaryFailed ? <Notice tone="danger" action={<Button onClick={retrySummary} disabled={summaryLoading} busy={summaryLoading}>もう一度読み込む</Button>}>
+        {summaryFailed ? <Notice tone="danger" action={<Button onClick={retrySummary} disabled={summaryLoading} busy={summaryLoading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
           {summaryError ? `件数の集計を読み込めませんでした（${summaryError}）。` : '件数の集計を読み込めませんでした。通信を確認して、もう一度読み込んでください。'}
         </Notice> : null}
         {error && !listFailed && !detailFailed ? <Notice tone="danger">{error}</Notice> : null}
@@ -495,7 +581,7 @@ export default function OpsSupportV8() {
             </ListToolbarRow>
           </ListToolbarFrame>
           {listFailed && tickets.length > 0 ? (
-            <Notice tone="danger" action={<Button onClick={retryList} disabled={loading} busy={loading}>もう一度読み込む</Button>}>
+            <Notice tone="danger" action={<Button onClick={retryList} disabled={loading} busy={loading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               {listError ? `チケットの一覧を更新できませんでした（${listError}）。以前の一覧を表示しています。` : 'チケットの一覧を更新できませんでした。以前の一覧を表示しています。'}
             </Notice>
           ) : null}
@@ -522,19 +608,19 @@ export default function OpsSupportV8() {
             </ul>
           )}
           {mayHaveMore && !loading ? (
-            <Button onClick={() => void loadMore()} disabled={moreBusy} busy={moreBusy}>続きを読み込む</Button>
+            <Button onClick={() => loadMore()} disabled={moreBusy} busy={moreBusy} busyLabel="読み込んでいます…" widthReserve="idle">続きを読み込む</Button>
           ) : null}
         </section>
 
         <Card aria-label="内容と返信" className={styles.detail} padding="default" layout="vertical" gap="normal">
           {!ticket ? (
-            detailLoading ? <ListState permissionScope="hq" kind="loading" title="内容を読み込んでいます" /> : detailFailed ? (
+            (detailLoading || Boolean(selectedId && !detailFailed)) ? <ListState permissionScope="hq" kind="loading" title="内容を読み込んでいます" /> : detailFailed ? (
               <ListState permissionScope="hq" kind="error" title="内容を読み込めませんでした" description={detailError || '通信が切れたか、サーバが応えませんでした。'} onRetry={selectedId ? retryDetail : undefined} retrying={detailLoading} />
             ) : <ListState permissionScope="hq" kind="empty" title="チケットを選んでください" description="左の一覧から開きます。" />
           ) : (
             <>
               {detailFailed ? (
-                <Notice tone="danger" action={selectedId ? <Button onClick={() => { if (!detailLoadingRef.current) void loadDetail(selectedId, { keepReply: true }) }} disabled={detailLoading} busy={detailLoading}>もう一度読み込む</Button> : undefined}>
+                <Notice tone="danger" action={selectedId ? <Button onClick={() => { if (!detailLoadingRef.current) return loadDetail(selectedId, { keepReply: true }) }} disabled={detailLoading} busy={detailLoading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button> : undefined}>
                   {detailError ? `最新の内容を読み込めませんでした（${detailError}）。` : '最新の内容を読み込めませんでした。'}
                 </Notice>
               ) : null}
@@ -552,7 +638,7 @@ export default function OpsSupportV8() {
               </div>
               <ol className={styles.messages} aria-label="やり取り">
                 <Message mine={false} at={ticket.createdAt} author={`${ticket.staffName || ticket.tenantName}（${shortDateTime(ticket.createdAt)}）`} body={ticket.body} attachments={ticket.attachments} />
-                {detail?.messages.map((m) => (
+                {activeDetail?.messages.map((m) => (
                   <Message
                     key={m.id}
                     mine={m.authorKind === 'ops'}
@@ -610,7 +696,7 @@ export default function OpsSupportV8() {
       >
         <DialogColumns summary={<DialogFormRow>
           {tenantsError ? (
-            <Notice tone="danger" action={<Button onClick={retryTenants} disabled={tenantsLoading} busy={tenantsLoading}>もう一度読み込む</Button>}>
+            <Notice tone="danger" action={<Button onClick={retryTenants} disabled={tenantsLoading} busy={tenantsLoading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               {tenantsError.includes('契約先') ? tenantsError : `契約先の一覧を読み込めませんでした（${tenantsError}）`}
             </Notice>
           ) : null}
@@ -650,7 +736,7 @@ export default function OpsSupportV8() {
         <Dialog
           open={confirmReply}
           title="この返事を送りますか？"
-          busy={busy}
+          busy={Boolean(replyActionBusy)}
           error={error || undefined}
           designNode="GgP2d"
           /* 絵 ：幅 600・窓の上 202（本文の長さで上下しない）。 */
@@ -658,9 +744,9 @@ export default function OpsSupportV8() {
           designTop={202}
           onCancel={() => { if (!busy) setConfirmReply(false) }}
           footer={(
-            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={Boolean(busy)} busyLabel="処理中…">下書きを削除</Button>}>
+            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={replyActionBusy === 'clear'} busyLabel="削除しています…" widthReserve="idle">下書きを削除</Button>}>
               <Button onClick={() => { if (!busy) setConfirmReply(false) }} disabled={busy}>戻って直す</Button>
-              <Button variant="primary" onClick={() => send()} disabled={busy} busy={busy} busyLabel="送信中…"><Send aria-hidden="true" />送信する</Button>
+              <Button variant="primary" onClick={() => send()} disabled={busy} busy={replyActionBusy === 'send'} busyLabel="送信中…" widthReserve="idle"><Send aria-hidden="true" />送信する</Button>
             </DialogActions>
           )}
         >
