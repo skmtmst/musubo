@@ -1865,6 +1865,7 @@
 - [予約の日時選びをそろえる変更履歴](release-log/unreleased/506-kenta-train-e10-1212.md) — 反映履歴、確認 2026-12-11。
 
 - [満席表示と空いたら知らせるの設定](release-log/unreleased/494-kenta-liff-full-waitlist-toggle-1211.md)
+- [予約画面の速さと生年月日の欄の直しの反映履歴](release-log/unreleased/563-claude-liff-booking-date-and-speed.md) — 反映履歴、確認 2026-12-18。
 
 - [画像とファイルを添える欄の統一の反映履歴](release-log/unreleased/498-kenta-attach-unify-1212.md) — 反映履歴、確認 2026-12-12。
 
