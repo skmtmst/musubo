@@ -2165,3 +2165,5 @@
 
 - [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/576-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。
 - [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)
+
+- [マイルのたまる決めごとの編集で対象なしの案内を整えた反映履歴](release-log/unreleased/580-kenta-mileage-edit-guard.md) — 反映履歴、確認 2026-12-19。
