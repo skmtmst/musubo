@@ -1,3 +1,4 @@
+import {HqMediaMessageUrlError} from '../services/hq-media-message-url.js';
 import {requestMcpBroadcast} from '../services/mcp-broadcast-request.js';
 import {mcpBroadcastDraft} from '../services/mcp-broadcast-drafts.js';
 import {canAccessAllLineAccounts} from '../services/account-access.js';
@@ -54,5 +55,5 @@ mcpRpc.post('/mcp',async c=>{
  else if(tool==='get_broadcast_result')data=await c.env.DB.prepare('SELECT id,status,total_count totalRecipients,success_count sent,MAX(0,total_count-success_count) failed FROM broadcasts WHERE id=? AND line_account_id=?').bind(String(args.broadcastId??''),account).first();
  else {const period=comparisonPeriod(typeof args.from==='string'?args.from:undefined,typeof args.to==='string'?args.to:undefined),n=await storeNumbers(c.env.DB,account,period);data=tool==='get_booking_counts'?{bookings:n.values.bookings,visits:n.values.visits,noShowRate:n.values.noShowRate,computedAt:n.computedAt}:n.values;}
  await log('ok',tool,account);return finish({content:[{type:'text',text:JSON.stringify(data)}]});
- }catch{await log('error',tool,account);return finish({isError:true,content:[{type:'text',text:'操作を完了できませんでした'}]});}
+ }catch(error){await log('error',tool,account);return finish({isError:true,content:[{type:'text',text:error instanceof HqMediaMessageUrlError?error.message:'操作を完了できませんでした'}]});}
 });
