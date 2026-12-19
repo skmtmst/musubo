@@ -181,4 +181,23 @@ describe('2段階認証の6桁（動きの点検・6）', () => {
     act(() => { typeLikePhone(slot(1), '7', '17') })
     expect(value()).toBe('72')
   })
+
+  /* 12/19 Masato：PC でも同じ数字が2つ入った。日本語入力がオンだと keydown（keyCode 229）と変換の確定の両方で届いていた。 */
+  const commitIme = (el: HTMLInputElement, data: string) => {
+    const event = new Event('compositionend', { bubbles: true })
+    Object.defineProperty(event, 'data', { value: data })
+    el.dispatchEvent(event)
+  }
+  it('日本語入力がオンでも、確定した1桁だけが入って次のマスへ移る', () => {
+    render(<Harness />)
+    slot(1).focus()
+    act(() => { fireEvent.keyDown(slot(1), { key: '0', keyCode: 229 }) })
+    expect(value()).toBe('')
+    act(() => { commitIme(slot(1), '０') })
+    expect(value()).toBe('0')
+    expect(document.activeElement).toBe(slot(2))
+    act(() => { fireEvent.keyDown(slot(2), { key: '1', keyCode: 229 }) })
+    act(() => { commitIme(slot(2), '１') })
+    expect(value()).toBe('01')
+  })
 })

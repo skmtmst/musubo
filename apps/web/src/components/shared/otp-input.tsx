@@ -183,7 +183,9 @@ export default function OtpInput({
   }
 
   const onKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+    // 日本語入力がオンのとき（keyCode 229）は keydown の数字を受けない。確定した文字は compositionend で受ける。
+    // ここで受けると、変換の確定でもう一度届き、同じ数字が2つ入った（12/19 Masato・PC）。
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return
     if (/^[0-9０-９]$/.test(event.key)) {
       event.preventDefault()
       keyHandled.current = { index, digit: normalize(event.key), at: Date.now() }
@@ -245,8 +247,16 @@ export default function OtpInput({
       onKeyDown={(event) => onKeyDown(index, event)}
       onPaste={(event) => onPaste(index, event)}
       // 変換確定・自動入力・携帯のキーボードなど、keydown で数字が来ない入力はここで受ける。
+      onCompositionEnd={(event) => {
+        keyHandled.current = null
+        const typed = normalize(event.data ?? '')
+        if (typed) writeFrom(index, typed)
+        else commit(digits, index)
+      }}
       onChange={(event) => {
         const native = event.nativeEvent as InputEvent
+        // 変換中の文字は compositionend でまとめて受ける（途中で次のマスへ移らない）。
+        if (native?.isComposing || (typeof native?.inputType === 'string' && /Composition/.test(native.inputType))) return
         const inserted = native?.inputType === 'insertText' && typeof native.data === 'string' ? normalize(native.data) : ''
         const handled = keyHandled.current
         keyHandled.current = null
