@@ -242,6 +242,7 @@ import { storedRedirectTarget } from './lib/safe-redirect.js';
 import { isLinkPreviewBot } from './lib/og-bot.js';
 
 import { assertStagingCountStartupConfig, readonlyCount } from './routes/readonly-count.js';
+import { HASHED_ASSET_PATH, withImmutableCache } from './asset-cache.js';
 
 export const app = new Hono<Env>();
 // Isolated before staff authentication, audit and application middleware.
@@ -1117,7 +1118,8 @@ export async function notFoundHandler(
   if (!c.env.ASSETS || typeof c.env.ASSETS.fetch !== 'function') {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
-  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  const fetched = await c.env.ASSETS.fetch(c.req.raw);
+  const assetRes = HASHED_ASSET_PATH.test(path) ? withImmutableCache(fetched) : fetched;
   if (assetRes.status !== 404) return assetRes;
 
   // SPA fallback: LIFF deep links (/webinar/:slug, /events/:id など) は
