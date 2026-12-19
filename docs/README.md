@@ -2117,6 +2117,7 @@
 
 - [カード確認のときに決済の契約を作る直しの反映履歴](release-log/unreleased/559-claude-musubo-card-contract.md) — 反映履歴、確認 2026-12-17。
 - [リッチメニューの画像なしを公開前に止める直しの反映履歴](release-log/unreleased/560-claude-rich-menu-image-required.md) — 反映履歴、確認 2026-12-17。
+- [予約の流れを試すの完了メッセージ判定の直しの反映履歴](release-log/unreleased/562-claude-booking-trial-notice.md) — 反映履歴、確認 2026-12-18。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
