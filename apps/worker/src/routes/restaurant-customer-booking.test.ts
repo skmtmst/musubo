@@ -20,7 +20,7 @@ vi.mock('@line-crm/db', async (o) => ({
   ...(await o<Record<string, unknown>>()),
   isAccountFeatureEnabled: vi.fn(async () => true),
 }));
-import { restaurantCustomerBooking } from './restaurant-customer-booking.js';
+import { restaurantCustomerBooking } from './restaurant-customer-booking.js';import { resetVerifiedTokensForTest } from './restaurant-customer-identity.js';
 import {
   customerAvailability,
   processRestaurantCustomerNotices,
@@ -84,7 +84,7 @@ describe('未配席で受け付ける自動配席オフ',()=>{
   });
 });
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.clearAllMocks();resetVerifiedTokensForTest();
   db = createTestD1();
   db.raw.exec(`
  INSERT INTO tenants(id,name) VALUES('t1','1'),('t2','2');
@@ -344,11 +344,11 @@ describe('飲食店の本人予約', () => {
         )
       ).status,
     ).toBe(403);
-    vi.mocked(fetch).mockResolvedValueOnce(
+    resetVerifiedTokensForTest();vi.mocked(fetch).mockResolvedValueOnce(
       Response.json({ sub: 'Uone', aud: 'wrong', exp: Date.now() / 1000 + 60 }),
     );
     expect((await hold()).status).toBe(401);
-    vi.mocked(fetch).mockResolvedValueOnce(
+    resetVerifiedTokensForTest();vi.mocked(fetch).mockResolvedValueOnce(
       Response.json({ sub: 'Uone', aud: 'login1', exp: 1 }),
     );
     expect((await hold()).status).toBe(401);

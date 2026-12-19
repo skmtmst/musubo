@@ -612,3 +612,149 @@
 /* 文字だけのボタンの押せる範囲は高さ 24（§6.5 の 7）。 */
 .checkAction > button { position: relative; }
 .checkAction > button::before { content: ''; position: absolute; inset-inline: 0; inset-block: min(0px, calc((100% - var(--polish-hit-min)) / 2)); }
+
+/* 板 v02「3 画像の大きさ」：使う範囲を選ぶ。左に入れた画像と枠、右に説明と2つのボタン。 */
+.cropRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.cropStage {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-ink-secondary);
+  touch-action: none;
+  user-select: none;
+}
+
+.cropImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 枠の外は暗く、枠の中は明るく見せる。 */
+.cropFrame {
+  position: absolute;
+  border: 2px solid var(--color-canvas);
+  box-shadow: var(--tpl-rm-crop-dim);
+  cursor: move;
+  outline: none;
+}
+
+.cropFrame:focus-visible {
+  border-color: var(--color-focus-ring);
+}
+
+/* ボタンの区切り：今の形の面を白い線で重ねる。 */
+.cropGuide {
+  position: absolute;
+  border: 1px solid var(--tpl-rm-crop-guide);
+  pointer-events: none;
+}
+
+.cropHandle {
+  position: absolute;
+  width: var(--tpl-rm-crop-handle);
+  height: var(--tpl-rm-crop-handle);
+  border: 1px solid var(--color-ink-secondary);
+  border-radius: var(--tpl-rm-crop-handle-radius);
+  background: var(--color-canvas);
+}
+
+/* 角は枠の内側に置き、画像の端に枠が来ても切れないようにする。 */
+.cropHandle[data-corner='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.cropHandle[data-corner='ne'] { right: 0; top: 0; cursor: nesw-resize; }
+.cropHandle[data-corner='sw'] { left: 0; bottom: 0; cursor: nesw-resize; }
+.cropHandle[data-corner='se'] { right: 0; bottom: 0; cursor: nwse-resize; }
+
+/* 作っている間：画像の上に処理中を重ねる。 */
+.cropWorking {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--tpl-rm-crop-working-bg);
+  color: var(--color-canvas);
+  font-size: var(--tpl-rm-crop-title);
+  font-weight: 700;
+  text-align: center;
+}
+
+.cropSpin {
+  animation: cropSpin 1s linear infinite;
+}
+
+@keyframes cropSpin {
+  to { transform: rotate(360deg); }
+}
+
+.cropSide {
+  display: flex;
+  flex: 1 1 var(--tpl-rm-crop-side-min);
+  flex-direction: column;
+  gap: 8px;
+  min-width: var(--tpl-rm-crop-side-min);
+}
+
+.cropSideTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-rm-crop-title);
+  font-weight: 700;
+}
+
+.cropSideText {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rm-crop-text);
+  line-height: 1.5;
+}
+
+.cropSideHint {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--tpl-rm-crop-hint);
+}
+
+/* ［この範囲で使う］［選び直す］：同じ幅・同じ高さで横に並べる。 */
+.cropButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* 1MB 以下にするため画質を下げたときの知らせ（止めずに知らせる）。 */
+.softNotice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-card);
+  background: var(--color-warning-bg);
+  color: var(--color-ink);
+  font-size: var(--tpl-rm-soft-text);
+  line-height: 1.6;
+}
+
+.softNoticeTitle {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--tpl-rm-soft-title);
+  font-weight: 700;
+}
+
+.softNoticeActions {
+  display: flex;
+  gap: 8px;
+}

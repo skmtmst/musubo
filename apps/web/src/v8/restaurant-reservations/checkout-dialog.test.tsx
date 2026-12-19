@@ -88,3 +88,15 @@ it('金額のスタンプがある409は欄の誤りにせず再保存を止め�
  fireEvent.click(screen.getByRole('button',{name:'読み直す'}))
  expect(reload).toHaveBeenCalledTimes(1)
 })
+it('台帳を読み直している間（canWrite が一時的に false）も金額は打てて、読み終われば退店にできる',async()=>{
+ const save=vi.fn().mockResolvedValue(undefined),close=vi.fn(),props={description:'見本さま',onClose:close,onSave:save}
+ const view=render(<CheckoutDialog {...props} canWrite={false}/>)
+ const field=screen.getByRole('textbox') as HTMLInputElement
+ expect(field.disabled).toBe(false)
+ fireEvent.change(field,{target:{value:'8600'}})
+ expect(field.value).toBe('8600')
+ expect((screen.getByRole('button',{name:'退店にする'}) as HTMLButtonElement).disabled).toBe(true)
+ view.rerender(<CheckoutDialog {...props} canWrite/>)
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'退店にする'})))
+ expect(save).toHaveBeenCalledWith(8600,expect.any(String))
+})
