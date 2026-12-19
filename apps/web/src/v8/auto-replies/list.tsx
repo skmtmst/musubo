@@ -1009,7 +1009,7 @@ export default function AutoRepliesListV8() {
               detail={kpi.detail}
               detailLayout={kpi.key === 'actions' ? 'single' : undefined}
               loading={visibleLoadState === 'loading' || (kpi.key === 'conflict' && summaryLoading)}
-              onRetry={kpi.key === 'conflict' && ready && selectedAccountId && summaryFailed && !summaryLoading ? () => void reloadSummary() : undefined}
+              onRetry={kpi.key === 'conflict' && ready && selectedAccountId && summaryFailed && !summaryLoading ? () => reloadSummary() : undefined}
               action={kpi.key === 'conflict' && ready && (conflictCount ?? 0) > 0 ? { label: '重なりを見る', onClick: () => { setConflictOnly(true); setPage(1) } } : undefined}
             />
           ))}

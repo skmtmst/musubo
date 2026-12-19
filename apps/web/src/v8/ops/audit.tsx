@@ -176,7 +176,7 @@ export default function OpsAuditV8() {
           <Notice
             tone="danger"
             className={parts.alertNoticePlacement}
-            action={errorSource === 'load' ? <Button variant="text" size="inline" onClick={() => void load()} disabled={loading} busy={loading}>もう一度読み込む</Button> : undefined}
+            action={errorSource === 'load' ? <Button variant="text" size="inline" onClick={() => load()} disabled={loading} busy={loading} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button> : undefined}
           >
             {error}
           </Notice>
@@ -185,7 +185,7 @@ export default function OpsAuditV8() {
         {loading && rows.length === 0 ? (
           <ListState permissionScope="hq" kind="loading" title="記録を読み込んでいます" />
         ) : error && rows.length === 0 ? (
-            <ListState permissionScope="hq" kind="error" title="記録を表示できませんでした" error={loadFailure} description={error} onRetry={() => void load()} />
+            <ListState permissionScope="hq" kind="error" title="記録を表示できませんでした" error={loadFailure} description={error} onRetry={() => load()} />
         ) : rows.length === 0 ? (
             <ListState permissionScope="hq" kind="empty" title="記録がありません" description="運営が操作を行うと、ここに残ります。" />
         ) : (

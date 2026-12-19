@@ -849,7 +849,7 @@ function WebinarList() {
         kind={loadFailure.kind}
         title={loadFailure.title}
         description={loadFailure.description}
-        onRetry={loadFailure.retryable ? () => void refresh() : undefined}
+        onRetry={loadFailure.retryable ? () => refresh() : undefined}
         retrying={loading || refreshing}
       />
     )
@@ -960,7 +960,7 @@ function WebinarList() {
     <SaveErrorScope errors={saveErrors}><ListPage
       failure={!accountLoading && !loading && loadFailure && visibleItems.length === 0 ? <ListState
         kind={loadFailure.kind} title={loadFailure.title} description={loadFailure.description}
-        onRetry={loadFailure.retryable ? () => { void refresh(); void refreshOverview(); void refreshFolders() } : undefined}
+        onRetry={loadFailure.retryable ? () => Promise.all([refresh(), refreshOverview(), refreshFolders()]) : undefined}
         retrying={loading || refreshing}
       /> : undefined}
       heightMode="content"
@@ -972,14 +972,15 @@ function WebinarList() {
       headingSize="regular"
       title="ウェビナー"
 
-      notice={foldersLoadError ? <ListState density="compact" kind="error" title="フォルダを読み込めませんでした" onRetry={() => void refreshFolders()} /> : undefined}
+      notice={foldersLoadError ? <ListState density="compact" kind="error" title="フォルダを読み込めませんでした" onRetry={() => refreshFolders()} /> : undefined}
       actions={<>
         {foldersLoadError ? createButton : null}
         <Button
-          onClick={() => void exportCsv()}
+          onClick={() => exportCsv()}
           disabled={!hasListData || query !== debouncedQuery || csvBusy}
           busy={csvBusy}
           busyLabel="書き出しています…"
+          widthReserve="idle"
         >
           <Download size={16} aria-hidden="true" />CSVで書き出す
         </Button>
@@ -996,10 +997,11 @@ function WebinarList() {
               tone="info"
               action={overviewFailure.retryable ? (
                 <Button
-                  onClick={() => void refreshOverview()}
+                  onClick={() => refreshOverview()}
                   disabled={overviewLoading}
                   busy={overviewLoading}
                   busyLabel="読み込み中…"
+                  widthReserve="idle"
                 >
                   集計を読み直す
                 </Button>

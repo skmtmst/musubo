@@ -953,7 +953,7 @@ export default function HqBroadcastCreate() {
                 {method === 'duplicate' ? copiedRun ? (
                   <SourcePickerSelection buttonRef={basicPickerTrigger} item={broadcastPickerItem(copiedRun)} folders={hqFolders} onChange={() => setBasicPicker('duplicate')} />
                 ) : <Button ref={basicPickerTrigger} onClick={() => setBasicPicker('duplicate')}>過去の配信を選択する</Button> : null}
-                <Field label="配信名" requirement={fields.requirement('title')} count={{ value: title.trim().length, max: TITLE_MAX }}><SaveErrorField names={["title"]}><SharedTextField {...fields.bind('title')} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：8月キャンペーンのお知らせ" className={formStyles.textInput} aria-label="配信名" maxLength={TITLE_MAX * 2} /></SaveErrorField>
+                <Field label="配信名" requirement={fields.requirement('title')} count={{ value: title.trim().length, max: TITLE_MAX }}><SaveErrorField names={["title"]}><SharedTextField {...fields.bind('title')} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：8月キャンペーンのお知らせ" controlHeight="tall" bordered padding="md" aria-label="配信名" maxLength={TITLE_MAX * 2} /></SaveErrorField>
 <small>友だちには表示されません。一覧で見分けるための名前です</small></Field>
                 {/* 店の一斉配信と同じフォルダ・社内メモ（統括の一括配信のフォルダ。API-18） */}
                 <SettingsFormRow layout="columns">
@@ -1310,7 +1310,7 @@ export default function HqBroadcastCreate() {
         onConfirm={() => saveAsTemplate()}
         onCancel={() => setSaveTplOpen(false)}
       >
-        <Field label="テンプレートの名前" required><SaveErrorField names={["saveTplName","save_tpl_name"]}><SharedTextField value={saveTplName} onChange={(event) => setSaveTplName(event.target.value)} className={formStyles.textInput} aria-label="テンプレートの名前" maxLength={100} /></SaveErrorField></Field>
+        <Field label="テンプレートの名前" required><SaveErrorField names={["saveTplName","save_tpl_name"]}><SharedTextField value={saveTplName} onChange={(event) => setSaveTplName(event.target.value)} controlHeight="tall" bordered padding="md" aria-label="テンプレートの名前" maxLength={100} /></SaveErrorField></Field>
       </Dialog>
       <Dialog
         open={conditionOpen}

@@ -1071,7 +1071,10 @@ export function TestSendDialog({
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="名前で探す"
-        className="border-hairline rounded-control text-ink h-10 w-full border px-3 text-sm"
+        controlHeight="tall"
+        bordered
+        textSize="body"
+        lineHeight="body"
       /></SaveErrorField>
       <div className="border-hairline rounded-panel mt-3 max-h-64 overflow-y-auto border">
         {friendsStatus === 'ready' && friends.map((friend) => (
@@ -1223,7 +1226,10 @@ export function FriendPlanDialog({
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="名前で探す"
-        className="border-hairline rounded-control text-ink h-10 w-full border px-3 text-sm"
+        controlHeight="tall"
+        bordered
+        textSize="body"
+        lineHeight="body"
         aria-label="確認する友だちを名前で探す"
       /></SaveErrorField>
       <div className="border-hairline divide-hairline rounded-panel mt-3 max-h-48 divide-y overflow-y-auto border">

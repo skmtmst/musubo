@@ -910,7 +910,7 @@ function AutoReplyWizardV8Inner() {
           '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'
         }
         error={loadError ?? undefined}
-        onRetry={() => void load()}
+        onRetry={() => load()}
       /></SaveErrorScope>
     )
   }
@@ -1014,9 +1014,11 @@ function AutoReplyWizardV8Inner() {
               キャンセル
             </Button>
             <Button
+              key={`draft:${matchedAccountId ?? selectedAccountId ?? ''}`}
               type="button"
+              widthReserve="idle"
               onClick={() =>
-                void saveDraftNow().then((saved) => {
+                saveDraftNow().then((saved) => {
                   // 失敗（競合・入力の不足）のときは「保存しました」を出さない。
                   if (saved) setSaveNotice('下書きを保存しました')
                 })
@@ -1024,7 +1026,6 @@ function AutoReplyWizardV8Inner() {
               disabled={inputsDisabled || saving}
               lockedReason={lockedReason}
               missingInput={wizardMissingInput}
-              busy={saving}
               busyLabel="保存中…"
               done={saveDone}
             >
@@ -1032,20 +1033,23 @@ function AutoReplyWizardV8Inner() {
             </Button>
             {step !== 'confirm' ? (
               <Button
+                key={`next:${matchedAccountId ?? selectedAccountId ?? ''}:${step}`}
                 type="button"
                 variant="primary"
-                onClick={() => void goNext()}
+                widthReserve="idle"
+                onClick={() => goNext()}
                 disabled={staffRole === null || saving}
-                busy={saving}
                 busyLabel="進んでいます…"
               >
                 次へ：{STEP_LABELS_V8[STEP_ORDER[STEP_ORDER.indexOf(step) + 1]]}<ArrowRight size={16} aria-hidden="true" />
               </Button>
             ) : (
               <Button
+                key={`publish:${matchedAccountId ?? selectedAccountId ?? ''}`}
                 type="button"
                 variant="primary"
-                onClick={() => void publish()}
+                widthReserve="idle"
+                onClick={() => publish()}
                 disabled={inputsDisabled || saving}
                 lockedReason={lockedReason}
                 missingInput={autoReplyId ? wizardMissingInput : undefined}
@@ -1053,7 +1057,6 @@ function AutoReplyWizardV8Inner() {
                 title={publishReady ? undefined : dirty
                   ? '変更を下書きに保存してから、テストと有効にする前の確認を完了してください。'
                   : [...new Set(gates.filter(gate => gate.state !== 'ok').map(gate => gate.detail))].join(' / ')}
-                busy={saving}
                 busyLabel="有効にしています…"
                 done={saveDone}
               >
@@ -1068,7 +1071,7 @@ function AutoReplyWizardV8Inner() {
             title={`ほかの人がルール「${thisRuleName}」を先に保存しました`}
             designNode="UGrd2"
             compareBusy={compareBusy}
-            onCompare={() => void openCompare()}
+            onCompare={() => openCompare()}
             onReload={() => void reloadAfterConflict()}
           /> : null}
         </>) : undefined} status={dirty ? '下書きに未保存の変更があります' : undefined}>

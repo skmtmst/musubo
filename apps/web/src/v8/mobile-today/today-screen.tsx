@@ -93,7 +93,7 @@ function TodayBody() {
   const current = result?.accountId === selectedAccountId ? result : null
   if (!current) return <ListState kind="loading" title="今日の予約を読み込んでいます" />
   if ('noStore' in current) return <ListState kind="empty" title="このアカウントの店舗はまだありません" description="店舗の設定を確認してください。" />
-  if ('failed' in current) return <ListState kind="error" title="今日の予約を読み込めませんでした" onRetry={() => { void load() }} />
+  if ('failed' in current) return <ListState kind="error" title="今日の予約を読み込めませんでした" onRetry={() => load()} />
   if (!current.rows.length) return <ListState kind="empty" emptyPreset="readonly" title="今日の予約はありません" />
   return <MobileSection title="今日の予約" count={current.limited ? null : current.rows.length} action={current.limited ? <Button href="/booking/bookings" variant="text" size="compact">先頭200件・PC で確認</Button> : null}>
     <MobileCardList label="今日の予約">

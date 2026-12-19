@@ -20,6 +20,8 @@ export interface FormHostContent {
 }
 
 export interface FormEditHost {
+  /** 統括側が持つ編集対象の識別子（新規は 'new'）。対象別の二重送信防止キーに使う。 */
+  targetId?: string | null
   /** 板の頭の「← 回答フォームへ」の行き先。 */
   backHref: string
   /** 読み込んだ中身（新しく作るときは空のフォーム）。 */

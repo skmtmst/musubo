@@ -72,6 +72,7 @@ export default function NotificationsV8() {
   const requestId = useRef(0)
   const markingIdsRef = useRef(new Set<string>())
   const markingAllRef = useRef(false)
+  const [markingAll, setMarkingAll] = useState(false)
   const viewKeyRef = useRef('')
   const viewGeneration = useRef(0)
   const renderViewKey = `${selectedAccountId ?? ''}|${filter}`
@@ -81,6 +82,7 @@ export default function NotificationsV8() {
     markingIdsRef.current.clear()
     markingAllRef.current = false
   }
+  useEffect(() => { setMarkingAll(false) }, [renderViewKey])
 
   const selectFilter = (next: NotificationTab) => {
     const query = new URLSearchParams(params.toString())
@@ -193,6 +195,7 @@ export default function NotificationsV8() {
     const scope = markAllCategoryForTab(filter)
     const unreadInView = items.filter((row) => !row.isRead).length
     markingAllRef.current = true
+    setMarkingAll(true)
     setItems((current) => current.map((row) => ({ ...row, isRead: true })))
     setCounts((current) => (
       current
@@ -201,7 +204,10 @@ export default function NotificationsV8() {
     ))
     runOptimistic({
       isCurrent,
-      request: () => api.notifications.center.markAllRead(accountId, scope).finally(() => { markingAllRef.current = false }),
+      request: () => api.notifications.center.markAllRead(accountId, scope).finally(() => {
+        markingAllRef.current = false
+        if (viewKeyRef.current === viewKey && viewGeneration.current === generation) setMarkingAll(false)
+      }),
       revert: () => {
         if (!isCurrent()) return
         setItems(beforeItems)
@@ -225,7 +231,7 @@ export default function NotificationsV8() {
       title="通知"
       help="musubo からの通知です。運用の異常、メンテナンス、新しい版の知らせが届きます。"
       actions={canMarkRead ? (
-        <Button variant="secondary" onClick={() => { void markAllRead() }} disabled={!counts || counts.unread === 0}>
+        <Button variant="secondary" busy={markingAll} busyLabel="処理中…" widthReserve="idle" onClick={() => { void markAllRead() }} disabled={!counts || counts.unread === 0}>
           <CheckCheck aria-hidden="true" className={styles.buttonIcon} />
           {filter === 'system' ? 'この分類をすべて既読にする' : 'すべて既読にする'}
         </Button>
@@ -248,7 +254,7 @@ export default function NotificationsV8() {
             tone="danger"
             message={error}
             action={loadError !== null && listFailure?.retryable ? (
-              <Button type="button" variant="text" onClick={() => void load(0, false)}>もう一度読み込む</Button>
+              <Button type="button" variant="text" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(0, false)}>もう一度読み込む</Button>
             ) : undefined}
           />
         ) : null}
@@ -259,7 +265,7 @@ export default function NotificationsV8() {
               kind="error"
               error={loadError ?? undefined}
               forbiddenDescription={forbiddenMessageForRole(role, 'store', { error: loadError })}
-              onRetry={listFailure?.retryable ? () => void load(0, false) : undefined}
+              onRetry={listFailure?.retryable ? () => load(0, false) : undefined}
             />
           ) : items.length === 0 && !loading ? (
             <ListState
@@ -309,7 +315,7 @@ export default function NotificationsV8() {
 
         {hasMore ? (
           <div className={styles.more}>
-            <Button variant="secondary" onClick={() => { void load(items.length, true) }} disabled={loading}>
+            <Button variant="secondary" busy={loading && items.length > 0} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(items.length, true)} disabled={loading}>
               さらに読み込む（残り {total - items.length} 件）
             </Button>
           </div>
