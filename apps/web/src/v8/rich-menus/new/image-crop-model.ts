@@ -83,3 +83,19 @@ export function croppedFileName(sourceName: string, type: 'image/png' | 'image/j
 export const JPEG_QUALITIES = [0.92, 0.86, 0.8, 0.72, 0.64, 0.56, 0.48, 0.4] as const
 /** これより下の画質になったら「文字がぼやけるかもしれません」と知らせる。 */
 export const SOFT_QUALITY = 0.72
+
+/** 画像を見せる場所の大きさ。横に説明が並ぶ（PC）ときの上限。 */
+export const CROP_STAGE_MAX = { w: 420, h: 336 }
+/** 横に説明を並べるのに要る幅（画像の上限＋間＋説明の最小幅）。これより狭いと説明は下へ回る。 */
+export const CROP_SIDE_BY_SIDE_MIN = CROP_STAGE_MAX.w + 20 + 240
+
+/**
+ * 入れた画像を何倍で見せるか。横に説明が並ぶときは上限の中に収め、
+ * 説明が下へ回る狭い幅では、カードの幅いっぱいに見せる（はみ出さない）。
+ */
+export function cropStageScale(source: CropSize, rowWidth: number): number {
+  const sideBySide = !(rowWidth > 0) || rowWidth >= CROP_SIDE_BY_SIDE_MIN
+  const maxW = sideBySide ? CROP_STAGE_MAX.w : rowWidth
+  const maxH = sideBySide ? CROP_STAGE_MAX.h : rowWidth
+  return Math.min(maxW / source.w, maxH / source.h)
+}
