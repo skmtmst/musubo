@@ -159,4 +159,26 @@ describe('2段階認証の6桁（動きの点検・6）', () => {
     expect(otpFailureMessage('入力回数を超えました。LINEログインからやり直してください')).toBe('入力回数を超えました。LINEログインからやり直してください')
     expect(otpFailureMessage('too many attempts')).toContain('少し待って')
   })
+
+  /* 12/19 Masato：iPhone で 0 を打つと「00」と2マス入った。keydown の preventDefault が効かず、同じ数字が input でも届く。 */
+  const typeLikePhone = (el: HTMLInputElement, data: string, nextValue: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, nextValue)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data }))
+  }
+  it('keydown のあとに同じ数字が input でも届いても、1桁だけ入る', () => {
+    render(<Harness />)
+    slot(1).focus()
+    act(() => { fireEvent.keyDown(slot(1), { key: '0' }) })
+    act(() => { typeLikePhone(slot(1), '0', '00') })
+    expect(value()).toBe('0')
+    expect(document.activeElement).toBe(slot(2))
+    act(() => { fireEvent.keyDown(slot(2), { key: '0' }) })
+    act(() => { typeLikePhone(slot(2), '0', '00') })
+    expect(value()).toBe('00')
+  })
+  it('keydown が来ない携帯のキーボードでも、前の数字が残った欄に打てば1桁で上書きする', () => {
+    render(<Harness initial="12" />)
+    act(() => { typeLikePhone(slot(1), '7', '17') })
+    expect(value()).toBe('72')
+  })
 })
