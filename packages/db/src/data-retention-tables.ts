@@ -101,6 +101,7 @@ export function purgeTablesChildFirst(): string[] {
     broadcasts: ['common_action_versions'],
     hq_template_owned_r2_keys: ['hq_template_distribution_results'],
     hq_media_publications: ['media'],
+    hq_media_cleanup_jobs: ['media'],
     hq_template_distribution_results: ['hq_template_distribution_runs', 'hq_template_preflights'],
     hq_template_distribution_runs: ['hq_template_versions'],
     hq_template_preflights: ['hq_template_versions'],
