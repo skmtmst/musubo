@@ -1,3 +1,4 @@
+import { assertNoHqMediaPreview } from '../../services/hq-media-message-url.js';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { rememberInterpolationResolution, rememberedInterpolationFailures } from '../../services/interpolation-resolution.js';
 import { assertRecipientInterpolationPlacement, maskMessageTextPropertiesForValidation } from '../../services/interpolation-placement.js';
@@ -240,6 +241,7 @@ function parseStoredBroadcastMessageParts(input: {
 
 /** 保存・配信・テスト送信は、分割後と追加ボタンを含めて5通を数える。 */
 export function parseBroadcastMessageParts(input: Parameters<typeof parseStoredBroadcastMessageParts>[0]): BroadcastMessagePart[] {
+  assertNoHqMediaPreview(input);
   const parts = parseStoredBroadcastMessageParts(input).flatMap(part => part.messageType === 'text'
     ? splitBroadcastText(part.messageContent).map((messageContent,index) => ({ ...part, id: index === 0 ? part.id : `${part.id}-${index}`, messageContent }))
     : [part]);

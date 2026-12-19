@@ -63,7 +63,7 @@ hqBroadcasts.delete('/api/hq/broadcasts/saved-views/:viewId',inputJsonBoundary()
 });
 hqBroadcasts.post('/api/hq/broadcasts',inputJsonBoundary({"title":["string"],"messageContent":["string"],"messageType":["string"],"messageBubbles":["array"],"messageBubblesJson":["null","string"],"altText":["null","string"],"targetType":["string"],"targetTagId":["null","string"],"segmentConditions":["null","object"],"excludedTagIds":["array"],"savedSearchId":["null","string"],"scheduledAt":["null","string"],"status":["string"],"lineAccountId":["null","string"],"accountIds":["array"],"dedupPriority":["array"],"trackLinks":["boolean"],"stealthSpreadMinutes":["number"],"folderId":["null","string"],"measureOpens":["boolean"],"saveAsDraft":["boolean"],"draftStep":["null","string"],"internalMemo":["null","string"],"messageOptions":["null","object"],"afterActionVersionIds":["object"],"afterActionVersionId":["null","string"],"confirmedRecipientCount":["number"],"requestId":["string"],"accountTagIds":["array"],"excludedAccountIds":["array"],"audience":["object"],"followupOfRunId":["string"]}), async c=>{
   const db=dbFor(c.env),a=await hqBroadcastAuthority(db,c.get('staff'),['GET','HEAD'].includes(c.req.method)),input=await c.req.json<HqBroadcastInput>();
-  const run=await prepareHqBroadcast(db,a.tenantId,a.actorId,input);return c.json({success:true,data:await readHqBroadcastResult(db,run)},201);
+  const run=await prepareHqBroadcast(db,a.tenantId,a.actorId,input,undefined,mediaRuntime(c));return c.json({success:true,data:await readHqBroadcastResult(db,run)},201);
 });
 hqBroadcasts.get('/api/hq/broadcasts/approvals/candidates',async c=>{
  const db=dbFor(c.env),a=await hqBroadcastAuthority(db,c.get('staff'),true);
@@ -162,7 +162,7 @@ hqBroadcasts.patch('/api/hq/broadcasts/:id',inputJsonBoundary({"title":["string"
  const db=dbFor(c.env),a=await hqBroadcastAuthority(db,c.get('staff'),['GET','HEAD'].includes(c.req.method)),b=await c.req.json<HqBroadcastDraftInput>().catch(()=>null);
  if(!b||typeof b!=='object'||Array.isArray(b))throw new StampError('入力を確認してください');
  const {expectedVersion,...input}=b,run=await getHqBroadcastRun(db,a.tenantId,c.req.param('id'));
- return c.json({success:true,data:await readHqBroadcastResult(db,await prepareHqBroadcast(db,a.tenantId,a.actorId,input,{run,expectedVersion}))});
+ return c.json({success:true,data:await readHqBroadcastResult(db,await prepareHqBroadcast(db,a.tenantId,a.actorId,input,{run,expectedVersion},mediaRuntime(c)))});
 });
 
 function pagination(c:{req:{query(k:string):string|undefined}}) {

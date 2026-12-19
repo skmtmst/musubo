@@ -1,3 +1,6 @@
+import { trashHqMedia, restoreHqMediaStatements } from './hq-media-lifecycle.js';
+import { HqMediaError } from './hq-media-errors.js';
+export { HqMediaError } from './hq-media-errors.js';
 /**
  * 統括の登録メディア（左メニュー「登録メディア一覧」）の読み書き。
  * 実体は media の行（line_account_id は空）で、統括ごとの置き場は hq_media、
@@ -13,6 +16,8 @@ export interface HqMediaRow {
   media_id: string;
   folder_id: string | null;
   source: 'upload' | 'banner';
+  deleted_at?: string | null;
+  publication_state?: 'active' | 'withdrawn' | null;
   archived_at: string | null;
   created_by: string | null;
   created_at: string;
@@ -27,22 +32,7 @@ export interface HqMediaRow {
   delivered_account_ids: string | null;
 }
 
-export interface HqMediaItem {
-  id: string;
-  mediaId: string;
-  kind: HqMediaKind;
-  filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  width: number | null;
-  height: number | null;
-  url: string;
-  folderId: string | null;
-  source: 'upload' | 'banner';
-  archivedAt: string | null;
-  createdAt: string;
-  deliveredAccountIds: string[];
-}
+export type HqMediaItem = import('@line-crm/shared').HqMediaLibraryItem;
 
 export interface HqMediaFolder {
   id: string;
@@ -52,14 +42,10 @@ export interface HqMediaFolder {
   count: number;
 }
 
-export class HqMediaError extends Error {
-  constructor(readonly code: string, readonly status: 400 | 404 | 409 | 422, message: string, readonly fields: string[] = []) {
-    super(message);
-  }
-}
 
 const SELECT = `SELECT h.id, h.tenant_id, h.media_id, h.folder_id, h.source, h.archived_at, h.created_by, h.created_at,
-  m.kind, m.filename, m.mime_type, m.size_bytes, m.width, m.height, m.r2_key, m.public_url,
+  (SELECT deleted_at FROM hq_media_trash WHERE hq_media_id=h.id) AS deleted_at, m.kind, m.filename, m.mime_type, m.size_bytes, m.width, m.height, m.r2_key, m.public_url,
+  (SELECT state FROM hq_media_publications p WHERE p.media_id=h.media_id AND p.tenant_id=h.tenant_id) AS publication_state,
   (SELECT group_concat(d.line_account_id) FROM hq_media_deliveries d WHERE d.hq_media_id = h.id) AS delivered_account_ids
   FROM hq_media h JOIN media m ON m.id = h.media_id`;
 
@@ -73,10 +59,12 @@ export function serializeHqMedia(row: HqMediaRow, base: string): HqMediaItem {
     sizeBytes: row.size_bytes,
     width: row.width,
     height: row.height,
-    url: row.public_url ?? `${base}/images/${row.r2_key}`,
+    url: row.r2_key.startsWith('private/hq-media/') ? `${base}/api/hq/media/${row.id}/content` : row.public_url ?? `${base}/images/${row.r2_key}`,
     folderId: row.folder_id,
     source: row.source,
     archivedAt: row.archived_at,
+    deletedAt: row.deleted_at ?? null,
+    publication: row.publication_state ? {state:row.publication_state} : null,
     createdAt: row.created_at,
     deliveredAccountIds: row.delivered_account_ids ? row.delivered_account_ids.split(',') : [],
   };
@@ -87,6 +75,7 @@ export interface HqMediaListQuery {
   kind?: string;
   q?: string;
   archived?: boolean;
+  trashed?: boolean;
   /** newest（既定）・oldest・name・usage（配ったアカウントの多い順。選ぶ窓の「よく使う」）。 */
   sort?: string;
   limit: number;
@@ -103,7 +92,7 @@ const ORDER: Record<string, string> = {
 const KINDS: HqMediaKind[] = ['image', 'video', 'audio', 'file'];
 
 function listWhere(tenantId: string, query: Omit<HqMediaListQuery, 'limit' | 'offset'>) {
-  const where = ['h.tenant_id = ?', query.archived ? 'h.archived_at IS NOT NULL' : 'h.archived_at IS NULL'];
+  const where = ['h.tenant_id = ?', query.trashed ? 'EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id)' : 'NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id)', ...(query.trashed ? [] : [query.archived ? 'h.archived_at IS NOT NULL' : 'h.archived_at IS NULL'])];
   const binds: unknown[] = [tenantId];
   if (query.folder === 'none') where.push('h.folder_id IS NULL');
   else if (query.folder && query.folder !== 'all') { where.push('h.folder_id = ?'); binds.push(query.folder); }
@@ -141,7 +130,7 @@ export interface HqMediaSummary {
 
 export async function summarizeHqMedia(db: D1Database, tenantId: string): Promise<HqMediaSummary> {
   const kinds = await db.prepare(`SELECT m.kind AS kind, COUNT(*) AS n, COALESCE(SUM(m.size_bytes), 0) AS bytes
-      FROM hq_media h JOIN media m ON m.id = h.media_id WHERE h.tenant_id = ? AND h.archived_at IS NULL GROUP BY m.kind`)
+      FROM hq_media h JOIN media m ON m.id = h.media_id WHERE h.tenant_id = ? AND h.archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id) GROUP BY m.kind`)
     .bind(tenantId).all<{ kind: HqMediaKind; n: number; bytes: number }>();
   const kindTotals: Record<HqMediaKind, number> = { image: 0, video: 0, audio: 0, file: 0 };
   let total = 0;
@@ -152,10 +141,10 @@ export async function summarizeHqMedia(db: D1Database, tenantId: string): Promis
     sizeBytes += Number(row.bytes);
   }
   const other = await db.prepare(`SELECT
-      (SELECT COUNT(*) FROM hq_media h WHERE h.tenant_id = ?1 AND h.archived_at IS NOT NULL) AS archived,
-      (SELECT COUNT(*) FROM hq_media h WHERE h.tenant_id = ?1 AND h.archived_at IS NULL
+      (SELECT COUNT(*) FROM hq_media h WHERE h.tenant_id = ?1 AND h.archived_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id)) AS archived,
+      (SELECT COUNT(*) FROM hq_media h WHERE h.tenant_id = ?1 AND h.archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id)
          AND NOT EXISTS (SELECT 1 FROM hq_media_deliveries d WHERE d.hq_media_id = h.id)) AS undelivered,
-      (SELECT COUNT(*) FROM hq_media h WHERE h.tenant_id = ?1 AND h.archived_at IS NULL AND h.folder_id IS NULL) AS ungrouped`)
+      (SELECT COUNT(*) FROM hq_media h WHERE h.tenant_id = ?1 AND h.archived_at IS NULL AND h.folder_id IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id)) AS ungrouped`)
     .bind(tenantId).first<{ archived: number; undelivered: number; ungrouped: number }>();
   const folders = await listHqMediaFolders(db, tenantId);
   return {
@@ -169,7 +158,7 @@ export async function summarizeHqMedia(db: D1Database, tenantId: string): Promis
 
 export async function listHqMediaFolders(db: D1Database, tenantId: string): Promise<HqMediaFolder[]> {
   const rows = await db.prepare(`SELECT f.id, f.name, f.color, f.display_order,
-      (SELECT COUNT(*) FROM hq_media h WHERE h.folder_id = f.id AND h.archived_at IS NULL) AS count
+      (SELECT COUNT(*) FROM hq_media h WHERE h.folder_id = f.id AND h.archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE hq_media_id=h.id)) AS count
       FROM hq_media_groups f WHERE f.tenant_id = ? ORDER BY f.display_order ASC, f.name ASC`)
     .bind(tenantId).all<{ id: string; name: string; color: string | null; display_order: number; count: number }>();
   return (rows.results ?? []).map((row) => ({ id: row.id, name: row.name, color: row.color, displayOrder: Number(row.display_order), count: Number(row.count) }));
@@ -248,6 +237,7 @@ export async function linkHqMedia(db: D1Database, input: { tenantId: string; med
 export async function updateHqMedia(db: D1Database, tenantId: string, id: string, input: Record<string, unknown>): Promise<void> {
   const current = await getHqMedia(db, tenantId, id);
   if (!current) throw new HqMediaError('NOT_FOUND', 404, 'メディアが見つかりません');
+  if(current.deleted_at)throw new HqMediaError('TRASHED_MEDIA',409,'ゴミ箱から戻してから変更してください');
   if (input.filename !== undefined) {
     if (typeof input.filename !== 'string' || !input.filename.trim()) throw new HqMediaError('INVALID_FILENAME', 422, 'ファイル名を入力してください', ['filename']);
     const filename = input.filename.trim();
@@ -261,26 +251,19 @@ export async function updateHqMedia(db: D1Database, tenantId: string, id: string
 }
 
 export async function setHqMediaArchived(db: D1Database, tenantId: string, id: string, archived: boolean): Promise<void> {
-  const result = await db.prepare(`UPDATE hq_media SET archived_at = ${archived ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'} WHERE tenant_id = ? AND id = ?`)
-    .bind(tenantId, id).run();
-  if (!result.meta.changes) throw new HqMediaError('NOT_FOUND', 404, 'メディアが見つかりません');
+  const statement=db.prepare(`UPDATE hq_media SET archived_at = ${archived ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'} WHERE tenant_id = ? AND id = ?`).bind(tenantId,id);
+  try {
+    const results=await db.batch([...(archived?[]:restoreHqMediaStatements(db,tenantId,id)),statement]);
+    if(!results.at(-1)?.meta.changes)throw new HqMediaError('NOT_FOUND',404,'メディアが見つかりません');
+  } catch(error) {
+    if(/malformed JSON/.test(String(error)))throw new HqMediaError('CLEANUP_PENDING',409,'完全削除の処理中は戻せません');
+    throw error;
+  }
 }
 
-/**
- * 消せるのは、この一覧で登録して、まだどこにも配っていないものだけ。
- * バナー生成の画像はプロジェクトの物なので、ここでは消さない。
- */
-export async function deleteHqMedia(db: D1Database, bucket: R2Bucket, tenantId: string, id: string): Promise<void> {
-  const current = await getHqMedia(db, tenantId, id);
-  if (!current) throw new HqMediaError('NOT_FOUND', 404, 'メディアが見つかりません');
-  if (current.source !== 'upload') throw new HqMediaError('NOT_DELETABLE', 409, 'バナー生成の画像は、バナー生成のプロジェクトから消してください');
-  if (current.delivered_account_ids) throw new HqMediaError('NOT_DELETABLE', 409, '店へ配ったものは消せません。アーカイブしてください');
-  await db.batch([
-    db.prepare('DELETE FROM hq_media WHERE tenant_id = ? AND id = ?').bind(tenantId, id),
-    db.prepare('DELETE FROM media_versions WHERE media_id = ?').bind(current.media_id),
-    db.prepare('DELETE FROM media WHERE id = ? AND line_account_id IS NULL').bind(current.media_id),
-  ]);
-  await bucket.delete(current.r2_key).catch(() => undefined);
+/** ゴミ箱の印だけを付ける。原本・公開画像・配布コピーと容量は保つ。 */
+export async function deleteHqMedia(db:D1Database,_bucket:R2Bucket,tenantId:string,id:string):Promise<void> {
+  await trashHqMedia(db,tenantId,id);
 }
 
 /** 店の登録メディアで、統括のフォルダと同じ名前のフォルダ。無ければ作る。統括の未分類は店の未分類。 */
