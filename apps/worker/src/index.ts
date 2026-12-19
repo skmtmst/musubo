@@ -242,6 +242,7 @@ import { storedRedirectTarget } from './lib/safe-redirect.js';
 import { isLinkPreviewBot } from './lib/og-bot.js';
 
 import { assertStagingCountStartupConfig, readonlyCount } from './routes/readonly-count.js';
+import { HASHED_ASSET_PATH, withImmutableCache } from './asset-cache.js';
 
 export const app = new Hono<Env>();
 // Isolated before staff authentication, audit and application middleware.
@@ -1095,8 +1096,6 @@ body{font-family:'Hiragino Sans','Helvetica Neue',system-ui,sans-serif;backgroun
 
 app.get('/book', oldBookPage);
 
-const HASHED_ASSET = /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css)$/;
-
 // API の未検出は JSON の404、ほかは管理画面・LIFF の静的ファイルへ渡す。
 export async function notFoundHandler(
   c: import('hono').Context<Env>,
@@ -1119,13 +1118,8 @@ export async function notFoundHandler(
   if (!c.env.ASSETS || typeof c.env.ASSETS.fetch !== 'function') {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
-  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
-  // 組み立てで名前に指紋（ハッシュ）が付く js・css は、中身が変われば名前も変わる。毎回の問い合わせをせず長く使い回させる。
-  if (assetRes.status === 200 && HASHED_ASSET.test(path)) {
-    const cached = new Response(assetRes.body, assetRes);
-    cached.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    return cached;
-  }
+  const fetched = await c.env.ASSETS.fetch(c.req.raw);
+  const assetRes = HASHED_ASSET_PATH.test(path) ? withImmutableCache(fetched) : fetched;
   if (assetRes.status !== 404) return assetRes;
 
   // SPA fallback: LIFF deep links (/webinar/:slug, /events/:id など) は
