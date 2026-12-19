@@ -2161,6 +2161,7 @@
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
 - [LINE来店フォローの古い設定だけが残る店の修正履歴](release-log/unreleased/569-claude-followup-legacy-create.md) — 反映履歴、確認 2026-12-18。
+- [来店にすると予約の帯が真っ白になるのを直した反映履歴](release-log/unreleased/583-claude-booking-card-color.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
