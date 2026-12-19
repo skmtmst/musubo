@@ -7,7 +7,7 @@ export { assetInitial } from './asset-initial'
 
 import CouponSettings, { CouponGuide } from './coupon-settings'
 import { couponDraftPayload, couponDraftProblems, initialCouponDraft } from './coupon-draft'
-import StoredAssetEditor, { useCouponWriteLock } from './stored-asset-editor'
+import StoredAssetEditor, { createCouponLiveGeneration, useCouponWriteLock, type CouponLiveGeneration } from './stored-asset-editor'
 import { AssetPublishError, useCouponPersistence } from './use-coupon-persistence'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import CouponPreview from '@/components/shared/coupon-preview'
@@ -114,14 +114,52 @@ export function couponPeriodLine(startsAt: string, endsAt: string, once: boolean
  * `host` を渡すと、統括のテンプレートの入口から同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］、
  * 店のアカウントに結びつく欄（登録メディア・行うこと・答えてもらう人）は出さない。
  */
-type EditorProps = { kind: AssetKind; visual?: boolean; host?: TemplateEditHost; existing?: BroadcastMessageAsset; pendingWrites?: Set<string> }
+type EditorProps = {
+  kind: AssetKind
+  visual?: boolean
+  host?: TemplateEditHost
+  existing?: BroadcastMessageAsset
+  pendingWrites?: Set<string>
+  liveGeneration?: CouponLiveGeneration
+  routeId?: string | null
+}
 export default function TemplateAssetEditor({ id, ...props }: EditorProps & { id?: string | null }) {
   const localPending = useRef(new Set<string>())
   const pendingWrites = props.pendingWrites ?? localPending.current
+  const localGeneration = useRef<CouponLiveGeneration>(createCouponLiveGeneration())
+  const liveGeneration = props.liveGeneration ?? localGeneration.current
+  const hasExternalGeneration = Boolean(props.liveGeneration)
+  useEffect(() => {
+    if (hasExternalGeneration) return
+    localGeneration.current.active = true
+    return () => {
+      localGeneration.current.active = false
+      localGeneration.current.epoch += 1
+    }
+  }, [hasExternalGeneration])
   const { selectedAccountId } = useAccount()
   const featureAccess = useFeatureAccess('templates')
   const canMutate = props.host ? !props.host.readOnly : featureAccess
   const standalone = props.kind === 'coupon' && !props.host
+  const currentTargetId = id ?? props.existing?.id ?? null
+  if (standalone) {
+    if (!liveGeneration.initialized) {
+      liveGeneration.initialized = true
+      liveGeneration.active = true
+      liveGeneration.accountId = selectedAccountId
+      liveGeneration.id = currentTargetId
+      liveGeneration.canMutate = canMutate
+    } else if (
+      liveGeneration.accountId !== selectedAccountId
+      || liveGeneration.id !== currentTargetId
+      || liveGeneration.canMutate !== canMutate
+    ) {
+      liveGeneration.accountId = selectedAccountId
+      liveGeneration.id = currentTargetId
+      liveGeneration.canMutate = canMutate
+      liveGeneration.epoch += 1
+    }
+  }
   const accountSwitchRev = useRef<{ accountId: string | null; rev: number }>({ accountId: null, rev: 0 })
   if (selectedAccountId !== null) {
     if (accountSwitchRev.current.accountId !== null && accountSwitchRev.current.accountId !== selectedAccountId) {
@@ -133,22 +171,32 @@ export default function TemplateAssetEditor({ id, ...props }: EditorProps & { id
   if (id && standalone) {
     return (
       <StoredAssetEditor id={id} canMutate={canMutate} pendingWrites={pendingWrites}>
-        {asset => <TemplateAssetForm key={`${asset.id}:${selectedAccountId ?? asset.lineAccountId ?? ''}`} {...props} pendingWrites={pendingWrites} existing={asset} />}
+        {asset => <TemplateAssetForm key={`${asset.id}:${selectedAccountId ?? asset.lineAccountId ?? ''}`} {...props} pendingWrites={pendingWrites} liveGeneration={liveGeneration} routeId={currentTargetId} existing={asset} />}
       </StoredAssetEditor>
     )
   }
-  return <TemplateAssetForm key={standalone ? `coupon:${props.existing?.id ?? 'new'}:${accountSwitchRev.current.rev}` : undefined} {...props} pendingWrites={pendingWrites} />
+  return <TemplateAssetForm key={standalone ? `coupon:${props.existing?.id ?? 'new'}:${accountSwitchRev.current.rev}` : undefined} {...props} pendingWrites={pendingWrites} liveGeneration={liveGeneration} routeId={currentTargetId} />
 }
 
-function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites }: EditorProps) {
+function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites, liveGeneration, routeId }: EditorProps) {
   const localPending = useRef(new Set<string>())
   const pending = pendingWrites ?? localPending.current
+  const localGeneration = useRef<CouponLiveGeneration>(createCouponLiveGeneration())
+  const generation = liveGeneration ?? localGeneration.current
+  const hasExternalGeneration = Boolean(liveGeneration)
   const writes = useCouponWriteLock(pending)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
-  }, [])
+    if (!hasExternalGeneration) localGeneration.current.active = true
+    return () => {
+      mounted.current = false
+      if (!hasExternalGeneration) {
+        localGeneration.current.active = false
+        localGeneration.current.epoch += 1
+      }
+    }
+  }, [hasExternalGeneration])
   const saveErrors = useSaveFormErrors()
   const meta = META[kind]
   const router = useRouter()
@@ -163,6 +211,25 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   const scopeRef = useRef({ selectedAccountId, canMutate, epoch: 0 })
   if (scopeRef.current.selectedAccountId !== selectedAccountId || scopeRef.current.canMutate !== canMutate) {
     scopeRef.current = { selectedAccountId, canMutate, epoch: scopeRef.current.epoch + 1 }
+  }
+  const effectiveRouteId = routeId ?? existing?.id ?? null
+  if (!hasExternalGeneration && standalone) {
+    if (!generation.initialized) {
+      generation.initialized = true
+      generation.active = true
+      generation.accountId = selectedAccountId
+      generation.id = effectiveRouteId
+      generation.canMutate = canMutate
+    } else if (
+      generation.accountId !== selectedAccountId
+      || generation.id !== effectiveRouteId
+      || generation.canMutate !== canMutate
+    ) {
+      generation.accountId = selectedAccountId
+      generation.id = effectiveRouteId
+      generation.canMutate = canMutate
+      generation.epoch += 1
+    }
   }
   const confirmWindow = useRef(0)
   const activeAttempts = useRef<Record<string, object | null>>({})
@@ -246,6 +313,13 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
   }, [selectedAccountId])
 
   const requestCouponFolders = (selectedAccountId: string) => api.broadcastMessageAssets.folders.list(selectedAccountId)
+  const deferredFolderReloadRef = useRef(false)
+  useEffect(() => {
+    if (!folderReloadPending && deferredFolderReloadRef.current) {
+      deferredFolderReloadRef.current = false
+      setFolderAttempt(value => value + 1)
+    }
+  }, [folderReloadPending])
   const folderTargetRef = useRef<{ selectedAccountId: string | null; kind: AssetKind; host: boolean }>({
     selectedAccountId: null,
     kind,
@@ -258,13 +332,20 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
       || folderTargetRef.current.host !== Boolean(host)
     folderTargetRef.current = { selectedAccountId, kind, host: Boolean(host) }
     if (targetChanged || kind !== 'coupon') {
+      deferredFolderReloadRef.current = false
       setFolders([])
       setAssetFolders([])
       setFolderProblem(false)
-    } else if (folderReloadLock && pending.has(folderReloadLock)) {
+    }
+    if (!selectedAccountId || host) {
+      deferredFolderReloadRef.current = false
       return
     }
-    if (!selectedAccountId || host) return
+    if (kind === 'coupon' && folderReloadLock && pending.has(folderReloadLock)) {
+      deferredFolderReloadRef.current = true
+      return
+    }
+    deferredFolderReloadRef.current = false
     let current = true
     const startedEpoch = scopeRef.current.epoch
     if (kind === 'coupon') {
@@ -437,31 +518,44 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     }
   }
 
-  const save = async (publishAsset = false, startedWindow = confirmWindow.current): Promise<string | false> => {
+  const save = async (shouldPublish = false, startedWindow = confirmWindow.current): Promise<string | false> => {
     if (host || !canMutate) return false
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください。'); return false }
     if (saving || publishing || draftPending || publishPending) return false
     if (fields.submit().length > 0) {
-      if (publishAsset) setConfirmPublish(false)
+      if (shouldPublish) setConfirmPublish(false)
       setError('')
       return false
     }
     const built = buildPayload()
     if ('error' in built) { setError(built.error); return false }
-    const lock = standalone ? (publishAsset ? publishLock : draftLock) : ''
+    const lock = standalone ? (shouldPublish ? publishLock : draftLock) : ''
     if (lock) {
       if ((draftLock && pending.has(draftLock)) || (publishLock && pending.has(publishLock))) return false
       writes.add(lock)
     }
-    const slot = publishAsset ? 'publish' : 'draft'
+    const slot = shouldPublish ? 'publish' : 'draft'
     const isLatestAttempt = startAttempt(slot)
     const startedEpoch = scopeRef.current.epoch
+    const startedLiveEpoch = generation.epoch
+    const startedAccount = selectedAccountId
+    const startedRouteId = effectiveRouteId
+    const startedCanMutate = canMutate
+    const isLiveGeneration = () =>
+      !standalone || (
+        generation.active
+        && generation.epoch === startedLiveEpoch
+        && generation.accountId === startedAccount
+        && generation.id === startedRouteId
+        && generation.canMutate === startedCanMutate
+        && (!shouldPublish || !publishedCoupon || confirmWindow.current === startedWindow)
+      )
     const isCurrent = () =>
       mounted.current
       && scopeRef.current.epoch === startedEpoch
-      && (!publishAsset || !publishedCoupon || confirmWindow.current === startedWindow)
+      && isLiveGeneration()
     setSaving(true)
-    if (publishAsset) setPublishing(true)
+    if (shouldPublish) setPublishing(true)
     setError('')
     try {
       const legacyFolder = kind === 'coupon'
@@ -469,7 +563,16 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
           ? assetFolders.find(item => item.id === folder)?.name ?? ''
           : typeof initialPayload.folder === 'string' ? initialPayload.folder : ''
         : folder
-      const id = await persistAsset(name.trim(), { ...built.payload, folder: legacyFolder }, kind === 'coupon' ? folder || null : null, snapshot, publishAsset)
+      const runPersist = (publishAsset: boolean) =>
+        persistAsset(name.trim(), { ...built.payload, folder: legacyFolder }, kind === 'coupon' ? folder || null : null, snapshot, publishAsset)
+      let id: string
+      if (standalone && shouldPublish) {
+        await runPersist(false)
+        if (!isLiveGeneration()) return false
+        id = await runPersist(true)
+      } else {
+        id = await runPersist(shouldPublish)
+      }
       if (!isCurrent()) return false
       setSaved(true)
       setClean(snapshot)
@@ -482,14 +585,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
       }
       const extraError = tapExtraSaveError(caught)
       if (extraError) {
-        if (publishAsset) setConfirmPublish(false)
+        if (shouldPublish) setConfirmPublish(false)
         if (kind === 'coupon') fields.fail('tapExtras', extraError)
         else fields.setServerErrors(Object.fromEntries(questions.flatMap(q => q.choices.map((_, ci) => [`extra-${q.key}-${ci}`, extraError]))))
         return false
       }
       const fieldFailure = saveErrors.capture(caught, fields)
       if (fieldFailure) {
-        if (publishAsset) setConfirmPublish(false)
+        if (shouldPublish) setConfirmPublish(false)
         return false
       }
       setError(japaneseDetailOf(caught) || '保存できませんでした。通信状態を確認して、もう一度お試しください。')
@@ -499,7 +602,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
       if (isLatestAttempt()) {
         activeAttempts.current[slot] = null
         setSaving(false)
-        if (publishAsset) setPublishing(false)
+        if (shouldPublish) setPublishing(false)
       }
     }
   }

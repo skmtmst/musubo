@@ -347,6 +347,7 @@ it('新規作成の店切替では待ち表示を残さず、古い店の公開�
   })
   await flush()
 
+  expect(state.assetsPublish).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog', { name: 'クーポンを公開しました' })).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
   expect(state.push).not.toHaveBeenCalled()
@@ -538,6 +539,7 @@ it.each([
       state.assetFoldersList
         .mockResolvedValueOnce({ success: false, error: 'folder error' })
         .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce({ success: false, error: 'folder error after unlock' })
         .mockResolvedValue({ success: true, data: [{ id: 'folder-1', name: '春キャンペーン' }] })
       spy = state.assetFoldersList
     } else if (operation === 'asset-retry-error') {
@@ -545,6 +547,7 @@ it.each([
       state.assetsList
         .mockResolvedValueOnce({ success: false, error: 'load error' })
         .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce({ success: false, error: 'load error after unlock' })
         .mockResolvedValue({ success: true, data: [makeCouponAsset('account-a')] })
       spy = state.assetsList
     } else if (operation === 'asset-retry-missing') {
@@ -552,6 +555,7 @@ it.each([
       state.assetsList
         .mockResolvedValueOnce({ success: true, data: [] })
         .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce({ success: true, data: [] })
         .mockResolvedValue({ success: true, data: [makeCouponAsset('account-a')] })
       spy = state.assetsList
     }
@@ -910,5 +914,238 @@ it('フォルダ再読み込みとクーポンの再読み込み・再確認ボ�
     pendingFolders.resolve({ success: true, data: [{ id: 'folder-1', name: '春キャンペーン' }] })
   })
   await flush()
+  expect(screen.queryByText(/フォルダを読み込めませんでした/)).toBeNull()
+})
+
+it('新規クーポンの保存して公開で保存応答待ちの間に店を切り替えると、古い店の保存が成功しても公開APIを呼ばない', async () => {
+  const pendingCreate = deferred<{ success: boolean; data: BroadcastMessageAsset }>()
+  state.assetsCreate.mockReturnValueOnce(pendingCreate.promise)
+
+  const view = render(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  await act(async () => {
+    fireEvent.click(primaryFooterButton())
+  })
+  expect(state.assetsCreate).toHaveBeenCalledTimes(1)
+  expect(state.assetsPublish).not.toHaveBeenCalled()
+
+  // 保存の応答待ちの間に A店 → B店 へ切り替える
+  state.account = 'account-b'
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  // 遅れて A店 の保存が成功して戻っても、公開APIは呼ばれない
+  await act(async () => {
+    pendingCreate.resolve({
+      success: true,
+      data: makeCouponAsset('account-a', { id: 'old-a', publishedVersion: 0, draftRevision: 1 }),
+    })
+  })
+  await flush()
+
+  expect(state.assetsPublish).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog', { name: 'クーポンを公開しました' })).toBeNull()
+  expect(state.push).not.toHaveBeenCalled()
+})
+
+it('保存して公開の保存応答待ちに店がA→B→Aと往復したり編集対象や権限が変わった場合も、古い保存完了から公開APIを呼ばない', async () => {
+  // 1. 新規クーポンの保存応答待ち中に A店 → B店 → A店 と往復
+  const pendingRoundtrip = deferred<{ success: boolean; data: BroadcastMessageAsset }>()
+  state.assetsCreate.mockReturnValueOnce(pendingRoundtrip.promise)
+
+  const view = render(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  await act(async () => {
+    fireEvent.click(primaryFooterButton())
+  })
+  expect(state.assetsCreate).toHaveBeenCalledTimes(1)
+
+  state.account = 'account-b'
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  state.account = 'account-a'
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  await act(async () => {
+    pendingRoundtrip.resolve({
+      success: true,
+      data: makeCouponAsset('account-a', { id: 'old-roundtrip', publishedVersion: 0, draftRevision: 1 }),
+    })
+  })
+  await flush()
+
+  expect(state.assetsPublish).not.toHaveBeenCalled()
+
+  // 2. 既存クーポンの公開保存（更新応答待ち）中に権限 あり → なし → あり と往復
+  state.search = 'id=coupon-pub'
+  const pendingPerm = deferred<{ success: boolean; data: BroadcastMessageAsset }>()
+  state.assetsUpdate.mockReturnValueOnce(pendingPerm.promise)
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  fireEvent.click(screen.getByRole('button', { name: '変更を保存する' }))
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole('dialog', { name: '変更を保存しますか？' })).getByRole('button', { name: '変更を保存する' }))
+  })
+  expect(state.assetsUpdate).toHaveBeenCalledTimes(1)
+
+  state.role = verifiedStaffRole('viewer')
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  state.role = verifiedStaffRole('owner')
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  await act(async () => {
+    pendingPerm.resolve({
+      success: true,
+      data: makeCouponAsset('account-a', { id: 'coupon-pub', publishedVersion: 2, draftRevision: 1 }),
+    })
+  })
+  await flush()
+
+  expect(state.assetsPublish).not.toHaveBeenCalled()
+
+  // 3. 既存クーポンの公開保存（更新応答待ち）中に URL の id が別の対象へ変化
+  const pendingRoute = deferred<{ success: boolean; data: BroadcastMessageAsset }>()
+  state.assetsUpdate.mockReturnValueOnce(pendingRoute.promise)
+  fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '春の1,000円引き・改' } })
+
+  fireEvent.click(screen.getByRole('button', { name: '変更を保存する' }))
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole('dialog', { name: '変更を保存しますか？' })).getByRole('button', { name: '変更を保存する' }))
+  })
+  expect(state.assetsUpdate).toHaveBeenCalledTimes(2)
+
+  state.search = 'visual=1'
+  view.rerender(<><CouponEditPage /><ToastHost /></>)
+  await flush()
+
+  await act(async () => {
+    pendingRoute.resolve({
+      success: true,
+      data: makeCouponAsset('account-a', { id: 'coupon-pub', publishedVersion: 2, draftRevision: 1 }),
+    })
+  })
+  await flush()
+
+  expect(state.assetsPublish).not.toHaveBeenCalled()
+})
+
+it('クーポン読込失敗からの再読み込み中に権限があり→なし→ありと変わっても、再読み込み完了後に編集画面へ進む', async () => {
+  state.search = 'id=coupon-pub'
+  const pendingRetry = deferred<{ success: boolean; data: BroadcastMessageAsset[] }>()
+  state.assetsList
+    .mockResolvedValueOnce({ success: false, error: 'offline' })
+    .mockReturnValueOnce(pendingRetry.promise)
+    .mockResolvedValue({ success: true, data: [makeCouponAsset('account-a')] })
+
+  const view = render(<CouponEditPage />)
+  await flush()
+
+  expect(screen.getByText('クーポンを読み込めませんでした')).toBeTruthy()
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  })
+  expect(state.assetsList).toHaveBeenCalledTimes(2)
+
+  // 再読み込みの通信中に権限 あり → なし → あり と往復する
+  state.role = verifiedStaffRole('viewer')
+  view.rerender(<CouponEditPage />)
+  await flush()
+
+  state.role = verifiedStaffRole('owner')
+  view.rerender(<CouponEditPage />)
+  await flush()
+
+  // 遅らせていた再読み込みが成功して完了する
+  await act(async () => {
+    pendingRetry.resolve({ success: true, data: [makeCouponAsset('account-a')] })
+  })
+  await flush()
+
+  expect(screen.queryByText('クーポンを読み込めませんでした')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'クーポンを編集する' })).toBeTruthy()
+  expect((screen.getByLabelText('クーポン名') as HTMLInputElement).value).toBe('春の1,000円引き')
+})
+
+it('未検出の再確認中やフォルダ再読み込み中に権限があり→なし→ありと変わっても、ロック解除後に今の世代で取得し直して復帰する', async () => {
+  // 1. 未検出 → もう一度確認する通信中に権限往復 → 完了後に今の世代で取得し直して編集画面へ進む
+  state.search = 'id=coupon-pub'
+  const pendingMissing = deferred<{ success: boolean; data: BroadcastMessageAsset[] }>()
+  state.assetsList
+    .mockResolvedValueOnce({ success: true, data: [] })
+    .mockReturnValueOnce(pendingMissing.promise)
+    .mockResolvedValue({ success: true, data: [makeCouponAsset('account-a')] })
+  state.assetFoldersList.mockResolvedValueOnce({ success: false, error: 'folder offline' })
+
+  const view = render(<CouponEditPage />)
+  await flush()
+
+  expect(screen.getByText('このクーポンは見つかりません')).toBeTruthy()
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度確認する' }))
+  })
+  expect(state.assetsList).toHaveBeenCalledTimes(2)
+
+  state.role = verifiedStaffRole('viewer')
+  view.rerender(<CouponEditPage />)
+  await flush()
+
+  state.role = verifiedStaffRole('owner')
+  view.rerender(<CouponEditPage />)
+  await flush()
+
+  // ロック中は二重取得しない
+  expect(state.assetsList).toHaveBeenCalledTimes(2)
+
+  await act(async () => {
+    pendingMissing.resolve({ success: true, data: [makeCouponAsset('account-a')] })
+  })
+  await flush()
+
+  // ロック解除後に今の世代で取得し直され、編集画面へ進む
+  expect(state.assetsList).toHaveBeenCalledTimes(3)
+  expect(screen.queryByText('このクーポンは見つかりません')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'クーポンを編集する' })).toBeTruthy()
+
+  // 2. フォルダ読込失敗 → 再読み込み通信中に権限往復 → 完了後に今の世代でフォルダを再取得して失敗帯が消える
+  expect(screen.getByText(/フォルダを読み込めませんでした/)).toBeTruthy()
+  const pendingFolder = deferred<{ success: boolean; data: Array<{ id: string; name: string }> }>()
+  state.assetFoldersList
+    .mockReturnValueOnce(pendingFolder.promise)
+    .mockResolvedValue({ success: true, data: [{ id: 'folder-1', name: '春キャンペーン' }] })
+
+  const folderCallsBefore = state.assetFoldersList.mock.calls.length
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }))
+  })
+  expect(state.assetFoldersList).toHaveBeenCalledTimes(folderCallsBefore + 1)
+
+  state.role = verifiedStaffRole('viewer')
+  view.rerender(<CouponEditPage />)
+  await flush()
+
+  state.role = verifiedStaffRole('owner')
+  view.rerender(<CouponEditPage />)
+  await flush()
+
+  // ロック中は二重取得しない
+  expect(state.assetFoldersList).toHaveBeenCalledTimes(folderCallsBefore + 1)
+
+  await act(async () => {
+    pendingFolder.resolve({ success: true, data: [{ id: 'folder-1', name: '春キャンペーン' }] })
+  })
+  await flush()
+
+  // ロック解除後に今の世代で再取得され、失敗帯が消える
+  expect(state.assetFoldersList).toHaveBeenCalledTimes(folderCallsBefore + 2)
   expect(screen.queryByText(/フォルダを読み込めませんでした/)).toBeNull()
 })

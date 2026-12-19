@@ -27,6 +27,26 @@ export function useCouponWriteLock(pending: Set<string>) {
   return store
 }
 
+export type CouponLiveGeneration = {
+  initialized: boolean
+  active: boolean
+  accountId: string | null
+  id: string | null
+  canMutate: boolean
+  epoch: number
+}
+
+export function createCouponLiveGeneration(): CouponLiveGeneration {
+  return {
+    initialized: false,
+    active: true,
+    accountId: null,
+    id: null,
+    canMutate: false,
+    epoch: 0,
+  }
+}
+
 type StoredAssetResult =
   | { scope: string; id: string; status: 'ready'; asset: BroadcastMessageAsset }
   | { scope: string; id: string; status: 'missing' }
@@ -65,9 +85,12 @@ export default function StoredAssetEditor({
 
   const [result, setResult] = useState<StoredAssetResult | null>(null)
   const [retrying, setRetrying] = useState(false)
+  const [reloadTick, setReloadTick] = useState(0)
+  const deferredReloadRef = useRef(false)
   const retryAttemptRef = useRef<object | null>(null)
   const retryLock = selectedAccountId ? JSON.stringify(['coupon-load-retry', selectedAccountId, id]) : ''
-  const retryWaiting = retrying || Boolean(retryLock && pending.has(retryLock))
+  const retryLockHeld = Boolean(retryLock && pending.has(retryLock))
+  const retryWaiting = retrying || retryLockHeld
 
   const active = result?.scope === selectedAccountId && result.id === id ? result : null
   const activeRef = useRef(active)
@@ -77,6 +100,13 @@ export default function StoredAssetEditor({
     retryAttemptRef.current = null
     setRetrying(false)
   }, [selectedAccountId, id, canMutate])
+
+  useEffect(() => {
+    if (!retryLockHeld && deferredReloadRef.current) {
+      deferredReloadRef.current = false
+      setReloadTick(value => value + 1)
+    }
+  }, [retryLockHeld])
 
   const requestCoupons = (selectedAccountId: string) =>
     api.broadcastMessageAssets.list({ accountId: selectedAccountId, kind: 'coupon' })
@@ -100,18 +130,25 @@ export default function StoredAssetEditor({
   useEffect(() => {
     if (!selectedAccountId) {
       loadedTargetRef.current = { selectedAccountId: null, id }
+      deferredReloadRef.current = false
       return
     }
     const targetChanged =
       loadedTargetRef.current.selectedAccountId !== selectedAccountId
       || loadedTargetRef.current.id !== id
     loadedTargetRef.current = { selectedAccountId, id }
-    if (!targetChanged) {
-      if (activeRef.current?.status === 'ready') return
-      if (retryLock && pending.has(retryLock)) return
-    } else {
+    if (targetChanged) {
+      deferredReloadRef.current = false
       setResult(null)
+    } else if (activeRef.current?.status === 'ready') {
+      deferredReloadRef.current = false
+      return
     }
+    if (retryLock && pending.has(retryLock)) {
+      deferredReloadRef.current = true
+      return
+    }
+    deferredReloadRef.current = false
     let current = true
     const startedEpoch = scopeRef.current.epoch
     const account = selectedAccountId
@@ -126,7 +163,7 @@ export default function StoredAssetEditor({
     })
     return () => { current = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAccountId, id, canMutate])
+  }, [selectedAccountId, id, canMutate, reloadTick])
 
   const retryLoad = async () => {
     if (!selectedAccountId || retryWaiting) return
