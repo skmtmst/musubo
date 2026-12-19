@@ -90,7 +90,7 @@ export function intentLabelOf(area: Area): string {
  * 予約・予約履歴・来店スタンプは url の intent に LIFF の URL を入れて保存する（読み戻しは URL から）。
  * それ以外の intent（テンプレートを送る・電話・切り替え・postback・日時・コピー）は今のまま残す。
  */
-const URL_LIFF_KINDS: readonly TapActionKind[] = ['booking', 'booking_history', 'visit_stamp']
+const URL_LIFF_KINDS: readonly TapActionKind[] = ['booking', 'booking_history', 'visit_stamp', 'coupon']
 const INTENT_ICONS: Partial<Record<RichMenuAreaIntent, TapActionExtraKind['icon']>> = {
   template: Send, tel: Phone, switch: ArrowLeftRight, postback: Zap, datetime: CalendarClock, clipboard: Copy,
 }
@@ -255,6 +255,8 @@ export function AreaProperties({
     ...(allowed('url') ? ['booking' as const] : []),
     ...(allowed('form') ? ['form' as const] : []),
     ...(allowed('url') ? ['booking_history' as const, 'visit_stamp' as const] : []),
+    /* クーポンは店のリッチメニューだけ（統括の配布はクーポンの付け替えをまだ持たない）。 */
+    ...(allowed('url') && !isHq ? ['coupon' as const] : []),
   ]
   /* リッチメニューだけの種類（テンプレートを送る・タブ切り替え・電話・postback・日時・コピー）は今のまま残す。 */
   const extraKinds: TapActionExtraKind[] = intentOptions
@@ -380,13 +382,13 @@ export function AreaProperties({
         ) : null}
       </div> : null}
 
-      <Field label="ボタン名" htmlFor={`${inputId}-name`} hint="管理用の呼び名。友だちには表示されません。">
+      <Field label="ボタン名" htmlFor={`${inputId}-name`} hint="空のときは、選んだ動きの名前を使います。">
         <SaveErrorField names={["label","area.label"]}><SharedTextField
           id={`${inputId}-name`}
           value={area.label ?? ''}
           onChange={(e) => onUpdate({ label: e.target.value })}
-          maxLength={60}
-          placeholder="例：予約する"
+          maxLength={20}
+          placeholder={intentLabelOf(area)}
           className={inputClass}
         /></SaveErrorField>
       </Field>

@@ -78,7 +78,7 @@ function unchecked() {
       fingerprint: 'fp-1',
       pageCount: 1,
       maxPages: 10,
-      selfCheck: { ok: true, message: '自前の検査を通りました。' },
+      selfCheck: { ok: true, message: 'musuboで確かめました。' },
       deviceConfirmed: false,
       deviceConfirmedAt: null,
       versionNumber: null,
@@ -103,7 +103,7 @@ beforeEach(async () => {
   root = createRoot(container)
   net.validateResult = {
     success: true,
-    data: { checks: [{ key: 'line', ok: true, message: 'LINEの検査を通りました。' }] },
+    data: { checks: [{ key: 'line', ok: true, message: 'LINEに送れる形です。' }] },
   }
   net.confirmResult = { success: true, data: { confirmedAt: '2026-09-27T00:00:00', fingerprint: 'fp-1' } }
 })
@@ -125,8 +125,8 @@ describe('公開の前の確認', () => {
     await flush()
 
     const text = container.textContent ?? ''
-    expect(text).toContain('自前の検査')
-    expect(text).toContain('LINE の検査')
+    expect(text).toContain('musuboで確かめる')
+    expect(text).toContain('LINEで確かめる')
     expect(text).not.toContain('スマホの LINE で見た')
     expect(screen.getByTitle('ページ数: 1 / 10')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '見直す' })).toHaveLength(2)
@@ -144,7 +144,7 @@ describe('公開の前の確認', () => {
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1]) })
     await flush()
     expect(net.validatePublish).toHaveBeenCalledExactlyOnceWith('g1')
-    expect(container.textContent).toContain('LINEの受付に通りました。')
+    expect(container.textContent).toContain('LINEに送れる形です。')
   })
 
   it('読めないときは読み込めなかったとだけ出す', async () => {

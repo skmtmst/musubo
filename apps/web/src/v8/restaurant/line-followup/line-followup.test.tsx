@@ -232,6 +232,14 @@ describe('テストと公開・承認',()=>{
  it('開始が競合した時に成功とは表示せず、理由を残す',async()=>{f.start.mockRejectedValue(new Error('公開する内容が変わりました。読み直してください'));await open();fireEvent.click(screen.getByRole('button',{name:'自分の LINE で試す'}));await screen.findByRole('button',{name:'この内容で送り始める'});fireEvent.click(screen.getByRole('button',{name:'この内容で送り始める'}));await screen.findByText('公開する内容が変わりました。読み直してください');expect(screen.queryByText('公開と承認が完了しました。この内容で送り始めます。')).toBeNull()})
 })
 
+it('古い設定だけが残りオンに見える店は、変更が無くても保存して作れ、5分単位でない待ち時間は近い値で作る',async()=>{
+ snapshot.board.engines=[];snapshot.page.rows=snapshot.page.rows.map(row=>row.trigger==='review_request'?{...row,enabled:true}:row);snapshot.board.legacyContents=snapshot.board.legacyContents.map(item=>item.trigger==='review_request'?{...item,content:{...item.content,timing:{mode:'countdown',offsetMinutes:181}}}:item)
+ await ready();expect(within(card('reservation_created')).getByText('未保存')).toBeTruthy()
+ const button=screen.getByRole('button',{name:'保存して作る'}) as HTMLButtonElement;expect(button.disabled).toBe(false)
+ await save();expect(f.initialize).toHaveBeenCalledTimes(1)
+ const sent=f.initialize.mock.calls[0][2] as Array<{trigger:string;input:{timing:unknown}}>;expect(sent).toHaveLength(7)
+ expect(sent.find(item=>item.trigger==='review_request')!.input.timing).toEqual({mode:'countdown',offsetMinutes:180})
+});
 it('予約フォームだけを保存するときは未移行の7行を切り替えない',async()=>{
  snapshot.board.engines=[];await ready();fireEvent.click(within(screen.getByRole('article',{name:'予約の回答フォーム'})).getByRole('button',{name:'変更する'}));fireEvent.change(screen.getByRole('textbox',{name:'題名'}),{target:{value:'変更した題'}});fireEvent.click(screen.getByRole('button',{name:'この内容にする'}));await save();expect(f.saveForm).toHaveBeenCalledTimes(1);expect(f.initialize).not.toHaveBeenCalled();expect(f.saveRow).not.toHaveBeenCalled();
 });

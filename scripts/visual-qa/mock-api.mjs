@@ -5934,7 +5934,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
    */
   const richMenuReadPrecheck = /^\/api\/rich-menu-groups\/([^/]+)\/prepublish-check$/.exec(pathname)
   if (richMenuReadPrecheck) {
-    return { success: true, data: { fingerprint: 'visual-qa-fp', pageCount: 2, maxPages: 10, selfCheck: { ok: true, message: '自前の検査を通りました。' }, deviceConfirmed: false, deviceConfirmedAt: null, versionNumber: null } }
+    return { success: true, data: { fingerprint: 'visual-qa-fp', pageCount: 2, maxPages: 10, selfCheck: { ok: true, message: 'musuboで確かめました。' }, deviceConfirmed: false, deviceConfirmedAt: null, versionNumber: null } }
   }
   const richMenuReadProgress = /^\/api\/rich-menu-groups\/([^/]+)\/publish-progress$/.exec(pathname)
   if (richMenuReadProgress) {
@@ -7677,7 +7677,7 @@ const server = createServer((req, res) => {
         fingerprint: 'visual-qa-fp',
         pageCount: 2,
         maxPages: 10,
-        selfCheck: { ok: true, message: '自前の検査を通りました。' },
+        selfCheck: { ok: true, message: 'musuboで確かめました。' },
         deviceConfirmed: false,
         deviceConfirmedAt: null,
         versionNumber: null,
@@ -7688,8 +7688,8 @@ const server = createServer((req, res) => {
     if (method === 'POST' && richMenuValidate) {
       res.writeHead(200).end(JSON.stringify({ success: true, data: {
         checks: [
-          { key: 'self', ok: true, message: '自前の検査を通りました。' },
-          { key: 'line', ok: true, message: 'LINEの検査を通りました。' },
+          { key: 'self', ok: true, message: 'musuboで確かめました。' },
+          { key: 'line', ok: true, message: 'LINEに送れる形です。' },
         ],
       } }))
       return
