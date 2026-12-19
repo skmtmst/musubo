@@ -264,7 +264,7 @@ describe('O: 実機で見た確認は任意', () => {
 describe('O: LINEの検査APIと公開前の確認口', () => {
   test('自前の不備はLINEを呼ばずに返す', async () => {
     setupBasicMenu();
-    sqlite.prepare(`UPDATE rich_menu_areas SET label = '' WHERE id = 'a1'`).run();
+    sqlite.prepare(`UPDATE rich_menu_areas SET label = '${'あ'.repeat(21)}' WHERE id = 'a1'`).run();
     const { fetchMock } = stubLine();
 
     const res = await setupApp(db, r2).request('/api/rich-menu-groups/g1/validate', { method: 'POST' });
@@ -284,7 +284,7 @@ describe('O: LINEの検査APIと公開前の確認口', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { data: { checks: Array<{ key: string; ok: boolean; message: string }> } };
     expect(body.data.checks).toEqual([
-      { key: 'self', ok: true, message: '自前の検査を通りました。' },
+      { key: 'self', ok: true, message: 'musuboで確かめました。' },
       expect.objectContaining({ key: 'line', ok: false }),
     ]);
     expect(body.data.checks[1].message).toContain('ページ1');

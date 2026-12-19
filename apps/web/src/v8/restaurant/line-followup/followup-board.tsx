@@ -61,8 +61,10 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  useEffect(()=>{loadLock.current=false;void load().catch(()=>{})},[load])
  const savedRows=useMemo(()=>snapshot?boardRows(snapshot):[],[snapshot])
  const changed=rows.filter(row=>rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!))
+ // 古い設定だけが残る店は、オンでも新しい送り方が無いので「保存して作る」まで送れない。変更が無くても保存できるようにする。
+ const needsCreate=rows.some(row=>row.needsCreate)
  const formChanged=!!form&&!!snapshot&&(JSON.stringify(form)!==JSON.stringify(snapshot.form.definition)||!!snapshot.formError&&formEditor===false&&formRepairAccepted)
- const dirty=changed.length>0||formChanged
+ const dirty=changed.length>0||formChanged||needsCreate
  const editingFollowup=editor!==null||formEditor
  function discardPage() {
   if (snapshot) install(snapshot)
@@ -112,7 +114,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   if(lock.current||!canManage||!snapshot||!form||!dirty)return false
   lock.current=true;setBusy(true);setError('');saveErrors.reset();fieldFailure.current=null
   const base=snapshot,draftRows=rows.map(row=>structuredClone(row)),draftForm=structuredClone(form),first=base.board.engines.length===0
-  const workRows=first&&changed.length?draftRows:changed
+  const workRows=first&&(changed.length||!formChanged&&needsCreate)?draftRows:changed
   const records:Progress[]=[...(formChanged?[{key:'form',name:'予約の回答フォーム',state:'pending' as const}]:[]),...workRows.map(row=>({key:row.trigger,name:FOLLOWUP_NAMES[row.trigger],state:'pending' as const}))]
   setProgress(records)
   const done=new Set<string>()
@@ -175,7 +177,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
    {rows.map(row=><Card as="article" key={row.trigger} padding="default" gap="tight" layout="vertical" aria-label={FOLLOWUP_NAMES[row.trigger]} lead={<>
     <div className={styles.head}><h2>{FOLLOWUP_NAMES[row.trigger]}</h2><span className={styles.switch} data-guide-anchor={row === guideRow && !row.enabled ? 'followup.start' : undefined}><Toggle label={`${FOLLOWUP_NAMES[row.trigger]}を使う`} checked={row.enabled} disabled={!canManage||busy||!row.enabled&&!row.editable} lockedReason={lockedReason} onChange={enabled=>{if(!enabled)update({...row,enabled:false});else if(row.editable)openEditor({...row,enabled:true})}}/></span></div>
     <div className={styles.timing}><p title={followupTimingLabel(row.trigger,row.timing)}>{followupTimingLabel(row.trigger,row.timing)}</p><Button data-guide-anchor={row === guideRow && row.enabled ? 'followup.start' : undefined} data-guide-followup-existing={row === guideRow && row.enabled || undefined} variant="text" size="inline" textTone="accent" disabled={!canManage||busy||!row.editable} lockedReason={lockedReason} disabledReason={!row.editable?'詳細画面で変更できます':undefined} onClick={()=>openEditor(row)}>変更する</Button></div>
-    <StatusBadge help={row.enabled&&!row.sending?row.reason??undefined:undefined} tone={row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
+    <StatusBadge help={row.enabled&&!row.sending?row.reason??undefined:undefined} tone={row.enabled&&row.sending?'success':'neutral'}>{row.needsCreate||rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
    </>}>
     <div className={styles.sample} data-muted={!row.enabled||undefined}>
      {row.bubbles.length ? <FollowupMessageSample deviceLabel={`${FOLLOWUP_NAMES[row.trigger]}の端末見本`} trigger={row.trigger} bubbles={row.bubbles} storeName={storeName} compact/> : <p className={styles.support}>詳細で中身を確認してから試してください。</p>}
