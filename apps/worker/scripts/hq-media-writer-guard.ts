@@ -80,7 +80,7 @@ function analyze(sources:Record<string,string>) {
   const visit=(node:ts.Node)=>{
    const sql=sqlText(node,file);
    // 親の結合文字列で処理する。SQL断片を「未知」と誤認しない。
-   if(sql!==null&&!(ts.isBinaryExpression(node.parent)&&node.parent.operatorToken.kind===ts.SyntaxKind.PlusToken)){
+   if(sql!==null&&/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE)\b/i.test(sql)&&!(ts.isBinaryExpression(node.parent)&&node.parent.operatorToken.kind===ts.SyntaxKind.PlusToken)){
     const own=context(node,file),privateContext=hasHqMediaReference(own);
     for(const match of sql.matchAll(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?([a-z_][\w]*)["`]?\s*\(([^)]+)\)/gi)){
      for(const name of match[2].split(',')){
