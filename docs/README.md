@@ -2169,5 +2169,8 @@
 - [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-18。
 - [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
 
+- [タグ画面の読み込み完了判定の修正履歴](release-log/unreleased/577-kenta-tags-guard-timeout.md) — 反映履歴、確認 2026-12-18。
 - [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/576-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。
 - [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)
+
+- [タグ画面の見張り・PR #577 のCI失敗の調査](tags-guard-ci-investigation.md) — 調査記録、確認 2026-12-19。
