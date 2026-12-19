@@ -2156,6 +2156,7 @@
 - [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
+- [LINE来店フォローの古い設定だけが残る店の修正履歴](release-log/unreleased/569-claude-followup-legacy-create.md) — 反映履歴、確認 2026-12-18。
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
@@ -2166,4 +2167,3 @@
 
 - [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/576-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。
 - [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)
-- [LINE来店フォローの古い設定だけが残る店の修正履歴](release-log/unreleased/569-claude-followup-legacy-create.md) — 反映履歴、確認 2026-12-18。
