@@ -2121,6 +2121,7 @@
 - [リッチメニューの画像なしを公開前に止める直しの反映履歴](release-log/unreleased/560-claude-rich-menu-image-required.md) — 反映履歴、確認 2026-12-17。
 - [リッチメニューの使いやすさの修正履歴](release-log/unreleased/568-claude-rich-menu-usability.md) — 反映履歴、確認 2026-12-18。
 - [リッチメニューの画像の範囲選びをスマホ幅でカードに収めた反映履歴](release-log/unreleased/582-claude-rich-menu-crop-narrow.md)
+- [予約経路の連携で取り込みを止める・再開し、設定のメニューから予約サイト・グルメ媒体を消した反映履歴](release-log/unreleased/584-claude-booking-media-menu.md)
 - [予約の流れを試すの完了メッセージ判定の直しの反映履歴](release-log/unreleased/562-claude-booking-trial-notice.md) — 反映履歴、確認 2026-12-18。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
