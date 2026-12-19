@@ -162,7 +162,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   onPhone: (preset: PhonePreset | null) => void
   onCreate: (preset: ReservationCreatePreset | null) => void
 }) {
-  const { data, store, busy, mutate, reload } = ctx
+  const { data, store, busy, mutate, reload, patchReservation } = ctx
   const { selectedAccountId, accounts = [] } = useAccount()
   const role = useStaffRole()
   /* 予約の口は owner・admin・staff に開いている（閲覧のみは 403）。受信データの試し（媒体の受信口）は owner・admin だけ。 */
@@ -218,11 +218,17 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const [lineWarning, setLineWarning] = useState('')
   const snapshotReady = Boolean(!ctx.tableDefinition || (ctx.tableDefinition.accountId === accountId && ctx.tableDefinition.snapshot === data))
 
+  /* 同じ日・同じ店の読み直し（保存のあとなど）では表を空にしない。空にすると、来店・退店のたびに表が一度消えて遅く見えた。 */
+  const dayKey = JSON.stringify([view, storeId, accountId, toYmd(day)])
+  const shownDayKey = useRef(dayKey)
   useEffect(() => {
     let current = true
-    setTodayRows(null)
-    setDayError(null)
-    setDayClosures(null)
+    if (shownDayKey.current !== dayKey) {
+      shownDayKey.current = dayKey
+      setTodayRows(null)
+      setDayError(null)
+      setDayClosures(null)
+    }
     if (view !== 'today' || !storeId || !accountId) return
     const load = () => restaurantTestApi.reservationsDay(accountId, storeId, toYmd(day))
       .then((res) => {
@@ -307,6 +313,21 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const attendanceActive = useRef(true)
   const attendanceWorking = useRef(false)
   useEffect(() => { attendanceActive.current = true; return () => { attendanceActive.current = false } }, [])
+  /* 来店・退店の答え（新しい状態と版）を、読み直しを待たずに表と詳細へ反映する。 */
+  const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount: number }) => {
+    const saved = result.data
+    if (!saved || typeof saved.customer_version !== 'number') return false
+    const patch: Partial<RestaurantReservation> = {
+      status: saved.status,
+      customer_version: saved.customer_version,
+      departed_at: saved.departed_at ?? null,
+      arrived_at: saved.arrived_at ?? null,
+      ...(checkout ? { checkout_amount: checkout.checkoutAmount } : {}),
+    }
+    setTodayRows((rows) => rows?.map((row) => (row.id === id ? { ...row, ...patch } : row)) ?? rows)
+    patchReservation?.(id, patch)
+    return true
+  }
   const attendance = async (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount:number;requestId:string}) => {
     const current = () => attendanceActive.current && attendanceScope.current === scope
     const location = attendanceLocation.current
@@ -317,6 +338,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     let failure: { error: unknown } | undefined
     let savedButUnread = false
     let stampNotice: string | null = null
+    let applied = false
     const success = action === 'visited' ? '来店にしました。' : action === 'depart' ? '退店にしました。卓が空きました。' : action === 'no_show' ? '無断にしました。' : '来店・退店の記録を訂正しました。'
     try {
       const ok = await mutate(async () => {
@@ -325,12 +347,13 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           const result = await restaurantTestApi.attendance(accountId, id, { action, expectedVersion: row.customer_version ?? 1, requestId: checkout?.requestId??crypto.randomUUID(), ...(checkout?{checkoutAmount:checkout.checkoutAmount}:{}) })
           if (!current() && !closed()) throw new QuietError()
           if (action === 'visited') stampNotice = result.data.stamp.status === 'recorded' ? `来店スタンプ ${result.data.stamp.count} 個を確認しました。` : 'スタンプは会計待ち・停止中・未連携の場合には増えません。'
+          applied = applyAttendance(id, result, checkout)
           return result
         } catch (error) {
           if ((current() || closed()) && !(error instanceof QuietError)) failure = { error }
           throw new QuietError()
         }
-      }, success, { onRefreshFailure: () => { if (current() || closed()) savedButUnread = true }, suppressSuccessToast: true })
+      }, success, { onRefreshFailure: () => { if (current() || closed()) savedButUnread = true }, suppressSuccessToast: true, refreshInBackground: () => applied })
       if (!ok && current()) void reload()
       if (!ok && closed() && failure) notifyToast(isSaveConflict(failure.error) ? 'ほかの操作で予約が変わりました。読み直してから、もう一度選んでください。' : describeApiFailure(failure.error, '来店・退店の記録'), { tone: 'error' })
       if (ok && closed()) notifyToast([success, stampNotice, savedButUnread ? '最新の予約を読み込めませんでした。読み直してください。' : null].filter(Boolean).join(' '), savedButUnread ? { tone: 'error' } : undefined)
@@ -345,6 +368,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     let failure: { error: unknown } | undefined
     let savedButUnread = false
     let stampNotice: string | null = null
+    let applied = false
     const success = action === 'visited' ? '来店にしました。' : '退店にしました。卓が空きました。'
     try {
       const ok = await mutate(async () => {
@@ -360,12 +384,13 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
               ? `来店スタンプ ${result.data.stamp.count} 個を確認しました。`
               : 'スタンプは会計待ち・停止中・未連携の場合には増えません。'
           }
+          applied = applyAttendance(id, result, checkout)
           return result
         } catch (error) {
           if (!(error instanceof QuietError)) failure = { error }
           throw new QuietError()
         }
-      }, success, { onRefreshFailure: () => { savedButUnread = true }, suppressSuccessToast: true })
+      }, success, { onRefreshFailure: () => { savedButUnread = true }, suppressSuccessToast: true, refreshInBackground: () => applied })
       if (!ok) {
         void reload()
         if (failure) {

@@ -747,3 +747,18 @@ it('ダッシュボードで予約を保存した通知が来たら、一覧の�
   expect((screen.getByPlaceholderText('名前・電話番号で探す') as HTMLInputElement).value).toBe('ダッシュボード')
   expect(window.location.search).toContain('tab=bookings')
 })
+
+/* 12/19 Masato：来店・退店を押してから反映するまでが遅い。答えの新しい状態と版で先に表を直し、読み直しは裏で行う。 */
+it('来店の答えで先に表と詳細を直し、読み直しが終わる前に退店へ進める', async () => {
+  fixture.attendance.mockResolvedValueOnce({ success: true, data: { stamp: { status: 'pending_or_unavailable', count: 0 }, status: 'visited', customer_version: 2, departed_at: null, arrived_at: at(0, 18) } })
+  render(<ReservationsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: /^見本 114 2名/ }))
+  const dialog = await screen.findByRole('dialog')
+  fixture.snapshot.mockImplementation(() => new Promise(() => {}))
+  fixture.reservationsDay.mockImplementation(() => new Promise(() => {}))
+  fireEvent.click(within(dialog).getByRole('button', { name: '来店にする', exact: true }))
+  await waitFor(() => expect(fixture.attendance).toHaveBeenCalledOnce())
+  const depart = await within(dialog).findByRole('button', { name: '退店にする', exact: true }) as HTMLButtonElement
+  await waitFor(() => expect(depart.disabled).toBe(false))
+  expect(fixture.attendance.mock.calls[0][2]).toMatchObject({ action: 'visited', expectedVersion: 1 })
+})
