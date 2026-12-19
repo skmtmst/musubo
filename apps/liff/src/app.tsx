@@ -78,7 +78,8 @@ export default function App() {
   if (location.pathname === '/' && action) {
     const pathname = action.kind === 'visit_stamp' ? '/visit-stamps'
       : action.kind === 'form' ? `/forms/${encodeURIComponent(action.formId)}`
-      : action.kind === 'booking_history' ? '/booking/history' : '/booking';
+      : action.kind === 'booking_history' ? '/booking/history'
+      : action.kind === 'coupon' ? '/coupons' : '/booking';
     return <Navigate to={{ pathname, search: location.search }} replace />;
   }
 
