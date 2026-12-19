@@ -46,15 +46,21 @@ const STRATEGIES = [
 
 type Team = { id: string; name: string }
 
-export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
+export default function RoutingDrawer({ accountId, open, inFlightSaves: externalSaves, onClose, onSaved }: {
   accountId: string
   open: boolean
+  inFlightSaves?: Set<string>
   onClose: () => void
   /** 保存したあと、一覧の札を取り直す。 */
   onSaved: (settings: InboxFirstResponseSettings) => void
 }) {
   const contextRef = useRef({ accountId, open })
   contextRef.current = { accountId, open }
+  const aliveRef = useRef(true)
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSavesRef = { current: externalSaves ?? localSavesRef.current }
+  const windowRef = useRef<object>({})
   const saveErrors = useSaveFormErrors()
   const [settings, setSettings] = useState<InboxFirstResponseSettings | null>(null)
   const [draft, setDraft] = useState<InboxFirstResponseSettings | null>(null)
@@ -65,6 +71,8 @@ export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    windowRef.current = {}
+    setSaving(false)
     if (!open) return
     let live = true
     setSettings(null); setDraft(null); setLoadError(null); setError('')
@@ -86,25 +94,31 @@ export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
   ))
 
   const save = async () => {
-    if (!settings || !draft) return
+    const targetAccountId = accountId
+    const startedWindow = windowRef.current
+    if (!settings || !draft || saving || inFlightSavesRef.current.has(targetAccountId)) return
     if (!minutesValid) { setError(`最初の返事までは ${MIN_MINUTES}〜${MAX_MINUTES} 分で入れてください。`); return }
+    inFlightSavesRef.current.add(targetAccountId)
     setSaving(true); setError('')
     try {
-      const res = await inboxRoutingApi.save(accountId, {
+      const res = await inboxRoutingApi.save(targetAccountId, {
         strategy: 'none', enabled: draft.enabled, firstResponseMinutes: minutes, businessHoursOnly: draft.businessHoursOnly,
         escalateTeamId: draft.escalateTeamId, expectedVersion: settings.version,
       })
-      if (contextRef.current.accountId !== accountId || !contextRef.current.open) return
+      if (!aliveRef.current || windowRef.current !== startedWindow || contextRef.current.accountId !== targetAccountId || !contextRef.current.open) return
       notifySaved('「割り当てと返事の期限」を保存しました')
       onSaved(res.data)
       onClose()
     } catch (caught) {
-      if (contextRef.current.accountId !== accountId || !contextRef.current.open) return
+      if (!aliveRef.current || windowRef.current !== startedWindow || contextRef.current.accountId !== targetAccountId || !contextRef.current.open) return
       saveErrors.capture(caught)
       setError(isConflictResponse(caught)
         ? CONFLICT_TEXT.routing
         : describeApiFailure(caught, '保存'))
-    } finally { setSaving(false) }
+    } finally {
+      inFlightSavesRef.current.delete(targetAccountId)
+      if (aliveRef.current && windowRef.current === startedWindow) setSaving(false)
+    }
   }
 
   return (<SaveErrorScope errors={saveErrors}>{(
@@ -115,7 +129,7 @@ export default function RoutingDrawer({ accountId, open, onClose, onSaved }: {
         <Button onClick={onClose} disabled={saving}>キャンセル</Button>
         <Button variant="primary" onClick={() => void save()} disabled={!dirty || saving} busy={saving}>保存する</Button>
       </div>}>
-      {loadError ? <ListState kind="error" error={loadError} onRetry={() => { setLoadError(null); void inboxRoutingApi.get(accountId).then((res) => { setSettings(res.data); setDraft(res.data); setMinutesText(String(res.data.firstResponseMinutes)) }, setLoadError) }} />
+      {loadError ? <ListState kind="error" error={loadError} onRetry={() => { setLoadError(null); return inboxRoutingApi.get(accountId).then((res) => { setSettings(res.data); setDraft(res.data); setMinutesText(String(res.data.firstResponseMinutes)) }, setLoadError) }} />
         : !draft ? <ListState kind="loading" />
           : (
             <div className={styles.body}>

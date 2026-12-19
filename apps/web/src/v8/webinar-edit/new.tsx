@@ -195,7 +195,7 @@ function NewInner() {
           onBlurSlug={() => setFieldErrors((prev) => ({ ...prev, slug: slugProblem(values.slug) }))}
           folders={folders}
           folderState={folderState}
-          onReloadFolders={() => void loadFolders()}
+          onReloadFolders={() => loadFolders()}
           onCreateFolder={selectedAccountId
             ? folderCreator((name, color) => webinarApi.createFolder(selectedAccountId, { name, color }), folderById, (created) => setFolders((current) => [...current, created]))
             : undefined}

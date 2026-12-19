@@ -66,10 +66,17 @@ function SecondsInput({ value, label, disabled, onChange }: { value: number; lab
   )
 }
 
-export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave }: { ctx: EditContext; chrome: DetailChrome } & PaneSaveProps) {
+export default function CommentsPane({ ctx, chrome, inFlightOps, onDirtyChange, registerSave }: { ctx: EditContext; chrome: DetailChrome; inFlightOps?: Set<string> } & PaneSaveProps) {
   const saveErrors = useSaveFormErrors()
   const webinarId = ctx.webinar.id
   const readOnly = ctx.readOnly
+  const localOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false; locked.current = false }
+  }, [])
   const [comments, setComments] = useState<WebinarSakuraComment[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error' | 'denied'>('loading')
   const [loadError, setLoadError] = useState('')
@@ -113,7 +120,9 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
     setComments((prev) => prev.map((comment, j) => (j === index ? { ...comment, ...patch } : comment)))
 
   const save = async (): Promise<boolean> => {
-    if (state !== 'ready' || locked.current || readOnly) return false
+    const targetId = webinarId
+    const saveKey = `${targetId}:comments`
+    if (state !== 'ready' || locked.current || opsSet.has(saveKey) || readOnly) return false
     setMessage(null)
     if (importJson.trim()) { setMessage({ text: '貼り付けたJSONを読み込んでから保存してください。', error: true }); return false }
     if (comments.length > WEBINAR_SAKURA_COMMENTS_MAX) {
@@ -128,11 +137,12 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
     }
     const request = generation.current
     locked.current = true
+    opsSet.add(saveKey)
     setSaving(true)
     try {
       const sorted = cleaned.sort((a, b) => a.atSeconds - b.atSeconds)
-      const response = await webinarApi.saveComments(webinarId, sorted)
-      if (request !== generation.current) return false
+      const response = await webinarApi.saveComments(targetId, sorted)
+      if (!aliveRef.current || request !== generation.current) return false
       setComments(sorted)
       setBaseline(JSON.stringify(sorted))
       notifySaved(`${formatNumber(response.data.count)}件保存しました`)
@@ -140,11 +150,12 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause);
 
-      if (request === generation.current) { if (!fieldFailure) setMessage({ text: `保存できませんでした。入力を残しました。${webinarErrorText(cause, '通信を確認して、もう一度保存してください。')}`, error: true }) }
+      if (aliveRef.current && request === generation.current) { if (!fieldFailure) setMessage({ text: `保存できませんでした。入力を残しました。${webinarErrorText(cause, '通信を確認して、もう一度保存してください。')}`, error: true }) }
       return false
     } finally {
+      opsSet.delete(saveKey)
       locked.current = false
-      if (request === generation.current) setSaving(false)
+      if (aliveRef.current && request === generation.current) setSaving(false)
     }
   }
   useEffect(() => {
@@ -231,8 +242,8 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
               {comments.map((comment, index) => (
                 <div key={index} className={styles.row}>
                   <SecondsInput value={comment.atSeconds} label={`${index + 1} 行目の秒数`} disabled={locked2} onChange={(next) => update(index, { atSeconds: next })} />
-                  <SaveErrorField names={[`comments.${index}.authorName`,`comments.${index}.author_name`,"authorName","comment.authorName","author_name","comment.author_name"]}><SharedTextField className={`${styles.cell} ${styles.cellName}`} value={comment.authorName} disabled={locked2} aria-label={`${index + 1} 行目の名前`} onChange={(event) => update(index, { authorName: event.target.value })} /></SaveErrorField>
-                  <SaveErrorField names={[`comments.${index}.body`,"body","comment.body"]}><SharedTextField className={`${styles.cell} ${styles.cellBody}`} value={comment.body} disabled={locked2} aria-label={`${index + 1} 行目の本文`} onChange={(event) => update(index, { body: event.target.value })} /></SaveErrorField>
+                  <div className={styles.cellName}><SaveErrorField names={[`comments.${index}.authorName`,`comments.${index}.author_name`,"authorName","comment.authorName","author_name","comment.author_name"]}><SharedTextField padding="none" radius="mini" textSize="caption" lineHeight="hq" value={comment.authorName} disabled={locked2} aria-label={`${index + 1} 行目の名前`} onChange={(event) => update(index, { authorName: event.target.value })} /></SaveErrorField></div>
+                  <div className={styles.cellBody}><SaveErrorField names={[`comments.${index}.body`,"body","comment.body"]}><SharedTextField padding="none" radius="mini" textSize="caption" lineHeight="hq" value={comment.body} disabled={locked2} aria-label={`${index + 1} 行目の本文`} onChange={(event) => update(index, { body: event.target.value })} /></SaveErrorField></div>
                   {readOnly ? null : (
                     <IconButton className={styles.remove} aria-label={`${comment.authorName || '名前未入力'}のコメントを消す`} title="このコメントを消す" disabled={saving} onClick={() => setComments((prev) => prev.filter((_, j) => j !== index))}>
                       <Trash2 size={16} aria-hidden="true" />

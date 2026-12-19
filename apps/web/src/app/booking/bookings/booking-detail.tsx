@@ -1,5 +1,4 @@
 import { knownValue } from '@/lib/known-value'
-import { formatYen } from '@line-crm/shared';
 import { useEffect, useState } from 'react'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
@@ -11,7 +10,7 @@ import { bookingWords } from '@/v8/booking-bookings/public/words/index'
 import { BookingGapSections } from '@/v8/booking-gap/public/booking-gap-sections/index'
 import { withHonorific } from '@line-crm/shared'
 import { NOT_AVAILABLE } from '@/components/shared/not-connected'
-import { bookedPriceWord } from './detail/detail-model'
+import { bookedPriceLabel } from './detail/detail-model'
 
 /*
  * ★V8-B 予約の詳細（`AjZhH`）。台帳の行から開く小窓。
@@ -78,7 +77,7 @@ export default function BookingDetailV8({
    */
   const priceUnknown = b.price_at_booking === 0 && priceMode === undefined
   const priceText = !priceUnknown
-    ? bookedPriceWord(b.price_at_booking, priceMode) ?? formatYen(b.price_at_booking)
+    ? bookedPriceLabel(b.price_at_booking, priceMode)
     : historyError || !accountId
       ? NOT_AVAILABLE
       : <DelayedSkeleton loading skeleton={<Skeleton width={40} />}>{NOT_AVAILABLE}</DelayedSkeleton>

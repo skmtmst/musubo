@@ -77,8 +77,8 @@ export default function scanFixPatterns({ cssOwners = [] } = {}) {
       rows: all('tbody tr:not(:has([colspan]))').map(el => el.getBoundingClientRect().height),
       pageSizes: all('[data-list-page-size]').length,
     })
-    for (const el of all('[data-select-value],[data-list-number],[data-status-pill] > span,[data-kpi-detail] [role="note"],th,label,button:not(:has([data-list-name]))')) {
-      if (el.closest('[data-list-name-cell]') || el.closest('tbody td') && !el.matches('[data-select-value],[data-list-number]') && !el.closest('[data-status-pill]')) continue
+    for (const el of all('[data-select-value],[data-list-number],[data-status-pill] > span,[data-design-node="xRvDB"] > span,[data-kpi-detail] [role="note"],th,label,button:not(:has([data-list-name]))')) {
+      if (el.closest('[data-list-name-cell]') || el.closest('tbody td') && !el.matches('[data-select-value],[data-list-number]') && !el.closest('[data-status-pill],[data-design-node="xRvDB"]')) continue
       if (el.closest('[data-kpi-number]')) continue
       const css = getComputedStyle(el)
       if (!el.textContent.trim() || css.display === 'contents') continue
@@ -101,7 +101,7 @@ export default function scanFixPatterns({ cssOwners = [] } = {}) {
       const css = getComputedStyle(el); canvas.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
       if (canvas.measureText(el.placeholder).width > el.clientWidth - (parseFloat(css.paddingLeft) || 0) - (parseFloat(css.paddingRight) || 0) + 1) add('F1', el, 'search placeholder does not fit')
     }
-    for (const el of all('[data-list-date-time],[data-list-name],th,[data-status-pill],button,[data-page-title],[data-template-region="heading"] h1,[data-template-region="heading"] h2')) {
+    for (const el of all('[data-list-date-time],[data-list-name],th,[data-status-pill],[data-design-node="xRvDB"],button,[data-page-title],[data-template-region="heading"] h1,[data-template-region="heading"] h2')) {
       // A control can contain a column of name/type or upload instructions.
       // Measure each label, including columns nested inside a horizontal row.
       const targets = el.matches('button') ? shortControlParts(el) : [el]

@@ -116,7 +116,8 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                             <Button
                               variant="text"
                               size="inline"
-                              onClick={() => void loadTemplates()}
+                              widthReserve="idle"
+                              onClick={() => loadTemplates()}
                               disabled={templateState === 'retrying'}
                               busy={templateState === 'retrying'}
                               busyLabel="読み込んでいます"

@@ -70,10 +70,11 @@ export function BookingNoticeTemplates({ control, canEdit, busy = false, onPrevi
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   const scopedOptions = optionsAccountId === control.accountId ? options : []
   const [loading, setLoading] = useState(false)
+  const [openingKind, setOpeningKind] = useState<BookingNoticeKind | null>(null)
   const [picking, setPicking] = useState(false)
   const scope = useRef({ accountId: control.accountId, canEdit, busy, generation: 0 })
   scope.current = { accountId: control.accountId, canEdit, busy, generation: scope.current.generation + (scope.current.accountId === control.accountId ? 0 : 1) }
-  useEffect(() => { setPicker(null); setOptions([]); setPreview('approved'); setLoading(false); setPicking(false) }, [control.accountId])
+  useEffect(() => { setPicker(null); setOptions([]); setPreview('approved'); setLoading(false); setOpeningKind(null); setPicking(false) }, [control.accountId])
   // 一覧は公開版だけを使う。保存済みの見本もここから読み、下書きは出さない。
   useEffect(() => {
     if (!control.saved || !Object.keys(control.saved.templates).length) return
@@ -90,9 +91,9 @@ export function BookingNoticeTemplates({ control, canEdit, busy = false, onPrevi
     return () => { active = false }
   }, [control.accountId, control.saved, catalogAttempt])
   async function open(kind: BookingNoticeKind) {
-    if (!canEdit || busy) return
+    if (!canEdit || busy || loading) return
     const captured = control.accountId, generation = scope.current.generation
-    setLoading(true); control.setError(null)
+    setLoading(true); setOpeningKind(kind); control.setError(null)
     try {
       const res = await bookingNoticeApi.candidates(captured)
       if (scope.current.generation !== generation || !scope.current.canEdit) return
@@ -102,7 +103,7 @@ export function BookingNoticeTemplates({ control, canEdit, busy = false, onPrevi
       setOptions(res.data.templates.map(row => ({ ...row, messageBubbles: row.messageBubbles ?? null })))
       setPicker(kind)
     } catch { if (scope.current.generation === generation) control.setError('テンプレートを読み込めませんでした。もう一度選び直してください。') }
-    finally { if (scope.current.generation === generation) setLoading(false) }
+    finally { if (scope.current.generation === generation) { setLoading(false); setOpeningKind(null) } }
   }
   async function choose(id: string) {
     if (!picker || !canEdit || busy || picking) return
@@ -140,7 +141,7 @@ export function BookingNoticeTemplates({ control, canEdit, busy = false, onPrevi
             return <Field key={kind} label={BOOKING_NOTICE_LABELS[kind]} optional={false}>
               <SettingsFormRow layout="compact">
                 <Button fullWidth actionWording={false} onClick={() => setPreview(kind)} title={name}><TruncatedText value={name} /></Button>
-                <SaveErrorField names={[kind, `templates.${kind}`]}><Button aria-label="テンプレートを選ぶ" lockedReason={!canEdit ? '予約の設定を変える権限がありません' : undefined} disabled={busy || loading || picking} onClick={() => void open(kind)}>テンプレートを選ぶ</Button></SaveErrorField>
+                <SaveErrorField names={[kind, `templates.${kind}`]}><Button aria-label="テンプレートを選ぶ" lockedReason={!canEdit ? '予約の設定を変える権限がありません' : undefined} disabled={busy || loading || picking} busy={openingKind === kind} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => open(kind)}>テンプレートを選ぶ</Button></SaveErrorField>
                 {id ? <Button lockedReason={!canEdit ? '予約の設定を変える権限がありません' : undefined} disabled={busy || picking} onClick={() => {
                   if (!canEdit || busy) return
                   control.setDraft(previous => { const next = { ...previous }; delete next[kind]; return next }); setPreview(kind)

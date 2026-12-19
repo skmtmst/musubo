@@ -15,7 +15,6 @@ import { RowNameLink } from '@/components/shared/table';
 
 
 import SharedStatusBadge from '@/components/shared/status-badge'
-import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue, useListScrollMemory, useListUrlParam } from '@/components/shared/list-url-state';
 import { RovingTbody } from '@/components/shared/row-roving';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
@@ -211,7 +210,7 @@ function StatusBadge({ broadcast }: { broadcast: ApiBroadcast }) {
   const key = broadcast.displayStatus ?? broadcast.status
   const label = broadcast.displayStatusLabel ?? key
   return (
-    <SharedStatusPill tone={BADGE_TONE[key] ?? 'neutral'}>{label}</SharedStatusPill>
+    <SharedStatusBadge tone={BADGE_TONE[key] ?? 'neutral'}>{label}</SharedStatusBadge>
   )
 }
 
@@ -1014,14 +1013,15 @@ export default function BroadcastListV8() {
       </ListToolbarRow>
       {savedViewOpen ? (
         <div className={styles.saveRow}>
-          <SaveErrorField names={["savedViewName","name","saved_view_name"]}><SharedTextField
+          <div className={styles.saveInput}><SaveErrorField names={["savedViewName","name","saved_view_name"]}><SharedTextField
             aria-label="保存する検索の名前"
             placeholder="検索条件の名前"
             disabled={!management.allowed}
             value={savedViewName}
             onChange={(event) => setSavedViewName(event.target.value)}
-            className={styles.saveInput}
-          /></SaveErrorField>
+            bordered
+            textSize="caption"
+          /></SaveErrorField></div>
           <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || savedViewBusy} missingInput={{ reason: missingInputsReason([{ label: '保存する検索の名前', value: savedViewName }]), onPress: () => { setSavedViewError(''); saveErrors.apply({ savedViewName: '保存する検索の名前を入力してください。' }) } }} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
           <Button type="button" onClick={() => setSavedViewOpen(false)}>閉じる</Button>
         </div>

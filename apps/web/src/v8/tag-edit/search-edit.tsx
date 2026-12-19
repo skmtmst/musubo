@@ -880,7 +880,7 @@ export default function SavedSearchEditV8() {
         </Notice>
       ) : <p className={styles.countNote}>{countNote}</p>}
       <div className={styles.sideButtons}>
-        <Button type="button" onClick={() => recount()} busyLabel="処理中…"><RefreshCw size={16} aria-hidden="true" />数え直す</Button>
+        <Button type="button" onClick={() => recount()} busyLabel="数え直しています…" widthReserve="idle"><RefreshCw size={16} aria-hidden="true" />数え直す</Button>
         <Button href={`/friends?savedSearch=${encodeURIComponent(id)}`}><Users size={16} aria-hidden="true" />当てはまる人を見る</Button>
       </div>
       <div className={styles.sideHead}>
@@ -923,8 +923,8 @@ export default function SavedSearchEditV8() {
         footerActions={(
           <>
             <Button href="/tags?tab=searches">キャンセル</Button>
-            <Button type="button" disabled={saving} onClick={() => void duplicate()} busy={Boolean(saving)} busyLabel="処理中…"><Copy size={16} aria-hidden="true" />複製して保存する</Button>
-            <Button type="button" variant="primary" disabled={saving || !dirty} title={!dirty ? '変更した内容はありません' : undefined} onClick={() => void save()} busy={saving}><Check size={16} aria-hidden="true" />保存する</Button>
+            <Button key={`dup:${selectedAccountId}:${id}`} type="button" widthReserve="idle" disabled={saving} onClick={() => duplicate()} busyLabel="処理中…"><Copy size={16} aria-hidden="true" />複製して保存する</Button>
+            <Button key={`save:${selectedAccountId}:${id}`} type="button" variant="primary" widthReserve="idle" disabled={saving || !dirty} title={!dirty ? '変更した内容はありません' : undefined} onClick={() => save()} busyLabel="保存中…"><Check size={16} aria-hidden="true" />保存する</Button>
           </>
         )} dirty={false}
       >

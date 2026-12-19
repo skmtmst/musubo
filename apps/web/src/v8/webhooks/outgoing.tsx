@@ -748,7 +748,7 @@ export default function WebhooksOutgoingV8() {
             summaryLoading: overview.summaryStatus === 'loading' && Boolean(selectedAccountId),
           })}
           summaryError={ready && overview.summaryStatus === 'error'}
-          onRetrySummary={() => void overview.reloadSummary()}
+          onRetrySummary={() => overview.reloadSummary()}
         />
       </>}
       folders={<>

@@ -200,12 +200,12 @@ export function WizardPriorityStep({ canEdit = true, lockedReason, conflictsRead
                   <Button
                     type="button"
                     variant="primary"
-                    onClick={() => void runTest()}
+                    widthReserve="idle"
+                    onClick={() => runTest()}
                     disabled={!canEdit || !selectedFriendId || !testMessage.trim() || saving}
                     lockedReason={lockedReason}
                     disabledReason={canEdit && !selectedFriendId ? '送信者を選んでください。' : canEdit && !testMessage.trim() ? '届いたメッセージを入力してください。' : undefined}
                     title={!selectedFriendId ? '送信者を選んでください' : canEdit && !testMessage.trim() ? '届いたメッセージを入力してください' : undefined}
-                    busy={saving}
                     busyLabel="試しています…"
                   >
                     <Play size={16} aria-hidden="true" />

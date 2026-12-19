@@ -11,7 +11,7 @@ import ListToolbar, { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListTool
 import { RowNameLink } from '@/components/shared/table';
 
 
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -156,12 +156,6 @@ function toContextItems(items: ActionMenuItem[]): ContextMenuItem[] {
     disabled: item.disabled,
     onSelect: () => item.onSelect?.(),
   }))
-}
-
-function StatusPill({ webinar }: { webinar: WebinarListItem }) {
-  return (
-    <SharedStatusPill tone={statusTone(webinar) === 'active' ? 'success' : statusTone(webinar) === 'scheduled' ? 'neutral' : 'neutral'}>{statusLabel(webinar)}</SharedStatusPill>
-  )
 }
 
 /*
@@ -855,7 +849,7 @@ function WebinarList() {
         kind={loadFailure.kind}
         title={loadFailure.title}
         description={loadFailure.description}
-        onRetry={loadFailure.retryable ? () => void refresh() : undefined}
+        onRetry={loadFailure.retryable ? () => refresh() : undefined}
         retrying={loading || refreshing}
       />
     )
@@ -914,7 +908,7 @@ function WebinarList() {
                       </ContextMenu>
 
                     </Td>
-                    <Td className={styles.colStatus}><StatusPill webinar={w} /></Td>
+                    <Td className={styles.colStatus}><StatusBadge tone={statusTone(w) === 'active' ? 'success' : 'neutral'}>{statusLabel(w)}</StatusBadge></Td>
                     <Td className={styles.colCount}>
                       <span className={styles.numMain}>{counts ? peopleText(w.registrationCount) : emptyValue('unknown')}</span>
                     </Td>
@@ -966,7 +960,7 @@ function WebinarList() {
     <SaveErrorScope errors={saveErrors}><ListPage
       failure={!accountLoading && !loading && loadFailure && visibleItems.length === 0 ? <ListState
         kind={loadFailure.kind} title={loadFailure.title} description={loadFailure.description}
-        onRetry={loadFailure.retryable ? () => { void refresh(); void refreshOverview(); void refreshFolders() } : undefined}
+        onRetry={loadFailure.retryable ? () => Promise.all([refresh(), refreshOverview(), refreshFolders()]) : undefined}
         retrying={loading || refreshing}
       /> : undefined}
       heightMode="content"
@@ -978,14 +972,15 @@ function WebinarList() {
       headingSize="regular"
       title="ウェビナー"
 
-      notice={foldersLoadError ? <ListState density="compact" kind="error" title="フォルダを読み込めませんでした" onRetry={() => void refreshFolders()} /> : undefined}
+      notice={foldersLoadError ? <ListState density="compact" kind="error" title="フォルダを読み込めませんでした" onRetry={() => refreshFolders()} /> : undefined}
       actions={<>
         {foldersLoadError ? createButton : null}
         <Button
-          onClick={() => void exportCsv()}
+          onClick={() => exportCsv()}
           disabled={!hasListData || query !== debouncedQuery || csvBusy}
           busy={csvBusy}
           busyLabel="書き出しています…"
+          widthReserve="idle"
         >
           <Download size={16} aria-hidden="true" />CSVで書き出す
         </Button>
@@ -1002,10 +997,11 @@ function WebinarList() {
               tone="info"
               action={overviewFailure.retryable ? (
                 <Button
-                  onClick={() => void refreshOverview()}
+                  onClick={() => refreshOverview()}
                   disabled={overviewLoading}
                   busy={overviewLoading}
                   busyLabel="読み込み中…"
+                  widthReserve="idle"
                 >
                   集計を読み直す
                 </Button>
@@ -1075,7 +1071,7 @@ function WebinarList() {
           actions={{ primary: (active ? <Button variant="primary" href={`/webinars/edit?id=${active.id}`}>編集する</Button> : null),
     menuItems: [...(active ? [{ id: 'body-1', label: "分析を見る", onSelect: () => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=analytics`) }] : []),
         ...(active ? [{ id: 'body-2', label: "コメント演出を開く", onSelect: () => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=comments`) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: (active.status === 'archived' ? '下書きに戻す' : 'アーカイブする'), onSelect: () => detailGuard.protect(() => { closeDetail(); openArchive(active) }) }] : [])], secondary: (active ? <Button variant="secondary" onClick={() => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=participants`)}>参加者を見る</Button> : null), primaryAllowed: canEdit }}
-         status={active ? <StatusPill webinar={active} /> : null}>
+         status={active ? <StatusBadge tone={statusTone(active) === 'active' ? 'success' : 'neutral'}>{statusLabel(active)}</StatusBadge> : null}>
 <DetailContent>
           {active ? (
             <div className={styles.detail}>
