@@ -34,6 +34,9 @@ it('同じ部品の読み込みと解析を走査内で共有し、次の走査�
     // 既存の消費者・本体・登録照合の6回に、名前解決の1回だけを足す。
     expect(vi.mocked(readFileSync).mock.calls.filter(([path]) => String(path) === file)).toHaveLength(7)
     writeFileSync(file, 'export default function Other(){return <div/>}; export { Other as SearchField }')
+    // 公開元・公開名が同じなら内部名の変更で検索欄を見失わない。
+    expect(run({ code: root, only: ['toolbar'] }).code.a.toolbar).toHaveLength(4)
+    writeFileSync(file, 'export function Other(){return <div/>}')
     expect(run({ code: root, only: ['toolbar'] }).code.a.toolbar).toHaveLength(0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
@@ -95,5 +98,95 @@ it.each([
     put(root, 'apps/web/src/v8/probe/b.ts', b!)
     const source = a!.includes('export default') ? "import Query from './a'; const view = <Query/>" : "import { Query } from './b'; const view = <Query/>"
     expect(searchHits(root, page, source)).toHaveLength(expected === 'SearchField' ? 1 : 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it.each([
+  ['中1 namespace default', "import * as SF from '@/components/shared/search-field'; const view = <SF.default/>"],
+  ['中1 namespace named', "import * as SF from '@/components/shared/search-field'; const view = <SF.SearchField/>"],
+  ['中1 namespace export', "import { SF } from './barrel'; const view = <SF.default/>", "export * as SF from '@/components/shared/search-field'"],
+  ['中1 nested namespace', "import * as Box from './barrel'; const view = <Box.SF.default/>", "export * as SF from '@/components/shared/search-field'"],
+  ['中1 local namespace reexport', "import { SF } from './barrel'; const view = <SF.default/>", "import * as Fields from '@/components/shared/search-field'; export { Fields as SF }"],
+  ['中2 exported const', "import { Find } from './barrel'; const view = <Find/>", "import Original from '@/components/shared/search-field'; export const Find = Original"],
+  ['中2 const default', "import Query from './barrel'; const view = <Query/>", "import Original from '@/components/shared/search-field'; const Alias = Original; export default Alias"],
+  ['中2 chained const', "import { Find } from './barrel'; const view = <Find/>", "import Original from '@/components/shared/search-field'; const A = Original; const B = A; export { B as Find }"],
+  ['中2 screen const', "import Query from '@/components/shared/search-field'; const LocalQuery = Query; const view = <LocalQuery/>"],
+  ['中2 screen chain', "import Query from '@/components/shared/search-field'; function P(){ const A = Query; const LocalQuery = A; return <LocalQuery/> }"],
+  ['低2 @ js', "import Query from '@/components/shared/search-field.js'; const view = <Query/>"],
+  ['低2 @ js reexport', "import Query from './barrel'; const view = <Query/>", "export { default } from '@/components/shared/search-field.js'"],
+] as const)('レビュー対照：%sを段の外で検出する', (_label: string, source: string, barrel?: string) => {
+  const root = mkdtempSync(join(tmpdir(), 'component-review-positive-'))
+  try {
+    put(root, owner, 'function SearchField(){return <input/>}; export default SearchField; export { SearchField }')
+    put(root, 'apps/web/src/v8/probe/barrel.ts', barrel ?? '')
+    expect(searchHits(root, page, source)).toHaveLength(1)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it.each([
+  'export default function SearchField(){return <input/>}',
+  'export default class SearchField {}',
+])('レビュー対照：低1 default宣言の内部名をnamed exportと認めない %s', source => {
+  const root = mkdtempSync(join(tmpdir(), 'component-default-not-named-'))
+  try {
+    put(root, owner, source)
+    expect(searchHits(root, page, "import { SearchField as Query } from '@/components/shared/search-field'; const view = <Query/>")).toHaveLength(0)
+    expect(searchHits(root, page, "import * as SF from '@/components/shared/search-field'; const view = <SF.SearchField/>")).toHaveLength(0)
+    expect(searchHits(root, page, "import * as SF from '@/components/shared/search-field'; const view = <SF.default/>")).toHaveLength(1)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it.each([
+  "import * as SF from '@/components/shared/search-field'; function P(SF:any){ return <SF.default/> }",
+  "import type * as SF from '@/components/shared/search-field'; const view = <SF.default/>",
+  "import Query from '@/components/shared/search-field'; let LocalQuery = Query; const view = <LocalQuery/>",
+  "import Query from '@/components/shared/search-field'; const LocalQuery = () => Query; const view = <LocalQuery/>",
+  "import Query from '@/components/shared/search-field'; const LocalQuery = Query; function P(LocalQuery:any){ return <LocalQuery/> }",
+  "const A = B; const B = A; const view = <A/>",
+])('レビューの除外対照：横取り・型・let・関数ラップ・循環は追わない %s', source => {
+  const root = mkdtempSync(join(tmpdir(), 'component-review-negative-'))
+  try {
+    put(root, owner, 'export default function SearchField(){return <input/>}')
+    expect(searchHits(root, page, source)).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it.each([
+  "import Original from '@/components/shared/search-field'; export let Find = Original",
+  "import Original from '@/components/shared/search-field'; export const Find = () => Original",
+  "const A = B; const B = A; export { A as Find }",
+])('レビューの再公開除外：let・関数ラップ・循環は検索欄としない %s', barrel => {
+  const root = mkdtempSync(join(tmpdir(), 'component-module-alias-negative-'))
+  try {
+    put(root, owner, 'export default function SearchField(){return <input/>}')
+    put(root, 'apps/web/src/v8/probe/barrel.ts', barrel)
+    expect(searchHits(root, page, "import { Find } from './barrel'; const view = <Find/>")).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('最終レビュー低1：検索枠の存在しないメンバーを正しい親として免除しない', () => {
+  const root = mkdtempSync(join(tmpdir(), 'component-fake-search-member-'))
+  try {
+    put(root, owner, 'export default function SearchField(){return <input/>}')
+    put(root, 'apps/web/src/components/shared/inbox-list.tsx', 'export function InboxListSearch(){return <div/>}')
+    const imports = "import Query from '@/components/shared/search-field'; import { InboxListSearch } from '@/components/shared/inbox-list';"
+    const proper = imports + 'const view = <InboxListSearch><Query/></InboxListSearch>'
+    expect(searchHits(root, page, proper)).toHaveLength(0)
+    expect(searchHits(root, page, imports + 'const view = <InboxListSearch.FakeSub><Query/></InboxListSearch.FakeSub>')).toHaveLength(1)
+    expect(searchHits(root, page, proper)).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('最終レビュー低2：constで再公開した名前空間の状態札の上書きを検出する', () => {
+  const root = mkdtempSync(join(tmpdir(), 'component-const-namespace-badge-'))
+  try {
+    put(root, 'apps/web/src/components/shared/status-badge.tsx', 'export function StatusBadge(){return <span/>}')
+    put(root, 'apps/web/src/v8/probe/barrel.ts', "import * as SB from '@/components/shared/status-badge'; export const Box = SB")
+    const pattern = loadCatalog().patterns.find((p: { id: string }) => p.id === 'status-badge')!
+    const scan = (source: string) => scanPropOverrides(pattern, page, source, root).filter((h: { kind: string }) => h.kind === 'prop:className')
+    const proper = "import { Box } from './barrel'; const view = <Box.StatusBadge/>"
+    expect(scan(proper)).toHaveLength(0)
+    expect(scan(proper.replace('<Box.StatusBadge/>', '<Box.StatusBadge className="bg-red-500"/>'))).toHaveLength(1)
+    expect(scan(proper)).toHaveLength(0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

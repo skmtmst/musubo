@@ -179,3 +179,4 @@ export { maskInterpolationTokensForValidation, countInterpolationTemplateCharact
 export { parseInterpolationDefinitionReference, interpolationDefinitionToken, parseHqInterpolationMappings } from './interpolation-definition-reference.js';
 export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, HqInterpolationMapping } from './interpolation-definition-reference.js';
 export type { BookingDayUnavailableReason } from './booking-availability.js';
+export type { HqMediaStorageQuota, HqMediaLibraryItem } from './hq-media-library.js';

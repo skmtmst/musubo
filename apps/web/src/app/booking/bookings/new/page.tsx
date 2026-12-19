@@ -839,9 +839,9 @@ export default function NewProxyBookingPage() {
               </div>
               {phoneCustomer ? (
                 <div className="space-y-2">
-                  <SharedTextField aria-label="電話客の名前" value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="お客様の名前" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
-                  <SharedTextField aria-label="電話客の電話番号" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="電話番号" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
-                  <SharedTextField aria-label="電話客のペット名" value={petName} onChange={(event) => setPetName(event.target.value)} placeholder="ペットの名前（任意）" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
+                  <SharedTextField aria-label="電話客の名前" value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="お客様の名前" bordered padding="md" textSize="body" lineHeight="body" />
+                  <SharedTextField aria-label="電話客の電話番号" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="電話番号" bordered padding="md" textSize="body" lineHeight="body" />
+                  <SharedTextField aria-label="電話客のペット名" value={petName} onChange={(event) => setPetName(event.target.value)} placeholder="ペットの名前（任意）" bordered padding="md" textSize="body" lineHeight="body" />
                   {customer && savedMatchesInput ? <p className="text-success text-xs">顧客台帳に保存済み（電話末尾 {customer.phone_last4}）</p> : <p className="text-ink-faint text-xs">「この内容で予約を入れる」を押すと顧客台帳へ保存します。入力へ戻って直せます。</p>}
                 </div>
               ) : friend ? (
@@ -865,7 +865,10 @@ export default function NewProxyBookingPage() {
                       setFriendSuggestOpen(true)
                     }}
                     placeholder="名前・電話番号で探す"
-                    className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                    bordered
+                    padding="md"
+                    textSize="body"
+                    lineHeight="body"
                   />
                   <MenuPortal
                     open={friendSuggestOpen && friends.length > 0}
