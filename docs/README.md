@@ -2121,6 +2121,7 @@
 - [リッチメニューの画像なしを公開前に止める直しの反映履歴](release-log/unreleased/560-claude-rich-menu-image-required.md) — 反映履歴、確認 2026-12-17。
 - [リッチメニューの使いやすさの修正履歴](release-log/unreleased/568-claude-rich-menu-usability.md) — 反映履歴、確認 2026-12-18。
 - [リッチメニューの画像の範囲選びをスマホ幅でカードに収めた反映履歴](release-log/unreleased/582-claude-rich-menu-crop-narrow.md)
+- [予約経路の連携で取り込みを止める・再開し、設定のメニューから予約サイト・グルメ媒体を消した反映履歴](release-log/unreleased/584-claude-booking-media-menu.md)
 - [予約の流れを試すの完了メッセージ判定の直しの反映履歴](release-log/unreleased/562-claude-booking-trial-notice.md) — 反映履歴、確認 2026-12-18。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
@@ -2161,6 +2162,9 @@
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
 - [LINE来店フォローの古い設定だけが残る店の修正履歴](release-log/unreleased/569-claude-followup-legacy-create.md) — 反映履歴、確認 2026-12-18。
+- [来店にすると予約の帯が真っ白になるのを直した反映履歴](release-log/unreleased/583-claude-booking-card-color.md)
+- [来店の直後でも退店の金額を打てるようにした反映履歴](release-log/unreleased/585-claude-checkout-amount-input.md)
+- [認証コードでiPhoneだと同じ数字が2つ入るのを直した反映履歴](release-log/unreleased/586-claude-otp-double-digit.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 

@@ -125,3 +125,17 @@
 }
 
 .visibleLegend:has(> .legend:empty) { width: auto; }
+
+/*
+ * 予約の帯はボタンなので、共通の「乗せると少し濃くなる」重ね（globals.css の html:root :is(button…)、層なし）が
+ * background-image を上書きし、状態の色（来店中の緑など）が消えて白い地に白い文字になっていた。
+ * 状態の色の上に同じ重ねを足した形で書き直し、その上書きより強い詳しさで当てる。
+ */
+html:root .surface {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--polish-overlay-ink) calc(var(--polish-overlay-strength) * var(--polish-overlay-range)), transparent), color-mix(in srgb, var(--polish-overlay-ink) calc(var(--polish-overlay-strength) * var(--polish-overlay-range)), transparent)),
+    linear-gradient(var(--booking-bg), var(--booking-bg));
+}
+html:root .surface[data-booking-state='closed'] {
+  background-image: repeating-linear-gradient(135deg, transparent, transparent 4px, var(--color-hairline) 4px, var(--color-hairline) 5px);
+}
