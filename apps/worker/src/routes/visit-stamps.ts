@@ -1,6 +1,6 @@
+import { verifyLineIdToken } from '../services/line-id-token-verify.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
-import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { issueStampQr, storefrontQr, stampQrStatus, revokeStampQr, redeemStampQr } from '../services/visit-stamp-qr.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -138,9 +138,7 @@ async function customer(c:Context<Env>,qr=false) {
   const shop=await db.prepare('SELECT id,tenant_id,login_channel_id FROM line_accounts WHERE id=? AND is_active=1 AND archived_at IS NULL').bind(a).first<{tenant_id:string;login_channel_id:string|null}>();
   const token=c.req.header('Authorization')?.match(/^Bearer (.+)$/)?.[1];
   if(!token||!shop?.login_channel_id)throw new StampError('LINEの本人確認が必要です',401);
-  const response=await fetch('https://api.line.me/oauth2/v2.1/verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams({id_token:token,client_id:shop.login_channel_id}),signal:AbortSignal.timeout(10000)});
-  const identity=response.ok?await response.json() as {sub?:string}:null;
+  const identity=await verifyLineIdToken(token,shop.login_channel_id,{timeoutMs:10000});
   if(!identity?.sub)throw new StampError('LINEの本人確認が必要です',401);
   const friend=await db.prepare('SELECT id FROM friends WHERE line_account_id=? AND line_platform_user_id=? AND is_following=1').bind(a,identity.sub).first<{id:string}>();
   if(!friend)throw new StampError(qr?'友だち追加が必要です':'友だちの確認が必要です',403);

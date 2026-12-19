@@ -220,7 +220,7 @@ export function renderPreviewRail({ activePage, audience, conditionEmpty, condit
                 ? [
                     // 長い名前でも1行のまま（省略は title で全文）。「→」でつなぐと行が増えるので、今と公開後を別の行にする。
                     { key: 'default-now', label: '今の既定', value: currentDefaultMenu?.name ?? '（なし）' },
-                    { key: 'default-next', label: '公開後の既定', value: 'このメニュー' },
+                    { key: 'default-next', label: '公開後の既定', value: currentDefaultMenu && currentDefaultMenu.id === group?.id ? 'このメニュー（変わりません）' : 'このメニュー' },
                   ]
                 : []),
               {

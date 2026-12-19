@@ -1865,6 +1865,7 @@
 - [予約の日時選びをそろえる変更履歴](release-log/unreleased/506-kenta-train-e10-1212.md) — 反映履歴、確認 2026-12-11。
 
 - [満席表示と空いたら知らせるの設定](release-log/unreleased/494-kenta-liff-full-waitlist-toggle-1211.md)
+- [予約画面の速さと生年月日の欄の直しの反映履歴](release-log/unreleased/563-claude-liff-booking-date-and-speed.md) — 反映履歴、確認 2026-12-18。
 
 - [画像とファイルを添える欄の統一の反映履歴](release-log/unreleased/498-kenta-attach-unify-1212.md) — 反映履歴、確認 2026-12-12。
 
@@ -2081,6 +2082,7 @@
 - [統括のクーポン一覧の修正履歴](release-log/unreleased/523-claude-hq-coupons.md)
 
 - [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
+- [リッチメニューの画像をどの大きさでも入れ、使う範囲を選べるようにした反映履歴](release-log/unreleased/565-masato-rich-menu-image-range.md) — 反映履歴、確認 2026-12-18。
 
 - [検証環境の版の指紋の修正履歴](release-log/unreleased/526-claude-staging-build-hashes.md)
 
@@ -2117,6 +2119,9 @@
 
 - [カード確認のときに決済の契約を作る直しの反映履歴](release-log/unreleased/559-claude-musubo-card-contract.md) — 反映履歴、確認 2026-12-17。
 - [リッチメニューの画像なしを公開前に止める直しの反映履歴](release-log/unreleased/560-claude-rich-menu-image-required.md) — 反映履歴、確認 2026-12-17。
+- [リッチメニューの使いやすさの修正履歴](release-log/unreleased/568-claude-rich-menu-usability.md) — 反映履歴、確認 2026-12-18。
+- [リッチメニューの画像の範囲選びをスマホ幅でカードに収めた反映履歴](release-log/unreleased/582-claude-rich-menu-crop-narrow.md)
+- [予約の流れを試すの完了メッセージ判定の直しの反映履歴](release-log/unreleased/562-claude-booking-trial-notice.md) — 反映履歴、確認 2026-12-18。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
 
@@ -2155,6 +2160,7 @@
 - [12/18 の列車の修正履歴](release-log/unreleased/561-kenta-train-1218.md) — 反映履歴、確認 2026-12-17。
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
+- [LINE来店フォローの古い設定だけが残る店の修正履歴](release-log/unreleased/569-claude-followup-legacy-create.md) — 反映履歴、確認 2026-12-18。
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
