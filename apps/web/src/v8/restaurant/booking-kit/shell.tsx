@@ -46,8 +46,13 @@ export interface RestaurantV8Context {
   selectedStoreId: string
   busy: boolean
   /** 書き込み操作の共通処理。成功したら取り直して帯を出す。 */
-  mutate: (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean } | ((message: string) => void)) => Promise<boolean>
+  mutate: (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean; refreshInBackground?: boolean | (() => boolean) } | ((message: string) => void)) => Promise<boolean>
   reload: () => Promise<void>
+  /**
+   * 保存の答えで分かった予約の変化を、読み直しを待たずに表へ反映する。
+   * 来店・退店のように答えに新しい状態と版が入る操作で使う（読み直しは裏で続ける）。
+   */
+  patchReservation?: (id: string, patch: Partial<RestaurantSnapshot['reservations'][number]>) => void
 }
 
 /**
@@ -200,12 +205,27 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   useEffect(() => { void load() }, [load, revision])
 
   const mutating = useRef(false)
-  const mutate = useCallback(async (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean } | ((message: string) => void)) => {
+  const mutate = useCallback(async (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean; refreshInBackground?: boolean | (() => boolean) } | ((message: string) => void)) => {
     if (mutating.current) return false
     mutating.current = true
     setBusy(true)
+    let releasedEarly = false
     try {
       await action()
+      /* 答えで表を更新できる操作は、ここで操作できる状態に戻し、読み直しは裏で行う（来店・退店の反映待ちをなくす）。 */
+      const background = typeof options === 'function' ? undefined : options
+      if (background && (typeof background.refreshInBackground === 'function' ? background.refreshInBackground() : background.refreshInBackground)) {
+        releasedEarly = true
+        mutating.current = false
+        setBusy(false)
+        if (!background.suppressSuccessToast) notifySaved(success)
+        void load().then((refreshed) => {
+          if (refreshed) return
+          setSavedButUnread(true)
+          background.onRefreshFailure?.()
+        })
+        return true
+      }
       if (typeof options !== 'function' && options?.onCommitted) {
         if (!options.onCommitted()) return true
         setNotice({ tone: 'success', text: '保存しました。最新の表示を読み込んでいます。' })
@@ -227,10 +247,18 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       else setNotice({ tone: 'error', text: message })
       return false
     } finally {
-      mutating.current = false
-      setBusy(false)
+      if (!releasedEarly) {
+        mutating.current = false
+        setBusy(false)
+      }
     }
   }, [load, role])
+
+  const patchReservation = useCallback((id: string, patch: Partial<RestaurantSnapshot['reservations'][number]>) => {
+    setSnapshot((current) => current && current.reservations.some((item) => item.id === id)
+      ? { ...current, reservations: current.reservations.map((item) => (item.id === id ? { ...item, ...patch } : item)) }
+      : current)
+  }, [])
 
   const store = useMemo(
     () => (selectedStoreId ? snapshot?.stores.find((item) => item.id === selectedStoreId) || null : null),
@@ -238,7 +266,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   )
   const missingRequestedStore = Boolean(snapshot && initialStoreId && selectedStoreId && !store)
   const ctx: RestaurantV8Context | null = snapshot?.organization && !missingRequestedStore
-    ? { tableDefinition, data: snapshot, store, selectedStoreId, busy, mutate, reload: async () => { await load() } }
+    ? { tableDefinition, data: snapshot, store, selectedStoreId, busy, mutate, reload: async () => { await load() }, patchReservation }
     : null
 
   const content = loading && !snapshot ? (
