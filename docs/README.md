@@ -2187,4 +2187,4 @@
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
 
 - [店の登録メディアの保存期限・trigger一覧](shop-media-retention.md)
-- [店の登録メディアの保存期限の反映履歴](release-log/unreleased/0000-kenta-shop-media-retention-1220.md)
+- [店の登録メディアの保存期限の反映履歴](release-log/unreleased/604-kenta-shop-media-retention-1220.md)
