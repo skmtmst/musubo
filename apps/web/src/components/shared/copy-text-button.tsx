@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import Button from './button'
 import styles from './copy-text-button.module.css'
+import { permissionLockControlClass, usePermissionLockTip } from './permission-lock-tip'
 
 /** コピーの実行口。呼び出し元で取得した値の有効性と結果の表示を扱う。 */
 export async function copyText(value: string): Promise<void> {
@@ -30,6 +31,7 @@ export default function CopyTextButton({
   icon,
   'aria-label': ariaLabel,
   disabled = false,
+  lockedReason,
   variant = 'text',
   size,
   onCopied,
@@ -43,6 +45,8 @@ export default function CopyTextButton({
   icon?: ReactNode
   role?: 'button' | 'menuitem'
   disabled?: boolean
+  /** 権限で使えない理由。省略時は従来のコピー操作を保つ。 */
+  lockedReason?: string | null
   /** コードの下など、本文の操作は共通Buttonの形を使う。行内は文字操作のまま。 */
   variant?: 'text' | 'primary' | 'secondary'
   /** 本文の操作は共通Buttonの小さいリンクの形でそろえる。 */
@@ -52,6 +56,7 @@ export default function CopyTextButton({
   /** 何をコピーするボタンか。一覧では行の名前を含めて特定できるようにする。 */
   'aria-label': string
 }) {
+  const lock = usePermissionLockTip<HTMLButtonElement>(variant === 'text' && size === undefined ? lockedReason : undefined)
   const idleIcon = icon === undefined && role !== 'menuitem' ? <Copy size={16} aria-hidden="true" /> : icon
   const [copiedValue, setCopiedValue] = useState(getValue ? '' : value)
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -76,7 +81,7 @@ export default function CopyTextButton({
   )
 
   const copy = async () => {
-    if (pendingRef.current) return
+    if (disabled || lockedReason || pendingRef.current) return
     pendingRef.current = true
     const generation = generationRef.current
     try {
@@ -125,6 +130,7 @@ export default function CopyTextButton({
         textTone={role === 'menuitem' ? 'ink' : size === 'inline' && state === 'copied' ? 'accent' : undefined}
         role={role}
         disabled={disabled}
+        lockedReason={lockedReason}
         onClick={(event) => { event.stopPropagation(); void copy() }}
         aria-label={ariaLabel}
         title={state === 'copied' ? 'コピーしました' : label}
@@ -141,21 +147,26 @@ export default function CopyTextButton({
    * 長いほうに合わせて共通の幅を予約する。表の操作列も同じ幅を読む。
    */
   return (
-    <button
-      type="button"
-      role={role}
-      disabled={disabled}
-      onClick={(event) => { event.stopPropagation(); void copy() }}
-      aria-label={ariaLabel}
-      title={state === 'copied' ? 'コピーしました' : label}
-      className={`${styles.button} shrink-0 cursor-pointer px-1 py-0.5 text-center text-xs ${
-        state === 'copied'
-          ? 'text-success font-semibold'
-          : 'text-action hover:underline'
-      }`}
-    >
-      {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
-      {state === 'copied' ? 'コピーしました' : label}
-    </button>
+    <>
+      <button
+        ref={lock.ref}
+        type="button"
+        role={role}
+        disabled={disabled}
+        onClick={(event) => { event.stopPropagation(); void copy() }}
+        aria-label={ariaLabel}
+        title={state === 'copied' ? 'コピーしました' : label}
+        className={`${styles.button}${lockedReason ? ` ${permissionLockControlClass}` : ''} shrink-0 cursor-pointer px-1 py-0.5 text-center text-xs ${
+          state === 'copied'
+            ? 'text-success font-semibold'
+            : 'text-action hover:underline'
+        }`}
+        {...lock.handlers}
+      >
+        {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
+        {state === 'copied' ? 'コピーしました' : label}
+      </button>
+      {lock.node}
+    </>
   )
 }
