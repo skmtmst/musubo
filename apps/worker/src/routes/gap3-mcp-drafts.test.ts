@@ -37,3 +37,26 @@ test('MCP-05: 保存と出自の記録は同時。記録の失敗で本文も残
  const {key}=await create();d.raw.exec("CREATE TRIGGER fail_origin BEFORE INSERT ON mcp_call_logs WHEN NEW.tool='create_broadcast_draft' AND NEW.result='ok' BEGIN SELECT RAISE(ABORT,'fail_origin'); END");
  expect(await rpc(key,'create_broadcast_draft',draft)).toEqual({error:true});expect(d.raw.prepare('SELECT count(*) n FROM broadcasts').get()).toEqual({n:0});
 });
+
+const preview='https://worker.example/api/hq/media/sample/content';
+test('見本URLの下書き作成を断り、本文も成功履歴も保存しない',async()=>{
+ const {key}=await create();expect(await rpc(key,'create_broadcast_draft',{...draft,text:preview})).toEqual({error:true});
+ expect(d.raw.prepare('SELECT count(*) n FROM broadcasts').get()).toEqual({n:0});
+ expect(d.raw.prepare("SELECT count(*) n FROM mcp_call_logs WHERE tool='create_broadcast_draft' AND result='ok'").get()).toEqual({n:0});
+ expect(JSON.stringify(d.raw.prepare('SELECT * FROM mcp_call_logs').all())).not.toContain(preview);
+});
+test('見本URLへの下書き更新を断り、本文と版を保持する',async()=>{
+ const {key}=await create();const first=await rpc(key,'create_broadcast_draft',draft);
+ expect(await rpc(key,'update_broadcast_draft',{accountId:'a',broadcastId:first.broadcastId,expectedVersion:1,title:'更新',text:preview})).toEqual({error:true});
+ expect(d.raw.prepare('SELECT message_content,lock_version FROM broadcasts').get()).toEqual({message_content:draft.text,lock_version:1});
+});
+test.each(['普通のお知らせ','https://shop.example/images/public.jpg'])('MCP下書きは通常文・公開URLを作成し更新できる: %s',async text=>{
+ const {key}=await create();const first=await rpc(key,'create_broadcast_draft',{...draft,text});expect(first).toMatchObject({sent:false});
+ expect(await rpc(key,'update_broadcast_draft',{accountId:'a',broadcastId:first.broadcastId,expectedVersion:1,title:'更新',text})).toMatchObject({version:2});
+ expect(d.raw.prepare('SELECT message_content FROM broadcasts').get()).toEqual({message_content:text});
+});
+
+test('MCPはHTTP 200の道具エラーで理由を返し、見本URL自体は返さない',async()=>{
+ const {key}=await create();const response=await app().request('/mcp',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:42,method:'tools/call',params:{name:'create_broadcast_draft',arguments:{...draft,text:preview}}})});
+ expect(response.status).toBe(200);const body=await response.json();expect(body).toMatchObject({jsonrpc:'2.0',id:42,result:{isError:true,content:[{type:'text',text:'統括メディアの見本URLは配信できません。統括で公開した画像を選んでください'}]}});expect(JSON.stringify(body)).not.toContain(preview);
+});
