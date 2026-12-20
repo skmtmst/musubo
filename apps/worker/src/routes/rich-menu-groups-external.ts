@@ -1,3 +1,5 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
 import { serializeGroup } from './rich-menu-group-display.js';
@@ -128,6 +130,8 @@ export const post__api_rich_menu_groups_import_2 = async (c: Context<Env, "/api/
         error: `非対応サイズ ${detail.size.width}x${detail.size.height}。管理画面は ${RICH_MENU_DIMENSIONS.large.width}×${RICH_MENU_DIMENSIONS.large.height} (Large) と ${RICH_MENU_DIMENSIONS.compact.width}×${RICH_MENU_DIMENSIONS.compact.height} (Compact) のみ対応しています。`,
       }, 400, ["richMenuId","accountId"]);
   }
+
+  if (hqMediaPreviewUrls(detail).length) return hqMediaPreviewNotDeliverable(c);
 
   // 3. action 変換 (LINE → admin)
   const convertedAreas: RichMenuAreaInput[] = [];

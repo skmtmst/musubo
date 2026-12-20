@@ -1,3 +1,5 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { maskInterpolationTokensForValidation } from '@line-crm/shared';
 import { maskMessageTextPropertiesForValidation } from '../services/interpolation-placement.js';
@@ -12,7 +14,7 @@ import { tapExtrasError } from '@line-crm/shared';
 import { Hono } from 'hono';
 import { bulkDeleteTemplates } from './templates-bulk-delete.js';
 import { prepareRichVideoTemplate } from '../services/rich-video-template.js';
-import { getTemplatesWithUsageCount, getTemplateSendCounts, getTemplateFolderCounts, getTemplateById, getTemplateUsage, createTemplate, updateTemplate, saveTemplateDraft, publishTemplate, hasTemplateDraft, deleteTemplate, deleteCreatedTemplateDraft, getCarouselTapTotals, getFolderById, listTemplateVersions, revertTemplateToVersion, listBroadcastReferences, listTemplateReferences, getBroadcastDeleteBlockers, getPinnedReminderDeleteBlockers, MediaReferenceAccountError } from '@line-crm/db';
+import { getTemplatesWithUsageCount, getTemplateSendCounts, getTemplateFolderCounts, getTemplateById, getTemplateUsage, createTemplate, updateTemplate, saveTemplateDraft, publishTemplate, hasTemplateDraft, deleteTemplate, deleteCreatedTemplateDraft, getCarouselTapTotals, getFolderById, listTemplateVersions, getTemplateVersion, revertTemplateToVersion, listBroadcastReferences, listTemplateReferences, getBroadcastDeleteBlockers, getPinnedReminderDeleteBlockers, MediaReferenceAccountError } from '@line-crm/db';
 import type { TemplateRow } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { requireDeliveryAccess } from '../middleware/role-guard.js';
@@ -816,6 +818,10 @@ templates.post('/api/templates/:id/publish', requireDeliveryAccess('templates'),
     // 検査基準が変わった後に残った下書きをそのまま出さないため。
     const draftType = existing.draft_message_type ?? existing.message_type;
     const draftContent = existing.draft_message_content ?? existing.message_content;
+    if (hqMediaPreviewUrls({ draftContent,
+      bubbles: hasTemplateDraft(existing) ? existing.draft_message_bubbles_json : existing.message_bubbles_json,
+      actions: draftCarouselActionsOf(existing), question: draftQuestionJsonOf(existing),
+    }).length) return hqMediaPreviewNotDeliverable(c);
     if (hasTemplateDraft(existing)) {
       const message = validateTemplateMessage(draftType, draftContent, false);
       if (!message.ok) {
@@ -952,6 +958,8 @@ templates.post('/api/templates/:id/revert', requireDeliveryAccess('templates'), 
     if (expectedVersion === undefined || !Number.isInteger(expectedVersion)) {
       return inputError(c, { success: false, error: '版の番号を確認してください' }, 400, ["expectedVersion"]);
     }
+    const targetVersion = await getTemplateVersion(c.env.DB, id, versionNumber);
+    if (hqMediaPreviewUrls(targetVersion).length) return hqMediaPreviewNotDeliverable(c);
     const staff = c.get('staff') as unknown as { id?: string };
     const result = await revertTemplateToVersion(c.env.DB, id, versionNumber, {
       expectedVersion,
