@@ -55,3 +55,27 @@ it('前回予約の飾り写真は説明を重複して読まず、同じ予約�
   fireEvent.click(button);
   expect(choose).toHaveBeenCalledWith(menu, staff);
 });
+
+it('写真がないメニューは空の写真枠を置かず、料金を保って選べる', async () => {
+  const noPhoto = { ...menu, photo_url: null, price_mode: 'inquiry' as const };
+  net.menus.mockResolvedValue({ menus: [noPhoto] });
+  const choose = vi.fn();
+  render(<MenuList selectedId={null} onSelect={choose} />);
+  const button = await screen.findByRole('button', { name: /相談/ });
+  expect(button.querySelector('img, .bg-liff-photo')).toBeNull();
+  expect(within(button).getByText('お問い合わせ')).toBeTruthy();
+  fireEvent.click(button);
+  expect(choose).toHaveBeenCalledWith(noPhoto);
+});
+
+it('写真がない前回予約も空の写真枠を置かず、担当を保って選べる', async () => {
+  const noPhoto = { ...staff, profile_image_url: null };
+  net.lastBooking.mockResolvedValue({ available: true, booking: { id: 'booking', starts_at: '2026-09-20T05:00:00Z', status: 'completed', menu: { id: menu.id, name: menu.name }, staff: noPhoto } });
+  net.staffOf.mockResolvedValue({ staff: [noPhoto] });
+  const choose = vi.fn();
+  render(<RepeatCard menus={[menu]} onRepeat={choose} />);
+  const button = await screen.findByRole('button', { name: '前回と同じで予約する' });
+  expect(button.querySelector('img, .bg-liff-photo')).toBeNull();
+  fireEvent.click(button);
+  expect(choose).toHaveBeenCalledWith(menu, noPhoto);
+});

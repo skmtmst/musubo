@@ -26,6 +26,14 @@ function digestDate(subject: string, dateHeader: string | null): string | undefi
   return isoDate(received.year, Number(md[1]), Number(md[2]));
 }
 
+/** 予約者名の後ろに付く「（ふりがな）」と「様」を外す。 */
+function reserverName(value: string | undefined): string | undefined {
+  return cleanValue(value
+    ?.replace(/様[\s　]*$/, '')
+    .replace(/[\s　]*[（(][\s　ぁ-ゖァ-ヺー・]+[）)][\s　]*$/, '')
+    .replace(/様[\s　]*$/, ''));
+}
+
 export const gurunaviParser: ReservationEmailParser = {
   key: 'gurunavi',
   version: '1',
@@ -46,7 +54,7 @@ export const gurunaviParser: ReservationEmailParser = {
     return {
       ...result,
       externalId: lineValue(body, '［予約番号］'),
-      customerName: cleanValue(lineValue(body, '［予約者名］')?.replace(/様$/, '')),
+      customerName: reserverName(lineValue(body, '［予約者名］')),
       customerPhone: digitsOnly(lineValue(body, '［電話番号］')),
       startsAt: parseJapaneseDateTime(lineValue(body, '［来店日時］')),
       guestCount: numberFrom(lineValue(body, '［来店人数］')),

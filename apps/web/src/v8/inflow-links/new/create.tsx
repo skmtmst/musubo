@@ -1,4 +1,11 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import RouteNameField from '../name-field'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import FolderSelect from '@/components/shared/folder-select'
 
 import { requiredText } from '@/lib/form-requirement'
@@ -195,9 +202,7 @@ function InflowCreate() {
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
-  const doSave = async () => {
-    if(candidatesError || candidatesLoading)return
+  const validateFields = () => {
     setSaveError(null)
     const errors: Record<string, string> = {}
     if ((FIELD_REQUIREMENTS.name.check(name) !== null)) errors['ir-name'] = 'リンク名を入力してください'
@@ -210,12 +215,19 @@ function InflowCreate() {
         saveErrors.capture(saveFailure);
  errors['ir-redirect'] = 'http または https で始まる URL を入力してください' }
     }
-    if (coupon.couponEnabled && !coupon.couponAssetId) { setSaveError('渡すクーポンを選んでください'); return }
+    if (coupon.couponEnabled && !coupon.couponAssetId) errors['route-coupon'] = '渡すクーポンを選んでください'
     setFieldErrors(errors)
     if (Object.keys(errors).length) {
       focusField(Object.keys(errors)[0])
-      return
+      return false
     }
+    return true
+  }
+
+  /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
+  const doSave = async () => {
+    if(candidatesError || candidatesLoading)return
+    if (!validateFields()) return
     if (!selectedAccountId) {
       setSaveError('LINEアカウントを選んでください（画面上部で選べます）')
       return
@@ -321,7 +333,7 @@ function InflowCreate() {
   const tagName = tags.find((tag) => tag.id === tagId)?.name ?? null
   const scenarioName = scenarios.find((scenario) => scenario.id === scenarioId)?.name ?? null
   const introTemplate = templates.find((template) => template.id === introTemplateId) ?? null
-  const previewMessage = introTemplate?.messageContent || 'はじめまして。友だち追加ありがとうございます。'
+  const previewMessage = (introTemplate ? (introTemplate.messageType === 'text' ? introTemplate.messageContent : contentExcerpt(introTemplate.messageType, introTemplate.messageContent, 160)) : '') || 'はじめまして。友だち追加ありがとうございます。'
 
   /* 違いを比べる：左は今の入力、右は保存されている値（どちらも実データ）。違う項目だけを並べる。 */
   const resolveCandidate = (id: string | null, names: Map<string, string>, empty: string): string => {
@@ -332,7 +344,7 @@ function InflowCreate() {
   const scenarioNames = new Map(scenarios.map((scenario) => [scenario.id, scenario.name] as const))
   const templateNames = new Map(templates.map((template) => [template.id, template.name] as const))
   const poolNames = new Map(pools.map((pool) => [pool.id, pool.name] as const))
-  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け'
+  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける'
   const afterAdd = (tag: string | null, intro: string | null, scenario: string | null) =>
     [tag ? `タグ「${tag}」` : null, intro ? `テンプレート「${intro}」` : null, scenario ? `シナリオ「${scenario}」` : null]
       .filter(Boolean).join('＋') || '何もしない'
@@ -355,7 +367,7 @@ function InflowCreate() {
     {
       label: '追加先',
       mine: poolName,
-      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け',
+      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける',
     },
     { label: 'クーポン', mine: describeCoupon(coupon.couponEnabled, coupon.couponAssetId, coupon.couponAudience), saved: describeCoupon(conflict.couponEnabled, conflict.couponAssetId, conflict.couponAudience),
       different: coupon.couponEnabled !== Boolean(conflict.couponEnabled) || (coupon.couponEnabled && (coupon.couponAssetId !== conflict.couponAssetId || coupon.couponAudience !== (conflict.couponAudience ?? 'new_friends'))) },
@@ -374,7 +386,13 @@ function InflowCreate() {
       : 'あいさつのメッセージが届く（右のスマホ）'
   const preview = (
     <div className={styles.side}>
-      <CardHeader size="stacked" title="お客さまはこの順に進みます" />
+      <PreviewFirst preview={<><div>
+        <LinePreview title={null} accountName={selectedAccount?.name ?? '公式アカウント'} caption="登録した日 10:00">
+          <LinePreviewMessage accountName={selectedAccount?.name ?? '公式アカウント'} avatar={(selectedAccount?.name ?? '公').slice(0, 1)} time="10:00">
+            {previewMessage}
+          </LinePreviewMessage>
+        </LinePreview>
+      </div></>}><CardHeader size="stacked" title="お客さまはこの順に進みます" />
       <Card variant="aside" gap="tight">
       <ol className={styles.steps}>
         <li className={styles.step}><span className={styles.stepNum} aria-hidden="true">1</span><span>QR コード・URL を開く</span></li>
@@ -383,13 +401,7 @@ function InflowCreate() {
         <li className={styles.step}><span className={`${styles.stepNum} ${styles.stepNumNow}`} aria-hidden="true">4</span><span>{step4}</span></li>
       </ol>
       </Card>
-      <div>
-        <LinePreview title={null} accountName={selectedAccount?.name ?? '公式アカウント'} caption="登録した日 10:00">
-          <LinePreviewMessage accountName={selectedAccount?.name ?? '公式アカウント'} avatar={(selectedAccount?.name ?? '公').slice(0, 1)} time="10:00">
-            {previewMessage}
-          </LinePreviewMessage>
-        </LinePreview>
-      </div>
+      </PreviewFirst>
     </div>
   )
 
@@ -408,7 +420,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}
@@ -422,21 +434,13 @@ function InflowCreate() {
       <Card variant="form" gap="normal" aria-labelledby="ir-new-where">
         <CardHeader size="stacked" titleId="ir-new-where" title={<>どこに置くリンクですか</>} meta={<>名前は一覧で見分けるため。お客さまには見えません</>} />
         <SettingsFormRow layout="name-folder">
-          <div className={styles.field}><Field label="名前" requirement={FIELD_REQUIREMENTS.name}><SaveErrorField names={["name","mine"]}><TextField
-              id="ir-name"
-              type="text"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                setFieldErrors((previous) => ({ ...previous, 'ir-name': '' }))
-                if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors((previous) => ({ ...previous, 'ir-ref': '' })) }
-                if (saveError) setSaveError(null)
-              }}
-              placeholder="夏のInstagram投稿"
-              aria-invalid={Boolean(fieldErrors['ir-name'])}
-              aria-describedby={fieldErrors['ir-name'] ? 'ir-name-error' : undefined}
-            /></SaveErrorField>
-<FieldError id="ir-name-error">{fieldErrors['ir-name']}</FieldError></Field></div>
+          <RouteNameField id="ir-name" value={name} error={fieldErrors['ir-name']} names={['name', 'mine']}
+            onChange={event => {
+              setName(event.target.value)
+              setFieldErrors(previous => ({ ...previous, 'ir-name': '' }))
+              if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
+              if (saveError) setSaveError(null)
+            }} placeholder="夏のInstagram投稿" />
           <div className={styles.field}>
             <Field label="フォルダ">
             <SaveErrorField names={["genre"]}><FolderSelect
@@ -499,7 +503,7 @@ function InflowCreate() {
             aria-label="友だちの追加先アカウント"
             size="full"
             options={[
-              { value: '', label: 'メインプールで自動振り分け' },
+              { value: '', label: '既定のアカウントグループで振り分ける' },
               ...pools.map((pool) => ({ ...entityOptionMetadata(pool), value: pool.id, label: pool.name })),
             ]}
           /></SaveErrorField>
@@ -507,7 +511,7 @@ function InflowCreate() {
       </Card>
 
       <Card variant="form" gap="normal" aria-label="クーポン QR">
-        <CouponSettings accountId={selectedAccountId} value={coupon} onChange={setCoupon} onOptionsLoaded={setCouponOptions} disabled={saving} />
+        <CouponSettings error={fieldErrors['route-coupon']} accountId={selectedAccountId} value={coupon} onChange={next => { setCoupon(next); setFieldErrors(previous => ({ ...previous, 'route-coupon': '' })) }} onOptionsLoaded={setCouponOptions} disabled={saving} />
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-after">

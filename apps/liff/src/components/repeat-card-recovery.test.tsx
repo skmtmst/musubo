@@ -9,7 +9,8 @@ vi.mock('../lib/api.js', () => ({ api: net }));
 vi.mock('../lib/user-message.js', async original => ({ ...await original<typeof import('../lib/user-message.js')>(), logFailure: vi.fn() }));
 const menu = { id: 'm', name: 'メニュー', duration_minutes: 30 } as MenuItem;
 const staff = { id: 's', display_name: '担当', profile_image_url: null };
-const previous = { available: true, booking: { starts_at: '2099-10-20T01:00:00Z', menu: { id: 'm' }, staff } };
+// 「前回」は今より前に済んだ予約だけなので、過去の日時にする。
+const previous = { available: true, booking: { starts_at: '2020-10-20T01:00:00Z', menu: { id: 'm' }, staff } };
 beforeEach(() => { net.menus.mockReset().mockResolvedValue({ menus: [menu] }); net.lastBooking.mockReset().mockResolvedValue(previous); net.staffOf.mockReset().mockResolvedValue({ staff: [staff] }); });
 afterEach(cleanup);
 

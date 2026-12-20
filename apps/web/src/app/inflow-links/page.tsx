@@ -1,10 +1,13 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
-import { Suspense } from 'react'
 import MergedTabs, { useMergedTab } from '@/components/layout/merged-tabs'
 import { FeatureDisabledScreen } from '@/components/feature-disabled-gate'
+import ListState from '@/components/shared/list-state'
+import { DetailPage } from '@/components/templates'
+import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+import { clearFeatureVisibilityCache } from '@/lib/feature-visibility-cache'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import type { FeatureKey } from '../../lib/feature-key'
 import AdConnectionsV8 from '@/v8/inflow-links/ad-connections'
@@ -23,7 +26,7 @@ import InflowListV8 from '@/v8/inflow-links/list'
 */
 const MERGED_TABS = [
   { key: 'links', label: '流入経路' },
-  { key: 'script', label: 'サイトスクリプト' },
+  { key: 'script', label: 'Webサイト計測タグ' },
   { key: 'ads', label: '広告連携' },
   { key: 'connections', label: '広告とのつなぎ' },
 ]
@@ -36,10 +39,14 @@ const TAB_FEATURE: Partial<Record<string, FeatureKey>> = {
   script: 'site_tracking',
 }
 
-function InflowLinksPageHost() {
+type InflowAdLocks = { mappings: Set<string>; retries: Set<string> }
+
+function InflowLinksPageHost({ onRetry, adLocks, pendingWrites }: { onRetry: () => void; adLocks: InflowAdLocks; pendingWrites: Set<string> }) {
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const tab = useMergedTab(MERGED_TABS)
+  usePageTitle('Webサイト計測タグ', tab === 'script')
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }], tab === 'script')
   const params = useSearchParams()
 
   const adView = params.get('view') === 'history' ? 'history' : 'connections'
@@ -89,6 +96,14 @@ function InflowLinksPageHost() {
     ほかのページへは見出しの「広告とのつなぎ」「サイトスクリプト」と、
     数の帯の「広告連携」から行く。
   */
+  if (tab === 'script' && visibility.status !== 'ready') {
+    return <DetailPage title="Webサイト計測タグ">
+      <ListState kind={!selectedAccountId ? 'empty' : visibility.status === 'error' ? 'error' : 'loading'}
+        title={!selectedAccountId ? 'LINEアカウントを選んでください' : visibility.status === 'error' ? '機能設定を読み込めませんでした' : '機能設定を確認しています'}
+        description={!selectedAccountId ? '画面上部で、設定を確認するLINEアカウントを選んでください。' : visibility.status === 'error' ? 'サイト計測の利用設定を確認できませんでした。もう一度読み込んでください。' : undefined}
+        onRetry={visibility.status === 'error' ? () => { clearFeatureVisibilityCache(selectedAccountId ?? undefined); onRetry() } : undefined} />
+    </DetailPage>
+  }
   const v8List = tab === 'links' && !tabBlocked
   if (v8List) return <InflowListV8 onRouteCountChange={setLinksCount} />
   /*
@@ -107,8 +122,8 @@ function InflowLinksPageHost() {
               一瞬に計測APIを呼ぶと、offのaccountで403が画面全体のゲートを
               起こしてしまう。 */}
           {tab === 'script' && visibility.status === 'ready' && (<SiteScriptV8 />)}
-          {tab === 'ads' && (<AdsV8 />)}
-          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 /> : <AdConnectionsV8 />)}
+          {tab === 'ads' && (<AdsV8 pendingWrites={pendingWrites} />)}
+          {tab === 'connections' && (adView === 'history' ? <AdHistoryV8 inFlightRetries={adLocks.retries} /> : <AdConnectionsV8 inFlightMappings={adLocks.mappings} />)}
         </>
       )}
     </div>
@@ -116,10 +131,17 @@ function InflowLinksPageHost() {
 }
 
 export default function InflowLinksPage() {
+  const pendingWrites = useRef(new Set<string>())
+  const [attempt, setAttempt] = useState(0)
+  const { selectedAccountId } = useAccount()
+  const adLocksRef = useRef({
+    mappings: new Set<string>(),
+    retries: new Set<string>(),
+  })
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
-      <InflowLinksPageHost />
+      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} adLocks={adLocksRef.current} pendingWrites={pendingWrites.current} onRetry={() => setAttempt(value => value + 1)} />
     </Suspense>
   )
 }

@@ -6,7 +6,8 @@ import { RowActions } from '@/components/shared/row-actions';
 import { RowMenu } from '@/components/shared/row-actions';
 import { useStaffRole, canManageRole } from '@/lib/staff-role';
 import StickyBar from '@/components/shared/sticky-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SettingsFormRow } from '@/components/shared/settings-form-card';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, EventSlotsPartialError, eventsApi, type EventDetail, type EventSlot, type EventSlotInput } from '@/lib/api';
 import ImageUploader from '@/components/shared/image-uploader';
@@ -18,7 +19,8 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
-import Dialog from '@/components/shared/dialog';
+import Dialog, { DialogColumns } from '@/components/shared/dialog';
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import Button from '@/components/shared/button';
 import CopyTextButton from '@/components/shared/copy-text-button';
 import SelectionButton from '@/components/shared/selection-button';
@@ -38,7 +40,7 @@ import ListState from '@/components/shared/list-state';
 import { Tabs } from '@/components/shared/tabs';
 import { TextArea } from '@/components/shared/text-field';
 import { EVENT_CANCEL_DEADLINE_OPTIONS, EVENT_DEFAULT_DRAFT, EVENT_DESCRIPTION_MAX_LENGTH, EVENT_ENTRY_CUTOFF_OPTIONS, EVENT_NAME_MAX_LENGTH, deadlineOptionsWithSaved, deadlineSelectValue, parseDeadlineSelect } from '@/components/events/event-draft-shared';
-import { eventOperationAccounts } from '@/components/events/event-draft-shared';
+import { eventOperationAccounts, resolveEventMultiAccountIds } from '@/components/events/event-draft-shared';
 
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
@@ -47,6 +49,7 @@ import { AddSlotDialog, EditSlotDialog } from "./edit-form-gap-parts"
 
 import { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
 import { formatNumber } from '@/lib/format'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { ToggleField } from '@/components/shared/toggle'
 import { MakeupRuleSection } from './makeup-rule-section'
 export { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
@@ -66,12 +69,19 @@ const APPROVAL_DEADLINE_OPTIONS = [
   { value: '72', label: '申込から72時間' },
 ]
 
+function checkEventName(value: string): string | null {
+  if (!value.trim()) return 'イベント名は必須です'
+  if (value.length > EVENT_NAME_MAX_LENGTH) return 'イベント名は255字以内で入力してください'
+  return null
+}
+
 export interface EventFormProps {
   accountId: string
   eventId: string | null
+  beforeSave?: ReactNode
 }
 
-export default function EventForm({ accountId, eventId }: EventFormProps) {
+export default function EventForm({ accountId, eventId, beforeSave }: EventFormProps) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccount, accounts } = useAccount()
@@ -82,6 +92,10 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
   const [savedDraft, setSavedDraft] = useState<EventDetail>(DEFAULT_DRAFT)
   const [slots, setSlots] = useState<EventSlot[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [targetAccountError, setTargetAccountError] = useState<string | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const focusPendingId = useRef<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
   const role = useStaffRole()
@@ -178,6 +192,8 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
         // 読み直しは書きかけの起点にもなるので写しも揃える。
         setDraft(toEventDraft(ev))
         setSavedDraft(toEventDraft(ev))
+        setNameError(null)
+        setTargetAccountError(null)
         setSlots(slotsRes.items)
       } catch (e) {
         // 生の `API error: 404` を主文にしない。消えたものと通信の失敗を言い分ける。
@@ -200,7 +216,51 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
     setDraft((d) => ({ ...d, [key]: value }))
   }
 
+  useEffect(() => {
+    const targetId = focusPendingId.current
+    if (!targetId || tab !== 'overview') return
+    const parent = document.getElementById(targetId)
+    const control = parent?.matches('input,textarea,select,button') ? parent : parent?.querySelector<HTMLElement>('button,input,select,[tabindex]') ?? parent
+    if (!control) return
+    focusPendingId.current = null
+    control.focus()
+    control.scrollIntoView?.({ block: 'center' })
+  }, [tab, focusTick])
+
+  const currentTargetType = draft.target_type ?? 'single'
+  const hasTargetAccounts = currentTargetType !== 'multi-account-dedup' || Boolean(accountId)
+    || Boolean(resolveEventMultiAccountIds(draft, accountId)?.some((id) => id.length > 0))
+  const missingReason = missingInputsReason([
+    { label: 'イベント名', value: draft.name },
+    { label: '対象アカウント', value: hasTargetAccounts },
+  ])
+  const revealMissingInputs = () => {
+    setError(null)
+    const missingName = !draft.name.trim()
+    const missingTarget = !hasTargetAccounts
+    setNameError(missingName ? 'イベント名は必須です' : null)
+    setTargetAccountError(missingTarget ? '複数アカウント横断の場合は対象アカウントを 1 件以上選んでください' : null)
+    const targetId = missingName ? 'ev-edit-name' : missingTarget ? 'ev-edit-target-accounts' : null
+    if (!targetId) return
+    if (tab !== 'overview') setTab('overview')
+    focusPendingId.current = targetId
+    setFocusTick((tick) => tick + 1)
+    if (tab === 'overview') {
+      const parent = document.getElementById(targetId)
+      const control = parent?.matches('input,textarea,select,button') ? parent : parent?.querySelector<HTMLElement>('button,input,select,[tabindex]') ?? parent
+      if (control) {
+        focusPendingId.current = null
+        control.focus()
+        control.scrollIntoView?.({ block: 'center' })
+      }
+    }
+  }
+
   async function save() {
+    if (!draft.name.trim() || !hasTargetAccounts) {
+      revealMissingInputs()
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -329,17 +389,17 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
   return <SaveErrorScope errors={saveErrors}><>
     <FormSection id="ev-form-record" title={eventId ? draft.name || 'イベント編集' : '新規イベント作成'}
       description={eventId ? 'タブで各項目を編集できます' : 'まず「概要」を保存するとイベントが作成されます'}
-      action={<>
+      action={<SettingsFormRow layout="compact">
         {!eventId ? <Button href="/events">イベント一覧</Button> : null}
         {eventId && canDuplicate ? <RowMenu label="イベントの操作" triggerProps={{ disabled: saving || duplicating }} items={[{ id: 'duplicate', label: '複製する', onSelect: () => guarded(() => void duplicateSaved()) }]} /> : null}
         {eventId ? <Button href={`/events/bookings?id=${eventId}`}>予約を確認</Button> : null}
-      </>}>{null}</FormSection>
+      </SettingsFormRow>}>{null}</FormSection>
     {error ? <Notice tone="danger" message={error} /> : null}
     <Tabs label="イベントの編集" items={TABS.map((item) => ({
       label: item.label, current: tab === item.key, disabled: item.key !== 'overview' && !eventId,
       onClick: () => { if (item.key === 'overview' || eventId) setTab(item.key) },
     }))} />
-    {tab === 'overview' ? <OverviewTab draft={draft} update={update} accounts={accounts} currentAccountId={accountId}
+    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
         <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
@@ -350,11 +410,12 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
       </> : null} /> : null}
     {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
     {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} /> : null}
+    {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
       ? eventId ? undefined : '保存するとイベントが作成され、予約枠タブに進みます'
       : undefined} actions={<>
-        <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving} busyLabel="保存中…">
+        <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving} busyLabel="保存中…" missingInput={{ reason: missingReason, onPress: revealMissingInputs }}>
           {tab === 'overview' && !eventId ? 'イベントを作る' : TABS.find((item) => item.key === tab)?.saveLabel ?? '保存する'}
         </Button>
       </>} /> : null}
@@ -371,25 +432,26 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
 function OverviewTab({
   draft,
   update,
+  nameError,
+  onNameErrorChange,
+  targetAccountError,
+  onTargetAccountErrorClear,
   accounts,
   currentAccountId,
   afterBasics,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
+  nameError: string | null
+  onNameErrorChange: (next: string | null) => void
+  targetAccountError: string | null
+  onTargetAccountErrorClear: () => void
   accounts: Array<{ id: string; name: string; country: string | null; isActive: boolean }>
   currentAccountId: string
   /** 絵 XFRyO：「基本」のすぐ下に置く段（お支払い）。 */
   afterBasics?: React.ReactNode
 }) {
   const descLen = (draft.description ?? '').length
-  /* 保存前に欄を離れたとき出す直し方（文は保存時と同じ）。 */
-  const [nameError, setNameError] = useState<string | null>(null)
-  function checkName(value: string): string | null {
-    if (!value.trim()) return 'イベント名は必須です'
-    if (value.length > EVENT_NAME_MAX_LENGTH) return 'イベント名は255字以内で入力してください'
-    return null
-  }
   const targetType = draft.target_type ?? 'single'
   const accountIds: string[] = Array.isArray(draft.account_ids)
     ? draft.account_ids
@@ -400,15 +462,16 @@ function OverviewTab({
   return (
     <>
       <FormSection id="ev-form-overview" title="基本">
-      <Field label="イベント名" required error={nameError}>
+      <Field label="イベント名" htmlFor="ev-edit-name" required error={nameError}>
         <SaveErrorField names={["name"]}><TextInput
+          id="ev-edit-name"
           type="text"
           value={draft.name}
           onChange={(e) => {
             update('name', e.target.value)
-            if (nameError !== null) setNameError(checkName(e.target.value))
+            if (nameError !== null) onNameErrorChange(checkEventName(e.target.value))
           }}
-          onBlur={() => setNameError(checkName(draft.name))}
+          onBlur={() => onNameErrorChange(checkEventName(draft.name))}
           maxLength={EVENT_NAME_MAX_LENGTH}
           placeholder="例: 第1回 AAA 説明会"
         /></SaveErrorField>
@@ -482,7 +545,7 @@ function OverviewTab({
       </Field>
 
         <RadioCardGroup legend="公開するアカウント">
-          <RadioCard name="event-target-type" value="single" checked={targetType === 'single'} onChange={() => update('target_type', 'single')} title="単一アカウント" note="1 つの LINE アカウントで運用" />
+          <RadioCard name="event-target-type" value="single" checked={targetType === 'single'} onChange={() => { update('target_type', 'single'); onTargetAccountErrorClear() }} title="単一アカウント" note="1 つの LINE アカウントで運用" />
           <RadioCard name="event-target-type" value="multi-account-dedup" checked={targetType === 'multi-account-dedup'} title="複数アカウント横断" note="重複なし配信に対応"
             onChange={() => {
               update('target_type', 'multi-account-dedup')
@@ -501,11 +564,11 @@ function OverviewTab({
         </RadioCardGroup>
 
         {targetType === 'multi-account-dedup' && (
-          <Field label="対象アカウント（重複なし配信）" note={`${formatNumber(accountIds.length)} 件選択中`}>
+          <Field label="対象アカウント（重複なし配信）" note={`${formatNumber(accountIds.length)} 件選択中`} error={targetAccountError} errorFrame={Boolean(targetAccountError)}>
             {activeAccounts.length === 0 && (
               <Notice tone="info" message="アクティブなアカウントがありません" />
             )}
-            <EntitySelect aria-label="対象アカウント（重複なし配信）" noun="アカウント" values={[...new Set([...accountIds, ...(currentAccountId ? [currentAccountId] : [])])]} onChange={(ids) => update('account_ids', [...new Set([...ids, ...(currentAccountId ? [currentAccountId] : [])])] as unknown as EventDetail['account_ids'])} options={activeAccounts.map((a) => ({ value: a.id, label: `${a.country ? a.country + ' ' : ''}${a.name}`, locked: a.id === currentAccountId, description: a.id === currentAccountId ? '今のアカウント・必須' : undefined }))} />
+            <div id="ev-edit-target-accounts"><EntitySelect kind="line_account" aria-label="対象アカウント（重複なし配信）" noun="アカウント" values={[...new Set([...accountIds, ...(currentAccountId ? [currentAccountId] : [])])]} onChange={(ids) => { const next = [...new Set([...ids, ...(currentAccountId ? [currentAccountId] : [])])]; update('account_ids', next as unknown as EventDetail['account_ids']); if (next.length > 0) onTargetAccountErrorClear() }} options={activeAccounts.map((a) => ({ value: a.id, label: `${a.country ? a.country + ' ' : ''}${a.name}`, locked: a.id === currentAccountId, description: a.id === currentAccountId ? '今のアカウント・必須' : undefined }))} /></div>
           </Field>
         )}
       </FormSection>
@@ -885,30 +948,36 @@ export function BulkSlotDialog({
     }
   }
 
-  return <SaveErrorScope errors={saveErrors}><Dialog open title="予約枠の一括追加" onCancel={onClose} onConfirm={submit} confirmLabel="生成" cancelLabel="キャンセル" busy={busy} error={err ?? undefined}>
-    <Field label="開始日"><SaveErrorField names={["start","start_date"]}><DateField value={start} onChange={setStart} aria-label="開始日" /></SaveErrorField></Field>
-    <Field label="終了日"><SaveErrorField names={["end","end_date"]}><DateField value={end} onChange={setEnd} aria-label="終了日" /></SaveErrorField></Field>
-    <Field label="曜日">
-      <div role="group" aria-label="枠を作る曜日">
-        {['日', '月', '火', '水', '木', '金', '土'].map((day, index) => <SelectionButton key={index}
-          selected={weekdays.includes(index)} onClick={() => toggleWeekday(index)}>{day}</SelectionButton>)}
-      </div>
-    </Field>
-    <ToggleField checked={divideBand} onChange={setDivideBand}>時間帯を同じ長さの枠に分ける</ToggleField>
-    {divideBand ? <FormSection id="ev-form-time-band" title="同じ長さの枠">
-      <Field label="時間帯の開始"><SaveErrorField names={["bandStart","band_start"]}><TimeField value={bandStart} onChange={setBandStart} aria-label="時間帯の開始" /></SaveErrorField></Field>
-      <Field label="時間帯の終了"><SaveErrorField names={["bandEnd","band_end"]}><TimeField value={bandEnd} onChange={setBandEnd} aria-label="時間帯の終了" /></SaveErrorField></Field>
-      <Field label="1枠の長さ"><Select aria-label="1枠の長さ" value={String(slotMinutes)} onChange={(value) => setSlotMinutes(Number(value))}
-        options={[30, 45, 60, 90, 120].map((minutes) => ({ value: String(minutes), label: `${minutes}分` }))} /></Field>
-    </FormSection> : <>
-    {patterns.map((pattern, index) => <FormSection key={index} id={`ev-form-pattern-${index}`} title={`${index + 1}件目の時刻パターン`}
-      action={patterns.length > 1 ? <Button variant="text" textTone="danger" aria-label={`${index + 1}件目のパターンを削除`} title={`${index + 1}件目のパターンを削除`} onClick={() => setPatterns((items) => items.filter((_, position) => position !== index))}><X size={16} aria-hidden="true" /></Button> : null}>
-      <Field label="開始"><TimeField value={pattern.start} aria-label={`${index + 1}件目の開始`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, start: value } : item))} /></Field>
-      <Field label="終了"><TimeField value={pattern.end} aria-label={`${index + 1}件目の終了`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, end: value } : item))} /></Field>
-    </FormSection>)}
-    <Button onClick={() => setPatterns((items) => [...items, { start: '14:00', end: '15:00' }])}>＋ パターンを追加する</Button>
-    </>}
-    <Field label="定員（各枠共通・空欄=無制限）"><SaveErrorField names={["capacity"]}><TextInput type="number" min={1} value={capacity} onChange={(event) => setCapacity(event.target.value)} /></SaveErrorField></Field>
+  return <SaveErrorScope errors={saveErrors}><Dialog open size="wide" contentLayout="form" title="予約枠の一括追加" onCancel={onClose} onConfirm={submit} confirmLabel="生成" cancelLabel="キャンセル" busy={busy} error={err ?? undefined}>
+    <DialogColumns summary={<DialogFormRow>
+      <Field label="開始日"><SaveErrorField names={["start", "start_date"]}><DateField value={start} onChange={setStart} aria-label="開始日" /></SaveErrorField></Field>
+      <Field label="終了日"><SaveErrorField names={["end", "end_date"]}><DateField value={end} onChange={setEnd} aria-label="終了日" /></SaveErrorField></Field>
+      <Field label="曜日">
+        <div role="group" aria-label="枠を作る曜日">
+          {['日', '月', '火', '水', '木', '金', '土'].map((day, index) => <SelectionButton key={index}
+            selected={weekdays.includes(index)} onClick={() => toggleWeekday(index)}>{day}</SelectionButton>)}
+        </div>
+      </Field>
+      <ToggleField checked={divideBand} onChange={setDivideBand}>時間帯を同じ長さの枠に分ける</ToggleField>
+      <Field label="定員（各枠共通・空欄=無制限）"><SaveErrorField names={["capacity"]}><TextInput type="number" min={1} value={capacity} onChange={(event) => setCapacity(event.target.value)} /></SaveErrorField></Field>
+    </DialogFormRow>}>
+      <DialogFormRow>
+        {divideBand ? <FormSection id="ev-form-time-band" title="同じ長さの枠">
+          <Field label="時間帯の開始"><SaveErrorField names={["bandStart", "band_start"]}><TimeField value={bandStart} onChange={setBandStart} aria-label="時間帯の開始" /></SaveErrorField></Field>
+          <Field label="時間帯の終了"><SaveErrorField names={["bandEnd", "band_end"]}><TimeField value={bandEnd} onChange={setBandEnd} aria-label="時間帯の終了" /></SaveErrorField></Field>
+          <Field label="1枠の長さ"><Select aria-label="1枠の長さ" value={String(slotMinutes)} onChange={(value) => setSlotMinutes(Number(value))}
+            options={[30, 45, 60, 90, 120].map((minutes) => ({ value: String(minutes), label: `${minutes}分` }))} /></Field>
+        </FormSection> : <>
+          {patterns.map((pattern, index) => <FormSection key={index} id={`ev-form-pattern-${index}`} title={`${index + 1}件目の時刻パターン`}
+            action={patterns.length > 1 ? <Button variant="text" textTone="danger" aria-label={`${index + 1}件目のパターンを削除`} title={`${index + 1}件目のパターンを削除`} onClick={() => setPatterns((items) => items.filter((_, position) => position !== index))}><X size={16} aria-hidden="true" /></Button> : null}>
+            <Field label="開始"><TimeField value={pattern.start} aria-label={`${index + 1}件目の開始`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, start: value } : item))} /></Field>
+            <Field label="終了"><TimeField value={pattern.end} aria-label={`${index + 1}件目の終了`} onChange={(value) => setPatterns((items) => items.map((item, position) => position === index ? { ...item, end: value } : item))} /></Field>
+          </FormSection>)}
+          <Button onClick={() => setPatterns((items) => [...items, { start: '14:00', end: '15:00' }])}>＋ パターンを追加する</Button>
+        </>}
+
+      </DialogFormRow>
+    </DialogColumns>
   </Dialog></SaveErrorScope>
 }
 

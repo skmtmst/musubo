@@ -50,7 +50,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import type { Folder } from '@line-crm/shared'
 import { Bookmark,Check,Copy,FileText,Folder as FolderIcon,Link2,Mail,Plus,Send } from 'lucide-react'
-import { Fragment,useCallback,useContext,useEffect,useMemo,useRef,useState } from 'react'
+import { Fragment,useCallback,useContext,useEffect,useMemo,useRef,useState,useTransition } from 'react'
 import { loadTemplateExamples,type TemplateExample } from './examples'
 import styles from './list.module.css'
 import { useTemplatePanelDetail } from './panel-detail'
@@ -287,7 +287,10 @@ export default function TemplatesListV8() {
   useEffect(() => { void load() }, [load])
 
   /* 種類タブの件数は集計専用の口で取る。 */
+  const assetCountRequest = useRef(0)
   const loadAssetCounts = useCallback(async () => {
+    const request = ++assetCountRequest.current
+    setAssetCounts({})
     const accountId = selectedAccountId
     if (!accountId) {
       setAssetCounts({})
@@ -295,13 +298,13 @@ export default function TemplatesListV8() {
     }
     try {
       const result = await api.broadcastMessageAssets.counts({ accountId })
-      if (activeAccountRef.current !== accountId) return
+      if (!mounted.current || renderedScope !== accountScope.current || activeAccountRef.current !== accountId || request !== assetCountRequest.current) return
       if (result.success) setAssetCounts(result.data)
     } catch (saveFailure) {
       saveErrors.capture(saveFailure)
-      /* 件数が取れなくても一覧は出す。黙って古い件数のままにする。 */
+      /* 取れない件数は未取得のままにし、古い確定値を表示しない。 */
     }
-  }, [selectedAccountId, saveErrors])
+  }, [selectedAccountId, saveErrors, renderedScope])
 
   useEffect(() => { void loadAssetCounts() }, [loadAssetCounts])
 
@@ -359,7 +362,7 @@ export default function TemplatesListV8() {
 
   /* ===== 絞り込み ===== */
   const tabItems = useMemo(
-    () => templates.filter((t) => activeSection === 'rich_video' ? isRichVideoTemplate(t) : activeSection === 'question' ? Boolean(t.question) : !t.question && !isRichVideoTemplate(t)),
+    () => templates.filter((t) => activeSection === 'rich_video' ? isRichVideoTemplate(t) : activeSection === 'question' ? Boolean(t.question) : !t.question && t.messageType !== 'carousel' && !isRichVideoTemplate(t)),
     [templates, activeSection],
   )
 
@@ -1073,8 +1076,8 @@ export default function TemplatesListV8() {
         size="compact"
         label="テンプレートの種類"
         items={[
-          { label: 'メッセージ', count: loading ? undefined : templates.filter((t) => !t.question && !isRichVideoTemplate(t)).length, current: activeSection === 'message', onClick: () => switchSection('message') },
-          { label: 'カルーセル', count: assetCounts.card_message, current: activeSection === 'card_message', onClick: () => switchSection('card_message') },
+          { label: 'メッセージ', count: loading ? undefined : templates.filter((t) => !t.question && t.messageType !== 'carousel' && !isRichVideoTemplate(t)).length, current: activeSection === 'message', onClick: () => switchSection('message') },
+          { label: 'カルーセル', count: loading || loadedScope.current !== renderedScope || failure || assetCounts.card_message === undefined ? undefined : assetCounts.card_message + templates.filter(t => !t.question && t.messageType === 'carousel').length, current: activeSection === 'card_message', onClick: () => switchSection('card_message') },
           { label: 'リッチメッセージ', count: assetCounts.rich_message, current: activeSection === 'rich_message', onClick: () => switchSection('rich_message') },
           { label: 'リッチビデオ', count: loading ? undefined : templates.filter(isRichVideoTemplate).length, current: activeSection === 'rich_video', onClick: () => switchSection('rich_video') },
           { label: '質問', count: loading ? undefined : templates.filter((t) => Boolean(t.question)).length, current: activeSection === 'question', onClick: () => switchSection('question') },
@@ -1088,7 +1091,10 @@ export default function TemplatesListV8() {
   const blockedTotal = blockedDelete ? Math.max(blockedDelete.item.usageCount, blockedRows.length) : 0
 
   const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
-  const overlays = <Fragment key={renderedScope.generation}><InlineDetailHoldingContext.Provider value={setFolderHolding}>{renderTemplateDialogs({ moveGuard, folderDeleteAccounts: deletingFolder?.accountId === null ? [] : [{ id: deletingFolder?.accountId ?? '', name: accounts.find(account => account.id === deletingFolder?.accountId)?.name }], cancelFolderDelete, deleteAccounts: targetAccounts(pendingDelete ? [pendingDelete.item] : []), bulkDeleteAccounts: targetAccounts(pendingBulkDelete ?? []), activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete: bulkScope?.scope === accountScope.current ? pendingBulkDelete : null, pendingDelete: deleteScope?.scope === accountScope.current ? pendingDelete : null, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId: changeActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete: changeBulkDelete, setPendingDelete: changePendingDelete, setPickerOpen, templates, tokenNames, detailGuard })}</InlineDetailHoldingContext.Provider>{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={moveGuard.leaveTarget !== null} busy={moving && moveIds !== null} onConfirm={moveGuard.confirmLeave} onCancel={moveGuard.cancelLeave} /></OverlayDepthContext.Provider></Fragment>
+  const [navigatingDetail, startNavigatingDetail] = useTransition()
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
+  const [navigatingUsage, startNavigatingUsage] = useTransition()
+  const overlays = <Fragment key={renderedScope.generation}><InlineDetailHoldingContext.Provider value={setFolderHolding}>{renderTemplateDialogs({ moveGuard, folderDeleteAccounts: deletingFolder?.accountId === null ? [] : [{ id: deletingFolder?.accountId ?? '', name: accounts.find(account => account.id === deletingFolder?.accountId)?.name }], cancelFolderDelete, deleteAccounts: targetAccounts(pendingDelete ? [pendingDelete.item] : []), bulkDeleteAccounts: targetAccounts(pendingBulkDelete ?? []), activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete: bulkScope?.scope === accountScope.current ? pendingBulkDelete : null, pendingDelete: deleteScope?.scope === accountScope.current ? pendingDelete : null, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId: changeActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete: changeBulkDelete, setPendingDelete: changePendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard })}</InlineDetailHoldingContext.Provider>{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={moveGuard.leaveTarget !== null} busy={moving && moveIds !== null} onConfirm={moveGuard.confirmLeave} onCancel={moveGuard.cancelLeave} /></OverlayDepthContext.Provider></Fragment>
 
   const heading = {
     title: 'テンプレート',
@@ -1096,14 +1102,19 @@ export default function TemplatesListV8() {
   }
 
   if (!isTemplateSection && selectedAccountId) {
-    return <>{detailGuard.dialog}<AssetTemplatesList key={`${selectedAccountId}:${activeSection}`} kind={activeSection}
+    return <><AssetTemplatesList key={`${selectedAccountId}:${activeSection}`} kind={activeSection}
+      nativeCarousels={activeSection === 'card_message' ? {
+        items: loadedScope.current === renderedScope ? templates.filter(t => !t.question && t.messageType === 'carousel') : [],
+        loading: loading || (!failure && loadedScope.current !== renderedScope), error: failure,
+        folders, folderError, reload: load, reloadFolders: loadFolders, onDelete: handleDelete, overlays,
+      } : undefined}
       accountId={selectedAccountId} tabs={tabs} canMutate={canMutateTemplates} onScopeGuardChange={setAssetScopeGuard}
       query={templateQuery} setQuery={setTemplateQuery}
       lockedReason={lockedReason} onChanged={() => void loadAssetCounts()} /></>
   }
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" tableInset folderWidth={FOLDER_RAIL_WIDTH}
+    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" folderWidth={FOLDER_RAIL_WIDTH}
       skeleton
       createPlacement="narrow-heading"
       boardId={narrow ? 'L7zA7C' : 'v19Ivv'}

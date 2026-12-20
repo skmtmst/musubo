@@ -23,6 +23,7 @@ import { Steps, StepContent } from '@/components/templates/steps'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import Checkbox from '@/components/shared/checkbox'
 import { Field as SharedField } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
@@ -135,6 +136,7 @@ export default function StoreNewV8() {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [connectionError, setConnectionError] = useState('')
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [created, setCreated] = useState<{ id: string; storeName: string; lineAccountName: string } | null>(null)
   const [termsChecked, setTermsChecked] = useState(false)
   const [agreeing, setAgreeing] = useState(false)
@@ -163,7 +165,8 @@ export default function StoreNewV8() {
   }, [selectedAccountId])
 
   const agree = async () => {
-    if (!canSubmitTerms(readToEnd, termsChecked) || agreeing) return
+    if (!canSubmitTerms(readToEnd, termsChecked) || agreeing || savingRef.current) return
+    savingRef.current = true
     setAgreeing(true)
     setAgreeError('')
     try {
@@ -175,6 +178,7 @@ export default function StoreNewV8() {
 
       { if (!fieldFailure) setAgreeError(describeApiFailure(caught, '保存')) }
     } finally {
+      savingRef.current = false
       setAgreeing(false)
     }
   }
@@ -194,7 +198,8 @@ export default function StoreNewV8() {
   }
 
   const connect = async () => {
-
+    if (savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     setConnectionError('')
     try {
@@ -206,12 +211,14 @@ export default function StoreNewV8() {
 
       { if (!fieldFailure) setConnectionError(describeApiFailure(caught, '読み込み')) }
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
 
   const enterStore = async () => {
-    if (!selectedAccountId || !created) return
+    if (!selectedAccountId || !created || savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     try {
       await restaurantTestApi.selectStore(selectedAccountId, created.id)
@@ -220,6 +227,7 @@ export default function StoreNewV8() {
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure) setConnectionError(describeApiFailure(caught, '切り替え')) }
+      savingRef.current = false
       setSaving(false)
     }
   }
@@ -231,7 +239,7 @@ export default function StoreNewV8() {
     if (step === STEP.TERMS) {
       return <>
         <Button href="/hq">キャンセル</Button>
-        <Button variant="primary" disabled={!canSubmitTerms(readToEnd, termsChecked) || agreeing} onClick={() => agree()} busy={agreeing} busyLabel="同意を記録中…">同意して次へ進む<ArrowRight aria-hidden className={styles.icon15} /></Button>
+        <Button variant="primary" widthReserve="idle" disabled={!canSubmitTerms(readToEnd, termsChecked) || agreeing} onClick={() => agree()} busy={agreeing} busyLabel="同意を記録中…">同意して次へ進む<ArrowRight aria-hidden className={styles.icon15} /></Button>
       </>
     }
     if (step === STEP.BASICS) return <><Button href="/hq">キャンセル</Button><Button variant="primary" onClick={nextFromBasics}>次へ<ArrowRight aria-hidden className={styles.icon15} /></Button></>
@@ -239,10 +247,10 @@ export default function StoreNewV8() {
     if (step === STEP.CREDENTIALS) return <><Button onClick={() => setStep(STEP.OFFICIAL_ACCOUNT)}>戻る</Button><Button variant="primary" onClick={nextFromCredentials}>次へ<ArrowRight aria-hidden className={styles.icon15} /></Button></>
     if (created) {
       return selectedAccountId
-        ? <Button variant="primary" disabled={saving} onClick={() => enterStore()} busy={Boolean(saving)} busyLabel="処理中…">この店舗の管理画面へ</Button>
+        ? <Button variant="primary" widthReserve="idle" disabled={saving} onClick={() => enterStore()} busy={Boolean(saving)} busyLabel="処理中…">この店舗の管理画面へ</Button>
         : <Button href="/hq">統括の店舗一覧へ</Button>
     }
-    return <><Button disabled={saving} onClick={() => setStep(STEP.CREDENTIALS)}>戻る</Button><Button variant="primary" disabled={saving} onClick={() => connect()} busy={Boolean(saving)} busyLabel="接続を確認中…">アカウントセットアップ実行</Button></>
+    return <><Button disabled={saving} onClick={() => setStep(STEP.CREDENTIALS)}>戻る</Button><Button variant="primary" widthReserve="idle" disabled={saving} onClick={() => connect()} busy={Boolean(saving)} busyLabel="接続を確認中…">アカウントセットアップ実行</Button></>
   })()
 
   return (
@@ -357,7 +365,7 @@ export default function StoreNewV8() {
           </section>
           <HelpPanel step={step} />
         </div>
-        <div className={styles.footer}>{footer}</div>
+        <StickyBar actions={footer} />
       </StepContent>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した店舗の内容" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </PageFrame></SaveErrorScope>

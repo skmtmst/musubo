@@ -1,3 +1,4 @@
+import { registerRestaurantTableConflictTests } from '../test-utils/restaurant-table-conflict.js';
 import { registerRestaurantMenuConfirmationTests } from '../test-utils/restaurant-menu-confirmation.js';
 import { seedRestaurantFixture as seedRestaurantData } from '../test-utils/restaurant-fixture.js';
 import { publishScenarioVersion } from '@line-crm/db';
@@ -1015,35 +1016,7 @@ describe('飲食店向けテストAPI', () => {
     expect(badCount.status).toBe(400);
   });
 
-  it('R107: 重なる卓への変更は409にする', async () => {
-    seedRestaurantFixture();
-    const store = testDb.raw.prepare("SELECT id FROM rt_stores WHERE code = 'GINZA'").get() as { id: string };
-    testDb.raw.prepare(
-      'INSERT INTO rt_tables (id, store_id, code, label, seat_type, min_capacity, max_capacity) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).run('table-fixed', store.id, 'T-09', '固定卓', 'table', 1, 8);
-    const first = await request('/api/restaurant-test/inbound/reservations?account_id=account-1', {
-      storeId: store.id, provider: 'restaurant_board', eventId: 'event-seat-a',
-      reservation: {
-        externalId: 'RB-SEAT-A', customerName: '先客 太郎', guestCount: 2,
-        startsAt: '2026-10-20T10:00:00.000Z', endsAt: '2026-10-20T12:00:00.000Z',
-        tableId: 'table-fixed',
-      },
-    });
-    expect(first.status).toBe(201);
-    const second = await request('/api/restaurant-test/inbound/reservations?account_id=account-1', {
-      storeId: store.id, provider: 'restaurant_board', eventId: 'event-seat-b',
-      reservation: {
-        externalId: 'RB-SEAT-B', customerName: '見本 24', guestCount: 2,
-        startsAt: '2026-10-20T10:00:00.000Z', endsAt: '2026-10-20T12:00:00.000Z',
-      },
-    });
-    expect(second.status).toBe(201);
-    const { data } = await (await request('/api/restaurant-test/snapshot?account_id=account-1')).json() as { data: { reservations: Array<{ id: string; external_id: string }> } };
-    const target = data.reservations.find((item) => item.external_id === 'RB-SEAT-B');
-    expect(target).toBeDefined();
-    const conflict = await requestWithMethod(`/api/restaurant-test/reservations/${target!.id}?account_id=account-1`, 'PATCH', { tableId: 'table-fixed' });
-    expect(conflict.status).toBe(409);
-  });
+  registerRestaurantTableConflictTests({ testDb: () => testDb, seedRestaurantFixture, request, requestWithMethod });
 
   it('卓の位置と結合を保存し、省略時は保持・nullで結合を解除する', async () => {
     seedRestaurantFixture();

@@ -158,26 +158,30 @@ async function requestApi<T>(path: string, options: FetchApiOptions | undefined,
     const token = getCsrfToken()
     if (token) csrfHeaders['X-CSRF-Token'] = token
   }
-  /*
-   * PERF-10: 本文を持たない GET/HEAD には Content-Type を付けない。
-   * `application/json` は CORS の safelist 外なので、付いているだけで
-   * 全 GET が preflight（OPTIONS往復）の対象になっていた。Cookie だけで
-   * 認証できる環境では、このヘッダを外すと GET が「simple request」になり
-   * preflight が消える。Bearer のフォールバック（Authorization）や
-   * CSRF ヘッダを伴う変更系は、もともと preflight が必要なので従来どおり
-   * 付ける（削っても往復は減らない）。
-   */
+  // 本文のない更新もJSONのオブジェクトとして送り、Workerの入力検査を通す。
+  const needsEmptyJson = MUTATING_METHODS.has(method) && requestInit.body == null
+  const requestBody = needsEmptyJson ? '{}' : requestInit.body
+  // GET/HEADはpreflightを増やさず、FormData等の形式はfetchに任せる。
   const isBodylessMethod = method === 'GET' || method === 'HEAD'
+  const headers: Record<string, string> = {
+    ...(!isBodylessMethod && (requestBody == null || typeof requestBody === 'string') ? { 'Content-Type': 'application/json' } : {}),
+    ...adminSessionHeaders(),
+    ...csrfHeaders,
+  }
+  const suppliedHeaders = options?.headers instanceof Headers || Array.isArray(options?.headers)
+    ? new Headers(options?.headers).entries()
+    : Object.entries(options?.headers ?? {})
+  for (const [key, value] of suppliedHeaders) {
+    const existing = Object.keys(headers).find(name => name.toLowerCase() === key.toLowerCase())
+    headers[existing ?? key] = value
+  }
+  if (needsEmptyJson) headers['Content-Type'] = 'application/json'
   const res = await fetchWithNetworkMessage(`${API_URL}${path}`, {
     ...requestInit,
+    body: requestBody,
     // Send the HttpOnly session cookie with every request.
     credentials: 'include',
-    headers: {
-      ...(isBodylessMethod ? {} : { 'Content-Type': 'application/json' }),
-      ...adminSessionHeaders(),
-      ...csrfHeaders,
-      ...options?.headers,
-    },
+    headers,
   })
   if (res.status >= 500) reportServerFailure(path, res.status)
   if (!res.ok) {

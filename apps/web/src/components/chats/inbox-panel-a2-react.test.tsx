@@ -181,6 +181,34 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     expect(mocks.removeTag).not.toHaveBeenCalled()
   })
 
+  it('付いている自動専用・保管済みタグは名前を保ち、選ぶ欄から外せない', async () => {
+    mocks.friendTags = [{ id: 'locked-rank', name: '会員ランク', color: '#8B938D' }, { id: 'archived-tag', name: '保管したタグ', color: '#8B938D' }]
+    await renderPanel()
+    await act(async () => { host.querySelector<HTMLButtonElement>('section[aria-label="タグ"] button[aria-controls="inbox-panel-tag-picker"]')!.click() })
+    expect(within(tagPicker()).getByRole('group', { name: 'タグ「会員ランク」' })).toBeTruthy()
+    expect(within(tagPicker()).getByRole('group', { name: 'タグ「保管したタグ」' })).toBeTruthy()
+    expect(within(tagPicker()).queryByRole('button', { name: /を外す$/ })).toBeNull()
+    expect(within(tagPicker()).queryByText('現在は選べません')).toBeNull()
+    fireEvent.click(within(tagPicker()).getByRole('button', { name: /^タグを探して付ける/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'タグを選ぶ' })
+    expect((within(dialog).getByRole('checkbox', { name: '会員ランク' }) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'VIP' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^選択する（\d+件）$/ }))
+    await eventually(() => { expect(mocks.addTag).toHaveBeenCalledWith('friend-0', 'tag-b') })
+    expect(mocks.removeTag).not.toHaveBeenCalled()
+  })
+
+  it('右欄で編集しても選ぶ欄の外の自動専用・保管済みの札には外すボタンを出さない', async () => {
+    mocks.friendTags = [{ id: 'locked-rank', name: '会員ランク', color: '#8B938D' }, { id: 'archived-tag', name: '保管したタグ', color: '#8B938D' }]
+    await renderPanel()
+    const section = host.querySelector<HTMLElement>('section[aria-label="タグ"]')!
+    await act(async () => { section.querySelector<HTMLButtonElement>('button[aria-controls="inbox-panel-tag-picker"]')!.click() })
+    const outsidePicker = [...section.querySelectorAll<HTMLElement>('[role="group"]')].filter(group => !group.closest('[id="inbox-panel-tag-picker"]'))
+    expect([...new Set(outsidePicker.map(group => group.getAttribute('aria-label')))]).toEqual(['タグ「会員ランク」', 'タグ「保管したタグ」'])
+    for (const pill of outsidePicker) expect(within(pill).queryByRole('button', { name: /を外す$/ })).toBeNull()
+    expect(mocks.removeTag).not.toHaveBeenCalled()
+  })
+
   it('選ぶ窓の「タグを作る」で作ったタグも、［選ぶ］で付ける', async () => {
     mocks.createTag.mockImplementation(async ({ name }: { name: string }) => {
       const created = { id: 'tag-new', name, color: '#8B938D' }
@@ -194,7 +222,7 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'タグを作る' }))
     fireEvent.change(within(dialog).getByRole('textbox', { name: '新しいタグの名前' }), { target: { value: '新規客' } })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '作る' })) })
-    expect(mocks.createTag).toHaveBeenCalledExactlyOnceWith({ name: '新規客' })
+    expect(mocks.createTag).toHaveBeenCalledExactlyOnceWith({ name: '新規客', lineAccountId: 'account-a' })
     fireEvent.click(within(dialog).getByRole('button', { name: /^選択する（\d+件）$/ }))
     await eventually(() => { expect(mocks.addTag).toHaveBeenCalledWith('friend-0', 'tag-new') })
   })

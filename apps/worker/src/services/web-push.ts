@@ -19,5 +19,6 @@ export async function sendWebPush(input:{endpoint:string;p256dh:string;auth:stri
  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},await crypto.subtle.importKey('raw',key,'AES-GCM',false,['encrypt']),data));
  const header=concat(salt,new Uint8Array([0,0,16,0,65]),sender),jwtHead=b64(te.encode('{"typ":"JWT","alg":"ES256"}')),jwtBody=b64(te.encode(JSON.stringify({aud:new URL(input.endpoint).origin,exp:Math.floor(Date.now()/1000)+43200,sub:input.subject}))),signing=await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',x:b64(publicKey.slice(1,33)),y:b64(publicKey.slice(33)),d:input.privateKey},{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
  const signed=`${jwtHead}.${jwtBody}`,signature=b64(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},signing,te.encode(signed))));
- return fetchImpl(input.endpoint,{method:'POST',headers:{Authorization:`vapid t=${signed}.${signature}, k=${input.publicKey}`,'Content-Type':'application/octet-stream','Content-Encoding':'aes128gcm',TTL:'60'},body:concat(header,cipher),redirect:'error',signal:AbortSignal.timeout(10000)});
+ // workerdのmanualで転送を止め、呼出側のresponse.okで拒否する。
+ return fetchImpl(input.endpoint,{method:'POST',headers:{Authorization:`vapid t=${signed}.${signature}, k=${input.publicKey}`,'Content-Type':'application/octet-stream','Content-Encoding':'aes128gcm',TTL:'60'},body:concat(header,cipher),redirect:'manual',signal:AbortSignal.timeout(10000)});
 }

@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openPage } from './browser-env.mjs'
 import { assess, assessAgainstBase } from './layout-defects.mjs'
+import { trackPendingApiRequests } from './navigation-content-ready.mjs'
+import { waitForPresentationReady } from './presentation-ready.mjs'
 import scanEdges from './edge-inset-browser.mjs'
 import scanOwner from './owner-rules-browser.mjs'
 
@@ -25,8 +27,14 @@ walk(fileURLToPath(new URL('../../src/app', import.meta.url)))
 // 各入口は既存の固定URL（idを含む）で開く。まだ地図にない入口も省かない。
 // 電話専用の入口はPC管理画面と分け、既存の390/430pxの見張りで検査する。
 const queryFixtures = {
+  // 対象未指定の案内ではなく、実際の詳細の余白・操作・本文を調べる。
+  '/templates/detail': '/templates/detail?id=template-1',
+  '/friends/detail': '/friends/detail?id=friend-1',
+  '/friends/detail?tab=info': '/friends/detail?id=friend-1&tab=info',
   '/hq/onboarding/quotes': '/hq/onboarding/quotes?id=MQ-VISUAL-01',
   '/ops/applications/quote': '/ops/applications/quote?id=visual-qa-application',
+  // 登録の再開は、対象のアカウントを付けて開く。付けないと読み込み中の一瞬しか題が出ず、実際の画面を測れない。
+  '/accounts/new/handover': '/accounts/new/handover?accountId=visual-qa-account-new',
 }
 const routes = [...known, ...pages.filter(path => !known.some(r => r.split('?')[0] === path))]
   .filter(route => !/^\/m(?:\/|\?|$)/.test(route))
@@ -34,7 +42,7 @@ const routes = [...known, ...pages.filter(path => !known.some(r => r.split('?')[
 if (args.includes('--list-routes')) { console.log(JSON.stringify(routes)); process.exit(0) }
 const routeFile = args.includes('--routes-file') ? args[args.indexOf('--routes-file') + 1] : null
 if (routeFile && process.env.PRESENTATION_ROUTES) throw new Error('Route selectors cannot be combined')
-const selected = routeFile ? JSON.parse(readFileSync(routeFile, 'utf8')) : process.env.PRESENTATION_ROUTES?.split(',') ?? routes
+const selected = routeFile ? JSON.parse(readFileSync(routeFile, 'utf8')) : process.env.PRESENTATION_ROUTES?.split(',').map(route => queryFixtures[route] ?? route) ?? routes
 if (routeFile && (!Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length || selected.some(route => !routes.includes(route)))) throw new Error('Invalid screen route selection')
 const { chromium } = await import('@playwright/test')
 const browser = await chromium.launch()
@@ -42,10 +50,10 @@ const rows = []
 async function inspect(url, route, width, capture) {
   let page
   const errors = []
+  let pending
   try {
-    page = await openPage(browser, { baseUrl: url, route, width, stable: true, settleMs: 0, requireSuccess: true, onPageError: e => errors.push(e.message) })
-    await page.waitForFunction(() => document.querySelector('main h1,main h2') || /画面を表示できませんでした/.test(document.body.innerText), undefined, { timeout: 5000 })
-    await page.waitForLoadState('networkidle')
+    page = await openPage(browser, { baseUrl: url, route, width, stable: true, settleMs: 0, requireSuccess: true, onPageError: e => errors.push(e.message), onPageCreated: page => { pending = trackPendingApiRequests(page) } })
+    await waitForPresentationReady(page, pending)
     const pageFailure = await page.evaluate(() => /画面を表示できませんでした/.test(document.body.innerText) || [...document.querySelectorAll('main h1,main h2')].some(el => el.textContent?.trim() === 'ページが見つかりません'))
     if (pageFailure) throw new Error('画面のエラー境界を表示しています')
     const loadFailure = await page.evaluate(() => Boolean(document.querySelector('[data-list-state="error"]')) || [...document.querySelectorAll('[role="alert"]')].some(el => /読み込めません|読み込みに失敗|取得できません|取得に失敗/.test(el.textContent ?? '')))
@@ -96,7 +104,7 @@ try {
       rows.push({ width, route, error: headError, errors: [], newFindings: [], existingFindings: [] })
       console.error(width, route, headError)
     } else {
-      const result = base && !baseError ? assessAgainstBase(problems(head), problems(base)) : assess(problems(head))
+      const result = base && !baseError ? assessAgainstBase(problems(head), problems(base), { route, width }) : assess(problems(head))
       const reviewFindings = result.needsReview ?? []
       rows.push({ ...head, baseError, newFindings: [...result.failures, ...reviewFindings], existingFindings: result.existing ?? [], baselineFindings: base && !baseError ? problems(base) : null })
       console.log(`${width} ${route} : ${head.title ?? '題なし'} / 新規${result.failures.length} / 要確認${reviewFindings.length} / 既存${result.existing?.length ?? 0}`)

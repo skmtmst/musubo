@@ -7,10 +7,12 @@ import { formatNumber } from '@/lib/format'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { PageHeading } from '@/components/templates/page-frame';
 import DateField from '@/components/shared/date-field';
+import { Field as SharedField } from '@/components/shared/form-controls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccount } from '@/contexts/account-context';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import Button from '@/components/shared/button';
+import SegmentedControl from '@/components/shared/segmented';
 import MenuPortal from '@/components/shared/menu-portal';
 import Notice from '@/components/shared/notice';
 import Select from '@/components/shared/select';
@@ -822,15 +824,24 @@ export default function NewProxyBookingPage() {
         <div data-design="Body" className="grid gap-4 xl:flex">
           <div className="min-w-0 flex-1 space-y-4">
             <Card title="だれの予約ですか" note="LINEの友だちなら、名前で探して結びつけてください。LINE未連携の電話客も登録できます。">
-              <div className="mb-3 flex gap-2">
-                <Button className="text-xs" variant={!phoneCustomer ? 'primary' : 'secondary'} onClick={() => { setPhoneCustomer(false); setCustomer(null) }}>LINEの友だち</Button>
-                <Button className="text-xs" variant={phoneCustomer ? 'primary' : 'secondary'} onClick={() => { setPhoneCustomer(true); setFriend(null) }}>LINE未連携の電話客</Button>
+              <div className="mb-3">
+                <SegmentedControl
+                  aria-label="予約するお客さまの種類"
+                  selectionMode="radio"
+                  fit="content"
+                  value={phoneCustomer ? 'phone' : 'line'}
+                  onChange={(value) => { setPhoneCustomer(value === 'phone'); if (value === 'phone') setFriend(null); else setCustomer(null) }}
+                  options={[
+                    { value: 'line', label: 'LINEの友だち' },
+                    { value: 'phone', label: 'LINE未連携の電話客' },
+                  ]}
+                />
               </div>
               {phoneCustomer ? (
                 <div className="space-y-2">
-                  <SharedTextField aria-label="電話客の名前" value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="お客様の名前" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
-                  <SharedTextField aria-label="電話客の電話番号" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="電話番号" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
-                  <SharedTextField aria-label="電話客のペット名" value={petName} onChange={(event) => setPetName(event.target.value)} placeholder="ペットの名前（任意）" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
+                  <SharedTextField aria-label="電話客の名前" value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="お客様の名前" bordered padding="md" textSize="body" lineHeight="body" />
+                  <SharedTextField aria-label="電話客の電話番号" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="電話番号" bordered padding="md" textSize="body" lineHeight="body" />
+                  <SharedTextField aria-label="電話客のペット名" value={petName} onChange={(event) => setPetName(event.target.value)} placeholder="ペットの名前（任意）" bordered padding="md" textSize="body" lineHeight="body" />
                   {customer && savedMatchesInput ? <p className="text-success text-xs">顧客台帳に保存済み（電話末尾 {customer.phone_last4}）</p> : <p className="text-ink-faint text-xs">「この内容で予約を入れる」を押すと顧客台帳へ保存します。入力へ戻って直せます。</p>}
                 </div>
               ) : friend ? (
@@ -854,7 +865,10 @@ export default function NewProxyBookingPage() {
                       setFriendSuggestOpen(true)
                     }}
                     placeholder="名前・電話番号で探す"
-                    className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                    bordered
+                    padding="md"
+                    textSize="body"
+                    lineHeight="body"
                   />
                   <MenuPortal
                     open={friendSuggestOpen && friends.length > 0}
@@ -931,7 +945,7 @@ export default function NewProxyBookingPage() {
             </Card>
 
             <Card title="お客様からの要望">
-              <SharedTextArea aria-label="お客様からの要望" value={customerNote} onChange={(event) => setCustomerNote(event.target.value)} rows={4} className="border-hairline rounded-control w-full border px-3 py-2 text-sm" placeholder="予約時に確認した内容を入力" />
+              <SharedTextArea aria-label="お客様からの要望" value={customerNote} onChange={(event) => setCustomerNote(event.target.value)} rows={4} textSize="body" placeholder="予約時に確認した内容を入力" />
             </Card>
 
             <Card title="お客様に何を送りますか" note="LINEと結びついている方には、予約後の案内を送ります。送らない選択もできます。">
@@ -1183,7 +1197,7 @@ export default function NewProxyBookingPage() {
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="text-ink-secondary block text-xs"><span className="mb-1.5 block font-medium">{label}</span>{children}</label>
+  return <SharedField label={label} required>{children}</SharedField>
 }
 
 function Summary({ label, value }: { label: string; value: string }) {

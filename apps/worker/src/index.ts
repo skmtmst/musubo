@@ -1,3 +1,5 @@
+import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
+import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
 import { escapeHtml as escapeHtmlAttribute } from './lib/html-escape.js';
@@ -69,6 +71,7 @@ import { tenantPublicBoundaryMiddleware } from './middleware/tenant-public-bound
 import { rateLimitMiddleware, authenticatedRateLimitMiddleware } from './middleware/rate-limit.js';
 
 import { htmlSecurityMiddleware } from './middleware/html-security.js';
+import { isOldBookUrl, oldBookPage } from './services/old-book-page.js';
 import { businessAuditMiddleware } from './middleware/business-audit.js';
 import { featureEnforcementMiddleware } from './middleware/feature-enforcement.js';
 import { webhook } from './routes/webhook.js';
@@ -172,6 +175,7 @@ import { nenMembers } from './routes/nen-members.js';
 import { nenRanks } from './routes/nen-ranks.js';
 import { nenPets } from './routes/nen-pets.js';
 import { nenPhotoOperations } from './routes/nen-photo-operations.js';
+import { accountEmail } from './routes/account-email.js';
 import { supportInbox } from './routes/support-inbox.js';
 import { searchConsole } from './routes/search-console.js';
 import { friendFields } from './routes/friend-fields.js';
@@ -200,6 +204,7 @@ import { tenants } from './routes/tenants.js';
 import { ops } from './routes/ops.js';
 import { opsApplications } from './routes/ops-applications.js';
 import { opsPricingConditions } from './routes/ops-pricing-conditions.js';
+import { opsMusuboExistingTenant } from './routes/ops-musubo-existing-tenant.js';
 import { hqMusuboQuotes } from './routes/hq-musubo-quotes.js';
 import { hqMusuboPricing } from './routes/hq-musubo-pricing.js';
 import { hqMusuboLineAddition } from './routes/hq-musubo-line-addition.js';
@@ -210,6 +215,7 @@ import { opsIndividualQuotes } from './routes/ops-individual-quotes.js';
 import { piiMaskMiddleware } from './middleware/impersonation.js';
 import { outputAuditMiddleware } from './middleware/output-audit.js';
 import { hqBanners } from './routes/hq-banners.js';
+import { hqMediaLibrary } from './routes/hq-media-library.js';
 import { hqSupport } from './routes/hq-support.js';
 import { hqBilling } from './routes/hq-billing.js';
 import { authEmail } from './routes/auth-email.js';
@@ -236,6 +242,7 @@ import { storedRedirectTarget } from './lib/safe-redirect.js';
 import { isLinkPreviewBot } from './lib/og-bot.js';
 
 import { assertStagingCountStartupConfig, readonlyCount } from './routes/readonly-count.js';
+import { HASHED_ASSET_PATH, withImmutableCache } from './asset-cache.js';
 
 export const app = new Hono<Env>();
 // Isolated before staff authentication, audit and application middleware.
@@ -306,6 +313,7 @@ app.use('/api/events/liff/*', timingMiddleware('tenant', tenantPublicBoundaryMid
 
 // /webhook と /docs はスタッフ認証の対象外とする。
 app.use('*', authMiddleware);
+app.use('/api/*', hqMediaMessageBoundary);
 app.use('*', timingMiddleware('rate', authenticatedRateLimitMiddleware));
 app.use('/api/*', timingMiddleware('audit', outputAuditMiddleware));
 
@@ -314,7 +322,16 @@ app.use('*', timingMiddleware('tenant', tenantScopeMiddleware));
 // Account-limited members cannot access tenant-wide management endpoints.
 app.use('/api/hq/*', async (c, next) => {
   const actor = c.get('staff');
-  if (actor.id === 'env-owner') return next();
+  // Public routes (billing webhook) authenticate within their own handler.
+  if (!actor || actor.id === 'env-owner') return next();
+  // These personal reads/acknowledgements are also allowed by the staff permission policy.
+  const path = c.req.path;
+  if ((c.req.method === 'GET' && [
+    '/api/hq/notices', '/api/hq/notices/line-registration',
+    '/api/hq/notices/line-registration/status', '/api/hq/support/summary',
+  ].includes(path)) || (c.req.method === 'POST' && /^\/api\/hq\/notices\/[^/]+\/read$/.test(path))) {
+    return next();
+  }
   const member = await getStaffById(c.env.DB, actor.id);
   if (!member?.is_active || member.account_scope !== 'all') {
     return c.json({ success: false, error: '統括の権限が必要です' }, 403);
@@ -346,6 +363,7 @@ app.route('/', hqBroadcasts);
 app.route('/', ops);
 app.route('/', opsApplications);
 app.route('/', opsPricingConditions);
+app.route('/', opsMusuboExistingTenant);
 app.route('/', hqMusuboQuotes);
 app.route('/', hqMusuboPricing);
 app.route('/', hqMusuboLineAddition);
@@ -393,8 +411,6 @@ app.route('/', couponRoutes);
 app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
-
-app.use('*', timingHandler());
 
 
 app.route('/', webhooks);
@@ -493,8 +509,10 @@ app.route('/', photoSafetyRechecks);
 app.route('/', nenMembers);
 app.route('/', nenRanks);
 app.route('/', nenPets);
+app.route('/api/account-email/:accountId', accountEmail);
 app.route('/', supportInbox);
 app.route('/', searchConsole);
+app.route('/', interpolation);
 app.route('/', friendFields);
 app.route('/', friendAttributes);
 app.route('/', featureSettings);
@@ -524,6 +542,7 @@ app.route('/', googleSheets);
 app.route('/', tiktokPnl);
 app.route('/', tenants);
 app.route('/', hqBanners);
+app.route('/', hqMediaLibrary);
 app.route('/', hqSupport);
 app.route('/', hqBilling);
 app.route('/', authEmail);
@@ -1075,7 +1094,7 @@ body{font-family:'Hiragino Sans','Helvetica Neue',system-ui,sans-serif;backgroun
 });
 
 
-app.get('/book', (c) => c.redirect('/?page=book'));
+app.get('/book', oldBookPage);
 
 // API の未検出は JSON の404、ほかは管理画面・LIFF の静的ファイルへ渡す。
 export async function notFoundHandler(
@@ -1083,6 +1102,7 @@ export async function notFoundHandler(
 ): Promise<Response> {
   const url = new URL(c.req.url);
   const path = url.pathname;
+  if (c.req.method === 'GET' && isOldBookUrl(url)) return oldBookPage(c);
   if (path.startsWith('/api/') || path === '/webhook' || path.startsWith('/webhook/') || path === '/docs' || path === '/openapi.json') {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
@@ -1098,7 +1118,8 @@ export async function notFoundHandler(
   if (!c.env.ASSETS || typeof c.env.ASSETS.fetch !== 'function') {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
-  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  const fetched = await c.env.ASSETS.fetch(c.req.raw);
+  const assetRes = HASHED_ASSET_PATH.test(path) ? withImmutableCache(fetched) : fetched;
   if (assetRes.status !== 404) return assetRes;
 
   // SPA fallback: LIFF deep links (/webinar/:slug, /events/:id など) は

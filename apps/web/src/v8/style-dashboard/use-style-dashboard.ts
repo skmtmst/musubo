@@ -19,7 +19,7 @@ import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } fro
 import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { useStoreToday } from '@/v8/restaurant/dashboard/public/use-store-today/index'
 import { analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
-import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam } from './config'
+import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam,type DashboardView } from './config'
 import { jstToday } from './date-range'
 import { attendanceTargets, lessonRosterMembers, loadLessonBookings } from './lesson-roster-data'
 import type { IndustryStyle,StyleAlertAction,StyleAnalytics,StyleClosureInput,StyleLayout,StyleRoster,StyleRow,StyleToday } from './model'
@@ -27,6 +27,23 @@ import { rowMenuItems } from './parts'
 import { selectedKpis } from './metric-selection'
 import { isLiveLessonBooking } from './lesson-roster-state'
 import { restaurantAlert,restaurantToday } from './restaurant-today'
+const VIEW_STORAGE_PREFIX = 'lh_style_dashboard_view:'
+
+export function dashboardViewStorageKey(accountId: string, style: IndustryStyle): string {
+  return `${VIEW_STORAGE_PREFIX}${encodeURIComponent(accountId)}:${encodeURIComponent(style)}`
+}
+
+function readRememberedDashboardView(key: string | null, style: IndustryStyle): DashboardView | null {
+  if (!key || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    return STYLE_CONFIG[style].views.some((v) => v.value === raw) ? (raw as DashboardView) : null
+  } catch {
+    return null
+  }
+}
+
 export function useStyleDashboard(style: IndustryStyle) {
   const cfg = STYLE_CONFIG[style]
   usePageTitle(cfg.title)
@@ -35,12 +52,29 @@ export function useStyleDashboard(style: IndustryStyle) {
   const pathname = usePathname()
   const params = useSearchParams()
   const tab = tabFromParam(params.get('tab'))
-  const view = viewFromParam(style, params.get('view'))
+  const rawViewParam = params.get('view')
   const range = rangeFromParam(params.get('range'))
   const subTab = params.get('sub') ?? cfg.analyticsDefault
   const days = params.get('days') ?? '30'
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
+  const viewKey = accountId ? dashboardViewStorageKey(accountId, style) : null
+  const sessionViewKey = viewKey ?? `${VIEW_STORAGE_PREFIX}:${encodeURIComponent(style)}`
+  const [selectedViews, setSelectedViews] = useState<ReadonlyMap<string, DashboardView>>(() => new Map())
+  const [pressedView, setPressedView] = useState<{ key: string; fromParam: string | null; view: DashboardView } | null>(null)
+  useEffect(() => {
+    setPressedView((prev) => (prev && prev.fromParam !== rawViewParam ? null : prev))
+  }, [rawViewParam])
+  const sessionView = selectedViews.get(sessionViewKey) ?? null
+  const rememberedView =
+    (sessionView && STYLE_CONFIG[style].views.some((v) => v.value === sessionView) ? sessionView : null) ??
+    readRememberedDashboardView(viewKey, style)
+  const view: DashboardView =
+    pressedView && pressedView.key === sessionViewKey && pressedView.fromParam === rawViewParam && STYLE_CONFIG[style].views.some((v) => v.value === pressedView.view)
+      ? pressedView.view
+      : rawViewParam !== null
+        ? viewFromParam(style, rawViewParam)
+        : rememberedView ?? cfg.defaultView
   const role = useStaffRole()
   const canWrite = canWriteRole(role)
   const canWriteRef = useRef(canWrite)
@@ -79,7 +113,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   useEffect(() => { setViewOpen(false) }, [accountId, style])
   const [closureOpen, setClosureOpen] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
+  const [reservationPreset, setReservationPreset] = useState<{ date?: string; time?: string; tableId?: string } | null>(null)
   const [walkInOpen, setWalkInOpen] = useState(false)
+  useEffect(() => { setPhoneOpen(false); setReservationPreset(null); setWalkInOpen(false) }, [accountId, style])
   const [busy, setBusy] = useState('')
   const [rosterId, setRosterId] = useState<string | null | undefined>(undefined)
   const [asideOpen, setAsideOpen] = useState(false)
@@ -89,12 +125,35 @@ export function useStyleDashboard(style: IndustryStyle) {
   // 飲食だけは今の飲食の口（今日の予約・卓・知らせ）も読む。業種の口が無いときはここから組み立てる。
   const store = useStoreToday(style === 'restaurant' ? selectedAccountId : null)
   const tables = useMemo(() => (store.snapshot?.tables ?? []).filter((t) => t.store_id === store.store?.id), [store.snapshot, store.store])
+  const courses = useMemo(() => (store.snapshot?.menuItems ?? []).filter((m) => m.store_id === store.store?.id), [store.snapshot, store.store])
+  const [boardRevision, setBoardRevision] = useState(0)
+  const bumpBoardRevision = useCallback(() => setBoardRevision((n) => n + 1), [])
 
   const setParam = useCallback((next: Record<string, string | null>) => {
     const q = new URLSearchParams(params.toString())
+    // 一覧を切り替えたら、前のタブのページ番号は持ち越さない。
+    if ('tab' in next && next.tab !== params.get('tab')) q.delete('page')
     for (const [k, v] of Object.entries(next)) { if (v === null) q.delete(k); else q.set(k, v) }
     router.replace(`${pathname}${q.toString() ? `?${q}` : ''}`, { scroll: false })
   }, [params, pathname, router])
+
+  const selectView = useCallback((next: DashboardView) => {
+    setSelectedViews((prev) => {
+      if (prev.get(sessionViewKey) === next) return prev
+      const copy = new Map(prev)
+      copy.set(sessionViewKey, next)
+      return copy
+    })
+    setPressedView({ key: sessionViewKey, fromParam: rawViewParam, view: next })
+    if (viewKey && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(viewKey, next)
+      } catch {
+        // 端末に保存できない時は、この画面の中だけの選択にする。
+      }
+    }
+    setParam({ view: next === cfg.defaultView ? null : next })
+  }, [sessionViewKey, viewKey, rawViewParam, setParam, cfg.defaultView])
 
   const staffId = staff === 'all' ? undefined : staff
   const compareParam = compare as 'previous' | 'last_year' | 'last_week'
@@ -204,7 +263,10 @@ export function useStyleDashboard(style: IndustryStyle) {
   const today = data ? { ...data, alert: restaurantBand, kpis: selected && snapshot ? selectedKpis(style, snapshot, range, selected) : data.kpis } : fallback
   const preparing = usePreparingDialog()
   const openPayment = () => preparing.open('お支払い')
-  const reload = async () => { await Promise.all([load(), style === 'restaurant' ? store.reload() : Promise.resolve(), loadAnalytics()]) }
+  const reload = async () => {
+    bumpBoardRevision()
+    await Promise.all([load(), style === 'restaurant' ? store.reload() : Promise.resolve(), loadAnalytics()])
+  }
 
   const asOf = today ? formatDate(today.asOf, { style: 'time' }) : null
   const hours = today?.hoursLabel ? `営業 ${today.hoursLabel}` : null
@@ -269,6 +331,19 @@ export function useStyleDashboard(style: IndustryStyle) {
     setCancelTarget(target)
   }
   useEffect(() => { setBusy(value => value === 'cancel' ? '' : value) }, [accountId, style, cancelStoreId])
+  const [checkoutTarget,setCheckoutTarget]=useState<{row:StyleRow;scope:string;version:number}|null>(null)
+  const checkoutRow=checkoutTarget?.scope===scope&&canWrite?checkoutTarget.row:null
+  const openCheckout=(row:StyleRow)=>{if(canWriteRef.current&&currentScope.current===scope&&!busy)setCheckoutTarget({row,scope,version:version(row)})}
+  const closeCheckout=()=>setCheckoutTarget(null)
+  const saveCheckout=async(checkoutAmount:number,requestId:string)=>{
+    if(!canWriteRef.current||!checkoutTarget||checkoutTarget.scope!==currentScope.current)throw new ApiError(409,'最新の予約を読み直してください。')
+    const target=checkoutTarget
+    setBusy(target.row.id)
+    try {
+      await restaurantTestApi.attendance(accountId,target.row.reservationId??target.row.id,{action:'depart',expectedVersion:target.version,requestId,checkoutAmount})
+      if(currentScope.current===target.scope){setCheckoutTarget(null);notifyToast('退店にしました。卓が空きました。');await reload()}
+    }finally{if(currentScope.current===target.scope)setBusy('')}
+  }
   const [refundRow, setRefundRow] = useState<StyleRow | null>(null)
   const [resultRow, setResultRow] = useState<StyleRow | null>(null)
   const [classRow, setClassRow] = useState<StyleRow | null>(null)
@@ -380,9 +455,16 @@ export function useStyleDashboard(style: IndustryStyle) {
     } finally { setBusy('') }
   }
 
-  const addNew = (slot?: { date?: string; time?: string; staffId?: string }) => {
+  const addNew = (slot?: { date?: string; time?: string; staffId?: string; tableId?: string }) => {
     if (!canWrite) return
-    if (style === 'restaurant' && store.store) setPhoneOpen(true)
+    if (style === 'restaurant' && store.store) {
+      setReservationPreset({
+        date: slot?.date ?? date,
+        time: slot?.time,
+        tableId: slot?.tableId ?? (slot?.staffId && tables.some((t) => t.id === slot.staffId) ? slot.staffId : undefined),
+      })
+      setPhoneOpen(true)
+    }
     else if (style === 'lesson') router.push('/events')
     else if (style === 'salon' || style === 'consult') {
       const query = new URLSearchParams({ date: slot?.date ?? date })
@@ -395,7 +477,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
- return { cfg, router, pathname, params, tab, view, range, subTab, days, selectedAccountId, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

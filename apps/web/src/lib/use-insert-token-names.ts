@@ -16,6 +16,8 @@ export function useInsertReferences(accountId: string | null) {
     if (!accountId) return
     void requestTemplateReferences({ accountId, load: loadTemplateReferences, generation: current, currentGeneration: () => generation.current }).then(result => {
       if (result !== null) setLoaded({ scope: requestScope, references: result === 'failed' ? EMPTY_REFERENCES : result, state: result === 'failed' ? 'failed' : 'ready' })
+    }).catch(() => {
+      if (current === generation.current) setLoaded({ scope: requestScope, references: EMPTY_REFERENCES, state: 'failed' })
     })
     return () => { generation.current = current + 1 }
   }, [accountId, requestScope])

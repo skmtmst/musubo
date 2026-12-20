@@ -496,3 +496,9 @@
 
 /* 狭い画面では送信予定の補助列を畳み、名前と状態を残す。 */
 @media (max-width: 600px) { .mobileOptional { display: none; } }
+
+/* 件数は道具の次の行に置き、型が持つ左右の内側余白を使う。 */
+.filteredCount {
+  flex-basis: 100%;
+  font-variant-numeric: tabular-nums;
+}

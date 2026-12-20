@@ -4,7 +4,7 @@ import { ListPageStats } from '@/components/templates/list-page'
 /*
  * ★V8 分析「使われ方」（Pencil ）。
  * 数の帯 → 注の箱 → 左に機能ごとの表（行の右端は「…」1つ。中身を見る・片づける）、右に気づいたこと。
- * 集計期間は表の下で変えられる（上には出さない）。
+ * 集計期間はほかの見かたと同じく本文の先頭で変えられる。
  * 呼ぶ口・判定・CSV は今の画面（UsageOverviewTab・app/analytics/analytics-usage.ts）と同じ。
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -27,6 +27,7 @@ import { formatNumber } from '@/lib/format'
 import { RangePickerV8, shortWhen } from './common'
 import { MetricText } from './reactions'
 import { METRIC_STATE_TEXT, downloadCsv, metricCardState, metricText, periodCaption, rangeFor, reportPeriodLabel, shownValue, useOverview, useRegisterExport, formatAnalyticsDateTime } from './parts'
+import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import styles from './analytics.module.css'
 import { useReportPeriod } from '@/components/shared/period-picker'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -99,11 +100,11 @@ export default function UsageV8({ accountId }: { accountId: string }) {
   }
   const exportDisabled = !overview || overview.categories.length === 0
   const exportReason = state.loading ? '集計結果を読み込んでいます。' : state.error || '書き出せる機能の集計はありません。'
-  useRegisterExport(exportUsage, exportDisabled, exportReason)
+  useRegisterExport(exportUsage, exportDisabled, exportReason, Boolean(state.error))
 
   if (!state.data || !overview) {
     return <div className={styles.body} data-gap="tab">
-      <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </div>
   }
@@ -119,6 +120,7 @@ export default function UsageV8({ accountId }: { accountId: string }) {
       <KpiCard presentation="band" title="作ったのに使っていない" icon={<PackageOpen size={16} aria-hidden="true" />} value={shownValue(overview.summary.unusedItems)} unit="個" {...metricCardState(overview.summary.unusedItems, { detail: `参照切れ ${metricText(overview.summary.brokenReferences)} 件` }, state.retry)} description={overview.summary.brokenReferences.reason ?? overview.summary.unusedItems.reason ?? undefined} />
     </KpiBand></ListPageStats>
     <div className={styles.body} data-gap="tab">
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {overview.stateReason
         ? <Notice tone="warn">{overview.stateReason}</Notice>
         : <p className={styles.noteBox}>項目が多いほど良い、ではありません。使っていないものは使用先を確かめてから、「片づける」で整理できます。未使用の項目は自動で削除しません。</p>}
@@ -156,7 +158,6 @@ export default function UsageV8({ accountId }: { accountId: string }) {
             </tbody>
           </DataTable>
           <p className={styles.caption}>{`${periodCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)} ／ 利用関係を最後に確認: ${formatAnalyticsDateTime(overview.checkedAt)}`}</p>
-          <Disclosure title="集計期間を変更する" hint={periodLabel} size="compact"><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></Disclosure>
         </div>
       </DetailColumns>
     </div>

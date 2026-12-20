@@ -1,3 +1,4 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { encryptCredential, decryptCredential } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
@@ -264,6 +265,10 @@ export async function instagramHash(s: string): Promise<string> {
  * - `api_root` … `api.instagram.com/<path>`（認可コードの引き換え。版を付けない）
  */
 export type InstagramHost = 'graph' | 'graph_root' | 'api_root';
+export type InstagramGraphRequestOptions = {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
 export async function instagramGraph<T>(
   config: InstagramConfig,
   path: string,
@@ -271,6 +276,7 @@ export async function instagramGraph<T>(
   query: Record<string, string> = {},
   method = 'GET',
   host: InstagramHost = 'graph',
+  options?: InstagramGraphRequestOptions,
 ): Promise<T> {
   const origin =
     host === 'api_root'
@@ -290,6 +296,10 @@ export async function instagramGraph<T>(
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
+  const timeoutSignal = AbortSignal.timeout(options?.timeoutMs ?? 15000);
+  const signal = options?.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -302,7 +312,7 @@ export async function instagramGraph<T>(
       // `manual` は転送を追わないので、合鍵や認可コードを別の宛先へ渡さない点は同じ。
       // 受け取った転送応答は下で失敗として扱う。
       redirect: 'manual',
-      signal: AbortSignal.timeout(15000),
+      signal,
     });
   } catch (e) {
     // 応答が返らなかった場合。どの要求で止まったかと呼び名だけを残す。
@@ -487,11 +497,12 @@ export async function instagramRefreshToken(
  *
  * Instagram直接ログイン方式の権限名で、Facebook ページ向けの `pages_*` は使わない。
  * 用途に入っていない権限を混ぜると認可画面そのものが断られるため、
- * 同時投稿に必要な2つだけを要求する。
+ * 同時投稿と DM に必要な権限を要求する。
  */
 export const INSTAGRAM_SCOPES = [
   'instagram_business_basic',
   'instagram_business_content_publish',
+  'instagram_business_manage_messages',
 ] as const;
 /**
  * 戻り先URLへ載せてよい権限名の許可一覧。
@@ -500,13 +511,77 @@ export const INSTAGRAM_SCOPES = [
  */
 export const INSTAGRAM_KNOWN_SCOPES = [
   ...INSTAGRAM_SCOPES,
-  'instagram_business_manage_messages',
   'instagram_business_manage_comments',
 ] as const;
 /** 同時投稿に必要な許可。足りない接続は画面で「認可が切れています」にして再接続へ誘導する。 */
 export const INSTAGRAM_PUBLISH_SCOPE = 'instagram_business_content_publish';
 export function instagramCanPublish(scopes: string): boolean {
   return scopes.split(',').includes(INSTAGRAM_PUBLISH_SCOPE);
+}
+export async function subscribeInstagramMessages(config: InstagramConfig, token: string, metaAppId?: string): Promise<{ echoSubscribed: boolean }> {
+  const path = 'me/subscribed_apps';
+  let fields: string[];
+  try {
+    const current = await instagramGraph<{ data: { id: string; subscribed_fields: string[] }[]; paging?: { next?: string } }>(
+      config, path, token, { fields: 'id,subscribed_fields' });
+    if (!Array.isArray(current.data)) throw new Error('invalid_subscription_list');
+    const own = current.data.find(app => app.id === config.appId || (Boolean(metaAppId) && app.id === metaAppId));
+    if (own && !Array.isArray(own.subscribed_fields)) throw new Error('invalid_fields');
+    if (!own && current.paging?.next) throw new Error('subscription_list_incomplete');
+    fields = own?.subscribed_fields ?? [];
+    if (!fields.includes('messages')) {
+      const result = await instagramGraph<{ success: boolean }>(config, path, token, {
+        subscribed_fields: [...new Set([...fields, 'messages'])].join(','),
+      }, 'POST');
+      if (result.success !== true) throw new Error('subscription_rejected');
+      fields = [...fields, 'messages'];
+    }
+  } catch (error) {
+    throw new InstagramError('instagram_webhook_subscription_failed', 502, error instanceof InstagramError ? error.detail : undefined);
+  }
+  if (fields.includes('message_echoes')) return { echoSubscribed: true };
+  try {
+    const result = await instagramGraph<{ success: boolean }>(config, path, token, {
+      subscribed_fields: [...new Set([...fields, 'message_echoes'])].join(','),
+    }, 'POST');
+    return { echoSubscribed: result.success === true };
+  } catch {
+    return { echoSubscribed: false };
+  }
+}
+
+export function instagramCanMessage(scopes: string): boolean {
+  return scopes.split(',').includes('instagram_business_manage_messages');
+}
+/**
+ * 投稿の下書き（コンテナ）の準備を待つときの間隔と回数。合計でおよそ24秒まで待つ。
+ * 応答を返したあと裏で動ける時間（およそ30秒）のうち、公開の呼び出しの分を残す。
+ */
+export const INSTAGRAM_CONTAINER_POLL = { intervalMs: 2000, attempts: 12 };
+/**
+ * コンテナの status_code が FINISHED になるまで待つ。
+ * ERROR・EXPIRED は公開できないので失敗にし、上限まで待っても終わらなければ時間切れにする。
+ * 1段目（コンテナ作成）だけが済んだ状態なので、ここで失敗しても公開はしていない。
+ */
+async function waitInstagramContainersReady(
+  config: InstagramConfig,
+  containerIds: string[],
+  pageToken: string,
+  /** 残りの確かめる回数。複数枚のときは、子と親で同じ回数を分け合う（待つ時間の合計を1枚のときと同じにする）。 */
+  budget: { left: number } = { left: INSTAGRAM_CONTAINER_POLL.attempts },
+): Promise<void> {
+  let pending = containerIds;
+  for (;;) {
+    const states = await Promise.all(pending.map((id) =>
+      instagramGraph<{ status_code?: string }>(config, id, pageToken, { fields: 'status_code' })));
+    const failed = states.find((state) => state.status_code === 'ERROR' || state.status_code === 'EXPIRED');
+    if (failed) throw new InstagramError('meta_request_failed', 502, `container status=${failed.status_code}`);
+    pending = pending.filter((_, index) => states[index].status_code !== 'FINISHED' && states[index].status_code !== 'PUBLISHED');
+    if (pending.length === 0) return;
+    budget.left -= 1;
+    if (budget.left <= 0) throw new InstagramError('meta_request_failed', 502, 'container status=timeout');
+    await new Promise((resolve) => setTimeout(resolve, INSTAGRAM_CONTAINER_POLL.intervalMs));
+  }
 }
 /**
  * 写真つき投稿を Instagram へ出す（GB-4 の同時投稿）。
@@ -517,16 +592,47 @@ export async function instagramPublish(
   config: InstagramConfig,
   instagramId: string,
   pageToken: string,
-  input: { imageUrl: string; caption: string },
+  /** extraImageUrls があるときは、1つの投稿に複数枚（横にめくる形）で出す。合わせて10枚まで。 */
+  input: { imageUrl: string; caption: string; extraImageUrls?: string[] },
 ): Promise<{ mediaId: string; permalink: string | null }> {
-  const container = await instagramGraph<{ id?: string }>(
-    config,
-    `${instagramId}/media`,
-    pageToken,
-    { image_url: input.imageUrl, caption: input.caption },
-    'POST',
-  );
+  const imageUrls = [input.imageUrl, ...(input.extraImageUrls ?? [])];
+  const budget = { left: INSTAGRAM_CONTAINER_POLL.attempts };
+  let container: { id?: string };
+  if (imageUrls.length > 1) {
+    // 複数枚：1枚ずつ子のコンテナを作り、全部の準備ができてから、まとめる親のコンテナを作る。文章は親に付ける。
+    const children: string[] = [];
+    for (const imageUrl of imageUrls) {
+      const child = await instagramGraph<{ id?: string }>(
+        config,
+        `${instagramId}/media`,
+        pageToken,
+        { image_url: imageUrl, is_carousel_item: 'true' },
+        'POST',
+      );
+      if (!child.id) throw new InstagramError('meta_request_failed');
+      children.push(child.id);
+    }
+    await waitInstagramContainersReady(config, children, pageToken, budget);
+    container = await instagramGraph<{ id?: string }>(
+      config,
+      `${instagramId}/media`,
+      pageToken,
+      { media_type: 'CAROUSEL', children: children.join(','), caption: input.caption },
+      'POST',
+    );
+  } else {
+    container = await instagramGraph<{ id?: string }>(
+      config,
+      `${instagramId}/media`,
+      pageToken,
+      { image_url: input.imageUrl, caption: input.caption },
+      'POST',
+    );
+  }
   if (!container.id) throw new InstagramError('meta_request_failed');
+  // Meta は画像の取り込みが終わるまで公開を受け付けない（9007 / 2207027）。
+  // 準備ができたこと（FINISHED）を確かめてから公開する。
+  await waitInstagramContainersReady(config, [container.id], pageToken, budget);
   const published = await instagramGraph<{ id?: string }>(
     config,
     `${instagramId}/media_publish`,
@@ -619,16 +725,110 @@ export async function verifyInstagramSignature(
   );
   return crypto.subtle.verify('HMAC', key, sig, new TextEncoder().encode(raw));
 }
+export const INSTAGRAM_RETENTION_REDACTED_ACTOR = 'redacted';
+export const INSTAGRAM_RETENTION_REDACTED_EVIDENCE = 'redacted_after_retention';
+
+const MINIMIZE_UNRESOLVED_WHERE = `
+  created_at < ?
+  AND status IN ('pending', 'unknown', 'not_sent_confirmed')
+  AND (
+    content <> ''
+    OR staff_id <> ?
+    OR meta_message_id IS NOT NULL
+    OR (status IN ('pending', 'unknown') AND (resolved_by_staff_id IS NOT NULL OR resolution_evidence IS NOT NULL))
+    OR (status = 'not_sent_confirmed' AND (resolved_by_staff_id <> ? OR resolution_evidence <> ?))
+  )
+`;
+
 export async function purgeInstagramTransientData(
   db: D1Database,
   now = new Date(),
 ): Promise<void> {
+  const nowIso = now.toISOString();
+  const cutoff = new Date(now.getTime() - 90 * 86400000).toISOString();
+  const minimizeParams = [
+    cutoff,
+    INSTAGRAM_RETENTION_REDACTED_ACTOR,
+    INSTAGRAM_RETENTION_REDACTED_ACTOR,
+    INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+  ] as const;
   await db.batch([
+    // 縮小と件数のみの匿名監査を同じ原子的バッチで実行し、監査失敗や途中停止で縮小だけ確定して監査が欠ける状態を防ぐ。
+    db
+      .prepare(
+        `INSERT INTO audit_events (
+           id, source_kind, source_id, tenant_id, line_account_id, category,
+           actor_principal_id, actor_role, action, target_kind, target_id, result,
+           before_json, after_json, reason, request_trace_id, ip_prefix, device_family,
+           risk_level, retention_class, created_at
+         )
+         SELECT
+           ?, NULL, NULL, ?, NULL, 'business',
+           'system:retention', NULL, 'instagram_outbound.retention_minimized', 'instagram_outbound_messages', NULL, 'success',
+           NULL,
+           json_object(
+             'minimizedCount', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE ${MINIMIZE_UNRESOLVED_WHERE}),
+             'deletedSentCount', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE created_at < ? AND status = 'sent')
+           ),
+           NULL, NULL, NULL, NULL,
+           'normal', 'security', ?
+         WHERE (SELECT COUNT(*) FROM instagram_outbound_messages WHERE ${MINIMIZE_UNRESOLVED_WHERE}) > 0`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        DEFAULT_TENANT_ID,
+        ...minimizeParams,
+        cutoff,
+        nowIso,
+        ...minimizeParams,
+      ),
     db
       .prepare('DELETE FROM instagram_oauth_states WHERE expires_at<=?')
-      .bind(now.toISOString()),
+      .bind(nowIso),
     db
       .prepare('DELETE FROM instagram_messages WHERE created_at<?')
-      .bind(new Date(now.getTime() - 90 * 86400000).toISOString()),
+      .bind(cutoff),
+    // 結果不明の記録は再送防止に必要。送信済みだけ削除し、未解決は90日後に本文と自由記述を消して最小限へ縮める。
+    db.prepare("DELETE FROM instagram_outbound_messages WHERE created_at<? AND status='sent'").bind(cutoff),
+    db
+      .prepare(
+        `UPDATE instagram_outbound_messages
+            SET content = '',
+                staff_id = ?,
+                meta_message_id = NULL,
+                resolved_by_staff_id = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END,
+                resolution_evidence = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END
+          WHERE ${MINIMIZE_UNRESOLVED_WHERE}`,
+      )
+      .bind(
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+        ...minimizeParams,
+      ),
+    db.prepare('DELETE FROM instagram_inbox_reads WHERE last_read_at<?').bind(cutoff),
+    // 二重送信防止の未解決記録と送り主プロフィールの保持期限は分け、90日を超えたプロフィールは必ず消す。
+    db
+      .prepare(
+        `DELETE FROM instagram_sender_profiles
+          WHERE updated_at < ?
+             OR (
+               NOT EXISTS (
+                 SELECT 1 FROM instagram_messages m
+                  WHERE m.line_account_id = instagram_sender_profiles.line_account_id
+                    AND m.instagram_id = instagram_sender_profiles.instagram_id
+                    AND m.sender_id = instagram_sender_profiles.sender_id
+                    AND m.created_at >= ?
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM instagram_outbound_messages o
+                  WHERE o.line_account_id = instagram_sender_profiles.line_account_id
+                    AND o.instagram_id = instagram_sender_profiles.instagram_id
+                    AND o.sender_id = instagram_sender_profiles.sender_id
+                    AND o.created_at >= ?
+               )
+             )`,
+      )
+      .bind(cutoff, cutoff, cutoff),
   ]);
 }

@@ -18,10 +18,21 @@ export async function readRestaurantReservationForm(db:D1Database,storeId:string
  if(raw===null)return {version:0,definition:defaultRestaurantReservationForm()};
  return parseSavedForm(raw);
 }
+function withMissingOptionalBirthday(data:unknown):unknown{
+ if(!data||typeof data!=='object'||Array.isArray(data))return data;
+ const record=data as Record<string,unknown>;
+ if(!Array.isArray(record.fields)||record.fields.length!==6)return data;
+ if(record.fields.some(f=>f&&typeof f==='object'&&(f as {id?:unknown}).id==='birthday'))return data;
+ const birthday={id:'birthday',label:'生年月日',enabled:true,required:false};
+ const phoneIndex=record.fields.findIndex(f=>f&&typeof f==='object'&&(f as {id?:unknown}).id==='phone');
+ const fields=[...record.fields];
+ fields.splice(phoneIndex>=0?phoneIndex+1:fields.length,0,birthday);
+ return {...record,fields};
+}
 function parseSavedForm(raw:string):RestaurantReservationFormSettings{
  try{
   const saved=JSON.parse(raw) as {version?:unknown;data?:unknown};
-  const parsed=parseRestaurantReservationForm(saved?.data);
+  const parsed=parseRestaurantReservationForm(withMissingOptionalBirthday(saved?.data));
   if(!Number.isSafeInteger(saved?.version)||Number(saved.version)<1||!parsed.ok)throw new Error('invalid_saved_form');
   return {version:Number(saved.version),definition:parsed.value};
  }catch{throw new RestaurantReservationFormError('invalid_saved_form',RESTAURANT_RESERVATION_FORM_RECOVERY_NOTICE);}

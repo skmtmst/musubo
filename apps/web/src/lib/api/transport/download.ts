@@ -1,7 +1,7 @@
 import { responseApiError } from './errors'
 import { apiAccountContext, reportServerFailure, isSessionLostExempt, announceFeatureDisabled } from './request'
 import { fetchWithNetworkMessage, extractApiErrorCode } from './errors'
-import { API_URL } from './session'
+import { getCsrfToken, MUTATING_METHODS, API_URL } from './session'
 import { adminSessionHeaders } from '../../admin-session'
 import type { ApiAccountEventDetail } from '../types/transport'
 import { SESSION_LOST_EVENT } from '../../session-events'
@@ -12,12 +12,14 @@ export async function fetchApiBlob(
   init?: { method?: string; accountId?: string | null; body?: string; cache?: RequestCache; signal?: AbortSignal },
 ): Promise<Blob> {
   const context = apiAccountContext(path, init)
+  const method = (init?.method ?? 'GET').toUpperCase()
+  const token = MUTATING_METHODS.has(method) ? getCsrfToken() : ''
   const res = await fetchWithNetworkMessage(`${API_URL}${path}`, {
-    method: init?.method ?? 'GET',
+    method,
     credentials: 'include',
     cache: init?.cache,
     signal: init?.signal,
-    headers: { ...adminSessionHeaders(), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...adminSessionHeaders(), ...(token ? { 'X-CSRF-Token': token } : {}), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
     body: init?.body,
   })
   if (res.status >= 500) reportServerFailure(path, res.status)

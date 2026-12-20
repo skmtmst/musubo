@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import TextLink from '@/components/shared/text-link'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { canManageRole, useStaffRole, isOwnerRole } from '@/lib/staff-role'
@@ -7,7 +10,7 @@ import PageSizeSelect from '@/components/shared/page-size-select'
 import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import { formatListDateTime } from '@/lib/format'
 
-import Card from '@/components/shared/card'
+import Card, { CardContent } from '@/components/shared/card'
 
 import StatusBadge from '@/components/shared/status-badge'
 import { mileageStatusTone } from './parts'
@@ -26,7 +29,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { Field } from '@/components/shared/form-controls'
 import { TextArea } from '@/components/shared/text-field'
 import KpiBand from '@/components/shared/kpi-band'
@@ -301,7 +304,7 @@ function FriendDetailInner() {
   if (error || !friend || (!mileage && balanceSource !== 'ec')) {
     return (
       <div data-design-node="R6kIG">
-        <TargetMissing kind="error" title="マイル明細を表示できませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} />
+        <TargetMissing kind="error" title="マイル明細を表示できませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => load()} />
       </div>
     )
   }
@@ -313,7 +316,7 @@ function FriendDetailInner() {
     </DetailPage>
   }
 
-  if (!mileage) return <div data-design-node="R6kIG"><TargetMissing kind="error" title="マイル明細を表示できませんでした" description="もう一度読み込んでください。" onRetry={() => void load()} /></div>
+  if (!mileage) return <div data-design-node="R6kIG"><TargetMissing kind="error" title="マイル明細を表示できませんでした" description="もう一度読み込んでください。" onRetry={() => load()} /></div>
 
   const displayName = v6Friend?.displayName || friend.displayName || '名前未設定'
   const rankLabel = v6Friend?.rank === 'gold'
@@ -441,7 +444,7 @@ function FriendDetailInner() {
       {notificationRetryError ? <Notice tone="danger">{notificationRetryError}</Notice> : null}
 
       <Card overflow="hidden" aria-label="マイルの明細">
-        <ListToolbarFrame><ListToolbarRow>
+        <CardContent><ListToolbarFrame><ListToolbarRow>
 
             <SearchField
               aria-label="内容で探す"
@@ -451,16 +454,11 @@ function FriendDetailInner() {
               onClear={() => { setSearchInput(''); setSearch(''); setPage(1) }}
             />
 
-          <SegmentedControl
-            aria-label="種類で絞り込む"
-            value={kindFilter}
-            onChange={(next) => { setPage(1); setKindFilter(next) }}
-            options={chips.map((chip) => ({
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "friend-detail-state", label: "種類で絞り込む", defaultValue: "all", value: kindFilter, options: chips.map((chip) => ({
               value: chip.key,
               label: chip.label,
               count: chip.key === 'all' ? counts.all : counts[chip.key],
-            }))}
-          />
+            })), onChange: (next) => { setPage(1); setKindFilter(next) } })]} /></ListToolbarEnd>
 
 
             <SaveErrorField names={["period","page"]}><Select
@@ -472,7 +470,7 @@ function FriendDetailInner() {
             /></SaveErrorField>
 
           <PageSizeSelect label={null} value={pageSize} onChange={(next) => { setPage(1); setPageSize(next) }} />
-        </ListToolbarRow></ListToolbarFrame>
+        </ListToolbarRow></ListToolbarFrame></CardContent>
 
         {visible.length === 0 ? (
           <ListState kind="empty"

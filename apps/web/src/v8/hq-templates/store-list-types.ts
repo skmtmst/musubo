@@ -17,6 +17,8 @@ export interface HqStoreListProps {
   kind?: TemplateKind
   kindCounts?: Partial<Record<TemplateKind, number>> | null
   onKindChange?: (kind: TemplateKind) => void
+  /** /hq/coupons：クーポンだけの一覧（店のクーポン一覧と同じ列＋配布先）。 */
+  couponOnly?: boolean
   folders: HqTemplateFolder[]
   folderLoadFailed: boolean
   folderFilter: string

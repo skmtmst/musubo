@@ -103,7 +103,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllEnvs() })
 
 const RESTAURANT_ONLY = [
-  '/restaurant-test/dashboard', '/restaurant-test/reservations', '/restaurant-test/tables', '/restaurant-test/inventory',
+  '/restaurant-test/dashboard', '/restaurant-test/reservations', '/restaurant-test/reservations/waitlist', '/restaurant-test/tables', '/restaurant-test/inventory',
   '/restaurant-test/menu', '/restaurant-test/menu/edit', '/restaurant-test/delivery', '/restaurant-test/google',
   '/restaurant-test/line-followup', '/restaurant-test/approvals', '/restaurant-test/close-tasks',
   '/settings/booking-media', '/settings/delivery',

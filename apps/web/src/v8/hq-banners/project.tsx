@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { OverlayDepthContext, scrollMotion } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard, type UnsavedLeaveTarget } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -13,7 +15,7 @@ import Checkbox from '@/components/shared/checkbox'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { accountAiFeaturesApi } from '@/lib/api/helpers/gap3'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -53,7 +55,7 @@ type BannerUsage
 import { canManageRole,useStaffRole } from '@/lib/staff-role'
 import { Archive,ArchiveRestore,Copy,Hourglass,LoaderCircle,Pencil,Send,Sparkles,Star,Upload,X } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { Suspense,useCallback,useContext,useEffect,useId,useMemo,useRef,useState } from 'react'
+import { Suspense,useCallback,useContext,useEffect,useId,useMemo,useRef,useState,useTransition } from 'react'
 import { useDistributionFolders } from '@/v8/hq-templates/public/distribution-accounts/index'
 import { BANNER_UPLOAD_ACCEPT,BannerConfirmDialogV8,CreateProjectDialogV8,uploadRefusal } from './dialogs'
 import { BannerDistributionV8 } from './distribution'
@@ -62,7 +64,9 @@ import { bannerLimitKind } from './limit-notice'
 import { PendingTile,Thumb } from './project-tiles'
 import styles from './project.module.css'
 import ReferenceFrame from './reference-frame'
-import { bannerFailureMessage,tileLabel } from './words'
+import { AI_ACCOUNT_FIELD_ERROR,bannerFailureMessage,generationStartFailureMessage,tileLabel } from './words'
+
+const AI_ACCOUNT_FIELD_ID = 'hq-banner-ai-account'
 import { formatNumber } from '@/lib/format'
 import StatusBadge from '@/components/shared/status-badge'
 
@@ -81,6 +85,7 @@ function ProjectInner() {
   const attentionMotion = useAttentionStarMotion()
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
+  const [settingsNavPending, startSettingsNav] = useTransition()
   const { setSelectedAccountId } = useAccount()
   const params = useSearchParams()
   const projectId = params.get('id') ?? ''
@@ -142,11 +147,23 @@ function ProjectInner() {
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [panelRequest, setPanelRequest] = useState(0)
   useEffect(() => { if (panelRequest) panelRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' }) }, [panelRequest])
+  /* AI を使うアカウントを選ばずに［生成する］を押したとき：欄を赤くして、そこへ動いて焦点を置く。 */
+  const [accountRequired, setAccountRequired] = useState(false)
+  const [accountFocusRequest, setAccountFocusRequest] = useState(0)
+  useEffect(() => {
+    if (!accountFocusRequest) return
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(AI_ACCOUNT_FIELD_ID)
+      field?.scrollIntoView({ behavior: scrollMotion(), block: 'center' })
+      field?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [accountFocusRequest])
   const revealPanel = () => { setPanelExpanded(true); setPanelRequest(n => n + 1) }
   const fileRef = useRef<HTMLInputElement>(null)
 
   const distributionImages = useMemo(() => images.filter((image) => selectedImages.includes(image.id)), [images, selectedImages])
-  usePageTitle(project ? (distributionOpen ? `アカウントへ配る：${project.name}（${formatNumber(distributionImages.length)}枚）` : project.name) : null)
+  usePageTitle(project ? project.name : null)
   // ★V8 パンくずは「ホーム › バナー生成 › プロジェクト名」。
   usePageCrumbs([{ label: 'バナー生成', href: '/hq/banners' }])
 
@@ -294,7 +311,10 @@ function ProjectInner() {
   const settingsAccounts = accounts.filter(account => account.isActive && !account.archivedAt)
   const settingsTarget = settingsAccounts.length === 1 ? settingsAccounts[0].id : settingsAccountId
   const accountReason = aiAccountsStatus === 'loading' ? 'AI を使うアカウントを確認しています' : aiAccountsStatus === 'error' ? 'AI を使うアカウントを確認できませんでした。ページを再読み込みしてください' : aiAccounts.length === 0 ? 'AI を使えるアカウントがありません' : !aiAccountId ? 'AI を使うアカウントを選んでください' : null
-  const blockedReason = accountReason ?? (!engineReady
+  // 選べる店舗が2つ以上あって未選択のときだけは押せる形のまま。押したら欄へ案内する（ほかの理由は押せない形）。
+  const accountMissing = aiAccountsStatus === 'ready' && aiAccounts.length > 1 && !aiAccountId
+  const accountBlock = accountMissing ? null : accountReason
+  const blockedReason = accountBlock ?? (!engineReady
     ? '画像生成の接続設定がまだありません。運営にお問い合わせください'
     : project?.archivedAt
       ? 'アーカイブ済みのプロジェクトでは生成できません。復元してからお試しください'
@@ -325,6 +345,12 @@ function ProjectInner() {
   }
   const startGeneration = async () => {
     if (!project || blockedReason || running || startingRef.current) return
+    if (accountMissing) {
+      setAccountRequired(true)
+      setPanelExpanded(true)
+      setAccountFocusRequest((n) => n + 1)
+      return
+    }
     startingRef.current = true
     setStarting(true)
     setGenerationError('')
@@ -346,7 +372,7 @@ function ProjectInner() {
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setGenerationError(describeApiFailure(caught, '生成の開始', { scope: 'hq' })) }
+      setGenerationError(generationStartFailureMessage(caught)) }
       void loadUsage()
     } finally {
       startingRef.current = false
@@ -367,7 +393,7 @@ function ProjectInner() {
   }
 
   const patchProject = async (label: string, patch: { name?: string; description?: string | null; isFavorite?: boolean; archived?: boolean }) => {
-    if (!project) return null
+    if (!project || busyAction !== null) return null
     setBusyAction(label)
     setActionError('')
     try {
@@ -387,7 +413,7 @@ function ProjectInner() {
   }
 
   const duplicate = async () => {
-    if (!project) return
+    if (!project || busyAction !== null) return
     setBusyAction('複製する')
     setActionError('')
     try {
@@ -593,7 +619,7 @@ function ProjectInner() {
     return <SaveErrorScope errors={saveErrors}><ListState permissionScope="hq" kind="forbidden" description="バナー生成は統括の管理者・オーナーだけが使えます。" action={<Button href="/hq/banners">プロジェクト一覧へ戻る</Button>} /></SaveErrorScope>
   }
   if (status === 'error' || !project) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="プロジェクトを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="プロジェクトを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => load()} /></SaveErrorScope>
   }
 
   const busy = busyAction !== null
@@ -605,11 +631,11 @@ function ProjectInner() {
   const deliveredCount = images.filter((i) => i.deliveredAccountIds.length > 0).length
   const doneSoFar = running ? running.doneCount + running.failedCount : 0
 
-  if (distributionOpen && canManage) {
-    return <SaveErrorScope errors={saveErrors}><BannerDistributionV8 projectName={project.name} images={distributionImages} accounts={distributionTargets} accountsFailed={accountsFailed}
+  const distributionDialog = distributionOpen && canManage
+    ? <BannerDistributionV8 projectName={project.name} images={distributionImages} accounts={distributionTargets} accountsFailed={accountsFailed}
       folders={distributionFolders} filter={distributionFilter} onFilter={setDistributionFilter}
-      deliverImage={deliverForDistribution} failureMessage={(caught) => bannerFailureMessage(caught, 'アカウントへの配布')} onClose={closeDistribution} /></SaveErrorScope>
-  }
+      deliverImage={deliverForDistribution} failureMessage={(caught) => bannerFailureMessage(caught, 'アカウントへの配布')} onClose={closeDistribution} />
+    : null
 
   /*
    * 頭の操作は承認済み ★BG-B `qIp42` の `e3LG3u`「操作ボタン群」どおり、5つを横並びで出す
@@ -626,17 +652,17 @@ function ProjectInner() {
       <MediaSlot title="画像を取り込む" accept={BANNER_UPLOAD_ACCEPT.join(',')} fileInputRef={fileRef} busy={uploading} disabled={busy || archived}
         renderTrigger={(choose) => <Button onClick={choose} disabled={busy || archived || uploading} busy={uploading} busyLabel="取り込み中…"><Upload aria-hidden="true" className={styles.icon} />画像を取り込む</Button>}
         onFile={(file) => { void takeIn(file) }} />
-      <Button onClick={() => void patchProject('お気に入り', { isFavorite: !project.isFavorite })} disabled={busy}>
+      <Button onClick={() => patchProject('お気に入り', { isFavorite: !project.isFavorite })} disabled={busy} busy={busyAction === 'お気に入り'} busyLabel="処理中…" widthReserve="idle">
         <Star aria-hidden="true" className={project.isFavorite ? styles.starOn : styles.icon} />{project.isFavorite ? 'お気に入りから外す' : 'お気に入り'}
       </Button>
-      <Button onClick={() => guard.guarded(() => { void duplicate() })} disabled={busy} busy={Boolean(busy)} busyLabel="処理中…">
+      <Button onClick={() => guard.guarded(() => { void duplicate() })} disabled={busy} busy={busyAction === '複製する'} busyLabel="処理中…" widthReserve="idle">
         <Copy aria-hidden="true" className={styles.icon} />複製
       </Button>
       <Button onClick={() => { setFormError(''); setFormOpen(true) }} disabled={busy}>
         <Pencil aria-hidden="true" className={styles.icon} />名前と説明を変更する
       </Button>
       {archived ? (
-        <Button onClick={() => void patchProject('復元', { archived: false })} disabled={busy}>
+        <Button onClick={() => patchProject('復元', { archived: false })} disabled={busy} busy={busyAction === '復元'} busyLabel="処理中…" widthReserve="idle">
           <ArchiveRestore aria-hidden="true" className={styles.icon} />復元
         </Button>
       ) : (
@@ -656,15 +682,15 @@ function ProjectInner() {
           aside={canManage ? <div ref={panelRef}>
             <GenerationPanel v8Layout accountSelector={<div className="flex flex-col gap-1.5">
               <span className="text-caption font-semibold text-ink">AI を使うアカウント</span>
-              {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
+              {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect id={AI_ACCOUNT_FIELD_ID} kind="line_account" aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} error={accountRequired && !aiAccountId ? AI_ACCOUNT_FIELD_ERROR : undefined} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); setAccountRequired(false); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
                 <Notice tone="danger" statusWord={false}>
                 {settingsAccounts.length > 0
                   ? 'AI を使える店舗のアカウントがありません。店舗の 設定 › 機能設定 で、AI の機能の状態を確かめてください。'
                   : 'AI を使える店舗のアカウントがありません。バナー生成に使えるのは、停止中でもアーカイブ済みでもない店舗のアカウントだけです（統括が止まっているときも使えません）。アカウント一覧で店舗の状態を確かめ、利用を再開するか、新しい店舗をつないでください。'}
                 </Notice>
                 <div className={styles.aiSettingsActions}>
-                  {settingsAccounts.length > 1 ? <EntitySelect size="full" aria-label="設定する店舗" noun="店舗" placeholder="店舗を選んでください" value={settingsAccountId} options={settingsAccounts.map(account => ({ value: account.id, label: account.displayName ?? account.name }))} onChange={setSettingsAccountId} /> : null}
-                  {settingsAccounts.length > 0 ? <Button variant="secondary" size="compact" disabled={!settingsTarget} disabledReason={!settingsTarget ? '店舗を選んでください' : undefined} onClick={() => { if (settingsTarget) guard.guarded(() => { setSelectedAccountId(settingsTarget); router.push('/settings#ai-features') }) }}>機能設定を開く</Button> : <Button href="/hq" variant="secondary" size="compact">アカウント一覧を確認</Button>}
+                  {settingsAccounts.length > 1 ? <EntitySelect size="full" kind="line_account" aria-label="設定する店舗" noun="店舗" placeholder="店舗を選んでください" value={settingsAccountId} options={settingsAccounts.map(account => ({ value: account.id, label: account.displayName ?? account.name }))} onChange={setSettingsAccountId} /> : null}
+                  {settingsAccounts.length > 0 ? <Button variant="secondary" size="compact" busy={settingsNavPending} busyLabel="移動中…" widthReserve="idle" disabled={!settingsTarget} disabledReason={!settingsTarget ? '店舗を選んでください' : undefined} onClick={() => { if (settingsTarget) guard.guarded(() => startSettingsNav(() => { setSelectedAccountId(settingsTarget); router.push('/settings#ai-features') })) }}>機能設定を開く</Button> : <Button href="/hq" variant="secondary" size="compact">アカウント一覧を確認</Button>}
                 </div>
               </> : <p className="text-caption text-ink-secondary">{accountReason}</p>}
             </div>} presets={presets} maxCount={maxCount} value={input}
@@ -680,22 +706,17 @@ function ProjectInner() {
               <span className={styles.hint}>画像を押すと詳細</span>
             </div>
             <div className={styles.galleryTools}>
-              <SegmentedControl<Filter>
-                aria-label="画像の絞り込み"
-                value={filter}
-                onChange={setFilter}
-                options={[
+              <FavoriteFiltersMenu groups={[favoriteFilterChoices<Filter>({ id: "project-state", label: "画像の絞り込み", defaultValue: "all", value: filter, options: [
                   { value: 'all', label: 'すべて', count: images.length },
                   { value: 'favorite', label: 'お気に入り', count: favoriteCount },
                   { value: 'delivered', label: '配布済み', count: deliveredCount },
-                ]}
-              />
+                ], onChange: setFilter })]} />
               {canManage ? <div className={styles.selectionTools}>
                 <SaveErrorField names={["length","visible.length","selectedImages","selected_images"]}><Checkbox checked={visible.length > 0 && visible.every((image) => selectedImages.includes(image.id))}
                   indeterminate={visible.some((image) => selectedImages.includes(image.id)) && !visible.every((image) => selectedImages.includes(image.id))}
                   disabled={visible.length === 0}
                   onCheckedChange={(checked) => setSelectedImages((current) => checked ? [...new Set([...current, ...visible.map((image) => image.id)])] : current.filter((id) => !visible.some((image) => image.id === id)))}>すべて選ぶ</Checkbox></SaveErrorField>
-                <span className={styles.hint}>選ぶと右下からまとめて配れます</span>
+                <span className={styles.hint}>選ぶと下の帯からまとめて配れます</span>
               </div> : null}
             </div>
 
@@ -750,7 +771,7 @@ function ProjectInner() {
           </section>
 
         </DetailColumns>
-            <StickyBarRegion gap="var(--tpl-hb-gallery-gap)" feedback={accountReason && aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <p className={styles.errorText}>AI を使えるアカウントがありません。</p> : !accountReason && blockedReason && input.presetKey && !running && (inputTouched || !validation) ? <p className={styles.warnText}>{blockedReason}</p> : null}>
+            <StickyBarRegion gap="var(--tpl-hb-gallery-gap)" feedback={accountReason && aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <p className={styles.errorText}>AI を使えるアカウントがありません。</p> : !accountBlock && blockedReason && input.presetKey && !running && (inputTouched || !validation) ? <p className={styles.warnText}>{blockedReason}</p> : null}>
             {/* 入力が足りないだけの理由は、開いたばかりでは出さない（触ってから）。接続・アーカイブ・上限はすぐ出す。 */}
 
             {/* G-6（sr0Po）：左は選んだ画像の配布、右は生成の操作。0枚なら左の帯は出さない。 */}
@@ -781,7 +802,7 @@ function ProjectInner() {
                   ) : (
                     <>
                       <Button onClick={() => setInput({ ...EMPTY_GENERATION_INPUT, presetKey: presets[0]?.key ?? '' })} disabled={busy}>条件をクリア</Button>
-                      <Button variant="primary" onClick={() => void startGeneration()} disabled={busy || starting || Boolean(blockedReason)} disabledReason={aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? undefined : accountReason ?? undefined} busy={starting}>
+                      <Button variant="primary" onClick={() => void startGeneration()} disabled={busy || starting || Boolean(blockedReason)} disabledReason={aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? undefined : accountBlock ?? undefined} busy={starting}>
                         <Sparkles aria-hidden="true" className={styles.icon} />
                         {/* 板 `b1So7a`「生成する（2枚）」＝v7 と同じ言葉。パネルの見出し `S0ay0i`「画像を生成」とは別。 */}
                         生成する（{formatNumber(input.count)} 枚）
@@ -876,6 +897,7 @@ function ProjectInner() {
         }}
         onUpload={(file) => { setPickerOpen(false); void uploadReference(file) }}
       />
+    {distributionDialog}
     </ListPage></SaveErrorScope>
   )
 }

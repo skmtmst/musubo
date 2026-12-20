@@ -1,3 +1,4 @@
+import { isStepUpRequired, describeSaveFailure } from '@/lib/api/transport/errors'
 import { knownValue } from '@/lib/known-value'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 /*
@@ -55,6 +56,9 @@ export function impactStateFromError(err: unknown): ChangeImpactState {
  */
 export function scheduleErrorText(err: unknown): string {
   if (err instanceof ApiError && err.status === 400 && japaneseDetailOf(err)) return japaneseDetailOf(err)
+  if (err instanceof ApiError && err.status === 422) {
+    return japaneseDetailOf(err) || '鍵やトークンのような秘密の値は共通情報に保存できません'
+  }
   if (err instanceof ApiError && err.status === 403) {
     return `${STATE_TEXT.forbiddenAct}。更新予約を作れるのは管理者だけです。`
   }
@@ -234,6 +238,7 @@ export function reservedText(count: number): string {
  * こちらで言葉を決める。
  */
 export function saveErrorText(err: unknown): string {
+  if (isStepUpRequired(err)) return describeSaveFailure(err)
   if (!(err instanceof ApiError)) {
     return '保存できませんでした。通信が切れている可能性があります。'
       + '接続を確かめて、もう一度お試しください。'

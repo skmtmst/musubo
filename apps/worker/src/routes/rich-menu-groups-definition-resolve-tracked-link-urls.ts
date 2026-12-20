@@ -1,13 +1,13 @@
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
-import { assembleRichMenuGroupInput, richMenuLiveToSnapshot } from '../features/rich-menus/rich-menu-group-input/index.js';
+import { assembleRichMenuGroupInput, richMenuLiveToSnapshot, RichMenuFormNotReadyError } from '../features/rich-menus/rich-menu-group-input/index.js';
 import { type Context } from 'hono';
-import { getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, renewPublishLease, isPublishLeaseHeld, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getTrackedLinkById, createRichMenuManualPublishRequestAtomic, getRichMenuManualPublishRequest, getRichMenuManualPublishShells, claimRichMenuManualPublishRequest, markRichMenuManualPublishFailed, markRichMenuManualPublishSucceeded, recordRichMenuManualPublishShells, restartRichMenuManualPublishRequest, ensureRichMenuVersion, markRichMenuVersionPublished, findRichMenuDeviceConfirmation, ensureRichMenuPublishRun, markRichMenuPublishRun, ensureRichMenuPublishRunPages, markRichMenuPublishRunPageStep, jstNow, type RichMenuGroupWithPages } from '@line-crm/db';
+import { getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, renewPublishLease, isPublishLeaseHeld, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getTrackedLinkById, createRichMenuManualPublishRequestAtomic, getRichMenuManualPublishRequest, getRichMenuManualPublishShells, claimRichMenuManualPublishRequest, markRichMenuManualPublishFailed, markRichMenuManualPublishSucceeded, recordRichMenuManualPublishShells, restartRichMenuManualPublishRequest, ensureRichMenuVersion, markRichMenuVersionPublished, ensureRichMenuPublishRun, markRichMenuPublishRun, ensureRichMenuPublishRunPages, markRichMenuPublishRunPageStep, jstNow, type RichMenuGroupWithPages } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
+import { assertRichMenuPagesHaveImages, createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
 import { manualPublishFingerprint, serializeGroupWithPages, recoverManualPublishShellsFromLine, manualPublishShellName } from './rich-menu-groups-definition-serialize-group-with-pages.js';
 
 export // ----- Publish -----
@@ -413,22 +413,8 @@ async function handleManualPublish(
       ...groupInput,
       pages: resolveSwitcherActions(groupInput.pages, groupInput.id),
     });
-    // 実機で見た確認が今の下書きに無ければ公開しない。
-    // 自前検査の後ろに置く（不備は 400 のまま返す）。下書きが変わると
-    // fingerprint が変わり、確認は無効になる。
-    const deviceConfirmation = await findRichMenuDeviceConfirmation(c.env.DB, groupId, fingerprint);
-    if (!deviceConfirmation) {
-      await markRichMenuManualPublishFailed(c.env.DB, request.id, executionToken, 'device_confirm_missing');
-      await markRichMenuPublishRun(c.env.DB, publishRun.id, {
-        status: 'failed',
-        errorCode: 'device_confirm_missing',
-      });
-      await releasePublishLease(c.env.DB, groupId, publishFence);
-      return c.json({
-        success: false,
-        error: 'まだ実機で見た確認がありません。スマートフォンのLINEでメニューを見て「実機で見た」を押してから、もう一度公開してください。',
-      }, 409);
-    }
+    assertRichMenuPagesHaveImages(groupInput);
+    // 実機で見た確認は任意。無くても公開できる。
     // 自前検査のあと、公開する形のまま LINE の検査 API に通す。
     const heartbeat = async () => {
       const alive = await renewPublishLease(c.env.DB, groupId, publishFence, new Date().toISOString());
@@ -581,6 +567,10 @@ async function handleManualPublish(
     if (e instanceof PublishLeaseLostError) {
       if(expected)return conflict(true);
       return c.json({ success: false, error: '公開の担当が別の処理へ移りました。最新の状態を確認して、もう一度お試しください。' }, 409);
+    }
+    // ボタンの先のフォームが使えないときは、どのページを直せばよいかを返す。名前が取れたときだけ開く先を渡す。
+    if (e instanceof RichMenuFormNotReadyError) {
+      return c.json({ success: false, error: message, code: 'RICH_MENU_FORM_NOT_READY', data: e.formName ? { formId: e.formId, formName: e.formName } : null }, 409);
     }
     if (e instanceof RichMenuValidationError) return inputError(c, { success: false, error: message }, 400, ["pages"]);
     throw e;

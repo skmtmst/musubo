@@ -173,7 +173,7 @@ function renderSingleMessage({
     return {
       body: (
         <LinePreviewMessage accountName={accountName} avatar={avatar} time={time} bare>
-          <LinePreviewFlex maxWidth={210} content={trimmed} />
+          <LinePreviewFlex maxWidth={210} content={trimmed} tokenNames={tokenNames} />
         </LinePreviewMessage>
       ),
     }
@@ -204,7 +204,7 @@ function renderSingleMessage({
     return {
       body: (
         <LinePreviewMessage accountName={accountName} avatar={avatar} time={time} bare>
-          <LinePreviewCarousel columns={columns} time={time} />
+          <LinePreviewCarousel columns={columns} time={time} tokenNames={tokenNames} />
         </LinePreviewMessage>
       ),
     }
@@ -213,7 +213,7 @@ function renderSingleMessage({
   if (messageType === 'imagemap' || messageType === 'rich_message' || messageType === 'rich_video' || messageType === 'video') {
     const isVideo = messageType === 'video' || messageType === 'rich_video' || Boolean(obj?.video)
     const rawTitle = typeof obj?.altText === 'string' && obj.altText.trim()
-      ? fillPreviewSample(obj.altText.trim()).text
+      ? fillPreviewSample(obj.altText.trim(), tokenNames).text
       : isVideo
         ? 'リッチビデオ'
         : 'リッチメッセージ'
@@ -297,7 +297,7 @@ function renderBubble(bubble: BroadcastBubble, accountName: string, avatar: Reac
     const flexJson = typeof content.flexJson === 'string' ? content.flexJson : JSON.stringify(content)
     return (
       <LinePreviewMessage key={bubble.id} accountName={accountName} avatar={avatar} time={time} bare>
-        <LinePreviewFlex maxWidth={210} content={flexJson} />
+        <LinePreviewFlex maxWidth={210} content={flexJson} tokenNames={tokenNames} />
       </LinePreviewMessage>
     )
   }
@@ -306,7 +306,7 @@ function renderBubble(bubble: BroadcastBubble, accountName: string, avatar: Reac
     if (columns) {
       return (
         <LinePreviewMessage key={bubble.id} accountName={accountName} avatar={avatar} time={time} bare>
-          <LinePreviewCarousel columns={columns} time={time} />
+          <LinePreviewCarousel columns={columns} time={time} tokenNames={tokenNames} />
         </LinePreviewMessage>
       )
     }
@@ -377,7 +377,7 @@ export default function MessagePhonePreview({
     body = (
       <>
         {messageBubbles.map((bubble) => renderBubble(bubble, previewName, avatar, time, emptyText, tokenNames))}
-        {buttonList.length > 0 ? <LinePreviewButtons buttons={buttonList} time={time} /> : null}
+        {buttonList.length > 0 ? <LinePreviewButtons buttons={buttonList} time={time} tokenNames={tokenNames} /> : null}
       </>
     )
   } else {
@@ -396,7 +396,7 @@ export default function MessagePhonePreview({
       body = (
         <>
           {single.body}
-          {buttonList.length > 0 ? <LinePreviewButtons buttons={buttonList} time={time} /> : null}
+          {buttonList.length > 0 ? <LinePreviewButtons buttons={buttonList} time={time} tokenNames={tokenNames} /> : null}
         </>
       )
     }

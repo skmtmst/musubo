@@ -1,5 +1,7 @@
 'use client'
 
+import PagePending from '@/components/templates/page-pending'
+
 import Link from '@/components/shared/list-navigation'
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import {
@@ -16,6 +18,7 @@ import TopBar from '@/components/shared/top-bar'
 import { PageChromeProvider, usePageChrome } from '@/components/shell/page-chrome'
 import SidebarUserMenu from '@/components/shared/sidebar-user-menu'
 import SidebarVersion from '@/components/layout/sidebar-version'
+import NewVersionNotice from '@/components/shell/new-version-notice'
 import OpsBrand from './ops-brand'
 import { SIDEBAR_AUTO_COLLAPSE_BELOW } from '@/components/layout/sidebar-collapse'
 import { humanizeErrorText } from '@/components/shared/human-error-text'
@@ -145,14 +148,6 @@ function OpsShellFrame({
         <ShieldCheck aria-hidden="true" />
         {collapsed && !drawer ? <span className="sr-only">操作は記録されます</span> : <span>操作は記録されます</span>}
       </p>
-      {!me ? (
-        <div className={nav.settingsEntry}>
-          <p className={styles.meNote} role="status">
-            {humanizeErrorText(meError || '担当者を読み込んでいます')}
-            {meError ? <button type="button" onClick={onRetryMe} className={styles.meRetry}>もう一度</button> : null}
-          </p>
-        </div>
-      ) : null}
       <div className={nav.collapseHide}><SidebarVersion /></div>
       <SidebarUserMenu name={me?.name || '—'} role="運営" collapsed={collapsed && !drawer} pathname={pathname} items={[
         { id: 'members', label: 'メンバー管理', href: '/ops/members' },
@@ -206,7 +201,9 @@ function OpsShellFrame({
             />
           </div>
           <main id="ops-main" tabIndex={-1} className={shellStyles.main}>
-            <div className={shellStyles.content} data-content-layout="ops">{children}</div>
+            {/* 新しいバージョンの案内と、画面を移った時の自動の再読み込み。店・統括の外枠と同じ部品。 */}
+            <NewVersionNotice className={shellStyles.securityNotice} />
+            <div className={shellStyles.content} data-content-layout="ops">{!me && meError ? <PagePending title={title || '運営コンソール'} failed description={humanizeErrorText(meError)} onRetry={onRetryMe} /> : children}</div>
           </main>
         </div>
       </div>

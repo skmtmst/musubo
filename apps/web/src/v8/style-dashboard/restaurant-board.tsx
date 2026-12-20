@@ -1,0 +1,384 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { seatBoardEntry } from '@line-crm/shared'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import Button from '@/components/shared/button'
+import ListState from '@/components/shared/list-state'
+import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
+import Notice from '@/components/shared/notice'
+import ReservationBoard from '@/components/shared/reservation-board'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { notifyToast } from '@/components/shared/toast'
+import { allBoardPages, reservationBoardApi } from '@/lib/api/helpers/reservation-board'
+import { formatDate } from '@/lib/format'
+import { jstDayStartIso } from '@/lib/jst-datetime'
+import { compareRestaurantTables } from '@/lib/restaurant-table-order'
+import {
+  restaurantTestApi,
+  type RestaurantMenuItem,
+  type RestaurantReservation,
+  type RestaurantTable,
+} from '@/lib/restaurant-test-api'
+import { canManageRole } from '@/lib/staff-role'
+import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
+import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
+import styles from './style-dashboard.module.css'
+
+/*
+ * 飲食店ダッシュボードの「盤（時間×卓）」。
+ * 予約台帳の「時間×卓」と同じ共通部品 ReservationBoard を使い、
+ * 予約帯のクリックで予約の詳細（ReservationDetailDialog）、空きマスのクリックで共通「予約を入れる」窓を開く。
+ */
+
+export function RestaurantTimeTableBoard({
+  accountId,
+  storeId,
+  storeName,
+  date,
+  staffFilter,
+  staffFilterName,
+  search,
+  onSearch,
+  searchPlaceholder,
+  tables,
+  courses,
+  canWrite,
+  role,
+  storeReady,
+  busy,
+  revision,
+  onSlot,
+  onCancelReservation,
+  onEditReservation,
+  onReloadDashboard,
+}: {
+  accountId: string
+  storeId: string
+  storeName?: string
+  date: string
+  staffFilter: string
+  staffFilterName?: string
+  search: string
+  onSearch: (next: string) => void
+  searchPlaceholder: string
+  tables: RestaurantTable[]
+  courses: RestaurantMenuItem[]
+  canWrite: boolean
+  role: string | null
+  storeReady: boolean
+  busy: boolean
+  revision: number
+  onSlot: (tableId: string, time: string) => void
+  onCancelReservation: (reservation: RestaurantReservation) => void
+  onEditReservation: (id: string) => void
+  onReloadDashboard: () => void
+}) {
+  const [retryCount, setRetryCount] = useState(0)
+  const baseScope = JSON.stringify([accountId, storeId, date])
+  const fetchScope = JSON.stringify([accountId, storeId, date, revision, retryCount])
+  const [dayState, setDayState] = useState<{ baseScope: string; rows: RestaurantReservation[] } | null>(null)
+  const [dayError, setDayError] = useState<{ baseScope: string; error: unknown } | null>(null)
+  const [detailTarget, setDetailTarget] = useState<{ baseScope: string; id: string } | null>(null)
+  const [working, setWorking] = useState(false)
+  const saveErrors = useSaveFormErrors()
+  const activeRef = useRef(true)
+
+  useEffect(() => {
+    activeRef.current = true
+    return () => { activeRef.current = false }
+  }, [])
+
+  useEffect(() => {
+    let current = true
+    setDayError(null)
+    if (!accountId || !storeId || !date) return
+    const loadDay = () =>
+      restaurantTestApi.reservationsDay(accountId, storeId, date)
+        .then((res) => {
+          if (!current) return
+          if (!Array.isArray(res.data?.reservations)) throw new Error('予約を読み込めませんでした')
+          setDayError(null)
+          setDayState({ baseScope, rows: res.data.reservations })
+        })
+        .catch((error) => {
+          if (current) setDayError({ baseScope, error })
+        })
+    void loadDay()
+    const timer = setInterval(() => { void loadDay() }, 30_000)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [accountId, storeId, date, baseScope, fetchScope])
+
+  const hasCurrentRows = dayState?.baseScope === baseScope
+  const currentError = dayError?.baseScope === baseScope ? dayError.error : null
+  const dayRows = useMemo(() => (hasCurrentRows && dayState ? dayState.rows : []), [hasCurrentRows, dayState])
+
+  const liveRows = useMemo(
+    () => dayRows.filter((item) => !INACTIVE_STATUSES.includes(item.status)),
+    [dayRows],
+  )
+
+  const queryText = search.trim()
+  const searchedRows = useMemo(() => {
+    if (!queryText) return liveRows
+    return liveRows.filter((item) =>
+      [item.customer_name, item.customer_phone, item.course_name, item.allergy_note, item.note, item.table_label]
+        .some((field) => (field ?? '').includes(queryText)),
+    )
+  }, [liveRows, queryText])
+
+  const matchedTableIds = useMemo(() => {
+    if (!staffFilter || staffFilter === 'all') return null
+    const needles = [staffFilter, staffFilterName].filter((v): v is string => Boolean(v)).map((v) => v.toLowerCase())
+    const matched = tables.filter((t) =>
+      t.id === staffFilter ||
+      needles.includes(t.code.toLowerCase()) ||
+      (t.label ? needles.includes(t.label.toLowerCase()) : false),
+    )
+    return matched.length > 0 ? new Set(matched.map((t) => t.id)) : null
+  }, [staffFilter, staffFilterName, tables])
+
+  const allEntries = useMemo(
+    () => searchedRows.map((row) => seatBoardEntry(row as unknown as Record<string, unknown>)),
+    [searchedRows],
+  )
+
+  const entries = useMemo(
+    () => (matchedTableIds ? allEntries.filter((entry) => entry.resourceIds.some((id) => matchedTableIds.has(id))) : allEntries),
+    [allEntries, matchedTableIds],
+  )
+
+  const allColumns = useMemo(() => {
+    const used = new Set(allEntries.flatMap((item) => item.resourceIds))
+    return tables.filter((table) => table.is_active || used.has(table.id)).sort(compareRestaurantTables)
+  }, [tables, allEntries])
+
+  const columns = useMemo(
+    () => (matchedTableIds ? allColumns.filter((table) => matchedTableIds.has(table.id)) : allColumns),
+    [allColumns, matchedTableIds],
+  )
+
+  const hiddenTables = useMemo(
+    () => tables.filter((table) => !table.is_active && !allColumns.includes(table)),
+    [tables, allColumns],
+  )
+
+  const detailId = detailTarget?.baseScope === baseScope ? detailTarget.id : ''
+  const detailedReservation = detailId ? dayRows.find((r) => r.id === detailId) ?? null : null
+  const operationScope = useMemo(() => ({ baseScope, detailId }), [baseScope, detailId])
+
+  const handleAttendance = async (
+    id: string,
+    action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
+    checkout?: { checkoutAmount: number; requestId: string },
+  ) => {
+    const row = dayRows.find((r) => r.id === id)
+    if (!canWrite || busy || working || !row) return undefined
+    setWorking(true)
+    const success =
+      action === 'visited'
+        ? '来店にしました。'
+        : action === 'depart'
+          ? '退店にしました。卓が空きました。'
+          : action === 'no_show'
+            ? '無断にしました。'
+            : '来店・退店の記録を訂正しました。'
+    try {
+      const result = await restaurantTestApi.attendance(accountId, id, {
+        action,
+        expectedVersion: row.customer_version ?? 1,
+        requestId: checkout?.requestId ?? crypto.randomUUID(),
+        ...(checkout ? { checkoutAmount: checkout.checkoutAmount } : {}),
+      })
+      if (!activeRef.current) return undefined
+      const stampText =
+        action === 'visited'
+          ? result.data.stamp.status === 'recorded'
+            ? `来店スタンプ ${result.data.stamp.count} 個を確認しました。`
+            : 'スタンプは会計待ち・停止中・未連携の場合には増えません。'
+          : null
+      setRetryCount((n) => n + 1)
+      onReloadDashboard()
+      return { stampNotice: [success, stampText].filter(Boolean).join(' ') }
+    } catch (error) {
+      if (!activeRef.current) return undefined
+      setRetryCount((n) => n + 1)
+      onReloadDashboard()
+      return { error }
+    } finally {
+      if (activeRef.current) setWorking(false)
+    }
+  }
+
+  const handleRestore = async (id: string) => {
+    const target = dayRows.find((r) => r.id === id)
+    if (!canWrite || busy || working || !target) return
+    saveErrors.reset()
+    setWorking(true)
+    try {
+      await restaurantTestApi.updateReservation(accountId, id, {
+        status: 'confirmed',
+        expectedVersion: target.customer_version ?? 1,
+      })
+      if (!activeRef.current) return
+      setDetailTarget(null)
+      notifyToast('予約を有効に戻しました。')
+      setRetryCount((n) => n + 1)
+      onReloadDashboard()
+    } catch (caught) {
+      if (!activeRef.current) return
+      if (!saveErrors.capture(caught)) {
+        notifyToast(japaneseDetailOf(caught) || '予約を有効に戻せませんでした。', { tone: 'error' })
+      }
+    } finally {
+      if (activeRef.current) setWorking(false)
+    }
+  }
+
+  if (currentError !== null && !hasCurrentRows) {
+    return (
+      <ListState
+        kind="error"
+        title="予約を読み込めませんでした"
+        error={currentError}
+        onRetry={() => setRetryCount((n) => n + 1)}
+      />
+    )
+  }
+
+  if (!hasCurrentRows) {
+    return <ListState kind="loading" />
+  }
+
+  const dayDate = new Date(`${date}T00:00:00+09:00`)
+  const dayLabel = formatDate(dayDate, { style: 'day' })
+  const writable = canWrite && storeReady
+  const isBusy = busy || working
+
+  return (
+    <SaveErrorScope errors={saveErrors}>
+      <div role="region" aria-label={`${dayLabel}の時間×卓`}>
+        <ReservationBoard
+          singleRowToolbar
+          hideAxisSwitch
+          axis="resource"
+          dates={[date]}
+          entries={entries}
+          resourceNames={Object.fromEntries(
+            columns.map((t) => [t.id, t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]),
+          )}
+          resources={columns.map((t) => ({
+            id: t.id,
+            label: t.code,
+            groupLabel: t.join_group ? `結合 ${t.join_group}` : undefined,
+            capacity: t.max_capacity,
+            active: Boolean(t.is_active),
+          }))}
+          toolbar={
+            <div className={styles.search}>
+              <ListToolbarSearchSlot
+                width={220}
+                search={{ value: search, onChange: onSearch, placeholder: searchPlaceholder }}
+              />
+            </div>
+          }
+          notice={
+            currentError !== null ? (
+              <Notice tone="danger" action={<Button size="compact" onClick={() => setRetryCount((n) => n + 1)}>もう一度読み込む</Button>}>
+                最新の予約を読み込めませんでした。
+              </Notice>
+            ) : hiddenTables.length > 0 ? (
+              <Notice tone="warn">{stoppedTablesText(hiddenTables, tables)}</Notice>
+            ) : null
+          }
+          renderBody={
+            columns.length === 0 || (Boolean(queryText) && entries.length === 0 && liveRows.length > 0)
+              ? (boardBody) =>
+                  Boolean(queryText) && entries.length === 0 && liveRows.length > 0 ? (
+                    <ListState kind="empty" emptyPreset="filtered" action={<Button onClick={() => onSearch('')}>検索を外す</Button>} />
+                  ) : (
+                    <>
+                      <ListState
+                        kind="empty"
+                        title={tables.length === 0 ? '卓がまだ設定されていません' : '利用できる卓がありません'}
+                        description={
+                          tables.length === 0
+                            ? '時間と卓で予約を確認するには、先に座席・卓管理で卓を登録してください。'
+                            : 'すべての卓が停止中です。座席・卓管理で使う卓を有効にしてください。'
+                        }
+                        action={
+                          canManageRole(role) ? (
+                            <Button variant="primary" href="/restaurant-test/tables">座席・卓を設定する</Button>
+                          ) : undefined
+                        }
+                      />
+                      {entries.length > 0 ? boardBody : null}
+                    </>
+                  )
+              : undefined
+          }
+          canWrite={writable}
+          busy={isBusy}
+          onOpen={(id) => {
+            saveErrors.reset()
+            setDetailTarget({ baseScope, id })
+          }}
+          onSlot={writable ? (tableId, startsAt) => onSlot(tableId, hm(startsAt)) : undefined}
+          onMove={
+            writable
+              ? async (id, move) => {
+                  if (!accountId) throw new Error('アカウント未取得')
+                  await reservationBoardApi.move(accountId, id, move)
+                  setRetryCount((n) => n + 1)
+                  onReloadDashboard()
+                }
+              : undefined
+          }
+          title={`${dayLabel}の予約`}
+          printContext={`${storeName ?? storeId} ／ 有効な予約・押さえ`}
+          loadPrintEntries={
+            accountId
+              ? () =>
+                  allBoardPages('seats', accountId, jstDayStartIso(dayDate), jstDayStartIso(dayDate, 1), storeId).then((list) =>
+                    list.filter((e) => !INACTIVE_STATUSES.includes(e.status)),
+                  )
+              : undefined
+          }
+        />
+      </div>
+
+      <ReservationDetailDialog
+        operationScope={operationScope}
+        reservation={detailedReservation}
+        accountId={accountId}
+        tables={tables}
+        courses={courses}
+        busy={isBusy}
+        canWrite={writable}
+        onClose={() => {
+          saveErrors.reset()
+          setDetailTarget(null)
+        }}
+        onReload={() => {
+          setRetryCount((n) => n + 1)
+          onReloadDashboard()
+        }}
+        onAttendance={handleAttendance}
+        onCancel={(id) => {
+          const target = dayRows.find((r) => r.id === id)
+          if (!target) return
+          setDetailTarget(null)
+          onCancelReservation(target)
+        }}
+        onRestore={(id) => { void handleRestore(id) }}
+        onEdit={(id) => {
+          setDetailTarget(null)
+          onEditReservation(id)
+        }}
+      />
+    </SaveErrorScope>
+  )
+}

@@ -1,5 +1,9 @@
 'use client'
 
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+
+import ActionMenu from '@/components/shared/action-menu'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { useFeatureAccess } from '@/lib/use-feature-access'
@@ -23,7 +27,6 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import EmptyList from '@/components/shared/empty-list'
 import { emptyValue } from '@/components/shared/empty-value'
-import FilterChip from '@/components/shared/filter-chip'
 import { type FolderDotFolder } from '@/components/shared/folder-dot'
 import FolderSelect,{ folderById,folderCreator } from '@/components/shared/folder-select'
 import { Field } from '@/components/shared/form-controls'
@@ -78,12 +81,15 @@ export default function MediaLibraryListV8() {
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
+  const inFlightDetailOpsRef = useRef(new Set<string>())
   const accountScope = useRef({ id: selectedAccountId, generation: 0 })
   if (accountScope.current.id !== selectedAccountId) accountScope.current = { id: selectedAccountId, generation: accountScope.current.generation + 1 }
   const renderedScope = accountScope.current
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [items, setItems] = useState<MediaItem[]>([])
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const [total, setTotal] = useState(0)
   /*
     R38: `total` は絞り込み後の件数。フォルダ欄の「すべて」には絞り込み前の
@@ -868,40 +874,65 @@ export default function MediaLibraryListV8() {
   }
 
   if (detailsFor) {
+    const detailAccount = selectedAccountId
+    const detailTargetId = detailsFor.id
     return (
       <SaveErrorScope errors={saveErrors}><MediaDetailDialog
         item={detailsFor}
         accountId={selectedAccountId}
         folderName={detailsFor.folderId ? detailFolderName ?? '—（未取得）' : '未分類'}
         canManage={canManageMedia}
+        inFlightOps={inFlightDetailOpsRef.current}
         onClose={() => setDetailUrl(null)}
         onVersionCreated={(message) => {
+          if (latestAccountRef.current !== detailAccount) return
           setDetailUrl(null)
           notifyToast(message)
           void load()
           void loadKpis()
         }}
-        onItemUpdated={(updated) => setDetailsFor(updated)}
+        onItemUpdated={(updated) => {
+          if (latestAccountRef.current !== detailAccount || updated.id !== detailTargetId) return
+          setDetailsFor(updated)
+        }}
       /></SaveErrorScope>
     )
   }
 
-  /* 種類と状態の絞り込みのうち、絵の札（画像・どこでも使っていない）に無いものは「ほかの絞り込み」から選ぶ。 */
-  const otherFilterValue = showArchivedOnly ? 'archived' : showNearLimitOnly ? 'near-limit'
-    : kinds.size === 1 && !kinds.has('image') ? [...kinds][0] : ''
-  const applyOtherFilter = (value: string) => {
-    if (value === 'archived') applyArchivedFilter()
-    else if (value === 'near-limit') applyNearLimitFilter()
-    else if (value === 'video' || value === 'audio' || value === 'file') {
-      setKinds(new Set([value as MediaItem['kind']]))
-      setShowUnusedOnly(false)
-      setShowNearLimitOnly(false)
-      setShowArchivedOnly(false)
-      setPage(1)
-    } else {
-      clearFilters()
-    }
-  }
+  const filterChoices = [
+    { id: 'image', label: `画像${kpis.kindTotals.image == null ? '' : ` ${formatNumber(kpis.kindTotals.image as number)}`}`, active: kinds.size === 1 && kinds.has('image') && !showArchivedOnly,
+      run: () => { if (kinds.size === 1 && kinds.has('image') && !showArchivedOnly) setKinds(new Set(KINDS.map(kind => kind.key))); else { setKinds(new Set(['image'])); setShowNearLimitOnly(false); setShowArchivedOnly(false) } setPage(1) } },
+    { id: 'unused', label: `どこでも使っていない${kpis.unusedTotal == null ? '' : ` ${formatNumber(kpis.unusedTotal)}`}`, active: showUnusedOnly,
+      run: () => { setShowUnusedOnly(!showUnusedOnly); setShowNearLimitOnly(false); setShowArchivedOnly(false); setPage(1) } },
+    ...KINDS.filter(kind => kind.key !== 'image').map(kind => ({ id: kind.key, label: `${kind.label}だけ`, active: kinds.size === 1 && kinds.has(kind.key),
+      run: () => { setKinds(new Set([kind.key])); setShowUnusedOnly(false); setShowNearLimitOnly(false); setShowArchivedOnly(false); setPage(1) } })),
+    { id: 'near-limit', label: '上限に近いものだけ', active: showNearLimitOnly, run: applyNearLimitFilter },
+    { id: 'archived', label: 'アーカイブ済みだけ', active: showArchivedOnly, run: applyArchivedFilter },
+    ...SORT_OPTIONS.map(option => ({ id: `sort:${option.value}`, label: `並び：${option.label}${sort === option.value ? '（いま）' : ''}`, active: false,
+      run: () => { setSort(option.value as MediaSort); setPage(1) } })),
+  ]
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? activeFilterLabels[0] : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="種類と使い方" items={[
+        ...filterChoices.map((item, index) => ({ id: item.id, label: item.label,
+          ...(item.id.startsWith('sort:') && !filterChoices[index - 1]?.id.startsWith('sort:') ? { dividerBefore: true, sectionBefore: '並び' } : {}),
+          icon: item.active || item.id === `sort:${sort}` ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); clearFilters() },
+        }] : []),
+      ]} />
+  </>
   const kpiCards = [
     { key: 'total', title: '登録メディア', icon: Images, value: kpiTotalText === '—' ? null : overallTotal, unit: '件', detail: kindBreakdown || '—（未取得）' },
     { key: 'unused', title: 'どこでも使っていない', icon: EyeOff, value: kpis.unusedTotal ?? null, unit: '件', detail: '消してよいか確かめられます' },
@@ -936,7 +967,7 @@ export default function MediaLibraryListV8() {
   ]
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content"
+    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content"
       skeleton
       contentInset
       boardId="O7hUt7"
@@ -992,8 +1023,8 @@ export default function MediaLibraryListV8() {
           >
             {folderFailure ? (
               <Notice tone="danger" action={<> {folderForbidden ? null : (
-                  <Button type="button" onClick={() => void loadFolders()} disabled={folderReloading}>
-                    {folderReloading ? '読み込んでいます' : 'もう一度読み込む'}
+                  <Button type="button" busy={folderReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()} disabled={folderReloading}>
+                    もう一度読み込む
                   </Button>
                 )} </>} >{folderForbidden
                     ? forbiddenMessageForRole(staffRole, 'store', { error: folderFailure })
@@ -1014,7 +1045,7 @@ export default function MediaLibraryListV8() {
               <MediaQuotaGuidance quota={quota} failed={quotaFailed} onShowNearLimit={() => { applyNearLimitFilter() }} />
             ) : null}
           </div>
-          <ListToolbar
+          <ListToolbar singleRow
             search={{
               placeholder: 'ファイル名で探す',
               label: 'ファイル名で探す',
@@ -1025,61 +1056,9 @@ export default function MediaLibraryListV8() {
                 setPage(1)
               },
             }}
-            filters={(
-              <div role="group" aria-label="種類と使い方で絞り込む" className={styles.chipGroup}>
-                <FilterChip
-                  icon={<Images size={16} aria-hidden="true" />}
-                  selected={kinds.size === 1 && kinds.has('image') && !showArchivedOnly}
-                  onChange={(selectedValue) => {
-                    if (selectedValue) {
-                      setKinds(new Set(['image']))
-                      setShowNearLimitOnly(false)
-                      setShowArchivedOnly(false)
-                    } else {
-                      setKinds(new Set(KINDS.map((kind) => kind.key)))
-                    }
-                    setPage(1)
-                  }}
-                >
-                  {`画像${kpis.kindTotals.image == null ? '' : ` ${formatNumber(kpis.kindTotals.image as number)}`}`}
-                </FilterChip>
-                <FilterChip
-                  icon={<EyeOff size={16} aria-hidden="true" />}
-                  selected={showUnusedOnly}
-                  onChange={(selectedValue) => {
-                    setShowUnusedOnly(selectedValue)
-                    setShowNearLimitOnly(false)
-                    setShowArchivedOnly(false)
-                    setPage(1)
-                  }}
-                >
-                  {`どこでも使っていない${kpis.unusedTotal == null ? '' : ` ${formatNumber(kpis.unusedTotal)}`}`}
-                </FilterChip>
-              </div>
-            )}
             trailing={(
               <>
-                <div className={styles.otherBox}>
-                  <SaveErrorField names={["otherFilterValue","sort","other_filter_value"]}><Select
-                    aria-label="よく使う絞り込み"
-                    value={otherFilterValue}
-                    options={[
-                      { value: '', label: 'よく使う絞り込み' },
-                      ...KINDS.filter((kind) => kind.key !== 'image').map((kind) => ({ value: kind.key, label: `${kind.label}だけ` })),
-                      { value: 'near-limit', label: '上限に近いものだけ' },
-                      { value: 'archived', label: 'アーカイブ済みだけ' },
-                      ...SORT_OPTIONS.map((option) => ({ value: `sort:${option.value}`, label: `並び：${option.label}${sort === option.value ? '（いま）' : ''}` })),
-                    ]}
-                    onChange={(value) => {
-                      if (value.startsWith('sort:')) {
-                        setSort(value.slice(5) as MediaSort)
-                        setPage(1)
-                        return
-                      }
-                      applyOtherFilter(value)
-                    }}
-                  /></SaveErrorField>
-                </div>
+                {savedBox}
                 <SegmentedControl<MediaView> aria-label="並べ方" size="small" value={view} onChange={setView}
                   options={[
                     {value:'grid',label:<LayoutGrid aria-hidden="true" size={16} />,ariaLabel:'格子で並べる'},
@@ -1123,14 +1102,13 @@ export default function MediaLibraryListV8() {
           ) : null}
           {canManageMedia ? (
             <BulkBar
+              filtered={hasFilter}
+              onClear={() => setSelected(new Set())}
               count={selected.size}
               total={selectionTotal}
               onSelectAll={selectAllMedia}
               hint={selectionLoading ? 'すべての対象を確認しています…' : selectionError ? <><Notice tone="danger">{selectionError}</Notice><Button size="compact" onClick={() => readSelectableMedia()} busyLabel="処理中…">もう一度読み込む</Button></> : '対象を確認してから操作を選んでください'}
             >
-              <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>
-                選択を外す
-              </Button>
               <Button type="button" variant="text" textTone="danger" onClick={() => removeSelected()} busyLabel="処理中…">
                 選択したメディアを削除
                 {selected.size > 0 && <span>（{selected.size}）</span>}
@@ -1384,7 +1362,7 @@ export default function MediaLibraryListV8() {
               kind="error"
               title="表示できませんでした"
               description="再読み込みしても直らないときは、エラー報告へお知らせください。"
-              onRetry={() => void load()}
+              onRetry={() => load()}
             />
           ) : current.length === 0 ? (
             <div>

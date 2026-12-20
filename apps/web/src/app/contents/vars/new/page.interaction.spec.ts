@@ -272,7 +272,7 @@ test('保存した社内メモは、編集画面を開き直すと再表示さ�
   await page.goto(`${WEB_URL}/contents/vars/edit?id=var-1`)
   const memo = page.getByRole('textbox', { name: 'メモ（お客さまには出ません）', exact: true })
   // At 1280 the detail template folds the side fields into its preview dialog.
-  await page.getByRole('button', { name: 'LINEの見え方を確認', exact: true }).click()
+  await page.getByRole('button', { name: 'プレビューを見る', exact: true }).click()
   await expect(memo).toHaveValue(String(created.memo))
   // The impact response arrives 400ms later; redisplay must survive it too.
   await expect.poll(() => readImpact).toBe(true)

@@ -232,10 +232,10 @@ describe('V8-B 申込者（Mu8qW）', () => {
     await act(async () => { details.querySelector<HTMLButtonElement>('[aria-label="次のページ"]')!.click() })
     await flush()
     expect(listBookings).toHaveBeenLastCalledWith('acc-1', 'e1', expect.objectContaining({ page: 2 }))
-    await act(async () => { details.querySelector<HTMLButtonElement>('button[aria-label="申込記録の状態"]')!.click() })
+    await act(async () => { details.querySelector<HTMLButtonElement>('button[aria-label^="よく使う絞り込み"]')!.click() })
     await flush()
-    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((element) => element.textContent?.trim() === '無断')!
-    await act(async () => { option.querySelector('button')!.click() })
+    const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((element) => element.textContent?.trim() === '無断')!
+    await act(async () => { option.click() })
     await flush()
     expect(listBookings).toHaveBeenLastCalledWith('acc-1', 'e1', { status: 'no_show', slot_id: 'slot-1', page: 1, limit: 20 })
     expect(getBookingSummary).toHaveBeenCalledTimes(1)
@@ -521,13 +521,13 @@ describe('V8-B 申込者（Mu8qW）', () => {
     expect(document.querySelector<HTMLInputElement>('#ev-bk-message')!.value).toBe('Bの未保存の案内')
   })
 
-  it('参加印の二重押しは一度だけ送り、戻った後の再操作は古い応答で終わらない', async () => {
+  it('参加印は戻っても同じ予約へ再送せず、別の店の処理を古い応答が終わらせない', async () => {
     const old = deferred<unknown>()
     const fresh = deferred<unknown>()
     const payload = applicantsPayload()
     payload.applicants[0].status = 'confirmed'
     getOccurrenceApplicants.mockResolvedValue(payload)
-    updateBooking.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    updateBooking.mockResolvedValue({ ok: true }).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
     await renderV8()
     const initialMark = bookingPrimaryAction('b1', 'attended')
     await act(async () => { initialMark.click(); initialMark.click() })
@@ -536,7 +536,10 @@ describe('V8-B 申込者（Mu8qW）', () => {
     await renderV8()
     account.id = 'acc-1'
     await renderV8()
-    expect(bookingPrimaryAction('b1', 'attended').disabled).toBe(false)
+    await act(async () => { bookingPrimaryAction('b1', 'attended').click() })
+    expect(updateBooking).toHaveBeenCalledTimes(1)
+    account.id = 'acc-2'
+    await renderV8()
     await act(async () => { bookingPrimaryAction('b1', 'attended').click() })
     expect(updateBooking).toHaveBeenCalledTimes(2)
     old.resolve({ ok: true })
@@ -545,6 +548,10 @@ describe('V8-B 申込者（Mu8qW）', () => {
     fresh.resolve({ ok: true })
     await flush()
     expect(bookingPrimaryAction('b1', 'attended').disabled).toBe(false)
+    account.id = 'acc-1'
+    await renderV8()
+    await act(async () => { bookingPrimaryAction('b1', 'attended').click() })
+    expect(updateBooking).toHaveBeenCalledTimes(3)
   })
 
   it('別の行の参加印は並行更新でき、成功の再読込で他方の失敗を消さない', async () => {
@@ -564,4 +571,21 @@ describe('V8-B 申込者（Mu8qW）', () => {
     await flush()
     expect(document.body.textContent).toContain('来場・不参加の記録を変えられませんでした')
   })
+})
+
+it('開催回がないイベントは読み込みを終え、空の理由を示す',async()=>{
+ listOccurrenceSelector.mockResolvedValue({items:[]})
+ await renderV8()
+ expect(host.textContent).toContain('開催回がありません')
+ expect(host.querySelector('#ev-bk-applicants [data-list-state="loading"]')).toBeNull()
+ expect(getOccurrenceApplicants).not.toHaveBeenCalled()
+})
+it('開催回の取得に失敗したら理由と再読込を表示する',async()=>{
+ listOccurrenceSelector.mockRejectedValueOnce(new Error('offline'))
+ await renderV8()
+ expect(host.textContent).toContain('開催回を読み込めませんでした')
+ const retry=[...host.querySelectorAll('button')].find(b=>b.textContent==='開催回を読み直す')!
+ listOccurrenceSelector.mockResolvedValue({items:[]})
+ await act(async()=>{retry.click()});await flush()
+ expect(host.textContent).toContain('開催回がありません')
 })

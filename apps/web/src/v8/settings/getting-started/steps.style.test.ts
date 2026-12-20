@@ -97,7 +97,7 @@ it('標準の止まっている理由は、段の番号を決め打ちせず、�
   expect(scenario.ordinal).toBe('5')
   expect(scenario.state).toBe('stalled')
   const [line] = stoppedReasons(steps)
-  expect(line).toBe(`段${scenario.ordinal}で止まっています。シナリオはありますが、${friendAdd.title.replace(/を作る$/, '')}のルールから始まるものがまだありません。`)
+  expect(line).toBe(`手順${scenario.ordinal}で止まっています。シナリオはありますが、${friendAdd.title.replace(/を作る$/, '')}のルールから始まるものがまだありません。`)
   expect(scenario.condition).not.toMatch(/段\d/)
 })
 
@@ -115,6 +115,6 @@ it('サーバの判定から作る段も、止まっている理由に段の番�
   for (const style of ['standard', null] as const) {
     const [line] = stoppedReasons(stepsForStyle(steps, style))
     const ordinal = stepsForStyle(steps, style).find(step => step.key === 'scenario')!.ordinal
-    expect(line).toBe(`段${ordinal}で止まっています。シナリオはありますが、友だち追加時の配信のルールから始まるものがまだありません。`)
+    expect(line).toBe(`手順${ordinal}で止まっています。シナリオはありますが、友だち追加時の配信のルールから始まるものがまだありません。`)
   }
 })

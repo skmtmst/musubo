@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 
 /** 実際のサービスをbundleし、ネットワークを使わずworkerdのfetchで転送を試す。 */
-export async function redirectWorker(contents: string): Promise<Miniflare> {
+export async function redirectWorker(contents: string, options: { d1?: boolean; destinationScript?: string } = {}): Promise<Miniflare> {
   const require = createRequire(import.meta.url);
   const viteRequire = createRequire(require.resolve('vite'));
   const esbuild = viteRequire('esbuild') as {
@@ -12,13 +12,14 @@ export async function redirectWorker(contents: string): Promise<Miniflare> {
   const bundle = await esbuild.build({
     stdin: { contents, resolveDir: resolve(process.cwd(), 'src'), sourcefile: 'redirect-fixture.ts', loader: 'ts' },
     bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
-    external: ['node:async_hooks'],
+    external: ['node:async_hooks', 'cloudflare:*'],
   });
   return new Miniflare({
     workers: [
       { name: 'caller', modules: true, script: bundle.outputFiles[0].text, outboundService: 'destination',
+        ...(options.d1 ? { d1Databases: ['DB'], d1Persist: false } : {}),
         compatibilityDate: '2024-12-01', compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'] },
-      { name: 'destination', modules: true, script: `
+      { name: 'destination', modules: true, script: options.destinationScript ?? `
         let seen = [];
         export default { async fetch(request) {
           const url = new URL(request.url);

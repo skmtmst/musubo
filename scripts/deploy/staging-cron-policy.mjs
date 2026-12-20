@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const allowedCrons = ['2-57/5 * * * *', '*/2 * * * *'];
-const scheduleError = 'The staging Worker may only schedule LINE token renewal and new banner generation';
+const allowedCrons = ['2-57/5 * * * *', '*/2 * * * *', '3-58/5 * * * *'];
+const scheduleError = 'The staging Worker may only schedule LINE token renewal, new banner generation and HQ media cleanup';
 
 /** Offline verification scripts accept the canonical staging TOML syntax only. */
 export function assertStagingCronSource(source) {

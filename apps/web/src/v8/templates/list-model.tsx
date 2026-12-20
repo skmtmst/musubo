@@ -126,17 +126,7 @@ export function excerptOf(t: Template, tokenNames?: InsertTokenNames): string {
       return fallback
     }
   }
-  if (t.messageType === 'flex') {
-    try {
-      const parsed = JSON.parse(content) as { altText?: unknown }
-      const alt = typeof parsed?.altText === 'string' ? parsed.altText.replace(/\s+/g, ' ').trim() : ''
-      if (alt) return fillPreviewSample(alt, tokenNames).text
-    } catch {
-      return 'カード型'
-    }
-    const text = contentExcerpt('flex', content, 200)
-    return text && text !== 'Flex' ? fillPreviewSample(text, tokenNames).text : 'カード型'
-  }
+  if (t.messageType === 'flex') return fillPreviewSample(contentExcerpt('flex', content, 200), tokenNames).text
   const fallback = contentExcerpt(t.messageType, content, 200)
   return typeof fallback === 'string' && fallback ? fillPreviewSample(fallback, tokenNames).text : ''
 }

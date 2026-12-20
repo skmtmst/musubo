@@ -154,6 +154,8 @@ export const api = {
     return get<AvailabilityResponse>(`/api/liff/booking/availability?${qs}`);
   },
   /** 予約の設定を読む。読めないときは呼び側が既定（リスト・60日）に倒す。 */
+  bookingReminders: (bookingId: string) =>
+    get<{timeZone:string;reminders:Array<{scheduled_at:string}>}>(`/api/liff/booking/me/${encodeURIComponent(bookingId)}/reminders`),
   bookingSettings: () => get<LiffBookingSettings>('/api/liff/booking/settings'),
   // Worker 側で id_token を verify するので lineUserId は body に入れない。
   createRequest: (
@@ -246,7 +248,7 @@ export const api = {
   /** 満席の枠に「空いたら知らせる」を登録する。 */
   registerWaitlist: (body: { staff_id: string; menu_id: string; starts_at: string }) =>
     post<{ id: string }>('/api/liff/booking/waitlist', body),
-  bookingWaitlists:(id?:string)=>get<{waitlist:CustomerBookingWaitlist[]}>(`/api/liff/booking/waitlist${id?'?id='+encodeURIComponent(id):''}`),
+  bookingWaitlists:(id?:string)=>get<{waitlist:CustomerBookingWaitlist[];waitlistEnabled?:boolean}>(`/api/liff/booking/waitlist${id?'?id='+encodeURIComponent(id):''}`),
   seatAvailability:(query:{storeId:string;startsAt:string;endsAt:string;guestCount:number})=>get<{success:true;data:import('@line-crm/shared').RestaurantSeatAvailability}>(`/api/liff/booking/seat-availability?${new URLSearchParams({store_id:query.storeId,starts_at:query.startsAt,ends_at:query.endsAt,guest_count:String(query.guestCount)})}`),
   seatWaitlists:(id?:string)=>get<{waitlist:CustomerSeatWaitlist[]}>(`/api/liff/booking/seat-waitlist${id?'?id='+encodeURIComponent(id):''}`),
   registerSeatWaitlist:(body:RegisterSeatWaitlistInput)=>post<{id:string}>('/api/liff/booking/seat-waitlist',body),

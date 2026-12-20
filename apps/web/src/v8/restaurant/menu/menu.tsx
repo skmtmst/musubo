@@ -1,27 +1,29 @@
 'use client'
 
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import KpiCard from '@/components/shared/kpi-card'
 import { Plus } from 'lucide-react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
-import HelpTip from '@/components/shared/help-tip'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import { DataTable, TableHeadRow, Td, Th, Tr, ActionCell, NameCell, RowNameButton } from '@/components/shared/table'
+import SectionHeader from '@/components/shared/section-header'
+import { DataTable, TableHeadRow, Td, Th, Tr, ActionCell, NameCell, RowNameButton, StatusCell } from '@/components/shared/table'
 import { useAccount } from '@/contexts/account-context'
-import { formatYen } from '@/lib/format'
+import { formatCount, formatNumber, formatYen } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { ApiError, fetchApi } from '@/lib/api'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
-import { RestaurantShell, Panel, QuietError, StatRow, Status, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
+import { RestaurantShell, QuietError, StatRow, Status, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { DialogNote, RowMore, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import styles from './menu.module.css'
+import { courseDurationLabel, coursesHiddenForMissingDuration } from './course-duration'
 import { formatDateTime as polishFormatDateTime } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -61,6 +63,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const rows = store ? data.menuItems.filter((row) => row.store_id === store.id) : data.menuItems
   const legacyPending = rows.some((item) => item.priceChangeStatus === 'pending')
   const scheduledPrices = rows.filter((item) => item.status === 'active' && item.pendingPrice != null && item.priceChangeStatus === 'approved')
+  /* 所要時間が空のせいでお客さまの予約画面に出ないコース。数え方は予約の候補の条件に合わせる。 */
+  const missingDuration = coursesHiddenForMissingDuration(rows, data.stores)
   const [stopId, setStopId] = useState('')
   const [deleteId, setDeleteId] = useState('')
   const [deleteError, setDeleteError] = useState('')
@@ -89,6 +93,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const deleting = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === deleteId) : undefined
   /* 追加・変更はモーダルではなく専用の1枚の編集ページ（mauOC）で行う。 */
   const router = useRouter()
+  const [approvalsNavigating, startApprovalsTransition] = useTransition()
+  const [resumingId, setResumingId] = useState<string | null>(null)
   const openNew = () => router.push(`/restaurant-test/menu/edit${store ? `?store=${encodeURIComponent(store.id)}` : ''}`)
   const openEdit = (item: RestaurantMenuItem) => router.push(`/restaurant-test/menu/edit?id=${encodeURIComponent(item.id)}`)
 
@@ -97,7 +103,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const stop = (item: RestaurantMenuItem) => {
     if (busy || !selectedAccountId || !dataIsCurrent || !confirmedRevision || !isSameScope(confirmationScope)) return
     const capturedScope = currentScope
-    void mutate(
+    return mutate(
       async () => {
         try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'archived', expectedVersion: confirmedRevision }) }
         catch (error) {
@@ -116,7 +122,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const remove = (item: RestaurantMenuItem) => {
     if (busy || !selectedAccountId || !dataIsCurrent || !confirmedRevision || !isSameScope(confirmationScope)) return
     const capturedScope = currentScope
-    void mutate(
+    return mutate(
       async () => {
         try { await fetchApi(`/api/restaurant-test/menus/${encodeURIComponent(item.id)}?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'DELETE', body: JSON.stringify({ expectedVersion: confirmedRevision }) }) }
         catch (error) {
@@ -135,7 +141,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const resume = (item: RestaurantMenuItem) => {
     if (busy || !selectedAccountId || !dataIsCurrent || !Number.isSafeInteger(item.confirmation_revision) || item.confirmation_revision < 1) return
     const capturedScope = currentScope
-    void mutate(
+    setResumingId(item.id)
+    return mutate(
       async () => {
         try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'active', expectedVersion: item.confirmation_revision }) }
         catch (error) {
@@ -144,7 +151,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         }
       },
       'メニューを再開しました。',
-    )
+    ).finally(() => setResumingId((current) => (current === item.id ? null : current)))
   }
 
   return (
@@ -156,75 +163,106 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         <KpiCard title="単品" value={rows.filter((item) => item.kind !== 'course').length} unit="件" detail="アラカルト" detailLayout="single" presentation="band" />
         <KpiCard title="開始待ち" value={scheduledPrices.length} unit="件" detail="確定済みの新価格" detailLayout="single" presentation="band" />
       </StatRow>
-      {/* R11: 帯は4枚まで。5つ目は帯の下の短い1行に残す（行き先の絞り込みは無いため行だけ）。 */}
-      <p className={styles.fifthLine}>アレルギー登録 {rows.filter((item) => safeArray(item.allergens_json).length > 0).length} 件 注意品目あり</p>
-      <Panel
-        title="メニュー一覧"
-        description="予約台帳・Google投稿・LINEカードで同じマスターを参照します。価格変更は保存時に確定し、指定した開始日時から新価格になります。"
-        /* 開店準備ガイド⑥の手順1/3（枠14 sIFft）の光らせる先。 */
-        aside={<PermissionGatedButton data-guide-anchor="menu.create" allowed={canEdit} variant="primary" onClick={openNew}><Plus size={16} aria-hidden="true" />メニューを作る</PermissionGatedButton>}
-        flush
-        help={<HelpTip label="メニュー一覧の説明">{canEdit ? '「…」から変更・停止・再開・削除ができます。参照中のメニューは削除できません。' : 'メニューの内容と価格を確認できます。'}</HelpTip>}
-      >
-        {legacyPending ? <Notice tone="warn">以前の価格変更申請が残っています。{canEdit ? <Button onClick={() => router.push('/restaurant-test/approvals')}>以前の申請を確認する</Button> : '管理者に確認を依頼してください。'}</Notice> : null}
-        <DataTable columnLayout={{ headHeight: 'var(--tpl-thead-h)', rowHeight: 'var(--tpl-list-row-h)', gap: 'var(--space-16)', padding: '0 var(--tpl-list-inset)', bodyTextSize: 'var(--text-caption)' }}>
-          <thead>
-            <TableHeadRow data-table-layout="columns">
-              <Th grow>メニュー</Th>
-              <Th className={styles.colKind}>種類</Th>
-              <Th className={styles.colPrice} align="right">価格</Th>
-              <Th collapseAt="narrow" className={styles.colPeriod}>提供時間</Th>
-              <Th collapseAt="narrow" className={styles.colDuration}>所要時間</Th>
-              <Th className={styles.colAllergy}>アレルギー</Th>
-              <Th className={styles.colStatus}>状態</Th>
-              <Th className={styles.colOps} align="right">操作</Th>
-            </TableHeadRow>
-          </thead>
-          <tbody>
-            {rows.map((item) => {
-              const archived = item.status === 'archived'
-              const draftItem = item.status === 'draft'
-              const pending = item.status === 'active' && item.pendingPrice != null
-              const allergens = safeArray(item.allergens_json)
-              return (
-                <Tr data-row-id={item.id} key={item.id} data-table-layout="columns" onOpen={() => openEdit(item)}>
-                  <NameCell grow name={<RowNameButton title={item.name} onClick={() => openEdit(item)}>{item.name}</RowNameButton>} description={pending ? `${item.priceChangeStatus === 'approved' ? '変更後' : '申請価格'} ${formatYen(item.pendingPrice ?? 0)}・${item.pendingEffectiveAt ? polishFormatDateTime(new Date(item.pendingEffectiveAt)) : '日時未定'}` : undefined} />
-                  <Td className={styles.colKind}>{item.kind === 'course' ? 'コース' : '単品'}</Td>
-                  <Td className={styles.colPrice} align="right">{formatYen(item.price)}</Td>
-                  <Td collapseAt="narrow" className={styles.colPeriod}>{periodLabel(safeArray(item.service_periods_json))}</Td>
-                  <Td collapseAt="narrow" className={styles.colDuration}>{item.duration_minutes ? `${item.duration_minutes}分` : emptyValue('unknown')}</Td>
-                  <Td className={styles.colAllergy}><TruncatedText value={allergens.join('・') || emptyValue('none')} /></Td>
-                  <Td className={styles.colStatus}>
-                    {pending ? (
+      {/* R11: 帯は4枚まで。5つ目は帯の下に共通の案内帯で示す。 */}
+      <Notice tone="info">{`アレルギー登録 ${formatNumber(rows.filter((item) => safeArray(item.allergens_json).length > 0).length)} 件 注意品目あり`}</Notice>
+      {missingDuration.length ? (
+        <Notice
+          tone="warn"
+          heading={`所要時間が未設定のコースが ${formatCount(missingDuration.length, '件')}あります`}
+          action={<PermissionGatedButton allowed={canEdit} onClick={() => { if (dataIsCurrent) openEdit(missingDuration[0]) }}>所要時間を設定する</PermissionGatedButton>}
+        >
+          お客さまの予約画面には、所要時間を設定したコースだけが出ます。
+        </Notice>
+      ) : null}
+      {legacyPending ? (
+        <Notice
+          tone="warn"
+          action={canEdit ? <Button busy={approvalsNavigating} busyLabel="移動中…" widthReserve="idle" onClick={() => startApprovalsTransition(() => router.push('/restaurant-test/approvals'))}>以前の申請を確認する</Button> : undefined}
+        >
+          {canEdit ? '以前の価格変更申請が残っています。' : '以前の価格変更申請が残っています。管理者に確認を依頼してください。'}
+        </Notice>
+      ) : null}
+      <ListToolbarFrame singleRow>
+        <ListToolbarRow>
+          <SectionHeader
+            title="メニュー一覧"
+            helpLabel="メニュー一覧の説明"
+            help={canEdit ? '予約台帳・Google投稿・LINEカードで同じマスターを参照します。価格変更は保存時に確定し、指定した開始日時から新価格になります。「…」から変更・停止・再開・削除ができます。参照中のメニューは削除できません。' : 'メニューの内容と価格を確認できます。'}
+          />
+          {/* 開店準備ガイド⑥の手順1/3（枠14 sIFft）の光らせる先。 */}
+          <ListToolbarEnd>
+            <PermissionGatedButton data-guide-anchor="menu.create" allowed={canEdit} variant="primary" onClick={openNew}>
+              <Plus size={16} aria-hidden="true" />メニューを作る
+            </PermissionGatedButton>
+          </ListToolbarEnd>
+        </ListToolbarRow>
+      </ListToolbarFrame>
+      <DataTable label="メニュー一覧" columnSizing="content">
+        <thead>
+          <TableHeadRow>
+            <Th grow>メニュー</Th>
+            <Th>種類</Th>
+            <Th align="right">価格</Th>
+            <Th collapseAt="narrow">提供時間</Th>
+            <Th collapseAt="narrow">所要時間</Th>
+            <Th className={styles.colAllergy}>アレルギー</Th>
+            <Th>状態</Th>
+            <Th columnKind="menu">操作</Th>
+          </TableHeadRow>
+        </thead>
+        <tbody>
+          {rows.map((item) => {
+            const archived = item.status === 'archived'
+            const draftItem = item.status === 'draft'
+            const pending = item.status === 'active' && item.pendingPrice != null
+            const allergens = safeArray(item.allergens_json)
+            const pendingSummary = pending
+              ? `${item.priceChangeStatus === 'approved' ? '変更後' : '申請価格'} ${formatYen(item.pendingPrice ?? 0)}・${item.pendingEffectiveAt ? polishFormatDateTime(new Date(item.pendingEffectiveAt)) : '日時未定'}`
+              : null
+            return (
+              <Tr data-row-id={item.id} key={item.id} onOpen={() => openEdit(item)}>
+                <NameCell grow name={<RowNameButton title={item.name} onClick={() => openEdit(item)}>{item.name}</RowNameButton>} />
+                <Td>{item.kind === 'course' ? 'コース' : '単品'}</Td>
+                <Td align="right">{formatYen(item.price)}</Td>
+                <Td collapseAt="narrow">{periodLabel(safeArray(item.service_periods_json))}</Td>
+                <Td collapseAt="narrow">{courseDurationLabel(item)}</Td>
+                <Td className={styles.colAllergy}><TruncatedText value={allergens.join('・') || emptyValue('none')} /></Td>
+                <StatusCell
+                  primary={
+                    pending ? (
                       <span title={`新価格 ${formatYen(item.pendingPrice ?? 0)}${item.pendingEffectiveAt ? `・${polishFormatDateTime(new Date(item.pendingEffectiveAt))}から` : ''}`}>
                         <Status value="pending" label={item.priceChangeStatus === 'approved' ? '開始待ち' : '申請中'} />
                       </span>
-                    ) : <Status value={archived ? 'archived' : draftItem ? 'draft' : item.status === 'paused' ? 'paused' : 'active'} label={archived ? '停止中' : undefined} />}
-                  </Td>
-                  <ActionCell className={styles.colOps}>
-                    {canEdit || lockReason ? (
-                      <span className={styles.rowActions}>
-                        {archived ? <PermissionGatedButton allowed={canEdit} disabled={busy || !dataIsCurrent} onClick={() => resume(item)}>再開</PermissionGatedButton> : null}
-                        <RowMore
-                          subject={`メニュー「${item.name}」`}
-                          lockedReason={canEdit ? undefined : lockReason}
-                          items={[
-                            { id: 'edit', label: '変更', onSelect: () => openEdit(item) },
-                            ...(archived
-                              ? [{ id: 'resume', label: '再開', onSelect: () => resume(item) }]
-                              : draftItem ? [] : [{ id: 'stop', label: '停止', onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setStopId(item.id) } } }]),
-                            { id: 'delete', label: '削除', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setDeleteError(''); setDeleteId(item.id) } } },
-                          ]}
-                        />
-                      </span>
-                    ) : null}
-                  </ActionCell>
-                </Tr>
-              )
-            })}
-          </tbody>
-        </DataTable>
-      </Panel>
+                    ) : (
+                      <Status value={archived ? 'archived' : draftItem ? 'draft' : item.status === 'paused' ? 'paused' : 'active'} label={archived ? '停止中' : undefined} />
+                    )
+                  }
+                >
+                  {pendingSummary ? <TruncatedText className={styles.pendingPrice} value={pendingSummary} /> : null}
+                </StatusCell>
+                <ActionCell>
+                  {canEdit || lockReason ? (
+                    <span className={styles.rowActions}>
+                      {archived ? <PermissionGatedButton allowed={canEdit} busy={resumingId === item.id} busyLabel="処理中…" widthReserve="idle" disabled={busy || !dataIsCurrent} onClick={() => resume(item)}>再開</PermissionGatedButton> : null}
+                      <RowMore
+                        subject={`メニュー「${item.name}」`}
+                        lockedReason={canEdit ? undefined : lockReason}
+                        items={[
+                          { id: 'edit', label: '変更', onSelect: () => openEdit(item) },
+                          ...(archived
+                            ? [{ id: 'resume', label: '再開', onSelect: () => resume(item) }]
+                            : draftItem ? [] : [{ id: 'stop', label: '停止', onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setStopId(item.id) } } }]),
+                          { id: 'delete', label: '削除', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setDeleteError(''); setDeleteId(item.id) } } },
+                        ]}
+                      />
+                    </span>
+                  ) : null}
+                </ActionCell>
+              </Tr>
+            )
+          })}
+        </tbody>
+      </DataTable>
       <RsDialog
         open={Boolean(stopping)}
         title="このメニューを停止しますか？"
@@ -236,7 +274,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         actions={(
           <>
             <Button onClick={() => setStopId('')} disabled={busy}>キャンセル</Button>
-            <Button variant="danger" disabled={busy} onClick={() => { if (stopping) stop(stopping) }}>停止する</Button>
+            <Button variant="danger" busy={busy && Boolean(stopping)} busyLabel="停止中…" widthReserve="idle" disabled={busy} onClick={() => (stopping ? stop(stopping) : undefined)}>停止する</Button>
           </>
         )}
       >
@@ -255,7 +293,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
         actions={(
           <>
             <Button onClick={() => setDeleteId('')} disabled={busy}>キャンセル</Button>
-            <Button variant="danger" disabled={busy} onClick={() => { if (deleting) remove(deleting) }}>削除する</Button>
+            <Button variant="danger" busy={busy && Boolean(deleting)} busyLabel="削除しています…" widthReserve="idle" disabled={busy} onClick={() => (deleting ? remove(deleting) : undefined)}>削除する</Button>
           </>
         )}
       >

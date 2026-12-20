@@ -1,3 +1,4 @@
+import { closeBookingTriggeredReminders, rollbackBookingClose } from './close-reminders.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -91,9 +92,10 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
   const next = nextStatus(row.status, b.action);
   // 条件付き UPDATE: 同時 PATCH の race を防ぐ。changes=0 のときは別オペレータが先に
   // 状態を変えたので 409 を返し、副作用（reminders 作成・通知）は走らせない。
+  const completionMarkId=next==='completed'?crypto.randomUUID():null;
   const updateStatement = c.env.DB
     .prepare(
-      `UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status = ?, decided_at = ?, cancellation_reason=COALESCE(?,cancellation_reason),
+      `UPDATE bookings SET confirmation_revision = confirmation_revision + 1, lock_version=lock_version+1, status = ?, decided_at = ?, cancellation_reason=COALESCE(?,cancellation_reason),
                             updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
         WHERE id = ? AND line_account_id = ? AND status = ? AND (? IS NULL OR confirmation_revision = ?)`,
     )
@@ -101,6 +103,15 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
   let updateResult: D1Result;
   try { [updateResult] = await c.env.DB.batch([
     updateStatement, ...(next === 'confirmed' ? [confirmationWorkflowStatement(c.env.DB, id, true)] : []),
+    ...(next === 'completed' ? [c.env.DB.prepare(`INSERT INTO booking_visit_marks
+      (id,booking_id,line_account_id,kind,marked_by_staff_id,marked_by_name,marked_at)
+      SELECT ?,id,line_account_id,'visited',?,?,? FROM bookings
+      WHERE id=? AND line_account_id=? AND status='completed' AND changes()=1`)
+      .bind(completionMarkId,c.get('staff')?.id??null,c.get('staff')?.name??null,new Date().toISOString(),id,accountId)] : []),
+    ...(['completed', 'no_show'].includes(next) ? [c.env.DB.prepare(`UPDATE booking_reminders SET last_error=json_object('closedBy','visit','previousStatus',status,'previousError',last_error,'closedRevision',(SELECT confirmation_revision FROM bookings WHERE id=booking_reminders.booking_id)),status='cancelled'
+      WHERE booking_id=? AND status IN ('pending','failed')
+        AND EXISTS (SELECT 1 FROM bookings WHERE id=? AND line_account_id=? AND status=?)`)
+      .bind(id,id,accountId,next)] : []),
   ]); } catch(error) {
     if(error instanceof Error && error.message.includes('entitlement_unavailable'))return c.json({error:'entitlement_unavailable'},409);
     throw error;
@@ -111,6 +122,16 @@ booking.patch('/api/booking/admin/requests/:id', requireRole('owner', 'admin', '
       return c.json({ error: 'version_conflict', reason: '確認した予約が変更されました。読み直してください。', current }, 409);
     }
     return c.json({ error: 'concurrent_update' }, 409);
+  }
+
+  if(next==='completed'||next==='no_show') {
+    const closing={id,accountId,status:row.status,startsAt:row.starts_at,friendId:row.friend_id,decidedAt:row.decided_at,revision:row.confirmation_revision};
+    try { await closeBookingTriggeredReminders(c.env.DB,closing,next); }
+    catch(error) {
+      await rollbackBookingClose(c.env.DB,closing,next,completionMarkId);
+      if(error instanceof Error&&error.message==='REMINDER_SEND_IN_FLIGHT')return c.json({error:'send_in_flight_retry'},409);
+      throw error;
+    }
   }
 
   if (next === 'confirmed') {

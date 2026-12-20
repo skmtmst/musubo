@@ -12,6 +12,11 @@ export interface RestaurantSetupProgress {
   lineAccountId?: string | null;
   tables: boolean;
   hours: boolean;
+  /**
+   * 営業時間の元。Google の接続が1件でもあれば google（Google の営業時間で判定）、
+   * 無ければ manual（予約枠・在庫の「営業時間」に手で入れた時間で判定）。
+   */
+  hoursSource?: 'google' | 'manual';
   menus: boolean;
   /** 開店準備のコース登録。公開メニューまたは必須項目を保存したコースの下書きがある。 */
   courseRegistered?: boolean;
@@ -21,5 +26,12 @@ export interface RestaurantSetupProgress {
   followup: boolean;
   reservationForm?: RestaurantReservationFormHealth;
   /** 保存機能導入後のSELECT集計。未提供時は従来のfollowupを使う。 */
+  /** はじめにやることの後の「もっと使いこなす」（A08）。店のLINEアカウントで実際に設定できているか。 */
+  moreGuide?: { friendAddUrl: boolean; couponPublished: boolean; visitStampCard: boolean; reviewRequest: boolean };
   followupSetup?: { notUsing: boolean; decidedAt: string | null; version: number; anyEnabled: boolean };
+  /**
+   * グルメサイト・予約サイトとつなぐ手順（A06）。address は有効な取り込みアドレスがあるか、
+   * confirmed は案内の［完了して次へ］を押したか。両方そろうと済み。
+   */
+  bookingSites?: { address: boolean; confirmed: boolean };
 }

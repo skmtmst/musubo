@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 NEN配信の一覧（src/v8/nen-campaigns/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
@@ -86,6 +88,7 @@ let host: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  flushListUrlState(); window.history.replaceState(null, '', '/nen/campaigns')
   document.documentElement.dataset.theme = 'v8'
   role.value = verifiedStaffRole('owner')
   host = document.createElement('div')
@@ -186,11 +189,9 @@ describe('V8 NEN配信の一覧', () => {
 
   it('札「止めている」で止めている配信だけになり、もう一度押すと戻る', async () => {
     await render(baseProps())
-    const chip = button('止めている 1')
-    expect(chip).toBeTruthy()
-    await act(async () => { fireEvent.click(chip!) })
+    await chooseFavoriteFilter('止めている 1')
     expect(rowNames()).toEqual(['困っていませんか'])
-    await act(async () => { fireEvent.click(button('すべて')!) })
+    await chooseFavoriteFilter('すべて')
     expect(rowNames()).toHaveLength(4)
   })
 
@@ -266,7 +267,7 @@ describe('V8 NEN配信の一覧', () => {
     expect(host.querySelector('tbody')?.textContent).toContain('取得不可')
     // コラムの記事を開いた割合を、取得できないLINE開封率として流用しない。
     expect(host.querySelectorAll('[data-kpi-number]')[2]?.textContent).toBe('—')
-    await act(async () => { fireEvent.click(button('届きませんでした 1')!) })
+    await chooseFavoriteFilter('届きませんでした 1')
     expect(props.onChangeDeliveryView).toHaveBeenCalledWith('failed', undefined, '')
   })
 })
@@ -284,16 +285,14 @@ it('別アカウントの読み直し中は停止中の自動配信を動かせ�
 it.each([true, false])('別アカウントの読み直し中はコラム配信の状態を変えない（有効=%s）', async enabled => {
  const props = baseProps({ tab: 'columns', currentAccountData: false, settings: SETTINGS.map(item => item.campaignKey === 'column' ? { ...item, isEnabled: enabled } : item) })
  await render(props)
- await act(async () => { fireEvent.click(button('よく使う絞り込み')!) })
- const item = [...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent?.trim().startsWith(enabled ? 'コラム配信を止める' : 'コラム配信を動かす'))!
+ const item = within(document.body).getByRole('button', { name: enabled ? 'コラム配信を止める' : 'コラム配信を動かす', exact: true })
  await act(async () => { fireEvent.click(item) })
  expect(props.onToggleSetting).not.toHaveBeenCalled()
 })
 it('コラム配信の停止は対象の確認を通す', async () => {
  const props = baseProps({ tab: 'columns' })
  await render(props)
- await act(async () => { fireEvent.click(button('よく使う絞り込み')!) })
- const item = [...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent?.trim() === 'コラム配信を止める')!
+ const item = within(document.body).getByRole('button', { name: 'コラム配信を止める', exact: true })
  await act(async () => { fireEvent.click(item) })
  expect(props.onToggleSetting).not.toHaveBeenCalled()
  expect(screen.getByRole('alertdialog').textContent).toContain('LINEアカウント')
@@ -457,4 +456,166 @@ it.each(['toString', 'constructor', '__proto__'])('再送できない未知の�
   const detail = { ...entry, trigger: '発送後', content: { title: '案内', bodyText: '本文', buttonLabel: null } }
   await render(baseProps({ tab: 'history', deliveryList: { ...DELIVERIES, deliveries: [entry] } as never, deliveryDetail: detail as never }))
   expect(within(host).getByText('この記録は再送できません。')).toBeTruthy()
+})
+
+describe('配信履歴の個別再送確認ダイアログ', () => {
+  const FAILED_ENTRY = {
+    ...DELIVERIES.deliveries[0],
+    id: 'd-retry-1',
+    label: '口コミのお願い',
+    friendName: '佐藤 花子',
+    lineAccountName: 'LINE 本店',
+    status: 'failed',
+    attempts: 5,
+    unmetReason: '通信エラー',
+    unmetReasonCode: null,
+    version: 3,
+  }
+  const FAILED_DETAIL = {
+    ...FAILED_ENTRY,
+    trigger: '発送後の口コミ依頼',
+    content: {
+      title: 'お届けした商品のご感想をお聞かせください',
+      bodyText: 'いつもご利用ありがとうございます。商品の調子はいかがでしょうか。',
+      buttonLabel: '感想を書く',
+      buttonUrl: 'https://example.com/review',
+      imageUrl: null,
+      state: 'available' as const,
+      reason: null,
+    },
+  }
+
+  it('理由を入れて「再送待ちへ戻す」を押すと確認窓に対象友だち・配信内容・再送理由を出し、キャンセルでは送信せず確定でだけ送る', async () => {
+    const onRetryDelivery = vi.fn(async () => true)
+    const props = baseProps({
+      tab: 'history',
+      deliveryList: { ...DELIVERIES, deliveries: [FAILED_ENTRY] } as never,
+      deliveryDetail: FAILED_DETAIL as never,
+      onRetryDelivery,
+    })
+    await render(props)
+
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement
+    expect(textarea).not.toBeNull()
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: '  通信復旧を確認したため再送  ' } })
+    })
+
+    const openConfirmBtn = within(host).getByRole('button', { name: '再送待ちへ戻す' })
+    await act(async () => {
+      fireEvent.click(openConfirmBtn)
+    })
+
+    // 確認窓を開いた時点ではAPI呼び出し口を実行しない
+    expect(onRetryDelivery).not.toHaveBeenCalled()
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('「口コミのお願い」を再送待ちへ戻しますか？')
+    expect(dialog.textContent).toContain('佐藤 花子')
+    expect(dialog.textContent).toContain('お届けした商品のご感想をお聞かせください')
+    expect(dialog.textContent).toContain('いつもご利用ありがとうございます。商品の調子はいかがでしょうか。')
+    expect(dialog.textContent).toContain('感想を書く')
+    expect(dialog.textContent).toContain('通信復旧を確認したため再送')
+
+    // キャンセルでは送信せず、入力した理由も消さない
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onRetryDelivery).not.toHaveBeenCalled()
+    expect((host.querySelector('textarea') as HTMLTextAreaElement).value).toBe('  通信復旧を確認したため再送  ')
+
+    // もう一度開いて確定したときだけ送信する
+    await act(async () => {
+      fireEvent.click(within(host).getByRole('button', { name: '再送待ちへ戻す' }))
+    })
+    const reopened = screen.getByRole('dialog')
+    await act(async () => {
+      fireEvent.click(within(reopened).getByRole('button', { name: '再送待ちへ戻す' }))
+    })
+    expect(onRetryDelivery).toHaveBeenCalledTimes(1)
+    expect(onRetryDelivery).toHaveBeenCalledWith('d-retry-1', 3, '通信復旧を確認したため再送')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('確定処理中の連打やキャンセル操作で重複送信や途中閉じを起こさない', async () => {
+    let resolveRetry!: (ok: boolean) => void
+    const onRetryDelivery = vi.fn(() => new Promise<boolean>((resolve) => { resolveRetry = resolve }))
+    const props = baseProps({
+      tab: 'history',
+      deliveryList: { ...DELIVERIES, deliveries: [FAILED_ENTRY] } as never,
+      deliveryDetail: FAILED_DETAIL as never,
+      onRetryDelivery,
+    })
+    await render(props)
+
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: '再送理由の記録' } })
+    })
+    await act(async () => {
+      fireEvent.click(within(host).getByRole('button', { name: '再送待ちへ戻す' }))
+    })
+
+    const dialog = screen.getByRole('dialog')
+    const confirmBtn = within(dialog).getByRole('button', { name: '再送待ちへ戻す' })
+    const cancelBtn = within(dialog).getByRole('button', { name: 'キャンセル' })
+
+    await act(async () => {
+      fireEvent.click(confirmBtn)
+      fireEvent.click(confirmBtn)
+      fireEvent.click(cancelBtn)
+    })
+
+    expect(onRetryDelivery).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    await act(async () => {
+      resolveRetry(true)
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onRetryDelivery).toHaveBeenCalledTimes(1)
+  })
+
+  it('確認窓を開いた後にアカウントが切り替わったら古い確定を送らない', async () => {
+    const onRetryDelivery = vi.fn(async () => true)
+    const props = baseProps({
+      tab: 'history',
+      deliveryList: { ...DELIVERIES, deliveries: [FAILED_ENTRY] } as never,
+      deliveryDetail: FAILED_DETAIL as never,
+      onRetryDelivery,
+    })
+    await render(props)
+
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: 'アカウント切替前の理由' } })
+    })
+    await act(async () => {
+      fireEvent.click(within(host).getByRole('button', { name: '再送待ちへ戻す' }))
+    })
+
+    const dialog = screen.getByRole('dialog')
+    const confirmBtn = within(dialog).getByRole('button', { name: '再送待ちへ戻す' })
+    const propKey = Object.keys(confirmBtn).find((item) => item.startsWith('__reactProps$'))!
+    const staleClick = (confirmBtn as unknown as Record<string, { onClick: (e: unknown) => unknown }>)[propKey].onClick
+
+    await render({ ...props, accountId: 'account-b' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await render(props)
+    await act(async () => {
+      await staleClick({ defaultPrevented: false, preventDefault() {}, stopPropagation() {}, currentTarget: confirmBtn, target: confirmBtn })
+    })
+    expect(onRetryDelivery).not.toHaveBeenCalled()
+  })
+})
+
+// 表示件数の操作は、履歴全体を取得する既存の口へ渡す。
+it('送った履歴の表示件数を変えると、先頭から指定件数を取り直す', async () => {
+  const props = baseProps({ tab: 'history' })
+  await render(props)
+  await act(async () => fireEvent.click(within(host).getByRole('button', { name: '表示件数' })))
+  await act(async () => fireEvent.click(within(screen.getByRole('option', { name: '50件表示' })).getByRole('button')))
+  expect(props.onChangeDeliveryView).toHaveBeenCalledWith(undefined, undefined, '', 50)
 })

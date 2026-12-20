@@ -59,7 +59,7 @@ export const get__api_friends_id_timeline_1 = async (c: Context<Env, "/api/frien
               WHERE fs.friend_id = ?
              UNION ALL
              SELECT b.id, 'booking', 'カレンダー予約が更新されました', b.status,
-                    'booking', b.id, NULL, NULL, COALESCE(b.updated_at, b.created_at), b.line_account_id
+                    'booking', b.id, NULL, NULL, COALESCE(b.updated_at,b.created_at), b.line_account_id
                FROM bookings b WHERE b.friend_id = ?
              UNION ALL
              SELECT cb.id, 'calendar_booking', '外部カレンダー予約が更新されました', cb.status,
@@ -107,21 +107,26 @@ export const get__api_friends_id_timeline_1 = async (c: Context<Env, "/api/frien
                     'nen_photo_submission', p.id, NULL, p.image_url, p.created_at, f.line_account_id
                FROM nen_photo_submissions p JOIN friends f ON f.id = p.friend_id
               WHERE p.friend_id = ?
+           ), raw_timeline AS (
+             SELECT * FROM group_a UNION ALL SELECT * FROM group_b UNION ALL SELECT * FROM group_c
+           ), normalized_timeline AS (
+             SELECT raw_timeline.*, CASE
+               WHEN length(occurred_at)=10 THEN occurred_at || CASE WHEN source_kind='form_submission' THEN 'T00:00:00Z' ELSE 'T00:00:00+09:00' END
+               WHEN substr(occurred_at,-1) IN ('Z','z') THEN replace(substr(occurred_at,1,length(occurred_at)-1),' ','T') || 'Z'
+               WHEN substr(occurred_at,-6,1) IN ('+','-') THEN replace(occurred_at,' ','T')
+               WHEN substr(occurred_at,-5,1) IN ('+','-') THEN replace(substr(occurred_at,1,length(occurred_at)-2),' ','T') || ':' || substr(occurred_at,-2)
+               WHEN source_kind='form_submission' THEN replace(occurred_at,' ','T') || 'Z'
+               ELSE replace(occurred_at,' ','T') || '+09:00' END AS normalized_at
+             FROM raw_timeline
            )
          SELECT timeline.id, timeline.event_type, timeline.summary, timeline.status,
                 timeline.source_kind, timeline.source_id,
                 timeline.source_parent_id, timeline.source_url,
-                timeline.occurred_at,
+                timeline.normalized_at AS occurred_at,
                 timeline.line_account_id, la.name AS line_account_name
-           FROM (
-             SELECT * FROM group_a
-             UNION ALL
-             SELECT * FROM group_b
-             UNION ALL
-             SELECT * FROM group_c
-           ) timeline
+           FROM normalized_timeline timeline
            LEFT JOIN line_accounts la ON la.id = timeline.line_account_id
-          ORDER BY timeline.occurred_at DESC, timeline.id DESC
+          ORDER BY julianday(timeline.normalized_at) DESC, timeline.id DESC
           LIMIT ? OFFSET ?`,
       ).bind(
         friendId, friendId, friendId, friendId, friendId, friendId, friendId, friendId,
@@ -203,12 +208,15 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
     // 予約・追跡より先に行うので、拒否時はDBへ何も書かない。
     const { expandSendCommonVars, CommonVarResolutionFailedError } = await import('../services/interpolation-context.js');
     let resolvedContent = body.content;
+    let resolvedAltText=body.altText;
     try {
       resolvedContent = await expandSendCommonVars(
         db, body.content,
         { kind: 'friend_direct', id: friend.id },
-        { lineAccountId: friendAccountId, messageType },
+        { lineAccountId: friendAccountId, friendId:friend.id, messageType },
       );
+      if(resolvedAltText)resolvedAltText=await expandSendCommonVars(db,resolvedAltText,{kind:'friend_direct',id:friend.id},{lineAccountId:friendAccountId,friendId:friend.id,messageType:'text'});
+      if(resolvedAltText&&[...resolvedAltText].length>400)return inputError(c,{success:false,error:'通知に出る文章は400文字までです'},422,['altText']);
     } catch (error) {
       if (error instanceof CommonVarResolutionFailedError) {
         return inputError(c, {
@@ -226,7 +234,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
         friendId: friend.id,
         messageType,
         content: resolvedContent,
-        altText: body.altText,
+        altText: resolvedAltText,
         trackLinks: body.trackLinks !== false,
       }),
     );
@@ -330,7 +338,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       });
     }
 
-    const message = buildMessage(tracked.messageType, tracked.content, body.altText);
+    const message = buildMessage(tracked.messageType, tracked.content, resolvedAltText);
     try {
       await lineClient.pushMessage(friend.line_user_id, [message], idempotencyKey);
     } catch (sendError) {

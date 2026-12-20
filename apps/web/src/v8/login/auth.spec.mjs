@@ -265,7 +265,7 @@ for (const style of STYLE_CHOICE_ORDER) test(`${style} removes retired setup rou
 
 test('the old restaurant menu step is handed to the current opening guide', async ({ page }) => {
   await useIndustryFixture(page, 'restaurant')
-  const handedToGuide = page.waitForURL(/\/\?guide=richMenu$/, { waitUntil: 'commit' })
+  const handedToGuide = page.waitForURL(/\/\?guide=precheck$/, { waitUntil: 'commit' })
   await page.goto('/?setup=1')
   await handedToGuide
   await expect(page.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toHaveCount(0)

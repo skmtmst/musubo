@@ -7,6 +7,7 @@ export function registerSendMessage(server: McpServer): void {
     "send_message",
     "Send a text, image, or flex message to a specific friend. Use messageType 'image' for standalone image messages, 'flex' for rich card layouts.",
     {
+      idempotencyKey: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i).optional().describe("RFC 4122 UUID (v1-v5). Reuse the same UUID when retrying the same send; omit for a new send."),
       friendId: z.string().describe("The friend's ID to send the message to"),
       content: z
         .string()
@@ -38,7 +39,7 @@ export function registerSendMessage(server: McpServer): void {
           "Set false to disable automatic URL shortening (/t/ tracking links). URLs are sent as-is. Default true.",
         ),
     },
-    async ({ friendId, content, messageType, altText, isTest, trackLinks }) => {
+    async ({ friendId, content, messageType, altText, isTest, trackLinks, idempotencyKey }) => {
       try {
         const client = getClient();
 
@@ -76,7 +77,7 @@ export function registerSendMessage(server: McpServer): void {
           finalContent,
           messageType,
           altText,
-          { trackLinks },
+          { trackLinks, ...(idempotencyKey ? { idempotencyKey } : {}) },
         );
         return {
           content: [

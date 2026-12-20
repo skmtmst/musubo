@@ -82,3 +82,19 @@ it('指定のない引き出しは従来の補足段落を保ち、統一した�
   expect(document.querySelector('[data-detail-title-text]')?.textContent).toBe('長い題')
   expect(screen.getByLabelText('未保存').closest('[data-detail-title-text]')).toBeNull()
 })
+
+it('明示した縦並びは操作名と権限を保ち、既定の並びには印を付けない', () => {
+  const run = vi.fn()
+  const props = { primary: <Button onClick={run}>後処理をやり直す</Button>, secondary: <Button>CSVで書き出す</Button> }
+  const view = render(<DetailPreview title="回答の詳細" actions={props}>本文</DetailPreview>)
+  expect(document.querySelector('[data-detail-actions]')?.hasAttribute('data-action-layout')).toBe(false)
+  view.rerender(<DetailPreview title="回答の詳細" actions={{ ...props, layout: 'stacked' }}>本文</DetailPreview>)
+  expect(document.querySelector('[data-detail-actions]')?.getAttribute('data-action-layout')).toBe('stacked')
+  fireEvent.click(screen.getByRole('button', { name: '後処理をやり直す' }))
+  expect(run).toHaveBeenCalledOnce()
+  identity.role = 'viewer'
+  view.rerender(<DetailPreview title="回答の詳細" actions={{ ...props, layout: 'stacked', primaryAllowed: false }}>本文</DetailPreview>)
+  expect(screen.getByRole('button', { name: '後処理をやり直す' }).getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: '後処理をやり直す' }))
+  expect(run).toHaveBeenCalledOnce()
+})

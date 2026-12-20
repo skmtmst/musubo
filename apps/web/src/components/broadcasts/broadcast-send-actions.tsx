@@ -1,4 +1,5 @@
 'use client'
+import { stepUpArgs, StepUpCancelled, type StepUpRunner } from './step-up-operation'
 import type { BroadcastSendMode } from './broadcast-schedule'
 import { SEND_TIME_MISSING_MESSAGE } from './broadcast-step-gate'
 import { broadcastAbSendProblem } from './broadcast-ab-send-guard'
@@ -14,6 +15,7 @@ import { useBroadcastAb } from '@/v8/broadcast-ab/public/use-ab/index'
 import type { Dispatch,RefObject,SetStateAction } from 'react'
 
 type SaveBroadcastContext = {
+  runStepUp?: StepUpRunner
   ab: ReturnType<typeof useBroadcastAb>
   approvalConfigState: "error" | "idle" | "loading" | "ready"
   approvalCountInput: string
@@ -42,7 +44,7 @@ type SaveBroadcastContext = {
   validate: () => string
 }
 
-export async function saveBroadcast({ ab, approvalConfigState, approvalCountInput, approvalCountMatched, approvalNote, approverId, audienceCount, deliveryLimited, bubbles, currentStep, needsApproval, needsApprovalSingle, onSuccess, persistDraft, rejectValidation, saveErrors, saving, scheduledAtIso, selectedAccountIdRef, sendMode, sendProblem, setConfirmOpen, setError, setSaving, submittingRef, validate }: SaveBroadcastContext) {
+export async function saveBroadcast({ runStepUp = (operation) => operation(), ab, approvalConfigState, approvalCountInput, approvalCountMatched, approvalNote, approverId, audienceCount, deliveryLimited, bubbles, currentStep, needsApproval, needsApprovalSingle, onSuccess, persistDraft, rejectValidation, saveErrors, saving, scheduledAtIso, selectedAccountIdRef, sendMode, sendProblem, setConfirmOpen, setError, setSaving, submittingRef, validate }: SaveBroadcastContext) {
     if (saving || submittingRef.current) return
     const abProblem = broadcastAbSendProblem(ab.enabled, audienceCount)
     if (abProblem) { setError(abProblem); return }
@@ -75,11 +77,11 @@ export async function saveBroadcast({ ab, approvalConfigState, approvalCountInpu
       const abVersion = await ab.persist(saved.id, Number((saved as { version?: number }).version ?? 0), bubbles)
       // 承認が要るときは、保存のあと承認の依頼まで続ける。依頼までが1つの操作。
       if (needsApproval && !needsApprovalSingle) {
-        const requested = await api.broadcasts.approval.request(saved.id, {
+        const requested = await runStepUp((token) => api.broadcasts.approval.request(saved.id, {
           approverStaffId: approverId,
           ...(deliveryLimited ? {expectedVersion:abVersion,confirmedRecipientCount:audienceCount!} : {}),
           note: approvalNote.trim() || undefined,
-        })
+        }, ...stepUpArgs(token)), 'broadcast.approval', () => (selectedAccountIdRef.current || null) === requestAccountId)
         if (!requested.success) {
           setError(requested.error)
           return
@@ -96,7 +98,7 @@ export async function saveBroadcast({ ab, approvalConfigState, approvalCountInpu
           onSuccess(saved)
           return
         }
-        const sent = await api.broadcasts.send(saved.id, deliveryLimited ? { expectedVersion:abVersion, confirmedRecipientCount:audienceCount! } : needsApprovalSingle ? { confirmedRecipientCount: Number(approvalCountInput) } : undefined)
+        const sent = await runStepUp((token) => api.broadcasts.send(saved.id, deliveryLimited ? { expectedVersion:abVersion, confirmedRecipientCount:audienceCount! } : needsApprovalSingle ? { confirmedRecipientCount: Number(approvalCountInput) } : undefined, ...stepUpArgs(token)), 'broadcast.send', () => (selectedAccountIdRef.current || null) === requestAccountId)
         if ((selectedAccountIdRef.current || null) !== requestAccountId) return
         if (!sent.success) { setError(sent.error); return }
         setConfirmOpen(false)
@@ -108,6 +110,7 @@ export async function saveBroadcast({ ab, approvalConfigState, approvalCountInpu
       if (!scheduledAtIso()) notifyToast('下書きを保存しました。')
       onSuccess(saved)
     } catch (caught) {
+      if (caught instanceof StepUpCancelled) return
       // R626: 古いアカウントの失敗を今の画面の文言へ混ぜない。
       if ((selectedAccountIdRef.current || null) !== requestAccountId) return
       const fieldFailure = saveErrors.capture(caught)

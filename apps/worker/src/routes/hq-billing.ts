@@ -37,6 +37,7 @@ import {
 import { billingInvoiceInput } from '../services/billing-invoices-sync.js';
 import { getBillingPaymentFailure, getRecentBillingPaymentRecovery } from '../services/billing-payment-failure.js';
 import { musuboBillingOverview } from '../services/musubo-billing-overview.js';
+import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from '../services/musubo-core-subscription.js';
 import { acceptedMusuboLineResumption } from '../services/musubo-line-resumption-review.js';
 import { processMusuboBillingEvent } from '../services/musubo-billing-webhook.js';
 import { deliverBillingRecoveryNotice, deliverCurrentBillingFailureNotice } from '../services/billing-invoice-notifications.js';
@@ -97,6 +98,25 @@ async function confirmCardSetup(c: Context<Env>, tenantId: string, customerId: s
     await stripeApi.setCustomerDefaultPaymentMethod(c.env, customerId, intent.payment_method);
   }
   return true;
+}
+
+/**
+ * After a card is on file, start the Stripe contracts of a new-pricing tenant that is already
+ * in its free period (for example a tenant moved by the operator switch). Connecting the first
+ * LINE does the same, but such a tenant never passes through that step. Best effort: a failure
+ * stays retryable on the next card check and never hides the card result.
+ */
+async function startMusuboContractsAfterCard(c: Context<Env>, tenantId: string): Promise<void> {
+  try {
+    const musubo = await getMusuboTenantBilling(c.env.DB, tenantId);
+    if (!musubo?.first_line_activated_at || musubo.termination_requested_at
+      || !['trialing', 'active', 'past_due'].includes(musubo.status)
+      || (musubo.core_subscription_id && musubo.options_subscription_id)) return;
+    await ensureMusuboCoreContract(c.env, tenantId);
+    await ensureMusuboOptionsContract(c.env, tenantId);
+  } catch {
+    logger.error('musubo_contract_after_card_pending_retry');
+  }
 }
 
 /** Concurrent card/checkout requests must both use the customer that won the DB claim. */
@@ -415,6 +435,7 @@ hqBilling.post('/api/hq/billing/card-confirm', requireRole('owner', 'admin'), in
     if (!billing?.stripe_customer_id) return c.json({ success: false, error: 'クレジットカード登録を確認できませんでした' }, 409);
     const session = await stripeApi.retrieveCheckoutSession(c.env, body.sessionId);
     const registered = await confirmCardSetup(c, tenantId, billing.stripe_customer_id, session);
+    if (registered) await startMusuboContractsAfterCard(c, tenantId);
     return registered
       ? c.json({ success: true, data: { registered: true } })
       : c.json({ success: false, error: 'クレジットカード登録を確認できませんでした' }, 409);
@@ -432,11 +453,15 @@ hqBilling.get('/api/hq/billing/card-status', requireRole('owner', 'admin'), asyn
     if (!stripeReady(c)) return c.json({ success: false, error: '決済の接続設定がまだありません' }, 503);
     const customer = await stripeApi.retrieveCustomer(c.env, billing.stripe_customer_id);
     if (customer.id !== billing.stripe_customer_id) return c.json({ success: false, error: 'カード登録状況を確認できませんでした' }, 502);
-    if (customer.invoice_settings?.default_payment_method) return c.json({ success: true, data: { registered: true } });
+    if (customer.invoice_settings?.default_payment_method) {
+      await startMusuboContractsAfterCard(c, tenantOf(c));
+      return c.json({ success: true, data: { registered: true } });
+    }
     // Recover a completed setup even if its webhook failed before recording the event.
     const sessions = await stripeApi.listCustomerCheckoutSessions(c.env, billing.stripe_customer_id);
     for (const session of sessions.data) {
       if (await confirmCardSetup(c, tenantOf(c), billing.stripe_customer_id, session)) {
+        await startMusuboContractsAfterCard(c, tenantOf(c));
         return c.json({ success: true, data: { registered: true } });
       }
     }

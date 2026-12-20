@@ -1,9 +1,8 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef } from 'react'
 import MediaSlot from './media-slot'
 import { uploadImageFile } from './media-library-upload'
-import { TextField } from './text-field'
 
 export type ImageUploaderMode = 'url' | 'line-image'
 
@@ -42,7 +41,7 @@ export interface ImageUploaderProps {
  * mode='url' は単一 URL を返す (Event / Staff など)。
  * mode='line-image' は {originalContentUrl, previewImageUrl} を返す (Broadcast / Auto-reply / Template / Chats)。
  * 初版は preview = original の同 URL。後段で本格 resize が必要になれば worker 側で対応。
- * 「URL で入れる」で URL の欄を開ける。貼り付け（Cmd+V）でも受ける。
+ * 貼り付け（Cmd+V）でも受ける。
  */
 export default function ImageUploader({
   id, invalid, 'aria-describedby': describedBy,
@@ -67,7 +66,6 @@ export default function ImageUploader({
       && !readOnly && !disabled && !latest.readOnly && !latest.disabled
   }
   const hasPermissionGate = lockedReason !== undefined || canChangeNow !== undefined
-  const [manualUrlMode, setManualUrlMode] = useState(false)
   const lineImage = mode === 'line-image'
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -90,7 +88,6 @@ export default function ImageUploader({
   )
 
 
-  const url = value === null ? '' : value.mode === 'url' ? value.url : value.originalContentUrl
   const previewUrl = value === null ? '' : value.mode === 'url' ? value.url : value.previewImageUrl
 
   return (
@@ -105,7 +102,6 @@ export default function ImageUploader({
         validate={validate}
         upload={uploadImageFile}
         onChange={(next) => onChangeRef.current(next ? toValue(next) : null)}
-        onUrl={readOnly ? undefined : () => setManualUrlMode((open) => !open)}
         onMediaPick={readOnly ? undefined : onMediaPick}
         readOnly={readOnly}
         disabled={disabled}
@@ -113,22 +109,7 @@ export default function ImageUploader({
         canChangeNow={hasPermissionGate ? canChange : undefined}
         size={size}
         acceptPaste
-      >
-        {manualUrlMode && !readOnly ? (
-          <TextField
-            type="url"
-            aria-label={`${title.replace(/を追加$/, '')}の URL`}
-            value={url}
-            disabled={disabled || Boolean(lockedReason) || canChangeNow?.() === false}
-            onChange={(event) => {
-              if ((hasPermissionGate || permissionRef.current.lockedReason !== undefined || permissionRef.current.canChangeNow !== undefined) && !canChange()) return
-              const next = event.target.value
-              onChangeRef.current(next ? toValue(next) : null)
-            }}
-            placeholder="https://…（外部 CDN / R2 URL）"
-          />
-        ) : null}
-      </MediaSlot>
+      />
     </div>
   )
 }

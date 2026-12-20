@@ -94,7 +94,7 @@ function latestPill(item: SavedAnalyticsSummary) {
  */
 function ScheduleMenu({ schedule, busy, onPause, onResume, onArchive }: { schedule: AnalyticsReportSchedule; busy: boolean; onPause: () => void; onResume: () => void; onArchive: () => void }) {
   const router = useRouter()
-  const items: ActionMenuItem[] = [{ id: 'edit', label: '内容を変更する', onSelect: () => router.push(`/analytics/reports/new?id=${schedule.id}`) }]
+  const items: ActionMenuItem[] = [{ id: 'edit', label: '内容を変更する', onSelect: () => router.push(`/analytics/reports/new?id=${encodeURIComponent(schedule.id)}`) }]
   if (schedule.status === 'active') items.push({ id: 'pause', label: '止める', disabled: busy, onSelect: onPause })
   if (schedule.status === 'paused') items.push({ id: 'resume', label: 'また送る', disabled: busy, onSelect: onResume })
   items.push({ id: 'archive', label: 'しまう', tone: 'danger', disabled: busy, onSelect: onArchive })
@@ -165,7 +165,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
   const reloadSchedules = useCallback(() => {
     const gen = (schedulesGen.current += 1)
     setSchedulesLoading(true)
-    void api.analytics.reportSchedules.list(accountId).then((response) => {
+    return api.analytics.reportSchedules.list(accountId).then((response) => {
       if (!schedulesAlive.current || gen !== schedulesGen.current) return
       if (!response.success) throw new Error(response.error)
       setSchedules(response.data.items)
@@ -266,7 +266,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
   const exportDisabled = visibleItems.length === 0
   const exportReason = loading ? '保存した分析を読み込んでいます。' : error ? '保存した分析を読み込めないため書き出せません。' : (query.trim() ? '条件に合う分析がありません。' : '保存した分析はまだありません。')
   const snapshotExportReason = snapshotLoading ? '結果の履歴を読み込んでいます。' : snapshotError ? '結果の履歴を読み込めないため書き出せません。' : '保存された結果はありません。'
-  useRegisterExport(exportSaved, exportDisabled, exportReason)
+  useRegisterExport(exportSaved, exportDisabled, exportReason, Boolean(error))
   const failed = error ? '読み込めませんでした' : null
   const crossCount = items.filter((item) => item.kind === 'cross').length
 
@@ -286,9 +286,9 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
       {loading ? <ListState kind="loading" title="保存した分析を読み込んでいます" />
         : error && items.length === 0 ? <ListState kind="error" title="保存した分析を読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。" onRetry={() => setSavedReload((n) => n + 1)} />
         : items.length === 0 ? <ListState kind="empty" title="保存した分析はまだありません" description="クロス分析かファネルを集計し、その結果を保存してください。" />
-        : <DetailColumns presentation="analysis" variant="analysis-history" asideLabel="選んだ分析の履歴を開く" expanded={historyExpanded} onExpandedChange={setHistoryExpanded} aside={<DetailPreview titleId="saved-history-title" title={selected ? `選んだ分析の履歴：${selected.name}` : '選んだ分析の履歴'} description={selected ? `定期レポート ${schedulesLoading ? '確認中' : schedulesError ? emptyValue('unknown') : `${formatNumber(schedules.filter(schedule => schedule.savedAnalysisIds.includes(selected.id)).length)}件`}` : undefined} actions={{ primary: (selected ? <Button variant="primary" href={`/analytics?tab=${selected.kind}`} title="条件を変えるときは、元の分析で集計し直してから保存します"><FilePen size={16} aria-hidden="true"/>内容を変更する</Button> : null), secondary: (selected ? <CsvExportButton variant="secondary" disabled={snapshots.length === 0} disabledReason={snapshotExportReason} onClick={exportSnapshots}><Download size={16} aria-hidden="true"/>CSVで書き出す</CsvExportButton> : null), primaryAllowed: canManage }}>
+        : <DetailColumns presentation="analysis" variant="analysis-history" asideLabel="選んだ分析の履歴を開く" expanded={historyExpanded} onExpandedChange={setHistoryExpanded} aside={<DetailPreview titleId="saved-history-title" title={selected ? `選んだ分析の履歴：${selected.name}` : '選んだ分析の履歴'} description={selected ? `定期レポート ${schedulesLoading ? '確認中' : schedulesError ? emptyValue('unknown') : `${formatNumber(schedules.filter(schedule => schedule.savedAnalysisIds.includes(selected.id)).length)}件`}` : undefined} actions={{ primary: (selected ? <Button variant="primary" href={`/analytics?tab=${selected.kind}`} title="条件を変えるときは、元の分析で集計し直してから保存します"><FilePen size={16} aria-hidden="true"/>内容を変更する</Button> : null), secondary: (selected ? <CsvExportButton unavailable={Boolean(snapshotError)} variant="secondary" disabled={snapshots.length === 0} disabledReason={snapshotExportReason} onClick={exportSnapshots}><Download size={16} aria-hidden="true"/>CSVで書き出す</CsvExportButton> : null), primaryAllowed: canManage }}>
             {/* 履歴だけ取れないときは、その場所に小さく1行。一覧の失敗とは分ける。 */}
-            {snapshotError ? <Notice tone="danger" className={styles.captionNoticePlacement} >結果の履歴を読み込めませんでした。<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => setSnapshotReload((n) => n + 1)}>もう一度</Button></Notice> : null}
+            {snapshotError ? <Notice tone="danger" className={styles.captionNoticePlacement} >結果の履歴を読み込めませんでした。<Button variant="text" size="inline" data-notice-inline-action type="button" busy={snapshotLoading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => setSnapshotReload((n) => n + 1)}>もう一度</Button></Notice> : null}
             {snapshotLoading ? <p data-card-footer className={styles.caption}>結果を読み込んでいます</p>
               : !selected ? <p data-card-footer className={styles.caption}>一覧から分析を選んでください</p>
               : snapshots.length === 0 ? <p data-card-footer className={styles.caption}>保存された結果はありません</p>
@@ -328,7 +328,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
         {schedulesLoading ? <span className={styles.caption}>確認中</span> : null}
         {<PermissionGatedButton allowed={canManage} href="/analytics/reports/new" variant="secondary"><Plus size={16} aria-hidden="true" />定期レポートを作る</PermissionGatedButton>}
       </div>
-      {schedulesError ? <Notice tone="danger" ><span>{schedulesError}</span>{/* 版ずれの通知は reloadSchedules で消さない。消すのは手でやり直したこの入口だけ。 */}<Button variant="secondary" disabled={schedulesLoading} onClick={() => { setSchedulesError(''); reloadSchedules() }}>もう一度確認</Button></Notice> : null}
+      {schedulesError ? <Notice tone="danger" ><span>{schedulesError}</span>{/* 版ずれの通知は reloadSchedules で消さない。消すのは手でやり直したこの入口だけ。 */}<Button variant="secondary" busy={schedulesLoading} busyLabel="確認中…" widthReserve="idle" disabled={schedulesLoading} onClick={() => { setSchedulesError(''); return reloadSchedules() }}>もう一度確認</Button></Notice> : null}
       {schedulesLoading ? null : schedules.length === 0 ? (schedulesError ? null : <ListState kind="empty" title="定期レポートはまだありません" description="決まった曜日や日に、集計結果をメールやLINEへ届けられます。" />)
         : <Card variant="records" contentPadding="0" aria-label="定期レポートの一覧">{/* 表を本文の直下に置くと、一覧の型が本文の左右の余白を 0 にする。枠で包んで余白を保つ。 */}<DataTable aria-label="定期レポート" columnSizing="content" columnLayout={TABLE_LAYOUT}>
           <thead><TableHeadRow data-table-layout="columns">

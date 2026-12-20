@@ -1,7 +1,9 @@
 /** 自動配信 Webhook も復号済みの鍵で署名することを、実復号と実 deliverWebhook の送信ヘッダから確かめる。署名入力は時刻・イベント ID・本文とし、共通の封筒を使う。 */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
-const KEY = 'DRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3-Y';
+const { KEY } = vi.hoisted(() => ({
+  KEY: 'DRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3-Y',
+}));
 
 vi.mock('cloudflare:workers', () => ({ env: { LINE_CREDENTIAL_ENCRYPTION_KEY: KEY } }));
 

@@ -204,3 +204,83 @@ it('新規の題とブラウザ・パンくず用の題には自動応答と分�
  await waitFor(()=>expect(screen.getByRole('heading',{name:'自動応答を作る'})).toBeTruthy())
  expect(net.title).toHaveBeenCalledWith('自動応答を作る・基本設定')
 })
+
+it('同優先度の一律応答ルールとキーワード応答ルールを実行順どおりに並べ、一律応答もキーワードより前へ移動できる', async () => {
+  net.getDraft.mockResolvedValue(draft({ priority: 5, respondToAll: true, name: 'なんでも応答', keyword: '' }))
+  net.list.mockResolvedValue({
+    success: true,
+    data: [
+      {
+        id: 'synthetic-rule', name: 'なんでも応答', isActive: false, lifecycleStatus: 'draft', priority: 5,
+        createdAt: '2026-09-01T00:00:00.000Z', keyword: '', activeFrom: null, activeUntil: null,
+        lineAccountId: 'synthetic-account', respondToAll: true,
+      },
+      {
+        id: 'rule-keyword', name: '予約キーワード', isActive: true, lifecycleStatus: 'published', priority: 5,
+        createdAt: '2026-09-02T00:00:00.000Z', keyword: '予約', activeFrom: null, activeUntil: null,
+        lineAccountId: 'synthetic-account', respondToAll: false,
+      },
+    ],
+  })
+  net.conflicts.mockResolvedValue({
+    success: true,
+    data: { conflicts: [{ autoReplyId: 'rule-keyword', name: '予約キーワード', certainty: 'certain', reason: 'すべてに反応' }] },
+  })
+  render(<Page />); await act(async () => {})
+  expect(orderNames()).toEqual(['予約キーワード', 'なんでも応答（このルール）'])
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /「予約キーワード」より前へ/ })))
+  expect(orderNames()).toEqual(['なんでも応答（このルール）', '予約キーワード'])
+})
+
+it('公開完了後に「もう1つ作る」を押すと完了画面から新規作成の基本設定へ戻る', async () => {
+  net.query = 'id=synthetic-rule&step=confirm'
+  net.testDraft.mockResolvedValue({ success: true, data: { draftWon: true, winner: null, candidates: [], staleTest: false } })
+  net.conflicts.mockResolvedValue({ success: true, data: { conflicts: [] } })
+  net.publishDraft.mockResolvedValue({ success: true, data: { publishedVersionNumber: 1 } })
+  // 確認画面で有効化できるよう検証・試し送り済みの状態を作る
+  net.validateDraft.mockResolvedValue({
+    success: true,
+    data: {
+      errors: [],
+      warnings: [],
+      conflicts: [],
+      triggerReady: true,
+      replyReady: true,
+      testedCurrentVersion: true,
+    },
+  })
+  const view = render(<Page />); await act(async () => {})
+  // まず手順4で1回試し送りして関門を満たし、手順5で公開する
+  net.query = 'id=synthetic-rule&step=priority'
+  view.rerender(<Page />); await act(async () => {})
+  fireEvent.change(document.querySelector('#wiz-test-message') as HTMLInputElement, { target: { value: '予約したい' } })
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '試す', exact: true })))
+  net.query = 'id=synthetic-rule&step=confirm'
+  view.rerender(<Page />); await act(async () => {})
+  const publishBtn = screen.getByRole('button', { name: /有効にする|この内容で更新する/ })
+  await act(async () => fireEvent.click(publishBtn))
+  expect(screen.getByText('「予約の受付」を有効にしました')).toBeTruthy()
+
+  const another = screen.getByRole('link', { name: 'もう1つ作る' })
+  await act(async () => {
+    fireEvent.click(another)
+    net.query = ''
+  })
+  view.rerender(<Page />); await act(async () => {})
+  expect(screen.queryByText('「予約の受付」を有効にしました')).toBeNull()
+  expect((screen.getByLabelText(/ルール名/) as HTMLInputElement).value).toBe('')
+})
+
+it('稼働状態の取得に失敗したときは停止中と決めつけず不明として表示する', async () => {
+  const { api } = await import('@/lib/api')
+  const getSpy = vi.spyOn(api.autoReplies, 'get').mockRejectedValueOnce(new Error('network error'))
+  try {
+    net.query = 'id=synthetic-rule&step=confirm'
+    net.conflicts.mockResolvedValue({ success: true, data: { conflicts: [] } })
+    render(<Page />); await act(async () => {})
+    expect(document.body.textContent).not.toContain('停止中 → 有効にする')
+    expect(document.body.textContent).not.toContain('停止中として作っています')
+  } finally {
+    getSpy.mockRestore()
+  }
+})

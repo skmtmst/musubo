@@ -584,11 +584,11 @@ export async function checkMediaGate(
   const subjectId = subjectKind === 'upload_session' ? session!.id : subjectKind === 'media_version' ? version!.id : media.id;
   let scanFilename = session?.filename ?? media.filename;
   if (!session) {
-    const current = version && !media.r2Key.startsWith('banner/')
+    const current = version && !(media.r2Key.startsWith('banner/') || media.r2Key.startsWith('private/hq-media/'))
       ? await db.prepare('SELECT r2_key FROM media WHERE id = ?').bind(media.id).first<{ r2_key: string }>()
       : null;
     // 元の名前がない過去ファイルの形式を、後からの代替ファイル名で決めない。現在のアップロード検査は緩めない。
-    if (media.r2Key.startsWith('banner/') || (version && current?.r2_key !== media.r2Key)) {
+    if ((media.r2Key.startsWith('banner/') || media.r2Key.startsWith('private/hq-media/')) || (version && current?.r2_key !== media.r2Key)) {
       const basename = media.r2Key.slice(media.r2Key.lastIndexOf('/') + 1);
       const spec = ALLOWED_MIME[media.mimeType];
       scanFilename = spec?.ext.includes(extensionOf(basename)) ? basename : spec ? `stored.${spec.ext[0]}` : scanFilename;

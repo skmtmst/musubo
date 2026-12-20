@@ -57,7 +57,7 @@ const entries = [
   ['情報欄を作る', FieldNew, '', ['項目を作る']],
   ['情報欄を編集', FieldEdit, 'id=field-1', ['保存する']],
   ['情報欄の種類を変える', FieldMigrate, 'id=field-1', ['項目を作って事前確認']],
-  ['フォルダを作る', FolderPage, '', ['フォルダを作る']],
+  ['フォルダを追加', FolderPage, '', ['フォルダを追加']],
   ['保存した検索を編集', SearchEdit, 'id=search-1', ['保存する', '複製して保存する', '削除する']],
 ] as const
 

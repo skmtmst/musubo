@@ -67,10 +67,13 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 const BANNER = '一時保存できなかった入力があります'
 const dk = (type: string, kind: string) => `lh_hq_create_draft_v1:tenant-a:owner:${type}:${kind}`
 const scope = { tenantId: 'tenant-a', actorId: 'owner' }
+/* クーポンは左メニューの「クーポン」（couponOnly）で作る。テンプレートの種類のタブには無い。 */
+const isCoupon = (tab?: RegExp) => tab?.source === 'クーポン'
+const view = (kind?: string) => kind === 'coupon' ? <HqTemplatesV8 type="template" couponOnly /> : <HqTemplatesV8 type="template" />
 const openCreate = async (tab?: RegExp) => {
-  if (tab) fireEvent.click(await screen.findByRole('tab', { name: tab }))
+  if (tab && !isCoupon(tab)) fireEvent.click(await screen.findByRole('tab', { name: tab }))
   const createButton = await waitFor(() => {
-    const button = screen.getAllByRole('button', { name: /テンプレートを作る/ })[0]
+    const button = screen.getAllByRole('button', { name: isCoupon(tab) ? /クーポンを作る/ : /テンプレートを作る/ })[0]
     expect(button.hasAttribute('disabled')).toBe(false)
     return button
   }, { timeout: 3000 })
@@ -79,7 +82,7 @@ const openCreate = async (tab?: RegExp) => {
 }
 const atCreate = () => window.history.replaceState(null, '', '/hq/templates?mode=create')
 const seedFromMount = async (tab: RegExp, kind: string) => {
-  const v = render(<HqTemplatesV8 type="template" />)
+  const v = render(view(kind))
   const name = await openCreate(tab)
   fireEvent.change(name, { target: { value: '架空の途中' } })
   await waitFor(() => expect(window.sessionStorage.getItem(dk('template', kind))).toContain('架空の途中'))
@@ -173,7 +176,7 @@ describe('R2 raw editorState の破損', () => {
     inject(kind, state)
     atCreate()
     const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    render(<HqTemplatesV8 type="template" />)
+    render(view(kind))
     let crashed = ''
     try { await screen.findByLabelText('テンプレート名', {}, { timeout: 2000 }) } catch (e) { crashed = String(e).slice(0, 120) }
     silence.mockRestore()
@@ -197,7 +200,7 @@ describe('R3 結果不明の再確認後', () => {
 
 describe('R4 初回描画の空下書き', () => {
   it.each([[/クーポン/, 'coupon'], [/リサーチ/, 'research'], [/リッチメッセージ/, 'rich_message']])('%s 何も入力しない作る画面は下書きを作らない', async (tab, kind) => {
-    render(<HqTemplatesV8 type="template" />)
+    render(view(kind))
     await openCreate(tab)
     await act(async () => {})
     expect(window.sessionStorage.getItem(dk('template', kind))).toBeNull()
@@ -207,13 +210,13 @@ describe('R4 初回描画の空下書き', () => {
     await openCreate(/リッチメッセージ/)
     await act(async () => {})
     v.unmount() // サイドバーで離脱
-    window.history.replaceState(null, '', '/hq/templates')
-    const w = render(<HqTemplatesV8 type="template" />)
+    window.history.replaceState(null, '', '/hq/coupons')
+    const w = render(view('coupon'))
     const name = await openCreate(/クーポン/)
     fireEvent.change(name, { target: { value: '架空の入力済みクーポン' } })
     await waitFor(() => expect(window.sessionStorage.getItem(dk('template', 'coupon'))).toContain('架空の入力済みクーポン'))
     w.unmount()
-    atCreate(); render(<HqTemplatesV8 type="template" />)
+    window.history.replaceState(null, '', '/hq/coupons?mode=create'); render(view('coupon'))
     expect(await screen.findByDisplayValue('架空の入力済みクーポン', {}, { timeout: 2000 })).toBeTruthy()
   })
 })
@@ -221,7 +224,7 @@ describe('R4 初回描画の空下書き', () => {
 describe('R5 復元後の再保存', () => {
   it('期間なしクーポンは送らない', async () => {
     await seedFromMount(/クーポン/, 'coupon')
-    atCreate(); render(<HqTemplatesV8 type="template" />)
+    atCreate(); render(view('coupon'))
     await screen.findByDisplayValue('架空の途中')
     fireEvent.click(await findPageAction({ name: '下書きを保存' }))
     await act(async () => {})
@@ -264,7 +267,7 @@ describe('R5 復元後の再保存', () => {
     Object.assign(rec.draft.editorState, { couponTitle: '架空クーポン名', couponStartsAt: '2030-01-01T00:00', couponEndsAt: '2030-01-31T23:59' }); Object.assign(rec.draft.editorState.couponDraft, { amount: '500', instructions: '架空の案内', conditions: '架空の条件', code: 'FAKE', showCode: false })
     rec.draft.folderId = 'f-1'
     window.sessionStorage.setItem(dk('template', 'coupon'), JSON.stringify(rec))
-    atCreate(); render(<HqTemplatesV8 type="template" />)
+    atCreate(); render(view('coupon'))
     await screen.findByDisplayValue('架空の途中')
     expect(screen.getByDisplayValue('架空クーポン名')).toBeTruthy()
     fireEvent.click(await findPageAction({ name: '下書きを保存' }))
@@ -296,7 +299,7 @@ describe('R7 クーポンの離脱後保存成功', () => {
     window.sessionStorage.setItem(dk('template', 'coupon'), JSON.stringify(rec))
     let done!: () => void
     calls.create.mockImplementation((input: { name: string; definition: unknown }) => new Promise(resolve => { done = () => resolve({ template: { ...detail().template, name: input.name }, definition: input.definition }) }))
-    atCreate(); const v = render(<HqTemplatesV8 type="template" />)
+    atCreate(); const v = render(view('coupon'))
     await screen.findByDisplayValue('架空の途中')
     fireEvent.click(await findPageAction({ name: '下書きを保存' }))
     await waitFor(() => expect(calls.create).toHaveBeenCalled(), { timeout: 3000 })
@@ -309,14 +312,26 @@ describe('R7 クーポンの離脱後保存成功', () => {
 it('入力済みの種類が複数あるときは最後に編集した下書きを復元する', async () => {
   await seedFromMount(/リッチメッセージ/, 'rich_message')
   window.history.replaceState(null, '', '/hq/templates')
-  const second = render(<HqTemplatesV8 type="template" />)
-  const name = await openCreate(/クーポン/)
-  fireEvent.change(name, { target: { value: '架空の最新クーポン' } })
-  await waitFor(() => expect(window.sessionStorage.getItem(dk('template', 'coupon'))).toContain('架空の最新クーポン'))
+  const second = render(view())
+  const name = await openCreate(/リサーチ/)
+  fireEvent.change(name, { target: { value: '架空の最新リサーチ' } })
+  await waitFor(() => expect(window.sessionStorage.getItem(dk('template', 'research'))).toContain('架空の最新リサーチ'))
   second.unmount()
   atCreate()
-  render(<HqTemplatesV8 type="template" />)
-  expect(await screen.findByDisplayValue('架空の最新クーポン')).toBeTruthy()
+  render(view())
+  expect(await screen.findByDisplayValue('架空の最新リサーチ')).toBeTruthy()
+})
+
+it('クーポンの下書きはクーポンの画面で戻し、テンプレートの画面では戻さない', async () => {
+  await seedFromMount(/クーポン/, 'coupon')
+  window.history.replaceState(null, '', '/hq/templates?mode=create')
+  const first = render(view())
+  await screen.findByLabelText('テンプレート名', {}, { timeout: 3000 })
+  expect(screen.queryByDisplayValue('架空の途中')).toBeNull()
+  first.unmount()
+  window.history.replaceState(null, '', '/hq/coupons?mode=create')
+  render(view('coupon'))
+  expect(await screen.findByDisplayValue('架空の途中')).toBeTruthy()
 })
 
 const pickFolder = async (name: string) => {
@@ -374,7 +389,7 @@ describe('Q 空の下書き', () => {
     expect(window.sessionStorage.getItem(key)).toBeNull()
   })
   it('Qb 一覧の絞り込みから開いただけの空画面は、入力済みの下書きを隠さない', async () => {
-    const v0 = render(<HqTemplatesV8 type="template" />)
+    const v0 = render(view('coupon'))
     const name = await openCreate(/クーポン/)
     fireEvent.change(name, { target: { value: '架空の入力済み' } })
     await waitFor(() => expect(window.sessionStorage.getItem(dk('template', 'coupon'))).toContain('架空の入力済み'))
@@ -389,7 +404,7 @@ describe('Q 空の下書き', () => {
     await screen.findByLabelText('テンプレート名')
     await act(async () => {})
     v1.unmount()
-    atCreate(); render(<HqTemplatesV8 type="template" />)
+    window.history.replaceState(null, '', '/hq/coupons?mode=create'); render(view('coupon'))
     expect(await screen.findByDisplayValue('架空の入力済み', {}, { timeout: 2000 })).toBeTruthy()
   })
 })
@@ -406,12 +421,12 @@ it('絞り込みから開いた空画面でもURLから初期フォルダを復�
   expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).toContain('予約')
 })
 it('フォルダだけの空クーポンを復元して未分類へ戻すと記録を消す', async () => {
-  const view = render(<HqTemplatesV8 type="template" />)
+  const first = render(view('coupon'))
   await openCreate(/クーポン/)
   await pickFolder('予約')
-  view.unmount()
-  atCreate()
-  render(<HqTemplatesV8 type="template" />)
+  first.unmount()
+  window.history.replaceState(null, '', '/hq/coupons?mode=create')
+  render(view('coupon'))
   await screen.findByLabelText('テンプレート名')
   await pickFolder('未分類')
   expect(window.sessionStorage.getItem(dk('template', 'coupon'))).toBeNull()

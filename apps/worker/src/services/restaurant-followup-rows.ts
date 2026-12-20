@@ -34,7 +34,7 @@ function initialMessage(trigger: RestaurantFollowupTrigger) {
   const message=initialRows[trigger].message;
   if(trigger!=='reservation_24h')return {type:'text',content:message};
   // 予約確認の返事を本文の編集で失わないよう、既存の前日確認と同じ導線を持つ。
-  return {type:'flex',content:JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:message,wrap:true}]},footer:{type:'box',layout:'vertical',contents:[
+  return {type:'flex',content:JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:message,wrap:true}]},footer:{type:'box',layout:'vertical',spacing:'sm',contents:[
     {type:'button',action:{type:'postback',label:'行きます',data:'{{var.restaurant_going}}'}},
     {type:'button',action:{type:'postback',label:'変更したい',data:'{{var.restaurant_change}}'}},
     {type:'button',action:{type:'postback',label:'取り消す',data:'{{var.restaurant_cancel}}'}},

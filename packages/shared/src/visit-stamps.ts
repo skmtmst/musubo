@@ -3,6 +3,9 @@ export function visitStampDarkInk(color: string): boolean {
   const parts = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return parts[0] * 0.2126 + parts[1] * 0.7152 + parts[2] * 0.0722 > 0.179;
 }
+export type VisitStampTier = 'normal' | 'silver' | 'gold';
+export const VISIT_STAMP_TIERS: readonly VisitStampTier[] = ['normal', 'silver', 'gold'];
+export const VISIT_STAMP_TIER_LABELS: Record<VisitStampTier, string> = { normal: 'ノーマル', silver: 'シルバー', gold: 'ゴールド' };
 export interface VisitStampReward { id: string; name: string; stamps: number }
 export interface VisitStampMultiplier {
   name?: string; active?: boolean; multiplier: number; from?: string; to?: string; weekdays?: number[];
@@ -14,6 +17,10 @@ export interface VisitStampSettings {
   expiryBasis?: 'last_visit' | 'first_visit' | 'none';
   expiryReminder?: 'day_before' | 'three_days_before' | 'week_before' | 'two_weeks_before' | 'month_before' | 'none';
   completion?: 'repeat' | 'next_card'; nextCardId?: string | null;
+  /** カードの種類（ノーマル・シルバー・ゴールド）。種類を使わないカードは無し。 */
+  tier?: VisitStampTier;
+  /** 次のカードへ上がるまでに、このカードを何回ゴールするか（1〜100。無しは1回）。 */
+  upgradeAfterGoals?: number;
   instructions?: string;
   stampInterval?: { mode: 'same_day' | 'hours' | 'none'; hours?: number };
   receiptBonus?: number;
@@ -34,6 +41,10 @@ export interface VisitStampPaperRequest { id:string; cardId:string; photoUrl:str
 export interface VisitStampEntryPage { items:VisitStampEntry[]; total:number; page:number; pageSize:number }
 export interface VisitStampEntryQuery { accountId:string; from?:string; to?:string; friendId?:string; kind?:string; page?:number; pageSize?:number }
 export interface VisitStampUseResult { id:string; status:'used'; staffId:string; staffName:string; nextCardId?:string }
+export interface VisitStampPinStatus { staffId:string; configured:true; locked:boolean }
+/** 店で手入力の「今のカード」。tier が無いカードは種類を使っていない。 */
+export interface VisitStampCurrentTier { cardId:string; cardName:string; tier:VisitStampTier|null; balance:number; slots:number|null; hasWallet:boolean }
+export interface VisitStampRevokeResult { cardId:string; friendId:string; revoked:number }
 export interface VisitStampPhoto { id:string; photoUrl:string; contentType:string; size:number }
 
 export interface VisitStampQrInput {

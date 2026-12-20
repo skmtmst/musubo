@@ -31,7 +31,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: 
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => React.createElement('a', { href }, children) }))
 
 import HqBroadcastList from './list'
-import styles from '../broadcasts/list.module.css'
 import HqBroadcastDetail, { deliveryWayText } from './detail'
 
 const target = (accountId: string, status: string, success: number, opened: number | null) => ({
@@ -87,14 +86,14 @@ describe('統括の一括配信の一覧（U4Eep0）', () => {
     expect(cells[3].textContent).not.toContain('予約')
   })
 
-  it('まだ1件も無いときは主ボタンを1つにし、左の列の「配信を作る」を出さない', async () => {
+  it('まだ1件も無いときもフォルダの作成操作を残し、空一覧の入口からも作成できる', async () => {
     hq.list.mockResolvedValue({ data: [] })
     render(<HqBroadcastList />)
     await screen.findByText('一括配信はまだありません')
-    expect(screen.getByText('最初の一括配信を作る')).toBeTruthy()
-    expect(screen.queryByText('配信を作る')).toBeNull()
-    /* 空のときも左の列の場所を空け、1件目で列が動かない */
-    expect(document.querySelector(`.${styles.viewerAddSpace}`)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '最初の一括配信を作る' }).getAttribute('href')).toBe('/hq/broadcasts/new')
+    const folders = document.querySelector('aside[aria-label="フォルダ"]') as HTMLElement
+    expect(within(folders).getByRole('link', { name: '配信を作る' }).getAttribute('href')).toBe('/hq/broadcasts/new')
+    expect(document.querySelector('[data-narrow-heading-create] a[href="/hq/broadcasts/new"]')).toBeTruthy()
     cleanup()
     hq.list.mockResolvedValue({ data: [run('r1', 'ある配信', [target('a', 'sent', 100, 50)])] })
     render(<HqBroadcastList />)
@@ -248,12 +247,11 @@ it('統括のフォルダは色の保存に失敗しても窓を残し、再試�
   fireEvent.click(screen.getByRole('button', { name: 'フォルダ「キャンペーン」の操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '色を変更する' }))
   const dialog = within(screen.getByRole('dialog', { name: 'フォルダを編集する' }))
-  fireEvent.click(dialog.getByRole('button', { name: 'フォルダの色：青' }))
   expect(screen.getAllByRole('radio')).toHaveLength(9) // フォルダ色は9色のみで、色なしは選べない。
   fireEvent.click(screen.getByRole('radio', { name: 'ピンク' }))
   fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('保存できませんでした'))
-  expect(dialog.getByRole('button', { name: 'フォルダの色：ピンク' })).toBeTruthy()
+  expect(dialog.getByRole('radio', { name: 'ピンク' }).getAttribute('aria-checked')).toBe('true')
   fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(hq.updateFolder).toHaveBeenLastCalledWith('f1', 'キャンペーン', 1, '#ec4899')
@@ -303,7 +301,7 @@ it('統括のフォルダ窓をキャンセルすると確認は1回だけで閉
   await screen.findByText('ある配信')
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '連絡' } })
-  fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'やめる' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'キャンセル' }))
   expect(screen.getAllByRole('dialog', { name: '入力を破棄しますか？' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
   expect(screen.queryByRole('dialog', { name: '入力を破棄しますか？' })).toBeNull()

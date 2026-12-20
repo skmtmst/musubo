@@ -1,3 +1,4 @@
+import { requireCustomerRefundReview } from './booking-refund-review.js';
 import { confirmationWorkflowStatement } from './booking-confirmed-effects.js';
 import { activeTenantLineAccountSql, ensureWorkflowStep, claimWorkflowStep, finishWorkflowStep, failWorkflowStep, type BookingPaymentRecord } from '@line-crm/db';
 
@@ -13,7 +14,11 @@ import type { GoogleServiceAccountCredentials } from '../../services/google-serv
 /** 期限後の入金を過去の成功として捨てず、枠の復元か補償に結び付ける。 */
 export async function reconcileLateBookingPayment(db: D1Database, paymentId: string, now: Date,
   credentials: GoogleServiceAccountCredentials = {}): Promise<void> {
-  const payment=await db.prepare('SELECT * FROM booking_payments WHERE id=?').bind(paymentId).first<BookingPaymentRecord>();
+  const payment=await db.prepare('SELECT * FROM booking_payments WHERE id=?').bind(paymentId).first<BookingPaymentRecord & {customer_redacted_at?:string|null}>();
+  if(payment?.customer_redacted_at && payment.status==='paid' && (payment.refunded_amount ?? 0)<payment.amount) {
+    await requireCustomerRefundReview(db,payment.id,payment.line_account_id);
+    return;
+  }
   if(!payment?.booking_id||!['paid','refunded'].includes(payment.status))return;
   const account=payment.line_account_id;
   const booking=await db.prepare(`SELECT b.id,b.status,b.staff_id,b.menu_id,b.lock_version,b.starts_at,b.ends_at,b.block_ends_at,

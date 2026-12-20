@@ -686,6 +686,7 @@ export async function updateBookingMenuSettings(
     id: string;
     lineAccountId: string;
     expectedVersion: number;
+    meetingMode?: 'customer_choice' | 'online' | 'in_person';
     priceMode?: BookingPriceMode;
     basePrice?: number;
     bookingWindowDays?: number | null;
@@ -693,6 +694,7 @@ export async function updateBookingMenuSettings(
     cancelDeadlineHoursBefore?: number | null;
     /** 公開切替だけ変えるときに使う。送らなければ今のまま。 */
     isActive?: boolean;
+    folderId?: string | null;
     /** 版に残す「誰が」。無ければ空で残す。 */
     staffId?: string | null;
   },
@@ -708,6 +710,7 @@ export async function updateBookingMenuSettings(
     sets.push(`${column} = ?`);
     values.push(value);
   };
+  if (input.meetingMode !== undefined) add('meeting_mode', input.meetingMode);
   if (input.priceMode !== undefined) add('price_mode', input.priceMode);
   if (input.basePrice !== undefined) add('base_price', input.basePrice);
   if (input.priceMode === 'free' || input.priceMode === 'inquiry') {
@@ -721,6 +724,7 @@ export async function updateBookingMenuSettings(
     add('cancel_deadline_hours_before', input.cancelDeadlineHoursBefore);
   }
   if (input.isActive !== undefined) add('is_active', input.isActive ? 1 : 0);
+  if (input.folderId !== undefined) add('folder_id', input.folderId);
   if (sets.length === 0) return { status: 'no_changes' };
   sets.push('version = version + 1', 'updated_at = ?');
   values.push(jstNow(), input.id, input.lineAccountId, input.expectedVersion);

@@ -14,13 +14,16 @@ function normalized(r: Row): StyleBooking {
     name: String(r.name ?? ''),
     startsAt: String(r.startsAt),
     endsAt: String(r.endsAt),
-    requestedAt: String(r.requestedAt),
+    // rt_reservations.created_at の SQLite 既定値は UTC（タイムゾーン表記なし）。
+    requestedAt: r.kind === 'restaurant' && typeof r.requestedAt === 'string' && !/(?:Z|[+-]\d\d:\d\d)$/.test(r.requestedAt)
+      ? r.requestedAt.replace(' ', 'T')+'Z' : String(r.requestedAt),
     status: String(r.status),
     staffId: (r.staffId ?? null) as string | null,
     menuId: (r.menuId ?? null) as string | null,
     menuName: (r.menuName ?? null) as string | null,
     storeId: (r.storeId ?? null) as string | null,
     slotId: (r.slotId ?? null) as string | null,
+    checkoutAmount: r.checkoutAmount == null ? null : Number(r.checkoutAmount),
     departedAt: (r.departedAt ?? null) as string | null,
     partySize: Number(r.partySize ?? 1),
     price: Number(r.price ?? 0),
@@ -49,8 +52,8 @@ async function industryRows(
   let sql: string;
   if (style === 'restaurant')
     sql = `SELECT r.id,r.customer_version version,r.updated_at updatedAt,'restaurant' kind,f.id friendId,COALESCE(f.id,'phone:'||r.customer_phone,'reservation:'||r.id) personKey,
-    r.customer_name name,r.starts_at startsAt,r.ends_at endsAt,r.created_at requestedAt,r.status,r.staff_id staffId,r.course_id menuId,m.name menuName,r.store_id storeId,COALESCE(r.table_id,(SELECT l.table_id FROM rt_reservation_table_links l WHERE l.reservation_id=r.id LIMIT 1)) slotId,r.departed_at departedAt,
-    r.guest_count partySize,0 price,r.status IN('visited','seated') visited,r.hold_expires_at IS NOT NULL held,r.source,NULL cancelledAt,
+    r.customer_name name,r.starts_at startsAt,r.ends_at endsAt,r.created_at requestedAt,r.status,r.staff_id staffId,r.course_id menuId,m.name menuName,r.store_id storeId,COALESCE(r.table_id,(SELECT l.table_id FROM rt_reservation_table_links l WHERE l.reservation_id=r.id LIMIT 1)) slotId,r.departed_at departedAt,(SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) checkoutAmount,
+    r.guest_count partySize,0 price,r.status IN('visited','seated') visited,r.hold_expires_at IS NOT NULL held,r.source,r.entry_point entryPoint,NULL cancelledAt,
     (SELECT response FROM rt_reservation_confirmations WHERE reservation_id=r.id ORDER BY requested_at DESC LIMIT 1) confirmedResponse
     FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id LEFT JOIN friends f ON f.line_platform_user_id=r.line_uid AND f.line_account_id=s.line_account_id
     WHERE s.line_account_id=?`;

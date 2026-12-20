@@ -7,7 +7,8 @@ import { Check } from 'lucide-react'
 import Button from '@/components/shared/button'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { balloonPlacement, dimPanels, isOffScreen, spotlightRing, type Rect } from './guide-overlay-geometry'
-import { guideProcedure, guideProcedureTotal, receptionGuideCopy } from './guide-script'
+import { guideProcedure, guideProcedureTotal, receptionGuideCopy, type GuideProcedure } from './guide-script'
+import { emitGuideSignal } from './guide-signal'
 import styles from './guide-overlay.module.css'
 
 /*
@@ -52,6 +53,11 @@ export type GuideOverlayProps = {
   guideTitle?: string
   nextLabel?: string
   showProcedure?: boolean
+  /**
+   * 台本の手順の代わりに見せる手順。営業時間を手で入れる店（A04）のように、
+   * 同じ段でも店によって手順が違うときに渡す。渡した段は、この1手順だけとして数える。
+   */
+  procedureOverride?: GuideProcedure | null
 }
 
 function readRect(element: Element): Rect {
@@ -71,16 +77,16 @@ function readVisibleRect(element: Element, container: Element): Rect | null {
 
 export function GuideOverlay({
   active, showOverlay = true, stepKey, stepLabel, stepOrder, procedureIndex, onTargetScreen = false,
-  segments, onAdvanceProcedure, onPause, scripted = true, guideTitle = '開店準備ガイド', nextLabel, showProcedure = true,
+  segments, onAdvanceProcedure, onPause, scripted = true, guideTitle = '開店準備ガイド', nextLabel, showProcedure = true, procedureOverride = null,
 }: GuideOverlayProps) {
-  const total = scripted ? guideProcedureTotal(stepKey) : 0
+  const total = !scripted ? 0 : procedureOverride ? 1 : guideProcedureTotal(stepKey)
   /*
     台本に無い手順番号（古い保存値など）でも案内を消さない。
     台本が分かっている段なら最後の手順に寄せて見せる。段そのものが分からない時だけ何も出さない。
   */
   const courseEditorStep = scripted && stepKey === 'friendAdd' && procedureIndex >= 2
   const safeIndex = total > 0 ? Math.min(Math.max(procedureIndex, 1), total) : procedureIndex
-  const procedure = scripted && showProcedure ? guideProcedure(stepKey, safeIndex) : null
+  const procedure = scripted && showProcedure ? procedureOverride ?? guideProcedure(stepKey, safeIndex) : null
   const anchorName = procedure?.anchor ?? null
 
   const [bottomOffset, setBottomOffset] = useState(0)
@@ -301,11 +307,10 @@ export function GuideOverlay({
 
   const order = stepOrder ? ORDER_MARKS[stepOrder - 1] : ''
   const label = order && stepLabel ? `${order} ${stepLabel}` : stepLabel ?? guideTitle.replace(/ガイド$/, '')
-  const caption = total ? `${label}（手順 ${safeIndex}/${total}）` : label
   const receptionCopy = stepKey === 'scenario' ? receptionGuideCopy(receptionMode, receptionSeats) : null
 
   const overlay = (
-    <div className={styles.root} data-guide-dialog={inDialog || undefined}
+    <div className={styles.root} role="region" aria-label={guideTitle} data-guide-dialog={inDialog || undefined}
       data-inline-guide={inlineGuide || undefined} data-guide-table-editor={Boolean(desktopTable) || undefined}
       data-guide-imported-hours={slot?.hasAttribute('data-guide-imported-hours') || undefined}
       data-guide-hours-rail={slot?.hasAttribute('data-guide-hours-rail') || undefined}
@@ -343,7 +348,6 @@ export function GuideOverlay({
           <div className={styles.balloonHeader}>
             <span className={styles.pill}>{`手順 ${safeIndex}/${total}`}</span>
             <span className={styles.title}>{tableConditions ? '席の条件を確認する' : anchorName === 'menu.save' && compactCourseGuide ? '保存して追加する' : receptionCopy?.title ?? procedure.title}</span>
-            {compactCourseGuide ? <Button presentation="quiet-text" size="compact" onClick={onPause}>一時停止</Button> : null}
           </div>
           <p className={styles.body}>{tableConditions ? desktopTable ? '条件を確認して、必要に応じて変更できます。' : '席の条件を選び、プレビューへ戻れます。'
             : tablesComplete ? procedure.body
@@ -355,12 +359,19 @@ export function GuideOverlay({
             : anchorName === 'hours.confirm' && applyingHours ? '変更内容を確かめて、「Googleに反映する」または「設定を保存する」を押します。'
             : receptionCopy ? receptionCopy.body
             : viewport.width <= NARROW_GUIDE_WIDTH ? procedure.mobileBody ?? procedure.body : procedure.body}</p>
+          {procedure.trigger === 'confirm-action' && procedure.actionLabel && procedure.actionSignal ? (
+            <div className={styles.balloonAction}>
+              <Button variant="primary" size="compact" onClick={() => emitGuideSignal(procedure.actionSignal as string)}>{procedure.actionLabel}</Button>
+            </div>
+          ) : null}
           <div className={styles.balloonFooter} data-followup-reason={!inputReady && anchorName === 'followup.body' || undefined}>
-            <Button presentation="quiet-text" onClick={() => {
-              if (courseEditorStep || (stepKey === 'followup' && safeIndex !== 2)) onAdvanceProcedure(true)
-              else onAdvanceProcedure()
-            }}>この手順をスキップ</Button>
-            {compactTableGuide ? <Button presentation="quiet-text" onClick={onPause}>一時停止</Button> : null}
+            <div className={styles.balloonQuiet}>
+              <Button presentation="quiet-text" onClick={() => {
+                if (courseEditorStep || (stepKey === 'followup' && safeIndex !== 2)) onAdvanceProcedure(true)
+                else onAdvanceProcedure()
+              }}>この手順をスキップ</Button>
+              <Button presentation="quiet-text" onClick={onPause}>一時停止</Button>
+            </div>
             {procedure.trigger === 'confirm-input' ? <Button variant="primary" size="compact" disabled={!inputReady} disabledReason={!inputReady && anchorName === 'followup.body' ? '送る時期と本文を入力してください。' : undefined} onClick={() => onAdvanceProcedure()}>次へ</Button> : null}
           </div>
         </div> : null}
@@ -377,18 +388,13 @@ export function GuideOverlay({
             <Button size="compact" variant="primary" onClick={() => onAdvanceProcedure()}>次へ進む</Button>
           </div>
         ) : null}
-        {!compactCourseGuide && !compactTableGuide ? <div className={styles.bar} data-guide-bar="">
-          <div className={styles.barHeader}>
-            <span className={styles.barTitle}>{guideTitle}</span>
+        {/* 吹き出しが出ない手順（台本が無い・公開の確かめ中）の操作。黒い帯は出さない（A03）。 */}
+        {!procedure ? <div className={styles.note} data-guide-note="">
+          <span className={styles.noteLabel}>{label}</span>
+          <div className={styles.noteActions}>
+            {stepLabel ? <Button presentation="quiet-text" onClick={() => onAdvanceProcedure()}>この手順をスキップ</Button> : null}
             <Button presentation="quiet-text" onClick={onPause}>一時停止</Button>
           </div>
-          <div className={styles.progress}>
-            {segments.map((done, index) => (
-              <span key={`segment-${index}`} className={done ? `${styles.segment} ${styles.segmentDone}` : styles.segment} />
-            ))}
-          </div>
-          <span className={styles.caption}>{caption}</span>
-          {!procedure && stepLabel ? <div className={styles.barHeader}><Button presentation="quiet-text" onClick={() => onAdvanceProcedure()}>この手順をスキップ</Button></div> : null}
         </div> : null}
       </div>
     </div>

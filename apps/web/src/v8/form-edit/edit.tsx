@@ -1,4 +1,7 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 
 import CopyTextButton from '@/components/shared/copy-text-button';
 import { notifySaved } from '@/components/shared/toast';
@@ -59,7 +62,17 @@ import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/s
 import { TAB_ITEMS, TAB_NODE, type Snapshot } from "./edit-gap-parts"
 const subscribeSessionSnapshot = (onStoreChange: () => void) => { if (typeof window === 'undefined') return () => {}; window.addEventListener(SESSION_SNAPSHOT_CHANGED, onStoreChange); return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, onStoreChange) }
 const serverSessionSnapshot = () => null
-function FormEditInner({ host }: { host?: FormEditHost }) {
+function FormEditInner({
+  host,
+  inFlightHostSavesRef,
+  inFlightNormalSavesRef,
+  inFlightTestsRef,
+}: {
+  host?: FormEditHost
+  inFlightHostSavesRef: React.RefObject<Set<string>>
+  inFlightNormalSavesRef: React.RefObject<Set<string>>
+  inFlightTestsRef: React.RefObject<Set<string>>
+}) {
   const captureResource = usePageResourceTask()
   const saveErrors = useSaveFormErrors()
   const params = useSearchParams()
@@ -190,8 +203,9 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
   /** フォーム本体の読み込み。初回と、競合で「最新を読み込んで続ける」を押したとき。 */
   const loadForm = useCallback(async () => {
     if (!id || !selectedAccountId) return false
+    const isCurrent = captureResource()
     const res = await api.forms.get(id, selectedAccountId)
-    if (!res.success) return false
+    if (!isCurrent() || !res.success || res.data.id !== id) return false
     const nextLayout = res.data.layout ?? emptyLayout()
     const loaded: Snapshot = {
       name: res.data.name,
@@ -335,7 +349,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         }
         setRefs({
           tags: rowsOf(tagRes).map((t) => ({ id: t.id, name: t.name, groupId: t.groupId ?? null })),
-          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
+          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster, folderId: f.folderId })),
           scenarios: rowsOf(scenarioRes).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })),
           reminders: rowsOf(reminderRes).map((r) => ({ id: r.id, name: r.name, folderId: (r as { folderId?: string | null }).folderId ?? null })),
           templates: rowsOf(templateRes).map((t) => ({ id: t.id, name: t.name, type: t.messageType, folderId: t.folderId ?? null, updatedAt: t.updatedAt })),
@@ -378,14 +392,14 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     void bookingApi.listMenus(accountId).then((result) => {
       if (cancelled) return
       if (!Array.isArray(result.menus)) throw new Error('booking_menus_unavailable')
-      setBookingMenusRead({ accountId, status: 'ready', items: result.menus.filter((menu) => menu.is_active === 1).map((menu) => ({ id: menu.id, name: menu.name, durationMinutes: menu.duration_minutes })) })
+      setBookingMenusRead({ accountId, status: 'ready', items: result.menus.filter((menu) => menu.is_active === 1).map((menu) => ({ id: menu.id, name: menu.name, durationMinutes: menu.duration_minutes, folderId: menu.folder_id ?? null })) })
     }).catch(() => { if (!cancelled) setBookingMenusRead({ accountId, status: 'error' }) })
     return () => { cancelled = true }
   }, [selectedAccountId, bookingMenusAttempt])
 
   const currentBookingMenus = bookingMenusRead?.accountId === selectedAccountId ? bookingMenusRead : null
   const bookingMenusStatus: 'loading' | 'ready' | 'error' | undefined = host ? undefined : currentBookingMenus?.status ?? (selectedAccountId ? 'loading' : undefined)
-  const visibleRefs = host ? refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
+  const visibleRefs = host ? host.refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
 
   useEffect(() => {
     if (bookingStaffAccount.current !== selectedAccountId) {
@@ -674,12 +688,34 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     return null
   }
 
+  const showSaveProblem = (problem: SaveProblem) => {
+    setAttempted(true)
+    setNameError(problem.name ? problem.message : null)
+    /* 欄に結び付く誤りは、そのタブ・ページ・ブロックを開いて欄へ移り、欄の真下に出す。 */
+    setError(problem.inline ? '' : problem.message)
+    if (problem.tab) {
+      if (problem.tab !== editTab) changeTab(problem.tab)
+      if (problem.page !== undefined) setPage(problem.page)
+      if (problem.blockId) setSelectedBlockId(problem.blockId)
+      if (problem.target) focusFieldById(problem.target)
+    }
+  }
+  const validateFields = () => { const problem = saveProblem(false); if (problem) showSaveProblem(problem) }
+
   /*
    * 自動保存と手の保存が重なると、同じ版を2回送って競合に見える。
    * 送っている途中の保存を待ち、最新の版で送る。
    */
   const saveInFlight = useRef<Promise<unknown> | null>(null)
-  const hostSaving = useRef(false)
+  const hostSaving = useRef<object | null>(null)
+  const resourceScopeRef = useRef(0)
+  useEffect(() => {
+    if (id && locallyCreatedId.current === id) return
+    resourceScopeRef.current += 1
+    hostSaving.current = null
+    setSaving(false)
+    setTestBusy(false)
+  }, [id, selectedAccountId])
 
   /**
    * 保存する。silent は自動保存：保存中の印・赤い帯・トーストを出さない（失敗は保存の帯に出る）。
@@ -692,42 +728,42 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     const problem = saveProblem(publishAfter)
     if (problem) {
       if (silent) return false
-      setAttempted(true)
-      setNameError(problem.name ? problem.message : null)
-      /* 欄に結び付く誤りは、そのタブ・ページ・ブロックを開いて欄へ移り、欄の真下に出す。 */
-      setError(problem.inline ? '' : problem.message)
-      if (problem.tab) {
-        if (problem.tab !== editTab) changeTab(problem.tab)
-        if (problem.page !== undefined) setPage(problem.page)
-        if (problem.blockId) setSelectedBlockId(problem.blockId)
-        if (problem.target) focusFieldById(problem.target)
-      }
+      showSaveProblem(problem)
       return false
     }
     if (!silent) setNameError(null)
     if (host) {
       /* 統括：保存（と配る）は呼ぶ側。publishAfter は［保存して配る］。 */
-      if (host.busy || hostSaving.current) return false
-      hostSaving.current = true
+      const hostLockKey = `${selectedAccountId ?? 'host'}:${host.targetId || id || 'new'}`
+      if (host.busy || hostSaving.current || inFlightHostSavesRef.current.has(hostLockKey)) return false
+      const generation = resourceScopeRef.current
+      const lockToken = {}
+      hostSaving.current = lockToken
+      inFlightHostSavesRef.current.add(hostLockKey)
       setSaving(true)
       setError('')
       try {
         const saved = await host.onSave({ name: name.trim(), description: description.trim(), layout, onSubmitTagId }, publishAfter)
-        if (!isCurrent() || !saved) return false
+        if (!isCurrent() || generation !== resourceScopeRef.current || !saved) return false
         savedSnapshot.current = currentSnapshot
         return true
       } catch (cause) {
-        if (isCurrent() && !saveErrors.capture(cause)) setError(describeApiFailure(cause, '保存'))
+        if (isCurrent() && generation === resourceScopeRef.current && !saveErrors.capture(cause)) setError(describeApiFailure(cause, '保存'))
         return false
       } finally {
-        hostSaving.current = false
-        if (isCurrent()) setSaving(false)
+        inFlightHostSavesRef.current.delete(hostLockKey)
+        if (hostSaving.current === lockToken) hostSaving.current = null
+        if (isCurrent() && generation === resourceScopeRef.current && hostSaving.current === null) setSaving(false)
       }
     }
     if (!selectedAccountId) return false
+    const initialSaveKey = `${selectedAccountId}:${id || locallyCreatedId.current || draftToken || 'new'}`
+    if (!saveInFlight.current && inFlightNormalSavesRef.current.has(initialSaveKey)) return false
     while (saveInFlight.current) await saveInFlight.current.catch(() => undefined)
     if (!isCurrent()) return false
     let targetId = id || locallyCreatedId.current || ''
+    const normalSaveKey = `${selectedAccountId}:${targetId || draftToken || 'new'}`
+    if (inFlightNormalSavesRef.current.has(normalSaveKey)) return false
     let expectedRevision = contentRevisionRef.current
     if (expectedRevision === null && (targetId || !draftToken)) return false
     if (!silent && isCurrent()) {
@@ -771,6 +807,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     let reconciledOwnSave = false
     let settle: () => void = () => {}
     saveInFlight.current = new Promise<void>((resolve) => { settle = resolve })
+    inFlightNormalSavesRef.current.add(normalSaveKey)
     try {
       if (!targetId && draftToken) {
         const created = await api.forms.createDraft(selectedAccountId, undefined, draftToken)
@@ -871,6 +908,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       })) }
       return false
     } finally {
+      inFlightNormalSavesRef.current.delete(normalSaveKey)
       saveInFlight.current = null
       settle()
       if (!silent && isCurrent()) setSaving(false)
@@ -892,20 +930,28 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
 
   /* 公開前の試し：試し合言葉を取って試しURLを作る。試しは保存済みの下書きに出る。 */
   const startTest = async () => {
-    if (!canEdit || !selectedAccountId || !id || testBusy) return
+    if (!canEdit || !selectedAccountId || !id || !formLoaded || testBusy) return
+    const testLockKey = `${selectedAccountId}:${id}`
+    if (inFlightTestsRef.current.has(testLockKey)) return
+    const isCurrent = captureResource()
+    const generation = resourceScopeRef.current
+    inFlightTestsRef.current.add(testLockKey)
     setTestBusy(true)
     setTestError('')
     try {
       const res = await api.forms.issueTestToken(id, selectedAccountId)
+      if (!isCurrent() || generation !== resourceScopeRef.current) return
       if (!res.success) throw new Error(res.error)
       setTestToken(res.data.token)
     } catch (saveFailure) {
+      if (!isCurrent() || generation !== resourceScopeRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setTestError('試し合言葉を作れませんでした。もう一度お試しください。') }
     } finally {
-      setTestBusy(false)
+      inFlightTestsRef.current.delete(testLockKey)
+      if (isCurrent() && generation === resourceScopeRef.current) setTestBusy(false)
     }
   }
   const testUrl = answerUrl && testToken ? `${answerUrl}${answerUrl.includes('?') ? '&' : '?'}test_token=${encodeURIComponent(testToken)}` : null
@@ -950,6 +996,10 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
     ? <span aria-live="polite" data-autosave-status>{autosave.failed ? '自動保存できませんでした' : autosave.label}</span>
     : dirty ? '保存していない変更があります' : undefined
   const shortState = statusLine.split('（')[0]
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: 'フォーム名', value: name },
+    { label: '質問のタイトル', value: !layout.header.concat(layout.sections.flatMap(section => section.blocks)).some(block => block.kind === 'input' && !block.label.trim()) },
+  ]), onPress: () => { validateFields() } }
   const retryAutosave = autosave.failed && !conflict
 
   const savedSide: ConflictSide | null = (() => {
@@ -970,6 +1020,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         <Smartphone size={16} aria-hidden="true" />
         LINEでの見え方を見る
       </Button>
+      <PreviewFirst preview={<div className={styles.phoneArea}>{phone}</div>}>
       {host ? (
         /* 統括：回答用URLは配った先のアカウントごとに出る。ここは配った先だけ。 */
         <section className={styles.urlBox} aria-label="配った先">
@@ -1006,7 +1057,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         )}
       </section>
       )}
-      <div className={styles.phoneArea}>{phone}</div>
+      </PreviewFirst>
     </div>
   )
 
@@ -1016,10 +1067,10 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       <Button onClick={() => requestUnsavedAction(host.onCancel)} disabled={hostBusy}>キャンセル</Button>
       {host.readOnly ? null : (
         <>
-          <Button onClick={() => void save(false)} disabled={hostBusy} busy={hostBusy} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
+          <Button widthReserve="idle" onClick={() => save(false)} disabled={hostBusy} missingInput={saveMissingInput} busyLabel="保存中…" title="ひな形を保存（配った先は変わりません）">
             下書きを保存
           </Button>
-          <Button variant="primary" onClick={() => void save(true)} disabled={hostBusy} title="保存したあとに、配るアカウントを選べます" busy={Boolean(hostBusy)} busyLabel="処理中…">
+          <Button variant="primary" widthReserve="idle" onClick={() => save(true)} disabled={hostBusy} missingInput={saveMissingInput} title="保存したあとに、配るアカウントを選べます" busyLabel="処理中…">
             保存して配る
           </Button>
         </>
@@ -1030,15 +1081,15 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       <Button href="/form-submissions">キャンセル</Button>
       {canEdit ? (
         <>
-          {!conflict ? <Button variant={retryAutosave ? 'primary' : 'secondary'} onClick={() => void save(false).then((ok) => { if (ok) autosave.markSaved() })} disabled={saving} busy={saving} busyLabel="保存中…" title="フォームを保存（公開中の内容は変わりません）">
+          {!conflict ? <Button variant={retryAutosave ? 'primary' : 'secondary'} onClick={() => void save(false).then((ok) => { if (ok) autosave.markSaved() })} disabled={saving} missingInput={saveMissingInput} busy={saving} busyLabel="保存中…" title="フォームを保存（公開中の内容は変わりません）">
             下書きを保存
           </Button> : null}
           {conflict ? (
-            <Button variant="primary" onClick={() => void saveConflict.compare()} disabled={saveConflict.compareBusy || saving}>
+            <Button variant="primary" busy={saveConflict.compareBusy} busyLabel="比べています…" widthReserve="idle" onClick={() => saveConflict.compare()} disabled={saveConflict.compareBusy || saving}>
               比べてから保存
             </Button>
           ) : (
-            <Button variant={retryAutosave ? 'secondary' : 'primary'} onClick={() => setShowPublish(true)} disabled={saving}>
+            <Button variant={retryAutosave ? 'secondary' : 'primary'} onClick={() => setShowPublish(true)} disabled={saving} missingInput={saveMissingInput}>
               <Upload size={16} aria-hidden="true" />
               この版を公開
             </Button>
@@ -1054,7 +1105,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         designNode="J1pdB"
         title={conflictTitle(conflict.updatedAt, name)}
         compareBusy={saveConflict.compareBusy}
-        onCompare={() => void saveConflict.compare()}
+        onCompare={() => saveConflict.compare()}
         onReload={() => void saveConflict.reloadLatest()}
       />
   ) : undefined
@@ -1074,7 +1125,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       notice={readOnly ? <ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice> : conflictBand}
       preview={preview}
       footerActions={footerActions}
-      status={<span className={styles.saveSummary} data-status-line><span>{saveStatus ?? shortState}</span><HelpTip label="公開・配布の状態">{statusLine}</HelpTip></span>} dirty={false}
+      status={<span className={styles.saveSummary} data-status-line><span>{saveStatus ?? shortState}</span><HelpTip label="公開・配布の状態">{statusLine}</HelpTip></span>} dirty={false} saveDirty={dirty} saveGuide={canEdit}
     >
       <FormEditAttemptContext.Provider value={attempted}>
       <div className={styles.root} data-fe-root>
@@ -1237,11 +1288,22 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
   )
 }
 
-export default function FormEditV8({ host }: { host?: FormEditHost } = {}) {
+export default function FormEditV8({ host, inFlightHostSaves }: { host?: FormEditHost; inFlightHostSaves?: Set<string> } = {}) {
+  const localHostSavesRef = useRef(new Set<string>())
+  const inFlightHostSavesRef = { current: inFlightHostSaves ?? localHostSavesRef.current }
+  const inFlightNormalSavesRef = useRef(new Set<string>())
+  const inFlightTestsRef = useRef(new Set<string>())
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <PageResourceScope enabled={!host} queryKeys={['id', 'new']}><FormEditInner host={host} /></PageResourceScope>
+      <PageResourceScope enabled={!host} queryKeys={['id', 'new']}>
+        <FormEditInner
+          host={host}
+          inFlightHostSavesRef={inFlightHostSavesRef}
+          inFlightNormalSavesRef={inFlightNormalSavesRef}
+          inFlightTestsRef={inFlightTestsRef}
+        />
+      </PageResourceScope>
     </Suspense>
   )
 }

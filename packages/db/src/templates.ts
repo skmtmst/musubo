@@ -139,6 +139,7 @@ export async function createTemplate(
     category?: string;
     messageType: string;
     messageContent: string;
+    messageBubblesJson?: string | null;
     lineAccountId?: string | null;
     /** 置き場。省略・null は「未分類」。 */
     folderId?: string | null;
@@ -164,9 +165,9 @@ export async function createTemplate(
           folder_id, published_version, published_at,
           draft_message_type, draft_message_content,
           draft_carousel_actions_json, draft_carousel_tap_limit_mode, draft_carousel_tap_limit_text,
-          draft_question_json, draft_question_status, draft_revision)
+          draft_question_json, draft_question_status, draft_revision, message_bubbles_json, draft_message_bubbles_json)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL,
-               ?, ?, ?, ?, ?, ?, ?, 1)`,
+               ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     ).bind(
       id,
       input.name,
@@ -189,12 +190,14 @@ export async function createTemplate(
       tapLimitText,
       questionJson,
       questionStatus,
+      input.messageBubblesJson ?? null,
+      input.messageBubblesJson ?? null,
     );
   await applyMediaUsageMutation(db, {
     lineAccountId: input.lineAccountId ?? null,
     refKind: 'template',
     refId: id,
-    searchableContent: [input.messageContent],
+    searchableContent: [input.messageContent, input.messageBubblesJson],
     mutationStatements: [insert],
   });
   return (await getTemplateById(db, id))!;

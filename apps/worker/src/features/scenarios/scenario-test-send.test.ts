@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1, insertFriend, type SqliteD1 } from '../../test-utils/d1-sqlite.js';
 import { createTemplate, publishTemplate } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
+import { parseQuestionPostback } from './scenario-question.js';
 import { buildStepMessages, testSendSteps } from './scenario-test-send.js';
 
 /**
@@ -81,6 +82,14 @@ describe('実DB: テスト送信は送る側のアカウントで解決する', 
       await expect(send()).resolves.toMatchObject({ ok: true, sent: 1 });
       expect(push).toHaveBeenCalledWith('U1', [{ type: 'text', text: '営業時間: 10時' }]);
     } finally { push.mockRestore(); }
+  });
+
+  it('test question buttons cannot be parsed as production answers', async () => {
+    const step = {...stepFor(null), question_json:JSON.stringify({text:'質問',tapMode:'single',choices:[{label:'はい',behavior:'none',addTagIds:['tag-1']}]})};
+    const messages = await buildStepMessages(store.db,step as never,'friend-1','account-1');
+    const data = (messages[0] as unknown as {contents:{body:{contents:Array<{contents:Array<{action:{data:string}}>}>}}}).contents.body.contents[1].contents[0].action.data;
+    expect(data).toMatch(/^sq-test:/);
+    expect(parseQuestionPostback(data)).toBeNull();
   });
 
   it('持ち主未定では送らず、送り先の持ち主にも送らない', async () => {

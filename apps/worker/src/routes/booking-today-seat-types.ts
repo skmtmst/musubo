@@ -3,6 +3,7 @@ export interface TodaySeatRow {
   table_id: string | null;
   table_ids_json: string;
   source: string;
+  entry_point?: string | null;
   kind: 'seat';
   id: string;
   store_id: string;

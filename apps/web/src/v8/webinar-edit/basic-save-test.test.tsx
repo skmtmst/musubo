@@ -34,6 +34,7 @@ vi.mock('@/lib/api', async (original) => {
 })
 
 import BasicPane from './basic'
+import Button from '@/components/shared/button'
 
 const baseWebinar = {
   id: 'webinar-1',
@@ -169,4 +170,44 @@ describe('BasicPane の保存応答検証・テスト送信の連打防止と理
     await within(dialog).findByText('テスト受信者が登録されていません。設定から追加してください。')
     expect((within(dialog).getByRole('button', { name: 'テストを送る' }) as HTMLButtonElement).disabled).toBe(true)
   })
+})
+
+it('基本設定の保存は空欄でも押せて、理由・赤枠・焦点を示し、入力後は保存する', async () => {
+  mocks.update.mockResolvedValue({ success: true, data: baseWebinar })
+  let registeredSave: (() => Promise<boolean>) | null = null
+  const chrome = { ...webinarWizardChrome, footerActions: <Button onClick={() => { void registeredSave?.() }}>下書きを保存</Button>, footerWithDraft: (draft: React.ReactNode) => draft }
+  render(<BasicPane ctx={webinarEditContext(baseWebinar, baseEditor)} chrome={chrome} onDirtyChange={vi.fn()} registerSave={save => { registeredSave = save }} />)
+  const name = screen.getByRole('textbox', { name: '名前' })
+  fireEvent.change(name, { target: { value: '' } })
+  const save = screen.getByRole('button', { name: '下書きを保存' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  expect(document.body.textContent).toContain('保存できません。')
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(mocks.update).not.toHaveBeenCalled()
+  fireEvent.change(name, { target: { value: '直したウェビナー' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.body.textContent).not.toContain('保存できません。')
+  fireEvent.click(save)
+  await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+})
+
+// 理由と欄の検査がずれた故障を作る。missingInput.onPress は保存へ進んではいけない。
+const missingReasonOverride = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('@/lib/required-input-reason', async original => {
+  const actual = await original<typeof import('@/lib/required-input-reason')>()
+  return { ...actual, missingInputsReason: (...args: Parameters<typeof actual.missingInputsReason>) => missingReasonOverride.value ?? actual.missingInputsReason(...args) }
+})
+beforeEach(() => { missingReasonOverride.value = null })
+
+it('理由と検査がずれてもAPIを呼ばない（ウェビナーを編集）', async () => {
+  const chrome = { ...webinarWizardChrome, footerWithDraft: (draft: React.ReactNode) => draft }
+  render(<BasicPane ctx={webinarEditContext(baseWebinar, baseEditor)} chrome={chrome} onDirtyChange={vi.fn()} registerSave={vi.fn()} />)
+  missingReasonOverride.value = '故障対照の不足理由です。'
+  fireEvent.change(screen.getByRole('textbox', { name: '名前' }), { target: { value: '保存できる名前' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(mocks.update).not.toHaveBeenCalled()
+  expect(mocks.saveEditor).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('保存できません。故障対照の不足理由です。')
 })

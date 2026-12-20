@@ -1,9 +1,13 @@
 'use client'
 
+import { ListPageSection } from '@/components/templates'
 import { PageHeading } from '@/components/templates/page-frame'
 
 import { useEffect, useState } from 'react'
 import SegmentedControl from '@/components/shared/segmented'
+import KpiBand from '@/components/shared/kpi-band'
+import KpiCard from '@/components/shared/kpi-card'
+import ListState from '@/components/shared/list-state'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import {
@@ -49,8 +53,11 @@ function topMenus(menus: BookingSalesSummaryMenu[], pick: (menu: BookingSalesSum
 export default function BookingSalesPage() {
   const { selectedAccountId } = useAccount()
   const [period, setPeriod] = useState<SalesPeriodKey>('month')
-  const [summary, setSummary] = useState<BookingSalesSummary | null>(null)
+  const [loaded, setLoaded] = useState<{ scope: string; data: BookingSalesSummary } | null>(null)
+  const scope = `${selectedAccountId}:${period}`
+  const summary = loaded?.scope === scope ? loaded.data : null
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [openTile, setOpenTile] = useState<TileKey | null>(null)
 
   usePageTitle('予約からの売上')
@@ -62,38 +69,41 @@ export default function BookingSalesPage() {
   useEffect(() => {
     if (!selectedAccountId) {
       setStatus('ready')
-      setSummary(null)
+      setLoaded(null)
       return
     }
     let alive = true
     setStatus('loading')
+    setLoaded(null)
+    setOpenTile(null)
     const range = salesPeriodRange(period)
     bookingApi.getSalesSummary(selectedAccountId, range.from, range.to).then(
       (response) => {
         if (!alive) return
-        setSummary(response.data)
+        if (!response?.success || !response.data) throw new Error('sales_unavailable')
+        setLoaded({ scope, data: response.data })
         setStatus('ready')
       },
-      () => {
+    ).catch(() => {
         if (!alive) return
-        setSummary(null)
+        setLoaded(null)
         setStatus('error')
-      },
-    )
+      })
     return () => {
       alive = false
     }
-  }, [selectedAccountId, period])
+  }, [selectedAccountId, period, attempt, scope])
 
-  if (!selectedAccountId) {
-    return <p className={styles.center}>LINEアカウントを選んでください。</p>
-  }
-  if (status === 'loading' || !summary) {
-    return (
-      <div>
-        <p className={styles.center}>{status === 'error' ? '売上を読み込めませんでした。通信状態を確認してください。' : '読み込んでいます…'}</p>
-      </div>
-    )
+  const heading = <>
+    <PageHeading inset="none" title="予約からの売上" />
+    <div className={styles.head}><SegmentedControl aria-label="集計する期間" options={PERIOD_OPTIONS}
+      value={period} onChange={next => { setPeriod(next); setOpenTile(null) }} /></div>
+  </>
+  if (!selectedAccountId || status !== 'ready' || !summary) {
+    return <div>{heading}<ListState kind={!selectedAccountId ? 'empty' : status === 'error' ? 'error' : 'loading'}
+      title={!selectedAccountId ? 'LINEアカウントを選んでください' : status === 'error' ? '売上を読み込めませんでした' : '売上を読み込んでいます'}
+      description={!selectedAccountId ? '画面上部で、売上を確認するLINEアカウントを選んでください。' : status === 'error' ? '売上の集計を読み込めませんでした。期間を変更するか、もう一度読み込んでください。' : undefined}
+      onRetry={status === 'error' ? () => setAttempt(value => value + 1) : undefined} /></div>
   }
 
   const { total, previous, menus, weekdays } = summary
@@ -161,41 +171,20 @@ export default function BookingSalesPage() {
 
   return (
     <div>
-      <div><PageHeading title="予約からの売上" /></div>
-      <div className={styles.head}>
-        <SegmentedControl
-          aria-label="集計する期間"
-          options={PERIOD_OPTIONS}
-          value={period}
-          onChange={(next) => {
-            setPeriod(next)
-            setOpenTile(null)
-          }}
-        />
-      </div>
+      {heading}
 
-      <div className={styles.tiles}>
-        {tiles.map((tile) => (
-          <button
-            key={tile.key}
-            type="button"
-            className={styles.tile}
-            aria-expanded={openTile === tile.key}
-            onClick={() => setOpenTile((current) => (current === tile.key ? null : tile.key))}
-          >
-            <div className={styles.tileLabel}>{tile.label}</div>
-            <div className={styles.tileValue}>{tile.value}</div>
-            <div className={styles.tileSub}>{tile.sub}</div>
-          </button>
-        ))}
-      </div>
+      <KpiBand>
+        {tiles.map((tile) => <KpiCard key={tile.key} title={tile.label} value={null} valueText={tile.value} unit="" detail={tile.sub} presentation="band"
+          valueAction={{ label: `${tile.label}の明細を開く`, expanded: openTile === tile.key, onClick: () => setOpenTile((current) => current === tile.key ? null : tile.key) }} />)}
+      </KpiBand>
 
-      <div className={`${styles.detail} ${openDetail ? styles.detailOpen : ''}`}>
+      <ListPageSection inset="parent">
+      <div hidden={!openDetail} className={`${styles.detail} ${openDetail ? styles.detailOpen : ''}`}>
         {openDetail ? (
           <div className={styles.detailCard}>
             <h2 className={styles.detailTitle}>{openDetail.detailTitle}</h2>
             {openDetail.detailRows.length === 0 ? (
-              <p className={styles.tileSub}>明細はありません。</p>
+              <ListState kind="empty" emptyPreset="readonly" title="明細はありません" description="期間を変えると、ほかの予約の内訳を確認できます。" />
             ) : (
               openDetail.detailRows.map((row) => (
                 <div key={row.name} className={styles.detailRow}>
@@ -212,7 +201,7 @@ export default function BookingSalesPage() {
         <section className={styles.panel} aria-label="メニュー別">
           <h2 className={styles.panelTitle}>メニュー別</h2>
           {menus.length === 0 ? (
-            <p className={styles.tileSub}>この期間の予約はありません。</p>
+            <ListState kind="empty" emptyPreset="readonly" title="この期間の予約はありません" description="期間を変えるか、予約が入ってから確認してください。" />
           ) : (
             menus.map((menu) => (
               <div key={menu.menu_id} className={styles.menuRow}>
@@ -258,6 +247,7 @@ export default function BookingSalesPage() {
         売上は、確定した予約のメニューの料金で数えます。決済をつないだ店は、実際の入金で数えます。上の数を押すと、その明細が開きます。
         {summary.revenueSource === 'paid' ? '（今は決済の入金で数えています）' : null}
       </p>
+      </ListPageSection>
     </div>
   )
 }

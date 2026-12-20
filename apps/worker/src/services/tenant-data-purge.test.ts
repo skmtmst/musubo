@@ -123,16 +123,23 @@ describe('tenant data retention purge', () => {
     ['automation', `INSERT INTO automation_definitions(id,line_account_id,name) VALUES('p','acc-t1','x'); INSERT INTO automation_versions(id,automation_id,version_number,trigger_type) VALUES('v','p',1,'x'); UPDATE automation_definitions SET current_draft_version_id='v' WHERE id='p'; INSERT INTO automation_runs(id,line_account_id,automation_id,automation_version_id,source_event_id,idempotency_key) VALUES('h','acc-t1','p','v','e','k')`],
     ['common_action', `INSERT INTO common_actions(id,line_account_id,name) VALUES('p','acc-t1','x'); INSERT INTO common_action_versions(id,common_action_id,version_number) VALUES('v','p',1); UPDATE common_actions SET current_draft_version_id='v' WHERE id='p'; INSERT INTO common_action_bindings(id,line_account_id,common_action_id,common_action_version_id,consumer_type,consumer_id) VALUES('h','acc-t1','p','v','x','c')`],
     ['mileage', `INSERT INTO mileage_programs(id,code,name,created_at,updated_at) VALUES('p0','p0','x','x','x'); INSERT INTO mileage_rewards(id,line_account_id,program_id,name,reward_kind) VALUES('p','acc-t1','p0','x','tag'); INSERT INTO mileage_reward_versions(id,reward_id,version_number,required_miles) VALUES('v','p',1,1); UPDATE mileage_rewards SET current_draft_version_id='v' WHERE id='p'; INSERT INTO mileage_redemptions(id,line_account_id,program_id,beneficiary_key,reward_id,reward_version_id,idempotency_key,request_fingerprint) VALUES('h','acc-t1','p0','f','p','v','key','hash')`],
-    ['banner', `INSERT INTO banner_projects(id,tenant_id,name) VALUES('p','t1','x'); INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('m','image','x','x',1,'key','acc-t1'); INSERT INTO banner_generations(id,tenant_id,project_id,mode,preset_key,aspect_ratio,api_size,quality,final_prompt) VALUES('g','t1','p','banner','x','x','x','low','x'); INSERT INTO banner_images(id,tenant_id,project_id,generation_id,media_id) VALUES('i','t1','p','g','m'); UPDATE banner_generations SET reference_image_id='i' WHERE id='g'`],
+    ['banner', `INSERT INTO banner_projects(id,tenant_id,name) VALUES('p','t1','x'); INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key,line_account_id) VALUES('m','image','x','x',1,'key',NULL); INSERT INTO banner_generations(id,tenant_id,project_id,mode,preset_key,aspect_ratio,api_size,quality,final_prompt) VALUES('g','t1','p','banner','x','x','x','low','x'); INSERT INTO banner_images(id,tenant_id,project_id,generation_id,media_id) VALUES('i','t1','p','g','m'); UPDATE banner_generations SET reference_image_id='i' WHERE id='g'`],
     ['staff', `INSERT INTO staff_members(id,name,role,api_key,tenant_id,assigned_line_account_id) VALUES('s','x','staff','key','t1','acc-t1'); UPDATE line_accounts SET created_by_staff_id='s' WHERE id='acc-t1'`],
     ['webinar', `INSERT INTO webinars(id,account_id,title,slug,created_at,updated_at) VALUES('w','acc-t1','x','x','x','x'); INSERT INTO webinar_video_assets(id,webinar_id,created_at,updated_at) VALUES('v','w','x','x'); UPDATE webinars SET video_asset_id='v' WHERE id='w'`],
   ])('外部キー有効の相互参照 %s を消去できる', async (_name, fixture) => {
     sqlite.raw.pragma('foreign_keys = ON');
     seedTenant('t1', { anchor: jst(-91) });
     sqlite.raw.exec(fixture);
+    if (_name === 'banner') {
+      // 統括原本は店に所属しない。815の所有権検査と813の台帳登録を通った実データを消す。
+      expect(sqlite.raw.prepare("SELECT media_id FROM hq_media WHERE tenant_id='t1'").get()).toEqual({media_id:'m'});
+    }
     const result = await processTenantDataPurge({ DB: sqlite.db, IMAGES: createR2() }, { now: NOW });
     expect(result.failedTenants).toBe(0);
     expect(result.completed).toBe(1);
+    if (_name === 'banner') {
+      for (const table of ['banner_images','banner_generations','banner_projects','hq_media']) expect(count(table, '1=1')).toBe(0);
+    }
     expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
   });
 

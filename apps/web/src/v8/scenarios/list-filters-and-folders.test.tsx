@@ -125,23 +125,31 @@ async function select(name: string) {
   await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: `${name}を選択` })) })
 }
 
+async function chooseFilter(label: string) {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ })) })
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: label, exact: true })) })
+}
+
 describe('状態で絞り込む', () => {
   it('「今月作った」は日本時間の今月初日を一覧の口へ渡し、外すと渡さない', async () => {
     await renderList()
     expect(lastQuery().createdFrom).toBeUndefined()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /今月作った/ })) })
+    await chooseFilter('今月作った')
     await waitFor(() => expect(lastQuery().createdFrom).toMatch(/^\d{4}-\d{2}-01T00:00:00\+09:00$/))
     const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' }).format(new Date())
     expect(lastQuery().createdFrom).toBe(`${month}-01T00:00:00+09:00`)
     expect(lastQuery().accountId).toBe('account-a')
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み：今月作った/ })).toBeTruthy()
+    await chooseFilter('今月作った')
+    await waitFor(() => expect(lastQuery().createdFrom).toBeUndefined())
   })
 
   it('「停止中のみ」は active=0、よく使う絞り込みの「有効のみ」は active=1 で渡し、同時には掛けない', async () => {
     await renderList()
     expect(lastQuery().active).toBeUndefined()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /停止中のみ/ })) })
+    await chooseFilter('停止中のみ')
     await waitFor(() => expect(lastQuery().active).toBe(0))
-    await act(async () => { fireEvent.change(screen.getByRole('combobox', { name: 'よく使う絞り込み' }), { target: { value: 'active' } }) })
+    await chooseFilter('有効のみ')
     await waitFor(() => expect(lastQuery().active).toBe(1))
   })
 })
