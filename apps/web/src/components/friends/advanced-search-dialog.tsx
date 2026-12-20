@@ -995,17 +995,14 @@ function OrAxisPicker({
             className="min-w-0 flex-1"
           /></SaveErrorField>
         ) : axis.input === 'text' ? (
-          <div className="min-w-0 flex-1"><SaveErrorField names={["draft"]}><SharedTextField
+          <SaveErrorField names={["draft"]}><SharedTextField
             type="text"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder={axis.placeholder}
             aria-label={`${axis.label}の値`}
-            bordered
-            padding="xs"
-            textSize="caption"
-            lineHeight="tight"
-          /></SaveErrorField></div>
+            className="border-hairline rounded-control bg-canvas text-ink min-w-0 flex-1 border px-2 py-1.5 text-xs"
+          /></SaveErrorField>
         ) : null}
         <button
           type="button"
