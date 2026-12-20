@@ -64,7 +64,7 @@ vi.mock('@line-crm/db', async () => {
 });
 
 const { authMiddleware, ADMIN_SESSION_BEARER_PREFIX } = await import('../middleware/auth.js');
-const { restaurantGoogle } = await import('./restaurant-google.js');
+const { restaurantGoogle, setInitialGoogleImportRunner } = await import('./restaurant-google.js');
 const { restaurantTest } = await import('./restaurant-test.js');
 const { restaurantDelivery } = await import('./restaurant-delivery.js');
 const { restaurantGoogleProfile } = await import('./restaurant-google-profile.js');
@@ -580,6 +580,8 @@ describe('Googleビジネス：設定（接続）', () => {
       return jsonResponse({}, 404);
     };
     await startAndCallback((state) => `state=${state}&code=c`);
+    const { processGoogleBusinessHourlyResync } = await import('../services/google-business-resync.js');
+    setInitialGoogleImportRunner(processGoogleBusinessHourlyResync);
     const pending: Promise<unknown>[] = [];
     const ctx = { waitUntil: (task: Promise<unknown>) => { pending.push(task); }, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
     const ok = await app().request(
@@ -592,6 +594,7 @@ describe('Googleビジネス：設定（接続）', () => {
     await Promise.all(pending);
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_reviews').get()).toEqual({ n: 1 });
     expect((testDb.raw.prepare('SELECT last_synced_at FROM rt_google_connections').get() as { last_synced_at: string | null }).last_synced_at).not.toBeNull();
+    setInitialGoogleImportRunner(null);
   });
 
   it('再接続：以前の店舗を持たないアカウントでも店舗選択へ進み、確認したときだけ切り替えて前の店舗のデータを消す', async () => {

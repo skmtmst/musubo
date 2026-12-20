@@ -515,26 +515,36 @@ async function reviewFor(c: Context<Env>, storeId: string, id: string): Promise<
 
 // ---------- access guard（restaurant-test.ts と同じ3点検査） ----------
 
+type InitialGoogleImportRunner = (
+  env: Env['Bindings'],
+  input: { now: string; storeId: string; connectionId: string },
+) => Promise<unknown>;
+
+/** 取り込みの関数は index.ts から渡す（取り込み側がこのファイルを読むので、ここから読むと循環する）。 */
+let initialGoogleImportRunner: InitialGoogleImportRunner | null = null;
+
+export function setInitialGoogleImportRunner(runner: InitialGoogleImportRunner | null): void {
+  initialGoogleImportRunner = runner;
+}
+
 /**
  * つないだ直後に、その接続の口コミ・投稿・店舗情報を裏で取り込む。
  * 初めて画面を開いたときから中身がそろうようにする。取り込みは定期処理と同じ関数を使う。
  * 実行文脈がない環境（単体試験など）では起動せず、5分おきの定期処理に任せる。
  */
 export function startInitialGoogleImport(c: Context<Env>, storeId: string, connectionId: string): void {
+  const runner = initialGoogleImportRunner;
+  if (!runner) return;
   let ctx: ExecutionContext;
   try {
     ctx = c.executionCtx as ExecutionContext;
   } catch {
     return;
   }
-  const env = c.env;
   ctx.waitUntil(
-    import('../services/google-business-resync.js')
-      .then(({ processGoogleBusinessHourlyResync }) =>
-        processGoogleBusinessHourlyResync(env, { now: nowIso(), storeId, connectionId }))
-      .catch(() => {
-        logger.error('restaurant_google.initial_import_failed');
-      }),
+    runner(c.env, { now: nowIso(), storeId, connectionId }).catch(() => {
+      logger.error('restaurant_google.initial_import_failed');
+    }),
   );
 }
 
