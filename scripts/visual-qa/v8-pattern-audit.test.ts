@@ -745,3 +745,49 @@ it('別ファイルの同名部品・型だけのimport・文字列を検索欄�
     expect(audit('export const example = "<Query />" // <Query />')).toHaveLength(0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+
+describe('ListToolbar親タグの束縛', () => {
+  const file = 'apps/web/src/v8/demo/list.tsx'
+  function setup() {
+    const root = mkdtempSync(join(tmpdir(), 'pattern-toolbar-parent-'))
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function SearchField() { return <input /> }')
+    put(root, 'apps/web/src/components/shared/list-toolbar.tsx', 'export function ListToolbar() { return <div /> }')
+    put(root, 'apps/web/src/v8/demo/bridge.ts', "export { ListToolbar as Tools } from '../../components/shared/list-toolbar'")
+    const audit = (body: string) => {
+      put(root, file, "import Query from '@/components/shared/search-field'\n" + body)
+      return run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+    }
+    return { root, audit }
+  }
+
+  it.each([
+    ["import { ListToolbar } from '../../components/shared/list-toolbar'", 'ListToolbar'],
+    ["import { ListToolbar as Tools } from '../../components/shared/list-toolbar'", 'Tools'],
+    ["import * as Tools from '../../components/shared/list-toolbar'", 'Tools.ListToolbar'],
+    ["import { Tools } from './bridge'", 'Tools'],
+    ["import { ListToolbar as Original } from '../../components/shared/list-toolbar'; const Tools = Original", 'Tools'],
+  ])('相対importの本物だけを免除し、外へ出す逆変異を検出する（%s）', (head, tag) => {
+    const { root, audit } = setup()
+    try {
+      const proper = head + `; export function List() { return <${tag} searchSlot={<Query />}><span /></${tag}> }`
+      expect(audit(proper)).toHaveLength(0)
+      expect(audit(head + '; export function List() { return <section><Query /></section> }')).toHaveLength(1)
+      expect(audit(proper)).toHaveLength(0)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it.each([
+    'export function List() { const ListToolbar = () => <div />; return <ListToolbar><Query /></ListToolbar> }',
+    'export function List(ListToolbar: any) { return <ListToolbar><Query /></ListToolbar> }',
+    'export function List() { const Tools = { ListToolbar: () => <div /> }; return <Tools.ListToolbar><Query /></Tools.ListToolbar> }',
+  ])('同名ローカルを免除せず、本物へ戻す逆変異を確認する（%s）', body => {
+    const { root, audit } = setup()
+    try {
+      const head = "import { ListToolbar } from '@/components/shared/list-toolbar'; import * as Tools from '@/components/shared/list-toolbar';"
+      expect(audit(head + body)).toHaveLength(1)
+      expect(audit(head + 'export function List() { return <ListToolbar><Query /></ListToolbar> }')).toHaveLength(0)
+      expect(audit(head + body)).toHaveLength(1)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+})
