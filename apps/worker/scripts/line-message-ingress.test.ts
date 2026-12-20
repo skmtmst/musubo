@@ -42,7 +42,7 @@ it('別名の項目・validatedInputBody・サービスへの委譲を含め、�
   const saved: unknown[] = [];
   const save = (value: unknown) => { saved.push(value); return { success: true }; };
   app.post('/api/new-a', async c => c.json(save(await c.req.json())));
-  app.put('/api/new-b', async c => { c.set('validatedInputBody', await c.req.json()); return c.json(save(c.get('validatedInputBody'))); });
+  app.put('/api/new-b', async c => { c.set('validatedInputBody', await c.req.json<Record<string, unknown>>()); return c.json(save(c.get('validatedInputBody'))); });
   app.on(['PATCH','DELETE'], '/api/new-c', async c => c.json(save(await c.req.json())));
   for (const [method, path] of [['POST','/api/new-a'],['PUT','/api/new-b'],['PATCH','/api/new-c'],['DELETE','/api/new-c']]) {
     const response = await app.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anotherName: '/api/hq/media/synthetic/content' }) });

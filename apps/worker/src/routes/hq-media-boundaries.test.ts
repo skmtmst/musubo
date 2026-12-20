@@ -350,6 +350,12 @@ it('一覧・選ぶ窓・詳細に公開の状態を返す',async()=>{
   expect((await (await call('/api/hq/media?sort=usage')).json<any>()).data.items[0].publication).toEqual({state:'withdrawn'});
   expect((await (await call(`/api/hq/media/${item.id}`)).json<any>()).data.publication).toEqual({state:'withdrawn'});
 });
+it('完全削除が始まった原本の復元と見本取得は409で保留する',async()=>{
+  const item=await upload();await call(`/api/hq/media/${item.id}`,'DELETE');
+  t.raw.prepare("INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json,state,destructive_started) VALUES('deleting','tenant-a',?,'media',?,'[]','deleting',1)").run(item.mediaId,item.id);
+  expect((await call(`/api/hq/media/${item.id}/restore`,'POST')).status).toBe(409);
+  expect((await call(`/api/hq/media/${item.id}/content`)).status).toBe(409);
+});
 it('配布の保存失敗で残した店コピーは実体と台帳を保ち、統括容量には数えない',async()=>{
   const item=await upload(),before=await getHqMediaQuota(t.db,'tenant-a');
   t.raw.exec("CREATE TRIGGER synthetic_copy_failure BEFORE INSERT ON media WHEN NEW.line_account_id='shop-a' BEGIN SELECT RAISE(ABORT,'synthetic-delivery-failure'); END");

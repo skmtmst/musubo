@@ -61,6 +61,31 @@ it('予約コードを含むだけの別エラーは容量エラーにしない'
   const original=new Error('unexpected data: HQ_MEDIA_QUOTA_EXCEEDED');
   try {rethrowHqMediaStorageError(original);}catch(error){expect(error).toBe(original);}
 });
+it('期限切れ予約を取り直す容量がない場合は後片付け待ちではなく容量不足',async()=>{
+  t.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,10)').run(DEFAULT_TENANT_ID);
+  const key=`private/hq-media/${DEFAULT_TENANT_ID}/expired.png`;
+  await reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10);
+  t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+  await reserveHqMedia(t.db,DEFAULT_TENANT_ID,`private/hq-media/${DEFAULT_TENANT_ID}/other.png`,10);
+  await expect(reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10)).rejects.toMatchObject({code:'HQ_MEDIA_QUOTA_EXCEEDED'});
+});
+it('期限切れの同じ予約を同時に取り直しても同じ予約を返す',async()=>{
+  const key=`private/hq-media/${DEFAULT_TENANT_ID}/retry.png`,id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10);
+  t.raw.exec("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01'");
+  expect(await Promise.all([reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10),reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10)])).toEqual([id,id]);
+});
+it('数えない保存先で通常予約を作ることは関数とDBの両方で拒否する',async()=>{
+  await expect(reserveHqMedia(t.db,DEFAULT_TENANT_ID,'media/invalid-reservation.png',1)).rejects.toMatchObject({code:'HQ_MEDIA_RESERVATION_SCOPE_INVALID'});
+  await expect(t.db.prepare("INSERT INTO hq_media_storage_reservations(id,tenant_id,r2_key,size_bytes,expires_at) VALUES('invalid',?,'media/invalid-reservation.png',1,'2099-01-01')").bind(DEFAULT_TENANT_ID).run()).rejects.toThrow('HQ_MEDIA_RESERVATION_SCOPE_INVALID');
+});
+it('数えない店コピーの保留があっても期限切れ予約を余分に差し引かずに延長する',async()=>{
+  t.raw.prepare('INSERT INTO hq_media_storage_quotas(tenant_id,limit_bytes) VALUES(?,10)').run(DEFAULT_TENANT_ID);
+  await retainHqMediaObject(t.db,DEFAULT_TENANT_ID,'media/orphan.png',100);
+  const key=`private/hq-media/${DEFAULT_TENANT_ID}/renew.png`,id=await reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10);
+  t.raw.prepare("UPDATE hq_media_storage_reservations SET expires_at='2000-01-01',last_error='PURGE_DEFERRED' WHERE id=?").run(id);
+  expect(await reserveHqMedia(t.db,DEFAULT_TENANT_ID,key,10)).toBe(id);
+  expect((await getHqMediaQuota(t.db,DEFAULT_TENANT_ID)).reservedBytes).toBe(10);
+});
 it.each([
   [`private/hq-media/${DEFAULT_TENANT_ID}/original.png`,10],['hq-media-published/published.png',10],
   ['media/shop-copy.png',0],[`hq-templates/${DEFAULT_TENANT_ID}/uploads/video.mp4`,0],

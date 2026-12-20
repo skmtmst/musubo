@@ -2154,6 +2154,8 @@
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
 
+- [統括の非公開メディアの完全削除（API・DB・Worker設計）](hq-media-purge-design.md)
+
 - [成果地点の処理中表示と二重送信防止の反映履歴](release-log/unreleased/572-kenta-money-conversions-spinner.md) — 反映履歴、確認 2026-12-18。
 - [広告費の画面の処理中表示の反映履歴](release-log/unreleased/574-kenta-money-ads-spinner.md) — 反映履歴、確認 2026-12-18。
 
@@ -2183,6 +2185,7 @@
 - [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-19。
 - [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
 
+- [統括の非公開画像の整理機能（停止状態）の反映履歴](release-log/unreleased/578-kenta-hq-media-purge.md) — 反映履歴、確認 2026-12-18。
 - [タグ画面の読み込み完了判定の修正履歴](release-log/unreleased/577-kenta-tags-guard-timeout.md) — 反映履歴、確認 2026-12-18。
 - [共通入力欄の見た目の上書き整理（第3弾）の反映履歴](release-log/unreleased/576-kenta-field-classname-3.md) — 反映履歴、確認 2026-12-18。
 - [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)

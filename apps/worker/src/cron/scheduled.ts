@@ -96,6 +96,12 @@ export async function scheduled(
     return;
   }
   const lane = scheduledLane(event.cron);
+  if(lane==='hqMediaPurge'){
+    if(env.HQ_MEDIA_PURGE_ENABLED==='true')await runIsolatedScheduledJobs([{name:'HQ media retention',run:async()=>{
+      const {runHqMediaPurgeTick}=await import('../services/hq-media-purge-tick.js');await runHqMediaPurgeTick(env);
+    }}]);
+    return;
+  }
   if (lane === 'delivery' && (env.DEPLOY_ENV === 'staging' || env.WORKER_NAME === 'nen-line-stg')) return;
   if (lane === 'restaurantMinute') {
     await runIsolatedScheduledJobs([

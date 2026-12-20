@@ -705,7 +705,8 @@
     "812_instagram_sender_profiles.sql",
     "813_hq_media.sql",
     "814_booking_menu_folder_index.sql",
-    "815_hq_media_boundaries.sql"
+    "815_hq_media_boundaries.sql",
+    "816_hq_media_cleanup.sql"
   ],
-  "migrationCount": 706
+  "migrationCount": 707
 }
