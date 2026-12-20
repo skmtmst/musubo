@@ -238,6 +238,6 @@ export function LineResumptionComplete({ view, onAccounts }: { view: LineResumeC
       </div>
       <p className={styles.completeHint}>追加料金：{money(view.optionsMonthlyYen ?? 0)}／月（税込）。LINEを増やすときは、接続前に増分の料金をご確認いただけます。</p>
     </section>
-    <StickyBar status={<> <p>再開後の料金と請求日は、請求画面でも確認できます。</p> </>} actions={<> <Button type="button" variant="primary" onClick={onAccounts}>アカウント一覧へ</Button> </>} />
+    <StickyBar status={<> <p>再開後の料金と請求日は、請求画面でも確認できます。</p> </>} actions={<> <Button href="/hq/billing" variant="secondary">請求の画面へ</Button><Button href="/hq/support" variant="secondary">お問い合わせ</Button><Button type="button" variant="primary" onClick={onAccounts}>アカウント一覧へ</Button> </>} />
   </div>
 }

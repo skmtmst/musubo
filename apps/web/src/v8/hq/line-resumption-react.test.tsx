@@ -64,6 +64,8 @@ describe('最後のLINE終了後の利用再開', () => {
       nextLineBaseYen: view.nextLineBaseYen,
     }} onAccounts={onBack} />) })
     expect(host.textContent).toContain('再開日の請求合計¥0')
+    expect(host.querySelector('a[href="/hq/billing"]')?.textContent).toContain('請求の画面へ')
+    expect(host.querySelector('a[href="/hq/support"]')?.textContent).toContain('お問い合わせ')
     expect(host.textContent).toContain('次の月次請求：2027年2月9日')
   })
 
@@ -142,6 +144,8 @@ describe('最後のLINE終了後の利用再開', () => {
     expect(host.textContent).toContain('無料体験の残り期間で再開しました')
     expect(host.textContent).toContain('初回請求予定：2026年12月8日')
     expect(host.textContent).toContain('再開日の請求合計¥0')
+    expect(host.querySelector('a[href="/hq/billing"]')?.textContent).toContain('請求の画面へ')
+    expect(host.querySelector('a[href="/hq/support"]')?.textContent).toContain('お問い合わせ')
   })
 })
 
