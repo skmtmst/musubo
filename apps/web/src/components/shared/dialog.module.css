@@ -788,3 +788,21 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
 
 /* 頭の下の区切り線（headerDivider）。下の操作段の線と同じ色・太さで、窓の端から端まで引く。 */
 html:root .panel[data-header-divider]:not([data-design-header-padding]):not([data-design-header-height]):not([data-layout]):not([data-design-layout]) > .headerRow { padding-block-end: 20px; box-shadow: 0 1px 0 var(--color-hairline); }
+
+/* 情報の列は中身の幅まで、残りを入力へ。狭い窓では既定と同じ1列。 */
+@layer components {
+@container (min-width: 600px) {
+  .columnsContainer[data-summary-sizing='content'] > .columns {
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    gap: var(--space-24);
+  }
+}
+}
+/* 本文に十分な内側の余白を持つ窓では、末尾の逃げを二重に足さない。 */
+html:root .panel[data-content-density='compact']:not([data-design-content-padding]):not([data-layout]):not([data-design-layout]) > .content { padding-block: var(--space-16); }
+html:root .panel[data-content-density='compact']:not([data-design-content-padding]):not([data-layout]):not([data-design-layout]) > .content::after { content: none; }
+html:root .panel[data-content-density='compact']:not([data-layout]):not([data-design-layout]) > .steps { padding-block: var(--space-8); }
+
+@layer components {
+.columnsContainer[data-summary-sizing='content'] > .columns > * { overflow-wrap: anywhere; }
+}

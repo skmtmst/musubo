@@ -19,6 +19,8 @@ import { useDialogActionWidth } from './use-dialog-action-width'
 export type DialogProps = {
   open: boolean
   contentLayout?: 'form'
+  /** 情報と入力を並べる窓で、共通の小さな縦余白を使う。 */
+  contentDensity?: 'compact'
   /** V8 の幅。管理画面 の寸法は維持する。 */
   size?: 'small' | 'medium' | 'large' | 'wide'
   /**
@@ -167,6 +169,7 @@ export type DialogProps = {
 export default function Dialog({
   open,
   contentLayout,
+  contentDensity,
   fitInlineShadow = false,
   size = 'medium',
   designWidth,
@@ -347,6 +350,7 @@ export default function Dialog({
       data-confirm-placement={confirmPlacement}
       data-layout={layout}
       data-description-band={descriptionBand}
+      data-content-density={contentDensity}
       data-footer-align={footerAlign}
       data-header-divider={headerDivider || undefined}
       data-design-footer-gap={designFooterGap !== undefined || undefined}
@@ -486,8 +490,8 @@ export function DialogActions({ children, leadingAction, align, layout, padding,
 
 
 /** 広い窓の読み合わせと入力。狭い窓ではDOM順のまま1列で読む。 */
-export function DialogColumns({ summary, children }: { summary: ReactNode; children: ReactNode }) {
-  return <div className={styles.columnsContainer} data-dialog-columns>
+export function DialogColumns({ summary, children, summarySizing }: { summary: ReactNode; children: ReactNode; summarySizing?: 'content' }) {
+  return <div className={styles.columnsContainer} data-dialog-columns data-summary-sizing={summarySizing}>
     <div className={styles.columns}>
       <div data-dialog-column="summary">{summary}</div>
       <div data-dialog-column="content">{children}</div>
