@@ -44,7 +44,7 @@ export default function AuthCard({
   /** 中身が広いカード（二段階認証の設定）。 */
   wide?: boolean
   /** 申込承認フロー v01 のカード。既存のログイン画面には適用しない。 */
-  applicationFlow?: 'form' | 'sent' | 'setup' | 'pending' | 'recovery' | 'login' | 'passkey' | 'code' | 'plain'
+  applicationFlow?: 'form' | 'sent' | 'setup' | 'pending' | 'recovery' | 'login' | 'passkey' | 'code' | 'plain' | 'enroll'
 }) {
   // ログイン前の画面もタブの題を「<見出し> | musubo」にする。
   useDocumentTitle(title)
@@ -86,7 +86,7 @@ export default function AuthCard({
       {applicationFlow === 'sent' ? <div className={applicationStyles.stateIcon} data-tone="success"><Check aria-hidden="true" /></div> : null}
       {applicationFlow === 'pending' ? <div className={applicationStyles.stateIcon} data-tone="warning"><Clock3 aria-hidden="true" /></div> : null}
       {applicationFlow === 'passkey' ? <div className={applicationStyles.stateIcon} data-tone="success"><KeyRound aria-hidden="true" /></div> : null}
-      {applicationFlow === 'code' ? <div className={applicationStyles.stateIcon} data-tone="success"><ShieldCheck aria-hidden="true" /></div> : null}
+      {applicationFlow === 'code' || applicationFlow === 'enroll' ? <div className={applicationStyles.stateIcon} data-tone="success"><ShieldCheck aria-hidden="true" /></div> : null}
       <header className={applicationStyles.heading}><h1 id={titleId}>{title}</h1>{description ? <p>{description}</p> : null}</header>
       <div className={applicationStyles.body}>{children}</div>
     </section>
