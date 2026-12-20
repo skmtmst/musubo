@@ -244,7 +244,7 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
 
 
   return (
-    <SaveErrorScope errors={saveErrors}><div data-google-hours-page={tab === 'hours' ? '' : undefined}><RestaurantPage
+    <SaveErrorScope errors={saveErrors}><div data-google-tab={tab}><RestaurantPage
       boardId={boardId}
       title="Googleビジネス"
       description={draftOpen ? HELP_BASE : TAB_HELP[tab]}
