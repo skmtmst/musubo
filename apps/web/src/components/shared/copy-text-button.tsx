@@ -133,7 +133,7 @@ export default function CopyTextButton({
         lockedReason={lockedReason}
         onClick={(event) => { event.stopPropagation(); void copy() }}
         aria-label={ariaLabel}
-        title={state === 'copied' ? 'コピーしました' : label}
+        title={lockedReason ? undefined : state === 'copied' ? 'コピーしました' : label}
       >
         {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
         {state === 'copied' ? 'コピーしました' : label}
@@ -155,9 +155,9 @@ export default function CopyTextButton({
         disabled={disabled}
         onClick={(event) => { event.stopPropagation(); void copy() }}
         aria-label={ariaLabel}
-        title={state === 'copied' ? 'コピーしました' : label}
-        className={`${styles.button}${lockedReason ? ` ${permissionLockControlClass}` : ''} shrink-0 cursor-pointer px-1 py-0.5 text-center text-xs ${
-          state === 'copied'
+        title={lockedReason ? undefined : state === 'copied' ? 'コピーしました' : label}
+        className={`${styles.button}${lockedReason ? ` ${permissionLockControlClass}` : ''} shrink-0${lockedReason ? '' : ' cursor-pointer'} px-1 py-0.5 text-center text-xs ${
+          lockedReason ? '' : state === 'copied'
             ? 'text-success font-semibold'
             : 'text-action hover:underline'
         }`}

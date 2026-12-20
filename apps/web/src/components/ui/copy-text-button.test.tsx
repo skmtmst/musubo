@@ -80,6 +80,7 @@ describe.each(['text', 'primary', 'secondary', 'inline'] as const)('権限ロッ
     render(<CopyTextButton variant={variant === 'inline' ? 'text' : variant} size={variant === 'inline' ? 'inline' : undefined} getValue={getValue} onCopied={onCopied} lockedReason="運営の管理者だけができます。" disabled aria-label="記録をコピー" />)
     const button = screen.getByRole('button', { name: '記録をコピー' }) as HTMLButtonElement
     expect(button.disabled).toBe(false)
+    expect(button.getAttribute('title')).toBeNull()
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(button.hasAttribute('data-permission-locked')).toBe(true)
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('運営の管理者だけができます。')
@@ -115,4 +116,27 @@ it.each(['text', 'primary', 'secondary', 'inline'] as const)('理由省略時の
   expect(button.hasAttribute('data-permission-locked')).toBe(false)
   await act(async () => fireEvent.click(button))
   expect(writeText).not.toHaveBeenCalled()
+})
+
+it('文字形式のロックでは色・カーソル・下線のutilitiesを外し、解除すると戻す', () => {
+  const { rerender } = render(<CopyTextButton variant="text" value="record" lockedReason="管理者だけ" aria-label="記録をコピー" />)
+  const button = screen.getByRole('button', { name: '記録をコピー' })
+  for (const name of ['cursor-pointer', 'text-action', 'hover:underline', 'text-success']) {
+    expect(button.classList.contains(name)).toBe(false)
+  }
+  rerender(<CopyTextButton variant="text" value="record" aria-label="記録をコピー" />)
+  for (const name of ['cursor-pointer', 'text-action', 'hover:underline']) {
+    expect(button.classList.contains(name)).toBe(true)
+  }
+  expect(button.getAttribute('title')).toBe('コピー')
+})
+it('コピー成功後にロックされても成功色のutilityとtitleを残さない', async () => {
+  stubClipboard(async () => undefined)
+  const { rerender } = render(<CopyTextButton value="record" aria-label="記録をコピー" />)
+  const button = screen.getByRole('button', { name: '記録をコピー' })
+  await act(async () => fireEvent.click(button))
+  expect(button.classList.contains('text-success')).toBe(true)
+  rerender(<CopyTextButton value="record" lockedReason="管理者だけ" aria-label="記録をコピー" />)
+  expect(button.classList.contains('text-success')).toBe(false)
+  expect(button.getAttribute('title')).toBeNull()
 })
