@@ -2168,6 +2168,7 @@
 - [来店にすると予約の帯が真っ白になるのを直した反映履歴](release-log/unreleased/583-claude-booking-card-color.md)
 - [来店の直後でも退店の金額を打てるようにした反映履歴](release-log/unreleased/585-claude-checkout-amount-input.md)
 - [認証コードでiPhoneだと同じ数字が2つ入るのを直した反映履歴](release-log/unreleased/586-claude-otp-double-digit.md)
+- [ログイン・二段階認証の見た目をそろえた反映履歴](release-log/unreleased/602-claude-login-refresh.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
