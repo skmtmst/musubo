@@ -437,6 +437,43 @@ describe('共通情報からの登録画像参照', () => {
     expect(testDb.raw.prepare(`SELECT common_var_snapshot FROM broadcasts WHERE id='b-live'`).get()).toEqual({common_var_snapshot:snapshot});
   });
 
+  it.each(['stopped','cancelled'])('統括配信が%sのとき、固定画像の削除と差し替えの保護が一致する', async status => {
+    insertVar('banner','https://example.com/new.png');
+    testDb.raw.prepare(`UPDATE templates SET message_content='{}'`).run();
+    testDb.raw.prepare(`INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json,status)
+      VALUES ('run',?,'request','owner-1','{}',?)`).run(DEFAULT_TENANT_ID,status);
+    testDb.raw.prepare(`INSERT INTO hq_broadcast_targets(run_id,line_account_id,account_name,broadcast_id)
+      VALUES ('run','acc-1','店','b-live')`).run();
+    const snapshot=JSON.stringify({accounts:{'acc-1':{values:{banner:LIVE_URL}}}});
+    testDb.raw.prepare(`UPDATE broadcasts SET status='sending',stopped_at='2026-12-21',hq_run_id='run',message_content='{}',common_var_snapshot=? WHERE id='b-live'`).run(snapshot);
+    const data=await impact();
+    expect(data.references.filter(row=>row.kind==='broadcast')).toHaveLength(status==='stopped'?1:0);
+    insertMedia('md-2','acc-1',V2_KEY);insertVersion('md-2',1,V2_KEY);
+    const preview=await request('/api/media/md-1/replacement-impact?accountId=acc-1&replacementId=md-2',{apiKey:OWNER_KEY});
+    expect(await preview.json()).toMatchObject({data:{canReplace:status==='cancelled'}});
+    const deleted=await request('/api/media/md-1?accountId=acc-1',{method:'DELETE',apiKey:OWNER_KEY});
+    expect(deleted.status).toBe(status==='stopped'?409:200);
+    expect(testDb.raw.prepare(`SELECT common_var_snapshot FROM broadcasts WHERE id='b-live'`).get()).toEqual({common_var_snapshot:snapshot});
+  });
+
+  it('文字だけの共通情報を固定しても本文の画像は差し替えられる', async () => {
+    testDb.raw.prepare(`UPDATE templates SET message_content='{}'`).run();
+    const snapshot=JSON.stringify({fixedAt:'reservation',accounts:{'acc-1':{values:{hours:'10:00〜18:00'}}}});
+    testDb.raw.prepare(`UPDATE broadcasts SET status='scheduled',common_var_snapshot=? WHERE id='b-live'`).run(snapshot);
+    insertMedia('md-2','acc-1',V2_KEY);insertVersion('md-2',1,V2_KEY);
+    const preview=await request('/api/media/md-1/replacement-impact?accountId=acc-1&replacementId=md-2',{apiKey:OWNER_KEY});
+    const data=(await preview.json() as {data:{canReplace:boolean;previewToken:string}}).data;
+    expect(data.canReplace).toBe(true);
+    const replaced=await request('/api/media/md-1/replace-usages?accountId=acc-1',{
+      method:'POST',apiKey:OWNER_KEY,body:{replacementMediaId:'md-2',previewToken:data.previewToken},
+    });
+    expect(replaced.status).toBe(200);
+    const row=testDb.raw.prepare(`SELECT message_content,common_var_snapshot FROM broadcasts WHERE id='b-live'`).get() as {message_content:string;common_var_snapshot:string};
+    expect(row.message_content).not.toContain(LIVE_URL);
+    expect(row.message_content).toContain('/media/md-2/content');
+    expect(row.common_var_snapshot).toBe(snapshot);
+  });
+
   it.each(['draft','sent'])('送る予定のない%s配信の固定値は使用中に数えない',async status=>{
     testDb.raw.prepare(`UPDATE templates SET message_content='{}'`).run();
     testDb.raw.prepare(`UPDATE broadcasts SET status=?,message_content='{}',common_var_snapshot=? WHERE id='b-live'`)

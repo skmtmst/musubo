@@ -1,7 +1,8 @@
 import type { MediaDeleteImpact, MediaDeleteImpactReference, MediaDeleteImpactReferenceKind, MediaReplacementBlocker, MediaReplacementImpact, MediaReplacementReference } from '@line-crm/shared';
 import { type MediaUsage, type NamedReference, type MediaDeleteImpactSnapshot, type MediaReplacementPlan } from './types.js';
 import { isMissingTableError, getMediaById } from './definitions.js';
-import { type Media } from './primitives.js';
+import { ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL, mediaLiveContentPath, type Media } from './primitives.js';
+import { getMediaVersionKeys } from './storage-keys.js';
 
 
 /**
@@ -298,10 +299,13 @@ export async function describeMediaReplacementUsage(
     };
   }
   if (usage.ref_kind === 'broadcast') {
-    const fixed = await db.prepare(`SELECT 1 FROM broadcasts WHERE id = ?
-      AND status IN ('scheduled','sending') AND stopped_at IS NULL AND common_var_snapshot IS NOT NULL`)
-      .bind(usage.ref_id).first();
-    if (fixed) return {
+    const fixed = await db.prepare(`SELECT common_var_snapshot FROM broadcasts b WHERE b.id = ?
+      AND ${ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL} AND common_var_snapshot IS NOT NULL`)
+      .bind(usage.ref_id).first<{ common_var_snapshot: string }>();
+    const media = fixed ? await getMediaById(db, usage.media_id, lineAccountId) : null;
+    const tokens = media ? [media.r2_key, ...await getMediaVersionKeys(db, usage.media_id), mediaLiveContentPath(usage.media_id)] : [];
+    // 固定した文字だけを理由に本文の画像差し替えを止めない。旧版とライブURLも照合する。
+    if (fixed && tokens.some(token => token.length > 0 && fixed.common_var_snapshot.includes(token))) return {
       ...described, replaceable: false, blocker: 'unsupported_reference',
       reason: '予約時に固定した画像があります。配信を編集して保存し直してください。',
     };

@@ -73,6 +73,34 @@ describe('登録メディアの厳密走査と実DBスキーマ', () => {
     ]);
   });
 
+  it.each(['strict', 'periodic'])('%s走査は再開できる停止中の統括配信だけ固定画像を保護する', async mode => {
+    sqlite.prepare("INSERT INTO tenants(id,name) VALUES ('hq','統括')").run();
+    const cases = [
+      ['resumable', 'sending', 'stopped', 0, true],
+      ['cancelled', 'sending', 'cancelled', 0, true],
+      ['sent', 'sent', 'stopped', 0, true],
+      ['excluded', 'sending', 'stopped', 1, true],
+      ['store-only', 'sending', 'stopped', 0, false],
+      ['scheduled-stopped', 'scheduled', 'stopped', 0, true],
+    ] as const;
+    for (const [id, status, runStatus, excluded, hq] of cases) {
+      sqlite.prepare(`INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json,status)
+        VALUES (?,'hq',?,'owner','{}',?)`).run(id,id,runStatus);
+      sqlite.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,line_account_id,status,stopped_at,hq_run_id,common_var_snapshot)
+        VALUES (?,?,'image','{}','account-1',?,'2026-09-01',?,?)`)
+        .run(id,id,status,hq ? id : null,JSON.stringify({accounts:{'account-1':{values:{banner:'https://example.com/images/media/guide.png'}}}}));
+      if (hq) sqlite.prepare(`INSERT INTO hq_broadcast_targets(run_id,line_account_id,account_name,broadcast_id,excluded)
+        VALUES (?,'account-1','店',?,?)`).run(id,id,excluded);
+    }
+    if (mode === 'strict') {
+      await scanSingleMediaUsage(db,'2026-09-01T00:00:00.000',{id:'media-1',r2_key:'media/guide.png'});
+    } else {
+      await scanMediaUsage(db,'2026-09-01T00:00:00.000');
+      await scanMediaUsage(db,'2026-09-01T00:01:00.000');
+    }
+    expect(sqlite.prepare('SELECT ref_id FROM media_usages ORDER BY ref_id').all()).toEqual([{ref_id:'resumable'}]);
+  });
+
   it('現行列だけを読み、複数吹き出しと画像列の参照を落とさない', async () => {
     const mediaUrl = 'https://example.com/images/media/guide.png';
     sqlite.prepare(
