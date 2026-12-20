@@ -2154,6 +2154,7 @@
 
 - [はじめにやることのグルメサイト連携の反映履歴](release-log/unreleased/553-claude-gourmet-guide.md) — 反映履歴、確認 2026-12-16。
 
+- [成果地点の処理中表示と二重送信防止の反映履歴](release-log/unreleased/572-kenta-money-conversions-spinner.md) — 反映履歴、確認 2026-12-18。
 - [広告費の画面の処理中表示の反映履歴](release-log/unreleased/574-kenta-money-ads-spinner.md) — 反映履歴、確認 2026-12-18。
 
 - [共通入力欄の見た目の上書き整理（第2弾）の反映履歴](release-log/unreleased/571-kenta-field-classname-2.md) — 反映履歴、確認 2026-12-18。
