@@ -781,7 +781,7 @@ describe('ListToolbar親タグの束縛', () => {
     'export function List() { const ListToolbar = () => <div />; return <ListToolbar><Query /></ListToolbar> }',
     'export function List(ListToolbar: any) { return <ListToolbar><Query /></ListToolbar> }',
     'export function List() { const Tools = { ListToolbar: () => <div /> }; return <Tools.ListToolbar><Query /></Tools.ListToolbar> }',
-  ])('同名ローカルを免除せず、本物へ戻す逆変異を確認する（%s）', body => {
+  ])('同名ローカルと本物の親を区別する（%s）', body => {
     const { root, audit } = setup()
     try {
       const head = "import { ListToolbar } from '@/components/shared/list-toolbar'; import * as Tools from '@/components/shared/list-toolbar';"
@@ -790,4 +790,19 @@ describe('ListToolbar親タグの束縛', () => {
       expect(audit(head + body)).toHaveLength(1)
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
+
+  it.each([
+    "import { ListToolbar } from './list-toolbar'",
+    "import type { ListToolbar } from '../../components/shared/list-toolbar'",
+  ])('実在する別の持ち主と型だけのimportを免除しない（%s）', head => {
+    const { root, audit } = setup()
+    try {
+      put(root, 'apps/web/src/v8/demo/list-toolbar.tsx', 'export function ListToolbar() { return <div /> }')
+      const body = '; export function List() { return <ListToolbar><Query /></ListToolbar> }'
+      expect(audit(head + body)).toHaveLength(1)
+      expect(audit("import { ListToolbar } from '../../components/shared/list-toolbar'" + body)).toHaveLength(0)
+      expect(audit(head + body)).toHaveLength(1)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
 })
