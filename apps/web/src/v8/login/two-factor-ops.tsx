@@ -156,7 +156,7 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
 
   const isAdmin = scope === 'admin'
   const codeLabel = '認証コード（6桁）'
-  const title = isAdmin ? '二段階認証' : '6桁の確認'
+  const title = isAdmin ? '認証アプリで本人確認' : '6桁の確認'
   const adminHelp = '認証アプリの 6 桁のコードを入れてください。'
   const backHref = scope === 'ops' ? '/ops/login' : '/login'
   /* 6 マスの下の 1 行：何が起きたかを言う（違った・通った・入れている時の案内）。確かめ中はボタンが言う。 */
@@ -175,28 +175,23 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
   </AuthPage></SaveErrorScope>
 
   if (passkeyMode === 'available') return (
-    <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} title={isAdmin ? '二段階認証' : 'パスキーで確認'} titleId="ops-two-factor-title"
-      help={isAdmin ? `${method === 'password' ? 'パスワード' : 'LINEでのログイン'}を確かめました。パスキーで本人確認してください。` : undefined}>
+    <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} flow={isAdmin ? 'passkey' : undefined} title={isAdmin ? 'パスキーで本人確認' : 'パスキーで確認'} titleId="ops-two-factor-title"
+      help={isAdmin ? `${method === 'password' ? 'パスワード' : 'LINEでのログイン'}を確かめました。` : undefined}>
       {scope === 'ops' ? <AuthHelp>{`${method === 'password' ? 'パスワード' : 'LINEでのログイン'}を確かめました。パスキーで本人確認してください。`}</AuthHelp> : null}
-      <div className={styles.passkeyNotice}>✓ このアカウントにパスキーが登録されています</div>
-      <p className={styles.passkeyDescription}>端末の顔・指紋・画面ロックで本人確認します。</p>
       {error ? <Notice tone="danger" message={error} /> : null}
       <AuthSubmit><Button variant="primary" fullWidth className={styles.submit} onClick={() => void submitPasskey()}
         disabled={loading || succeeded || missingChallenge} busy={loading || succeeded}
         busyLabel={succeeded ? '開いています' : '確かめています…'}>パスキーで認証する</Button></AuthSubmit>
-      <p className={styles.passkeyHint}>端末の確認画面が開きます</p>
-      <div className={styles.passkeyDivider}><span>または</span></div>
       <Button variant="secondary" fullWidth className={styles.submit} disabled={loading || succeeded}
         onClick={() => { setPasskeyMode('totp'); setError('') }}>認証アプリで確認</Button>
-      <div className={styles.helpArea}>
-        <p className={styles.passkeyHint}>パスキーが使えない場合は認証アプリへ切り替えられます。</p>
+      <div className={styles.passkeyFoot}>
         <TextLink inline href={backHref} onClick={clearTwoFactorChallenge}>別のアカウントで入る</TextLink>
       </div>
     </AuthPage></SaveErrorScope>
   )
 
   return (
-    <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} boardId="tOPeY" title={title} titleId="ops-two-factor-title" help={isAdmin ? adminHelp : undefined}>
+    <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} flow={isAdmin ? 'code' : undefined} boardId="tOPeY" title={title} titleId="ops-two-factor-title" help={isAdmin ? adminHelp : undefined}>
 
         {scope === 'ops' && ready && challenge ? <AuthHelp>{`${method === 'password' ? 'パスワード' : 'LINEでのログイン'}を確かめました。認証アプリに出ている6桁を入れてください。認証アプリが使えないときは、運営のオーナーに連絡してください。`}</AuthHelp> : null}
 
