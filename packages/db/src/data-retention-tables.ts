@@ -107,6 +107,7 @@ export function purgeTablesChildFirst(): string[] {
     hq_template_owned_r2_keys: ['hq_template_distribution_results'],
     hq_media_publications: ['media'],
     banner_images: ['media'],
+    rt_menu_items: ['media'],
     hq_media_cleanup_jobs: ['media'],
     hq_template_distribution_results: ['hq_template_distribution_runs', 'hq_template_preflights'],
     hq_template_distribution_runs: ['hq_template_versions'],
@@ -169,7 +170,8 @@ function buildCondition(table: string, scope: RetentionScope, seen: Set<string>)
   if (scope.by === 'hqMedia') return `${table}.rowid IN (
     WITH target(id) AS (SELECT ?)
     SELECT m.rowid FROM media m WHERE m.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id=(SELECT id FROM target))
-      OR (m.line_account_id IS NULL AND m.id IN (SELECT media_id FROM hq_media WHERE tenant_id=(SELECT id FROM target))))`;
+    UNION SELECT m.rowid FROM hq_media h CROSS JOIN media m ON m.id=h.media_id
+      WHERE h.tenant_id=(SELECT id FROM target) AND m.line_account_id IS NULL)`;
   if (scope.by === 'tenant') return `${table}.${scope.column} = ?`;
   if (scope.by === 'lineAccount') {
     return `${table}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = ?)`;

@@ -11,7 +11,7 @@ import {cleanupLease} from './hq-media-cleanup-lease.js';
 
 // 契約終了後の全消去が優先。ジョブの作成/取得と同じSQLで検査し、
 // tenant-data-purgeが所有台帳を回収中に816の実行者を増やさない。
-const tenantPurgeDue=`EXISTS(SELECT 1 FROM tenants t WHERE t.id=? AND (
+export const tenantPurgeDue=`EXISTS(SELECT 1 FROM tenants t WHERE t.id=? AND (
   t.data_purged_at IS NOT NULL OR ((t.plan_status='canceled' OR
   (t.plan_status='trialing' AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at<?))
   AND(t.purge_requested_at IS NOT NULL OR(t.retention_anchor_at IS NOT NULL AND t.retention_anchor_at<?)))))`;

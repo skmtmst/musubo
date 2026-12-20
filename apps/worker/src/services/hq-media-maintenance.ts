@@ -1,5 +1,6 @@
+import {toJstString,retentionCutoff} from '@line-crm/db';
 import type {Env} from '../worker-env.js';
-import {enqueueHqMediaCleanup,runHqMediaCleanupJob} from './hq-media-cleanup.js';
+import {enqueueHqMediaCleanup,runHqMediaCleanupJob,tenantPurgeDue} from './hq-media-cleanup.js';
 import {purgeInvocationBudget,type HqMediaInvocation} from './hq-media-invocation.js';
 
 /** 専用tickで1件だけ進める。新規発見と再試行を交互に優先する。 */
@@ -9,7 +10,8 @@ export async function runHqMediaMaintenance(env:Pick<Env['Bindings'],'DB'|'IMAGE
   const bucket=options.invocation?env.IMAGES:budget.bucket(env.IMAGES);
   const due=()=>db.prepare(`SELECT id FROM hq_media_cleanup_jobs WHERE state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?)
     AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?))
-    ORDER BY CASE WHEN state='deleting' THEN 0 WHEN state='scanning' THEN 1 ELSE 2 END,next_attempt_at,created_at,id LIMIT 1`).bind(iso,new Date().toISOString()).first<{id:string}>();
+    AND NOT(${tenantPurgeDue.replace('t.id=?','t.id=hq_media_cleanup_jobs.tenant_id')})
+    ORDER BY CASE WHEN state='deleting' THEN 0 WHEN state='scanning' THEN 1 ELSE 2 END,next_attempt_at,created_at,id LIMIT 1`).bind(iso,new Date().toISOString(),toJstString(now),retentionCutoff(now)).first<{id:string}>();
   const missing=(kind:string,subject:string)=>`NOT EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.kind='${kind}' AND j.subject_id=${subject} AND j.state<>'canceled')`;
   const discover=async()=>{
     const row=await db.prepare(`SELECT * FROM(
@@ -17,7 +19,8 @@ export async function runHqMediaMaintenance(env:Pick<Env['Bindings'],'DB'|'IMAGE
       WHERE julianday(t.deleted_at)<=julianday(?)-30 AND instr(m.r2_key,'private/hq-media/'||h.tenant_id||'/')=1 AND ${missing('media','h.id')}
       UNION ALL SELECT v.id,v.media_id,h.tenant_id,'version',v.r2_key,v.created_at FROM media_versions v JOIN media m ON m.id=v.media_id JOIN hq_media h ON h.media_id=m.id
       WHERE v.r2_key<>m.r2_key AND julianday(v.created_at)<=julianday(?)-90 AND instr(v.r2_key,'private/hq-media/'||h.tenant_id||'/')=1 AND ${missing('version','v.id')}
-    ) ORDER BY due,id LIMIT 1`).bind(iso,iso).first<{id:string;media_id:string;tenant_id:string;kind:'media'|'version'|'reservation';r2_key:string}>();
+    ) candidates WHERE NOT(${tenantPurgeDue.replace('t.id=?','t.id=candidates.tenant_id')})
+    ORDER BY due,id LIMIT 1`).bind(iso,iso,toJstString(now),retentionCutoff(now)).first<{id:string;media_id:string;tenant_id:string;kind:'media'|'version'|'reservation';r2_key:string}>();
     if(!row)return null;
     return {id:await enqueueHqMediaCleanup(db,{tenantId:row.tenant_id,mediaId:row.media_id,kind:row.kind,subjectId:row.id,keys:[row.r2_key]})};
   };

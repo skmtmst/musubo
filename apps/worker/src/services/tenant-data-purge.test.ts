@@ -143,6 +143,18 @@ describe('tenant data retention purge', () => {
     expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
   });
 
+  test('写真を参照するメニューがあっても参照元から順に全消去する',async()=>{
+    sqlite.raw.pragma('foreign_keys = ON');
+    seedTenant('ended',{anchor:jst(-91)});seedHq('ended');
+    sqlite.raw.exec(`INSERT INTO rt_organizations(id,account_id,name,tenant_id) VALUES('org','acc-ended','test','ended');
+      INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','test','s','acc-ended');
+      INSERT INTO rt_menu_items(id,store_id,kind,name,price,image_media_id) VALUES('menu','store','a_la_carte','test',0,'hq-ended')`);
+    expect((await processTenantDataPurge({DB:sqlite.db,IMAGES:createR2()},{now:NOW})).completed).toBe(1);
+    expect(count('rt_menu_items','1=1')).toBe(0);
+    expect(count('media',"id='hq-ended'")).toBe(0);
+    expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
   test('R2削除後にDBが失敗しても所有台帳を保持して再試行できる',async()=>{
     sqlite.raw.pragma('foreign_keys = ON');
     seedTenant('ended',{anchor:jst(-91)});seedHq('ended');
