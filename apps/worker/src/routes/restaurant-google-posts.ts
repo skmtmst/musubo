@@ -72,11 +72,16 @@ restaurantGooglePosts.use('/api/restaurant-test/google/*', googleAccessGuard);
 
 const LIST_LIMIT_MAX = 100;
 
-/** 検証では指定されたLINEアカウントの投稿作成だけを許可し、他のGoogle書き込みは停止する。 */
+/**
+ * 検証では指定されたLINEアカウントの投稿作成だけを許可し、他のGoogle書き込みは停止する。
+ * 許可先はカンマ区切りで複数書ける。
+ */
 function postWriteEnabled(env: Env['Bindings'], store: StoreContext): boolean {
   if (writeEnabled(env)) return true;
-  const testAccountId = env.GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID?.trim();
-  return env.DEPLOY_ENV === 'staging' && !!testAccountId && testAccountId === store.lineAccountId;
+  if (env.DEPLOY_ENV !== 'staging' || !store.lineAccountId) return false;
+  const testAccountIds = (env.GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID ?? '')
+    .split(',').map((id) => id.trim()).filter(Boolean);
+  return testAccountIds.includes(store.lineAccountId);
 }
 
 type PostStatus = 'draft' | 'scheduled' | 'pending_confirm' | 'accepted' | 'published' | 'rejected' | 'failed' | 'cancelled' | 'deleted';

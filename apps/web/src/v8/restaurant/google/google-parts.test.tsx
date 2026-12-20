@@ -172,7 +172,7 @@ it.each(['viewer', null])('口コミは変更権限がない間（%s）も読め
   render(<ReviewsBoard accountId="a" data={data} go={go} onSynced={vi.fn()} />)
   await screen.findAllByText('Kenji')
   expect(document.querySelector('[data-read-only-notice]')).toBeNull() // 親が帯を持つ。
-  for (const name of ['下書きを作る', 'Googleから同期する']) {
+  for (const name of ['下書きを作る', '今すぐ取り込む']) {
     const button = screen.getByRole('button', { name })
     expect(role === null ? (button as HTMLButtonElement).disabled : button.getAttribute('aria-disabled') === 'true').toBe(true)
     fireEvent.click(button)
@@ -242,7 +242,7 @@ it('同期中に閲覧のみへ変わっても失敗の案内は残し、再試�
   fixture.syncReviews.mockImplementation(() => new Promise((_resolve, reject) => { rejectSync = reject }))
   const props = { accountId: 'a', data: connection(true, true), go: vi.fn(), onSynced: vi.fn() }
   const view = render(<ReviewsBoard {...props} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Googleから同期する' }))
+  fireEvent.click(await screen.findByRole('button', { name: '今すぐ取り込む' }))
   fixture.role = verifiedStaffRole('viewer')
   view.rerender(<ReviewsBoard {...props} />)
   await act(async () => { rejectSync(new Error('模擬の同期失敗')) })

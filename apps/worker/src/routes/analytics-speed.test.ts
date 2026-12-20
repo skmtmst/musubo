@@ -92,6 +92,7 @@ test('飲食店の分析は既存の結果を保ち読み取りをまとめる',
  };
  for (const item of expected.data.items) item.checkoutAmount = null;
  expect(body).toEqual(expected);
- expect(trace).toHaveLength(28);
- expect(trace.filter(x => x.startsWith('batch '))).toEqual(['batch 1', 'batch 2', 'batch 4', 'batch 4', 'batch 6', 'batch 2']);
+ // 店舗の判定は1回の読み取りにまとめ、分析の写しの入れ替え（消す・入れる）は1回のまとめ書きにする。
+ expect(trace).toHaveLength(27);
+ expect(trace.filter(x => x.startsWith('batch '))).toEqual(['batch 6', 'batch 2', 'batch 1', 'batch 2', 'batch 4', 'batch 4', 'batch 2']);
 });

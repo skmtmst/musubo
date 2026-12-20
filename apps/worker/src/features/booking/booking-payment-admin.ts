@@ -73,7 +73,8 @@ export async function paymentSummaryInWindow(db: D1Database, account: string, wi
   const { from, to } = window;
   const start = Date.parse(from), end = Date.parse(to);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw new Error('invalid_payment_window');
-  const rows = await db.prepare(`SELECT p.id,EXISTS(SELECT 1 FROM booking_payment_refunds r WHERE r.payment_id=p.id) AS has_refunds,p.amount,p.status,p.paid_at,p.updated_at,COALESCE(p.refunded_at,p.updated_at) AS refunded_at,p.created_at,b.status AS booking_status
+  // 支払い・設定・返金の3つの読み取りは互いに依存しないので、同時に読む。
+  const [rows, config, ledger] = await Promise.all([db.prepare(`SELECT p.id,EXISTS(SELECT 1 FROM booking_payment_refunds r WHERE r.payment_id=p.id) AS has_refunds,p.amount,p.status,p.paid_at,p.updated_at,COALESCE(p.refunded_at,p.updated_at) AS refunded_at,p.created_at,b.status AS booking_status
     FROM booking_payments p LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id
     WHERE p.line_account_id=? AND (? IS NULL OR b.staff_id=?) AND (
       (julianday(p.paid_at)>=julianday(?) AND julianday(p.paid_at)<julianday(?)) OR
@@ -81,12 +82,14 @@ export async function paymentSummaryInWindow(db: D1Database, account: string, wi
       (julianday(p.created_at)>=julianday(?) AND julianday(p.created_at)<julianday(?)))`)
     .bind(account, staffId??null, staffId??null, from, to, from, to, from, to).all<{
       id:string; has_refunds:number; amount:number; status:string; paid_at:string|null; updated_at:string; refunded_at:string; created_at:string; booking_status:string|null;
-    }>();
+    }>(),
+    getBookingPaymentConfig(db, account),
+    db.prepare(`SELECT r.payment_id,r.amount,r.created_at FROM booking_payment_refunds r LEFT JOIN booking_payments p ON p.id=r.payment_id LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id WHERE r.line_account_id=? AND (? IS NULL OR b.staff_id=?) AND julianday(r.created_at)>=julianday(?) AND julianday(r.created_at)<julianday(?)`)
+      .bind(account,staffId??null,staffId??null,from,to).all<{payment_id:string;amount:number;created_at:string}>(),
+  ]);
   const inWindow = (at: string | null) => at !== null && Date.parse(at) >= start && Date.parse(at) < end;
   const summary = { paidAmount:0, paidCount:0, refundedAmount:0, refundedCount:0, expiredCount:0, pendingCount:0,
-    holdMinutes:(await getBookingPaymentConfig(db, account)).holdMinutes };
-  const ledger = await db.prepare(`SELECT r.payment_id,r.amount,r.created_at FROM booking_payment_refunds r LEFT JOIN booking_payments p ON p.id=r.payment_id LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id WHERE r.line_account_id=? AND (? IS NULL OR b.staff_id=?) AND julianday(r.created_at)>=julianday(?) AND julianday(r.created_at)<julianday(?)`)
-    .bind(account,staffId??null,staffId??null,from,to).all<{payment_id:string;amount:number;created_at:string}>();
+    holdMinutes:config.holdMinutes };
   const refundedPayments = new Set<string>();
   for (const row of ledger.results) if (inWindow(row.created_at)) {
     summary.refundedAmount+=row.amount; refundedPayments.add(row.payment_id);

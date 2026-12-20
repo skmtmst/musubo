@@ -19,7 +19,7 @@ import SectionHeader from '@/components/shared/section-header'
 import Button from '@/components/shared/button'
 import { GridTable, GridHeadRow, GridRow, GridCell, type GridTableDesign } from '@/components/shared/grid-table'
 import { TextArea } from '@/components/shared/text-field'
-import IconButton from '@/components/shared/icon-button'
+import LastChecked from '@/components/shared/last-checked'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
@@ -156,18 +156,18 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
 
         </>}
         trailing={<><>
-          <IconButton
-            aria-label={syncing ? 'Googleから取得中…' : 'Googleから同期する'}
+          <Button
             onClick={() => void sync()}
             disabled={!canEdit || syncing || connection.status !== 'connected'} lockedReason={lockedReason}
-            title={syncing ? '口コミを取得しています' : connection.status !== 'connected' ? 'Googleとの接続を確認してください' : undefined}
+            busy={syncing} busyLabel="取り込み中…"
           >
-            <RefreshCw aria-hidden className={`${styles.icon16} ${syncing ? styles.spin : ''}`} />
-          </IconButton>
+            <RefreshCw aria-hidden className={styles.icon16} />今すぐ取り込む
+          </Button>
           <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           <ListToolbarSort aria-label="並び順" value={order} onChange={(value) => { setOrder(value as GoogleReviewOrder); setPage(1) }} options={ORDER_OPTIONS} />
         </><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "reviews-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: STATE_OPTIONS, onChange: (value) => { setFilter(value as GoogleReviewFilter); setPage(1) } })]} /></>}
       />
+      <LastChecked at={connection.lastSyncedAt ?? null} label="最後に取り込んだ時刻" />
       {connection.status === 'expired' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で再接続</TextLink>}>Googleとの接続を確認してください（認可切れ）。前回取得した口コミを表示しています。</Notice> : null}
       {connection.status === 'no_permission' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>}>この店舗を操作する権限がありません。</Notice> : null}
       {syncError ? <Notice tone="warn" action={<Button variant="text" disabled={!canEdit} lockedReason={lockedReason} onClick={() => sync()} busy={syncing} busyLabel="取得中…">もう一度</Button>}>{syncError}</Notice> : null}
