@@ -42,7 +42,7 @@ export async function restaurantAccessMode(
   return await hasConfiguredRestaurantStyle(db, accountId, tenantId) ? 'account' : null;
 }
 
-async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, tenantId: string): Promise<boolean> {
+export async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, tenantId: string): Promise<boolean> {
   const configured = await db.prepare(`SELECT 1 FROM line_accounts a
     JOIN account_styles p ON p.line_account_id = a.id
     WHERE a.id = ? AND COALESCE(a.tenant_id, ?) = ?
@@ -50,6 +50,21 @@ async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, t
       AND p.style = 'restaurant' AND p.selection_mode = 'configured' AND p.selected_at IS NOT NULL`)
     .bind(accountId, DEFAULT_TENANT_ID, tenantId).first();
   return configured !== null;
+}
+
+/**
+ * 飲食店機能（口コミ・投稿・分析など）をこのLINEアカウントで使えるか。
+ * 統括に飲食店パックがあるか、アカウントの業種を「飲食店」に設定済みなら使える。
+ * 環境の切り替え（RESTAURANT_TEST_ENABLED）は見ない。呼ぶ側の入口がそれぞれ確かめる。
+ */
+export async function restaurantContentAllowed(
+  db: D1Database,
+  tenantId: string,
+  accountId: string | null,
+): Promise<boolean> {
+  if (await tenantHasFeaturePack(db, tenantId, 'restaurant')) return true;
+  if (!accountId) return false;
+  return hasConfiguredRestaurantStyle(db, accountId, tenantId);
 }
 
 export async function restaurantEffectivelyEnabledForAccount(c: Context<Env>, accountId: string): Promise<boolean> {

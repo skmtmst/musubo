@@ -244,6 +244,15 @@ describe('processGoogleBusinessHourlyResync', () => {
     expect(row.updated_by).toBe('google_business');
   });
 
+  it('飲食店パックのない統括でも、業種を「飲食店」に設定したアカウントの口コミと投稿を取り込む', async () => {
+    testDb.raw.prepare('UPDATE tenants SET feature_packs = ? WHERE id = ?').run('[]', TENANT);
+    testDb.raw.prepare(`INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,updated_at) VALUES('account-2','restaurant','configured','2026-12-20','2026-12-20')`).run();
+    const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    expect(result).toMatchObject({ reviewsSynced: 1, postsSynced: 1, failed: 0 });
+    const review = testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_reviews WHERE store_id = ?').get('store-shibuya') as { n: number };
+    expect(review.n).toBe(1);
+  });
+
   it('1店舗の失敗が他店舗の同期を止めない', async () => {
     seedStore('store-ebisu', 'account-3', 'EBISU');
     await seedConnection('conn-2', 'store-ebisu', 'account-3', LOCATION2);

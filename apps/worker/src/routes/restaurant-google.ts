@@ -31,7 +31,7 @@ import {
   googleConnectionListSql,
   googleConnectionPickSql,
 } from '../services/google-connection-primary.js';
-import { tenantHasFeaturePack } from '../services/tenant-features.js';
+import { restaurantContentAllowed } from '../services/tenant-features.js';
 import {
   GOOGLE_BUSINESS_REQUIRED_SCOPES,
   GoogleBusinessError,
@@ -530,9 +530,10 @@ export const googleAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   if (c.get('staff')?.credential === 'api-key') {
     return fail(c, 403, 'Googleビジネスの操作は管理画面にログインしてから行ってください');
   }
-  // 接続・営業時間は全業種共通。口コミ・投稿・分析の既存パック制限は維持する。
+  // 接続・営業時間は全業種共通。口コミ・投稿・分析は、飲食店パックのある統括か、
+  // 業種を「飲食店」に設定したLINEアカウントだけで使える。
   if (/^\/api\/restaurant-test\/google\/(?:reviews|posts|performance)(?:\/|$)/.test(c.req.path)
-    && !(await tenantHasFeaturePack(dbFor(c.env), staffTenantId(c), 'restaurant'))) {
+    && !(await restaurantContentAllowed(dbFor(c.env), staffTenantId(c), accountId(c)))) {
     return fail(c, 404, 'Not found');
   }
   const requestedTenant = c.req.query('tenant_id');
