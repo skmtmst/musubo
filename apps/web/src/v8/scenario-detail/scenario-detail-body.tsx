@@ -19,7 +19,6 @@ import { reorderMoveReason } from '@/components/shared/reorder-handle'
 import { RowMenu } from '@/components/shared/row-actions'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
-import StatusChip from '@/components/shared/status-chip'
 import TagPill from '@/components/shared/tag-pill'
 import type { ScenarioSimulation } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
@@ -250,7 +249,7 @@ export function ScenarioDetailBody({
                 <span className={styles.stageTitle}>配信</span>
               </p>
               <div className={styles.stageState}>
-                <StatusChip status={scenario.isActive ? 'running' : 'paused'} />
+                <StatusBadge size="compact" tone={scenario.isActive ? 'success' : 'neutral'}>{scenario.isActive ? '有効' : '停止中'}</StatusBadge>
                 <span className={styles.stageStateText}>{scenario.isActive ? '送っています' : '止めています'}</span>
               </div>
               <p className={styles.stageNote}>
@@ -376,7 +375,7 @@ export function ScenarioDetailBody({
                       ) : (
                         <span className={styles.stepTitle}><InsertText tokenNames={tokenNames} value={title} /></span>
                       )}
-                      {step.isDraft === true && <StatusChip status="draft" />}
+                      {step.isDraft === true && <StatusBadge size="compact" tone="neutral">下書き</StatusBadge>}
                       <TagPill size="sm" name={kindLabel} color="var(--color-status-info)" aria-label={`種類「${kindLabel}」`} />
                       {canEdit ? (
                         <span className={styles.stepOps}>

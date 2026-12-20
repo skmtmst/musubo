@@ -9,7 +9,8 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import InlineEdit from '@/components/shared/inline-edit'
 import Select from '@/components/shared/select'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
-import StatusPill, { SUPPORT_STATUS_TONES, StatusDot } from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
+import { SUPPORT_STATUS_TONES, StatusDot } from '@/components/shared/status-pill'
 import TagOverflow from '@/components/shared/tag-overflow'
 import TagPill from '@/components/shared/tag-pill'
 import { TextArea } from '@/components/shared/text-field'
@@ -122,7 +123,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
           </div>
         ) : chatStatus?.status && statusLabels[chatStatus.status] ? (
           <div className="mt-1.5">
-            {<StatusPill tone={SUPPORT_STATUS_TONES[chatStatus.status]}>{statusLabels[chatStatus.status].label}</StatusPill>}
+            {<StatusBadge tone={SUPPORT_STATUS_TONES[chatStatus.status]}>{statusLabels[chatStatus.status].label}</StatusBadge>}
           </div>
         ) : (
           <p className="text-xs text-ink-faint mt-1.5">未設定</p>
