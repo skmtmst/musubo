@@ -25,7 +25,7 @@ PREPARING_MENU_ITEM_ID,
 SIDEBAR_FEATURE_BY_HREF,
 SPECIALIZED_FEATURE_KEYS,
 } from '@/lib/feature-settings'
-import { HQ_MENU_SECTIONS,isHqShellPath,menuOwnerForScreen,orderedMenuSections,restaurantMenuSections,type MenuItem,type MenuSection } from '@/lib/menu'
+import { HQ_MENU_SECTIONS,generalMenuSections,isHqShellPath,menuOwnerForScreen,orderedMenuSections,restaurantMenuSections,type MenuItem,type MenuSection } from '@/lib/menu'
 import { useStaffRole, canManageRole, canAdministerRole } from '@/lib/staff-role'
 import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
@@ -356,7 +356,7 @@ export default function Sidebar({
   const restaurantStyle = accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'
   const storeSections = restaurantStyle
     ? restaurantMenuSections(orderedMenuSections(null), itemOrder)
-    : orderedMenuSections(itemOrder)
+    : generalMenuSections(orderedMenuSections(itemOrder))
   const normalizedSectionOrder = sectionOrder?.map((label) => label === 'NEN運用' ? '専用機能' : label)
   const orderedStoreSections = normalizedSectionOrder
     ? [

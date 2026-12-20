@@ -18,6 +18,7 @@ export type GoogleConnection = {
   connectedAt?: string | null
   disconnectedAt?: string | null
   lastSyncedAt?: string | null
+  lastPostsSyncedAt?: string | null
   lastSyncError?: string | null
   averageRating?: number | null
   totalReviewCount?: number | null

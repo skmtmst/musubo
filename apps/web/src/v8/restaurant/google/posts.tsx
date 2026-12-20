@@ -165,7 +165,14 @@ function useInstagramSendingRefresh(active: boolean, refresh: () => Promise<void
   }, [active])
 }
 
-export function PostsBoard({ accountId, go, store, googleLocation, connection, onConnectionReloaded }: { accountId: string; go: GoogleNav; store?: { id: string; name?: string | null }; googleLocation?: string | null; connection?: { id?: string; confirmationRevision?: number }; onConnectionReloaded?: (data: GoogleConnectionData) => void }) {
+/** サーバーに残った最後の取り込みと、この画面で押した取り込みのうち、新しいほう。 */
+function laterTime(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a) return b ?? null
+  if (!b) return a
+  return Date.parse(a) >= Date.parse(b) ? a : b
+}
+
+export function PostsBoard({ accountId, go, store, googleLocation, connection, onConnectionReloaded }: { accountId: string; go: GoogleNav; store?: { id: string; name?: string | null }; googleLocation?: string | null; connection?: { id?: string; confirmationRevision?: number; lastPostsSyncedAt?: string | null }; onConnectionReloaded?: (data: GoogleConnectionData) => void }) {
   const scope = useRef({ id: accountId, generation: 0 })
   if (scope.current.id !== accountId) scope.current = { id: accountId, generation: scope.current.generation + 1 }
   const loadedScope = useRef(-1)
@@ -340,13 +347,13 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
 
           <Select label="種類" aria-label="種類で絞り込み" value={kind} onChange={(value) => { setKind(value as typeof kind); setPage(1) }} options={[{ value: 'all', label: 'すべて' }, ...(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))]} />
           <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "posts-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 })), onChange: (value) => { setFilter(value as GooglePostFilter); setPage(1) } })]} />
-            <Button key={accountId} widthReserve="idle" onClick={() => sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="確認中…"><RefreshCw aria-hidden className={styles.icon16} />Googleの状態を確認する</Button>
+            <Button key={accountId} widthReserve="idle" onClick={() => sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="取り込み中…"><RefreshCw aria-hidden className={styles.icon16} />今すぐ取り込む</Button>
             <Button variant="primary" disabled={!canSync} lockedReason={lockedReason} onClick={() => { if (canSync) go({ tab: 'posts', view: 'new', kind: 'standard' }) }}><Plus aria-hidden className={styles.icon16} />投稿を作る</Button>
             <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           </ListToolbarEnd>
         </ListToolbarRow>
       </ListToolbarFrame>
-      <LastChecked at={lastChecked} inSession busy={syncing} />
+      <LastChecked at={laterTime(lastChecked, connection?.lastPostsSyncedAt)} label="最後に取り込んだ時刻" />
       {syncError ? <Notice tone="warn">{syncError}</Notice> : null}
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       {loading && !data ? <div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div> : null}
