@@ -2174,6 +2174,7 @@
 - [Googleビジネスを全業種で開け、取り込みの時刻を出すようにした反映履歴](release-log/unreleased/592-claude-google-all-styles-ui.md)
 - [Googleビジネスの営業時間タブで左メニューの幅が変わらないようにした反映履歴](release-log/unreleased/593-claude-google-hours-shell.md)
 - [ダッシュボードの表示を速くした反映履歴](release-log/unreleased/594-claude-dashboard-speed.md)
+- [ダッシュボードを開いた直後に前回の表示を出す反映履歴](release-log/unreleased/599-claude-dashboard-instant.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 

@@ -1,5 +1,6 @@
 'use client'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { forgetDeviceSnapshotsExcept, readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
 import { ApiError } from '@/lib/api/transport/errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { type CancelReservationInput } from '@/components/shared/booking-confirm-dialogs'
@@ -13,7 +14,7 @@ import { styleApi } from '@/lib/api/helpers/styles'
 import { formatDate, formatNumber } from '@/lib/format'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { useStaffRole } from '@/lib/staff-role'
-import type { RestaurantClosureKind,RestaurantFloor,StyleCard,StyleSnapshot } from '@line-crm/shared'
+import type { RestaurantClosureKind,RestaurantFloor,StyleCard,StyleSchedule,StyleSnapshot } from '@line-crm/shared'
 import { usePathname,useRouter,useSearchParams } from 'next/navigation'
 import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } from 'react'
 import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
@@ -28,6 +29,13 @@ import { selectedKpis } from './metric-selection'
 import { isLiveLessonBooking } from './lesson-roster-state'
 import { restaurantAlert,restaurantToday } from './restaurant-today'
 const VIEW_STORAGE_PREFIX = 'lh_style_dashboard_view:'
+/** 前回の表示をこの端末に残す時間（Masato 12/20 決定A：12時間）。 */
+export const DASHBOARD_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
+type DashboardSnapshot = { summary: StyleSnapshot; schedule: StyleSchedule }
+/** 端末に残す前回の表示の鍵。アカウントごとに分け、切り替えたら他のアカウントの分を捨てる。 */
+export function dashboardSnapshotKey(accountId: string, scope: string): string {
+  return `dashboard:${accountId}|${scope}`
+}
 
 export function dashboardViewStorageKey(accountId: string, style: IndustryStyle): string {
   return `${VIEW_STORAGE_PREFIX}${encodeURIComponent(accountId)}:${encodeURIComponent(style)}`
@@ -95,6 +103,18 @@ export function useStyleDashboard(style: IndustryStyle) {
     return next ? { scope, value: next, snapshot: previous?.scope === scope ? previous.snapshot : undefined } : null
   })
   const [failed, setFailed] = useState(false)
+  // 前回の表示（この端末に12時間）。最新を読み終えるまでの間だけ使い、読めたら必ず差し替える。
+  useEffect(() => {
+    if (accountId) forgetDeviceSnapshotsExcept([`dashboard:${accountId}|`, `store-today:${accountId}|`])
+  }, [accountId])
+  const previousRead = useMemo(
+    () => (accountId ? readDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, scope), DASHBOARD_SNAPSHOT_MAX_AGE) : null),
+    [accountId, scope],
+  )
+  const previousData = useMemo(() => {
+    if (!previousRead) return null
+    try { return toToday(style, previousRead.value.summary, previousRead.value.schedule, date, range) } catch { return null }
+  }, [previousRead, style, date, range])
   const analyticsScope = JSON.stringify([scope, tab, days, subTab])
   const currentAnalyticsScope = useRef(analyticsScope)
   currentAnalyticsScope.current = analyticsScope
@@ -171,6 +191,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
       setDataState({ scope, value: toToday(style, summary.data, schedule.data, date, range), snapshot: summary.data }); setFailed(false)
       setLoadedAt(new Date())
+      writeDeviceSnapshot<DashboardSnapshot>(dashboardSnapshotKey(accountId, scope), { summary: summary.data, schedule: schedule.data })
     } catch {
       if (sequence !== loadSequence.current || currentScope.current !== scope) return
       setDataState(null); setLoadedAt(null); setFailed(true)
@@ -259,8 +280,15 @@ export function useStyleDashboard(style: IndustryStyle) {
   const restaurantBand = useMemo(() => (style === 'restaurant' ? restaurantAlert(store) : null), [style, store])
   const metricSelectionFallback = selectionState?.scope === layoutScope && typeof selectionState.metricsCustomized !== 'boolean'
   const selected = selectionState?.scope === layoutScope && selectionState.metricsCustomized === true ? selectionState.metricIds : undefined
-  const snapshot = dataState?.scope === scope ? dataState.snapshot : undefined
-  const today = data ? { ...data, alert: restaurantBand, kpis: selected && snapshot ? selectedKpis(style, snapshot, range, selected) : data.kpis } : fallback
+  /** 最新がまだ無く、前回の表示を出している間。行の操作は止める。 */
+  const showingPrevious = (!data && Boolean(previousData)) || Boolean(store.showingPrevious)
+  const previousAt = showingPrevious && previousRead && !data ? new Date(previousRead.savedAt) : null
+  /** 行の操作（来店・退店・席の変更など）は、最新を読み終えてから。 */
+  const rowWrite = canWrite && !showingPrevious
+  canWriteRef.current = rowWrite
+  const shown = data ?? previousData
+  const snapshot = dataState?.scope === scope ? dataState.snapshot : showingPrevious ? previousRead?.value.summary : undefined
+  const today = shown ? { ...shown, alert: restaurantBand, kpis: selected && snapshot ? selectedKpis(style, snapshot, range, selected) : shown.kpis } : fallback
   const preparing = usePreparingDialog()
   const openPayment = () => preparing.open('お支払い')
   const reload = async () => {
@@ -332,7 +360,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
   useEffect(() => { setBusy(value => value === 'cancel' ? '' : value) }, [accountId, style, cancelStoreId])
   const [checkoutTarget,setCheckoutTarget]=useState<{row:StyleRow;scope:string;version:number}|null>(null)
-  const checkoutRow=checkoutTarget?.scope===scope&&canWrite?checkoutTarget.row:null
+  const checkoutRow=checkoutTarget?.scope===scope&&rowWrite?checkoutTarget.row:null
   const openCheckout=(row:StyleRow)=>{if(canWriteRef.current&&currentScope.current===scope&&!busy)setCheckoutTarget({row,scope,version:version(row)})}
   const closeCheckout=()=>setCheckoutTarget(null)
   const saveCheckout=async(checkoutAmount:number,requestId:string)=>{
@@ -347,7 +375,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [refundRow, setRefundRow] = useState<StyleRow | null>(null)
   const [resultRow, setResultRow] = useState<StyleRow | null>(null)
   const [classRow, setClassRow] = useState<StyleRow | null>(null)
-  const menuFor = (row: StyleRow) => rowMenuItems(style, row, canWrite, {
+  const menuFor = (row: StyleRow) => rowMenuItems(style, row, rowWrite, {
     open: openRow,
     visit: (r) => void markVisit(r),
     line: () => router.push('/chats'),
@@ -477,7 +505,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, rowWrite, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

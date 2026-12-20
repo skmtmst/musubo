@@ -247,6 +247,22 @@ it('取得失敗は空日扱いにせず、非空の閲覧者には頭の予約�
   expect(screen.queryByText('今日の予約はありません')).toBeNull()
   expect(screen.getByRole('button', { name: '予約を入れる', exact: true }).getAttribute('aria-disabled')).toBe('true')
 })
+it('2回目に開いたときは、この端末の前回の表示をすぐ出し、読み直せなかったらそう示す（12時間まで）', async () => {
+  const first = render(<StyleDashboard style="salon" />)
+  await screen.findByRole('region', { name: '1日のカレンダー' })
+  await waitFor(() => expect(screen.getByText(/^更新 /)).toBeTruthy())
+  first.unmount()
+  let fail: (reason: unknown) => void = () => {}
+  state.summary.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+  render(<StyleDashboard style="salon" />)
+  // 最新の読み込みが終わる前から、前回の予約が出ている。
+  expect(screen.getByText('朝の予約')).toBeTruthy()
+  expect(document.querySelector('[data-dashboard-previous="updating"]')?.textContent ?? '').toMatch(/^前回 \d{1,2}:\d{2} の表示・更新中…$/)
+  await act(async () => { fail(new Error('offline')) })
+  await waitFor(() => expect(document.querySelector('[data-dashboard-previous="failed"]')?.textContent ?? '').toMatch(/（読み直せませんでした）$/))
+  expect(screen.queryByText('ダッシュボードを読み込めませんでした')).toBeNull()
+  expect(screen.getByText('朝の予約')).toBeTruthy()
+})
 it('盤と日カレンダーのempty口は省略時に案内を足さず、指定した内容だけ1回表示する', () => {
   const { snapshot, schedule } = fixture('salon')
   const data = toToday('salon', snapshot, schedule, '2026-10-21', 'today')

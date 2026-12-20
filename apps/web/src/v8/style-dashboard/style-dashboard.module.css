@@ -188,6 +188,8 @@
   .tabAsideToggle { display: contents; }
   /* 更新時刻は補足なので狭い板では隠し、1段の操作を落とさない。 */
   .updated { display: none; }
+  /* 前回の表示を出している間は、古い数字だと分かるよう狭い板でも出す。 */
+  .updated[data-dashboard-previous] { display: inline; }
 }
 
 .statePay { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
