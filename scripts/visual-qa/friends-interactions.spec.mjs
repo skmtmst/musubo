@@ -12,18 +12,24 @@ async function openFriends(page) {
 }
 test('未対応の選択を絞り込み要求と表示で確認し、外すと戻る', async ({ page }) => {
   await openFriends(page)
-  const state = page.getByRole('group', { name: 'すばやく絞り込む' }).getByRole('button', { name: '状態', exact: true })
-  await expect(state).toHaveText('状態：すべて')
+  const state = page.getByRole('button', { name: /^よく使う絞り込み/ })
+  const menu = page.getByRole('menu', { name: 'よく使う絞り込み', exact: true })
+  await expect(state).toHaveAttribute('aria-expanded', 'false')
+  await expect(state).not.toHaveAttribute('data-filter-active', 'true')
   const filtered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/friends' && new URL(request.url()).searchParams.get('handled') === 'unhandled')
   await state.click()
-  await page.getByRole('option', { name: '未対応', exact: true }).getByRole('button').click()
+  await menu.getByRole('menuitem', { name: '未対応', exact: true }).click()
   await filtered
-  await expect(state).toHaveText('状態：未対応')
+  await expect(menu).toBeHidden()
+  await expect(state).toHaveAttribute('data-filter-active', 'true')
+  await expect(state).toHaveAccessibleName('よく使う絞り込み：未対応')
   const all = page.waitForRequest(request => new URL(request.url()).pathname === '/api/friends' && !new URL(request.url()).searchParams.has('handled'))
   await state.click()
-  await page.getByRole('option', { name: 'すべて', exact: true }).getByRole('button').click()
+  await menu.getByRole('menuitem', { name: '未対応', exact: true }).click()
   await all
-  await expect(state).toHaveText('状態：すべて')
+  await expect(menu).toBeHidden()
+  await expect(state).not.toHaveAttribute('data-filter-active', 'true')
+  await expect(state).toHaveAccessibleName('よく使う絞り込み')
 })
 test('保存した検索のAPI候補を選び、画面から離れず適用する', async ({ page }) => {
   await page.route('**/api/friends/saved-views*', route => route.fulfill({ json: { success: true, data: {

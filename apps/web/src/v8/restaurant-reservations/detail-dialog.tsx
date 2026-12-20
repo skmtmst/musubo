@@ -66,7 +66,7 @@ function historyText(history: History): string {
 
 export default function ReservationDetailDialog({ reservation, accountId, tables, courses, busy, canWrite, onClose, onCancel, onRestore, onEdit, onAttendance, onReload, operationScope, inline = false }: {
   onAttendance?:(id:string,action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show',checkout?:{checkoutAmount:number;requestId:string})=>unknown
-  onReload?: () => void
+  onReload?: () => void | Promise<unknown>
   operationScope?: object
   inline?: boolean
   reservation: RestaurantReservation | null
@@ -80,7 +80,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   /** 取り消す：確かめの窓へ。 */
   onCancel: (id: string) => void
   /** 取消・無断の予約を有効に戻す。 */
-  onRestore: (id: string) => void
+  onRestore: (id: string) => void | Promise<unknown>
   /** 変更する：今の変更の窓へ。 */
   onEdit: (id: string) => void
 }) {
@@ -107,8 +107,18 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const waitingForReload = unread?.scope === scope && unread.version === (reservation?.customer_version ?? 1)
   const attempt = useRef(0)
   const working = useRef(false)
+  const restoring = useRef(false)
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  const runRestore = (targetId: string) => {
+    if (!canWrite || busy || waitingForReload || working.current || restoring.current) return
+    const res = onRestore(targetId)
+    if (res && typeof (res as Promise<unknown>).finally === 'function') {
+      restoring.current = true
+      return (res as Promise<unknown>).catch(() => undefined).finally(() => { restoring.current = false })
+    }
+    return res
+  }
   const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount:number;requestId:string}) => {
     if (!onAttendance || !canWrite || busy || waitingForReload || working.current || !active.current || currentScope.current !== scope) return
     const sequence = ++attempt.current
@@ -129,8 +139,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     } finally { working.current = false }
   }
   const conflict = failure?.scope === scope && failure.error instanceof ApiError && failure.error.status === 409
-  const failureNotice = failure?.scope === scope ? <Notice tone="danger" role="alert" message={conflict ? 'ほかの操作で予約が変わりました。読み直してから、もう一度選んでください。' : describeApiFailure(failure.error, '来店・退店の記録')} action={onReload ? <Button type="button" variant="secondary" size="compact" onClick={onReload}>読み直す</Button> : undefined} /> : null
-  const unreadNotice = waitingForReload ? <Notice tone="warn" role="alert" message="保存しましたが、最新の予約を読み込めませんでした。読み直してから続けてください。" action={onReload ? <Button type="button" variant="secondary" size="compact" onClick={onReload}>読み直す</Button> : undefined} /> : null
+  const failureNotice = failure?.scope === scope ? <Notice tone="danger" role="alert" message={conflict ? 'ほかの操作で予約が変わりました。読み直してから、もう一度選んでください。' : describeApiFailure(failure.error, '来店・退店の記録')} action={onReload ? <Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>読み直す</Button> : undefined} /> : null
+  const unreadNotice = waitingForReload ? <Notice tone="warn" role="alert" message="保存しましたが、最新の予約を読み込めませんでした。読み直してから続けてください。" action={onReload ? <Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onReload}>読み直す</Button> : undefined} /> : null
   const stampStatus = stampNotice?.scope === scope ? <Notice tone="info" role="status" message={stampNotice.message} /> : null
   const workingStatus = busy ? <Notice tone="info" role="status" message="予約を反映しています。完了するまでお待ちください。" /> : null
 
@@ -163,12 +173,12 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const state = reservationBookingState(entry)
   const currentStatus = knownStatus ? <BookingStatus state={state}>{reservationStatusLabel(entry, state)}</BookingStatus> : <StatusBadge tone="neutral">状態を確認できません</StatusBadge>
 
-  const attendanceItems=onAttendance&&!inactive&&!reservation.hold_expires_at?reservation.departed_at?[{id:'undo-depart',label:'退店を訂正する',disabled:busy,onSelect:()=>{void performAttendance('undo_departure')}}]:['visited','seated'].includes(reservation.status)?[{id:'depart',label:'退店にする',disabled:busy,onSelect:()=>{if(canWrite&&!busy)setCheckoutOpen(scope)}},{id:'undo-visit',label:'来店を取り消す',disabled:busy,onSelect:()=>{void performAttendance('undo_visit')}}]:[{id:'visit',label:'来店にする',disabled:busy,onSelect:()=>{void performAttendance('visited')}},{id:'no-show',label:'無断にする',disabled:busy,onSelect:()=>{ if (!canWrite || reservation.status==='pending' || renderedScope !== confirmationScope.current) return; const ticket = {}; noShowTicket.current = ticket; setConfirmNoShow({ id: reservation.id, scope: renderedScope, ticket }) }}]:[]
+  const attendanceItems=onAttendance&&!inactive&&!reservation.hold_expires_at?reservation.departed_at?[{id:'undo-depart',label:'退店を訂正する',disabled:busy,onSelect:()=>performAttendance('undo_departure')}]:['visited','seated'].includes(reservation.status)?[{id:'depart',label:'退店にする',disabled:busy,onSelect:()=>{if(canWrite&&!busy)setCheckoutOpen(scope)}},{id:'undo-visit',label:'来店を取り消す',disabled:busy,onSelect:()=>performAttendance('undo_visit')}]:[{id:'visit',label:'来店にする',disabled:busy,onSelect:()=>performAttendance('visited')},{id:'no-show',label:'無断にする',disabled:busy,onSelect:()=>{ if (!canWrite || reservation.status==='pending' || renderedScope !== confirmationScope.current) return; const ticket = {}; noShowTicket.current = ticket; setConfirmNoShow({ id: reservation.id, scope: renderedScope, ticket }) }}]:[]
   /* 来店・退店・無断は「…」の奥ではなく窓の下に直接置く。訂正だけ「…」に残す。 */
   const quickAttendance=attendanceItems.filter((item)=>item.id==='visit'||item.id==='depart'||item.id==='no-show')
   const undoAttendance=attendanceItems.filter((item)=>item.id==='undo-depart'||item.id==='undo-visit')
   const noShowReason = reservation.status === 'pending' ? '承認してから無断にしてください。' : undefined
-  const buttonFor = (item: typeof attendanceItems[number]) => <Button key={item.id} type="button" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason ?? (item.id === 'no-show' ? noShowReason : undefined)} onClick={item.onSelect}>{item.label}</Button>
+  const buttonFor = (item: typeof attendanceItems[number]) => <Button key={`${reservation.id}:${item.id}`} type="button" busyLabel="処理中…" widthReserve="idle" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason ?? (item.id === 'no-show' ? noShowReason : undefined)} onClick={item.onSelect}>{item.label}</Button>
   const quickButton = quickAttendance.find(item => item.id === 'visit' || item.id === 'depart')
   const modalMenu = [
     ...attendanceItems.filter(item => item !== quickButton).map(item => ({ ...item, lockedReason: permissionReason ?? (item.id === 'no-show' ? noShowReason : undefined), disabled: busy || waitingForReload || !canWrite, ...(item.id === 'no-show' ? { tone: 'danger' as const } : {}) })),
@@ -183,7 +193,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     actions={{
       primary: quickAttendance[0] ? buttonFor(quickAttendance[0]) : null,
       secondary: quickAttendance[1] ? buttonFor(quickAttendance[1]) : null,
-      menuItems: [...undoAttendance.map(item => ({...item, allowed: canWrite})), {id: 'edit-reservation', label: '内容を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}, ...(!inactive ? [{id: 'change-table', label: '卓を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}] : []), {id: 'cancel-reservation', label: inactive ? '予約を有効に戻す' : '取り消す', tone: inactive ? 'default' : 'danger', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (!canWrite) return; if (inactive) onRestore(reservation.id); else onCancel(reservation.id) }}],
+      menuItems: [...undoAttendance.map(item => ({...item, allowed: canWrite})), {id: 'edit-reservation', label: '内容を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}, ...(!inactive ? [{id: 'change-table', label: '卓を変更する', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (canWrite) onEdit(reservation.id) }}] : []), {id: 'cancel-reservation', label: inactive ? '予約を有効に戻す' : '取り消す', tone: inactive ? 'default' : 'danger', allowed: canWrite, disabled: busy || waitingForReload, onSelect: () => { if (!canWrite) return; if (inactive) return runRestore(reservation.id); onCancel(reservation.id) }}],
     }}>
     <DetailField label="状態">{currentStatus}</DetailField>
     {reservation.departed_at ? <DetailField label="お会計（税込）">{reservation.checkout_amount==null?'—':polishFormatYen(reservation.checkout_amount)}</DetailField> : null}
@@ -210,7 +220,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
           {modalMenu.length ? <RowActions subjectName={reservation.customer_name} menuItems={modalMenu} /> : null}
           {quickButton ? buttonFor(quickButton) : null}
           {inactive ? (
-            <Button type="button" variant="primary" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason} onClick={() => { if (canWrite) onRestore(reservation.id) }}>予約を有効に戻す</Button>
+            <Button type="button" variant="primary" busyLabel="処理中…" widthReserve="idle" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason} onClick={() => runRestore(reservation.id)}>予約を有効に戻す</Button>
           ) : (
             <Button type="button" variant="primary" disabled={busy || waitingForReload || !canWrite} lockedReason={permissionReason} onClick={() => { if (canWrite) onEdit(reservation.id) }}>
               <Pencil size={16} aria-hidden="true" />内容を変更する

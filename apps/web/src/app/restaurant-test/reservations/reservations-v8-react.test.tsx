@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -19,7 +20,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/restaurant-test/reservations',
   useSearchParams: () => new URLSearchParams(),
 }))
-vi.mock('@/lib/staff-role',()=>({useStaffIdentity:()=>({id:'staff-1'}),useStaffRole:()=>'owner',canManageRole:(role:string)=>role==='owner'}))
+vi.mock('@/lib/staff-role',async original=>({...await original<typeof import('@/lib/staff-role')>(),useStaffIdentity:()=>({id:'staff-1'}),useStaffRole:()=>'owner',canManageRole:(role:string)=>role==='owner'}))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({
   selectedAccountId: 'account-a', selectedAccount: null, accounts: [], loading: false,
 }) }))
@@ -66,6 +67,7 @@ const json = (data: unknown, status = 200) => new Response(
 )
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   window.history.replaceState({}, '', '/restaurant-test/reservations')
   host = document.createElement('div')
   document.body.appendChild(host)

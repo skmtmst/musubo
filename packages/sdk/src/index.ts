@@ -1,3 +1,4 @@
+export { encodePathSegment } from './path.js'
 export { LineHarness } from './client.js'
 export { LineHarnessError } from './errors.js'
 export { parseDelay } from './delay.js'

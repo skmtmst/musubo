@@ -1,5 +1,6 @@
 'use client'
 import { DetailPreview, DetailSection } from '@/components/shared/detail-content'
+import { HOURS_STATUS_MESSAGE, openingHoursStatus } from '@/lib/restaurant-hours-status'
 import type { Alloc, Hours, SlotInfo, Conflict } from './stock-types'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -106,6 +107,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const [hoursVersion, setHoursVersion] = useState(0)
   const [hoursDraft, setHoursDraft] = useState<Hours | null>(null)
   const [hoursError, setHoursError] = useState('')
+  const [hoursStatus, setHoursStatus] = useState<RestaurantOpeningHours['hoursStatus'] | null>(null)
   const [googleStatus, setGoogleStatus] = useState<RestaurantOpeningHours['googleStatus']>(null)
   const [channelsError,setChannelsError]=useState(false)
   const [channelsRetry,setChannelsRetry]=useState(0)
@@ -147,19 +149,27 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const loadHours = () => {
     const request = {}; latestHoursRequest.current = request
     const scope = hoursScope.current
-    setHoursReceipt(null)
+    setHoursReceipt(null); setHours(null); setHoursDraft(null); setHoursStatus(null); setHoursError('')
     if (!selectedAccountId || !storeId) return Promise.resolve()
     return restaurantTestApi.openingHours(selectedAccountId, storeId).then((res) => {
-      const week = res.data.hours || emptyWeek()
+      if (scope !== hoursScope.current || request !== latestHoursRequest.current) return
+      if (res.data.storeId !== storeId) throw new Error('opening_hours_store_mismatch')
+      const status = openingHoursStatus(res.data)
+      const week = status === 'unconfigured' ? emptyWeek() : res.data.hours
+      setHoursStatus(status)
       setHours(week); setHoursDraft(week); setHoursVersion(res.data.version); setGoogleStatus(res.data.googleStatus ?? null); setHoursError('')
       if (scope === hoursScope.current && request === latestHoursRequest.current && scope.accountId === selectedAccountId && scope.storeId === storeId && res.data.storeId === storeId) {
-        setHoursReceipt({ scope, request, hours: week, version: res.data.version })
+        if (week) setHoursReceipt({ scope, request, hours: week, version: res.data.version })
       }
       return res.data
-    }).catch(() => { setHoursError('営業時間を読み込めませんでした。再読込してください。') })
+    }).catch(() => { if (scope === hoursScope.current && request === latestHoursRequest.current) { setHours(null); setHoursDraft(null); setHoursStatus('unavailable'); setHoursError('営業時間を読み込めませんでした。再読込してください。') } })
+  }
+  const reloadHoursAndInventory = () => {
+    void loadHours()
+    setRefresh(current => current + 1)
   }
   useEffect(() => {
-    setHours(null); setHoursDraft(null); setHoursError(''); setGoogleStatus(null)
+    setHours(null); setHoursDraft(null); setHoursError(''); setGoogleStatus(null); setHoursStatus(null)
     void loadHours()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId, storeId])
@@ -337,7 +347,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
     scopedSave.current = true
     const operationScope = allocationScope.current
     setAllocationError('')
-    void mutate(async () => {
+    return mutate(async () => {
       try {
         await restaurantTestApi.saveScopedInventoryAllocation(selectedAccountId, {
           storeId,
@@ -375,11 +385,12 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const saveHours = (force = false) => {
     if (!canEdit || busy || !selectedAccountId || !store || !hoursDraft || !hoursChanged) return
     const attemptedHours = hoursDraft
-    void mutate(async () => {
+    return mutate(async () => {
       try {
         const version = force ? (await restaurantTestApi.openingHours(selectedAccountId, store.id)).data.version : hoursVersion
         const result = await restaurantTestApi.saveOpeningHours(selectedAccountId, { storeId: store.id, hours: attemptedHours, expectedVersion: version })
         setHoursVersion(result.data.version); setHours(attemptedHours)
+        setHoursStatus(attemptedHours.some(day => day.periods.length > 0) ? 'available' : 'closed')
       } catch (error) {
         saveErrors.capture(error)
         if (error instanceof ApiError && error.status === 409) {
@@ -406,8 +417,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
 
   const reloadLatest = () => {
     setConflict(null); setDiffOpen(false); resetAll(); setRefresh(current => current + 1)
-    void loadHours()
-    void ctx.reload()
+    return Promise.all([loadHours(), ctx.reload()])
   }
 
   const occupiedIds = selected ? occupiedOf(selected.row) : new Set<string>()
@@ -476,7 +486,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           {guidingReception ? (
             <GuideAllocationCard value={guideValue} onChange={changeGuideLine} allocation={guideAllocation} totalSeats={totalSeats} activeTableCount={activeTables.length}
               valid={receptionReady} disabled={!canWriteAllocation || showHoursLink} error={allocationError}
-              onReload={allocationConflict ? () => void reviewAllocation() : undefined}
+              onReload={allocationConflict ? () => reviewAllocation() : undefined}
               hoursLink={showHoursLink ? (googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title') : undefined} />
           ) : (
             <StandardAllocationCard allocation={standard} totalSeats={totalSeats} canEdit={canWriteAllocation && !showHoursLink}
@@ -492,7 +502,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
             </div> : null}
             {loadError || hoursUnavailable ? (
               <div className={styles.stateBox}>
-                <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => setRefresh(current => current + 1)} />
+                <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => { setRefresh(current => current + 1); return !loadError ? loadHours() : undefined }} />
               </div>
             ) : dayRows === null ? (
               <div className={styles.stateBox}><ListState kind="loading" /></div>
@@ -512,7 +522,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                     <Th className={styles.colAllocation}>当日</Th>
                     <Th truncate className={styles.colUse}>利用状況</Th>
                     <Th truncate className={styles.colSeats} align="right">席数</Th>
-                    <Th truncate className={styles.colTables}>埋まっている卓</Th>
+                    <Th className={styles.colTables} help="埋まっている卓を表示します。「—」は埋まっている卓がないか、卓名を確認できない状態です。席数や空きはそれぞれの列で確認してください。">卓</Th>
                     <Th truncate className={styles.colFree} align="right">空き</Th>
                   </TableHeadRow>
                 </thead>
@@ -562,12 +572,14 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           </Card>
           <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-hours-title" data-guide-anchor="hours.manual">
             <CardHeader size="stacked" titleId="rs-hours-title" title="営業時間" meta={googleStatus !== null ? 'Googleビジネスの営業時間を基準にします。予約枠と席の配分は、この画面で設定します。' : '曜日ごとに予約を受ける時間を決めます（予約設定の受付枠と同じ決め方。違うのは、受けられる数が「人」ではなく「席」で決まること）'} />
-            {hoursError ? <Notice tone="danger" className={styles.hoursErrorNoticePlacement} >{hoursError}</Notice> : null}
+            {hoursError ? <Notice tone="danger" className={styles.hoursErrorNoticePlacement} action={<Button variant="text" onClick={reloadHoursAndInventory}>営業時間を再読み込み</Button>}>{hoursError}</Notice> : null}
             {googleStatus !== null ? <>
-              <Notice tone={googleStatus === 'connected' ? 'info' : 'warn'}>営業時間の変更は Googleビジネスで行います。接続に問題がある場合は、接続画面で確認してください。</Notice>
-              <div className={styles.googleHoursLink}><Button variant="text" href="/restaurant-test/google?tab=hours">Googleビジネスの営業時間を開く →</Button></div>
-              {hours ? <ul className={styles.googleHoursList}>{WEEK_ORDER.map((weekday) => <li key={weekday}>{WEEKDAY_LABEL[weekday]}曜日：{periodsText(hours.find((d) => d.weekday === weekday))}</li>)}</ul> : null}
-            </> : hoursDraft ? WEEK_ORDER.map((weekday) => {
+              {!hoursError ? <Notice tone={hoursStatus === 'available' ? 'info' : 'warn'}>{hoursStatus ? HOURS_STATUS_MESSAGE[hoursStatus] : '営業時間を読み込んでいます。'}</Notice> : null}
+              <div className={styles.googleHoursLink}>{!hoursError ? <Button variant="text" onClick={reloadHoursAndInventory}>営業時間を再読み込み</Button> : null}<Button variant="text" href="/restaurant-test/google?tab=hours">Googleビジネスの営業時間を開く →</Button></div>
+              {hours && (hoursStatus === 'available' || hoursStatus === 'closed') ? <ul className={styles.googleHoursList}>{WEEK_ORDER.map((weekday) => <li key={weekday}>{WEEKDAY_LABEL[weekday]}曜日：{periodsText(hours.find((d) => d.weekday === weekday))}</li>)}</ul> : null}
+            </> : <>
+              {hoursStatus === 'unconfigured' ? <Notice tone="info">{HOURS_STATUS_MESSAGE.unconfigured}</Notice> : null}
+              {hoursDraft ? WEEK_ORDER.map((weekday) => {
               const day = hoursDraft.find((item) => item.weekday === weekday) ?? { weekday, periods: [] }
               const open = day.periods.length > 0
               const name = WEEKDAY_LABEL[weekday]
@@ -621,11 +633,11 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                       ))}
                     </div>
                   ) : (
-                    <p className={styles.dayClosed}>休み（定休日）・お客さまの画面に出ません</p>
+                    <p className={styles.dayClosed}>{hoursStatus === 'unconfigured' ? '未設定・予約を受ける時間を設定してください' : '休み（定休日）・お客さまの画面に出ません'}</p>
                   )}
                 </div>
               )
-            }) : hoursError ? null : <ListState kind="loading" />}
+            }) : hoursError ? null : <ListState kind="loading" />}</>}
           </Card>
         </div>
       </DetailColumns>
@@ -652,7 +664,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
       /> : null}
       {editor ? <AllocationDialog scope={editor.scope} dateLabel={dayLabel(date)} time={editor.time}
         allocation={editor.allocation} totalSeats={totalSeats} busy={busy || checkingAllocation} error={allocationError}
-        reload={allocationConflict ? () => void reviewAllocation() : undefined}
+        reload={allocationConflict ? () => reviewAllocation() : undefined}
         canRestore={editor.canRestore} restoreLabel={editor.restoreLabel}
         onChange={allocation => setEditor({ ...editor, allocation })}
         onClose={closeEditor} onSave={() => saveAllocation(editor.scope, editor.allocation, editor.startsAt)}
@@ -703,8 +715,8 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         onCancel={() => setDiffOpen(false)}
         actions={(
           <>
-            <Button onClick={reloadLatest} disabled={busy}>最新を読み込んで続ける</Button>
-            <Button lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={() => saveHours(true)}>このまま保存する</Button>
+            <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadLatest} disabled={busy}>最新を読み込んで続ける</Button>
+            <Button lockedReason={lockedReason} variant="primary" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={!canEdit || busy} onClick={() => saveHours(true)}>このまま保存する</Button>
           </>
         )}
       >

@@ -5,14 +5,14 @@ import { readAddonSettings } from '../../features/booking/booking-addons/index.j
 import { readAudienceWrite } from '../../features/booking/booking-audience/index.js';
 import { gapWrite, GapError } from '../../services/gap-common.js';
 import { inputError, inputJsonBoundary } from '../../lib/input-errors.js';
-import { reorderBookingMenus } from '@line-crm/db';
+import { reorderBookingMenus, readFolderAssignment, FolderAssignmentError } from '@line-crm/db';
 import { updateBookingMenuSettings, recordMenuVersion, type BookingPriceMode } from '@line-crm/db';
 import type { BookingMenuReorderRequest } from '@line-crm/shared';
 
 
 import { BOOKING_MENUS_KEY } from '@line-crm/shared';
 import { requirePermission } from '../../middleware/role-guard.js';
-import { findIdempotencyResponse, saveIdempotencyResponse } from '../../features/booking/booking-idempotency/index.js';
+import { findIdempotencyResponse, reserveIdempotencyResponse, completeIdempotencyResponse, releaseReservedIdempotencyResponse } from '../../features/booking/booking-idempotency/index.js';
 import { MENU_IDEMPOTENCY_TTL_MINUTES } from '../../features/booking/booking-types/index.js';
 import { resolveAccountIdAdmin } from './identity.js';
 import { MenuBookingRuleBody, readMenuBase, readMenuBookingRules } from './menu-input.js';
@@ -20,7 +20,7 @@ import { readPriceModeAndAmount, BOOKING_PRICE_MODES } from './settings-input.js
 import { readAutoTagId, isAssignableAutoTag, toMenuActiveFlag } from './menu-snapshot.js';
 
 export function registerMenusWrite(booking: Hono<Env>): void {
-booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), inputJsonBoundary({"name":["string"],"category_label":["null","string"],"description":["null","string"],"duration_minutes":["number"],"buffer_after_minutes":["number"],"base_price":["number"],"price_mode":["string"],"sort_order":["number"],"is_active":["number","boolean"]}), async (c) => {
+booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), inputJsonBoundary({"name":["string"],"category_label":["null","string"],"folder_id":["null","string"],"description":["null","string"],"duration_minutes":["number"],"buffer_after_minutes":["number"],"base_price":["number"],"price_mode":["string"],"sort_order":["number"],"is_active":["number","boolean"]}), async (c) => {
   const accountId = await resolveAccountIdAdmin(c);
   if (!accountId) return inputError(c, { error: 'missing_account_id' }, 400, ["account_id"]);
   /*
@@ -35,18 +35,35 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
   const idemKey = c.req.header('Idempotency-Key')?.trim() || null;
   const staffSubject = c.get('staff')?.id ?? 'admin';
   const idemScope = {
-    key: idemKey ?? '',
+    key: JSON.stringify(['admin-menu',accountId,staffSubject,idemKey]),
     lineAccountId: accountId,
     friendId: staffSubject,
     now: new Date(),
   };
   if (idemKey) {
-    const cached = await findIdempotencyResponse(c.env.DB, idemScope);
-    if (cached) return c.json(cached.body as Record<string, unknown>, cached.status as 201);
+    let cached = await findIdempotencyResponse(c.env.DB, idemScope);
+    // 旧版が保存したキーも同じ店のメニューに限って引き継ぐ。
+    if(!cached){
+      const legacy=await findIdempotencyResponse(c.env.DB,{...idemScope,key:idemKey});
+      const legacyId=(legacy?.body as {id?:unknown}|undefined)?.id;
+      if(legacy?.status===201 && typeof legacyId==='string' && await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(legacyId,accountId).first())cached=legacy;
+    }
+    if (cached) {
+      if(cached.status===201)return c.json(cached.body as Record<string,unknown>,201);
+      const saved=cached.body as {id?:string;booking_id?:string};
+      const menuId=saved.id??saved.booking_id;
+      if(menuId && await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(menuId,accountId).first()) {
+        await recordMenuVersion(c.env.DB,{menuId,staffId:c.get('staff')?.id??null});
+        await completeIdempotencyResponse(c.env.DB,{...idemScope,status:201,body:{id:menuId,version:1}});
+        return c.json({id:menuId,version:1},201);
+      }
+      return c.json({error:'request_in_progress'},409);
+    }
   }
   const b = await c.req.json<{
     name: string;
     category_label?: string | null;
+    folder_id?: string | null;
     description?: string | null;
     duration_minutes: number;
     buffer_after_minutes?: number;
@@ -56,6 +73,12 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
     auto_tag_id?: string | null;
     is_active?: boolean | number;
   } & MenuBookingRuleBody>();
+  let folderId: string | null | undefined;
+  try { folderId = await readFolderAssignment(c.env.DB, 'booking_menu', accountId, b.folder_id); }
+  catch (error) {
+    if (error instanceof FolderAssignmentError) return inputError(c, { error: 'folder_invalid' }, 400, ['folder_id']);
+    throw error;
+  }
   const base = readMenuBase(b);
   if (!base.ok) return inputError(c, { error: base.error }, 400, ["name","duration_minutes","buffer_after_minutes","sort_order"]);
   const rules = readMenuBookingRules(b);
@@ -73,10 +96,19 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
   }
   const audience=await readAudienceWrite(c.env.DB,accountId,b as unknown as Record<string,unknown>),addons=await readAddonSettings(c.env.DB,accountId,b as unknown as Record<string,unknown>);
   if(audience||addons.sets.length)gapWrite(c,{admin:true});
-  const extraRules:Record<string,unknown>={...rules.value};if(audience){extraRules.audience_mode=audience.mode;extraRules.audience_tag_ids_json=JSON.stringify(audience.ids);}
+  const extraRules:Record<string,unknown>={...rules.value,folder_id:folderId ?? null};if(audience){extraRules.audience_mode=audience.mode;extraRules.audience_tag_ids_json=JSON.stringify(audience.ids);}
   addons.sets.forEach((set,i)=>{extraRules[set.split(' = ')[0]]=addons.values[i];});
   const id = crypto.randomUUID();
+  if(idemKey){
+    await c.env.DB.prepare('DELETE FROM booking_idempotency_keys WHERE key=? AND line_account_id=? AND friend_id=? AND expires_at<=?').bind(idemScope.key,accountId,staffSubject,idemScope.now.toISOString()).run();
+    if(!await reserveIdempotencyResponse(c.env.DB,{...idemScope,body:{booking_id:id},ttlMinutes:MENU_IDEMPOTENCY_TTL_MINUTES})){
+      const saved=await findIdempotencyResponse(c.env.DB,idemScope);
+      if(saved?.status===201)return c.json(saved.body as Record<string,unknown>,201);
+      return c.json({error:'request_in_progress'},409);
+    }
+  }
   const ruleColumns = Object.keys(extraRules);
+  try {
   await c.env.DB
     .prepare(
       // 受付条件は送られたものだけを列に足す。送られなければ既定値
@@ -104,17 +136,17 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
       ...ruleColumns.map((col) => extraRules[col]),
     )
     .run();
-  // 同じキーの再送には作り直さずこの応答を返す。24時間の窓。
-  if (idemKey) {
-    await saveIdempotencyResponse(c.env.DB, {
-      ...idemScope,
-      status: 201,
-      body: { id, version: 1 },
-      ttlMinutes: MENU_IDEMPOTENCY_TTL_MINUTES,
-    });
+  } catch(error) {
+    if(idemKey){
+      try{
+        if(!await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(id,accountId).first())await releaseReservedIdempotencyResponse(c.env.DB,{...idemScope,bookingId:id});
+      }catch{/* DBの結果が不明ならキーを保持し、次の再送で同じIDを照合する。 */}
+    }
+    throw error;
   }
-  // 作った時点の中身を最初の版として残す（T）。
-  await recordMenuVersion(c.env.DB, { menuId: id, staffId: c.get('staff')?.id ?? null });
+  // INSERT後に応答を失っても、確保済みIDから初版と応答を回収できる。
+  await recordMenuVersion(c.env.DB,{menuId:id,staffId:c.get('staff')?.id??null});
+  if(idemKey)await completeIdempotencyResponse(c.env.DB,{...idemScope,status:201,body:{id,version:1}});
   return c.json({ id, version: 1 }, 201);
 });
 
@@ -135,13 +167,14 @@ booking.put('/api/booking/admin/menus/order', requirePermission(BOOKING_MENUS_KE
   return c.json({ ok: true, versions: changes.map((item) => ({ id: item.id, version: item.expectedVersion + 1 })) });
 });
 
-booking.put('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY), inputJsonBoundary({"name":["string"],"category_label":["null","string"],"description":["null","string"],"duration_minutes":["number"],"buffer_after_minutes":["number"],"base_price":["number"],"price_mode":["string"],"sort_order":["number"],"is_active":["number","boolean"],"expectedVersion":["number"]}), async (c) => {
+booking.put('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY), inputJsonBoundary({"name":["string"],"category_label":["null","string"],"folder_id":["null","string"],"description":["null","string"],"duration_minutes":["number"],"buffer_after_minutes":["number"],"base_price":["number"],"price_mode":["string"],"sort_order":["number"],"is_active":["number","boolean"],"expectedVersion":["number"]}), async (c) => {
   const accountId = await resolveAccountIdAdmin(c);
   if (!accountId) return inputError(c, { error: 'missing_account_id' }, 400, ["account_id"]);
   const id = c.req.param('id');
   const b = await c.req.json<{
     name: string;
     category_label?: string | null;
+    folder_id?: string | null;
     description?: string | null;
     duration_minutes: number;
     buffer_after_minutes?: number;
@@ -161,6 +194,12 @@ booking.put('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY)
     return inputError(c, { error: 'expectedVersionは1以上の整数で指定してください' }, 400, ["expectedVersion"]);
   }
 
+  let folderId: string | null | undefined;
+  try { folderId = await readFolderAssignment(c.env.DB, 'booking_menu', accountId, b.folder_id); }
+  catch (error) {
+    if (error instanceof FolderAssignmentError) return inputError(c, { error: 'folder_invalid' }, 400, ['folder_id']);
+    throw error;
+  }
   const base = readMenuBase(b);
   if (!base.ok) return inputError(c, { error: base.error }, 400, ["name","duration_minutes","buffer_after_minutes","sort_order"]);
 
@@ -210,6 +249,7 @@ booking.put('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY)
     base.value.sortOrder,
     toMenuActiveFlag(b.is_active),
   ];
+  if (folderId !== undefined) { sets.push('folder_id = ?'); values.push(folderId); }
   sets.push(...addonSettings.sets);values.push(...addonSettings.values);
   if(audience){sets.push('audience_mode = ?','audience_tag_ids_json = ?');values.push(audience.mode,JSON.stringify(audience.ids));}
   if (hasPriceMode) {
@@ -274,7 +314,7 @@ booking.put('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY)
   }, 409);
 });
 
-booking.patch('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY), inputJsonBoundary(), async (c) => {
+booking.patch('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY), inputJsonBoundary({folder_id:['null','string']}), async (c) => {
   const accountId = await resolveAccountIdAdmin(c);
   if (!accountId) return inputError(c, { success: false, error: 'missing_account_id' }, 400, ["account_id"]);
   try {
@@ -315,10 +355,17 @@ booking.patch('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KE
         return inputError(c, { success: false, error: 'is_active は true/false または 1/0 で指定してください' }, 400, ["is_active"]);
       }
     }
+    let folderId: string | null | undefined;
+    try { folderId = await readFolderAssignment(c.env.DB, 'booking_menu', accountId, body.folder_id); }
+    catch (error) {
+      if (error instanceof FolderAssignmentError) return inputError(c, { success: false, error: 'folder_invalid' }, 400, ['folder_id']);
+      throw error;
+    }
     const result = await updateBookingMenuSettings(c.env.DB, {
       id: c.req.param('id'),
       lineAccountId: accountId,
       expectedVersion,
+      folderId,
       meetingMode: rules.value.meeting_mode as 'customer_choice' | 'online' | 'in_person' | undefined,
       priceMode,
       basePrice,
@@ -341,7 +388,8 @@ booking.patch('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KE
       }, 409);
     }
     return c.json({ success: true, data: { id: c.req.param('id'), version: result.version } });
-  } catch {
+  } catch (error) {
+    if (/folder_assignment_invalid/.test(String(error))) return inputError(c, { success: false, error: 'folder_invalid' }, 400, ['folder_id']);
     logger.error("booking.update_menu_settings_failed");
     return c.json({ success: false, error: 'booking_menu_save_failed' }, 503);
   }

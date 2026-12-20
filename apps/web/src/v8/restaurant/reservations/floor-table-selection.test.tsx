@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 
 import React from 'react'
@@ -50,7 +51,7 @@ vi.mock('@/hooks/use-account-style', () => ({
   useAccountStyle: () => ({ data: { style: 'restaurant' }, stale: false }),
 }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(),
   useStaffIdentity: () => ({ id: 'staff-1' }),
   useStaffRole: () => role.value,
   canManageRole: (r: string | null) => r === 'owner' || r === 'admin',
@@ -158,6 +159,7 @@ const todayBookings = () => [
 ]
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
   account.selectedAccountId = 'account-1'
@@ -250,6 +252,27 @@ describe('予約台帳の座席表における卓選択と右欄切替', () => {
     expect(screen.getByRole('button', { name: 'この卓を止める' })).toBeTruthy()
   })
 
+  it('座席表の上の停止中の卓の知らせは卓番ではなく表示名で書き、時間×卓に戻しても同じ言葉で知らせる', async () => {
+    // 卓番 7 の卓の表示名は「2」。止めている「個室B」は、動いている「個室A」と同じ表示名「個室」。
+    const rows = todayBookings()
+    const tableSeven = { ...baseTables[0], id: 't7', code: '7', label: '2', is_active: 0 }
+    fixture.snapshot.mockResolvedValue({
+      success: true,
+      data: snapshotWithRevisions({ tables: [...baseTables, tableSeven], reservations: rows, reservationTotal: rows.length }),
+    })
+    await openFloorMap()
+
+    const band = screen.getByText('卓「個室B」「2」は停止中のため出していません').closest('[data-design-part="notice"]') as HTMLElement
+    expect(band).not.toBeNull()
+    // 知らせは座席表の上に出す。
+    const floorTable = document.querySelector('[data-floor-table="t3"]') as Element
+    expect(band.compareDocumentPosition(floorTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(/卓「7」|「7」は停止中/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '時間×卓' }))
+    expect(await screen.findByText('卓「個室B」「2」は停止中のため出していません')).toBeTruthy()
+  })
+
   it('右欄の予約行を押すとその予約の詳細モーダルが開き、モーダル表示中のEscapeでは卓の選択を外さない', async () => {
     await openFloorMap()
     fireEvent.click(document.querySelector('[data-floor-table="t3"]') as HTMLElement)
@@ -289,10 +312,14 @@ describe('予約台帳の座席表における卓選択と右欄切替', () => {
     expect(t3.getAttribute('data-selected')).toBeNull()
   })
 
-  it('この卓に予約を入れるを押すと選んだ日付と卓を入れた状態で予約入力画面へ進む', async () => {
+  it.each([{ label: '通常表示', zoom: false }, { label: '拡大後', zoom: true }])('$labelでも、押した卓と日付で予約を登録する', async ({ zoom }) => {
     // 指定卓の17時から2時間を空け、共通窓の重複予約チェックを満たす。
     fixture.reservationsDay.mockResolvedValue({ data: { date: '2026-10-10', reservations: todayBookings().map(row => row.id === 'r2' ? { ...row, starts_at: at(0, 19, 30) } : row) } })
     await openFloorMap()
+    if (zoom) {
+      fireEvent.click(screen.getByRole('button', { name: '拡大' }))
+      fireEvent.click(screen.getByRole('button', { name: '拡大' }))
+    }
     fireEvent.click(document.querySelector('[data-floor-table="t3"]') as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'この卓に予約を入れる' }))
 

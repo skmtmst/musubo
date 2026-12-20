@@ -1,3 +1,5 @@
+import {accountCustomerLook} from '../../services/customer-look.js';
+import {customerLookPublicSettings} from '@line-crm/shared';
 import { liffBookingJson } from '../liff-booking-response.js';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -109,6 +111,7 @@ booking.get('/api/liff/booking/availability', async (c) => {
   const addons=await bookingAddons(c.env.DB,accountId,menuId,addonIds,friend);
   // お客さまの画面の空き確認では、店舗共通の受付締切・受付期間を
   // メニューの個別指定が無いときの既定値として使う。
+  const showFullSlots=(await accountCustomerLook(c.env.DB,accountId)).look.showFullSlots!==false;
   const result = await getAvailability(c.env.DB, {
     lineAccountId: accountId,
     additionalDurationMinutes:addons.reduce((n,a)=>n+a.duration_minutes,0),
@@ -119,9 +122,17 @@ booking.get('/api/liff/booking/availability', async (c) => {
     now: new Date(),
     minLeadTimeMinutes: DEFAULT_ACCOUNT_SETTINGS.min_lead_time_minutes,
     applyStoreRules: true,
-    includeFullSlots: true,
+    includeFullSlots: showFullSlots,
     googleCredentials: googleCredentials(c.env),
   });
+  if(!showFullSlots){
+    for(const bucket of result.by_staff){
+      bucket.slots=bucket.slots.filter(slot=>slot.state!=='full'&&(slot.remaining??1)>0);
+      // 日時選びの別枝は担当ごとの日単位の理由も返す。
+      const unavailable=(bucket as {unavailable_dates?:Record<string,string>}).unavailable_dates;
+      if(unavailable)for(const [date,reason] of Object.entries(unavailable))if(reason==='full')delete unavailable[date];
+    }
+  }
   return liffBookingJson(c, result);
 });
 
@@ -140,6 +151,7 @@ booking.get('/api/liff/booking/settings', async (c) => {
     .first<Record<string, unknown>>();
   const windowDays = Number(row?.booking_window_days);
   return liffBookingJson(c, {
+    ...customerLookPublicSettings((await accountCustomerLook(c.env.DB, accountId)).look),
     liff_date_view: normalizeLiffDateView(row?.liff_date_view),
     booking_window_days:
       Number.isInteger(windowDays) && windowDays >= 1 && windowDays <= 365 ? windowDays : 60,

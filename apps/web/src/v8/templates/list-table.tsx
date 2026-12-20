@@ -101,7 +101,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
     <ListState kind="error" title={view === 'forbidden' ? (failure?.title ?? '見る権限がありません') : 'テンプレートを読み込めませんでした'} description={view === 'forbidden'
           ? (failure?.description ?? '')
           : '登録したテンプレートは消えていません。数の帯は「—」、道具はそのまま使えます（条件を変えてから試し直せる）。'} data-design-node="susGP" action={<>{view === 'error' && (
-        <Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>
+        <Button type="button" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
       )}</>} />
   ) : filteredTemplates.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
@@ -264,7 +264,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
 
       {/* まとめての帯（選ぶと表の下に出る）：フォルダへ移す・まとめて削除。 */}
       {canMutateTemplates && selectedCount > 0 ? (
-        <BulkBar count={selectedCount} total={filteredTemplates.length} onSelectAll={() => setSelectedIds(new Set(filteredTemplates.map(item => item.id)))} onClear={clearSelection}><Button
+        <BulkBar filtered={filterActive} count={selectedCount} total={filteredTemplates.length} onSelectAll={() => setSelectedIds(new Set(filteredTemplates.map(item => item.id)))} onClear={clearSelection}><Button
             type="button"
             variant="secondary"
             disabled={moving}
@@ -288,8 +288,6 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
           >
             <Trash2 size={16} aria-hidden="true" />
             まとめて削除
-          </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-            選択を外す
           </Button></BulkBar>
       ) : null}
     </>

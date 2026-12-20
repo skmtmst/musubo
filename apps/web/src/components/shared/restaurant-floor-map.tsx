@@ -3,6 +3,7 @@ import {useRef,type CSSProperties,type PointerEvent} from 'react'
 import {Cigarette,CigaretteOff,Footprints} from 'lucide-react'
 import {floorBoxCorners,floorBoxInside,floorBoxesOverlap,restaurantChairPositions,type RestaurantFloor,type ReservationBoardResource} from '@line-crm/shared'
 import styles from './restaurant-floor-map.module.css'
+import {readableFloorDetails,floorMarkCount,type FloorDetailsPlacement} from './restaurant-floor-details'
 type Box={x:number;y:number;width:number;height:number}
 export type FixtureLabelPlacement={x:number;y:number;text:string;box:Box}
 const CAPTION_FONT_SIZE=12
@@ -154,7 +155,7 @@ export function floorTableViewBox(floor:RestaurantFloor):string {
 export const DEFAULT_FLOOR_ENTRANCE = {id:'map-entrance',kind:'entrance' as const,x:16,y:16,width:84,height:32}
 
 /** 店の保存した寸法で描き、図面の編集と予約盤の読み取りで共用する。 */
-export default function RestaurantFloorMap({floor,labels,onSelect,onClearSelection,onChange,onFloorChange,onPan,canEdit=false,drawing=false,viewport,id,invalid,style,selectedId,penTableStyle=false,fitScreen=false,'aria-describedby':describedBy}:{floor:RestaurantFloor;labels:(ReservationBoardResource & {code?:string})[];onSelect:(id:string)=>void;onClearSelection?:()=>void;onChange?:(tables:RestaurantFloor['tables'])=>void;onFloorChange?:(floor:RestaurantFloor)=>void;onPan?:(dx:number,dy:number)=>void;canEdit?:boolean;drawing?:boolean;viewport?:string;id?:string;invalid?:boolean;style?:CSSProperties;selectedId?:string;penTableStyle?:boolean;fitScreen?:boolean;'aria-describedby'?:string}) {
+export default function RestaurantFloorMap({hideFixtureLegend=false,readableDetails=false,floor,labels,onSelect,onClearSelection,onChange,onFloorChange,onPan,canEdit=false,drawing=false,viewport,id,invalid,style,selectedId,penTableStyle=false,fitScreen=false,'aria-describedby':describedBy}:{hideFixtureLegend?:boolean;readableDetails?:boolean;floor:RestaurantFloor;labels:(ReservationBoardResource & {code?:string})[];onSelect:(id:string)=>void;onClearSelection?:()=>void;onChange?:(tables:RestaurantFloor['tables'])=>void;onFloorChange?:(floor:RestaurantFloor)=>void;onPan?:(dx:number,dy:number)=>void;canEdit?:boolean;drawing?:boolean;viewport?:string;id?:string;invalid?:boolean;style?:CSSProperties;selectedId?:string;penTableStyle?:boolean;fitScreen?:boolean;'aria-describedby'?:string}) {
  const svg=useRef<SVGSVGElement>(null),drag=useRef<{id:string;fixture:boolean;x:number;y:number;ox:number;oy:number}|null>(null),pan=useRef<{x:number;y:number;scale:number}|null>(null)
  const point=(e:{clientX:number;clientY:number})=>{const matrix=svg.current!.getScreenCTM()!;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());return {x:Math.round(p.x/10)*10,y:Math.round(p.y/10)*10}}
  const move=(id:string,fixture:boolean,x:number,y:number)=>{
@@ -166,13 +167,14 @@ export default function RestaurantFloorMap({floor,labels,onSelect,onClearSelecti
   else onChange?.(floor.tables.map(t=>t.id===id?{...t,x:next.x,y:next.y}:t))
  }
  const start=(e:PointerEvent<SVGGElement>,id:string,fixture:boolean,t:Box)=>{if(!canEdit||drawing)return;e.stopPropagation();const p=point(e);drag.current={id,fixture,...p,ox:t.x,oy:t.y};e.currentTarget.setPointerCapture(e.pointerId)}
+ const readablePlacements=readableDetails?readableFloorDetails(floor):null
  const groups=[...new Set(floor.tables.map(t=>t.joinGroup).filter(Boolean))]
  const view=(viewport??`0 0 ${floor.width} ${floor.height}`).split(' ').map(Number)
  const entrance=floor.fixtures.find(f=>f.kind==='entrance')??DEFAULT_FLOOR_ENTRANCE
  const fixtureList=penTableStyle&&!floor.fixtures.some(f=>f.kind==='entrance')?[...floor.fixtures,entrance]:floor.fixtures
  const fixtureLabelOf=(f:RestaurantFloor['fixtures'][number])=>f.kind==='entrance'&&penTableStyle?'⋮⋮ 入口':({wall:'壁',entrance:'入口',kitchen:'厨房',toilet:'トイレ',window:'窓'}[f.kind])
  const {placed:fixtureLabels,legendItems:fixtureLegendItems}=placeFixtureLabels({...floor,fixtures:fixtureList},fixtureList,fixtureLabelOf)
- return <><svg id={id} style={style} data-fit-screen={fitScreen&&!penTableStyle?'true':undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} tabIndex={canEdit?0:undefined} ref={svg} className={`${styles.map} ${penTableStyle?styles.penMode:''} ${fitScreen&&!penTableStyle?styles.fitScreen:''}`} viewBox={viewport??`0 0 ${floor.width} ${floor.height}`} role="group" aria-label={`${floor.name}の座席表`}
+ return <><svg id={id} style={style} data-fit-screen={fitScreen&&!penTableStyle?'true':undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} tabIndex={canEdit?0:undefined} ref={svg} className={`${styles.map} ${readableDetails?styles.readable:''} ${penTableStyle?styles.penMode:''} ${fitScreen&&!penTableStyle?styles.fitScreen:''}`} viewBox={viewport??`0 0 ${floor.width} ${floor.height}`} role="group" aria-label={`${floor.name}の座席表`}
  onClick={e=>{if(canEdit&&drawing&&onFloorChange){const p=point(e);if(p.x>=0&&p.y>=0&&p.x<=floor.width&&p.y<=floor.height)onFloorChange({...floor,outline:[...floor.outline,p]});return}if(!drawing)onClearSelection?.()}}
  onPointerDown={e=>{if(!onPan||e.target!==e.currentTarget)return;const box=e.currentTarget.getBoundingClientRect();pan.current={x:e.clientX,y:e.clientY,scale:view[2]/box.width};e.currentTarget.setPointerCapture(e.pointerId)}}
  onPointerMove={e=>{const panning=pan.current;if(panning){onPan?.((e.clientX-panning.x)*panning.scale,(e.clientY-panning.y)*panning.scale);panning.x=e.clientX;panning.y=e.clientY;return}const d=drag.current;if(!d)return;const p=point(e);move(d.id,d.fixture,d.ox+p.x-d.x,d.oy+p.y-d.y)}} onPointerUp={()=>{drag.current=null;pan.current=null}} onPointerCancel={()=>{drag.current=null;pan.current=null}}>
@@ -189,8 +191,8 @@ export default function RestaurantFloorMap({floor,labels,onSelect,onClearSelecti
  }}>
  {chairs.map((chair,index)=>{if(chair.angle!==undefined){const radians=chair.angle*Math.PI/180;const radius=Math.min(t.width,t.height)/2+8;const cx=t.width/2+Math.cos(radians)*radius;const cy=t.height/2+Math.sin(radians)*radius;const chairWidth=20*(chair.scale??1)*Math.min(1,radius/38);return <rect key={index} className={styles.chair} x={cx-chairWidth/2} y={cy-3} width={chairWidth} height={6} rx="3" transform={`rotate(${chair.angle+90} ${cx} ${cy})`}/>};const horizontal=chair.side==='top'||chair.side==='bottom';const sideCount=chairs.filter(item=>item.side===chair.side).length;const sideSpan=horizontal?t.width:t.height;const chairLen=Math.max(6,Math.min(20,Math.floor(sideSpan/(sideCount+1)-3)));const x=horizontal?chair.offset*t.width-chairLen/2:chair.side==='left'?-10:t.width+4;const y=horizontal?chair.side==='top'?-10:t.height+4:chair.offset*t.height-chairLen/2;return <rect key={index} className={styles.chair} x={x} y={y} width={horizontal?chairLen:6} height={horizontal?6:chairLen} rx="3"/>})}
  {t.shape==='circle'?<circle cx={t.width/2} cy={t.height/2} r={Math.min(t.width,t.height)/2}/>:<rect width={t.width} height={t.height} rx={penTableStyle?10:t.shape==='counter'?t.height/2:8}/>}
- <title>{fullTableLabel}</title>
- {penTableStyle?<>
+ <title>{readableDetails?[fullTableLabel,t.smokingPolicy==='heated_tobacco'?'加熱式たばこのみ':t.smokingPolicy==='smoking'?'喫煙':t.smokingPolicy==='non_smoking'?'禁煙':null,t.shoesAllowed===false?'土足不可':t.shoesAllowed===true?'土足可':null].filter(Boolean).join('・'):fullTableLabel}</title>
+ {readableDetails?<ReadableTableDetails table={t} placement={readablePlacements!.get(t.id)!} label={r?.code??labelText} capacity={capacityText}/>:penTableStyle?<>
   {!showCapacity?<foreignObject x={textLayout.x} y={(t.height-LABEL_LINE_HEIGHT)/2} width={textLayout.width} height={LABEL_LINE_HEIGHT}><div className={styles.tableLabel} title={fullTableLabel}>{compactCode||labelText}</div></foreignObject>:null}
   {showCapacity?<text x={t.width/2} y={showMarks?t.height/2-8:t.height/2}>{r?`${t.minCapacity??1}〜${t.maxCapacity??r.capacity}名`:'—'}</text>:null}
   {showMarks?<g transform={`translate(${t.width/2-21.5} ${t.height/2+2})`} className={styles.seatMarks}>
@@ -206,5 +208,24 @@ export default function RestaurantFloorMap({floor,labels,onSelect,onClearSelecti
   <foreignObject x={textLayout.x} y={textLayout.labelY} width={textLayout.width} height={LABEL_LINE_HEIGHT}><div className={styles.tableLabel} title={compactTitle}>{labelText}</div></foreignObject>
   {textLayout.capacityY!==null?<foreignObject x={textLayout.x} y={textLayout.capacityY} width={textLayout.width} height={LABEL_LINE_HEIGHT}><div className={styles.tableLabel} title={capacityText}>{capacityText}</div></foreignObject>:null}
  </>:null}
- </g>})}</svg>{fixtureLegendItems.length>0?(()=>{const legend=`設備：${[...new Set(fixtureLegendItems)].join('・')}`;return <p className={penTableStyle?styles.penFixtureLegend:styles.fixtureLegend} title={legend}>{legend}</p>})():null}</>
+ </g>})}</svg>{!hideFixtureLegend&&fixtureLegendItems.length>0?(()=>{const legend=`設備：${[...new Set(fixtureLegendItems)].join('・')}`;return <p className={penTableStyle?styles.penFixtureLegend:styles.fixtureLegend} title={legend}>{legend}</p>})():null}</>
+}
+
+/** 既存の喫煙・土足の印。未設定の条件は推測せず、加熱式は禁煙と区別する。 */
+function ReadableSeatMarks({table}:{table:RestaurantFloor['tables'][number]}) {
+ const smoking=table.smokingPolicy
+ const marks=[...(smoking?[{key:'smoking',label:smoking==='heated_tobacco'?'加熱式たばこのみ':smoking==='smoking'?'喫煙':'禁煙',prohibited:smoking==='non_smoking',icon:smoking==='non_smoking'?CigaretteOff:Cigarette}]:[]),...(table.shoesAllowed!==undefined?[{key:'shoes',label:table.shoesAllowed?'土足可':'土足不可',prohibited:!table.shoesAllowed,icon:Footprints}]:[])]
+ return <g className={styles.seatMarks}>{marks.map((mark,index)=><g key={mark.key} transform={`translate(${index*23} 0)`} aria-label={mark.label}><title>{mark.label}</title><rect className={mark.prohibited?styles.seatMarkBoxProhibited:styles.seatMarkBox} x={0.5} y={0.5} width={19} height={19} rx={2}/><mark.icon x={2.5} y={2.5} width={15} height={15}/>{mark.prohibited?<line className={styles.seatMarkSlash} x1={1} y1={19} x2={19} y2={1}/>:null}</g>)}</g>
+}
+function ReadableTableDetails({table,placement,label,capacity}:{table:RestaurantFloor['tables'][number];placement:FloorDetailsPlacement;label:string;capacity:string}) {
+ const count=floorMarkCount(table),marksWidth=count===2?43:20
+ const unrotate=`rotate(${-table.rotation} ${table.width/2} ${table.height/2})`
+ if(placement.kind==='external')return <>
+  <g transform={unrotate}><foreignObject x={(table.width-Math.min(table.width,table.height))/2} y={(table.height-18)/2} width={Math.min(table.width,table.height)} height={18}><div className={styles.tableLabel} title={label}>{label}</div></foreignObject></g>
+  <g transform={`${unrotate} translate(${placement.x-table.x} ${placement.y-table.y})`}><foreignObject width={placement.width} height={18}><div className={styles.compactDetails} title={`${label}・${capacity}`}>{label}・{capacity}</div></foreignObject>{count?<g transform="translate(0 20)"><ReadableSeatMarks table={table}/></g>:null}</g>
+ </>
+ if(placement.kind==='inline')return <><foreignObject x={0} y={(table.height-32)/2} width={table.width-(count?marksWidth+8:0)} height={32}><div className={styles.inlineDetails} title={`${label}・${capacity}`}>{label}<br/>{capacity}</div></foreignObject>{count?<g transform={`translate(${table.width-marksWidth-4} ${(table.height-20)/2})`}><ReadableSeatMarks table={table}/></g>:null}</>
+ const top=Math.max(1,(table.height-(count?60:36))/2)
+ const textWidth=table.shape==='circle'?Math.min(table.width,Math.sqrt((Math.min(table.width,table.height)/2)**2-30**2)*2):table.width
+ return <><foreignObject x={(table.width-textWidth)/2} y={top} width={textWidth} height={18}><div className={styles.tableLabel} title={label}>{label}</div></foreignObject><foreignObject x={(table.width-textWidth)/2} y={top+18} width={textWidth} height={18}><div className={styles.tableLabel} title={capacity}>{capacity}</div></foreignObject>{count?<g transform={`translate(${(table.width-marksWidth)/2} ${top+38})`}><ReadableSeatMarks table={table}/></g>:null}</>
 }

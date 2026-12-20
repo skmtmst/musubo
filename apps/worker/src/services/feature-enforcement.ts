@@ -22,6 +22,7 @@ import {
   BOOKING_FINANCIAL_RETENTION_JOB,
   TENANT_DATA_RETENTION_JOB,
   DELIVERY_ORPHAN_CLEANUP_JOB,
+  HQ_MEDIA_RETENTION_JOB,
   GOOGLE_CONTENT_RETENTION_JOB,
   REGISTRATION_APPLICATION_RETENTION_JOB,
 } from './retention-job-manifest.js';
@@ -78,6 +79,11 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     name: 'follower import continuation',
     classification: { kind: 'core', reason: 'LINEアカウント登録後の既存友だちの取り込み継続' },
     enforcement: { mode: 'exempt', reason: '登録処理の後半で、個別機能の有効・無効には属さない' },
+  },
+  {
+    name: 'restaurant held email retention',
+    classification: { kind: 'core', reason: '停止中に受信した予約メールの保管期限を守る' },
+    enforcement: { mode: 'exempt', reason: '飲食店の検証環境でのみ実行し、アカウントの機能オフ後も期限切れ原文を消す' },
   },
   {
     name: 'restaurant hold expiry',
@@ -363,6 +369,7 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   },
   TENANT_DATA_RETENTION_JOB,
   DELIVERY_ORPHAN_CLEANUP_JOB,
+  HQ_MEDIA_RETENTION_JOB,
   {
     name: 'restaurant raw mail retention',
     classification: { kind: 'feature', featureId: 'restaurant_test' },

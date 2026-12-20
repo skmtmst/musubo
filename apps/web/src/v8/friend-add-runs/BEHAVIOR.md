@@ -16,7 +16,7 @@
 - 一覧：`api.friendAddRules.runs(accountId, { limit, cursor, status, kind, attribution, ruleId })`。古い返事は捨てる（後から出した読み込みだけを使う）
 - 設定の状態：`api.friendAddRules.get(accountId, ruleId)`（一時停止中か・二重送信を防ぐ時間）。`rule_id` が無いときは表の最初の行の設定
 - 一時停止：確かめの窓 →`get` で最新の版を読み →`stop(accountId, ruleId, version)` → 一覧と設定の状態を読み直す
-- もう一度実行：`retryRun(accountId, runId)`。行の「…」から1件、失敗の帯の「失敗した処理をもう一度」は今のページの失敗を順に
+- もう一度実行：確かめの窓 →`retryRun(accountId, runId)`。行の「…」から1件、失敗の帯の「失敗した処理をもう一度」は今のページの失敗を順に（取消では送らず、確定後の二重実行を防ぐ）
 - CSV：同じ絞り込みで 100件ずつ最大 50ページ（5,000件）まで読み、超えたら「新しい順に N件まで」と知らせる。先頭に BOM、式に見える値は無害にする
 
 ## 画面の並び（REIxB）

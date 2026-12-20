@@ -25,7 +25,7 @@ import { DEFAULT_PAGE_SIZE } from '@/components/shared/page-size-select'
 import ListState from '@/components/shared/list-state'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Notice, { type NoticeTone } from '@/components/shared/notice'
-import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
+import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import EntitySelect from '@/components/shared/entity-select'
 import { canManageRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
@@ -823,7 +823,7 @@ function DeliveryInner() {
           kind="error"
           title="注文を表示できませんでした"
           description={error}
-          onRetry={() => { void loadOrders() }}
+          onRetry={() => loadOrders()}
         /></>
     }
     if (!data) return null
@@ -847,7 +847,7 @@ function DeliveryInner() {
         onToggleSelectAll={(checked) => setSelected(checked
           ? data.orders.filter((order) => order.status === 'new' && order.service !== 'ubereats').map((order) => order.id)
           : [])}
-        onBulkAccept={() => { void bulkAccept() }}
+        onBulkAccept={() => bulkAccept()}
         onTab={(next) => go({ tab: next === 'new' ? undefined : next })}
         onOpenHistory={() => go({ view: 'history' })}
         onOpenOrder={openOrder}
@@ -856,7 +856,7 @@ function DeliveryInner() {
         onReady={readyOrder}
         onHandOver={handOverOrder}
         onStopService={(service) => openStop(service)}
-        onResumeService={(service) => { void resumeService(service) }}
+        onResumeService={(service) => resumeService(service)}
         onPage={setPage}
         onPerPage={(next) => { setPerPage(next); setPage(1) }}
       />
@@ -873,14 +873,14 @@ function DeliveryInner() {
       perPage={historyPerPage}
       csvNote={csvNote}
       onOpenOrder={openOrder}
-      onRetry={() => { void loadHistory() }}
+      onRetry={() => loadHistory()}
       date={historyDate}
       service={historyService}
       csvBusy={csvBusy}
       csvDisabled={(history?.orders.length ?? 0) === 0}
       onDateChange={setHistoryDate}
       onServiceChange={setHistoryService}
-      onCsv={() => { void saveCsv() }}
+      onCsv={() => saveCsv()}
       onPage={setHistoryPage}
       onPerPage={(next) => { setHistoryPerPage(next); setHistoryPage(1) }}
     />
@@ -907,9 +907,9 @@ function DeliveryInner() {
       onToggleAll={(checked) => setSelectedItems(checked
         ? filteredItems.slice((itemsPage - 1) * itemsPerPage, itemsPage * itemsPerPage).filter((item) => !item.services.some(({ service }) => service === 'ubereats')).map((item) => item.id)
         : [])}
-      onToggleOne={(id, soldOut) => { void toggleOneSoldOut(id, soldOut) }}
-      onSubmit={(soldOut) => { void submitSoldOut(soldOut) }}
-      onRetry={() => { void loadItems() }}
+      onToggleOne={(id, soldOut) => toggleOneSoldOut(id, soldOut)}
+      onSubmit={(soldOut) => submitSoldOut(soldOut)}
+      onRetry={() => loadItems()}
       onPage={setItemsPage}
       onPerPage={(next) => { setItemsPerPage(next); setItemsPage(1) }}
     />
@@ -928,7 +928,7 @@ function DeliveryInner() {
       {role !== null && !canManage ? <ReadOnlyNotice /> : null}
       <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
 
-      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>{`Uber Eats の営業状態変更・メニュー同期は${PREPARING_WORD}`}</Button>
+      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
 
       {notice ? (
         <Notice tone={notice.tone} density="compact" onClose={() => setNotice(null)}>
@@ -954,7 +954,7 @@ function DeliveryInner() {
         canManage={canManage}
         uberOrderActionsEnabled={uberOrderActionsEnabled}
         onClose={closeDetail}
-        onRetry={() => { if (orderId) void loadDetail(orderId) }}
+        onRetry={() => (orderId ? loadDetail(orderId) : undefined)}
         onAccept={() => { if (detailOrder) acceptOrder(detailOrder) }}
         onReject={() => { if (detailOrder) rejectOrder(detailOrder) }}
         onReady={() => { if (detailOrder) readyOrder(detailOrder) }}
@@ -984,7 +984,7 @@ function DeliveryInner() {
         error={cancelError}
         onReasonChange={setCancelReason}
         onClose={() => { cancelTicket.current = null; openedCancelScope.current = null; setCancelOpen(false) }}
-        onSubmit={() => { if (renderedCancelTicket && renderedCancelTicket === cancelTicket.current) void submitCancel() }}
+        onSubmit={() => (renderedCancelTicket && renderedCancelTicket === cancelTicket.current ? submitCancel() : undefined)}
       />
 
       <IntakeStopDialog
@@ -1004,7 +1004,7 @@ function DeliveryInner() {
         }}
         onPresetChange={setStopPreset}
         onClose={() => { stopTicket.current = null; setStopOpen(false) }}
-        onSubmit={() => { if (renderedStopTicket && renderedStopTicket === stopTicket.current) void submitStop() }}
+        onSubmit={() => (renderedStopTicket && renderedStopTicket === stopTicket.current ? submitStop() : undefined)}
       />
     </RestaurantPage>
   )

@@ -2,7 +2,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { FormLayout } from '@line-crm/shared';
+import type { FormLayout, AccountStyle } from '@line-crm/shared';
 import Form from './form.js';
 import type { MenuItem } from '../lib/api.js';
 import { CustomerStyleContext } from '../components/customer-style-scope.js';
@@ -70,7 +70,7 @@ function layout(): FormLayout {
   };
 }
 
-function setup(options: { style?: 'consult'; mode?: MenuItem['meeting_mode'] } = {}) {
+function setup(options: { style?: AccountStyle; mode?: MenuItem['meeting_mode']; showFullSlots?: boolean } = {}) {
   getForm.mockResolvedValue({
     id: 'f1',
     name: '来店アンケート',
@@ -99,6 +99,7 @@ function setup(options: { style?: 'consult'; mode?: MenuItem['meeting_mode'] } =
       },
     ],
   });
+  if(options.showFullSlots!==undefined)availability.mockResolvedValue({by_staff:[{staff_id:'s1',display_name:'担当',slots:[{date:day,start:'10:00',end:'11:00'},...(options.showFullSlots?[{date:day,start:'14:00',end:'15:00',remaining:0,state:'full' as const}]:[])]}]});
   render(
     <CustomerStyleContext.Provider value={options.style ?? null}><MemoryRouter initialEntries={['/forms/f1?liffId=test']}>
       <Routes>
@@ -286,3 +287,10 @@ it('XL-01 仲間: 予約付き回答の送信中に前のページへ戻った�
   expect(screen.queryByText('ご回答ありがとうございました')).toBeNull()
   expect(screen.getByRole('button',{name:'次へ'})).toBeTruthy()
 })
+
+it.each(['standard','salon','consult','lesson','ec'] as const)('%s: 実際のフォーム入口で満席枠を表示・非表示にする',async style=>{
+ for(const showFullSlots of [true,false]){
+  setup({style,mode:style==='consult'?'in_person':undefined,showFullSlots});await screen.findByRole('button',{name:'10:00'});
+  const full=screen.queryByRole('button',{name:'14:00'});expect(!!full).toBe(showFullSlots);if(full)expect((full as HTMLButtonElement).disabled).toBe(true);cleanup();
+ }
+});

@@ -196,7 +196,7 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
     if (!selectedAccountId) {
       return <div className={styles.stateBox}><ListState kind="empty" title="LINE公式アカウントを選んでください" description={accounts.length ? '上のバーで店舗のLINEアカウントを選ぶと表示します。' : '先にLINE公式アカウントを登録してください。'} /></div>
     }
-    if (error || !data) return <ListState kind="error" title="Googleビジネスを表示できませんでした" description={error} onRetry={() => void load()} />
+    if (error || !data) return <ListState kind="error" title="Googleビジネスを表示できませんでした" description={error} onRetry={() => load()} />
     const accountId = selectedAccountId
     if (guidingHours && tab === 'hours' && data.connection.status === 'pending_location') return <>
       <Card className={styles.guideConnection} layout="vertical" gap="normal" padding="spacious">
@@ -209,7 +209,7 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
         <p className={styles.guideText}>Googleとつなぐと営業時間が取り込まれます。つながない店は、予約枠・在庫の「営業時間」で入れます。</p>
         {connectFailure || searchParams.get('google')?.startsWith('error:') ? <Notice tone="danger">{connectFailure || 'Googleに接続できませんでした。もう一度お試しください。'}</Notice> : null}
         {canManage && data.permissions.canManageConnection && data.oauthConfigured
-          ? <div className={styles.guideActions}><Button data-guide-anchor="hours.googleConnect" variant="primary" onClick={() => void manualHoursConfirm.confirmThenConnect(() => void connect(accountId))} busy={connectBusy} busyLabel="Google に移動しています…" disabled={connectBusy}>Googleアカウントとつなぐ</Button><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div>
+          ? <div className={styles.guideActions}><Button data-guide-anchor="hours.googleConnect" variant="primary" widthReserve="idle" onClick={() => manualHoursConfirm.confirmThenConnect(() => connect(accountId))} busy={connectBusy} busyLabel="Google に移動しています…" disabled={connectBusy}>Googleアカウントとつなぐ</Button><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div>
           : <><Notice tone="warn">{canManage && data.permissions.canManageConnection ? 'Google接続の設定を確認してください。' : '管理者にGoogleビジネスの接続を依頼してください。'}</Notice><div><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div></>}
       </Card>
       {manualHoursConfirm.dialog}

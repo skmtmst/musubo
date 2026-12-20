@@ -69,6 +69,23 @@ describe('はじめにやること：予約の流れを試す', () => {
     expect(await readBookingTrial(db, scope, START + 400_000)).toMatchObject({ steps: { friend: true, booking: true, notice: true, ledger: true }, noticeStalled: false });
   });
 
+  it('LINE来店フォローの「予約したとき」（オートメーション）で送れたときも済み。ほかのオートメーションやテスト送信は数えない', async () => {
+    follow();
+    await readBookingTrial(db, scope, START);
+    reserve('mine');
+    const event = (sqlite.raw.prepare(`SELECT id FROM rt_reservation_events WHERE reservation_id = 'mine' AND event_type = 'restaurant.reservation.created'`).get() as { id: string }).id;
+    sqlite.raw.exec(`
+      INSERT INTO automation_definitions(id,line_account_id,name) VALUES('auto-created','account-a','予約したとき'),('auto-other','account-a','ほか');
+      INSERT INTO automation_versions(id,automation_id,version_number,trigger_type) VALUES('ver-created','auto-created',1,'restaurant.reservation.created'),('ver-other','auto-other',1,'restaurant.reservation.created');
+      INSERT INTO rt_store_followup_targets(store_id,trigger,engine,automation_id,enabled) VALUES('store-a','reservation_created','automation','auto-created',1);`);
+    const run = sqlite.raw.prepare(`INSERT INTO automation_runs(id,line_account_id,automation_id,automation_version_id,source_event_id,idempotency_key,status,is_test) VALUES(?, 'account-a', ?, ?, ?, ?, 'success', ?)`);
+    run.run('run-other', 'auto-other', 'ver-other', event, 'k-other', 0);
+    run.run('run-test', 'auto-created', 'ver-created', event, 'k-test', 1);
+    expect(await readBookingTrial(db, scope, START + 400_000)).toMatchObject({ steps: { notice: false }, noticeStalled: true });
+    run.run('run-real', 'auto-created', 'ver-created', event, 'k-real', 0);
+    expect(await readBookingTrial(db, scope, START + 400_000)).toMatchObject({ steps: { friend: true, booking: true, notice: true, ledger: true }, noticeStalled: false });
+  });
+
   it('4つそろっていなければ完了にしない。そろうと完了になり、予約を取り消しても済みのまま', async () => {
     follow();
     await readBookingTrial(db, scope, START);

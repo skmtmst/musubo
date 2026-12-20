@@ -19,8 +19,9 @@ vi.mock('@/lib/api/helpers/reservation-board',async importOriginal=>{const origi
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {}, prefetch() {} }), usePathname: () => '/restaurant-test/reservations', useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [] }) }))
 vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ data: { style: 'restaurant' }, stale: false }) }))
+vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({success:true,data:{version:1,options:['卵','乳']}})) } } } })
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({ useStaffIdentity: () => ({id:'staff-1'}), useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffIdentity: () => ({id:'staff-1'}), useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 vi.mock('@/v8/restaurant-reservations/index', async original => {
   const actual = await original<typeof import('@/v8/restaurant-reservations/index')>()
   return { ...actual, ReservationDetailDialog: (props: React.ComponentProps<typeof actual.ReservationDetailDialog>) => {
@@ -42,7 +43,7 @@ vi.mock('@/v8/restaurant/booking-kit/public/shell/index', async original => {
 })
 
 import ReservationsPage from './reservations'
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
@@ -59,6 +60,7 @@ const reservationsToday = () => [
 let today: ReturnType<typeof reservationsToday>
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   detailAttendance.current = null
   detailAttendance.close = null
   notifications.mockClear()
@@ -122,7 +124,7 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     const hold = screen.getByRole('button', { name: /^押さえ / })
     expect(hold.getAttribute('data-booking-state')).toBe('hold')
     expect(hold.textContent).toMatch(/\d{2}:\d{2}〜\d{2}:\d{2}/)
-    expect(screen.getByText('個室B は停止中のため出していません')).not.toBeNull()
+    expect(screen.getByText('卓「個室B」は停止中のため出していません')).not.toBeNull()
     expect(board.textContent).toContain('・承認待ちが 1 件（見本さん・食べログ）')
     for (const title of ['次の予約', 'つながる先']) expect(screen.getByRole('heading', { name: title })).not.toBeNull()
   })
@@ -326,7 +328,8 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     expect(within(row).getAllByRole('button')).toHaveLength(1)
     expect(fixture.updateReservation).not.toHaveBeenCalled()
   })
-  it('予約の入力不足はボタンで止め、フォームを直接送っても欄へ移動して保存しない', async () => {
+  /* 押せる保存：入力不足でも押せ、押しても・フォームを直接送っても欄へ移動して保存しない。 */
+  it('予約の入力不足は押しても・フォームを直接送っても欄へ移動して保存しない', async () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
     render(<ReservationsPage />)
     await screen.findByText('見本 141')
@@ -334,11 +337,11 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
     await waitFor(() => expect((within(dialog).getByLabelText('時間') as HTMLInputElement).value).toBe('17 : 00'))
     const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
-    expect(submit.hasAttribute('disabled')).toBe(true)
-    expect(submit.getAttribute('aria-description')).toContain('お名前')
+    expect(submit.hasAttribute('disabled')).toBe(false)
     fireEvent.click(submit)
     const nameInput = within(dialog).getByLabelText('お名前')
     expect(fixture.createReservation).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。お名前を入れてください。')
     fireEvent.submit(nameInput.closest('form')!)
     await waitFor(() => expect(nameInput.getAttribute('aria-invalid')).toBe('true'))
     await waitFor(() => expect(document.activeElement).toBe(nameInput))
@@ -719,4 +722,28 @@ it.each(['', '?store=store-1'])('1店舗の台帳はURLの店舗指定%sでも�
   render(<ReservationsPage />)
   await screen.findByText('見本 141')
   expect(fixture.reservationsDay.mock.calls.every(([, storeId]) => storeId === 'store-1')).toBe(true)
+})
+
+it('ダッシュボード内は指定した店舗の一覧を開き、ページの題を重ねない', async () => {
+  window.history.replaceState(null, '', '/?tab=bookings&view=board')
+  const view = render(<ReservationsPage embedded storeId="store-1" initialDate="2026-10-10" />)
+  await screen.findByText('見本 141')
+  expect(screen.queryByRole('heading', { name: '次の予約' })).toBeNull()
+  expect(view.container.querySelector('[data-page-template]')).toBeNull()
+  expect(screen.getByRole('table')).toBeTruthy()
+  expect(window.location.search).toContain('tab=bookings')
+})
+
+it('ダッシュボードで予約を保存した通知が来たら、一覧の状態を保って読み直す', async () => {
+  window.history.replaceState(null, '', '/?tab=bookings')
+  const view = render(<ReservationsPage embedded storeId="store-1" revision={0} />)
+  await screen.findByText('見本 141')
+  const search = screen.getByPlaceholderText('名前・電話番号で探す') as HTMLInputElement
+  fireEvent.change(search, { target: { value: 'ダッシュボード' } })
+  const name = 'ダッシュボードで入れた予約'
+  fixture.snapshot.mockResolvedValue({ success: true, data: snapshotOf({ reservations: [...today, reservation('new', { customer_name: name })], reservationTotal: 4 }) })
+  view.rerender(<ReservationsPage embedded storeId="store-1" revision={1} />)
+  expect(await screen.findByText(name)).toBeTruthy()
+  expect((screen.getByPlaceholderText('名前・電話番号で探す') as HTMLInputElement).value).toBe('ダッシュボード')
+  expect(window.location.search).toContain('tab=bookings')
 })

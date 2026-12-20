@@ -170,7 +170,7 @@ export const chatsPaths = {
         { name: 'operatorId', in: 'query', schema: { type: 'string' } },
         { name: 'assignee', in: 'query', schema: { type: 'string' } },
         { name: 'unreadOnly', in: 'query', schema: { type: 'string', enum: ['1', 'true'] } },
-        { name: 'channel', in: 'query', schema: { type: 'string', enum: ['all', 'line', 'email'] } },
+        { name: 'channel', in: 'query', schema: { type: 'string', enum: ['all', 'line', 'instagram', 'email'] } },
         { name: 'lineAccountId', in: 'query', schema: { type: 'string' } },
         { name: 'q', in: 'query', schema: { type: 'string' } },
       ],

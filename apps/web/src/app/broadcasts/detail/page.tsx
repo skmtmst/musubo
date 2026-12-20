@@ -344,12 +344,6 @@ function BroadcastDetailInner() {
     )
   }
 
-  const total = broadcast?.totalCount ?? 0
-  const success = broadcast?.successCount ?? 0
-  const failed = Math.max(0, total - success)
-  const pct = (n: number, base: number) =>
-    base > 0 ? `${Math.round((n / base) * 1000) / 10}%` : '—'
-
   // BROADCAST-15: 宛先の条件は一覧・配信詳細パネルと同じ audienceSummary。
   // 名前を読み込む間は「確認中」、読めないときは失敗と分かる言い方にする。
   const tagNameById = (tagId: string) => audienceNames.tags.find((t) => t.id === tagId)?.name ?? null
@@ -409,12 +403,11 @@ function BroadcastDetailInner() {
       if (!moved()) setApprovalBusy(false)
     }
   }
-  const handleApprovalCancel = () => void runApprovalAction(() => api.broadcasts.approval.cancel(id))
-  const handleApprovalRemind = () => void runApprovalAction(() => api.broadcasts.approval.remind(id))
+  const handleApprovalCancel = () => runApprovalAction(() => api.broadcasts.approval.cancel(id))
+  const handleApprovalRemind = () => runApprovalAction(() => api.broadcasts.approval.remind(id))
   const handleApprovalReject = (reason: string) =>
-    void runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
-  const handleApprovalApprove = () =>
-    void (async () => {
+    runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
+  const handleApprovalApprove = async () => {
       if (approvalBusy) return
       const target = approvalTargetKey()
       const moved = () => approvalTargetRef.current !== target
@@ -447,9 +440,8 @@ function BroadcastDetailInner() {
       } finally {
         if (!moved()) setApprovalBusy(false)
       }
-    })()
-  const handleApprovalRequest = () =>
-    void (async () => {
+    }
+  const handleApprovalRequest = async () => {
       if (approvalBusy) return
       if (!reApproverId) {
         setApprovalMessage('承認をお願いする人を選んでください')
@@ -478,7 +470,7 @@ function BroadcastDetailInner() {
       } finally {
         if (!moved()) setApprovalBusy(false)
       }
-    })()
+    }
   const approvalRequesterName = approvalState?.approval.requestedByStaffId
     ? (approvalCandidates.find((item) => item.id === approvalState.approval.requestedByStaffId)?.name ?? null)
     : null
@@ -544,7 +536,7 @@ function BroadcastDetailInner() {
             onCancel: handleApprovalCancel,
             onRemind: handleApprovalRemind,
             onReject: handleApprovalReject,
-            onApprove: () => void handleApprovalApprove(),
+            onApprove: handleApprovalApprove,
           }}
         />
       )}

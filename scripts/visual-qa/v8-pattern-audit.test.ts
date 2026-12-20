@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -625,4 +625,123 @@ describe('画面の押し口は共通部品を通す', () => {
     expect(scan(common + '; const sample = "<button>詳細</button>"')).toHaveLength(0)
     expect(scan(common)).toHaveLength(0)
   })
+})
+
+
+it('受信箱の既存顧客欄のimportは自作とせず、欄の定義と隣の自作は拾う', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-customer-'))
+  const file = 'apps/web/src/v8/demo/panel.tsx'
+  put(root, file, "import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'\nexport default function Panel() { return <FriendInfoSidebar /> }")
+  const audit = () => run({ code: root, only: ['customer-info'] }).code.a['customer-info']
+  expect(audit().some((hit: { line: number }) => hit.line === 1)).toBe(false)
+  put(root, file, "import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'\nexport function CustomerPanel() { return <div>顧客情報をすべて表示</div> }")
+  expect(audit().length).toBeGreaterThan(0)
+})
+
+it('実会話枠に委譲する入口をスマホ見本とせず、偽の枠・上書き・隣の自作を拒む', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-inbox-conversation-'))
+  const file = 'apps/web/src/v8/demo/panel.tsx'
+  const conversation = 'apps/web/src/v8/demo/conversation.tsx'
+  put(root, 'apps/web/src/components/templates/inbox-page.tsx', 'export function InboxConversationPane() { return <div /> }')
+  const proper = "import { InboxConversationPane } from '@/components/templates/inbox-page'\nexport default function Conversation() { return <InboxConversationPane selected /> }"
+  put(root, conversation, proper)
+  const entry = "import Conversation from './conversation'\nexport function InstagramTalk() { return <Conversation /> }"
+  put(root, file, entry)
+  const audit = () => run({ code: root, only: ['phone-preview'] }).code.a['phone-preview']
+  expect(audit()).toEqual([])
+  put(root, conversation, proper.replace("@/components/templates/inbox-page", './fake'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('<InboxConversationPane selected />', '<div />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('<InboxConversationPane selected />', '<InboxConversationPane selected className="phone" />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper.replace('Conversation()', 'Conversation({ InboxConversationPane })'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, conversation, proper)
+  put(root, file, entry.replace('<Conversation />', '<Conversation className="phone" />'))
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, file, entry + '\nexport function OtherPhone() { return <div /> }')
+  expect(audit().length).toBeGreaterThan(0)
+  put(root, file, entry)
+  expect(audit()).toEqual([])
+})
+
+it.each([
+  'export default function SearchField() { return <input /> }',
+  'export default function SearchImpl() { return <input /> }',
+  'export default function () { return <input /> }',
+])('検索欄の別名は実装の宣言名に依存せず、段の外への移動を検出する（%s）', owner => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-search-alias-'))
+  try {
+    const file = 'apps/web/src/v8/demo/list.tsx'
+    put(root, 'apps/web/src/components/shared/search-field.tsx', owner)
+    put(root, 'apps/web/src/components/shared/list-toolbar.tsx', 'export function ListToolbar() { return <div /> }')
+    const head = "import Query from '@/components/shared/search-field'\nimport { ListToolbar as Tools } from '@/components/shared/list-toolbar'\n"
+    const audit = () => run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+    const proper = head + 'export function List() { return <Tools><Query aria-label="検索" /></Tools> }'
+    put(root, file, proper)
+    expect(audit()).toHaveLength(0)
+    put(root, file, head + 'export function List() { return <div><Query aria-label="検索" /></div> }')
+    expect(audit()).toHaveLength(1)
+    put(root, file, proper)
+    expect(audit()).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('別名の検索欄を段の外へ壊したらCLIを失敗させ、戻せば通す', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-search-alias-cli-'))
+  try {
+    const file = 'apps/web/src/v8/demo/list.tsx'
+    put(root, 'apps/liff/src/empty.ts', 'export {}')
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function () { return <input /> }')
+    put(root, 'apps/web/src/components/shared/list-toolbar.tsx', 'export function ListToolbar() { return <div /> }')
+    const head = "import Query from '@/components/shared/search-field'\nimport { ListToolbar } from '@/components/shared/list-toolbar'\n"
+    const proper = head + 'export function List() { return <ListToolbar><Query /></ListToolbar> }'
+    put(root, file, proper)
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['-c', 'user.name=Pattern Test', '-c', 'user.email=pattern-test@example.invalid', 'commit', '-qm', 'baseline'], { cwd: root })
+    const audit = () => spawnSync(process.execPath, [join(ROOT, 'scripts/visual-qa/v8-pattern-audit.mjs'), '--code', root, '--base', 'HEAD', '--only', 'toolbar', '--out', join(root, 'audit')], { encoding: 'utf8' })
+    const healthy = audit(); expect(healthy.status, healthy.stderr).toBe(0)
+    put(root, file, head + 'export function List() { return <section><Query /></section> }')
+    expect(audit().status).toBe(1)
+    put(root, file, proper)
+    expect(audit().status).toBe(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('別名の再公開をたどり、引数やローカル変数に横取りされた検索欄は数えない', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-search-binding-'))
+  try {
+    const file = 'apps/web/src/v8/demo/list.tsx'
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function InternalSearch() { return <input /> }')
+    put(root, 'apps/web/src/v8/demo/bridge.ts', "export { default as Find } from '@/components/shared/search-field'")
+    const head = "import { Find as Query } from './bridge'\n"
+    const audit = (source: string) => {
+      put(root, file, head + source)
+      return run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+    }
+    expect(audit('export function List() { return <Query /> }')).toHaveLength(1)
+    put(root, 'apps/web/src/v8/demo/bridge.ts', "import Original from '@/components/shared/search-field'\nexport { Original as Find }")
+    expect(audit('export function List() { return <Query /> }')).toHaveLength(1)
+    expect(audit('export function List(Query: any) { return <Query /> }')).toHaveLength(0)
+    expect(audit('export function List() { const Query = () => <div />; return <Query /> }')).toHaveLength(0)
+    expect(audit('export function List() { return <><Query />\n<Query /></> }')).toHaveLength(2)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('別ファイルの同名部品・型だけのimport・文字列を検索欄の別名と取り違えない', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pattern-search-not-owner-'))
+  try {
+    const file = 'apps/web/src/v8/demo/list.tsx'
+    put(root, 'apps/web/src/components/shared/search-field.tsx', 'export default function InternalSearch() { return <input /> }')
+    put(root, 'apps/web/src/v8/demo/other.tsx', 'export default function SearchField() { return <div /> }')
+    const audit = (source: string) => {
+      put(root, file, source)
+      return run({ code: root, only: ['toolbar'] }).code.a.toolbar.filter((hit: { signal: string }) => hit.signal === 'search-alone')
+    }
+    expect(audit("import Query from './other'\nexport function List() { return <Query /> }")).toHaveLength(0)
+    expect(audit("import type Query from '@/components/shared/search-field'\nexport function List() { return <Query /> }")).toHaveLength(0)
+    expect(audit('export const example = "<Query />" // <Query />')).toHaveLength(0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

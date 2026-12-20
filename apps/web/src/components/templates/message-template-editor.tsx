@@ -5,7 +5,9 @@ export { EMPTY_TEMPLATE_REFERENCES, previewDateValue, buildTemplatePreview, extr
 export type { TemplateReferenceState, TemplateReferences, TemplatePreviewResult } from './template-preview-model'
 
 import HqMessageBody from '@/components/shared/hq-message-inserts'
-import EntitySelect from '@/components/shared/entity-select'
+import { referenceTokenNames, type InsertTokenNames } from '@/components/shared/insert-tokens'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Link from '@/components/shared/list-navigation'
 import { useRef, type ReactNode } from 'react'
 import { validateFlexContent } from '@line-crm/shared'
@@ -81,10 +83,10 @@ export function TemplateInsertControls({
       <div className="flex flex-wrap gap-2">
         <Button size="field" disabled={disabled} onClick={() => onInsert('{{name}}')}>名前</Button>
         {fieldsEnabled && (
-          <EntitySelect aria-label="友だち情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || friendFields.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '友だち情報を読込中' : '友だち情報を選ぶ' }, ...friendFields.map((field) => ({ value: `{{field.${field.fieldKey}}}`, label: field.name }))]} />
+          <EntitySelect kind="friend_field" accountId={accountId} aria-label="友だち情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || friendFields.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '友だち情報を読込中' : '友だち情報を選ぶ' }, ...friendFields.map((field) => ({ ...entityOptionMetadata(field), value: `{{field.${field.fieldKey}}}`, label: field.name }))]} />
         )}
         {varsEnabled && (
-          <EntitySelect aria-label="共通情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || commonVars.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '共通情報を読込中' : '共通情報を選ぶ' }, ...commonVars.map((item) => ({ value: `{{var.${item.varKey}}}`, label: item.name }))]} />
+          <EntitySelect kind="common_var" accountId={accountId} aria-label="共通情報を差し込む" value="" disabled={disabled || !accountId || state !== 'ready' || commonVars.length === 0} onChange={(value) => choose(value)} options={[{ value: '', label: state === 'loading' ? '共通情報を読込中' : '共通情報を選ぶ' }, ...commonVars.map((item) => ({ ...entityOptionMetadata(item), value: `{{var.${item.varKey}}}`, label: item.name }))]} />
         )}
         <Select aria-label="配信日を差し込む" value="" disabled={disabled} onChange={(value) => choose(value)} options={[{ value: '', label: '配信日を選ぶ' }, ...DATE_OPTIONS]} />
         <Select aria-label="その他の差し込みを選ぶ" value="" disabled={disabled} onChange={(value) => choose(value)} options={[{ value: '', label: 'その他を選ぶ' }, ...OTHER_OPTIONS]} />
@@ -102,10 +104,10 @@ export function TemplateInsertControls({
   )
 }
 
-export function TemplatePreviewMessage({ preview }: { preview: TemplatePreviewResult }) {
+export function TemplatePreviewMessage({ preview, tokenNames }: { preview: TemplatePreviewResult; tokenNames?: InsertTokenNames }) {
   return (
     <>
-      <p className="text-ink rounded-card bg-canvas px-4 py-3 text-sm leading-6 whitespace-pre-wrap">{preview.content || '（本文がまだありません）'}</p>
+      <p className="text-ink rounded-card bg-canvas px-4 py-3 text-sm leading-6 whitespace-pre-wrap">{fillPreviewSample(preview.content, tokenNames).text || '（本文がまだありません）'}</p>
       {preview.unresolved.length > 0 && (
         <div role="alert" className="mt-2 rounded-control bg-canvas px-3 py-2 text-xs text-danger">
           <p className="text-xs font-semibold">値を確認できない差し込みがあります</p>
@@ -186,6 +188,7 @@ export function MessageTemplateEditor({
   }
   const splitAt = 4500
   const preview = buildTemplatePreview(messageContent, references)
+  const tokenNames = referenceTokenNames(references)
   const messageUrls = extractMessageUrls(messageContent)
   /*
    * R249: カード型は通常文のまま保存できない。入力の最中に
@@ -271,11 +274,11 @@ export function MessageTemplateEditor({
                 <p className="text-ink-faint text-xs">カードの内容を入力すると、ここに表示されます。</p>
               </div>
             ) : (
-              <div className="bg-canvas-sunken rounded-card p-3"><FlexPreviewComponent content={messageContent} /></div>
+              <div className="bg-canvas-sunken rounded-card p-3"><FlexPreviewComponent content={messageContent} tokenNames={tokenNames} /></div>
             )
           ) : (
             <>
-              <div className="bg-canvas-sunken rounded-card p-3"><TemplatePreviewMessage preview={preview} /></div>
+              <div className="bg-canvas-sunken rounded-card p-3"><TemplatePreviewMessage preview={preview} tokenNames={tokenNames} /></div>
               <p className="text-ink mt-2 text-xs leading-relaxed">名前は見本 141さん、友だち情報は項目の既定値、共通情報は現在値で表示しています。</p>
               <p className="text-ink mt-1 text-xs">URLは短縮され、クリックが計測されます</p>
             </>

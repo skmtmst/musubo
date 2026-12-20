@@ -22,5 +22,8 @@ export interface DefinitionEditorProps {
 export interface ConsoleProps {
   type: TemplateType
   DefinitionEditor?: ComponentType<DefinitionEditorProps>
+  /** /hq/coupons：テンプレートのクーポンだけを出す。 */
+  couponOnly?: boolean
+  /** 店のリッチメニューの作る画面（入口が渡す。src/v8 は @/app を読まないため）。host 付きで統括のひな形を作る。 */
   RichMenuCreate?: ComponentType<{ host: RichMenuCreateHost }>
 }

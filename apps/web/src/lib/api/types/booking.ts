@@ -8,6 +8,7 @@ export interface BookingMenu {
   id: string;
   name: string;
   category_label: string | null;
+  folder_id?: string | null;
   description: string | null;
   duration_minutes: number;
   buffer_after_minutes: number;
@@ -206,6 +207,8 @@ export interface BookingRequest {
   customer_note: string | null;
   internal_note: string | null;
   price_at_booking: number;
+  /** 一覧APIが返す予約時のメニューの写し。表示専用。 */
+  menu_snapshot_json?: string | null;
   menu_name: string;
   staff_name: string;
   friend_name: string | null;
@@ -531,6 +534,8 @@ export interface BookingAuditLog {
 }
 
 export interface BookingAdminDetail {
+  /** この予約の所属店の時間帯。旧応答は日本時間。 */
+  timeZone?: string;
   id: string;
   staffId: string;
   menuId: string;

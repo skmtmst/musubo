@@ -44,7 +44,10 @@ vi.mock('@/lib/api', async () => {
         updateMetadata: mocks.metadata,
       },
       friendFields: { forFriend: () => ok({ items: [] }) },
-      tags: { list: () => ok([{ id: 'tag-b', name: 'VIP', color: '#8B938D' }]), create: vi.fn() },
+      tags: { list: () => ok([
+        { id: 'tag-a', name: '未契約', color: '#8B938D', manualAssignmentAllowed: true, status: 'active' },
+        { id: 'tag-b', name: 'VIP', color: '#8B938D' },
+      ]), create: vi.fn() },
       ecCommerce: { orders: mocks.orders },
       chats: { update: mocks.update, get: mocks.get },
     },

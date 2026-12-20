@@ -152,7 +152,7 @@ export default function DetailPanel({
           <CloseButton size="row" onClick={onClose} disabled={busy} />
         </div>
       </header>
-      <div className={styles.body} data-content-spacing={contentSpacing}>{children}</div>
+      <div data-phone-preview-boundary className={styles.body} data-content-spacing={contentSpacing}>{children}</div>
       {hasDetailActions(actions) ? <footer className={styles.actionFooter}><DetailActions {...actions} /></footer> : actions ? null : footer ? <footer className={styles.footer}>{footer}</footer> : null}
     </aside>
   )

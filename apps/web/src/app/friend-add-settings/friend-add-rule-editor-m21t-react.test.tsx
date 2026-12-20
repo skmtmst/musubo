@@ -54,7 +54,7 @@ vi.mock('@/components/shared/date-time-field', () => ({
   default: ({ value, onChange, ...rest }: any) => <input {...rest} value={value} onChange={(event: any) => onChange?.(event.target.value)} />,
   TimeField: ({ value, onChange, ...rest }: any) => <input {...rest} value={value} onChange={(event: any) => onChange?.(event.target.value)} />,
 }))
-vi.mock('@/components/shared/button', () => ({
+vi.mock('@/components/shared/button', async (original) => ({ ...await original<typeof import('@/components/shared/button')>(),
   default: ({ href, children, ...props }: any) => (href ? <a href={href}>{children}</a> : <button {...props}>{children}</button>),
 }))
 vi.mock('@/components/shared/line-preview', async (original) => ({ ...await original<typeof import('@/components/shared/line-preview')>(), default: ({ caption, children }: any) => <div data-caption={caption}>{children}</div> }))

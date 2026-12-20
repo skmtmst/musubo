@@ -54,3 +54,41 @@ it('アカウント切替後は前の発行結果で知らせたり移動した�
   expect(screen.queryByText('友だち追加URLを発行しました。')).toBeNull()
   expect(fixture.push).not.toHaveBeenCalled()
 })
+
+it('空の名前でも保存を押せて、理由と赤枠を出して移り、直せば発行できる', async () => {
+  fixture.create.mockResolvedValueOnce({ success: true, data: { id: 'sample-id' } })
+  render(<InflowCreate />)
+  const save = await screen.findByRole('button', { name: /発行して URL を受け取る/ }) as HTMLButtonElement
+  await waitFor(() => expect(save.disabled).toBe(false))
+  const name = document.getElementById('ir-name')!
+  fireEvent.change(name, { target: { value: '' } })
+  fireEvent.click(save)
+  expect(document.body.textContent).toContain('保存できません。')
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(fixture.create).not.toHaveBeenCalled()
+  fireEvent.change(name, { target: { value: '入力済みリンク' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.body.textContent).not.toContain('保存できません。')
+  await act(async () => { fireEvent.click(save) })
+  expect(fixture.create).toHaveBeenCalledOnce()
+})
+
+// 理由と欄の検査がずれた故障を作る。missingInput.onPress は保存へ進んではいけない。
+const missingReasonOverride = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('@/lib/required-input-reason', async original => {
+  const actual = await original<typeof import('@/lib/required-input-reason')>()
+  return { ...actual, missingInputsReason: (...args: Parameters<typeof actual.missingInputsReason>) => missingReasonOverride.value ?? actual.missingInputsReason(...args) }
+})
+beforeEach(() => { missingReasonOverride.value = null })
+
+it('理由と検査がずれてもAPIを呼ばない（流入リンクを作る）', async () => {
+  render(<InflowCreate />)
+  const save = await screen.findByRole('button', { name: /発行して URL を受け取る/ }) as HTMLButtonElement
+  await waitFor(() => expect(save.disabled).toBe(false))
+  missingReasonOverride.value = '故障対照の不足理由です。'
+  fireEvent.change(document.getElementById('ir-name')!, { target: { value: '保存できる名前' } })
+  await act(async () => { fireEvent.click(save) })
+  expect(fixture.create).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('保存できません。故障対照の不足理由です。')
+})

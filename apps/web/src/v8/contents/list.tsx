@@ -81,6 +81,7 @@ export default function MediaLibraryListV8() {
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
+  const inFlightDetailOpsRef = useRef(new Set<string>())
   const accountScope = useRef({ id: selectedAccountId, generation: 0 })
   if (accountScope.current.id !== selectedAccountId) accountScope.current = { id: selectedAccountId, generation: accountScope.current.generation + 1 }
   const renderedScope = accountScope.current
@@ -873,20 +874,27 @@ export default function MediaLibraryListV8() {
   }
 
   if (detailsFor) {
+    const detailAccount = selectedAccountId
+    const detailTargetId = detailsFor.id
     return (
       <SaveErrorScope errors={saveErrors}><MediaDetailDialog
         item={detailsFor}
         accountId={selectedAccountId}
         folderName={detailsFor.folderId ? detailFolderName ?? '—（未取得）' : '未分類'}
         canManage={canManageMedia}
+        inFlightOps={inFlightDetailOpsRef.current}
         onClose={() => setDetailUrl(null)}
         onVersionCreated={(message) => {
+          if (latestAccountRef.current !== detailAccount) return
           setDetailUrl(null)
           notifyToast(message)
           void load()
           void loadKpis()
         }}
-        onItemUpdated={(updated) => setDetailsFor(updated)}
+        onItemUpdated={(updated) => {
+          if (latestAccountRef.current !== detailAccount || updated.id !== detailTargetId) return
+          setDetailsFor(updated)
+        }}
       /></SaveErrorScope>
     )
   }
@@ -1015,8 +1023,8 @@ export default function MediaLibraryListV8() {
           >
             {folderFailure ? (
               <Notice tone="danger" action={<> {folderForbidden ? null : (
-                  <Button type="button" onClick={() => void loadFolders()} disabled={folderReloading}>
-                    {folderReloading ? '読み込んでいます' : 'もう一度読み込む'}
+                  <Button type="button" busy={folderReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()} disabled={folderReloading}>
+                    もう一度読み込む
                   </Button>
                 )} </>} >{folderForbidden
                     ? forbiddenMessageForRole(staffRole, 'store', { error: folderFailure })
@@ -1094,14 +1102,13 @@ export default function MediaLibraryListV8() {
           ) : null}
           {canManageMedia ? (
             <BulkBar
+              filtered={hasFilter}
+              onClear={() => setSelected(new Set())}
               count={selected.size}
               total={selectionTotal}
               onSelectAll={selectAllMedia}
               hint={selectionLoading ? 'すべての対象を確認しています…' : selectionError ? <><Notice tone="danger">{selectionError}</Notice><Button size="compact" onClick={() => readSelectableMedia()} busyLabel="処理中…">もう一度読み込む</Button></> : '対象を確認してから操作を選んでください'}
             >
-              <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>
-                選択を外す
-              </Button>
               <Button type="button" variant="text" textTone="danger" onClick={() => removeSelected()} busyLabel="処理中…">
                 選択したメディアを削除
                 {selected.size > 0 && <span>（{selected.size}）</span>}
@@ -1355,7 +1362,7 @@ export default function MediaLibraryListV8() {
               kind="error"
               title="表示できませんでした"
               description="再読み込みしても直らないときは、エラー報告へお知らせください。"
-              onRetry={() => void load()}
+              onRetry={() => load()}
             />
           ) : current.length === 0 ? (
             <div>

@@ -150,7 +150,14 @@ function ProductSelect({ value, products, onChange }: { value: string; products:
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="nm-field"><span>{label}</span>{children}</label>; }
 function Notice({ children }: { children: React.ReactNode }) { return <div className="nm-notice">{children}</div>; }
-function displayDate(value?: string | null) { if (!value) return ''; const date = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}+09:00`); return Number.isFinite(date.getTime()) ? date.toLocaleDateString('ja-JP') : value.slice(0, 10); }
+export function displayDate(value?: string | null) {
+  if (!value) return '';
+  // 日付だけの値は従来どおり。時間帯なしの日時は EC の日本時間として読む。
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const normalized = value.replace(' ', 'T');
+  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}+09:00`);
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) : value.slice(0, 10);
+}
 
 function TabIcon({ tab }: { tab: Tab }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };

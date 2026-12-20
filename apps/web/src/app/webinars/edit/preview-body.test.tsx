@@ -39,8 +39,8 @@ async function render(pane: 'video' | 'cta' | 'notifications', webinar = base, d
   return { host, preview: host.querySelector<HTMLElement>('[data-template-region="preview"]')! }
 }
 
-/** プレビューの中身の絵。右の列の［プレビューを隠す］の印は中身ではないので数えない。 */
-const bodyIcons = (preview: HTMLElement) => [...preview.querySelectorAll('svg')].filter(svg => !svg.closest('[data-preview-toggle]'))
+/** プレビューの中身の絵を数える。 */
+const bodyIcons = (preview: HTMLElement) => [...preview.querySelectorAll('svg')]
 
 describe('現役のプレビューの中身', () => {
   beforeEach(() => { cards.items = []; document.documentElement.dataset.theme = 'v8' })

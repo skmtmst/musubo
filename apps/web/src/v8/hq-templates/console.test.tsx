@@ -10,13 +10,13 @@ import { findPickerDialog, pickEntities } from '@/components/shared/entity-picke
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const calls = vi.hoisted(() => Object.fromEntries(['context', 'list', 'listByKind', 'kindCounts', 'accounts', 'get', 'create', 'update', 'remove', 'duplicate', 'preflight', 'distribute', 'result', 'messageReferences', 'folderList', 'deleteImage', 'uploadRichMessageImage', 'uploadImage', 'listStats', 'versions', 'receivedVersions', 'compareVersions', 'restoreVersion'].map((key) => [key, vi.fn()])))
+const calls = vi.hoisted(() => Object.fromEntries(['candidates', 'context', 'list', 'listByKind', 'kindCounts', 'accounts', 'get', 'create', 'update', 'remove', 'duplicate', 'preflight', 'distribute', 'result', 'messageReferences', 'folderList', 'deleteImage', 'uploadRichMessageImage', 'uploadImage', 'listStats', 'versions', 'receivedVersions', 'compareVersions', 'restoreVersion'].map((key) => [key, vi.fn()])))
 const access = vi.hoisted(() => ({ canEdit: true }))
 const push = vi.hoisted(() => vi.fn())
 const selectAccount = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api,
+  return { ...actual, api: { ...actual.api, interpolation: { candidates: calls.candidates },
     lineAccounts: { ...actual.api.lineAccounts, list: vi.fn(async () => ({ success: true, data: [
       { id: 'a-1', name: '然 -NEN- 本店', folderId: 'direct' }, { id: 'a-2', name: '然 -NEN- 渋谷店', folderId: 'direct' },
     ] })) },
@@ -51,6 +51,7 @@ beforeEach(() => {
   Object.values(calls).forEach((mock) => mock.mockReset())
   window.history.replaceState(null, '', '/hq/templates')
   window.sessionStorage.clear()
+  calls.candidates.mockImplementation(async (request: import('@line-crm/shared').InterpolationCandidatesRequest) => ({ success: true, data: { ...request, targetAccountIds: request.targetAccountIds ?? [request.accountId], candidates: [], capabilities: { dateOffset: false, daysUntil: false } } }))
   calls.context.mockResolvedValue({ tenantId: 'tenant-a', actorId: 'owner' })
   calls.list.mockResolvedValue([listRow])
   calls.listByKind.mockResolvedValue([listRow])
@@ -67,6 +68,19 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('統括のテンプレートを作る（店の作る画面＋保存後に配り先を選ぶ）', () => {
+  it.each([
+    ['メッセージ', true], ['カルーセル', true], ['質問', true], ['リッチビデオ', true],
+    ['リッチメッセージ', false], ['クーポン', false], ['リサーチ', false],
+  ])('%sでは対応する編集口だけに差し込みの配布先を出す', async (label, supported) => {
+    // クーポンは種類のタブではなく、左メニューの「クーポン」（couponOnly）から作る。
+    const coupon = label === 'クーポン'
+    render(coupon ? <HqTemplatesV8 type="template" couponOnly /> : <HqTemplatesV8 type="template" />)
+    if (!coupon) fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${label}(?: |$)`) }))
+    fireEvent.click((await screen.findAllByRole('button', { name: coupon ? /クーポンを作る/ : /テンプレートを作る/ }))[0])
+    await screen.findByLabelText('テンプレート名')
+    expect(Boolean(screen.queryByRole('button', { name: '差し込みを使う配布先' }))).toBe(supported)
+  })
+
   it('リッチビデオの種類から店と同じ編集部品を統括で開ける', async () => {
     render(<HqTemplatesV8 type="template" />)
     fireEvent.click(await screen.findByRole('tab', { name: /リッチビデオ/ }))
@@ -124,6 +138,10 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     expect(screen.queryByText(/この形は新しく作れません/)).toBeNull()
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '予約前日' } })
     fireEvent.change(screen.getByLabelText('本文'), { target: { value: '{{name}}さん、明日です' } })
+    fireEvent.click(screen.getByRole('button', { name: '差し込みを使う配布先' }))
+    const destinations = await screen.findByRole('dialog', { name: '配る先のお店を選ぶ' })
+    fireEvent.click(within(destinations).getByRole('checkbox', { name: '然 -NEN- 本店' }))
+    fireEvent.click(within(destinations).getByRole('button', { name: /^選択する（/ }))
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(calls.create).toHaveBeenCalled())
     const [input, requestId] = calls.create.mock.calls[0]
@@ -131,7 +149,8 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     expect(input).toMatchObject({ type: 'template', name: '予約前日', folderId: null })
     expect(input.definition.template).toMatchObject({ name: '予約前日', messageType: 'text', messageContent: '{{name}}さん、明日です' })
     /* 保存のあとは「アカウントへ配る」。 */
-    expect(await screen.findByRole('checkbox', { name: /然 -NEN- 本店/ })).toBeTruthy()
+    const destination = await screen.findByRole('checkbox', { name: /然 -NEN- 本店/ })
+    await waitFor(() => expect((destination as HTMLInputElement).checked || destination.getAttribute('aria-checked') === 'true').toBe(true))
   })
 
   it.each([
@@ -154,9 +173,8 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
   })
 
   it('クーポンは店のクーポンを作る画面で作り、店と同じ形の payload を統括のひな形の素材にする（店のアカウントに結びつく欄は出さない）', async () => {
-    render(<HqTemplatesV8 type="template" />)
-    fireEvent.click(await screen.findByRole('tab', { name: /クーポン/ }))
-    fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+    render(<HqTemplatesV8 type="template" couponOnly />)
+    fireEvent.click((await screen.findAllByRole('button', { name: /クーポンを作る/ }))[0])
     expect(await screen.findByRole('heading', { name: 'クーポンを作る' })).toBeTruthy()
     expect(screen.queryByText('使われたときに行うこと')).toBeNull()
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '冬の10%オフ' } })
@@ -210,12 +228,13 @@ describe('統括のテンプレートを作る（質問・カルーセル）', (
     fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
     expect(await screen.findByRole('heading', { name: 'カルーセルを作る' })).toBeTruthy()
     fireEvent.change(screen.getByPlaceholderText('例：夏の定番5点'), { target: { value: '定期便のご案内' } })
+    /* 押せる保存（案 A）：本文が空でも押せるが作らず、「保存できません」と本文の赤枠を出す。 */
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    expect(save.getAttribute('aria-description')).toBe('カード 1 の本文を入力してください。')
-    expect(screen.queryByText('カード 1 の本文を入力してください。')).toBeNull()
+    expect(save.disabled).toBe(false)
+    expect(save.getAttribute('aria-description')).toBeNull()
     fireEvent.click(save)
     expect(calls.create).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。カード 1 の本文を入れてください。')
     /* エラー帯だけにせず、本文の欄を赤くして真下に理由を出しそこへフォーカスを移す。 */
     const body = document.getElementById('cr-text') as HTMLInputElement
     fireEvent.change(body, { target: { value: 'あ'.repeat(301) } })
@@ -406,10 +425,10 @@ describe('統括のテンプレートを直す（質問・クーポン：店の�
     await open(definition,'rich_video','統括の動画')
     expect(await screen.findByRole('heading',{name:'リッチビデオを作る'})).toBeTruthy()
     calls.update.mockRejectedValueOnce(new Error('保存できませんでした。もう一度お試しください。'))
-    fireEvent.change(screen.getByLabelText('通知に出る文'),{target:{value:'直した通知'}})
+    const notification = screen.getByRole('textbox', { name: '通知に出る文' }); notification.textContent = '直した通知'; fireEvent.input(notification)
     fireEvent.click(screen.getByRole('button',{name:'保存する'}))
     await screen.findByText('保存できませんでした。もう一度お試しください。')
-    expect(screen.getByDisplayValue('直した通知')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: '通知に出る文' }).textContent).toBe('直した通知')
     expect(screen.queryByRole('checkbox',{name:/然 -NEN- 本店/})).toBeNull()
     fireEvent.click(screen.getByRole('button',{name:'保存する'}))
     await waitFor(()=>expect(calls.update).toHaveBeenCalledTimes(2))
@@ -430,11 +449,8 @@ describe('統括のテンプレートを直す（質問・クーポン：店の�
 })
 
 
-const distributionScreen = () => {
-  const frame = document.querySelector<HTMLElement>('[data-page-template="distribution"]')
-  expect(frame).not.toBeNull()
-  return frame!
-}
+/* 配る窓（一覧や詳細の上に重なる窓。題は「アカウントへ配る：名前」）。 */
+const distributionScreen = () => screen.getByRole('dialog', { name: /^アカウントへ配る：/ })
 
 describe('G-3：保存が済んでから配るか選ぶ', () => {
   const author = async () => {
@@ -488,8 +504,7 @@ describe('G-3：保存が済んでから配るか選ぶ', () => {
     expect(within(dialog).getByText('選んだ 2 アカウント')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: '2 アカウントへ配る' }))
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledWith('t-new', ['a-1', 'a-2']))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: /^アカウントへ配る：/ })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '保存しました。アカウントに配りますか？' })).toBeNull()
     expect(screen.queryByText('ひな形を保存しました。')).toBeNull()
     expect(calls.distribute).not.toHaveBeenCalled()
@@ -509,8 +524,7 @@ describe('G-3：保存が済んでから配るか選ぶ', () => {
     expect((within(dialog).getByRole('checkbox', { name: '然 -NEN- 本店' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(within(dialog).getByRole('button', { name: '1 アカウントへ配る' }))
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: /^アカウントへ配る：/ })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '保存しました。アカウントに配りますか？' })).toBeNull()
     expect(calls.create).toHaveBeenCalledOnce()
   })
@@ -578,7 +592,7 @@ describe('フォルダの「…」からまとめて配る（G-7）', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '2 件を 1 アカウントへ配る' }))
     fireEvent.click(await screen.findByRole('button', { name: '次のひな形を確かめる（1/2）' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(document.querySelector('[data-page-template="distribution"]')).not.toBeNull()
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledWith('t-2', ['a-1']))
     expect(calls.distribute).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('button', { name: '2 件を 1 アカウントへ配る' }))
@@ -643,8 +657,9 @@ describe('統括タグの札は詳細から配布結果まで同じ色を保つ'
     expect(within(distributionScreen()).getAllByRole('group', { name: 'タグ「VIP」' }).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('checkbox', { name: '然 -NEN- 本店', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'この内容で1アカウントへ配る' }))
-    const result = await findPickerDialog('配った結果：VIP')
+    fireEvent.click(await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' }))
+    await screen.findByText('成功したアカウントはそのまま残ります。', { exact: false })
+    const result = distributionScreen()
     expect(within(result).getByRole('group', { name: 'タグ「VIP」' }).querySelector('[aria-hidden="true"]')?.getAttribute('style')).toContain(expectedColor)
     expect(calls.distribute).toHaveBeenCalledOnce()
     expect(within(result).getByText('成功')).toBeTruthy()
@@ -804,9 +819,8 @@ it('リッチビデオの通常入力は再読込後も一時下書きから復�
   expect((screen.getByLabelText('通知に出る文') as HTMLInputElement).value).toContain('未保存の通知文')
 })
 it('クーポンの通常入力は再読込後も一時下書きから復元する（H-18原文）', async () => {
-  const { unmount } = render(<HqTemplatesV8 type="template" />)
-  fireEvent.click(await screen.findByRole('tab', { name: /クーポン/ }))
-  fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+  const { unmount } = render(<HqTemplatesV8 type="template" couponOnly />)
+  fireEvent.click((await screen.findAllByRole('button', { name: /クーポンを作る/ }))[0])
   expect(await screen.findByRole('heading', { name: 'クーポンを作る' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '未保存クーポン' } })
   const dayLabel = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
@@ -825,8 +839,8 @@ it('クーポンの通常入力は再読込後も一時下書きから復元す�
   await waitFor(() => expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:coupon') ?? '').toContain('未保存クーポン'), { timeout: 5000 })
   unmount()
   cleanup()
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', '/hq/coupons?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly />)
   expect(await screen.findByDisplayValue('未保存クーポン')).toBeTruthy()
 })
 it('リサーチの通常入力は再読込後も一時下書きから復元する（H-18原文）', async () => {
@@ -1153,15 +1167,17 @@ it('閲覧のみではシナリオの未送信下書きを表示・変更・消�
 })
 
 it.each([['coupon', 'クーポン'], ['research', 'リサーチ'], ['rich_message', 'リッチメッセージ']])('%sの未完成入力も最新の名前で復元する', async (kind, label) => {
-  const view = render(<HqTemplatesV8 type="template" />)
-  fireEvent.click(await screen.findByRole('tab', { name: new RegExp(label) }))
-  fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+  /* クーポンは左メニューの「クーポン」の画面で作り、その画面で戻す。 */
+  const coupon = kind === 'coupon'
+  const view = render(<HqTemplatesV8 type="template" couponOnly={coupon} />)
+  if (!coupon) fireEvent.click(await screen.findByRole('tab', { name: new RegExp(label) }))
+  fireEvent.click((await screen.findAllByRole('button', { name: coupon ? /クーポンを作る/ : /テンプレートを作る/ }))[0])
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '架空の途中入力' } })
   const key = `lh_hq_create_draft_v1:tenant-a:owner:template:${kind}`
   await waitFor(() => expect(window.sessionStorage.getItem(key)).toContain('架空の途中入力'))
   view.unmount()
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', coupon ? '/hq/coupons?mode=create' : '/hq/templates?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly={coupon} />)
   expect(await screen.findByDisplayValue('架空の途中入力')).toBeTruthy()
   expect(calls.create).not.toHaveBeenCalled()
 })
@@ -1172,8 +1188,8 @@ it.each(['message', 'coupon', 'research', 'carousel', 'question', 'rich_message'
     : kind === 'rich_video' ? JSON.stringify({ video: { originalContentUrl: '', previewImageUrl: '' }, baseSize: { height: 1040 } }) : ''
   const content = { kind, name: '架空のフォルダ入力', messageType: 'text', messageContent, payload: {}, media: [], question: emptyQuestion(), tapLimitMode: 'none' }
   persistEditorDraft(window.sessionStorage, { tenantId: 'tenant-a', actorId: 'owner' }, 'template', kind, { ...content, folderId: 'f-1' })
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', kind === 'coupon' ? '/hq/coupons?mode=create' : '/hq/templates?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly={kind === 'coupon'} />)
   await screen.findByDisplayValue('架空のフォルダ入力')
   await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(`lh_hq_create_draft_v1:tenant-a:owner:template:${kind}`)!).draft.folderId).toBe('f-1'))
   expect(document.body.textContent).toContain('予約')
@@ -1218,17 +1234,16 @@ it('容量超過の新入力は古い内容を残さず画面で知らせる', a
   } finally { setItem.mockRestore() }
 })
 it('クーポンの空の割引額と未完成期間をそのまま復元し、保存では検査する', async () => {
-  const view = render(<HqTemplatesV8 type="template" />)
-  fireEvent.click(await screen.findByRole('tab', { name: /クーポン/ }))
-  fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+  const view = render(<HqTemplatesV8 type="template" couponOnly />)
+  fireEvent.click((await screen.findAllByRole('button', { name: /クーポンを作る/ }))[0])
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '架空の未完成特典' } })
   fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '架空の特典' } })
   /* 新しく作るクーポンは「割引・円引き」で始まる（Pen クーポン独立_v01 1B-2）。 */
   fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '500' } })
   fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '' } })
   view.unmount()
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', '/hq/coupons?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly />)
   await screen.findByDisplayValue('架空の未完成特典')
   expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).value).toBe('')
   fireEvent.click(await findPageAction({ name: '下書きを保存' }))

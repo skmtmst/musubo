@@ -31,9 +31,12 @@ export default function HelpTip({
   placement = 'below',
   reserveSpace = false,
   children,
+  block = false,
 }: {
   /** 読み上げ名（例：「今月の完了率の説明」）。吹き出しとは aria-describedby でつなぐ。 */
   label: string
+  /** 手順・段落を含む説明はフロー要素で囲む。 */
+  block?: boolean
   className?: string
   icon?: ReactNode
   /** 印を増やさず、題そのものから説明を開く場合。 */
@@ -52,9 +55,9 @@ export default function HelpTip({
   const [openSource, setOpenSource] = useState<'automatic' | 'activation' | null>(null)
   const open = openSource !== null
   const tipId = useId()
-  const wrapRef = useRef<HTMLSpanElement>(null)
+  const wrapRef = useRef<HTMLElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const tipRef = useRef<HTMLSpanElement>(null)
+  const tipRef = useRef<HTMLElement>(null)
   const restoringFocus = useRef(false)
   const [position, setPosition] = useState<{ left: number; top: number }>()
   const [reservedHeight, setReservedHeight] = useState(0)
@@ -118,9 +121,10 @@ export default function HelpTip({
     })
   }
 
+  const Wrapper = block ? 'div' : 'span'
   return (
-    <span
-      ref={wrapRef}
+    <Wrapper
+      ref={node => { wrapRef.current = node }}
       data-help-reserving={reserveSpace && open ? '' : undefined}
       style={reserveSpace && open ? { marginBottom: reservedHeight, alignSelf: 'flex-start' } : undefined}
       onMouseEnter={hover ? () => { window.dispatchEvent(new CustomEvent(CLOSE_OTHERS_EVENT, { detail: tipId })); setOpenSource(current => current ?? 'automatic') } : undefined}
@@ -148,10 +152,10 @@ export default function HelpTip({
         {trigger ?? <span aria-hidden="true">{icon ? <span className={styles.sourceMark}>{icon}</span> : <CircleHelp className={styles.markIcon} strokeWidth={1.75} aria-hidden="true" data-help-mark="" />}</span>}
       </button>
       {open ? (
-        <span ref={tipRef} role="note" id={tipId} className={styles.tip} style={position}>
+        <Wrapper ref={node => { tipRef.current = node }} role="note" id={tipId} className={styles.tip} style={position}>
           {children}
-        </span>
+        </Wrapper>
       ) : null}
-    </span>
+    </Wrapper>
   )
 }

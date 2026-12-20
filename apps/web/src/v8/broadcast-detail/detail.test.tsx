@@ -24,6 +24,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 import BroadcastDetail, { type BroadcastDetailProps } from './detail'
+import { broadcastAbApi } from '@/v8/broadcast-ab/api'
 import Reserved, { type ReservedProps } from './reserved'
 import { ApiError, api, type ApiBroadcast, type BroadcastApprovalState } from '@/lib/api'
 import type { StaffMember } from '@line-crm/shared'
@@ -111,7 +112,6 @@ function reservedProps(overrides: Partial<ReservedProps> = {}): ReservedProps {
     audienceLabel: 'このアカウントの友だち全員',
     approverName: null,
     accountName: '然 - NEN -',
-    notificationText: '',
     canEdit: true,
     testSend: vi.fn(),
     duplicate: vi.fn(),
@@ -320,7 +320,7 @@ describe('V8 一斉配信の詳細', () => {
     expect(onConflictReload).toHaveBeenCalledTimes(1)
   })
 
-  it('承認を頼まれた人は、理由を入れるまで差し戻せない。承認して送るは押せる（pNiUk）', async () => {
+  it('承認を頼まれた人は空の理由で押すと欄を知らされ、理由を入れてから差し戻せる（pNiUk）', async () => {
     const state: BroadcastApprovalState = {
       approval: {
         status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
@@ -334,10 +334,17 @@ describe('V8 一斉配信の詳細', () => {
       broadcast: broadcast({ id: 'broadcast-0', status: 'scheduled', scheduledAt: '2026-08-24T01:00:00.000Z', approvalStatus: 'pending', displayStatus: 'pending_approval', displayStatusLabel: '承認待ち' }),
       approval,
     })} />)
+    expect(host.textContent).toContain('予約時刻に全員へ一斉送信')
+    expect(host.textContent).not.toContain('すぐに全員へ')
+    expect(host.textContent).not.toContain('A/B の結果')
     expect(host.textContent).toContain('あなたの承認を待っています')
     expect(host.textContent).toContain('を過ぎると、送らずに期限切れになります。')
     const reject = buttonText('差し戻す')!
-    expect(reject.disabled).toBe(true)
+    expect(reject.disabled).toBe(false)
+    await act(async () => { reject.click() })
+    expect(approval.onReject).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('保存できません')
+    expect(document.getElementById('approval-reject-reason')?.getAttribute('aria-invalid')).toBe('true')
     const input = document.getElementById('approval-reject-reason') as HTMLInputElement
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -347,8 +354,33 @@ describe('V8 一斉配信の詳細', () => {
     expect(buttonText('差し戻す')!.disabled).toBe(false)
     await act(async () => { buttonText('差し戻す')!.click() })
     expect(approval.onReject).toHaveBeenCalledWith('日時を10月に')
-    await act(async () => { buttonText('承認して送る')!.click() })
+    await act(async () => { buttonText('承認して予約を確定する')!.click() })
     expect(approval.onApprove).toHaveBeenCalledTimes(1)
+  })
+
+  it('A34: 人数を確かめられない下書きは「未確定（送る前に確認）」と出し、0人と混ぜない', async () => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ totalCount: null }) })} />)
+    expect(host.textContent).toContain('人数は未確定（送る前に確認）')
+    expect(host.textContent).toContain('宛先 未確定')
+    expect(host.textContent).not.toMatch(/(?:^|[^\d,])0 人|— 人|宛先 —/)
+  })
+
+  it('A34: 本当に0人の下書きは0人のまま出す（未確定と区別する）', async () => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ totalCount: 0 }) })} />)
+    expect(host.textContent).toContain('条件なし 0 人')
+    expect(host.textContent).toContain('宛先 0')
+    expect(host.textContent).not.toContain('未確定')
+  })
+
+  it('A34: 人数を確かめられない予約は、取り消しの窓でも0人と言わない', async () => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ status: 'scheduled', scheduledAt: '2026-08-24T01:00:00.000Z', totalCount: null }) })} />)
+    expect(host.textContent).toContain('人数は未確定（送る前に確認）')
+    await act(async () => { (document.querySelector('[aria-label="配信「未購入者フォロー」の操作"]') as HTMLButtonElement).click() })
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === '予約を取り消す')!
+    await act(async () => item.click())
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('送る予定の 対象の友だち に送らなくなります')
+    expect(dialog.textContent).not.toMatch(/— 人|0 人 に/)
   })
 
   it('送った配信は 複製して作る と CSV。テスト送信は出さない（F3X1Mo）', async () => {
@@ -435,4 +467,21 @@ describe('V8 一斉配信を予約したあと', () => {
     expect(buttons().filter((button) => button.disabled)).toEqual([])
     expect(linkText('予約の内容を見る')?.getAttribute('href')).toBe('/broadcasts/detail?id=broadcast-0')
   })
+})
+
+
+it('予約前にはA/B結果を取得せず、送信後は結果を取得する', async () => {
+  const result = vi.spyOn(broadcastAbApi, 'result').mockRejectedValue({ status: 404 })
+  try {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ status: 'scheduled' }) })} />)
+    expect(result).not.toHaveBeenCalled()
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ status: 'sent' }) })} />)
+    expect(result).toHaveBeenCalledWith('broadcast-1')
+  } finally { result.mockRestore() }
+})
+it('予約完了は連携の有無を確認できないSlack通知を約束せず、配信内容の確認へ案内する', async () => {
+  await render(<Reserved {...reservedProps()} />)
+  expect(host.textContent).not.toContain('Slack')
+  expect(host.textContent).toContain('配信の進み具合は「予約の内容を見る」から確認できます。')
+  expect(linkText('予約の内容を見る')?.getAttribute('href')).toBe('/broadcasts/detail?id=broadcast-0')
 })

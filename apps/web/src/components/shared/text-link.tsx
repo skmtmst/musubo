@@ -19,6 +19,7 @@ export default function TextLink({
   children,
   className,
   external = false,
+  prefetch,
   tone,
   iconTone,
   emphasis,
@@ -32,6 +33,8 @@ export default function TextLink({
   /** 一覧の段の行で使う強めの文字（大きさ・太さは段から渡す）。既定のリンクは変えない。 */
   emphasis?: 'row-step'
   external?: boolean
+  /** 表示中の重要な移動先だけ先読みする。既定は外枠の意図による先読み。 */
+  prefetch?: boolean
   /** 本文の中のリンク。矢印なし・周りの文字の大きさのまま。 */
   inline?: boolean
   /** 短い操作名を1行で省略する。文字の全文は title に残す。 */
@@ -41,7 +44,7 @@ export default function TextLink({
   className?: string
 }) {
   return (
-    <Link href={href} data-tone={tone} data-icon-tone={iconTone} data-emphasis={emphasis} data-inline={inline || undefined} data-truncate={truncate || undefined} title={title ?? (truncate && typeof children === 'string' ? children : undefined)} className={[styles.root, className].filter(Boolean).join(' ')} {...rest} target={external ? '_blank' : rest.target} rel={external || rest.target === '_blank' ? 'noopener noreferrer' : rest.rel}>
+    <Link href={href} prefetch={prefetch} data-tone={tone} data-icon-tone={iconTone} data-emphasis={emphasis} data-inline={inline || undefined} data-truncate={truncate || undefined} title={title ?? (truncate && typeof children === 'string' ? children : undefined)} className={[styles.root, className].filter(Boolean).join(' ')} {...rest} target={external ? '_blank' : rest.target} rel={external || rest.target === '_blank' ? 'noopener noreferrer' : rest.rel}>
       <span className={styles.label}>{children}</span>
       {inline ? null : external || rest.target === '_blank' ? <ArrowUpRight size={16} aria-hidden="true" data-external-icon className={styles.arrow} /> : <ArrowRight size={16} aria-hidden="true" className={styles.arrow} />}
     </Link>

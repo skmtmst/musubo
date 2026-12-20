@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -144,16 +145,8 @@ async function wait(ms: number) {
 
 /** 絞り込みの選択を変える。Reactが見ている値も一緒に動かす。 */
 async function selectFilter(next: string) {
-  const select = host.querySelector('select')
-  if (!select) throw new Error('絞り込みが見つかりません')
-  const setValue = Object.getOwnPropertyDescriptor(
-    globalThis.HTMLSelectElement.prototype,
-    'value',
-  )?.set
-  await act(async () => {
-    setValue?.call(select, next)
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  const labels: Record<string, string> = { open: '未解決', unread: '未対応', in_progress: '対応中', resolved: '対応済み', all: 'すべて' }
+  await chooseFavoriteFilter(labels[next])
 }
 
 /** 一覧の行を名前で選ぶ。 */

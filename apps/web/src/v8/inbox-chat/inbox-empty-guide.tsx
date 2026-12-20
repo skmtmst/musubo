@@ -35,10 +35,10 @@ export function InboxChannelSetupGuide({
       icon={isInstagram ? <InstagramMark size={20} /> : <Mail aria-hidden="true" size={20} />}
       title={isInstagram
         ? 'Instagram をつなぐと、DM をここで読んで返せます'
-        : 'メールを設定すると、問い合わせメールをここで読んで返せます'}
+        : 'メールを設定すると、店の問い合わせメールをここで読めます'}
       description={isInstagram
         ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
-        : '設定からメール受信を有効にすると、この受信箱で問い合わせメールを確認・返信できます。'}
+        : 'メール・SNS連携で転送を設定して受信確認を済ませると、この受信箱で店のメールを読めます。店のメールは受信専用です。'}
       action={(
         <Button
           variant="primary"
@@ -60,7 +60,7 @@ export function InboxChannelSetupGuide({
  * すぐ押せる行き先を出す。件数はサーバーで数えた物だけ（読めない数は
  * 出さない）。全部片づいた時は片づいたと言う。
  */
-export default function InboxEmptyGuide({ unread, overdue, slaEnabled, chats, emails, hasMoreChats = false, hasMoreEmails = false, onOpenTarget }: {
+export default function InboxEmptyGuide({ unread: unreadCount, overdue: overdueCount, slaEnabled, chats, emails, hasMoreChats = false, hasMoreEmails = false, onOpenTarget }: {
   /** 未対応の件数。読めなかった時は null（0件と見せない）。 */
   unread: number | null
   /** 期限超過（SLA無しは1時間以上待ち）の件数。読めなかった時は null。 */
@@ -74,6 +74,10 @@ export default function InboxEmptyGuide({ unread, overdue, slaEnabled, chats, em
   hasMoreEmails?: boolean
   onOpenTarget: (target: OldestAttentionTarget) => void
 }) {
+  // 一覧に会話がない間は件数を案内せず、未選択時の共通表示にする。
+  const hasVisibleRows = chats.length > 0 || emails.length > 0
+  const unread = hasVisibleRows ? unreadCount : null
+  const overdue = hasVisibleRows ? overdueCount : null
   const parts: string[] = []
   if (unread !== null) parts.push(`未対応 ${formatNumber(unread)} 件`)
   if (overdue !== null) parts.push(`${slaEnabled ? '期限超過' : '1時間以上待ち'} ${formatNumber(overdue)} 件`)

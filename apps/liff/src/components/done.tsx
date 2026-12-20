@@ -15,12 +15,13 @@ import OnlineMeetingCard from './online-meeting-card.js';
 import type { SlotPick } from './date-time-picker.js';
 
 /**
- * 1-e 受け付けました (★V8・)。緑の丸の印＋題＋送った内容のカード。
+ * 1-e 受け付けました (★V8・)。緑の丸の印＋題＋送った内容のカード（日時・予約内容・担当・状態）。
  * 下の帯は「LINEに戻る」(主) と「予約の履歴を見る」(副)。
  * (撮影: ボタン名は「予約の履歴を見る」のまま)
  */
 export default function Done({
   menuName,
+  staffName,
   slot,
   durationMinutes,
   status,
@@ -28,6 +29,8 @@ export default function Done({
   prepayNotice,
 }: {
   menuName: string;
+  /** 予約した担当（指名なしは「指名なし」）。担当を1人に決められない予約は渡さず、行を出さない。 */
+  staffName?: string | null;
   slot: SlotPick;
   /** 所要時間（分）。渡したときは日時に終わりの時刻も出す（★V8 sjkwK・I5hxa）。 */
   durationMinutes?: number;
@@ -44,6 +47,7 @@ export default function Done({
   const { search } = useLocation();
   const navigate = useNavigate();
   const knownStatus = status === 'confirmed' || status === 'requested';
+  const staffLabel = staffName?.trim() || null;
   const validSlot = isCalendarDate(slot.date) && typeof slot.start === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slot.start);
   /** お支払いへ進む：starting | phone（決済が無い店）| failed。 */
   const [payState, setPayState] = useState<'idle' | 'starting' | 'phone' | 'failed'>('idle');
@@ -126,6 +130,14 @@ export default function Done({
             {menuName}
           </dd>
         </div>
+        {staffLabel && (
+          <div className="flex h-10 items-start gap-2 py-2.5">
+            <dt className="w-18 shrink-0 text-xs text-liff-sub">{words.staff}</dt>
+            <dd className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={staffLabel}>
+              {staffLabel}
+            </dd>
+          </div>
+        )}
         <div className="flex h-10 items-start gap-2 py-2.5">
           <dt className="w-18 shrink-0 text-xs text-liff-sub">状態</dt>
           <dd className="min-w-0 flex-1 text-sm font-semibold text-ink">

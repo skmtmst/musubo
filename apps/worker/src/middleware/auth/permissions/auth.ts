@@ -1,3 +1,4 @@
+import { INTERPOLATION_READ_PERMISSIONS } from '../../interpolation-permissions.js';
 import { DELIVERY_API_PERMISSIONS } from '@line-crm/shared';
 
 // 経路の委譲だけを担当し、所有権と操作別の権限はハンドラでも検証する。
@@ -5,7 +6,7 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   ['/api/auth/two-factor/policy', 'auth.mfa.policy'],
   ...DELIVERY_API_PERMISSIONS,
   ['/api/inbox', '/chats'], ['/api/chats', '/chats'], ['/api/conversations', '/chats'],
-  ['/api/support', '/chats'], ['/api/operators', '/chats'],
+  ['/api/account-email', '/chats'], ['/api/support', '/chats'], ['/api/operators', '/chats'],
   ['/api/friends', '/friends'], ['/api/tags', '/tags'], ['/api/friend-fields', '/tags'],
   ['/api/tag-groups', '/tags'], ['/api/support-marks', '/tags'], ['/api/support-mark-rules', '/tags'],
   ['/api/saved-searches', '/tags'], ['/api/folders', '/tags'],
@@ -46,6 +47,7 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   // 在庫ルールと媒体受付の操作は、予約枠・在庫画面に帰属する。
   // 設定変更は route 側でも owner/admin に絞る。
   ['/api/restaurant-test/media-links', '/restaurant-test/channels'],
+  ['/api/restaurant-test/media-email-import', '/restaurant-test/channels'],
   ['/api/restaurant-test/reservation-link', '/restaurant-test/channels'],
   ['/api/restaurant-test/media', '/restaurant-test/channels'],
   ['/api/restaurant-test/closures', '/restaurant-test/inventory'],
@@ -59,6 +61,7 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
 
 /** URL 互換性で /api/friends 配下にある別機能を先に解決し、friends 権限だけでチャットや属性へアクセスできないようにする。 */
 const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
+  [/^\/api\/instagram\/(?:inbox|inbox-status|conversations\/[^/]+(?:\/(?:read|resolve))?|messages\/[^/]+\/reply)$/, '/chats'],
   [/^\/api\/dashboard\/style\/new-bookings\/acknowledgements(?:\/[^/]+\/undo)?$/, '/restaurant-test/reservations'],
   [/^\/api\/restaurant-test\/followups\/[^/]+\/(?:engines|rows|reservation-form)(?:\/|$)/, '/restaurant-test/line-followup'],
   [/^\/api\/dashboard\/style\/template-samples$/, '/templates'],
@@ -105,9 +108,11 @@ export const READ_OPERATION_PERMISSIONS: ReadonlyMap<string, readonly string[]> 
   ['POST /api/segments/count', ['/scenarios', '/broadcasts']],
 ]);
 
-export function readOperationPermissions(method: string, path: string): readonly string[] | null {
+export function readOperationPermissions(method: string, path: string, folderKind?: string): readonly string[] | null {
+  if (method.toUpperCase() === 'GET' && path === '/api/folders' && folderKind === 'booking_menu') return ['/booking/menus'];
+  if (method.toUpperCase() === 'GET' && path === '/api/interpolation/candidates') return INTERPOLATION_READ_PERMISSIONS;
   // 自分の閲覧位置だけを保存する。業務状態や他人の既読は変更しない。
-  if (method.toUpperCase() === 'POST' && (/^\/api\/chats\/[^/]+\/read$/.test(path) || /^\/api\/support\/email\/threads\/[^/]+\/read$/.test(path))) return ['/chats'];
+  if (method.toUpperCase() === 'POST' && (/^\/api\/chats\/[^/]+\/read$/.test(path) || /^\/api\/support\/email\/threads\/[^/]+\/read$/.test(path) || /^\/api\/instagram\/conversations\/[^/]+\/read$/.test(path))) return ['/chats'];
   return READ_OPERATION_PERMISSIONS.get(`${method.toUpperCase()} ${path}`) ?? null;
 }
 

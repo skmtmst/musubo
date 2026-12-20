@@ -1,9 +1,11 @@
 'use client'
+import { HqInterpolationProvider, HqInterpolationTargets } from '@/components/shared/hq-interpolation'
 
 import { clearHqRichMenuDraft } from '@/lib/hq-rich-menu-draft-store'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 
 import { formDistributedLine,formStatusLine } from './form-status-line'
+import { useHqFormFriendFields } from './use-hq-form-friend-fields'
 export { hostContentOf,hostDefinition } from './console-content'
 export type { DefinitionEditorProps } from './console-types'
 export { formDistributedLine,formStatusLine } from './form-status-line'
@@ -72,7 +74,7 @@ import styles from './console.module.css'
 import { choiceKey,contentSummary,definitionError,definitionForName,definitionName,failedStores,referenceCount,resolvedItems,uploadedKeysIn } from './definition'
 import HqTemplateDetail from './detail'
 import { ALL_ACCOUNTS,DistributionFolderPanel,accountsInFolder,distributionFolderRows,useDistributionFolders } from './distribution-accounts'
-import DistributionResultDialog from './distribution-result-dialog'
+import DistributionWindowFlow from './distribution-window-flow'
 import { assertTargets,distributeFolder,failedStatus,folderResultRows,settledResult,type FolderRun } from './folder-distribution'
 import FolderDistributionDialog from './folder-distribution-dialog'
 import FolderDistributionResult from './folder-distribution-result'
@@ -94,28 +96,20 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
  * タグ・リッチメニュー・回答フォーム・シナリオのひな形編集は、入口が `DefinitionEditor` として渡す。
  */
 
-const PAGE_TITLES: Record<TemplateType, string> = { tag: 'タグ', template: 'テンプレート', rich_menu: 'リッチメニュー', form: '回答フォーム', scenario: 'シナリオ' }
-/** 一覧の段の住所（上の帯のパンくずの行き先）。シナリオのひな形はテンプレートの住所の中にある。 */
-const LIST_HREFS: Record<TemplateType, string> = { tag: '/hq/friend-attributes', template: '/hq/templates', rich_menu: '/hq/rich-menus', form: '/hq/form-submissions', scenario: '/hq/templates?type=scenario' }
-const EDIT_TITLES: Record<TemplateType, string> = { tag: 'タグのひな形', template: 'メッセージのひな形', rich_menu: 'リッチメニューのひな形', form: '回答フォームのひな形', scenario: 'シナリオのひな形' }
-const MODE_LABELS: Record<DistributionMode, string> = { create: '新しく作る', overwrite: '上書き', alias: '別名で作る' }
+import { PAGE_TITLES, LIST_HREFS, EDIT_TITLES, MODE_LABELS } from './console-labels'
 
 type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 'result'
 /* メッセージ系の復元タブ。タグ・回答フォームは固有の初期値を下で復元する。 */
 const DRAFT_RESTORE_KINDS = ['message', 'carousel', 'question', 'rich_message', 'rich_video', 'coupon', 'research'] as const
 
 export default function HqTemplatesV8(props: ConsoleProps) {
-  const attribute = useAttributeTab('/hq/friend-attributes')
+  const attribute = useAttributeTab('/hq/friend-attributes'), hostLocks = useRef({ richVideo: new Set<string>(), form: new Set<string>(), ops: new Set<string>() })
   if (props.type === 'tag' && (attribute.tab === 'fields' || attribute.tab === 'marks')) return <HqAttributes key={attribute.tab} type={attribute.tab === 'fields' ? 'friend_field' : 'mark'} tab={attribute.tab} onTab={attribute.select} />
-  return <HqTemplatesBody {...props} />
+  return <HqTemplatesBody {...props} hostLocks={hostLocks.current} />
 }
 
-function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
-  type: TemplateType
-  DefinitionEditor?: ComponentType<DefinitionEditorProps>
-  /** 店のリッチメニューの作る画面（入口が渡す。src/v8 は @/app を読まないため）。host 付きで統括のひな形を作る（gobhu〜gQabc）。 */
-  RichMenuCreate?: ComponentType<{ host: RichMenuCreateHost; presentation?: 'page' | 'dialog' }>
-}) {
+/* couponOnly：統括の左メニュー「クーポン」（/hq/coupons）。テンプレートのクーポンだけを、種類のタブ無しで出す。 */
+function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false, hostLocks }: ConsoleProps & { hostLocks: { richVideo: Set<string>; form: Set<string>; ops: Set<string> } }) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const canEdit = useTenantWideAccess()
@@ -123,7 +117,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const router = useRouter()
   const { setSelectedAccountId } = useAccount()
   const location = useListLocation()
-  const listPath = location.split('?')[0].split('#')[0] || ({ template: '/hq/templates', tag: '/hq/friend-attributes', form: '/hq/form-submissions', rich_menu: '/hq/rich-menus', scenario: '/hq/templates' }[type])
+  const listPath = location.split('?')[0].split('#')[0] || (couponOnly ? '/hq/coupons' : undefined) || ({ template: '/hq/templates', tag: '/hq/friend-attributes', form: '/hq/form-submissions', rich_menu: '/hq/rich-menus', scenario: '/hq/templates' }[type])
   const destination = useListNavigationHref()
   const returnHref = useListReturnHref(listPath)
   const entryHandled = useRef('')
@@ -176,12 +170,14 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [accountFolder, setAccountFolder] = useState(ALL_ACCOUNTS)
   const accountFolders = useDistributionFolders(stage === 'accounts' || stage === 'duplicates' || stage === 'result' || stage === 'saved' || folderDistribution !== null)
   /* テンプレートの7種類（店と同じ上のタブ・API-17）。タブを替えたらその種類だけ読む。 */
-  const [kind, setKind] = useState<TemplateKind>('message')
-  /* 初期セットの画面のタブから `?kind=` で戻ったときは、その種類のタブを開く。 */
+  const [kind, setKind] = useState<TemplateKind>(couponOnly ? 'coupon' : 'message')
+  /* 初期セットの画面のタブから `?kind=` で戻ったときは、その種類のタブを開く。クーポンは左メニューの「クーポン」へ移した。 */
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('kind')
+    const wanted = couponOnly ? null : new URLSearchParams(window.location.search).get('kind')
+    if (wanted === 'coupon') { router.replace('/hq/coupons'); return }
     if (KIND_TABS.some((tab) => tab.kind === wanted)) setKind(wanted as TemplateKind)
-  }, [])
+  }, [couponOnly, router])
+  const listTitle = couponOnly ? 'クーポン' : PAGE_TITLES[type]
   const { value: kindRows, setValue: setKindRows } = useListSnapshot<HqTemplate[] | null>(kind, null)
   const [kindCounts, setKindCounts] = useState<Partial<Record<TemplateKind, number>> | null>(null)
   /* 一覧の集計（API-18：今月送った数・新しい版を未配布）。取れなければ null（数の帯は「—」か行から数える）。 */
@@ -198,7 +194,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [choices, setChoices] = useState<Record<string, DistributionMode>>({})
   const [bulkMode, setBulkMode] = useState<'' | DistributionMode>('')
   const [result, setResult] = useState<DistributionResult | null>(null)
-  const [resultDialogFor, setResultDialogFor] = useState<string | null>(null)
+  /* 配る窓をどこから開いたか（閉じたらそこへ戻る）。 */
+  const [distributeFrom, setDistributeFrom] = useState<'list' | 'detail'>('list')
   const [pendingRun, setPendingRun] = useState<string | null>(null)
   /** 配った結果の窓（★V8-B ）。結果が出たら開く。閉じても同じ画面の進み具合と操作は残る。 */
   const [requestBusy, setBusy] = useState(false)
@@ -247,24 +244,23 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   }
 
   const editTitle = `${EDIT_TITLES[type]}を${detail ? '編集' : '作る'}`
-  /* リッチメニューとリッチメッセージの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
-  const menuWindow = stage === 'edit' && !createUncertain && (
-    (type === 'rich_menu' && Boolean(RichMenuCreate))
-    || (type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message')
-  )
+  /* リッチメッセージの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
+  const richMessageWindow = stage === 'edit' && !createUncertain
+    && type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message'
   /* 絵（ の進み具合・ の窓の後ろ）：配っている間も結果のあとも題は「アカウントへ配る：名前」のまま。 */
-  const pageTitle = (stage === 'list' || stage === 'saved') ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
+  const pageTitle = (stage === 'list' || stage === 'saved') ? listTitle : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
   /* 絵（・）：店の作る・編集の画面を使うときは、上の帯は「ホーム › テンプレート／回答フォーム」だけ。 */
   /*
    * 一覧の段より先（詳細・作成・配布）は、上の帯のパンくずに一覧を置き押したら一覧へ戻す。
    * 同じ URL のまま内部ステージだけを切り替える画面のため、リンク遷移ではなく onSelect で戻す。
    */
   const toListRef = useRef<() => void>(() => {})
-  usePageTitle((stage === 'list' || stage === 'saved' || menuWindow) ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
+  const windowOverList = !folderBatch && distributeFrom === 'list' && (stage === 'accounts' || stage === 'duplicates' || stage === 'result')
+  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList) ? listTitle : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? listTitle) : pageTitle)
   /* 回答フォームの編集は、編集画面が上の帯の題を「回答フォーム」にする。一覧の段を重ねると「回答フォーム › 回答フォーム」になるので足さない。 */
-  usePageCrumbs(stage === 'list' || stage === 'saved' || menuWindow || (stage === 'edit' && type === 'form')
+  usePageCrumbs(stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList || (stage === 'edit' && type === 'form')
     ? [{ label: 'ホーム', href: '/' }]
-    : [{ label: PAGE_TITLES[type], href: LIST_HREFS[type], onSelect: () => toListRef.current() }])
+    : [{ label: listTitle, href: couponOnly ? '/hq/coupons' : LIST_HREFS[type], onSelect: () => toListRef.current() }])
 
   const distributionTemplateId = stage === 'accounts' || stage === 'saved' ? detail?.template.id ?? '' : ''
   useEffect(() => {
@@ -319,10 +315,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const detailRevision = detail?.template.revision ?? null
   const loadVersions = (id: string) => {
     const request = ++versionsRequest.current
-    setVersions(null); setVersionsFailed(false)
-    setReceived(null); setReceivedFailed(false)
-    void hqTemplatesApi.versions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setVersions(rows) }, () => { if (alive.current && request === versionsRequest.current) setVersionsFailed(true) })
-    void hqTemplatesApi.receivedVersions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setReceived(rows) }, () => { if (alive.current && request === versionsRequest.current) { setReceived(null); setReceivedFailed(true) } })
+    setVersions(null); setVersionsFailed(false); setReceived(null); setReceivedFailed(false)
+    return Promise.all([hqTemplatesApi.versions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setVersions(rows) }, () => { if (alive.current && request === versionsRequest.current) setVersionsFailed(true) }),
+      hqTemplatesApi.receivedVersions(id).then((rows) => { if (alive.current && request === versionsRequest.current) setReceived(rows) }, () => { if (alive.current && request === versionsRequest.current) { setReceived(null); setReceivedFailed(true) } })])
   }
   useEffect(() => {
     if (!detailId || (stage !== 'detail' && stage !== 'saved' && !(stage === 'edit' && type === 'form'))) return
@@ -390,24 +385,21 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     },
   })
 
-  const perform = async (action: () => Promise<void>) => {
-    if (lock.current || !ready) return
-    lock.current = true; setBusy(true); setError(''); setConflict(false); setMessage('')
+  const perform = async (action: () => Promise<void>, opKey?: string) => {
+    const activeKey = couponOnly ? undefined : opKey
+    if (lock.current || !ready || (activeKey && hostLocks.ops.has(activeKey))) return
+    lock.current = true; if (activeKey) hostLocks.ops.add(activeKey); setBusy(true); setError(''); setConflict(false); setMessage('')
     try { await action(); return true } catch (e) {
       const fieldFailure = saveErrors.capture(e);
-
       if (alive.current) {
-        { if (!fieldFailure)
-
-        setError(errorText(e));
-
+        { if (!fieldFailure) setError(errorText(e));
         const collided = Boolean(e && typeof e === 'object' && 'status' in e && e.status === 409)
         setConflict(collided)
         if (collided) collision.mark()
         }
       }
       return false
-    } finally { lock.current = false; if (alive.current) setBusy(false) }
+    } finally { if (activeKey) hostLocks.ops.delete(activeKey); lock.current = false; if (alive.current) setBusy(false) }
   }
   const toList = () => {
     if (folderBatchRef.current?.runs.some((run) => run.runId && !settledResult(run.result))) { setError('配布結果を確認してから一覧へ戻ってください。'); return }
@@ -427,9 +419,11 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     notifyListLocation()
   }
   toListRef.current = toList
+  const { friendFieldOptions, reloadFriendFieldCatalog } = useHqFormFriendFields(type, loadSeq, catalog)
   const reloadCatalog = () => {
     setCatalogFailed(false)
-    void hqTemplatesApi.list().then(
+    reloadFriendFieldCatalog()
+    return hqTemplatesApi.list().then(
       (rows) => { if (alive.current) { setCatalog(rows); setCatalogFailed(false) } },
       () => { if (alive.current) { setCatalog(null); setCatalogFailed(true) } },
     )
@@ -467,7 +461,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       const creation = creationScope.current
       let restored: { kind: TemplateKind; draft: EditorDraftContent } | null = null
       if (creation) {
-        for (const draftKind of DRAFT_RESTORE_KINDS) {
+        /* クーポンの下書きは /hq/coupons の画面だけで戻す（テンプレートの画面では戻さない）。 */
+        for (const draftKind of DRAFT_RESTORE_KINDS.filter((k) => couponOnly ? k === 'coupon' : k !== 'coupon')) {
           const loaded = loadEditorDraft(window.sessionStorage, creation, type, draftKind, () => setDraftFailure(true))
           if (loaded && loaded.kind === draftKind && (!restored || Number(loaded.lastEditedAt ?? 0) > Number(restored.draft.lastEditedAt ?? 0))) restored = { kind: draftKind, draft: loaded }
         }
@@ -513,9 +508,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     open(id, next)
     // 読み直し・別タブも、同じ既存の詳細・編集を開く。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, busy, location, canEdit])
+  }, [ready, busy, location, canEdit, couponOnly])
   const startCreate = () => {
-    createAttempt.current = null; sessionUploads.current = []; sharedDraft.current = null; sharedDraftBaseline.current = null; setMenuTargets([]); setRestoreDraft(null)
+    setSelected([]); createAttempt.current = null; sessionUploads.current = []; sharedDraft.current = null; sharedDraftBaseline.current = null; setMenuTargets([]); setRestoreDraft(null)
     if (creationScope.current) clearEditorDraft(window.sessionStorage, creationScope.current, type, kind); clearTagCreateDraft(); clearFormCreateDraft(); clearScenarioCreateDraft()
     const fresh = freshDefinition(type), nextFolder = folderFilter !== 'all' && folderFilter !== 'none' ? folderFilter : null
     if (type === 'form') freshFormBaseline.current = fresh as FormDefinition
@@ -547,7 +542,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const sharedEditorRef = useRef(false)
   const sharedEditorNow = () => sharedEditorRef.current
   const usesMessageForm = () => stage === 'edit' && type === 'template' && 'template' in definition && !sharedEditorNow()
-  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => (usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
+  const save = (distribute: boolean, sourceDefinition = definition, sourceName = name, sourceDescription = description, andAnother = false, options: { folderId?: string | null; preselect?: string[]; onSaved?: () => void } = {}) => { const saveTargetId = detail?.template.id ?? 'new'; return usesMessageForm() && messageFields.submit().length > 0 ? Promise.resolve() : perform(async () => {
     const preparedDefinition = definitionForName(type, sourceDefinition, sourceName.trim(), sourceDescription.trim())
     const validation = !sourceName.trim() ? 'ひな形の名前を入力してください。' : definitionError(type, preparedDefinition, creationScope.current?.tenantId)
     if (validation) throw new Error(validation)
@@ -619,7 +614,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     options.onSaved?.()
     notifySaved(continueToAccounts ? '' : 'ひな形を保存しました。')
     if (continueToAccounts) {
-      setSelected(options.preselect ?? []); setTextOverrides({}); setSearch('')
+      setSelected(options.preselect !== undefined ? options.preselect : selected.filter(id=>accounts.some(account=>account.id===id))); setTextOverrides({}); setSearch('')
       setAccountFolder(ALL_ACCOUNTS)
       setPreflight(null); setChoices({}); setBulkMode(''); setReceived(null)
       setStage('saved')
@@ -634,7 +629,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       window.history.replaceState(window.history.state, '', destination(entryHref(saved.template.id, 'edit')))
       notifyListLocation()
     }
-  }))
+  }, `${type}:save:${saveTargetId}`) }
   const textMessage = type === 'template' && 'template' in definition && definition.template.messageType === 'text'
   const batchStorageKey = () => creationScope.current ? `hq-folder-distribution:${creationScope.current.tenantId}:${creationScope.current.actorId}:${type}` : null
   const rememberBatch = (batch: NonNullable<typeof folderBatch>) => {
@@ -672,7 +667,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       throw new Error(`${errorText(cause)} 配布結果が未確認の行は再配布せず「結果を再確認」を押してください。`)
     }
   }
-  const confirmFolder = () => void perform(async () => {
+  const confirmFolder = () => { const batchName = folderBatchRef.current?.name ?? ''; return perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || !preflight) return
     const resolved = resolvedItems(preflight, choices)
@@ -684,7 +679,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       setFolderBatch(next)
       await executeFolder(next)
     }
-  })
+  }, `${type}:folder-dist:${batchName}`) }
   const retryFolder = (unsubmitted = false) => void perform(async () => {
     const batch = folderBatchRef.current
     if (!batch || batch.runs.some((run) => run.runId && !settledResult(run.result))) return
@@ -699,7 +694,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     await loadBatchConfirmation({ name: batch.name, runs: [...tasks.values()], index: 0,
       history: [...batch.history, ...batch.runs.filter((run) => Boolean(run.runId))] }, 0)
   })
-  const checkStores = (ids: string[]) => void perform(async () => {
+  const checkStores = (ids: string[]) => perform(async () => {
     if (folderBatch) { await loadBatchConfirmation(folderBatch, folderBatch.index); return }
     if (!detail || !ids.length) return
     const overrides = textMessage ? ids.filter((id) => textOverrides[id] !== undefined).map((accountId) => ({ accountId, text: textOverrides[accountId] })) : undefined
@@ -736,7 +731,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     // ひな形IDと配布番号だけ。中身・認証情報は書かない。
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${new URLSearchParams({ template: templateId, run: runId })}`)
   }
-  const run = () => void perform(async () => {
+  const run = () => { const distTargetId = detail?.template.id ?? ''; return perform(async () => {
     if (!detail || !preflight || pendingRun) return
     const resolutions = resolvedItems(preflight, choices)
     if (!resolutions || Date.parse(preflight.expiresAt) <= Date.now() || !Number.isFinite(Date.parse(preflight.expiresAt))) throw new Error('確認の有効期限、または未選択の項目を確認してください。')
@@ -755,11 +750,11 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         if (alive.current) { if (!fieldFailure) setResult(recovered)
       }
       } catch (saveFailure) {
-        saveErrors.capture(saveFailure); throw new Error('配布結果をまだ確認できません。再配布せず「結果を再確認」を押してください。') }
+        saveErrors.capture(saveFailure); throw new Error('配布結果をまだ確認できません。再配布せず、結果をもう一度確かめてください。') }
     }
-  });
+  }, `${type}:dist:${distTargetId}`) }
 
-  const refreshResult = () => void perform(async () => {
+  const refreshResult = () => perform(async () => {
     if (!detail || !pendingRun)
 
  return
@@ -823,9 +818,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const resolutions = preflight ? resolvedItems(preflight, choices) : null
   const shownAccounts = accountsInFolder(accounts, accountFolder, accountFolders.membership).filter((account) => account.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const accountFolderRows = distributionFolderRows({ accounts, ...accountFolders, selected, onChange: setSelected, disabled: busy || stage !== 'accounts' })
-  useEffect(() => {
-    if (result && result.status !== 'running') setResultDialogFor(`${result.runId}:${result.status}`)
-  }, [result])
+  const collapsedFolderSelect = accountFolderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map((row) => ({ value: row.id, label: row.label }))}/> : undefined
   const done = result && result.status !== 'running'
   const failures = result ? failedStores(result) : []
   const successes = result?.stores.filter((store) => store.status === 'succeeded') ?? []
@@ -835,8 +828,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     const nextName = definitionName(type, next)
     const nextDescription = 'tag' in next ? next.tag.description ?? '' : 'form' in next ? next.form.description ?? '' : description
     setDefinition(next); setName(nextName); setDescription(nextDescription)
-    await save(false, next, nextName, nextDescription, andAnother)
-  }
+      await save(false, next, nextName, nextDescription, andAnother)
+    }
   const summary = contentSummary(type, definition)
   const tagFolder = 'tag' in definition
     ? definition.folders.find((folder) => folder.id === definition.tag.folderId)
@@ -861,7 +854,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     {!canEdit && stage === 'list' ? <div className={styles.readonlyBand}><ReadOnlyNotice role="note">閲覧のみで見ています。変える操作は統括の管理者に頼んでください。</ReadOnlyNotice></div> : null}
     {draftFailureNotice}
     {conflictNotice}
-    {(error || listLoadNotice) && !conflictNotice && stage !== 'saved' ? <Notice tone="danger" message={error || listLoadNotice} /> : null}
+    {(error || listLoadNotice) && !conflictNotice && stage !== 'saved' && (folderBatch || !['accounts', 'duplicates', 'result'].includes(stage)) ? <Notice tone="danger" message={error || listLoadNotice} /> : null}
     {message ? <Notice tone="success" message={message} onClose={() => setMessage('')} /> : null}
   </>
 
@@ -877,7 +870,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       setTemplates(await hqTemplatesApi.list(type))
       await reloadKind()
       setMessage('ひな形を複製しました。')
-    })
+    }, `${type}:dup:${row.id}`)
     return (
       <SaveErrorScope errors={saveErrors}><HqStoreList
         type={type}
@@ -891,7 +884,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         stats={listStats}
         kind={type === 'template' ? kind : undefined}
         kindCounts={kindCounts}
-        onKindChange={type === 'template' ? setKind : undefined}
+        onKindChange={type === 'template' && !couponOnly ? setKind : undefined}
+        couponOnly={couponOnly}
         folders={folders}
         folderLoadFailed={folderLoadFailed}
         folderFilter={folderFilter}
@@ -940,14 +934,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
             confirmLabel="削除する"
             busy={busy}
             onCancel={() => { if (!busy) setRemove(null) }}
-            error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => perform(async () => {
-              if (!remove) return
-              await hqTemplatesApi.remove(remove.id, remove.revision)
-              setTemplates((current) => current.filter((t) => t.id !== remove.id))
-              setKindRows((current) => current ? current.filter((t) => t.id !== remove.id) : current)
+            error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => { const target = remove; if (!target) return; return perform(async () => {
+              await hqTemplatesApi.remove(target.id, target.revision)
+              setTemplates((current) => current.filter((t) => t.id !== target.id))
+              setKindRows((current) => current ? current.filter((t) => t.id !== target.id) : current)
               refreshStats()
               setRemove(null); setMessage('ひな形を削除しました。')
-            })}
+            }, `${type}:rm:${target.id}`) }}
           ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog>
           </>
         )}
@@ -957,7 +950,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   if (stage === 'list' || stage === 'saved') return renderList()
 
   /* ───── 詳細：店のテンプレートの詳細と同じ形に「配った先」と［配る］ ───── */
-  if (stage === 'detail' && detail) {
+  const renderDetail = (detail: TemplateDetail) => {
     const listRow = [...(kindRows ?? []), ...templates].find((item) => item.id === detail.template.id) as HqTemplateListItem | undefined
     return (
       <SaveErrorScope errors={saveErrors}><HqTemplateDetail
@@ -975,22 +968,20 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         onReloadVersions={() => loadVersions(detail.template.id)}
         onCompare={(from, to) => hqTemplatesApi.compareVersions(detail.template.id, from, to)}
         onRestore={async (version) => {
-          const restored = await hqTemplatesApi.restoreVersion(detail.template.id, version, detail.template.revision)
-          if (!alive.current) return
-          loadDetailIntoForm(restored)
-          setTemplates((current) => current.map((item) => (item.id === restored.template.id ? { ...item, ...restored.template } : item)))
-          void reloadKind()
-          setMessage(`版${version}の内容で新しい版を作りました。配るまで、配った先は今の版のままです。`)
+          const runRestore = async () => { const restored = await hqTemplatesApi.restoreVersion(detail.template.id, version, detail.template.revision); if (!alive.current) return; loadDetailIntoForm(restored); setTemplates((current) => current.map((item) => (item.id === restored.template.id ? { ...item, ...restored.template } : item))); void reloadKind(); setMessage(`版${version}の内容で新しい版を作りました。配るまで、配った先は今の版のままです。`) }
+          if (couponOnly) return runRestore()
+          const opKey = `${type}:restore:${detail.template.id}`; if (hostLocks.ops.has(opKey)) return; hostLocks.ops.add(opKey)
+          try { await runRestore() } finally { hostLocks.ops.delete(opKey) }
         }}
         onBack={toList}
         onEdit={() => { if (detail) open(detail.template.id, 'edit') }}
-        onDistribute={() => { preferredBulkMode.current = ''; setSelected([]); setTextOverrides({}); setSearch(''); setAccountFolder(ALL_ACCOUNTS); setPreflight(null); setChoices({}); setBulkMode(''); setStage('accounts') }}
+        onDistribute={() => { preferredBulkMode.current = ''; setSelected([]); setTextOverrides({}); setSearch(''); setAccountFolder(ALL_ACCOUNTS); setPreflight(null); setChoices({}); setBulkMode(''); setDistributeFrom('detail'); setStage('accounts') }}
         onDuplicate={() => void perform(async () => {
           const requestId = crypto.randomUUID()
           await hqTemplatesApi.duplicate(detail.template.id, `${detail.template.name}のコピー`, detail.template.revision, requestId)
           setTemplates(await hqTemplatesApi.list(type)); await reloadKind()
           setMessage('ひな形を複製しました。')
-        })}
+        }, `${type}:dup:${detail.template.id}`)}
         onEnterAccount={(accountId) => { setSelectedAccountId(accountId); router.push('/templates') }}
         onRemove={canEdit ? () => { setError(''); setRemove(detail.template) } : undefined}
       />
@@ -1003,18 +994,18 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         confirmLabel="削除する"
         busy={busy}
         onCancel={() => { if (!busy) setRemove(null) }}
-        error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => perform(async () => {
-          if (!remove) return
-          await hqTemplatesApi.remove(remove.id, remove.revision)
-          setTemplates((current) => current.filter((t) => t.id !== remove.id))
-          setKindRows((current) => current ? current.filter((t) => t.id !== remove.id) : current)
+        error={error || undefined} onSuccess={() => setRemove(null)} onConfirm={() => { const target = remove; if (!target) return; return perform(async () => {
+          await hqTemplatesApi.remove(target.id, target.revision)
+          setTemplates((current) => current.filter((t) => t.id !== target.id))
+          setKindRows((current) => current ? current.filter((t) => t.id !== target.id) : current)
           refreshStats()
           setRemove(null); setMessage('ひな形を削除しました。')
           toList()
-        })}
+        }, `${type}:rm:${target.id}`) }}
       ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog></SaveErrorScope>
     )
   }
+  if (stage === 'detail' && detail) return renderDetail(detail)
 
   /*
    * ───── 作る・編集：店のテンプレートの作る画面を使い、下の帯をキャンセル・下書きを保存・保存するにする（G-3）─────
@@ -1028,10 +1019,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const editContent = detail && type === 'template' && editKind !== 'message' ? hostContentOf(editKind, name, current) : undefined
   const sharedEditor = type === 'template' && !createUncertain && ['message', 'coupon', 'research', 'carousel', 'question', 'rich_message', 'rich_video'].includes(editKind)
     && (!detail || editKind === 'message' || Boolean(editContent))
+  const usesHqInsert = KIND_TABS.some(tab => tab.kind === editKind && tab.interpolation)
   sharedEditorRef.current = sharedEditor
   if (stage === 'edit' && sharedEditor) {
-    const host: TemplateEditHost = {
-      backHref: '/hq/templates',
+    const host: TemplateEditHost = { targetId: detail?.template.id ?? 'new', backHref: '/hq/templates',
       description: '保存後に、配るアカウントを選べます。一覧の「…」からも配れます。',
       primaryLabel: '保存する',
       folders: folders.map((folder) => ({ value: folder.id, label: folder.name, color: folder.color })),
@@ -1043,7 +1034,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       },
       createFolder: canEdit ? createFolder : undefined,
       busy,
-      notice: notices,
+      notice: <>{notices}{usesHqInsert ? <HqInterpolationTargets accounts={accounts} value={selected} onChange={setSelected} disabled={busy || !canEdit} failed={Boolean(loadError)} loading={!ready && !loadError} onRetry={()=>setLoadSeq(value=>value+1)}/> : null}</>,
       onSave: async (content, distribute) => {
         const next = hostDefinition(current, content)
         setName(content.name); setDefinition(next)
@@ -1104,12 +1095,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       },
     }
     const editorKey = `${editKind}-${detail?.template.id ?? 'new'}-${formKey}`
-    if (editKind === 'rich_video') return <TemplateRichVideoEditor key={editorKey} host={host} />
-    if (editKind === 'rich_message') return <>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>
-    if (editKind === 'message') return <SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>
-    if (editKind === 'carousel') return <SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>
-    if (editKind === 'question') return <SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>
-    return <SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} /></SaveErrorScope>
+    const scoped = (node: React.ReactNode) => !usesHqInsert ? node : <HqInterpolationProvider key={editorKey} surface="hq_template" targetAccountIds={selected} permissionKey={String(canEdit)}>{node}</HqInterpolationProvider>
+    if (editKind === 'rich_video') return scoped(<TemplateRichVideoEditor key={editorKey} host={host} inFlightSaves={hostLocks.richVideo} />)
+    if (editKind === 'rich_message') return scoped(<>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>)
+    if (editKind === 'message') return scoped(<SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>)
+    if (editKind === 'carousel') return scoped(<SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>)
+    if (editKind === 'question') return scoped(<SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>)
+    return scoped(<SaveErrorScope errors={saveErrors}><TemplateAssetEditor key={editorKey} kind={editKind as 'coupon' | 'research'} host={host} /></SaveErrorScope>)
   }
 
   /*
@@ -1182,7 +1174,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         void save(distribute, next, seed.name, description, false, { folderId: seed.folderId, preselect: distribute ? menuTargets : undefined })
       },
     }
-    return <>{renderList()}<SaveErrorScope errors={saveErrors}><RichMenuCreate key={`menu-${detail?.template.id ?? 'new'}-${formKey}`} host={host} presentation="dialog" /></SaveErrorScope></>
+    return <SaveErrorScope errors={saveErrors}><RichMenuCreate key={`menu-${detail?.template.id ?? 'new'}-${formKey}`} host={host} /></SaveErrorScope>
   }
 
   /*
@@ -1192,8 +1184,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   if (stage === 'edit' && type === 'form' && !createUncertain && 'form' in definition) {
     const value = hqFormDefinitionToEditor(definition)
     const listRow = detail ? templates.find((item) => item.id === detail.template.id) as HqTemplateListItem | undefined : undefined
-    const host: FormEditHost = {
-      backHref: '/hq/form-submissions',
+    const host: FormEditHost = { targetId: detail?.template.id ?? 'new', backHref: '/hq/form-submissions',
       initial: (!detail && readFormEditorDraft(restoreDraft)) || { name: value.name, description: value.description, layout: value.layout, onSubmitTagId: value.onSubmitTagId },
       baseline: !detail ? hqFormDefinitionToEditor(freshFormBaseline.current) : undefined,
       onDraftChange: (content) => {
@@ -1204,8 +1195,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         if (JSON.stringify(content, (key, value) => key === 'id' ? undefined : value) === JSON.stringify({ name: baseline.name, description: baseline.description, layout: baseline.layout, onSubmitTagId: baseline.onSubmitTagId }, (key, value) => key === 'id' ? undefined : value)) { clearFormCreateDraft(); return }
         persistDraft(scope, 'form', 'form', { kind: 'form', ...content, folderId })
       },
-      // 配った先で直せる参照先だけ（統括のタグのひな形）。友だち情報・テンプレート・リマインダは店ごとの ID なので選ばせない。
-      refs: { tags: referenceOptions('tag'), friendFields: [], scenarios: [], reminders: [], templates: [] },
+      // 配った先で解決できる統括のタグ・友だち情報欄だけを選べる。
+      refs: { tags: referenceOptions('tag'), friendFields: friendFieldOptions, scenarios: [], reminders: [], templates: [] },
       accountName: '公式アカウント',
       statusLine: formStatusLine(listRow, versions),
       distributedLine: formDistributedLine(listRow),
@@ -1231,7 +1222,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       onCancel: toList,
       readOnly: !canEdit,
     }
-    return <SaveErrorScope errors={saveErrors}><FormEditV8 key={`form-${detail?.template.id ?? 'new'}-${formKey}`} host={host} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><FormEditV8 key={`form-${detail?.template.id ?? 'new'}-${formKey}`} host={host} inFlightHostSaves={hostLocks.form} /></SaveErrorScope>
   }
 
   /* ───── 作る・編集（：前回の保存の再確認・カード型・カルーセル・質問・リッチメッセージ） ───── */
@@ -1247,19 +1238,20 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   if (stage === 'edit') {
     const uncertainNotice = createUncertain ? <Notice tone="warn" message="前回の保存結果がまだ確定していません。重複を防ぐため入力を固定しています。同じ依頼を再確認し、保存済みならその結果を読み込みます。" /> : null
     const footer = createUncertain
-      ? <Button variant="primary" disabled={busy} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">前回の保存を再確認</Button>
+      ? <Button variant="primary" widthReserve="idle" disabled={busy} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">前回の保存を再確認</Button>
       : canonicalEditorOwnsSave ? null : <>
         <Button disabled={busy} onClick={toList}>キャンセル</Button>
         {/* テキスト・カードは押せるままにし、足りない欄は保存で欄ごとに知らせる（B-139）。 */}
-        <Button disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busy={Boolean(busy)} busyLabel="処理中…">下書きを保存</Button>
-        <Button variant="primary" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busy={Boolean(busy)} busyLabel="処理中…">保存する</Button>
+        <Button widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(false)} busyLabel="保存中…">下書きを保存</Button>
+        <Button variant="primary" widthReserve="idle" disabled={busy || (Boolean(validation) && !usesMessageForm())} onClick={() => save(true)} busyLabel="保存中…">保存する</Button>
       </>
     return (
-      <SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">
+      <HqInterpolationProvider key={`${type}-${detail?.template.id ?? 'new'}-${formKey}`} surface="hq_template" targetAccountIds={type === 'template' && 'template' in definition ? selected : []} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId="X4JcOf">
         <FormLeaveGuard dirty={JSON.stringify({ name, description, definition, folderId }) !== editBaseline.current} busy={busy} />
         <PageHeading title={type === 'template' ? editTitle : editTitle} help="保存したひな形は、一覧の「配る」で各 LINE アカウントへ配ります。" />
         <div className={styles.body}>
           {notices}
+          {type === 'template' && 'template' in definition ? <HqInterpolationTargets accounts={accounts} value={selected} onChange={setSelected} disabled={busy || !canEdit} failed={Boolean(loadError)} loading={!ready && !loadError} onRetry={() => setLoadSeq(value=>value+1)}/> : null}
           {type === 'template' && 'template' in definition ? (
             <MessageForm
               key={formKey}
@@ -1284,7 +1276,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
             <section className={styles.editPanel} aria-label="ひな形の中身">
               <div className={styles.twoCol}>
                 {(createUncertain || !canonicalEditorOwnsSave) && type !== 'rich_menu' ? (
-                  <Field label="ひな形の名前"><SaveErrorField names={["name"]}><SharedTextField aria-label="ひな形の名前" className={styles.input} value={name} maxLength={200} disabled={busy || createUncertain} onChange={(event) => setName(event.target.value)} /></SaveErrorField></Field>
+                  <Field label="ひな形の名前"><SaveErrorField names={["name"]}><SharedTextField aria-label="ひな形の名前" textSize="body" value={name} maxLength={200} disabled={busy || createUncertain} onChange={(event) => setName(event.target.value)} /></SaveErrorField></Field>
                 ) : null}
                 {/* タグは中の「所属フォルダ」で分けるので、上のフォルダは出さない（同じ物が2つに見える・オーナー 10-08）。一覧での分けは「…」の「フォルダへ移す」。 */}
                 {type !== 'tag' ? <div className={styles.field}>
@@ -1293,9 +1285,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
                 </div> : null}
               </div>
               {(createUncertain || !canonicalEditorOwnsSave) && type !== 'rich_menu' ? (
-                <Field label="説明"><SaveErrorField names={["description"]}><SharedTextArea className={styles.textarea} value={description} maxLength={2000} rows={2} disabled={busy || createUncertain} onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
+                <Field label="説明"><SaveErrorField names={["description"]}><SharedTextArea padding="snug" textSize="caption" lineHeight="snug" value={description} maxLength={2000} rows={2} disabled={busy || createUncertain} onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
               ) : null}
-              {catalogFailed ? <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button onClick={reloadCatalog}>もう一度読み込む</Button>} /> : null}
+              {catalogFailed ? <Notice tone="warn" message="参照先の候補を読み込めませんでした。タグ・テンプレート・回答フォームは選べません。" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadCatalog}>もう一度読み込む</Button>} /> : null}
               {canonicalEditorOwnsSave && createUncertain ? uncertainNotice : DefinitionEditor ? (
                 <DefinitionEditor
                   key={formKey}
@@ -1311,7 +1303,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
                   onCanonicalSave={saveCanonicalDefinition}
                   onRichMenuNameChange={setName}
                   richMenuReferences={{ tags: referenceOptions('tag'), templates: referenceOptions('template'), forms: referenceOptions('form') }}
-                  formReferences={{ tags: referenceOptions('tag'), friendFields: [], scenarios: [], reminders: [], templates: [] }}
+                  formReferences={{ tags: referenceOptions('tag'), friendFields: friendFieldOptions, scenarios: [], reminders: [], templates: [] }}
                 />
               ) : <Notice tone="danger" >この種類のひな形は、ここでは編集できません。</Notice>}
               {!canonicalEditorOwnsSave ? uncertainNotice : null}
@@ -1320,13 +1312,13 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
           )}
           {footer ? <div className={styles.footer}>{footer}</div> : null}
         </div>
-      </PageFrame></SaveErrorScope>
+      </PageFrame></SaveErrorScope></HqInterpolationProvider>
     )
   }
 
   if (stage === 'result' && folderBatch) return <SaveErrorScope errors={saveErrors}><FolderDistributionResult name={folderBatch.name} runs={[...folderBatch.history, ...folderBatch.runs]}
     accounts={accounts} folders={folders} busy={busy} error={error}
-    onBack={toList} onRefresh={() => void perform(() => executeFolder(folderBatch))}
+    onBack={toList} onRefresh={() => void perform(() => executeFolder(folderBatch), `${type}:folder-dist:${folderBatch.name}`)}
     onRetry={() => retryFolder()} onRecheck={() => retryFolder(true)} /></SaveErrorScope>
 
   /* ───── アカウントへ配る：選ぶ → 重複の配り方 → 配る（進み具合） ───── */
@@ -1362,6 +1354,22 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   }
   const shortName = (accountName: string) => accountName.replace(/^然\s*-NEN-\s*/, '')
 
+  const closeWindow = () => { if (distributeFrom === 'detail' && detail) { setPreflight(null); setChoices({}); setBulkMode(''); setPendingRun(null); setResult(null); setError(''); setDistributeFrom('list'); open(detail.template.id, 'detail') } else toList() }
+  const accountOf = (id: string) => ({ id, name: accountName(accounts, id), folder: accountFolders.membership?.get(id)?.folder })
+  /* 絵 gmJsh：一覧（詳細から開いたときは詳細）の上に窓を重ねる。フォルダから配るときだけ今のページ。 */
+  if (!folderBatch) return <>{distributeFrom === 'detail' && detail ? renderDetail(detail) : renderList()}<DistributionWindowFlow title={`アカウントへ配る：${detail?.template.name ?? ''}`} titleContent={type === 'tag' ? <>アカウントへ配る：<TagPill name={name} color={tagColor} /></> : undefined}
+    stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} accounts={shownAccounts.map((account) => accountOf(account.id))} accountOf={accountOf}
+    selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
+    folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
+    collapsedFolders={collapsedFolderSelect}
+    received={(id) => { const target = targetVersions?.get(id); return !target ? null : target.version == null ? { label: '未配布', tone: 'neutral' } : target.status === 'latest' ? { label: `版${target.version}を配布済み`, tone: 'info' } : { label: `版${target.version}を配布済み・新しい版あり`, tone: 'warning' } }}
+    textAction={textMessage ? (id) => <Button size="compact" variant="text" disabled={Boolean(busy)} onClick={() => setOverrideOpen(overrideOpen === id ? null : id)}>本文を変更する</Button> : undefined}
+    textEditor={textMessage ? (id) => overrideOpen !== id ? null : <Field label={`${accountName(accounts, id)}に配る本文`} htmlFor={`hq-dist-text-${id}`}><SaveErrorField names={['messageContent', 'textOverrides']}><SharedTextArea id={`hq-dist-text-${id}`} aria-label={`${accountName(accounts, id)}に配る本文`} padding="snug" textSize="caption" lineHeight="snug" disabled={Boolean(busy)} maxLength={5000} value={textOverrides[id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [id]: event.target.value }))} /></SaveErrorField></Field> : undefined}
+    itemLabel={(id) => type === 'tag' ? <TagPill name={name} color={tagColor} size="sm" /> : `${summary}（${textOverrides[id] !== undefined || storeOf(id)?.textOverride !== undefined ? '個別' : '一括と同じ'}）`}
+    preflight={preflight} choices={choices} onChoice={(key, mode) => setChoices((current) => ({ ...current, [key]: mode }))} storeMode={storeMode} onStoreMode={chooseForStore} bulkMode={bulkMode} onBulk={applyBulk}
+    expired={expired} resolvable={Boolean(resolutions)} pendingRun={pendingRun} result={result}
+    onCheck={checkStores} onBack={() => { setPreflight(null); setStage('accounts') }} onRun={run} onRecheckResult={refreshResult} onClose={closeWindow} /></>
+
   return (
     <DistributionPage boardId={stage === 'result' && done ? 'dEvJM' : 'meBRB'} title={type === 'tag' ? <>アカウントへ配る：<TagPill name={name} color={tagColor} /></> : pageTitle}
         help="1つのアカウントだけ、または複数のアカウントを選んで一括で配れます。アカウントのフォルダで絞り込むこともできます。"
@@ -1393,31 +1401,22 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         </DistributionToolbar>}
       /* 絵 ：アカウントのフォルダは左の列（数とまとめて選ぶ印）。狭い板では選ぶ欄に畳む。 */
       folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
-      collapsedFolders={accountFolderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map((row) => ({ value: row.id, label: row.label }))}/> : undefined}
+      collapsedFolders={collapsedFolderSelect}
       actions={<>
 {stage === 'accounts' ? <>
             <Button disabled={busy} onClick={toList}>キャンセル</Button>
-            <Button aria-label={`${selected.length}アカウントの重複を確認`} variant="primary" disabled={busy || !selected.length} onClick={() => checkStores(selected)}><Check size={16} aria-hidden="true" />{selected.length === 1 ? '選んだ1アカウントを確かめる' : `選んだ${selected.length}アカウントを確かめる`}</Button>
+            <Button aria-label={`${selected.length}アカウントの重複を確認`} variant="primary" disabled={busy || !selected.length} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores(selected)}><Check size={16} aria-hidden="true" />{selected.length === 1 ? '選んだ1アカウントを確かめる' : `選んだ${selected.length}アカウントを確かめる`}</Button>
           </> : stage === 'duplicates' && preflight ? <>
             <Button disabled={busy} onClick={() => { if (folderBatch) toList(); else { setPreflight(null); setStage('accounts') } }}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
-            {expired ? <Button disabled={busy} onClick={() => checkStores(selected)}>現在版を再確認</Button> : null}
-            <Button variant="primary" disabled={busy || expired || !resolutions || !!pendingRun} onClick={folderBatch ? confirmFolder : run}><Send size={16} aria-hidden="true" /> < TruncatedText value ={folderBatch && folderBatch.index + 1 < folderBatch.runs.length ? `次のひな形を確かめる（${folderBatch.index + 1}/${formatNumber(folderBatch.runs.length)}）` : folderBatch ? `${formatNumber(folderBatch.runs.length)} 件を ${selected.length} アカウントへ配る` : `この内容で${preflight.stores.length}アカウントへ配る`}/></Button>
+            {expired ? <Button disabled={busy} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores(selected)}>現在版を再確認</Button> : null}
+            <Button variant="primary" disabled={busy || expired || !resolutions || !!pendingRun} busyLabel="配っています…" widthReserve="idle" onClick={folderBatch ? confirmFolder : run}><Send size={16} aria-hidden="true" /> < TruncatedText value ={folderBatch && folderBatch.index + 1 < folderBatch.runs.length ? `次のひな形を確かめる（${folderBatch.index + 1}/${formatNumber(folderBatch.runs.length)}）` : folderBatch ? `${formatNumber(folderBatch.runs.length)} 件を ${selected.length} アカウントへ配る` : `この内容で${preflight.stores.length}アカウントへ配る`}/></Button>
           </> : <>
             <Button disabled={busy} onClick={toList}>{done ? 'ひな形一覧へ' : 'キャンセル'}</Button>
-            {!done ? <Button variant="primary" disabled><Plus size={16} aria-hidden="true" />{`配っています（${finished}/${progressTotal}）`}</Button> : null}
-            {done || !result ? <Button disabled={busy} onClick={refreshResult } busyLabel = "処理中…">結果を再確認</Button> : null}
-            {done && failures.length > 0 ? <Button variant="primary" disabled={busy} onClick={() => checkStores(failures.map((s) => s.accountId))}>{`失敗${failures.length}アカウントを再確認`}</Button> : null}
+            {!done ? <Button variant="primary" disabled busy busyLabel={`配っています（${finished}/${progressTotal}）`} widthReserve="idle"><Plus size={16} aria-hidden="true" />{`配っています（${finished}/${progressTotal}）`}</Button> : null}
+            {done || !result ? <Button disabled={busy} onClick={refreshResult} busyLabel="確認中…" widthReserve="idle">結果を再確認</Button> : null}
+            {done && failures.length > 0 ? <Button variant="primary" disabled={busy} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores(failures.map((s) => s.accountId))}>{`失敗${failures.length}アカウントを再確認`}</Button> : null}
           </>}
       </>}
-      overlays={<DistributionResultDialog
-        open={Boolean(result && done && resultDialogFor === `${result.runId}:${result.status}`)}
-        title={`配った結果：${detail?.template.name ?? ''}`}
-        tag={type === 'tag' ? { name, color: tagColor } : undefined}
-        summary={result ? `${result.stores.length} アカウントへ配りました。成功 ${successes.length}・失敗 ${failures.length}。${successes.length ? '成功した所はもう使えます。' : ''}` : ''}
-        rows={(result?.stores ?? []).map((store) => ({ key: store.accountId, name: store.accountName ?? accountName(accounts, store.accountId), store }))}
-        busy={busy} onClose={() => setResultDialogFor(null)}
-        onRetry={() => { setResultDialogFor(null); checkStores(failures.map((store) => store.accountId)) }}
-      />}
       >
         <div className={styles.distributionContent}>
         <DistributionTable selectAll={<SaveErrorField names={["length","shownAccounts.length","selected","shown_accounts.length"]}><Checkbox aria-label="表示中のアカウントをすべて選ぶ" checked={shownAccounts.length > 0 && shownAccounts.every((account) => selected.includes(account.id))}
@@ -1458,7 +1457,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
                   </tr>,
                   overrideOpen === account.id && on && textMessage && stage === 'accounts' ? (
                     <tr key={`${account.id}-text`} className={styles.subRow}><td /><td colSpan={4}>
-                      < label className={styles.field}><span className={styles.label}>{`${account.name}に配る本文`}</span><SaveErrorField names={["messageContent","definition.template.messageContent","template.messageContent","textOverrides","message_content","definition.template.message_content","template.message_content","text_overrides"]}><SharedTextArea aria-label={`${account.name}に配る本文`} className={styles.textarea} disabled={busy} maxLength={5000} value={textOverrides[account.id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [account.id]: event.target.value }))} /></SaveErrorField></label>
+                      < label className={styles.field}><span className={styles.label}>{`${account.name}に配る本文`}</span><SaveErrorField names={["messageContent","definition.template.messageContent","template.messageContent","textOverrides","message_content","definition.template.message_content","template.message_content","text_overrides"]}><SharedTextArea aria-label={`${account.name}に配る本文`} padding="snug" textSize="caption" lineHeight="snug" disabled={busy} maxLength={5000} value={textOverrides[account.id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [account.id]: event.target.value }))} /></SaveErrorField></label>
                     </td></tr>
                   ) : null,
                   ...extraItems.map((item) => (
@@ -1479,7 +1478,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
             <p className={styles.note}>{stage === 'duplicates'
               ? '配布直前に版を再確認します。配布先で編集があれば、そのアカウントの変更を取り消します。成功したアカウントは保持され、失敗分だけ再確認できます。'
               : (result ? result.stores.map((store) => `${shortName(store.accountName ?? accountName(accounts, store.accountId))}：${store.status === 'succeeded' ? '完了' : failures.includes(store) ? '失敗' : '作成中'}`).join('・') : `配布番号：${pendingRun ?? '—'} の結果を確認しています。確認できるまでは再配布しません。`)}</p>
-            {result && failures.length ? failures.map((store) => <Notice key={store.accountId} tone="danger" message={`${store.accountName ?? accountName(accounts, store.accountId)}：${store.reason || '配布できませんでした。アカウントの現在版を再確認してください。'}${store.cleanupPending ? '（画像の後片付けを自動で再試行中です）' : ''}`} action={done ? <Button disabled={busy} onClick={() => checkStores([store.accountId])}>このアカウントだけ再確認して配布</Button> : undefined} />) : null}
+            {result && failures.length ? failures.map((store) => <Notice key={store.accountId} tone="danger" message={`${store.accountName ?? accountName(accounts, store.accountId)}：${store.reason || '配布できませんでした。アカウントの現在版を再確認してください。'}${store.cleanupPending ? '（画像の後片付けを自動で再試行中です）' : ''}`} action={done ? <Button disabled={busy} busyLabel="確認中…" widthReserve="idle" onClick={() => checkStores([store.accountId])}>このアカウントだけ再確認して配布</Button> : undefined} />) : null}
             {result && done ? <p className={styles.note}>{`新規 ${formatNumber(successes.reduce((sum, s) => sum + s.counts.created, 0))}件・上書き ${formatNumber(successes.reduce((sum, s) => sum + s.counts.overwritten, 0))}件・別名 ${formatNumber(successes.reduce((sum, s) => sum + s.counts.aliased, 0))}件`}</p> : null}
           </DistributionProgress>
         ) : null}

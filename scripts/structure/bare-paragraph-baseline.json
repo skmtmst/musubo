@@ -499,7 +499,7 @@
   },
   {
     "file": "apps/web/src/v8/analytics/cross.tsx",
-    "fingerprint": "4f930dc4ba9fc1f43d90ea0540a1c3a71c62b6550aa718e1a7adbde6b889e128",
+    "fingerprint": "476a832673c137a2b97c8b8c84fdce0a46dfe39f0c6513c35d8edf41d53341f3",
     "count": 1,
     "reason": "styles.waitBox: var(--text-label)"
   },
@@ -718,18 +718,6 @@
     "fingerprint": "3686a11de15b902b10d22a18580e39af487c23f339d0eb912bc56e3344157946",
     "count": 1,
     "reason": "DetailContent が値の文字サイズを指定"
-  },
-  {
-    "file": "apps/web/src/v8/hq-templates/attribute-distribution.tsx",
-    "fingerprint": "798e3e525e624cfd02fdd99816323bc4bd722dbc5c13b566d21e9ea82876d875",
-    "count": 1,
-    "reason": "共通Td: table.module.css の .cell font-size"
-  },
-  {
-    "file": "apps/web/src/v8/hq-templates/attribute-distribution.tsx",
-    "fingerprint": "7a151ab058dd82f24064382a82f0ba88609872d6785c6e187deb75adfbccc36e",
-    "count": 1,
-    "reason": "共通の表のセルが本文サイズを指定"
   },
   {
     "file": "apps/web/src/v8/hq-templates/tag-editor.tsx",
@@ -1015,12 +1003,6 @@
   },
   {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
-    "fingerprint": "673b63e3067b8b78a9bfd875b51b00120f93ee2c0c7afb41d81eaef2bee4904a",
-    "count": 1,
-    "reason": "apps/web/src/v8/onboarding/individual-quote-inquiry.module.css: .footer p { font-size: var(--mp-px-13) }"
-  },
-  {
-    "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
     "fingerprint": "d1bcd3f5d9ace5e24dfaadf2e32c622a56fdb095181dafdad9afb0317832a40e",
     "count": 1,
     "reason": "notice.module.css: .notice font-size: var(--text-label)"
@@ -1099,7 +1081,7 @@
   },
   {
     "file": "apps/web/src/v8/ops/application-detail.tsx",
-    "fingerprint": "b06737eb9d165d5ac415acc6db836d3c6b925b5c144d88f68aabbeec4e81e392",
+    "fingerprint": "53e285b5eeaee9940df6f184cdfc94e1202a5839f2b602b541a7bfc833adc6fa",
     "count": 1,
     "reason": "apps/web/src/v8/ops/application-detail.module.css: .heading p { font-size: var(--text-caption) }"
   },
@@ -1108,12 +1090,6 @@
     "fingerprint": "be4088ebc98bdaac87856a8906de3f7063ce933ed55ecd71356e3d42e0bc49ab",
     "count": 1,
     "reason": "application-detail.module.css: .modalBody > p:first-of-type が本文サイズを指定"
-  },
-  {
-    "file": "apps/web/src/v8/ops/applications.tsx",
-    "fingerprint": "2d1c50c1e15e9d1950415f3a38a693f99f1f9fcba29926c24500839129e379be",
-    "count": 1,
-    "reason": "apps/web/src/v8/ops/applications.module.css: .panel header p { font-size: var(--text-body) }"
   },
   {
     "file": "apps/web/src/v8/ops/billing-condition-editor.tsx",
@@ -1310,12 +1286,6 @@
   {
     "file": "apps/web/src/v8/rich-menus/new/create.tsx",
     "fingerprint": "bc6325e0d507f7452fdb623a767c3b7e886ccb28abe50bcad13e502779431a8c",
-    "count": 1,
-    "reason": "utility text-sm"
-  },
-  {
-    "file": "apps/web/src/v8/rich-menus/new/create.tsx",
-    "fingerprint": "d665168487538918dca22d1d8190e772167c4de91ff2a5bcf84b221987f96211",
     "count": 1,
     "reason": "utility text-sm"
   },

@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
 import React from 'react'
 import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react'
@@ -13,8 +15,13 @@ vi.mock('next/navigation',()=>({useRouter:()=>({push:f.push,replace:vi.fn(),back
 vi.mock('@/v8/restaurant/common-a/public/frame/index',()=>({RestaurantFrame:({children}:{children:(ctx:unknown)=>React.ReactNode})=>children({store:{id:f.store,name:'試験店'}})}))
 vi.mock('@/lib/api/helpers/restaurant-followup-board',()=>({followupBoardApi:{read:f.read,saveForm:f.saveForm,initialize:f.initialize,saveRow:f.saveRow,test:f.test,start:f.start,notUsing:f.notUsing}}))
 vi.mock('./followup-template-picker',()=>({FollowupTemplatePicker:({onPick,onCancel}:{onPick:(bubbles:unknown[])=>void;onCancel:()=>void})=><section role="dialog" aria-label="テンプレートから選ぶ"><button onClick={()=>onPick([{id:'picked',type:'text',content:{text:'選んだテンプレートの本文'}}])}>このテンプレートを選ぶ</button><button onClick={onCancel}>選ぶのをやめる</button></section>}))
+vi.mock('@/lib/api',async original=>{const actual=await original<typeof import('@/lib/api')>();return {...actual,api:{...actual.api,interpolation:{candidates:async(request:InterpolationCandidatesRequest)=>interpolationFixture(request,[{token:'{{reservation.guest_count}}',label:'予約の人数',category:'reservation'}])}}}})
 import LineFollowupV8 from './line-followup'
 import { FOLLOWUP_ORDER,FOLLOWUP_NAMES } from './board-model'
+import boardStyles from './board.module.css'
+import linePreviewStyles from '@/components/shared/line-preview.module.css'
+import liffPhoneStyles from '@/components/shared/liff-phone-frame.module.css'
+import { installSharedStyles } from '@/components/shared/shared-style-test-support'
 let snapshot:ReturnType<typeof initial>
 function initial(){
  const timing=(trigger:RestaurantFollowupTrigger)=>trigger==='anniversary_before'?{mode:'time',offsetDays:-7,sendAtTime:'10:00'}:trigger==='reservation_24h'?{mode:'time',offsetDays:-1,sendAtTime:'18:00'}:{mode:'countdown',offsetMinutes:trigger==='reservation_2h'?-120:trigger==='post_visit'?180:0}
@@ -151,6 +158,20 @@ describe('開店準備の案内', () => {
 describe('8枚のカードと保存',()=>{
  it('状態の応答が欠けた時は画面を壊さず、読み直す理由を出して保存しない',async()=>{f.read.mockResolvedValue({...snapshot,board:{...snapshot.board,engines:undefined}});render(<LineFollowupV8/>);await screen.findByText('送り方の状態を読み込めませんでした。読み直してください');expect(screen.queryByRole('article')).toBeNull();expect(screen.getByRole('button',{name:'もう一度読み込む'})).toBeTruthy();expect(f.saveRow).not.toHaveBeenCalled();expect(f.initialize).not.toHaveBeenCalled()})
  it('予約フォームは切り替え無し、残る7枚は実物の中身と状態を表示する',async()=>{await ready();expect(screen.getAllByRole('article')).toHaveLength(8);expect(screen.getAllByRole('switch')).toHaveLength(7);expect(within(screen.getByRole('article',{name:'予約の回答フォーム'})).queryByRole('switch')).toBeNull();expect(within(card('reservation_created')).getByText('予約したときの本文')).toBeTruthy();expect(screen.getAllByText('準備済み・送信停止中')).toHaveLength(2)})
+ it('状態の行が無い予約フォームとある送り方カードの全8枚で、見出し側を共通カードの先頭領域に渡して見本上端をそろえる',async()=>{
+  await ready()
+  const articles=screen.getAllByRole('article')
+  expect(articles).toHaveLength(8)
+  for(const article of articles){
+   const lead=article.querySelector<HTMLElement>(':scope > [data-card-lead]')
+   const sample=article.querySelector<HTMLElement>('[data-liff-phone-frame], [data-line-preview-part="phone"]')
+   expect(lead).toBeTruthy()
+   expect(sample).toBeTruthy()
+   expect(lead!.contains(sample!)).toBe(false)
+  }
+  expect(within(screen.getByRole('article',{name:'予約の回答フォーム'}).querySelector<HTMLElement>(':scope > [data-card-lead]')!).getByRole('heading',{name:'予約の回答フォーム'})).toBeTruthy()
+  expect(within(card('reservation_created').querySelector<HTMLElement>(':scope > [data-card-lead]')!).getByText('準備済み・送信停止中')).toBeTruthy()
+ })
  it('オンとオフは保存まで送信を変えず、同じ行と実物の版で保存する',async()=>{await ready();fireEvent.click(within(card('reservation_created')).getByRole('switch'));expect(f.saveRow).not.toHaveBeenCalled();await save();expect(f.saveRow).toHaveBeenCalledWith('a','s','reservation_created',expect.objectContaining({expectedRowVersion:1,expectedTargetVersion:1,expectedContentRevision:'revision1',enabled:false}));expect(f.test).not.toHaveBeenCalled();expect(f.start).not.toHaveBeenCalled()})
  it('時刻の選択を分へ勝手に丸めず、日と現地の時刻を保存する',async()=>{await ready();await edit('reservation_24h');expect(screen.getByRole('combobox',{name:'送る時刻'})).toBeTruthy();fireEvent.change(screen.getByRole('spinbutton',{name:'予約の何日前'}),{target:{value:'3'}});await accept();await save();expect(f.saveRow).toHaveBeenCalledWith('a','s','reservation_24h',expect.objectContaining({timing:{mode:'time',offsetDays:-3,sendAtTime:'18:00'}}))})
  it('割り切れない既存の分数を正確に出し、本文だけ変えても保つ',async()=>{snapshot.board.engines.find(row=>row.trigger==='post_visit')!.editorContent.timing={mode:'countdown',offsetMinutes:185};await ready();await edit('post_visit');expect((screen.getByRole('spinbutton',{name:'きっかけから待つ時間'}) as HTMLInputElement).value).toBe('185');await text('内容の更新');await accept();await save();expect(f.saveRow).toHaveBeenCalledWith('a','s','post_visit',expect.objectContaining({timing:{mode:'countdown',offsetMinutes:185}}))})
@@ -165,7 +186,31 @@ describe('8枚のカードと保存',()=>{
  it('保存失敗は成功の印にせず、送り始めやテストを呼ばない',async()=>{await ready();await edit();await text('保存失敗する内容');await accept();f.saveRow.mockRejectedValue(new ApiError(409,'LINE公式アカウントを接続してください','line_account_required'));await save();expect(screen.getByText('保存できませんでした')).toBeTruthy();expect(screen.getByText('LINE公式アカウントを接続してください')).toBeTruthy();expect(f.test).not.toHaveBeenCalled();expect(f.start).not.toHaveBeenCalled()})
 })
 describe('フォームと権限',()=>{
- it('フォームの題と完了文を保存し、予約に必須の3項目は解除できない',async()=>{await ready();fireEvent.click(within(screen.getByRole('article',{name:'予約の回答フォーム'})).getByRole('button',{name:'変更する'}));expect(screen.getAllByText('表示する')).toHaveLength(6);expect(screen.getAllByText('必須にする')).toHaveLength(6);fireEvent.change(screen.getByRole('textbox',{name:'題名'}),{target:{value:'お席の受付'}});fireEvent.change(screen.getByRole('textbox',{name:'完了後の文'}),{target:{value:'受け付けました'}});expect((screen.getByRole('switch',{name:'お名前を表示する'}) as HTMLButtonElement).disabled).toBe(true);fireEvent.click(screen.getByRole('button',{name:'この内容にする'}));await save();expect(f.saveForm).toHaveBeenCalledWith('a','s',0,expect.objectContaining({title:'お席の受付',completionMessage:'受け付けました'}),undefined)})
+ it('フォームの題と完了文を保存し、予約に必須の3項目は解除できない',async()=>{await ready();fireEvent.click(within(screen.getByRole('article',{name:'予約の回答フォーム'})).getByRole('button',{name:'変更する'}));expect(screen.getAllByText('表示する')).toHaveLength(7);expect(screen.getAllByText('必須にする')).toHaveLength(7);fireEvent.change(screen.getByRole('textbox',{name:'題名'}),{target:{value:'お席の受付'}});fireEvent.change(screen.getByRole('textbox',{name:'完了後の文'}),{target:{value:'受け付けました'}});expect((screen.getByRole('switch',{name:'お名前を表示する'}) as HTMLButtonElement).disabled).toBe(true);fireEvent.click(screen.getByRole('button',{name:'この内容にする'}));await save();expect(f.saveForm).toHaveBeenCalledWith('a','s',0,expect.objectContaining({title:'お席の受付',completionMessage:'受け付けました'}),undefined)})
+ it('生年月日は初期状態で任意の表示項目として見本に出し、必須と非表示を切り替えられる',async()=>{
+  await ready();
+  const formCard=screen.getByRole('article',{name:'予約の回答フォーム'});
+  expect(within(formCard).getByText('生年月日')).toBeTruthy();
+  expect(within(formCard).getByText('1990年4月12日（木）')).toBeTruthy();
+  fireEvent.click(within(formCard).getByRole('button',{name:'変更する'}));
+  const dialog=screen.getByRole('dialog');
+  const showSwitch=within(dialog).getByRole('switch',{name:'生年月日を表示する'});
+  const requiredSwitch=within(dialog).getByRole('switch',{name:'生年月日を必須にする'});
+  expect(showSwitch.getAttribute('aria-checked')).toBe('true');
+  expect(requiredSwitch.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(requiredSwitch);
+  expect(requiredSwitch.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(showSwitch);
+  expect(showSwitch.getAttribute('aria-checked')).toBe('false');
+  expect(requiredSwitch.getAttribute('aria-checked')).toBe('false');
+  expect(within(dialog).queryByText('1990年4月12日（木）')).toBeNull();
+  fireEvent.click(showSwitch);
+  fireEvent.click(requiredSwitch);
+  expect(within(dialog).getByText('1990年4月12日（木）')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button',{name:'この内容にする'}));
+  await save();
+  expect(f.saveForm).toHaveBeenCalledWith('a','s',0,expect.objectContaining({fields:expect.arrayContaining([expect.objectContaining({id:'birthday',label:'生年月日',enabled:true,required:true})])}),undefined);
+ })
  for(const role of ['staff','viewer'])it(`${role}は変更と保存と今は使わないを押せず、操作は残る`,async()=>{f.role=role;await ready();fireEvent.click(within(card('reservation_created')).getByRole('switch'));fireEvent.click(screen.getByRole('button',{name:'今は使わない'}));fireEvent.click(screen.getByRole('button',{name:'保存して作る'}));expect(screen.queryByRole('dialog')).toBeNull();expect(f.saveRow).not.toHaveBeenCalled();expect(f.notUsing).not.toHaveBeenCalled();expect(screen.getAllByRole('button',{name:'変更する'})).toHaveLength(8)})
  it('権限が未取得なら閲覧のみと断定せず、全ての変更を止める',async()=>{f.role=null;await ready();expect(screen.queryByText(/閲覧のみで見ています/)).toBeNull();fireEvent.click(within(card('reservation_created')).getByRole('button',{name:'変更する'}));expect(screen.queryByRole('dialog')).toBeNull()})
  it('全オフでだけ今は使わないを店ごとの版付きで保存する',async()=>{snapshot.page.rows.forEach(row=>row.enabled=false);snapshot.board.engines.forEach(row=>row.enabled=false);await ready();fireEvent.click(screen.getByRole('button',{name:'今は使わない'}));fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'今は使わない'}));await waitFor(()=>expect(f.notUsing).toHaveBeenCalledWith('a','s',0))})
@@ -187,6 +232,14 @@ describe('テストと公開・承認',()=>{
  it('開始が競合した時に成功とは表示せず、理由を残す',async()=>{f.start.mockRejectedValue(new Error('公開する内容が変わりました。読み直してください'));await open();fireEvent.click(screen.getByRole('button',{name:'自分の LINE で試す'}));await screen.findByRole('button',{name:'この内容で送り始める'});fireEvent.click(screen.getByRole('button',{name:'この内容で送り始める'}));await screen.findByText('公開する内容が変わりました。読み直してください');expect(screen.queryByText('公開と承認が完了しました。この内容で送り始めます。')).toBeNull()})
 })
 
+it('古い設定だけが残りオンに見える店は、変更が無くても保存して作れ、5分単位でない待ち時間は近い値で作る',async()=>{
+ snapshot.board.engines=[];snapshot.page.rows=snapshot.page.rows.map(row=>row.trigger==='review_request'?{...row,enabled:true}:row);snapshot.board.legacyContents=snapshot.board.legacyContents.map(item=>item.trigger==='review_request'?{...item,content:{...item.content,timing:{mode:'countdown',offsetMinutes:181}}}:item)
+ await ready();expect(within(card('reservation_created')).getByText('未保存')).toBeTruthy()
+ const button=screen.getByRole('button',{name:'保存して作る'}) as HTMLButtonElement;expect(button.disabled).toBe(false)
+ await save();expect(f.initialize).toHaveBeenCalledTimes(1)
+ const sent=f.initialize.mock.calls[0][2] as Array<{trigger:string;input:{timing:unknown}}>;expect(sent).toHaveLength(7)
+ expect(sent.find(item=>item.trigger==='review_request')!.input.timing).toEqual({mode:'countdown',offsetMinutes:180})
+});
 it('予約フォームだけを保存するときは未移行の7行を切り替えない',async()=>{
  snapshot.board.engines=[];await ready();fireEvent.click(within(screen.getByRole('article',{name:'予約の回答フォーム'})).getByRole('button',{name:'変更する'}));fireEvent.change(screen.getByRole('textbox',{name:'題名'}),{target:{value:'変更した題'}});fireEvent.click(screen.getByRole('button',{name:'この内容にする'}));await save();expect(f.saveForm).toHaveBeenCalledTimes(1);expect(f.initialize).not.toHaveBeenCalled();expect(f.saveRow).not.toHaveBeenCalled();
 });
@@ -223,8 +276,9 @@ it('予約の日時の差し込みは日本語で見せ、保存するキーを�
  await ready();await edit();
  const field=screen.getByRole('textbox',{name:'本文'});
  expect(field.textContent).toContain('予約の日時');expect(field.textContent).not.toContain('reservation_datetime');
- fireEvent.click(screen.getByRole('button',{name:'人数',exact:true}));await accept();await save();
+ fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ',exact:true}));fireEvent.click(await screen.findByRole('button',{name:'予約の人数を差し込む'}));await accept();await save();
  expect(f.saveRow.mock.calls[0][3].messageBubbles[0].content.text).toContain('{{var.reservation_datetime}}');
+ expect(f.saveRow.mock.calls[0][3].messageBubbles[0].content.text).toContain('{{reservation.guest_count}}');
 });
 
 describe('保存失敗の欄への接続',()=>{
@@ -317,4 +371,77 @@ describe('時期の入力の保全',()=>{
   resolveRetry(snapshot)
   await screen.findByRole('article',{name:'予約の回答フォーム'})
  })
+})
+
+it('一覧の端末見本をカードの題で一意に読み分けられる', async () => {
+ await ready()
+ const names = ['予約の回答フォーム', ...FOLLOWUP_ORDER.map(trigger => FOLLOWUP_NAMES[trigger])]
+ const devices = document.querySelectorAll('[data-line-preview-part="device-frame"]')
+ expect(devices).toHaveLength(names.length)
+ for (const name of names) {
+  const article = screen.getByRole('article', { name })
+  const device = within(article).getByRole('group', { name: `${name}の端末見本` })
+  expect(device.getAttribute('data-line-preview-part')).toBe('device-frame')
+ }
+ expect(new Set([...devices].map(device => device.getAttribute('aria-label'))).size).toBe(names.length)
+})
+
+it('上下の段の8枚の端末見本を同じ倍率にそろえ、前日の確認のボタンカードを外枠内でスクロールして確認できる', async () => {
+ const removeStyles = await installSharedStyles([
+  ['line-preview', linePreviewStyles],
+  ['liff-phone-frame', liffPhoneStyles],
+  ['../../v8/restaurant/line-followup/board', boardStyles],
+ ])
+ const rect = (top: number, width: number, height: number) => ({
+  top, bottom: top + height, width, height, left: 0, right: width, x: 0, y: top, toJSON: () => ({}),
+ }) as DOMRect
+ try {
+  vi.stubGlobal('innerHeight', 900)
+  const bottomNames = new Set(['来店後のお礼', '口コミのお願い', 'キャンセル待ちの案内', '誕生日前のご案内'])
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+   const article = this.closest('article')
+   const rowTop = article && bottomNames.has(article.getAttribute('aria-label') ?? '') ? 796 : 353
+   if (this.dataset.linePreviewPart === 'device-frame') return rect(rowTop, 330, 410)
+   if (this.hasAttribute('data-liff-phone-frame') || this.dataset.linePreviewPart === 'phone') return rect(rowTop, 232, 410)
+   return rect(rowTop, 272, 460)
+  })
+  await ready()
+  const names = ['予約の回答フォーム', ...FOLLOWUP_ORDER.map(trigger => FOLLOWUP_NAMES[trigger])]
+  const scales = names.map(name => {
+   const article = screen.getByRole('article', { name })
+   const scaleBox = article.querySelector<HTMLElement>('[data-phone-preview-scale]')!
+   return Number(scaleBox.style.zoom)
+  })
+  expect(scales).toHaveLength(8)
+  for (const zoom of scales) expect(zoom).toBeCloseTo(232 / 330, 5)
+
+  const dayBefore = card('reservation_24h')
+  const talk = dayBefore.querySelector<HTMLElement>('[data-line-preview-part="talk"]')!
+  expect(talk.textContent).toContain('ご予約について')
+  expect(talk.textContent).toContain('行きます')
+  expect(talk.textContent).toContain('変更したい')
+  expect(talk.textContent).toContain('取り消す')
+  expect(getComputedStyle(talk).overflowY).toBe('auto')
+  expect(getComputedStyle(talk.parentElement!).overflow).toBe('hidden')
+  for (const item of [...talk.children] as HTMLElement[]) {
+   expect(getComputedStyle(item).flexShrink).toBe('0')
+  }
+  for (let el: HTMLElement | null = talk; el && el !== dayBefore; el = el.parentElement) {
+   expect(getComputedStyle(el).pointerEvents).not.toBe('none')
+  }
+
+  const formCard = screen.getByRole('article', { name: '予約の回答フォーム' })
+  const formBody = formCard.querySelector<HTMLElement>(`.${boardStyles.formSample}`)!
+  const formScroller = formBody.parentElement!
+  expect(getComputedStyle(formScroller).overflowY).toBe('auto')
+  expect(getComputedStyle(formScroller.parentElement!).overflow).toBe('hidden')
+  for (let el: HTMLElement | null = formScroller; el && el !== formCard; el = el.parentElement) {
+   expect(getComputedStyle(el).pointerEvents).not.toBe('none')
+  }
+  expect(getComputedStyle(formBody).pointerEvents).toBe('none')
+ } finally {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  removeStyles()
+ }
 })

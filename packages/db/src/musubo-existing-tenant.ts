@@ -26,6 +26,18 @@ export interface MusuboExistingTenantSwitchPlan {
   trialLastFreeDate: string;
   firstChargeDate: string;
   price: MusuboPriceBreakdown;
+  /**
+   * LINE usage rows left over from an earlier contract (usually another tenant the LINE
+   * belonged to before it moved here). The switch replaces them with this tenant's rows.
+   */
+  carriedOver: MusuboExistingTenantCarriedOverUsage[];
+}
+
+export interface MusuboExistingTenantCarriedOverUsage {
+  lineId: string;
+  lineName: string;
+  fromTenantId: string;
+  status: string;
 }
 
 export type MusuboExistingTenantSwitchRefusal =
@@ -88,6 +100,17 @@ export async function planExistingTenantMusuboSwitch(
   }));
   if (lines.length === 0) return { ok: false, reason: 'no_active_line' };
   if (lines.length > ORDINARY_LINE_LIMIT) return { ok: false, reason: 'needs_individual_quote' };
+  const leftover = await db.prepare(`SELECT u.line_account_id,u.tenant_id,u.status
+      FROM musubo_line_usage u
+      WHERE u.line_account_id IN (SELECT j.value FROM json_each(?) j)
+      ORDER BY u.line_account_id`)
+    .bind(JSON.stringify(lines.map((line) => line.id)))
+    .all<{ line_account_id: string; tenant_id: string; status: string }>();
+  const names = new Map(lines.map((line) => [line.id, line.name]));
+  const carriedOver = (leftover.results ?? []).map((row): MusuboExistingTenantCarriedOverUsage => ({
+    lineId: row.line_account_id, lineName: names.get(row.line_account_id) ?? row.line_account_id,
+    fromTenantId: row.tenant_id, status: row.status,
+  }));
   const now = input.now ?? jstNow();
   const dates = musuboTrialDates(now.slice(0, 10), input.snapshot.trialPeriod);
   const friendCountExcludingBlocked = lines.reduce((sum, line) => sum + line.friendCountExcludingBlocked, 0);
@@ -103,7 +126,7 @@ export async function planExistingTenantMusuboSwitch(
   return { ok: true, plan: {
     tenantId: tenant.id, tenantName: tenant.name, interval: input.interval, lines,
     friendCountExcludingBlocked, activationDate: dates.activationDate,
-    trialLastFreeDate: dates.lastFreeDate, firstChargeDate: dates.firstChargeDate, price,
+    trialLastFreeDate: dates.lastFreeDate, firstChargeDate: dates.firstChargeDate, price, carriedOver,
   } };
 }
 
@@ -112,12 +135,17 @@ export async function planExistingTenantMusuboSwitch(
  * one contract row that starts the free period now, and one usage row per active LINE.
  * Stripe is not touched here. The ordinary card and contract flows create the subscription.
  *
- * `expectedLineIds` must be the LINE ids shown in the preview. If the active accounts
+ * `expectedLineIds` must be the LINE ids shown in the preview, and `expectedCarriedOverLineIds`
+ * the LINE ids whose leftover usage rows it showed. If the active accounts
  * changed in between, nothing is written.
  */
 export async function switchExistingTenantToMusubo(
   db: D1Database,
-  input: SwitchInput & { expectedLineIds: readonly string[] },
+  input: SwitchInput & {
+    expectedLineIds: readonly string[];
+    /** LINE ids whose leftover usage rows the preview showed. Anything else found now is refused as changed. */
+    expectedCarriedOverLineIds?: readonly string[];
+  },
 ): Promise<MusuboExistingTenantSwitchResult> {
   const now = input.now ?? jstNow();
   const planned = await planExistingTenantMusuboSwitch(db, { ...input, now });
@@ -126,6 +154,11 @@ export async function switchExistingTenantToMusubo(
   const expected = [...input.expectedLineIds].sort();
   const actual = plan.lines.map((line) => line.id).sort();
   if (expected.length !== actual.length || expected.some((id, index) => id !== actual[index])) {
+    return { ok: false, reason: 'changed' };
+  }
+  const expectedCarried = [...(input.expectedCarriedOverLineIds ?? [])].sort();
+  const actualCarried = plan.carriedOver.map((row) => row.lineId).sort();
+  if (expectedCarried.length !== actualCarried.length || expectedCarried.some((id, index) => id !== actualCarried[index])) {
     return { ok: false, reason: 'changed' };
   }
   const measuredOn = now.slice(0, 10);
@@ -164,7 +197,15 @@ export async function switchExistingTenantToMusubo(
     db.prepare(`INSERT INTO musubo_line_usage
       (line_account_id,tenant_id,status,activated_at,friend_count_excluding_blocked,friend_count_measured_on,updated_at)
       SELECT json_extract(j.value,'$.id'),?,'active',?,json_extract(j.value,'$.friends'),?,?
-      FROM json_each(?) j WHERE changes()=1`)
+      FROM json_each(?) j WHERE changes()=1
+      -- A row left from an earlier contract is replaced by this tenant's row (shown as carriedOver in the preview).
+      ON CONFLICT(line_account_id) DO UPDATE SET
+        tenant_id=excluded.tenant_id,status='active',activated_at=excluded.activated_at,ended_at=NULL,
+        google_business_count=0,instagram_count=0,
+        friend_count_excluding_blocked=excluded.friend_count_excluding_blocked,
+        friend_count_measured_on=excluded.friend_count_measured_on,
+        billed_linked_slots=0,linked_slots_reduction_at=NULL,contracted_linked_slots=1,
+        updated_at=excluded.updated_at`)
       .bind(plan.tenantId, now, measuredOn, now, linesJson),
     // Same marker the signup flow uses: the legacy plan columns no longer decide the state.
     db.prepare(`UPDATE tenants SET plan_key='musubo',plan_status='exempt',trial_ends_at=NULL,

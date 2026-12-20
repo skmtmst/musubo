@@ -13,13 +13,12 @@ import ListToolbar from '@/components/shared/list-toolbar';
 
 import { RowNameLink } from '@/components/shared/table';
 import StatusBadge from '@/components/shared/status-badge'
-import SharedStatusPill from '@/components/shared/status-pill'
 import { collectListRows } from '@/components/shared/collect-list-rows';
 import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar';
 import { useListUrlValue, readListUrlParam, useListScrollMemory, useListUrlFlag, useListUrlParam } from '@/components/shared/list-url-state';
 import { captureScenarioWriteAccess, useScenarioWriteAccess, type ScenarioWriteOperation } from './write-access'
 import { RovingTbody } from '@/components/shared/row-roving';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useTransition } from 'react';
 import { CheckCheck, Folder as FolderIcon, ListVideo, Play, Plus, Send, Square, Users, Workflow } from 'lucide-react';
 
 
@@ -944,12 +943,16 @@ export default function ScenariosListV8() {
     },
   ] as ActionMenuItem[])
 
+  const [openingDetail, startOpeningDetail] = useTransition()
+  const [openingResults, startOpeningResults] = useTransition()
+
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goDetail = (id: string) => {
+  const goDetail = (id: string) =>
     withViewTransition(() => {
-      router.push(`/scenarios/detail?id=${id}`)
+      startOpeningDetail(() => {
+        router.push(`/scenarios/detail?id=${id}`)
+      })
     })
-  }
 
   /** 右クリックは「…」と同じ項目をマウスの位置に出す。 */
   const rowContextItems = (s: ScenarioRow): ContextMenuItem[] =>
@@ -1182,7 +1185,7 @@ export default function ScenariosListV8() {
                       })()}
                     </Td>
                     <Td>
-                      <SharedStatusPill tone={s.isActive ? 'success' : 'neutral'}>{s.isActive ? '有効' : '停止中'}</SharedStatusPill>
+                      <StatusBadge tone={s.isActive ? 'success' : 'neutral'}>{s.isActive ? '有効' : '停止中'}</StatusBadge>
                     </Td>
                     <Td className={styles.menuCell}>
                       {/* 横並びにして、メニューの位置の目印（空の span）が行を1段増やさないようにする。 */}
@@ -1207,7 +1210,7 @@ export default function ScenariosListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {selectedCount > 0 ? (
-          <BulkBar count={selectedCount} total={scenarioList.total} onSelectAll={selectAllScenarios} onClear={clearSelection}><Button
+          <BulkBar filtered={scenarioFilterActive} count={selectedCount} total={scenarioList.total} onSelectAll={selectAllScenarios} onClear={clearSelection}><Button
               type="button"
               variant="secondary"
               disabled={!publishAccess.allowed || !scenarioList.loaded || stoppableIds.length === 0}
@@ -1236,8 +1239,6 @@ export default function ScenariosListV8() {
             >
               <FolderIcon size={16} aria-hidden="true" />
               フォルダへ移す
-            </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-              選択を外す
             </Button></BulkBar>
         ) : null}
       </>
@@ -1335,7 +1336,7 @@ export default function ScenariosListV8() {
       headingSize="regular"
       title="シナリオ配信"
       explanationKey="scenarios"
-      explanation="作っただけでは送られません。「開始のきっかけ」を決めて、テストを送ってから配信を始めます。"
+      explanation="開始した友だちに、決めた順番と日時でメッセージを送ります。最初のあいさつは「友だち追加時の配信」、受け取った言葉への返信は「自動応答」です。同じシナリオを友だち追加時とオートメーションの両方から始める設定にしないか確認してください。作っただけでは送られません。「開始のきっかけ」を決めて、テストを送ってから配信を始めます。"
 
       help={<>{"きっかけ（友だち追加・タグ・予約など）から、決めた順と日時でメッセージを送り続けます。"}{canEdit ? "左の □ で選ぶと、下に「まとめて止める・再開・フォルダへ移す」の帯が出ます。行を押すと編集、「…」に複製・配信結果・削除。" : "行を押すと詳細、「…」から配信結果を確認できます。"}</>}
       stats={<>
@@ -1378,17 +1379,21 @@ export default function ScenariosListV8() {
             onNext={panelIndex < scenarios.length - 1 ? () => setPanelId(scenarios[panelIndex + 1].id) : undefined}
             hasPrev={panelIndex > 0}
             hasNext={panelIndex < scenarios.length - 1}
-            actions={{menuLabel: `「${panelRow.name}」のその他操作`,primary: <Button variant="primary" onClick={() => goDetail(panelRow.id)}>
+            actions={{menuLabel: `「${panelRow.name}」のその他操作`,primary: <Button variant="primary" busy={openingDetail} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(panelRow.id)}>
                   開く
                 </Button>,
 secondary: <Button
                   variant="secondary"
+                  busy={openingResults}
+                  busyLabel="移動中…"
+                  widthReserve="idle"
                   onClick={() =>
                     withViewTransition(() => {
-                      router.push(`/scenarios/results?id=${encodeURIComponent(panelRow.id)}`)
+                      startOpeningResults(() => {
+                        router.push(`/scenarios/results?id=${encodeURIComponent(panelRow.id)}`)
+                      })
                     })
-                  }
-                 busyLabel="移動中…">
+                  }>
                   配信結果
                 </Button>,
 menuItems: [...(rowMenuItems(panelRow).filter(item => item.id !== 'results').map(item => item.id === 'delete' ? { ...item, onSelect: () => detailGuard.protect(() => { if (!requireWrite()) return; setPanelId(null); void requestDelete(panelRow) }) } : item))]}}

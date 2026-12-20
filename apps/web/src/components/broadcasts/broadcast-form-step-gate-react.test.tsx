@@ -113,9 +113,9 @@ function button(label: string): HTMLButtonElement {
   return found as HTMLButtonElement
 }
 
-/** 下の帯の左に出る、押せない理由の1行。 */
+/** 共通帯で位置が変わっても、ボタンから参照できる理由を読む。 */
 function footerReason(): string | null {
-  return container.querySelector('[data-shared-part="sticky-bar"] [data-sticky-lead] p')?.textContent ?? null
+  return container.querySelector('#broadcast-footer-reason')?.textContent ?? null
 }
 
 function stepCount(): string | null {

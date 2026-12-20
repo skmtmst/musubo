@@ -1,3 +1,4 @@
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import type { ReminderDraftSettings, ReminderStopConditions } from '@line-crm/shared'
 import { describeReminderTiming } from '@line-crm/shared'
 
@@ -42,7 +43,7 @@ export function firstReminderStepMessage(settings: ReminderDraftSettings, stable
   const step =
     (stableStepId ? settings.steps.find((candidate) => candidate.stableStepId === stableStepId) : undefined) ??
     settings.steps[0]
-  return step?.messageContent ?? ''
+  return step ? (step.messageType === 'text' ? step.messageContent : contentExcerpt(step.messageType, step.messageContent, 160)) : ''
 }
 
 export interface ReminderPlaceholder {

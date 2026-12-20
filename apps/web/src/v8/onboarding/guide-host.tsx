@@ -17,7 +17,7 @@ import { GuideBookingTrial } from './guide-booking-trial'
 import { GuideMenuPicker } from './guide-menu-picker'
 import { GuidePrecheck } from './guide-precheck'
 import { GuidePublishMenu } from './guide-publish-menu'
-import { guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
+import { BOOKING_SITES_SAVED_SIGNAL, guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
 import { GuideSharedProvider, type SharedGuide } from './guide-shared'
 import { useGuideSignal } from './guide-signal'
 import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
@@ -31,7 +31,7 @@ import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
 
   進み具合は全画面で共有する。
 
-  札（開店準備 N/M）と途中からの再開はどの画面でも出すので、進み具合はどの画面でも持つ。
+  札（開店準備 N/M）と途中からの再開はどの画面でも出すので、進み具合はどの画面でも持つ（札そのものは統括の画面では出さない。setup-chip）。
   ただし、ガイドの中身を出す画面（ダッシュボード・はじめの設定・LINEアカウントの一覧）と、
   案内中・最初の1通を待っている間だけは毎回読み直す。それ以外の画面では、同じタブで
   少し前に読んだ値を使い回して開いた時の読み込みを省く。保存した時・タブへ戻った時・店を切り替えた時は今までどおり読み直す。
@@ -287,6 +287,12 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   useGuideSignal('followup.confirm', Boolean(canOpenGuide && accountId && followupCanConfirm && guide.phase === 'active'),
     () => advance(false, 4), accountId ?? undefined)
   useGuideSignal('accounts.connection', accountsGuideReady && Boolean(accountId), refreshNow, accountId ?? undefined)
+  /* A06：［完了して次へ］の印を保存できたら実測を読み直す（済みになると次の段へ移る）。 */
+  useGuideSignal(BOOKING_SITES_SAVED_SIGNAL, Boolean(canOpenGuide && accountId && guide.stepKey === 'bookingSites' && guide.phase === 'active'), refreshNow, accountId ?? undefined)
+  /* A06：取り込みアドレスを発行済みの店は、手順1（発行）をとばして手順2から案内する。 */
+  const bookingSitesIssued = scripted && guide.phase === 'active' && guide.stepKey === 'bookingSites' && guide.procedureIndex === 1
+    && first.progress?.bookingSitesAddress === true
+  useEffect(() => { if (bookingSitesIssued) advance() }, [bookingSitesIssued, advance])
   useGuideSignal('reception.menuPublished', Boolean(accountId && inPublishReview), advance, accountId ?? undefined)
   /* 公開している店には確認の窓を出さない。型を選んだ直後と、この窓で公開した直後は窓を残す。 */
   const alreadyPublished = step?.done === true && !menuChosen && !publishedHere

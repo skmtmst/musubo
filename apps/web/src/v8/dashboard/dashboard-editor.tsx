@@ -343,7 +343,7 @@ export default function DashboardEditorV8({ open, preferences, usageStyle, savin
         />
       ) : null}
       {conflict ? (
-        <SaveConflictBand title="ほかの人が先にダッシュボードの配置を保存しました" compareBusy={saveCollision.compareBusy} onCompare={() => void saveCollision.compare()} onReload={() => void saveCollision.reloadLatest()} />
+        <SaveConflictBand title="ほかの人が先にダッシュボードの配置を保存しました" compareBusy={saveCollision.compareBusy} onCompare={() => saveCollision.compare()} onReload={() => void saveCollision.reloadLatest()} />
       ) : null}
       {keyboardDrag ? <Notice tone="info" icon={<Keyboard size={16} />} message={KEYBOARD_HINT} /> : null}
     </>

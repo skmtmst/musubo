@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
@@ -20,6 +21,7 @@ import { folderById, folderCreator } from '@/components/shared/folder-select'
 import { BasicForm, BasicPreview, SLUG_PATTERN, type BasicValues } from './basic-form'
 import { withPermissionFailure } from '@/components/shared/api-error-message'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { focusFieldById } from '@/lib/use-form-errors'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
 /*
@@ -99,16 +101,23 @@ function NewInner() {
     return () => { folderRequest.current += 1 }
   }, [loadFolders])
 
+  const validateFields = () => {
+    const problems = { title: titleProblem(values.title), slug: slugProblem(values.slug) }
+    if (problems.title || problems.slug) {
+      setFieldErrors(problems)
+      setError(null)
+      focusFieldById(problems.title ? 'webinar-new-title' : 'webinar-new-slug')
+      return false
+    }
+    setFieldErrors(problems)
+    return true
+  }
+
   const save = async (next: 'list' | 'video') => {
     if (savingRef.current || readOnly) return
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください'); return }
     if (folderState === 'error') { setError(FOLDERS_BLOCKED); return }
-    const problems = { title: titleProblem(values.title), slug: slugProblem(values.slug) }
-    if (problems.title || problems.slug) {
-      setFieldErrors(problems)
-      setError(problems.title ?? problems.slug ?? null)
-      return
-    }
+    if (!validateFields()) return
     const generation = saveScope.current.generation
     const current = () => saveScope.current.mounted && saveScope.current.generation === generation
     savingRef.current = true
@@ -147,6 +156,7 @@ function NewInner() {
     }
   }
 
+  const saveMissingInput = { reason: [missingInputsReason([{ label: 'ウェビナー名', value: values.title }]), slugProblem(values.slug)].filter(Boolean).join('') || null, onPress: () => { validateFields() } }
   const blocked = saving !== false || folderState !== 'ready'
   const blockedReason = folderState === 'error' ? 'フォルダを読み込めていないため保存できません' : undefined
   const accountName = selectedAccount?.displayName ?? selectedAccount?.name ?? '公式アカウント'
@@ -165,11 +175,11 @@ function NewInner() {
         footerActions={<>
           <Button href="/webinars">キャンセル</Button>
           {readOnly ? null : <>
-            <Button disabled={blocked} title={blockedReason} busy={saving === 'list'} onClick={() => save('list')}>下書きを保存</Button>
-            <Button variant="primary" disabled={blocked} title={blockedReason} busy={saving === 'video'} onClick={() => save('video')}>動画の設定へ<ArrowRight size={16} aria-hidden="true" /></Button>
+            <Button disabled={blocked} missingInput={saveMissingInput} title={blockedReason} busy={saving === 'list'} onClick={() => save('list')}>下書きを保存</Button>
+            <Button variant="primary" disabled={blocked} missingInput={saveMissingInput} title={blockedReason} busy={saving === 'video'} onClick={() => save('video')}>動画の設定へ<ArrowRight size={16} aria-hidden="true" /></Button>
           </>}
         </>}
-        preview={<BasicPreview title={values.title} description={values.description} accountName={accountName} />} dirty={false}
+        preview={<BasicPreview title={values.title} description={values.description} accountName={accountName} />} dirty={false} saveDirty={dirty}
       >
         {error ? <Notice tone="danger">{error}</Notice> : null}
         {/* 閲覧のみと分かったら、押せない入力の欄は置かず閲覧のみの帯だけを出す（作る画面なので見せる中身は無い。2026-10-06 オーナー決定）。 */}
@@ -185,7 +195,7 @@ function NewInner() {
           onBlurSlug={() => setFieldErrors((prev) => ({ ...prev, slug: slugProblem(values.slug) }))}
           folders={folders}
           folderState={folderState}
-          onReloadFolders={() => void loadFolders()}
+          onReloadFolders={() => loadFolders()}
           onCreateFolder={selectedAccountId
             ? folderCreator((name, color) => webinarApi.createFolder(selectedAccountId, { name, color }), folderById, (created) => setFolders((current) => [...current, created]))
             : undefined}

@@ -44,14 +44,15 @@ describe('作る手順を窓で出す型（CreateDialog）', () => {
     expect(screen.getByRole('dialog', { name: 'リッチメニューを作る' })).toBeTruthy()
   })
 
-  it('右の列は［プレビューを隠す］で畳み、題の行の［プレビューを見る］で戻す', () => {
+  it('過去に隠した設定でも右の列を常時表示し、開閉の行を置かない', () => {
+    window.localStorage.setItem('musubo:create-preview-hidden', '1')
     const { dialog } = open()
     const preview = dialog.querySelector('[data-template-region="preview"]') as HTMLElement
-    fireEvent.click(within(preview).getByRole('button', { name: 'プレビューを隠す' }))
-    expect(preview.hidden).toBe(true)
-    const show = dialog.querySelector('[data-preview-toggle="show"]') as HTMLElement
-    fireEvent.click(within(show).getByRole('button', { name: 'プレビューを見る' }))
     expect(preview.hidden).toBe(false)
+    expect(preview.children).toHaveLength(1)
+    expect(within(preview).queryByRole('button', { name: 'プレビューを隠す' })).toBeNull()
+    expect(dialog.querySelector('[data-preview-toggle]')).toBeNull()
+    expect(within(preview).getByText('スマホの見本')).toBeTruthy()
   })
 
   it('右の列を渡さなければ、列も開閉のボタンも出さない', () => {

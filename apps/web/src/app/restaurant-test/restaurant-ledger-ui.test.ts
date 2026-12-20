@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -15,7 +16,7 @@ const emptyAccounts: never[] = []
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: emptyAccounts }) }))
-vi.mock('@/lib/staff-role', () => ({ useStaffIdentity: () => ({ id: 'staff-1' }), useStaffRole: () => 'owner', canManageRole: () => true }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffIdentity: () => ({ id: 'staff-1' }), useStaffRole: () => 'owner', canManageRole: () => true }))
 vi.mock('@/components/shared/toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/shared/toast')>()),
   notifySaved: state.notifySaved,
@@ -70,6 +71,7 @@ function makeSnapshot(overrides: Partial<RestaurantSnapshot> = {}): RestaurantSn
 }
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   state.snapshot.mockResolvedValue({ data: makeSnapshot() })
   state.reservationsDay.mockResolvedValue({ data: { reservations: makeSnapshot().reservations } })
   state.updateReservation.mockResolvedValue({ success: true })
@@ -108,9 +110,9 @@ describe('飲食店向け予約台帳のAPIと操作', () => {
     expect(state.snapshot).toHaveBeenCalledWith('account-1', expect.objectContaining({ from: expect.any(String) }))
     expect(screen.getByRole('navigation', { name: '予約台帳のページ送り' })).toBeTruthy()
     expect(document.body.textContent).toContain('今後の予約')
-    fireEvent.click(screen.getByRole('button', { name: /状態/ }))
-    expect(await screen.findByRole('option', { name: '有効のみ' })).toBeTruthy()
-    expect(screen.getByRole('option', { name: '取消・無断のみ' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+    expect(await screen.findByRole('menuitem', { name: '有効のみ' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '取消・無断のみ' })).toBeTruthy()
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
 
     const moreBtn = screen.getByRole('button', { name: '山田 太郎のその他操作' })

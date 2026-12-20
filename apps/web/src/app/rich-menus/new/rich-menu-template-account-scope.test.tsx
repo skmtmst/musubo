@@ -19,9 +19,6 @@ const ACCOUNTS: Record<string, { id: string; name: string }> = {
   'acc-2': { id: 'acc-2', name: '店舗B' },
 }
 
-/* 作る窓の下に出る一覧・詳細は、この試験の対象ではない（窓の中の候補の取得だけを見る）。 */
-vi.mock('@/v8/rich-menus/list', () => ({ default: () => null }))
-vi.mock('@/v8/rich-menu-edit/detail', () => ({ default: () => null }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({
     selectedAccountId: accountState.id,

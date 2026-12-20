@@ -17,6 +17,7 @@ import {
 } from '@line-crm/db';
 
 import { sendPlainMail } from './plain-mail.js';
+import { securityEmailEnabled } from './staff-security-notice.js';
 
 /**
  * 権限者のセッション発行と、それに付随する小さな道具。
@@ -113,6 +114,8 @@ async function notifyUnfamiliarLogin(
   } catch (error) {
     logger.error("admin_session.record_unfamiliar_login_failed");
   }
+  // メール通知の「ログイン・権限変更」をオフにした人には送らない（記録の行は上で残す）。
+  if (!securityEmailEnabled(staff?.notification_preferences)) return;
   try {
     if (c.env.DEPLOY_ENV === 'staging' || c.env.DEPLOY_ENV === 'test') {
       await recordAuditEvent(c.env.DB, { category: 'auth', action: 'auth.login_notice.simulated', actorPrincipalId: staffId, tenantId: staff?.tenant_id, targetKind: 'staff', targetId: staffId, result: 'success', retentionClass: 'security' });

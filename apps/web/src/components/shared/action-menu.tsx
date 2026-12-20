@@ -8,6 +8,7 @@ import MenuPortal, { type MenuPortalAlign } from './menu-portal'
 import TooltipBubble from './tooltip-bubble'
 import { useV8Leave } from './overlay-utils'
 import styles from './action-menu.module.css'
+import { formatNumber } from '@/lib/format'
 
 export type ActionMenuGroup = 'view' | 'manage' | 'destructive'
 
@@ -16,6 +17,8 @@ export type ActionMenuItem = {
   group?: ActionMenuGroup
   id: string
   label: string
+  /** 絞り込みの件数は文字と分けて右端へ置く。 */
+  count?: number | string
   /** 共通の操作から移した説明と読み上げ名を保つ。 */
   title?: string
   'aria-label'?: string
@@ -317,6 +320,7 @@ export default function ActionMenu({ open, items, showGroupHeadings = true, note
                 <span id={reasonId} className={styles.reason} hidden={locked}>{reason}</span>
               ) : null}
             </span>
+            {item.count !== undefined && item.count !== '' ? <span className={styles.count} data-menu-count>{typeof item.count === 'number' ? formatNumber(item.count) : item.count}</span> : null}
             {Item === 'a' &&item.external ? (
               <ArrowUpRight size={16} aria-hidden="true" className={styles.externalIcon} />
             ) : null}

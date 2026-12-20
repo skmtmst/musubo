@@ -94,8 +94,8 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
       {feedback}
       {summary && !complete ? <SetupStepList id="first-steps-list" columns={3} hidden={folded}>
         {summary.steps.map((step, index) => {
-          /* 行の操作名は Pen v04 どおり「開く」1つに揃える。最終確認だけ受け取りを見る「確かめる」。 */
-          const actionLabel = step.key === 'firstMessage' ? (step.link === '試す →' ? '試す' : '確かめる') : '開く'
+          /* 行の操作名は Pen v04 どおり「開く」。事前確認は「答える」（A01）、リッチメニューは「選ぶ」（A02）、最終確認は「確かめる」か「試す」。 */
+          const actionLabel = step.key === 'firstMessage' ? (step.link === '試す →' ? '試す' : '確かめる') : step.key === 'precheck' ? '答える' : step.key === 'richMenu' ? '選ぶ' : '開く'
           const lockKind = lockKindFor(step)
           const rolePending = role === null && !readOnly
           return (
@@ -111,10 +111,10 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
               <Button size="compact" lockedReason={lockUnless(false, lockKind)}>{actionLabel}</Button>
             ) : !step.done && !step.href ? <span className={styles.count}>未確認</span> : step.done && step.key !== 'hours' ? null : step.done ? (
               /* 済みの段は案内が無いので、確かめ直すための行き先だけ残す。 */
-              <TextLink tone="action" emphasis="row-step" href={step.href!} className={styles.link} aria-label={`${step.label}（${actionLabel}）`}>{actionLabel}</TextLink>
+              <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={`${step.label}（${actionLabel}）`}>{actionLabel}</TextLink>
             ) : (
               /* まだの段はどれも、この行からその段のガイドを始める。 */
-              <TextLink tone="action" emphasis="row-step" href={step.href!} className={styles.link} aria-label={`${step.label}を${actionLabel}`} onClick={(event) => {
+              <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={step.label.endsWith(actionLabel) ? step.label : `${step.label}を${actionLabel}`} onClick={(event) => {
                 if (firstMessageInline && step.key === 'firstMessage' && guide?.startAt) {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                   event.preventDefault()

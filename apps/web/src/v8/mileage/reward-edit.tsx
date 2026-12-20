@@ -22,7 +22,6 @@ import { TextArea, TextField } from '@/components/shared/text-field'
 import HelpTip from '@/components/shared/help-tip'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import Select from '@/components/shared/select'
 import { useAccount } from '@/contexts/account-context'
 import {
@@ -58,7 +57,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
  * 最後の「そのほか（任意）」の段にまとめ、欄の説明は「？」へ入れる。
  */
 
-type CommonActionOption = { id: string; label: string }
+type CommonActionOption = { id: string; label: string; folderId?: string | null }
 
 const KINDS: ReadonlyArray<{ value: MileageRewardKind; label: string; note: string }> = [
   { value: 'coupon', label: 'クーポンを渡す', note: '引換コードを配ります。交換後の動きを選ばなくても出せます' },
@@ -154,12 +153,13 @@ function RewardEditorInner() {
   const feedback = useSaveFeedback()
   const retryPublish = useRef(false)
   const completedDraft = useRef<{ accountId: string; form: string; reward: MileageRewardSummary } | null>(null)
-  usePageTitle('使い道を作る')
   /* 一覧へ戻る導線は上の帯のパンくずに統一している。 */
   usePageCrumbs([{ label: 'マイル', href: '/mileage?tab=rewards' }])
   const router = useRouter()
   const rewardId = useSearchParams().get('id')
   const editing = Boolean(rewardId)
+  const title = editing ? '使い道を編集' : '使い道を作る'
+  usePageTitle(title)
   const { selectedAccountId } = useAccount()
   const scope = useRef({ id: selectedAccountId, generation: 0 })
   if (scope.current.id !== selectedAccountId) scope.current = { id: selectedAccountId, generation: scope.current.generation + 1 }
@@ -221,7 +221,7 @@ function RewardEditorInner() {
       if (!response.success) throw new Error(response.error)
       if (!cancelled) setCommonActions(response.data.commonActions.map((item) => ({
         id: item.currentPublishedVersionId,
-        label: `${item.name}（公開中の第${item.version}版）`,
+        label: `${item.name}（公開中の第${item.version}版）`, folderId: item.folderId,
       })))
     }).catch(() => {
       if (!cancelled) setCommonActionsFailed(true)
@@ -384,7 +384,7 @@ function RewardEditorInner() {
   if (state === 'error') {
     return (
       <SaveErrorScope errors={saveErrors}><div data-design-node="L2Bzp">
-        <ListState kind="error" title="使い道を表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => void load()} />
+        <ListState kind="error" title="使い道を表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => load()} />
       </div></SaveErrorScope>
     )
   }
@@ -414,7 +414,7 @@ function RewardEditorInner() {
       <Card variant="aside" aria-label="出す前に">
         <h2 className={styles.sideTitle}>出す前に</h2>
         <div>
-          <Button onClick={() => void testExchange()} disabled={saving || testing} busy={testing} busyLabel="交換テスト中">
+          <Button onClick={() => testExchange()} disabled={saving || testing} busy={testing} busyLabel="交換テスト中" widthReserve="idle">
             <FlaskConical size={16} aria-hidden="true" /> 自分で交換をテスト
           </Button>
         </div>
@@ -426,7 +426,7 @@ function RewardEditorInner() {
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
       boardId="L2Bzp"
-      title="使い道を作る"
+      title={title}
       help="マイルと交換できる特典を決めます。出すと、お客さまの LINE（マイルの画面）に並びます。"
       previewLabel="お客さまの見え方を見る"
       previewTitle="お客さまの見え方"
@@ -434,7 +434,7 @@ function RewardEditorInner() {
       hidePreviewWhenNarrow
       footerActions={<>
         <Button variant="secondary" href="/mileage?tab=rewards">キャンセル</Button>
-        <Button onClick={() => void save(false)} disabled={saving || testing} busy={saving} busyLabel="保存しています…">
+        <Button onClick={() => save(false)} disabled={saving || testing} busy={saving && !publishTarget} busyLabel="保存しています…" widthReserve="idle">
           下書きを保存
         </Button>
         <Button variant="primary" onClick={requestPublish} disabled={saving || testing}>
@@ -491,7 +491,7 @@ function RewardEditorInner() {
             /></SaveErrorField>
           </SelectField>
           <SelectField label="渡すものの種類" htmlFor="reward-kind" help={kindNote}>
-            <SaveErrorField names={["rewardKind","form.rewardKind","reward_kind","form.reward_kind"]}><Select
+            <SaveErrorField names={["rewardKind","form.rewardKind","reward_kind","form.reward_kind","value","kind.value","reward-kind-cards"]}><Select
               id="reward-kind"
               aria-label="渡すものの種類"
               size="full"
@@ -572,19 +572,7 @@ function RewardEditorInner() {
         <Field label="交換したときの案内" htmlFor="reward-message" help="お客様に届く文です。空なら既定の文を送ります">
           <SaveErrorField names={["customerMessage","form.customerMessage","customer_message","form.customer_message"]}><TextArea id="reward-message" rows={2} value={form.customerMessage} onChange={(e) => set('customerMessage', e.target.value)} /></SaveErrorField>
         </Field>
-        <SaveErrorField names={["reward-kind-cards","value","kind.value","rewardKind","form.rewardKind"]}><RadioCardGroup legend="種類ごとの説明（選ぶと種類が変わります）" className={styles.grid2}>
-          {KINDS.map((kind) => (
-            <RadioCard
-              key={kind.value}
-              name="reward-kind-cards"
-              value={kind.value}
-              checked={form.rewardKind === kind.value}
-              onChange={() => set('rewardKind', kind.value)}
-              title={kind.label}
-              note={kind.note}
-            />
-          ))}
-        </RadioCardGroup></SaveErrorField>
+
       </Card>
 
       <ConfirmDialog
@@ -604,9 +592,10 @@ function RewardEditorInner() {
 
 function RewardEditorAccess() {
   const canManage = canManageRole(useStaffRole())
-  usePageTitle('使い道を作る')
+  const title = useSearchParams().get('id') ? '使い道を編集' : '使い道を作る'
+  usePageTitle(title)
   usePageCrumbs([{ label: 'マイル', href: '/mileage?tab=rewards' }])
-  if (!canManage) return <CreatePage boardId="L2Bzp" title="使い道を作る" readOnly dirty={false}
+  if (!canManage) return <CreatePage boardId="L2Bzp" title={title} readOnly dirty={false}
     footerActions={<Button href="/mileage?tab=rewards">一覧へ戻る</Button>}>{null}</CreatePage>
   return <RewardEditorInner />
 }

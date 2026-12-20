@@ -10,6 +10,7 @@ export interface RestaurantCustomerDetails {
   note?: string | null;
   customerPhone?: string | null;
   customerName?: string | null;
+  customerBirthday?: string | null;
   allergyNote?: string | null;
   allergies?: RestaurantReservationAllergy[];
   expectedFormVersion?: number;
@@ -20,7 +21,7 @@ export interface RestaurantCustomerConfirmInput extends RestaurantCustomerDetail
 }
 
 export interface RestaurantCustomerCourse {
-  id: string; name: string; durationMinutes: number; price: number; allergens: string[];
+  id: string; name: string; durationMinutes: number; price: number; allergens: string[]; photoUrl?: string | null;
 }
 export interface RestaurantReferralCandidate {
   storeId: string; storeName: string; distanceKm: number; startsAt: string; endsAt: string; bookingUrl: string;

@@ -7,6 +7,7 @@ import { useFormErrors } from '@/lib/use-form-errors'
 import type { Panel } from './carousel-core'
 
 vi.mock('@/components/auto-replies/inline-action-list', () => ({ default: ({ actions, onChange }: { actions: unknown[]; onChange: (value: unknown[]) => void }) => <button onClick={() => onChange([...actions, { key: 'two', actionType: 'tag', config: { op: 'add', tagIds: ['t2'] } }])}>次の処理を追加する</button> }))
+vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, interpolation: { candidates: async (request: import('@line-crm/shared').InterpolationCandidatesRequest) => ({ success: true, data: { ...request, targetAccountIds: request.targetAccountIds ?? [request.accountId], candidates: [], capabilities: { dateOffset: false, daysUntil: false } } }) } } } })
 import CarouselButtons from './carousel-buttons'
 
 const options = { tags: [{ id: 't1', name: '購入済み' }, { id: 't2', name: '連絡済み' }], fields: [], marks: [], scenarios: [], vars: [] }
@@ -36,7 +37,7 @@ it('統括の本文では従来の2列と展開した編集欄を保持する', 
 it('ボタンの文字と押したときの動きを必須として案内する', () => {
   render(<Harness />)
   const label = screen.getByLabelText('カード1のボタン1の文字')
-  expect(label.hasAttribute('required')).toBe(true)
+  expect(label.getAttribute('aria-required')).toBe('true')
   expect(label.closest('[data-field]')?.textContent ?? label.parentElement?.parentElement?.textContent).toContain('必須')
   expect(screen.getAllByText('必須').length).toBeGreaterThanOrEqual(2)
 })

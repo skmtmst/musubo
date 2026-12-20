@@ -72,7 +72,7 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-k1' });
     const enrollment = (await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id))!;
 
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-k2' });
 
     const { sent, client } = replyHarness();
@@ -92,7 +92,7 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     testDb.raw.prepare("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('acc-1','店','ch','tok','secret')").run();
     testDb.raw.prepare("UPDATE scenarios SET line_account_id='acc-1' WHERE id=?").run(scenario.id);
     insertFriend(testDb.raw, 'friend-1', { line_account_id: 'acc-1' });
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '営業時間: {{var.hours}}' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '営業時間: {{var.hours}}' }, step1.scenario_id);
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-common-var' });
     const enrollment = (await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id))!;
     const { sent, client } = replyHarness();
@@ -189,4 +189,18 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     expect(ok).toBe(false);
     expect(sent).toHaveLength(0);
   });
+  it('質問つきflexは未使用の控えや選択後返信の札を初回に解決しない',async()=>{
+    const {scenario,step1}=await seedScenario(testDb.db);
+    insertFriend(testDb.raw,'friend-1');
+    testDb.raw.prepare("UPDATE scenario_steps SET message_type='flex',message_content=?,question_json=? WHERE id=?").run(
+      'JSONではない控え {{answer:sample-missing:block-missing}}',
+      JSON.stringify({intro:'質問の前文',text:'見本の質問',tapMode:'single',choices:[{label:'見本',behavior:'none',reply:'{{answer:sample-later:block-later}}'}]}),step1.id);
+    await publishScenarioVersion(testDb.db,scenario.id,{staffId:null,idempotencyKey:'sample-question-flex'});
+    const enrollment=await enrollFriendInScenario(testDb.db,'friend-1',scenario.id);
+    const {sent,client}=replyHarness();
+    expect(await pushImmediateFirstStep(testDb.db,'friend-1',scenario.id,ctx,{enrollment:enrollment as FriendScenario,reply:{client,replyToken:'sample-reply'}})).toBe(true);
+    expect(JSON.stringify(sent)).toContain('見本の質問');
+    expect(JSON.stringify(sent)).not.toContain('sample-missing');
+  });
+
 });

@@ -67,3 +67,19 @@ describe('wizard-preview ガード', () => {
     expect(screen.getByText('ご案内いたします')).toBeTruthy()
   })
 })
+
+it.each(['trigger', 'response', 'priority', 'confirm'] as const)('%s の右欄では見本を確認欄より先に読み、スマホを省く場合も情報を残す', step => {
+  const { container, rerender } = render(<>{renderWizardPreview(baseContext({ step }), true)}</>)
+  const assertPreviewFirst = () => {
+    const phone = container.querySelector('[data-line-preview-part="device-frame"]')!
+    const summary = container.querySelector('[data-part="create-summary"]')!
+    expect(phone).toBeTruthy()
+    expect(summary).toBeTruthy()
+    expect(phone.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+  assertPreviewFirst()
+  rerender(<>{renderWizardPreview(baseContext({ step }), false)}</>)
+  expect(container.querySelector('[data-line-preview-part="device-frame"]')).toBeNull()
+  expect(container.querySelector('[data-part="create-summary"]')).toBeTruthy()
+  cleanup()
+})

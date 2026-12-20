@@ -94,6 +94,11 @@ export async function rollbackBookingClose(db:D1Database, b:ClosingBooking, next
     db.prepare(`DELETE FROM booking_visit_marks WHERE id=? AND booking_id=?
       AND EXISTS (SELECT 1 FROM bookings WHERE id=? AND line_account_id=? AND status=? AND confirmation_revision=?)`)
       .bind(markId??null,b.id,b.id,b.accountId,b.status,b.revision+2),
+    db.prepare(`DELETE FROM booking_audit_logs
+      WHERE booking_id=? AND line_account_id=? AND action='visit_marked'
+        AND json_extract(after_json,'$.visit_mark_id')=?
+        AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND line_account_id=? AND status=? AND confirmation_revision=?)`)
+      .bind(b.id,b.accountId,markId??null,b.id,b.accountId,b.status,b.revision+2),
   ]);
   if(updated.meta.changes)await restoreBookingTriggeredReminders(db,b.id,b.accountId,true);
 }

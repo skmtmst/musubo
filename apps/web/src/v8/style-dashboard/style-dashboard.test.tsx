@@ -25,9 +25,18 @@ describe('業種ダッシュボード（XBkC2）', () => {
     expect(tabFromParam('なにか')).toBe('main')
     expect(viewFromParam('salon', 'floor')).toBe('board')
     expect(viewFromParam('restaurant', 'floor')).toBe('floor')
-    expect(viewFromParam('restaurant', null)).toBe('list')
+    expect(viewFromParam('restaurant', 'list')).toBe('list')
+    expect(viewFromParam('restaurant', null)).toBe('board')
+    expect(viewFromParam('restaurant', 'なにか')).toBe('board')
     expect(rangeFromParam('month')).toBe('month')
     expect(rangeFromParam('year')).toBe('today')
+  })
+
+  it('表示の指定も端末に覚えた表示も無いときの初期は、飲食・サロンは盤、面談・教室は一覧', () => {
+    expect(STYLE_CONFIG.restaurant.defaultView).toBe('board')
+    expect(STYLE_CONFIG.salon.defaultView).toBe('board')
+    expect(STYLE_CONFIG.consult.defaultView).toBe('list')
+    expect(STYLE_CONFIG.lesson.defaultView).toBe('list')
   })
 
   it('閲覧のみの行の「…」は「詳細を開く」だけ（押せない操作を置かない）', () => {

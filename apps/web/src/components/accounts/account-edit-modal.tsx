@@ -231,7 +231,7 @@ export default function AccountEditModal({
             <SaveErrorField names={["name","state.name"]}><SharedTextField
               value={state.name}
               onChange={(e) => update({ name: e.target.value })}
-              className="w-full border border-hairline rounded-control px-3 py-2 text-sm"
+              textSize="body"
               required
             /></SaveErrorField>
           </div>
@@ -239,7 +239,7 @@ export default function AccountEditModal({
           {initialTimezone !== undefined && initialSection === 'basic' && (
             <label className="block text-xs font-medium text-ink-secondary">
               タイムゾーン
-              <SaveErrorField names={["timezone"]}><SharedTextField aria-label="タイムゾーン" value={timezone} onChange={(e) => setTimezone(e.target.value)} required className="mt-1 w-full rounded-control border border-hairline px-3 py-2 text-sm" /></SaveErrorField>
+              <span className="mt-1 block"><SaveErrorField names={["timezone"]}><SharedTextField aria-label="タイムゾーン" value={timezone} onChange={(e) => setTimezone(e.target.value)} required textSize="body" /></SaveErrorField></span>
             </label>
           )}
           <AccountFormSections
@@ -273,7 +273,7 @@ export default function AccountEditModal({
                     value={friendCapacity}
                     onChange={(e) => setFriendCapacity(e.target.value)}
                     placeholder="管理しない"
-                    className="border-hairline rounded-control w-full border px-3 py-2 text-sm tabular-nums"
+                    textSize="body"
                   /></SaveErrorField>
                   <span className="text-ink-faint whitespace-nowrap text-xs">人</span>
                 </div>
@@ -290,7 +290,7 @@ export default function AccountEditModal({
                     value={capacityWarnAt}
                     onChange={(e) => setCapacityWarnAt(e.target.value)}
                     placeholder="警告しない"
-                    className="border-hairline rounded-control w-full border px-3 py-2 text-sm tabular-nums"
+                    textSize="body"
                   /></SaveErrorField>
                   <span className="text-ink-faint whitespace-nowrap text-xs">人</span>
                 </div>
@@ -309,7 +309,7 @@ export default function AccountEditModal({
                 value={iconUrl}
                 onChange={(e) => setIconUrl(e.target.value)}
                 placeholder="https://example.com/icon.png"
-                className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                textSize="body"
               /></SaveErrorField>
               <p className="text-ink-faint mt-1 text-xs">
                 このURLを優先表示します。未指定ならLINE公式アカウントの画像を自動取得します。LINEログインチャネルの画像とは別です。

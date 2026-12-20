@@ -1,5 +1,7 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { countInterpolationTemplateCharacters } from '@line-crm/shared'
+
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import Card, { CardHeader } from '@/components/shared/card'
 import { CreatePage } from '@/components/templates/create-page'
@@ -22,7 +24,9 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
 import LinePreview from '@/components/shared/line-preview'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -58,6 +62,10 @@ import SegmentedControl from '@/components/shared/segmented'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import CarouselButtons from './carousel-buttons'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
+import { HqInterpolationIssues } from '@/components/shared/hq-interpolation-issues'
+import InterpolationInput, { useMessageInterpolation } from '@/components/shared/interpolation-input'
+import { MessageBody } from '@/components/shared/message-insert-row'
 import { formatNumber } from '@/lib/format'
 export { inlineActionsText } from './carousel-button-options'
 
@@ -143,12 +151,13 @@ const HOST_ALLOWED: readonly ChoiceKind[] = HOST_CHOICE_KINDS
 /** 1つのボタンの誤り（文字のあるボタンだけ見る）。欄の真下に出すので「カード〇のボタン〇」は付けない。 */
 function buttonProblem(a: Panel['actions'][number], liffId: string | null, hqHost: boolean): string | null {
   if (!a.label.trim()) return null
+  if (countInterpolationTemplateCharacters(a.label.trim()) > 20) return 'ボタンの文字は20文字までです'
   const extrasError = tapExtrasError(a.tapExtras)
   if (extrasError) return extrasError
   if (hqHost && !HOST_ALLOWED.includes(a.kind)) return '統括のカルーセルのボタンは「URLを開く」か「テキストを送る」にしてください'
   if (a.kind === 'message') {
     if (!a.text.trim()) return '送る文を入力してください'
-    if ([...a.text.trim()].length > MESSAGE_TEXT_MAX) return `送る文は${MESSAGE_TEXT_MAX}文字までです`
+    if (countInterpolationTemplateCharacters(a.text.trim()) > MESSAGE_TEXT_MAX) return `送る文は${MESSAGE_TEXT_MAX}文字までです`
   }
   if (a.kind === 'form' && !a.formId) return '回答フォームを選んでください'
   if (needsLiff(a.kind) && !liffId) return `このアカウントに LIFF が登録されていないため、「${tapActionDef(a.kind)?.label}」は開けません`
@@ -214,6 +223,11 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   const actionOptions = useActionOptions()
 
   const folderAccountId = host?.composer?.accountId ?? (id ? templateAccountId : createdId ? createdAccountId : selectedAccountId)
+  const storeTokenNames = useInsertTokenNames(hqHost ? null : folderAccountId)
+  const tokenNames = hqHost ? HQ_FIXED_TOKEN_NAMES : storeTokenNames
+  const hq = useHqInterpolation()
+  const localInterpolation = useMessageInterpolation(hqHost ? null : folderAccountId, 'template', { permissionKey: String(readOnly) })
+  const interpolation = hq?.interpolation ?? localInterpolation
   const createdAccountMismatch = Boolean(!host && createdId && createdAccountId !== selectedAccountId)
   if (folderDraftAccount !== selectedAccountId) {
     setFolderDraftAccount(selectedAccountId)
@@ -324,10 +338,10 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   panels.forEach((p, i) => {
     const opts = { reveal: () => setSelected(i), group: `card-${i}` }
     fields.define(`card-${i}-image`, `カード${i + 1}の画像`, () => (someImage && !p.thumbnailImageUrl.trim() ? '画像は全部のカードに入れるか、全部入れないかにしてください' : null), { ...(opts), required: someImage })
-    fields.define(`card-${i}-title`, `カード${i + 1}のタイトル`, () => ([...p.title].length > TITLE_MAX ? `タイトルは${TITLE_MAX}文字までです（いま${formatNumber([...p.title].length)}文字）` : null), { ...(opts), required: false })
+    fields.define(`card-${i}-title`, `カード${i + 1}のタイトル`, () => (countInterpolationTemplateCharacters(p.title) > TITLE_MAX ? `タイトルは${TITLE_MAX}文字までです（いま${formatNumber(countInterpolationTemplateCharacters(p.title))}文字）` : null), { ...(opts), required: false })
     fields.define(`card-${i}-text`, `カード${i + 1}の本文`, () => (
       !p.text.trim() ? '本文を入力してください'
-        : [...p.text].length > textMaxFor(p) ? `本文は${textMaxFor(p)}文字までです（いま${formatNumber([...p.text].length)}文字）` : null
+        : countInterpolationTemplateCharacters(p.text) > textMaxFor(p) ? `本文は${textMaxFor(p)}文字までです（いま${formatNumber(countInterpolationTemplateCharacters(p.text))}文字）` : null
     ), { ...(opts), required: true })
     p.actions.forEach((a, ai) => {
       fields.define(`card-${i}-button-${ai}`, `カード${i + 1}のボタン${ai + 1}`, () => buttonProblem(a, liffId, hqHost), { ...(opts), required: true })
@@ -439,7 +453,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
     )
   }
 
-  const inputReason = loading || loadFailed ? null : requiredInputReason([
+  const requiredInputs = [
     { label: 'テンプレート名', value: inline || name },
     ...panels.flatMap((panel, index) => [
       { label: `カード ${index + 1} の本文`, value: panel.text },
@@ -449,7 +463,14 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         { label: `カード ${index + 1} のボタン ${actionIndex + 1} の回答フォーム`, value: action.kind !== 'form' || action.formId, select: true },
       ]),
     ]),
-  ])
+  ]
+  const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存：店・統括のカルーセルと吹き出しの引き出しは、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。読み込み中・失敗・保存中は先に止める。
+   */
+  const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
+  const missingInput = { reason: missingReason, onPress: () => { setError(''); fields.submit() } }
   const busy = saving || publishing || uploading || Boolean(host?.busy)
   const onChipKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (busy) return
@@ -475,14 +496,14 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
               {/^https?:\/\//.test(item.thumbnailImageUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img width={240} height={110} src={item.thumbnailImageUrl} alt="" className={own.slideImage} />
-              ) : <span className={own.slideImage}>{chipName(item.title)}</span>}
+              ) : <span className={own.slideImage}>{chipName(fillPreviewSample(item.title, tokenNames).text)}</span>}
               {index === 0 ? (
                 <>
                   <span className={own.slideBody}>
-                    <span className={own.slideTitle}>{item.title ? fillPreviewSample(item.title).text : '（タイトル）'}</span>
-                    <span className={own.slideText}>{fillPreviewSample(item.text).text}</span>
+                    <span className={own.slideTitle}>{item.title ? fillPreviewSample(item.title, tokenNames).text : '（タイトル）'}</span>
+                    <span className={own.slideText}>{fillPreviewSample(item.text, tokenNames).text}</span>
                   </span>
-                  {item.actions.map((action, ai) => <span key={ai} className={own.slideButton}>{action.label ? fillPreviewSample(action.label).text : '（ボタン）'}</span>)}
+                  {item.actions.map((action, ai) => <span key={ai} className={own.slideButton}>{action.label ? fillPreviewSample(action.label, tokenNames).text : '（ボタン）'}</span>)}
                 </>
               ) : null}
             </div>
@@ -497,24 +518,27 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
         inputReason={inputReason}
+        missingInput={missingInput}
         composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
         boardId="J60utH"
         title={id ? 'カルーセルを編集' : 'カルーセルを作る'}
         status={host || loading || loadFailed ? undefined : saving ? '保存しています' : saveFailed ? '保存できませんでした' : dirty ? '未保存の変更があります' : id || createdId ? '保存済み' : '下書きはまだ保存していません'}
         description={`横にめくるカード。最大 ${MAX_COLUMNS} 枚`}
+        preview={<>
+          <h2 className={te.previewHead}>届き方</h2>
+            <div className={te.phone}>{phone}</div>
+        </>}
         side={(
           <>
             {inline ? null : <CreateSummaryCard title="気をつけること" rows={[{ label: 'カードの数', value: `${formatNumber(panels.length)} / ${MAX_COLUMNS}` }, { label: '画像', value: `${formatNumber(panels.length)} 枚とも同じ比率` }, { label: '押された数', value: 'ボタンごとに数える' }]} />}
-            <h2 className={te.previewHead}>届き方</h2>
-            <div className={te.phone}>{phone}</div>
           </>
         )}
         footerActions={(
           <>
             <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => onSaveDraft()} disabled={busy || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed || Boolean(inputReason)} disabledReason={inputReason} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed} missingInput={missingInput} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >
@@ -624,17 +648,17 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                   <FieldError id="cr-image-error">{fields.error(`card-${selectedIndex}-image`)}</FieldError>
                   </div>
                   <div className={own.textCol}>
-                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><SaveErrorField names={["title","panel.title"]}><TextField {...fields.bind(`card-${selectedIndex}-title`)} id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onChange={(event) => update(selectedIndex, { title: event.target.value })} /></SaveErrorField>
+                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={TITLE_MAX} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-title-error">{fields.error(`card-${selectedIndex}-title`)}</FieldError></Field></div>
-                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><SaveErrorField names={["text","panel.text"]}><TextField {...fields.bind(`card-${selectedIndex}-text`)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onChange={(event) => update(selectedIndex, { text: event.target.value })} /></SaveErrorField>
+                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={textMaxFor(panel)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-text-error">{fields.error(`card-${selectedIndex}-text`)}</FieldError></Field></div>
-                    {[...panel.title].length > TITLE_MAX || [...panel.text].length > textMaxFor(panel) ? (
-                      <p className={own.over} role="alert">{`タイトル ${[...panel.title].length} / ${TITLE_MAX}・本文 ${[...panel.text].length} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
+                    {countInterpolationTemplateCharacters(panel.title) > TITLE_MAX || countInterpolationTemplateCharacters(panel.text) > textMaxFor(panel) ? (
+                      <p className={own.over} role="alert">{`タイトル ${countInterpolationTemplateCharacters(panel.title)} / ${TITLE_MAX}・本文 ${countInterpolationTemplateCharacters(panel.text)} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
                     ) : null}
                   </div>
                 </div>
                 <span className={styles.pickLabel}>{`ボタン（最大 ${MAX_ACTIONS} つ）`}</span>
-                <CarouselButtons key={selectedIndex} actions={panel.actions} selectedIndex={selectedIndex} fields={fields}
+                <HqInterpolationIssues value={panels.flatMap(item => [item.title, item.text, ...item.actions.flatMap(action => [action.label, action.text])]).join("\n")} /><CarouselButtons interpolation={interpolation} key={selectedIndex} actions={panel.actions} selectedIndex={selectedIndex} fields={fields}
                   hqHost={hqHost} host={Boolean(host)} folderAccountId={folderAccountId} liffId={liffId}
                   sources={tapSources} actionOptions={actionOptions} kindOptions={current => choiceKindOptions({ host: hqHost, current })} extraKinds={hqHost ? [] : ACTION_EXTRA_KIND}
                   onChange={actions => update(selectedIndex, { actions })} />

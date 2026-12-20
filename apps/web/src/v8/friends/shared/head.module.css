@@ -35,9 +35,10 @@
 
 /* 一覧の板：タブの段は下に細い線（。左右24は型のタブ枠が持つ）。 */
 .tabRowLine {
-  border-bottom: 1px solid var(--color-hairline);
   align-items: flex-end;
 }
+
+.tabRowLine .tabs { border-bottom: 1px solid var(--color-hairline); }
 
 .tabs {
   display: flex;

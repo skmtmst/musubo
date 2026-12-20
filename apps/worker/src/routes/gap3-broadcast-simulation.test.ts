@@ -9,7 +9,7 @@ let d:ReturnType<typeof gapFixture>;const now=new Date('2026-10-16T03:00:00Z');
 beforeEach(()=>{d=gapFixture();vi.stubGlobal('fetch',vi.fn(()=>{throw new Error('external_forbidden');}));});
 afterEach(()=>{expect(fetch).not.toHaveBeenCalled();d.raw.close();vi.unstubAllGlobals();});
 const draft={title:'ご案内',text:'お知らせです',purpose:'notice',testMode:true};
-const client={pushMessage:vi.fn(()=>{throw new Error('real_send_forbidden');}),broadcast:vi.fn(()=>{throw new Error('real_send_forbidden');}),multicast:vi.fn(()=>{throw new Error('real_send_forbidden');})} as any;
+const client={pushMessage:vi.fn(()=>{throw new Error('real_send_forbidden');}),broadcast:vi.fn(()=>{throw new Error('real_send_forbidden');}),multicast:vi.fn(()=>{throw new Error('real_send_forbidden');})} as unknown as Parameters<typeof processBroadcastSend>[1];
 async function create(purpose='notice',key='create'){return (await saveSimulationDraft(d.db,'a','o',key,{...draft,purpose})).id;}
 async function schedule(id:string,key='send'){const p=await simulationPreview(d.db,id);return scheduleSimulation(d.db,id,{expectedVersion:p.version,confirmedRecipientCount:p.recipients,testMode:true},key,now);}
 test('Q-10/PURPOSE-01: 目的を保存して人数と実行が一致、模擬は既存台帳に1回、送信成功0',async()=>{
@@ -33,4 +33,12 @@ test('PURPOSE-03/版と人数が変われば拒否、閲覧・代理不可、別
  for(const [staff,im] of [[{...gapOwner,readOnly:true},false],[gapOwner,true]] as const)expect((await gapCall(gapApp(d,[broadcastSimulation],staff,im),path,'POST',draft)).status).toBe(403);
  expect((await gapCall(api(),path.replace('=a','=b'),'POST',draft)).status).toBe(404);expect((await gapCall(api(),path,'POST',{...draft,testMode:false})).status).toBe(409);
  await schedule(id);expect(await scheduleSimulation(d.db,id,{expectedVersion:1,confirmedRecipientCount:2,testMode:true},'send',now)).toMatchObject({replayed:true});await expect(scheduleSimulation(d.db,id,{expectedVersion:1,confirmedRecipientCount:1,testMode:true},'send',now)).rejects.toMatchObject({code:'idempotency_conflict'});
+});
+
+test('承認中の内容変更も、日本時間で承認の取消を記録する',async()=>{
+ const id=await create();
+ d.raw.prepare("UPDATE broadcasts SET approval_status='pending' WHERE id=?").run(id);
+ await saveSimulationDraft(d.db,'a','o','update',{...draft,title:'変更後',expectedVersion:1},id);
+ const event=d.raw.prepare("SELECT action,created_at FROM broadcast_approval_events WHERE broadcast_id=?").get(id) as {action:string;created_at:string};
+ expect(event.action).toBe('cancelled');expect(event.created_at).toMatch(/\+09:00$/);
 });

@@ -8,6 +8,7 @@ import Button from '@/components/shared/button'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { balloonPlacement, dimPanels, isOffScreen, spotlightRing, type Rect } from './guide-overlay-geometry'
 import { guideProcedure, guideProcedureTotal, receptionGuideCopy, type GuideProcedure } from './guide-script'
+import { emitGuideSignal } from './guide-signal'
 import styles from './guide-overlay.module.css'
 
 /*
@@ -358,6 +359,11 @@ export function GuideOverlay({
             : anchorName === 'hours.confirm' && applyingHours ? '変更内容を確かめて、「Googleに反映する」または「設定を保存する」を押します。'
             : receptionCopy ? receptionCopy.body
             : viewport.width <= NARROW_GUIDE_WIDTH ? procedure.mobileBody ?? procedure.body : procedure.body}</p>
+          {procedure.trigger === 'confirm-action' && procedure.actionLabel && procedure.actionSignal ? (
+            <div className={styles.balloonAction}>
+              <Button variant="primary" size="compact" onClick={() => emitGuideSignal(procedure.actionSignal as string)}>{procedure.actionLabel}</Button>
+            </div>
+          ) : null}
           <div className={styles.balloonFooter} data-followup-reason={!inputReady && anchorName === 'followup.body' || undefined}>
             <div className={styles.balloonQuiet}>
               <Button presentation="quiet-text" onClick={() => {

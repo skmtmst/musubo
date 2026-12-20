@@ -67,6 +67,40 @@ beforeEach(() => {
 afterEach(() => { delete document.documentElement.dataset.theme; cleanup(); vi.useRealTimers(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 
 describe('Y8SjT2 予約枠・在庫', () => {
+  it.each([
+    ['available', 'Googleビジネスの営業時間を使っています。'],
+    ['closed', 'Googleビジネスでは全曜日が休みになっています。'],
+    ['temporarily_closed', 'Googleビジネスでは臨時休業中です。'],
+    ['permanently_closed', 'Googleビジネスでは閉業になっています。'],
+    ['unavailable', 'Googleビジネスの営業時間を確認できません。'],
+    ['unconfigured', '予約用の営業時間が未設定です。'],
+  ] as const)('営業時間 %s の表示を区別する', async (hoursStatus, label) => {
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: hoursStatus === 'available' ? hours : null, hoursStatus, googleStatus: hoursStatus === 'unconfigured' ? null : 'connected', version: 1 } })
+    render(<InventoryPage />)
+    await screen.findByText(label, { exact: false })
+    if (hoursStatus !== 'available' && hoursStatus !== 'closed') {
+      const card = document.querySelector('[aria-labelledby="rs-hours-title"]')!
+      expect(card.textContent).not.toContain('曜日：休み')
+      expect(card.textContent).not.toContain('休み（定休日）')
+    }
+  })
+  it('未設定の営業時間を保存したら未設定の知らせを消す', async () => {
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: null, hoursStatus: 'unconfigured', version: 0 } })
+    render(<InventoryPage />)
+    await screen.findByText('予約用の営業時間が未設定です。予約を受ける時間を設定してください。')
+    fireEvent.click(screen.getByRole('switch', { name: '月曜日に予約を受ける' }))
+    fireEvent.click(screen.getByRole('button', { name: '営業時間を保存' }))
+    await waitFor(() => expect(fixture.saveOpeningHours).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByText('予約用の営業時間が未設定です。予約を受ける時間を設定してください。')).toBeNull())
+  })
+  it('取得が失敗したら直前の定休表示を消して再読込できる', async () => {
+    fixture.openingHours.mockResolvedValueOnce({ data: { storeId: 'store-1', hours, hoursStatus: 'available', googleStatus: 'connected', version: 1 } }).mockRejectedValueOnce(new Error('network'))
+    render(<InventoryPage />)
+    await screen.findByText('月曜日：休み')
+    fireEvent.click(screen.getByRole('button', { name: '営業時間を再読み込み' }))
+    await screen.findByText('営業時間を読み込めませんでした。再読込してください。')
+    expect(screen.queryByText('月曜日：休み')).toBeNull()
+  })
   it('卓と時間帯がないとき右の欄にも次の操作を案内する', async () => {
     fixture.snapshot.mockResolvedValue({ data: snapshotOf({ tables: [] }) })
     fixture.inventoryDay.mockResolvedValue({ data: [] })

@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   templatesList: vi.fn(),
   foldersList: vi.fn(),
   commonVarsList: vi.fn(),
+  friendFieldsList: vi.fn(),
   commonVarsExports: vi.fn(),
   scenariosListPage: vi.fn(),
   listStatsGet: vi.fn(),
@@ -105,6 +106,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
         ...actual.api.commonVars,
         list: mocks.commonVarsList,
         listExports: mocks.commonVarsExports,
+      },
+      friendFields: {
+        ...actual.api.friendFields,
+        list: mocks.friendFieldsList,
       },
       scenarios: {
         ...actual.api.scenarios,
@@ -211,6 +216,8 @@ beforeEach(() => {
     data: { scenarios: { total: 1, active: 1, subscribers: 5, completed: 2 } },
   })
   mocks.commonVarsExports.mockResolvedValue({ success: true, data: [] })
+  mocks.commonVarsList.mockResolvedValue({ success: true, data: [] })
+  mocks.friendFieldsList.mockResolvedValue({ success: true, data: [] })
 })
 
 afterEach(() => {
@@ -353,13 +360,11 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
 
     const toolbar = document.querySelector<HTMLElement>('[data-template-region="toolbar"]')!
     const search = within(toolbar).getByRole('searchbox')
-    const filter = within(toolbar).getByRole('button', { name: /公開中/ })
     const sortBtn = within(toolbar).getByRole('button', { name: /並び|更新順/ })
     const savedBtn = within(toolbar).getByRole('button', { name: /よく使う絞り込み/ })
     const pageSizeBtn = within(toolbar).getByRole('button', { name: /件数|20件/ })
 
-    assertFollows(search, filter, 'ウェビナー: 検索 → 絞り込み')
-    assertFollows(filter, savedBtn, 'ウェビナー: 絞り込み → よく使う絞り込み')
+    assertFollows(search, savedBtn, 'ウェビナー: 検索 → よく使う絞り込み')
     assertFollows(savedBtn, sortBtn, 'ウェビナー: よく使う絞り込み → 並び順')
     assertFollows(sortBtn, pageSizeBtn, 'ウェビナー: 並び順 → 表示件数')
 

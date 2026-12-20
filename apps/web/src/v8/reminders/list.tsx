@@ -25,7 +25,7 @@ import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar
 import { collectListRows } from '@/components/shared/collect-list-rows';
 import { ListPage } from '@/components/templates';
 import SearchField from '@/components/shared/search-field'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useListScrollMemory, useListUrlParam, useListUrlValue } from '@/components/shared/list-url-state';
 import { Activity, AlertCircle, ArrowRight, Bell, CalendarClock, Copy, Folder as FolderIcon, FolderInput, Pause, Pencil, Play, Send, Square, Trash2, TriangleAlert, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -738,11 +738,16 @@ export default function RemindersListV8() {
       link: null as null | (() => void),
     },
     {
-      title: 'これから送る',
+      /*
+       * waiting は、取り消し・送り終わりの前の登録の行数（期間で絞らず、同じ友だちの別の登録も1件ずつ）。
+       * 予約・イベント予約のお知らせは別の仕組みで送るので入らない。数は変えず、名前と説明で数える範囲を示す。
+       */
+      title: '有効な登録',
       icon: CalendarClock,
       value: statsFailed ? null : reminderStats?.waiting ?? null,
-      unit: '通',
-      detail: '今後7日',
+      unit: '件',
+      detail: 'この一覧のリマインダ',
+      help: 'この一覧のリマインダで、まだ送る通知が残っている登録の件数です（同じ友だちの別の登録もそれぞれ1件）。予約・イベント予約に合わせて送るお知らせは含まず、予約の詳細やイベントの申込記録で確認できます。',
       link: null,
     },
     {
@@ -766,9 +771,13 @@ export default function RemindersListV8() {
   /* ===== 行の「…」の中身（★V8 ） ===== */
 
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goDetail = (href: string) => {
-    withViewTransition(() => {
-      router.push(href)
+  const [navigatingDetail, startNavigatingDetail] = useTransition()
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
+  const goDetail = (href: string, kind?: 'detail' | 'edit') => {
+    const start = kind === 'detail' ? startNavigatingDetail : kind === 'edit' ? startNavigatingEdit : null
+    return withViewTransition(() => {
+      if (start) start(() => router.push(href))
+      else router.push(href)
     })
   }
 
@@ -1103,10 +1112,10 @@ export default function RemindersListV8() {
                 }
                 hasPrev={panelIndex > 0}
                 hasNext={panelIndex < reminders.length - 1}
-                actions={{ primary: <Button variant="primary" onClick={() => goDetail(detailHref(panelRow.id))}>
+                actions={{ primary: <Button variant="primary" busy={navigatingDetail} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(detailHref(panelRow.id), 'detail')}>
                       詳細を見る
                     </Button>,
-    secondary: (<Button variant="secondary" onClick={() => goDetail(`/reminders/edit?id=${encodeURIComponent(panelRow.id)}`)}>
+    secondary: (<Button variant="secondary" busy={navigatingEdit} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(`/reminders/edit?id=${encodeURIComponent(panelRow.id)}`, 'edit')}>
                           編集する
                         </Button>),
     menuItems: [...([{ allowed: canEdit, id: 'detail-0', label: "複製する", onSelect: () => {
@@ -1126,7 +1135,7 @@ export default function RemindersListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {canEdit && selectedCount > 0 ? (
-          <BulkBar count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
+          <BulkBar filtered={filterActive} count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
             <Button
               type="button"
               variant="secondary"
@@ -1197,7 +1206,7 @@ export default function RemindersListV8() {
         tabs={friendId && filterFriend?.id === friendId ? <FriendFilterBand friend={filterFriend.value} subject="リマインダ" listHref={typeof window === 'undefined' ? '/reminders' : `${window.location.pathname}${window.location.search}`} /> : undefined}
         stats={!friendId ? <KpiBand border="dividers" data-design="KPIs">
           {kpis.map((kpi) => (
-            <KpiCard key={kpi.title} presentation="band" title={kpi.title} icon={<kpi.icon size={16} aria-hidden="true" />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} action={kpi.link && !statsFailed && kpi.value !== null && kpi.value > 0 ? { label: '失敗を見る', onClick: kpi.link } : undefined} />
+            <KpiCard key={kpi.title} presentation="band" title={kpi.title} icon={<kpi.icon size={16} aria-hidden="true" />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} help={kpi.help} action={kpi.link && !statsFailed && kpi.value !== null && kpi.value > 0 ? { label: '失敗を見る', onClick: kpi.link } : undefined} />
           ))}
         </KpiBand> : null}
         folders={<>
@@ -1223,6 +1232,8 @@ export default function RemindersListV8() {
             <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
               <Button variant="text" size="inline" data-notice-inline-action
                 type="button"
+                busyLabel="読み込んでいます…"
+                widthReserve="idle"
                 onClick={() => loadFolders()}
               >
                 もう一度
