@@ -354,6 +354,7 @@ for (const path of [
       staffId,
       Date.now(),
       bookingAccess,
+      path === '/summary' ? 'summary' : 'full',
     );
     const [badges, paymentTotals] = await Promise.all([
       canSeePayments
