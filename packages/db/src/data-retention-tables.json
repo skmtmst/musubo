@@ -1837,6 +1837,31 @@
       "column": "tenant_id"
     }
   },
+  "hq_media_cleanup_alerts": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "hq_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_cleanup_checks": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "hq_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_cleanup_jobs": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
   "hq_media_deliveries": {
     "category": "purge",
     "scope": {

@@ -70,9 +70,11 @@ name = "musubo-banner-generation-stg"
 class_name = "BannerGenerationWorkflow"
 
 [triggers]
-crons = ["2-57/5 * * * *", "*/2 * * * *"]
+crons = ["2-57/5 * * * *", "*/2 * * * *", "3-58/5 * * * *"]
 
 [vars]
+HQ_MEDIA_PURGE_ENABLED = "false"
+HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "staging"
 STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vazw5NlIbx7p4p"
 STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_VazxwxtpbbwBs8"
