@@ -7,7 +7,7 @@
 .card[data-flow='pending'] { min-height: 574px; }
 .card[data-flow='recovery'] { min-height: 0; }
 /* ログイン・二段階認証：申込と同じカード。中身の量だけの高さにする。 */
-.card[data-flow='login'], .card[data-flow='passkey'], .card[data-flow='code'] { width: min(440px, 100%); min-height: 0; }
+.card[data-flow='login'], .card[data-flow='passkey'], .card[data-flow='code'], .card[data-flow='plain'] { width: min(440px, 100%); min-height: 0; }
 .card[data-flow='passkey'] .heading, .card[data-flow='code'] .heading { margin-top: 18px; }
 .stateIcon { display: grid; place-items: center; width: 72px; height: 72px; margin-top: 26px; border-radius: 50%; }
 .stateIcon svg { width: 30px; height: 30px; }

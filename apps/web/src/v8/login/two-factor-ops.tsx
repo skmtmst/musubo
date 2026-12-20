@@ -169,7 +169,7 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
   /* 6 桁は入れ終わると自動で確かめる。入力不足の間は主ボタンを押せない形にする。 */
   const incomplete = typedCode.length !== 6
 
-  if (missingChallenge) return <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} title={title} titleId="ops-two-factor-title">
+  if (missingChallenge) return <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} flow={isAdmin ? 'plain' : undefined} title={isAdmin ? '二段階認証' : title} titleId="ops-two-factor-title">
     <AuthHelp>ログインの情報が見つかりませんでした。ログインからやり直してください。</AuthHelp>
     <Button variant="secondary" fullWidth href={backHref} onClick={clearTwoFactorChallenge}>ログインに戻る</Button>
   </AuthPage></SaveErrorScope>
