@@ -42,18 +42,6 @@
 .icon15 { width: var(--tpl-rt-icon-15); height: var(--tpl-rt-icon-15); flex-shrink: 0; }
 .icon16 { width: var(--tpl-rt-icon-16); height: var(--tpl-rt-icon-16); flex-shrink: 0; }
 
-.spin {
-  animation: spin var(--motion-spin) linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spin { animation: none; }
-}
-
 .textLink {
   color: var(--color-action);
   font-size: var(--text-caption);

@@ -2171,6 +2171,7 @@
 - [Googleの口コミ・投稿・分析を全業種で使えるようにした反映履歴](release-log/unreleased/589-claude-google-restaurant-style.md)
 - [検証環境のGoogle投稿テストの許可先にMeta審査用の組織を足した反映履歴](release-log/unreleased/590-claude-google-post-test-review-org.md)
 - [Googleをつないだ直後に口コミ・投稿を取り込むようにした反映履歴](release-log/unreleased/591-claude-google-initial-import.md)
+- [Googleビジネスを全業種で開け、取り込みの時刻を出すようにした反映履歴](release-log/unreleased/592-claude-google-all-styles-ui.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 

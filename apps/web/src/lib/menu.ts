@@ -229,6 +229,24 @@ export const MENU_SECTIONS: MenuSection[] = [
 /** 区分の目印から中身を引く。 */
 export const MENU_SECTION_BY_ID = new Map(MENU_SECTIONS.map((section) => [section.id, section]))
 
+/**
+ * 飲食店以外の業種の左メニュー。Googleビジネスだけは全業種で使うので、
+ * 「メイン」のタグの下へ移して見せる（12/20 Masato承認・Pen 1220-google-sync-all-styles v01）。
+ * 項目そのもの（URL・権限・機能キー）と機能設定の一覧は変えない。
+ */
+export const GENERAL_GOOGLE_MENU_ITEM_ID = 'restaurant-google'
+export function generalMenuSections(sections: MenuSection[]): MenuSection[] {
+  const google = sections.flatMap((section) => section.items).find((item) => item.id === GENERAL_GOOGLE_MENU_ITEM_ID)
+  if (!google) return sections
+  return sections.map((section) => {
+    const items = section.items.filter((item) => item.id !== GENERAL_GOOGLE_MENU_ITEM_ID)
+    if (section.id !== 'basic') return { ...section, items }
+    const after = items.findIndex((item) => item.id === 'friend-attributes')
+    const at = after < 0 ? items.length : after + 1
+    return { ...section, items: [...items.slice(0, at), google, ...items.slice(at)] }
+  })
+}
+
 /** 飲食店の初期構成。元の項目を参照するので URL・権限・機能キーは共通のまま。 */
 export function restaurantMenuSections(sections: MenuSection[], itemOrder?: Record<string, string[]> | null): MenuSection[] {
   const items = new Map(sections.flatMap((section) => section.items.map((item) => [item.id, item] as const)))

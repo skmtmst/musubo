@@ -81,7 +81,7 @@ describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
     render(<PostsBoard accountId="a" go={go} />)
     await screen.findByText('合成の投稿')
     locked('投稿を作る', current)
-    locked('Googleの状態を確認する', current)
+    locked('今すぐ取り込む', current)
     if (current === null) locked('投稿「合成の投稿」の操作', current)
     else {
       fireEvent.click(screen.getByRole('button', { name: '投稿「合成の投稿」の操作' }))
@@ -103,7 +103,7 @@ describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
     role(current); const go = vi.fn()
     render(<ReviewsBoard accountId="a" data={connection()} go={go} onSynced={vi.fn()} />)
     await screen.findByText('合成の投稿者')
-    locked('Googleから同期する', current); locked('下書きを作る', current)
+    locked('今すぐ取り込む', current); locked('下書きを作る', current)
     await act(async () => { await fixture.handlers.get('下書きを作る')?.() })
     expect(go).not.toHaveBeenCalled(); expect(fixture.syncReviews).not.toHaveBeenCalled()
   })

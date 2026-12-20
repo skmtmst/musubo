@@ -132,6 +132,8 @@ export interface ConnectionRow {
   connected_at: string | null;
   disconnected_at: string | null;
   last_synced_at: string | null;
+  /** 投稿を最後に取り込んだ時刻。SELECT * で読む行だけに入る。 */
+  last_posts_synced_at?: string | null;
   last_sync_error: string | null;
   average_rating: number | null;
   total_review_count: number | null;
@@ -382,6 +384,7 @@ export function publicConnection(row: ConnectionRow | null) {
     connectedAt: row.connected_at,
     disconnectedAt: row.disconnected_at,
     lastSyncedAt: row.last_synced_at,
+    lastPostsSyncedAt: row.last_posts_synced_at ?? null,
     lastSyncError: row.last_sync_error,
     averageRating: row.average_rating,
     totalReviewCount: row.total_review_count,
