@@ -38,6 +38,7 @@ import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 /** 読み取りAPIが返す操作した人と理由、お客さまの情報を削除した印（1）。未取得は値を作らずに表示する。 */
 type PaymentRecordWithActor = PaymentRecord & { actorLabel?: string | null; customerRedacted?: 0 | 1 }
 import styles from './payments.module.css'
+import RefundReviewList from './refund-review-list'
 import { withHonorific } from '@line-crm/shared'
 import { DELETED_CUSTOMER_LABEL, DELETED_CUSTOMER_REFUND_REASON } from './labels'
 
@@ -258,6 +259,8 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
           <p className={styles.footNote}><Info size={16} aria-hidden="true" />返金は確かめの窓のあとに 2 回目の確かめ（金額を入れる）で行います。数え方は「？」の中。</p>
         </>
       )}
+
+      <RefundReviewList key={accountId} accountId={accountId} canEdit={canEdit} />
 
       <Dialog open={linkPreview !== null} title="支払いのリンク（試験モード）" description={`${withHonorific(linkPreview?.name ?? '')}用のリンクを作りました。いまは模擬なので、LINE には送っていません。`}
         cancelLabel="閉じる" onCancel={() => setLinkPreview(null)}>

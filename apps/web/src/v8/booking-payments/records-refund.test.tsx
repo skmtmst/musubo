@@ -3,7 +3,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ records: vi.fn(), refund: vi.fn(), saved: vi.fn(), toast: vi.fn() }))
+const net = vi.hoisted(() => ({ records: vi.fn(), refundReviews: vi.fn(), refund: vi.fn(), saved: vi.fn(), toast: vi.fn() }))
 vi.mock('@/lib/api/helpers/booking-payment-admin', async (load) => {
   const actual = await load<typeof import('@/lib/api/helpers/booking-payment-admin')>()
   return { ...actual, bookingPaymentAdminApi: { ...actual.bookingPaymentAdminApi, ...net,
@@ -26,6 +26,7 @@ function page(refundedAmount = 0) {
 }
 
 beforeEach(() => {
+  net.refundReviews.mockResolvedValue({ success: true, data: { items: [] } })
   net.records.mockResolvedValue(page())
   net.refund.mockResolvedValue({ success: true, data: { simulation: true, sent: false } })
 })
@@ -208,4 +209,14 @@ it('開いたあとにお客さまの情報が削除されたら、窓を閉じ�
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(net.records).toHaveBeenCalledTimes(2))
   expect(net.saved).not.toHaveBeenCalled()
+})
+
+it('お支払いの記録から独立した要対応一覧を読み直せる', async () => {
+  net.refundReviews.mockResolvedValue({success:true,data:{items:[{paymentId:'review-only',amount:2000,refundedAmount:0,currency:'JPY'}]}})
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  await screen.findByText('review-only')
+  fireEvent.click(screen.getByRole('button',{name:'要対応を読み直す'}))
+  await waitFor(()=>expect(net.refundReviews).toHaveBeenCalledTimes(2))
+  expect(net.records).toHaveBeenCalledTimes(1)
+  expect(net.refund).not.toHaveBeenCalled()
 })

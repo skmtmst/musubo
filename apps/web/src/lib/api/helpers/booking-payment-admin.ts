@@ -64,6 +64,16 @@ export interface PaymentSummary {
   holdMinutes: number;
 }
 
+/** 匿名化後の返金要対応。個人情報を含めない読み取り専用の記録。 */
+export interface PaymentRefundReview {
+  paymentId: string;
+  status: 'requires_review';
+  code: 'customer_redacted_refund_review_required';
+  amount: number;
+  refundedAmount: number;
+  currency: string;
+}
+
 export interface PaymentRecordsPage {
   summary: PaymentSummary;
   items: PaymentRecord[];
@@ -112,6 +122,8 @@ export const bookingPaymentAdminApi = {
     fetchApi<Result<{ menus: MenuPaymentOverride[] }>>(`/api/booking/admin/menu-payments?${q(accountId)}`),
   records: (accountId: string, filter: { q?: string; status?: string; method?: string; period?: string; limit?: number; offset?: number } = {}) =>
     fetchApi<Result<PaymentRecordsPage>>(`/api/booking/admin/payments?${q(accountId, filter)}`),
+  refundReviews: (accountId: string) =>
+    fetchApi<Result<{ items: PaymentRefundReview[] }>>(`/api/booking/payment-refund-reviews?${q(accountId)}`, { cache: 'no-store' }),
   events: (accountId: string, filter: { result?: string; period?: string; limit?: number } = {}) =>
     fetchApi<Result<{ items: PaymentEvent[]; total: number }>>(`/api/booking/admin/payment-events?${q(accountId, filter)}`),
   replayEvent: (accountId: string, id: string) =>

@@ -64,3 +64,8 @@ describe('作業役Dと同じ支払い管理APIの形',()=>{
     await expect(api.saveEventMode('a','e','online')).rejects.toMatchObject({status:503});
   });
 });
+
+it('返金要対応は店舗を指定してキャッシュせず読む',async()=>{
+ await api.refundReviews('a /');
+ expect(fetchApi).toHaveBeenLastCalledWith('/api/booking/payment-refund-reviews?account_id=a+%2F',{cache:'no-store'});
+});
