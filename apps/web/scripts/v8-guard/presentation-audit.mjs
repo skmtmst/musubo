@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { openPage } from './browser-env.mjs'
 import { assess, assessAgainstBase } from './layout-defects.mjs'
+import { trackPendingApiRequests } from './navigation-content-ready.mjs'
+import { waitForPresentationReady } from './presentation-ready.mjs'
 import scanEdges from './edge-inset-browser.mjs'
 import scanOwner from './owner-rules-browser.mjs'
 
@@ -43,10 +45,10 @@ const rows = []
 async function inspect(url, route, width, capture) {
   let page
   const errors = []
+  let pending
   try {
-    page = await openPage(browser, { baseUrl: url, route, width, stable: true, settleMs: 0, requireSuccess: true, onPageError: e => errors.push(e.message) })
-    await page.waitForFunction(() => document.querySelector('main h1,main h2') || /画面を表示できませんでした/.test(document.body.innerText), undefined, { timeout: 5000 })
-    await page.waitForLoadState('networkidle')
+    page = await openPage(browser, { baseUrl: url, route, width, stable: true, settleMs: 0, requireSuccess: true, onPageError: e => errors.push(e.message), onPageCreated: page => { pending = trackPendingApiRequests(page) } })
+    await waitForPresentationReady(page, pending)
     const pageFailure = await page.evaluate(() => /画面を表示できませんでした/.test(document.body.innerText) || [...document.querySelectorAll('main h1,main h2')].some(el => el.textContent?.trim() === 'ページが見つかりません'))
     if (pageFailure) throw new Error('画面のエラー境界を表示しています')
     const loadFailure = await page.evaluate(() => Boolean(document.querySelector('[data-list-state="error"]')) || [...document.querySelectorAll('[role="alert"]')].some(el => /読み込めません|読み込みに失敗|取得できません|取得に失敗/.test(el.textContent ?? '')))
