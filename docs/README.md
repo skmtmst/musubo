@@ -2168,6 +2168,7 @@
 - [認証コードでiPhoneだと同じ数字が2つ入るのを直した反映履歴](release-log/unreleased/586-claude-otp-double-digit.md)
 - [来店・退店を押したらすぐ反映するようにした反映履歴](release-log/unreleased/587-claude-attendance-fast.md)
 - [組織を作った本人も自分の二段階認証を解除できるようにした反映履歴](release-log/unreleased/588-claude-self-2fa-remove.md)
+- [Googleの口コミ・投稿・分析を全業種で使えるようにした反映履歴](release-log/unreleased/589-claude-google-restaurant-style.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
