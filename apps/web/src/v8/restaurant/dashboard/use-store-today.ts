@@ -290,6 +290,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
     closeTasks: pick(closeTasks, previous?.closeTasks), hours: pick(hours, previous?.hours),
     google, latestReview, oldestReview,
     settled: settledGeneration === scope.current.generation || showingPrevious,
-    loading, error, updatedAt, reload, showingPrevious,
+    // 前回の表示を出している間は、表は「読み込み中」にせず前回の内容を出す（操作は最新を読んでから）。
+    loading: loading && !showingPrevious, error, updatedAt, reload, showingPrevious,
   }
 }

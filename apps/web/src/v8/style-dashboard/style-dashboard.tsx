@@ -139,7 +139,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const viewErrors = useSaveFormErrors()
   const restaurantStoreReady = Boolean(accountId && !store.loading && !store.error && store.tableDefinition?.accountId === accountId && store.tableDefinition.snapshot === store.snapshot && store.store && store.snapshot?.stores.includes(store.store))
   const cancelStoreId = cancelRow?.booking?.storeId ?? store.today?.find(row => row.id === cancelRow?.reservationId)?.store_id
-  const storeLock = restaurantStoreReady ? undefined : !store.loading || store.error ? '店舗情報を確認できません。店舗の選択を確認するか、読み直してください。' : '店舗情報を読み込んでいます。確認が終わるまでお待ちください。'
+  const storeLock = restaurantStoreReady ? undefined : (!store.loading && !store.showingPrevious) || store.error ? '店舗情報を確認できません。店舗の選択を確認するか、読み直してください。' : '店舗情報を読み込んでいます。確認が終わるまでお待ちください。'
   const reservationLock = cfg.walkIn ? storeLock ?? (!today ? failed ? '予約情報を確認できません。読み直してからお試しください。' : '予約情報を読み込んでいます。確認が終わるまでお待ちください。' : undefined) : undefined
   const headActions = (
     <>
@@ -261,6 +261,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             tables={tables}
             courses={courses}
             canWrite={rowWrite}
+            previousRows={store.showingPrevious && date === jstToday() ? store.today : null}
             role={role}
             storeReady={restaurantStoreReady}
             busy={Boolean(busy)}
