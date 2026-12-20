@@ -81,41 +81,6 @@
   line-height: var(--tpl-ms-otp-label-lh);
 }
 
-.passkeyNotice {
-  padding: var(--space-12) var(--space-16);
-  border-radius: var(--radius-control);
-  background: var(--tpl-ms-otp-passkey-status-bg);
-  color: var(--color-success);
-  font-size: var(--tpl-ms-otp-desc-size);
-  font-weight: 700;
-}
-
-.passkeyDescription,
-.passkeyHint {
-  margin: 0;
-  color: var(--color-ink-secondary);
-  line-height: 1.6;
-}
-
-.passkeyDescription { font-size: var(--tpl-ms-otp-desc-size); }
-.passkeyHint { font-size: var(--text-caption); }
-
-.passkeyDivider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-16);
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-}
-
-.passkeyDivider::before,
-.passkeyDivider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--tpl-ms-otp-passkey-divider);
-}
-
 .footRow {
   display: flex;
   align-items: center;
