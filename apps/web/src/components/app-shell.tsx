@@ -27,7 +27,6 @@ import TopBar from './shared/top-bar'
 import NoteBar from './shared/note-bar'
 import PlatformNotices from './hq/platform-notices'
 import { logoutAndGoToLogin } from '@/lib/logout'
-import { useManualHref } from '@/lib/use-manual-href'
 import { useEffect, useState } from 'react'
 import ViewPermissionGate from './view-permission-gate'
 import { PagePendingLayout } from './templates/page-pending'
@@ -90,7 +89,7 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
 
   const suspendedSupport = (
     <PageChromeProvider>
-      <SuspendedSupportWorkspace pathname={pathname}>{children}</SuspendedSupportWorkspace>
+      <SuspendedSupportWorkspace>{children}</SuspendedSupportWorkspace>
     </PageChromeProvider>
   )
 
@@ -148,9 +147,8 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
 }
 
 /** 停止中のお問い合わせ。管理画面 `IwfA0` の外枠だけを組み、通常の画面機能は再利用する。 */
-function SuspendedSupportWorkspace({ children, pathname }: { children: React.ReactNode; pathname: string }) {
+function SuspendedSupportWorkspace({ children }: { children: React.ReactNode }) {
   const { title } = usePageChrome()
-  const manualHref = useManualHref(pathname)
   const [staffName, setStaffName] = useState('')
 
   useEffect(() => {
@@ -166,7 +164,7 @@ function SuspendedSupportWorkspace({ children, pathname }: { children: React.Rea
           <div className="hidden xl:block">
             <TopBar
               title={title ?? 'お問い合わせ'}
-              manualHref={manualHref}
+              manualHref={null}
               accounts={[]}
               selectedAccountId=""
               onAccountChange={() => undefined}

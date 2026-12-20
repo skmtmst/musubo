@@ -96,7 +96,7 @@ function stubActiveOrSuspendedFetch(tenantStatus: 'active' | 'suspended') {
   )
 }
 
-describe('上の帯のマニュアルリンク（新旧外枠の統一仕様）', () => {
+describe('上の帯のマニュアルリンク（通常外枠と停止中外枠）', () => {
   const lookup = vi.fn()
 
   beforeEach(() => {
@@ -232,7 +232,7 @@ describe('上の帯のマニュアルリンク（新旧外枠の統一仕様）'
     })
   })
 
-  describe('古い外枠（AppShell SuspendedSupportWorkspace / 非v8Chrome）', () => {
+  describe('停止中の外枠（AppShell SuspendedSupportWorkspace）', () => {
     function renderLegacySuspendedShell() {
       nav.suspended = true
       stubActiveOrSuspendedFetch('suspended')
@@ -244,7 +244,7 @@ describe('上の帯のマニュアルリンク（新旧外枠の統一仕様）'
     }
 
     it.each(['/hq/support', '/hq/support/detail'])(
-      '%s でURL登録済み（画面キー 36-7）なら古い外枠の上の帯にマニュアルリンクが出る',
+      '%s では停止中の制限で取得口が403になるため、取得APIを呼ばずマニュアルリンクも出さない',
       async (pathname) => {
         nav.pathname = pathname
         lookup.mockResolvedValue({
@@ -254,36 +254,11 @@ describe('上の帯のマニュアルリンク（新旧外枠の統一仕様）'
         const { container } = renderLegacySuspendedShell()
 
         await screen.findByTestId('support-body')
-        const link = await screen.findByRole('link', { name: 'マニュアル' })
-        expect(lookup).toHaveBeenCalledWith('36-7')
-        expect(link.getAttribute('href')).toBe('https://help.musubo.example/hq-support')
-        expect(container.querySelector('[data-design-node="IwfA0"] header')?.contains(link)).toBe(true)
+        await act(async () => { await Promise.resolve() })
+        expect(container.querySelector('[data-design-node="IwfA0"] header')).not.toBeNull()
+        expect(lookup).not.toHaveBeenCalled()
+        expect(screen.queryByRole('link', { name: 'マニュアル' })).toBeNull()
       },
     )
-
-    it('古い外枠でURL未登録（url=null）のときはマニュアルリンクを出さない', async () => {
-      nav.pathname = '/hq/support'
-      lookup.mockResolvedValue({
-        success: true,
-        data: { key: '36-7', url: null, status: 'unset', version: null },
-      })
-      renderLegacySuspendedShell()
-
-      await screen.findByTestId('support-body')
-      await waitFor(() => expect(lookup).toHaveBeenCalledWith('36-7'))
-      await act(async () => { await Promise.resolve() })
-      expect(screen.queryByRole('link', { name: 'マニュアル' })).toBeNull()
-    })
-
-    it('古い外枠で取得失敗（通信エラー）のときはマニュアルリンクを出さない', async () => {
-      nav.pathname = '/hq/support'
-      lookup.mockRejectedValue(new Error('network error'))
-      renderLegacySuspendedShell()
-
-      await screen.findByTestId('support-body')
-      await waitFor(() => expect(lookup).toHaveBeenCalledWith('36-7'))
-      await act(async () => { await Promise.resolve() })
-      expect(screen.queryByRole('link', { name: 'マニュアル' })).toBeNull()
-    })
   })
 })
