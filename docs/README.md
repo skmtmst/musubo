@@ -2186,4 +2186,4 @@
 - [マイルのたまる決めごとの編集で対象なしの案内を整えた反映履歴](release-log/unreleased/580-kenta-mileage-edit-guard.md) — 反映履歴、確認 2026-12-19。
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
 
-- [監査ログ・アカウント引き継ぎ・受信箱の修正履歴](release-log/unreleased/0000-kenta-d17-d13-rest.md)
+- [監査ログ・アカウント引き継ぎ・受信箱の修正履歴](release-log/unreleased/613-kenta-d17-d13-rest.md)
