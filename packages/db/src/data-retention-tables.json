@@ -2178,7 +2178,7 @@
   "media": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
+      "by": "hqMedia",
       "column": "line_account_id"
     }
   },

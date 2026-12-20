@@ -1,3 +1,4 @@
+import {toJstString,retentionCutoff} from '@line-crm/db';
 import {HqMediaError} from './hq-media-errors.js';
 import {createReferenceScan,referenceScanChunk,hqReferenceQueries,type ReferenceScan} from './hq-media-reference-scan.js';
 import {cleanupEligibility} from './hq-media-cleanup-conditions.js';
@@ -8,6 +9,12 @@ export type {HqCleanupJob} from './hq-media-cleanup-types.js';
 import {assertReferenceCoverage} from './hq-media-references.js';
 import {cleanupLease} from './hq-media-cleanup-lease.js';
 
+// 契約終了後の全消去が優先。ジョブの作成/取得と同じSQLで検査し、
+// tenant-data-purgeが所有台帳を回収中に816の実行者を増やさない。
+const tenantPurgeDue=`EXISTS(SELECT 1 FROM tenants t WHERE t.id=? AND (
+  t.data_purged_at IS NOT NULL OR ((t.plan_status='canceled' OR
+  (t.plan_status='trialing' AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at<?))
+  AND(t.purge_requested_at IS NOT NULL OR(t.retention_anchor_at IS NOT NULL AND t.retention_anchor_at<?)))))`;
 const held=(code:string)=>new HqMediaError(code,409,'保管期間中・使用中または確認できないため削除を保留しました');
 export const privateHqKey=(key:string,tenant:string)=>key.startsWith(`private/hq-media/${tenant}/`) && !/[\\%\u0000-\u001f]/.test(key) && !key.split('/').some(p=>!p||p==='.'||p==='..');
 export async function hqMediaKeys(db:D1Database,mediaId:string):Promise<string[]>{
@@ -16,10 +23,10 @@ export async function hqMediaKeys(db:D1Database,mediaId:string):Promise<string[]
 }
 export async function enqueueHqMediaCleanup(db:D1Database,input:{tenantId:string;mediaId:string;kind:HqCleanupJob['kind'];subjectId:string;keys:string[]}):Promise<string>{
   const id=`${input.kind}:${input.subjectId}`;
-  await db.prepare(`INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json) VALUES(?,?,?,?,?,?)
+  await db.prepare(`INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json) SELECT ?,?,?,?,?,? WHERE NOT(${tenantPurgeDue})
     ON CONFLICT(kind,subject_id) DO UPDATE SET state='pending',destructive_started=0,keys_json=excluded.keys_json,next_attempt_at=excluded.next_attempt_at,last_error=NULL,scan_json=NULL,finished_at=NULL,hold_count=0,failure_count=0
     WHERE hq_media_cleanup_jobs.state='canceled' AND hq_media_cleanup_jobs.tenant_id=excluded.tenant_id`)
-    .bind(id,input.tenantId,input.mediaId,input.kind,input.subjectId,JSON.stringify(input.keys)).run();return id;
+    .bind(id,input.tenantId,input.mediaId,input.kind,input.subjectId,JSON.stringify(input.keys),input.tenantId,toJstString(new Date()),retentionCutoff()).run();return id;
 }
 function check(db:D1Database,id:string,token:string,condition:string,bindings:unknown[]=[]){
   return db.prepare(`INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) SELECT ?,?,'CHECK_FAILED' WHERE NOT(${condition})`).bind(id,token,...bindings);
@@ -68,8 +75,9 @@ export async function runHqMediaCleanupJob(native:D1Database,nativeBucket:R2Buck
   const token=crypto.randomUUID(),iso=now.toISOString(),started=new Date(),deadline=Date.now()+15_000;
   const job=await db.prepare(`UPDATE hq_media_cleanup_jobs SET state=CASE WHEN destructive_started=1 THEN 'deleting' ELSE 'scanning' END,lease_token=?,lease_expires_at=?,attempts=attempts+1
     WHERE id=? AND state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?)
-    AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?)) RETURNING *`)
-    .bind(token,new Date(started.getTime()+300_000).toISOString(),id,iso,started.toISOString()).first<HqCleanupJob>();
+    AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?))
+    AND NOT(${tenantPurgeDue.replace('t.id=?','t.id=hq_media_cleanup_jobs.tenant_id')}) RETURNING *`)
+    .bind(token,new Date(started.getTime()+300_000).toISOString(),id,iso,started.toISOString(),toJstString(started),retentionCutoff(started)).first<HqCleanupJob>();
   if(!job)return 'held';
   const lease=cleanupLease(db,id,token,started);
   let scan:ReferenceScan|undefined;
