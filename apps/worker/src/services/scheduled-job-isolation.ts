@@ -14,6 +14,7 @@ export const SCHEDULED_CRONS = {
   delivery: '*/5 * * * *',
   frequentHeavy: '1-56/5 * * * *',
   sixHourlyHeavy: '0 */6 * * *',
+  shopMediaPurge: '4-59/5 * * * *',
   hqMediaPurge: '3-58/5 * * * *',
 } as const;
 

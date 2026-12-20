@@ -301,6 +301,10 @@ export async function completeNewMediaUpload(
       session.width, session.height, session.duration_ms, session.page_count,
       session.codec, session.etag, now, session.created_by, now, now, mediaId,
     ),
+    db.prepare(`INSERT OR IGNORE INTO shop_media_publication_history(version_id,media_id,r2_key,state,observed_at)
+      SELECT v.id,v.media_id,v.r2_key,CASE WHEN EXISTS(SELECT 1 FROM media_versions prior LEFT JOIN shop_media_publication_history h ON h.version_id=prior.id WHERE prior.media_id=v.media_id AND prior.id<>v.id AND COALESCE(h.state,'unknown')<>'unpublished') THEN 'unknown' ELSE 'unpublished' END,? FROM media_versions v WHERE v.id=?
+      AND NOT EXISTS(SELECT 1 FROM shop_media_publication_history h WHERE h.r2_key=v.r2_key)`)
+      .bind(now,versionId),
     db.prepare(
       `UPDATE media_upload_sessions
           SET status = 'completed', result_media_id = ?, completed_at = ?
@@ -490,6 +494,10 @@ export async function createMediaVersionFromUpload(
       ),
       db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'FILE_DELETE_CONFLICT' END)"),
       db.prepare("UPDATE media_file_scans SET confirmation_revision=confirmation_revision+1 WHERE line_account_id=? AND (media_id=? OR (subject_kind='media' AND subject_id=?))").bind(input.lineAccountId, input.mediaId, input.mediaId),
+      db.prepare(`INSERT OR IGNORE INTO shop_media_publication_history(version_id,media_id,r2_key,state,observed_at)
+        SELECT v.id,v.media_id,v.r2_key,CASE WHEN EXISTS(SELECT 1 FROM media_versions prior LEFT JOIN shop_media_publication_history h ON h.version_id=prior.id WHERE prior.media_id=v.media_id AND prior.id<>v.id AND COALESCE(h.state,'unknown')<>'unpublished') THEN 'unknown' ELSE 'unpublished' END,? FROM media_versions v WHERE v.id=?
+        AND NOT EXISTS(SELECT 1 FROM shop_media_publication_history h WHERE h.r2_key=v.r2_key)`)
+        .bind(now,id),
       db.prepare(
         `UPDATE media_upload_sessions
             SET status = 'completed', result_media_id = ?, completed_at = ?

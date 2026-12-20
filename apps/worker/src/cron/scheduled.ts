@@ -96,6 +96,11 @@ export async function scheduled(
     return;
   }
   const lane = scheduledLane(event.cron);
+  if(lane==='shopMediaPurge'){
+    const {runShopMediaPurgeTick}=await import('../services/shop-media-purge-tick.js');
+    await runIsolatedScheduledJobs([{name:'shop media retention',run:()=>runShopMediaPurgeTick(env)}]);
+    return;
+  }
   if(lane==='hqMediaPurge'){
     if(env.HQ_MEDIA_PURGE_ENABLED==='true')await runIsolatedScheduledJobs([{name:'HQ media retention',run:async()=>{
       const {runHqMediaPurgeTick}=await import('../services/hq-media-purge-tick.js');await runHqMediaPurgeTick(env);

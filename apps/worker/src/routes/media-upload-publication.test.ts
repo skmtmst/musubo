@@ -333,3 +333,18 @@ describe('upload bytes and published media share one immutable result', () => {
   });
 
 });
+
+it.each(['image','live'])('retention records actual %s publication before returning bytes',async route=>{
+  expect((await complete()).status).toBe(201);
+  const done=session();
+  expect(db.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'unpublished'});
+  const response=route==='image'?await image(done.r2_key):await app.request(`/live/${done.result_media_id}`,{}, {DB:db.db,IMAGES:bucket} as unknown as Env['Bindings']);
+  expect(response.status).toBe(200);
+  expect(db.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'published'});
+});
+it('retention does not expose a file if recording its publication fails',async()=>{
+  expect((await complete()).status).toBe(201);
+  db.raw.exec("CREATE TRIGGER publication_failure BEFORE UPDATE ON shop_media_publication_history BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+  expect((await image(session().r2_key)).status).toBe(500);
+  expect(db.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'unpublished'});
+});

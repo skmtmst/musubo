@@ -1,3 +1,5 @@
+import {shopMediaCleanupRetry} from './routes/shop-media-cleanup-retry.js';
+import {shopMediaConflictBoundary} from './middleware/shop-media-conflict.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
@@ -279,6 +281,7 @@ export const ADMIN_REQUEST_HEADERS = [
 
 // Cookie 認証の CORS で任意の origin を許可しないよう、同一 origin と ADMIN_ORIGIN の許可先だけを反映する。ほかはヘッダを返さず、Origin のない SDK/MCP の Bearer 認証には影響させない。robots.txt と X-Robots-Tag で検索対象から外す。
 setHolidayCoverageWarningHandler(() => logger.warn('src_japanese_holidays_warn'));
+app.use('*', shopMediaConflictBoundary);
 app.use('*', timingStart());
 app.use('*', apiContractMiddleware);
 app.use('*', noindexHeaderMiddleware);
@@ -520,6 +523,7 @@ app.route('/', friendAddRules);
 // /api/common-vars/exports は contents の /api/common-vars/:id より先に
 // 登録しないと、静的な 'exports' が :id に取られて届かない。
 app.route('/', commonVarExports);
+app.route('/', shopMediaCleanupRetry);
 app.route('/', contents);
 app.route('/', fileScan);
 app.route('/', analytics);
