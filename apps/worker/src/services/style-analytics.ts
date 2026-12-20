@@ -167,35 +167,40 @@ export async function styleSnapshot(
     period,
   };
   if(style==='restaurant') analytics.checkout=restaurantCheckoutAnalytics(rows,from,to,previousFrom,previousTo,timeZone);
-  await restaurantMetrics(context);
-  await staffMetrics(context);
-  const selected = await activityMetrics(context);
-  if (style === 'lesson')
-    await lessonMetrics(
-      liveDb,
+  // 業種ごとの数・担当者・活動・横の欄は、それぞれ別の項目へ書くだけで互いに読まないので、同時に読む。
+  const [, , selected, sidebar] = await Promise.all([
+    restaurantMetrics(context),
+    staffMetrics(context),
+    activityMetrics(context),
+    styleDashboardSidebar(
+      db,
       account,
+      style,
       rows,
-      from,
-      to,
-      weekFrom,
-      weekTo,
+      timeZone,
       now,
-      metrics,
-      analytics,
-      staffId,
       settings,
-    );
-  analytics.sidebar = await styleDashboardSidebar(
-    db,
-    account,
-    style,
-    rows,
-    timeZone,
-    now,
-    settings,
-    staffId,
-    query.store_id,
-  );
+      staffId,
+      query.store_id,
+    ),
+    style === 'lesson'
+      ? lessonMetrics(
+          liveDb,
+          account,
+          rows,
+          from,
+          to,
+          weekFrom,
+          weekTo,
+          now,
+          metrics,
+          analytics,
+          staffId,
+          settings,
+        )
+      : Promise.resolve(),
+  ]);
+  analytics.sidebar = sidebar;
   analytics.resultPending = past.filter(
     (r) => r.status !== 'no_show' && (!r.visited || !r.outcome),
   );
@@ -278,38 +283,41 @@ export async function styleSnapshot(
   suppress(previous);
   suppress(analytics);
   analytics.holidays = holidays;
-  analytics.targets = (
-    await db
+  const resultId = crypto.randomUUID();
+  const nowIso = new Date(now).toISOString();
+  // 目標の読み取りと、古い結果の掃除・今回の結果の記録は、1回の往復で済ませる。
+  const [targets] = await Promise.all([
+    db
       .prepare(
         'SELECT metric,period,value FROM style_targets WHERE line_account_id=?',
       )
       .bind(account)
-      .all()
-  ).results;
-  await db
-    .prepare(
-      `DELETE FROM style_analytics_results WHERE id IN(SELECT r.id FROM style_analytics_results r WHERE r.expires_at<=? AND NOT EXISTS(SELECT 1 FROM analytics_result_audiences a WHERE a.source_result_id=r.id AND a.expires_at>?) LIMIT 100)`,
-    )
-    .bind(new Date(now).toISOString(), new Date(now).toISOString())
-    .run();
-  const resultId = crypto.randomUUID();
-  await db
-    .prepare(
-      'INSERT INTO style_analytics_results(id,line_account_id,style,selection_json,created_at,expires_at) VALUES(?,?,?,?,?,?)',
-    )
-    .bind(
-      resultId,
-      account,
-      style,
-      JSON.stringify({
-        ids: selectedPeople,
-        selection,
-        staffId: staffId ?? null,
-      }),
-      new Date(now).toISOString(),
-      new Date(now + DAY).toISOString(),
-    )
-    .run();
+      .all(),
+    liveDb.batch([
+      liveDb
+        .prepare(
+          `DELETE FROM style_analytics_results WHERE id IN(SELECT r.id FROM style_analytics_results r WHERE r.expires_at<=? AND NOT EXISTS(SELECT 1 FROM analytics_result_audiences a WHERE a.source_result_id=r.id AND a.expires_at>?) LIMIT 100)`,
+        )
+        .bind(nowIso, nowIso),
+      liveDb
+        .prepare(
+          'INSERT INTO style_analytics_results(id,line_account_id,style,selection_json,created_at,expires_at) VALUES(?,?,?,?,?,?)',
+        )
+        .bind(
+          resultId,
+          account,
+          style,
+          JSON.stringify({
+            ids: selectedPeople,
+            selection,
+            staffId: staffId ?? null,
+          }),
+          nowIso,
+          new Date(now + DAY).toISOString(),
+        ),
+    ]),
+  ]);
+  analytics.targets = targets.results;
   let newBookings = rows.filter(
     (r) => !cancelled(r) && instant(r.requestedAt) >= from && instant(r.requestedAt) < to,
   );
@@ -322,8 +330,18 @@ export async function styleSnapshot(
       return r.kind === 'restaurant' && (!query.store_id || r.storeId === query.store_id)
         && !cancelled(r) && Number.isFinite(received) && received >= now - 2 * DAY && received < now + 2 * DAY;
     });
-    const stores = candidates.length ? (await liveDb.prepare('SELECT id,timezone FROM rt_stores WHERE line_account_id=?')
-      .bind(account).all<{id:string;timezone:string}>()).results : [];
+    // 店舗の時間帯と確認済みの一覧は互いに依存しないので、候補があるときに同時に読む。
+    const [storeRows, confirmedRows] = candidates.length ? await Promise.all([
+      liveDb.prepare('SELECT id,timezone FROM rt_stores WHERE line_account_id=?')
+        .bind(account).all<{id:string;timezone:string}>(),
+      liveDb.prepare(`SELECT a.store_id,a.booking_id FROM restaurant_booking_acknowledgements a
+      JOIN rt_reservations r ON r.id=a.booking_id AND r.store_id=a.store_id
+      WHERE a.line_account_id=? AND a.booking_kind='restaurant'
+      AND julianday(r.created_at)>=julianday(?,'-2 days') AND julianday(r.created_at)<julianday(?,'+2 days')`)
+        .bind(account,nowIso,nowIso)
+        .all<{store_id:string;booking_id:string}>(),
+    ]) : [null, null];
+    const stores = storeRows?.results ?? [];
     const timeZones = new Map(stores.map(store=>[store.id,store.timezone]));
     // 新着欄は担当者やメニューの絞り込みに左右されない店舗共有の一覧。
     newBookings = candidates.filter(r=>{
@@ -332,12 +350,7 @@ export async function styleSnapshot(
       return r.kind === 'restaurant' && (!query.store_id || r.storeId === query.store_id) && !!zone && !cancelled(r) && Number.isFinite(received)
         && civilDate(received,zone) === civilDate(now,zone);
     });
-    const confirmed = newBookings.length ? (await liveDb.prepare(`SELECT a.store_id,a.booking_id FROM restaurant_booking_acknowledgements a
-      JOIN rt_reservations r ON r.id=a.booking_id AND r.store_id=a.store_id
-      WHERE a.line_account_id=? AND a.booking_kind='restaurant'
-      AND julianday(r.created_at)>=julianday(?,'-2 days') AND julianday(r.created_at)<julianday(?,'+2 days')`)
-      .bind(account,new Date(now).toISOString(),new Date(now).toISOString())
-      .all<{store_id:string;booking_id:string}>()).results : [];
+    const confirmed = newBookings.length ? confirmedRows?.results ?? [] : [];
     const keys = new Set(confirmed.map(r=>JSON.stringify([r.store_id,r.booking_id])));
     newBookings = newBookings.filter(r=>r.kind!=='restaurant' || !keys.has(JSON.stringify([r.storeId,r.id])));
     unconfirmedNewBookingsCount = newBookings.length;

@@ -72,25 +72,24 @@ async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext
 
   const id = accountId(c);
   if (!id) return null;
-  const organization = await dbFor(c.env).prepare(
-    `SELECT o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status
-     FROM rt_organizations o
-     LEFT JOIN tenants t ON t.id = o.tenant_id
-     WHERE o.account_id = ? LIMIT 1`,
-  ).bind(id).first<OrganizationRow>();
-  if (organization) return { ...organization, scopedStoreId: null };
-
-  const storeOrganization = await dbFor(c.env).prepare(`SELECT
-      o.id, o.account_id, o.tenant_id, t.name AS tenant_name,
-      o.name, o.status, s.id AS scoped_store_id
-    FROM rt_stores s
-    JOIN rt_organizations o ON o.id = s.organization_id
-    LEFT JOIN tenants t ON t.id = o.tenant_id
-    WHERE s.line_account_id = ?
-    LIMIT 1`).bind(id).first<OrganizationRow & { scoped_store_id: string }>();
-  return storeOrganization
-    ? { ...storeOrganization, scopedStoreId: storeOrganization.scoped_store_id }
-    : null;
+  // アカウントIDで直接持つ組織を先に、無ければ店舗のつながる組織を使う。2つの読み取りを1回の往復にまとめる。
+  const found = await dbFor(c.env).prepare(`SELECT * FROM (
+      SELECT 0 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, NULL AS scoped_store_id
+      FROM rt_organizations o
+      LEFT JOIN tenants t ON t.id = o.tenant_id
+      WHERE o.account_id = ?
+      UNION ALL
+      SELECT 1 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
+      FROM rt_stores s
+      JOIN rt_organizations o ON o.id = s.organization_id
+      LEFT JOIN tenants t ON t.id = o.tenant_id
+      WHERE s.line_account_id = ?
+    ) ORDER BY priority LIMIT 1`).bind(id, id).first<OrganizationRow & { priority: number; scoped_store_id: string | null }>();
+  if (!found) return null;
+  const { priority, scoped_store_id, ...organization } = found;
+  return priority === 0
+    ? { ...organization, scopedStoreId: null }
+    : { ...organization, scopedStoreId: scoped_store_id };
 }
 
 export /** 必要な書込時だけ実組織を作る。同時要求は統括と account_id の一意制約へ収束させ、INSERT 後の SELECT で勝者を取得する。 */
@@ -117,7 +116,28 @@ async function ensureOrganizationForAuthenticatedTenant(
   return organizationByTenantId(c, staffTenantId);
 }
 
-export async function selectedRestaurantStore(
+/** 1つの要求の中で同じ組織の選択中の店舗を何度も読まないよう、要求ごとに覚えておく。 */
+const selectedStoreReads = new WeakMap<Request, Map<string, Promise<SelectedRestaurantStore | null>>>();
+
+export function selectedRestaurantStore(
+  c: Context<Env>,
+  organizationId: string,
+): Promise<SelectedRestaurantStore | null> {
+  let reads = selectedStoreReads.get(c.req.raw);
+  if (!reads) {
+    reads = new Map();
+    selectedStoreReads.set(c.req.raw, reads);
+  }
+  const key = `${organizationId}\u0000${c.get('restaurantScopedAccountId') ?? ''}`;
+  const cached = reads.get(key);
+  if (cached) return cached;
+  const read = readSelectedRestaurantStore(c, organizationId);
+  reads.set(key, read);
+  read.catch(() => reads!.delete(key));
+  return read;
+}
+
+async function readSelectedRestaurantStore(
   c: Context<Env>,
   organizationId: string,
 ): Promise<SelectedRestaurantStore | null> {
@@ -146,15 +166,20 @@ export async function organizationFor(
 }
 
 export async function storeBelongsTo(c: Context<Env>, organizationId: string, storeId: string): Promise<boolean> {
-  const selected = await selectedRestaurantStore(c, organizationId);
+  // 選択中の店舗・店舗の行・見える範囲は互いに依存しないので、同時に読む（判定の順番は今までどおり）。
+  const scopeRead = getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
+  scopeRead.catch(() => undefined);
+  const [selected, row] = await Promise.all([
+    selectedRestaurantStore(c, organizationId),
+    dbFor(c.env, storeId).prepare(
+      'SELECT line_account_id FROM rt_stores WHERE id = ? AND organization_id = ? LIMIT 1',
+    ).bind(storeId, organizationId).first<{ line_account_id: string | null }>(),
+  ]);
   if (selected && selected.id !== storeId) return false;
-  const row = await dbFor(c.env, storeId).prepare(
-    'SELECT line_account_id FROM rt_stores WHERE id = ? AND organization_id = ? LIMIT 1',
-  ).bind(storeId, organizationId).first<{ line_account_id: string | null }>();
   if (!row) return false;
   const scopedAccountId = c.get('restaurantScopedAccountId');
   if (scopedAccountId && row.line_account_id !== scopedAccountId) return false;
-  const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
+  const scope = await scopeRead;
   return row.line_account_id ? scope.ids.includes(row.line_account_id) : !scope.isAccountScoped;
 }
 
@@ -189,6 +214,7 @@ export async function updateSelectedRestaurantStore(
 ): Promise<boolean> {
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (!tokenHash) return false;
+  selectedStoreReads.delete(c.req.raw);
   const result = await dbFor(c.env).prepare(`UPDATE admin_sessions
     SET selected_restaurant_store_id = ?
     WHERE token_hash = ? AND expires_at > ?`).bind(
