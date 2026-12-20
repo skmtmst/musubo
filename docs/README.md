@@ -2182,3 +2182,4 @@
 - [タグ画面の見張り・PR #577 のCI失敗の調査](tags-guard-ci-investigation.md) — 調査記録、確認 2026-12-19。
 - [マイルのたまる決めごとの編集で対象なしの案内を整えた反映履歴](release-log/unreleased/580-kenta-mileage-edit-guard.md) — 反映履歴、確認 2026-12-19。
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
+- [各画面の状態ラベルを共通形式にそろえた反映履歴](release-log/unreleased/0000-kenta-status-badge-1220.md) — 反映履歴、確認 2026-12-20。
