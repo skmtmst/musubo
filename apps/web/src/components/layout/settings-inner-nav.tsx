@@ -72,6 +72,11 @@ const SETTINGS_ONLY_ITEMS: MenuItem[] = [
 // 統括から開いた旧一覧でも設定の板を保つが、項目には出さない。
 const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, '/accounts']
 const RESTAURANT_ONLY_SETTINGS = new Set<string>(['/settings/booking-media', '/settings/delivery'])
+/**
+ * メニューには出さない画面（12/19 Masato）。予約サイトの状態と操作は「予約枠・在庫 › 予約経路の連携」で見る。
+ * 店舗の情報を読めなかったときの［店舗の選択を確認する］の行き先として画面は残し、開いているときだけ出す。
+ */
+const HIDDEN_FROM_MENU = new Set<string>(['/settings/booking-media'])
 
 /** いまのパスが設定の中のメニューを出す画面か。 */
 export function isSettingsAreaPath(pathname: string): boolean {
@@ -176,6 +181,7 @@ export default function SettingsInnerNav({ inline = false }: { inline?: boolean 
     .filter((item): item is MenuItem => Boolean(item))
     .filter((item) => {
       if (RESTAURANT_ONLY_SETTINGS.has(item.href) && !restaurantSettingsVisible) return false
+      if (HIDDEN_FROM_MENU.has(item.href) && !itemActive(item.href)) return false
       if (item.featureKey === 'ec_commerce' && !itemVisible(item)) return false
       return itemActive(item.href) && item.href !== '/settings' ? true : itemVisible(item)
     })

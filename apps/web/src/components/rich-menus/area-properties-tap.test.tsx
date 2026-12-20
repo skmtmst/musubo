@@ -72,6 +72,14 @@ describe('リッチメニューの押したら', () => {
     expect(isAreaActionConfigured(last())).toBe(true)
   })
 
+  it('クーポンを選ぶとクーポン一覧を開く行き先で持ち、一覧にも「クーポン」と出す', () => {
+    render(<Harness />)
+    pick('クーポン')
+    expect(last()).toMatchObject({ intent: 'url', actionType: 'uri', actionData: { uri: 'https://liff.line.me/L-1/?page=coupons' } })
+    expect(intentLabelOf(last())).toBe('クーポン')
+    expect(isAreaActionConfigured(last())).toBe(true)
+  })
+
   it('回答フォームは今の形（form の intent・formId）で持つ', () => {
     render(<Harness />)
     pick('回答フォーム')
@@ -97,6 +105,7 @@ describe('リッチメニューの押したら', () => {
     expect(text).toContain('回答フォーム')
     expect(text).toContain('予約履歴')
     expect(text).toContain('来店スタンプ')
+    expect(text).not.toContain('クーポン')
   })
 })
 

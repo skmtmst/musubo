@@ -15,6 +15,27 @@ BookOpen
 import type { Dispatch,SetStateAction } from 'react'
 import { type Group,type Page,type PendingImage } from './create-types'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
+import Button from '@/components/shared/button'
+import { ImageCropPanel } from './image-crop'
+import { CROP_SOURCE_MAX_BYTES } from './image-crop-model'
+import type { ImageCrop } from './use-image-crop'
+
+type Guide = { left: number; top: number; width: number; height: number }
+
+/** 1MB 以下にするため画質を下げたときの知らせ（止めずに知らせる）。 */
+function SoftNotice({ crop, index }: { crop: ImageCrop; index: number }) {
+  if (!crop.softened(index)) return null
+  return (
+    <div className={styles.softNotice} role="status">
+      <p className={styles.softNoticeTitle}>文字がぼやけるかもしれません</p>
+      <span>LINE の決まりの重さに収めるため画質を下げました。決まった画像で文字が読めるか見てください。</span>
+      <span className={styles.softNoticeActions}>
+        <Button type="button" variant="primary" size="compact" onClick={() => crop.dismissSoftened(index)}>このまま使う</Button>
+        {crop.canAdjust(index) ? <Button type="button" size="compact" onClick={() => crop.adjust(index)}>範囲を直す</Button> : null}
+      </span>
+    </div>
+  )
+}
 
 type GetSlotImageContext = {
   accountId: string | null
@@ -59,7 +80,8 @@ type RenderSingleImageSlotContext = {
   accountId: string | null
   busy: boolean
   clearPendingImage: (index: number) => void
-  handlePickedFile: (file: File | null, tabIndex: number) => void
+  crop: ImageCrop
+  guidesFor: (index: number) => Guide[]
   host: RichMenuCreateHost | undefined
   setImageGuideOpen: Dispatch<SetStateAction<boolean>>
   setImagePickTarget: Dispatch<SetStateAction<number>>
@@ -68,12 +90,25 @@ type RenderSingleImageSlotContext = {
   slotImage: (index: number) => { src: string; name: string; dims: { w: number; h: number; } | null; kb: number | null; removable: boolean; } | null
 }
 
-export function renderSingleImageSlot({ accountId, busy, clearPendingImage, handlePickedFile, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }: RenderSingleImageSlotContext) {
+export function renderSingleImageSlot({ accountId, busy, clearPendingImage, crop, guidesFor, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }: RenderSingleImageSlotContext) {
     const dims = RICH_MENU_DIMENSIONS[size]
     const image = slotImage(0)
     const imageOk = image?.dims ? image.dims.w === dims.width && image.dims.h === dims.height : null
     const canPick = Boolean(accountId) || Boolean(host)
     const canEdit = canPick && !busy
+    const guideLink = (
+      <button type="button" className={styles.guideLink} onClick={() => setImageGuideOpen(true)}>
+        <BookOpen size={16} aria-hidden />画像の作り方（大きさ・押しやすい余白）
+      </button>
+    )
+    if (crop.open?.index === 0) {
+      return (
+        <>
+          <ImageCropPanel crop={crop} dims={dims} guides={guidesFor(0)} disabled={!canEdit} />
+          {guideLink}
+        </>
+      )
+    }
     return (
       <>
         <div className={styles.imageRow}>
@@ -86,12 +121,14 @@ export function renderSingleImageSlot({ accountId, busy, clearPendingImage, hand
               previewAlt={image ? `選択中の画像: ${image.name}` : undefined}
               value={image?.src ?? null}
               accept="image/png,image/jpeg"
-              maxBytes={1 * 1024 * 1024}
+              maxBytes={CROP_SOURCE_MAX_BYTES}
               aspectRatio={`${dims.width} / ${dims.height}`}
               disabled={!canEdit}
               removable={Boolean(image?.removable)}
-              onFile={(file) => { if (canEdit) handlePickedFile(file, 0) }}
-              onRemove={() => { if (canEdit) clearPendingImage(0) }}
+              replaceLabel="選び直す"
+              extraActions={crop.canAdjust(0) ? [{ label: '範囲を直す', onClick: () => { if (canEdit) crop.adjust(0) } }] : undefined}
+              onFile={(file) => { if (canEdit) void crop.start(0, file) }}
+              onRemove={() => { if (canEdit) { crop.forget(0); clearPendingImage(0) } }}
               onMediaPick={host || !accountId || busy ? undefined : () => { if (!busy) { setImagePickTarget(0); setMediaPickerOpen(true) } }}
             /></SaveErrorField>
           </div>
@@ -106,11 +143,10 @@ export function renderSingleImageSlot({ accountId, busy, clearPendingImage, hand
                 </span>
               </>
             ) : null}
-            <button type="button" className={styles.guideLink} onClick={() => setImageGuideOpen(true)}>
-              <BookOpen size={16} aria-hidden />画像の作り方（大きさ・押しやすい余白）
-            </button>
+            {guideLink}
           </div>
         </div>
+        <SoftNotice crop={crop} index={0} />
         {imageOk === false ? (
           <p className={styles.fieldError} role="alert">
             画像の大きさが合いません。{dims.width}×{dims.height}px の画像を選んでください。
@@ -124,8 +160,8 @@ type RenderTabSlotContext = {
   accountId: string | null
   busy: boolean
   clearPendingImage: (index: number) => void
+  crop: ImageCrop
   group: Group | null
-  handlePickedFile: (file: File | null, tabIndex: number) => void
   host: RichMenuCreateHost | undefined
   pages: Page[]
   setImagePickTarget: Dispatch<SetStateAction<number>>
@@ -135,7 +171,7 @@ type RenderTabSlotContext = {
   tabNameAt: (index: number) => string
 }
 
-export function renderTabSlot({ accountId, busy, clearPendingImage, group, handlePickedFile, host, pages, setImagePickTarget, setMediaPickerOpen, size, slotImage, tabNameAt }: RenderTabSlotContext, index: number) {
+export function renderTabSlot({ accountId, busy, clearPendingImage, crop, group, host, pages, setImagePickTarget, setMediaPickerOpen, size, slotImage, tabNameAt }: RenderTabSlotContext, index: number) {
     const dims = RICH_MENU_DIMENSIONS[size]
     const image = slotImage(index)
     const imageOk = image?.dims ? image.dims.w === dims.width && image.dims.h === dims.height : null
@@ -153,15 +189,18 @@ export function renderTabSlot({ accountId, busy, clearPendingImage, group, handl
           previewAlt={image ? `タブ${index + 1}の画像: ${image.name}` : undefined}
           value={image?.src ?? null}
           accept="image/png,image/jpeg"
-          maxBytes={1 * 1024 * 1024}
+          maxBytes={CROP_SOURCE_MAX_BYTES}
           aspectRatio={`${dims.width} / ${dims.height}`}
-          disabled={!canPick}
+          disabled={!canPick || Boolean(crop.open)}
           removable={Boolean(image?.removable)}
-          onFile={(file) => { if (canPick) handlePickedFile(file, index) }}
-          onRemove={() => { if (canPick) clearPendingImage(index) }}
+          replaceLabel="選び直す"
+          extraActions={crop.canAdjust(index) ? [{ label: '範囲を直す', onClick: () => { if (canPick) crop.adjust(index) } }] : undefined}
+          onFile={(file) => { if (canPick) void crop.start(index, file) }}
+          onRemove={() => { if (canPick) { crop.forget(index); clearPendingImage(index) } }}
           onMediaPick={host || !accountId || !canPick ? undefined : () => { if (canPick) { setImagePickTarget(index); setMediaPickerOpen(true) } }}
         /></SaveErrorField>
         {unsaved ? <p className={styles.fieldHint}>下書きを保存すると、このタブの画像を入れられます。</p> : null}
+        <SoftNotice crop={crop} index={index} />
         {imageOk === false ? (
           <p className={styles.fieldError} role="alert">
             大きさが合いません。{dims.width}×{dims.height}px の画像を選んでください。
@@ -170,3 +209,9 @@ export function renderTabSlot({ accountId, busy, clearPendingImage, group, handl
       </div>
     )
   }
+
+/** タブがあるときの「使う範囲を選ぶ」。タブの枠の並びの下に、カードの幅で出す。 */
+export function renderTabCropPanel({ busy, crop, guidesFor, size, tabLabel }: { busy: boolean; crop: ImageCrop; guidesFor: (index: number) => Guide[]; size: 'large' | 'compact'; tabLabel: (index: number) => string }) {
+  if (!crop.open) return null
+  return <ImageCropPanel crop={crop} dims={RICH_MENU_DIMENSIONS[size] ?? RICH_MENU_DIMENSIONS.large} guides={guidesFor(crop.open.index)} label={tabLabel(crop.open.index)} disabled={busy} />
+}

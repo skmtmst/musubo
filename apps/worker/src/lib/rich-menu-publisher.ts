@@ -424,15 +424,15 @@ function validateAreaByIntent(area: AreaInput, prefix: string, group: GroupInput
     case 'postback': {
       const inner = String(data.data ?? '');
       if (!requiredString(inner)) {
-        throw new RichMenuValidationError(`${prefix}: postback dataを入力してください`);
+        throw new RichMenuValidationError(`${prefix}: 合図の文字列を入力してください`);
       }
       if (!limited(inner, 200)) {
         // 目印 (rma=<id>) を足した後に LINE の 300 文字上限へ収める必要がある。
-        throw new RichMenuValidationError(`${prefix}: postback dataは200文字以内にしてください`);
+        throw new RichMenuValidationError(`${prefix}: 合図の文字列は200文字以内にしてください`);
       }
       const displayText = data.displayText;
       if (typeof displayText === 'string' && !limited(displayText, 300)) {
-        throw new RichMenuValidationError(`${prefix}: displayTextは300文字以内にしてください`);
+        throw new RichMenuValidationError(`${prefix}: トークに残す文言は300文字以内にしてください`);
       }
       return;
     }
@@ -490,14 +490,11 @@ export function validateRichMenuGroupForPublish(group: GroupInput): void {
       const label = area.label?.trim();
       const prefix = label
         ? `ページ「${page.name}」の「${label}」`
-        : `ページ「${page.name}」のタップ領域${i + 1}`;
+        : `ページ「${page.name}」の面${i + 1}`;
 
-      //  ボタン名は端末の読み上げ(アクセシビリティ)にも使うため
-      // 必須・20字以内。既存行や DB 直接更新を通った値もここで止める。
-      if (!label) {
-        throw new RichMenuValidationError(`${prefix}: ボタン名（読み上げラベル）を入力してください`);
-      }
-      if (!limited(label, 20)) {
+      // ボタン名は管理用（LINE には送らない）。空なら画面では動きの名前を出す。
+      // 20字以内は既存行や DB 直接更新を通った値もここで止める。
+      if (label && !limited(label, 20)) {
         throw new RichMenuValidationError(`${prefix}: ボタン名（読み上げラベル）は20文字以内にしてください`);
       }
 
@@ -528,14 +525,14 @@ export function validateRichMenuGroupForPublish(group: GroupInput): void {
       } else if (area.actionType === 'postback') {
         const data = area.actionData.data;
         if (!requiredString(data)) {
-          throw new RichMenuValidationError(`${prefix}: postback dataを入力してください`);
+          throw new RichMenuValidationError(`${prefix}: 合図の文字列を入力してください`);
         }
         if ([...data].length > 300) {
-          throw new RichMenuValidationError(`${prefix}: postback dataは300文字以内にしてください`);
+          throw new RichMenuValidationError(`${prefix}: 合図の文字列は300文字以内にしてください`);
         }
         const displayText = area.actionData.displayText;
         if (typeof displayText === 'string' && [...displayText].length > 300) {
-          throw new RichMenuValidationError(`${prefix}: displayTextは300文字以内にしてください`);
+          throw new RichMenuValidationError(`${prefix}: トークに残す文言は300文字以内にしてください`);
         }
       } else if (area.actionType === 'richmenuswitch') {
         if (!requiredString(area.actionData.richMenuAliasId) || !requiredString(area.actionData.data)) {
@@ -595,7 +592,7 @@ export async function validateRichMenuPagesWithLine(
       if (!(error instanceof RichMenuValidationError)) throw error;
       const detail = error.message;
       throw new RichMenuValidationError(
-        `ページ「${page.name}」がLINEの検査を通りませんでした。領域の位置やボタンの内容を見直してください（${detail}）`,
+        `ページ「${page.name}」にLINEへ送れない所があります。面の位置やボタンの内容を見直してください（${detail}）`,
       );
     }
   }

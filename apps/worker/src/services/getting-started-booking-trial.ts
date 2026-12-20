@@ -61,6 +61,23 @@ function findReservation(db: D1Database, scope: Scope, lineUserId: string, start
     .bind(scope.accountId, lineUserId, startedAt).first<ReservationRow>();
 }
 
+/**
+ * 予約の完了メッセージを送れたか。送る道は3つあるので、どれか1つで送れていれば済み。
+ * ①古い固定文の送信待ち ②「LINE来店フォロー」のシナリオ ③「LINE来店フォロー」のオートメーション（予約したとき）。
+ */
+async function noticeSent(db: D1Database, reservationId: string): Promise<boolean> {
+  const row = await db.prepare(`SELECT 1 AS ok WHERE
+      EXISTS(SELECT 1 FROM rt_customer_notice_outbox WHERE reservation_id = ?1 AND sent_at IS NOT NULL)
+      OR EXISTS(SELECT 1 FROM scenario_source_jobs j JOIN rt_reservation_events e ON e.id = j.source_event_id
+        WHERE j.source_id = ?1 AND e.reservation_id = ?1 AND e.event_type = 'restaurant.reservation.created' AND j.status = 'sent')
+      OR EXISTS(SELECT 1 FROM automation_runs ar
+        JOIN rt_reservation_events e ON e.id = ar.source_event_id
+        JOIN rt_store_followup_targets t ON t.automation_id = ar.automation_id AND t.store_id = e.store_id AND t.trigger = 'reservation_created'
+        WHERE e.reservation_id = ?1 AND e.event_type = 'restaurant.reservation.created' AND ar.is_test = 0 AND ar.status = 'success')`)
+    .bind(reservationId).first();
+  return Boolean(row);
+}
+
 export async function readBookingTrial(db: D1Database, scope: Scope, now = Date.now()): Promise<BookingTrialState> {
   const row = await readState(db, scope);
   let state = stateOf(row);
@@ -79,9 +96,7 @@ export async function readBookingTrial(db: D1Database, scope: Scope, now = Date.
   }
   const friend = Boolean(identity.lineUserId && identity.friendReady);
   const reservation = friend ? await findReservation(db, scope, identity.lineUserId!, state.startedAt!) : null;
-  const notice = reservation
-    ? Boolean(await db.prepare('SELECT 1 FROM rt_customer_notice_outbox WHERE reservation_id = ? AND sent_at IS NOT NULL LIMIT 1').bind(reservation.id).first())
-    : false;
+  const notice = reservation ? await noticeSent(db, reservation.id) : false;
   const createdAt = reservation ? Date.parse(reservation.created_at.replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(reservation.created_at) ? '' : 'Z')) : Number.NaN;
   return {
     ...base,

@@ -425,32 +425,26 @@ describe('有効な行き先がないリッチメニューは公開しない', (
 // 読み上げラベル必須・20文字以下をサーバー側で保証する
 // ---------------------------------------------------------------------------
 
-describe('リッチメニューの読み上げラベルは必須で20文字以内にする', () => {
-  test('ラベル無しのボタンを含むグループは公開できない', async () => {
+describe('リッチメニューのボタン名は空でもよく、20文字以内にする', () => {
+  test.each([
+    ['ラベル無し', null, 'label-empty-null-0001'],
+    ['空白だけのラベル', '   ', 'label-empty-blank-0001'],
+  ])('%sのボタンでも、ほかが揃えば公開できる', async (_name, label, key) => {
     insertGroup('g1', 'draft');
     insertPage('g1', 'p1', 0, true);
-    insertArea('p1', 'a1', { label: null });
+    insertArea('p1', 'a1', { label });
+
+    const app = setupApp(db, r2);
+    const confirm = authed('/api/rich-menu-groups/g1/device-confirm', { method: 'POST' });
+    expect((await app.request(confirm.path, confirm.init)).status).toBe(200);
 
     const { path, init } = authed('/api/rich-menu-groups/g1/publish', {
-      method: 'POST', headers: { 'Idempotency-Key': 'label-boundary-20chars-0001' },
+      method: 'POST', headers: { 'Idempotency-Key': key },
     });
-    const res = await setupApp(db, r2).request(path, init);
+    const res = await app.request(path, init);
 
-    expect(res.status).toBe(400);
-    expect(lineFetch).not.toHaveBeenCalled();
-    expect(groupStatus('g1')).toBe('draft');
-  });
-
-  test('空白だけのラベルも公開できない', async () => {
-    insertGroup('g1', 'draft');
-    insertPage('g1', 'p1', 0, true);
-    insertArea('p1', 'a1', { label: '   ' });
-
-    const { path, init } = authed('/api/rich-menu-groups/g1/publish', { method: 'POST' });
-    const res = await setupApp(db, r2).request(path, init);
-
-    expect(res.status).toBe(400);
-    expect(lineFetch).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(groupStatus('g1')).toBe('published');
   });
 
   test('21文字のラベルは保存口でも公開口でも拒否する', async () => {

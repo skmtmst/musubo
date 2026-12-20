@@ -131,7 +131,7 @@ export const get__api_rich_menu_groups_groupId_prepublish_check_4 = async (c: Co
       const input = await buildPublishGroupInput(c,group,account??{});
       validateRichMenuGroupForPublish({...input,pages:resolveSwitcherActions(input.pages,input.id)});
       assertRichMenuPagesHaveImages(input);
-      selfCheck = { ok: true, message: '自前の検査を通りました。' };
+      selfCheck = { ok: true, message: 'musuboで確かめました。' };
     } catch (e) {
       selfCheck = { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
@@ -167,7 +167,7 @@ export const post__api_rich_menu_groups_groupId_validate_5 = async (c: Context<E
         pages: resolveSwitcherActions(groupInput.pages, groupInput.id),
       });
       assertRichMenuPagesHaveImages(groupInput);
-      checks.push({ key: 'self', ok: true, message: '自前の検査を通りました。' });
+      checks.push({ key: 'self', ok: true, message: 'musuboで確かめました。' });
     } catch (e) {
       checks.push({ key: 'self', ok: false, message: e instanceof Error ? e.message : String(e) });
       return c.json({ success: true, data: { checks } });
@@ -175,7 +175,7 @@ export const post__api_rich_menu_groups_groupId_validate_5 = async (c: Context<E
     const line = createLineClient(account.channel_access_token);
     try {
       await validateRichMenuPagesWithLine(groupInput, line);
-      checks.push({ key: 'line', ok: true, message: 'LINEの検査を通りました。' });
+      checks.push({ key: 'line', ok: true, message: 'LINEに送れる形です。' });
     } catch (e) {
       checks.push({ key: 'line', ok: false, message: e instanceof Error ? e.message : String(e) });
     }
