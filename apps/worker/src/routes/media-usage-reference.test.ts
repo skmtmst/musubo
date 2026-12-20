@@ -315,6 +315,98 @@ describe('使用先の参照モードと走査', () => {
   });
 });
 
+describe('C21 共通情報からの登録画像参照', () => {
+  function insertVar(id: string, value: string, accountId = 'acc-1', type = 'image') {
+    testDb.raw.prepare(`INSERT INTO common_vars (id, name, var_key, type, value, line_account_id)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(id, id, id, type, value, accountId);
+  }
+  async function impact() {
+    const res = await request('/api/media/md-1/delete-impact?accountId=acc-1', { apiKey: OWNER_KEY });
+    expect(res.status).toBe(200);
+    return (await res.json() as { data: { usageCount: number; canDelete: boolean;
+      references: Array<{ kind: string; refId: string; name: string; href: string }> } }).data;
+  }
+
+  it('現在値・代替値・変更予定・旧版を同じ共通情報の使用先1件として返す', async () => {
+    insertVar('image-var', LIVE_URL);
+    testDb.raw.prepare(`UPDATE common_vars SET fallback_value=? WHERE id='image-var'`).run(pinnedUrl(V1_KEY));
+    testDb.raw.prepare(`INSERT INTO common_var_schedules (id,var_id,effective_from,value)
+      VALUES ('schedule','image-var','2099-01-01T00:00:00',?)`).run(LIVE_URL);
+    testDb.raw.prepare(`INSERT INTO common_var_versions (id,common_var_id,version_no,name,value,change_reason)
+      VALUES ('version','image-var',1,'Image',?,'test')`).run(pinnedUrl(V1_KEY));
+    const data = await impact();
+    expect(data.usageCount).toBe(3);
+    expect(data.canDelete).toBe(false);
+    expect(data.references.filter(row => row.kind === 'common_var')).toEqual([
+      expect.objectContaining({ refId: 'image-var', name: 'image-var', href: '/contents/vars/edit?id=image-var' }),
+    ]);
+  });
+
+  it.each(['current', 'fallback', 'schedule', 'history'])('%s のみが旧版を参照していても削除を止める', async source => {
+    insertVar('retained-image', 'https://example.com/other.png');
+    if (source === 'current') {
+      testDb.raw.prepare(`UPDATE common_vars SET value=? WHERE id='retained-image'`).run(pinnedUrl(V1_KEY));
+    } else if (source === 'fallback') {
+      testDb.raw.prepare(`UPDATE common_vars SET fallback_value=? WHERE id='retained-image'`).run(pinnedUrl(V1_KEY));
+    } else if (source === 'schedule') {
+      testDb.raw.prepare(`INSERT INTO common_var_schedules (id,var_id,effective_from,value)
+        VALUES ('schedule','retained-image','2099-01-01T00:00:00',?)`).run(pinnedUrl(V1_KEY));
+    } else {
+      testDb.raw.prepare(`INSERT INTO common_var_versions (id,common_var_id,version_no,name,value,change_reason)
+        VALUES ('version','retained-image',1,'Image',?,'test')`).run(pinnedUrl(V1_KEY));
+      testDb.raw.prepare(`UPDATE common_vars SET archived_at='2026-12-20' WHERE id='retained-image'`).run();
+    }
+    addMediaVersion('md-1', 2, V2_KEY);
+    const data = await impact();
+    expect(data.references).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'common_var', refId: 'retained-image' })]));
+    if (source === 'history') {
+      expect(data.references).toEqual(expect.arrayContaining([expect.objectContaining({
+        kind: 'common_var', name: 'retained-image（履歴を保持）', href: null,
+      })]));
+    }
+    testDb.raw.prepare(`UPDATE templates SET message_content='{}'`).run();
+    testDb.raw.prepare(`UPDATE broadcasts SET message_content='{}'`).run();
+    const deleted = await request('/api/media/md-1?accountId=acc-1', { method: 'DELETE', apiKey: OWNER_KEY });
+    expect(deleted.status).toBe(409);
+    expect(await deleted.json()).toMatchObject({ code: 'media_delete_blocked' });
+    expect(testDb.raw.prepare(`SELECT id FROM media WHERE id='md-1'`).get()).toBeDefined();
+  });
+
+  // C21の画像参照に限定。URL型などのリンク追跡は別課題としてGAP.mdに残す。
+  it('別アカウントの名前・値と画像でない共通情報を返さない', async () => {
+    insertVar('other-secret-name', LIVE_URL, 'acc-2');
+    insertVar('url-var', LIVE_URL, 'acc-1', 'url');
+    const data = await impact();
+    expect(data.usageCount).toBe(2);
+    expect(data.references.some(row => row.kind === 'common_var')).toBe(false);
+    expect(JSON.stringify(data)).not.toContain('other-secret-name');
+  });
+
+  it('差し替え確認でも共通情報を未対応の使用先として数え、本文は変更しない', async () => {
+    insertVar('image-var', LIVE_URL);
+    insertMedia('md-2', 'acc-1', V2_KEY);
+    insertVersion('md-2', 1, V2_KEY);
+    const res = await request('/api/media/md-1/replacement-impact?accountId=acc-1&replacementId=md-2', { apiKey: OWNER_KEY });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: { revision: string; blockedByKind: Record<string, number>;
+      canReplace: boolean; references: Array<{kind:string; replaceable:boolean; blocker:string}> } };
+    expect(body.data.blockedByKind.common_var).toBe(1);
+    expect(body.data.canReplace).toBe(false);
+    expect(body.data.revision).toEqual(expect.any(String));
+    expect(body.data.references).toEqual(expect.arrayContaining([
+      expect.objectContaining({kind:'common_var', replaceable:false, blocker:'unsupported_reference'}),
+    ]));
+    expect(testDb.raw.prepare(`SELECT value FROM common_vars WHERE id='image-var'`).get()).toEqual({value:LIVE_URL});
+  });
+
+  it('共通情報を読めない場合は0件とせず503で削除しない', async () => {
+    testDb.raw.exec('ALTER TABLE common_var_versions RENAME TO unavailable_common_var_versions');
+    expect((await request('/api/media/md-1/delete-impact?accountId=acc-1', { apiKey: OWNER_KEY })).status).toBe(503);
+    expect((await request('/api/media/md-1?accountId=acc-1', { method: 'DELETE', apiKey: OWNER_KEY })).status).toBe(503);
+    expect(testDb.raw.prepare(`SELECT id FROM media WHERE id='md-1'`).get()).toBeDefined();
+  });
+});
+
 describe('使用先ごとの参照切替', () => {
   it('固定参照をライブ参照へ切り替えると当該使用先だけが変わる（逆変異）', async () => {
     insertTemplate('t-keep', 'acc-1', pinnedUrl(V1_KEY));

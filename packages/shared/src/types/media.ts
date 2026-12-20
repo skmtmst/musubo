@@ -55,7 +55,8 @@ export type MediaDeleteImpactReferenceKind =
   | "booking_settings"
   | "form"
   | "auto_reply"
-  | "visit_stamp_card";
+  | "visit_stamp_card"
+  | "common_var";
 
 /** 登録メディアを消す前に、運用者が確認する現在の使用先。 */
 export interface MediaDeleteImpactReference {
