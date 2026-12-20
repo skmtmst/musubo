@@ -234,23 +234,15 @@ describe('processGoogleBusinessHourlyResync', () => {
     expect(row.updated_by).toBe('google_business');
   });
 
-  it('飲食店パックのない業種でもGoogle営業時間だけを定期更新する', async () => {
+  it('飲食店パックのない業種でも、Googleの営業時間・口コミ・投稿を定期更新する', async () => {
     testDb.raw.prepare('UPDATE tenants SET feature_packs = ? WHERE id = ?').run('[]', TENANT);
     const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
-    expect(result).toMatchObject({ reviewsSynced: 0, postsSynced: 0, skipped: 0, failed: 0 });
+    expect(result).toMatchObject({ reviewsSynced: 1, postsSynced: 1, skipped: 0, failed: 0 });
     expect(calls.some(call => call.url.includes('mybusinessbusinessinformation.googleapis.com/v1/locations/222?'))).toBe(true);
-    expect(calls.some(call => call.url.includes('/reviews') || call.url.includes('/localPosts'))).toBe(false);
-    const row = testDb.raw.prepare('SELECT updated_by FROM rt_opening_hours_settings WHERE store_id=?').get('store-shibuya') as { updated_by: string };
-    expect(row.updated_by).toBe('google_business');
-  });
-
-  it('飲食店パックのない統括でも、業種を「飲食店」に設定したアカウントの口コミと投稿を取り込む', async () => {
-    testDb.raw.prepare('UPDATE tenants SET feature_packs = ? WHERE id = ?').run('[]', TENANT);
-    testDb.raw.prepare(`INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,updated_at) VALUES('account-2','restaurant','configured','2026-12-20','2026-12-20')`).run();
-    const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
-    expect(result).toMatchObject({ reviewsSynced: 1, postsSynced: 1, failed: 0 });
     const review = testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_reviews WHERE store_id = ?').get('store-shibuya') as { n: number };
     expect(review.n).toBe(1);
+    const row = testDb.raw.prepare('SELECT updated_by FROM rt_opening_hours_settings WHERE store_id=?').get('store-shibuya') as { updated_by: string };
+    expect(row.updated_by).toBe('google_business');
   });
 
   it('1店舗の失敗が他店舗の同期を止めない', async () => {

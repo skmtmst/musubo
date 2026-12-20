@@ -379,10 +379,10 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
   },
   {
     name: 'google business resync',
-    classification: { kind: 'core', reason: 'Google営業時間の定期更新は全業種共通。口コミ・投稿だけ飲食店機能で制限する' },
+    classification: { kind: 'core', reason: 'Googleの営業時間・口コミ・投稿の定期更新は全業種共通' },
     enforcement: {
       mode: 'exempt',
-      reason: '接続済みのGoogle営業時間を全業種で更新するため、ジョブ全体を飲食店機能で止めない',
+      reason: '接続済みのGoogleを全業種で更新するため、ジョブ全体を飲食店機能で止めない',
     },
   },
   {
