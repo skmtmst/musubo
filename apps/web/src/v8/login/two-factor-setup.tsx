@@ -159,7 +159,7 @@ export default function TwoFactorSetupPage() {
     } finally { setBusy(false) }
   }
 
-  return <SaveErrorScope errors={saveErrors}><AuthPage wide title="二段階認証を設定">
+  return <SaveErrorScope errors={saveErrors}><AuthPage flow="enroll" title="二段階認証を設定">
     {error ? <Notice tone="danger" message={error} /> : null}
     {loading ? <ListState kind="loading" title="QRコードを用意しています…" /> : setup ? (
       <AuthForm onSubmit={event => void submit(event)}>

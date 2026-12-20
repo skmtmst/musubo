@@ -6,6 +6,11 @@
 .card[data-flow='setup'] { min-height: 940px; }
 .card[data-flow='pending'] { min-height: 574px; }
 .card[data-flow='recovery'] { min-height: 0; }
+/* ログイン・二段階認証：申込と同じカード。中身の量だけの高さにする。 */
+.card[data-flow='login'], .card[data-flow='passkey'], .card[data-flow='code'], .card[data-flow='plain'] { width: min(440px, 100%); min-height: 0; }
+.card[data-flow='passkey'] .heading, .card[data-flow='code'] .heading, .card[data-flow='enroll'] .heading { margin-top: 18px; }
+/* 二段階認証の設定：QR と鍵を並べるので少し広い。 */
+.card[data-flow='enroll'] { width: min(480px, 100%); min-height: 0; }
 .stateIcon { display: grid; place-items: center; width: 72px; height: 72px; margin-top: 26px; border-radius: 50%; }
 .stateIcon svg { width: 30px; height: 30px; }
 .stateIcon[data-tone='success'] { background: #e8f8ee; color: #087a3e; }
@@ -30,3 +35,6 @@
 .simpleFooter { display: flex; gap: 25px; }
 .simpleFooter a { text-decoration: none; }
 @media (max-width: 580px) { .page { padding: 16px 12px 24px; } .card { padding-inline: 24px; min-height: 0 !important; } }
+
+/* 頭のロゴ（認証前の画面で共通の入れ物）。 */
+.brand { display: flex; justify-content: center; }

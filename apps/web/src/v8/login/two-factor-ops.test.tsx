@@ -141,7 +141,7 @@ describe('運営 ログイン 2段目（V8 の入口）', () => {
 
   it('管理画面の2段目もV8で出し、LINEでのログイン方法を保つ', async () => {
     await open('/login/two-factor#lh_2fa=challenge-1', 'v8')
-    expect(host.textContent).toContain('二段階認証')
+    expect(host.textContent).toContain('認証アプリで本人確認')
     // 頭は公式ロゴだけを表示し、段数と店舗名は混ぜない。
     expect(host.querySelector('[data-auth-head] img')?.getAttribute('src')).toBe('/brand/musubo-color-188-1x.png')
     expect(host.querySelector('[data-auth-head]')?.textContent).not.toContain('テスト統括')
