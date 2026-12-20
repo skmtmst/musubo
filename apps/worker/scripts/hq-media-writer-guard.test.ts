@@ -49,9 +49,10 @@ it('無関係な新しいmigration・表・列の追加では一覧も816も変�
  const files={...original,'packages/db/migrations/817_unrelated.sql':'CREATE TABLE unrelated(id TEXT);','apps/worker/src/services/unrelated.ts':`export function save(db:D1Database){return db.prepare('INSERT INTO unrelated(id,amount) VALUES(1,2)').run();}`};
  expect(auditHqMediaWriters(files,inspectHqMediaWriters(original))).toEqual([]);
 });
+// リポジトリ全体のソースを読むため CI では5秒を超えることがある（検出条件は変えない）
 it('現在の保存先の表・列と承認した一覧が一致する',()=>{
  expect(auditHqMediaWriters(readHqWriterSources(),approved)).toEqual([]);
-});
+},60_000);
 
 it('既知16表に新しい参照列の書き込みが増えても一覧へ戻す',()=>{
  const files={'packages/db/src/forms/definitions.ts':`export function change(db:D1Database){return db.prepare('UPDATE forms SET extra_media_id=? WHERE id=?').run();}`};
