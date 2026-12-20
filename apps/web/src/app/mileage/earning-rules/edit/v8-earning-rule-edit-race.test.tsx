@@ -159,3 +159,42 @@ it('付与対象の補足は？で開き、通知は差し込み済みの吹き�
   expect(saveDraft).toHaveBeenCalledWith('rule-a', expect.objectContaining({ draft: expect.objectContaining({ notification: { enabled: true, messageTemplate: template } }) }))
   saveDraft.mockRestore()
 })
+
+
+describe('対象がない編集画面', () => {
+  it('IDなしでも読み込みを終え、見出しと一覧への戻り先を表示する', async () => {
+    fixture.id = ''
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    expect(fixture.pending).toHaveLength(0)
+    expect(view.host.querySelector('h1')?.textContent).toContain('指定されていません')
+    expect(view.host.querySelector('a[href="/mileage?tab=earning-rules"]')).not.toBeNull()
+    expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
+  })
+
+  it('対象が見つからなくても見出しと一覧への戻り先を表示する', async () => {
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    fixture.pending[fixture.pending.length - 1].resolve(listOf())
+    await settle()
+    expect(view.host.querySelector('h1')?.textContent).toContain('見つかりません')
+    expect(view.host.querySelector('a[href="/mileage?tab=earning-rules"]')).not.toBeNull()
+    expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
+  })
+})
+
+
+it('取得失敗は再試行でき、再取得後は対象を編集できる', async () => {
+  await view.render(<V8EarningRuleEdit />)
+  await settle()
+  fixture.pending[fixture.pending.length - 1].resolve({ success: false, error: 'offline' })
+  await settle()
+  expect(view.host.querySelector('[role="alert"]')).not.toBeNull()
+  expect(view.host.querySelector('input[aria-label="ルール名"]')).toBeNull()
+  const { fireEvent } = await import('@testing-library/react')
+  fireEvent.click(Array.from(view.host.querySelectorAll('button')).find(button => button.textContent?.includes('もう一度読み込む'))!)
+  await settle()
+  fixture.pending[fixture.pending.length - 1].resolve(listOf(rule('rule-a', '再取得したルール')))
+  await settle()
+  expect(view.host.querySelector<HTMLInputElement>('input[aria-label="ルール名"]')?.value).toBe('再取得したルール')
+})

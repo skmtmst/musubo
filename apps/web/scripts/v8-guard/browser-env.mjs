@@ -50,7 +50,7 @@ const SESSION = {
   lh_selected_account: 'visual-qa-account',
 }
 
-export async function openPage(browser, { baseUrl, route, width, height = 900, mobile = false, stable = false, settleMs = 2500, onPageError, requireSuccess = false, apiFetch }) {
+export async function openPage(browser, { baseUrl, route, width, height = 900, mobile = false, stable = false, settleMs = 2500, onPageError, requireSuccess = false, apiFetch, onPageCreated }) {
   const page = await browser.newPage({
     viewport: { width, height },
     // 電話の画面は指で触る端末として開く（押せる所 44px・入力欄 16px の決まりが効く形）。
@@ -58,6 +58,7 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
     ...(stable ? { reducedMotion: 'reduce' } : {}),
   })
   try {
+    onPageCreated?.(page)
     if (apiFetch) {
       const { stubApi } = await import('./speed-budget.mjs')
       await stubApi(page, apiFetch)

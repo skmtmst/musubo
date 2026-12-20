@@ -27,6 +27,7 @@ import { Field, FieldError, TextInput } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Checkbox from '@/components/shared/checkbox'
 import ListState from '@/components/shared/list-state'
+import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { HelpTipLabel } from '@/components/shared/help-tip'
@@ -217,11 +218,15 @@ function EditInner() {
   if (state === 'missing') {
     return (
       <div data-design-node="ctLwT">
-        <ListState
-          kind="empty"
-          title="この決めごとが見つかりません"
-          description="すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。"
-          action={<Button href="/mileage?tab=earning-rules">たまる決めごとへ戻る</Button>}
+        <TargetMissing
+          kind={ruleId ? 'not-found' : 'unspecified'}
+          pageHeading
+          title={ruleId ? 'この決めごとが見つかりません' : '編集する決めごとが指定されていません'}
+          description={ruleId
+            ? 'すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。'
+            : '一覧から編集する決めごとを選んでください。'}
+          backHref="/mileage?tab=earning-rules"
+          backLabel="たまる決めごとへ戻る"
         />
       </div>
     )

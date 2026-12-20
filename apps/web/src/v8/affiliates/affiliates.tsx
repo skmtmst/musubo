@@ -6,7 +6,7 @@
  *
  * コンバージョン（成果地点）も同じ外枠のタブとして開く。
  */
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import ListState from '@/components/shared/list-state'
@@ -27,7 +27,7 @@ import { ConversionListV8 } from '@/v8/conversions'
 /* タブ名を括弧で足さず、画面名だけを共通タイトルとして表示する。 */
 const PAGE_TITLE = '成果とアフィリエイト'
 
-function AffiliatesInner() {
+function AffiliatesInner({ pendingWrites }: { pendingWrites: Set<string> }) {
   const params = useSearchParams()
   const rawTab = params.get('tab')?.split('/')[0]
   const tab: AffiliateTabKey = AFFILIATE_TABS.some((item) => item.key === rawTab) ? (rawTab as AffiliateTabKey) : 'affiliates'
@@ -90,15 +90,16 @@ function AffiliatesInner() {
       {tab === 'approvals' ? <ApprovalsTab key={tab} /> : null}
       {tab === 'payment' ? <PaymentTab key={tab} /> : null}
       {tab === 'report' ? <ReportTab key={tab} /> : null}
-      {tab === 'points' ? <ConversionListV8 key={tab} accountId={selectedAccountId} embedded /> : null}
+      {tab === 'points' ? <ConversionListV8 key={tab} accountId={selectedAccountId} pendingWrites={pendingWrites} embedded /> : null}
     </AffiliateShell.Provider>
   )
 }
 
 export default function AffiliatesV8() {
+  const pendingWrites = useRef(new Set<string>())
   return (
     <Suspense fallback={<ListState kind="loading" title="成果とアフィリエイトを読み込んでいます" />}>
-      <AffiliatesInner />
+      <AffiliatesInner pendingWrites={pendingWrites.current} />
     </Suspense>
   )
 }

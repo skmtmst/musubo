@@ -147,17 +147,16 @@ describe('★V8 設定の中のメニュー', () => {
     expect(view.getByRole('link', { name: '機能設定' })).toBeTruthy()
   })
 
-  // 2026-10-12：デリバリー連携（承認案 DL-1 `dF4Ov`）を予約サイト・グルメ媒体の下に足した
-  it('検証環境でも予約サイト・グルメ媒体とデリバリー連携へ進める', async () => {
+  // 予約サイト・グルメ媒体はメニューに出さず（状態と操作は予約経路の連携で見る）、デリバリー連携は残す
+  it('検証環境でもメニューには予約サイト・グルメ媒体を出さず、デリバリー連携へ進める', async () => {
     fixture.style = 'restaurant'
     vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true')
     const view = render(<SettingsInnerNav />)
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
-    const booking = view.getByRole('link', { name: '予約サイト・グルメ媒体' })
+    expect(view.queryByRole('link', { name: '予約サイト・グルメ媒体' })).toBeNull()
     const delivery = view.getByRole('link', { name: 'デリバリー連携' })
-    expect(booking.getAttribute('href')).toBe('/settings/booking-media')
     expect(delivery.getAttribute('href')).toBe('/settings/delivery')
-    expect(view.getAllByRole('link').slice(-2)).toEqual([booking, delivery])
+    expect(view.getAllByRole('link').slice(-1)).toEqual([delivery])
   })
 
   it('本番でも飲食店の設定の入口を残す', async () => {

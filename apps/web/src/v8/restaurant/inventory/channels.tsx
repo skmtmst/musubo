@@ -63,6 +63,10 @@ export type RestaurantChannel = {
   daysWithoutReceipt: number | null
   /** 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに入る。 */
   verification?: MediaVerification | null
+  /** 予約メールの取り込みを店舗×媒体ごとに止められるか・いま取り込んでいるか（設定の［止める］と同じ値）。 */
+  emailImportSupported?: boolean
+  emailImportEnabled?: boolean
+  emailImportVersion?: number
 }
 
 /** 表と確認の欄に出す予約サイト（並び順もこのとおり）。 */
@@ -148,6 +152,9 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const [reload, setReload] = useState(0)
+  /* 取り込みを止める確認（Pen 1218-booking-seat-flow 5）。止める・再開の口は設定の［止める］と同じ。 */
+  const [stopping, setStopping] = useState<RestaurantChannel | null>(null)
+  const [toggling, setToggling] = useState(false)
 
   useEffect(() => {
     const seq = ++loadSeqRef.current
@@ -282,7 +289,32 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const received = automaticChannels.some((channel) => channel.todayCount === null)
     ? null : automaticChannels.reduce((sum, channel) => sum + (channel.todayCount ?? 0), 0)
 
-  const rowItems = (channel: RestaurantChannel) => [{ id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) }]
+  const toggleImport = (channel: RestaurantChannel, enabled: boolean) => {
+    if (!canEditRef.current || toggling) return
+    setToggling(true)
+    void fetchApi(`/api/restaurant-test/media-email-import/${encodeURIComponent(channel.code)}?account_id=${encodeURIComponent(accountId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(enabled
+        ? { storeId, enabled: true, expectedVersion: channel.emailImportVersion ?? 0, heldAction: 'import' }
+        : { storeId, enabled: false, expectedVersion: channel.emailImportVersion ?? 0 }),
+    })
+      .then(() => {
+        setStopping(null)
+        setMessage({ tone: 'success', text: enabled ? `${channel.name}の予約メールの取り込みを再開しました。` : `${channel.name}の予約メールの取り込みを止めました。` })
+        setReload((n) => n + 1)
+      })
+      .catch((error: unknown) => { setStopping(null); setMessage({ tone: 'error', text: describeApiFailure(error, enabled ? '取り込みの再開' : '取り込みの停止') }); setReload((n) => n + 1) })
+      .finally(() => setToggling(false))
+  }
+
+  const rowItems = (channel: RestaurantChannel) => [
+    { id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) },
+    ...(canEdit && channel.emailImportSupported === true
+      ? [channel.emailImportEnabled === false
+        ? { id: 'resume-import', group: 'manage' as const, label: '取り込みを再開する', onSelect: () => toggleImport(channel, true) }
+        : { id: 'stop-import', group: 'destructive' as const, label: '取り込みを止める', onSelect: () => setStopping(channel) }]
+      : []),
+  ]
 
   return (
     <div data-design-node="hQQlt" className={styles.channels}>
@@ -334,7 +366,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         </thead>
         <tbody>
           {shown.map((channel) => {
-            const state = channelStatus(channel)
+            const state = channel.emailImportEnabled === false ? { value: 'paused', label: '止めています', tone: 'neutral' as const } : channelStatus(channel)
             const preparing = channel.status === 'preparing'
             return (
               <Tr key={channel.id} data-row-id={channel.id}>
@@ -385,6 +417,22 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       >
         <OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: storeId, name: storeName }} />
         <DialogNote>新しいアドレスを発行します。今のアドレスも 90 日は受け取り、その後は使えなくなります。予約サイトの転送先を新しいアドレスへ変えてください。</DialogNote>
+      </RsDialog>
+      <RsDialog
+        open={Boolean(stopping)}
+        title="取り込みを止めますか？"
+        width={480}
+        top={220}
+        busy={toggling}
+        onCancel={() => setStopping(null)}
+        actions={(
+          <>
+            <Button type="button" onClick={() => setStopping(null)} disabled={toggling}>やめる</Button>
+            <Button type="button" variant="danger" disabled={!canEdit || toggling} busy={toggling} busyLabel="処理中…" onClick={() => { if (stopping) toggleImport(stopping, false) }}>止める</Button>
+          </>
+        )}
+      >
+        <DialogNote>{stopping ? `${stopping.name}の予約メールを取り込まなくなります。止めている間に届いた予約は台帳に入りません。` : ''}</DialogNote>
       </RsDialog>
       <RsDialog
         open={Boolean(detail)}
