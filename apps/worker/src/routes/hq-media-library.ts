@@ -56,6 +56,8 @@ async function readJson(c: Context<Env>): Promise<Record<string, unknown>> {
 }
 
 function fail(c: Context<Env>, error: unknown) {
+  if(error instanceof Error && error.message.replace(/^D1_ERROR: /,'').replace(/: SQLITE_CONSTRAINT(?:_TRIGGER)?$/,'')==='HQ_MEDIA_DELETING')
+    return c.json({success:false,code:'HQ_MEDIA_DELETING',error:'完全削除の処理中です。完了または再試行をお待ちください'},409);
   if (error instanceof HqMediaStorageError) return c.json({ success: false, code: error.code, error: error.message }, 409);
   if (error instanceof HqMediaError) {
     if (error.fields.length) return inputError(c, { success: false, error: error.message, code: error.code }, error.status, error.fields);

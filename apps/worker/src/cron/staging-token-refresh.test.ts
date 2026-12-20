@@ -60,10 +60,11 @@ describe('staging LINE token renewal', () => {
     } finally { raw.close(); }
   });
 
-  it('registers only dedicated token renewal and banner generation ticks in staging', async () => {
+  it('registers dedicated renewal, banner and disabled HQ purge ticks in staging', async () => {
     const { unstable_readConfig } = await import('wrangler');
     const config = unstable_readConfig({ config: fileURLToPath(new URL('../../wrangler.staging.toml', import.meta.url)) });
-    expect(config.triggers?.crons).toEqual([STAGING_LINE_TOKEN_REFRESH_CRON, STAGING_BANNER_GENERATION_CRON]);
+    expect(config.triggers?.crons).toEqual([STAGING_LINE_TOKEN_REFRESH_CRON, STAGING_BANNER_GENERATION_CRON, SCHEDULED_CRONS.hqMediaPurge]);
+    expect(config.vars?.HQ_MEDIA_PURGE_ENABLED).toBe('false');
     expect(config.workflows).toEqual([{
       binding: 'BANNER_GENERATION_WORKFLOW', name: 'musubo-banner-generation-stg', class_name: 'BannerGenerationWorkflow',
     }]);

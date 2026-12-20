@@ -1,0 +1,598 @@
+[
+  {
+    "table": "banner_generations",
+    "column": "error_message"
+  },
+  {
+    "table": "banner_generations",
+    "column": "failed_count"
+  },
+  {
+    "table": "banner_generations",
+    "column": "finished_at"
+  },
+  {
+    "table": "banner_generations",
+    "column": "preset_key"
+  },
+  {
+    "table": "banner_generations",
+    "column": "reference_image_id"
+  },
+  {
+    "table": "banner_generations",
+    "column": "reference_images"
+  },
+  {
+    "table": "banner_generations",
+    "column": "reference_mode"
+  },
+  {
+    "table": "banner_generations",
+    "column": "status"
+  },
+  {
+    "table": "banner_generations",
+    "column": "units_per_image"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "banner_image_id"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "created_at"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "delivered_by"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "id"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "line_account_id"
+  },
+  {
+    "table": "banner_image_deliveries",
+    "column": "media_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "created_at"
+  },
+  {
+    "table": "banner_images",
+    "column": "created_by"
+  },
+  {
+    "table": "banner_images",
+    "column": "generation_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "id"
+  },
+  {
+    "table": "banner_images",
+    "column": "media_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "parent_image_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "project_id"
+  },
+  {
+    "table": "banner_images",
+    "column": "sequence"
+  },
+  {
+    "table": "banner_images",
+    "column": "source"
+  },
+  {
+    "table": "banner_images",
+    "column": "tenant_id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "created_at"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "generation_id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "reason"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "tenant_id"
+  },
+  {
+    "table": "banner_usage_ledger",
+    "column": "units"
+  },
+  {
+    "table": "form_versions",
+    "column": "fields"
+  },
+  {
+    "table": "form_versions",
+    "column": "layout"
+  },
+  {
+    "table": "form_versions",
+    "column": "og_image_url"
+  },
+  {
+    "table": "form_versions",
+    "column": "on_submit_message_content"
+  },
+  {
+    "table": "form_versions",
+    "column": "source_content_revision"
+  },
+  {
+    "table": "forms",
+    "column": "content_revision"
+  },
+  {
+    "table": "forms",
+    "column": "fields"
+  },
+  {
+    "table": "forms",
+    "column": "layout"
+  },
+  {
+    "table": "forms",
+    "column": "og_image_url"
+  },
+  {
+    "table": "forms",
+    "column": "on_submit_message_content"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "failure_count"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "hold_count"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "incident_id"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "job_id"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "reason_code"
+  },
+  {
+    "table": "hq_media_cleanup_alerts",
+    "column": "reported_at"
+  },
+  {
+    "table": "hq_media_cleanup_checks",
+    "column": "code"
+  },
+  {
+    "table": "hq_media_cleanup_checks",
+    "column": "job_id"
+  },
+  {
+    "table": "hq_media_cleanup_checks",
+    "column": "lease_token"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "alert_count"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "attempts"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "destructive_started"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "failure_count"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "finished_at"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "hold_count"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "keys_json"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "kind"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "last_error"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "lease_expires_at"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "lease_token"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "next_attempt_at"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "scan_json"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "state"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "subject_id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_cleanup_jobs",
+    "column": "tokens_json"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "created_at"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "delivered_by"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "hq_media_id"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "line_account_id"
+  },
+  {
+    "table": "hq_media_deliveries",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "color"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "display_order"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "name"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_groups",
+    "column": "updated_at"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "r2_key"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "size_bytes"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "source_key"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "state"
+  },
+  {
+    "table": "hq_media_publications",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "expires_at"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "id"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "last_error"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "r2_key"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "size_bytes"
+  },
+  {
+    "table": "hq_media_storage_reservations",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "deleted_at"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "hq_media_id"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "reason"
+  },
+  {
+    "table": "hq_media_trash",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_media",
+    "column": "archived_at"
+  },
+  {
+    "table": "hq_media",
+    "column": "created_by"
+  },
+  {
+    "table": "hq_media",
+    "column": "folder_id"
+  },
+  {
+    "table": "hq_media",
+    "column": "id"
+  },
+  {
+    "table": "hq_media",
+    "column": "media_id"
+  },
+  {
+    "table": "hq_media",
+    "column": "source"
+  },
+  {
+    "table": "hq_media",
+    "column": "tenant_id"
+  },
+  {
+    "table": "hq_template_owned_r2_keys",
+    "column": "object_key"
+  },
+  {
+    "table": "hq_template_preflight_resolutions",
+    "column": "source_id"
+  },
+  {
+    "table": "hq_template_preflight_resolutions",
+    "column": "target_id"
+  },
+  {
+    "table": "hq_template_preflights",
+    "column": "template_version_id"
+  },
+  {
+    "table": "hq_template_preflights",
+    "column": "text_override"
+  },
+  {
+    "table": "hq_template_versions",
+    "column": "content_hash"
+  },
+  {
+    "table": "hq_template_versions",
+    "column": "definition_json"
+  },
+  {
+    "table": "media_usages",
+    "column": "media_id"
+  },
+  {
+    "table": "media_usages",
+    "column": "ref_id"
+  },
+  {
+    "table": "media_versions",
+    "column": "content_hash"
+  },
+  {
+    "table": "media_versions",
+    "column": "created_at"
+  },
+  {
+    "table": "media_versions",
+    "column": "height"
+  },
+  {
+    "table": "media_versions",
+    "column": "id"
+  },
+  {
+    "table": "media_versions",
+    "column": "media_id"
+  },
+  {
+    "table": "media_versions",
+    "column": "mime_type"
+  },
+  {
+    "table": "media_versions",
+    "column": "published_at"
+  },
+  {
+    "table": "media_versions",
+    "column": "r2_key"
+  },
+  {
+    "table": "media_versions",
+    "column": "scan_status"
+  },
+  {
+    "table": "media_versions",
+    "column": "scanned_at"
+  },
+  {
+    "table": "media_versions",
+    "column": "size_bytes"
+  },
+  {
+    "table": "media_versions",
+    "column": "uploaded_by"
+  },
+  {
+    "table": "media_versions",
+    "column": "version_no"
+  },
+  {
+    "table": "media_versions",
+    "column": "width"
+  },
+  {
+    "table": "media",
+    "column": "created_at"
+  },
+  {
+    "table": "media",
+    "column": "filename"
+  },
+  {
+    "table": "media",
+    "column": "folder_id"
+  },
+  {
+    "table": "media",
+    "column": "height"
+  },
+  {
+    "table": "media",
+    "column": "id"
+  },
+  {
+    "table": "media",
+    "column": "kind"
+  },
+  {
+    "table": "media",
+    "column": "line_account_id"
+  },
+  {
+    "table": "media",
+    "column": "mime_type"
+  },
+  {
+    "table": "media",
+    "column": "public_url"
+  },
+  {
+    "table": "media",
+    "column": "r2_key"
+  },
+  {
+    "table": "media",
+    "column": "size_bytes"
+  },
+  {
+    "table": "media",
+    "column": "uploaded_by"
+  },
+  {
+    "table": "media",
+    "column": "width"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "input_json"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "lease_expires_at"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "lease_owner"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "result_json"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "retry_key"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "status"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "step_key"
+  },
+  {
+    "table": "workflow_steps",
+    "column": "updated_at"
+  }
+]

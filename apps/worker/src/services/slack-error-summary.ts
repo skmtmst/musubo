@@ -1,6 +1,7 @@
 export type HarnessErrorReport = {
   source: 'worker' | 'admin';
   incidentId?: string;
+  cleanup?: {reason:string;holds:number;failures:number};
   message: string;
   path?: string;
   stack?: string;
@@ -26,6 +27,7 @@ export function normalizedHarnessErrorPath(value: string | undefined): string {
 }
 
 export function harnessErrorCode(report: HarnessErrorReport): string {
+  if(report.source==='worker' && ['hq_media_cleanup_manual_review','hq_media_cleanup_after_delete_failed','hq_media_cleanup_held'].includes(report.message))return report.message;
   if (report.source === 'worker' && report.message === 'unhandled_worker_error') return 'unhandled_worker_error';
   const status = report.message.match(/\b(?:api|http)(?:\s+error)?\s*:?\s*([45]\d{2})\b/i)?.[1];
   return status ? `HTTP ${status}` : 'runtime_error';
@@ -41,4 +43,13 @@ export function safeWorkerIncidentId(report: HarnessErrorReport): string | undef
   return report.source === 'worker' && typeof report.incidentId === 'string'
     && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(report.incidentId)
     ? report.incidentId : undefined;
+}
+
+/** Fixed cleanup diagnostics only; never forward exception messages or resource identifiers. */
+export function safeCleanupDiagnostic(report:HarnessErrorReport):string|undefined{
+  const reasons=['PUBLICATION_PURGE_UNVERIFIED','RETENTION_ACTIVE','LEGACY_OBJECT_PROTECTED','USAGE_UNVERIFIED','MEDIA_IN_USE','SOURCE_CHANGED','DB_COMMIT_UNVERIFIED','SCAN_PROGRESS_LIMIT','CLEANUP_RETRY_REQUIRED','CLEANUP_LEASE_LOST','CLEANUP_UNKNOWN_ERROR'];
+  const value=report.cleanup;
+  if(report.source!=='worker' || !report.message.startsWith('hq_media_cleanup_') || !value || !reasons.includes(value.reason))return;
+  if(![value.holds,value.failures].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1_000_000))return;
+  return `reason=${value.reason}; holds=${value.holds}; failures=${value.failures}`;
 }
