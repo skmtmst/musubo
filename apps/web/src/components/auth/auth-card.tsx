@@ -82,7 +82,8 @@ export default function AuthCard({
 
   if (applicationFlow) return <main data-design-node={node} className={applicationStyles.page} data-flow={applicationFlow}>
     <section data-design-node={cardNode} className={applicationStyles.card} data-flow={applicationFlow} aria-label={title}>
-      <MusuboLogo />
+      {/* 認証前の頭は公式ロゴだけ（会社名・段数は出さない）。 */}
+      <div className={applicationStyles.brand} data-auth-head=""><MusuboLogo /></div>
       {applicationFlow === 'sent' ? <div className={applicationStyles.stateIcon} data-tone="success"><Check aria-hidden="true" /></div> : null}
       {applicationFlow === 'pending' ? <div className={applicationStyles.stateIcon} data-tone="warning"><Clock3 aria-hidden="true" /></div> : null}
       {applicationFlow === 'passkey' ? <div className={applicationStyles.stateIcon} data-tone="success"><KeyRound aria-hidden="true" /></div> : null}

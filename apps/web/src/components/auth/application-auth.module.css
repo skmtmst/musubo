@@ -35,3 +35,6 @@
 .simpleFooter { display: flex; gap: 25px; }
 .simpleFooter a { text-decoration: none; }
 @media (max-width: 580px) { .page { padding: 16px 12px 24px; } .card { padding-inline: 24px; min-height: 0 !important; } }
+
+/* 頭のロゴ（認証前の画面で共通の入れ物）。 */
+.brand { display: flex; justify-content: center; }
