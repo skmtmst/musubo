@@ -297,6 +297,15 @@ export async function describeMediaReplacementUsage(
       reason: 'ウェビナー動画は配信用の一式を持つため、このファイルだけを差し替えられません。',
     };
   }
+  if (usage.ref_kind === 'broadcast') {
+    const fixed = await db.prepare(`SELECT 1 FROM broadcasts WHERE id = ?
+      AND status IN ('scheduled','sending') AND stopped_at IS NULL AND common_var_snapshot IS NOT NULL`)
+      .bind(usage.ref_id).first();
+    if (fixed) return {
+      ...described, replaceable: false, blocker: 'unsupported_reference',
+      reason: '予約時に固定した画像があります。配信を編集して保存し直してください。',
+    };
+  }
   if (usage.ref_kind === 'broadcast' || usage.ref_kind === 'event') {
     const table = usage.ref_kind === 'broadcast' ? 'broadcasts' : 'events';
     const row = await db.prepare(

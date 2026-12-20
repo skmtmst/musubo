@@ -59,6 +59,20 @@ describe('登録メディアの厳密走査と実DBスキーマ', () => {
     db = asD1(sqlite);
   });
 
+  it('定期走査も送る前の固定画像だけを既存の配信使用先へ記録する', async () => {
+    const snapshot = JSON.stringify({accounts:{'account-1':{values:{banner:'https://example.com/images/media/guide.png'}}}});
+    for (const status of ['scheduled','sending','sent','draft']) {
+      sqlite.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,line_account_id,status,common_var_snapshot)
+        VALUES (?,?,'image','{}','account-1',?,?)`).run(status,status,status,snapshot);
+    }
+    await scanMediaUsage(db,'2026-09-01T00:00:00.000'); // テンプレート
+    const scanned = await scanMediaUsage(db,'2026-09-01T00:01:00.000');
+    expect(scanned).toMatchObject({source:'broadcast',matched:2});
+    expect(sqlite.prepare(`SELECT ref_kind,ref_id FROM media_usages ORDER BY ref_id`).all()).toEqual([
+      {ref_kind:'broadcast',ref_id:'scheduled'}, {ref_kind:'broadcast',ref_id:'sending'},
+    ]);
+  });
+
   it('現行列だけを読み、複数吹き出しと画像列の参照を落とさない', async () => {
     const mediaUrl = 'https://example.com/images/media/guide.png';
     sqlite.prepare(

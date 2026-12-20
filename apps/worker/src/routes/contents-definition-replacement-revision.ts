@@ -71,7 +71,7 @@ export async function replacementImpact(
       references: [...plan.impact.references, ...directRefs],
       blockers: direct.length ? [...new Set([...plan.impact.blockers, 'unsupported_reference' as const])] : plan.impact.blockers,
       canReplace: direct.length ? false : plan.impact.canReplace,
-      canPartiallyReplace: direct.length ? false : plan.impact.canPartiallyReplace,
+      canPartiallyReplace: plan.impact.canPartiallyReplace,
       revision: await replacementRevision(sourceId, replacementId, allUsages) },
   };
 }
