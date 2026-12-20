@@ -289,7 +289,7 @@ beforeEach(async () => {
     IMAGES: {
       get: vi.fn(async (key: string) => {
         const bytes = imageStore.get(key);
-        return bytes ? { arrayBuffer: async () => bytes.slice().buffer } : null;
+        return bytes ? { body: new ReadableStream(), arrayBuffer: async () => bytes.slice().buffer } : null;
       }),
       put: vi.fn(async (key: string, value: ArrayBuffer) => {
         imageStore.set(key, new Uint8Array(value));

@@ -28,7 +28,7 @@ function install(){
   // 運営の障害報告はメディアの公開・配信ではない。削除済みIDの診断も届ける。
   if(destination.origin==='https://slack.com' && destination.pathname.startsWith('/api/'))return original(input,init);
   const values=await inspectBody(input,init),tokens=shopPublicationTokens(values);
-  if(tokens.some(x=>x.startsWith('media/')||/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x))){
+  if(tokens.some(x=>x.startsWith('media/')) || values.some(value=>typeof value==='string' && /["'](?:mediaId|media_id|mediaVersionId|media_version_id)["']\s*:/.test(value))){
    const env=storage.getStore();if(!env)throw new Error('SHOP_MEDIA_OUTBOUND_CONTEXT_REQUIRED');
    await publishShopMediaTokens(env.DB,values);
   }
@@ -40,7 +40,7 @@ export function withShopMediaOutbound<T>(env:WorkerBindings,work:()=>T):T{
 }
 /** EMAILはfetchを通らない。読めないopaqueなメールは送り手の明示対応が必要。 */
 export function shopMediaBindings(env:WorkerBindings):WorkerBindings{
- if(!env.EMAIL)return env;
+ if(!env?.EMAIL)return env;
  return {...env,EMAIL:new Proxy(env.EMAIL,{get(target,key){
   if(key==='send')return async(message:Parameters<SendEmail['send']>[0])=>{
    if(!('subject' in message))throw new Error('SHOP_MEDIA_EMAIL_BODY_UNVERIFIED');

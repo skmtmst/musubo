@@ -282,7 +282,6 @@ export const ADMIN_REQUEST_HEADERS = [
 
 // Cookie 認証の CORS で任意の origin を許可しないよう、同一 origin と ADMIN_ORIGIN の許可先だけを反映する。ほかはヘッダを返さず、Origin のない SDK/MCP の Bearer 認証には影響させない。robots.txt と X-Robots-Tag で検索対象から外す。
 setHolidayCoverageWarningHandler(() => logger.warn('src_japanese_holidays_warn'));
-app.use('*', shopMediaConflictBoundary);
 app.use('*', timingStart());
 app.use('*', apiContractMiddleware);
 app.use('*', noindexHeaderMiddleware);
@@ -292,8 +291,8 @@ app.use('*', async (c, next) => {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   const env = c.env;
-  c.env = shopMediaBindings(qaSafeBindings(env));
-  return withQaOutboundBoundary(env, () => withShopMediaOutbound(c.env,next));
+  c.env = qaSafeBindings(env);
+  return withQaOutboundBoundary(env, next);
 });
 app.get('/robots.txt', robotsTxtHandler);
 
@@ -308,6 +307,11 @@ app.use('*', timingMiddleware('cors', cors({
 })));
 
 // 認証処理へ負荷を掛ける前に、不正な大量要求をレート制限で止める。
+app.use('*', shopMediaConflictBoundary);
+app.use('*', async (c, next) => {
+  c.env = shopMediaBindings(c.env);
+  return withShopMediaOutbound(c.env, next);
+});
 app.use('*', htmlSecurityMiddleware);
 app.use('*', timingMiddleware('rate', rateLimitMiddleware));
 

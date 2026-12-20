@@ -24,7 +24,7 @@ it('削除中・削除済み・DB失敗では外へ送らない',async()=>{
  try{
   t.raw.prepare('INSERT INTO shop_media_deleted_tokens VALUES(?)').run(key);
   const calls=transport.mock.calls.length;
-  await expect(withShopMediaOutbound(env,()=>fetch('https://out.test',{method:'POST',body:JSON.stringify({image:key})}))).rejects.toThrow('SHOP_MEDIA_CONFLICT');
+  await expect(withShopMediaOutbound(env,()=>fetch('https://out.test',{method:'POST',body:JSON.stringify({image:key})}))).rejects.toThrow('SHOP_MEDIA_DELETED_REFERENCE');
   expect(transport.mock.calls.length).toBe(calls);
   t.raw.exec('DELETE FROM shop_media_deleted_tokens; DROP TABLE shop_media_reference_tokens');
   await expect(withShopMediaOutbound(env,()=>fetch('https://out.test',{method:'POST',body:JSON.stringify({image:key})}))).rejects.toThrow();
@@ -67,4 +67,10 @@ it('削除済みIDを含むSlackの障害報告は止めず、顧客向け送信
   await withShopMediaOutbound({DB:t.db} as WorkerBindings,()=>fetch('https://slack.com/api/chat.postMessage',{method:'POST',body:JSON.stringify({text:key})}));
   await expect(withShopMediaOutbound({DB:t.db} as WorkerBindings,()=>fetch('https://slack.com.evil.test/api/chat.postMessage',{method:'POST',body:key}))).rejects.toThrow();
  }finally{t.raw.close();}
+});
+
+it('requestId等のUUIDだけの外部通信はD1へ触れない',async()=>{
+ const batch=vi.fn(),DB={batch,prepare:vi.fn()};
+ await withShopMediaOutbound({DB} as unknown as WorkerBindings,()=>fetch('https://out.test',{method:'POST',body:JSON.stringify({requestId:'12345678-1234-1234-1234-123456789012'})}));
+ expect(batch).not.toHaveBeenCalled();expect(DB.prepare).not.toHaveBeenCalled();
 });

@@ -60,7 +60,7 @@ const ignoredColumns:Record<string,Record<string,string>> = {
     '楽観ロックと作成・配備の実行記録は内容ではない': 'revision',
   },
   media_versions: {
-    '更新・作成・公開の日時と担当者は内容ではない': 'uploaded_by,created_at,published_at',
+    '更新・作成・公開の日時と担当者は内容ではない': 'uploaded_by,created_at,published_at,superseded_at',
     '楽観ロックと作成・配備の実行記録は内容ではない': 'change_reason',
     '自動スキャンと試験の実行結果は店の編集ではない': 'scan_status,scan_result,scanned_at',
   },

@@ -48,13 +48,13 @@ function analyze(sources:Record<string,string>) {
    table=table.toLowerCase();column=column.toLowerCase();
    if(table==='__dynamic__'||column==='__dynamic__')return;
    if(REFERENCE_TABLE_EXCLUSIONS[table])return;
-   if(!privateContext && !/(?:media|r2_key|image|photo|thumbnail|video|audio|avatar|attachment|content|body|payload|snapshot|definition|message|response|action|settings_json|value|fields|layout|steps_json|url)/.test(column) && !(referenceTables.has(table)&&referenceSchema[table].includes(column)))return;
+   if(!privateContext && !/(?:media|r2_key|image|photo|thumbnail|video|audio|avatar|attachment|content|body|payload|snapshot|definition|message|response|action|[a-z_]+_json|data|metadata|value|fields|layout|steps_json|url)/.test(column) && !(referenceTables.has(table)&&referenceSchema[table].includes(column)))return;
    destinations.set(`${table}.${column}`,{table,column});
   };
   const visit=(node:ts.Node)=>{
    const sql=sqlText(node,file);
    // 親の結合文字列で処理する。SQL断片を「未知」と誤認しない。
-   if(sql!==null&&/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE)\b/i.test(sql)&&!(ts.isBinaryExpression(node.parent)&&node.parent.operatorToken.kind===ts.SyntaxKind.PlusToken)){
+   if(sql!==null&&/\b(?:(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO|UPDATE)\b/i.test(sql)&&!(ts.isBinaryExpression(node.parent)&&node.parent.operatorToken.kind===ts.SyntaxKind.PlusToken)){
     const own=context(node,file),privateContext=hasHqMediaReference(own);
     const blocks:ts.Block[]=[];for(let parent:ts.Node|undefined=node;parent&&!callable(parent);parent=parent.parent)if(ts.isBlock(parent))blocks.push(parent);
     const bounded=path==='packages/db/src/media/references.ts' && blocks.some(block=>block.statements.some(statement=>{
@@ -62,7 +62,7 @@ function analyze(sources:Record<string,string>) {
      const call=statement.expression;return call.expression.getText(file)==='assertMediaReplacementDestination'&&call.arguments.map(a=>a.getText(file)).join(',')==='targetTable,column';
     }));
     if(bounded)for(const [table,columns] of Object.entries(mediaReplacementDestinations))for(const column of columns)add(table,column,true);
-    for(const match of sql.matchAll(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+["`]?([a-z_][\w]*)["`]?\s*\(([^)]+)\)/gi)){
+    for(const match of sql.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO\s+["`]?([a-z_][\w]*)["`]?\s*\(([^)]+)\)/gi)){
      for(const name of match[2].split(',')){
       const column=name.trim().replace(/["`]/g,'');
       if(/^\w+$/.test(column)&&column!=='__DYNAMIC__')add(match[1],column,privateContext);
@@ -76,7 +76,7 @@ function analyze(sources:Record<string,string>) {
       else if(!bounded&&!/^\s*__DYNAMIC__\s*=\s*NULL\b/i.test(assignment)&&/__DYNAMIC__/.test(assignment)&&(privateContext||match[1].startsWith('hq_media')))errors.add(`unresolved shop UPDATE columns: ${path}`);
      }
     }
-    if(privateContext&&!/\bSET\s+__DYNAMIC__\s*=\s*NULL\b/i.test(sql)&&/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE)\s+__DYNAMIC__/i.test(sql))errors.add(`unresolved shop destination: ${path}`);
+    if(privateContext&&!/\bSET\s+__DYNAMIC__\s*=\s*NULL\b/i.test(sql)&&/\b(?:(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO|UPDATE)\s+__DYNAMIC__/i.test(sql))errors.add(`unresolved shop destination: ${path}`);
    }
    if(ts.isCallExpression(node)&&memberName(node.expression)==='prepare'&&node.arguments[0]){
     const own=context(node,file),argument=node.arguments[0];

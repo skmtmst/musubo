@@ -1,10 +1,8 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
 let t:SqliteD1;
 beforeEach(()=>{
  t=createTestD1({foreignKeys:true});
- if(!t.raw.prepare("SELECT 1 FROM sqlite_master WHERE name='shop_media_cleanup_jobs'").get())t.raw.exec(readFileSync(new URL('../../../../packages/db/migrations/817_shop_media_retention.sql',import.meta.url),'utf8'));
 });
 afterEach(()=>t.raw.close());
 it('削除中のキーを予約担当者のURLへ追加するとDBが拒否する',()=>{
@@ -40,8 +38,10 @@ async function finish(bucket:R2Bucket,id:string,date=now){
 }
 it('schemaと生成triggerが一致する',async()=>{
  await assertShopMediaCoverage(t.db);
- const migration=readFileSync(new URL('../../../../packages/db/migrations/817_shop_media_retention.sql',import.meta.url),'utf8');
- for(const r of shopFenceReferences)for(const op of ['INSERT','UPDATE'] as const)expect(migration).toContain(shopFenceSql(r.table,r.columns,op));
+ for(const r of shopFenceReferences)for(const op of ['INSERT','UPDATE'] as const){
+  const actual=t.raw.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?").get(`shop_media_ref_${r.table}_${op.toLowerCase()}`) as {sql:string};
+  expect(actual.sql.replace(/\s+/g,' ').trim()).toBe(shopFenceSql(r.table,r.columns,op).replace(/;$/,''));
+ }
 });
 it('90日後の未公開・参照ゼロ旧版だけ消し再実行は冪等',async()=>{
  const bucket=seed(),id=(await discoverShopMediaCleanup(t.db,now))!;
@@ -187,7 +187,7 @@ it('公開履歴が不明な既存版はpublished_atの有無によらず保持�
  expect(await discoverShopMediaCleanup(t.db,now)).toBeNull();
 });
 it('参照が消えても過去の公開有無が不明な版を削除しない',async()=>{
- seed();t.raw.exec("INSERT INTO account_settings(key,value,line_account_id) VALUES('past','media/shop-account/final/old.png','shop-account'); DELETE FROM account_settings WHERE key='past'");
+ seed();const job=await discoverShopMediaCleanup(t.db,now);t.raw.prepare("UPDATE shop_media_cleanup_jobs SET state='scanning' WHERE id=?").run(job);t.raw.exec("INSERT INTO account_settings(key,value,line_account_id) VALUES('past','media/shop-account/final/old.png','shop-account'); DELETE FROM account_settings WHERE key='past'");
  expect(await discoverShopMediaCleanup(t.db,now)).toBeNull();
  expect(t.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'unknown'});
 });
@@ -224,14 +224,16 @@ it('普通のverified版も未公開と確認できればゴミ箱30日後に消
  expect(await finish(bucket,(await discoverShopMediaCleanup(t.db,now))!)).toBe('done');
 });
 
+import {publishShopMediaTokens} from './shop-media-publication-tokens.js';
 import {markShopMediaPublished} from './shop-media-publication.js';
-it('削除確定で履歴を片付け、遅れて返そうとした公開とキー再利用を拒否する',async()=>{
+it('削除確定で履歴を片付け、完了後の保存は許し送信・配布で削除済みキーを拒否する',async()=>{
  const bucket=seed(),id=(await discoverShopMediaCleanup(t.db,now))!;
  expect(await finish(bucket,id)).toBe('done');
  expect(t.raw.prepare('SELECT count(*) n FROM shop_media_publication_history').get()).toEqual({n:0});
  expect(t.raw.prepare('SELECT count(*) n FROM shop_media_reference_tokens').get()).toEqual({n:0});
- await expect(markShopMediaPublished(t.db,'media/shop-account/final/old.png')).rejects.toThrow('SHOP_MEDIA_CONFLICT');
- expect(()=>t.raw.exec("INSERT INTO account_settings(key,value,line_account_id) VALUES('late-done','https://example.test/images/media/shop-account/final/old.png','shop-account')")).toThrow('SHOP_MEDIA_DELETING');
+ await expect(markShopMediaPublished(t.db,'media/shop-account/final/old.png')).rejects.toThrow('SHOP_MEDIA_DELETED_REFERENCE');
+ expect(()=>t.raw.exec("INSERT INTO account_settings(key,value,line_account_id) VALUES('late-done','https://example.test/images/media/shop-account/final/old.png','shop-account')")).not.toThrow();
+ await expect(publishShopMediaTokens(t.db,'https://example.test/images/media/shop-account/final/old%2epng')).rejects.toThrow('SHOP_MEDIA_DELETED_REFERENCE');
 });
 it('案内文の直接URLも削除中は保存できない',async()=>{
  const bucket=seed(),id=(await discoverShopMediaCleanup(t.db,now))!;
@@ -239,7 +241,7 @@ it('案内文の直接URLも削除中は保存できない',async()=>{
  expect(()=>t.raw.exec("INSERT INTO ai_settings(account_id,handoff_message) VALUES('shop-account','確認 https://example.test/images/media/shop-account/final/old.png')")).toThrow('SHOP_MEDIA_DELETING');
 });
 it('パーセント表現の参照も履歴に残し、参照を消しても保持する',async()=>{
- seed();t.raw.exec("INSERT INTO account_settings(key,value,line_account_id) VALUES('encoded','https://example.test/images/%6dedia/shop-account/final/old.png','shop-account');DELETE FROM account_settings WHERE key='encoded'");
+ seed();const job=await discoverShopMediaCleanup(t.db,now);t.raw.prepare("UPDATE shop_media_cleanup_jobs SET state='scanning' WHERE id=?").run(job);t.raw.exec("INSERT INTO account_settings(key,value,line_account_id) VALUES('encoded','https://example.test/images/%6dedia/shop-account/final/old.png','shop-account');DELETE FROM account_settings WHERE key='encoded'");
  expect(t.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'unknown'});
  expect(await discoverShopMediaCleanup(t.db,now)).toBeNull();
 });
@@ -254,15 +256,15 @@ it.each([
  'https://example.test/images/media/shop-account/final/old.png、次',
  'https://example.test/images/media/shop-account/final/old.png　次',
 ])('日本語に接したURLも履歴と削除済みの拒否に反映する: %s',async text=>{
- seed();
+ seed();const job=await discoverShopMediaCleanup(t.db,now);t.raw.prepare("UPDATE shop_media_cleanup_jobs SET state='scanning' WHERE id=?").run(job);
  t.raw.prepare("INSERT INTO account_settings(key,value,line_account_id) VALUES('jp',?,'shop-account')").run(text);
  expect(t.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'unknown'});
  t.raw.exec("DELETE FROM account_settings WHERE key='jp'; INSERT INTO shop_media_deleted_tokens VALUES('media/shop-account/final/old.png')");
- expect(()=>t.raw.prepare("INSERT INTO ai_settings(account_id,handoff_message) VALUES('shop-account',?)").run(text)).toThrow('SHOP_MEDIA_DELETING');
+ await expect(publishShopMediaTokens(t.db,text)).rejects.toThrow('SHOP_MEDIA_DELETED_REFERENCE');
 });
 
 it('4KBの区切りをまたぐパーセント表現のキーも保持する',async()=>{
- seed();const text='x '.repeat(2044)+'画像（https://example.test/images/%6dedia/shop-account/final/old.png）';
+ seed();const job=await discoverShopMediaCleanup(t.db,now);t.raw.prepare("UPDATE shop_media_cleanup_jobs SET state='scanning' WHERE id=?").run(job);const text='x '.repeat(2044)+'画像（https://example.test/images/%6dedia/shop-account/final/old.png）';
  t.raw.prepare("INSERT INTO account_settings(key,value,line_account_id) VALUES('chunk',?,'shop-account')").run(text);
  expect(t.raw.prepare('SELECT state FROM shop_media_publication_history').get()).toEqual({state:'unknown'});
 });
@@ -282,4 +284,29 @@ it('封鎖中はメニューの直接URLも拒否し、関係ない名前の更�
  await runShopMediaCleanup(t.db,bucket,id,now);
  expect(()=>t.raw.prepare('UPDATE menus SET image_url=? WHERE id=?').run('https://image.test/images/media/shop-account/final/old.png','menu')).toThrow('SHOP_MEDIA_DELETING');
  expect(()=>t.raw.exec("UPDATE menus SET name='after' WHERE id='menu'")).not.toThrow();
+});
+
+it('triggerの名前が同じでも本文の欠落を検出する',async()=>{
+ t.raw.exec("DROP TRIGGER shop_media_ref_staff_insert; CREATE TRIGGER shop_media_ref_staff_insert BEFORE INSERT ON staff BEGIN SELECT 1; END;");
+ await expect(assertShopMediaCoverage(t.db)).rejects.toThrow('SHOP_MEDIA_FENCE_UNVERIFIED');
+});
+it('ログ内の部分percentキー old%2epng を再走査で保持する',async()=>{
+ const bucket=seed(),id=(await discoverShopMediaCleanup(t.db,now))!;
+ t.raw.exec("INSERT INTO friends(id,line_user_id,display_name) VALUES('encoded-log','Uencoded','test');INSERT INTO messages_log(id,friend_id,direction,message_type,content) VALUES('encoded-log','encoded-log','outgoing','text','https://example.test/images/media/shop-account/final/old%2epng')");
+ expect(await finish(bucket,id)).toBe('held');expect(bucket.delete).not.toHaveBeenCalled();
+});
+it('削除中でも他店の不正JSONは対象キーを含まなければ拒否しない',async()=>{
+ seed();const id=await discoverShopMediaCleanup(t.db,now);t.raw.prepare("UPDATE shop_media_cleanup_jobs SET state='deleting' WHERE id=?").run(id);
+ t.raw.exec("INSERT INTO line_accounts(id,name,tenant_id,channel_id,channel_secret,channel_access_token) VALUES('other','Other','shop-tenant','other','s','t'); INSERT INTO automation_definitions(id,line_account_id,name) VALUES('a','other','A'); INSERT INTO automation_versions(id,automation_id,version_number,trigger_type) VALUES('v','a',1,'manual')");
+ expect(()=>t.raw.exec("INSERT INTO automation_runs(id,line_account_id,automation_id,automation_version_id,source_event_id,idempotency_key,execution_plan_json) VALUES('other','other','a','v','e','i','invalid-json')")).not.toThrow();
+});
+it('親の復元で旧版ジョブは取り消さず、親のtokensに版IDを含める',async()=>{
+ seed();const version=await discoverShopMediaCleanup(t.db,now);
+ await trashShopMedia(t.db,'shop-media','shop-account',null,new Date('2030-01-01'));
+ const parent=await discoverShopMediaCleanup(t.db,now);
+ const row=t.raw.prepare('SELECT tokens_json FROM shop_media_cleanup_jobs WHERE id=?').get(parent) as {tokens_json:string};
+ expect(JSON.parse(row.tokens_json)).toContain('shop-old');
+ t.raw.exec("UPDATE media SET archived_at=NULL WHERE id='shop-media'");
+ expect(t.raw.prepare('SELECT state FROM shop_media_cleanup_jobs WHERE id=?').get(version)).toEqual({state:'pending'});
+ expect(t.raw.prepare('SELECT state FROM shop_media_cleanup_jobs WHERE id=?').get(parent)).toEqual({state:'canceled'});
 });

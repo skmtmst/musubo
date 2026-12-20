@@ -1,5 +1,19 @@
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
 export const mediaScanningPaths = {
+  '/api/media-cleanup/{id}/retry': {
+    post: {
+      tags: ['Contents'], summary: '停止した店メディアの完全削除を同じ対象から再開予約（owner/admin）',
+      parameters: [
+        {name:'id',in:'path',required:true,schema:{type:'string'}},
+        {name:'accountId',in:'query',required:true,schema:{type:'string'}},
+      ],
+      responses: {
+        '200': {description:'Retry scheduled; no object is deleted in this request'},
+        '400': {description:'Account id is required'}, '403': {description:'Owner/admin required'},
+        '404': {description:'Account not accessible'}, '409': {description:'State or schema safety check prevents retry'},
+      },
+    },
+  },
   '/api/media/{id}': {
     get: {
       tags: ['Contents'],

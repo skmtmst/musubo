@@ -1,4 +1,3 @@
-import {markShopMediaPublished} from '../services/shop-media-publication.js';
 import {isShopMediaConflict} from '../middleware/shop-media-conflict.js';
 import {trashShopMedia} from '../services/shop-media-trash.js';
 import { findDirectMediaUsages } from '../features/media/index.js';
@@ -45,7 +44,6 @@ export const get__media_id_content_1 = async (c: Context<Env, "/media/:id/conten
   }
   const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, liveGate.etag, {kind:'deliver',db:c.env.DB});
   if (!object) return c.json({ success: false, error: 'Not found' }, 404);
-  await markShopMediaPublished(c.env.DB,media.r2_key);
   const etag = typeof object.etag === 'string' && object.etag ? object.etag : null;
   if (etag && c.req.header('if-none-match') === etag) {
     return new Response(null, { status: 304 });

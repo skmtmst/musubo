@@ -9,6 +9,7 @@ import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
 let fixture: SqliteD1;
+let nativeFetch: typeof fetch;
 beforeEach(() => {
   fixture = createTestD1({ foreignKeys: true, loginPolicy: 'off' });
   fixture.raw.exec(`INSERT INTO tenants(id,name) VALUES('fixture-tenant','Fixture');
@@ -19,7 +20,7 @@ beforeEach(() => {
     UPDATE line_accounts SET parent_line_account_id='fixture-hq' WHERE id IN ('fixture-store','fixture-sibling');
     INSERT INTO staff_members(id,name,role,api_key,tenant_id,assigned_line_account_id,can_access_descendant_accounts)
       VALUES('fixture-admin','Fixture admin','admin','fixture-folder-admin-key','fixture-tenant','fixture-hq',1);`);
-  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('external requests are disabled in this fixture'); }));
+  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('external requests are disabled in this fixture'); })); nativeFetch=globalThis.fetch;
 });
 afterEach(() => { vi.unstubAllGlobals(); fixture.raw.close(); });
 
@@ -40,7 +41,7 @@ it.each([undefined, null, '#3b82f6'])('管理者が統括の配下の店舗で�
   expect((await replay.json() as typeof body).data?.id).toBe(body.data?.id);
   expect(fixture.raw.prepare('SELECT count(*) AS n FROM friend_add_rule_folders').get()).toEqual({ n: 1 });
   expect(fixture.raw.prepare("SELECT count(*) AS n FROM folders WHERE kind='friend_add_rule' AND account_id='fixture-store'").get()).toEqual({ n: 1 });
-  expect(fetch).not.toHaveBeenCalled();
+  expect(nativeFetch).not.toHaveBeenCalled();
 });
 
 it('同じ店舗の別種類に同名があっても作成でき、同じ種類だけは409で理由を返す', async () => {
@@ -137,7 +138,7 @@ it.each([true, false])('ブラウザと同じCookieセッション・Originで�
   expect(response.status, await response.clone().text()).toBe(csrf ? 201 : 403);
   if (csrf) expect(await response.json()).toMatchObject({ data: { name: '挨拶', color: '#3b82f6' } });
   else { expect(await response.json()).toMatchObject({ error: { code: 'CSRF_TOKEN_MISMATCH' } }); expectNoFolder(); }
-  expect(fetch).not.toHaveBeenCalled();
+  expect(nativeFetch).not.toHaveBeenCalled();
 });
 
 

@@ -18,7 +18,8 @@ export async function discoverShopMediaCleanup(db:D1Database,now:Date){
   await db.prepare("INSERT OR IGNORE INTO shop_media_cleanup_alerts(id,job_id,reason_code,created_at) VALUES(?,?,'SHOP_MEDIA_KEYS_UNVERIFIED',?)").bind(crypto.randomUUID(),id,now.toISOString()).run();
   return null;
  }
- const tokens=[...new Set([...keys,...(row.kind==='version'?[row.subject_id]:[row.media_id])].flatMap(x=>[x,encodeURIComponent(x)]))];
+ const versions=row.kind==='media'?(await db.prepare('SELECT id FROM media_versions WHERE media_id=?').bind(row.media_id).all<{id:string}>()).results.map(v=>v.id):[row.subject_id];
+ const tokens=[...new Set([...keys,...versions,...(row.kind==='media'?[row.media_id]:[])].flatMap(x=>[x,encodeURIComponent(x)]))];
  await db.prepare(`INSERT OR IGNORE INTO shop_media_cleanup_jobs(id,line_account_id,tenant_id,media_id,kind,subject_id,generation,keys_json,tokens_json,next_attempt_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
  .bind(id,row.line_account_id,row.tenant_id,row.media_id,row.kind,row.subject_id,row.generation,JSON.stringify(keys),JSON.stringify(tokens),now.toISOString()).run();
  return id;

@@ -1,0 +1,137 @@
+[
+  {
+    "name": "shop_cleanup_check",
+    "table": "shop_media_cleanup_checks",
+    "sql": "CREATE TRIGGER shop_cleanup_check BEFORE INSERT ON shop_media_cleanup_checks WHEN NEW.code IN('CHECK_FAILED','DELETED_REFERENCE') BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETED_REFERENCE') WHERE NEW.code='DELETED_REFERENCE'; SELECT RAISE(ABORT,'SHOP_MEDIA_CONFLICT'); END"
+  },
+  {
+    "name": "shop_cleanup_preflight",
+    "table": "shop_media_cleanup_checks",
+    "sql": "CREATE TRIGGER shop_cleanup_preflight BEFORE INSERT ON shop_media_cleanup_checks WHEN NEW.code='PREFLIGHT_READY' BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_PREFLIGHT_READY'); END"
+  },
+  {
+    "name": "shop_media_superseded",
+    "table": "media",
+    "sql": "CREATE TRIGGER shop_media_superseded AFTER UPDATE OF r2_key ON media WHEN OLD.r2_key IS NOT NEW.r2_key BEGIN UPDATE media_versions SET superseded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE media_id=OLD.id AND r2_key=OLD.r2_key AND superseded_at IS NULL; UPDATE media_versions SET superseded_at=NULL WHERE media_id=NEW.id AND r2_key=NEW.r2_key; END"
+  },
+  {
+    "name": "shop_media_delete_fence",
+    "table": "media",
+    "sql": "CREATE TRIGGER shop_media_delete_fence BEFORE DELETE ON media WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.id AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_version_delete_fence",
+    "table": "media_versions",
+    "sql": "CREATE TRIGGER shop_version_delete_fence BEFORE DELETE ON media_versions WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND(j.kind='media' OR j.subject_id=OLD.id) AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_trash_delete_fence",
+    "table": "shop_media_trash",
+    "sql": "CREATE TRIGGER shop_trash_delete_fence BEFORE DELETE ON shop_media_trash WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_trash_update_fence",
+    "table": "shop_media_trash",
+    "sql": "CREATE TRIGGER shop_trash_update_fence BEFORE UPDATE ON shop_media_trash WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1))) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_trash_restore",
+    "table": "media",
+    "sql": "CREATE TRIGGER shop_trash_restore AFTER UPDATE OF archived_at ON media WHEN NEW.archived_at IS NULL AND OLD.archived_at IS NOT NULL BEGIN DELETE FROM shop_media_trash WHERE media_id=NEW.id; UPDATE shop_media_cleanup_jobs SET state='canceled',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE media_id=NEW.id AND kind='media' AND destructive_started=0 AND state IN('pending','scanning','manual'); END"
+  },
+  {
+    "name": "shop_media_owner_update",
+    "table": "media",
+    "sql": "CREATE TRIGGER shop_media_owner_update BEFORE UPDATE OF line_account_id ON media WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.id AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_account_owner_update",
+    "table": "line_accounts",
+    "sql": "CREATE TRIGGER shop_account_owner_update BEFORE UPDATE OF tenant_id ON line_accounts WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.line_account_id=OLD.id AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_version_update_fence",
+    "table": "media_versions",
+    "sql": "CREATE TRIGGER shop_version_update_fence BEFORE UPDATE ON media_versions WHEN EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND(j.kind='media' OR j.subject_id=OLD.id) AND(j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_publication_fence",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE TRIGGER shop_publication_fence BEFORE UPDATE ON shop_media_publication_history WHEN NEW.state<>OLD.state AND EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND(j.kind='media' OR j.subject_id=OLD.version_id) AND(j.state IN('deleting','done') OR(j.state='manual' AND j.destructive_started=1))) BEGIN SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING'); END"
+  },
+  {
+    "name": "shop_publication_revision",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE TRIGGER shop_publication_revision AFTER UPDATE ON shop_media_publication_history WHEN NEW.state<>OLD.state BEGIN UPDATE shop_media_cleanup_jobs SET revision=revision+1 WHERE media_id=NEW.media_id AND state='scanning'; END"
+  },
+  {
+    "name": "shop_public_url_history",
+    "table": "media",
+    "sql": "CREATE TRIGGER shop_public_url_history AFTER UPDATE OF public_url ON media WHEN COALESCE(NEW.public_url,'')<>'' BEGIN UPDATE shop_media_publication_history SET state='published' WHERE media_id=NEW.id AND state<>'published'; END"
+  },
+  {
+    "name": "shop_publication_tokens_insert",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE TRIGGER shop_publication_tokens_insert AFTER INSERT ON shop_media_publication_history BEGIN\n INSERT OR IGNORE INTO shop_media_reference_tokens VALUES(lower(NEW.version_id),NEW.version_id,'version'),(lower(NEW.media_id),NEW.version_id,'media'),(lower(NEW.r2_key),NEW.version_id,'key'); END"
+  },
+  {
+    "name": "shop_publication_tokens_delete",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE TRIGGER shop_publication_tokens_delete AFTER DELETE ON shop_media_publication_history BEGIN DELETE FROM shop_media_reference_tokens WHERE version_id=OLD.version_id; END"
+  },
+  {
+    "name": "shop_publication_tokens_update",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE TRIGGER shop_publication_tokens_update AFTER UPDATE OF r2_key,media_id ON shop_media_publication_history BEGIN\n DELETE FROM shop_media_reference_tokens WHERE version_id=OLD.version_id;  INSERT OR IGNORE INTO shop_media_reference_tokens VALUES(lower(NEW.version_id),NEW.version_id,'version'),(lower(NEW.media_id),NEW.version_id,'media'),(lower(NEW.r2_key),NEW.version_id,'key'); END"
+  },
+  {
+    "name": "idx_shop_media_superseded",
+    "table": "media_versions",
+    "sql": "CREATE INDEX idx_shop_media_superseded ON media_versions(superseded_at,id) WHERE superseded_at IS NOT NULL"
+  },
+  {
+    "name": "idx_shop_media_trash_due",
+    "table": "shop_media_trash",
+    "sql": "CREATE INDEX idx_shop_media_trash_due ON shop_media_trash(deleted_at,media_id)"
+  },
+  {
+    "name": "idx_shop_cleanup_due",
+    "table": "shop_media_cleanup_jobs",
+    "sql": "CREATE INDEX idx_shop_cleanup_due ON shop_media_cleanup_jobs(state,next_attempt_at,id)"
+  },
+  {
+    "name": "idx_shop_cleanup_active",
+    "table": "shop_media_cleanup_jobs",
+    "sql": "CREATE INDEX idx_shop_cleanup_active ON shop_media_cleanup_jobs(id) WHERE CASE WHEN state IN('scanning','deleting') THEN 1 WHEN state='manual' AND destructive_started=1 THEN 1 ELSE 0 END=1"
+  },
+  {
+    "name": "idx_shop_cleanup_media",
+    "table": "shop_media_cleanup_jobs",
+    "sql": "CREATE INDEX idx_shop_cleanup_media ON shop_media_cleanup_jobs(media_id,state)"
+  },
+  {
+    "name": "idx_shop_cleanup_alert_pending",
+    "table": "shop_media_cleanup_alerts",
+    "sql": "CREATE INDEX idx_shop_cleanup_alert_pending ON shop_media_cleanup_alerts(reported_at,created_at)"
+  },
+  {
+    "name": "idx_shop_publication_unpublished",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE INDEX idx_shop_publication_unpublished ON shop_media_publication_history(state,media_id)"
+  },
+  {
+    "name": "idx_shop_publication_key",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE INDEX idx_shop_publication_key ON shop_media_publication_history(r2_key)"
+  },
+  {
+    "name": "idx_shop_reference_version",
+    "table": "shop_media_reference_tokens",
+    "sql": "CREATE INDEX idx_shop_reference_version ON shop_media_reference_tokens(version_id)"
+  },
+  {
+    "name": "idx_shop_unpublished",
+    "table": "shop_media_publication_history",
+    "sql": "CREATE INDEX idx_shop_unpublished ON shop_media_publication_history(version_id) WHERE state='unpublished'"
+  }
+]

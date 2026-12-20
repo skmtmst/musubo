@@ -23,7 +23,7 @@ export async function publishShopMediaTokens(db:D1Database,input:unknown){
  if(!tokens.length)return;
  const json=JSON.stringify(tokens);
  await db.batch([
-  db.prepare("INSERT INTO shop_media_cleanup_checks(job_id,lease_token,code) SELECT 'outbound','outbound','CHECK_FAILED' WHERE EXISTS(SELECT 1 FROM shop_media_deleted_tokens WHERE token IN(SELECT value FROM json_each(?)))").bind(json),
+  db.prepare("INSERT INTO shop_media_cleanup_checks(job_id,lease_token,code) SELECT 'outbound','outbound','DELETED_REFERENCE' WHERE EXISTS(SELECT 1 FROM shop_media_deleted_tokens WHERE token IN(SELECT value FROM json_each(?)))").bind(json),
   db.prepare(`UPDATE shop_media_publication_history SET state='published',observed_at=? WHERE version_id IN(
    SELECT t.version_id FROM shop_media_reference_tokens t JOIN shop_media_publication_history h ON h.version_id=t.version_id
    WHERE t.token IN(SELECT value FROM json_each(?)) AND(t.kind<>'media' OR EXISTS(SELECT 1 FROM media m WHERE m.id=h.media_id AND m.r2_key=h.r2_key)))`).bind(new Date().toISOString(),json),

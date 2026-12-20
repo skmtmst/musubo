@@ -5444,5 +5444,60 @@
       "parent": "hq_media",
       "parentColumn": "id"
     }
+  },
+  "shop_media_cleanup_jobs": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "shop_media_cleanup_checks": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "shop_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "shop_media_cleanup_alerts": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "shop_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "shop_media_trash": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "media_id",
+      "parent": "media",
+      "parentColumn": "id"
+    }
+  },
+  "shop_media_publication_history": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "media_id",
+      "parent": "media",
+      "parentColumn": "id"
+    }
+  },
+  "shop_media_reference_tokens": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "version_id",
+      "parent": "shop_media_publication_history",
+      "parentColumn": "version_id"
+    }
+  },
+  "shop_media_deleted_tokens": {
+    "category": "global"
   }
 }

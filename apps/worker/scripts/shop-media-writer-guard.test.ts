@@ -11,6 +11,8 @@ it.each([
  "function save(db,r2Key){return db.prepare('INSERT INTO new_refs(caption) VALUES(?)').bind(r2Key).run()}",
  "function save(db){return db.prepare('UPDATE templates SET extra_image_url=? WHERE id=?').run()}",
  "function save(db){return {sql:'INSERT INTO next_messages(payload_json) VALUES(?)',bindings:[]}}",
+ "function save(db){return db.prepare('INSERT INTO future_scheduled_pushes(id,operation_json,config_json,data,metadata) VALUES(?,?,?,?,?)')}",
+ "function save(db){return db.prepare('REPLACE INTO future_replace_cards(id,image_url) VALUES(?,?)')}",
 ])('新しい保存先を検出する: %s',code=>expect(auditShopMediaWriters({[path]:code},[]).length).toBeGreaterThan(0));
 it('未知の動的保存先・列は採録しても承認できない',()=>{
  for(const code of [

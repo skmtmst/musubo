@@ -1,4 +1,4 @@
-import {isShopMediaConflict} from '../middleware/shop-media-conflict.js';
+import {isShopMediaConflict,shopMediaConflictPayload} from '../middleware/shop-media-conflict.js';
 import { RecipientInterpolationError } from './recipient-interpolation-error.js';
 import type { Context, ErrorHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -17,7 +17,7 @@ export class UnexpectedRouteError extends HTTPException {
  * 障害の識別番号を共通の依頼番号へ接続する。入力や例外の自由文は記録しない。
  */
 export const unhandledWorkerError: ErrorHandler<Env> = (error, c) => {
-  if (isShopMediaConflict(error)) return c.json({success:false,code:'SHOP_MEDIA_DELETING',error:'このファイルは完全削除の処理中です。別のファイルを選んでください。'},409);
+  if (isShopMediaConflict(error)) return c.json(shopMediaConflictPayload(error),409);
   if (error instanceof RecipientInterpolationError) return c.json({success:false,error:'差し込みの必要な値を確認できませんでした',code:'RECIPIENT_INTERPOLATION_UNRESOLVED',data:{failures:error.failures}},422);
   const context = currentInvocation() ?? createInvocationContext('http');
   return runWithInvocation(context, async () => {

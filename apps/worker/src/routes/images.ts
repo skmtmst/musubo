@@ -1,5 +1,4 @@
 import {getShopDeliveryObject} from '../services/media-upload-storage.js';
-import {markShopMediaPublished} from '../services/shop-media-publication.js';
 import { imageUploadAccount } from '../services/image-upload-account.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { photoImageScanAllowed } from '../services/photo-image-gate.js';
@@ -264,8 +263,6 @@ images.get('/images/*', async (c) => {
 
   const contentType = object.httpMetadata?.contentType || 'image/png';
   if (!isPrivate && !publicDeliveryContentType(contentType)) return fail(c, 404, 'IMAGE_NOT_FOUND');
-  // 配信前に永続化。記録ができないときは公開せず、削除との競合は409になる。
-  if (key.startsWith('media/')) await markShopMediaPublished(c.env.DB,key);
   const headers = new Headers();
   headers.set('Content-Type', contentType);
   headers.set('Cache-Control', isPrivate ? 'private, no-store' : 'public, max-age=300');

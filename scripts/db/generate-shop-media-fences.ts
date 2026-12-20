@@ -15,3 +15,12 @@ if(!text.includes(marker))throw new Error('migration must include the generation
 const source=text.split(marker)[0].split('\n').map(line=>line.trimEnd()).join('\n');
 const generated=shopFenceReferences.flatMap(row=>['INSERT','UPDATE'].map(op=>shopFenceSql(row.table,row.columns,op as 'INSERT'|'UPDATE'))).join('\n');
 writeFileSync(path,source+marker+'\n'+generated+'\n');
+
+const guards=[...source.matchAll(/CREATE TRIGGER [\s\S]*? END;/g),...source.matchAll(/^CREATE INDEX [^\n]+/gm)].map(match=>{
+ const sql=match[0].trim().replace(/;$/,'');
+ const name=/^CREATE (?:TRIGGER|INDEX) (?:IF NOT EXISTS )?(\w+)/.exec(sql)?.[1];
+ const table=/\bON ["`]?([a-z_][a-z0-9_]*)["`]?/i.exec(sql)?.[1];
+ if(!name||!table)throw new Error('guard definition cannot be classified');
+ return {name,table,sql};
+});
+writeFileSync('apps/worker/src/services/shop-media-guards.json',JSON.stringify(guards,null,2)+'\n');

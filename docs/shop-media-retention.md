@@ -26,25 +26,31 @@ Freeは20/Paidは400呼出し、1ページ100行・最大10表をbatch、R2削�
 
 **Freeの封鎖時間は数時間になる場合がある。** 全参照面の2回目の走査が複数の5分tickにまたがり、大きい表ではさらに長い。空に近いDBの試験時間を本番の上限としない。新規有効化前に代表的な店で実測し、停止時間が許容できない場合は有料予算または設計見直しを判断する。既定OFFのまま納品する。
 
-停止フラグは新しい定期処理を止める。破壊開始済みのfenceは勝手に外さない。失敗3回でmanualになったジョブは管理者の `POST /api/media/cleanup/:id/retry` で同じキーの処理を再開する。通知失敗だけで削除の再開を止めない。通知設定が欠けてもdeletingの再開を優先する。
+停止フラグは新しい定期処理を止める。破壊開始済みのfenceは勝手に外さない。失敗3回でmanualになったジョブは管理者の `POST /api/media-cleanup/:id/retry` で同じキーの処理を再開する。通知失敗だけで削除の再開を止めない。通知設定が欠けてもdeletingの再開を優先する。
+
+破壊開始済みmanualを含む実行中ジョブは全体で1件に限定する。manualは自動で解除しない。有効化前に対応担当者と通知から1営業日以内の一次確認を決め、原因を直して同じジョブを再試行し、完了まで追跡する。状態を手で戻して封鎖を外してはいけない。
+
+OFF中は定期処理の続きも進まないため、削除中・破壊開始後manualの参照拒否とtrigger負荷は残る。通常の停止は、実行中ジョブをretryで完了まで片づけてからOFFにする。緊急停止した場合は、担当者が原因を確認してから再有効化・再開する。
 
 ## 全表triggerを置かない構成
 
-全schemaのsnapshotは**読む側の確認**に残し、未知の表・列や不足した保護を検出したらR2へ触らない。監査・認証などの除外理由は `apps/worker/src/services/shop-media-schema.json` に記録する。除外を増やして自動で削除範囲を広げない。
+全schemaのsnapshotと内部trigger/indexのSQL全文照合を**読む側の確認**に残し、未知の表・列や不足した保護を検出したらR2へ触らない。同名で弱めた保護も検出する。監査・認証などの除外理由は `apps/worker/src/services/shop-media-schema.json` に記録する。除外を増やして自動で削除範囲を広げない。
 
-書く側のtriggerは下記の明示した参照列だけ。`INSERT` と `UPDATE OF <列>` を対象にし、UPDATEは値が変わったときだけ実行する。状態・日時・件数だけの更新では実行しない。ログ、受信、Webhook、監査の表には付けない。送信待ちの本文を持つoutboxや予約行は定義として保護する。
+書く側のtriggerは下記の明示した参照列だけ。`INSERT` と `UPDATE OF <列>` を対象にし、UPDATEは値が変わったときだけ実行する。状態・日時・件数だけの更新では実行しない。生の受信ログ・Webhook受信・監査には付けない。フォーム回答、送信待ちの本文を持つoutbox、外向きWebhook待ち、予約行は再利用される参照として保護する。
 
 本文・JSONの保護が必要な理由は、共有helperや動的SQLによる保存があり、削除前の再確認だけではその直後の保存と競合するため。全表ではなく、外部表示・配信の定義と直接参照の列に限定した。各列の保存元の根拠は `shop-media-destinations.json` の `evidence` に記録する。
 
-保存はDB内の同じ文で、削除済みキーとdeletingを拒否し、走査中ならrevisionを更新する。定義に保存した参照は保守的に `unknown` として保持する。SQLのtoken抽出は日本語・percent表記・複数のmedia/を扱い、長文は4KBごとに1KBを重ねて処理する。完了ジョブは全文照合せず削除済みtokenの索引で確認する。
+triggerのWHENで実行中ジョブが存在する場合だけ本文を調べる。実行中が0件なら削除済みキーの確認も含め本文処理を完全に省略する。実行中だけのCASE条件と一致する部分索引を使い、過去のmanualが多数残っても全件を走査しない。削除中の対象参照はDB内の同じ文で拒否し、走査中ならrevisionを更新する。実行中に定義へ保存された参照は保守的に `unknown` として保持する。JSONの葉を正規化し、本文にあるASCIIのpercent符号だけを置換する。1文字ごとの再帰を廃止し、再帰回数は最大128種類に制限する。初回・封鎖後の走査も同じ正規化と照合を使う。
 
-HTTP保存で拒否されたら、共通の `shopMediaConflictBoundary` が409・`success:false`・`SHOP_MEDIA_DELETING` と読み直しの案内を返す。個別のcatchが500や成功へ包んでも、この要求での保存拒否を隠さない。cron等では例外で拒否する。複数batchや外部処理全体の取消しを保証するものではないため、409後は読み直す。
+**完全削除済みの参照は、通常の保存時にはDBへ入る場合がある。** 通常書込みの負荷を避けるための契約であり、送信・配布前に削除済みtokenを必ず検査し、`SHOP_MEDIA_DELETED_REFERENCE` と「削除済みのファイルが含まれているため送信・表示できません。登録メディアからファイルを選び直してください。」を返す。削除済みの実体は登録メディア一覧・選択候補に戻さない。
+
+HTTP保存で拒否されたら、共通の `shopMediaConflictBoundary` が409・`success:false`・`SHOP_MEDIA_DELETING` と読み直しの案内を返す。CORS・request IDを付けた応答として管理画面から理由を読める。個別のcatchが500や成功へ包んでも、この要求での保存拒否を隠さない。cron等では例外で拒否する。複数batchや外部処理全体の取消しを保証するものではないため、409後は読み直す。
 
 ## 公開を記録する出口
 
 外部へ渡す直前に、削除済みtokenの検査と公開記録を同じDB batchで行う。DB失敗・封鎖中なら送らない。送信結果が不明な失敗も保守的に保持する。ログのINSERTから公開を推測しない。
 
-HTTP・cron・queue・email・Workflowの各入口を非同期コンテキストに入れる。`globalThis.fetch` の境界は本番でも常時有効で、URL query・JSON/text・URLSearchParams・FormData・Requestを確認する。メディアの候補を含まない通常通信はDBに触れない。コンテキストがない候補送信と未分類のstreamは拒否する。Slackの公式APIへの運営連絡は公開ではなく診断なので除外する。顧客向けのAPIやAI送信は除外しない。
+HTTP・cron・queue・email・Workflowの各入口を非同期コンテキストに入れる。`globalThis.fetch` の境界は本番でも常時有効で、URL query・JSON/text・URLSearchParams・FormData・Requestを確認する。メディアの候補を含まない通常通信はDBに触れない。無関係なUUIDだけでは記録せず、mediaパスまたは明示的なmediaId/mediaVersionIdを対象にする。停止中も公開履歴と完全削除済み参照の拒否は維持する。HTTPではCORS、409の監視、送信の境界の順に配置し、送信側が例外を捕まえても理由を失わない。コンテキストがない候補送信と未分類のstreamは拒否する。Slackの公式APIへの運営連絡は公開ではなく診断なので除外する。顧客向けのAPIやAI送信は除外しない。
 
 R2の読取りは `getPinnedMediaObject` の必須purposeで分ける。内部検査では公開にせず、応答・外部送信・派生画像に使う `deliver` だけ先に記録する。直接の配布は `getShopDeliveryObject` を通す。公開を確認済みのR2 streamだけ送信を許す。Instagram用JPEGやimagemapも元画像の公開を先に記録する。`EMAIL` bindingは読めるbuilderを同様に確認し、中身を読めないopaque messageは拒否する（現在この呼出し元はない）。
 
@@ -61,7 +67,7 @@ R2成功後のDB失敗は同じキーを再削除して進める。lease失効�
 
 ## 一覧の漏れを止める試験
 
-`apps/worker/scripts/shop-media-writer-guard.test.ts` はWorkerとDB packageの実SQLから、ID・キー・URL・本文等の保存先の表/列を抽出し、承認一覧と一致しなければ失敗する。有限の列配列・条件付きの表・動的SETを展開し、解決できない識別子は承認一覧だけでは通せない。旧URL一括差替えは、実行時にも限定した表・列を検査する。関数名や無関係な本文の変更は固定しない。
+`apps/worker/scripts/shop-media-writer-guard.test.ts` はWorkerとDB packageの実SQLから、ID・キー・URL・本文・汎用data/metadata・*_json等の保存先の表/列を抽出し、承認一覧と一致しなければ失敗する。INSERT/REPLACE INTO・有限の列配列・条件付きの表・動的SETを展開し、解決できない識別子は承認一覧だけでは通せない。旧URL一括差替えは、実行時にも限定した表・列を検査する。関数名や無関係な本文の変更は固定しない。
 
 `shop-media-exit-guard.test.ts` はR2読取りの分類（internal/deliver/別名前空間）、初期化時のnative fetch退避、新しい未保護Workflowを点検する。新しい読取りやpurpose変更はレビューへ戻す。実動作の試験は、日本語URL、長文、削除済み/封鎖中の送信、内部検査、並行コンテキスト、二段走査、遅延参照、lease、再開、他店保護を確認する。
 
@@ -69,7 +75,9 @@ R2成功後のDB失敗は同じキーを再削除して進める。lease失効�
 
 ## trigger対象の表・列と保存元
 
-参照用は **110表・195列・220本**。別に削除ジョブ・公開記録・所有を守る内部triggerがある。
+参照用は **126表・216列・252本**。別に削除ジョブ・公開記録・所有を守る内部trigger17本と内部index10本を照合する。
+
+再レビュー修正の試験基準は `a2bb89be1f8d6080ecbbe5288737ec45fe94c200`。ローカルSQLiteで同一の日本語・percent符号・UUID入りJSONをautomation_runs、notifications、friend_field_values、bookingsの4表に書いた。100KBの1回あたりは修正前907〜923ms、修正後の非実行時0.146〜0.181ms、走査中7.536〜7.970ms（各3回）。D1での時間保証ではない。回帰試験は各表の2KB・20KB・100KBを、非実行・走査中・削除中・破壊開始後manualで確認する。無関係なmanual1万件・未公開履歴1万件を追加しても、非実行10ms未満・実行中100ms未満を要求する。
 
 | 表 | 保護する列 | 保存元（代表） |
 | --- | --- | --- |
@@ -96,11 +104,12 @@ R2成功後のDB失敗は同じキーを再削除して進める。lease失効�
 | broadcast_asset_versions | payload_json | apps/worker/src/services/hq-templates/template.ts / packages/db/src/broadcast-message-assets.ts |
 | broadcast_message_assets | payload_json, draft_payload_json | apps/worker/src/services/hq-templates/template.ts / packages/db/src/broadcast-message-assets.ts |
 | broadcast_variants | messages_json | apps/worker/src/routes/broadcast-ab.ts |
-| broadcasts | message_content, message_bubbles_json, draft_payload_json, common_var_snapshot | apps/worker/src/features/broadcasts/broadcast.ts / apps/worker/src/features/broadcasts/broadcast-simulation.ts |
+| broadcasts | message_content, message_bubbles_json, draft_payload_json, common_var_snapshot, message_options_json | apps/worker/src/features/broadcasts/broadcast-ab-live.ts / apps/worker/src/features/broadcasts/broadcast-ab.ts |
 | common_action_versions | action_config | apps/worker/src/services/common-actions-find-by-request-key.ts / apps/worker/src/services/hq-templates/tag.ts |
 | common_var_schedules | value | packages/db/src/common-vars/schedules.ts |
 | common_var_versions | value | apps/worker/src/features/scenarios/scenario-actions.ts / packages/db/src/common-vars/schedules.ts |
 | common_vars | value, fallback_value | apps/worker/src/features/scenarios/scenario-actions.ts / packages/db/src/common-vars/schedules.ts |
+| conversion_points | target_url | packages/db/src/conversion-definitions/create.ts / packages/db/src/conversion-definitions/ingestion.ts |
 | customer_notification_definitions | draft_config_json | packages/db/src/line-notifications.ts |
 | customer_notification_versions | config_json, line_template_json | packages/db/src/line-notifications.ts |
 | ec_auto_line_rules | messages_json | apps/worker/src/routes/ec-auto-line.ts |
@@ -110,53 +119,67 @@ R2成功後のDB失敗は同じキーを再削除して進める。lease失効�
 | event_bookings | event_snapshot_json, answer_snapshot_json | apps/worker/src/features/booking/booking-makeup.ts / apps/worker/src/routes/events/register-liff-change.ts |
 | event_versions | snapshot_json | apps/worker/src/routes/events/register-admin-catalog.ts |
 | event_waitlist | event_snapshot_json, answer_snapshot_json | apps/worker/src/routes/events/register-liff-create.ts / apps/worker/src/services/event-waitlist.ts |
-| events | image_url, og_image_url, description, questions_json, confirmation_message_extra, reminder_message_extra | apps/worker/src/routes/events/register-admin-catalog.ts |
+| events | image_url, og_image_url, description, questions_json, confirmation_message_extra, reminder_message_extra, venue_url | apps/worker/src/routes/booking-makeup.ts / apps/worker/src/routes/events/register-admin-catalog.ts |
+| form_submissions | data | apps/worker/src/routes/forms-submissions.ts / packages/db/src/forms/submissions.ts |
 | form_submit_outbox | payload | packages/db/src/forms/outbox.ts |
 | form_versions | fields, layout, on_submit_message_content, og_image_url, on_submit_webhook_fail_message | packages/db/src/forms/versions.ts |
 | forms | fields, layout, on_submit_message_content, og_image_url, on_submit_webhook_fail_message | apps/worker/src/features/forms/form-draft-create.ts / apps/worker/src/services/style-starter-insert.ts |
 | friend_add_action_runs | action_snapshot | packages/db/src/friend-add-events.ts |
 | friend_add_routing_versions | definition_snapshot | packages/db/src/friend-add-routing-versions.ts |
 | friend_add_rule_versions | definition_snapshot | apps/worker/src/routes/recipes.ts / apps/worker/src/services/style-starter-friend-add.ts |
+| friend_bulk_runs | operation_json, execution_plan_json | apps/worker/src/features/friends/friend-bulk-message-approval.ts / apps/worker/src/features/friends/friend-bulk-runs.ts |
 | friend_field_values | media_id, value, value_json, value_text | packages/db/src/field-migrations.ts / apps/worker/src/features/friends/friend-bulk-runs.ts |
 | friend_fields | default_value | apps/worker/src/services/hq-templates/form-friend-fields.ts / apps/worker/src/services/hq-templates/friend-attribute-distribution.ts |
 | friend_reminders | template_version_snapshot | packages/db/src/reminders/registrants.ts / packages/db/src/reminders/field-enrollment.ts |
 | hq_media | media_id | apps/worker/src/services/hq-media-library.ts / apps/worker/src/services/hq-media-upload.ts |
 | hq_media_deliveries | media_id | apps/worker/src/services/hq-media-library.ts / apps/worker/src/services/hq-media-delivery.ts |
 | hq_media_publications | media_id, r2_key, source_key | apps/worker/src/services/hq-media-lifecycle.ts / apps/worker/src/services/hq-media-publication.ts |
+| hq_support_messages | body | packages/db/src/ops-support.ts |
+| hq_support_reply_drafts | body | packages/db/src/ops-support.ts |
+| hq_support_requests | body | packages/db/src/hq-support-requests.ts / packages/db/src/ops-support.ts |
 | hq_template_owned_r2_keys | object_key | apps/worker/src/services/hq-templates/runtime-r2.ts / packages/db/src/hq-templates.ts |
 | hq_template_preflight_resolutions | source_id, target_id | apps/worker/src/services/style-starter-catalog-apply.ts / apps/worker/src/services/hq-templates/runtime-r2.ts |
 | hq_template_preflights | text_override | apps/worker/src/services/hq-templates/distribution.ts / packages/db/src/hq-templates.ts |
 | hq_template_versions | definition_json | apps/worker/src/services/hq-templates/distribution.ts / packages/db/src/hq-templates.ts |
 | imagemap_images | r2_key | apps/worker/src/services/imagemap-images.ts / apps/worker/src/services/hq-templates/template.ts |
+| instagram_outbound_messages | content | apps/worker/src/routes/instagram-inbox.ts / apps/worker/src/routes/instagram.ts |
 | line_accounts | og_default_image_url, icon_url | apps/worker/src/routes/line-accounts.ts / packages/db/src/line-accounts-create.ts |
 | line_senders | icon_media_id, icon_url | apps/worker/src/routes/line-senders.ts |
+| manual_links | url | packages/db/src/manual-links.ts |
 | media | id, r2_key, public_url | apps/worker/src/routes/file-scan.ts / apps/worker/src/services/hq-media-library.ts |
 | media_file_scans | media_id, subject_id | apps/worker/src/routes/file-scan.ts / apps/worker/src/services/file-scan.ts |
 | media_upload_sessions | r2_key, target_media_id, result_media_id | packages/db/src/media/uploads.ts |
 | media_usages | media_id, ref_id | apps/worker/src/services/hq-templates/template.ts / packages/db/src/forms/media-references.ts |
 | media_versions | id, media_id, r2_key | apps/worker/src/services/hq-media.ts / apps/worker/src/services/hq-media-delivery.ts |
 | member_rank_notices | messages_json, base_messages_json | apps/worker/src/services/member-ranks.ts / apps/worker/src/services/member-rank-live-notices.ts |
-| member_rank_tiers | downgrade_message_json, upgrade_message_json | apps/worker/src/routes/member-ranks.ts |
+| member_rank_tiers | downgrade_message_json, upgrade_message_json, benefit_descriptions_json | apps/worker/src/routes/member-ranks.ts |
 | menus | photo_media_id, image_url | apps/worker/src/routes/booking-calendar-settings.ts / apps/worker/src/routes/styles-routes-4.ts |
 | message_templates | message_content | packages/db/src/message-templates.ts |
 | mileage_adjustment_notifications | message_text | packages/db/src/mileage/grants-beneficiaries.ts / packages/db/src/mileage/admin-operations.ts |
+| mileage_earning_rule_drafts | draft_json | packages/db/src/mileage/admin-operations.ts |
+| mileage_earning_rule_published_versions | content_json | packages/db/src/mileage/admin-operations.ts |
 | mileage_reward_versions | customer_message | apps/worker/src/services/hq-templates/catalog.ts / packages/db/src/mileage/rewards-definitions-drafts.ts |
 | mileage_rewards | image_url, description | apps/worker/src/services/hq-templates/catalog.ts / packages/db/src/mileage/rewards-definitions-drafts.ts |
 | nen_columns | image_url, article_url, intro_text, excerpt | apps/worker/src/routes/nen-campaigns.ts / apps/worker/src/services/nen-column-operations.ts |
 | nen_delivery_jobs | payload, campaign_snapshot | apps/worker/src/services/nen-column-confirmation.ts / apps/worker/src/services/nen-engagement.ts |
 | notification_instances | source_metadata_json | apps/worker/src/services/operator-notification-dispatch.ts / apps/worker/src/services/operator-notification-instance.ts |
 | notifications | body, metadata | apps/worker/src/features/broadcasts/broadcast-ab.ts / apps/worker/src/features/friends/friend-tag-events.ts |
+| operation_notification_outbox | payload_json | apps/worker/src/services/operation-notifications.ts / packages/db/src/operations-health.ts |
+| outgoing_webhook_deliveries | body_json | apps/worker/src/services/outgoing-webhook-delivery.ts |
+| platform_announcements | body | packages/db/src/platform-announcements.ts |
 | qa_entries | answer_messages_json | apps/worker/src/routes/ai-drafts.ts |
+| recipes | items_json | packages/db/src/recipes.ts |
 | reminder_steps | message_content | packages/db/src/reminders/versions-steps.ts / packages/db/src/reminders/versions-publication.ts |
 | reminder_version_steps | message_content, action_json | apps/worker/src/services/style-starter-reminder.ts / apps/worker/src/services/style-starter-insert.ts |
 | reminder_versions | settings_snapshot | apps/worker/src/services/style-starter-reminder.ts / apps/worker/src/services/style-starter-insert.ts |
+| rich_menu_areas | action_data | apps/worker/src/services/hq-templates/rich-menu.ts / apps/worker/src/services/style-starter-insert.ts |
 | rich_menu_manual_publish_requests | definition_snapshot | packages/db/src/rich-menu-manual-publish.ts |
 | rich_menu_pages | image_r2_key | apps/worker/src/services/style-starter-insert.ts / apps/worker/src/services/style-starter-resource.ts |
 | rich_menu_schedules | definition_snapshot | packages/db/src/rich-menu-schedules.ts |
 | rich_menu_versions | definition_snapshot | packages/db/src/rich-menu-publish-ledger.ts |
 | rt_customer_notice_outbox | message | apps/worker/src/routes/restaurant-customer-booking.ts / apps/worker/src/services/restaurant-confirmations.ts |
 | rt_gbp_posts | media_url, body, cta_url | apps/worker/src/routes/restaurant-test-store-resources-handlers.ts |
-| rt_google_posts | media_json, summary, cta_url, instagram_caption | apps/worker/src/routes/restaurant-google-posts.ts |
+| rt_google_posts | media_json, summary, cta_url, instagram_caption, redeem_online_url | apps/worker/src/routes/restaurant-google-posts.ts / apps/worker/src/services/google-business-retention.ts |
 | rt_line_flows | body | apps/worker/src/routes/restaurant-test-store-resources-handlers.ts |
 | rt_menu_items | image_media_id, photo_gallery_json | apps/worker/src/routes/restaurant-test-store-resources-handlers.ts / apps/worker/src/routes/restaurant-test-definition.ts |
 | rt_opening_hours_settings | late_arrival_message | apps/worker/src/routes/restaurant-test-store-resources-handlers.ts |
@@ -183,6 +206,7 @@ R2成功後のDB失敗は同じキーを再削除して進める。lease失効�
 | webinar_editor_settings | notification_messages_json, action_template_body, public_description | packages/db/src/webinars/editor.ts / packages/db/src/webinars/definitions.ts |
 | webinar_versions | snapshot_json | packages/db/src/webinars/editor.ts / packages/db/src/webinars/definitions.ts |
 | webinars | cta_json, video_prefix | packages/db/src/webinars/definitions.ts |
+| workflow_steps | input_json | apps/worker/src/features/booking/booking-external-circuits.ts / apps/worker/src/features/booking/booking-external-step.ts |
 
 ## R2読取りの分類
 

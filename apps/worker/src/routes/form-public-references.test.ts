@@ -267,7 +267,7 @@ describe('フォームの公開参照と固定画像', () => {
     database.exec(bootstrap.replace(currentTable, oldTable));
     // 748 rebuilds media_usages. Its historical fixture must precede the two
     // 816 guards on that table; install those guards after the rebuild.
-    const laterGuards = database.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('hq_media_refcheck_media_usages_media_id_ref_id_insert','hq_media_refcheck_media_usages_media_id_ref_id_update') ORDER BY name").all() as Array<{name:string;sql:string}>;
+    const laterGuards = database.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('hq_media_refcheck_media_usages_media_id_ref_id_insert','hq_media_refcheck_media_usages_media_id_ref_id_update','shop_media_ref_media_usages_insert','shop_media_ref_media_usages_update') ORDER BY name").all() as Array<{name:string;sql:string}>;
     for (const guard of laterGuards) database.exec(`DROP TRIGGER "${guard.name}"`);
     database.close();
     const old = createTestD1({ file, attach: true, foreignKeys: true });

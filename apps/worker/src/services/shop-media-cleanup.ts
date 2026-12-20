@@ -1,3 +1,4 @@
+import {shopActiveJobs} from './shop-media-plan.js';
 import {purgeInvocationBudget,type HqMediaInvocation} from './hq-media-invocation.js';
 import {assertShopMediaCoverage,ShopMediaHold} from './shop-media-coverage.js';
 import {shopEligibility,shopKeys,type ShopJob} from './shop-media-eligibility.js';
@@ -23,7 +24,7 @@ export async function runShopMediaCleanup(native:D1Database,images:R2Bucket,id:s
  const scanPlan=await shopScanPlan();
  const wall=new Date(),token=crypto.randomUUID();
  const job=await db.prepare(`UPDATE shop_media_cleanup_jobs SET state=CASE WHEN destructive_started=1 OR state='deleting' THEN 'deleting' ELSE 'scanning' END,lease_token=?,lease_expires_at=?,attempts=attempts+1
- WHERE id=? AND state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?) AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?)) RETURNING *`)
+ WHERE id=? AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_jobs active WHERE (${shopActiveJobs}) AND active.id<>shop_media_cleanup_jobs.id) AND state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?) AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?)) RETURNING *`)
  .bind(token,new Date(wall.getTime()+300000).toISOString(),id,now.toISOString(),wall.toISOString()).first<ShopJob>();
  if(!job)return 'held';
  let scan:ShopScan=job.scan_json?JSON.parse(job.scan_json):{table:0,cursor:0,revision:job.revision,deleteIndex:0,plan:scanPlan};

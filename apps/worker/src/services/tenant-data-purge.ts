@@ -226,6 +226,9 @@ async function purgeOneTenant(
     const condition = sharedForm ? formsPurgeCondition() : tenantScopeCondition(table);
     const tenantParams = sharedForm ? [tenant.id, tenant.id] : [tenant.id];
     const keyColumns = R2_KEY_COLUMNS_BY_TABLE[table] ?? [];
+    // 複合主キーのWITHOUT ROWID表では、行の組をそのまま限定する。
+    const rowKey = table === 'shop_media_reference_tokens' ? '(token,version_id,kind)' : 'rowid';
+    const selectedKey = table === 'shop_media_reference_tokens' ? 'token,version_id,kind' : `${table}.rowid`;
 
     for (;;) {
       const chunk = Math.min(ROWS_PER_STATEMENT, remaining);
@@ -253,8 +256,8 @@ async function purgeOneTenant(
       try {
         const statement = env.DB.prepare(
           `DELETE FROM ${table}
-            WHERE rowid IN (
-              SELECT ${table}.rowid FROM ${table} WHERE ${condition} ORDER BY ${table}.rowid LIMIT ?
+            WHERE ${rowKey} IN (
+              SELECT ${selectedKey} FROM ${table} WHERE ${condition} ORDER BY ${selectedKey} LIMIT ?
             )`,
         ).bind(...tenantParams, chunk);
         const cycleParents: Record<string, { parent: string; columns: string[]; scope: string }> = {

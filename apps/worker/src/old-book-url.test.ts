@@ -5,10 +5,11 @@ import type { Env } from './worker-env.js';
 
 let sql: SqliteD1;
 let assets: ReturnType<typeof vi.fn>;
+let nativeFetch: typeof fetch;
 beforeEach(() => {
   sql = createTestD1();
   assets = vi.fn(async () => new Response('<html>旧LIFFの起動</html>'));
-  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('外部要求は禁止'); }));
+  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('外部要求は禁止'); })); nativeFetch=globalThis.fetch;
   sql.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,liff_id,channel_access_token,channel_secret) VALUES
     ('shop-a','channel-a','見本A店','100-a','',''),('shop-b','channel-b','見本B店','100-b','','');
     INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,updated_at)
@@ -28,7 +29,7 @@ it.each(['/book', '/?page=book', '/?liff.state=%3Fpage%3Dbook'])('未ログイ�
   expect(html).toContain('予約は LINE のトークのメニューから行えます');
   expect(html).not.toMatch(/<script|\/api\/integrations|liff\.line\.me/);
   expect(assets).not.toHaveBeenCalled();
-  expect(fetch).not.toHaveBeenCalled();
+  expect(nativeFetch).not.toHaveBeenCalled();
 });
 
 it('登録済みLIFF IDに一致する店だけを案内し、別店の指定やredirectを使わない', async () => {
@@ -37,7 +38,7 @@ it('登録済みLIFF IDに一致する店だけを案内し、別店の指定や
   expect(html).toContain('https://liff.line.me/100-a?page=salon-book');
   expect(html).not.toContain('100-b');
   expect(html).not.toContain('evil.example');
-  expect(fetch).not.toHaveBeenCalled();
+  expect(nativeFetch).not.toHaveBeenCalled();
 });
 
 it.each(['100-unknown', '100-a'])('不明/停止中のLIFF IDは既定の店に補完しない（%s）', async liffId => {

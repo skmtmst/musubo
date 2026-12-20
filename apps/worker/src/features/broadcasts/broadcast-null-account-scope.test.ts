@@ -20,6 +20,7 @@ let fixture: SqliteD1;
 const client = { broadcast: send, multicast: send, pushMessageWithRequestId: send };
 const expected = ['own-friend', 'unassigned'];
 
+let nativeFetch: typeof fetch;
 beforeEach(() => {
   fixture = createTestD1({ loginPolicy: 'off' });
   fixture.raw.prepare("INSERT INTO tenants(id,name) VALUES ('other-tenant','Other')").run();
@@ -40,9 +41,9 @@ beforeEach(() => {
   }
   fixture.raw.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,target_type,target_tag_id,status,line_account_id,track_links)
     VALUES ('null-scope','Null scope','text','Hello','tag','legacy-tag','draft',NULL,0)`).run();
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('External network is forbidden'); }));
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('External network is forbidden'); })); nativeFetch=globalThis.fetch;
 });
-afterEach(() => { expect(fetch).not.toHaveBeenCalled(); vi.restoreAllMocks(); vi.unstubAllGlobals(); fixture.raw.close(); });
+afterEach(() => { expect(nativeFetch).not.toHaveBeenCalled(); vi.restoreAllMocks(); vi.unstubAllGlobals(); fixture.raw.close(); });
 
 function directApp() {
   const app = new Hono<Env>();
