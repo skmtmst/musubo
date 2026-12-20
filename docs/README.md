@@ -2121,6 +2121,7 @@
 - [リッチメニューの画像なしを公開前に止める直しの反映履歴](release-log/unreleased/560-claude-rich-menu-image-required.md) — 反映履歴、確認 2026-12-17。
 - [リッチメニューの使いやすさの修正履歴](release-log/unreleased/568-claude-rich-menu-usability.md) — 反映履歴、確認 2026-12-18。
 - [リッチメニューの画像の範囲選びをスマホ幅でカードに収めた反映履歴](release-log/unreleased/582-claude-rich-menu-crop-narrow.md)
+- [予約経路の連携で取り込みを止める・再開し、設定のメニューから予約サイト・グルメ媒体を消した反映履歴](release-log/unreleased/584-claude-booking-media-menu.md)
 - [予約の流れを試すの完了メッセージ判定の直しの反映履歴](release-log/unreleased/562-claude-booking-trial-notice.md) — 反映履歴、確認 2026-12-18。
 
 - [飲食店の予約フォームの生年月日追加の反映履歴](release-log/unreleased/0000-kenta-booking-form-birthday.md) — 反映履歴、確認 2026-12-15。
@@ -2161,12 +2162,15 @@
 
 - [LINE来店フォローの見本サイズと枠内スクロールの修正履歴](release-log/unreleased/561-kenta-fix-followup-sample-size-1213.md)
 - [LINE来店フォローの古い設定だけが残る店の修正履歴](release-log/unreleased/569-claude-followup-legacy-create.md) — 反映履歴、確認 2026-12-18。
+- [来店にすると予約の帯が真っ白になるのを直した反映履歴](release-log/unreleased/583-claude-booking-card-color.md)
+- [来店の直後でも退店の金額を打てるようにした反映履歴](release-log/unreleased/585-claude-checkout-amount-input.md)
+- [認証コードでiPhoneだと同じ数字が2つ入るのを直した反映履歴](release-log/unreleased/586-claude-otp-double-digit.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
 - [統括の登録メディアの反映履歴](release-log/unreleased/566-kenta-hq-media-api.md) — 反映履歴、確認 2026-12-18。
 
-- [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-18。
+- [統括メディアを LINE へ送る時の公開と見本 URL の扱い](hq-media-message-publication.md) — 仕様、確認 2026-12-19。
 - [処理中表示と二重送信防止の修正履歴](release-log/unreleased/567-kenta-busy-spinner-4.md) — 反映履歴、確認 2026-12-18。
 
 - [タグ画面の読み込み完了判定の修正履歴](release-log/unreleased/577-kenta-tags-guard-timeout.md) — 反映履歴、確認 2026-12-18。
@@ -2174,3 +2178,5 @@
 - [統括画像の見本URLの保存漏れを防ぐ修正履歴](release-log/unreleased/575-kenta-hq-media-t1.md)
 
 - [タグ画面の見張り・PR #577 のCI失敗の調査](tags-guard-ci-investigation.md) — 調査記録、確認 2026-12-19。
+- [マイルのたまる決めごとの編集で対象なしの案内を整えた反映履歴](release-log/unreleased/580-kenta-mileage-edit-guard.md) — 反映履歴、確認 2026-12-19。
+- [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
