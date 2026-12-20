@@ -25,11 +25,29 @@ export function assertPhoneFits(box) {
   assert.ok(box.centerOffset < 1, `本文の中央に端末を置く: ${JSON.stringify(box)}`)
   assert.ok(box.left >= box.clipLeft - 1 && box.right <= box.clipRight + 1, `端末の横が隠れる: ${JSON.stringify(box)}`)
 }
+async function waitForPhoneFit(phone) {
+  // ResizeObserverとiframeからのサイズ通知が反映された実寸を待つ。
+  await expect(async () => {
+    assertPhoneFits(await phoneFitGeometry(phone))
+    // 外枠だけ先に伸びても、iframe内の高さが追いつくまでは測らない。
+    for (const frame of await phone.locator('iframe').all()) {
+      const { height, expectedHeight } = await frame.evaluate(el => {
+        const viewport = el.parentElement
+        const scale = viewport.clientWidth / el.offsetWidth
+        return { height: el.style.height, expectedHeight: `${Math.ceil(viewport.clientHeight / scale)}px` }
+      })
+      assert.equal(height, expectedHeight, 'iframeへ現在の表示枠の高さが反映される')
+    }
+  }).toPass({ timeout: 5000 })
+}
 async function assertPhoneEndReachable(phone) {
   await phone.evaluate(el => el.scrollIntoView({ block: 'end' }))
-  const box = await phoneFitGeometry(phone)
-  assertPhoneFits(box)
-  assert.ok(box.bottom > box.clipTop && box.bottom <= box.clipBottom + 1, `外側を送ると端末の最下部まで見える: ${JSON.stringify(box)}`)
+  let box
+  await expect(async () => {
+    box = await phoneFitGeometry(phone)
+    assertPhoneFits(box)
+    assert.ok(box.bottom > box.clipTop && box.bottom <= box.clipBottom + 1, `外側を送ると端末の最下部まで見える: ${JSON.stringify(box)}`)
+  }).toPass({ timeout: 5000 })
   return box
 }
 
@@ -68,7 +86,7 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       for (const tab of ['予約', '回答フォーム', '予約の履歴', '来店スタンプ']) {
         await preview.getByRole('tab', { name: tab, exact: true }).click()
         const phone = preview.locator('[data-liff-phone-frame] [data-line-preview-part="device-frame"]').first()
-        await phone.waitFor(); await page.waitForTimeout(100)
+        await phone.waitFor(); await waitForPhoneFit(phone)
         assertPhoneFits(await phoneFitGeometry(phone))
         await assertPhoneEndReachable(phone)
       }
@@ -91,12 +109,12 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       for (const tab of ['予約の履歴', '回答フォーム', '来店スタンプ', '予約']) {
         await dialog.getByRole('tab', { name: tab, exact: true }).click()
         const phone = dialog.locator('[data-line-preview-part="device-frame"]')
-        await phone.waitFor(); await page.waitForTimeout(100)
+        await phone.waitFor(); await waitForPhoneFit(phone)
         assertPhoneFits(await phoneFitGeometry(phone))
       }
       const phone = dialog.locator('[data-line-preview-part="device-frame"]')
       const frame = dialog.frameLocator('iframe'), days = frame.getByRole('radiogroup', { name: '日にち', exact: true })
-      await days.waitFor(); await page.waitForTimeout(150)
+      await days.waitFor(); await waitForPhoneFit(phone)
       const good = await phoneFitGeometry(phone)
       assertPhoneFits(good)
       assert.ok(Math.abs(good.width - 330) < 1, '本文の幅が足りれば高さによらず実物大')
@@ -107,10 +125,12 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       const factor = iframeBox.width / target.width
       await page.mouse.click(iframeBox.x + target.x * factor, iframeBox.y + target.y * factor)
       await expect(days.getByRole('radio').last()).toHaveAttribute('aria-checked', 'true')
+      await waitForPhoneFit(phone)
       const dateVisible = () => days.evaluate(group => [...group.children].every(day => {
         const box = day.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2)
         return box.bottom <= innerHeight && hit && day.contains(hit)
       }))
+      await waitForDateVisibility(dateVisible, true)
       assert.equal(await dateVisible(), true, '日付の下部を次へ帯が覆わない')
       await phone.evaluate(el => { el.style.height = '410px' })
       await waitForDateVisibility(dateVisible, false)
@@ -118,6 +138,7 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       assert.throws(() => assertPhoneFits(broken), /縦横比/, '短い器への逆変異を検出する')
       assert.equal(await dateVisible(), false, '短い器で日付が固定帯に隠れる故障を検出する')
       await phone.evaluate(el => { el.style.height = '' })
+      await waitForPhoneFit(phone)
       await waitForDateVisibility(dateVisible, true)
       assert.equal(await dateVisible(), true)
       await assertPhoneEndReachable(phone)
@@ -142,19 +163,22 @@ export async function verifyLiffConsumers(browser, baseUrl) {
       await page.goto(baseUrl+route); await page.waitForLoadState('networkidle')
       const phones = page.locator('[data-liff-phone-frame] [data-line-preview-part="device-frame"]:visible')
       if (!await phones.count()) await page.locator('main [class*="asideToggle"] button:visible,main [class*="launcher"] button:visible').filter({hasText:/見え方|予約画面|プレビュー/}).first().click()
-      await page.waitForTimeout(150)
+      await phones.first().waitFor()
       assert.ok(await phones.count(), route+': 実際の画面にLIFF見本がある')
       for (const phone of await phones.all()) {
-        const box = await phoneFitGeometry(phone)
-        const sizing = await phone.evaluate(el => ({mode:el.dataset.heightMode,height:el.offsetHeight}))
-        assert.equal(sizing.mode, 'compact', route+': 通常の見本は内容に合わせる')
-        assert.ok(sizing.height >= 410, route+': 器の下限は410 '+JSON.stringify(sizing))
-        assert.ok(box.width <= Math.min(330,box.availableWidth)+1, route+': 横幅を器に収める')
+        await expect(async () => {
+          const box = await phoneFitGeometry(phone)
+          const sizing = await phone.evaluate(el => ({mode:el.dataset.heightMode,height:el.offsetHeight}))
+          assert.equal(sizing.mode, 'compact', route+': 通常の見本は内容に合わせる')
+          assert.ok(sizing.height >= 410, route+': 器の下限は410 '+JSON.stringify(sizing))
+          assert.ok(box.width <= Math.min(330,box.availableWidth)+1, route+': 横幅を器に収める')
+        }).toPass({ timeout: 5000 })
         // 一覧内の見本はページを送り、右欄・窓の見本は操作の前で収める。
         await phone.evaluate(el=>el.scrollIntoView({block:'nearest'}))
-        await page.waitForTimeout(100)
-        const visible = await phoneFitGeometry(phone)
-        assert.ok(visible.top >= visible.clipTop-1 && visible.bottom <= visible.clipBottom+1, route+': 器の全体を確認できる '+JSON.stringify(visible))
+        await expect(async () => {
+          const visible = await phoneFitGeometry(phone)
+          assert.ok(visible.top >= visible.clipTop-1 && visible.bottom <= visible.clipBottom+1, route+': 器の全体を確認できる '+JSON.stringify(visible))
+        }).toPass({ timeout: 5000 })
         // 補助情報が長い欄は、従来どおり外側を送って確認操作まで到達できる。
         const actions = await phone.evaluate(async el=>{
           const root=el.closest('[data-liff-phone-frame]'),region=root.closest('aside,[role="dialog"]'),top=el.getBoundingClientRect().top
