@@ -1013,3 +1013,8 @@ describe('Issue #684 イベント予約の実操作', () => {
 
 // 選ぶ物の欄も、保存/API境界の試験では以前のSelectと同じ差し替えにする。
 vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-select-mock'))
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

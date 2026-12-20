@@ -95,7 +95,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
     if (url.pathname === '/api/automations') {
       return json({ success: true, data: automations, summary: { active: 1, stopped: 1, executionCount30d: 312, failureCount30d: 0 } })
@@ -109,7 +109,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/api/folders') return json({ success: true, data: [] })
     return json({ success: true, data: null })
-  })
+  }))
 })
 
 afterEach(() => {
@@ -351,14 +351,14 @@ describe('V8 オートメーションの共通アクション（LnGNw）', () =>
  it.each([['ルール',AutomationListV8],['共通アクション',CommonActionsV8]])('%sのフォルダ取得失敗と空を分け、読込だけやり直す', async (_label,Component) => {
    const fetchFixture=globalThis.fetch
    let folderReads=0
-   vi.stubGlobal('fetch', async (input: RequestInfo|URL,init?:RequestInit) => {
+   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo|URL,init?:RequestInit) => {
      if(new URL(String(input)).pathname==='/api/folders') {
        folderReads++
        if(folderReads===1) return new Response(JSON.stringify({success:false,error:'fixture failure'}),{status:500,headers:{'Content-Type':'application/json'}})
        return json({success:true,data:[{id:'folder1',name:'再取得した分類',kind:'automation',color:'#777777',sortOrder:0,parentId:null}]})
      }
      return fetchFixture(input,init)
-   })
+   }))
    await render(<Component />)
    await waitFor(()=>Boolean(host.textContent?.includes('フォルダを読み込めませんでした')),'フォルダ失敗表示')
    const error=host.querySelector('[data-list-state="error"]')!
@@ -458,7 +458,7 @@ describe('ルール一覧の読み込みと表示', () => {
 
   it('一覧は読めても集計が無ければ実行・失敗・条件外を未取得と表示する', async () => {
     const originalFetch = globalThis.fetch
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => new URL(String(input)).pathname === '/api/automation-runs' ? Promise.reject(new Error('offline')) : originalFetch(input, init))
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => new URL(String(input)).pathname === '/api/automation-runs' ? Promise.reject(new Error('offline')) : originalFetch(input, init)))
     vi.spyOn(api.automations, 'list').mockResolvedValueOnce({ success: true, data: automations, summary: null })
     await render(<AutomationsPage />)
     for (const label of ['今月動いた', '失敗', '条件に外れた']) {
@@ -528,10 +528,10 @@ describe('ルール一覧の読み込みと表示', () => {
 it('共通アクションが空のときも閲覧のみには作成入口と理由を示し、移動しない', async () => {
   role.value = verifiedStaffRole('viewer')
   const previousFetch = globalThis.fetch
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (new URL(String(input)).pathname === '/api/common-actions') return json({ success: true, data: [], pagination: { total: 0, limit: 20, offset: 0 }, summary: { total: 0, published: 0, draft: 0, oldVersion: 0, unused: 0, archived: 0, actions: 0, bindings: 0, outdated: 0, outdatedItems: 0, executions: 0, failures: 0 } })
     return previousFetch(input, init)
-  })
+  }))
   await render(<CommonActionsV8 />)
   await waitFor(() => host.textContent?.includes('まだ、共通アクションはありません') ?? false, '空一覧')
   const empty = [...host.querySelectorAll<HTMLElement>('[data-list-state="empty"]')].find(node => node.textContent?.includes('まだ、共通アクションはありません'))!
