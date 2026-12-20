@@ -32,6 +32,10 @@ function remembered(accountId: string): Data | null {
     return data && ACCOUNT_STYLES.includes(data.style) ? data : null
   } catch { return null }
 }
+/** 前に読めたスタイルの名前だけ。画面の部品を先に読み始めるかの目安に使い、表示の判断には使わない。 */
+export function rememberedAccountStyle(accountId: string): Data['style'] | null {
+  return remembered(accountId)?.style ?? null
+}
 function remember(accountId: string, data: Data) {
   try { window.localStorage.setItem(REMEMBERED + accountId, JSON.stringify(data)) } catch { /* 覚えられない端末では毎回読む */ }
 }

@@ -43,14 +43,33 @@ export async function styleSchedule(
   const days: StyleSchedule['days'] = [];
   for (let date = firstDate; date <= lastDate; date = addDate(date, 1))
     days.push({ date, entryIds: [], bookings: 0, people: 0 });
-  const columns: StyleSchedule['columns'] = (
-    await db
+  // 担当者・予約・卓のつながり・卓は互いに依存しないので、同時に読む。
+  const [staffRows, rawRows, linkRows, tableRows] = await Promise.all([
+    db
       .prepare(
         'SELECT id,display_name name FROM staff WHERE line_account_id=? AND (? IS NULL OR id=?) ORDER BY sort_order,id',
       )
       .bind(account, staffId ?? null, staffId ?? null)
-      .all<{ id: string; name: string }>()
-  ).results.map((s) => ({ ...s, kind: 'staff' }));
+      .all<{ id: string; name: string }>(),
+    styleRows(db, account, style, access.kinds),
+    style === 'restaurant'
+      ? db
+          .prepare(
+            'SELECT l.reservation_id,l.table_id FROM rt_reservation_table_links l JOIN rt_reservations r ON r.id=l.reservation_id JOIN rt_stores s ON s.id=r.store_id JOIN rt_tables t ON t.id=l.table_id AND t.store_id=r.store_id WHERE s.line_account_id=? ORDER BY l.reservation_id,l.table_id',
+          )
+          .bind(account)
+          .all<{ reservation_id: string; table_id: string }>()
+      : null,
+    style === 'restaurant'
+      ? db
+          .prepare(
+            'SELECT t.id,t.label name,t.store_id storeId,t.is_active isActive FROM rt_tables t JOIN rt_stores s ON s.id=t.store_id WHERE s.line_account_id=? AND (? IS NULL OR s.id=?) ORDER BY t.id',
+          )
+          .bind(account, query.store_id ?? null, query.store_id ?? null)
+          .all<{ id: string; name: string; storeId: string; isActive: number }>()
+      : null,
+  ]);
+  const columns: StyleSchedule['columns'] = staffRows.results.map((s) => ({ ...s, kind: 'staff' }));
   const entries: StyleSchedule['entries'] = [];
   const closures: StyleSchedule['closures'] = [];
   const availability: StyleSchedule['availability'] = {
@@ -60,7 +79,7 @@ export async function styleSchedule(
     slots: [],
     closedDates: [],
   };
-  const rows = (await styleRows(db, account, style,access.kinds)).filter(
+  const rows = rawRows.filter(
     (r) =>
       (!staffId || r.staffId === staffId) &&
       (r.kind!=='meet'||!access.ownMeetStaffId||r.staffId===access.ownMeetStaffId) &&
@@ -69,28 +88,11 @@ export async function styleSchedule(
       instant(r.startsAt) < instant(to) &&
       instant(r.endsAt) > instant(from),
   );
-  const links =
-    style === 'restaurant'
-      ? (
-          await db
-            .prepare(
-              'SELECT l.reservation_id,l.table_id FROM rt_reservation_table_links l JOIN rt_reservations r ON r.id=l.reservation_id JOIN rt_stores s ON s.id=r.store_id JOIN rt_tables t ON t.id=l.table_id AND t.store_id=r.store_id WHERE s.line_account_id=? ORDER BY l.reservation_id,l.table_id',
-            )
-            .bind(account)
-            .all<{ reservation_id: string; table_id: string }>()
-        ).results
-      : [];
+  const links = linkRows?.results ?? [];
   const tableNames = new Map<string, { name: string; storeId: string }>();
   if (style === 'restaurant') {
-    const tables = (
-      await db
-        .prepare(
-          'SELECT t.id,t.label name,t.store_id storeId,t.is_active isActive FROM rt_tables t JOIN rt_stores s ON s.id=t.store_id WHERE s.line_account_id=? AND (? IS NULL OR s.id=?) ORDER BY t.id',
-        )
-        .bind(account, query.store_id ?? null, query.store_id ?? null)
-        .all<{ id: string; name: string; storeId: string; isActive: number }>()
-    ).results;
-    for (const table of tables) tableNames.set(table.id, { name: table.name, storeId: table.storeId });
+    const tables = tableRows?.results ?? [];
+  for (const table of tables) tableNames.set(table.id, { name: table.name, storeId: table.storeId });
     const activeTables = tables.filter(table => table.isActive === 1).map(table => ({ id: table.id, name: table.name, storeId: table.storeId }));
     availability.resources = activeTables;
     // ボードの既定軸は時間と担当者とし、席のタブではテーブル軸を使える。

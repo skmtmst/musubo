@@ -73,24 +73,24 @@ async function industryRows(
     b.source,b.entry_point entryPoint,f.ref_code refCode,b.designation,b.cancelled_at cancelledAt
     FROM bookings b LEFT JOIN menus m ON m.id=b.menu_id AND m.line_account_id=b.line_account_id LEFT JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
     LEFT JOIN booking_customers c ON c.id=b.booking_customer_id AND c.line_account_id=b.line_account_id WHERE b.line_account_id=?`;
-  const rows = (await db.prepare(sql).bind(account).all<Row>()).results.map(
-    normalized,
-  );
-  if (style === 'consult') {
-    const meet = (
-      await db
-        .prepare(
-          `SELECT m.id,m.confirmation_revision version,m.updated_at updatedAt,'meet' kind,m.friend_id friendId,m.friend_id personKey,f.display_name name,m.starts_at startsAt,m.ends_at endsAt,
+  // 予約と面談は互いに依存しないので、相談の業種では同時に読む。
+  const [main, meetRows] = await Promise.all([
+    db.prepare(sql).bind(account).all<Row>(),
+    style === 'consult'
+      ? db
+          .prepare(
+            `SELECT m.id,m.confirmation_revision version,m.updated_at updatedAt,'meet' kind,m.friend_id friendId,m.friend_id personKey,f.display_name name,m.starts_at startsAt,m.ends_at endsAt,
       m.created_at requestedAt,CASE WHEN m.attendance='no_show' THEN 'no_show' WHEN m.status='confirmed' THEN 'confirmed' ELSE m.status END status,
       m.staff_id staffId,(m.status='completed' OR m.attendance IN('visited','late')) visited,m.attendance,'online' meetingMode,m.meet_url meetingUrl,m.consultation_outcome outcome,f.ref_code refCode
       FROM meet_consultations m JOIN friends f ON f.id=m.friend_id WHERE f.line_account_id=?
       AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.id=m.booking_id AND b.line_account_id=f.line_account_id)`,
-        )
-        .bind(account)
-        .all<Row>()
-    ).results.map(normalized);
-    rows.push(...meet);
-  }
+          )
+          .bind(account)
+          .all<Row>()
+      : null,
+  ]);
+  const rows = main.results.map(normalized);
+  if (meetRows) rows.push(...meetRows.results.map(normalized));
   return rows.sort(
     (a, b) =>
       instant(a.startsAt) - instant(b.startsAt) || a.id.localeCompare(b.id),
