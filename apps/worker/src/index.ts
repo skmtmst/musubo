@@ -1,3 +1,4 @@
+import {withShopMediaOutbound,shopMediaBindings} from './services/shop-media-outbound.js';
 import {shopMediaCleanupRetry} from './routes/shop-media-cleanup-retry.js';
 import {shopMediaConflictBoundary} from './middleware/shop-media-conflict.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
@@ -291,8 +292,8 @@ app.use('*', async (c, next) => {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   const env = c.env;
-  c.env = qaSafeBindings(env);
-  return withQaOutboundBoundary(env, next);
+  c.env = shopMediaBindings(qaSafeBindings(env));
+  return withQaOutboundBoundary(env, () => withShopMediaOutbound(c.env,next));
 });
 app.get('/robots.txt', robotsTxtHandler);
 
@@ -1162,7 +1163,7 @@ export default {
       return;
     }
     for (const message of batch.messages) {
-      await withInvocation('queue', () => resumeInvocation(message.body?.requestId, async () => {
+      await withInvocation('queue', () => withShopMediaOutbound(env, () => resumeInvocation(message.body?.requestId, async () => {
         try {
           await processCodexMentionMessage(env, message.body);
           message.ack();
@@ -1186,7 +1187,7 @@ export default {
             message.retry({ delaySeconds: 60 });
           }
         }
-      }));
+      })));
     }
   },
   async email(
@@ -1198,6 +1199,6 @@ export default {
       message.setReject('Staging QA outbound stop is active');
       return;
     }
-    await withInvocation('email', () => routeInboundEmail(message, env));
+    await withInvocation('email', () => withShopMediaOutbound(env, () => routeInboundEmail(message,shopMediaBindings(env))));
   },
 };

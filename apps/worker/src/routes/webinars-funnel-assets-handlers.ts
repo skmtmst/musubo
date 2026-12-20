@@ -1,3 +1,4 @@
+import {getShopDeliveryObject} from '../services/media-upload-storage.js';
 import { applyVideoMediaSelection } from './webinar-video-selection.js';
 import { inputError } from '../lib/input-errors.js';
 
@@ -79,7 +80,7 @@ export const get__webinar_assets_token_slug__2 = async (c: Context<Env, "/webina
     return c.json({ error: 'bad_path' }, 400);
   }
 
-  const object = await c.env.IMAGES.get(`${webinar.video_prefix}/${rest}`);
+  const object = await getShopDeliveryObject(c.env.DB,c.env.IMAGES,`${webinar.video_prefix}/${rest}`);
   if (!object) return c.json({ error: 'not_found' }, 404);
 
   const ext = rest.split('.').pop() ?? '';

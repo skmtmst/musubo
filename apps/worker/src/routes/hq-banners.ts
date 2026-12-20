@@ -703,7 +703,7 @@ hqBanners.post('/api/hq/banners/images/:id/deliver', inputJsonBoundary(), async 
         results.push({ lineAccountId, mediaId: existing.media_id, alreadyDelivered: true });
         continue;
       }
-      const source = await getPinnedMediaObject(c.env.IMAGES, image.media.r2_key, sourceGate.etag);
+      const source = await getPinnedMediaObject(c.env.IMAGES, image.media.r2_key, sourceGate.etag, {kind:'deliver',db:c.env.DB});
       if (!source) {
         return c.json({ success: false, error: '画像の実体が見つかりません。もう一度生成してください' }, 409);
       }

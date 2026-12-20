@@ -1,5 +1,8 @@
 import {shopReferenceAtoms} from './shop-media-atoms.js';
 import inventory from './shop-media-schema.json';
+import destinations from './shop-media-destinations.json';
+/** 保存SQLを根拠として承認した参照列だけ。ログ・監査へは生成しない。 */
+export const shopFenceReferences=destinations;
 /** 全schemaを固定して未知の列を検出し、本文・URL・版の参照列を点検する。 */
 export const shopSchema = inventory as {table:string;columns:string[];exclude?:string;references?:string[];scanOnly?:string}[];
 export const shopReferences = shopSchema.filter(row=>!row.exclude && row.references?.length).map(row=>({...row,columns:row.references!}));
@@ -16,7 +19,7 @@ export function shopFenceSql(table:string,columns:string[],op:'INSERT'|'UPDATE')
  const historyAtoms=historyColumns.length?shopReferenceAtoms(historyColumns.map(c=>`CAST(NEW.${quoteShop(c)} AS TEXT)`)):'';
  const history=historyColumns.length?`UPDATE shop_media_publication_history SET state='unknown' WHERE version_id IN(SELECT t.version_id FROM shop_media_reference_tokens t CROSS JOIN shop_media_publication_history h ON h.version_id=t.version_id WHERE h.state='unpublished' AND t.token IN(${historyAtoms}) AND(t.kind<>'media' OR EXISTS(SELECT 1 FROM media m WHERE m.id=h.media_id AND m.r2_key=h.r2_key)));`:'';
  const match=shopMatch(columns,'NEW',"CASE WHEN j.kind='version' THEN(SELECT json_group_array(value) FROM json_each(j.tokens_json) WHERE value<>j.media_id) ELSE j.tokens_json END");
- return `CREATE TRIGGER shop_media_ref_${table}_${op.toLowerCase()} BEFORE ${op} ON ${quoteShop(table)} BEGIN
+ return `CREATE TRIGGER shop_media_ref_${table}_${op.toLowerCase()} BEFORE ${op}${op==='UPDATE'?' OF '+columns.map(quoteShop).join(','):''} ON ${quoteShop(table)}${op==='UPDATE'?' WHEN '+columns.map(c=>`NEW.${quoteShop(c)} IS NOT OLD.${quoteShop(c)}`).join(' OR '):''} BEGIN
  SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING') WHERE EXISTS(SELECT 1 FROM shop_media_deleted_tokens WHERE token IN(${atoms}));
  SELECT RAISE(ABORT,'SHOP_MEDIA_DELETING') WHERE EXISTS(SELECT 1 FROM shop_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND ${match} AND NOT EXISTS(SELECT 1 FROM shop_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT'));
  UPDATE shop_media_cleanup_jobs AS_IGNORED SET revision=revision+1 WHERE state='scanning' AND id IN(SELECT j.id FROM shop_media_cleanup_jobs j WHERE j.state='scanning' AND ${match});

@@ -133,7 +133,7 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
               width:image.media.width,height:image.media.height,
             });
             if(!gate.allowed)throw new Error('banner_reference_missing');
-            const object=await getPinnedMediaObject(env.IMAGES,image.media.r2_key,gate.etag);
+            const object=await getPinnedMediaObject(env.IMAGES,image.media.r2_key,gate.etag, {kind:'deliver',db:env.DB});
             if(!object)throw new Error('banner_reference_missing');
             references.push({bytes:new Uint8Array(await object.arrayBuffer()),mimeType:image.media.mime_type,filename:image.media.filename});
           }

@@ -1,3 +1,4 @@
+import {getShopDeliveryObject} from '../services/media-upload-storage.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
@@ -470,7 +471,7 @@ export const post__api_rich_menu_groups_groupId_test_apply_5 = async (c: Context
         }
         const r2Adapter: R2Like = {
           async get(key) {
-            const obj = await c.env.IMAGES.get(key);
+            const obj = await getShopDeliveryObject(c.env.DB,c.env.IMAGES,key);
             if (!obj) return null;
             return { body: obj.body as ReadableStream };
           },

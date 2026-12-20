@@ -1,3 +1,4 @@
+import {getShopDeliveryObject} from '../services/media-upload-storage.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, readBoundedBytes, validatedInputBody } from '../lib/input-errors.js';
@@ -96,7 +97,7 @@ export const get__api_rich_menu_images_key__2 = async (c: Context<Env, "/api/ric
   ) {
     return c.notFound();
   }
-  const obj = await c.env.IMAGES.get(key);
+  const obj = await getShopDeliveryObject(c.env.DB,c.env.IMAGES,key);
   if (!obj) return c.notFound();
   return new Response(obj.body, {
     headers: {

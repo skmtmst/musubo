@@ -22,7 +22,7 @@ export async function runShopMediaCleanup(native:D1Database,images:R2Bucket,id:s
  await assertShopMediaCoverage(db);
  const scanPlan=await shopScanPlan();
  const wall=new Date(),token=crypto.randomUUID();
- const job=await db.prepare(`UPDATE shop_media_cleanup_jobs SET state=CASE WHEN destructive_started=1 THEN 'deleting' ELSE 'scanning' END,lease_token=?,lease_expires_at=?,attempts=attempts+1
+ const job=await db.prepare(`UPDATE shop_media_cleanup_jobs SET state=CASE WHEN destructive_started=1 OR state='deleting' THEN 'deleting' ELSE 'scanning' END,lease_token=?,lease_expires_at=?,attempts=attempts+1
  WHERE id=? AND state IN('pending','scanning','deleting') AND julianday(next_attempt_at)<=julianday(?) AND(lease_token IS NULL OR julianday(lease_expires_at)<=julianday(?)) RETURNING *`)
  .bind(token,new Date(wall.getTime()+300000).toISOString(),id,now.toISOString(),wall.toISOString()).first<ShopJob>();
  if(!job)return 'held';
@@ -44,7 +44,13 @@ export async function runShopMediaCleanup(native:D1Database,images:R2Bucket,id:s
   if(!job.destructive_started){
    try{await db.batch([...commit(),db.prepare("INSERT INTO shop_media_cleanup_checks(job_id,lease_token,code) VALUES(?,?,'PREFLIGHT_READY')").bind(id,token)]);throw new ShopMediaHold('SHOP_MEDIA_PREFLIGHT_UNVERIFIED');}
    catch(error){if(!readyError(error))throw new ShopMediaHold('SHOP_MEDIA_PREFLIGHT_UNVERIFIED');}
-   await db.batch([owned(db,job),check(db,job,eligible.sql,eligible.values),db.prepare("UPDATE shop_media_cleanup_jobs SET state='deleting',destructive_started=1 WHERE id=? AND lease_token=?").bind(id,token)]);
+   if(!scan.fenced){
+    // 封鎖を先に確定し、その後のprimary走査が終わるまでR2へ触らない。
+    await db.batch([owned(db,job),check(db,job,eligible.sql,eligible.values),db.prepare("UPDATE shop_media_cleanup_jobs SET state='deleting' WHERE id=? AND lease_token=?").bind(id,token)]);
+    scan={table:0,cursor:0,revision:job.revision,deleteIndex:0,plan:scanPlan,fenced:true};
+    return await pause();
+   }
+   await db.batch([owned(db,job),check(db,job,eligible.sql,eligible.values),db.prepare("UPDATE shop_media_cleanup_jobs SET destructive_started=1 WHERE id=? AND lease_token=? AND state='deleting'").bind(id,token)]);
    job.destructive_started=1;
   }
   // 1回につき1キー。削除後のDB失敗は同じキーを再削除して確定する。

@@ -232,7 +232,7 @@ hqMediaLibrary.post('/api/hq/media/:id/deliver', inputJsonBoundary(), async (c) 
     for (const lineAccountId of lineAccountIds) {
       const existing = await getHqMediaDelivery(c.env.DB, row.id, lineAccountId);
       if (existing) { results.push({ lineAccountId, mediaId: existing.media_id, alreadyDelivered: true }); continue; }
-      const source = await getPinnedMediaObject(c.env.IMAGES, row.r2_key, gate.etag);
+      const source = await getPinnedMediaObject(c.env.IMAGES, row.r2_key, gate.etag, {kind:'deliver',db:c.env.DB});
       if (!source) return c.json({ success: false, error: 'メディアの実体が見つかりません。登録し直してください' }, 409);
       const bytes = new Uint8Array(await source.arrayBuffer());
       results.push(await saveHqMediaDelivery(c.env.DB, c.env.IMAGES, {

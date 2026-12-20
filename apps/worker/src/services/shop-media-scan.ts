@@ -3,9 +3,9 @@ import {ShopMediaHold} from './shop-media-coverage.js';
 import type {ShopJob} from './shop-media-eligibility.js';
 let plan:Promise<string>|undefined;
 export function shopScanPlan(){
- return plan??=crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['817-3',shopReferences]))).then(bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join(''));
+ return plan??=crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['817-4-fenced-rescan',shopReferences]))).then(bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join(''));
 }
-export type ShopScan={table:number;cursor:number;revision:number;deleteIndex:number;plan?:string;pages?:Record<number,{cursor:number;done:boolean}>};
+export type ShopScan={table:number;cursor:number;revision:number;deleteIndex:number;plan?:string;fenced?:boolean;pages?:Record<number,{cursor:number;done:boolean}>};
 /** 各ページの続きと完了を保存。大きい表の隣にある小さい表を読み直さない。 */
 export async function scanShopPage(db:D1Database,job:ShopJob,scan:ShopScan){
  const pages={...scan.pages};

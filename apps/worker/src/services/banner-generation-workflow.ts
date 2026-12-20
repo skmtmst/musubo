@@ -1,3 +1,4 @@
+import {withShopMediaOutbound} from './shop-media-outbound.js';
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { bannerGenerationWorkflowRef, getBannerGeneration, getWorkflowStep, type BannerGeneration } from '@line-crm/db';
 import type { BannerGenerationRequest, WorkerBindings } from '../worker-bindings.js';
@@ -33,7 +34,7 @@ export class BannerGenerationWorkflow extends WorkflowEntrypoint<WorkerBindings,
       const finished = await step.do(`Generate banner image ${image}`, {
         retries: { limit: 10, delay: '30 seconds', backoff: 'constant' },
         timeout: '4 minutes',
-      }, () => processWorkflowImage(this.env, event.payload));
+      }, () => withShopMediaOutbound(this.env, () => processWorkflowImage(this.env, event.payload)));
       if (finished) return;
     }
   }

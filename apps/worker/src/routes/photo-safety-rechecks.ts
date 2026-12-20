@@ -244,7 +244,7 @@ photoSafetyRechecks.get('/api/nen-members/photos/:id/safety/preview', async c =>
  if (!saved || !saved.content_type.startsWith('image/') || !publicDeliveryContentType(saved.content_type)) return c.json(blocked,409);
  const original=await c.env.IMAGES.head(saved.original_key).catch(()=>null);
  if (!original || original.etag !== saved.original_etag) return c.json(blocked,409);
- const object=await getPinnedMediaObject(c.env.IMAGES,saved.review_key,saved.review_etag).catch(()=>null);
+ const object=await getPinnedMediaObject(c.env.IMAGES,saved.review_key,saved.review_etag, {kind:'internal'}).catch(()=>null);
  if (!object || object.etag !== saved.review_etag || object.size > 8*1024*1024) return c.json(blocked,409);
  const bytes=await object.arrayBuffer().catch(()=>null);
  if (!bytes || bytes.byteLength !== object.size) return c.json(blocked,409);

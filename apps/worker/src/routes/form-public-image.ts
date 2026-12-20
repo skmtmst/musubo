@@ -26,7 +26,7 @@ export async function getFormPublicImage(c: Context<Env, '/api/forms/:id/images/
   if (reference?.kind !== 'image') return unavailable();
   const image = await formReferenceImage(c.env, accountId, reference);
   if (!image || !c.env.IMAGES) return unavailable();
-  const object = await getPinnedMediaObject(c.env.IMAGES, image.r2_key, image.etag.replace(/^"|"$/g, ''));
+  const object = await getPinnedMediaObject(c.env.IMAGES, image.r2_key, image.etag.replace(/^"|"$/g, ''), {kind:'deliver',db:c.env.DB});
   if (!object) return unavailable();
   return new Response(object.body, { headers: {
     'Content-Type': image.mime_type, 'Content-Disposition': 'inline',

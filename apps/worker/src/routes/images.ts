@@ -1,3 +1,4 @@
+import {getShopDeliveryObject} from '../services/media-upload-storage.js';
 import {markShopMediaPublished} from '../services/shop-media-publication.js';
 import { imageUploadAccount } from '../services/image-upload-account.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
@@ -151,7 +152,7 @@ images.get('/api/images/:key', requireRole('owner', 'admin'), async (c) => {
       return pausedPhotoImageResponse(c);
     }
   }
-  const object = await c.env.IMAGES.get(key);
+  const object = await getShopDeliveryObject(c.env.DB,c.env.IMAGES,key);
   if (!object) return fail(c, 404, 'IMAGE_NOT_FOUND');
   return new Response(object.body, { headers: {
     'Content-Type': object.httpMetadata?.contentType ?? 'image/png',
@@ -202,7 +203,7 @@ images.get('/images/*', async (c) => {
       const etag = key === recovered.review_key ? recovered.review_etag : key === recovered.public_key ? recovered.public_etag : null;
       const original = recovered.original_key ? await c.env.IMAGES.head(recovered.original_key).catch(() => null) : null;
       if (recovered.status !== 'approved' || recovered.lock_token || recovered.blocked || !etag || !original || recovered.current_original_key !== recovered.original_key || recovered.current_hash !== recovered.original_sha256 || recovered.current_review_key !== recovered.review_key || recovered.current_public_key !== recovered.public_key || original.etag !== recovered.original_etag) return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
-      const pinned = await getPinnedMediaObject(c.env.IMAGES, key, etag).catch(() => null);
+      const pinned = await getPinnedMediaObject(c.env.IMAGES, key, etag, {kind:'deliver',db:c.env.DB}).catch(() => null);
       if (!pinned || !publicDeliveryContentType(pinned.httpMetadata?.contentType ?? '')) return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
       return new Response(pinned.body, { headers: { 'Content-Type': pinned.httpMetadata?.contentType ?? 'image/png', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
     }
@@ -255,7 +256,7 @@ images.get('/images/*', async (c) => {
       return c.json({ success: false, code: gate.code, error: gate.message }, 409);
     }
   }
-  const object = await getPinnedMediaObject(c.env.IMAGES, key, mediaEtag);
+  const object = await getPinnedMediaObject(c.env.IMAGES, key, mediaEtag, {kind:'deliver',db:c.env.DB});
 
   if (!object) {
     return fail(c, 404, 'IMAGE_NOT_FOUND');

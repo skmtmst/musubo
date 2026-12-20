@@ -333,7 +333,7 @@ export const post__api_rich_menu_groups_8 = async (c: Context<Env, "/api/rich-me
         width: media.width, height: media.height,
       });
       if (!gate.allowed) return inputError(c, { success: false, code: gate.code, error: gate.message, data: serializeGroupWithPages(created) }, 400, ['imageMediaId']);
-      const obj = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, gate.etag);
+      const obj = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, gate.etag, {kind:'deliver',db:c.env.DB});
       if (!obj) throw new Error('media object not found in storage');
       const buf = new Uint8Array(await new Response(obj.body).arrayBuffer());
       const validation = validateRichMenuImage(buf, buf.byteLength);

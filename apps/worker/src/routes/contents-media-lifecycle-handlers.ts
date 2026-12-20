@@ -43,7 +43,7 @@ export const get__media_id_content_1 = async (c: Context<Env, "/media/:id/conten
   if (!liveGate.allowed) {
     return c.json({ success: false, code: liveGate.code, error: liveGate.message }, 409);
   }
-  const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, liveGate.etag);
+  const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, liveGate.etag, {kind:'deliver',db:c.env.DB});
   if (!object) return c.json({ success: false, error: 'Not found' }, 404);
   await markShopMediaPublished(c.env.DB,media.r2_key);
   const etag = typeof object.etag === 'string' && object.etag ? object.etag : null;
