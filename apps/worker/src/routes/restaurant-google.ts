@@ -514,6 +514,39 @@ async function reviewFor(c: Context<Env>, storeId: string, id: string): Promise<
 
 // ---------- access guard（restaurant-test.ts と同じ3点検査） ----------
 
+type InitialGoogleImportRunner = (
+  env: Env['Bindings'],
+  input: { now: string; storeId: string; connectionId: string },
+) => Promise<unknown>;
+
+/** 取り込みの関数は index.ts から渡す（取り込み側がこのファイルを読むので、ここから読むと循環する）。 */
+let initialGoogleImportRunner: InitialGoogleImportRunner | null = null;
+
+export function setInitialGoogleImportRunner(runner: InitialGoogleImportRunner | null): void {
+  initialGoogleImportRunner = runner;
+}
+
+/**
+ * つないだ直後に、その接続の口コミ・投稿・店舗情報を裏で取り込む。
+ * 初めて画面を開いたときから中身がそろうようにする。取り込みは定期処理と同じ関数を使う。
+ * 実行文脈がない環境（単体試験など）では起動せず、5分おきの定期処理に任せる。
+ */
+export function startInitialGoogleImport(c: Context<Env>, storeId: string, connectionId: string): void {
+  const runner = initialGoogleImportRunner;
+  if (!runner) return;
+  let ctx: ExecutionContext;
+  try {
+    ctx = c.executionCtx as ExecutionContext;
+  } catch {
+    return;
+  }
+  ctx.waitUntil(
+    runner(c.env, { now: nowIso(), storeId, connectionId }).catch(() => {
+      logger.error('restaurant_google.initial_import_failed');
+    }),
+  );
+}
+
 export const googleAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   if (!googleBusinessEnabled(c.env)) return fail(c, 404, 'Not found');
   // 長期間使えるAPIキーでは通さない。管理画面に人がログインした状態だけを受ける。
@@ -902,6 +935,7 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
     await replaceLocationCandidates(db, store.id, connectionId, []);
     await writeLog(c, connected, { kind: 'connect', targetName: single.name, result: 'accepted' });
     auditLog(c, 'restaurant.google.connect', { id: store.id, kind: 'rt_store' }, { lineAccountId });
+    startInitialGoogleImport(c, store.id, connectionId);
     return c.redirect(returnToSetup('connected'));
   } catch (error) {
     const code = error instanceof GoogleBusinessError ? error.kind : error instanceof CredentialEncryptionKeyError ? 'encryption_key_missing' : 'unknown';
@@ -1027,6 +1061,7 @@ restaurantGoogle.post('/api/restaurant-test/google/connect/select-location', req
     result: 'accepted',
   });
   auditLog(c, 'restaurant.google.connect', { id: store.id, kind: 'rt_store' }, { lineAccountId: store.lineAccountId });
+  startInitialGoogleImport(c, store.id, connection.id);
   return c.json({ success: true, connection: publicConnection(await connectionFor(c, store.id, connection.id)) });
 });
 
