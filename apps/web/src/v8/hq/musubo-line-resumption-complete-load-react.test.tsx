@@ -96,6 +96,9 @@ describe('利用再開の完了を直接開いたとき', () => {
       review: { kind: 'paid' }, consented: true, reconciliationPending: true, payment: null } })
     await render(<MusuboLineResumptionCompletePage />)
     expect(host.textContent).toContain('お支払いとLINE接続を確認しています')
+    expect(link('請求の画面へ')?.getAttribute('href')).toBe('/hq/billing')
+    expect(link('お問い合わせ')?.getAttribute('href')).toBe('/hq/support')
+    expect(calls.resumption.complete.mock.invocationCallOrder[0]).toBeLessThan(calls.resumption.get.mock.invocationCallOrder[0])
     expect(host.querySelectorAll('h1')).toHaveLength(1)
     expect(host.textContent).not.toContain('利用を再開しました')
     await act(async () => { button('状態を再確認する')!.click() })
@@ -119,7 +122,7 @@ describe('利用再開の完了を直接開いたとき', () => {
     expect(button('もう一度読み込む')).toBeDefined()
   })
 
-  it('状態を確かめられないときは、確認中とも未再開とも断定せず再試行を出す', async () => {
+  it('両方の確認が409なら、確認中とも未再開とも断定せず再試行を出す', async () => {
     calls.resumption.complete.mockRejectedValue(conflict())
     calls.resumption.get.mockRejectedValue(conflict())
     await render(<MusuboLineResumptionCompletePage />)
@@ -178,4 +181,60 @@ describe('利用再開の完了を直接開いたとき', () => {
     await act(async () => { resolveLate({ success: true, data: { kind: 'paid' } }) })
     expect(host.textContent).not.toContain('利用を再開しました')
   })
+})
+
+
+describe('再開結果から安全に次へ進む', () => {
+  it('対象外の409は利用中と断定せず、請求と問い合わせへ案内する', async () => {
+    calls.resumption.complete.mockRejectedValue(conflict())
+    calls.resumption.get.mockRejectedValue(conflict())
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(host.textContent).toContain('利用中など、再開の対象外になっている可能性があります')
+    expect(link('請求の画面へ')?.getAttribute('href')).toBe('/hq/billing')
+    expect(link('お問い合わせ')?.getAttribute('href')).toBe('/hq/support')
+    expect(host.textContent).not.toContain('利用を再開しました')
+  })
+  it.each(['payment_required', 'payment_expired'])('決済未完了 %s は処理中と分け、請求へ案内する', async kind => {
+    calls.resumption.complete.mockRejectedValue(conflict())
+    calls.resumption.get.mockResolvedValue({ success: true, data: {
+      reconciliationPending: true, payment: { kind, hostedInvoiceUrl: null } } })
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(host.textContent).toContain(kind === 'payment_expired' ? 'お支払いの期限が切れています' : 'お支払いが完了していません')
+    expect(link('請求の画面へ')?.getAttribute('href')).toBe('/hq/billing')
+    expect(link('お問い合わせ')?.getAttribute('href')).toBe('/hq/support')
+    expect(host.textContent).not.toContain('お支払いとLINE接続を確認しています')
+  })
+  it('取得失敗でも請求と問い合わせに進める', async () => {
+    calls.resumption.complete.mockRejectedValue(new Error('private-detail'))
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(link('請求の画面へ')?.getAttribute('href')).toBe('/hq/billing')
+    expect(link('お問い合わせ')?.getAttribute('href')).toBe('/hq/support')
+    expect(button('もう一度読み込む')).toBeDefined()
+    expect(calls.resumption.get).not.toHaveBeenCalled()
+  })
+  it('処理中の再確認を同じ描画で二度押しても読み込みは1回だけ', async () => {
+    calls.resumption.complete.mockRejectedValueOnce(conflict())
+    calls.resumption.get.mockResolvedValue({ success: true, data: { reconciliationPending: true } })
+    await render(<MusuboLineResumptionCompletePage />)
+    calls.resumption.complete.mockReturnValue(new Promise(() => {}))
+    const recheck = button('状態を再確認する')!
+    await act(async () => { recheck.click(); recheck.click() })
+    expect(calls.resumption.complete).toHaveBeenCalledTimes(2)
+    expect(recheck.disabled).toBe(true)
+  })
+})
+
+
+it.each(['error', 'conflict', 'payment_required', 'payment_expired'])('%s の再読込も二重押しで増えない', async state => {
+  calls.resumption.complete.mockRejectedValue(state === 'conflict' ? conflict() : new Error('private-detail'))
+  if (state.startsWith('payment_')) {
+    calls.resumption.complete.mockRejectedValue(conflict())
+    calls.resumption.get.mockResolvedValue({ success: true, data: { reconciliationPending: true, payment: { kind: state } } })
+  } else calls.resumption.get.mockRejectedValue(conflict())
+  await render(<MusuboLineResumptionCompletePage />)
+  const retry = button('もう一度読み込む')!
+  calls.resumption.complete.mockReturnValue(new Promise(() => {}))
+  await act(async () => { retry.click(); retry.click() })
+  expect(calls.resumption.complete).toHaveBeenCalledTimes(2)
+  expect(retry.disabled).toBe(true)
 })

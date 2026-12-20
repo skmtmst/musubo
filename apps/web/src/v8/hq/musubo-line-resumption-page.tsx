@@ -135,15 +135,19 @@ export function MusuboLineResumptionCardPage() {
   </>
 }
 
-function ResumptionChecking({ onRecheck, rechecking = false }: { onRecheck: () => void; rechecking?: boolean }) {
+function ResumptionChecking({ onRecheck, rechecking = false, completeHelp = false }: { onRecheck: () => void; rechecking?: boolean; completeHelp?: boolean }) {
   return <div role="status">
     <Notice tone="info" heading="お支払いとLINE接続を確認しています"
       message="再開の結果を確認中です。重複したお支払いは行わず、結果が確定すると利用を再開します。"
-      action={<Button type="button" variant="secondary" busy={rechecking} onClick={onRecheck}>状態を再確認する</Button>} />
+      action={<><Button type="button" variant="secondary" busy={rechecking} busyLabel="読み込んでいます" onClick={onRecheck}>状態を再確認する</Button>{completeHelp && <CompleteHelp />}</>} />
   </div>
 }
 
-type CompleteStatus = 'loading' | 'pending' | 'not_resumed' | 'failed'
+function CompleteHelp() {
+  return <><TextLink href="/hq/billing">請求の画面へ</TextLink>{' ／ '}<TextLink href="/hq/support">お問い合わせ</TextLink></>
+}
+
+type CompleteStatus = 'loading' | 'pending' | 'payment_required' | 'payment_expired' | 'not_eligible' | 'not_resumed' | 'failed'
 type CompleteResult = { view: LineResumeCompleteView } | { status: Exclude<CompleteStatus, 'loading'>; failure?: unknown }
 
 export function MusuboLineResumptionCompletePage() {
@@ -167,16 +171,21 @@ export function MusuboLineResumptionCompletePage() {
     try {
       const resume = await api.musuboLineResumption.get()
       if (!resume.success) return { status: 'failed', failure: new Error(resume.error) }
+      if (resume.data.reconciliationPending && resume.data.payment) return { status: resume.data.payment.kind }
       return { status: resume.data.reconciliationPending ? 'pending' : 'not_resumed' }
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') return { status: 'not_resumed' }
+      if (caught instanceof ApiError && caught.status === 409) return { status: 'not_eligible' }
       // 再開の状態の読みの失敗も残す（403 は権限の1枚、429 は待ち秒数の案内にするため）。
       return { status: 'failed', failure: caught }
     }
   }, [])
   // 最新の読み込みの結果だけを使う。捨てた読み込み（開発時の二重実行・閉じた画面）の古い応答で上書きしない。
   const request = useRef(0)
+  const inFlight = useRef(false)
   const reload = useCallback(async (showLoading: boolean) => {
+    if (!showLoading && inFlight.current) return
+    inFlight.current = true
     const id = ++request.current
     if (showLoading) setStatus('loading')
     else setRechecking(true)
@@ -186,7 +195,7 @@ export function MusuboLineResumptionCompletePage() {
       if ('view' in next) { setView(next.view); return }
       setFailure(next.failure)
       setStatus(next.status)
-    } finally { if (id === request.current) setRechecking(false) }
+    } finally { if (id === request.current) { inFlight.current = false; setRechecking(false) } }
   }, [load])
   useEffect(() => {
     void reload(true)
@@ -194,15 +203,19 @@ export function MusuboLineResumptionCompletePage() {
   }, [reload])
   if (view) return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
   if (status === 'loading') return <PageLoadFrame title="LINEの利用再開"><ListState kind="loading" title="利用再開の結果を確認しています" /></PageLoadFrame>
-  if (status === 'pending') return <PageLoadFrame title="LINEの利用再開"><ResumptionChecking rechecking={rechecking} onRecheck={() => void reload(false)} /></PageLoadFrame>
+  if (status === 'pending') return <PageLoadFrame title="LINEの利用再開"><ResumptionChecking completeHelp rechecking={rechecking} onRecheck={() => void reload(false)} /></PageLoadFrame>
+  if (status === 'not_eligible' || status === 'payment_required' || status === 'payment_expired') return <PageLoadFrame title="LINEの利用再開"><ListState kind="error"
+    title={status === 'not_eligible' ? '再開の対象を確認できませんでした' : status === 'payment_expired' ? 'お支払いの期限が切れています' : 'お支払いが完了していません'}
+    description={status === 'not_eligible' ? '利用中など、再開の対象外になっている可能性があります。今回の再開や決済の成功は確認できていません。請求の画面で現在の利用状況を確認してください。分からない場合はお問い合わせください。' : '利用の再開は完了していません。請求の画面でお支払いの状況を確認してください。分からない場合はお問い合わせください。'}
+    action={<><Button type="button" variant="secondary" busy={rechecking} busyLabel="読み込んでいます" onClick={() => void reload(false)}>もう一度読み込む</Button><CompleteHelp /></>} actionLayout="row" /></PageLoadFrame>
   if (status === 'not_resumed') return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" title="利用の再開はまだ完了していません"
     description="再開の手続きが終わっていません。再開時の料金を確かめて、手続きを進めてください。"
-    action={<TextLink href={reviewPath}>再開の手続きへ進む</TextLink>} /></PageLoadFrame>
+    action={<><TextLink href={reviewPath}>再開の手続きへ進む</TextLink><CompleteHelp /></>} actionLayout="row" /></PageLoadFrame>
   if (isForbidden(failure)) return <PageLoadFrame title="LINEの利用再開"><BillingForbidden ask="owner" /></PageLoadFrame>
   // 429（混み合い）は共通の待ち案内に任せる。
   const sharedCopy = isForbiddenOrRateLimited(failure)
   return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" error={failure} permissionScope="owner"
     title={sharedCopy ? undefined : '利用再開の結果を表示できませんでした'}
     description={sharedCopy ? undefined : '決済の結果をまだ確かめられていません。少し待ってから読み直してください。'}
-    onRetry={() => void reload(true)} /></PageLoadFrame>
+    action={<><Button type="button" variant="secondary" busy={rechecking} busyLabel="読み込んでいます" onClick={() => void reload(false)}>もう一度読み込む</Button><CompleteHelp /></>} actionLayout="row" /></PageLoadFrame>
 }
