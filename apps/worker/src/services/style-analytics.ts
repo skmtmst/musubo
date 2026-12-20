@@ -54,6 +54,8 @@ export async function styleSnapshot(
     kinds?: import('@line-crm/shared').StyleBooking['kind'][];
     ownMeetStaffId?: string;
   } = {},
+  /** summary＝ダッシュボードの数の帯だけ。分析・対象者の写し（担当者・活動の集計、結果の記録）は作らない。 */
+  purpose: 'summary' | 'full' = 'full',
 ): Promise<
   StyleSnapshot & {
     people: ReturnType<typeof personMetrics>['people'];
@@ -170,8 +172,8 @@ export async function styleSnapshot(
   // 業種ごとの数・担当者・活動・横の欄は、それぞれ別の項目へ書くだけで互いに読まないので、同時に読む。
   const [, , selected, sidebar] = await Promise.all([
     restaurantMetrics(context),
-    staffMetrics(context),
-    activityMetrics(context),
+    purpose === 'full' ? staffMetrics(context) : Promise.resolve(),
+    purpose === 'full' ? activityMetrics(context) : Promise.resolve(period(from, to)),
     styleDashboardSidebar(
       db,
       account,
@@ -283,10 +285,11 @@ export async function styleSnapshot(
   suppress(previous);
   suppress(analytics);
   analytics.holidays = holidays;
-  const resultId = crypto.randomUUID();
+  // ダッシュボードの数の帯（summary）は対象者を作らないので、結果の記録（書き込み）と目標の読み取りをしない。
+  const resultId = purpose === 'full' ? crypto.randomUUID() : '';
   const nowIso = new Date(now).toISOString();
   // 目標の読み取りと、古い結果の掃除・今回の結果の記録は、1回の往復で済ませる。
-  const [targets] = await Promise.all([
+  const [targets] = purpose === 'summary' ? [{ results: [] as unknown[] }] : await Promise.all([
     db
       .prepare(
         'SELECT metric,period,value FROM style_targets WHERE line_account_id=?',
