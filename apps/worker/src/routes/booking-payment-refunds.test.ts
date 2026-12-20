@@ -222,3 +222,18 @@ it('要対応の一覧APIで未返金を確認でき、別店舗の支払いや�
  expect(await (await list('b')).json()).toMatchObject({data:{items:[]}});
  scope.allowed=false;expect((await list('b')).status).toBe(404);
 });
+
+it('要対応の読取は匿名化済み・未返金だけ。閲覧のみでも読めて外部送金を行わない',async()=>{
+ const {requireCustomerRefundReview}=await import('../features/booking/booking-refund-review.js');
+ f.raw.exec("UPDATE booking_payments SET customer_redacted_at='2026-10-16' WHERE id='p'");
+ await requireCustomerRefundReview(f.db,'p','a');
+ const app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',{id:'s1',name:'Synthetic',role:'staff',readOnly:true});await next()});app.route('/',bookingPayments);
+ const list=()=>app.request('/api/booking/payment-refund-reviews?account_id=a',{}, {DB:f.db} as Env['Bindings']);
+ const response=await list();expect(response.status).toBe(200);expect(response.headers.get('Cache-Control')).toBe('no-store');
+ expect(await response.json()).toEqual({success:true,data:{items:[{paymentId:'p',status:'requires_review',code:'customer_redacted_refund_review_required',amount:1000,refundedAmount:0,currency:'JPY'}]}});
+ f.raw.exec("UPDATE booking_payments SET customer_redacted_at=NULL WHERE id='p'");
+ expect(await (await list()).json()).toEqual({success:true,data:{items:[]}});
+ f.raw.exec("UPDATE booking_payments SET customer_redacted_at='2026-10-16',status='refunded',refunded_amount=1000 WHERE id='p'");
+ expect(await (await list()).json()).toEqual({success:true,data:{items:[]}});
+ expect(fetch).not.toHaveBeenCalled();
+});
