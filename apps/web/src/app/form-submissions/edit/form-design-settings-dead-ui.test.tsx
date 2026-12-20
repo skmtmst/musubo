@@ -64,8 +64,6 @@ async function render(overrides: Partial<{ ogTitle: string; ogDescription: strin
   })
   const open = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('リンクの見え方：'))!
   await act(async () => open.click())
-  const url = [...document.body.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'URL で入れる')
-  if (url) await act(async () => url.click())
   return handlers
 }
 
@@ -85,23 +83,22 @@ const field = (id: string) => document.body.querySelector<HTMLInputElement | HTM
 const buttonTexts = () => Array.from(document.body.querySelectorAll('button')).map((b) => b.textContent?.trim() ?? '')
 
 describe('デザイン設定に無反応な操作面を残さない(#725)', () => {
-  it('OGPの3欄が窓の中にあり、打った文字が親へ届く', async () => {
+  it('OGPの見出し・説明の欄と画像の枠が窓の中にあり、打った文字が親へ届く', async () => {
     const handlers = await render()
 
     const title = field('fe-og-title')
     const description = field('fe-og-desc')
-    const imageUrl = field('fe-og-image')
     expect(title).toBeTruthy()
     expect(description).toBeTruthy()
-    expect(imageUrl).toBeTruthy()
+    // 画像は枠で入れる。URL を手で入れる欄は無い。
+    expect(document.body.querySelector('#fe-og-image')).toBeTruthy()
+    expect(document.body.querySelector('input#fe-og-image')).toBeNull()
 
     await type(title!, 'ごはんの相談フォーム')
     await type(description!, '3分で終わります')
-    await type(imageUrl!, 'https://example.test/ogp.png')
 
     expect(handlers.onOgTitleChange).toHaveBeenCalledWith('ごはんの相談フォーム')
     expect(handlers.onOgDescriptionChange).toHaveBeenCalledWith('3分で終わります')
-    expect(handlers.onOgImageUrlChange).toHaveBeenCalledWith('https://example.test/ogp.png')
   })
 
   it('親が持っている値が、開いたときに欄へ出ている', async () => {

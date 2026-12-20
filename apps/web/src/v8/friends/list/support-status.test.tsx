@@ -66,3 +66,13 @@ test.each([false, true])('表示列が対応・シナリオ・最新・情報欄
     if (expected) expect(columns[columnIndex]?.className).toBe(expected)
   }
 })
+
+test('ダッシュボード内でも友だちの行と詳細操作を使え、画面の頭は重ねない', async () => {
+  const view = render(<List embedded />)
+  const row = (await screen.findByText('同じマークの人')).closest('tr')!
+  expect(view.container.querySelector('[data-page-template]')).toBeNull()
+  expect(screen.queryByRole('tablist')).toBeNull()
+  expect(screen.getByPlaceholderText(/名前/)).toBeTruthy()
+  fireEvent.keyDown(row, { key: 'Enter' })
+  expect(push).toHaveBeenCalledWith(expect.stringContaining('/friends/detail?id=one'))
+})

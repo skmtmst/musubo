@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StaffMember } from '@/lib/api'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 
-const nav = vi.hoisted(() => ({ path: '/broadcasts', search: '', me: vi.fn(), accountMount: vi.fn() }))
+const nav = vi.hoisted(() => ({ path: '/broadcasts', search: '', me: vi.fn(), accountMount: vi.fn(), preinit: vi.fn() }))
+vi.mock('react-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-dom')>()
+  return { ...actual, preinit: nav.preinit }
+})
 vi.mock('@/lib/api', () => ({ api: { staff: { me: nav.me } } }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), usePathname: () => nav.path, useSearchParams: () => new URLSearchParams(nav.search) }))
 
@@ -16,7 +20,7 @@ vi.mock('@/v8/settings/accounts/accounts', () => ({ default: function AccountLis
 import AccountsPage from '@/app/accounts/page'
 import ViewPermissionGate, { menuItemForPath } from './view-permission-gate'
 
-beforeEach(() => { forgetStaffIdentity(); forgetSessionSnapshot(); nav.path = '/broadcasts'; nav.search = ''; nav.accountMount.mockReset(); nav.me.mockReset().mockResolvedValue({ success: false, error: 'unavailable' }) })
+beforeEach(() => { forgetStaffIdentity(); forgetSessionSnapshot(); nav.path = '/broadcasts'; nav.search = ''; nav.accountMount.mockReset(); nav.preinit.mockReset(); nav.me.mockReset().mockResolvedValue({ success: false, error: 'unavailable' }) })
 afterEach(() => { cleanup(); forgetStaffIdentity(); forgetSessionSnapshot(); window.localStorage.clear() })
 
 const gate = () => render(<ViewPermissionGate><p>一覧の中身</p></ViewPermissionGate>)
@@ -322,4 +326,42 @@ it('サーバー描画では手元に権限が残っていても、確定前の�
   expect(html).not.toContain('確定前の本文')
   expect(child).not.toHaveBeenCalled()
   expect(nav.me).not.toHaveBeenCalled()
+})
+
+it('権限確認中も子を開始しないまま初期HTMLの画面用CSSだけを先行初期化する', () => {
+  nav.path = '/tags'
+  nav.me.mockImplementationOnce(() => new Promise(() => {}))
+  const happy = (window as Window & { happyDOM?: { settings: { disableCSSFileLoading: boolean } } }).happyDOM
+  const existing = document.createElement('link')
+  existing.setAttribute('rel', 'stylesheet')
+  existing.setAttribute('href', '/_next/static/css/already-loaded.css')
+  const preload = document.createElement('link')
+  preload.setAttribute('rel', 'preload')
+  preload.setAttribute('as', 'style')
+  preload.setAttribute('href', '/_next/static/css/from-preload.css')
+  if (happy) happy.settings.disableCSSFileLoading = true
+  try {
+    document.head.append(existing, preload)
+  } finally {
+    if (happy) happy.settings.disableCSSFileLoading = false
+  }
+  const win = window as Window & { __next_f?: unknown[] }
+  const previousFlight = win.__next_f
+  win.__next_f = [
+    [1, ':HL["/_next/static/css/already-loaded.css","style"]\n["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/from-flight.css","precedence":"next"}]'],
+  ]
+  const mounted = vi.fn()
+  function TagsBody() { React.useEffect(mounted, []); return <p>タグ本文</p> }
+  try {
+    render(<ViewPermissionGate><TagsBody /></ViewPermissionGate>)
+    expect(mounted).not.toHaveBeenCalled()
+    expect(nav.preinit.mock.calls).toEqual([
+      ['/_next/static/css/from-preload.css', { as: 'style', precedence: 'next' }],
+      ['/_next/static/css/from-flight.css', { as: 'style', precedence: 'next' }],
+    ])
+  } finally {
+    win.__next_f = previousFlight
+    existing.remove()
+    preload.remove()
+  }
 })

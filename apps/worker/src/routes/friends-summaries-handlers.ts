@@ -1,3 +1,4 @@
+import { getBookingReminderUpcomingItems } from '../features/friends/friend-upcoming-items/index.js';
 import { serializeFriend } from './friend-display.js';
 import { patchFriendMetadata } from '../features/friends/friend-metadata/index.js';
 import { inputError } from '../lib/input-errors.js';
@@ -158,7 +159,7 @@ export const get__api_friends_id_upcoming_2 = async (c: Context<Env, "/api/frien
     };
 
     type AutoDeliveryCandidate = {
-      kind: 'scenario' | 'reminder';
+      kind: 'scenario' | 'reminder' | 'booking_reminder';
       id: string;
       name: string;
       scheduledAt: string;
@@ -208,6 +209,16 @@ export const get__api_friends_id_upcoming_2 = async (c: Context<Env, "/api/frien
           name: reminder.name ?? 'リマインダ',
           scheduledAt: reminder.scheduled_at,
         });
+      }
+      try {
+        const bookingReminders = await getBookingReminderUpcomingItems(db,friendId,accountId,nowIso);
+        for (const row of bookingReminders.results) candidates.push({
+          kind:'booking_reminder',id:row.bookingId,name:`予約のお知らせ：${row.name}`,scheduledAt:row.scheduledAt,
+        });
+      } catch (error) {
+        // 予約側の取得失敗で、取得済みの配信まで隠さない。
+        // 配信の候補を1つも取得できていない場合は「予定なし」にしない。
+        if (candidates.length === 0) throw error;
       }
       candidates.sort((a, b) => (a.scheduledAt < b.scheduledAt ? -1 : a.scheduledAt > b.scheduledAt ? 1 : 0));
       return candidates[0] ?? null;

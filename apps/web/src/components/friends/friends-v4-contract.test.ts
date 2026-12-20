@@ -84,7 +84,7 @@ beforeEach(() => {
     },
   })
   mocks.tagsList.mockResolvedValue({ success: true, data: [] })
-  mocks.savedViewsList.mockResolvedValue({ success: true, data: [] })
+  mocks.savedViewsList.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
   mocks.staffList.mockResolvedValue({ success: true, data: [] })
   mocks.scenariosList.mockResolvedValue({ success: true, data: [] })
   mocks.marksList.mockResolvedValue({ success: true, data: [] })

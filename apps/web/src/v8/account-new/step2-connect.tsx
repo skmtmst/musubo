@@ -2,10 +2,12 @@ import type { ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
+import HelpTip from '@/components/shared/help-tip'
 import CheckCard from '@/components/shared/check-card'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
+import { ProgressBar, StepMark } from '@/components/shared/progress'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
@@ -25,6 +27,13 @@ const cards = [
   { title: 'LINEログインのチャネルIDとチャネルシークレット', short: 'LINEログイン', node: 'NZxjR' },
 ] as const
 
+/** ［次のステップ］を押せないときの理由（項目ごと）。 */
+const NEXT_REASON = [
+  'チャネルIDとチャネルシークレットを入れると次へ進めます',
+  'プロバイダーIDを入れると次へ進めます',
+  'チェックを入れると次へ進めます',
+] as const
+
 export function connectionCardsDone(values: InputValues, acks: Acknowledgements) {
   return [
     Object.keys(messagingApiErrors(values)).length === 0,
@@ -36,15 +45,17 @@ export function connectionCardsDone(values: InputValues, acks: Acknowledgements)
 
 function ConnectionHelp() {
   return <Card className={styles.aside} surface="standard" layout="vertical" contentPadding="var(--tpl-htn-aside-pad)" gap="var(--tpl-htn-aside-gap)">
+    {/* Pen A07 H64CY：✓付きの3行。3行目はこの手順で入れる物（12/12 Masato）。「困ったときは」は残す（同）。 */}
     <h2 className={styles.asideH2}>用意するもの</h2>
-    <ul className={styles.connectionHelp}>
-      <li>チャネルIDとチャネルシークレット（Messaging API）</li>
-      <li>プロバイダーID</li>
-      <li>チャネルIDとチャネルシークレット（LINEログイン）</li>
+    <ul className={styles.connectionHelp} data-help-checklist="">
+      {['LINE Developers のログイン', 'LINE公式アカウントの管理者権限', 'チャネルIDとチャネルシークレット'].map(item => <li key={item}>
+        <Check size={16} aria-hidden="true" className={styles.connectionHelpMark} /><span>{item}</span>
+      </li>)}
     </ul>
     <h2 className={styles.asideH2}>困ったときは</h2>
-    <Button external href="/manuals/line-connect/index.html">写真つきの手順を見る</Button>
-    <Button href="/hq/support">サポートに質問する</Button>
+    {/* Pen A07 v02 KHe1U：2つのボタンは枠いっぱいの幅（12/12 手元の見比べで差を直した）。 */}
+    <Button fullWidth external href="/manuals/line-connect/index.html">写真つきの手順を見る</Button>
+    <Button fullWidth href="/hq/support">サポートに質問する</Button>
   </Card>
 }
 
@@ -85,7 +96,7 @@ function ConfirmSettings({ items, acks, errors, onChange }: {
 }
 
 export default function Step2Connect({
-  sub, values, fieldErrors, touchedFields, acks, usesOtherTool, onUpdate, onValidateField, onToggleAck, onBackTo, result, account,
+  sub, values, fieldErrors, touchedFields, acks, usesOtherTool, onUpdate, onValidateField, onToggleAck, onBackTo, onNext, result, account, footer,
 }: {
   sub: number
   values: InputValues
@@ -94,14 +105,19 @@ export default function Step2Connect({
   acks: Acknowledgements
   usesOtherTool: boolean
   onUpdate: (key: Step2Field, value: string) => void
-  onValidateField: (key: Step2Field, advance?: boolean) => void
+  onValidateField: (key: Step2Field) => void
   onToggleAck: (key: string, next: boolean) => void
   onBackTo: (step: number) => void
+  /** ［次のステップ］。入力やチェックでは進めず、このボタンを押したときだけ次の項目へ移る。 */
+  onNext: () => void
   result?: ReactNode
+  /** Pen A07 H64CY：4つの入力の下、左の列の真ん中に［保存して閉じる］［接続を確かめる］と理由の1行。 */
+  footer?: ReactNode
   account?: ReactNode
 }) {
   const done = connectionCardsDone(values, acks)
-  const summaries = [`チャネルID ${values.channelId}`, values.providerId, '4つを確認済み', `チャネルID ${values.loginChannelId}`]
+  /* Pen A07 H64CY：済んだ行は「名前＋設定済み」。プロバイダーIDだけ値を出す。 */
+  const summaries = ['設定済み', values.providerId, '設定済み', '設定済み']
   const webhookUrl = musuboWebhookUrl(values.channelId)
   const field = (key: Step2Field, id: string, label: string, placeholder: string, secret = false) => {
     const warning = touchedFields[key] && !fieldErrors[key] ? channelLengthWarning(key, values[key]) : null
@@ -113,15 +129,12 @@ export default function Step2Connect({
             inputMode={secret ? undefined : 'numeric'} value={values[key]} placeholder={placeholder} required
             aria-invalid={Boolean(fieldErrors[key]) || undefined} aria-describedby={warning ? `warning-${id}` : undefined}
             onChange={event => onUpdate(key, event.target.value)}
-            onBlur={event => {
-              const sameCard = event.relatedTarget instanceof HTMLElement
-                && event.currentTarget.closest('[data-connection-input]')?.contains(event.relatedTarget)
-              onValidateField(key, sameCard ? false : undefined)
-            }}
+            onBlur={() => onValidateField(key)}
             onKeyDown={event => {
+              // Enter では次の項目へ進めない。欄の確かめだけ行う。
               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
               event.preventDefault()
-              onValidateField(key, true)
+              onValidateField(key)
             }} />
         </SaveErrorField>
       </Field>
@@ -181,19 +194,42 @@ export default function Step2Connect({
   return <CreateStepColumns previewTitle="用意するもの・困ったときは" preview={<ConnectionHelp />} data-design-node={cards[sub - 1]?.node ?? 'NZxjR'}>
     <div className={styles.connectionStack}>
       {account}
+      <div className={styles.connectionProgress}>
+        <StatusBadge dot={false}>入力 {Math.min(sub, cards.length)} / {cards.length}</StatusBadge>
+        <ProgressBar className={styles.connectionProgressBar} appearance="onboarding" label="入力の進み具合" value={done.filter(Boolean).length} max={cards.length} />
+      </div>
       {cards.map((card, index) => index + 1 === sub
         ? <Card key={card.short} as="section" surface="standard" layout="vertical" contentPadding="var(--tpl-htn-panel-pad)" gap="var(--tpl-htn-panel-gap)" aria-label={card.title} data-connection-input={index + 1}>
-          <StatusBadge dot={false}>入力 {index + 1} / 4</StatusBadge>
-          <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>{card.title}</h2>
+          {/* Pen A07 H64CY：Webhookの設定だけ題の横に ？ */}
+          {index === 2
+            ? <div className={styles.panelTitleRow}><h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>{card.title}</h2><HelpTip label="Webhookの設定の説明">LINE Developers で Webhook を設定すると、お客さまから届いたメッセージが musubo に届きます。</HelpTip></div>
+            : <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>{card.title}</h2>}
           {content[index]}
+          {/* Pen A07 H64CY：押せない理由は赤い文字で左、［戻る］［次のステップ］は右。 */}
+          <div className={styles.connectionNav}>
+            {index < cards.length - 1 && !done[index] ? <p id={`connection-next-reason-${index + 1}`} className={styles.connectionReason} role="status">{NEXT_REASON[index]}</p> : null}
+            <span className={styles.connectionNavButtons}>
+              {index > 0 ? <Button type="button" aria-label={`${cards[index - 1].short}へ戻る`} onClick={() => onBackTo(index)}>戻る</Button> : null}
+              {index < cards.length - 1 ? <Button type="button" variant="primary" disabled={!done[index]}
+                aria-describedby={!done[index] ? `connection-next-reason-${index + 1}` : undefined} onClick={onNext}>次のステップ</Button> : null}
+            </span>
+          </div>
         </Card>
-        : (done[index] || index + 1 <= sub) && <Card key={card.short} surface="standard" layout="horizontal"
+        : done[index] || index + 1 <= sub ? <Card key={card.short} surface="standard" layout="horizontal"
           contentPadding="var(--tpl-htn-note-pad)" gap="var(--tpl-htn-gap-s)" className={styles.connectionSummary}>
-          {done[index] ? <span className={styles.connectionCheck}><Check size={16} aria-hidden="true" /></span> : null}
+          <StepMark done={done[index]} />
           <strong className={styles.connectionLabel}>{card.short}</strong><span className={`${styles.connectionSummaryValue} ${styles.connectionValue}`}>{done[index] ? summaries[index] : '未完了'}</span>
           <Button type="button" aria-label={`${card.short}を変更する`} onClick={() => onBackTo(index + 1)}>変更する</Button>
+        </Card>
+        : <Card key={card.short} surface="standard" layout="horizontal" data-connection-locked={index + 1}>
+          <div className={styles.connectionLocked}>
+            <StepMark done={false} className={styles.connectionLockedMark} />
+            <strong className={styles.connectionLabel}>{card.short}</strong>
+            <span className={styles.connectionLockedNote}>前の項目が終わると入力できます</span>
+          </div>
         </Card>)}
       {result}
+      {footer}
     </div>
   </CreateStepColumns>
 }

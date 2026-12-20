@@ -41,7 +41,7 @@ export default function SeatWaitlistSheet({ storeId, storeName, startsAt, guestC
       }
     } catch (cause) {
       const code = (cause as { body?: { error?: string } }).body?.error;
-      setError(code === 'waitlist_limit' ? '待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。'
+      setError(code === 'waitlist_disabled' ? 'この店では空いたら知らせるを使っていません。' : code === 'waitlist_limit' ? '待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。'
         : code === 'registration_closed' ? '開始1時間前を過ぎたため、受付を締めました。'
         : code === 'slot_not_full' ? 'この時間には空きがあります。予約の時刻を選び直してください。'
         : '変更できませんでした。もう一度お試しください。');

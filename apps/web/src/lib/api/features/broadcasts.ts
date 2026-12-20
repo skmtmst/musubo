@@ -75,12 +75,10 @@ export const broadcastsMethods = {
     },
     get: (id: string) =>
       fetchApi<ApiResponse<ApiBroadcast>>(`/api/broadcasts/${id}`),
-    create: (data: import('@line-crm/shared').BroadcastDefinitionInput, options?: { idempotencyKey?: string }) =>
+    create: (data: import('@line-crm/shared').BroadcastDefinitionInput, options?: { idempotencyKey?: string; stepUpToken?: string }) =>
       fetchApi<ApiResponse<ApiBroadcast>>('/api/broadcasts', {
         method: 'POST',
-        headers: options?.idempotencyKey
-          ? { 'Idempotency-Key': options.idempotencyKey }
-          : undefined,
+        headers: { ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}), ...(options?.stepUpToken ? { 'X-Step-Up-Token': options.stepUpToken } : {}) },
         body: JSON.stringify(data),
       }),
     /**
@@ -128,10 +126,12 @@ export const broadcastsMethods = {
         confirmedRecipientCount?: number
         // #772: 版なしの更新は 400 で拒否される。
         expectedVersion: number
-      }
+      },
+      stepUpToken?: string
     ) =>
       fetchApi<ApiResponse<ApiBroadcast>>(`/api/broadcasts/${id}`, {
         method: 'PUT',
+        headers: stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : undefined,
         body: JSON.stringify(data),
       }),
     delete: (id: string) =>
@@ -139,10 +139,10 @@ export const broadcastsMethods = {
     // 本送信は取り消せないため、サーバー側が確認ヘッダを要求する。
     // 画面の確認ダイアログを経たことをここで示す。
     // 1人運用のときは確認で入れた人数も送る（合わなければ409）。
-    send: (id: string, options?: { confirmedRecipientCount?: number; expectedVersion?: number }) =>
+    send: (id: string, options?: { confirmedRecipientCount?: number; expectedVersion?: number }, stepUpToken?: string) =>
       fetchApi<ApiResponse<ApiBroadcast>>(`/api/broadcasts/${id}/send`, {
         method: 'POST',
-        headers: IRREVERSIBLE_BROADCAST_HEADERS,
+        headers: { ...IRREVERSIBLE_BROADCAST_HEADERS, ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) },
         body: options?.confirmedRecipientCount !== undefined
           ? JSON.stringify(options)
           : undefined,
@@ -162,9 +162,9 @@ export const broadcastsMethods = {
         ),
       get: (id: string) =>
         fetchApi<ApiResponse<BroadcastApprovalState>>(`/api/broadcasts/${id}/approval`),
-      request: (id: string, data: { approverStaffId: string; note?: string; expectedVersion?: number; confirmedRecipientCount?: number }) =>
+      request: (id: string, data: { approverStaffId: string; note?: string; expectedVersion?: number; confirmedRecipientCount?: number }, stepUpToken?: string) =>
         fetchApi<ApiResponse<{ approval: BroadcastApprovalState['approval'] }>>(
-          `/api/broadcasts/${id}/approval-request`, { method: 'POST', body: JSON.stringify(data) },
+          `/api/broadcasts/${id}/approval-request`, { method: 'POST', body: JSON.stringify(data), headers: stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : undefined },
         ),
       approve: (id: string, expectedVersion: number, stepUpToken?: string) =>
         fetchApi<ApiResponse<{ approval: BroadcastApprovalState['approval']; needsSend: boolean }>>(

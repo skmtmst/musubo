@@ -1,4 +1,11 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
+import { CsvActionButton } from '@/components/shared/button'
+
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 import { loadStaffIdentity, canManageRole, useStaffRole, useStaffIdentity } from '@/lib/staff-role'
 import SelfSecurity from './self-security'
 import MfaPolicy from './mfa-policy'
@@ -31,9 +38,13 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Disclosure from '@/components/shared/disclosure'
 import Notice from '@/components/shared/notice'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest as SharedStepUpRequest } from '@/components/step-up-prompt';
+import TrustCurrentLogin from '@/components/trust-current-login';
+import TrustedLogins from './trusted-logins';
+import { readSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot';
 import NotificationSwitch from '@/components/ui/notification-switch'
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { PageFrame, PageHeading } from '@/components/templates/page-frame';
+import SettingsNavigation, { SettingsBody, SettingsColumns } from '@/components/templates/settings-navigation'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
@@ -89,7 +100,7 @@ const EMPTY_ACCESS_SUMMARY: AccessUserSummary = {
 }
 const NOTIFICATIONS = [
   ['operations', '運用状態のエラー', '異常を検知したとき'], ['emergency', '緊急停止・復旧', '停止または復旧したとき'],
-  ['security', 'ログイン・権限変更', 'ログインや権限が変わったとき'], ['updates', 'システム更新', '更新が完了したとき'],
+  ['security', 'ログイン・権限変更', 'いつもと違う端末でのログイン・権限の変更'],
 ] as const
 /*
  * 編集窓で付け外しできる顔ぶれはこの21件のまま。追加画面の分類表とは
@@ -172,6 +183,12 @@ type StepUpRequest = SharedStepUpRequest
 
 /** 本人がいまログインしている端末の一覧と失効。 */
 function SessionsCard() {
+  const [unfamiliar, setUnfamiliar] = useState(() => Boolean(readSessionSnapshot()?.unfamiliarAt))
+  useEffect(() => {
+    const update = () => setUnfamiliar(Boolean(readSessionSnapshot()?.unfamiliarAt))
+    window.addEventListener(SESSION_SNAPSHOT_CHANGED, update)
+    return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, update)
+  }, [])
   const [sessions, setSessions] = useState<Array<{ id: string; current: boolean; createdAt: string; expiresAt: string; userAgent: string | null; ipPrefix: string | null }> | null>(null)
   const [error, setError] = useState('')
   const [revokingId, setRevokingId] = useState<string | null>(null), [confirmCurrent, setConfirmCurrent] = useState(false), [confirmOthers, setConfirmOthers] = useState(false)
@@ -204,6 +221,7 @@ function SessionsCard() {
       if (!res.success) throw new Error(res.error)
       setConfirmOthers(false)
       if (res.success) { notifyToast(res.data.revoked > 0 ? `この端末以外の ${res.data.revoked} 件のログインを終了しました` : '他にログイン中の端末はありませんでした') }
+      window.dispatchEvent(new Event('lh-trusted-logins-changed'))
       await load()
       return true
     } catch (caught) { setError(messageOf(caught)); return false } finally { setRevokingId(null) }
@@ -223,10 +241,12 @@ function SessionsCard() {
         {sessions.map((session) => <li key={session.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="min-w-0"><p className="truncate text-sm font-medium text-ink" title={session.userAgent ?? undefined}>{deviceLabel(session.userAgent)}{session.current && <span className="ml-2 rounded-pill bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-deep">この端末</span>}</p>
             <p className="mt-0.5 text-xs text-ink-faint">ログイン：{formatStaffDate(session.createdAt)}{session.ipPrefix ? `・接続元：${session.ipPrefix}` : ''}</p></div>
-          <Button variant="secondary" disabled={revokingId === session.id} onClick={() => { setError(''); if (session.current) setConfirmCurrent(true); else void revoke(session.id, false) }} busy={revokingId === session.id} busyLabel="終了中…">ログインを終了</Button>
+          {session.current && unfamiliar && <TrustCurrentLogin onSuccess={() => void load()} />}
+          <Button variant="secondary" widthReserve="idle" disabled={revokingId !== null} onClick={() => { setError(''); if (session.current) { setConfirmCurrent(true); return } return revoke(session.id, false) }} busy={revokingId === session.id} busyLabel="終了中…">ログインを終了</Button>
         </li>)}
       </ul>
     )}
+    <TrustedLogins />
     <ConfirmDialog
       open={confirmCurrent}
       title="この端末のログインを終了しますか？"
@@ -256,24 +276,25 @@ function SessionsCard() {
  *   - 出さない(none):   メニューにも出さない（URL直打ちも拒否）
  * 「個人情報」だけは機能のON/OFFではなくメール等の見せ方を選ぶ行なので、
  * 選択肢の見出しを「そのまま見せる／伏せて見せる／見せない」に変える（例外）。
- * 並びは SCOPE_ITEMS と同じ順で、index で対応させる。
+ * 並びと権限は SCOPE_ITEMS、表示文は id で対応させる。
  */
 const SCOPE_LEVEL_LABELS = ['変えられる', '見えるだけ', '出さない'] as const
 const SCOPE_MASK_LEVEL_LABELS = ['そのまま見せる', '伏せて見せる', '見せない'] as const
-const SCOPE_ROWS = [
-  ['友だち', '名前・タグ・対応状況', '追加・変更できる', '閲覧のみ', '見せない'],
-  ['個人情報', '電話番号・住所・メール', 'すべて表示', '一部を伏せて表示', '見せない'],
-  ['配信', '一斉配信・シナリオ・リマインダ', '作成・配信できる', '閲覧のみ', '見せない'],
-  ['受信箱', '友だちとのやりとり', '返信できる', '閲覧のみ', '見せない'],
-  ['予約', '予約・イベントの受付', '受付・変更できる', '閲覧のみ', '見せない'],
-  ['予約メニュー', 'メニューと担当の編集', '変更できる', '閲覧のみ', '見せない'],
-  ['予約設定', '受付枠・資源・予約スタッフ', '変更できる', '閲覧のみ', '見せない'],
-  ['本人の勤務', '自分のシフト・休憩・連携', '変更できる', '閲覧のみ', '見せない'],
-  ['分析', '成果・流入・レポート', '承認・変更できる', '閲覧のみ', '見せない'],
-  ['設定', 'LINE・外部連携・ユーザー', '変更できる', '閲覧のみ', '見せない'],
-  ['運用状態', '健全性・緊急停止・更新履歴', '操作できる', '閲覧のみ', '見せない'],
-  ['来店スタンプ', 'カード・押印・紙の移行', '押印・変更できる', '閲覧のみ', '見せない'],
-] as const
+const SCOPE_ROWS: Record<string, readonly [string, string, string, string, string]> = {
+  friends: ['友だち', '名前・タグ・対応状況', '追加・変更できる', '閲覧のみ', '見せない'],
+  pii: ['個人情報', '電話番号・住所・メール', 'すべて表示', '一部を伏せて表示', '見せない'],
+  delivery: ['配信', '一斉配信・シナリオ・リマインダ', '作成・配信できる', '閲覧のみ', '見せない'],
+  inbox: ['受信箱', '友だちとのやりとり', '返信できる', '閲覧のみ', '見せない'],
+  booking: ['予約', '予約・イベントの受付', '受付・変更できる', '閲覧のみ', '見せない'],
+  restaurant_reservations: ['飲食店の予約', '予約台帳・新着予約の確認', '確認・取消できる', '閲覧のみ', '見せない'],
+  booking_menus: ['予約メニュー', 'メニューと担当の編集', '変更できる', '閲覧のみ', '見せない'],
+  booking_settings: ['予約設定', '受付枠・資源・予約スタッフ', '変更できる', '閲覧のみ', '見せない'],
+  booking_own: ['本人の勤務', '自分のシフト・休憩・連携', '変更できる', '閲覧のみ', '見せない'],
+  analytics: ['分析', '成果・流入・レポート', '承認・変更できる', '閲覧のみ', '見せない'],
+  settings: ['設定', 'LINE・外部連携・ユーザー', '変更できる', '閲覧のみ', '見せない'],
+  operations: ['運用状態', '健全性・緊急停止・更新履歴', '操作できる', '閲覧のみ', '見せない'],
+  visit_stamps: ['来店スタンプ', 'カード・押印・紙の移行', '押印・変更できる', '閲覧のみ', '見せない'],
+}
 
 /*
  * 見せる範囲の表が管理するキーの集合。表にない既存キー
@@ -577,7 +598,7 @@ function PermissionScopeView({ user, memberId, canSave, copyCandidates, roleCoun
           以前の3列140px固定の表形式は狭い幅で潰れていた。
           各選択肢は触れる高さ（min-h-11）を確保する。
         */}
-        <section className="overflow-hidden rounded-card border content-card bg-canvas"><div className="px-4 py-4"><h2 className="text-base font-bold text-ink">項目ごとに決める</h2><p className="mt-1 text-xs text-ink-faint">「変えられる」「見えるだけ」「出さない」の3つから選びます。「変えられる」は閲覧・編集に加えて配信や返信などの実行も許し、「見えるだけ」は読み取り専用、「出さない」はメニューにも出しません。ただし「個人情報」は機能ではなくメールなどの見せ方を選ぶので、「そのまま見せる」「伏せて見せる」「見せない」の3つになります。行を選び直すとその行だけ置き換わり、触っていない行の一部だけ許可はそのまま残ります。</p></div><div className="divide-y divide-hairline border-t border-hairline">{SCOPE_ROWS.map(([label, note, full, partial, none], index) => { const item = SCOPE_ITEMS[index]; if (!scopeItemShown(item.id)) return null; const partialHere = isPartialUntouched(item.id); const level = partialHere ? undefined : (levels[item.id] ?? 'none'); const optionLabels = item.kind === 'email_mask' ? SCOPE_MASK_LEVEL_LABELS : SCOPE_LEVEL_LABELS; return <div key={label} className="px-4 py-3"><div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><div className="min-w-0"><p className="text-xs font-bold text-ink">{label}{partialHere ? '（一部だけ許可）' : ''}</p><p className="mt-0.5 text-xs text-ink-faint">{note}</p></div>{item.hint ? <p className="text-xs font-semibold text-warning">{item.hint}</p> : null}</div><SegmentedControl aria-label={`${label}の見せ方`} disabled={!writable} value={level ?? 'custom'} onChange={next=>setLevel(item.id,next as FeatureAccessLevel)} options={([full,partial,none] as const).map((text,option)=>({value:option===0?'edit':option===1?'view':'none',label:<><span>{optionLabels[option]}</span><span>（{text}）</span></>,ariaLabel:`${label}：${optionLabels[option]}（${text}）`}))} />{partialHere ? <p className="mt-2 text-xs font-medium text-ink-secondary">一部だけ許可されています（3つの選択肢では表せません）。許可中のもの：{partialLabelOf(item.id)}。このまま保存すれば残ります。この行を選び直すと、その行は選んだ内容に置き換わります。</p> : null}</div> })}</div></section>
+        <section className="overflow-hidden rounded-card border content-card bg-canvas"><div className="px-4 py-4"><h2 className="text-base font-bold text-ink">項目ごとに決める</h2><p className="mt-1 text-xs text-ink-faint">「変えられる」「見えるだけ」「出さない」の3つから選びます。「変えられる」は閲覧・編集に加えて配信や返信などの実行も許し、「見えるだけ」は読み取り専用、「出さない」はメニューにも出しません。ただし「個人情報」は機能ではなくメールなどの見せ方を選ぶので、「そのまま見せる」「伏せて見せる」「見せない」の3つになります。行を選び直すとその行だけ置き換わり、触っていない行の一部だけ許可はそのまま残ります。</p></div><div className="divide-y divide-hairline border-t border-hairline">{SCOPE_ITEMS.map(item => { if (!scopeItemShown(item.id)) return null; const [label, note, full, partial, none] = SCOPE_ROWS[item.id]; const partialHere = isPartialUntouched(item.id); const level = partialHere ? undefined : (levels[item.id] ?? 'none'); const optionLabels = item.kind === 'email_mask' ? SCOPE_MASK_LEVEL_LABELS : SCOPE_LEVEL_LABELS; return <div key={label} className="px-4 py-3"><div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><div className="min-w-0"><p className="text-xs font-bold text-ink">{label}{partialHere ? '（一部だけ許可）' : ''}</p><p className="mt-0.5 text-xs text-ink-faint">{note}</p></div>{item.hint ? <p className="text-xs font-semibold text-warning">{item.hint}</p> : null}</div><SegmentedControl aria-label={`${label}の見せ方`} disabled={!writable} value={level ?? 'custom'} onChange={next=>setLevel(item.id,next as FeatureAccessLevel)} options={([full,partial,none] as const).map((text,option)=>({value:option===0?'edit':option===1?'view':'none',label:<><span>{optionLabels[option]}</span><span>（{text}）</span></>,ariaLabel:`${label}：${optionLabels[option]}（${text}）`}))} />{partialHere ? <p className="mt-2 text-xs font-medium text-ink-secondary">一部だけ許可されています（3つの選択肢では表せません）。許可中のもの：{partialLabelOf(item.id)}。このまま保存すれば残ります。この行を選び直すと、その行は選んだ内容に置き換わります。</p> : null}</div> })}</div></section>
       </div>
       <aside className="flex flex-col gap-4"><section className="rounded-card border content-card bg-canvas p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-bold text-ink">この決め方で、この人にはこう見えます</h2>{dirty ? <span className="rounded-pill bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-deep">変更後の予定</span> : null}</div><div className="mt-3 space-y-3 text-xs text-ink-secondary"><p><b className="text-ink">◉　メニューに出るのは{visibleItems.length}項目</b><br />　　{visibleItems.length > 0 ? visibleItems.map((item) => item.label).join('・') : '出る項目はありません'}</p><p><b className="text-ink">◉　出さないのは{hiddenItems.length}項目</b><br />　　{hiddenItems.length > 0 ? `${hiddenItems.map((item) => item.label).join('・')}。URLを直に打っても「見る権限がありません」と出ます` : '出さない項目はありません'}</p><p><b className="text-ink">◉　{piiNote}</b></p>{changedItems === null ? <p><b className="text-ink">◉　いまの設定は個別に決められているため、ここから変わる項目の内訳は未確認です</b></p> : changedItems.length > 0 ? <p><b className="text-ink">◉　いまの設定から変わるのは{changedItems.length}項目</b><br />　　{changedItems.map((item) => item.label).join('・')}</p> : <p><b className="text-ink">◉　いまの設定と同じ内容です</b></p>}{partialUntouchedRows.length > 0 ? <p><b className="text-ink">◉　一部だけ許可が{formatNumber(partialUntouchedRows.length)} 行あります</b><br />　　{partialUntouchedRows.map((row) => `${SCOPE_ITEMS.find((item) => item.id === row.itemId)?.label ?? row.itemId}（許可中のもの：${row.allowedKeys.map((key) => permissionLabel(key) || key).join('・')}）`).join('、')}。行を触らず保存すれば残ります。かたまり・コピーを選ぶと置き換わります</p> : null}{extraLabels.length > 0 ? <p><b className="text-ink">◉　この表にない権限{formatNumber(extraLabels.length)} 件（{extraLabels.join('・')}）は保存してもそのまま残します</b></p> : null}</div></section><section className="rounded-card border content-card bg-canvas p-4"><h2 className="text-sm font-bold text-ink">つながる先</h2>{/* 移動前の確認で止められたときは、権限の下書きを閉じない。 */}<div className="mt-3 flex flex-col items-start gap-3 text-xs"><TextLink inline href="/settings" onClick={closeLinkedView}>→ 機能設定</TextLink><TextLink inline href="/staff?tab=audit" onClick={closeLinkedView}>→ 入った記録</TextLink>{opsStatusShown ? <TextLink inline href="/emergency" onClick={closeLinkedView}>→ 運用状態</TextLink> : null}<TextLink inline href="/booking/menus" onClick={closeLinkedView}>→ 予約設定</TextLink></div></section><Notice tone="warn" heading={<> <h2>気をつけること</h2> </>}><p className="mt-2 text-xs font-bold">配信を出さないと、受信箱からの返信もできません</p><p className="mt-2 text-xs">保存すると、対象者はもう一度ログインする必要があります。</p></Notice></aside>
     </div>
@@ -665,7 +686,7 @@ function EditModal({ member, administrator, currentUserId, activeAdministratorCo
   const dirty = (administrator && (name.trim() !== member.name || role !== (member.role === 'owner' ? 'admin' : member.role) || JSON.stringify(normalizeStaffPermissionKeys(permissions)) !== JSON.stringify(normalizeStaffPermissionKeys(member.permissionKeys))))
     || email.trim() !== (member.email ?? '') || JSON.stringify(notifications) !== JSON.stringify(initialNotifications)
   const toggleNotification = (key: string, channel: keyof Channel) => setNotifications((current) => ({ ...current, [key]: { ...current[key], [channel]: !current[key][channel] } }))
-  const save = async (stepUpToken?: string) => { if (!dirty) return; if (!validateFields()) return; if (savingRef.current) return; savingRef.current = true; saveKeyRef.current ??= crypto.randomUUID(); setSaving(true); setError(''); try { const res = await api.staff.update(member.id, { name: administrator ? name.trim() : undefined, email: email.trim(), role: administrator ? role : undefined, permissionKeys: administrator && role === 'staff' ? normalizeStaffPermissionKeys(permissions) : undefined, notificationPreferences: notifications, idempotencyKey: saveKeyRef.current, expectedPolicyVersion: member.policyVersion }, stepUpToken); if (!res.success) throw new Error(res.error); await onSaved(); if (res.data.emailChangePending && res.data.pendingEmail) { saveKeyRef.current = null; setEmailNotice(`${res.data.pendingEmail} へ確認メールを送りました。届いたメールのリンクを開くと変更が完了します。`); return } saveKeyRef.current = null; notifyToast('ログインユーザーの変更を保存しました。'); onClose() } catch (caught) {
+  const save = async (stepUpToken?: string) => { if (!dirty) return; if (!validateFields()) return; if (savingRef.current) return; savingRef.current = true; saveKeyRef.current ??= crypto.randomUUID(); setSaving(true); setError(''); try { const res = await api.staff.update(member.id, { name: administrator ? name.trim() : undefined, email: email.trim(), role: administrator && role !== (member.role === 'owner' ? 'admin' : member.role) ? role : undefined, permissionKeys: administrator && role === 'staff' ? normalizeStaffPermissionKeys(permissions) : undefined, notificationPreferences: { ...member.notificationPreferences, ...notifications }, idempotencyKey: saveKeyRef.current, expectedPolicyVersion: member.policyVersion }, stepUpToken); if (!res.success) throw new Error(res.error); await onSaved(); if (res.data.emailChangePending && res.data.pendingEmail) { saveKeyRef.current = null; setEmailNotice(`${res.data.pendingEmail} へ確認メールを送りました。届いたメールのリンクを開くと変更が完了します。`); return } saveKeyRef.current = null; notifyToast('ログインユーザーの変更を保存しました。'); onClose() } catch (caught) {
     const fieldFailure = saveErrors.capture(caught);
  if (!stepUpToken && isStepUpRequired(caught)) { setStepUp({ purpose: 'staff.permissions.change', action: '権限を変更する', retry: save }); return } if (caught instanceof ApiError && caught.status === 409) { saveKeyRef.current = null; await onSaved(); { if (!fieldFailure) setError('ほかの管理者が先に権限を変更しました。一覧を読み直したので、開き直して最新の内容を確認してください。'); } return } { if (!fieldFailure) setError(messageOf(caught)) } } finally { savingRef.current = false; setSaving(false) } }
   /**
@@ -697,14 +718,14 @@ function EditModal({ member, administrator, currentUserId, activeAdministratorCo
  if (!stepUpToken && isStepUpRequired(caught)) { setStepUp({ purpose: 'staff.permissions.change', action: '権限を変更する', retry: toggleActive }); return } { if (!fieldFailure)
 
  setError(messageOf(caught)) } } finally { setStatusSaving(false) } }
-  return <SaveErrorScope errors={saveErrors}><EditorSurface surface={surface} open title="ログインユーザーを編集する" onCancel={onClose} footer={dirty || saving ? <><Button variant="secondary" disabled={saving} onClick={() => { setName(member.name); setEmail(member.email ?? ''); setRole(member.role === 'owner' ? 'admin' : member.role); setPermissions(member.permissionKeys); setNotifications(initialNotifications); setFieldErrors({}); setError('') }}>キャンセル</Button><Button variant="primary" onClick={() => void save()} busy={saving} disabled={saving}>保存する</Button></> : false}><div data-design-node="EOTS4"><div className="flex items-start justify-between"><div><p className="mt-1 text-xs text-ink-secondary">役割・表示機能・担当範囲を確認し、このユーザーに必要な範囲だけを設定します。</p></div></div>
+  return <SaveErrorScope errors={saveErrors}><EditorSurface surface={surface} open title="ログインユーザーを編集する" onCancel={onClose} footer={dirty || saving ? <><Button variant="secondary" disabled={saving} onClick={() => { setName(member.name); setEmail(member.email ?? ''); setRole(member.role === 'owner' ? 'admin' : member.role); setPermissions(member.permissionKeys); setNotifications(initialNotifications); setFieldErrors({}); setError('') }}>キャンセル</Button><Button variant="primary" widthReserve="idle" onClick={() => save()} busy={saving} disabled={saving}>保存する</Button></> : false}><div data-design-node="EOTS4"><div className="flex items-start justify-between"><div><p className="mt-1 text-xs text-ink-secondary">役割・表示機能・担当範囲を確認し、このユーザーに必要な範囲だけを設定します。</p></div></div>
     <div className="mt-5 rounded-control bg-canvas-sunken p-3"><p className="text-body font-semibold text-ink">{member.name}</p><p className="text-xs text-ink-secondary">{ROLE_LABEL[member.role]}</p></div>{error && <Notice tone="danger">{error}</Notice>}{emailNotice && <Notice tone="success" role="status">{emailNotice}</Notice>}
-    {policy.showAccountActions && <section className={`mt-5 rounded-card border p-4 ${member.isActive ? 'border-accent bg-accent-soft' : 'border-warning bg-warning-bg'}`} aria-label="ユーザーの利用状態"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-ink">ログイン状態：{member.isActive ? '有効' : '無効'}</p><p className="mt-1 text-xs leading-5 text-ink-secondary">{member.isActive ? '無効にすると、このユーザーはログインできなくなります。' : '有効にすると、このユーザーは再びログインできます。'}</p><div className="mt-2"><LoginHistoryNote count={loginCount} loading={loginHistoryLoading} failed={loginHistoryFailed} /></div></div><Button variant="primary" className={(`min-w-48 rounded-control px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${member.isActive ? 'border border-warning bg-canvas text-warning hover:bg-warning-bg' : 'bg-accent-deep text-on-accent hover:brightness-90'}`) + ' h-auto whitespace-normal'} type="button" onClick={() => toggleActive()} disabled={statusSaving || Boolean(policy.statusBlockedReason)} busy={Boolean(statusSaving)} busyLabel="変更中…">{member.isActive ? 'このユーザーを無効にする' : 'このユーザーを有効にする'}</Button></div>{policy.statusBlockedReason && <p className="mt-3 rounded-control bg-canvas p-3 text-xs font-semibold text-warning">{policy.statusBlockedReason}</p>}</section>}
+    {policy.showAccountActions && <section className={`mt-5 rounded-card border p-4 ${member.isActive ? 'border-accent bg-accent-soft' : 'border-warning bg-warning-bg'}`} aria-label="ユーザーの利用状態"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-ink">ログイン状態：{member.isActive ? '有効' : '無効'}</p><p className="mt-1 text-xs leading-5 text-ink-secondary">{member.isActive ? '無効にすると、このユーザーはログインできなくなります。' : '有効にすると、このユーザーは再びログインできます。'}</p><div className="mt-2"><LoginHistoryNote count={loginCount} loading={loginHistoryLoading} failed={loginHistoryFailed} /></div></div><Button variant={member.isActive ? 'danger-outline' : 'secondary'} type="button" onClick={() => toggleActive()} disabled={statusSaving || Boolean(policy.statusBlockedReason)} busy={Boolean(statusSaving)} busyLabel="変更中…">{member.isActive ? 'このユーザーを無効にする' : 'このユーザーを有効にする'}</Button></div>{policy.statusBlockedReason && <p className="mt-3 rounded-control bg-canvas p-3 text-xs font-semibold text-warning">{policy.statusBlockedReason}</p>}</section>}
     <div className="mt-5 grid gap-4 sm:grid-cols-2">{administrator && <Field label="名前" required htmlFor="staff-edit-name" error={fieldErrors.name}><SaveErrorField names={["name"]}><TextField ref={nameRef} id="staff-edit-name" value={name} onChange={(e) => { setName(e.target.value); setFieldErrors((current) => ({ ...current, name: undefined })) }} /></SaveErrorField></Field>}<Field label="メールアドレス" required htmlFor="staff-edit-email" error={fieldErrors.email}><SaveErrorField names={["email"]}><TextField ref={emailRef} id="staff-edit-email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setFieldErrors((current) => ({ ...current, email: undefined })) }} /></SaveErrorField></Field></div>
     {administrator && <div className="mt-5"><p className="text-sm font-semibold text-ink">役割</p><div className="mt-2 grid grid-cols-3 gap-2">{(['admin', 'staff', 'viewer'] as const).map((value) => <Button variant="secondary" className={(`cursor-pointer rounded-control border px-3 py-3 text-sm ${role === value ? 'border-accent bg-accent-soft font-medium text-accent-deep' : 'border-hairline text-ink-secondary'}`) + ' h-auto whitespace-normal'} key={value} onClick={() => setRole(value)}>{ROLE_LABEL[value]}</Button>)}</div></div>}
     {administrator && role === 'staff' && <div className="mt-5"><p className="text-sm font-semibold text-ink">スタッフに表示する機能</p><div className="mt-2 grid gap-2 sm:grid-cols-3">{PERMISSIONS.map(([key, label]) => <SaveErrorField names={["key","permissions"]} key={key}><ToggleField key={key} checked={permissions.includes(key)} onChange={() => setPermissions((current) => toggleStaffPermissionKey(current, key))}>{label}</ToggleField></SaveErrorField>)}</div><p className="mt-3 text-sm font-medium text-ink">成果の操作権限</p><p className="mt-1 text-xs text-ink-faint">選ぶと「成果とアフィリエイト」の表示も組で付きます。表示を外すと操作権限も外れます。</p><div className="mt-2 grid gap-2 sm:grid-cols-3"><SaveErrorField names={["CONVERSION_APPROVAL_EDIT_KEY","permissions","_c_o_n_v_e_r_s_i_o_n__a_p_p_r_o_v_a_l__e_d_i_t__k_e_y"]}><ToggleField checked={permissions.includes(CONVERSION_APPROVAL_EDIT_KEY)} onChange={() => setPermissions((current) => toggleStaffPermissionKey(current, CONVERSION_APPROVAL_EDIT_KEY))} aria-label="成果を承認・却下する">{PERMISSION_LABELS[CONVERSION_APPROVAL_EDIT_KEY]}</ToggleField></SaveErrorField></div></div>}
     <div className="mt-5"><p className="text-sm font-semibold text-ink">LINE連携</p><div className={`mt-2 flex items-center justify-between rounded-control border p-3 ${member.lineLinked ? 'border-accent bg-accent-soft' : 'border-hairline'}`}><div><p className={`text-sm font-semibold ${member.lineLinked ? 'text-success' : 'text-ink-secondary'}`}>{member.lineLinked ? '連携済み' : '未連携'}</p><p className="text-xs text-ink-faint">{member.lineLinked ? `LINE：${member.name}` : '招待メールからLINE認証を行います'}</p></div>{member.lineLinked && <Button variant="secondary" className="px-3 py-1.5 text-xs h-auto whitespace-normal" onClick={() => { setUnlinkError(''); setUnlinkTarget({ id: member.id, name: member.name, version: member.policyVersion, epoch: unlinkScope.current.epoch }) }}>連携解除</Button>}</div></div>
-    <div className="mt-5"><p className="text-sm font-semibold text-ink">通知設定</p><div className="mt-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline">{NOTIFICATIONS.map(([key, label, note]) => <div key={key} className={`${styles.notifyRow} items-center gap-4 p-3`}><div><p className="text-sm text-ink">{label}</p><p className="text-xs text-ink-faint">{note}</p></div><div className="flex items-center gap-2 text-xs">メール<NotificationSwitch checked={notifications[key].email} onChange={() => toggleNotification(key, 'email')} label={`${label}メール`} /></div><div className="flex items-center gap-2 text-xs">LINE<NotificationSwitch checked={notifications[key].line} onChange={() => toggleNotification(key, 'line')} label={`${label}LINE`} /></div></div>)}</div></div>
+    <div className="mt-5"><p className="text-sm font-semibold text-ink">メール通知</p><p className="mt-0.5 text-xs text-ink-faint">オンにした通知をメールで受け取ります。</p><div className="mt-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline">{NOTIFICATIONS.map(([key, label, note]) => <div key={key} className={`${styles.notifyRow} items-center gap-4 p-3`}><div><p className="text-sm text-ink">{label}</p><p className="text-xs text-ink-faint">{note}</p></div><NotificationSwitch checked={notifications[key].email} onChange={() => toggleNotification(key, 'email')} label={`${label}メール`} /></div>)}</div></div>
     {/* 連携はあとから張り直せる。赤は本当に戻せない操作に取っておく。 */}
     <ConfirmDialog
       open={unlinkTarget !== null && unlinkTarget.epoch === unlinkScope.current.epoch}
@@ -1061,7 +1082,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     }
   }
    const tabAction = administrator && tab === 'audit'
-     ? <Button onClick={() => downloadAuditCsv(audits)} disabled={audits.length === 0}>CSVで書き出す</Button>
+     ? <CsvActionButton onClick={() => downloadAuditCsv(audits)} disabled={audits.length === 0}>CSVで書き出す</CsvActionButton>
     : null
   if (permissionTarget) {
     const copyCandidates = accessUsers.filter((candidate): candidate is CopyableAccessUser => (
@@ -1139,8 +1160,8 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
   )
   if (editId !== undefined) {
     const member = members.find((member) => member.id === editId)
-    if (loading) return <ListState kind="loading" />
-    if (!member || !canEdit(member)) return <ListState kind="error" title="このユーザーを編集できません" description="権限とユーザーを確認してください。" />
+    if (loading) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="loading" />}</PageLoadFrame>
+    if (!member || !canEdit(member)) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="error" title="このユーザーを編集できません" description="権限とユーザーを確認してください。" />}</PageLoadFrame>
     return <EditModal surface="page" selectedAccountId={selectedAccountId} member={member} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => router.push('/staff')} onSaved={load} />
   }
   return (
@@ -1155,9 +1176,9 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
           <ReadOnlyNotice ></ReadOnlyNotice>
         </div>
       ) : null}
-      <div className={styles.body}>
-        <SettingsInnerNav inline />
-        <div className={styles.main}>
+      <SettingsBody>
+        <SettingsNavigation><SettingsInnerNav inline /></SettingsNavigation>
+        <SettingsColumns aside={tab === 'members' ? <SelfSecurity fullWidth /> : undefined}>
           {tab === 'audit' ? (
             <>
               {tabAction ? <div className={styles.toolbar}><span className={styles.spacer} />{tabAction}</div> : null}
@@ -1167,14 +1188,11 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
             <>
               {selectedAccountId ? <ListToolbarFrame singleRow><ListToolbarRow>
                 <ListToolbarSearchSlot width={180} search={{ label: '名前・メールで探す', placeholder: '名前・メールで探す', value: query, onChange: setQuery }} />
-                {tab === 'members' ? <SegmentedControl<'active' | 'suspended' | 'all'>
-                  aria-label="利用状態で絞り込む" fit="content" value={statusFilter} onChange={setStatusFilter}
-                  options={[
+                {tab === 'members' ? <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices<'active' | 'suspended' | 'all'>({ id: "staff-state", label: "利用状態で絞り込む", defaultValue: "all", value: statusFilter, options: [
                     { value: 'active', label: '有効', count: summaryReady ? activeCount : undefined },
                     { value: 'suspended', label: '止めた', count: summaryReady ? suspendedCount : undefined },
                     { value: 'all', label: 'すべて' },
-                  ]}
-                /> : null}
+                  ], onChange: setStatusFilter })]} /></ListToolbarEnd> : null}
                 {administrator ? <Button href="/staff/new" variant="primary"><UserPlus size={16} aria-hidden="true" />招待する</Button>
                   /* 閲覧のみでも隠さず、灰色＋理由の吹き出し。 */
                   : <Button variant="primary" lockedReason={inviteLockReason} disabled={!inviteLockReason}><UserPlus size={16} aria-hidden="true" />招待する</Button>}
@@ -1197,7 +1215,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
                 <div className={styles.listFoot}>
                   <p>{`ユーザー ${formatNumber(filteredUsers.length)} 人中 ${formatNumber(shown.length)} 人を表示${usersTotal > accessUsers.length ? `（全${formatNumber(usersTotal)} 人中${formatNumber(accessUsers.length)} 人まで読み込み）` : ''}`}</p>
                   {usersTotal > accessUsers.length ? (
-                    <Button variant="secondary" size="compact" onClick={() => void loadMoreUsers()} disabled={moreUsersBusy} busy={moreUsersBusy}>続きを読み込む</Button>
+                    <Button variant="secondary" size="compact" widthReserve="idle" onClick={() => loadMoreUsers()} disabled={moreUsersBusy} busy={moreUsersBusy}>続きを読み込む</Button>
                   ) : null}
                   {moreUsersError ? <Notice tone="danger" >{moreUsersError}</Notice> : null}
                   <Pagination page={userPage} pageCount={pageCount} onPageChange={setUserPage} correctOutOfRange={!loading && !error} />
@@ -1207,13 +1225,8 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
               {administrator && tab === 'roles' ? <MfaPolicy compact key={selectedAccountId ?? 'unselected'} accountMembers={summaryReady && !loading && membersAccountId === selectedAccountId ? members : null} /> : null}
             </>
           )}
-        </div>
-        {tab === 'members' ? (
-          <aside className={styles.aside} aria-label="補足">
-            <SelfSecurity />
-          </aside>
-        ) : null}
-      </div>
+        </SettingsColumns>
+      </SettingsBody>
       {editing && <EditModal selectedAccountId={selectedAccountId} member={editing} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => setEditing(null)} onSaved={load} />}
       {settingTwoFactor && <TwoFactorModal member={settingTwoFactor} onClose={() => setSettingTwoFactor(null)} />}
       <Dialog
@@ -1227,7 +1240,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
         confirmLabel="停止する"
         busy={suspending}
         error={suspendError || undefined}
-        onConfirm={() => { if (suspendTarget) void runSetActive(suspendTarget, false) }}
+        onConfirm={() => (suspendTarget ? runSetActive(suspendTarget, false) : undefined)}
         onCancel={() => { if (suspending) return; setSuspendTarget(null); setSuspendError('') }}
       >
         <p className={styles.suspendNote}>名簿には残り、再開できます。ログインの権限は変わりません。</p>

@@ -67,6 +67,6 @@ export function decisionLabel(decision: 'link' | 'new' | 'skip'): string {
 }
 
 /** プロバイダーが違うときの断り（1行と、続きの説明）。 */
-export const DIFFERENT_PROVIDER_LEAD = 'プロバイダーが違うので、友だちのIDは自動でつなげません'
+export const DIFFERENT_PROVIDER_LEAD = 'プロバイダーが違うため、同じお客さまかを自動では確認できません'
 export const DIFFERENT_PROVIDER_DETAIL =
   '同じ人でも別のIDになるので、対応表を取り込むか、1件ずつ手で結びつけます（利用目的・規約・同意の確認も要ります）'

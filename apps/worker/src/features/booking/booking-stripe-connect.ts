@@ -32,7 +32,8 @@ export async function connectHash(value: string): Promise<string> {
 async function stripeOAuth(config: ReturnType<typeof stripeConnectConfig>, operation: 'token' | 'deauthorize', values: Record<string, string>) {
   try {
     const response = await fetch(`https://connect.stripe.com/oauth/${operation}`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      // workerdではmanualで転送を止め、response.okで拒否する。
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
       headers: { Authorization: `Basic ${btoa(config.key + ':')}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(values).toString(),
     });

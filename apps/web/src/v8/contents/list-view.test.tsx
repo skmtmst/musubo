@@ -117,8 +117,8 @@ const button = (text: string, scope: ParentNode = document) =>
   [...scope.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent?.trim() === text)
 const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((row) => row.textContent?.trim())
 const choose = async (label: string, option: string) => {
-  await click(host.querySelector(`button[aria-label="${label}"]`))
-  const row = [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')].find((candidate) => candidate.textContent?.trim() === option)
+  await click(host.querySelector(`button[aria-label^="${label}"]`))
+  const row = [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"], [role="menu"] [role="menuitem"]')].find((candidate) => candidate.textContent?.trim() === option)
   if (!row) throw new Error(`選べません: ${option}`)
   await click(row.querySelector('button') ?? row)
 }
@@ -135,18 +135,15 @@ const typeSearch = async (value: string) => {
 const lastListRead = () => calls.filter((call) => call.path === '/api/media' && call.params.get('limit') !== '1').at(-1)!
 
 describe('道具の段', () => {
-  it('1行目は検索、2行目の左は種類の札、右は並べ方・よく使う絞り込み・表示件数', async () => {
+  it('検索と絞り込み・並べ方・表示件数を共通の道具の段へ渡す', async () => {
     await render()
     const toolbar = host.querySelector('[data-list-toolbar][data-shared-part="list-toolbar"]')!
     const search = toolbar.querySelector('[data-toolbar-search] input[aria-label="ファイル名で探す"]') as HTMLInputElement
     expect(search.placeholder).toBe('ファイル名で探す')
-    const chips = toolbar.querySelector('[role="group"][aria-label="種類と使い方で絞り込む"]')!
-    expect(chips.closest('[data-toolbar-trailing]')).toBeNull()
-    expect(chips.closest('[data-toolbar-row]')).not.toBe(search.closest('[data-toolbar-row]'))
-    const trailing = toolbar.querySelector('[data-toolbar-trailing]')!
-    for (const name of ['並べ方', 'よく使う絞り込み', '表示件数']) {
-      expect(trailing.querySelector(`[aria-label="${name}"]`), `${name} が2行目の右に無い`).not.toBeNull()
-    }
+    expect(toolbar.querySelector('[data-part="filter-chip"]')).toBeNull()
+    await choose('よく使う絞り込み', '画像 1')
+    expect(lastListRead().params.get('kind')).toBe('image')
+    expect(host.querySelector('button[aria-label^="よく使う絞り込み：画像"]')).not.toBeNull()
   })
 
   it('検索語は一覧の口へ渡し、1ページ目から読み直す', async () => {
@@ -185,12 +182,11 @@ describe('道具の段', () => {
     expect(host.querySelector('[data-list-pager]')?.textContent).toContain('45件中 11〜20件')
   })
 
-  it('「どこでも使っていない」の札は unusedOnly で読み、外すと全件へ戻る', async () => {
+  it('「どこでも使っていない」のメニューは unusedOnly で読み、外すと全件へ戻る', async () => {
     await render()
-    const chip = button('どこでも使っていない 1')!
-    await click(chip)
+    await choose('よく使う絞り込み', 'どこでも使っていない 1')
     expect(lastListRead().params.get('unusedOnly')).toBe('1')
-    await click(button('どこでも使っていない 1'))
+    await choose('よく使う絞り込み', 'どこでも使っていない 1')
     expect(lastListRead().params.get('unusedOnly')).toBeNull()
   })
 
@@ -368,7 +364,7 @@ describe('0件の言い分け（R38）', () => {
 
   const filters: Array<[string, () => Promise<void>, string]> = [
     ['検索', () => typeSearch('なし'), 'query'],
-    ['どこでも使っていない', () => click(button('どこでも使っていない 1')), 'unusedOnly'],
+    ['どこでも使っていない', () => choose('よく使う絞り込み', 'どこでも使っていない 1'), 'unusedOnly'],
     ['上限に近いもの', () => choose('よく使う絞り込み', '上限に近いものだけ'), 'nearLimitOnly'],
     ['アーカイブ済み', () => choose('よく使う絞り込み', 'アーカイブ済みだけ'), 'archived'],
     ['種類', () => choose('よく使う絞り込み', '音声だけ'), 'kind'],

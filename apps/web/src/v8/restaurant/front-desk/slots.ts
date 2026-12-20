@@ -55,9 +55,9 @@ export function tableBusy(tableId: string, start: number, end: number, rows: Res
 }
 
 /** その日・その時刻から2時間、人数が入る空いた卓（席の余りが少ない順）。 */
-export function freeTables(tables: RestaurantTable[], guests: number, start: number, rows: RestaurantReservation[], now = Date.now()): RestaurantTable[] {
+export function freeTables(tables: RestaurantTable[], guests: number, start: number, rows: RestaurantReservation[], now = Date.now(), durationMinutes = STAY_MINUTES): RestaurantTable[] {
   if (!Number.isFinite(guests) || guests <= 0 || !Number.isFinite(start)) return []
-  const end = start + STAY_MINUTES * 60_000
+  const end = start + durationMinutes * 60_000
   return tables
     .filter((t) => t.is_active
       && Number.isFinite(t.min_capacity)
@@ -73,10 +73,10 @@ export function startOf(date: string, time: string): number {
 }
 
 /**
- * 受けられる時刻：その曜日の開ける時間のうち、2時間いられる30分ごとの始まり。
- * 開ける時間が読めないときは候補を出さない。今日は過ぎた時刻を出さない。
+ * 受けられる時刻：その曜日の営業時間のうち、2時間いられる30分ごとの始まり。
+ * 営業時間が読めないときは候補を出さない。今日は過ぎた時刻を出さない。
  */
-export function openTimes(date: string, hours: RestaurantOpeningDay[] | null, now = new Date()): string[] {
+export function openTimes(date: string, hours: RestaurantOpeningDay[] | null, now = new Date(), durationMinutes = STAY_MINUTES): string[] {
   const [y, m, d] = date.split('-').map(Number)
   if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d) || !Number.isFinite(now.getTime())) return []
   const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
@@ -88,7 +88,7 @@ export function openTimes(date: string, hours: RestaurantOpeningDay[] | null, no
       const closeRaw = parseClockMinutes(period.closesAt)
       if (start === null || closeRaw === null) continue
       const close = closeRaw + (closeRaw < start ? 1440 : 0)
-      for (let t = start; t < 1440 && t + STAY_MINUTES <= close; t += 30) list.push(t)
+      for (let t = start; t < 1440 && t + durationMinutes <= close; t += 30) list.push(t)
     }
   }
   const today = toYmd(now) === date

@@ -1,3 +1,4 @@
+import { bookingNoticeMessages, bookingNoticeHistoryUrl } from './booking-notice-template.js';
 import type { AccountStyle } from '@line-crm/shared';
 import { runBookingExternalStep } from './booking-external-step.js';
 import { API_RETRY_WAIT, lineFailure } from '../../lib/external-call/index.js';
@@ -27,6 +28,8 @@ interface DueRow {
   recipient_line_user_id: string | null;
   messages_json: string | null;
   meeting_mode:string|null;meeting_url:string|null;policy_snapshot_json:string|null;
+  guest_count: number;
+  liff_id: string | null;
   starts_at: string;
   menu_name: string;
   staff_name: string;
@@ -65,6 +68,12 @@ export async function processDueReminders(
   db: D1Database,
   params: ProcessRemindersParams,
 ): Promise<{ sent: number; failed: number }> {
+  // 過去の完了・取消で残った予定も整理する。送信済みの記録は保持する。
+  await db.prepare(`UPDATE booking_reminders SET status='cancelled'
+    WHERE status IN ('pending','failed') AND EXISTS (
+      SELECT 1 FROM bookings b WHERE b.id=booking_reminders.booking_id
+        AND b.status IN ('completed','no_show','cancelled','rejected','expired')
+    )`).run();
   // 統括の復旧後に期限切れの通知をまとめて送らないよう、取得前に期限到達分を取消へ進める。cancelled は終端であり送信の成功・失敗に数えない。
   await db.prepare(
     `UPDATE booking_reminders
@@ -81,9 +90,9 @@ export async function processDueReminders(
   // 'failed_permanent' / 'sent' / 'cancelled' は再送対象外。
   const due = await db
     .prepare(
-      `SELECT r.id, r.booking_id, r.kind, r.retry_count, r.last_error,
+      `SELECT (SELECT COUNT(*) FROM bookings gb WHERE gb.group_id=b.group_id AND gb.status NOT IN ('cancelled','rejected','expired')) AS guest_count,r.id, r.booking_id, r.kind, r.retry_count, r.last_error,
               r.retry_key, r.recipient_line_user_id, r.messages_json,
-              b.line_account_id, b.starts_at, b.meeting_mode, b.meeting_url,b.policy_snapshot_json,
+              la.liff_id, b.line_account_id, b.starts_at, b.meeting_mode, b.meeting_url,b.policy_snapshot_json,
               m.name AS menu_name,
               s.display_name AS staff_name,
               la.channel_access_token,
@@ -155,9 +164,12 @@ export async function processDueReminders(
         startsAt: formatStartsAtForStore(row.starts_at, timeZone),
         ...notificationTiming(row.starts_at, timeZone, params.now),
       };
-      const messagesJson = row.messages_json ?? JSON.stringify([
-        { type: 'text', text: renderNotificationText(kind, ctx) },
-      ]);
+      const messagesJson = row.messages_json ?? JSON.stringify(await bookingNoticeMessages(db, {
+        accountId: row.line_account_id, to: row.line_user_id, kind, now: params.now,
+        values: { reservation_datetime: ctx.startsAt, course_name: ctx.menuName, menu_name: ctx.menuName, staff_name: ctx.staffName,
+          guest_count: String(row.guest_count || 1), meet_url: ctx.meetingUrl ?? '', reservation_url: bookingNoticeHistoryUrl(row.liff_id) },
+        fallback: [{ type: 'text', text: renderNotificationText(kind, ctx) }],
+      }));
       // 取消と送信の直列化 (原子的)。上の SELECT の b.status='confirmed' は
       // 読み出し時にしか効かず、100件ループの全区間で取消を素通りさせる。
       // 送る直前に1文で「まだ未送信」と「予約がまだ confirmed」と

@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -105,7 +106,7 @@ describe('実行記録の専用権限と閲覧の対照', () => {
     await open(0); locked(button('失敗した処理をもう一度やる')); await click('失敗した処理をもう一度やる')
     expect(posts()).toHaveLength(0); expect(calls.detail).toHaveBeenCalledWith('failed')
     const before = calls.list.mock.calls.length
-    const failedTab = Array.from(document.querySelectorAll<HTMLButtonElement>('[role=tab]')).find(node => node.textContent?.startsWith('失敗'))!
+    const failedTab = Array.from(favoriteFiltersMenu().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(node => node.textContent?.startsWith('失敗'))!
     await act(async () => { failedTab.click() }); await act(async () => { await vi.advanceTimersByTimeAsync(450) })
     expect(calls.list.mock.calls.length).toBeGreaterThan(before)
     expect(calls.list.mock.calls.some(([url]) => String(url).includes('status=problems'))).toBe(true)

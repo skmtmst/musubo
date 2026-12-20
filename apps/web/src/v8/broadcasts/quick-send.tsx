@@ -1,5 +1,7 @@
 'use client'
 
+import { stepUpArgs, StepUpCancelled, useBroadcastStepUp } from '@/components/broadcasts/step-up-operation'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 
 import { notifyToast } from '@/components/shared/toast'
@@ -20,8 +22,9 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import styles from './quick-send.module.css'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
-import MessageInsertRow, { MessageBody, MessageInsertButton } from '@/components/shared/message-insert-row'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { MessageBody } from '@/components/shared/message-insert-row'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
@@ -76,6 +79,8 @@ export default function QuickSendV8({
   onSent: () => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const stepUp = useBroadcastStepUp()
+  useEffect(() => stepUp.cancel, [open, accountId, stepUp.cancel])
   const access = useQuickSendAccess()
   const context = useRef({ open, accountId, active: true })
   const tokenNames = useInsertTokenNames(open ? accountId : null)
@@ -101,6 +106,7 @@ export default function QuickSendV8({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const estimateTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const createKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const pendingRef = useRef<{ id: string; scheduledAt: string | null; needsApproval: boolean } | null>(null)
   const sendingRef = useRef<object | null>(null)
   const [pending, setPending] = useState(false)
@@ -116,6 +122,7 @@ export default function QuickSendV8({
     setCountInput('')
     setTags([])
     setCandidates([])
+    createKeyRef.current = null
     pendingRef.current = null
     sendingRef.current = null
     setPending(false)
@@ -240,17 +247,6 @@ export default function QuickSendV8({
                 : needsCountConfirmation && !countMatched ? '確認した対象人数を入力してください。'
                   : busy ? '送っています。完了までお待ちください。' : undefined
 
-  /** 差し込む：今のカーソルの位置に {{name}} を入れる（送るときに名前へ置き換わる形。{名前} は置き換わらずに届いていた）。 */
-  const insertName = () => {
-    if (!canUseQuickSendNow('create')) return
-    const el = textRef.current
-    const token = QUICK_SEND_NAME_TOKEN
-    if (!el) return setText((prev) => `${prev}${token}`)
-    const start = el.selectionStart ?? text.length
-    const end = el.selectionEnd ?? text.length
-    setText(`${text.slice(0, start)}${token}${text.slice(end)}`)
-  }
-
   async function handleSend() {
     if (target === 'unselected' || when === 'unselected' || !canSend || latestSelection.current !== selectionKey || !accountId || sendingRef.current) return
     const current = renderedContext
@@ -304,7 +300,10 @@ export default function QuickSendV8({
       if (!attempt) {
         requireAccess('create')
         requireAccess(operation)
-        const created = await api.broadcasts.create({
+        const fingerprint = JSON.stringify([accountId, text, target, tagId, scheduledAt, needsCountConfirmation ? countInput : null])
+        if (createKeyRef.current?.fingerprint !== fingerprint) createKeyRef.current = { fingerprint, key: crypto.randomUUID() }
+        const idempotencyKey = createKeyRef.current.key
+        const created = await stepUp.run((stepUpToken) => api.broadcasts.create({
           title: text.trim().slice(0, 20) || 'かんたん送信',
           messageType: 'text',
           messageContent: text,
@@ -314,7 +313,7 @@ export default function QuickSendV8({
           status: scheduledAt ? 'scheduled' : 'draft',
           lineAccountId: accountId,
           ...(needsCountConfirmation ? { confirmedRecipientCount: Number(countInput) } : {}),
-        })
+        }, { idempotencyKey, stepUpToken }), 'broadcast.send', () => isCurrent() && permitted(operation) && permitted('create'))
         if (!isCurrent()) throw new QuickSendContextChanged()
         if (!created.success) throw new Error(created.error ?? '作れませんでした')
         attempt = { id: created.data.id, scheduledAt, needsApproval }
@@ -324,13 +323,13 @@ export default function QuickSendV8({
       const id = attempt.id
       if (attempt.needsApproval) {
         requireAccess('approval')
-        const requested = await api.broadcasts.approval.request(id, { approverStaffId: approverId })
+        const requested = await stepUp.run((token) => api.broadcasts.approval.request(id, { approverStaffId: approverId }, ...stepUpArgs(token)), 'broadcast.approval', () => isCurrent() && permitted('approval'))
         requireAccess('approval')
         if (!requested.success) throw new Error(requested.error)
         notifyToast('配信の承認を頼みました')
       } else if (!attempt.scheduledAt) {
         requireAccess('send')
-        const sent = await api.broadcasts.send(id, needsCountConfirmation ? { confirmedRecipientCount: Number(countInput) } : undefined)
+        const sent = await stepUp.run((token) => api.broadcasts.send(id, needsCountConfirmation ? { confirmedRecipientCount: Number(countInput) } : undefined, ...stepUpArgs(token)), 'broadcast.send', () => isCurrent() && permitted('send'))
         requireAccess('send')
         if (!sent.success) throw new Error(sent.error)
         notifyToast(sent.data?.status === 'sent' ? '配信を送りました' : '配信の送信を受け付けました')
@@ -342,7 +341,7 @@ export default function QuickSendV8({
       onSent()
       onClose()
     } catch (e) {
-      if (!isCurrent()) return
+      if (!isCurrent() || e instanceof StepUpCancelled) return
       if (e instanceof QuickSendPermissionChanged) setError(describeApiFailure(e, '配信の変更'))
       else if (!saveErrors.capture(e)) setError(describeApiFailure(e, '保存'))
     } finally {
@@ -380,7 +379,7 @@ export default function QuickSendV8({
 
         </DialogActions>)}
     >
-      <div className={styles.body}><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />{configLoadFailed ? <Notice tone="danger" action={<Button size="compact" onClick={() => setConfigRetry((count) => count + 1)}>もう一度読み込む</Button>}>承認の設定を読み込めませんでした。開き直してください。</Notice> : null}{access.known && (!access.create || !access.preflight) ? <ReadOnlyNotice need="feature" /> : null}<Field label="本文" htmlFor="quick-send-v8-text" required><SaveErrorField names={["text","messageContent"]}><MessageBody><InsertTextField tokenNames={tokenNames}
+      <div className={styles.body}><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />{configLoadFailed ? <Notice tone="danger" action={<Button size="compact" onClick={() => setConfigRetry((count) => count + 1)}>もう一度読み込む</Button>}>承認の設定を読み込めませんでした。開き直してください。</Notice> : null}{access.known && (!access.create || !access.preflight) ? <ReadOnlyNotice need="feature" /> : null}<Field label="本文" htmlFor="quick-send-v8-text" required><SaveErrorField names={["text","messageContent"]}><MessageBody><InterpolationInput accountId={open ? accountId : null} surface="quick_send" permissionKey={`${staffIdentityGeneration()}:${access.session?.impersonation?.id ?? ''}:${access.session?.impersonation?.mode ?? ''}`} canChangeNow={() => canUseQuickSendNow('create') && renderedContext === context.current && context.current.active} lockedReason={editReason} count={`${formatNumber(text.length)} / ${formatNumber(TEXT_LIMIT)}`} tokenNames={tokenNames}
           id="quick-send-v8-text"
           ref={textRef}
           className={styles.textarea}
@@ -389,9 +388,6 @@ export default function QuickSendV8({
           disabled={busy || pending || !access.create}
           onValueChange={changeInput(setText)}
         />
-          <MessageInsertRow count={`${formatNumber(text.length)} / ${formatNumber(TEXT_LIMIT)}`}>
-            <MessageInsertButton kind="name" label="名前" lockedReason={editReason} disabled={busy || pending || !access.create} onClick={insertName} />
-          </MessageInsertRow>
         </MessageBody></SaveErrorField></Field>
 
 <p className={styles.label} id="quick-send-v8-target">送る相手</p>
@@ -446,6 +442,7 @@ export default function QuickSendV8({
           ) : null}
         </div></div>
     </Dialog>
+    {stepUp.prompt}
     <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
     </></SaveErrorScope>
   )

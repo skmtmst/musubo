@@ -82,3 +82,11 @@ describe('common-vars-edit/edit-value-fields ガード', () => {
     expect(document.getElementById('cv-fallback-error')?.textContent).toBe('代わりの値を入力してください')
   })
 })
+
+it.each([['true', 'はい'], ['false', 'いいえ']])('閲覧のみの代替値 %s を %s と表示する', (value, label) => {
+ const context = baseContext({ canWrite: false, expiryBehavior: 'fallback', fallbackValue: value })
+ context.item.type = 'boolean'
+ render(<>{renderValueFields(context)}</>)
+ expect(screen.getByDisplayValue(label)).toBeTruthy()
+ expect(screen.queryByDisplayValue(value)).toBeNull()
+})

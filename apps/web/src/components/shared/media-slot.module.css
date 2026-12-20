@@ -321,3 +321,23 @@
 /* 画像全体を見せる欄は操作を画像の下に置く。 */
 .root[data-preview-actions-below] .frame[data-state='filled'] { min-height: 0; }
 .root[data-preview-actions-below] > .actions { position: static; align-self: flex-start; }
+
+/* プレビューの失敗は一覧と同じ代替表示にし、画像の収め方は入力枠が持つ。 */
+.preview[data-fit='contain'] > img { object-fit: contain; }
+
+.promptIcon {
+  width: var(--tpl-slot-icon-compact);
+  height: var(--tpl-slot-icon-compact);
+  color: var(--color-ink-faint);
+  flex-shrink: 0;
+}
+.frame[data-state='drag'] .promptIcon { color: var(--color-action); }
+.frame[data-state='error'] .promptIcon { color: var(--color-status-danger); }
+.frame[data-size='compact']:not([data-state='filled']) {
+  padding: var(--polish-space-row);
+}
+
+/* 小さい枠の上限は省略せず、形式の区切りで折り返す。 */
+.root[data-controls-below] .limit { white-space: normal; overflow-wrap: normal; word-break: normal; }
+
+.limitList { display: flex; flex-direction: column; align-items: center; max-width: 100%; gap: var(--polish-space-row); }

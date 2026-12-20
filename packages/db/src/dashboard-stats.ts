@@ -47,16 +47,25 @@ export async function getInboxStats(
   const assigneeUnreadRows = await db
     .prepare(
       `SELECT COALESCE(CASE WHEN c.assignee_staff_id IS NOT NULL THEN 'staff:' || c.assignee_staff_id END, c.operator_id) AS operator_id, CASE WHEN c.assignee_staff_id IS NOT NULL THEN COALESCE(sm.name, '担当者不明') WHEN c.operator_id IS NOT NULL THEN COALESCE(o.name, '担当者不明') ELSE NULL END AS operator_name, COUNT(*) AS unread
-         FROM chats c
-         JOIN friends f ON f.id = c.friend_id
+         FROM friends f
+         LEFT JOIN chats c ON c.id = (
+           SELECT id FROM chats WHERE friend_id = f.id ORDER BY created_at DESC LIMIT 1
+         )
          LEFT JOIN operators o ON o.id = c.operator_id
          LEFT JOIN staff_members sm ON sm.id = c.assignee_staff_id
-        WHERE c.status = 'unread' AND ${friendScope.sql}
+        WHERE EXISTS (
+          SELECT 1 FROM messages_log incoming
+          LEFT JOIN inbox_staff_reads reads
+            ON reads.channel = 'line' AND reads.conversation_id = f.id AND reads.staff_id = ?
+          WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
+            AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
+            AND (reads.last_read_at IS NULL OR incoming.created_at > reads.last_read_at)
+        ) AND ${friendScope.sql}
         GROUP BY COALESCE(CASE WHEN c.assignee_staff_id IS NOT NULL THEN 'staff:' || c.assignee_staff_id END, c.operator_id), operator_name
         ORDER BY CASE WHEN COALESCE(CASE WHEN c.assignee_staff_id IS NOT NULL THEN 'staff:' || c.assignee_staff_id END, c.operator_id) IS NULL THEN 0 ELSE 1 END,
                  operator_name ASC, operator_id ASC`,
     )
-    .bind(...friendScope.binds)
+    .bind(operatorId, ...friendScope.binds)
     .all<{ operator_id: string | null; operator_name: string | null; unread: number }>();
 
   // source は 'line' 以外にメール由来などが入る。line 以外をまとめてメール扱いに

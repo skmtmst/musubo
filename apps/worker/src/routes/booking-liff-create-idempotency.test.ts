@@ -1,4 +1,4 @@
-import { grantEntitlement } from '../features/booking/booking-entitlements.js';
+import { grantEntitlement } from '../features/booking/booking-entitlements.js';import { resetLineIdTokenCacheForTest } from '../services/line-id-token-verify.js';
 import { bookingEntitlements } from './booking-entitlements.js';
 import { bookingPayments } from './booking-payments.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -167,7 +167,7 @@ describe('W1 LIFF予約のキー確保と保存失敗回収（実SQL・FK有効�
     expect((await create()).status).toBe(201);
     sql.raw.exec(`INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following)
       VALUES ('other-w1-friend', 'Uw1-other', '別', 'w1-account', 1);`);
-    verifiedUserId = 'Uw1-other';
+    verifiedUserId = 'Uw1-other'; resetLineIdTokenCacheForTest();
     const result = await create(); expect(result.status).toBe(409);
     expect(await result.json()).toEqual({ success: false, code: 'idempotency_key_conflict', error: 'idempotency_key_conflict' }); expect(count('bookings')).toBe(1);
   });
@@ -237,7 +237,7 @@ describe('LIFFの券と本人が選ぶ支払い',()=>{
   expect((await create('ticket',{entitlement_id:e.data.id})).status).toBe(201);
   const mine=await app.request('/api/liff/booking/entitlements?liffId=w1-liff', {headers:{Authorization:'Bearer local-token'}},{DB:db} as Env['Bindings']);
   expect(mine.status).toBe(200);const body=await mine.json<{data:{remaining:number}[]}>();expect(body.data[0].remaining).toBe(1);expect(JSON.stringify(body)).not.toContain('現金販売');expect(JSON.stringify(body)).not.toContain('operator');
-  verifiedUserId='someone-else';const other=await app.request('/api/liff/booking/entitlements?liffId=w1-liff',{headers:{Authorization:'Bearer local-token'}},{DB:db} as Env['Bindings']);expect(other.status).toBe(404);
+  verifiedUserId='someone-else';resetLineIdTokenCacheForTest();const other=await app.request('/api/liff/booking/entitlements?liffId=w1-liff',{headers:{Authorization:'Bearer local-token'}},{DB:db} as Env['Bindings']);expect(other.status).toBe(404);
  });
  it('券を選んだ即時確定はオンライン請求せず、DBの減算失敗は予約/枠を残さない',async()=>{
   const e=await grant();choice();sql.raw.exec("UPDATE booking_settings SET approval_mode='automatic'");

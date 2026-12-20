@@ -102,7 +102,7 @@ test('どの画面の札からもはじめの設定へ移り、一時停止し�
           if (scenario === 'paused') {
             await page.getByRole('button', { name: 'ガイドを再開', exact: true }).click()
             await page.waitForURL(url => url.pathname.replace(/\/$/, '') === '/tags')
-            await page.locator('[data-guide-bar]').waitFor()
+            await page.locator('[data-guide-note], [data-guide-balloon]').first().waitFor()
             assert.ok(saves.some(saved => saved.phase === 'active' && saved.stepKey === 'attributes' && saved.procedureIndex === 2), '停止した段と手順を保持して再開する')
           }
         } finally { await page.close() }

@@ -231,3 +231,15 @@ describe('共通情報を止める・差し替える理由', () => {
     expect(button('止める').disabled).toBe(false)
   })
 })
+
+
+it.each([403, 500])('店を切り替えた後の取得失敗 %s は読込中や前の店の一覧にせず、理由を表示する', async (status) => {
+  await render()
+  expect(host.textContent).toContain(company.value)
+  account.id = 'account-b'
+  listVars.mockRejectedValueOnce(new ApiError(status, 'offline'))
+  await render()
+  expect(host.textContent).not.toContain(company.value)
+  expect(host.textContent).toContain(status === 403 ? '共通情報を見る権限がありません' : '共通情報を読み込めませんでした')
+  expect(host.textContent).toContain('もう一度読み込む')
+})

@@ -92,3 +92,6 @@ review/DESIGN-AUDIT-1023/
 
 # Pythonの構文・ワークフロー検査で生成されるローカルキャッシュ。
 __pycache__/
+
+# 実LIFFのソースからWebのビルド前に作る、隔離した予約の見本。
+apps/web/public/customer-booking-preview/

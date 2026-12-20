@@ -40,7 +40,7 @@
     },
     "navigation-tracking": {
       "tap": [
-        16
+        17
       ],
       "name": "Navigation request tracking"
     },
@@ -268,6 +268,30 @@
         }
       ],
       "name": "Report speed reference results (including incomplete measurements)"
+    },
+    "train-d-3": {
+      "name": "Train D page regression guards (shard 3)",
+      "tap": [
+        22
+      ]
+    },
+    "train-d-4": {
+      "name": "Train D page regression guards (shard 4)",
+      "tap": [
+        36
+      ]
+    },
+    "train-d-5": {
+      "name": "Train D page regression guards (shard 5)",
+      "tap": [
+        37
+      ]
+    },
+    "carousel-question": {
+      "name": "Carousel lists and question actions",
+      "tap": [
+        4
+      ]
     },
     "unsaved-history": {
       "tap": [

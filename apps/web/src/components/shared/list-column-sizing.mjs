@@ -47,7 +47,18 @@ export function fitListColumns(frame, deferCommit = false, onReset = null) {
     }
   }
 
-  const ceilingScope = `${frameWidth}:${tableWidth}:${bodyCells.length}:${nameIndex}:${visibleMask}:${flexibleContent ? 'F' : controlsOnly ? 'C' : 'S'}:${cols.map(col => col.listColumnOriginalWidth).join(',')}`
+  const explicitWeights = bodyCells.map((cell, index) => (bodyWidths[index] > 0 ? Math.max(0, Number(cell.dataset.cellWeight) || 0) : 0))
+  const hasExplicitWeight = explicitWeights.some(weight => weight > 0)
+  const weights = hasExplicitWeight
+    ? bodyCells.map((cell, index) => {
+        if (!bodyWidths[index]) return 0
+        if (explicitWeights[index] > 0) return explicitWeights[index]
+        if (!controlsOnly && (index === nameIndex || cell.hasAttribute('data-cell-grow'))) return 1
+        return 0
+      })
+    : explicitWeights
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0)
+  const ceilingScope = `${frameWidth}:${tableWidth}:${bodyCells.length}:${nameIndex}:${visibleMask}:${flexibleContent ? 'F' : controlsOnly ? 'C' : 'S'}:${cols.map(col => col.listColumnOriginalWidth).join(',')}:${weights.join(',')}`
   let ceilings = frame.listColumnCeilings
   if (frame.listColumnScope !== ceilingScope || (!flexibleContent && (!Array.isArray(ceilings) || ceilings.length !== bodyCells.length))) {
     if (!flexibleContent) {
@@ -139,9 +150,23 @@ export function fitListColumns(frame, deferCommit = false, onReset = null) {
     intrinsicCache.set(node, result)
     return result
   }
+  const header = rows.find(row => row.parentElement.tagName === 'THEAD')
+  const visibleCellCount = bodyWidths.filter(width => width > 0).length
+  const rowHorizontalChrome = row => {
+    if (!row) return 0
+    const style = getComputedStyle(row)
+    return (
+      number(style.paddingLeft)
+      + number(style.paddingRight)
+      + number(style.borderLeftWidth)
+      + number(style.borderRightWidth)
+      + number(style.columnGap) * Math.max(0, visibleCellCount - 1)
+    )
+  }
+  const contentBudget = Math.max(0, tableRectWidth - Math.max(rowHorizontalChrome(body), rowHorizontalChrome(header)))
   const widths = bodyCells.map((cell, index) => {
     // 割合を指定した列は、残りを割合で分け合う列。中身で測らない。
-    if (index === nameIndex || cell.hasAttribute('data-cell-weight') || !bodyWidths[index]) return null
+    if (index === nameIndex || weights[index] > 0 || !bodyWidths[index]) return null
     const cells = rows.map(row => row.children[index]).filter(Boolean).filter(c => c.getBoundingClientRect().width)
     if (controlsOnly && !cells.some(c => c.querySelector('button, input, [role="button"], [data-design-node="xRvDB"]'))) return null
     const required = Math.max(0, ...cells.map(intrinsic))
@@ -151,8 +176,7 @@ export function fitListColumns(frame, deferCommit = false, onReset = null) {
     return Math.ceil(unbroken ? required : Math.min(ceilings[index], required))
   })
   let mustStack = false
-  if (flexibleContent && !controlsOnly && !bodyCells.some(cell => cell.hasAttribute('data-cell-weight'))) {
-    const header = rows.find(row => row.parentElement.tagName === 'THEAD')
+  if (flexibleContent && !controlsOnly) {
     const shortContentWidth = cell => {
       const content = [cell, ...cell.querySelectorAll('*')].filter(node => node.childElementCount === 0 && node.getBoundingClientRect().height && node.textContent.trim() && !node.closest('[hidden], [aria-hidden="true"], .sr-only, [role="note"]'))
       const leaves = content.filter(node => node.textContent.trim().replace(/\s/g, '').length <= 16)
@@ -166,15 +190,23 @@ export function fitListColumns(frame, deferCommit = false, onReset = null) {
       return cell && (cell.matches('[data-list-number], [data-list-date-time]') || cell.querySelector('button,input,a,[role="button"],[data-list-date-time]'))
     }))
     const controls = widths.reduce((sum, width, index) => sum + (fixed[index] ? width ?? 0 : 0), 0)
-    const rowStyle = getComputedStyle(body)
-    const contentBudget = tableRectWidth - number(rowStyle.paddingLeft) - number(rowStyle.paddingRight) - number(rowStyle.columnGap) * (bodyCells.length - 1)
-    const nameContent = Math.max(...rows.map(row => intrinsic(row.children[nameIndex])))
-    const nameMinimum = Math.max(number(getComputedStyle(bodyCells[nameIndex]).minWidth), header?.children[nameIndex] ? intrinsic(header.children[nameIndex]) : 0, ...rows.map(row => row.children[nameIndex] ? shortContentWidth(row.children[nameIndex]) : 0))
+    const growIndices = weightTotal > 0 ? weights.map((weight, index) => (weight > 0 ? index : -1)).filter(index => index >= 0) : [nameIndex]
+    const growContent = growIndices.reduce((sum, idx) => sum + Math.max(0, ...rows.map(row => (row.children[idx] ? intrinsic(row.children[idx]) : 0))), 0)
+    const growMinimum = growIndices.reduce(
+      (sum, idx) =>
+        sum
+        + Math.max(
+          number(getComputedStyle(bodyCells[idx]).minWidth),
+          header?.children[idx] ? intrinsic(header.children[idx]) : 0,
+          ...rows.map(row => (row.children[idx] ? shortContentWidth(row.children[idx]) : 0)),
+        ),
+      0,
+    )
     const minimumTotal = minimum.reduce((sum, width, index) => sum + (fixed[index] ? 0 : width), 0)
-    const nameBudget = Math.max(nameMinimum, Math.min(nameContent, contentBudget - controls - minimumTotal))
-    const available = Math.max(0, contentBudget - nameBudget - controls)
+    const growBudget = Math.max(growMinimum, Math.min(growContent, contentBudget - controls - minimumTotal))
+    const available = Math.max(0, contentBudget - growBudget - controls)
     const total = widths.reduce((sum, width, index) => sum + (fixed[index] ? 0 : width ?? 0), 0)
-    mustStack = minimumTotal + controls + nameMinimum > contentBudget
+    mustStack = minimumTotal + controls + growMinimum > contentBudget
     if (mustStack) {
       widths.forEach((width, index) => { if (width !== null && !fixed[index]) widths[index] = minimum[index] })
     } else if (total > available) {
@@ -184,16 +216,35 @@ export function fitListColumns(frame, deferCommit = false, onReset = null) {
         if (widths.reduce((sum, width, index) => sum + (fixed[index] ? 0 : Math.max(minimum[index], Math.min(width ?? 0, cap))), 0) > available) high = cap
         else low = cap
       }
-      widths.forEach((width, index) => { if (width !== null && !fixed[index]) widths[index] = Math.max(minimum[index], Math.min(width, low)) })
+      widths.forEach((width, index) => {
+        if (width !== null && !fixed[index]) {
+          const capped = Math.max(minimum[index], Math.min(width, low))
+          widths[index] = weightTotal > 0 ? Math.floor(capped) : capped
+        }
+      })
     }
   }
-  // 割合（weight）を指定した列：測った列を除いた残りの幅を、割合で分ける（実寸の px にして、ほかの測った列と同じ道で渡す）。
-  const weights = bodyCells.map(cell => Number(cell.dataset.cellWeight) || 0)
-  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0)
-  if (weightTotal > 0) {
-    const fixed = widths.reduce((sum, width, index) => sum + (width && !weights[index] ? width : 0), 0)
-    const room = Math.max(0, tableRectWidth - fixed)
-    weights.forEach((weight, index) => { if (weight > 0 && bodyWidths[index]) widths[index] = Math.floor(room * weight / weightTotal) })
+  // 割合（weight）を指定した列：行の左右余白・列間のすき間・測った列を除いた残りの幅を割合で分ける。
+  if (weightTotal > 0 && !mustStack) {
+    const fixed = widths.reduce((sum, width, index) => sum + (width !== null && !weights[index] ? width : 0), 0)
+    const room = Math.max(0, Math.floor(contentBudget - fixed))
+    const weightedIndices = weights.map((weight, index) => (weight > 0 ? index : -1)).filter(index => index >= 0)
+    const allocations = weightedIndices.map(index => {
+      const exact = (room * weights[index]) / weightTotal
+      const base = Math.floor(exact)
+      return { index, base, frac: exact - base, weight: weights[index] }
+    })
+    let remainder = room - allocations.reduce((sum, item) => sum + item.base, 0)
+    allocations
+      .slice()
+      .sort((a, b) => (b.frac - a.frac) || (b.weight - a.weight) || (a.index - b.index))
+      .forEach(item => {
+        if (remainder > 0) {
+          item.base += 1
+          remainder -= 1
+        }
+      })
+    for (const item of allocations) widths[item.index] = item.base
   }
   const bodyIsFlex = getComputedStyle(body).display === 'flex'
   const gridColumns = usesGridColumns ? widths.map(width => width == null ? 'minmax(0, 1fr)' : `${width}px`).join(' ') : ''

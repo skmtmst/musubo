@@ -158,3 +158,21 @@ describe('日時を選ぶ・文字をコピーするボタン（O）', () => {
     expect(within(group).getByRole('radio', { name: '文字をコピーする' })).toBeTruthy()
   })
 })
+
+describe('送るテンプレートを選ぶ窓', () => {
+  it('見本を並べない窓で開き、テンプレートの候補を選べる', () => {
+    const onUpdate = vi.fn()
+    render(<AreaProperties
+      area={{ id: 'area-a', boundsX: 0, boundsY: 0, boundsWidth: 100, boundsHeight: 100, actionType: 'postback', actionData: {}, intent: 'template', label: '案内', templateId: null } as Area}
+      pages={[]} tags={[]} forms={[]} trackedLinks={[]} taps={null} onUpdate={onUpdate} showManagementDetails={false} accountId={null}
+      templates={[{ id: 'tpl-1', name: '予約前日のご案内', folderId: 'folder-1', messageType: 'text' }, { id: 'tpl-2', name: '発送完了のお知らせ', folderId: null, messageType: 'text' }]}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /送るテンプレート/ }))
+    const dialog = screen.getByRole('dialog', { name: 'テンプレートを選ぶ' })
+    expect(within(dialog).queryByLabelText('テンプレートの中身')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('radio', { name: '予約前日のご案内' }))
+    expect(dialog.querySelector('[aria-label="選んだ候補の見え方"]')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する' }))
+    expect(onUpdate).toHaveBeenCalledWith({ templateId: 'tpl-1' })
+  })
+})

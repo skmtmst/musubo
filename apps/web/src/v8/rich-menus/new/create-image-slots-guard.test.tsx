@@ -12,6 +12,12 @@ vi.mock('@/lib/api', () => ({
 
 import { getSlotImage, renderTabSlot } from './create-image-slots'
 import type { Group, Page } from './create-types'
+import type { ImageCrop } from './use-image-crop'
+
+const cropStub = {
+  open: null, working: false, ratio: 2500 / 1686, start: vi.fn(), setRect: vi.fn(), use: vi.fn(), repick: vi.fn(), adjust: vi.fn(), forget: vi.fn(),
+  canAdjust: () => false, softened: () => false, dismissSoftened: vi.fn(),
+} as unknown as ImageCrop
 
 afterEach(() => {
   cleanup()
@@ -41,8 +47,8 @@ describe('リッチメニュー画像スロットのURL付与と未保存タブ�
             accountId: 'acc-1',
             busy: false,
             clearPendingImage: vi.fn(),
+            crop: cropStub,
             group,
-            handlePickedFile: vi.fn(),
             host: undefined,
             pages,
             setImagePickTarget,
@@ -67,8 +73,8 @@ describe('リッチメニュー画像スロットのURL付与と未保存タブ�
             accountId: 'acc-1',
             busy: false,
             clearPendingImage: vi.fn(),
+            crop: cropStub,
             group,
-            handlePickedFile: vi.fn(),
             host: undefined,
             pages,
             setImagePickTarget,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -64,7 +64,7 @@ afterEach(() => {
 })
 
 describe('運営の監査ログ：切替後の読み込み失敗からの再試行と古い応答の破棄', () => {
-  it('一覧表示後のタブ切替で取得に失敗したとき、失敗帯の再読み込みボタンから再取得して回復できる', async () => {
+  it('一覧表示後の絞り込み切替で取得に失敗したとき、失敗帯の再読み込みボタンから再取得して回復できる', async () => {
     mocks.audit
       .mockResolvedValueOnce({ success: true, data: [rowAll], total: 1 })
       .mockResolvedValueOnce({ success: false, error: '監査ログを読み込めませんでした' })
@@ -73,7 +73,7 @@ describe('運営の監査ログ：切替後の読み込み失敗からの再試�
     render(<OpsAuditV8 />)
 
     await screen.findByText('運用テストのため停止')
-    fireEvent.click(screen.getByRole('tab', { name: /代理ログイン/ }))
+    fireEvent.click(within(document.querySelector('[data-filter-chips]') as HTMLElement).getByRole('button', { name: /代理ログイン/ }))
 
     const retryButton = await screen.findByRole('button', { name: 'もう一度読み込む' })
     expect(screen.getByRole('alert').textContent).toContain('監査ログを読み込めませんでした')
@@ -84,7 +84,7 @@ describe('運営の監査ログ：切替後の読み込み失敗からの再試�
     expect(mocks.audit).toHaveBeenCalledTimes(3)
   })
 
-  it('タブを連続で切り替えたとき、前の遅い応答で最新の一覧を上書きしない', async () => {
+  it('絞り込みを連続で切り替えたとき、前の遅い応答で最新の一覧を上書きしない', async () => {
     let resolveSlow!: (value: unknown) => void
     mocks.audit
       .mockResolvedValueOnce({ success: true, data: [rowAll], total: 1 })
@@ -94,8 +94,8 @@ describe('運営の監査ログ：切替後の読み込み失敗からの再試�
     render(<OpsAuditV8 />)
 
     await screen.findByText('運用テストのため停止')
-    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /代理ログイン/ })) })
-    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /契約先の停止/ })) })
+    await act(async () => { fireEvent.click(within(document.querySelector('[data-filter-chips]') as HTMLElement).getByRole('button', { name: /代理ログイン/ })) })
+    await act(async () => { fireEvent.click(within(document.querySelector('[data-filter-chips]') as HTMLElement).getByRole('button', { name: /契約先の停止/ })) })
 
     await screen.findByText('画面確認のため代理ログイン')
     await act(async () => {

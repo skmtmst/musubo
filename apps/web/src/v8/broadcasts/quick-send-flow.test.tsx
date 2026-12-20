@@ -10,11 +10,12 @@ vi.mock('@/components/shared/button', async importOriginal => {
     return <actual.default {...props} />
   } }
 })
-const mocks = vi.hoisted(() => ({ create: vi.fn(), send: vi.fn(), get: vi.fn(), request: vi.fn(), preflight: vi.fn(), config: vi.fn(), notify: vi.fn() }))
+const mocks = vi.hoisted(() => ({ create: vi.fn(), send: vi.fn(), get: vi.fn(), request: vi.fn(), preflight: vi.fn(), config: vi.fn(), notify: vi.fn(), stepUp: vi.fn() }))
 vi.mock('@/components/shared/toast', () => ({ notifyToast: mocks.notify }))
 vi.mock('@/lib/api', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   const mocked = await (() => ({ api: {
+  auth: { stepUp: mocks.stepUp },
   tags: { list: async () => ({ success: true, data: [{ id: 'tag-a', name: '購入者' }] }) },
   broadcasts: { ...mocks, approval: { config: mocks.config, request: mocks.request, candidates: async () => ({ success: true, data: [{ id: 'owner', name: '担当', role: 'owner' }] }) } },
 } }))()
@@ -25,6 +26,7 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...props }: React.Anch
 vi.mock('@/components/shared/select', () => ({ default: ({ value, onChange, options, ...props }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; 'aria-label': string }) => <select aria-label={props['aria-label']} value={value} onChange={e => onChange(e.target.value)}>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> }))
 vi.mock('@/components/shared/date-time-field', () => ({ default: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <input aria-label="送る日時" value={value} onChange={e => onChange(e.target.value)} /> }))
 import QuickSend from './quick-send'
+import { ApiError } from '@/lib/api'
 import type { StaffMember } from '@line-crm/shared'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
@@ -58,6 +60,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.clearAllMocks()
   mocks.config.mockResolvedValue({ success: true, data: { threshold: 1000, singleOperator: false, operatorCount: 2 } })
+  mocks.stepUp.mockResolvedValue({ success: true, data: { token: 'grant-send' } })
   mocks.create.mockResolvedValue({ success: true, data: { id: 'created-1' } })
   mocks.send.mockResolvedValue({ success: true })
   mocks.request.mockResolvedValue({ success: true })
@@ -475,4 +478,53 @@ it.each(['response', 'network'])('人数取得の%s失敗は入力を保って�
   expect(screen.getByText(/10 人に届く見込み/)).toBeTruthy()
   expect(mocks.preflight).toHaveBeenCalledTimes(2)
   expect(mocks.send).not.toHaveBeenCalled()
+})
+
+const challenge = () => new ApiError(401, 'API error: 401', 'STEP_UP_REQUIRED')
+async function verifyIdentity() {
+  await act(async () => { fireEvent.change(screen.getByLabelText('1桁目'), { target: { value: '123456' } }) })
+}
+it('本人確認の窓を出し、同じ下書きの送信だけをgrantで1回再開する', async () => {
+  mocks.send.mockRejectedValueOnce(challenge())
+  await fill()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  expect(screen.getByRole('dialog', { name: '認証アプリで本人確認' })).toBeTruthy()
+  expect(screen.queryByText(/ログインの状態が切れ/)).toBeNull()
+  await verifyIdentity()
+  expect(mocks.stepUp).toHaveBeenCalledExactlyOnceWith({ method: 'totp', value: '123456', purpose: 'broadcast.send' })
+  expect(mocks.create).toHaveBeenCalledTimes(1)
+  expect(mocks.send.mock.calls).toEqual([['created-1', undefined], ['created-1', undefined, 'grant-send']])
+  expect(onSent).toHaveBeenCalledTimes(1)
+})
+it('本人確認をキャンセルしたあとも同じ下書きを使い、確認前には送らない', async () => {
+  mocks.send.mockRejectedValueOnce(challenge())
+  await fill()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: '認証アプリで本人確認' })).getByRole('button', { name: '閉じる' })) })
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  expect(onSent).not.toHaveBeenCalled()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  expect(mocks.create).toHaveBeenCalledTimes(1)
+  expect(mocks.send).toHaveBeenCalledTimes(2)
+})
+it('本当の401は本人確認の窓を開かずログイン切れを案内する', async () => {
+  mocks.send.mockRejectedValueOnce(new ApiError(401, 'API error: 401'))
+  await fill()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  expect(screen.queryByRole('dialog', { name: '認証アプリで本人確認' })).toBeNull()
+  expect(screen.getByText(/ログインの状態が切れ/)).toBeTruthy()
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+})
+it('予約作成を本人確認で再開し、確認前の拒否で下書きを増やさない', async () => {
+  mocks.create.mockRejectedValueOnce(challenge())
+  await fill()
+  fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
+  fireEvent.change(screen.getByLabelText('送る日時'), { target: { value: '2099-10-05T10:00' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '予約する' })) })
+  await verifyIdentity()
+  expect(mocks.create).toHaveBeenCalledTimes(2)
+  expect(mocks.create.mock.calls[1][0]).toEqual(mocks.create.mock.calls[0][0])
+  expect(mocks.create.mock.calls[1][1]).toEqual({ stepUpToken: 'grant-send', idempotencyKey: mocks.create.mock.calls[0][1].idempotencyKey })
+  expect(mocks.send).not.toHaveBeenCalled()
+  expect(onSent).toHaveBeenCalledTimes(1)
 })

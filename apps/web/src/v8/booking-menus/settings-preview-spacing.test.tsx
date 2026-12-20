@@ -16,7 +16,7 @@ vi.mock('./tabs/hours-tab', () => ({ HoursTabV8: () => <p>受付枠の本文</p>
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual,
-    api: { ...actual.api, staff: { ...actual.api.staff, list: async () => ({ success: true, data: [] }) } },
+    api: { ...actual.api, folders: { list: async () => ({ success: true, data: [] }) }, staff: { ...actual.api.staff, list: async () => ({ success: true, data: [] }) } },
     bookingApi: { ...actual.bookingApi,
       listMenus: net.menus,
       getSettings: async () => ({ success: true, data: { exceptions: [], businessHours: [], menuCount: 0 } }),
@@ -42,6 +42,9 @@ it('アカウントのメニュー準備完了なら0件でも案内を保ち、
   expect(content(container).getAttribute('data-content-spacing')).toBe('notice-after-preview')
   expect(screen.getByRole('button', { name: 'LINEでの見え方を見る' })).toBeTruthy()
   expect(screen.getAllByRole('link', { name: 'お客さまに見える画面を確かめる' }).length).toBeGreaterThan(0)
+  const inlinePreview = container.querySelector('aside[data-template-region="preview"]')
+  expect(inlinePreview).not.toBeNull()
+  expect(inlinePreview?.textContent).toContain('お客さまの予約画面')
 })
 it('読込中・失敗の本文は既定の余白口のまま、準備できた時だけ切り替わる', async () => {
   let resolve!: (data: { menus: never[] }) => void

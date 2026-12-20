@@ -25,10 +25,12 @@ describe("友だちの顔", () => {
     expect(root.textContent).toBe('K')
   })
 
-  it('頭文字はいつも1字（英字は頭の1字・日本語は最初の1字）', () => {
+  it('頭文字はいつも1字（英字は頭の1字・日本語は最初の1字・@付きのユーザー名も@を飛ばした1文字目）', () => {
     expect(avatarInitials('Kyohei Yamamoto')).toBe('K')
     expect(avatarInitials('Masato.S')).toBe('M')
     expect(avatarInitials('見本 15')).toBe('見')
+    expect(avatarInitials('@sakura_pet')).toBe('S')
+    expect(avatarInitials('＠さくら')).toBe('さ')
   })
 
   it('会社名は法人格と記号を飛ばしてから1字（アカウントのアイコンも同じ）', () => {

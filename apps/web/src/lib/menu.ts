@@ -74,16 +74,21 @@ export const HQ_MENU_SECTIONS: MenuSection[] = [
     items: [
       /* ・（2026-10-16 司令塔）：統括の一番上に「対応が要るもの」（Kyf8U）。札は全アカウントの件数の合計。印は lucide の circle-alert。 */
       { href: '/hq/attention', label: '対応が要るもの', icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v4M12 16h.01', badge: 'hq-attention', id: 'hq-attention', note: '各アカウントの未対応のトーク・承認待ちの予約などをまとめて見ます', required: true },
+      { href: '/hq/inbox', label: '共有メール', icon: 'M4 4h16v16H4V4zm0 2l8 6 8-6', id: 'hq-inbox', permissionKey: '/chats', staffPermissionApplies: true, note: '統括の共有窓口に届いたメールを確認します', required: true },
       { href: '/hq', label: 'アカウント', icon: 'M3 21h18M5 21V7l7-4 7 4v14M9 10h2m2 0h2m-6 4h2m2 0h2m-6 4h2m2 0h2', iconV8: 'M10 12h4M10 8h4M14 21v-3a2 2 0 0 0-4 0v3M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16', id: 'hq-stores', note: '統括に属するLINE公式アカウントを管理します', required: true },
       /* 店の比較（G7-1 W4fI7A）。アカウントの下・統括で唯一の新しい左メニュー。V8 の印は lucide の chart-column。 */
       { href: '/hq/store-comparison', label: '比較・分析', icon: 'M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3', iconV8: 'M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3', id: 'hq-store-compare', note: '店ごとに友だち・予約・来店・返事の速さを並べて見ます', required: true },
       { href: '/hq/friend-attributes', label: 'タグ', icon: 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z', id: 'hq-tags', note: 'タグのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/templates', label: 'テンプレート', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', id: 'hq-templates', note: 'メッセージのひな形を作成し、アカウントへ配布します', required: true },
+      /* 統括のクーポン（Pen hq-coupon H7-1 vDlau）。店と同じくテンプレートから独立。印は店のクーポンと同じ lucide の ticket-percent。 */
+      { href: '/hq/coupons', label: 'クーポン', icon: 'M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM9 9h.01M15 9l-6 6M15 15h.01', id: 'hq-coupons', note: 'クーポンのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/rich-menus', label: 'リッチメニュー', icon: 'M4 4h6v6H4V4zm0 10h6v6H4v-6zm10-10h6v6h-6V4zm0 10h6v6h-6v-6z', id: 'hq-rich-menus', note: 'リッチメニューのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/form-submissions', label: '回答フォーム', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2', id: 'hq-forms', note: '回答フォームのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/banners', label: 'バナー生成', icon: 'M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm4 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm12 5l-5-5L5 21', id: 'hq-banners', note: '配信やリッチメニューに使う画像をAIで作り、アカウントへ渡します', required: true },
       /* 統括の一括配信（提案 E-9）。今ある並びを動かさないよう末尾に足す。V8 の印は lucide の send（絵 V8-B の統括の板）。 */
       { href: '/hq/broadcasts', label: '一括配信', icon: 'M12 19l9 2-9-18-9 18 9-2zm0 0v-8', iconV8: 'M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11zM21.854 2.147l-10.94 10.939', id: 'hq-broadcasts', note: '選んだアカウントに同じ内容を一度に送ります。各店に入らずに送れます', required: true },
+      /* 統括の登録メディア（Pen 1216-t01-hq-media v05）。印は店の登録メディア一覧と同じフォルダ。 */
+      { href: '/hq/media', label: '登録メディア一覧', icon: 'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z', id: 'hq-media', note: '統括で使う画像を置き、アカウントへ配ります', required: true },
     ],
   },
 ]

@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import { checkDeps } from "../steps/check-deps.js";
 import { ensureAuth, getAccountId } from "../steps/auth.js";
 import { promptLineCredentials } from "../steps/prompt.js";
-import { createDatabase } from "../steps/database.js";
+import { createR2Bucket } from "../steps/r2.js";
+import { createSetupDatabase, SetupDatabaseStoppedError, type SetupDatabaseProgress } from '../lib/setup-database.js';
 import { deployWorker, syncInstalledWorkerConfig } from "../steps/deploy-worker.js";
 import { ensureWorkersDevSubdomain } from "../steps/ensure-subdomain.js";
 import { deployAdmin } from "../steps/deploy-admin.js";
@@ -44,6 +45,8 @@ interface SetupState {
   lineCredentialEncryptionKey?: string;
   d1DatabaseId?: string;
   d1DatabaseName?: string;
+  databaseSetup?: SetupDatabaseProgress;
+  databaseSetupHistory?: SetupDatabaseProgress[];
   r2BucketName?: string;
   workerName?: string;
   accountId?: string;
@@ -371,7 +374,10 @@ export async function runSetup(
     await runSetupInner(state, repoDir, options);
     cleanupSuccess();
   } catch (error) {
-    cleanupFailure();
+    try { cleanupFailure(); } catch (saveError) {
+      // 保存先の故障でも、作成したUUIDと手動復旧の案内を別のエラーで隠さない。
+      if (!(error instanceof SetupDatabaseStoppedError)) throw saveError;
+    }
     if (error instanceof WranglerError) {
       const help = error.getHelp();
       if (help) {
@@ -559,7 +565,7 @@ async function runSetupInner(
 
   // Step 7: Create D1 database + run migrations
   if (!isDone(state, "database")) {
-    const { databaseId, databaseName } = await createDatabase(repoDir, state.projectName!);
+    const { databaseId, databaseName } = await createSetupDatabase(repoDir, state, () => saveState(repoDir, state));
     state.d1DatabaseId = databaseId;
     state.d1DatabaseName = databaseName;
     // Now that the real D1 ID is known, finish patching wrangler.toml so
@@ -580,18 +586,7 @@ async function runSetupInner(
   // Step 8: Create R2 bucket for image uploads
   const r2BucketName = `${state.projectName}-images`;
   if (!isDone(state, "r2")) {
-    const s = p.spinner();
-    s.start("R2 バケット作成中...");
-    try {
-      await wrangler(["r2", "bucket", "create", r2BucketName]);
-      s.stop("R2 バケット作成完了");
-    } catch (error: any) {
-      if (error?.stderr?.includes("already exists")) {
-        s.stop("R2 バケットは既に存在します");
-      } else {
-        s.stop("R2 バケット作成完了");
-      }
-    }
+    await createR2Bucket(r2BucketName);
     state.r2BucketName = r2BucketName;
     markDone(state, "r2");
     saveState(repoDir, state);

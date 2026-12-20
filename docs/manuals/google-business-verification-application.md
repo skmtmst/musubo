@@ -1,4 +1,4 @@
-> 文書：申請書類：Googleビジネス連携（機密スコープ business.manage）の審査申請｜区分：今の説明｜最終確認：2026-10-19（日本時間）
+> 文書：申請書類：Googleビジネス連携（機密スコープ business.manage）の審査申請｜区分：今の説明｜最終確認：2026-12-10（日本時間）
 
 # 申請書類：Googleビジネス連携（機密スコープ `business.manage`）の審査申請
 
@@ -9,6 +9,8 @@
 **値（クライアントIDやシークレット）はチャット・Issue・PRに貼らないこと。** この書類にも書かない。
 
 ## 0. この申請が必要な理由
+
+> **2026-12-10 に運用中のプロジェクトの画面で確かめたこと**：公開ステータスは「本番環境」、ユーザーの種類は「外部」、ブランディングは確認済み。「データアクセス」では `business.manage`・`openid`・`userinfo.email` の3つとも「非機密のスコープ」の欄に並び、確認（審査）を求める表示は出ていなかった。 この状態では、確認センターでの申請は求められていない。この書類は、Googleの画面が審査を求めたとき（スコープを足したとき・扱いが変わったとき）に使う。まず `docs/manuals/google-business-oauth-setup.md` の手順2-5で今の表示を確かめる。下の説明は、審査が求められた場合のもの。
 
 `.../auth/business.manage` はGoogleの**機密スコープ**。審査を通さないと同意画面に「このアプリは確認されていません」が出たままになり、利用者は合計100人までに制限される。
 さらに公開ステータスが「テスト」のままだと**許可が7日で切れる**ため、お店の人が7日ごとに再接続しないとGoogle連携が止まる。これはGoogleの仕様で、こちらのコードでは直せない。審査を通して本番公開にするのが唯一の解決策。
@@ -75,7 +77,7 @@
 >
 > We do not create or delete locations, do not transfer or change ownership of a location, and do not access any account the user does not already administer. Write operations are additionally restricted to users holding the owner or admin role inside musubo, and are gated by a server-side switch per environment.
 >
-> Automation: no feature of musubo writes to Google automatically. There is no automatic review reply, no scheduled posting, no automatic profile editing, and no feature that reverts a change made on Google's side. The only background processing is a read-only re-synchronisation of the data listed under "Read operations", so the dashboard does not show stale information; it calls read methods only. If we ever add an automated write, it will ship disabled by default and will require a separate, explicit opt-in per store that states the target store, the content, the trigger, the frequency and how to stop it.
+> Automation: no feature of musubo creates or decides content to write to Google on its own. There is no automatic review reply, no recurring or auto-generated posting, no automatic profile editing, and no feature that reverts a change made on Google's side. The one deferred write is a user-scheduled post: an owner or admin reviews the exact post on the confirmation screen, chooses a publish date and time, and confirms; musubo then sends that single post once at the chosen time, and the user can cancel it any time before then. Background processing is therefore limited to (a) a read-only re-synchronisation of the data listed under "Read operations", so the dashboard does not show stale information, and (b) sending posts the user has explicitly scheduled. If we ever add an automated write, it will ship disabled by default and will require a separate, explicit opt-in per store that states the target store, the content, the trigger, the frequency and how to stop it.
 >
 > Access model: each store's staff sign in to musubo in a browser and then complete Google's own OAuth consent screen themselves. We do not provide indirect access to our Business Profile project: every route that touches the Business Profile APIs requires an interactive signed-in session, and a request that presents a long-lived API key instead is rejected with HTTP 403. Customers are not asked to create their own Google Cloud project or their own API access request for normal use; a customer who wants programmatic access from their own scripts has to use their own approved project.
 >
@@ -96,7 +98,7 @@
 > 4. その店舗のGoogleビジネスプロフィール投稿
 > 5. その店舗の実績指標（プロフィール表示回数・ルート検索数・電話ボタンのクリック数・サイトへのクリック数等の日次値）をグラフで表示するため
 >
-> 書き込み（いずれも、本人が確認画面で送信内容を読んで確認ボタンを押したときだけ送信する。自動送信・定期送信は一切しない）
+> 書き込み（いずれも、本人が確認画面で送信内容を読んで確認ボタンを押したときだけ送信する。投稿だけは、本人が確認画面で内容と公開する日時を確かめて予約した場合に、その日時に1回送信する。確認していない内容の自動送信・くり返しの定期送信は一切しない）
 > 6. 口コミへの返信の投稿
 > 7. 店舗情報の更新（営業時間・臨時営業時間・店舗名・所在地・電話番号・ウェブサイト・紹介文）
 > 8. 店舗の写真の追加・削除
@@ -108,7 +110,7 @@
 >
 > 店舗の新規作成・削除、オーナー権限の移転・変更、本人が管理していないアカウントへのアクセスは一切行いません。書き込みはmusubo内のオーナー／管理者の権限を持つ利用者に限られ、さらに環境ごとのサーバー側スイッチで制御しています。
 >
-> 自動化：Googleへ自動で書き込む機能はありません。自動返信・定期投稿・店舗情報の自動変更・Google側の変更を自動で元へ戻す機能のいずれも実装していません。裏で動くのは、画面の表示が古くならないようにするための上記「読み取り」の再取得だけで、書き込みは呼びません。今後自動書き込みを追加する場合は初期値を無効にし、対象店舗・内容・条件・頻度・停止方法を示したうえで店舗ごとに別途オプトインを取ります。
+> 自動化：musuboが自分で内容を決めてGoogleへ書き込む機能はありません。自動返信・くり返しの定期投稿・店舗情報の自動変更・Google側の変更を自動で元へ戻す機能のいずれも実装していません。時間をおいて送るのは「予約した投稿」だけです（オーナー・管理者が確認画面で投稿の内容と公開する日時を確かめて予約すると、その日時にその投稿を1回送る。日時の前なら取り消せる）。裏で動くのは、画面の表示が古くならないようにするための上記「読み取り」の再取得と、この予約した投稿の送信だけです。今後自動書き込みを追加する場合は初期値を無効にし、対象店舗・内容・条件・頻度・停止方法を示したうえで店舗ごとに別途オプトインを取ります。
 >
 > 利用の形：店舗の担当者がブラウザでmusuboにログインし、本人がGoogleの公式同意画面を操作します。musuboの承認済みプロジェクトを間接的に使わせる経路は用意していません。Google Business Profile APIに触れるルートはすべて、人がログインしている状態だけを受け付け、長期間使えるAPIキーを提示したリクエストはHTTP 403で拒否します。お客様に自分のGoogle Cloudプロジェクトや利用申請を作らせることはせず、自分のスクリプトからプログラムで操作したいお客様には、お客様自身の承認済みプロジェクトが必要になります。
 >
@@ -168,7 +170,7 @@ YouTube Studioへアップロードし、公開設定は**「限定公開（Unli
 17. 解除後に「口コミ」「プロフィール」タブを開き、Googleから取得していた内容が消えていることを映す（→ 受入条件6・7の実演）
 18. 別タブで `https://myaccount.google.com/connections`（Googleアカウントの「アプリとサービス」）を開き、musuboの認可が外れていることを見せる。解除時にGoogle側の認可取り消しも送っている
 
-字幕かナレーションで、**「Googleへ送るのは、返信・店舗情報の変更・写真・投稿のいずれも、店舗の担当者が確認画面で内容を読んでボタンを押したときだけ。自動送信・定期送信はしない」**ことをはっきり言う。ここはレビューで必ず見られる。
+字幕かナレーションで、**「Googleへ送るのは、返信・店舗情報の変更・写真・投稿のいずれも、店舗の担当者が確認画面で内容を読んでボタンを押したときだけ（日時を決めて予約した投稿は、その日時に1回）。確認していない内容の自動送信・くり返しの定期送信はしない」**ことをはっきり言う。ここはレビューで必ず見られる。
 
 ## 4. 補足ドキュメントのリンク（最大3件）
 
@@ -176,7 +178,7 @@ YouTube Studioへアップロードし、公開設定は**「限定公開（Unli
 
 | 優先 | URL | 何が書いてあるか |
 | --- | --- | --- |
-| 1 | `https://musubo.jp/privacy/` | プライバシーポリシー。第6項がGoogleユーザーデータの取扱い（取得する6種類、更新で送る内容と「利用者が確認して実行したときだけ送る」こと、自動返信・定期投稿・自動変更・Google側の変更を元に戻す機能を持たないこと、裏で動くのは読み取りだけであること、ログインした状態でしか操作できずAPIキーからは使えないこと、用途の限定、販売・広告・プロファイリング・汎用AI学習に使わないこと、担当者が見る条件、暗号化保存、取得から28日後の削除と30暦日の上限、解除時の認可取り消しと即時削除、Limited Use準拠） |
+| 1 | `https://musubo.jp/privacy/` | プライバシーポリシー。第6項がGoogleユーザーデータの取扱い（取得する6種類、更新で送る内容と「利用者が確認して実行したときだけ送る」こと、自動返信・定期投稿・自動変更・Google側の変更を元に戻す機能を持たないこと、裏で動くのは読み取りと利用者が予約した投稿の送信だけであること、ログインした状態でしか操作できずAPIキーからは使えないこと、用途の限定、販売・広告・プロファイリング・汎用AI学習に使わないこと、担当者が見る条件、暗号化保存、取得から28日後の削除と30暦日の上限、解除時の認可取り消しと即時削除、Limited Use準拠） |
 | 2 | `https://musubo.jp/terms/` | 利用規約。第3項にGoogleビジネスプロフィール連携の機能範囲（情報・口コミの確認と返信、店舗情報・写真・投稿の更新）、いずれも利用者が内容を確認して実行したときだけGoogleへ送ること、自動送信機能を持たないこと、ログインした状態でしか利用できないこと |
 | 3 | `https://musubo.jp/` | ホームページ。機能カード「応える」で、管理権限を持つ店舗をGoogleの許可画面でつなぐこと、読み取れる範囲（店舗情報・口コミ・投稿・実績）、確認して実行したときだけ送信すること（返信・店舗情報・写真・投稿）を説明 |
 

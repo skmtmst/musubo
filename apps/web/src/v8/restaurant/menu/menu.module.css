@@ -3,18 +3,10 @@
  * 値は globals.css の --tpl-rs-*。
  */
 
-/* 共通の表へ列の役割と既存の幅だけ渡す。 */
-.colKind { width: var(--tpl-rs-menu-col-kind); }
-.colPrice { width: var(--tpl-rs-menu-col-price); }
-.colPeriod { width: var(--tpl-rs-menu-col-period); }
-.colDuration { width: var(--tpl-rs-menu-col-duration); }
+/* 共通の表へアレルギー列の上限幅と行操作の並びだけ渡す。 */
 .colAllergy { width: var(--tpl-rs-menu-col-allergy); }
-.colStatus { width: var(--tpl-rs-menu-col-status); }
-.colOps { width: var(--tpl-rs-menu-col-ops); }
 .rowActions { display: inline-flex; align-items: center; gap: var(--polish-space-row); }
-
-/* R11: 帯に入り切らない5つ目の短い1行。 */
-.fifthLine { margin: var(--tpl-rs-panel-head-text-gap) 0 0; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+.pendingPrice { color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-row-sub-lh); }
 
 .stopName {
   margin: 0;

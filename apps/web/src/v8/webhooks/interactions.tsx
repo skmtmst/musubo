@@ -1,4 +1,6 @@
 'use client'
+
+import { favoriteFilterActions } from '@/components/shared/favorite-filters-menu';
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -16,7 +18,8 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
-import { Tabs } from '@/components/shared/tabs'
+
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import { LogRecordJson } from '@/v8/log-record'
 import ListState from '@/components/shared/list-state'
@@ -59,11 +62,16 @@ const EMPTY: WebhookInteractionList = {
   },
 }
 
+function interactionEventWord(type: string): string {
+  const word = eventWord(type)
+  return word === type ? 'そのほかの出来事' : word
+}
+
 /** きっかけの言葉（古い点つきの種類も読む）。 */
 function triggerWord(item: WebhookInteraction): string {
   if (item.eventType === 'incoming_webhook.test') return `${item.webhookName}の受け取りを試した`
   if (item.direction === 'incoming') return `${item.webhookName}から受け取った`
-  return eventWord(item.eventType)
+  return interactionEventWord(item.eventType)
 }
 
 /*
@@ -341,14 +349,12 @@ export default function WebhooksInteractionsV8() {
 
   /* 絞り込みの札は文字と数だけ（意味のない印は付けない・絵 ）。 */
   const chip = (label: string, count: number, current: boolean, select: () => void) => ({ label, count: loaded ? count : undefined, current, onClick: () => { select(); setPage(1) } })
-  const chips = (
-    <Tabs size="compact" wrap label="向きと結果で絞り込む" items={[
+  const chips = favoriteFilterActions({ id: "chips", label: "向きと結果で絞り込む", items: ([
       chip('すべて', summary.total, direction === 'all' && status === 'all', () => { setDirection('all'); setStatus('all') }),
       chip('送った', summary.outgoing, direction === 'outgoing' && status === 'all', () => { setDirection('outgoing'); setStatus('all') }),
       chip('受け取った', summary.incoming, direction === 'incoming' && status === 'all', () => { setDirection('incoming'); setStatus('all') }),
       chip('失敗', summary.failed, status === 'failed', () => { setDirection('all'); setStatus('failed') }),
-    ]} />
-  )
+    ]).map((item, index) => ({ ...item, isDefault: index === 0 })) })
   /* 期間は絵に無い。消さずに、道具の段の右の空いた所へ小さく置く（件数はページ送りの段へ）。 */
   const trailing = (
     <>
@@ -406,7 +412,7 @@ export default function WebhooksInteractionsV8() {
         kind="error"
         title="やり取りの記録を表示できませんでした"
         description="記録は消えていません。通信の状態を確認して、もう一度お試しください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else if (data.items.length === 0) {
@@ -484,9 +490,9 @@ export default function WebhooksInteractionsV8() {
       toolbar={<>
 
         {notice ? <div className={styles.noticeRow}><Notice tone="danger" message={notice} onClose={() => setNotice('')} /></div> : null}
-        <ListToolbar preserveFilterChips
+        <ListToolbar
           search={{ placeholder: '送り先・友だちで探す', label: '送り先・友だちで探す', width: 240, value: search, onChange: (value) => { setSearch(value); setPage(1) } }}
-          filters={chips}
+          favoriteFilters={{ groups: [chips] }}
           trailing={trailing}
         />
       </>}
@@ -573,24 +579,20 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
       designHeaderPadding="24px 24px 0"
       busy={busy}
       onCancel={onClose}
-      footer={
-        <DialogActions leadingAction={<Button onClick={() => setTechOpen(!techOpen)}>
-            <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
-          </Button>}>
-
-
+      footer={retryable ? (
+        <DialogActions>
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
-          {retryable ? (<Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
-              <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
-            </Button>) : null}
+          <Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
+            <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
+          </Button>
         </DialogActions>
-      }
+      ) : undefined}
     >
       <div className={styles.dialogBody}>
         <LogEntryCopy canCopy={canRetry} entry={{ occurredAt: item.startedAt, target: item.webhookName, status: state.label, reason: item.failureReason ?? item.responseLabel }} />
         <dl className={styles.dialogList}>
           <div className={styles.dialogRow}><dt>きっかけ</dt><dd>{dialogTrigger(item)}</dd></div>
-          <div className={styles.dialogRow}><dt>出来事の種類</dt><dd>{item.eventType}</dd></div>
+          <div className={styles.dialogRow}><dt>出来事の種類</dt><dd>{interactionEventWord(item.eventType)}</dd></div>
           <div className={styles.dialogRow}><dt>返事</dt><dd>{item.responseLabel}{item.responseStatus !== null ? `（相手の応答番号 ${item.responseStatus}）` : ''}</dd></div>
           {item.failureReason ? <div className={styles.dialogRow}><dt>失敗した理由</dt><dd className={styles.danger}>{item.failureReason}</dd></div> : null}
           <div className={styles.dialogRow}><dt>試した回数</dt><dd>{`${item.attemptCount} 回（1分・5分・30分あけて）`}</dd></div>
@@ -598,6 +600,7 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
           <div className={styles.dialogRow}><dt>記録の番号</dt><dd>{item.id}</dd></div>
           {techOpen ? (
             <>
+              <div className={styles.dialogRow}><dt>出来事の記号</dt><dd>{item.eventType}</dd></div>
               <div className={styles.dialogRow}><dt>状態の記号</dt><dd>{item.status}</dd></div>
               <div className={styles.dialogRow}><dt>やり直し元の記録</dt><dd>{item.retryOfId ?? emptyValue('unknown')}</dd></div>
             </>
@@ -610,8 +613,11 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
             </dd>
           </div>
         </dl>
+        <DialogFormRow layout="actions" align="center"><Button onClick={() => setTechOpen(!techOpen)}>
+          <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
+        </Button></DialogFormRow>
         {techOpen ? <div className={styles.dialogJson}><LogRecordJson value={jsonRecord(item)} label="この記録" canCopy={canRetry} /></div> : null}
-        <p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p>
+        <DialogFormRow align="center"><p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p></DialogFormRow>
       </div>
     </Dialog>
   )

@@ -232,7 +232,7 @@ export default function EcConnector({ accountId, canEdit = true }: { accountId: 
         title={state === 'empty' ? accountId ? 'つなぎ先はまだありません' : 'LINEアカウントを選択してください' : undefined}
         description={state === 'empty' ? accountId ? 'ネットショップの種類・アドレス・鍵を登録すると、注文を取り込めます。' : 'LINEアカウントを選ぶ欄で、設定するアカウントを選びます。' : undefined}
         action={state === 'empty' && accountId && canEdit ? <Button type="button" variant="primary" onClick={() => setState('ready')}>つなぎ先を設定</Button> : undefined}
-        onRetry={state === 'error' ? () => void load() : undefined}
+        onRetry={state === 'error' ? () => load() : undefined}
       /></SaveErrorScope>
     )
   }
@@ -244,12 +244,12 @@ export default function EcConnector({ accountId, canEdit = true }: { accountId: 
 
   return (
     <SaveErrorScope errors={saveErrors}><div className={styles.board} data-design-node="iLJmw">
-      {saveConflict.conflict ? <SaveConflictBand title="ほかの人が先につなぎ先の設定を保存しました" compareBusy={saveConflict.compareBusy} onCompare={() => void saveConflict.compare()} onReload={() => void saveConflict.reloadLatest()} /> : null}
+      {saveConflict.conflict ? <SaveConflictBand title="ほかの人が先につなぎ先の設定を保存しました" compareBusy={saveConflict.compareBusy} onCompare={() => saveConflict.compare()} onReload={() => saveConflict.reloadLatest()} /> : null}
       <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} lines={saveConflict.latest ? [
         { text: `ショップのアドレス：あなた ${form.shopDomain} ／ 最新 ${saveConflict.latest.connector?.shopDomain ?? '未設定'}` },
         { text: `取り込みの状態：あなた ${form.status === 'paused' ? '停止' : '接続'} ／ 最新 ${saveConflict.latest.connector?.status === 'paused' ? '停止' : '接続'}` },
         { text: '鍵は比較に表示しません。入力した鍵は読み直すまで残ります。' },
-      ] : null} onReload={() => void saveConflict.reloadLatest()} onCancel={saveConflict.closeCompare} />
+      ] : null} onReload={() => saveConflict.reloadLatest()} onCancel={saveConflict.closeCompare} />
       {!canEdit ? <NoteBar tone="info">{READONLY_REASON}いまの設定はこのまま見られます。</NoteBar> : null}
       {notice ? <Notice tone={notice.tone === "success" ? "success" : "danger"} role={notice.tone === 'success' ? 'status' : 'alert'}>
         {notice.text}

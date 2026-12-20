@@ -19,7 +19,8 @@ import { usePermissionLockTip } from './permission-lock-tip'
  * 自動で付ける。呼ぶ側が直接渡した値はそのまま残し、足し合わせる。
  */
 
-type ControlOwnProps = ContentChangeAccess & { invalid?: boolean; className?: string; /** 計算値だけに使う読み取り専用の欄。 */ derived?: boolean; textSize?: 'body' }
+type ControlLeading = 'tight' | 'hq' | 'compact' | 'snug' | 'normal' | 'body' | 'field' | 'relaxed'
+type ControlOwnProps = ContentChangeAccess & { invalid?: boolean; className?: string; /** 計算値だけに使う読み取り専用の欄。 */ derived?: boolean; textSize?: 'body' | 'caption'; monospace?: boolean; tone?: 'secondary'; radius?: 'card' | 'mini'; lineHeight?: ControlLeading }
 
 /** 読む・選択する操作は残し、値の変更だけを描画時と現在の両方で拒む。 */
 function useTextControlAccess<T extends HTMLInputElement | HTMLTextAreaElement>(policy: ContentChangeAccess, ref: ForwardedRef<T>, describedBy?: string) {
@@ -63,8 +64,8 @@ function useControlA11y(props: {
  */
 export const TextField = forwardRef<
   HTMLInputElement,
-  ControlOwnProps & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
->(function TextField({ textSize, derived, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
+  ControlOwnProps & { controlHeight?: 'tall' | 'xl'; bordered?: boolean; padding?: 'none' | 'xs' | 'sm' | 'compact' | 'md' | 'lg' } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
+>(function TextField({ textSize, monospace, tone, radius, lineHeight, controlHeight, bordered, padding, derived, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
   const a11y = useControlA11y({ id, invalid, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired })
   const access = useTextControlAccess<HTMLInputElement>({ disabled: rest.disabled, lockedReason, canChangeNow }, ref, a11y['aria-describedby'])
   return (
@@ -73,6 +74,13 @@ export const TextField = forwardRef<
       type="text"
       data-design-node="Ume2U"
       data-text-size={textSize}
+      data-monospace={monospace || undefined}
+      data-tone={tone}
+      data-radius={radius}
+      data-leading={lineHeight}
+      data-control-height={controlHeight}
+      data-bordered={bordered || undefined}
+      data-padding={padding}
       data-input-field
       {...rest}
       disabled={lockedReason ? false : rest.disabled || access.disabled}
@@ -119,8 +127,8 @@ export const AffixedTextField = forwardRef<
  */
 export const TextArea = forwardRef<
   HTMLTextAreaElement,
-  ControlOwnProps & { action?: ReactNode; compact?: boolean; density?: 'regular' | 'compact'; height?: 'post' | 'reply'; size?: 'short' | 'single-row' | 'expandable' } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
->(function TextArea({ textSize, action, derived, compact, density, height, size, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
+  ControlOwnProps & { action?: ReactNode; compact?: boolean; density?: 'regular' | 'compact'; height?: 'post' | 'reply' | 'dialog' | 'reason' | 'compose' | 'inquiry' | 'short'; padding?: 'snug' | 'compact' | 'inline' | 'md'; borderless?: boolean; size?: 'short' | 'single-row' | 'expandable' } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
+>(function TextArea({ textSize, monospace, tone, radius, lineHeight, padding, borderless, action, derived, compact, density, height, size, invalid, className, id, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired, onKeyDown, lockedReason, canChangeNow, ...rest }, ref) {
   const a11y = useControlA11y({ id, invalid, required, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, 'aria-required': ariaRequired })
   const access = useTextControlAccess<HTMLTextAreaElement>({ disabled: rest.disabled, lockedReason, canChangeNow }, ref, a11y['aria-describedby'])
   const [uncontrolledValue, setUncontrolledValue] = useState(() => String(rest.defaultValue ?? ''))
@@ -137,6 +145,12 @@ export const TextArea = forwardRef<
       ref={access.ref}
       data-design-node="i5BW8b"
       data-text-size={textSize}
+      data-monospace={monospace || undefined}
+      data-tone={tone}
+      data-radius={radius}
+      data-leading={lineHeight}
+      data-area-padding={padding}
+      data-borderless={borderless || undefined}
       data-input-field
       data-density={density}
       data-height={height}

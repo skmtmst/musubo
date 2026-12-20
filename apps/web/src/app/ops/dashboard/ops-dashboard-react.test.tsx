@@ -139,7 +139,7 @@ describe('画面', () => {
     expect(text).not.toContain('4件 ・ 27%')
     expect(text).toContain('トライアルは入れない')
     expect(text).toContain('決済が失敗している契約先')
-    expect(text).toContain('LINEのトークン期限が近い店舗')
+    expect(text).toContain('LINEのトークンの確認が必要な店舗')
     await act(async () => { (host.querySelector('button[aria-label="お問い合わせの集計の説明"]') as HTMLButtonElement).click() })
     expect(document.body.textContent).toContain('1時間24分')
     expect(details).toContain('契約者専用LINEの登録 21人 / 24人')

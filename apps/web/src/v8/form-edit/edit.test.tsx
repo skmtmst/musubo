@@ -486,6 +486,7 @@ describe('回答フォームの編集（V8）', () => {
     fireEvent.click(getPageAction({ name: '下書きを保存' }))
     for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
     expect(formsUpdate).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('保存できません。')
     const name = document.getElementById('fe-name') as HTMLInputElement
     expect(name).toBeTruthy()
     expect(name.getAttribute('aria-invalid')).toBe('true')
@@ -493,6 +494,11 @@ describe('回答フォームの編集（V8）', () => {
     const tab = screen.getByRole('tab', { name: '中身 中身に直す欄が1か所', exact: true })
     expect(tab.getAttribute('aria-selected')).toBe('true')
     expect(tab.querySelector('[data-design-part="error-count-badge"]')?.textContent).toBe('1')
+    fireEvent.change(name, { target: { value: '入力済みフォーム' } })
+    expect(name.getAttribute('aria-invalid')).not.toBe('true')
+    expect(document.body.textContent).not.toContain('保存できません。')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(formsUpdate).toHaveBeenCalledOnce())
   })
 
   it('ほかの人が先に保存していたら（409）帯を出し、主のボタンは「比べてから保存」になる', async () => {
@@ -904,6 +910,12 @@ describe('新しいフォームは最初の保存で作成する', () => {
     expect(await screen.findByText('フォーム名を入力してください')).toBeTruthy()
     expect(formsCreateDraft).not.toHaveBeenCalled()
     expect(formsUpdate).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('保存できません。')
+    fireEvent.change(nameField(), { target: { value: '入力済みの新しいフォーム' } })
+    expect(nameField().getAttribute('aria-invalid')).not.toBe('true')
+    expect(document.body.textContent).not.toContain('保存できません。')
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(formsCreateDraft).toHaveBeenCalledOnce())
   })
 
   it('最初の保存で一度だけ作り、内容の保存に失敗しても同じIDで再試行する', async () => {
@@ -1235,4 +1247,26 @@ it.each([
     folders.mockRestore()
     tagGroups.mockRestore()
   }
+})
+
+// 理由と欄の検査がずれた故障を作る。missingInput.onPress は保存へ進んではいけない。
+const missingReasonOverride = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('@/lib/required-input-reason', async original => {
+  const actual = await original<typeof import('@/lib/required-input-reason')>()
+  return { ...actual, missingInputsReason: (...args: Parameters<typeof actual.missingInputsReason>) => missingReasonOverride.value ?? actual.missingInputsReason(...args) }
+})
+beforeEach(() => { missingReasonOverride.value = null })
+
+it.each([
+  ['id=form-1&tab=appearance', '下書きを保存'], ['id=form-1&tab=appearance', 'この版を公開'],
+  ['new=save-missing-a1-mismatch&tab=appearance', '下書きを保存'], ['new=save-missing-a1-mismatch&tab=appearance', 'この版を公開'],
+])('理由と検査がずれてもAPIを呼ばない（回答フォーム：%s・%s）', async (query, label) => {
+  await render(query)
+  missingReasonOverride.value = '故障対照の不足理由です。'
+  fireEvent.change(screen.getByLabelText('フォーム名'), { target: { value: '保存できる名前' } })
+  await act(async () => { fireEvent.click(getPageAction({ name: label })) })
+  expect(formsUpdate).not.toHaveBeenCalled()
+  expect(formsCreateDraft).not.toHaveBeenCalled()
+  expect(formsPublish).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('保存できません。故障対照の不足理由です。')
 })

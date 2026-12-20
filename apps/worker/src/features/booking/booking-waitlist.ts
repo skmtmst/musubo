@@ -1,3 +1,7 @@
+import { ensureWorkflowStep } from '@line-crm/db';
+import { bookingNoticeMessages } from './booking-notice-template.js';
+import { formatStartsAtForStore } from './booking-notifier.js';
+import type { Message } from '@line-crm/line-sdk';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import { restaurantTestEnabled } from '../../lib/environment-features.js';
@@ -52,8 +56,8 @@ export async function promoteBookingWaitlist(db: D1Database, slot: WaitlistSlot,
 /** 通知のリースとLINEの再送キーで、並行実行・応答を失った再試行も1通にする。 */
 export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: string, liffBaseUrl = env.LIFF_URL ?? ''): Promise<void> {
   const db = env.DB, now = new Date().toISOString();
-  const people = await db.prepare(`SELECT w.id,w.line_account_id account_id,f.line_platform_user_id AS line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,m.name detail,la.timezone FROM booking_waitlist w JOIN friends f ON f.id=w.friend_id AND f.line_account_id=w.line_account_id JOIN menus m ON m.id=w.menu_id JOIN line_accounts la ON la.id=w.line_account_id WHERE w.status='invited' AND w.notified_at IS NULL AND f.is_following=1 AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR w.line_account_id=?) LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>();
-  const seats = restaurantTestEnabled(env) ? await db.prepare(`SELECT w.id,s.line_account_id account_id,w.line_uid line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,s.name detail,s.timezone FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=w.line_uid AND f.is_following=1 WHERE w.status='invited' AND w.notified_at IS NULL AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR s.line_account_id=?) LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>() : { results: [] as InviteRow[] };
+  const people = await db.prepare(`SELECT w.id,w.line_account_id account_id,f.line_platform_user_id AS line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,m.name detail,la.timezone,1 guest_count,(SELECT display_name FROM staff WHERE id=w.staff_id AND line_account_id=w.line_account_id) staff_name FROM booking_waitlist w JOIN friends f ON f.id=w.friend_id AND f.line_account_id=w.line_account_id JOIN menus m ON m.id=w.menu_id JOIN line_accounts la ON la.id=w.line_account_id WHERE w.status='invited' AND w.notified_at IS NULL AND f.is_following=1 AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR w.line_account_id=?) LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>();
+  const seats = restaurantTestEnabled(env) ? await db.prepare(`SELECT w.id,s.line_account_id account_id,w.line_uid line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,s.name detail,s.timezone,w.guest_count,NULL staff_name FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=w.line_uid AND f.is_following=1 WHERE w.status='invited' AND w.notified_at IS NULL AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR s.line_account_id=?) LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>() : { results: [] as InviteRow[] };
   for (const [table, rows, featureId] of [['booking_waitlist', people.results, 'booking'], ['rt_seat_waitlist', seats.results, 'restaurant_test']] as const) {
     for (const row of rows) {
       if(table==='rt_seat_waitlist') {
@@ -66,10 +70,22 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
       try {
         const book = table === 'booking_waitlist' ? waitlistBookUrl(liffBaseUrl, row.id) : `${liffBaseUrl.replace(/\/$/, '')}/booking?seat_waitlist=${encodeURIComponent(row.id)}`;
         const decline = table === 'booking_waitlist' ? waitlistDeclineUrl(liffBaseUrl, row.id) : `${book}&action=decline`;
-        const sent = await sendAutomaticBookingLine(env, { accountId: row.account_id, to: row.line_user_id, text: `${formatSlotHeadline(row.starts_at, row.timezone ?? 'Asia/Tokyo')} に空きが出ました。\n${row.detail}\n${new Date(row.hold_expires_at).toLocaleTimeString('ja-JP', { timeZone: row.timezone ?? 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' })}まで仮押さえしています。\nこの時間で予約する：${book}\n今回は見送る：${decline}`, retryKey: row.notification_retry_key, featureId });
+        const fallbackText = `${formatSlotHeadline(row.starts_at, row.timezone ?? 'Asia/Tokyo')} に空きが出ました。\n${row.detail}\n${new Date(row.hold_expires_at).toLocaleTimeString('ja-JP', { timeZone: row.timezone ?? 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' })}まで仮押さえしています。\nこの時間で予約する：${book}\n今回は見送る：${decline}`;
+        const templateMessages = await bookingNoticeMessages(db, { reservationFeature:featureId,accountId: row.account_id, to: row.line_user_id, kind: 'waitlist_invite',
+          values: { reservation_datetime: formatStartsAtForStore(row.starts_at,row.timezone ?? 'Asia/Tokyo'), course_name: table === 'booking_waitlist' ? row.detail : '席のみ',
+            menu_name: table === 'booking_waitlist' ? row.detail : '席のみ', staff_name: row.staff_name ?? '', guest_count: String(row.guest_count), reservation_url: book, ...(table === 'rt_seat_waitlist' ? { store_name: row.detail } : {}) },
+          fallback: [{ type: 'text', text: fallbackText }] });
+        const frozen = await ensureWorkflowStep(db, { scopeId: `line:${row.account_id}`, processKind: 'booking_waitlist_template', subjectId: `${table}:${row.id}`, stepKey: 'messages' },
+          { now: Date.now(), input: { to: row.line_user_id, messages: templateMessages } });
+        // この工程は送達ではなく、再送で使う本文の準備が完了したことを記録する。
+        await db.prepare("UPDATE workflow_steps SET status='succeeded',result_json='{\"prepared\":true}',updated_at=? WHERE scope_id=? AND process_kind='booking_waitlist_template' AND subject_id=? AND step_key='messages' AND status='pending'")
+          .bind(Date.now(), `line:${row.account_id}`, `${table}:${row.id}`).run();
+        const saved = JSON.parse(frozen.input_json!) as { to: string; messages: Message[] };
+        if (saved.to !== row.line_user_id) throw new Error('waitlist_recipient_changed');
+        const sent = await sendAutomaticBookingLine(env, { messages: saved.messages, accountId: row.account_id, to: saved.to, text: fallbackText, retryKey: row.notification_retry_key, featureId });
         if (sent) await db.prepare(`UPDATE ${table} SET notified_at=? WHERE id=? AND status='invited'`).bind(now, row.id).run();
       } catch { logger.error("waitlist_invite_send_failed"); }
     }
   }
 }
-interface InviteRow { id: string; account_id: string; line_user_id: string; starts_at: string; hold_expires_at: string; notification_retry_key: string; detail: string; timezone: string | null; }
+interface InviteRow { id: string; account_id: string; line_user_id: string; starts_at: string; hold_expires_at: string; notification_retry_key: string; detail: string; timezone: string | null; guest_count: number; staff_name: string | null; }

@@ -12,7 +12,8 @@ import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
 import Checkbox from '@/components/shared/checkbox'
-import FileDropzone, { AttachmentRow } from '@/components/shared/file-drop'
+import { AttachmentRow } from '@/components/shared/file-drop'
+import MediaSlot from '@/components/shared/media-slot'
 import HelpTip from '@/components/shared/help-tip'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
@@ -94,7 +95,7 @@ export default function CsvMigrationsV8() {
   ) : m.status === 'forbidden' ? (
     <ListState kind="forbidden" title="書き出し・取り込みを見る権限がありません" description={permissionDeniedMessage('store')} />
   ) : m.status === 'error' ? (
-    <ListState kind="error" title="書き出し・取り込みを表示できませんでした" description="履歴は消えていません。" onRetry={() => void m.load()} />
+    <ListState kind="error" title="書き出し・取り込みを表示できませんでした" description="履歴は消えていません。" onRetry={() => m.load()} />
   ) : (
     <>
       <Notice tone="info" message="書き出しても友だちの情報は変わりません。取り込みは、まず確認だけをします（追加・更新・変更なし・競合・エラーの内訳）。" />
@@ -106,7 +107,7 @@ export default function CsvMigrationsV8() {
           <div className={styles.field}>
             <span className={styles.fieldLabel}>アカウント</span>
             <SaveErrorField names={["accountId","m.accountId","account_id","m.account_id"]}><EntitySelect
-              aria-label="書き出すLINEアカウント"
+              kind="line_account" aria-label="書き出すLINEアカウント"
               size="full"
               value={m.accountId}
               onChange={m.setAccountId}
@@ -131,7 +132,7 @@ export default function CsvMigrationsV8() {
                 {`CSVで書き出す（${validNonNegInt(m.exportResult.rowCount) ? formatNumber(m.exportResult.rowCount) : emptyValue('unknown')}件）`}
               </Button>
             ) : null}
-              <Button variant="primary" disabled={m.manageLocked || m.busy} lockedReason={manageLockedReason} busy={m.busy && !m.summary && !m.downloadId} onClick={() => void m.createExport()} title="件数が多いときは、できあがったらお知らせします。ダウンロードできる期間は7日です。">
+              <Button variant="primary" busyLabel="作成中…" widthReserve="idle" disabled={m.manageLocked || m.busy} lockedReason={manageLockedReason} onClick={() => m.createExport()} title="件数が多いときは、できあがったらお知らせします。ダウンロードできる期間は7日です。">
                 <Download size={16} aria-hidden="true" />
                 書き出しを作る
               </Button>
@@ -141,21 +142,17 @@ export default function CsvMigrationsV8() {
         <Card key="import" layout="vertical" padding="default" gap="var(--polish-space-card)" aria-labelledby="csv-import-title">
           <CardHeader title="CSVから取り込む" titleId="csv-import-title" headingLevel={3} size="content" />
           <CsvTemplateDownload headers={FRIEND_IMPORT_HEADERS} name="友だち情報" />
-          <FileDropzone
-            className={styles.drop}
-            variant="upload"
-            disabled={m.manageLocked || m.busy}
+          <MediaSlot kind="file" chooseLabel="CSVを選ぶ" limits={[{ accept: ".csv,text/csv", maxBytes: 5 * 1024 * 1024 }]} disabled={m.manageLocked || m.busy}
             title="CSVを追加"
-            hint={<>ドラッグ＆ドロップ<br />またはクリックしてファイルをアップロード<br />（1ファイル5メガバイト以内・UTF-8 の CSV）</>}
+            help="UTF-8 の CSV に対応しています。"
             accept=".csv,text/csv"
-            onFiles={(files) => void m.onPickFile(files[0] ?? null)}
-          />
+            onFile={file => void m.onPickFile(file)} />
           {m.file ? (
             <AttachmentRow name={m.file.name} meta={`${formatNumber(m.rows.length)} 行・${formatImportBytes(m.file.size)}`} onRemove={() => void m.onPickFile(null)} />
           ) : null}
           <p className={styles.small}>同じファイルをもう一度入れても、二重には反映しません。</p>
           <div className={styles.cardFoot}>
-              <Button variant="primary" lockedReason={manageLockedReason} disabled={m.manageLocked || m.busy || !m.file} disabledReason={!m.manageLocked && !m.file ? 'CSVファイルを選ぶと確認できます。' : undefined} onClick={() => void m.previewImport()}>
+              <Button variant="primary" busyLabel="確認中…" widthReserve="idle" lockedReason={manageLockedReason} disabled={m.manageLocked || m.busy || !m.file} disabledReason={!m.manageLocked && !m.file ? 'CSVファイルを選ぶと確認できます。' : undefined} onClick={() => m.previewImport()}>
                 <FileSearch size={16} aria-hidden="true" />
                 まず確認だけする
               </Button>

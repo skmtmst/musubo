@@ -264,7 +264,12 @@ describe('フォームの公開参照と固定画像', () => {
     const directory = mkdtempSync(join(tmpdir(), 'form-media-db-'));
     const file = join(directory, 'old.db');
     const database = new Database(file);
-    database.exec(bootstrap.replace(currentTable, oldTable)); database.close();
+    database.exec(bootstrap.replace(currentTable, oldTable));
+    // 748 rebuilds media_usages. Its historical fixture must precede the two
+    // 816 guards on that table; install those guards after the rebuild.
+    const laterGuards = database.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('hq_media_refcheck_media_usages_media_id_ref_id_insert','hq_media_refcheck_media_usages_media_id_ref_id_update') ORDER BY name").all() as Array<{name:string;sql:string}>;
+    for (const guard of laterGuards) database.exec(`DROP TRIGGER "${guard.name}"`);
+    database.close();
     const old = createTestD1({ file, attach: true, foreignKeys: true });
     try {
       old.raw.prepare("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','old-a','a','test','test')").run();
@@ -277,6 +282,8 @@ describe('フォームの公開参照と固定画像', () => {
       expect(old.raw.prepare("SELECT ref_kind,ref_id,scanned_at FROM media_usages WHERE ref_kind='template'").get()).toEqual({ ref_kind: 'template', ref_id: 'legacy', scanned_at: 'old-stamp' });
       expect(old.raw.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND sql LIKE '%media_usages%' ORDER BY name").all()).toEqual(triggers);
       expect(old.raw.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_media_usages_media_scanned'").get()).toBeTruthy();
+      for (const guard of laterGuards) old.raw.exec(guard.sql);
+      expect(old.raw.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND sql LIKE '%media_usages%' ORDER BY name").all()).toEqual([...triggers, ...laterGuards].sort((a, b) => (a as {name:string}).name.localeCompare((b as {name:string}).name)));
       const created = await createForm(old.db, { name: 'after', fields: '[]', layout: JSON.stringify(layout()), lineAccountIds: ['a'] });
       expect(old.raw.prepare("SELECT ref_id FROM media_usages WHERE ref_kind='form'").get()).toEqual({ ref_id: created.id });
       expect(old.raw.pragma('foreign_key_check')).toEqual([]);

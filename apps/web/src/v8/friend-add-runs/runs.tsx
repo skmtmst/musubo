@@ -1,6 +1,9 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import TruncatedText from '@/components/shared/truncated-text'
-import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
 import PageSizeSelect from '@/components/shared/page-size-select'
@@ -10,7 +13,7 @@ import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { RowNameLink } from '@/components/shared/table';
 
 import ListDateTime from '@/components/shared/list-date-time'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { runCounts } from './run-counts'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useListUrlValue } from '@/components/shared/list-url-state';
@@ -89,7 +92,6 @@ function displayNameOf(item: RunItem): string {
 }
 
 
-
 /** 結果の札。以前からの友だちで案内を送らなかった記録は「再追加」（絵どおり）。 */
 export function resultView(item: RunItem): { label: string; tone: StatusBadgeTone } {
   if (item.friendKind === 'returning' && item.status === 'suppressed') return { label: '再追加', tone: 'neutral' }
@@ -152,6 +154,8 @@ function FriendAddRunsInner() {
   const [stopTarget, setStopTarget] = useState<{ accountId: string; ruleId: string; ruleName: string; generation: number } | null>(null)
   const [stopError, setStopError] = useState('')
   const [retrying, setRetrying] = useState<string | null>(null)
+  const [retryTarget, setRetryTarget] = useState<{ kind: 'single' | 'bulk'; accountId: string; generation: number; items: RunItem[] } | null>(null)
+  const retryInFlight = useRef(false)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [ruleState, setRuleState] = useState<{ status: string; name: string; generation: number; resendSuppressionHours: number | null } | null>(null)
   const [ruleStateLoading, setRuleStateLoading] = useState(false)
@@ -351,40 +355,56 @@ function FriendAddRunsInner() {
     }
   }
 
-  /* もう一度実行（1件）。 */
-  const retryOne = async (item: RunItem): Promise<boolean> => {
-    if (!canManage || !selectedAccountId) return false
+  /* もう一度実行（1件・今のページの失敗まとめて）：共通の確認窓を経てから実行し、二重送信を防ぐ。 */
+  const retryOne = async (accountId: string, item: RunItem): Promise<boolean> => {
+    if (!canManageRef.current || !accountId) return false
     try {
-      const response = await api.friendAddRules.retryRun(selectedAccountId, item.id)
+      const response = await api.friendAddRules.retryRun(accountId, item.id)
       return response.success
     } catch {
       return false
     }
   }
-  const retryRun = async (item: RunItem) => {
-    if (!canManage || retrying) return
-    setRetrying(item.id)
-    setMessage('')
-    const ok = await retryOne(item)
-    setRetrying(null)
-    setMessage(ok ? '失敗した処理をもう一度実行しました。' : describeFriendAddFailure(null, '実行結果', 'retry').message)
-    await load()
+  const openRetryRun = (item: RunItem) => {
+    if (!canManage || !selectedAccountId || retryInFlight.current || retrying !== null) return
+    setRetryTarget({ kind: 'single', accountId: selectedAccountId, generation: scope.current.generation, items: [item] })
   }
-  /* 「失敗した処理をもう一度」：今のページの失敗を順に実行する。 */
-  const retryAllFailed = async () => {
-    if (!canManage || retrying || failedItems.length === 0) return
-    setRetrying('all')
+  const openRetryAllFailed = () => {
+    if (!canManage || !selectedAccountId || failedItems.length === 0 || retryInFlight.current || retrying !== null) return
+    setRetryTarget({ kind: 'bulk', accountId: selectedAccountId, generation: scope.current.generation, items: [...failedItems] })
+  }
+  const confirmRetry = async () => {
+    const target = retryTarget
+    const current = () => alive.current && canManageRef.current && target !== null && target.generation === scope.current.generation
+    if (!target || !current() || retryInFlight.current || retrying !== null || target.items.length === 0) return
+    retryInFlight.current = true
+    setRetrying(target.kind === 'bulk' ? 'all' : target.items[0].id)
     setMessage('')
-    let retried = 0
-    for (const item of failedItems) {
-      if (await retryOne(item)) retried += 1
+    try {
+      if (target.kind === 'single') {
+        const ok = await retryOne(target.accountId, target.items[0])
+        if (!current()) return
+        setRetryTarget(null)
+        setMessage(ok ? '失敗した処理をもう一度実行しました。' : describeFriendAddFailure(null, '実行結果', 'retry').message)
+        await load()
+        return
+      }
+      let retried = 0
+      for (const item of target.items) {
+        if (!current()) return
+        if (await retryOne(target.accountId, item)) retried += 1
+      }
+      if (!current()) return
+      const failed = target.items.length - retried
+      setRetryTarget(null)
+      setMessage(failed > 0
+        ? `${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${formatNumber(failed)} 件をもう一度実行できませんでした。時間を置いてお試しください。`
+        : `失敗した処理を${retried} 件もう一度実行しました。`)
+      await load()
+    } finally {
+      retryInFlight.current = false
+      if (alive.current) setRetrying(null)
     }
-    setRetrying(null)
-    const failed = failedItems.length - retried
-    setMessage(failed > 0
-      ? `${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${formatNumber(failed)} 件をもう一度実行できませんでした。時間を置いてお試しください。`
-      : `失敗した処理を${retried} 件もう一度実行しました。`)
-    await load()
   }
 
   const detailHref = (id: string) => {
@@ -476,7 +496,7 @@ function FriendAddRunsInner() {
       list.push({ id: 'chat', label: 'トークを開く', icon: <MessageCircle size={16} aria-hidden="true" />, onSelect: () => router.push(`/chats?friend=${encodeURIComponent(friendId)}`) })
     }
     if (item.status === 'failed' || item.status === 'partial_failed') {
-      list.push({ id: 'retry', label: 'もう一度実行', icon: <RotateCcw size={16} aria-hidden="true" />, disabled: !manageReason && (!canManage || retrying !== null), lockedReason: manageReason, onSelect: () => { void retryRun(item) } })
+      list.push({ id: 'retry', label: 'もう一度実行', icon: <RotateCcw size={16} aria-hidden="true" />, disabled: !manageReason && (!canManage || retrying !== null), lockedReason: manageReason, onSelect: () => openRetryRun(item) })
     }
     return list
   }
@@ -555,14 +575,14 @@ function FriendAddRunsInner() {
 
       {!loading && !error && failedCount > 0 ? (
         <Notice tone="danger" heading={<> {`失敗した処理が ${formatNumber(failedCount)} 件あります`} </>} action={<> <Button onClick={() => pickChip('failed')}>失敗だけ見る</Button>
-            <Button variant="primary" lockedReason={manageReason} onClick={() => void retryAllFailed()} disabled={!manageReason && (!canManage || failedItems.length === 0 || retrying !== null)}
+            <Button variant="primary" lockedReason={manageReason} onClick={openRetryAllFailed} disabled={!manageReason && (!canManage || failedItems.length === 0 || retrying !== null)}
               busy={retrying === 'all'} busyLabel="実行しています">
               <RotateCcw size={16} aria-hidden="true" />失敗した処理をもう一度
             </Button>
           </>} >案内は届きましたが、シナリオを始められませんでした。止まった行の理由を見て、もう一度実行できます。</Notice>
       ) : null}
 
-      <Card padding="none" aria-label="実行の記録">
+      <ListTableSection aria-label="実行の記録">
         <ListToolbarFrame role="group" aria-label="実行結果の絞り込み"><ListToolbarRow>
 
             <SearchField
@@ -573,7 +593,7 @@ function FriendAddRunsInner() {
               onClear={() => setSearch('')}
             />
 
-          <SegmentedControl aria-label="結果で絞り込む" value={activeChip} onChange={pickChip} options={chips.map(chip=>({value:chip.key,label:chip.label,count:chip.count}))} />
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "runs-state", label: "結果で絞り込む", defaultValue: "all", value: activeChip, options: chips.map(chip=>({value:chip.key,label:chip.label,count:chip.count})), onChange: pickChip })]} /></ListToolbarEnd>
 
 
             <SaveErrorField names={["perPage","limit","per_page"]}><PageSizeSelect label={null} value={perPage} onChange={(value) => { setPerPage(value); resetCursor() }} /></SaveErrorField>
@@ -587,7 +607,7 @@ function FriendAddRunsInner() {
             kind={errorStatus === 403 ? 'forbidden' : 'error'}
             title="実行結果を表示できませんでした"
             description={error}
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : visibleItems.length === 0 ? (
           <ListState kind="empty" title="条件に合う実行結果はありません" description="絞り込みを変えるか、次の友だち追加を待ってください。" />
@@ -639,7 +659,7 @@ function FriendAddRunsInner() {
             </tbody>
           </DataTable>
         )}
-        {!loading && !error && data && items.length > 0 ? (
+        {!loading && !error && data ? (
           <div className={styles.pager}>
             <CursorPagination
               page={cursorPage} pageSize={perPage} shown={items.length} total={data.total}
@@ -648,7 +668,7 @@ function FriendAddRunsInner() {
             />
           </div>
         ) : null}
-      </Card>
+      </ListTableSection>
 
       <DashboardColumns layout="cards">{[
         <CreateSummaryCard key="routes" title="経路ごとの内訳" variant="record" rows={accountLoading || loading || error ? [] : routeBreakdown.map(([route, count]) => ({ key: route, label: route, value: `${formatNumber(count)} 人（${Math.round((count / items.length) * 100)}%）` }))}>
@@ -659,7 +679,7 @@ function FriendAddRunsInner() {
               kind={errorStatus === 403 ? 'forbidden' : 'error'}
               title="内訳を読み込めませんでした"
               description="実行結果を読み直すと、経路ごとの人数が表示されます。"
-              onRetry={() => void load()}
+              onRetry={() => load()}
             />
           ) : routeBreakdown.length === 0 ? (
             <ListState kind="empty" title="内訳はまだありません" description="実行結果がたまると、経路ごとの人数が分かります。" />
@@ -673,6 +693,21 @@ function FriendAddRunsInner() {
       ]}</DashboardColumns>
 
       {message ? <p className={styles.hint} role="status">{message}</p> : null}
+
+      <ConfirmDialog
+        open={retryTarget !== null && retryTarget.generation === scope.current.generation}
+        title="失敗した処理をもう一度実行しますか？"
+        description={retryTarget?.kind === 'single' && retryTarget.items[0]
+          ? `${withHonorific(displayNameOf(retryTarget.items[0]))}の失敗した処理だけをもう一度実行します。届かなかった処理だけを行い、相手には新しく届く場合があります。`
+          : `表示中の失敗した処理 ${formatNumber(retryTarget?.items.length ?? 0)} 件を順にもう一度実行します。届かなかった処理だけを行い、相手には新しく届く場合があります。`}
+        confirmLabel="もう一度実行する"
+        confirmLockedReason={manageReason}
+        confirmDisabled={!manageReason && !canManage}
+        busyLabel="実行しています…"
+        busy={retrying !== null}
+        onCancel={() => { if (!retryInFlight.current && retrying === null) setRetryTarget(null) }}
+        onConfirm={confirmRetry}
+      />
 
       <ConfirmDialog
         open={stopTarget !== null && stopTarget.generation === scope.current.generation}

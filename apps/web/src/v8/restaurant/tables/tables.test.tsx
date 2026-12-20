@@ -11,7 +11,7 @@ vi.hoisted(() => {
 
 const fixture = vi.hoisted(() => ({ snapshot: vi.fn(), createTable: vi.fn(), deleteTable: vi.fn(), updateTable: vi.fn(), updateReservation: vi.fn(), stopTable: vi.fn(), saveTableLayout: vi.fn() }))
 const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
-const floorApi = vi.hoisted(() => ({ floors: vi.fn() }))
+const floorApi = vi.hoisted(() => ({ floors: vi.fn(), createFloor: vi.fn() }))
 const assignmentApi = vi.hoisted(() => ({ getTables: vi.fn(), saveTables: vi.fn(), getTableAutomation: vi.fn(), saveTableAutomation: vi.fn() }))
 const location = vi.hoisted(() => ({ query: '' }))
 const account = vi.hoisted(() => ({ selectedAccountId: 'account-1' }))
@@ -62,6 +62,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clearToastsForTest(); vi.useRealTimers(); vi.clearAllMocks() })
 
 describe('BERxg 座席・卓管理', () => {
+  it('エリアを追加した直後に卓を作ると、新しいエリアを保存先に選べる', async () => {
+    const floor={id:'floor-store-1',storeId:'store-1',name:'1階',width:500,height:500,version:1,outline:[],fixtures:[],tables:[]}
+    let floors=[floor]
+    floorApi.floors.mockImplementation(async()=>({success:true,data:floors}))
+    floorApi.createFloor.mockImplementation(async()=>{floors=[floor,{...floor,id:'terrace',name:'テラス'}];return {success:true}})
+    render(<TablesPage />)
+    fireEvent.click(await screen.findByRole('button',{name:'階・エリアを追加'}))
+    const add=screen.getByRole('dialog',{name:'階・エリアを追加'})
+    fireEvent.change(within(add).getByRole('textbox'),{target:{value:'テラス'}})
+    fireEvent.click(within(add).getByRole('button',{name:'階・エリアを追加'}))
+    await within(screen.getByRole('tablist',{name:'階・エリア',exact:true})).findByRole('tab',{name:'テラス'})
+    fireEvent.click(screen.getByRole('button',{name:'卓を作る'}))
+    const dialog=screen.getByRole('dialog',{name:'卓を作る'})
+    await pickEntity('階・エリア','テラス')
+    fireEvent.change(within(dialog).getByLabelText('卓番'),{target:{value:'T99'}})
+    fireEvent.change(within(dialog).getByLabelText('表示名'),{target:{value:'新しい卓'}})
+    fireEvent.click(within(dialog).getByRole('button',{name:'卓を作る'}))
+    await waitFor(()=>expect(fixture.createTable).toHaveBeenCalledWith('account-1',expect.objectContaining({floorId:'terrace'})))
+  })
+
   it('既存の卓番は自動採番せず欄に理由を出し、訂正した番号で作れる', async () => {
     render(<TablesPage />)
     fireEvent.click(await screen.findByRole('button', {name:'卓を作る'}))

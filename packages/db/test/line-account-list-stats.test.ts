@@ -164,12 +164,12 @@ describe('LINEアカウント一覧の一括集計', () => {
    expect((await getLineAccountListStats(db, ['account-c']))['account-c'].connection.isActive).toBe(false);
  });
 
- test('botとWebhookの両方の確認がない限り正常にせず、無受信と除外を一覧へ反映する', async () => {
+ test('botとWebhookの両方の確認がない限り正常にせず、無受信だけを警告にしない', async () => {
    sqlite.exec(`INSERT INTO account_health_logs(id,line_account_id,error_count,check_period,risk_level,created_at)
      VALUES('bot-only','account-c',0,'5m','normal','2026-09-15T10:05:00Z');`);
    expect((await getLineAccountListStats(db,['account-c']))['account-c'].connection.status).toBe('unknown');
    sqlite.exec("UPDATE line_accounts SET last_webhook_received_at='2020-01-01T09:00:00' WHERE id='account-a'");
-   expect((await getLineAccountListStats(db,['account-a']))['account-a'].connection).toMatchObject({status:'warn',issues:[{kind:'webhook_silence'}]});
+   expect((await getLineAccountListStats(db,['account-a']))['account-a'].connection).toMatchObject({status:'ok',issues:[]});
    sqlite.exec("UPDATE line_accounts SET webhook_silence_exempt=1 WHERE id='account-a'");
    expect((await getLineAccountListStats(db,['account-a']))['account-a'].connection.status).toBe('ok');
  });

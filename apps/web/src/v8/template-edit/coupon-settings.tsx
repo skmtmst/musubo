@@ -31,9 +31,10 @@ export default function CouponSettings({ disabled = false, showTitle = true, dra
   fields: ReturnType<typeof useFormErrors>; image: ReactNode; lottery: boolean; onRemoveLottery: () => void
 }) {
   const bind = (key: string) => ({ ...fields.bind(key), invalid: fields.invalid(key), ...(key === 'benefit' && fields.invalid(key) ? { 'aria-describedby': 'coupon-benefit-error' } : {}) })
+  const hasFields = showTitle || lottery
   return <>
     <FormSection title={showTitle ? '基本設定' : '画像'} id="coupon-basics">
-      <SettingsFormRow layout="media-fields">
+      {hasFields ? <SettingsFormRow layout="media-fields">
         {image}
         <div className={styles.couponFields}><fieldset className="contents" disabled={disabled}>
           {showTitle ? <Field label="クーポン名" htmlFor="te-coupon-title" requirement={titleRequirement} error={fields.error('couponTitle')}>
@@ -43,7 +44,7 @@ export default function CouponSettings({ disabled = false, showTitle = true, dra
             <Select aria-label="獲得条件" {...bind('lottery')} value={lottery ? 'lottery' : 'none'} options={[{ value: 'none', label: '条件なし' }, ...(lottery ? [{ value: 'lottery', label: '抽選（保存済み・公開不可）' }] : [])]} onChange={value => { if (value === 'none') onRemoveLottery() }} />
           </Field> : null}
         </fieldset></div>
-      </SettingsFormRow>
+      </SettingsFormRow> : image}
     </FormSection>
     <fieldset className="contents" disabled={disabled}><FormSection title="特典と利用条件" id="coupon-benefit">
       <Field label="クーポンタイプ" required>

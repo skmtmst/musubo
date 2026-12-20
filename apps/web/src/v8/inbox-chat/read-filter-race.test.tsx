@@ -2,8 +2,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
-const fx = vi.hoisted(() => ({ list: vi.fn() }))
-vi.mock('@/lib/api', () => ({ api: { chats: { list: fx.list } }, fetchApi: vi.fn() }))
+const fx = vi.hoisted(() => ({ list: vi.fn(), fetch: vi.fn() }))
+vi.mock('@/lib/api', () => ({ api: { chats: { list: fx.list } }, fetchApi: fx.fetch }))
 vi.mock('@/lib/api/helpers/gap1', () => ({ inboxRoutingApi: { get: vi.fn(async () => ({ data: { enabled: false } })) } }))
 import { useInboxLists } from './use-inbox-lists'
 
@@ -50,7 +50,7 @@ it('未読のみでは既読にすると一覧から消える', async () => {
   await waitFor(() => expect(result.current.chats).toHaveLength(1))
   let finish!: (success?: boolean) => void
   act(() => { finish = result.current.beginChatRead('f1') })
-  expect(result.current.chats).toHaveLength(0)
+  expect(result.current.chats).toHaveLength(1)
   fx.list.mockResolvedValue({ success: true, data: [] })
   await act(async () => finish(true))
   expect(result.current.chats).toHaveLength(0)
@@ -154,4 +154,33 @@ it('未読のみで既読行を表示から除いても、サーバーの未加�
   await act(async () => result.current.loadMoreChats())
   expect(seenBeforeIds).toContain('f2')
   expect(result.current.chats.map(c => c.id)).toEqual(['f1', 'f3'])
+})
+
+
+it('メールの既読保存後に古い一覧が届いても未読へ戻さない', async () => {
+  let finishList!: (value: unknown) => void
+  fx.list.mockResolvedValue({success:true,data:[]})
+  fx.fetch.mockImplementation(() => new Promise(resolve => { finishList = resolve }))
+  const options = { CHAT_PAGE_SIZE:30,EMAIL_PAGE_SIZE:30,nameQuery:'',selectedAccountId:null,emailInboxEnabled:true,statusFilter:'all' as const,assigneeFilter:'all',unreadOnly:false,quickFilter:'all' as const,setError:vi.fn() }
+  const {result} = renderHook(() => useInboxLists(options))
+  await waitFor(() => expect(finishList).toBeDefined())
+  act(() => { const finish = result.current.beginEmailRead('mail-a'); finish(true) })
+  await act(async () => finishList({success:true,data:{items:[{id:'email:mail-a',threadId:'mail-a',isUnread:true}],summary:{total:1}}}))
+  expect(result.current.emailItems[0].isUnread).toBe(false)
+})
+
+it('メールのページ送りは表示行数によらず受信済みの位置を使う', async () => {
+  fx.list.mockResolvedValue({success:true,data:[]})
+  fx.fetch.mockImplementation(async (path: string) => {
+    const offset = new URL(path,'http://localhost').searchParams.get('offset')
+    return {success:true,data:{items:[{id:offset?'mail-b':'mail-a',threadId:offset?'mail-b':'mail-a',isUnread:true}],summary:{total:2}}}
+  })
+  const options = { CHAT_PAGE_SIZE:30,EMAIL_PAGE_SIZE:1,nameQuery:'',selectedAccountId:null,emailInboxEnabled:true,statusFilter:'all' as const,assigneeFilter:'all',unreadOnly:true,quickFilter:'all' as const,setError:vi.fn() }
+  const {result} = renderHook(() => useInboxLists(options))
+  await waitFor(() => expect(result.current.emailItems).toHaveLength(1))
+  act(() => { const finish = result.current.beginEmailRead('mail-a');finish(true) })
+  expect(result.current.emailItems).toHaveLength(0)
+  await act(async () => result.current.loadEmails(0,true))
+  expect(result.current.emailItems.map(row=>row.threadId)).toEqual(['mail-b'])
+  expect(result.current.hasMoreEmails).toBe(false)
 })

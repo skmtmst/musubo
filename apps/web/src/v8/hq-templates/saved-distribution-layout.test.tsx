@@ -21,15 +21,13 @@ const props = {
 }
 
 describe('保存後に配る窓の配るもの（タグの札）', () => {
-  it('配布するアカウントと環境を確認できる', () => {
+  it('選んだ数は下の帯で確認でき、重複する件数と環境を出さない', () => {
     const view = render(<SavedDistributionDialog {...props} />)
-    expect(screen.getByText('環境')).toBeTruthy()
-    expect(screen.getByText('対象アカウント数')).toBeTruthy()
-    expect(screen.getByText('1件')).toBeTruthy()
-    expect(screen.getByTitle('然 -NEN- 本店（a）')).toBeTruthy()
-    view.rerender(<SavedDistributionDialog {...props} selected={['b']} />)
-    expect(screen.getByTitle('然 -NEN- 渋谷店（b）')).toBeTruthy()
-    expect(screen.queryByTitle('然 -NEN- 本店（a）')).toBeNull()
+    expect(screen.queryByText('環境')).toBeNull()
+    expect(screen.queryByText('対象アカウント数')).toBeNull()
+    expect(screen.getByText('選んだ 1 アカウント')).toBeTruthy()
+    view.rerender(<SavedDistributionDialog {...props} selected={['a', 'b']} />)
+    expect(screen.getByText('選んだ 2 アカウント')).toBeTruthy()
   })
   for (const width of [1152, 1440]) {
     it(`${width}：配るものは下の帯の選んだ数の横にあり、一覧の中には無い`, async () => {
@@ -45,17 +43,6 @@ describe('保存後に配る窓の配るもの（タグの札）', () => {
       expect(screen.getAllByText('未配布').length).toBe(2)
     })
   }
-
-  it('対象確認に左右の余白を持ち、アカウント一覧が窓の幅いっぱいに広がる', () => {
-    render(<SavedDistributionDialog {...props} />)
-    const content = document.querySelector('[data-dialog-content]')
-    expect(content?.getAttribute('data-content-layout')).toBe('form')
-    const summary = document.querySelector('[data-distribution-summary]')
-    expect(summary).toBeTruthy()
-    expect(summary?.textContent).toContain('対象アカウント数')
-    expect(summary?.textContent).toContain('環境')
-    expect(summary?.closest('[data-dialog-content]')?.getAttribute('data-content-layout')).toBe('form')
-  })
 
   it('窓・選ぶ部分の CSS に負の余白・絶対位置を置かない', () => {
     for (const file of ['saved-distribution-dialog.module.css', '../../components/shared/entity-picker.module.css']) {

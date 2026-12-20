@@ -36,7 +36,12 @@ export function bookingLedgerFilter(c: Context<Env>, accountId: string): { where
   // 種別(予約経路)。CHECK 制約と同じ語彙だけ受け付け、それ以外は無視する
   // （変な値で0件になっても誤解を招くので、無効値は条件にしない）。
   const source = c.req.query('source')?.trim();
-  if (source && BOOKING_REQUEST_SOURCES.has(source)) { conditions.push('b.source = ?'); values.push(source); }
+  if (source === 'other') {
+    // 「その他」は表示用の集約。保存できる予約経路の種類は増やさない。
+    conditions.push("b.source IN ('counter', 'operator', 'import')");
+  } else if (source && BOOKING_REQUEST_SOURCES.has(source)) {
+    conditions.push('b.source = ?'); values.push(source);
+  }
   const from = c.req.query('from')?.trim();
   const to = c.req.query('to')?.trim();
   if (from) { conditions.push('b.starts_at >= ?'); values.push(from); }
@@ -60,6 +65,7 @@ export const BOOKING_CSV_STATUS_LABEL: Record<string, string> = {
 };
 
 export const BOOKING_CSV_SOURCE_LABEL: Record<string, string> = {
+  other: 'その他',
   liff: 'LINE',
   phone: '電話',
   counter: '店頭',

@@ -241,7 +241,7 @@ describe('A-8 friends tenant scope', () => {
   test('timeline returns account columns, empty cursors, authorization, and failures', async () => {
     mocks.canAccess.mockResolvedValue(true);
     const normal = await createApp([], [], undefined, 'owner', (sql) =>
-      sql.includes('FROM (') ? [{
+      sql.includes('WITH group_a AS (') ? [{
         id: 'message-1', event_type: 'message_received', summary: 'メッセージを受信しました',
         source_kind: 'message', source_id: 'message-1', occurred_at: '2026-09-07T01:00:00Z',
         line_account_id: 'own', line_account_name: '本店',
@@ -263,7 +263,7 @@ describe('A-8 friends tenant scope', () => {
 
     mocks.canAccess.mockResolvedValue(true);
     const failed = await createApp([], [], undefined, 'owner', (sql) => {
-      if (sql.includes('FROM (')) throw new Error('D1 unavailable');
+      if (sql.includes('WITH group_a AS (')) throw new Error('D1 unavailable');
       return undefined;
     }).request('/api/friends/friend/timeline');
     expect(failed.status).toBe(500);

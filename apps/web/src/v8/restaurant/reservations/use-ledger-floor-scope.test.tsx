@@ -67,11 +67,42 @@ describe('useLedgerFloor の店舗切替と失敗扱い', () => {
     mocks.floors.mockResolvedValueOnce({ success: false, data: [] })
 
     function Probe() {
-      const { floor, error } = useLedgerFloor('acc-1', 'store-a')
-      return <div data-testid="state">{error ? 'error' : floor ? floor.name : 'empty'}</div>
+      const { floor, floors, error } = useLedgerFloor('acc-1', 'store-a')
+      return (
+        <div
+          data-testid="state"
+          data-floors={floors === null ? 'null' : String(floors.length)}
+        >
+          {error ? 'error' : floor ? floor.name : 'empty'}
+        </div>
+      )
     }
 
     const view = render(<Probe />)
     await waitFor(() => expect(view.getByTestId('state').textContent).toBe('error'))
+    expect(view.getByTestId('state').getAttribute('data-floors')).toBe('null')
+  })
+
+  it('通信失敗のときは空配列に変換せず floors:null と error を返し、正常な未設定（空配列）と区別する', async () => {
+    mocks.floors
+      .mockRejectedValueOnce(new Error('network failure'))
+      .mockResolvedValueOnce({ success: true, data: [] })
+
+    function Probe() {
+      const { floors, error, reload } = useLedgerFloor('acc-1', 'store-a')
+      const state = error ? 'error' : floors === null ? 'loading' : floors.length === 0 ? 'empty' : 'ready'
+      return (
+        <div>
+          <span data-testid="state">{state}</span>
+          <button type="button" onClick={reload}>再試行</button>
+        </div>
+      )
+    }
+
+    const view = render(<Probe />)
+    await waitFor(() => expect(view.getByTestId('state').textContent).toBe('error'))
+
+    view.getByRole('button', { name: '再試行' }).click()
+    await waitFor(() => expect(view.getByTestId('state').textContent).toBe('empty'))
   })
 })

@@ -13,14 +13,14 @@ it.each(ACCOUNT_STYLES)('%sも同じカードの段・数・直接リンクを�
   const summary = summarizeFirstSteps(base(), style, style === 'restaurant' ? restaurant : undefined)
   render(<FirstStepsCard summary={summary} folded={false} onToggle={() => {}} />)
   const list = screen.getByRole('list')
-  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）。飲食は8段、標準は営業時間無しの5段、他は6段。 */
-  expect(within(list).getAllByRole('listitem')).toHaveLength(style === 'restaurant' ? 8 : style === 'standard' ? 5 : 6)
+  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）。飲食は事前確認を入れて9段、標準は営業時間無しの5段、他は6段。 */
+  expect(within(list).getAllByRole('listitem')).toHaveLength(style === 'restaurant' ? 9 : style === 'standard' ? 5 : 6)
   const progress = screen.getByRole('progressbar')
   expect(progress.getAttribute('aria-valuemax')).toBe(String(summary.total))
   expect(progress.getAttribute('aria-valuenow')).toBe(String(summary.done))
   expect(within(list).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(summary.steps.filter(step => !step.done && step.href).map(step => step.href))
   if (style === 'restaurant') {
-    expect(screen.getByText('2 / 8 済み')).toBeTruthy()
+    expect(screen.getByText('2 / 9 済み')).toBeTruthy()
     expect(screen.getByRole('link', { name: '営業時間を設定するを開く' }).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
     expect(stepsForStyle(stepsForStyle(base(), style, restaurant), style, restaurant)).toEqual(stepsForStyle(base(), style, restaurant))
   }
@@ -38,7 +38,7 @@ it('全て済めばカードを隠し、未確認の段があれば済みにし�
   expect(screen.queryByRole('heading', { name: 'はじめにやること' })).toBeNull()
   view.rerender(<FirstStepsCard summary={summarizeFirstSteps(base(), 'restaurant')} folded={false} onToggle={() => {}} />)
   expect(screen.getByRole('list')).toBeTruthy()
-  expect(screen.queryByText('8 / 8 済み')).toBeNull()
+  expect(screen.queryByText('9 / 9 済み')).toBeNull()
 })
 it('閲覧のみでも段を見せ、編集のリンクを灰色の理由付き操作にする', () => {
   const toggle = vi.fn()

@@ -3,6 +3,7 @@
 # Safety invariants:
 # - Uses dedicated D1/R2 resources.
 # - Dedicated crons renew LINE credentials and process newly requested banners. The Worker rejects staging delivery ticks.
+#   The banner tick also publishes due scheduled Google posts, only for the post-test LINE account.
 # - LINE credentials must come from a dedicated validation LINE channel.
 #   Never copy the production LINE secrets into this Worker.
 name = "nen-line-stg"
@@ -69,9 +70,11 @@ name = "musubo-banner-generation-stg"
 class_name = "BannerGenerationWorkflow"
 
 [triggers]
-crons = ["2-57/5 * * * *", "*/2 * * * *"]
+crons = ["2-57/5 * * * *", "*/2 * * * *", "3-58/5 * * * *"]
 
 [vars]
+HQ_MEDIA_PURGE_ENABLED = "false"
+HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "staging"
 STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vazw5NlIbx7p4p"
 STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_VazxwxtpbbwBs8"
@@ -87,6 +90,8 @@ GOOGLE_BUSINESS_ENABLED = "true"
 RT_DELIVERY_UBEREATS_ENVIRONMENT = "sandbox"
 GOOGLE_BUSINESS_OAUTH_CLIENT_ID = "904803281314-ufqj5bmmhqnl9hv58uigo4ct6jvfmdkg.apps.googleusercontent.com"
 GOOGLE_BUSINESS_WRITE_ENABLED = "false"
+# Meta審査の返信実績と録画のため、検証環境からのInstagram返信を許可する。録画後にMasatoの判断で "false" に戻す。
+INSTAGRAM_STAGING_SEND_ENABLED = "true"
 # 通常のGoogle書き込みは止めたまま、承認済みの1アカウントだけ投稿テストを許可する。
 # 対象は「然-NEN- TEST」。口コミ返信・店舗情報変更・削除は引き続き停止。
 GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = "b9dac3d2-b9a7-44b8-bdcf-6d466fd3fb51"

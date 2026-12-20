@@ -25,7 +25,7 @@ booking.get('/api/booking/admin/customer-context', async (c) => {
 /**
  * 前回と同じで予約：友だちごとの「前回の予約（メニュー・担当）」を返す。
  *
- * 最新の1件（取り消し・却下・期限切れを除く）のメニューと担当を返す。
+ * 過去の来店済み（completed）の最新の1件のメニューと担当を返す。
  * 前回の担当が辞めた（is_active=0・削除ずみ）・メニューが止まっている
  * （is_active=0・削除ずみ・担当が扱っていない）ときは返さない
  * （available=false）。画面はこの口を見て「前回と同じ」ボタンを出す。
@@ -53,10 +53,11 @@ booking.get('/api/booking/admin/last-booking', async (c) => {
          INNER JOIN staff s ON s.id = b.staff_id
          LEFT JOIN staff_menus sm ON sm.staff_id = b.staff_id AND sm.menu_id = b.menu_id
         WHERE b.line_account_id = ? AND ${ownerColumn} = ?
-          AND b.status NOT IN ('cancelled', 'rejected', 'expired')
-        ORDER BY b.starts_at DESC LIMIT 1`,
+          AND b.status = 'completed'
+          AND julianday(b.starts_at) < julianday(?)
+        ORDER BY julianday(b.starts_at) DESC LIMIT 1`,
     )
-    .bind(accountId, ownerValue)
+    .bind(accountId, ownerValue, new Date().toISOString())
     .first<{
       id: string;
       starts_at: string;

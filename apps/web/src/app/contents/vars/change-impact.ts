@@ -1,3 +1,4 @@
+import { isStepUpRequired, describeSaveFailure } from '@/lib/api/transport/errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import type { CommonVarChangeImpact, CommonVarDeleteImpact } from '@line-crm/shared'
 import { ApiError } from '@/lib/api'
@@ -209,6 +210,7 @@ export function reflectionTimingText(
  * こちらで言葉を決める。
  */
 export function saveErrorText(err: unknown): string {
+  if (isStepUpRequired(err)) return describeSaveFailure(err)
   if (!(err instanceof ApiError)) {
     return '保存できませんでした。通信が切れている可能性があります。'
       + '接続を確かめて、もう一度お試しください。'

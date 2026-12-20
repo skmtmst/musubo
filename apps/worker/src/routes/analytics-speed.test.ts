@@ -84,6 +84,13 @@ test('飲食店の分析は既存の結果を保ち読み取りをまとめる',
  const response=await app.request(root+'/analytics?account_id=a&style=restaurant',{}, { DB:proxied, RESTAURANT_TEST_ENABLED:'true', DEPLOY_ENV:'test' } as Env['Bindings']);
  const body=await response.json() as any; expect(response.status).toBe(200); body.data.resultId='fixed';
  const expected = JSON.parse((await import('node:fs')).readFileSync(new URL('../test-utils/analytics-speed-expected.json', import.meta.url), 'utf8'));
+ // 既存の項目の互換性と、追加した会計集計の両方を確かめる。
+ expected.data.analytics.checkout = {
+  current: { average: null, enteredGroups: 0, groups: 0, missingGroups: 0, total: 0 },
+  previous: { average: null, enteredGroups: 0, groups: 0, missingGroups: 0, total: 0 },
+  daily: [{ date: '2026-10-15', total: null }],
+ };
+ for (const item of expected.data.items) item.checkoutAmount = null;
  expect(body).toEqual(expected);
  expect(trace).toHaveLength(28);
  expect(trace.filter(x => x.startsWith('batch '))).toEqual(['batch 1', 'batch 2', 'batch 4', 'batch 4', 'batch 6', 'batch 2']);
