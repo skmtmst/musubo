@@ -27,6 +27,14 @@ import {
 import { useTableDefinition } from '../booking-kit/use-table-definition'
 import type { RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { toYmd } from '@/v8/restaurant/front-desk/public/slots/index'
+import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
+
+/** 前回の表示をこの端末に残す時間（ダッシュボードと同じ12時間）。 */
+const STORE_TODAY_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
+type StoreTodaySnapshot = { snapshot: RestaurantSnapshot; storeId: string; today: RestaurantReservation[] | null; rotation: RestaurantRotation | null; media: StoreMedium[] | null; closeTasks: RestaurantChannelCloseTask[] | null; hours: RestaurantOpeningDay[] | null }
+export function storeTodaySnapshotKey(accountId: string, day: string): string {
+  return `store-today:${accountId}|${day}`
+}
 
 /** 予約サイト・グルメ媒体の1行。リンク（店舗ページ・管理画面）は「予約サイト・グルメ媒体」の設定（media-links）で保存したもの。 */
 export type StoreMedium = {
@@ -54,6 +62,8 @@ export type StoreToday = {
   oldestReview: GoogleReview | null
   /** 現在のアカウントの初回の店舗確認が終わったか。 */
   settled?: boolean
+  /** 最新を読み終えるまで、この端末に残した前回の表示を出している。 */
+  showingPrevious?: boolean
   loading: boolean
   error: unknown
   updatedAt: Date | null
@@ -135,6 +145,8 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+  const latest = useRef<{ snapshot: RestaurantSnapshot | null; hours: RestaurantOpeningDay[] | null }>({ snapshot: null, hours: null })
+  latest.current = { snapshot, hours }
 
   const range = useMemo(() => {
     const now = new Date()
@@ -200,6 +212,8 @@ export function useStoreToday(accountId: string | null): StoreToday {
       if (generation !== scope.current.generation || request !== storeRequest.current) return
       setRotation(rotation); setToday(reservations.data.reservations); setMedia(media); setCloseTasks(tasks.data)
       setError(null); setUpdatedAt(new Date())
+      const shownSnapshot = latest.current.snapshot
+      if (shownSnapshot) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, day), { snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours })
     } catch (caught) { if (generation === scope.current.generation && request === storeRequest.current) setError(caught) }
 
   }, [accountId, storeId])
@@ -211,6 +225,12 @@ export function useStoreToday(accountId: string | null): StoreToday {
     setUpdatedAt(null)
     void loadSnapshot()
   }, [loadSnapshot])
+
+  // 前回の表示（この端末に12時間）。最新の店舗の確認と今日の予約が届くまでの間だけ出す。
+  const previous = useMemo(
+    () => (accountId ? readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, toYmd(new Date())), STORE_TODAY_SNAPSHOT_MAX_AGE)?.value ?? null : null),
+    [accountId],
+  )
 
   useEffect(() => {
     let current = true
@@ -255,9 +275,21 @@ export function useStoreToday(accountId: string | null): StoreToday {
     return () => { current = false }
   }, [accountId])
 
-  const store = snapshot?.stores.find((s) => s.id === storeId) ?? null
+  // 最新の今日の予約が届くまで、同じ店舗の前回の表示を出す（別の店舗の控えは出さない）。
+  const showingPrevious = Boolean(previous) && !updatedAt && (!storeId || previous!.storeId === storeId)
+  const shownSnapshot = snapshot ?? (showingPrevious ? previous!.snapshot : null)
+  const shownStoreId = storeId || (showingPrevious ? previous!.storeId : '')
+  const store = shownSnapshot?.stores.find((s) => s.id === shownStoreId) ?? null
 
   const reload = useCallback(async () => { const selected = await loadSnapshot(); if (selected && selected === storeId) await loadStore() }, [loadSnapshot, loadStore, storeId])
 
-  return { accountId: accountId ?? '', tableDefinition, snapshot, store, today, rotation, media, closeTasks, hours, google, latestReview, oldestReview, settled: settledGeneration === scope.current.generation, loading, error, updatedAt, reload }
+  const pick = <T,>(fresh: T | null, old: T | null | undefined): T | null => fresh ?? (showingPrevious ? old ?? null : null)
+  return {
+    accountId: accountId ?? '', tableDefinition, snapshot: shownSnapshot, store,
+    today: pick(today, previous?.today), rotation: pick(rotation, previous?.rotation), media: pick(media, previous?.media),
+    closeTasks: pick(closeTasks, previous?.closeTasks), hours: pick(hours, previous?.hours),
+    google, latestReview, oldestReview,
+    settled: settledGeneration === scope.current.generation || showingPrevious,
+    loading, error, updatedAt, reload, showingPrevious,
+  }
 }
