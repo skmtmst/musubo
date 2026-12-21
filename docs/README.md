@@ -76,6 +76,8 @@
 
 # 文書の入口
 
+- [共通情報で使う画像の使用先確認・削除保護](release-log/unreleased/612-kenta-c21-common-vars.md)
+
 - [ダッシュボードの初回読み込みの改善](release-log/unreleased/472-kenta-dashboard-load-speed-1211.md)
 
 
