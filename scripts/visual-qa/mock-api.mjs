@@ -1483,7 +1483,7 @@ const RESTAURANT_CHANNELS = [
   { id: 'manual', code: 'manual', name: '電話・LINE・店頭', todayCount: 4, lastReceivedAt: restaurantAt(17, 30), unreadableCount: 0, receiveMethod: 'manual', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
 ]
 const RESTAURANT_INBOUND_EMAILS = [
-  { id: 'mail-1', storeId: 'store-sby', receivedAt: restaurantAt(18, 20), status: 'quarantined', reason: '人数の欄が読めませんでした', mediaCode: 'tabelog', mediaName: '食べログ' },
+  { id: 'mail-1', storeId: 'store-sby', receivedAt: restaurantAt(18, 20), status: 'quarantined', reason: 'unprocessed:guest_count_invalid', mediaCode: 'tabelog', mediaName: '食べログ' },
 ]
 const RESTAURANT_INTAKE_ADDRESSES = [
   { id: 'ia-1', storeId: 'store-sby', localPart: 'r-sby01', address: 'r-sby01@intake.example.jp', status: 'active', createdAt: restaurantAt(9, 0, -30), revokedAt: null },
