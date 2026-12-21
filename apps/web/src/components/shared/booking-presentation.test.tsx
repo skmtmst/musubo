@@ -57,7 +57,7 @@ it('凡例は同じ状態の面を使い、塗りと枠に文字の説明を付�
   render(<BookingLegend />)
   const list = screen.getByRole('list', { name: '予約の状態' })
   expect(within(list).getAllByRole('listitem')).toHaveLength(10)
-  // 取消は退店済み（終了）と分ける（12/21 健太の点検 G12）。
+  // 取消は退店済み（終了）と分けて出す。
   expect(list.textContent).toContain('取消')
   expect(list.querySelector('[data-booking-state="active"]')?.getAttribute('aria-hidden')).toBe('true')
   expect(list.textContent).toContain('要対応（承認待ち）')

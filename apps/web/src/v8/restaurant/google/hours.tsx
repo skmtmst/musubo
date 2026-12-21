@@ -95,7 +95,7 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
  const day=(date:string)=>workspaceDay(date,data,workspace,config.holidays)
  const current=day(today),disabled=!allowed||data.closed||busy
  const special=[...new Map<string,GoogleDayHours>([...data.profile.specialHours,...workspace.draft.days].map(d=>[d.date,d])).values()].filter(d=>d.date>=today&&!d.remove).sort((a,b)=>a.date.localeCompare(b.date))
- // まだGoogleへ送っていない案の日（使用中の特別営業時間と見分ける。12/21 健太の2回目の点検）。
+ // まだGoogleへ送っていない案の日（使用中の特別営業時間と見分ける）。
  const draftDates=new Set(workspace.draft.days.map(d=>d.date))
  const ranges:Array<{start:string;end:string;closed:boolean;periods:typeof current.periods;memo:string;draft:boolean}>=[]
  for(const d of special){const last=ranges.at(-1),memo=workspace.notes[d.date]??'';if(last&&hoursDateAdd(last.end,1)===d.date&&last.closed===d.closed&&JSON.stringify(last.periods)===JSON.stringify(d.periods)&&last.memo===memo&&last.draft===draftDates.has(d.date))last.end=d.date;else ranges.push({start:d.date,end:d.date,closed:d.closed,periods:d.periods,memo,draft:draftDates.has(d.date)})}

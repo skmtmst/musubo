@@ -31,7 +31,7 @@ export function CheckoutDialog({ description, canWrite, onClose, onSave, onReloa
  const conflict=isSaveConflict(error)
  const save=()=>{
   if(!active.current||!allowed.current||working.current||conflict)return
-  // 金額は空欄でも退店できる（12/21 Masato 決定 R9）。入れたときだけ整数か確かめる。
+  // 金額は任意。入れたときだけ整数か確かめる。
   const trimmed=amount.trim()
   if(trimmed&&(!/^\d+$/.test(trimmed)||!Number.isSafeInteger(Number(trimmed))||Number(trimmed)>100000000)){setInvalid('0〜100,000,000円の整数を入れてください。');return}
   const value=trimmed?Number(trimmed):undefined

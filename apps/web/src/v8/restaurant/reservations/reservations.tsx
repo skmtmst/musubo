@@ -265,7 +265,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     return scoped
   }, [data.reservations, store, view, day, todayRows])
 
-  /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形。12/21 健太の2回目の点検 R1）。 */
+  /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形）。 */
   const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean, background = false) => {
     const ok = await mutate(action, success, { onCommitted, rethrow, refreshInBackground: background })
     if (ok) setMonthRevision(revision => revision + 1)

@@ -848,7 +848,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
 
   const saveDraft = async () => {
     const id = await save()
-    // 保存できたかが分からなかった（12/21 健太の2回目の点検 R10）。
+    // 保存できたことを知らせる。
     if (id) notifySaved('下書きを保存しました')
     if (id && !postId) go({ tab: 'posts', view: 'edit', id })
   }

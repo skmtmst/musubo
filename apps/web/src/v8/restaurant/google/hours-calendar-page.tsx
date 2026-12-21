@@ -18,7 +18,7 @@ export function HoursCalendarPage({headingInFrame=false,data,workspace,holidays,
  const current=day(selected),memo=workspace.notes[selected]??''
  const special=[...new Map<string,OpeningDate>([...data.profile.specialHours,...workspace.draft.days].map(d=>[d.date,d])).values()].filter(d=>!d.remove)
  const isChanged=(d:string)=>special.some(s=>s.date===d)
- // まだGoogleへ送っていない案の日。使用中の特別営業時間と見分ける（12/21 健太の2回目の点検：案と使用中が見分けにくい）。
+ // まだGoogleへ送っていない案の日。使用中の特別営業時間と見分ける。
  const isDraft=(d:string)=>workspace.draft.days.some(x=>x.date===d)
  const same=(d:string)=>isChanged(d)&&JSON.stringify(day(d).periods)===JSON.stringify(current.periods)&&(workspace.notes[d]??'')===memo
  let first=selected,last=selected

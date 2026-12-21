@@ -223,7 +223,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             </Field>
           </div>
           <TableConflictChoices state={tableConflict.state} tables={tables} onSelect={(tableId) => setDraft({ ...draft, tableId })} />
-          {/* 開始と終了は1行ずつ。2つ並べると時刻の「分」が切れていた（12/21 健太の2回目の点検 R8）。 */}
+          {/* 開始と終了は1行ずつ（時刻の「分」まで見えるように）。 */}
           <>
             <Field label="開始日時" htmlFor="rs-edit-start" error={fields.error('start')} requirement={fields.requirement('start')}>
               <SaveErrorField names={["startsAt","draft.startsAt","starts_at","draft.starts_at"]}><DateTimeField id="rs-edit-start" invalid={fields.invalid('start')} required readOnly={!canWrite} value={draft.startsAt} onChange={(next) => setDraft({ ...draft, startsAt: next })} /></SaveErrorField>

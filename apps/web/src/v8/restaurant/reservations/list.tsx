@@ -192,7 +192,7 @@ export default function ListView({
   const mediaCount = live.filter((item) => sourceKind(item.source) === 'media' || item.source === 'restaurant_board').length
   const unseatedRows = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
   const unseated = unseatedRows.length
-  /* 未配席のいちばん早い日の時間×卓へ移る（今日へ戻るだけで未配席に着けなかった。12/21 健太の点検 G11）。 */
+  /* 未配席のいちばん早い日の時間×卓へ移る。 */
   const openFirstUnseated = () => {
     const first = unseatedRows[0]
     if (first) onDay(new Date(toYmd(new Date(first.starts_at)) + 'T00:00:00+09:00'))

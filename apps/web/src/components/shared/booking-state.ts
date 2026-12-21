@@ -10,7 +10,7 @@ export const bookingStateLabels: Record<BookingState, string> = {
 /** 経路や現在時刻から来店を推測せず、記録された状態を表示する。 */
 export function reservationBookingState(entry: Pick<ReservationBoardEntry, 'status' | 'holdExpiresAt' | 'arrivedAt' | 'departedAt'>): BookingState {
   if (entry.status === 'no_show') return 'no_show'
-  // 取り消した予約は退店済みと分ける（12/21 健太の点検 G12：どちらも「終了」で見分けられなかった）。
+  // 取消の予約は、退店済み（終了）と見た目を分ける。
   if (['cancelled', 'rejected', 'expired'].includes(entry.status)) return 'cancelled'
   if (entry.departedAt || ['completed', 'done'].includes(entry.status)) return 'completed'
   if (entry.holdExpiresAt) return 'hold'

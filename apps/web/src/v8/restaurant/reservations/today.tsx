@@ -245,7 +245,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
   const next = useMemo(() => {
     const nowMs = isToday ? now : Date.parse(dayRange(day).from)
     const sorted = (list: RestaurantReservation[]) => list
-      // これから来る予約だけ。来店中・退店済み・終了は「次の予約」に出さない（12/21 健太の点検 G10）。
+      // これから来る予約だけ。来店中・退店済み・終了は「次の予約」に出さない。
       .filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item) && !hasArrivedOrLeft(item) && new Date(item.starts_at).getTime() >= nowMs)
       .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
     return sorted(bookings)[0] ?? sorted(later.filter((item) => source === 'all' || reservationSourceKey(item) === source))[0] ?? null
@@ -327,7 +327,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
         <div className={styles.datePicker}><DateField aria-label="予約日" value={toYmd(day)} displayFormat="day" clearable={false} onChange={value => { if (value) onDay(new Date(`${value}T00:00:00+09:00`)) }} /></div>
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
-        {/* 幅が狭いと「今日の確認」が盤の下へ回る。そこへ移るボタン（12/21 健太の点検 G9）。 */}
+        {/* 幅が狭いと「今日の確認」が盤の下へ回る。そこへ移るボタン。 */}
         <Button presentation="restaurant" className={styles.sideJump} onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button>
 
       </>} trailingToolbar={<span className={styles.sourcePicker}>
@@ -481,7 +481,7 @@ function hasArrivedOrLeft(item: RestaurantReservation) {
   return Boolean(item.arrived_at || item.departed_at) || ['visited', 'seated', 'completed', 'done'].includes(item.status)
 }
 
-/** 空いている卓の1行。多いときは数と先頭の6卓だけにして、ほかは数で書く（12/21 健太の点検 G10：全卓の羅列で読めない）。 */
+/** 空いている卓の1行。多いときは数と先頭の6卓だけにして、ほかは数で書く。 */
 export function freeTablesLine(time: string, free: { code: string; max_capacity: number }[]) {
   const shown = free.slice(0, 6).map((table) => `${table.code}（${table.max_capacity}名）`).join('・')
   if (free.length === 1) return `・${time} に空いているのは ${shown}だけ`
