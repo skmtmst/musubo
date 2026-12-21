@@ -616,6 +616,7 @@
 - [予約・景品の受け入れ条件の修正](release-log/unreleased/130-kenta-gapfix2.md) — 運用者向け変更履歴。確認 2026-11-20。
 - [ClamAV スキャナーサービスの追加履歴](release-log/unreleased/339-kenta-clamav-scanner.md)
 - [ClamAV スキャナーサービス](../services/clamav-scanner/README.md) — 写真の安全確認向け外部検査 HTTP アダプターと定義更新の入口（説明、確認日：2026-12-02）。
+- [統括の一括配信の削除漏れ](release-log/unreleased/138-kenta-hq-purge-multi.md) — 統括のデータ削除に配信記録を含めた修正履歴。確認 2026-11-20。
 - [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/439-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
 
 - [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。
