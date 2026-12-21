@@ -1778,6 +1778,7 @@
 - [予約台帳の座席表で卓の予約を見て予約を入れる変更の反映履歴](release-log/unreleased/389-kenta-floor-table-select.md) — 反映履歴、確認 2026-12-08。
 - [キャンセル待ちから同じ店の予約台帳を開く直しの反映履歴](release-log/unreleased/386-kenta-waitlist-ledger-store.md) — 反映履歴、確認 2026-12-08。
 - [テンプレートの一覧で、少し狭い画面だと絞り込みと件数の切り替えが2行目に落ちていの反映履歴](release-log/unreleased/364-kenta-template-toolbar.md) — 反映履歴、確認 2026-12-06。
+- [ブラウザの戻る・進むでも未保存の入力を守る反映履歴](release-log/unreleased/373-kenta-leave-guard-history.md) — 反映履歴、確認 2026-12-07。
 
 - [コースの写真の欄と選ぶ窓をほかの画面とそろえる変更の反映履歴](release-log/unreleased/375-claude-course-photo-slot.md) — 反映履歴、確認 2026-12-07。
 - [予約台帳の［予約を入れる］とダッシュボードの盤（時間×卓）の反映履歴](release-log/unreleased/383-kenta-reservation-ledger-entry.md) — 反映履歴、確認 2026-12-08。

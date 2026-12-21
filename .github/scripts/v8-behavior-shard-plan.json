@@ -161,6 +161,12 @@
       "name": "Carousel lists and question actions",
       "shard": 3,
       "added_after_baseline": true
+    },
+    {
+      "original": "Unsaved input survives browser history navigation",
+      "name": "Unsaved input survives browser history navigation",
+      "shard": 5,
+      "added_after_baseline": true
     }
   ],
   "mixed_timing": {
