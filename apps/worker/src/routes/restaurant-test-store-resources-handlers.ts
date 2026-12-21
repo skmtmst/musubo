@@ -1,3 +1,4 @@
+import { canonicalAllergyOptions } from '@line-crm/shared';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
@@ -383,6 +384,7 @@ export const post__api_restaurant_test_menu_10 = async (c: Context<Env, "/api/re
   if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
   const body = await c.req.json<{ storeId?: string; kind?: string; name?: string; price?: number; durationMinutes?: number | null; allergens?: string[]; servicePeriods?: string[]; status?: string; description?: string | null; imageMediaId?: string | null; photos?: unknown }>();
   if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  if (body.allergens !== undefined && (!Array.isArray(body.allergens) || body.allergens.some(item=>typeof item!=='string'))) return inputError(c,{success:false,error:'食材の注意は文字を複数指定してください'},400,['allergens']);
   const price = Number(body.price);
   if (price > 1_000_000) return inputError(c, { success: false, error: '値段は1,000,000円以下で入れてください。' }, 400, ['price']);
   if (!['course', 'a_la_carte'].includes(body.kind || '') || !body.name?.trim() || !Number.isInteger(price) || price < 0) return inputError(c, { success: false, error: 'メニューの入力内容が正しくありません' }, 400, ["kind","name","price"]);
@@ -395,7 +397,7 @@ export const post__api_restaurant_test_menu_10 = async (c: Context<Env, "/api/re
   const status = body.status ?? 'active';
   if (!['draft', 'active'].includes(status)) return inputError(c, { success: false, error: '作成時の状態は下書きまたは公開です' }, 400, ["status"]);
   const id = crypto.randomUUID();
-  await dbFor(c.env, body.storeId).prepare('INSERT INTO rt_menu_items (id, store_id, kind, name, price, allergens_json, service_periods_json, status, description, image_media_id, duration_minutes, photo_gallery_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, body.storeId, body.kind, body.name.trim(), price, JSON.stringify(body.allergens || []), JSON.stringify(body.servicePeriods || ['dinner']), status, body.description?.trim() || null, body.photos === undefined ? body.imageMediaId ?? null : photos[0]?.mediaId ?? null, body.kind === 'course' ? body.durationMinutes ?? null : null, body.photos === undefined ? null : JSON.stringify(photos)).run();
+  await dbFor(c.env, body.storeId).prepare('INSERT INTO rt_menu_items (id, store_id, kind, name, price, allergens_json, service_periods_json, status, description, image_media_id, duration_minutes, photo_gallery_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, body.storeId, body.kind, body.name.trim(), price, JSON.stringify(canonicalAllergyOptions(body.allergens || [])), JSON.stringify(body.servicePeriods || ['dinner']), status, body.description?.trim() || null, body.photos === undefined ? body.imageMediaId ?? null : photos[0]?.mediaId ?? null, body.kind === 'course' ? body.durationMinutes ?? null : null, body.photos === undefined ? null : JSON.stringify(photos)).run();
   return c.json({ success: true, data: { id } }, 201);
 };
 
@@ -678,8 +680,8 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   const phone = normalizePhone(c.req.query('phone') ?? '');
   if ((!lineUid && !phone) || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
   const db = dbFor(c.env, storeId);
-  const where = `r.store_id = ? AND r.status IN ('visited', 'seated') AND ${lineUid ? 'r.line_uid = ?' : `${customerPhoneSql} = ?`}`;
-  const args = [storeId, lineUid || phone];
+  const where = `r.store_id = ? AND r.id <> ? AND r.status IN ('visited', 'seated') AND ${lineUid ? 'r.line_uid = ?' : `${customerPhoneSql} = ?`}`;
+  const args = [storeId, c.req.query('excludeReservationId') || '', lineUid || phone];
   const count = await db.prepare(`SELECT COUNT(*) AS total FROM rt_reservations r WHERE ${where}`).bind(...args).first<{ total: number }>();
   const rows = await db.prepare(`SELECT r.id, r.starts_at, r.guest_count, r.allergy_note, r.allergies_json, t.label AS table_label, m.name AS course_name
     FROM rt_reservations r LEFT JOIN rt_tables t ON t.id = r.table_id LEFT JOIN rt_menu_items m ON m.id = r.course_id

@@ -52,6 +52,8 @@ export interface RestaurantCustomerHoldInput extends RestaurantCustomerDetails {
   courseId?: string | null;
 }
 export interface RestaurantCustomerBooking {
+  allergyState?: import('./allergy-state.js').AllergyState['state'];
+  allergenOverlap?: string[];
   id: string;
   storeId: string;
   startsAt: string;

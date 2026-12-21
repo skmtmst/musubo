@@ -19,3 +19,7 @@ describe('予約のアレルギー', () => {
     expect(validateRestaurantReservationAllergies([{kind:'other',value}], [], undefined, [value])).toEqual({ok:true,values:[{kind:'other',value}]});
   });
 });
+
+it('同じ食材が選択とその他の両方にあっても1件にする',()=>{
+ expect(validateRestaurantReservationAllergies([{kind:'option',value:'えび'},{kind:'other',value:'海老'}],['えび'])).toEqual({ok:true,values:[{kind:'option',value:'えび'}]});
+});
