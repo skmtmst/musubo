@@ -146,6 +146,7 @@ export interface BookingEntitlement {
   periodStart: string | null;
   periodEnd: string | null;
   usable: boolean;
+  unusableReason?: string | null;
 }
 
 

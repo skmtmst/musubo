@@ -59,9 +59,10 @@ it('カード不要の回数券を選ぶと試験案内を外し、券を外す�
   const ticket: BookingEntitlement = { id: 'ticket', name: '5回券', kind: 'ticket', menuId: null, remaining: 5, monthlyLimit: null, monthAllowance: null, monthUsed: null, monthRemaining: null, validFrom: null, expiresAt: null, periodStart: null, periodEnd: null, usable: true };
   vi.mocked(api.entitlements).mockResolvedValue([ticket]);
   render(<Confirm menu={menu} staff={staff} slot={slot} autoConfirm onSubmitted={() => {}} />);
-  await screen.findByRole('button', { name: /5回券/ }); expectNotice();
-  fireEvent.click(screen.getByRole('button', { name: /5回券/ })); expect(screen.queryByText(title)).toBeNull();
+  await screen.findByRole('button', { name: /5回券/ });
+  await waitFor(() => expect(screen.queryByText(title)).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: '使わない' })); expectNotice();
+  fireEvent.click(screen.getByRole('button', { name: /5回券/ })); expect(screen.queryByText(title)).toBeNull();
 });
 
 it.each(['onsite', 'free'] as const)('無関係な%sでは帯にも本文にも試験案内を出さない', async kind => {

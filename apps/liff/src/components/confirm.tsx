@@ -1,3 +1,4 @@
+import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { useCustomerWords, useCustomerStyle } from './customer-style-scope.js';
 import PaymentPreparingNote from './payment-preparing-note.js';
 import { useEffect,useState } from 'react';
@@ -112,24 +113,37 @@ export default function Confirm({
   /* 続けて予約（B4）・2 人以上の組（B5）：口がまだ無い間は、送らずに「現在準備中です」を出す。 */
   const [recurrence, setRecurrence] = useState<RecurrenceValue>(null);
   const [preparing, setPreparing] = useState<string | null>(null);
-  /* 使う回数券・月謝（組3）。口が無い間は 'soon'＝準備中の 1 行だけ出す。使えるものが無ければ段ごと出さない。 */
-  const [entitlements, setEntitlements] = useState<BookingEntitlement[] | 'soon' | null>(null);
+  /* 使う回数券・月謝（組3）。口が無い間は 'soon'＝準備中の 1 行だけ出す。持っている券が 0 枚なら段ごと出さない。 */
+  const entitlementScope = JSON.stringify([menu.id, startsAt]);
+  const [entitlementState, setEntitlementState] = useState<{ scope: string; items: BookingEntitlement[] | 'soon' } | null>(null);
   const [entitlementError, setEntitlementError] = useState<string | null>(null);
-  const [entitlementId, setEntitlementId] = useState<string | null>(null);
+  const [entitlementRetry, setEntitlementRetry] = useState(0);
+  const [entitlementChoice, setEntitlementChoice] = useState<{ scope: string; id: string | null } | null>(null);
   useEffect(() => {
     let alive = true;
-    Promise.resolve().then(() => api.entitlements({ menuId: menu.id, startsAt: slotStartsAtIso(slot) })).then((items) => {
-      if (alive) setEntitlements(items.filter((e) => e.usable));
+    setEntitlementError(null);
+    Promise.resolve().then(() => api.entitlements({ menuId: menu.id, startsAt })).then((items) => {
+      if (alive) setEntitlementState({ scope: entitlementScope, items });
     }).catch((e) => {
       if (!alive) return;
-      if (isNotReadyYet(e)) { setEntitlements('soon'); return; }
+      if (isNotReadyYet(e)) { setEntitlementState({ scope: entitlementScope, items: 'soon' }); return; }
       logFailure('confirm-entitlements', e);
       setEntitlementError('使える回数券を読み込めませんでした。前の画面へ戻り、もう一度お試しください。');
-      setEntitlements([]);
+      setEntitlementState({ scope: entitlementScope, items: [] });
     });
     return () => { alive = false; };
-  }, [menu.id, slot]);
-  const chosenEntitlement = Array.isArray(entitlements) ? entitlements.find((e) => e.id === entitlementId) ?? null : null;
+  }, [menu.id, startsAt, entitlementScope, entitlementRetry]);
+  const entitlements = entitlementState?.scope === entitlementScope ? entitlementState.items : null;
+  const usableEntitlements = Array.isArray(entitlements) ? sortUsableEntitlements(entitlements) : [];
+  const unusableEntitlements = Array.isArray(entitlements) ? entitlements.filter((e) => !e.usable) : [];
+  const chosenEntitlement = usableEntitlements.length === 0
+    ? null
+    : entitlementChoice?.scope === entitlementScope
+      ? (entitlementChoice.id === null
+        ? null
+        : usableEntitlements.find((e) => e.id === entitlementChoice.id) ?? usableEntitlements[0])
+      : usableEntitlements[0];
+  const selectedEntitlementId = chosenEntitlement?.id ?? null;
 
   const paymentMode = paymentOptions?.mode ?? menu.payment_mode ?? 'none';
   const paymentMethod = chosenEntitlement ? null : paymentMode === 'customer_choice'
@@ -205,6 +219,7 @@ export default function Confirm({
       if (!request.isCurrent(generation)) return;
       logFailure('create-request', e);
       const err = e as { status?: number; code?: string; body?: { error?: string; code?: string } };
+      const errorCode = err.code ?? err.body?.code ?? err.body?.error;
       if (err.status === 409 && err.body?.error === 'policy_changed') {
         setAccepted(false);
         setPolicyState('loading');
@@ -215,9 +230,12 @@ export default function Confirm({
       } else if (err.status === 409 && err.body?.error === 'payment_not_connected') {
         setError('いまはカードの登録は準備中です。トークで担当者へご連絡ください。');
       } else if (err.status === 409 && err.body?.error === 'slot_conflict') {
-
         setError('この時間枠は他の方の予約と重なりました。日時を選び直してください。');
-      } else if (err.status === 400 && (err.code ?? err.body?.code ?? err.body?.error) === 'payment_method_not_allowed') {
+      } else if (err.status === 409 && errorCode === 'entitlement_unavailable') {
+        setEntitlementChoice({ scope: entitlementScope, id: null });
+        setEntitlementRetry((n) => n + 1);
+        setError('選んだ回数券・月謝は使えなくなりました。最新の状態を読み直したので、別の券か通常のお支払いで予約してください。');
+      } else if (err.status === 400 && errorCode === 'payment_method_not_allowed') {
         setPolicyState('loading'); setPolicyRetry((n) => n + 1); setPaymentChoice(null);
         setError('お支払い方法が変わりました。もう一度確かめてから予約してください。');
       } else {
@@ -274,16 +292,20 @@ export default function Confirm({
           <Icon name="ticket" className="h-4 w-4 shrink-0" />
           回数券を使う予約は現在準備中です
         </p>
-      ) : Array.isArray(entitlements) && entitlements.length > 0 ? (
+      ) : usableEntitlements.length > 0 || unusableEntitlements.length > 0 ? (
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-bold text-ink">回数券を使う</legend>
-          {[null, ...entitlements].map((e) => {
-            const selected = (e?.id ?? null) === entitlementId;
+          {usableEntitlements.length > 0 ? [null, ...usableEntitlements].map((e) => {
+            const selected = (e?.id ?? null) === selectedEntitlementId;
+            const until = e ? formatEntitlementUntil(e.expiresAt) : null;
             return (
               <Button key={e?.id ?? 'none'} variant="optionRow" selected={selected} aria-pressed={selected}
-                disabled={submitting} onClick={() => setEntitlementId(e?.id ?? null)}>
-                <span className="min-w-0 truncate text-sm font-semibold text-ink">
-                  {e ? e.name : '使わない'}
+                disabled={submitting} onClick={() => setEntitlementChoice({ scope: entitlementScope, id: e?.id ?? null })}>
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 block text-sm font-semibold text-ink">
+                    {e ? e.name : '使わない'}
+                  </span>
+                  {until ? <span className="block text-xs text-liff-sub">{`${until} まで`}</span> : null}
                 </span>
                 {e && (
                   <span className="shrink-0 text-xs whitespace-nowrap text-ink-secondary">
@@ -292,7 +314,13 @@ export default function Confirm({
                 )}
               </Button>
             );
-          })}
+          }) : null}
+          {unusableEntitlements.map((e) => (
+            <div key={e.id} className="rounded-(--liff-radius) border border-hairline bg-liff-off-bg px-4 py-2.5">
+              <p className="line-clamp-2 text-sm font-semibold text-liff-sub">{e.name}</p>
+              <p className="mt-0.5 text-xs text-liff-sub">{unusableEntitlementText(e)}</p>
+            </div>
+          ))}
         </fieldset>
       ) : null}
       <BookingIntake question={menu.intake_question} value={note} onChange={setNote} />
@@ -332,6 +360,47 @@ export default function Confirm({
       </BottomBar>
     </div>
   );
+}
+
+function sortUsableEntitlements(items: BookingEntitlement[]): BookingEntitlement[] {
+  return items
+    .filter((item) => item.usable)
+    .sort((a, b) => {
+      const aTime = a.expiresAt ? Date.parse(a.expiresAt) : Number.NaN;
+      const bTime = b.expiresAt ? Date.parse(b.expiresAt) : Number.NaN;
+      const aValid = Number.isFinite(aTime);
+      const bValid = Number.isFinite(bTime);
+      if (aValid && bValid) return aTime - bTime;
+      if (aValid !== bValid) return aValid ? -1 : 1;
+      return 0;
+    });
+}
+
+function formatEntitlementUntil(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const jst = japanCalendar(parsed);
+  return `${jst.getUTCFullYear()}/${jst.getUTCMonth() + 1}/${jst.getUTCDate()}`;
+}
+
+function unusableEntitlementText(item: BookingEntitlement): string {
+  switch (item.unusableReason) {
+    case 'menu_out_of_scope':
+      return 'この予約には使えません（対象外のメニューです）';
+    case 'event_out_of_scope':
+      return 'この予約には使えません（対象外のクラスです）';
+    case 'expired':
+      return 'この予約には使えません（有効期限の外です）';
+    case 'month_used_up':
+      return item.kind === 'monthly'
+        ? 'この予約には使えません（今月の回数を使い切っています）'
+        : 'この予約には使えません（残りの回数がありません）';
+    case 'billing_stopped':
+      return 'この予約には使えません（お支払いが確認できません）';
+    default:
+      return 'この予約には使えません';
+  }
 }
 
 /** 確認の1行。板  は 1行 40 (線を含む)・鍵と値は上ぞろえ。 */
