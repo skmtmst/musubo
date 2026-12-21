@@ -4825,6 +4825,7 @@ CREATE TABLE inbox_response_samples (
   sla_minutes INTEGER NOT NULL DEFAULT 30 CHECK(sla_minutes BETWEEN 5 AND 1440),
   business_hours_only INTEGER NOT NULL DEFAULT 0 CHECK(business_hours_only IN (0,1)),
   settled INTEGER NOT NULL DEFAULT 1 CHECK(settled IN (0,1)),
+  schedule_snapshot_json TEXT,
   PRIMARY KEY (account_id, chat_id, pending_since)
 );
 
@@ -12612,7 +12613,7 @@ CREATE INDEX inbox_assignment_recent ON inbox_assignment_logs(account_id,staff_i
 
 CREATE INDEX inbox_response_samples_period ON inbox_response_samples(account_id, responded_at, responder_staff_id);
 
-CREATE INDEX inbox_response_samples_unsettled ON inbox_response_samples(account_id, settled) WHERE settled = 0;
+CREATE INDEX inbox_response_samples_unsettled ON inbox_response_samples(account_id, settled, responded_at) WHERE settled = 0;
 
 CREATE INDEX makeup_friend_status ON booking_makeup_credits(line_account_id,friend_id,status,expires_at);
 
@@ -13681,7 +13682,7 @@ WHEN OLD.first_response_at IS NULL AND NEW.first_response_at IS NOT NULL
 BEGIN
   INSERT OR IGNORE INTO inbox_response_samples(
     account_id,chat_id,pending_since,responded_at,due_at,responder_staff_id,minutes,
-    sla_enabled,sla_minutes,business_hours_only,settled
+    sla_enabled,sla_minutes,business_hours_only,settled,schedule_snapshot_json
   )
   SELECT * FROM (
     WITH RECURSIVE params AS (
@@ -13692,10 +13693,8 @@ BEGIN
         COALESCE((SELECT sla_enabled FROM inbox_routing_settings WHERE account_id=f.line_account_id), 0) AS sla_on,
         COALESCE((SELECT sla_first_response_minutes FROM inbox_routing_settings WHERE account_id=f.line_account_id), 30) AS sla_min,
         COALESCE((SELECT sla_business_hours_only FROM inbox_routing_settings WHERE account_id=f.line_account_id), 1) AS bh_only,
-        CASE WHEN COALESCE((SELECT sla_business_hours_only FROM inbox_routing_settings WHERE account_id=f.line_account_id), 1) = 1 AND (
-          EXISTS (SELECT 1 FROM booking_settings bs WHERE bs.line_account_id=f.line_account_id AND COALESCE(bs.timezone, 'Asia/Tokyo') != 'Asia/Tokyo')
-          OR EXISTS (SELECT 1 FROM rt_stores rs JOIN rt_google_connections gc ON gc.store_id=rs.id WHERE rs.line_account_id=f.line_account_id)
-        ) THEN 1 ELSE 0 END AS needs_js,
+        (SELECT id FROM rt_stores WHERE line_account_id=f.line_account_id ORDER BY id LIMIT 1) AS store_id,
+        (SELECT json_extract(a.value, '$.data.connectionId') FROM account_settings a WHERE a.line_account_id=f.line_account_id AND a.key='sns.google.primary_connection') AS primary_google_id,
         (SELECT CASE WHEN COUNT(*)=COUNT(sm.id) AND COUNT(DISTINCT sm.id)=1 THEN MIN(sm.id) END
          FROM messages_log m LEFT JOIN staff_members sm ON sm.id=m.sent_by_staff_id
          WHERE m.friend_id=NEW.friend_id AND m.line_account_id=f.line_account_id AND m.direction='outgoing'
@@ -13705,6 +13704,18 @@ BEGIN
     bounds AS (
       SELECT
         p.*,
+        CASE WHEN p.bh_only = 1 AND (
+          EXISTS (SELECT 1 FROM booking_settings bs WHERE bs.line_account_id=p.account_id AND COALESCE(bs.timezone, 'Asia/Tokyo') != 'Asia/Tokyo')
+          OR (p.store_id IS NOT NULL AND EXISTS (SELECT 1 FROM rt_google_connections gc WHERE gc.store_id=p.store_id))
+        ) THEN 1 ELSE 0 END AS needs_js,
+        CASE WHEN p.store_id IS NULL THEN NULL ELSE (
+          SELECT c.id FROM rt_google_connections c
+          WHERE c.store_id=p.store_id
+          ORDER BY CASE WHEN c.id IS p.primary_google_id THEN 0 ELSE 1 END, c.sort_order, COALESCE(c.connected_at, ''), c.id
+          LIMIT 1
+        ) END AS google_conn_id,
+        strftime('%Y-%m-%d', (p.p_ms - 2 * 86400000) / 1000, 'unixepoch') AS min_date,
+        strftime('%Y-%m-%d', (MAX(p.r_ms, p.p_ms + 373 * 86400000) + 2 * 86400000) / 1000, 'unixepoch') AS max_date,
         (p.p_ms + 32400000) / 86400000 AS start_day_idx,
         CASE
           WHEN OLD.sla_due_at IS NULL AND p.sla_on = 1
@@ -13851,7 +13862,21 @@ BEGIN
       b.sla_on,
       b.sla_min,
       b.bh_only,
-      CASE WHEN b.needs_js = 1 THEN 0 ELSE 1 END
+      CASE WHEN b.needs_js = 1 THEN 0 ELSE 1 END,
+      CASE WHEN b.needs_js = 1 THEN json_object(
+        'timezone', COALESCE((SELECT bs.timezone FROM booking_settings bs WHERE bs.line_account_id=b.account_id), 'Asia/Tokyo'),
+        'configured', COALESCE((SELECT bs.business_hours_configured FROM booking_settings bs WHERE bs.line_account_id=b.account_id), 0),
+        'hours', COALESCE((SELECT json_group_array(json_object('weekday', bbh.weekday, 'start_time', bbh.start_time, 'end_time', bbh.end_time)) FROM booking_settings bs JOIN booking_business_hours bbh ON bbh.booking_settings_id=bs.id WHERE bs.line_account_id=b.account_id AND bs.business_hours_configured=1), json('[]')),
+        'holidays', COALESCE((SELECT json_group_array(h.date) FROM style_holidays h WHERE h.line_account_id=b.account_id AND h.date>=b.min_date AND h.date<=b.max_date), json('[]')),
+        'exceptions', COALESCE((SELECT json_group_array(json_object('date_from', e.date_from, 'date_to', e.date_to, 'kind', e.kind, 'hours_json', e.hours_json)) FROM booking_availability_exceptions e WHERE e.line_account_id=b.account_id AND e.scope_kind='store' AND e.date_to>=b.min_date AND e.date_from<=b.max_date), json('[]')),
+        'google', CASE WHEN b.google_conn_id IS NULL THEN NULL ELSE json_object(
+          'id', b.google_conn_id,
+          'status', (SELECT c.status FROM rt_google_connections c WHERE c.id=b.google_conn_id AND c.store_id=b.store_id),
+          'locationName', (SELECT c.location_name FROM rt_google_connections c WHERE c.id=b.google_conn_id AND c.store_id=b.store_id),
+          'profileLocation', (SELECT gp.location_name FROM rt_google_profiles gp WHERE gp.store_id=b.store_id AND (gp.connection_id=b.google_conn_id OR gp.connection_id IS NULL) ORDER BY CASE WHEN gp.connection_id IS NULL THEN 1 ELSE 0 END LIMIT 1),
+          'profileJson', (SELECT gp.profile_json FROM rt_google_profiles gp WHERE gp.store_id=b.store_id AND (gp.connection_id=b.google_conn_id OR gp.connection_id IS NULL) ORDER BY CASE WHEN gp.connection_id IS NULL THEN 1 ELSE 0 END LIMIT 1)
+        ) END
+      ) ELSE NULL END
     FROM bounds b
   ); END;
 

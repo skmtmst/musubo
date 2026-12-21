@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { gapFixture, gapApp, gapCall, gapOwner } from '../test-utils/gap1.js';
-import { refreshInboxSla } from '../services/inbox-sla.js';
+import { inboxResponseAnalytics } from '../services/inbox-response-analytics.js';
+import { finalizeInboxResponseSamples, refreshInboxSla } from '../services/inbox-sla.js';
 import { inboxSla } from './inbox-sla.js';
 
 let fixture: ReturnType<typeof gapFixture>;
@@ -245,4 +246,109 @@ it('R1/R2 補足: Asia/Tokyo以外のタイムゾーン店舗でも返信時点�
   });
   expect(fixture.raw.prepare("SELECT due_at,minutes,settled FROM inbox_response_samples WHERE chat_id='c-utc'").get())
     .toEqual({ due_at: '2026-10-16T09:30:00.000Z', minutes: 10, settled: 1 });
+});
+
+it('遅延確定の標本は返信後にタイムゾーン・休業日・Google営業時間が変わっても返信時点の条件で確定する', async () => {
+  fixture.raw.exec(`
+    DELETE FROM inbox_response_samples;
+    UPDATE booking_settings SET timezone='UTC' WHERE line_account_id='a';
+    INSERT INTO inbox_routing_settings(account_id,sla_enabled,sla_business_hours_only,sla_first_response_minutes,version,updated_at)
+      VALUES('a',1,1,30,1,'now');
+    INSERT INTO friends(id,line_user_id,display_name,line_account_id) VALUES('f-tz','Utz','時差変更','a');
+    INSERT INTO chats(id,friend_id,status,last_customer_message_at,created_at,updated_at)
+      VALUES('c-tz','f-tz','unread','2026-10-15T20:00:00.000Z','now','now');
+    INSERT INTO messages_log(id,friend_id,direction,message_type,content,source,line_account_id,sent_by_staff_id,created_at)
+      VALUES('m-tz','f-tz','outgoing','text','tz','manual','a','s','2026-10-16T09:10:00.000Z');
+    UPDATE chats SET last_operator_message_at='2026-10-16T09:10:00.000Z' WHERE id='c-tz';
+  `);
+  const beforeSettle = fixture.raw.prepare("SELECT settled,schedule_snapshot_json FROM inbox_response_samples WHERE chat_id='c-tz'").get() as {
+    settled: number;
+    schedule_snapshot_json: string | null;
+  };
+  expect(beforeSettle.settled).toBe(0);
+  expect(beforeSettle.schedule_snapshot_json).not.toBeNull();
+
+  // 返信後・確定前にタイムゾーン変更と休業日追加を行っても過去の10分・期限09:30Zを変えない
+  fixture.raw.exec(`
+    UPDATE booking_settings SET timezone='Asia/Tokyo' WHERE line_account_id='a';
+    INSERT INTO style_holidays(line_account_id,date,name) VALUES('a','2026-10-16','後出し休業');
+  `);
+  await finalizeInboxResponseSamples(fixture.db, 'a');
+  expect(fixture.raw.prepare("SELECT minutes,due_at,settled,schedule_snapshot_json FROM inbox_response_samples WHERE chat_id='c-tz'").get())
+    .toEqual({ minutes: 10, due_at: '2026-10-16T09:30:00.000Z', settled: 1, schedule_snapshot_json: null });
+
+  // Googleビジネス接続のJST店舗（10:00-19:00営業）でも返信後に特別休業へ変わった場合に当時の10分・期限01:30Zを保つ
+  const profile = {
+    name: 'locations/review',
+    title: '店',
+    openStatus: 'OPEN',
+    regularHours: Object.fromEntries(
+      ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'].map((d) => [d, [{ open: '10:00', close: '19:00' }]]),
+    ),
+    specialHours: [] as Array<{ date: string; closed: boolean; periods: unknown[] }>,
+    fingerprint: 'review',
+  };
+  fixture.raw.exec(`
+    DELETE FROM style_holidays WHERE line_account_id='a';
+    INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store-g','org','店','g','a');
+    INSERT INTO rt_google_connections(id,store_id,line_account_id,location_name,status) VALUES('gc','store-g','a','accounts/review/locations/review','connected');
+  `);
+  fixture.raw
+    .prepare("INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at) VALUES('store-g','gc','accounts/review/locations/review',?,'review','2026-10-15')")
+    .run(JSON.stringify({ profile }));
+  fixture.raw.exec(`
+    INSERT INTO friends(id,line_user_id,display_name,line_account_id) VALUES('f-g','Ug','Google顧客','a');
+    INSERT INTO chats(id,friend_id,status,last_customer_message_at,created_at,updated_at)
+      VALUES('c-g','f-g','unread','2026-10-15T20:00:00+09:00','now','now');
+    INSERT INTO messages_log(id,friend_id,direction,message_type,content,source,line_account_id,sent_by_staff_id,created_at)
+      VALUES('m-g','f-g','outgoing','text','g','manual','a','s','2026-10-16T10:10:00+09:00');
+    UPDATE chats SET last_operator_message_at='2026-10-16T10:10:00+09:00' WHERE id='c-g';
+  `);
+  profile.specialHours.push({ date: '2026-10-16', closed: true, periods: [] });
+  fixture.raw.prepare("UPDATE rt_google_profiles SET profile_json=? WHERE store_id='store-g'").run(JSON.stringify({ profile }));
+  await finalizeInboxResponseSamples(fixture.db, 'a');
+  expect(fixture.raw.prepare("SELECT minutes,due_at,settled FROM inbox_response_samples WHERE chat_id='c-g'").get())
+    .toEqual({ minutes: 10, due_at: '2026-10-16T01:30:00.000Z', settled: 1 });
+});
+
+it('500件を超える未確定標本を分割確定して仮の790分を集計へ混ぜず、確定残件がある間は未完了エラーを返す', async () => {
+  fixture.raw.exec(`
+    DELETE FROM inbox_response_samples;
+    UPDATE booking_settings SET timezone='UTC' WHERE line_account_id='a';
+    INSERT INTO inbox_routing_settings(account_id,sla_enabled,sla_business_hours_only,sla_first_response_minutes,version,updated_at)
+      VALUES('a',1,1,30,1,'now');
+  `);
+  const insFriend = fixture.raw.prepare("INSERT INTO friends(id,line_user_id,line_account_id) VALUES(?,?,'a')");
+  const insChat = fixture.raw.prepare("INSERT INTO chats(id,friend_id,status,last_customer_message_at,created_at,updated_at) VALUES(?,?,'unread','2026-10-15T20:00:00.000Z','now','now')");
+  const insMsg = fixture.raw.prepare("INSERT INTO messages_log(id,friend_id,direction,message_type,content,source,line_account_id,sent_by_staff_id,created_at) VALUES(?,?,'outgoing','text','reply','manual','a','s','2026-10-16T09:10:00.000Z')");
+  const updChat = fixture.raw.prepare("UPDATE chats SET last_operator_message_at='2026-10-16T09:10:00.000Z' WHERE id=?");
+  fixture.raw.transaction(() => {
+    for (let i = 0; i < 1001; i++) {
+      insFriend.run(`fb-${i}`, `Ub-${i}`);
+      insChat.run(`cb-${i}`, `fb-${i}`);
+      insMsg.run(`mb-${i}`, `fb-${i}`);
+      updChat.run(`cb-${i}`);
+    }
+  })();
+  expect(fixture.raw.prepare('SELECT count(*) n FROM inbox_response_samples WHERE settled=0').get()).toEqual({ n: 1001 });
+
+  // バッチ上限1回（500件）に制限した場合は、残501件の仮値790分を混ぜず 503 inbox_response_settling で止める
+  await expect(
+    inboxResponseAnalytics(fixture.db, 'a', 's', true, '2026-10-01', '2026-10-31', { maxSettleBatches: 1 }),
+  ).rejects.toMatchObject({ status: 503, code: 'inbox_response_settling' });
+  expect(fixture.raw.prepare('SELECT count(*) n FROM inbox_response_samples WHERE settled=0').get()).toEqual({ n: 501 });
+
+  // 通常の分析取得では残件もすべて分割確定してから集計するため、中央値10分・期限内割合100%・1001件になる
+  const res = await gapCall(gapApp(fixture, [inboxSla]), path);
+  expect(res.status).toBe(200);
+  const { data } = (await res.json()) as {
+    data: { byStaff: Array<{ staffId: string; count: number; conversationCount: number; medianFirstResponseMinutes: number; withinSlaRate: number }> };
+  };
+  expect(data.byStaff.find((x) => x.staffId === 's')).toMatchObject({
+    count: 1001,
+    conversationCount: 1001,
+    medianFirstResponseMinutes: 10,
+    withinSlaRate: 100,
+  });
+  expect(fixture.raw.prepare('SELECT count(*) n FROM inbox_response_samples WHERE settled=0').get()).toEqual({ n: 0 });
 });
