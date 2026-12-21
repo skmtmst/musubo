@@ -1,3 +1,5 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { listChatAssignees, staffIdFromChatAssignee } from '../services/chat-assignees.js';
 import { beginInboxAssignmentJob,getInboxAssignmentJob } from '../services/inbox-assignment-jobs.js';
 import { inboxResponseAnalytics,inboxResponseConversations } from '../services/inbox-response-analytics.js';
 import { routingSettings,routingInput } from '../services/inbox-assignment.js';
@@ -7,7 +9,23 @@ import {gapAccount,gapBody,gapVersion,gapWrite,gapKey,GapError} from '../service
 import {inboxSlaSettings} from '../services/inbox-sla.js';
 export const inboxSla=new Hono<Env>();
 inboxSla.onError((e,c)=>c.json({success:false,error:e instanceof GapError?e.code:'inbox_sla_unavailable'},e instanceof GapError?e.status:503));
-inboxSla.get('/api/inbox/routing-settings',async c=>{const a=await gapAccount(c);const count=await c.env.DB.prepare("SELECT count(*) n FROM chats c JOIN friends f ON f.id=c.friend_id WHERE f.line_account_id=? AND c.operator_id IS NULL AND c.assignee_staff_id IS NULL AND c.status!='resolved'").bind(a).first<{n:number}>();return c.json({success:true,data:{...await inboxSlaSettings(c.env.DB,a),...await routingSettings(c.env.DB,a),unassignedCount:count?.n??0}});});
+inboxSla.get('/api/inbox/routing-settings',async c=>{
+ const a=await gapAccount(c),tenantId=c.get('staff')?.tenantId??DEFAULT_TENANT_ID;
+ const [count,sla,routing,assignees]=await Promise.all([
+  c.env.DB.prepare("SELECT count(*) n FROM chats c JOIN friends f ON f.id=c.friend_id WHERE f.line_account_id=? AND c.operator_id IS NULL AND c.assignee_staff_id IS NULL AND c.status!='resolved'").bind(a).first<{n:number}>(),
+  inboxSlaSettings(c.env.DB,a),
+  routingSettings(c.env.DB,a),
+  listChatAssignees(c.env.DB,tenantId,[a],false),
+ ]);
+ const assignableStaffIds=assignees.map(item=>staffIdFromChatAssignee(item.id)).filter((id):id is string=>Boolean(id));
+ const targetIds=[...new Set(routing.targets.map(item=>item.staffId).filter(id=>typeof id==='string'&&id.length>0))];
+ const targetNames:Record<string,string>={};
+ if(targetIds.length>0){
+  const rows=(await c.env.DB.prepare('SELECT id,name FROM staff_members WHERE COALESCE(tenant_id,?)=? AND id IN (SELECT value FROM json_each(?))').bind(DEFAULT_TENANT_ID,tenantId,JSON.stringify(targetIds)).all<{id:string;name:string}>()).results;
+  for(const row of rows)targetNames[row.id]=row.name;
+ }
+ return c.json({success:true,data:{...sla,...routing,unassignedCount:count?.n??0,assignableStaffIds,targetNames}});
+});
 inboxSla.put('/api/inbox/routing-settings',async c=>{
  gapWrite(c,{admin:true,impersonation:true});const account=await gapAccount(c),b=await gapBody(c),v=gapVersion(b.expectedVersion);
  if(typeof b.enabled!=='boolean'||typeof b.businessHoursOnly!=='boolean'||!Number.isInteger(b.firstResponseMinutes)||Number(b.firstResponseMinutes)<5||Number(b.firstResponseMinutes)>1440)throw new GapError('invalid_sla_settings');

@@ -79,3 +79,20 @@ test('候補選択後に担当が無効化された場合は割り当てない',
  expect(await assignInbox(d.db,'a','f',new Date('2026-10-16T04:01:00Z'))).toBe(false);
  expect(d.raw.prepare("SELECT assignee_staff_id FROM chats WHERE id='c'").get()).toEqual({assignee_staff_id:null});
 });
+test('R3: トーク権限を失った担当者は割当候補から外れ、管理者は対象から外して停止を保存でき、確定直前の権限剥奪でも割り当てない',async()=>{
+ expect((await gapCall(app(),'/api/inbox/routing-settings?account_id=a','PUT',body)).status).toBe(200);
+ const original=d.db.batch.bind(d.db);
+ const spy=vi.spyOn(d.db,'batch').mockImplementationOnce(async statements=>{
+  d.raw.exec("UPDATE staff_members SET permission_keys='[]' WHERE id='s'");
+  return original(statements);
+ });
+ expect(await assignInbox(d.db,'a','f',new Date('2026-10-16T04:01:00Z'))).toBe(false);
+ spy.mockRestore();
+ expect(d.raw.prepare("SELECT assignee_staff_id FROM chats WHERE id='c'").get()).toEqual({assignee_staff_id:null});
+ const current=await (await gapCall(app(),'/api/inbox/routing-settings?account_id=a')).json() as {data:{assignableStaffIds?:string[];targetNames?:Record<string,string>;version:number}};
+ expect(current.data.assignableStaffIds).toEqual(['o']);
+ expect(current.data.targetNames).toMatchObject({s:'担当'});
+ expect((await gapCall(app(),'/api/inbox/routing-settings?account_id=a','PUT',{...body,strategy:'none',expectedVersion:current.data.version})).status).toBe(400);
+ expect((await gapCall(gapApp(d,[inboxSla],{...gapOwner,id:'s',role:'staff'}),'/api/inbox/routing-settings?account_id=a','PUT',{...body,strategy:'none',targets:[],expectedVersion:current.data.version})).status).toBe(403);
+ expect((await gapCall(app(),'/api/inbox/routing-settings?account_id=a','PUT',{...body,strategy:'none',targets:[],expectedVersion:current.data.version})).status).toBe(200);
+});

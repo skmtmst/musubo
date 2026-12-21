@@ -1,7 +1,9 @@
+import { finalizeInboxResponseSamples } from './inbox-sla.js';
 import { comparisonPeriod } from './store-comparison.js';
 
 /** 集計は必ず店の範囲を固定し、スタッフと閲覧のみは本人の返信だけを見る。 */
 export async function inboxResponseAnalytics(db: D1Database, account: string, staffId: string, allStaff: boolean, from?: string, to?: string) {
+  await finalizeInboxResponseSamples(db, account);
   const period = comparisonPeriod(from, to);
   const start = new Date(`${period.from}T00:00:00+09:00`).toISOString();
   const end = new Date(Date.parse(`${period.to}T00:00:00+09:00`) + 86400000).toISOString();
