@@ -381,7 +381,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         onReset={() => { if (!layout) return; setBusy('layout'); void styleApi.resetCards(accountId, layout.version).then((r) => { if (!applyPresentation(r.data, true)) return; setCardDefaults(r.data.cards); notifyToast('型に戻しました。') }).catch((e) => notifyToast(japaneseDetailOf(e) || '型に戻せませんでした。', { tone: 'error' })).finally(() => setBusy('')) }}
         onSave={(next, metricIds) => { if (!layout) return; setBusy('layout'); void styleApi.saveCards(accountId, layout.version, next.map((c) => ({ id: c.id, visible: c.on })), metricIds).then((r) => { if (!applyPresentation(r.data)) return; setViewOpen(false); notifyToast('表示を保存しました。'); void load() }).catch((e) => { if (!viewErrors.capture(e)) notifyToast(japaneseDetailOf(e) || '表示を保存できませんでした。時間をおいて、もう一度お試しください。', { tone: 'error' }) }).finally(() => setBusy('')) }} /></SaveErrorScope>
       <ClosureDialog key={JSON.stringify([accountId, store?.store?.id ?? null])} open={closureOpen} date={date} busy={busy === 'closure'} seatNoun={style === 'restaurant' ? '卓' : style === 'lesson' ? '講師' : '担当者'} accountId={accountId} store={style === 'restaurant' && store.store ? { id: store.store.id, name: store.store.name } : undefined}
-        targets={{ staff: style === 'restaurant' ? [] : (today?.staff ?? []), seats: style === 'restaurant' ? (today?.staff ?? []) : [] }}
+        targets={{ staff: style === 'restaurant' ? [] : (today?.staff ?? []), seats: style === 'restaurant' ? closureTables(tables) : [] }}
         affectedNote="その時間の予約は取り消しません。重なる予約への連絡は自動では送られません。"
         onClose={() => setClosureOpen(false)}
         onSave={(input) => saveClosure(input)}
@@ -447,4 +447,12 @@ function ResultDialog({ row, busy, onClose, onSave }: { row: StyleRow; busy: boo
       </RadioCardGroup>
     </Dialog>
   )
+}
+
+/** 休みを入れる窓の卓の札。同じ名前の卓は番号を添えて見分ける。 */
+function closureTables(tables: { id: string; code: string; label: string; is_active: number }[]) {
+  const active = tables.filter((t) => t.is_active !== 0)
+  const count = new Map<string, number>()
+  for (const t of active) count.set(t.label || t.code, (count.get(t.label || t.code) ?? 0) + 1)
+  return active.map((t) => { const name = t.label || t.code; return { id: t.id, name: (count.get(name) ?? 0) > 1 && t.code && t.code !== name ? `${name}（${t.code}）` : name } })
 }

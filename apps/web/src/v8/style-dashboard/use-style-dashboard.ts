@@ -19,7 +19,7 @@ import { usePathname,useRouter,useSearchParams } from 'next/navigation'
 import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } from 'react'
 import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { useStoreToday } from '@/v8/restaurant/dashboard/public/use-store-today/index'
-import { analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
+import { ANALYTICS_TAB_IDS,analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
 import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam,type DashboardView } from './config'
 import { jstToday } from './date-range'
 import { attendanceTargets, lessonRosterMembers, loadLessonBookings } from './lesson-roster-data'
@@ -62,7 +62,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   const tab = tabFromParam(params.get('tab'))
   const rawViewParam = params.get('view')
   const range = rangeFromParam(params.get('range'))
-  const subTab = params.get('sub') ?? cfg.analyticsDefault
+  // 出していない分析の切り口（古いリンクの ?sub=）は、既定の切り口で開く。
+  const requestedSub = params.get('sub')
+  const subTab = requestedSub && (ANALYTICS_TAB_IDS[style] ?? []).includes(requestedSub) ? requestedSub : cfg.analyticsDefault
   const days = params.get('days') ?? '30'
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
@@ -205,11 +207,12 @@ export function useStyleDashboard(style: IndustryStyle) {
     if (!accountId || tab !== 'analytics') return
     try {
       const res = await styleApi.analytics(accountId, { style, ...analyticsWindow(date, Number(days) || 30), staff_id: staffId, compare: compareParam === 'last_week' ? 'previous' : compareParam })
-      const names = Object.fromEntries((data?.staff ?? []).map((x) => [x.id, x.name]))
+      // 担当者・卓の名前に加えて、飲食店はコースの名前も引く（コースごとの予約に内部の ID を出さない）。
+      const names = Object.fromEntries([...(data?.staff ?? []).map((x) => [x.id, x.name] as const), ...(store.snapshot?.menuItems ?? []).map((m) => [m.id, m.name] as const)])
       if (sequence !== analyticsSequence.current || currentAnalyticsScope.current !== analyticsScope) return
       setAnalyticsState({ scope: analyticsScope, value: toAnalytics(style, res.data, subTab, names) }); setAnalyticsFailed(false)
     } catch { if (sequence === analyticsSequence.current && currentAnalyticsScope.current === analyticsScope) { setAnalyticsState(null); setAnalyticsFailed(true) } }
-  }, [accountId, style, tab, days, subTab, staffId, compareParam, date, data?.staff, analyticsScope])
+  }, [accountId, style, tab, days, subTab, staffId, compareParam, date, data?.staff, store.snapshot?.menuItems, analyticsScope])
   useEffect(() => { void loadAnalytics(); return () => { analyticsSequence.current += 1 } }, [loadAnalytics])
 
   const [cardDefaults, setCardDefaults] = useState<StyleCard[] | undefined>(undefined)

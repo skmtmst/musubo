@@ -360,13 +360,18 @@ export function withoutAcknowledged(card: StyleSideCard, hidden: ReadonlySet<str
 function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, href: string, range: DashboardRange, now: Date): StyleSideCard[] {
   const tz = s.timeZone
   const fresh = freshSide(style, s, href, range, now)
-  const pay: StyleSideCard = { id: 'pay', title: 'お支払い（今日）', help: '今日の入金はオンライン（Stripe）で受け取った額です。売上（料金×確定数）とは別の数です。', rows: [{ label: '今日の入金・未払い・返金', value: '—' }], action: { label: 'お支払いを見る', icon: 'send' }, summary: UNKNOWN_SUMMARY }
+  const pay: StyleSideCard = { id: 'pay', title: 'お支払い（今日）', help: '今日の入金はオンライン（Stripe）で受け取った額です。売上（料金×確定数）とは別の数です。', rows: [{ label: '今日の入金・未払い・返金', value: '—' }], ...(style === 'restaurant' ? {} : { action: { label: 'お支払いを見る', icon: 'send' as const } }), summary: UNKNOWN_SUMMARY }
+  // ↑ 飲食店のお支払いの画面はまだ無いので、押しても進めないボタンは出さない（12/21 Masato：今は隠して、あとで作る）。
   const cards = [fresh, pay]
   // 口（summary・schedule）から返らないカードは消さずに置き、値は「—」。押すと準備中の窓（口が要る）。
   const waiting = (id: string, title: string, rows: string[], action: string): StyleSideCard => ({ id, title, rows: rows.map((label) => ({ label, value: '—' })), action: { label: action, icon: 'send' }, summary: UNKNOWN_SUMMARY })
   // 席のキャンセル待ちは予約の口とは別の口（キャンセル待ちの一覧）から画面が読む。ここは読めるまでの形（「—」と一覧への行き先）。
   const seatWaitlist: StyleSideCard = { id: 'waitlist', title: '席のキャンセル待ち', rows: [{ label: '待っている人', value: '—' }], link: { label: 'すべて見る', href: '/restaurant-test/reservations/waitlist' }, summary: UNKNOWN_SUMMARY }
-  if (style === 'restaurant') cards.push(waiting('care', '今日気をつけること', ['アレルギー', '記念日', '無断歴あり'], 'くわしく見る'), seatWaitlist)
+  if (style === 'restaurant') {
+    // くわしく見る先はまだ無いので、ボタンは出さない（12/21 Masato：今は隠して、あとで作る）。
+    const { action: _unbuilt, ...care } = waiting('care', '今日気をつけること', ['アレルギー', '記念日', '無断歴あり'], 'くわしく見る')
+    cards.push(care, seatWaitlist)
+  }
   if (style === 'salon') cards.push(waiting('rebook', '次回予約がまだ', ['今日来た人のうち次の予約がまだ'], 'LINE で次回を案内する'))
   if (style === 'consult') {
     const availableSlots = bookableScheduleSlots(sch)
@@ -407,11 +412,14 @@ type Staff = { staffId: string; bookings: number; utilization?: StyleMetric; des
 type Funnel = { route: string; friends?: number; bookings: number; performed: number; won: number }
 
 const TABS: Record<IndustryStyle, [string, string][]> = {
-  restaurant: [['reservations', '予約'], ['seats', '来店と席'], ['lost', '取りこぼし'], ['customers', 'お客さま'], ['line', 'LINE の効果'], ['payments', 'お支払い'], ['checkout','お会計']],
+  // 来店と席・取りこぼし・お客さま・LINE の効果は中身がまだ無いので出さない（12/21 Masato：今は隠して、あとで作る）。
+  restaurant: [['reservations', '予約'], ['payments', 'お支払い'], ['checkout','お会計']],
   salon: [['overview', '概要'], ['customers', 'お客さま'], ['staff', styleTerm('salon', 'V29')], ['menu', 'メニュー'], ['route', '経路と LINE'], ['cancel', 'キャンセル'], ['payments', 'お支払い']],
   consult: [['overview', '概要'], ['staff', '担当者'], ['kinds', '面談の種類'], ['funnel', '流入と成果'], ['time', '時間帯'], ['cancel', '取消と無断'], ['payments', 'お支払い']],
   lesson: [['overview', '概要'], ['classes', '出席とクラス'], ['retention', '継続と退会'], ['trial', '体験と入会'], ['teachers', '講師'], ['line', 'LINE の効果'], ['payments', 'お支払い']],
 }
+/** 画面に出している分析の切り口（URL の ?sub= を確かめる）。 */
+export const ANALYTICS_TAB_IDS: Record<IndustryStyle, string[]> = Object.fromEntries(Object.entries(TABS).map(([style, tabs]) => [style, tabs.map(([id]) => id)])) as Record<IndustryStyle, string[]>
 
 const cell = (m?: StyleMetric | number | null) => {
   if (m === undefined || m === null) return { text: '—' }
@@ -445,7 +453,7 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
     table = { title: styleTerm(style, 'V29'), help: `${styleTerm(style, 'V29')}ごとの数です。率は標本が少ないときは出しません（0% とは違います）。`, columns: [{ label: styleTerm(style, 'V29') }, { label: '予約', align: 'right' }, { label: '稼働率', align: 'right' }, { label: '指名率', align: 'right' }, { label: '次回予約率', align: 'right' }, { label: '再来率', align: 'right' }], rows: st.map((r) => ({ id: r.staffId, name: names[r.staffId] ?? r.staffId, sub: '', cells: [cell(r.bookings), cell(r.utilization), cell(r.designationRate), cell(r.nextBookingRate), cell(r.returnRate)] })) }
   } else {
     const mn = (a.menus as Menu[] | undefined) ?? []
-    table = { title: 'コースごとの予約', help: 'コース（メニュー）ごとの数です。', columns: [{ label: 'コース' }, { label: '予約', align: 'right' }, { label: '来店', align: 'right' }, { label: '取消', align: 'right' }, { label: '無断率', align: 'right' }], rows: mn.map((r) => ({ id: r.menuId, name: names[r.menuId] ?? (r.menuId === 'null' || !r.menuId ? '席のみ' : r.menuId), sub: '', cells: [cell(r.bookings), cell(r.visits), cell(r.cancellations), cell(r.noShowRate)] })) }
+    table = { title: 'コースごとの予約', help: 'コース（メニュー）ごとの数です。', columns: [{ label: 'コース' }, { label: '予約', align: 'right' }, { label: '来店', align: 'right' }, { label: '取消', align: 'right' }, { label: '無断率', align: 'right' }], rows: mn.map((r) => ({ id: r.menuId, name: names[r.menuId] ?? (r.menuId === 'null' || !r.menuId ? '席のみ' : r.menuId === 'unknown' ? 'コースが分からない' : 'いまは無いコース'), sub: '', cells: [cell(r.bookings), cell(r.visits), cell(r.cancellations), cell(r.noShowRate)] })) }
   }
   const side: StyleAnalytics['side'] = [
     paymentAnalyticsSide(s),

@@ -144,7 +144,10 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const [allDay, setAllDay] = useState<'all' | 'time'>('time')
   const [from, setFrom] = useState('19:00')
   const [to, setTo] = useState('22:00')
-  const [target, setTarget] = useState<StyleClosureInput['target']>(seatNoun === '卓' ? 'seat' : 'staff')
+  // 飲食店は「店全体」と「卓」だけ（担当者で止めても飲食店の受付には効かない）。卓が無ければ店全体から。
+  const restaurant = seatNoun === '卓'
+  const initialTarget: StyleClosureInput['target'] = restaurant ? (targets.seats.length ? 'seat' : 'store') : 'staff'
+  const [target, setTarget] = useState<StyleClosureInput['target']>(initialTarget)
   const [ids, setIds] = useState<string[]>([])
   const [reason, setReason] = useState('貸切')
   useEffect(() => { previewGeneration.current += 1; if (open) { setDay(date); setStep(1); setOverlap([]); setPreviewError(''); setConfirmedInput(null) }; return () => { previewGeneration.current += 1 } }, [open, date])
@@ -189,8 +192,8 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
         <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store} />
         <Field label="日付" optional={false}><DateField value={day} onChange={setDay} displayFormat="full" /></Field>
         <Field label="時間帯" optional={false}>
+          <SegmentedControl aria-label="時間帯" appearance="choices" value={allDay} onChange={setAllDay} options={[{ value: 'all', label: '終日' }, { value: 'time', label: '時間を決める' }]} />
           <div className={styles.dialogInline}>
-            <SegmentedControl aria-label="時間帯" appearance="choices" value={allDay} onChange={setAllDay} options={[{ value: 'all', label: '終日' }, { value: 'time', label: '時間を決める' }]} />
             {allDay === 'time' ? <><TimeFieldV8 aria-label="始まり" value={from} onChange={setFrom} minuteStep={30} /><span aria-hidden="true">〜</span><TimeFieldV8 aria-label="終わり" value={to} onChange={setTo} minuteStep={30} allowEndOfDay /></> : null}
           </div>
         </Field>
@@ -198,12 +201,12 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
       </div>}>
         <div className={styles.dialogBody}>
           <Field label="対象" optional={false}>
-            <SegmentedControl aria-label="対象" appearance="choices" value={target} onChange={setTarget} options={[{ value: 'store', label: '店全体' }, { value: 'staff', label: '担当者' }, ...(seatNoun === '卓' ? [{ value: 'seat' as const, label: '卓' }] : [])]} />
+            <SegmentedControl aria-label="対象" appearance="choices" value={target} onChange={setTarget} options={restaurant ? [{ value: 'store', label: '店全体' }, { value: 'seat' as const, label: '卓' }] : [{ value: 'store', label: '店全体' }, { value: 'staff', label: '担当者' }]} />
             {choices.length ? (
               <div className={styles.chipRow}>
                 {choices.map((c) => <FilterChip key={c.id} selected={ids.includes(c.id)} onChange={(on: boolean) => setIds((now) => (on ? [...now, c.id] : now.filter((x) => x !== c.id)))}>{c.name}</FilterChip>)}
               </div>
-            ) : null}
+            ) : target === 'seat' ? <p className={styles.cellMuted}>卓がまだありません。座席・卓管理で卓を作ると選べます。</p> : null}
           </Field>
           <Field label="理由（お客さまには出ません）" optional={false}>
             <Select size="full" aria-label="理由" value={reason} onChange={(v: string) => setReason(v)} options={['貸切', '臨時休業', '急な休み', '研修', 'そのほか'].map((v) => ({ value: v, label: v }))} />

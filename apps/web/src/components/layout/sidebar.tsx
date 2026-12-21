@@ -30,7 +30,7 @@ import { useStaffRole, canManageRole, canAdministerRole } from '@/lib/staff-role
 import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect,useLayoutEffect,useRef,useState } from 'react'
+import { useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react'
 import { brandInitial } from './brand-initial'
 import SidebarIdentity from './sidebar-identity'
 import { isBooleanRecord,watchNavOverflow } from './sidebar-nav-overflow'
@@ -422,8 +422,26 @@ export default function Sidebar({
   ]
 
   const menuLoading = !isHq && (visibilityStatus === 'loading' || accountStyle.status === 'loading')
-  const visibleSections = useRememberedSidebar(displayedSections, sections, selectedAccountId, menuLoading,
-    !isHq && visibilityStatus === 'ready' && accountStyle.status === 'ready')
+  /*
+   * 使い方のスタイルを読み込む間は、どちらのメニューになるか決まっていない。
+   * 前回の項目は飲食店・一般のどちらの区分からも引き当てる（お気に入りも含む）。
+   * 前回が無いときは、一般のメニューを先に出さず、決まるまで項目を出さない（12/21 健太の点検 14 番）。
+   */
+  const rememberableSections = useMemo(() => {
+    if (isHq) return sections
+    const restaurant = restaurantMenuSections(orderedMenuSections(null), itemOrder)
+    const general = generalMenuSections(orderedMenuSections(itemOrder))
+    const merged = new Map<string, (typeof sections)[number]>()
+    for (const section of [...restaurant, ...general]) {
+      const seen = merged.get(section.id)
+      merged.set(section.id, seen ? { ...seen, items: [...seen.items, ...section.items.filter((item) => !seen.items.some((x) => x.id === item.id))] } : section)
+    }
+    const allItems = [...merged.values()].flatMap((section) => section.items)
+    return [{ id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: allItems }, ...merged.values()]
+  }, [isHq, sections, itemOrder])
+  const styleUndecided = !isHq && Boolean(selectedAccountId) && accountStyle.status === 'loading'
+  const visibleSections = useRememberedSidebar(displayedSections, rememberableSections, selectedAccountId, menuLoading,
+    !isHq && visibilityStatus === 'ready' && accountStyle.status === 'ready', styleUndecided)
 
   /*
    * PERF-08: バッジ用の件数は「出す項目があるもの」だけを購読する。
