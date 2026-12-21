@@ -14,13 +14,13 @@ beforeEach(()=>{
  INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,sort_order) VALUES ('s0','e1','2020-01-01T09:00:00Z','2020-01-01T10:00:00Z',1,0),('s1','e1','2099-01-01T09:00:00Z','2099-01-01T10:00:00Z',1,9),('s2','e1','2099-01-02T09:00:00Z','2099-01-02T10:00:00Z',1,1);`);
 });
 afterEach(()=>fixture.raw.close());
-const bookings=()=>fixture.raw.prepare('SELECT friend_id,slot_id,status FROM event_bookings ORDER BY slot_id,friend_id').all();
+const bookings=()=>fixture.raw.prepare('SELECT friend_id,slot_id,status FROM event_bookings ORDER BY slot_id,friend_id').all() as Array<{friend_id:string;slot_id:string;status:string}>;
 test('表示の並び順ではなく次の日時の空きへ申し込み、再送で増えない。通知もそろう',async()=>{
  const result=await runEventBookingAction(fixture.db,{eventId:'e1'},'f1','answer1:action0');expect(result.reason).toBeNull();
  expect(bookings()).toEqual([{friend_id:'f1',slot_id:'s1',status:'confirmed'}]);
  await runEventBookingAction(fixture.db,{eventId:'e1'},'f1','answer1:action0');expect(bookings()).toHaveLength(1);
  expect(fixture.raw.prepare('SELECT kind FROM event_booking_reminders ORDER BY kind').all()).toEqual([{kind:'day_before'},{kind:'hours_before'}]);
- await runEventBookingAction(fixture.db,{eventId:'e1'},'f2','answer2:action0');expect(bookings().map((r:any)=>r.slot_id)).toEqual(['s1','s2']);
+ await runEventBookingAction(fixture.db,{eventId:'e1'},'f2','answer2:action0');expect(bookings().map(r=>r.slot_id)).toEqual(['s1','s2']);
 });
 test('指定した回だけへ申し込み、満席なら別の回へ動かさず理由を残す',async()=>{
  await runEventBookingAction(fixture.db,{eventId:'e1',slotId:'s2'},'f1','a1');
@@ -79,4 +79,30 @@ test('1回だけの行うことが並走しても、別の回へ重ねて申し�
  const action=fixture.raw.prepare("SELECT * FROM scenario_actions WHERE id='booking-action'").get() as ScenarioActionRow;
  await Promise.all([runActionRows(fixture.db,[action],'f1'),runActionRows(fixture.db,[action],'f1')]);
  expect(bookings()).toEqual([{friend_id:'f1',slot_id:'s1',status:'confirmed'}]);
+});
+
+test.each(['[]', '["e1"]'])('券必須イベントは券選択のない自動申込を成立させず、再送も同じ結果: %s', async (scope) => {
+ fixture.raw.prepare(`INSERT INTO booking_pass_plans
+ (id,line_account_id,kind,name,price,count,valid_days,created_by,created_at,idempotency_key,request_json,status,allow_without_pass,event_target_scope_json)
+ VALUES ('p1','a1','ticket','券',1000,5,180,'o','2026-12-11T00:00:00Z','p1','{}','on_sale',0,?)`).run(scope);
+ const result = await runEventBookingAction(fixture.db,{eventId:'e1'},'f1','requires-pass');
+ expect(result.bookingIds).toEqual([]);
+ expect(result.reason).toContain('回数券');
+ expect(bookings()).toEqual([]);
+ expect(await runEventBookingAction(fixture.db,{eventId:'e1'},'f1','requires-pass')).toEqual(result);
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM event_booking_reminders').get()).toEqual({n:0});
+});
+
+test('申込直前に券必須へ変わってもSQLで止め、予約と通知を作らない', async () => {
+ const batch = fixture.db.batch.bind(fixture.db);
+ fixture.db.batch = (async (statements: D1PreparedStatement[]) => {
+  fixture.raw.exec(`INSERT OR IGNORE INTO booking_pass_plans
+   (id,line_account_id,kind,name,price,count,valid_days,created_by,created_at,idempotency_key,request_json,status,allow_without_pass,event_target_scope_json)
+   VALUES ('p1','a1','ticket','券',1000,5,180,'o','2026-12-11T00:00:00Z','p1','{}','on_sale',0,'["e1"]')`);
+  return batch(statements);
+ }) as D1Database['batch'];
+ const result = await runEventBookingAction(fixture.db,{eventId:'e1'},'f1','policy-race');
+ expect(result.bookingIds).toEqual([]);
+ expect(bookings()).toEqual([]);
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM event_booking_reminders').get()).toEqual({n:0});
 });
