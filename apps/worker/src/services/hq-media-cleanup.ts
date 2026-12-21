@@ -23,10 +23,10 @@ export async function hqMediaKeys(db:D1Database,mediaId:string):Promise<string[]
 }
 export async function enqueueHqMediaCleanup(db:D1Database,input:{tenantId:string;mediaId:string;kind:HqCleanupJob['kind'];subjectId:string;keys:string[]}):Promise<string>{
   const id=`${input.kind}:${input.subjectId}`;
-  await db.prepare(`INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json) SELECT ?,?,?,?,?,? WHERE NOT(${tenantPurgeDue})
+  await db.prepare(`INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json,next_attempt_at) SELECT ?,?,?,?,?,?,? WHERE NOT(${tenantPurgeDue})
     ON CONFLICT(kind,subject_id) DO UPDATE SET state='pending',destructive_started=0,keys_json=excluded.keys_json,next_attempt_at=excluded.next_attempt_at,last_error=NULL,scan_json=NULL,finished_at=NULL,hold_count=0,failure_count=0
     WHERE hq_media_cleanup_jobs.state='canceled' AND hq_media_cleanup_jobs.tenant_id=excluded.tenant_id`)
-    .bind(id,input.tenantId,input.mediaId,input.kind,input.subjectId,JSON.stringify(input.keys),input.tenantId,toJstString(new Date()),retentionCutoff()).run();return id;
+    .bind(id,input.tenantId,input.mediaId,input.kind,input.subjectId,JSON.stringify(input.keys),new Date(Date.now()+(input.kind==='reservation'?86_400_000:0)).toISOString(),input.tenantId,toJstString(new Date()),retentionCutoff()).run();return id;
 }
 function check(db:D1Database,id:string,token:string,condition:string,bindings:unknown[]=[]){
   return db.prepare(`INSERT INTO hq_media_cleanup_checks(job_id,lease_token,code) SELECT ?,?,'CHECK_FAILED' WHERE NOT(${condition})`).bind(id,token,...bindings);
@@ -59,9 +59,9 @@ function preflightReady(error:unknown):boolean{
 }
 async function retention(db:D1Database,job:HqCleanupJob,now:Date):Promise<string[]>{
   if(job.kind==='publication')throw held('PUBLICATION_PURGE_UNVERIFIED');
-  if(job.kind==='reservation')throw held('RESERVATION_PURGE_DEFERRED');
   const condition=cleanupEligibility(job,undefined,now);
-  const source=job.kind==='version'?db.prepare('SELECT r2_key FROM media_versions WHERE id=? AND media_id=?').bind(job.subject_id,job.media_id)
+  const source=job.kind==='reservation'?db.prepare('SELECT r2_key FROM hq_media_storage_reservations WHERE id=? AND tenant_id=?').bind(job.subject_id,job.tenant_id)
+    :job.kind==='version'?db.prepare('SELECT r2_key FROM media_versions WHERE id=? AND media_id=?').bind(job.subject_id,job.media_id)
     :db.prepare('SELECT r2_key FROM media WHERE id=? UNION SELECT r2_key FROM media_versions WHERE media_id=? UNION SELECT r2_key FROM hq_media_publications WHERE media_id=? ORDER BY r2_key').bind(job.media_id,job.media_id,job.media_id);
   const result=await db.batch<{r2_key:string}>([db.prepare(`SELECT 1 AS allowed WHERE ${condition.sql}`).bind(...condition.values),source]);
   if(!result[0].results.length)throw held('RETENTION_ACTIVE');

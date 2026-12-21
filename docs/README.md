@@ -2225,3 +2225,4 @@
 - [各画面の状態ラベルを共通形式にそろえた反映履歴](release-log/unreleased/601-kenta-status-badge-1220.md) — 反映履歴、確認 2026-12-20。
 - [監査ログ・アカウント引き継ぎ・受信箱の修正履歴](release-log/unreleased/613-kenta-d17-d13-rest.md)
 - [マイルのたまる決めごとの編集で読み込み失敗と案内表示を整えた反映履歴](release-log/unreleased/598-kenta-mileage-edit-ready.md) — 反映履歴、確認 2026-12-20。
+- [統括画像の保存途中の残りと予約容量の回収履歴](release-log/unreleased/606-kenta-hq-media-deferred.md) — 反映履歴、確認 2026-12-21。
