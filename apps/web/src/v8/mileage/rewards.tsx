@@ -734,8 +734,6 @@ export default function RewardsTab() {
                   <FolderDotName folder={folderDotFor(folders, reward.folderId)}>
                     <span title={reach ? `今すぐ届く人 ${formatNumber(reach.reachableFriendCount)} 人` : '届く人数は未取得'}><TruncatedText value={String(reward.name ?? '')} /></span>
                   </FolderDotName>
-                  {reward.hqTemplateId ? <StatusBadge tone="neutral" dot={false} size="micro">統括から</StatusBadge> : null}
-
                 </Td>
                 <Td align="right" className={styles.colNeed}>
                   <span className={styles.cellMain}>{formatMileageNumber(reward.currentVersion?.requiredMiles)}</span>
@@ -749,6 +747,7 @@ export default function RewardsTab() {
                 </Td>
                 <Td className={styles.colRewardState}>
                   <StatusBadge tone={mileageStatusTone(pill.tone)}>{pill.text}</StatusBadge>
+                  {reward.hqTemplateId ? <StatusBadge tone="neutral" dot={false} size="micro">統括から</StatusBadge> : null}
                 </Td>
                 <Td className={styles.colRewardOps}>
                   <span className={styles.rowActions}>
