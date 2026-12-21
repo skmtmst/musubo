@@ -29,12 +29,13 @@ import Toggle from '@/components/shared/toggle'
 import { formatNumber } from '@/lib/format'
 import { KIND_LABEL, STATUS_LABEL, countLabel, failureText, periodLabel, yen } from './words'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import styles from './passes.module.css'
 import { EmptyCell } from '@/components/shared/empty-value'
 
 /*
  * ★V8 予約設定のタブ「回数券・月謝」（B2-1 `uGfHo`）。数の帯・探す欄・表・行末の「…」。
- * 種類を作る・直す・販売を始める・やめるのは管理者だけ（閲覧のみの人には作るボタンも「…」の操作も置かない）。
+ * 種類を作る・直す・販売を始める・やめるのは管理者だけ（権限がない人には灰色＋理由の吹き出しで出す）。
  * 「今月の更新」の数はまだ取れないので、持っている人の数を出す。オンラインの購入・定期課金は後の段。
  */
 
@@ -52,6 +53,8 @@ const md = (value?: string | null) => (value ? `${value.slice(0, 4)}/${Number(va
 
 export default function PassesTabV8({ accountId, canEdit }: { accountId: string; canEdit: boolean }) {
   const router = useRouter()
+  const editLockReason = usePermissionLockReason(canEdit)
+  const writeAllowed = canEdit && !editLockReason
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState<unknown>(null)
   const [plans, setPlans] = useState<BookingPassPlan[]>([])
@@ -115,7 +118,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
   }, [accountId])
 
   const runPending = async () => {
-    if (!pending) return
+    if (!pending || !writeAllowed) return
     const { plan, action } = pending
     setBusyId(plan.id)
     setNotice('')
@@ -137,6 +140,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
   }
 
   const duplicate = async (plan: BookingPassPlan) => {
+    if (!writeAllowed) return
     setBusyId(plan.id)
     setNotice('')
     try {
@@ -189,7 +193,8 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       title="まだ回数券・月謝がありません"
       description="回数券や月謝を作ると、お客さまが券で予約できます。回数券・月謝は、お客さまごとに入れます。店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「予約」タブから手で入れられます。"
       create={{ label: '回数券・月謝を作る', href: '/booking/passes/new' }}
-      canCreate={canEdit}
+      canCreate={writeAllowed}
+      lockedReason={writeAllowed ? undefined : editLockReason ?? null}
       filtered={Boolean(query.trim()) || kind !== ''}
       onClearFilters={() => { setQuery(''); setKind(''); setPage(1) }}
       filteredDescription="名前や種類の絞り込みを外すと、すべて出ます"
@@ -232,13 +237,11 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
                     onOpenChange={(next) => setMenuId(next ? plan.id : null)}
                     items={[
                       { id: 'holders', label: '持っている人を見る', onSelect: () => setHoldersOf(plan) },
-                      ...(canEdit ? [
-                        ...(plan.status === 'draft' ? [{ id: 'edit', label: '編集する', onSelect: () => router.push(`/booking/passes/new?id=${encodeURIComponent(plan.id)}`) }] : []),
-                        ...(plan.status === 'draft' || plan.status === 'stopped' ? [{ id: 'start', label: '販売を始める', disabled: busyId === plan.id, onSelect: () => { setNotice(''); setPending({ plan, action: 'start' }) } }] : []),
-                        ...(plan.status === 'on_sale' ? [{ id: 'stop', label: '販売をやめる', disabled: busyId === plan.id, onSelect: () => { setNotice(''); setPending({ plan, action: 'stop' }) } }] : []),
-                        { id: 'notices', label: '残り・期限の知らせ', onSelect: () => setNoticeOf(plan) },
-                        { id: 'duplicate', label: '複製', disabled: busyId === plan.id, onSelect: () => void duplicate(plan) },
-                      ] : []),
+                      ...(plan.status === 'draft' ? [{ id: 'edit', label: '編集する', disabled: !writeAllowed, lockedReason: editLockReason, onSelect: () => { if (writeAllowed) router.push(`/booking/passes/new?id=${encodeURIComponent(plan.id)}`) } }] : []),
+                      ...(plan.status === 'draft' || plan.status === 'stopped' ? [{ id: 'start', label: '販売を始める', disabled: !writeAllowed || busyId === plan.id, lockedReason: editLockReason, onSelect: () => { if (writeAllowed) { setNotice(''); setPending({ plan, action: 'start' }) } } }] : []),
+                      ...(plan.status === 'on_sale' ? [{ id: 'stop', label: '販売をやめる', disabled: !writeAllowed || busyId === plan.id, lockedReason: editLockReason, onSelect: () => { if (writeAllowed) { setNotice(''); setPending({ plan, action: 'stop' }) } } }] : []),
+                      { id: 'notices', label: '残り・期限の知らせ', disabled: !writeAllowed, lockedReason: editLockReason, onSelect: () => { if (writeAllowed) setNoticeOf(plan) } },
+                      { id: 'duplicate', label: '複製', disabled: !writeAllowed || busyId === plan.id, lockedReason: editLockReason, onSelect: () => { if (writeAllowed) void duplicate(plan) } },
                     ]}
                   />
                 </span>
@@ -264,7 +267,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
         </div>
       ) : null}
       <ConfirmDialog
-        open={pending !== null}
+        open={pending !== null && writeAllowed}
         title={pending ? (pending.action === 'start' ? `「${pending.plan.name}」の販売を始めますか？` : `「${pending.plan.name}」の販売をやめますか？`) : ''}
         description={pending?.action === 'start'
           ? '始めると、種類・回数・値段・使える予約は変えられません。お客さまに券を付けられるようになります。'
@@ -274,7 +277,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
         error={notice || undefined} onSuccess={() => setPending(null)} onConfirm={() => runPending()}
         onCancel={() => setPending(null)}
       />
-      {noticeOf ? <NoticeDialog accountId={accountId} plan={noticeOf} onClose={() => setNoticeOf(null)} /> : null}
+      {noticeOf && writeAllowed ? <NoticeDialog accountId={accountId} plan={noticeOf} onClose={() => setNoticeOf(null)} /> : null}
       {holdersOf ? <HoldersDialog accountId={accountId} plan={holdersOf} onClose={() => setHoldersOf(null)} /> : null}
     </section></SaveErrorScope>
   )

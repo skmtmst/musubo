@@ -70,8 +70,9 @@ it('送信失敗でも選択と要望を保ち、明示再送は同じ予約キ�
 it('回数券を選ぶと方法を送らず、券を外すと元の本人選択へ戻る', async () => {
   vi.mocked(api.entitlements).mockResolvedValue([{ id: 'ticket', name: '5回券', kind: 'ticket', usable: true, remaining: 5 }] as never);
   render(<Confirm menu={menu} staff={staff} slot={slot} autoConfirm={false} onSubmitted={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '使わない' }));
   fireEvent.click(await screen.findByRole('radio', { name: 'オンラインで先に払う' }));
-  fireEvent.click(await screen.findByRole('button', { name: /5回券/ }));
+  fireEvent.click(screen.getByRole('button', { name: /5回券/ }));
   expect(screen.queryByRole('group', { name: 'お支払い方法' })).toBeNull(); expect(primary().disabled).toBe(false);
   fireEvent.click(primary());
   await waitFor(() => expect(api.createRequest).toHaveBeenCalled());

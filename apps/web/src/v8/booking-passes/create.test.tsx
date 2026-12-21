@@ -1,5 +1,7 @@
 import { ApiError } from '@/lib/api'
 import { getPageAction } from '@/test-utils/page-action'
+import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 // @vitest-environment happy-dom
 /*
  * 回数券・月謝を作る（B2-2）：入力の確かめ・下書き保存・作る（販売を始める）・口が無い所の窓・閲覧のみ。
@@ -29,13 +31,13 @@ const { default: PassCreateV8 } = await import('./create')
 const PLAN = { id: 'p-new', kind: 'ticket', name: 'ヨガ 10 回券', price: 15000, count: 10, monthlyLimit: null, validDays: 180, menuIds: [], allowWithoutPass: true, status: 'draft', version: 1 }
 
 beforeEach(() => {
-  env.role = 'owner'; env.search = ''
+  env.role = verifiedStaffRole('owner'); env.search = ''
   api.create.mockResolvedValue({ success: true, data: PLAN })
   api.save.mockResolvedValue({ success: true, data: { ...PLAN, version: 2 } })
   api.start.mockResolvedValue({ success: true, data: { status: 'on_sale', version: 2 } })
   api.list.mockResolvedValue({ success: true, data: { items: [PLAN], total: 1, summary: {} } })
 })
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); verifiedStaffRole(null) })
 
 const fill = (name: string, price: string) => {
   fireEvent.change(screen.getByLabelText('名前'), { target: { value: name } })
@@ -96,12 +98,24 @@ describe('回数券・月謝を作る', () => {
     expect((await screen.findByRole('dialog')).textContent).toContain('現在準備中です')
   })
 
-  it('閲覧のみの人には、保存・作るの帯を置かない', async () => {
-    env.role = 'staff'
+  it.each(['staff', 'viewer'] as const)('変更権限がない%sにも保存・作る・変更するの操作を灰色＋理由で残し、押してもAPIを呼ばない', async (currentRole) => {
+    env.role = verifiedStaffRole(currentRole)
     render(<PassCreateV8 />)
-    await screen.findByLabelText('名前')
-    expect(screen.queryByRole('button', { name: '下書き保存' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '作る' })).toBeNull()
+    const nameInput = await screen.findByLabelText('名前') as HTMLInputElement
+    expect(nameInput.disabled).toBe(true)
+    expect(document.querySelector('[data-read-only-notice]')).toBeTruthy()
+    await expectPermissionLocked(getPageAction({ name: '下書き保存' }))
+    await expectPermissionLocked(screen.getByRole('button', { name: '作る' }))
+    await expectPermissionLocked(screen.getByRole('button', { name: '次へ' }))
+    for (const button of screen.getAllByRole('button', { name: '変更する' })) {
+      await expectPermissionLocked(button)
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.create).not.toHaveBeenCalled()
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.start).not.toHaveBeenCalled()
+    fireEvent.click(getPageAction({ name: 'キャンセル' }))
+    expect(env.push).toHaveBeenCalledWith('/booking/menus?tab=passes')
   })
 
   it('直すとき（?id=）は、下書きの種類だけ読み込み、版を添えて保存する。販売を始めた券は直せない', async () => {
