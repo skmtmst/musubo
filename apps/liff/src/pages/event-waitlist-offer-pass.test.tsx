@@ -56,3 +56,12 @@ it('券を用意している間も元の期限から時間を減らし、期限�
  expect(retry.disabled).toBe(true);
  fireEvent.click(retry);expect(api.acceptEventWaitlistOffer).toHaveBeenCalledTimes(1);
 });
+
+it('券以外の申込不可は利用済み・席の確保不可を表示し、券の追加へ案内しない',async()=>{
+ vi.mocked(api.acceptEventWaitlistOffer).mockRejectedValueOnce(new LiffApiError(409,{error:{code:'waitlist_offer_unavailable',message:'この案内は使えません',requestId:'test',fieldErrors:[]}}));
+ show();fireEvent.click(await screen.findByRole('button',{name:'この席を取る'}));
+ expect(await screen.findByText('この案内はすでに利用済みか、席を確保できませんでした。')).toBeTruthy();
+ expect(screen.queryByText(message)).toBeNull();
+ expect(screen.queryByRole('button',{name:'回数券と月謝を見る'})).toBeNull();
+ expect(screen.queryByText('送信できませんでした')).toBeNull();
+});

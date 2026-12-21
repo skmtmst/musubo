@@ -99,3 +99,21 @@ it('券なしで再承諾を待っても期限ちょうどで席を解放する'
  expect(await acceptEventWaitlistOffer(f.db,{token,callerLineUserId:'Uf',now:new Date('2099-06-02T00:00:00Z')})).toEqual({kind:'expired'});
  expect(f.raw.prepare('SELECT * FROM event_waitlist_promotion_jobs').all()).toHaveLength(1);
 });
+
+it.each(['duplicate','friend-limit','capacity'])('有効券ありの%sは券不足として案内せず、不要な再試行もしない',async reason=>{
+ grantTicket(); f.raw.exec("UPDATE booking_entitlements SET remaining=5");
+ if(reason==='capacity')f.raw.exec('UPDATE event_slots SET capacity=0');
+ else {
+  if(reason==='friend-limit') f.raw.exec(`UPDATE events SET max_bookings_per_friend=1;
+   INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity) VALUES('other-slot','e','2099-06-03T01:00:00Z','2099-06-03T03:00:00Z',4);`);
+  f.raw.prepare(`INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,identity_key,status,party_size,answer_snapshot_json,requested_at)
+   VALUES('already','a','e',?,'f','f','confirmed',1,'{}','2099-05-31T00:00:00Z')`).run(reason==='duplicate'?'s':'other-slot');
+ }
+ const original=f.db.batch.bind(f.db);let batches=0;
+ f.db.batch=(async statements=>{batches++;return original(statements);}) as D1Database['batch'];
+ expect(await acceptEventWaitlistOffer(f.db,{token,callerLineUserId:'Uf',now})).toEqual({kind:'unavailable'});
+ expect(batches).toBe(1);
+ expect(f.raw.prepare('SELECT remaining FROM booking_entitlements').get()).toEqual({remaining:5});
+ expect(f.raw.prepare('SELECT * FROM event_booking_entitlement_uses').all()).toHaveLength(0);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM event_bookings').get()).toEqual({n:reason==='capacity'?0:1});
+});

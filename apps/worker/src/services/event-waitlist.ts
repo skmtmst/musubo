@@ -753,10 +753,10 @@ async function acceptEventWaitlistOfferAttempt(
     .first<{ found: number }>();
   if (!converted) {
     const latest = await waitlistEntitlement(db,offer.line_account_id,offer.friend_id,offer.event_id,offer.current_starts_at);
-    if (attempt < 1 && (results === null || latest.required)) return acceptEventWaitlistOfferAttempt(db,params,attempt+1);
+    if (attempt < 1 && (results === null || (latest.required && !entitlement.id))) return acceptEventWaitlistOfferAttempt(db,params,attempt+1);
     if (latest.required && offer.party_size !== 1) {
       await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
-    } else if (latest.required) {
+    } else if (latest.required && (!latest.id || results === null)) {
       await holdWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
       return {kind:'pass_required'};
     }

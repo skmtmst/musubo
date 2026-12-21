@@ -128,3 +128,18 @@ test('券なしの承諾は用意後の再試行を案内し、席と回答期�
  expect(normalizeApiFailure(body,400,'test-request')).toMatchObject({retryable:true,error:{code:'pass_required',message:'回数券・月謝を用意してからもう一度承諾してください'}});
  expect(fixture.raw.prepare('SELECT status,offer_expires_at FROM event_waitlist').get()).toEqual({status:'offered',offer_expires_at:'2099-05-31T23:00:00.000Z'});
 });
+
+test('有効券があっても同じ開催回に予約済みなら券不足ではなく案内利用不可を返す',async()=>{
+ fixture.raw.exec(`UPDATE event_waitlist SET party_size=1;
+ INSERT INTO booking_pass_plans(id,line_account_id,kind,name,price,count,valid_days,event_target_scope_json,allow_without_pass,status,created_by,created_at,idempotency_key,request_json)
+ VALUES('p','a','ticket','券',0,5,30,'[]',0,'on_sale','operator','2026-01-01','pass','{}');
+ INSERT INTO booking_entitlements(id,line_account_id,friend_id,plan_id,kind,name,remaining,valid_from,expires_at,status,created_at,updated_at)
+ VALUES('ticket','a','f','p','ticket','券',5,'2026-01-01','2100-01-01','active','2026-01-01','2026-01-01');
+ INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,identity_key,status,party_size,requested_at)
+ VALUES('already','a','e','s','f','f','confirmed',1,'2026-12-01');`);
+ const response=await request(`waitlist/${token}/accept`,'POST');
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({success:false,code:'waitlist_offer_unavailable'});
+ expect(fixture.raw.prepare('SELECT remaining FROM booking_entitlements').get()).toEqual({remaining:5});
+ expect(fixture.raw.prepare('SELECT * FROM event_booking_entitlement_uses').all()).toHaveLength(0);
+});
