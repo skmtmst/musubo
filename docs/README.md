@@ -2232,3 +2232,4 @@
 - [マイルのたまる決めごとの編集で読み込み失敗と案内表示を整えた反映履歴](release-log/unreleased/598-kenta-mileage-edit-ready.md) — 反映履歴、確認 2026-12-20。
 - [統括画像の保存途中の残りと予約容量の回収履歴](release-log/unreleased/606-kenta-hq-media-deferred.md) — 反映履歴、確認 2026-12-21。
 - [配信の訂正と送り手](release-log/unreleased/625-kenta-c15-correction-sender.md)
+- [お客さまの予約見本の読み込み表示の修正](release-log/unreleased/628-kenta-style-flicker.md)

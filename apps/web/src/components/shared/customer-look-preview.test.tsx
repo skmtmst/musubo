@@ -6,7 +6,7 @@ import {DEFAULT_CUSTOMER_LOOK} from '@line-crm/shared'
 import CustomerLookPreview from './customer-look-preview'
 import CustomerBookingPreview from './customer-booking-preview'
 import {OverlayDepthContext} from './overlay-utils'
-vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:null})}))
+vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:{style:'salon'},status:'ready',stale:false,reload:vi.fn()})}))
 afterEach(cleanup)
 test('予約タブは実際の流れを操作する見本を出し、タブを戻した時は最初からやり直す',()=>{
  const view=render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店"/> )
