@@ -34,6 +34,8 @@ import TestModeNote from '@/components/shared/test-mode-note'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { RefundDialog, type RefundInput } from '@/components/shared/booking-confirm-dialogs'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 
 /** 読み取りAPIが返す操作した人と理由、お客さまの情報を削除した印（1）。未取得は値を作らずに表示する。 */
 type PaymentRecordWithActor = PaymentRecord & { actorLabel?: string | null; customerRedacted?: 0 | 1 }
@@ -73,6 +75,9 @@ const PERIOD_FILTER = [
 type Load = { state: 'loading' } | { state: 'ready'; page: PaymentRecordsPage } | { state: 'not-ready' } | { state: 'error' }
 
 export default function PaymentRecords({ accountId, canEdit }: { accountId: string; canEdit: boolean }) {
+  const role = useStaffRole()
+  const canRefund = canEdit && canAdministerRole(role)
+  const refundLockReason = usePermissionLockReason(canRefund, 'manager')
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [method, setMethod] = useState('')
@@ -86,6 +91,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
   const refundAttempt = useRef<{ signature: string; key: string } | null>(null)
   const [testMode, setTestMode] = useState(false)
   const [refunding, setRefunding] = useState(false)
+  const refundInFlightRef = useRef(false)
   const [refundError, setRefundError] = useState<string | null>(null)
   const preparing = usePreparingDialog()
   const generation = useRef(0)
@@ -103,7 +109,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
     }
   }, [accountId, query, status, method, period])
 
-  useEffect(() => { setRefundTarget(null); setRefundError(null); setRefunding(false); refundAttempt.current = null }, [accountId])
+  useEffect(() => { setRefundTarget(null); setRefundError(null); setRefunding(false); refundInFlightRef.current = false; refundAttempt.current = null }, [accountId])
   useEffect(() => { void reload() }, [reload])
   /* 試験モードの印（：お金の数が出る所すべて）。 */
   useEffect(() => {
@@ -121,7 +127,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
       ...(record.bookingId ? [{ id: 'open', label: '予約を開く', icon: <CalendarDays size={16} aria-hidden="true" />, href: `/booking/bookings?booking=${encodeURIComponent(record.bookingId)}` }] : []),
       ...(canEdit && record.status === 'pending' && !isDeletedCustomer(record) ? [{ id: 'link', label: '支払いのリンクを送る', icon: <Send size={16} aria-hidden="true" />, onSelect: () => void previewLink(record) }] : []),
       ...(record.receiptUrl ? [{ id: 'receipt', label: '領収書を見る', icon: <FileText size={16} aria-hidden="true" />, href: record.receiptUrl, external: true }] : []),
-      ...(canEdit && (record.status === 'paid' || record.status === 'partially_refunded') ? [{ id: 'refund', label: '返金する', tone: 'danger' as const, icon: <RotateCcw size={16} aria-hidden="true" />, onSelect: () => { refundOpeningScope.current = refundScope.current; setRefundError(null); setRefundTarget(record) } }] : []),
+      ...((record.status === 'paid' || record.status === 'partially_refunded') ? [{ id: 'refund', label: '返金する', disabled: !canRefund, lockedReason: refundLockReason, tone: 'danger' as const, icon: <RotateCcw size={16} aria-hidden="true" />, onSelect: () => { if (!canRefund || refundLockReason) return; refundOpeningScope.current = refundScope.current; setRefundError(null); setRefundTarget(record) } }] : []),
     ]
   }
 
@@ -154,13 +160,14 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
   async function refund(input: RefundInput) {
     if (!refundTarget || refundOpeningScope.current !== refundScope.current) return
     const operationScope = refundScope.current
-    if (refunding || !canEdit) return
+    if (refundInFlightRef.current || refunding || !canRefund || refundLockReason) return
     if (!Number.isSafeInteger(refundTarget.confirmationRevision) || (refundTarget.confirmationRevision ?? 0) < 1) {
       setRefundError('支払いの情報を読み直してから、もう一度お試しください。')
       return
     }
     const signature = JSON.stringify([accountId, refundTarget.id, input.amount, input.reason, input.notify])
     if (refundAttempt.current?.signature !== signature) refundAttempt.current = { signature, key: crypto.randomUUID() }
+    refundInFlightRef.current = true
     setRefunding(true)
     setRefundError(null)
     try {
@@ -195,7 +202,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
               : '返金できませんでした。Stripe の管理画面で状態を確かめてください。')
       return
     } finally {
-      if (operationScope === refundScope.current) setRefunding(false)
+      if (operationScope === refundScope.current) { refundInFlightRef.current = false; setRefunding(false) }
     }
     if (operationScope !== refundScope.current) return
     refundAttempt.current = null
@@ -270,7 +277,7 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
         destination={refundTarget?.method === 'onsite' ? '店頭' : 'カード'}
         messageFor={(input) => `${customerTitle(refundTarget, 'お客')}　${refundTarget?.bookingLabel ?? ''}のご予約のお支払いのうち ${formatYen(input.amount)} を返金しました。カードへの反映は数日かかることがあります。`}
         deletedCustomerReason={refundTarget && isDeletedCustomer(refundTarget) ? DELETED_CUSTOMER_REFUND_REASON : undefined}
-        onClose={() => { if (!refunding) { setRefundTarget(null); setRefundError(null) } }} onConfirm={(input) => void refund(input)} />
+        onClose={() => { if (!refundInFlightRef.current && !refunding) { setRefundTarget(null); setRefundError(null) } }} onConfirm={refund} />
       {preparing.dialog}
     </div>
   )
