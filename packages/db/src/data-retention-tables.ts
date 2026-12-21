@@ -31,6 +31,8 @@ export type RetentionScope =
 
 export interface RetentionTable {
   category: RetentionCategory;
+  /** 解約後も残す会計記録の最終期限。通常の統括削除とは別の期限処理で扱う。 */
+  financialRetention?: string;
   /** global の表には紐づけがないので入らない。 */
   scope?: RetentionScope;
 }
@@ -77,6 +79,7 @@ export function purgeTablesChildFirst(): string[] {
     if (name === 'scenario_source_jobs') return ['scenario_versions'];
     if (name === 'hq_form_test_tokens') return ['hq_template_versions'];
     if (name === 'hq_broadcast_saved_views' || name === 'hq_template_saved_views') return ['staff_members'];
+    if (name === 'rt_held_reservation_emails') return ['rt_inbound_emails', 'rt_sync_events', 'rt_stores'];
     const scope = RETENTION_TABLES[name]?.scope;
     if (!scope) return [];
     if (scope.by === 'publicIngress') return ['conversion_points', 'measurement_sites'];
@@ -97,6 +100,8 @@ export function purgeTablesChildFirst(): string[] {
     mileage_reward_versions: ['common_action_versions'],
     broadcasts: ['common_action_versions'],
     hq_template_owned_r2_keys: ['hq_template_distribution_results'],
+    hq_media_publications: ['media'],
+    hq_media_cleanup_jobs: ['media'],
     hq_template_distribution_results: ['hq_template_distribution_runs', 'hq_template_preflights'],
     hq_template_distribution_runs: ['hq_template_versions'],
     hq_template_preflights: ['hq_template_versions'],
@@ -177,6 +182,8 @@ export const RETENTION_R2_KEY_COLUMNS: ReadonlyArray<{ table: string; column: st
   { table: 'visit_stamp_paper_photos', column: 'object_key' },
   { table: 'hq_template_owned_r2_keys', column: 'object_key' },
   { table: 'media', column: 'r2_key' },
+  { table: 'hq_media_storage_reservations', column: 'r2_key' },
+  { table: 'hq_media_publications', column: 'r2_key' },
   { table: 'form_submission_files', column: 'r2_key' },
   { table: 'imagemap_images', column: 'r2_key' },
   { table: 'broadcast_media_upload_sessions', column: 'r2_key' },

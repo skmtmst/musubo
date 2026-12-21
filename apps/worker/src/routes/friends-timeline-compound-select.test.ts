@@ -429,3 +429,39 @@ describe('ORDER BYのtiebreak（仕様固定）', () => {
     expect(tieIds).toEqual(['tie-c', 'tie-b', 'tie-a']);
   });
 });
+
+test('予約の日本時間の記録へオフセットを付け、UTCの記録は動かさない', async () => {
+  sqlite.pragma('foreign_keys = OFF');
+  sqlite.exec(`INSERT INTO bookings (id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at,updated_at)
+    VALUES ('jst-booking','acct-1','friend-1','staff-x','menu-x','2999-01-01T00:00:00Z','2999-01-01T01:00:00Z','2999-01-01T01:00:00Z','confirmed',0,'2026-12-09T09:46:00Z','2026-12-09T18:46:00.000');`);
+  sqlite.exec("INSERT INTO messages_log(id,friend_id,direction,message_type,content,created_at) VALUES ('utc-message','friend-1','incoming','text','QA-1209','2026-12-09T10:00:00Z')");
+  const res = await createApp(asD1(sqlite)).request('/api/friends/friend-1/timeline');
+  const body = await res.json() as {data:{items:Array<{id:string;occurredAt:string}>}};
+  expect(body.data.items.slice(0,2).map(i=>i.id)).toEqual(['utc-message','jst-booking']);
+  const at = body.data.items.find(i => i.id === 'jst-booking')?.occurredAt;
+  expect(at).toBe('2026-12-09T18:46:00.000+09:00');
+  expect(new Date(at!).toISOString()).toBe('2026-12-09T09:46:00.000Z');
+  sqlite.prepare("UPDATE bookings SET updated_at='2026-12-09T09:46:00.000Z' WHERE id='jst-booking'").run();
+  const again = await createApp(asD1(sqlite)).request('/api/friends/friend-1/timeline');
+  const next = await again.json() as typeof body;
+  expect(next.data.items.find(i => i.id === 'jst-booking')?.occurredAt).toBe('2026-12-09T09:46:00.000Z');
+});
+
+test('event/calendar/reminder/message のJSTと旧フォームのUTCを同じ瞬間で表示・整列する',async()=>{
+  sqlite.pragma('foreign_keys = OFF');
+  sqlite.exec(`UPDATE event_bookings SET updated_at='2026-12-10T18:00:00.000' WHERE id='booking-1';
+    INSERT INTO calendar_bookings(id,connection_id,friend_id,title,start_at,end_at,created_at,updated_at)
+      VALUES ('time-calendar','unused','friend-1','QA-409','2999-01-01','2999-01-01','2026-12-10T17:55:00.000','2026-12-10T17:55:00.000');
+    INSERT INTO friend_reminders(id,friend_id,reminder_id,target_date,updated_at) VALUES ('time-reminder','friend-1','unused','2999-01-01','2026-12-10T17:50:00.000');
+    INSERT INTO form_submissions(id,form_id,friend_id,created_at) VALUES ('time-form','form-1','friend-1','2026-12-10 08:45:00');
+    INSERT INTO messages_log(id,friend_id,direction,message_type,content,created_at) VALUES
+      ('time-message','friend-1','incoming','text','QA-409','2026-12-10T08:30:00Z'),
+      ('time-compact','friend-1','incoming','text','QA-409','2026-12-10T18:01:00+0900'),
+      ('time-lower-z','friend-1','incoming','text','QA-409','2026-12-10T09:02:00z'),
+      ('time-date','friend-1','incoming','text','QA-409','2026-12-10');`);
+  const body=await fetchTimeline(createApp(asD1(sqlite)));
+  const rows=body.data.items.filter(i=>i.id.startsWith('time-')||i.id==='booking-1');
+  expect(rows.map(i=>i.id)).toEqual(['time-lower-z','time-compact','booking-1','time-calendar','time-reminder','time-form','time-message','time-date']);
+  const times=Object.fromEntries(rows.map(i=>[i.id,new Date(i.occurredAt).toISOString()]));
+  expect(times).toMatchObject({'booking-1':'2026-12-10T09:00:00.000Z','time-calendar':'2026-12-10T08:55:00.000Z','time-reminder':'2026-12-10T08:50:00.000Z','time-form':'2026-12-10T08:45:00.000Z','time-date':'2026-12-09T15:00:00.000Z'});
+});

@@ -1,8 +1,11 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import { knownValue } from '@/lib/known-value'
 
 import { isConflictResponse } from '@/components/shared/save-conflict'
-import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import LogEntryDetails, { type LogEntryFacts } from '@/components/shared/log-entry-details'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
@@ -13,7 +16,7 @@ import { jstMonthStart, jstDateOffset } from '@/lib/jst-datetime'
 
 
 import ListDateTime from '@/components/shared/list-date-time'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { RowNameLink } from '@/components/shared/table';
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -104,7 +107,9 @@ export function actionLabel(run: AutoReplyRun): string {
 }
 
 function csvCell(value: unknown): string {
-  return `"${String(value ?? '').replaceAll('"', '""')}"`
+  const text = String(value ?? '')
+  const safe = /^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/u.test(text) ? `'${text}` : text
+  return `"${safe.replaceAll('"', '""')}"`
 }
 
 function csvFor(items: AutoReplyRun[]): string {
@@ -156,9 +161,6 @@ export function periodFrom(period: PeriodKey, now: Date): string | null {
   if (period === 'last30') return jstDateOffset(-29, now)
   return null
 }
-
-
-
 
 
 /** サーバー（auto-reply-runs）が決まった言葉で返す失敗の理由だけを出す。それ以外（生のエラー・顧客の本文）は出さない。 */
@@ -543,7 +545,7 @@ export default function AutoReplyRunsV8() {
           ) : null} </>} >止まった行の理由を確認してください。「要確認」の行は届いたか分からないため、送り直しません。</Notice>
       ) : null}
 
-      <Card padding="none" aria-label="実行の記録">
+      <ListTableSection aria-label="実行の記録">
         <ListToolbarFrame><ListToolbarRow>
 
             <SearchField
@@ -554,7 +556,7 @@ export default function AutoReplyRunsV8() {
               onClear={() => setSearch('')}
             />
 
-          <SegmentedControl aria-label="結果で絞り込む" value={filter} onChange={setFilter} options={chips.map(chip=>({value:chip.key,label:chip.label,count:chipCounts[chip.key] ?? undefined,ariaLabel:`${chip.label}${chipCounts[chip.key] === null ? '' : ` ${chipCounts[chip.key]}件`}（このページ）`}))} />
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "runs-state", label: "結果で絞り込む", defaultValue: "all", value: filter, options: chips.map(chip=>({value:chip.key,label:chip.label,count:chipCounts[chip.key] ?? undefined,ariaLabel:`${chip.label}${chipCounts[chip.key] === null ? '' : ` ${chipCounts[chip.key]}件`}（このページ）`})), onChange: setFilter })]} /></ListToolbarEnd>
 
           {period === 'custom' ? (
             <>
@@ -578,7 +580,7 @@ export default function AutoReplyRunsV8() {
         {loading ? (
           <ListState kind="loading" />
         ) : error ? (
-          <ListState kind="error" description={error} onRetry={() => void load({ userInitiated: true })} />
+          <ListState kind="error" description={error} onRetry={() => load({ userInitiated: true })} />
         ) : items.length === 0 ? (
           <ListState kind="empty" emptyPreset={filteredEmpty ? 'filtered' : 'readonly'} title={filteredEmpty ? '条件に合う記録はありません' : '実行結果はまだありません'} description={filteredEmpty ? undefined : '自動応答が動くと、ここに結果が残ります。'} action={filteredEmpty ? <Button onClick={clearEmptyFilters}>条件を外す</Button> : undefined} />
         ) : visibleItems.length === 0 ? (
@@ -637,7 +639,7 @@ export default function AutoReplyRunsV8() {
             </tbody>
           </DataTable>
         )}
-        {!loading && !error && items.length > 0 ? (
+        {!loading && !error ? (
           <div className={styles.pager}>
             <Pagination
               page={page}
@@ -648,11 +650,11 @@ export default function AutoReplyRunsV8() {
             />
           </div>
         ) : null}
-      </Card>
+      </ListTableSection>
 
       <DashboardColumns layout="cards">{[
         <CreateSummaryCard key="triggers" title="言葉ごとの当たった回数" variant="record" rows={data ? data.triggerBreakdown.map(item => ({ key: item.trigger, label: item.trigger, value: `${formatNumber(item.count)} 回${item.share === null ? '' : `（${(item.share * 100).toFixed(1)}%）`}` })) : []}>
-          {loading ? <ListState kind="loading" /> : error && !data ? <ListState kind="error" title="内訳を読み込めませんでした" description="時間を置いてもう一度お試しください。" onRetry={() => void load({ userInitiated: true })} /> : !data || data.triggerBreakdown.length === 0 ? <ListState kind="empty" title="内訳はまだありません" description="実行結果がたまると、きっかけごとの件数が分かります。" /> : null}
+          {loading ? <ListState kind="loading" /> : error && !data ? <ListState kind="error" title="内訳を読み込めませんでした" description="時間を置いてもう一度お試しください。" onRetry={() => load({ userInitiated: true })} /> : !data || data.triggerBreakdown.length === 0 ? <ListState kind="empty" title="内訳はまだありません" description="実行結果がたまると、きっかけごとの件数が分かります。" /> : null}
         </CreateSummaryCard>,
         <CreateSummaryCard key="handovers" title="担当者への引き継ぎ" variant="record" rows={[
           { label: '確認待ち', value: data ? `${formatNumber(data.handovers.waiting)}件` : emptyValue('unknown') },
@@ -692,7 +694,7 @@ export default function AutoReplyRunsV8() {
         <OperationTargetSummary allAccounts={Boolean(stopAccount && stopAccount.ruleId === data?.rule.id && stopAccount.accountId === null)} accounts={stopAccount && stopAccount.ruleId === data?.rule.id && stopAccount.accountId === null ? [] : [{ id: stopAccount && stopAccount.ruleId === data?.rule.id ? stopAccount.accountId ?? '' : '' }]} />
         <SaveErrorField names={["stopReason","reason","stop_reason"]}><SharedTextField
           type="text"
-          className={styles.stopReason}
+          textSize="caption"
           placeholder="止める理由（任意・記録に残ります）"
           aria-label="止める理由（任意）"
           value={stopReason}

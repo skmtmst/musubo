@@ -1,9 +1,14 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { reminderPlaceholders, reminderStepTimings, reminderStopSummary, reminderTriggerLabel } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { TestRecipientGuidance,testRecipientDestinationLabel,testRecipientNote } from '@/components/reminders/test-recipient-guidance'
 import { useReminderTestRecipient } from '@/components/reminders/use-reminder-test-recipient'
 import Button from '@/components/shared/button'
@@ -95,7 +100,8 @@ export function ConfirmStageV8({
   onSaveDraft: () => void
   onCancel: () => void
 }) {
-  const { selectedAccount } = useAccount()
+  const { selectedAccount, selectedAccountId } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const [folderName, setFolderName] = useState<string>('')
 
   // フォルダ名の解決だけ。一覧は確認の段でしか要らない。
@@ -155,7 +161,13 @@ export function ConfirmStageV8({
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
+          <PreviewFirst preview={<><PhoneV8
+            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
+            chip={firstStep ? `1通目は ${describeReminderTiming(firstStep, settings.deliveryMode)}に届きます` : '通知ステップがありません'}
+            empty={!firstStep}
+            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
+            message={firstStep ? fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません', tokenNames).text : undefined}
+          /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
               { key: '対象者', value: matchedCount !== null ? `${formatNumber(matchedCount)}人` : emptyValue('unknown') },
@@ -163,13 +175,7 @@ export function ConfirmStageV8({
               { key: '状態', value: '下書き → 有効にする' },
             ]}
           />
-          <PhoneV8
-            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-            chip={firstStep ? `1通目は ${describeReminderTiming(firstStep, settings.deliveryMode)}に届きます` : '通知ステップがありません'}
-            empty={!firstStep}
-            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
-            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
-          />
+          </PreviewFirst>
         </>
       )}
       footerActions={(

@@ -36,11 +36,13 @@ export function safetyQueueLabel(item: PhotoSafetyQueueItem): string {
  * 帯 → 一覧の右パネル → 1枚の判断の右パネル の順に開く。
  * 判断できない人には一覧を読まず、帯に理由と灰色のボタンだけを出す。
  */
-export default function PhotoSafetyQueue({ accountId, canDecide, bandClassName }: { accountId: string | null; canDecide: boolean | null; /** 帯を出すときだけ付ける外側の余白（画面の型の行）。 */ bandClassName?: string }) {
+export default function PhotoSafetyQueue({ accountId, canDecide, bandClassName, inFlightPhotoOps: externalPhotoOps }: { accountId: string | null; canDecide: boolean | null; /** 帯を出すときだけ付ける外側の余白（画面の型の行）。 */ bandClassName?: string; inFlightPhotoOps?: Set<string> }) {
   const [state, setState] = useState<QueueState>({ kind: 'idle' })
   const [listOpen, setListOpen] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ accountId: string; item: PhotoSafetyQueueItem } | null>(null)
   const generation = useRef(0)
+  const localPhotoOpsRef = useRef(new Set<string>())
+  const inFlightPhotoOps = externalPhotoOps ?? localPhotoOpsRef.current
 
   const load = useCallback(async () => {
     const ticket = ++generation.current
@@ -82,7 +84,7 @@ export default function PhotoSafetyQueue({ accountId, canDecide, bandClassName }
   if (canDecide === false || current?.kind === 'forbidden') return locked
   if (current?.kind === 'error') {
     return <div className={bandClassName}><Notice tone="warn" role="alert" data-photo-safety-band="error"
-      action={<Button type="button" variant="secondary" size="compact" onClick={() => void load()}>読み直す</Button>}>
+      action={<Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>読み直す</Button>}>
       安全確認が要る写真を読み込めませんでした。
     </Notice></div>
   }
@@ -114,6 +116,7 @@ export default function PhotoSafetyQueue({ accountId, canDecide, bandClassName }
     </Drawer>
     <PhotoSafetyDrawer open={Boolean(selectedItem)} photoId={selectedItem?.id ?? null} accountId={accountId}
       photoLabel={selectedItem ? safetyQueueLabel(selectedItem) : undefined} scanStatus={selectedItem?.scanStatus} canDecide={canDecide}
+      inFlightPhotoOps={inFlightPhotoOps}
       onClose={() => setSelected(null)} onChanged={() => void load()} />
   </>
 }

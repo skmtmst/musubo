@@ -33,7 +33,7 @@ export function useSetupWizard(accountId: string | null, state: StyleState | nul
     const next = new URLSearchParams(params.toString())
     next.delete('setup')
     next.delete('setupReturn')
-    if (setupParam === '1' && state.styleSelected && state.style === 'restaurant') next.set('guide', 'richMenu')
+    if (setupParam === '1' && state.styleSelected && state.style === 'restaurant') next.set('guide', 'precheck')
     router.replace(next.size ? `/?${next.toString()}` : '/')
   }, [accountId, state, setupParam, requestKey, blockedByGuide, params, router])
 

@@ -17,7 +17,7 @@
 
 - [index.ts](index.ts)：`HqTemplatesV8`・`hostDefinition`・`HqTagEditorV8`・`useDistributionFolders`・`accountsInFolder`・`distributionFolderRows`・`DistributionFolderPanel`・`SavedDistributionDialog`・`hqTemplateTabsForStarterSets`
 - [public/console/index.ts](public/console/index.ts)：`HqTemplatesV8`・`hostDefinition`
-- [public/distribution-accounts/index.ts](public/distribution-accounts/index.ts)：`accountsInFolder`・`distributionFolderRows`・`useDistributionFolders`・`DistributionFolderPanel`
+- [public/distribution-accounts/index.ts](public/distribution-accounts/index.ts)：`accountsInFolder`・`distributionFolderRows`・`useDistributionFolders`・`DistributionFolderPanel`・`DistributionAccountPicker`
 - [public/saved-distribution-dialog/index.ts](public/saved-distribution-dialog/index.ts)：`SavedDistributionDialog`
 - [public/store-list/index.ts](public/store-list/index.ts)：`hqTemplateTabsForStarterSets`
 - [public/tag-editor/index.ts](public/tag-editor/index.ts)：`HqTagEditorV8`

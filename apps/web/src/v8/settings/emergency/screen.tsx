@@ -29,6 +29,7 @@ import HistoryDetails, { type HistoryDetail } from './history-details'
 import Notice from '@/components/shared/notice'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { SecurityMonitorPanel } from './security-monitor'
+import { PaymentNoticeReviewCard, paymentReviewAccess } from './payment-notice-review'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import type { EmergencyControlAccess } from '@/v8/emergency'
 
@@ -138,7 +139,7 @@ export default function EmergencyScreen({
       </Button>
     : tab === 'control'
       // 止める操作は赤（中の［選んだものを止める］と同じ・絵 ）。
-      ? <Button variant="danger" type="button" icon={<OctagonPause size={16} />} disabled={controlAccess.stopDisabled} lockedReason={controlAccess.lockedReason} onClick={() => controlRef.current?.openStop()}>緊急停止する</Button>
+      ? <Button variant="secondary" type="button" icon={<OctagonPause size={16} />} disabled={controlAccess.stopDisabled} lockedReason={controlAccess.lockedReason} onClick={() => controlRef.current?.openStop()}>緊急停止の影響を確認</Button>
       : tab === 'history' ? <RowActions subjectName="履歴" menuItems={[
         { id: 'incidents', label: '止めた・戻した記録を見る', onSelect: () => setHistoryDetail('incidents') },
         { id: 'updates', label: '更新内容を見る', onSelect: () => setHistoryDetail('updates') },
@@ -172,6 +173,7 @@ export default function EmergencyScreen({
           onManualRunSettled={settleManualRun}
           accountCount={accountsFailed ? null : accounts.length}
           canManage={canManage}
+          afterChecks={<PaymentNoticeReviewCard accountId={selectedAccountId} access={paymentReviewAccess(identity)} refreshRequest={manualRunRequest} />}
         />
       ) : null}
       {tab === 'control' ? renderControl?.(accounts, controlRef, setControlAccess) : null}

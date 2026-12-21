@@ -54,7 +54,13 @@ export const get__api_forms_1 = async (c: Context<Env, "/api/forms">) => {
       folderScope = { unfiledOnly: true };
     } else {
       const folder = await getFolderById(c.env.DB, folderParam);
-      if (!folder || folder.kind !== 'form') {
+      const owner = folder?.account_id ?? null;
+      const folderVisible = folder?.kind === 'form' && (
+        owner !== null
+          ? owner === accountId
+          : (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned
+      );
+      if (!folder || !folderVisible) {
         return c.json({ success: false, error: 'Not found' }, 404);
       }
       folderScope = { folderId: folder.id };

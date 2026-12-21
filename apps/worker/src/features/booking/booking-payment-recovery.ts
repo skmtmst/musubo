@@ -85,6 +85,16 @@ export function paidBookingPaymentStatements(
       SET confirmation_revision=confirmation_revision+1, status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ?
       WHERE id = ? AND status IN ('unpaid', 'pending', 'expired') AND (${gate.sql})`).bind(nowIso, nowIso, row.id, ...gate.args));
   }
+  statements.push(db.prepare(`INSERT INTO operation_audit(id,target_kind,target_id,action,actor_id,detail_json)
+    SELECT 'refund-review:'||p.id,'booking_payment',p.id,'refund_review_required','system:refund',
+      json_object('accountId',p.line_account_id,'code','customer_redacted_refund_review_required','status','requires_review')
+    FROM booking_payments p WHERE p.id=? AND p.line_account_id=? AND p.customer_redacted_at IS NOT NULL
+      AND p.status='paid' AND p.refunded_amount<p.amount AND (${gate.sql})
+    ON CONFLICT(id) DO UPDATE SET action='refund_review_required',detail_json=excluded.detail_json`)
+    .bind(row.id,row.line_account_id,...gate.args));
+  statements.push(db.prepare(`UPDATE booking_payments SET action_reason='要対応：匿名化後の返金を確認してください',actor_label=NULL
+    WHERE id=? AND line_account_id=? AND customer_redacted_at IS NOT NULL AND status='paid' AND refunded_amount<amount AND (${gate.sql})`)
+    .bind(row.id,row.line_account_id,...gate.args));
   if (row.booking_id !== null) {
     statements.push(db.prepare(`UPDATE bookings
       SET confirmation_revision = confirmation_revision + 1, status = 'confirmed', decided_at = ?, updated_at = ?

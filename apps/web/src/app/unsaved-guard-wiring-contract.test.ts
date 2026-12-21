@@ -57,6 +57,8 @@ const GUARDED = [
   'v8/friend-detail/info-tab.tsx',
   'v8/restaurant/organization/store-groups.tsx',
   'v8/inbox-chat/screen.tsx',
+  // メールアドレスの下書きは use-email-connection.ts とカード内の離脱確認で保護する。
+  'v8/settings/sns/email-card.tsx',
   // 電話のトーク。書きかけの返信は離れる前に確かめる。
   'v8/inbox-chat/mobile-talk-screen.tsx',
   'v8/settings/customer-look/screen.tsx',
@@ -210,6 +212,10 @@ const GUARDED = [
  * 子は `onDirtyChange` 等で報告するだけで、自分では確認対話を出さない。
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
+  // メモの未保存状態を画面へ返し、画面の番兵が会話をまたぐ下書きも保護する。
+  'v8/inbox-chat/use-inbox-actions.tsx': 'v8/inbox-chat/screen.tsx',
+  // 作る手順を窓で出す型。窓は自分では破棄の確かめを出さず、閉じる操作を呼ぶ側の番兵（guarded）へ渡す。
+  'components/templates/create-dialog.tsx': 'v8/template-edit/rich.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
   'v8/restaurant/google/hours-edit-panel.tsx': 'v8/restaurant/google/hours.tsx',
   'components/shared/folder-row-actions.tsx': 'components/shared/folder-add-dialog.tsx',
@@ -300,6 +306,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/booking-menus/tabs/hours-tab.tsx': 'v8/booking-menus/settings.tsx',
   'v8/booking-menus/tabs/holidays-tab.tsx': 'v8/booking-menus/settings.tsx',
   'v8/booking-menus/tabs/rules-tab.tsx': 'v8/booking-menus/settings.tsx',
+  // お知らせの変更もルールの編集状態へ合流し、設定画面の離脱確認で守る。
+  'v8/booking-menus/tabs/notice-templates.tsx': 'v8/booking-menus/settings.tsx',
   // ★V8 ウェビナーの編集（src/v8/webinar-edit）の段。onDirtyChange で edit.tsx へ報告し、番兵は edit.tsx が持つ。
   'v8/webinar-edit/basic.tsx': 'v8/webinar-edit/edit.tsx',
   'v8/webinar-edit/comments.tsx': 'v8/webinar-edit/edit.tsx',
@@ -326,6 +334,10 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/automations/common-action-new.tsx': 'components/templates/create-page.tsx',
   // 統括テンプレート作成・編集は画面自身の FormLeaveGuard と子エディタの番兵が守る。
   'v8/hq-templates/console.tsx': 'components/shared/form-leave-guard.tsx',
+  // 配る窓は選ぶだけで保存前の入力を持たない。プロジェクトの画面の番兵の中で開く。
+  'v8/hq-banners/distribution.tsx': 'v8/hq-banners/project.tsx',
+  // 共通の配る窓。選ぶだけで保存前の入力を持たず、開く側（テンプレート・バナー・友だち情報欄と対応マーク）の画面の番兵の中で開く。
+  'v8/hq-templates/distribution-window.tsx': ['components/shared/form-leave-guard.tsx', 'v8/hq-banners/project.tsx', 'v8/hq-templates/attributes.tsx'],
 }
 
 /*
@@ -333,6 +345,11 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
+
+  'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
+  'components/shell/new-version-notice.tsx':
+    '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',
   'v8/coupons/history-drawer.tsx': '使用の履歴を読む面と、取り消しの確認窓だけ。入力欄を持たず、Drawer へは dirty={false} を渡す。取り消しは確認窓の確定でその場で保存する。',
   'v8/hq/musubo-line-removal-dialog.tsx': '終了方法のラジオ選択はサーバーへ保存しない確認中の選択。閉じてもLINEの終了予約や利用状態は変更されず、確定ボタンでのみ操作する。',
   'components/shared/managed-folder-panel.tsx': '共通フォルダ列は追加窓を開く操作を既存の未保存確認へ委ねる。名前・色の入力は子窓が持ち、各呼び出し元での画面離脱は別途確認する。',
@@ -366,6 +383,10 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/mcp-connect/section.tsx': 'G9 AI とつなぐの区画（Xb0yc）。作る窓の入力は閉じると何も作らない窓の中だけで、止める・作り直すは確認窓で確定する。画面に残る下書きを持たない',
   'v8/restaurant/closures/closure-dialog.tsx': '臨時休業・貸切を足す・変える窓（提案 E-10 nVvXy）。保存の口は窓の中だけで、開くたびに押した日か記録から作り直し、閉じると入力を破棄する。',
   'v8/restaurant/front-desk/phone-drawer.tsx': '電話予約の引き出し（提案 E-2）。保存の口は引き出しの中だけで、開くたびに空から始まり、閉じると入力を破棄する（入力中は題に * が付く）。',
+  'v8/restaurant/front-desk/walk-in-dialog.tsx': 'アレルギーの選択中は共通 Dialog の破棄確認を通してから閉じる。保存前の選択を保持する動きは窓の操作試験で守る。',
+  'v8/restaurant/reservations/dialogs.tsx': '予約編集の入力とアレルギーの選択は RsDialog から共通 Dialog の破棄確認へ渡す。閉じる前の確認と編集継続を操作試験で守る。',
+  'v8/restaurant/booking-kit/parts.tsx': 'RsDialog は入力変更の状態を共通 Dialog へ渡す外枠。保存前に閉じる確認は共通 Dialog が受け持つ。',
+  'v8/restaurant/front-desk/reservation-create-dialog.tsx': '飲食店の共通「予約を入れる」ダイアログ。保存の口は窓の中だけで、開くたびに初期値から始まり、入力中に閉じる時は Dialog の dirty 破棄確認を通す。',
   'v8/reminders/basics-form.tsx':
     'リマインダの作る・直す画面（v8/reminders/edit.tsx・番兵あり）の中の①基本の欄。保存の口に見えるのはフォルダを選ぶ欄からその場でフォルダを作る口（dLffh）だけで、入力の保存は親の画面の番兵が見張る',
   'app/affiliates/new/page.tsx':

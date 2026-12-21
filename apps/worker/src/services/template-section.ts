@@ -15,7 +15,7 @@ export function isTemplateSection(value: string): value is TemplateSection {
  */
 export function inTemplateSection(row: TemplateSectionRow, section: TemplateSection): boolean {
   const richVideo = isRichVideoRow(row), question = parseQuestion(row.question_json) !== null;
-  return section === 'rich_video' ? richVideo : section === 'question' ? question : !richVideo && !question;
+  return section === 'rich_video' ? richVideo : section === 'question' ? question : !richVideo && !question && row.message_type !== 'carousel';
 }
 
 function isRichVideoRow(row: TemplateSectionRow): boolean {

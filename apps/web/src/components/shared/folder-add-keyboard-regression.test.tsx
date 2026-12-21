@@ -12,11 +12,11 @@ function host(onClose = vi.fn()) {
   render(<FolderAddDialog kind="template" accountId="a-1" onClose={onClose} onAdded={() => {}} />)
   return onClose
 }
-it.each([{ isComposing: true }, { keyCode: 229 }])('WEB-C08: 名前と色は横並びのまま、IME %j のEnterは追加しない', (ime) => {
+it.each([{ isComposing: true }, { keyCode: 229 }])('WEB-C08: 名前と常設の色を保ち、IME %j のEnterは追加しない', (ime) => {
   host()
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   expect(document.querySelector('[data-folder-name-color]')?.contains(input)).toBe(true)
-  expect(document.querySelector('[data-folder-name-color]')?.contains(screen.getByRole('button', { name: 'フォルダの色：青' }))).toBe(true)
+  expect(document.querySelector('[data-folder-name-color]')?.contains(screen.getByRole('radiogroup', { name: 'フォルダの色' }))).toBe(true)
   fireEvent.change(input, { target: { value: '冬' } })
   fireEvent.keyDown(input, { key: 'Enter', ...ime })
   expect(create).not.toHaveBeenCalled()
@@ -29,7 +29,7 @@ it('WEB-C08: Tabを窓の中で循環、Escで閉じ、保存中はEsc・背景�
   const first = screen.getByRole('button', { name: '閉じる' })
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   fireEvent.change(input, { target: { value: '冬' } })
-  const last = screen.getByRole('button', { name: '追加する' })
+  const last = screen.getByRole('button', { name: 'フォルダを追加' })
   last.focus()
   fireEvent.keyDown(last, { key: 'Tab' })
   expect(document.activeElement).toBe(first)

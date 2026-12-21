@@ -1,4 +1,4 @@
-import { dbTableExists, jstNow } from '../utils.js';
+import { dbTableExists, jstNow, toJstString } from '../utils.js';
 import { type RecordEngagementEventInput, type EngagementEvent, type EnqueueMileageEventInput, type PostMileageEntryInput, type MileageLedgerEntry } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram, getAccountRuleVersionMap } from './program.js';
 import { resolveMileageSource } from './source.js';
@@ -42,7 +42,7 @@ export async function recordEngagementEvent(
       input.identityProvider ?? null,
       input.identitySubject ?? null,
       input.metadata ? JSON.stringify(input.metadata) : null,
-      input.occurredAt ?? now,
+      input.occurredAt ? toJstString(new Date(input.occurredAt)) : now,
       now,
     )
     .run();
@@ -148,7 +148,7 @@ export async function postMileageEntry(
       input.idempotencyKey,
       input.reversesEntryId ?? null,
       input.metadata ? JSON.stringify(input.metadata) : null,
-      input.occurredAt ?? now,
+      input.occurredAt ? toJstString(new Date(input.occurredAt)) : now,
       now,
     );
   if (input.voidReversedGrantLot && input.reversesEntryId && input.entryType === 'reversal' && input.amount < 0

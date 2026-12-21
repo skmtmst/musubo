@@ -70,7 +70,7 @@ describe('inflow-links 一覧の1152幅', () => {
 
     expect(container.querySelector('[data-scroll-x]')).toBeNull()
     expect(container.querySelector('[data-table-layout="columns"]')).not.toBeNull()
-    for (const head of ['流入元名', '追加先', '友だちになったら', '友だち追加', 'クリック', '最新追加', '状態']) {
+    for (const head of ['友だち追加URL名', '追加先', '友だちになったら', '友だち追加', 'クリック', '最新追加', '状態']) {
       expect(container.textContent).toContain(head)
     }
 

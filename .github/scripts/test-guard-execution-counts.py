@@ -178,7 +178,12 @@ class GuardExecutionCountsTest(unittest.TestCase):
                 self.assertTrue(all(a >= b for a, b in zip(policies[key]['tap'], floors)))
                 self.assertEqual(len(policies[key]['tap']), len(floors))
                 COUNTS.check_evidence(fixture['output'], {'tap': floors})
-                COUNTS.check_evidence(fixture['output'], {'tap': policies[key]['tap']})
+                # Raised floors must reject the older successful run; its evidence stays immutable.
+                if policies[key]['tap'] == floors:
+                    COUNTS.check_evidence(fixture['output'], {'tap': policies[key]['tap']})
+                else:
+                    with self.assertRaisesRegex(ValueError, 'fewer passing tests'):
+                        COUNTS.check_evidence(fixture['output'], {'tap': policies[key]['tap']})
                 too_high = list(policies[key]['tap'])
                 too_high[0] += 1
                 with self.assertRaises(ValueError):

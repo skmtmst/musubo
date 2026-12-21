@@ -1,6 +1,15 @@
 'use client'
 
-import { listInterpolations, type CommonVar, type FriendField } from '@line-crm/shared'
+import {
+  isRecipientReservationInterpolation,
+  listInterpolations,
+  parseFormAnswerInterpolation,
+  parseInterpolationDefinitionReference,
+  type CommonVar,
+  type FriendField,
+} from '@line-crm/shared'
+import { referenceTokenNames } from '@/components/shared/insert-tokens'
+import { fillPreviewSample, PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
 
 export type TemplateReferenceState = 'idle' | 'loading' | 'ready' | 'failed'
 
@@ -77,13 +86,36 @@ export function buildTemplatePreview(
   if (typeof content !== 'string') return { content: '', unresolved: [] }
   const fields = new Map(references.friendFields.map((field) => [field.fieldKey, field]))
   const commonVars = new Map(references.commonVars.map((item) => [item.varKey, item]))
+  const tokenNames = referenceTokenNames(references)
   const unresolved = new Set<string>()
   const interpolation = /\{\{\s*([^{}]+?)\s*\}\}/g
 
   const preview = content.replace(interpolation, (token, rawName: string) => {
     const name = rawName.trim()
     if (name === 'name') return '見本 141'
-    if (name === 'liff_id') return '［LIFF ID］'
+    if (name === 'liff_id') return PREVIEW_SAMPLE.liffId
+    if (name === 'account.name') return PREVIEW_SAMPLE.account
+    if (name === '店の電話番号') return commonVars.get('store_phone')?.value || PREVIEW_SAMPLE.phone
+    if (name === '予約ページ') return commonVars.get('reservation_url')?.value || PREVIEW_SAMPLE.url
+
+    if (name.startsWith('reservation.') && isRecipientReservationInterpolation(name)) {
+      return fillPreviewSample(token, tokenNames).text
+    }
+    if (parseFormAnswerInterpolation(name) !== null) {
+      return fillPreviewSample(token, tokenNames).text
+    }
+
+    const ref = parseInterpolationDefinitionReference(name)
+    if (ref) {
+      if (ref.kind === 'friend_field') {
+        const field = references.friendFields.find((item) => item.id === ref.definitionId) ?? fields.get(ref.key)
+        if (field?.defaultValue?.trim()) return field.defaultValue.trim()
+        return fillPreviewSample(token, tokenNames).text
+      }
+      const commonVar = references.commonVars.find((item) => item.id === ref.definitionId) ?? commonVars.get(ref.key)
+      if (commonVar?.value) return commonVar.value
+      return fillPreviewSample(token, tokenNames).text
+    }
 
     const fieldKey = /^field\.([a-z][a-z0-9_]*)$/.exec(name)?.[1]
     if (fieldKey) {
@@ -92,17 +124,20 @@ export function buildTemplatePreview(
         unresolved.add(name)
         return token
       }
-      return field.defaultValue?.trim() || `［${field.name}の値］`
+      return field.defaultValue?.trim() || fillPreviewSample(token, tokenNames).text
     }
 
     const varKey = /^var\.([a-z][a-z0-9_]*)$/.exec(name)?.[1]
     if (varKey) {
       const commonVar = commonVars.get(varKey)
-      if (!commonVar) {
-        unresolved.add(name)
-        return token
+      if (commonVar) {
+        return commonVar.value || fillPreviewSample(token, tokenNames).text
       }
-      return commonVar.value || `［${commonVar.name}は空です］`
+      if (isRecipientReservationInterpolation(name)) {
+        return fillPreviewSample(token, tokenNames).text
+      }
+      unresolved.add(name)
+      return token
     }
 
     const dateValue = previewDateValue(name, deliveredAt)

@@ -337,7 +337,7 @@ describe('箱の作成・名前変更・移動が選んだアカウントでつ�
       setter.call(nameInput, '来店・予約')
       nameInput!.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const addButton = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === '追加する')
+    const addButton = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === 'フォルダを追加')
     expect(addButton).toBeTruthy()
     await act(async () => {
       addButton!.click()

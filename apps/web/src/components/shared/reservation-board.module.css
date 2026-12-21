@@ -8,7 +8,7 @@
 .resource{display:flex;min-height:max(var(--tpl-board-row-h),calc(3 * var(--tpl-rs-lh-11) + 2 * var(--polish-space-row) + 2 * var(--tpl-board-block-top) + 1px));border-bottom:1px solid var(--color-hairline);}
 .resource>strong{width:var(--tpl-board-resource-w);flex-shrink:0;padding:20px 10px 12px;font-size:var(--text-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .track{flex:1;position:relative;min-width:0;background-image:linear-gradient(to right,var(--color-hairline) 1px,transparent 1px);}
-.booking{container-type:inline-size;container-name:booking-entry;position:absolute;top:var(--tpl-board-block-top);bottom:var(--tpl-board-block-top);padding-inline:1px;}
+.booking{container-type:inline-size;container-name:booking-entry;position:absolute;z-index:2;top:var(--tpl-board-block-top);bottom:var(--tpl-board-block-top);padding-inline:1px;}
 .booking button{height:100%;width:100%;min-width:0;text-align:left;overflow:hidden;}
 .booking button>strong,.booking button>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.booking strong{font-size:var(--text-micro);}.booking span{font-size:var(--text-micro);}
 .weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-size:var(--text-caption);padding-block:var(--polish-space-row);}.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}.month>div{display:flex;flex-direction:column;gap:var(--polish-space-row);padding:var(--polish-space-row);min-height:var(--tpl-board-row-h);border:1px solid var(--color-hairline);}.month>div[data-today]>strong{color:var(--color-ink);}.month button{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
@@ -16,7 +16,7 @@
 .print{display:none;}
 @media print{.toolbar,.screen{display:none;}.print{display:block;}.print button{border:0;box-shadow:none;padding:0;}.board{border:0;}.print tr{break-inside:avoid;}}
 
-.emptySlot{position:absolute;inset-block:0;}.emptySlot :global(button),.emptySlot :global(a){opacity:0;width:100%;height:100%;}.emptySlot:hover :global(button),.emptySlot:focus-within :global(button),.emptySlot:hover :global(a),.emptySlot:focus-within :global(a){opacity:1;}.day{font-size:var(--text-caption);padding:var(--polish-space-field);}
+.emptySlot{position:absolute;inset-block:0;}.emptySlot:hover,.emptySlot:focus-within{z-index:2;}.emptySlot :global(button),.emptySlot :global(a){opacity:0;width:100%;height:100%;}.emptySlot:hover :global(button),.emptySlot:focus-within :global(button),.emptySlot:hover :global(a),.emptySlot:focus-within :global(a){opacity:1;}.day{font-size:var(--text-caption);padding:var(--polish-space-field);}
 @media (hover: none){.emptySlot :global(button),.emptySlot :global(a){opacity:1;font-size:0;}.emptySlot :global(button)::before,.emptySlot :global(a)::before{content:'＋';font-size:14px;}}
 
 .booking .bookingMeta{display:flex;align-items:center;gap:4px;}.booking .bookingMeta{font-size:10px;line-height:15px;}.bookingMeta>span{flex:0 1 auto;}.booking button{justify-content:center;}
@@ -42,8 +42,8 @@
 /* 表に出ている状態だけの見本と、右端の「印の見本」（全部の印を小さな窓で出す）。 */
 .stateLegend{align-items:center;gap:var(--polish-space-field);flex-wrap:wrap;}
 .sourceLegend{flex:0 0 auto;min-width:0;}
-.timeline{position:relative;margin-block-start:var(--polish-space-section);}
-.nowTrack{position:absolute;inset-block:var(--tpl-board-block-top) 0;inset-inline:var(--tpl-board-resource-w) 0;pointer-events:none;max-width:calc(820px - var(--tpl-board-resource-w));}
+.timeline{position:relative;isolation:isolate;margin-block-start:var(--polish-space-section);}
+.nowTrack{position:absolute;z-index:1;inset-block:var(--tpl-board-block-top) 0;inset-inline:var(--tpl-board-resource-w) 0;pointer-events:none;max-width:calc(820px - var(--tpl-board-resource-w));}
 .contentCols :is(th,td):not(:last-child){padding-inline-end:12px;}
 .contentCols :is(th,td):first-child{white-space:nowrap;}
 
@@ -77,4 +77,13 @@
 }
 
 .board[data-kind='seats'] { --tpl-board-resource-w: 120px; }
+.floorArea { min-width: 0; }
+.floorTabs { display: flex; align-items: center; padding: var(--polish-space-field) var(--tpl-floor-map-inset) 0; }
 .floorSelected { margin: 0; padding: 0 var(--tpl-floor-map-inset) var(--polish-space-row); color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--text-caption--line-height); }
+
+/* 月の件数を押して日ごとの内訳を開く台帳。 */
+.month .monthDay { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-8); min-inline-size: 0; inline-size: 100%; border-radius: var(--polish-radius-small); }
+.month .monthDay:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--space-2); }
+.month .monthDay:hover { background: var(--color-canvas-sunken); }
+
+.month[data-counts] { grid-auto-rows: var(--tpl-sd-month-cell); }

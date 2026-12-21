@@ -477,6 +477,9 @@ export async function updateTagDefinition(
      WHERE id = ? AND line_account_id = ? AND version = ?${actionGuard}`,
   ).bind(...updateBinds));
 
+  // Abort the atomic batch before any related write when this writer lost the CAS.
+  statements.push(db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'TAG_UPDATE_CONFLICT' END)"));
+
   if (input.actions !== undefined && current.automation?.draftVersion) {
     statements.push(db.prepare(
       `UPDATE common_action_versions SET action_config = ?
@@ -609,6 +612,7 @@ export async function updateTagDefinition(
     // 勝者がいなければ元の失敗をそのまま返す（握りつぶさない）。
     if (options.idempotencyKey) {
       const raced = await tagUpdateRequestRow(db, input.tagId, options.idempotencyKey).catch(() => null);
+      if (raced && raced.request_fingerprint !== fingerprint) throw new TagDefinitionError('idempotency_conflict', '同じ受付キーで異なる内容が送られました');
       if (raced?.request_fingerprint === fingerprint) {
         const replayed = await getTagDefinition(
           db, input.tagId, input.lineAccountId, { includeArchived: true },
@@ -616,11 +620,27 @@ export async function updateTagDefinition(
         if (replayed) return { detail: replayed, queued: 0, replayed: true };
       }
     }
+    const latest = await db.prepare('SELECT version FROM tags WHERE id=? AND line_account_id=?')
+      .bind(input.tagId,input.lineAccountId).first<{version:number}>().catch(() => undefined);
+    if (latest === null) throw new TagDefinitionError('version_conflict', 'タグが削除されたか、別の人が先に更新しました');
+    if (latest && latest.version !== input.expectedVersion) {
+      throw new TagDefinitionError('version_conflict', '別の人が先にタグを更新しました');
+    }
+    if (actionGuard) {
+      const stillCurrent = await db.prepare(`SELECT 1 AS ok FROM common_actions ca
+        JOIN common_action_bindings b ON b.common_action_id=ca.id
+        WHERE ca.id=? AND ca.line_account_id=? AND ca.current_draft_version_id=?
+          AND b.consumer_type='tag' AND b.consumer_id=? AND b.consumer_path='tag.added'`)
+        .bind(current.automation!.id,input.lineAccountId,existingDraftId,input.tagId)
+        .first<{ok:number}>().catch(() => undefined);
+      if (stillCurrent === null) throw new TagDefinitionError('automation_conflict', '連動アクションの下書き版が変わりました');
+    }
     throw err;
   }
   if (batchChanges(results, 0) !== 1) {
     if (options.idempotencyKey) {
       const raced = await tagUpdateRequestRow(db, input.tagId, options.idempotencyKey).catch(() => null);
+      if (raced && raced.request_fingerprint !== fingerprint) throw new TagDefinitionError('idempotency_conflict', '同じ受付キーで異なる内容が送られました');
       if (raced?.request_fingerprint === fingerprint) {
         const replayed = await getTagDefinition(
           db, input.tagId, input.lineAccountId, { includeArchived: true },

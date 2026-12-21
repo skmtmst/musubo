@@ -147,7 +147,7 @@ describe('LINEの検査APIへの通し方', () => {
         throw new RichMenuValidationError('LINE validateRichMenu failed: 400 bad areas');
       }),
     });
-    await expect(validateRichMenuPagesWithLine(group(), line)).rejects.toThrow(/ページ1.*検査を通りませんでした/);
+    await expect(validateRichMenuPagesWithLine(group(), line)).rejects.toThrow(/ページ「ページ1」にLINEへ送れない所があります/);
   });
 
   it('通信障害はそのまま投げる（下書きのせいにしない）', async () => {

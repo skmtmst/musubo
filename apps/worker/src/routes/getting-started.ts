@@ -20,6 +20,7 @@ import { scenarioIdsStartedBy } from '../services/first-run-funnel.js';
 import {
   hasReceivedFirstMessageTest, issueFirstMessageIdentity, readFirstMessageTest, sendFirstMessageTest,
 } from '../services/getting-started-first-message.js';
+import { completeBookingTrial, hasCompletedBookingTrial, readBookingTrial } from '../services/getting-started-booking-trial.js';
 
 /**
  * はじめの設定の順路。設計 ★34-1（`RAW35`）。台帳。
@@ -332,6 +333,7 @@ gettingStarted.put('/api/getting-started/guide', requireRole('owner', 'admin', '
 });
 
 async function restaurantFirstMessageDone(db: D1Database, scope: { staffId: string; accountId: string }): Promise<boolean> {
+  if (await hasCompletedBookingTrial(db, scope)) return true;
   if (await hasReceivedFirstMessageTest(db, scope)) return true;
   const guide = await getOnboardingGuideProgress(db, scope.staffId, scope.accountId);
   // 以前の手順で完了した人の進捗は維持する。
@@ -362,6 +364,30 @@ gettingStarted.post('/api/getting-started/first-message/send', firstMessageRole,
   const scope = await requireGuideScope(c);
   if ('response' in scope) return scope.response;
   const data = await sendFirstMessageTest(c.env.DB, scope, { credentialKey: c.env.LINE_CREDENTIAL_ENCRYPTION_KEY });
+  return c.json({ success: true, data });
+});
+
+/* 予約の流れを試す（飲食店の9番目）。権限は最初の1通と同じ。 */
+gettingStarted.get('/api/getting-started/booking-trial', firstMessageRole, firstMessagePermission, async (c) => {
+  const scope = await requireGuideScope(c);
+  if ('response' in scope) return scope.response;
+  return c.json({ success: true, data: await readBookingTrial(c.env.DB, scope) });
+});
+
+gettingStarted.post('/api/getting-started/booking-trial/identity', firstMessageRole, firstMessagePermission, async (c) => {
+  const scope = await requireGuideScope(c);
+  if ('response' in scope) return scope.response;
+  const verificationUrl = await issueFirstMessageIdentity(c.env.DB, scope);
+  return c.json({ success: true, data: { verificationUrl } });
+});
+
+gettingStarted.post('/api/getting-started/booking-trial/complete', firstMessageRole, firstMessagePermission, inputJsonBoundary({ outcome: ['string'] }), async (c) => {
+  const scope = await requireGuideScope(c);
+  if ('response' in scope) return scope.response;
+  const body = await c.req.json<{ outcome?: unknown }>().catch(() => ({}) as { outcome?: unknown });
+  if (body.outcome !== 'cancel' && body.outcome !== 'keep') return inputError(c, { success: false, error: '予約を取り消すか残すかを選んでください' }, 400, ['outcome']);
+  const data = await completeBookingTrial(c.env.DB, scope, body.outcome);
+  if (!data) return c.json({ success: false, error: 'まだ4つの確かめがそろっていません', code: 'not_ready' }, 409);
   return c.json({ success: true, data });
 });
 

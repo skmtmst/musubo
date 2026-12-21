@@ -117,7 +117,7 @@ export const post__api_liff_link_3 = async (c: Context<Env, "/api/liff/link">) =
       idToken: string;
       displayName?: string | null;
       ref?: string;
-      existingUuid?: string;
+      existingUuid?: string | null;
       crossAccountToken?: string;
       confirmCrossAccountLink?: boolean;
       ig?: string;

@@ -50,7 +50,7 @@ liffRoutes.post('/api/liff/entry-route-coupon/use', post__api_liff_entry_route_c
 liffRoutes.post('/api/liff/friend-add-intent', inputJsonBoundary({"ref":["string"],"source":["string"]}), post__api_liff_friend_add_intent_2);
 
 // 公開の結び付けも LINE ID トークンで本人を検証する。
-liffRoutes.post('/api/liff/link', inputJsonBoundary({"idToken":["string"],"displayName":["null","string"],"ref":["string"],"existingUuid":["string"],"crossAccountToken":["string"],"ig":["string"],"iga":["string"],"igan":["string"]}), post__api_liff_link_3);
+liffRoutes.post('/api/liff/link', inputJsonBoundary({"idToken":["string"],"displayName":["null","string"],"ref":["string"],"existingUuid":["null","string"],"crossAccountToken":["string"],"ig":["string"],"iga":["string"],"igan":["string"]}), post__api_liff_link_3);
 
 // ─── Attribution Analytics ──────────────────────────────────────
 

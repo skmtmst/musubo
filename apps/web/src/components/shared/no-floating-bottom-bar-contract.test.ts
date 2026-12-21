@@ -45,10 +45,10 @@ const ALLOWED_CSS_BOTTOM_FLOAT: Record<string, { selectors: readonly string[]; r
     selectors: [':global(:root) .inboxSummaryPane:not([data-wide])'],
     reason: '受信箱の狭い幅で右欄を重ねるオーバーレイ（.inboxSummaryPane）',
   },
-  // 開店準備ガイドの重ね表示の帯（画面上の案内の進み具合・完了通知・スマホ簡易帯）
+  // 開店準備ガイドの重ね表示（吹き出しが出ない手順の白い小カード・完了通知・スマホ簡易表示）。黒い帯は A03 で廃止
   'v8/onboarding/guide-overlay.module.css': {
-    selectors: ['.bar', '[data-guide-table-complete] .bar', '.root[data-guide-table-editor] .bar', '.completed', '.stack'],
-    reason: '開店準備ガイドの重ね表示の帯（手順の進み具合・完了通知・スマホ簡易表示）',
+    selectors: ['.note', '.completed', '.stack'],
+    reason: '開店準備ガイドの重ね表示（吹き出しが出ない手順の操作・完了通知・スマホ簡易表示）',
   },
   // スマホ専用 /m の返信入力欄・下部タブ
   'components/templates/mobile-frame.module.css': {

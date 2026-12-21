@@ -1,5 +1,17 @@
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
 export const richMenusPaths = {
+  '/api/rich-menu-groups/{groupId}/clear-draft-default': {
+    post: {
+      tags: ['Rich Menus'],
+      summary: '未公開・未登録を確認できた下書きだけ既定の印を外す',
+      parameters: [{ name: 'groupId', in: 'path', required: true, schema: { type: 'string' } }],
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', required: ['expectedVersion', 'expectedPublishGeneration'],
+        properties: { expectedVersion: { type: 'integer', minimum: 1 }, expectedPublishGeneration: { type: 'integer', minimum: 0 } },
+      } } } },
+      responses: { '200': { description: '印を解除。data.versionに更新後の版を返す' }, '400': { description: '版の指定が不正' }, '403': { description: '編集権限がない' }, '404': { description: '対象がない、または参照権限がない' }, '409': { description: '状態が変わった、または未登録を確認できない' }, '503': { description: 'LINE状態の取得に失敗。印は変更しない' } },
+    },
+  },
   // ── Rich Menus (publish schedules) ────────────────────────────────────
   '/api/rich-menu-groups/{groupId}/schedule': {
     post: {

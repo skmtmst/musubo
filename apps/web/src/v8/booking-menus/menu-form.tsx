@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { storedStringList } from '@/lib/stored-json'
 import Toggle from '@/components/shared/toggle'
 import { createPageReturnHref } from '@/components/shared/create-page'
@@ -11,13 +13,15 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import Button from '@/components/shared/button'
 import Combobox from '@/components/shared/combobox'
 import Select from '@/components/shared/select'
+import FolderSelect from '@/components/shared/folder-select'
+import { useManagedFolders } from '@/components/shared/managed-folder-panel'
 import { CreatePage } from '@/components/templates/create-page'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import { Pencil, Smartphone, Upload } from 'lucide-react'
 import CheckCard from '@/components/shared/check-card'
 import { useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
 import { BookingMenuPaymentCard, useMenuDeposit } from '@/v8/booking-payments/public/menu-deposit/index'
-import { MeetingModeCard, useMenuMeeting, type MeetingMode } from './meeting-mode'
+import { MeetingModeCard, useMenuMeeting } from './meeting-mode'
 import ListState from '@/components/shared/list-state'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -27,7 +31,7 @@ import { useAccount } from '@/contexts/account-context'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { useBookingEdit } from './lib/edit-permission'
 import { classifyApiFailure, describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime } from '@/lib/format'
 import { api, ApiError, bookingApi, type BookingMenu, type BookingMenuWrite, type BookingResource, type BookingSettings, type BookingStaff, type StaffMenuMatrix } from '@/lib/api'
 import type { Tag } from '@line-crm/shared'
 import { bookingMenuBufferError, bookingMenuDurationError, bookingMenuError, bookingMenuNameError } from './lib/menu-validation'
@@ -85,11 +89,13 @@ type DraftMenu = Pick<
   'id' | 'name' | 'category_label' | 'description' | 'duration_minutes' | 'base_price' | 'price_mode' | 'sort_order' | 'is_active' | 'auto_tag_id'
 >
 
-function conflictTime(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+export function conflictTime(iso: string | null | undefined): string {
+  // メニューの版の古い既定値は、時間帯の付いていない日本時間。
+  // 共通書式へ渡す前に明示し、世界時として読まれるのを防ぐ。
+  const value = typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(iso) && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)
+    ? `${iso.replace(' ', 'T')}+09:00`
+    : iso
+  return formatTime(value, '')
 }
 
 /** 編集中身の読み込み待ちの骨組み（本物と同じ段の形。読み上げは呼び出し側の aria-busy で1回だけ）。 */
@@ -178,6 +184,8 @@ export default function MenuFormV8() {
   /* ---- 入力 ---- */
   const [name, setName] = useState('')
   const [categoryLabel, setCategoryLabel] = useState('')
+  const [folderId, setFolderId] = useState<string | null>(null)
+  const menuFolders = useManagedFolders('booking_menu', selectedAccountId, { enabled: Boolean(selectedAccountId) })
   const [categoryNew, setCategoryNew] = useState('')
   const [categoryPicking, setCategoryPicking] = useState(false)
   const [description, setDescription] = useState('')
@@ -242,6 +250,7 @@ export default function MenuFormV8() {
   const fillFrom = useCallback((menu: BookingMenu, matrices: Record<string, StaffMenuMatrix[]>, staffList: BookingStaff[]) => {
     setName(menu.name)
     setCategoryLabel(menu.category_label ?? '')
+    setFolderId(menu.folder_id ?? null)
     setCategoryPicking(false)
     setCategoryNew('')
     setDescription(menu.description ?? '')
@@ -282,7 +291,9 @@ export default function MenuFormV8() {
       menu.cancel_deadline_hours_before != null ? String(menu.cancel_deadline_hours_before) : '',
       Boolean(menu.intake_question), menu.intake_question ?? '', menu.auto_tag_id,
       [...ids].sort().join(','), resourceSignature((menu.assigned_resources ?? []).map((item) => item.resourceId), Object.fromEntries((menu.assigned_resources ?? []).map((item) => [item.resourceId, String(item.quantity)]))),
-      optionalHit,
+      optionalHit, menu.folder_id ?? null,
+      (menu as BookingMenu & { audience_mode?: AudienceMode }).audience_mode ?? 'all',
+      [...new Set(storedStringList((menu as BookingMenu & { audience_tag_ids_json?: string | null }).audience_tag_ids_json))].sort().join(','),
     ])
   }, [loadCustomerBooking])
 
@@ -412,6 +423,7 @@ export default function MenuFormV8() {
     setResourceSaving(false)
     setResourceMessage(null)
     setAutoTagId(null)
+    setFolderId(null)
     setAudienceMode('all'); setAudienceTagIds([]); setPreviewFriendId('')
     loadCustomerBooking(null)
     setNoAssign(false)
@@ -471,19 +483,21 @@ export default function MenuFormV8() {
     name, effectiveCategory, description, durationMinutes, basePrice, concurrentCapacity,
     bufferAfterMinutes, ownRules, windowDays, cutoffHours, cancelDeadlineHours,
     askQuestion, intakeQuestion, autoTagId,
-    [...assigned].sort().join(','), resourceSignature(resourceIds, resourceQuantities), noAssign,
+    [...assigned].sort().join(','), resourceSignature(resourceIds, resourceQuantities), noAssign, folderId,
+    audienceMode, [...new Set(audienceTagIds)].sort().join(','),
   ])
   /* お支払い（いつもの方法／このメニューだけ変える）。メニューを保存したあとに口へ書く。 */
   const payment = useMenuPayment('booking', selectedAccountId, editTarget?.id ?? null)
-  /* デポジット（B1・CnV1I）と会い方・会議の URL（B7・ELruS）。どちらもメニューを保存したあとに口へ書く。 */
+  /* デポジット（B1・CnV1I）と会議の URL（B7・ELruS）は本体保存のあとに書く。会い方は本体へ含める。 */
   const deposit = useMenuDeposit(selectedAccountId, editTarget?.id ?? null)
-  const meeting = useMenuMeeting(selectedAccountId, editTarget?.id ?? null, ((editTarget as (BookingMenu & { meeting_mode?: MeetingMode | null }) | null)?.meeting_mode) ?? null)
+  const meeting = useMenuMeeting(selectedAccountId, editTarget?.id ?? null, editTarget?.meeting_mode ?? null)
   const dirty = payment.dirty || deposit.dirty || meeting.dirty || customerBooking.dirty || baselineRef.current !== '' && baselineRef.current !== currentSignature ||
     (baselineRef.current === '' && Boolean(
       name || effectiveCategory || description || durationMinutes !== '60' ||
       bufferAfterMinutes !== '0' || basePrice || concurrentCapacity !== '1' ||
       windowDays || cutoffHours || cancelDeadlineHours || intakeQuestion ||
-      assigned.size > 0 || autoTagId || resourceIds.size > 0
+      assigned.size > 0 || autoTagId || folderId || resourceIds.size > 0 ||
+      audienceMode !== 'all' || audienceTagIds.length > 0
     ))
   const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty })
 
@@ -544,6 +558,7 @@ export default function MenuFormV8() {
     if (staffStatus === 'loading') return '担当スタッフを読み込んでいます。読み込みが終わってから保存してください'
     if (staffStatus === 'error') return '担当スタッフを読み込めませんでした。読み直してから保存してください'
     if (audienceChanged() && audienceMode !== 'all' && audienceTagIds.length === 0) return '見せる相手のタグを1つ以上選んでください。'
+    if (meeting.urlInvalid) return '会議の URL は https:// で始まる URL を入れてください'
     if (customerBooking.error) return customerBooking.error
     if ([...resourceIds].some((id) => !Number.isInteger(Number(resourceQuantities[id] ?? '1')) || Number(resourceQuantities[id] ?? '1') < 1 || Number(resourceQuantities[id] ?? '1') > 1000)) return '必要数は1〜1000の整数で入力してください。'
     return bookingMenuError({
@@ -694,8 +709,10 @@ export default function MenuFormV8() {
 
   function menuBody(publish: boolean): BookingMenuWrite {
     return {
+      meeting_mode: meeting.mode,
       name: name.trim(),
       category_label: effectiveCategory || null,
+      folder_id: folderId,
       description: description.trim() || null,
       duration_minutes: Number(durationMinutes),
       buffer_after_minutes: Number(bufferAfterMinutes) || 0,
@@ -948,10 +965,7 @@ export default function MenuFormV8() {
         ? '変更を保存する'
         : '保存して公開'
 
-  const previewContent = <>
-          <div className={shell.sideActions}>
-            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
-          </div>
+  const previewContent = <PreviewFirst preview={<>
           <p className={shell.sideTitle}>お客さまの予約画面</p>
           {hiddenMenuFields ? <Notice tone="warn">{`${hiddenMenuFields.name}さんには「${draftMenu.name}」は見えません（${hiddenMenuFields.reason}）`}</Notice> : null}
           <>
@@ -961,15 +975,20 @@ export default function MenuFormV8() {
               status={menusStatus}
             />
           </>
+  </>}>
+
+          <div className={shell.sideActions}>
+            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
+          </div>
           <p className={shell.sideLineLink}>
             {previewUrl
               ? <TextLink external href={previewUrl}  >実際の画面で確かめる</TextLink>
               : 'このアカウントには予約画面のURLがまだありません'}
           </p>
-</>
+</PreviewFirst>
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false}
+    <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false} saveDirty={dirty} saveGuide={canEdit}
         noticeSpacing="band"
         status={conflict ? 'ほかの人の変更を確かめてから保存してください' : undefined}
         footerActions={(
@@ -1057,6 +1076,12 @@ export default function MenuFormV8() {
                 )}
               </Field>
             </SettingsFormRow>
+            <Field label="フォルダ" help="管理画面で予約メニューを分けるために使います。お客さま向けの分類は変わりません。">
+              <SaveErrorField names={["folder_id"]}><FolderSelect aria-label="予約メニューのフォルダ" value={folderId ?? ''}
+                folders={menuFolders.folders.map(folder => ({ value: folder.id, label: folder.name, color: folder.color }))}
+                disabled={!canEdit || !menuFolders.loaded || Boolean(menuFolders.error)} onChange={value => setFolderId(value || null)} /></SaveErrorField>
+              {menuFolders.error ? <Notice tone="danger" action={<Button onClick={() => void menuFolders.reload()}>読み直す</Button>}>{menuFolders.error}</Notice> : null}
+            </Field>
             <Field label="説明（お客さまに見えます）"><SaveErrorField names={["description"]}><TextField
                 type="text"
                 value={description}
@@ -1065,7 +1090,7 @@ export default function MenuFormV8() {
               /></SaveErrorField></Field>
             <SettingsFormRow layout="columns" columns={3} keepColumns>
               <Field label="かかる時間" requirement={menuDurationRequirement}>
-                <SaveErrorField names={["durationMinutes","duration_minutes"]}><NumberInput unit="分"
+                <SaveErrorField names={["durationMinutes","duration_minutes"]}><NumberInput short unit="分"
                   type="number"
                   min={1}
                   value={durationMinutes}
@@ -1170,13 +1195,13 @@ export default function MenuFormV8() {
             {ownRules ? (
               <SettingsFormRow layout="columns" columns={3} keepColumns>
                 <Field label="先の予約が取れる範囲">
-                  <SaveErrorField names={["windowDays","window_days"]}><NumberInput unit="日先まで" type="number" min={1} value={windowDays} onChange={(e) => setWindowDays(e.target.value)} aria-label="先の予約が取れる範囲（日）" /></SaveErrorField>
+                  <SaveErrorField names={["windowDays","window_days"]}><NumberInput short unit="日先まで" type="number" min={1} value={windowDays} onChange={(e) => setWindowDays(e.target.value)} aria-label="先の予約が取れる範囲（日）" /></SaveErrorField>
                 </Field>
                 <Field label="受付の締め切り">
-                  <SaveErrorField names={["cutoffHours","cutoff_hours"]}><NumberInput unit="時間前" type="number" min={1} value={cutoffHours} onChange={(e) => setCutoffHours(e.target.value)} aria-label="受付の締め切り（時間前）" /></SaveErrorField>
+                  <SaveErrorField names={["cutoffHours","cutoff_hours"]}><NumberInput short unit="時間前" type="number" min={1} value={cutoffHours} onChange={(e) => setCutoffHours(e.target.value)} aria-label="受付の締め切り（時間前）" /></SaveErrorField>
                 </Field>
                 <Field label="キャンセルの期限">
-                  <SaveErrorField names={["cancelDeadlineHours","cancel_deadline_hours"]}><NumberInput unit="時間前" type="number" min={1} value={cancelDeadlineHours} onChange={(e) => setCancelDeadlineHours(e.target.value)} aria-label="キャンセルの期限（時間前）" /></SaveErrorField>
+                  <SaveErrorField names={["cancelDeadlineHours","cancel_deadline_hours"]}><NumberInput short unit="時間前" type="number" min={1} value={cancelDeadlineHours} onChange={(e) => setCancelDeadlineHours(e.target.value)} aria-label="キャンセルの期限（時間前）" /></SaveErrorField>
                 </Field>
               </SettingsFormRow>
             ) : (
@@ -1208,7 +1233,7 @@ export default function MenuFormV8() {
           <AudienceSection accountId={selectedAccountId ?? null} mode={audienceMode} tagIds={audienceTagIds} onMode={setAudienceMode} onTagIds={setAudienceTagIds} canEdit={canEditAudience}
             friendId={previewFriendId} onFriendId={setPreviewFriendId} onFriends={setPreviewFriends} />
           {/* お客さまの予約のしかた（B4 繰り返し・B5 人数と追加メニュー）。 */}
-          <CustomerBookingCard state={customerBooking} menus={menus} selfId={editTarget?.id ?? null} readOnly={!canEditAudience} />
+          <CustomerBookingCard accountId={selectedAccountId} state={customerBooking} menus={menus} selfId={editTarget?.id ?? null} readOnly={!canEditAudience} />
           {/* お支払い（B1・CnV1I）：予約のきまりのすぐ下に、独立した段で。 */}
           <BookingMenuPaymentCard payment={payment} deposit={deposit} price={basePrice.trim() === '' ? null : Number(basePrice) || 0} readOnly={Boolean(editTarget && !canEdit)} />
 
@@ -1218,7 +1243,7 @@ export default function MenuFormV8() {
               <CardHeader size="stacked" headingLevel={3} title="受け方" />
               <div className={styles.fieldStack}>
                 <Field label="同時に受けられる件数">
-                    <SaveErrorField names={["concurrentCapacity","concurrent_capacity"]}><NumberInput unit="件"
+                    <SaveErrorField names={["concurrentCapacity","concurrent_capacity"]}><NumberInput short unit="件"
                       type="number"
                       min={1}
                       value={concurrentCapacity}
@@ -1226,7 +1251,7 @@ export default function MenuFormV8() {
                       aria-label="同時に受けられる件数"
                     /></SaveErrorField></Field>
                 <Field label="後の空き時間（片付け・移動）">
-                    <SaveErrorField names={["bufferAfterMinutes","buffer_after_minutes"]}><NumberInput unit="分"
+                    <SaveErrorField names={["bufferAfterMinutes","buffer_after_minutes"]}><NumberInput short unit="分"
                       type="number"
                       min={0}
                       value={bufferAfterMinutes}

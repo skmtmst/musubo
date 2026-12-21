@@ -1,14 +1,17 @@
-import { auditEventStatement, RETENTION_R2_KEY_COLUMNS } from '@line-crm/db';
+import { auditEventStatement, RETENTION_R2_KEY_COLUMNS, type FriendIdentityColumn } from '@line-crm/db';
 import relations from './customer-data-relations.json';
 import protectedRelations from './customer-data-protected-relations.json';
+import { financialRedactionStatements } from './customer-data-financial-redaction.js';
+import { customerWorkflowCondition, redactedWorkflowInput, stripeAccountingPatch, CUSTOMER_WORKFLOW_WAIT_MS } from './customer-workflow-redaction.js';
+import { customerDestinationDigest, customerDeletionIdentityColumn } from './customer-deletion-destination.js';
 
 export type DeletionKind = 'form_response' | 'friend_data';
 export type DeletionTarget = {
   kind: DeletionKind; id: string; accountId: string | null; friendId: string | null;
   formId?: string; lineUserId?: string;
 };
-type Journal = { id: string; action: string; detail_json: string; actor_id: string };
-type Detail = { accountId: string | null; formId?: string; token: string; leaseUntil: number; completedAt?: string; rows?: number };
+type Journal = { id: string; action: string; detail_json: string; actor_id: string; accepted_at_ms: number | null };
+type Detail = { accountId: string | null; formId?: string; recipientDigest?:string; acceptedAt?:number; token: string; leaseUntil: number; completedAt?: string; rows?: number; workflowPendingIds?:number[]; workflowPendingAtDeletion?:number; anonymizedRows?:number; unlinkedCandidates?: { legacyDestinationMatchingLineId: number; accountReservationsWithoutLineId: number; reservationsWithRawEmail: number } };
 type Relation = { friendColumns: string[]; lineUserColumn: boolean; references: Array<{ parent: string; columns: Array<{ column: string; parentColumn: string }> }> };
 const graph: Record<string, Relation> = relations;
 type ProtectedReference = {parent:string;mode?:'restrict';columns:Array<{column:string;parentColumn:string}>};
@@ -19,7 +22,7 @@ export class DeletionFailure extends Error {
   constructor(public status: 409 | 503, public code: string) { super(code); }
 }
 export async function deletionJournal(db: D1Database, kind: DeletionKind, id: string): Promise<(Journal & { detail: Detail }) | null> {
-  const row = await db.prepare('SELECT id, action, detail_json, actor_id FROM operation_audit WHERE id = ?')
+  const row = await db.prepare("SELECT id, action, detail_json, actor_id, CAST(strftime('%s',created_at) AS INTEGER)*1000 AS accepted_at_ms FROM operation_audit WHERE id = ?")
     .bind(deletionJournalId(kind, id)).first<Journal>();
   return row ? { ...row, detail: JSON.parse(row.detail_json) as Detail } : null;
 }
@@ -57,12 +60,18 @@ const responseConditions: Record<string, string> = {
     AND c.idempotency_key = form_submit_outbox.idempotency_key)`,
   form_capacity_claims: 'submission_id = ?1',
 };
-function conditionsFor(target: DeletionTarget): Record<string, string> {
+function conditionsFor(target: DeletionTarget, identityColumn: FriendIdentityColumn): Record<string, string> {
   if (target.kind === 'form_response') return responseConditions;
   const result = Object.fromEntries(Object.keys(graph).map(table => [table, friendDeletionCondition(table)]));
   result.event_booking_transition_runs = `line_account_id IS ?3 AND (json_extract(input_snapshot,'$.friendId')=?1 OR json_extract(input_snapshot,'$.recipient')=?2)`;
   result.style_analytics_results = `line_account_id IS ?3 AND EXISTS(SELECT 1 FROM json_each(style_analytics_results.selection_json,'$.ids') p WHERE json_extract(p.value,'$.friendId')=?1)`;
   result.media_file_scans = 'id IN (SELECT scan_id FROM form_submission_files WHERE friend_id = ?1)';
+  // 同名・同電話は本人照合に使わない。LINE ID とアカウントが友だちの現在値と一致する場合だけ扱う。
+  const identity = `?2 <> '' AND ?3 IS NOT NULL AND EXISTS (SELECT 1 FROM friends f WHERE f.id = ?1 AND f.line_account_id = ?3 AND f.${identityColumn} = ?2)`;
+  result.line_message_unsends = `${identity} AND source_user_id = ?2 AND line_message_account_key = 'account:' || ?3`;
+  result.rt_reservations = `${identity} AND rt_reservations.line_uid = ?2 AND EXISTS (SELECT 1 FROM rt_stores s WHERE s.id = rt_reservations.store_id AND s.line_account_id = ?3)`;
+  result.rt_customer_notice_outbox = `EXISTS (SELECT 1 FROM rt_reservations WHERE ${result.rt_reservations} AND rt_reservations.id = rt_customer_notice_outbox.reservation_id)`;
+  result.rt_seat_waitlist = `${identity} AND rt_seat_waitlist.line_uid = ?2 AND EXISTS (SELECT 1 FROM rt_stores s WHERE s.id = rt_seat_waitlist.store_id AND s.line_account_id = ?3)`;
   return result;
 }
 function childFirst(tables: string[]): string[] {
@@ -86,10 +95,34 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   const db = env.DB, id = deletionJournalId(target.kind, target.id);
   const prior = await deletionJournal(db, target.kind, target.id);
   if (prior?.action === 'deleted') return { deleted: true, replayed: true };
-  const conditions = conditionsFor(target);
+  const identityColumn = target.kind === 'friend_data' ? await customerDeletionIdentityColumn(db) : 'line_user_id';
+  const workflowCondition = customerWorkflowCondition(identityColumn);
+  if (target.kind === 'friend_data' && !await db.prepare(`SELECT id FROM friends
+    WHERE id=? AND ${identityColumn} IS ? AND line_account_id IS ?`)
+    .bind(target.id,target.lineUserId ?? null,target.accountId).first()) {
+    throw new DeletionFailure(409, 'deletion_identity_conflict');
+  }
+  const conditions = conditionsFor(target, identityColumn);
   const params = target.kind === 'friend_data' ? [target.id, target.lineUserId ?? '', target.accountId] : [target.id];
+  if (target.kind === 'friend_data') {
+    const columns = (await db.prepare('PRAGMA table_info(rt_reservations)').all<{ name: string }>()).results;
+    if (!columns.some(column => column.name === 'customer_anonymized')) throw new DeletionFailure(409, 'deletion_schema_approval_required');
+    const notices = conditions.rt_customer_notice_outbox;
+    const conflict = await db.prepare(`SELECT 1 FROM rt_customer_notice_outbox WHERE ${notices} AND line_uid <> ?2 LIMIT 1`).bind(...params).first();
+    const ambiguousWaitlist = await db.prepare(`SELECT 1 FROM rt_reservations JOIN rt_seat_waitlist w ON w.id=rt_reservations.waitlist_entry_id WHERE ${conditions.rt_reservations} AND (w.store_id <> rt_reservations.store_id OR w.line_uid IS NOT ?2) LIMIT 1`).bind(...params).first();
+    const waitlistOtherReservation = await db.prepare(`SELECT 1 FROM rt_seat_waitlist WHERE ${conditions.rt_seat_waitlist} AND EXISTS (SELECT 1 FROM rt_reservations r WHERE r.waitlist_entry_id=rt_seat_waitlist.id AND (r.store_id <> rt_seat_waitlist.store_id OR r.line_uid IS NOT ?2)) LIMIT 1`).bind(...params).first();
+    if (conflict || ambiguousWaitlist || waitlistOtherReservation) throw new DeletionFailure(409, 'deletion_identity_conflict');
+    const sending = await db.prepare(`SELECT 1 FROM rt_customer_notice_outbox WHERE ${notices} AND sent_at IS NULL AND julianday(lease_until) > julianday('now') LIMIT 1`).bind(...params).first();
+    const activeWaitlist = await db.prepare(`SELECT 1 FROM rt_seat_waitlist WHERE ${conditions.rt_seat_waitlist} AND (status IN ('waiting','invited') OR julianday(notification_claim_until) > julianday('now')) LIMIT 1`).bind(...params).first();
+    if (activeWaitlist) throw new DeletionFailure(409, 'deletion_waitlist_active');
+    if (sending) throw new DeletionFailure(409, 'deletion_in_progress');
+  }
   // 未適用・途中の移行では削除意図や R2 を変更する前に止める。SQL 識別子は承認済みの保持参照だけを使う。
   if (target.kind === 'friend_data') {
+    for(const table of ['booking_payments','booking_audit_logs']) {
+      const columns=(await db.prepare(`PRAGMA table_info(${q(table)})`).all<{name:string}>()).results;
+      if(!columns.some(column=>column.name==='customer_redacted_at')) throw new DeletionFailure(409,'deletion_schema_approval_required');
+    }
     for (const [table, refs] of Object.entries(protectedGraph)) {
       const columns = (await db.prepare(`PRAGMA table_info(${q(table)})`).all<{ name: string; notnull: number }>()).results;
       const foreignKeys = (await db.prepare(`PRAGMA foreign_key_list(${q(table)})`).all<{ from: string; table: string; on_delete: string }>()).results;
@@ -123,7 +156,18 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   const preserved = protectedChecks.length ? await db.batch(protectedChecks.map(check => db.prepare(`SELECT 1 AS present FROM ${q(check.table)} WHERE ${check.condition} LIMIT 1`).bind(...(check.condition.includes('?3') ? params : [params[0]])))) : [];
   if (preserved.some(result => result.results.length)) throw new DeletionFailure(409, 'deletion_schema_approval_required');
   const token = crypto.randomUUID();
-  const detail: Detail = { accountId: target.accountId, ...(target.formId ? { formId: target.formId } : {}), token, leaseUntil: Date.now() + 300_000 };
+  const acceptedAt=prior ? (prior.detail.acceptedAt ?? prior.accepted_at_ms) : Date.now();
+  if(typeof acceptedAt!=='number'||!Number.isFinite(acceptedAt))throw new DeletionFailure(503,'deletion_retry_required');
+  let recipientDigest:string|undefined;
+  if(Date.now()<acceptedAt+CUSTOMER_WORKFLOW_WAIT_MS && target.kind==='friend_data' && target.accountId && target.lineUserId) {
+    try { recipientDigest=await customerDestinationDigest(target.accountId,target.lineUserId); }
+    catch(error) {
+      if(error instanceof Error && error.message==='customer_deletion_hmac_secret_missing')throw new DeletionFailure(503,error.message);
+      throw error;
+    }
+  }
+  const detail: Detail = { accountId: target.accountId, acceptedAt, ...(target.formId ? { formId: target.formId } : {}),
+    ...(recipientDigest ? {recipientDigest}:{}), token, leaseUntil: Date.now() + 300_000 };
   // 同じ友だちに対する別の対象指定や二重押下を直列化する。
   await db.prepare(`INSERT OR IGNORE INTO operation_audit (id,target_kind,target_id,action,actor_id,friend_id,detail_json,created_at)
     SELECT ?, 'customer_deletion', ?, 'deleting', ?, ?, ?, ? WHERE NOT EXISTS (
@@ -142,6 +186,14 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   }
   try {
     const snapshots: Snapshot[] = [];
+    // R2待機/再試行中も受付から7日で消せるよう、本人の工程へ先に期限を付ける。
+    if(target.kind==='friend_data')await db.prepare(`UPDATE workflow_steps
+      SET customer_redaction_requested_at=COALESCE(customer_redaction_requested_at,?4) WHERE ${workflowCondition}`)
+      .bind(target.id,target.lineUserId ?? null,target.accountId,acceptedAt).run();
+    const workflowRows = target.kind === 'friend_data'
+      ? (await db.prepare(`SELECT rowid AS rowid,status,input_json,result_json,customer_redaction_requested_at FROM workflow_steps WHERE ${workflowCondition}`)
+        .bind(target.id, target.lineUserId ?? null, target.accountId).all<{rowid:number;status:string;input_json:string|null;result_json:string|null;customer_redaction_requested_at:number|null}>()).results
+      : [];
     // DB 往復数が増え過ぎないよう、読取をまとめる。
     const entries = Object.entries(conditions);
     const results = await db.batch(entries.map(([table, condition]) => db.prepare(`SELECT rowid AS _delete_rowid, * FROM ${q(table)} WHERE ${condition}`).bind(...(condition.includes('?3') ? params : [params[0]]))));
@@ -151,6 +203,9 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       const columns = RETENTION_R2_KEY_COLUMNS.filter(entry => entry.table === table).map(entry => entry.column);
       snapshots.push({ table, condition, rows, keys: rows.flatMap(row => columns.flatMap(col => typeof row[col] === 'string' && row[col] ? [row[col] as string] : [])) });
     }
+    // 予約の所属が削除対象と違えば、会計の参照を安全に消し分けられない。
+    if(target.kind==='friend_data' && (snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>!target.accountId || row.line_account_id!==target.accountId))
+      throw new DeletionFailure(409,'deletion_account_scope_conflict');
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];
     if (keys.length && !env.IMAGES) throw new DeletionFailure(503, 'deletion_retry_required');
     // R2 の削除は冪等なので、全削除が成功するまで DB のキーを残して再試行可能にする。
@@ -164,6 +219,28 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       return db.prepare(`UPDATE operation_audit SET target_kind = CASE WHEN (${normalized}) THEN 'customer_deletion' ELSE NULL END WHERE id = ?`).bind(...bindings, id);
     };
     const statements = [db.prepare('PRAGMA defer_foreign_keys = ON'), guard("action = 'deleting' AND json_extract(detail_json, '$.token') = ?", [token])];
+    if (target.kind === 'friend_data') {
+      const workflowParams = [target.id, target.lineUserId ?? null, target.accountId];
+      statements.push(guard(`EXISTS (SELECT 1 FROM friends WHERE id=?1 AND ${identityColumn} IS ?2 AND line_account_id IS ?3)`, workflowParams));
+      const workflowIds = JSON.stringify(workflowRows.map(row => row.rowid));
+      statements.push(guard(`(SELECT COUNT(*) FROM workflow_steps WHERE ${workflowCondition})=json_array_length(?4)
+        AND NOT EXISTS (SELECT 1 FROM workflow_steps WHERE ${workflowCondition} AND rowid NOT IN (SELECT value FROM json_each(?4)))`, [...workflowParams,workflowIds]));
+      statements.push(guard(`NOT EXISTS (SELECT 1 FROM json_each(?) expected LEFT JOIN workflow_steps actual ON actual.rowid=json_extract(expected.value,'$.rowid')
+        WHERE actual.rowid IS NULL OR actual.status IS NOT json_extract(expected.value,'$.status')
+          OR actual.input_json IS NOT json_extract(expected.value,'$.input_json') OR actual.result_json IS NOT json_extract(expected.value,'$.result_json')
+          OR actual.customer_redaction_requested_at IS NOT json_extract(expected.value,'$.customer_redaction_requested_at'))`, [JSON.stringify(workflowRows)]));
+      if (workflowRows.length) statements.push(db.prepare(`UPDATE workflow_steps SET customer_redaction_requested_at=COALESCE(customer_redaction_requested_at,?),
+        status=CASE WHEN status IN ('running','unknown') THEN status ELSE 'canceled' END,
+        input_json=CASE WHEN status IN ('running','unknown') THEN input_json ELSE ${redactedWorkflowInput} END,
+        result_json=CASE WHEN status IN ('running','unknown') THEN result_json ELSE json_patch(json_object('redacted',json('true'),'previousStatus',status,
+          'requestId',CASE WHEN json_valid(result_json) THEN CASE WHEN json_type(result_json,'$.requestId')='text'
+            AND length(json_extract(result_json,'$.requestId')) BETWEEN 1 AND 128
+            AND json_extract(result_json,'$.requestId') NOT GLOB '*[^A-Za-z0-9_-]*'
+            THEN json_extract(result_json,'$.requestId') ELSE NULL END ELSE NULL END),${stripeAccountingPatch}) END,
+        error_code=CASE WHEN status IN ('running','unknown') THEN error_code ELSE 'customer_deleted' END,
+        next_attempt_at=CASE WHEN status IN ('running','unknown') THEN next_attempt_at ELSE NULL END,
+        updated_at=? WHERE rowid IN (SELECT value FROM json_each(?))`).bind(acceptedAt,Date.now(),workflowIds));
+    }
     // R2 待機中に追加された保持対象を、連動削除で失わないようにする。
     for (const check of protectedChecks) statements.push(guard(`NOT EXISTS (SELECT 1 FROM ${q(check.table)} WHERE ${check.condition})`, check.condition.includes('?3') ? params : [params[0]]));
     // R2 待機中に増えたファイルや子行も、再試行で到達できる形を保つ。
@@ -177,6 +254,10 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       // キー交換に加え回答・友だちの付替も検出する。照合のスナップショット値は一時バインドだけとし、台帳へ保存しない。
       const first = snapshot.rows[0];
       const candidates = ['id', 'line_user_id', 'line_account_id', 'form_id', 'submission_id',
+        ...(snapshot.table === 'line_message_unsends' ? ['source_user_id', 'line_message_account_key'] : []),
+        ...(snapshot.table === 'rt_reservations' ? ['line_uid', 'store_id', 'customer_version', 'updated_at', 'waitlist_entry_id', 'inbound_email_id', 'customer_anonymized'] : []),
+        ...(snapshot.table === 'rt_customer_notice_outbox' ? ['reservation_id', 'line_uid', 'valid', 'sent_at', 'lease_until', 'lease_token'] : []),
+        ...(snapshot.table === 'rt_seat_waitlist' ? ['store_id', 'line_uid', 'status', 'identity_key', 'updated_at', 'notification_claim_until'] : []),
         ...(graph[snapshot.table]?.friendColumns ?? []),
         ...(graph[snapshot.table]?.references.flatMap(ref => ref.columns.map(col => col.column)) ?? []),
         ...RETENTION_R2_KEY_COLUMNS.filter(entry => entry.table === snapshot.table).map(entry => entry.column)];
@@ -187,6 +268,27 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     }
     const byTable = new Map(snapshots.map(snapshot => [snapshot.table, snapshot]));
     if (target.kind === 'friend_data') {
+      const reservations = JSON.stringify(byTable.get('rt_reservations')!.rows.map(row => row._delete_rowid));
+      const reservationVersions = JSON.stringify(byTable.get('rt_reservations')!.rows.map(row => ({ rowid: row._delete_rowid, version: row.customer_version })));
+      const notices = JSON.stringify(byTable.get('rt_customer_notice_outbox')!.rows.map(row => row._delete_rowid));
+      const waitlist = JSON.stringify(byTable.get('rt_seat_waitlist')!.rows.map(row => row._delete_rowid));
+      // 送信が処理中なら確定しない。送信処理の claim と同じ lease を原子的に確認する。
+      statements.push(guard(`NOT EXISTS (SELECT 1 FROM rt_customer_notice_outbox WHERE rowid IN (SELECT value FROM json_each(?1)) AND (line_uid <> ?2 OR (sent_at IS NULL AND julianday(lease_until) > julianday('now'))))`, [notices, target.lineUserId ?? '']));
+      statements.push(guard(`NOT EXISTS (SELECT 1 FROM rt_reservations r JOIN rt_seat_waitlist w ON w.id=r.waitlist_entry_id WHERE r.rowid IN (SELECT value FROM json_each(?1)) AND (w.store_id <> r.store_id OR w.line_uid IS NOT ?2 OR w.status IN ('waiting','invited') OR julianday(w.notification_claim_until) > julianday('now')))`, [reservations, target.lineUserId ?? '']));
+      statements.push(guard(`NOT EXISTS (SELECT 1 FROM rt_seat_waitlist WHERE rowid IN (SELECT value FROM json_each(?)) AND (status IN ('waiting','invited') OR julianday(notification_claim_until) > julianday('now')))`, [waitlist]));
+      statements.push(guard(`NOT EXISTS (SELECT 1 FROM rt_seat_waitlist w JOIN rt_reservations r ON r.waitlist_entry_id=w.id WHERE w.rowid IN (SELECT value FROM json_each(?1)) AND (r.store_id <> w.store_id OR r.line_uid IS NOT ?2))`, [waitlist, target.lineUserId ?? '']));
+      // 匿名化で自動生成される changed イベント以外を誤って消さない。
+      statements.push(guard(`NOT EXISTS (SELECT 1 FROM json_each(?) j JOIN rt_reservations r ON r.rowid=json_extract(j.value,'$.rowid') JOIN rt_reservation_events e ON e.reservation_id=r.id AND e.reservation_version=json_extract(j.value,'$.version')+1 AND e.event_type='restaurant.reservation.changed')`, [reservationVersions]));
+      statements.push(db.prepare(`UPDATE line_message_unsends SET source_user_id = NULL WHERE rowid IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(byTable.get('line_message_unsends')!.rows.map(row => row._delete_rowid))));
+      statements.push(db.prepare(`UPDATE rt_customer_notice_outbox SET line_uid = '', message = '', valid = 0, lease_until = NULL, lease_token = NULL WHERE rowid IN (SELECT value FROM json_each(?))`).bind(notices));
+      statements.push(db.prepare(`UPDATE rt_seat_waitlist SET customer_name = '削除済みのお客さま', customer_phone = NULL, line_uid = NULL, identity_key = 'deleted:' || id WHERE rowid IN (SELECT value FROM json_each(?))`).bind(waitlist));
+      statements.push(db.prepare(`UPDATE rt_reservations SET customer_anonymized = 1, customer_name = '削除済みのお客さま', customer_phone = NULL, line_uid = NULL, allergy_note = NULL, note = NULL, cancel_reason = NULL,
+        dining_snapshot_json = CASE WHEN dining_snapshot_json IS NULL THEN NULL ELSE json_object('courseId',json_extract(dining_snapshot_json,'$.courseId'),'courseAllergens',json_extract(dining_snapshot_json,'$.courseAllergens')) END
+        WHERE rowid IN (SELECT value FROM json_each(?))`).bind(reservations));
+      const generatedEvents = `SELECT e.id FROM json_each(?) j JOIN rt_reservations r ON r.rowid=json_extract(j.value,'$.rowid') AND r.customer_version=json_extract(j.value,'$.version')+1 JOIN rt_reservation_events e ON e.reservation_id=r.id AND e.reservation_version=r.customer_version AND e.event_type='restaurant.reservation.changed'`;
+      statements.push(db.prepare(`DELETE FROM rt_reservation_event_receipts WHERE event_id IN (${generatedEvents})`).bind(reservationVersions));
+      statements.push(db.prepare(`DELETE FROM rt_reservation_events WHERE id IN (${generatedEvents})`).bind(reservationVersions));
+      statements.push(...financialRedactionStatements(db,target.accountId,target.id,(byTable.get('bookings')?.rows ?? []).map(row=>String(row.id))));
       const affiliateCondition = conditions.affiliates;
       // 承認済み保持表以外へスキーマを増やさず、既に NULL を許す参照を解除する。紹介者の名前とコードも除く。
       statements.push(db.prepare(`UPDATE conversion_events SET affiliate_id = NULL, affiliate_code = NULL
@@ -204,12 +306,25 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
         .bind(...(affiliateCondition.includes('?3') ? params : [params[0]])));
     }
     for (const table of childFirst(Object.keys(conditions))) {
+      if (target.kind === 'friend_data' && ['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist'].includes(table)) continue;
       const snapshot = byTable.get(table)!;
       if (snapshot.rows.length) statements.push(db.prepare(`DELETE FROM ${q(table)} WHERE rowid IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(snapshot.rows.map(row => row._delete_rowid))));
     }
     const formIds = [...new Set(byTable.get('form_submissions')!.rows.map(row => row.form_id as string))];
     for (const formId of formIds) statements.push(db.prepare(`UPDATE forms SET submit_count = (SELECT COUNT(*) FROM form_submissions WHERE form_id = ? AND is_test = 0) WHERE id = ?`).bind(formId, formId));
-    const completed: Detail = { ...detail, completedAt: new Date().toISOString(), rows: snapshots.reduce((sum, s) => sum + s.rows.length, 0) };
+    // 本人とは断定できない候補の件数だけを残す。名前・電話や LINE ID は監査に書かない。
+    let unlinkedCandidates: Detail['unlinkedCandidates'];
+    if (target.kind === 'friend_data') {
+      const counts = await db.batch([
+        db.prepare("SELECT COUNT(*) AS n FROM line_message_unsends WHERE ? IS NOT NULL AND ? <> '' AND source_user_id = ? AND line_message_account_key LIKE 'destination:%'").bind(target.accountId, target.lineUserId ?? '', target.lineUserId ?? ''),
+        db.prepare("SELECT COUNT(*) AS n FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE ? IS NOT NULL AND s.line_account_id = ? AND (r.line_uid IS NULL OR trim(r.line_uid)='') AND r.customer_name <> '削除済みのお客さま'").bind(target.accountId, target.accountId),
+      ]);
+      unlinkedCandidates = { legacyDestinationMatchingLineId: Number((counts[0].results[0] as {n:number}).n), accountReservationsWithoutLineId: Number((counts[1].results[0] as {n:number}).n), reservationsWithRawEmail: byTable.get('rt_reservations')!.rows.filter(row => row.inbound_email_id != null).length };
+    }
+    const anonymousTables = target.kind === 'friend_data' ? new Set(['line_message_unsends', 'rt_reservations', 'rt_customer_notice_outbox', 'rt_seat_waitlist']) : new Set<string>();
+    const completed: Detail = { ...detail, completedAt: new Date().toISOString(), rows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) ? 0 : s.rows.length), 0), anonymizedRows: snapshots.reduce((sum, s) => sum + (anonymousTables.has(s.table) ? s.rows.length : 0), 0), ...(unlinkedCandidates ? { unlinkedCandidates } : {}),
+      workflowPendingIds:workflowRows.filter(row=>row.status==='running'||row.status==='unknown').map(row=>row.rowid),
+      workflowPendingAtDeletion:workflowRows.filter(row=>row.status==='running'||row.status==='unknown').length };
     statements.push(db.prepare("UPDATE operation_audit SET action = 'deleted', detail_json = ? WHERE id = ? AND json_extract(detail_json,'$.token') = ?").bind(JSON.stringify(completed), id, token));
     const account = target.accountId ? await db.prepare('SELECT tenant_id FROM line_accounts WHERE id = ?').bind(target.accountId).first<{ tenant_id: string | null }>() : null;
     statements.push(auditEventStatement(db, { id, sourceKind: 'operation_audit', sourceId: id,
@@ -218,9 +333,10 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
       after: { deletedRows: completed.rows }, createdAt: completed.completedAt, retentionClass: 'general' }));
     await db.batch(statements);
     return { deleted: true, replayed: false };
-  } catch {
+  } catch (error) {
     // 記録は固定コードに限り、顧客本文・ファイル名・キー・外部エラーをログへ出さない。
     await db.prepare("UPDATE operation_audit SET action = 'retryable' WHERE id = ? AND action = 'deleting' AND json_extract(detail_json,'$.token') = ?").bind(id, token).run().catch(() => {});
+    if(error instanceof DeletionFailure && error.status===409) throw error;
     throw new DeletionFailure(503, 'deletion_retry_required');
   }
 }

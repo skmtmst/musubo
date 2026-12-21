@@ -1,3 +1,5 @@
+import { eventNoticeMessages } from './event-notice-template.js';
+import { renderEventNotificationText } from './event-booking-notifier.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { recoverEventTransitions } from './event-transition-recovery.js';
 import type { AccountStyle } from '@line-crm/shared';
@@ -121,9 +123,16 @@ export async function processDueEventReminders(
     }
     const ref = { scopeId: `line:${row.line_account_id}`, processKind: 'event_reminder', subjectId: row.id, stepKey: 'send' };
     const now = params.now.getTime();
+    const kind = notificationKindFor(row.kind);
+    const ctx = { style: row.notification_style ?? 'standard', eventName: row.event_name, startsAtJst: startsAtJstFmt(row.starts_at),
+      venueName: row.venue_name, venueUrl: row.venue_url, hoursBefore: row.reminder_hours_before ?? 0, reminderExtra: row.reminder_message_extra };
+    const messages = await eventNoticeMessages(db, { accountId: row.line_account_id, to: row.line_user_id, kind, ctx,
+      bookingId: row.booking_id, now: params.now,
+      fallback: [{ type: 'text', text: renderEventNotificationText(kind, ctx) }] });
     const snapshot = await ensureWorkflowStep(db, ref, {
       now, maxAttempts: REMINDER_MAX_RETRY, initialAttempts:row.retry_count,
       input: {
+        messages,
         toLineUserId: row.line_user_id,
         kind: notificationKindFor(row.kind),
         ctx: { style:row.notification_style??'standard',eventName: row.event_name, startsAtJst: startsAtJstFmt(row.starts_at),

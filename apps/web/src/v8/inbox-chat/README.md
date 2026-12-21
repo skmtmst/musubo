@@ -51,3 +51,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - 一覧の時刻（今日は時刻・6日前までは曜日・前は月/日）：[format-list-recent.test.ts](../../lib/format-list-recent.test.ts)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/inbox-chat`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。
+
+## 3経路の一覧と識別
+
+[use-inbox-lists.tsx](use-inbox-lists.tsx) は全体一覧と各タブを同じ店のAPIへ接続します。[inbox-channel-scope.ts](inbox-channel-scope.ts) が店・経路・メール接続世代を確認し、[inbox-channel-identity.ts](inbox-channel-identity.ts) が共通カーソルと複合キーを扱います。Instagram は [use-instagram-selection.ts](use-instagram-selection.ts)、店メールは [store-email-thread.tsx](store-email-thread.tsx) へ渡し、LINE の友だちとして取得しません。統括の共有メールは [shared-email-inbox.tsx](shared-email-inbox.tsx) が専用入口を持ちます。

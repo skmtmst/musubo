@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { defaultRestaurantReservationForm,type RestaurantCustomerBooking,type RestaurantCustomerSlot } from '@line-crm/shared';
+import { defaultRestaurantReservationForm,restaurantReservationAnswerError,type RestaurantCustomerBooking,type RestaurantCustomerSlot } from '@line-crm/shared';
 
 /**
  * 席の予約の動き。
@@ -88,6 +88,7 @@ function open(entry = '/restaurant/reserve/tok') {
 }
 
 beforeEach(() => {
+  vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60});
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-07T00:00:00Z'));
   vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'st', name: '然 - NEN - 本店', timezone: 'Asia/Tokyo' } });
@@ -111,19 +112,22 @@ describe('席の予約の流れ', () => {
       success: true, data: [{ id: 'course', name: '季節のコース', price: 8800, durationMinutes: 120, allergens: [] }],
     });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: /コース：席のみ/ }));
-    fireEvent.click(await screen.findByRole('radio', { name: /季節のコース/ }));
-    fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }));
+    fireEvent.click(await screen.findByRole('button', { name: '人数を増やす' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    fireEvent.click(await screen.findByRole('button', { name: /季節のコース/ }));
+    const next = await screen.findByRole('button', { name: 'このコースで進む' });
+    await waitFor(() => expect(next).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: 'メニューを見る' }));
     expect(await screen.findByText('メニューは準備中です')).toBeTruthy();
     expect(seat.menu).toHaveBeenCalledWith({ storeId: 'st' });
     expect(screen.queryByRole('link', { name: '席を予約する' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '予約に戻る' }));
-    expect(screen.getByText('3名')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: '19:00 空きあり' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /コース：季節のコース/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /季節のコース/ }).getAttribute('aria-pressed')).toBe('true');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'メニューを見る' }));
+    fireEvent.click(screen.getByRole('button', { name: '日時の段に戻る' }));
+    expect(await screen.findByText('3名')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '19:00 空きあり' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('時刻を選ぶと仮押さえし、返った版で確定して受け付けましたへ進む', async () => {
@@ -165,11 +169,12 @@ describe('席の予約の流れ', () => {
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByText('ご予約の内容');
-    expect(screen.getByText('テーブル席（お店で決めます）')).toBeTruthy();
+    expect(screen.getByText('お席：テーブル席（お店で決めます）')).toBeTruthy();
     expect(screen.getByText('・15分を過ぎてご連絡がない場合は、取り消しになることがあります')).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/ご要望/), { target: { value: '記念日です' } });
     fireEvent.change(screen.getByLabelText('電話番号'), { target: { value: '090ー0000ー2222' } });
-    expect(screen.getAllByText('任意')).toHaveLength(3);
+    expect(screen.getByLabelText('生年月日')).toHaveProperty('type', 'date');
+    expect(screen.getAllByText('任意')).toHaveLength(4);
     expect(screen.queryByText('ご要望（任意）')).toBeNull();
     expect(screen.getByText('5/200文字')).toBeTruthy();
     expect(screen.getByText('13/50文字')).toBeTruthy();
@@ -190,6 +195,54 @@ describe('席の予約の流れ', () => {
     fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
     expect(await screen.findByText('電話番号は0から始まる10〜11桁の数字で入れてください。')).toBeTruthy();
     expect(seat.confirm).not.toHaveBeenCalled();
+  });
+
+  it('生年月日を入力すると確定の口へ送り、未来日や不正な日付は送らずに断る', async () => {
+    const form = defaultRestaurantReservationForm();
+    for (const bad of ['2099-01-01', '2026-02-30', '2000/01/01', 'abc']) {
+      expect(restaurantReservationAnswerError(form, { customerName: '見本 143', customerBirthday: bad })).toBe('生年月日は過去の存在する日付で入力してください');
+    }
+    vi.mocked(seat.hold).mockResolvedValue({ success: true, data: held() });
+    vi.mocked(seat.confirm).mockResolvedValue({ success: true, data: held({ status: 'confirmed', version: 4, holdExpiresAt: null }) });
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByText('ご予約の内容');
+    const birthdayInput = screen.getByLabelText('生年月日');
+    fireEvent.change(birthdayInput, { target: { value: '2099-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    expect(await screen.findByText('生年月日は過去の存在する日付で入力してください')).toBeTruthy();
+    expect(seat.confirm).not.toHaveBeenCalled();
+    fireEvent.change(birthdayInput, { target: { value: '1990-04-12' } });
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await screen.findByText('ご予約を受け付けました');
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, {
+      note: null,
+      customerPhone: null,
+      customerName: '見本 143',
+      customerBirthday: '1990-04-12',
+      allergyNote: null,
+      expectedFormVersion: 0,
+    });
+  });
+
+  it('生年月日を必須にした店では未入力で確定せず、入力後に確定する', async () => {
+    const definition = defaultRestaurantReservationForm();
+    definition.fields = definition.fields.map(field => field.id === 'birthday' ? { ...field, required: true } : field);
+    vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'st', name: '食堂', timezone: 'Asia/Tokyo', reservationForm: { version: 3, definition } } });
+    vi.mocked(seat.hold).mockResolvedValue({ success: true, data: held() });
+    vi.mocked(seat.confirm).mockResolvedValue({ success: true, data: held({ status: 'confirmed', version: 4, holdExpiresAt: null }) });
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByText('ご予約の内容');
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    expect(await screen.findByText('生年月日を入れてください')).toBeTruthy();
+    expect(seat.confirm).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('生年月日'), { target: { value: '1995-07-21' } });
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+    await screen.findByText('ご予約を受け付けました');
+    expect(seat.confirm).toHaveBeenCalledWith('r1', 3, expect.objectContaining({ expectedFormVersion: 3, customerBirthday: '1995-07-21' }));
   });
 
   it('届いたか分からない失敗の再試行は同じ受付番号、断られたら新しい番号', async () => {
@@ -374,4 +427,20 @@ it('変更予約もリンクの店名を折り畳み外に出し、仮押さえ�
   fireEvent.click(screen.getByRole('button', { name: 'この内容に変える' }));
   await screen.findByText('ご予約を変更しました');
   expect(seat.reschedule).toHaveBeenCalledWith('booking-east', { expectedVersion: 9, startsAt: '2026-10-08T10:00:00.000Z', guestCount: 2, courseId: null });
+});
+
+it.each([false,true])('飲食店: 空いたら知らせる設定=%s',async enabled=>{
+ vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_waitlist_enabled:enabled});
+ open();await screen.findByRole('radio',{name:'19:30 満席'});
+ if(enabled)expect(await screen.findByRole('button',{name:'19:30 空いたら知らせる'})).toBeTruthy();
+ else expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+});
+
+it('表示設定の通信に失敗しても席の予約を開き、待ちの入口は出さない',async()=>{
+ vi.mocked(api.bookingSettings).mockRejectedValue(new Error('offline'));open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+});
+it('満席を隠した応答では満席を出さず、貸切を満席と呼ばない',async()=>{
+ vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});
+ vi.mocked(seat.availability).mockImplementation(async(_s,date,guestCount)=>({success:true,data:{storeId:'st',date,guestCount,slots:slots(date).map(s=>s.available?s:{...s,unavailableReason:'private_event' as const}),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60}}));
+ open();await screen.findByRole('radio',{name:'19:30 貸切'});expect(screen.queryByText(/は満席です/)).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
 });

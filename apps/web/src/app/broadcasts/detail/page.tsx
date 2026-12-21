@@ -27,7 +27,7 @@ import { audienceNamesNeeded, audienceNamesUsable, audienceSummary, messageTypeL
 import { broadcastBelongsToSelectedAccount } from './broadcast-detail-account'
 import { clickInsightDetail, formatBroadcastDateTime, openInsightDetail } from './broadcast-insight-display'
 import { broadcastDetailCsv } from './broadcast-detail-export'
-import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
+import { stepUpArgs, StepUpCancelled, useBroadcastStepUp } from '@/components/broadcasts/step-up-operation'
 import { broadcastCsvFilename } from '@/components/broadcasts/broadcast-csv-filename'
 import BroadcastMessagePreview from '@/components/broadcasts/broadcast-message-preview'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -80,7 +80,8 @@ function BroadcastDetailInner() {
   const [approvalCandidates, setApprovalCandidates] = useState<BroadcastApprovalCandidate[]>([])
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [approvalMessage, setApprovalMessage] = useState<string | null>(null)
-  const [approvalStepUp, setApprovalStepUp] = useState<StepUpRequest | null>(null)
+  const approvalStepUp = useBroadcastStepUp()
+  useEffect(() => approvalStepUp.cancel, [id, selectedAccountId, approvalStepUp.cancel])
   // 承認の依頼を出し直すときの入力（差し戻し・期限切れのあと）。
   const [reApproverId, setReApproverId] = useState('')
   const [reApprovalNote, setReApprovalNote] = useState('')
@@ -343,12 +344,6 @@ function BroadcastDetailInner() {
     )
   }
 
-  const total = broadcast?.totalCount ?? 0
-  const success = broadcast?.successCount ?? 0
-  const failed = Math.max(0, total - success)
-  const pct = (n: number, base: number) =>
-    base > 0 ? `${Math.round((n / base) * 1000) / 10}%` : '—'
-
   // BROADCAST-15: 宛先の条件は一覧・配信詳細パネルと同じ audienceSummary。
   // 名前を読み込む間は「確認中」、読めないときは失敗と分かる言い方にする。
   const tagNameById = (tagId: string) => audienceNames.tags.find((t) => t.id === tagId)?.name ?? null
@@ -408,19 +403,18 @@ function BroadcastDetailInner() {
       if (!moved()) setApprovalBusy(false)
     }
   }
-  const handleApprovalCancel = () => void runApprovalAction(() => api.broadcasts.approval.cancel(id))
-  const handleApprovalRemind = () => void runApprovalAction(() => api.broadcasts.approval.remind(id))
+  const handleApprovalCancel = () => runApprovalAction(() => api.broadcasts.approval.cancel(id))
+  const handleApprovalRemind = () => runApprovalAction(() => api.broadcasts.approval.remind(id))
   const handleApprovalReject = (reason: string) =>
-    void runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
-  const handleApprovalApprove = (stepUpToken?: string) =>
-    void (async () => {
+    runApprovalAction(() => api.broadcasts.approval.reject(id, reason))
+  const handleApprovalApprove = async () => {
       if (approvalBusy) return
       const target = approvalTargetKey()
       const moved = () => approvalTargetRef.current !== target
       setApprovalBusy(true)
       setApprovalMessage(null)
       try {
-        const approved = await api.broadcasts.approval.approve(id, broadcast?.version ?? 1, stepUpToken)
+        const approved = await approvalStepUp.run((token) => api.broadcasts.approval.approve(id, broadcast?.version ?? 1, ...stepUpArgs(token)), 'broadcast.approval', () => !moved())
         if (moved()) return
         if (!approved.success) {
           setApprovalMessage(approved.error)
@@ -428,7 +422,7 @@ function BroadcastDetailInner() {
         }
         // 予約なし（今すぐ送る分）は、承認のあと既存の送信の流れへ渡す。
         if (approved.data?.needsSend) {
-          const sent = await api.broadcasts.send(id)
+          const sent = await approvalStepUp.run((token) => api.broadcasts.send(id, undefined, ...stepUpArgs(token)), 'broadcast.send', () => !moved())
           if (moved()) return
           if (!sent.success) {
             setApprovalMessage(`承認しましたが、送信できませんでした。${sent.error}`)
@@ -441,18 +435,13 @@ function BroadcastDetailInner() {
         await reloadApproval(target)
       } catch (caught) {
         if (moved()) return
-        // 一斉配信の承認は大事な操作。本人確認を求められたら窓を立てる（V-1）。
-        if (!stepUpToken && isStepUpRequired(caught)) {
-          setApprovalStepUp({ purpose: 'broadcast.approval', action: '一斉配信を承認する', retry: (token) => Promise.resolve(handleApprovalApprove(token)) })
-          return
-        }
+        if (caught instanceof StepUpCancelled) return
         setApprovalMessage('操作できませんでした。状態を読み直してから、もう一度お試しください。')
       } finally {
         if (!moved()) setApprovalBusy(false)
       }
-    })()
-  const handleApprovalRequest = () =>
-    void (async () => {
+    }
+  const handleApprovalRequest = async () => {
       if (approvalBusy) return
       if (!reApproverId) {
         setApprovalMessage('承認をお願いする人を選んでください')
@@ -463,10 +452,10 @@ function BroadcastDetailInner() {
       setApprovalBusy(true)
       setApprovalMessage(null)
       try {
-        const requested = await api.broadcasts.approval.request(id, {
+        const requested = await approvalStepUp.run((token) => api.broadcasts.approval.request(id, {
           approverStaffId: reApproverId,
           note: reApprovalNote.trim() || undefined,
-        })
+        }, ...stepUpArgs(token)), 'broadcast.approval', () => !moved())
         if (moved()) return
         if (!requested.success) {
           setApprovalMessage(requested.error)
@@ -475,13 +464,13 @@ function BroadcastDetailInner() {
         setReApproverId('')
         setReApprovalNote('')
         await reloadApproval(target)
-      } catch {
-        if (moved()) return
+      } catch (caught) {
+        if (moved() || caught instanceof StepUpCancelled) return
         setApprovalMessage('依頼できませんでした。状態を読み直してから、もう一度お試しください。')
       } finally {
         if (!moved()) setApprovalBusy(false)
       }
-    })()
+    }
   const approvalRequesterName = approvalState?.approval.requestedByStaffId
     ? (approvalCandidates.find((item) => item.id === approvalState.approval.requestedByStaffId)?.name ?? null)
     : null
@@ -547,7 +536,7 @@ function BroadcastDetailInner() {
             onCancel: handleApprovalCancel,
             onRemind: handleApprovalRemind,
             onReject: handleApprovalReject,
-            onApprove: () => void handleApprovalApprove(),
+            onApprove: handleApprovalApprove,
           }}
         />
       )}
@@ -556,7 +545,7 @@ function BroadcastDetailInner() {
         向こうの版にあった下のバーの書き出しは、概要タブの中の
         1つ（onExportCsv）に引っ越したので、ここでは出さない。
       */}
-      {approvalStepUp && <StepUpPrompt request={approvalStepUp} onDone={() => setApprovalStepUp(null)} onClose={() => setApprovalStepUp(null)} />}
+      {approvalStepUp.prompt}
     </div>
   )
 }

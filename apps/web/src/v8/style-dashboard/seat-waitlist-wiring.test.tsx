@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+/* 業種ダッシュボード本体のつなぎ：席のキャンセル待ちは、飲食・書ける人・店が決まった時だけその店を読む。 */
+import React from 'react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+
+const state = vi.hoisted(() => ({ account: 'a', role: 'admin' as string | null, get: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn(), listSeatWaitlist: vi.fn(), cancelSeatWaitlist: vi.fn() }))
+type Store = { id: string; name: string; line_account_id: string }
+type Snapshot = { stores: Store[] }
+const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null }))
+vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
+vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, selectedAccount: { channelId: state.account, basicId: '@same-store', displayName: '同じ店' } }) }))
+vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => state.role, useStaffIdentity: () => ({ id: 'staff-a' }) }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => ({ accountId: state.account, today: null, closeTasks: [], media: [], ...storeState }) }))
+vi.mock('@/lib/restaurant-test-api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/restaurant-test-api')>(); return { ...actual, restaurantTestApi: { ...actual.restaurantTestApi, listSeatWaitlist: state.listSeatWaitlist, cancelSeatWaitlist: state.cancelSeatWaitlist } } })
+vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, schedule: state.schedule, get: state.get, saveCards: vi.fn(), resetCards: vi.fn(), warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
+vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
+vi.mock('@/components/dashboard/qr-dialog', () => ({ default: () => null }))
+vi.mock('@/v8/restaurant/front-desk/public/phone-drawer/index', () => ({ PhoneReservationDrawer: () => null }))
+vi.mock('@/v8/restaurant/front-desk/public/walk-in-dialog/index', () => ({ WalkInDialog: () => null }))
+
+import StyleDashboard from './style-dashboard'
+import { firstRunPopupDismissedKey } from '@/v8/dashboard/first-run-popup'
+
+const metric = (value: number, unit = '件') => ({ value, status: 'available' as const, unit, formula: '選択した期間の実集計' })
+const snapshotOf = (style: 'restaurant' | 'salon'): StyleSnapshot => ({ style, from: '2026-10-29T15:00:00Z', to: '2026-10-30T15:00:00Z', timeZone: 'Asia/Tokyo', asOf: '2026-10-30T05:00:00Z', dateBasis: 'visit', range: 'today', metrics: { bookings: metric(4) }, previous: {}, items: [], newBookings: [], resultId: 'real' })
+const scheduleOf = (style: 'restaurant' | 'salon'): StyleSchedule => ({ style, from: '2026-10-29T15:00:00Z', to: '2026-10-30T15:00:00Z', timeZone: 'Asia/Tokyo', asOf: '2026-10-30T05:00:00Z', range: 'today', display: 'list', calendarView: 'day', entries: [], columns: [], days: [], closures: [], availability: { status: 'available', reason: null, resources: [], slots: [], closedDates: [] } })
+const readyStore = () => {
+  storeState.store = { id: 'store-a', name: '見本 店', line_account_id: 'linked-a' }
+  storeState.snapshot = { stores: [storeState.store] }
+  storeState.tableDefinition = { accountId: 'a', snapshot: storeState.snapshot }
+  storeState.loading = false
+}
+const WAITING = { id: 'w1', store_id: 'store-a', starts_at: '2026-10-30T10:00:00Z', guest_count: 2, customer_name: '見本 41', status: 'waiting', hold_minutes: 30, table_id: null, invited_at: null, hold_expires_at: null, notified_at: null, created_at: '2026-10-30T01:00:00Z', confirmation_revision: 1 }
+
+function setStyle(style: 'restaurant' | 'salon') {
+  state.get.mockResolvedValue({ success: true, data: { style, styleSelected: true, answers: { image: { mode: 'configured', value: 'simple' } }, cards: [], version: 2, metricIds: ['bookings'] } })
+  state.summary.mockResolvedValue({ data: snapshotOf(style) })
+  state.schedule.mockResolvedValue({ success: true, data: scheduleOf(style) })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  for (const id of ['a', 'b']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
+  storeState.store = null; storeState.snapshot = null; storeState.tableDefinition = undefined; storeState.loading = true; storeState.error = null
+  state.role = 'admin'
+  state.account = 'a'
+  setStyle('restaurant')
+  state.warnings.mockResolvedValue({ success: true, data: { count: 0, items: [] } })
+  state.items.mockResolvedValue({ success: true, data: { items: [] } })
+  state.listSeatWaitlist.mockImplementation((_account: string, params: { status?: string }) => Promise.resolve({ success: true, data: { waitlist: params.status === 'waiting' ? [WAITING] : [] } }))
+})
+afterEach(() => { cleanup(); localStorage.clear() })
+
+const waitlistItem = () => screen.getByRole('button', { name: '席のキャンセル待ち' }).closest('section') as HTMLElement
+
+it('飲食の書ける人は、店が決まってから、その店のキャンセル待ちだけを読み、人数の札と行を出す', async () => {
+  const view = render(<StyleDashboard style="restaurant" />)
+  await screen.findByRole('button', { name: '席のキャンセル待ち' })
+  expect(state.listSeatWaitlist).not.toHaveBeenCalled()
+  readyStore()
+  view.rerender(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(within(waitlistItem()).getByText('見本 41さま')).toBeTruthy())
+  expect(new Set(state.listSeatWaitlist.mock.calls.map(([account, params]) => `${account}/${params.storeId}`))).toEqual(new Set(['a/store-a']))
+  expect(within(waitlistItem()).getByText('1人')).toBeTruthy()
+  expect(within(waitlistItem()).getByRole('link', { name: /すべて見る/ }).getAttribute('href')).toBe('/restaurant-test/reservations/waitlist?store=store-a')
+})
+
+it('閲覧のみは店が決まっても読まず、項目は「—」のまま', async () => {
+  state.role = 'viewer'
+  readyStore()
+  render(<StyleDashboard style="restaurant" />)
+  await screen.findByRole('button', { name: '席のキャンセル待ち' })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(state.listSeatWaitlist).not.toHaveBeenCalled()
+  expect(within(waitlistItem()).getByText('—')).toBeTruthy()
+})
+
+it('飲食以外の業種では読まない', async () => {
+  setStyle('salon')
+  readyStore()
+  render(<StyleDashboard style="salon" />)
+  await waitFor(() => expect(state.summary).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(state.listSeatWaitlist).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: '席のキャンセル待ち' })).toBeNull()
+})

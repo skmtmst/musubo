@@ -8,90 +8,13 @@
 /* 閲覧のみの帯（他画面と同じ・余白は型の段間だけ）。 */
 .viewerBand { margin: 0; }
 
-/* ===== メニュー×スタッフの升目表 ===== */
-
-/* スタッフが多いときは表の中だけ横に送る（画面全体を横スクロールさせない）。 */
-.matrixWrap {
-  overflow-x: auto;
-  /* 絵は36の升と12の行間。実表の48の升に含まれる、最後の下半分の行間を除く。 */
-  margin-bottom: calc(var(--tpl-bm-6) * -1);
-}
-
-.matrix {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.matrix th,
-.matrix td {
-  height: var(--tpl-bm-48);
-  padding: 0 var(--tpl-bm-8);
-  box-shadow: var(--shadow-row-line);
-  vertical-align: middle;
-}
-
-.matrix thead th {
-  height: auto;
-  padding-top: 0;
-  padding-bottom: var(--tpl-bm-12);
-  line-height: var(--tpl-bm-17);
-}
-
-.matrixMenuHead {
-  color: var(--color-ink-secondary);
-  font-size: var(--tpl-bm-12);
-  font-weight: var(--polish-control-weight);
-  text-align: left;
-}
-
-/* スタッフの列は中身に合わせた固定幅。名は1行のまま省略。 */
-.matrixStaffHead {
-  width: var(--tpl-bm-120);
-  color: var(--color-ink);
-  font-size: var(--tpl-bm-12);
-  font-weight: 600;
-  text-align: center;
-}
-
-.matrixStaffName {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* ===== メニュー×スタッフの升目表（表・行・セルの枠組みは共通の DataTable が持つ） ===== */
 
 .matrixStaffOff {
   margin-left: var(--tpl-bm-4);
   color: var(--color-ink-faint);
   font-size: var(--tpl-bm-10);
   font-weight: var(--font-weight-ui);
-}
-
-.matrixRowFocus {
-  background: var(--color-accent-soft);
-}
-
-/* 1列目（メニュー名）が伸び縮みする。名は左寄せ（th の既定は中央なので戻す）。 */
-.matrixMenuCell {
-  min-width: 0;
-  text-align: left;
-}
-
-.matrixMenuName {
-  display: block;
-  overflow: hidden;
-  color: var(--color-ink);
-  font-size: var(--tpl-bm-13);
-  font-weight: 600;
-  line-height: var(--tpl-bm-19);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 升：押すとその升が「升を押したとき」の段の対象になる。板は升自体に色を付けない。 */
-.matrixCell {
-  text-align: center;
-  cursor: pointer;
 }
 
 .cellBox {

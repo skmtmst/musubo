@@ -63,6 +63,8 @@ beforeEach(() => {
   }) as typeof db.db.prepare;
   db.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-a', 'channel-a', '本店', 'token', 'secret')`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active)
+    VALUES ('reader-a', '監査担当', 'reader-a-key', 'owner', 'all', 1)`).run();
 });
 
 afterEach(() => {
@@ -130,6 +132,17 @@ function seedEmailThread(id: string, options: { name?: string; subject?: string;
     VALUES (?,?,'incoming',?,?,?,?,?)`)
     .run(`msg-${id}`, id, `${id}@example.test`, 'support@example.test', subject,
       options.body ?? '通常本文', at);
+  db.raw.prepare(`INSERT OR IGNORE INTO account_email_connections
+    (id, account_id, address, mailbox, status, created_at)
+    VALUES ('conn-a', 'account-a', 'store-a@example.test', 'store-a@example.test', 'connected', ?)`).run(at);
+  db.raw.prepare(`INSERT INTO account_email_threads
+    (id, connection_id, customer_email, customer_name, subject, status, last_message_at)
+    VALUES (?, 'conn-a', ?, ?, ?, 'unread', ?)`)
+    .run(`store-${id}`, `${id}@example.test`, options.name ?? '通常顧客', subject, at);
+  db.raw.prepare(`INSERT INTO account_email_messages
+    (id, thread_id, dedup_key, subject, body_text, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(`store-msg-${id}`, `store-${id}`, `dedup-${id}`, subject, options.body ?? '通常本文', at);
 }
 
 function seedSavedView(id: string, query: string) {

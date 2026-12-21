@@ -3,11 +3,13 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
+import { isHqShellPath } from '@/lib/menu'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
+import { moreGuideSummary } from '@/v8/onboarding/public/more-guide/index'
 import styles from './setup-chip.module.css'
 
 /*
-  上の帯の「開店準備 N/M」の札（全画面で同じ動き）。
+  上の帯の「開店準備 N/M」の札（店の画面ならどこでも同じ動き。統括の画面には出さない）。
   承認済み Pen 枠 02 (C5i3rw) の札 IJocF は薄い主色の丸い地、文字 XzDt5 は主色の太字。
   - ガイドの案内中：押せない札（いまの手順は重ね表示が案内する）
   - 押せる札は「はじめの設定」へ移る。ホームのポップアップは開き直さない
@@ -50,7 +52,20 @@ export function SetupChip() {
   const guide = shared?.guide
   const accountId = shared?.setup?.accountId ?? null
   const resumeAfterRetry = useResumeAfterRetry(shared?.refresh?.state ?? null, accountId, guide?.resume, guide?.phase === 'paused')
-  if (!summary || shared?.dismissed !== false || summary.total === 0 || summary.done >= summary.total) return null
+  /*
+    統括の画面は店をまたぐ所。選択中の店（保存値から戻ることがある）の札を出すと、押した先が
+    その店の「はじめの設定」になってしまうので、どの状態でも出さない。店の画面へ戻ればまた出る。
+  */
+  if (isHqShellPath(pathname)) return null
+  if (!summary || summary.total === 0) return null
+  if (summary.done >= summary.total) {
+    /* はじめにやることが全部済んだ飲食店は「もっと使いこなす N/M」（A08）。押すとダッシュボードのカードへ。全部済んだら出さない。 */
+    const more = shared?.style === 'restaurant' ? moreGuideSummary(shared.setup?.progress.progress?.moreGuide) : null
+    if (!more) return null
+    const text = `もっと使いこなす ${more.done}/${more.total}`
+    return <Link href="/#more-guide" className={styles.chip} data-setup-chip="more" aria-label={`${text}。ダッシュボードで開く`}>{text}</Link>
+  }
+  if (shared?.dismissed !== false) return null
   const label = shared?.style === 'standard' ? 'はじめの設定' : '開店準備'
   const refresh = shared?.refresh ?? null
   if (pathname === '/getting-started' && guide?.phase === 'paused' && refresh) {
@@ -80,6 +95,7 @@ export function SetupChip() {
   return (
     <Link
       href="/getting-started"
+      prefetch={false}
       className={styles.chip}
       data-setup-chip="open"
       aria-label={`${count}。${label}を開く`}

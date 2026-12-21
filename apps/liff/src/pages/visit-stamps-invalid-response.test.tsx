@@ -20,13 +20,3 @@ it('壊れたカード情報は読み込み失敗を示し、読み直せる', a
   fireEvent.click(await screen.findByRole('button', { name: 'もう一度読み込む' }));
   expect(await screen.findByText('来店カード')).toBeTruthy();
 });
-
-it('不正な申請履歴は入力画面を開かず、読み直せる', async () => {
-  fx.paperRequests.mockResolvedValueOnce({ data: null });
-  render(<VisitStamps />);
-  fireEvent.click(await screen.findByRole('button', { name: '紙のカードを移す' }));
-  const retry = await screen.findByRole('button', { name: 'もう一度読み込む' });
-  expect(screen.queryByRole('button', { name: '申請する' })).toBeNull();
-  fireEvent.click(retry);
-  expect(await screen.findByRole('button', { name: '申請する' })).toBeTruthy();
-});

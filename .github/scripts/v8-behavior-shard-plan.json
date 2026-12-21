@@ -137,6 +137,30 @@
       "name": "Setup chip navigation and style choice video layout",
       "shard": 5,
       "added_after_baseline": true
+    },
+    {
+      "name": "Train D page regression guards (shard 3)",
+      "shard": 3,
+      "original": "Train D page regression guards (shard 3)",
+      "added_after_baseline": true
+    },
+    {
+      "name": "Train D page regression guards (shard 4)",
+      "shard": 4,
+      "original": "Train D page regression guards (shard 4)",
+      "added_after_baseline": true
+    },
+    {
+      "name": "Train D page regression guards (shard 5)",
+      "shard": 5,
+      "original": "Train D page regression guards (shard 5)",
+      "added_after_baseline": true
+    },
+    {
+      "original": "Carousel lists and question actions",
+      "name": "Carousel lists and question actions",
+      "shard": 3,
+      "added_after_baseline": true
     }
   ],
   "mixed_timing": {

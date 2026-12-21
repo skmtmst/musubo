@@ -155,6 +155,12 @@ export const richMenusMethods = {
         body: JSON.stringify({ accountId, orderedIds }),
       }),
 
+    clearDraftDefault: (groupId: string, expectedVersion: number, expectedPublishGeneration: number) =>
+      fetchApi<ApiResponse<{ version: number }>>(`/api/rich-menu-groups/${groupId}/clear-draft-default`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion, expectedPublishGeneration }),
+      }),
+
     update: (groupId: string, input: {
       /** M951: 読んだときの版。必須。古ければ 409。 */
       expectedVersion: number;

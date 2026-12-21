@@ -64,8 +64,8 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
     ...ACTION_KINDS.filter(kind => !kind.feature || visibility.enabled(kind.feature)).map(kind => {
       const target = kind.type === 'tag' ? { items: options.tags, key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true }
         : kind.type === 'support_mark' ? { items: options.marks, key: 'markId', label: '対応マーク', kind: undefined }
-        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: undefined }
-        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: undefined }
+        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: 'common_var' as EntityKind }
+        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: 'friend_field' as EntityKind }
         : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind }
         : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート', kind: 'template' as EntityKind }
         : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ', kind: 'reminder' as EntityKind }

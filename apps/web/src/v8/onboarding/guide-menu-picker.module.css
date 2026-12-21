@@ -128,3 +128,15 @@
     text-align: start;
   }
 }
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.answersLabel {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}

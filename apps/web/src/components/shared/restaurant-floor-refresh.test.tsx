@@ -83,3 +83,28 @@ it('卓の席条件だけが変わった場合も座席図のマークを更新�
  await waitFor(()=>expect(api.floors).toHaveBeenCalledTimes(2))
  await waitFor(()=>expect(screen.getByRole('button',{name:'T1・2人卓'}).querySelector('.lucide-cigarette')).toBeTruthy())
 })
+
+it('配置の保存後も卓の作成候補へ最新の版を渡す',async()=>{
+ const onFloorsChange=vi.fn()
+ render(<RestaurantFloorEditor {...props} onFloorsChange={onFloorsChange}/>)
+ fireEvent.keyDown(await screen.findByRole('button',{name:'T1・2人卓'}),{key:'ArrowRight'})
+ fireEvent.click(screen.getByRole('button',{name:'保存'}))
+ await waitFor(()=>expect(onFloorsChange).toHaveBeenLastCalledWith([expect.objectContaining({id:'f',version:8,tables:[expect.objectContaining({id:'t',x:60})]})]))
+})
+
+it('保存中にアカウントを変えたら古い階の版を新しい候補へ渡さない',async()=>{
+ const onFloorsChange=vi.fn()
+ let finish!:()=>void
+ api.saveFloor.mockImplementationOnce(()=>new Promise<void>(resolve=>{finish=resolve}))
+ const view=render(<RestaurantFloorEditor {...props} onFloorsChange={onFloorsChange}/>)
+ fireEvent.keyDown(await screen.findByRole('button',{name:'T1・2人卓'}),{key:'ArrowRight'})
+ fireEvent.click(screen.getByRole('button',{name:'保存'}))
+ await waitFor(()=>expect(finish).toBeTypeOf('function'))
+ const other={...floor,id:'other',storeId:'other-store',name:'別の店',version:20}
+ api.floors.mockResolvedValueOnce({data:[other]})
+ view.rerender(<RestaurantFloorEditor {...props} accountId="other-account" storeId="other-store" onFloorsChange={onFloorsChange}/>)
+ await screen.findByRole('tab',{name:'別の店'})
+ await act(async()=>finish())
+ expect(onFloorsChange).toHaveBeenLastCalledWith([other])
+ expect(screen.queryByRole('tab',{name:'1階'})).toBeNull()
+})

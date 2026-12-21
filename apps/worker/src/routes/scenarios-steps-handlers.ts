@@ -1,3 +1,4 @@
+import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { inputError } from '../lib/input-errors.js';
@@ -85,18 +86,18 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
     let templateSnapshot: { message_type: string; message_content: string } | null = null;
     if (body.templateId !== undefined && body.templateId !== null) {
       const tpl = await c.env.DB
-        .prepare(`SELECT id, message_type, message_content FROM templates WHERE id = ? AND message_bubbles_json IS NULL`)
-        .bind(body.templateId)
+        .prepare(`SELECT id, message_type, message_content FROM templates WHERE id = ? AND line_account_id IS (SELECT line_account_id FROM scenarios WHERE id=?) AND message_bubbles_json IS NULL`)
+        .bind(body.templateId,scenarioId)
         .first<{ id: string; message_type: string; message_content: string }>();
-      if (!tpl) return fail(c, 400, 'TEMPLATE_ID_NOT_FOUND', {}, ["templateId"]);
+      if (!tpl) return fail(c, 404, 'TEMPLATE_ID_NOT_FOUND', {}, ["templateId"]);
       templateSnapshot = { message_type: tpl.message_type, message_content: tpl.message_content };
     }
     if (body.onReachTagId !== undefined && body.onReachTagId !== null) {
       const tag = await c.env.DB
-        .prepare(`SELECT id FROM tags WHERE id = ?`)
-        .bind(body.onReachTagId)
+        .prepare(`SELECT id FROM tags WHERE id = ? AND line_account_id IS (SELECT line_account_id FROM scenarios WHERE id=?)`)
+        .bind(body.onReachTagId,scenarioId)
         .first<{ id: string }>();
-      if (!tag) return fail(c, 400, 'ON_REACH_TAG_ID_NOT_FOUND', {}, ["onReachTagId"]);
+      if (!tag) return fail(c, 404, 'ON_REACH_TAG_ID_NOT_FOUND', {}, ["onReachTagId"]);
     }
 
     // スケジュールフィールドが1つでも指定されている場合は、既存値を DB から読んで
@@ -209,6 +210,17 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
       const checked = validateQuestionForStorage(body.question);
       if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["question"]);
       questionJson = checked.json;
+      const questionObject = parseQuestion(checked.json);
+      if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
+        const scenario = await getScenarioById(c.env.DB, scenarioId);
+        const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, scenario?.line_account_id ?? null);
+        if (issue) {
+          return issue.fields
+            ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
+            : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
+        }
+        questionJson = JSON.stringify(questionObject);
+      }
     }
 
     const updated = await updateScenarioStep(c.env.DB, stepId, {
@@ -229,7 +241,7 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
       target_condition_json: targetJson,
       question_json: questionJson,
       is_draft: body.isDraft === undefined ? undefined : body.isDraft ? 1 : 0,
-    });
+    }, scenarioId);
 
     if (!updated) {
       return fail(c, 404, 'STEP_NOT_FOUND');
@@ -248,7 +260,7 @@ export const delete__api_scenarios_id_steps_stepId_2 = async (c: Context<Env, "/
     const expected = body?.expectedContentRevision;
     if (expected !== undefined && (!Number.isSafeInteger(expected) || Number(expected) < 1))
       return inputError(c, { success: false, error: 'invalid_confirmation_revision' }, 400, ['expectedContentRevision']);
-    await deleteScenarioStep(c.env.DB, stepId, expected === undefined ? undefined : { scenarioId: c.req.param('id'), expectedRevision: expected as number });
+    await deleteScenarioStep(c.env.DB, stepId, c.req.param('id'), expected === undefined ? undefined : { scenarioId: c.req.param('id'), expectedRevision: expected as number });
     return c.json({ success: true, data: null });
   } catch (err) {
     if (err instanceof Error && err.message === 'SCENARIO_CONFIRMATION_CONFLICT') {

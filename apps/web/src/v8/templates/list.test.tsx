@@ -12,6 +12,8 @@ import React, { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const assetList = vi.hoisted(() => vi.fn())
+const assetDelete = vi.hoisted(() => vi.fn())
 const listTemplates = vi.hoisted(() => vi.fn())
 const folderList = vi.hoisted(() => ({ value: { success: true, data: [] as unknown[], unfiledCount: 2 }, list: null as null | ((...args: unknown[]) => unknown) }))
 const usages = vi.hoisted(() => vi.fn())
@@ -64,7 +66,7 @@ vi.mock('@/lib/api', () => ({
     templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates },
     friendFields: { list: () => Promise.resolve({ success: true, data: [{ fieldKey: 'pet_name', name: 'ペットの名前' }] }) },
     commonVars: { list: () => Promise.resolve({ success: true, data: [{ varKey: 'business_hours', name: '営業時間' }] }) },
-    broadcastMessageAssets: { counts: () => Promise.resolve({ success: true, data: { card_message: 4 } }), list: () => Promise.resolve({ success: true, data: [] }), folders: { list: () => Promise.resolve({ success: true, data: [] }) } },
+    broadcastMessageAssets: { counts: () => Promise.resolve({ success: true, data: { card_message: 4 } }), list: assetList, delete: assetDelete, folders: { list: () => Promise.resolve({ success: true, data: [] }) } },
     folders: { list: (...args: unknown[]) => Promise.resolve(folderList.list ? folderList.list(...args) : folderList.value), delete: folderRemove },
   },
 }))
@@ -118,6 +120,8 @@ function openMenuAndDelete(name: string) {
 }
 
 beforeEach(() => {
+  assetList.mockResolvedValue({ success: true, data: [] })
+  assetDelete.mockResolvedValue({ success: true })
   account.id = 'account-1'
   flushListUrlState()
   window.history.replaceState(null, '', '/templates')
@@ -647,4 +651,45 @@ it('広い幅の一覧は「LINEでの見え方」の列を置かず、名前の
   } finally {
     await window.happyDOM.close()
   }
+})
+
+
+describe('2つの保存先のカルーセル', () => {
+  const native = { ...used, id: 'same-id', name: 'ネイティブの商品紹介', messageType: 'carousel', messageContent: '[]', usageCount: 0 }
+  const asset = { id: 'same-id', name: '素材の商品紹介', kind: 'card_message', lineAccountId: 'account-1', payload: { description: '商品の紹介' }, status: 'draft', createdAt: base.createdAt, updatedAt: base.updatedAt }
+  it('カルーセルの行と件数を両方数え、メッセージには混ぜない', async () => {
+    window.history.replaceState(null, '', '/templates?tab=card_message')
+    listTemplates.mockResolvedValue({ success: true, data: [used, native] })
+    assetList.mockResolvedValue({ success: true, data: [asset] })
+    await renderList()
+    expect(screen.getByText(native.name)).toBeTruthy()
+    expect(screen.getByText(asset.name)).toBeTruthy()
+    expect(screen.queryByText(used.name)).toBeNull()
+    expect(screen.getByRole('tab', { name: 'カルーセル 5' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'メッセージ 1' })).toBeTruthy()
+  })
+  it('同じIDでも元の編集画面と削除処理へつなぐ', async () => {
+    window.history.replaceState(null, '', '/templates?tab=card_message')
+    listTemplates.mockResolvedValue({ success: true, data: [native] })
+    assetList.mockResolvedValue({ success: true, data: [asset] })
+    await renderList()
+    fireEvent.click(screen.getByRole('button', { name: `${native.name}の操作` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '編集する' }))
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('/templates/carousel?id=same-id'))
+    fireEvent.click(screen.getByRole('button', { name: `${native.name}の操作` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
+    const dialog = screen.getByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+    await waitFor(() => expect(removeTemplate).toHaveBeenCalledWith('same-id'))
+    expect(assetDelete).not.toHaveBeenCalled()
+  })
+  it('片方の取得が失敗したら部分的な件数を確定表示しない', async () => {
+    window.history.replaceState(null, '', '/templates?tab=card_message')
+    listTemplates.mockResolvedValue({ success: false, error: 'unavailable' })
+    assetList.mockResolvedValue({ success: true, data: [asset] })
+    await renderList()
+    expect(screen.queryByText(asset.name)).toBeNull()
+    expect(screen.getByText('カルーセルを読み込めませんでした')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  })
 })

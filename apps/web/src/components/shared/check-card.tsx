@@ -10,6 +10,7 @@ import styles from './check-card.module.css'
  * 四角は共通の CheckboxControl（Checkbox と同じ1種類）。
  */
 export default function CheckCard({
+  id,
   checked,
   onChange,
   title,
@@ -20,6 +21,7 @@ export default function CheckCard({
   size = 'regular',
   className,
 }: {
+  id?: string
   checked: boolean
   onChange: (checked: boolean) => void
   /** 選択肢の名前（印＋名前のように、文字の前に印を置くときは要素で渡す） */
@@ -51,6 +53,7 @@ export default function CheckCard({
     >
       <span className={styles.boxWrap}>
         <CheckboxControl
+          id={id}
           checked={checked}
           disabled={disabled}
           invalid={invalid}

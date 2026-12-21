@@ -215,6 +215,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'tenant.create',
   'tenant.status.change',
   'tenant.feature_packs.change',
+  'tenant.musubo_pricing.switch',
   'impersonation.start',
   'impersonation.write',
   'impersonation.end',

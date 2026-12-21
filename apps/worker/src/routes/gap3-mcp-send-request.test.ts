@@ -10,12 +10,13 @@ let d:ReturnType<typeof gapFixture>;
 const app=()=>gapApp(d,[mcpConnections,mcpRpc]);
 beforeEach(async()=>{d=gapFixture();vi.stubGlobal('fetch',vi.fn(()=>{throw new Error('external_forbidden');}));d.raw.exec("INSERT INTO staff_members(id,name,role,tenant_id,api_key) VALUES('approver','承認者','admin','t','approve-key')");d.raw.prepare('INSERT INTO admin_sessions(token_hash,staff_id,expires_at,step_up_at) VALUES(?,?,?,?)').run(await sha256Hex('session'),'o',new Date(Date.now()+3600000).toISOString(),new Date().toISOString());});
 afterEach(()=>{expect(fetch).not.toHaveBeenCalled();d.raw.close();vi.unstubAllGlobals();});
-async function connect(level='send_request'){const r=await app().request('/api/mcp-connections?account_id=a',{method:'POST',headers:{Authorization:'Bearer lh_session:session','Content-Type':'application/json'},body:JSON.stringify({name:'AI接続',level})});expect(r.status).toBe(201);return (await r.json() as any).data;}
-async function rpc(key:string,name:string,args:Record<string,unknown>){const r=await app().request('/mcp',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {status:r.status};const result=(await r.json() as any).result;return result.isError?{error:true}:JSON.parse(result.content[0].text);}
+async function connect(level='send_request'){const r=await app().request('/api/mcp-connections?account_id=a',{method:'POST',headers:{Authorization:'Bearer lh_session:session','Content-Type':'application/json'},body:JSON.stringify({name:'AI接続',level})});expect(r.status).toBe(201);return (await r.json() as {data:{key:string;connection:{id:string}}}).data;}
+async function rpc(key:string,name:string,args:Record<string,unknown>){const r=await app().request('/mcp',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {status:r.status};const result=(await r.json() as {result:{isError?:boolean;content:Array<{text:string}>}}).result;return result.isError?{error:true}:JSON.parse(result.content[0].text);}
 async function draft(key:string){return rpc(key,'create_broadcast_draft',{accountId:'a',title:'AIから',text:'本文はログへ残さない',idempotencyKey:'create'});}
 function request(broadcastId:string,extra={}){return {accountId:'a',broadcastId,expectedVersion:1,approverStaffId:'approver',idempotencyKey:'request',testMode:true,...extra};}
 test('MCP-04/07/16/21: send_requestだけ、人が2人しか送らなくても承認待ち・同じキー1回・実送信0',async()=>{
  const c=await connect();const b=await draft(c.key);const first=await rpc(c.key,'request_broadcast_send',request(b.broadcastId));expect(first).toMatchObject({approvalStatus:'pending',version:2,sent:false,testMode:true});expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toMatchObject({replayed:true});
+ const event=d.raw.prepare("SELECT created_at FROM broadcast_approval_events WHERE action='requested'").get() as {created_at:string};expect(event.created_at).toMatch(/\+09:00$/);
  const p=await simulationPreview(d.db,b.broadcastId);await expect(scheduleSimulation(d.db,b.broadcastId,{expectedVersion:p.version,confirmedRecipientCount:p.recipients,testMode:true},'run')).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
  expect(d.raw.prepare('SELECT approval_status,status,success_count FROM broadcasts').get()).toEqual({approval_status:'pending',status:'draft',success_count:0});expect(d.raw.prepare("SELECT count(*) n FROM broadcast_approval_events WHERE action='requested'").get()).toEqual({n:1});expect(JSON.stringify(d.raw.prepare('SELECT * FROM mcp_call_logs').all())).not.toContain('本文はログへ残さない');
  d.raw.exec("UPDATE broadcasts SET approval_status='approved',approval_decided_by_staff_id='approver'");await scheduleSimulation(d.db,b.broadcastId,{expectedVersion:p.version,confirmedRecipientCount:p.recipients,testMode:true},'run');await processBroadcastSimulation(d.db,b.broadcastId,new Date(Date.now()+86400000));expect(await simulationPreview(d.db,b.broadcastId)).toMatchObject({state:'completed',sent:0});
@@ -59,4 +60,23 @@ test('MCP-MIGRATION-01: 旧版で下書き作成の再送記録が複数でも72
  const sql=readFileSync(new URL('../../../../packages/db/migrations/725_broadcast_execution_contexts.sql',import.meta.url),'utf8').split('-- B-354')[0];
  expect(()=>d.raw.exec(sql)).not.toThrow();
  expect(d.raw.prepare('SELECT broadcast_id,execution_mode FROM broadcast_execution_contexts').all()).toEqual([{broadcast_id:b.broadcastId,execution_mode:'simulation'}]);
+});
+
+test('既存下書きに見本URLがあれば承認依頼を断り、状態と版を保持する',async()=>{
+ const c=await connect(),b=await draft(c.key);const preview='https://worker.example/api/hq/media/sample/content';
+ d.raw.prepare('UPDATE broadcasts SET message_content=? WHERE id=?').run(preview,b.broadcastId);
+ expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toEqual({error:true});
+ expect(d.raw.prepare('SELECT approval_status,lock_version FROM broadcasts').get()).toEqual({approval_status:'none',lock_version:1});
+ expect(d.raw.prepare('SELECT count(*) n FROM broadcast_approval_events').get()).toEqual({n:0});
+ expect(JSON.stringify(d.raw.prepare('SELECT * FROM mcp_call_logs').all())).not.toContain(preview);
+});
+
+test.each(['普通のお知らせ','https://shop.example/images/public.jpg'])('通常文・公開URLの承認依頼は通る: %s',async text=>{
+ const c=await connect();const b=await rpc(c.key,'create_broadcast_draft',{accountId:'a',title:'お知らせ',text,idempotencyKey:'public'});
+ expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toMatchObject({approvalStatus:'pending',sent:false});
+});
+test('既存下書きの吹き出し内にある見本URLも承認依頼を断る',async()=>{
+ const c=await connect(),b=await draft(c.key);d.raw.prepare('UPDATE broadcasts SET message_bubbles_json=? WHERE id=?').run(JSON.stringify([{type:'text',text:'https://worker.example/api/hq/media/sample/content'}]),b.broadcastId);
+ expect(await rpc(c.key,'request_broadcast_send',request(b.broadcastId))).toEqual({error:true});
+ expect(d.raw.prepare('SELECT approval_status,lock_version FROM broadcasts').get()).toEqual({approval_status:'none',lock_version:1});
 });

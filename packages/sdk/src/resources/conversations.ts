@@ -1,3 +1,4 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
 import type {
   ApiResponse,
@@ -33,8 +34,8 @@ export class ConversationsResource {
     if (params.before !== undefined) query.set('before', params.before)
     const qs = query.toString()
     const path = qs
-      ? `/api/conversations/${params.friendId}?${qs}`
-      : `/api/conversations/${params.friendId}`
+      ? `/api/conversations/${encodePathSegment(params.friendId)}?${qs}`
+      : `/api/conversations/${encodePathSegment(params.friendId)}`
     const res = await this.http.get<ApiResponse<ConversationDetail>>(path)
     return res.data
   }

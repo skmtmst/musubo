@@ -119,7 +119,7 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
       {reason ? <Notice tone="info">{reason}</Notice> : null}
       {loading && canManage ? <ListState kind="loading" /> : null}
       {info ? <Notice tone="info" role="status">{info}</Notice> : null}
-      {error && !pending ? <Notice tone="danger" action={!error.includes('権限がありません') && error !== IMPERSONATION_REASON ? <Button size="compact" onClick={() => void load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
+      {error && !pending ? <Notice tone="danger" action={!error.includes('権限がありません') && error !== IMPERSONATION_REASON ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
       <ul className={styles.rows}>{FEATURES.map(feature => {
         const item = settings?.items.find(row => row.feature === feature.id)
         const alwaysOn = item?.alwaysOn === true
@@ -129,8 +129,8 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
         </li>
       })}</ul>
     </> : null}
-    {pending && settings && !stepUp ? <Dialog open title={`${FEATURES.find(row => row.id === pending.feature)?.label}をオンにする`} onCancel={cancelConsent} footer={<DialogActions><Button onClick={cancelConsent} disabled={saving}>キャンセル</Button><Button variant="primary" disabled={!agreed || saving} onClick={() => void save(pending, true)}>同意してオンにする</Button></DialogActions>}>
-      {error ? <Notice tone="danger" action={error !== CONSENT_UPDATED ? <Button size="compact" onClick={() => void load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
+    {pending && settings && !stepUp ? <Dialog open title={`${FEATURES.find(row => row.id === pending.feature)?.label}をオンにする`} onCancel={cancelConsent} footer={<DialogActions><Button onClick={cancelConsent} disabled={saving}>キャンセル</Button><Button variant="primary" busy={saving} busyLabel="保存しています…" widthReserve="idle" disabled={!agreed || saving} onClick={() => save(pending, true)}>同意してオンにする</Button></DialogActions>}>
+      {error ? <Notice tone="danger" action={error !== CONSENT_UPDATED ? <Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
       <p className="text-body">{settings.disclosure}</p><SaveErrorField names={["consent", "disclosureVersion"]}><Checkbox checked={agreed} onCheckedChange={setAgreed}>内容に同意します</Checkbox></SaveErrorField>
     </Dialog> : null}
     {stepUp ? <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} /> : null}

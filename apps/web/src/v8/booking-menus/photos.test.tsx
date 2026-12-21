@@ -63,16 +63,18 @@ async function movePhoto(name: string, key: 'ArrowLeft' | 'ArrowRight', destinat
 
 async function pick(name: string) {
   fireEvent.click(await screen.findByRole('button', { name: `${name}の写真を選択する` }))
-  fireEvent.click(await screen.findByRole('option', { name: /候補new/ }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: /候補new/ }))
+  fireEvent.click(screen.getByRole('button', { name: /を使う$/ }))
 }
 
 describe('BA-19 予約写真の編集', () => {
   it('同店メディアだけを選び、版付き保存・差替え・解除を行う', async () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'カットの写真を選択する' }))
-    await screen.findByRole('option', { name: /候補new/ })
-    expect(screen.queryByRole('option', { name: /候補shared|候補foreign/ })).toBeNull()
-    fireEvent.click(screen.getByRole('option', { name: /候補new/ }))
+    await screen.findByRole('checkbox', { name: /候補new/ })
+    expect(screen.queryByRole('checkbox', { name: /候補shared|候補foreign/ })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: /候補new/ }))
+    fireEvent.click(screen.getByRole('button', { name: /を使う$/ }))
     fireEvent.click(screen.getByRole('button', { name: 'カットの写真を保存する' }))
     await waitFor(() => expect(net.saveMenu).toHaveBeenCalledWith('a', 'm', { expectedVersion: 4, mediaId: 'new' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'カットの写真を保存する' })).toBeNull())

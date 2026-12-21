@@ -87,6 +87,7 @@ export const AUDIT_ACTION_LABEL: Record<string, { label: string; tone: ChipTone 
   'ticket.stage.change': { label: 'お問い合わせの段階を変更', tone: 'neutral' },
   'pricing_condition.create': { label: '利用条件を作成', tone: 'info' },
   'pricing_condition.revise': { label: '利用条件を改定', tone: 'warn' },
+  'tenant.musubo_pricing.switch': { label: '新料金へ切り替え', tone: 'warn' },
   'individual_quote.create': { label: '個別見積もりを作成', tone: 'info' },
   'individual_quote.update': { label: '個別見積もりを変更', tone: 'info' },
   'individual_quote.send': { label: '個別見積もりを送信', tone: 'info' },

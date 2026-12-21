@@ -18,16 +18,14 @@ import { RowMenu } from '@/components/shared/row-actions';
 
 import { RowNameLink } from '@/components/shared/table';
 
-import { permissionDeniedMessage } from '@/components/shared/api-error-message';
 import { formatListTimestamp, formatNumber } from '@/lib/format';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { RovingTbody } from '@/components/shared/row-roving';
 import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar';
 import { collectListRows } from '@/components/shared/collect-list-rows';
-import { ListPageBody } from '@/components/templates';
+import { ListPage } from '@/components/templates';
 import SearchField from '@/components/shared/search-field'
-import { PageFrame, PageHeading } from '@/components/templates/page-frame';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useListScrollMemory, useListUrlParam, useListUrlValue } from '@/components/shared/list-url-state';
 import { Activity, AlertCircle, ArrowRight, Bell, CalendarClock, Copy, Folder as FolderIcon, FolderInput, Pause, Pencil, Play, Send, Square, Trash2, TriangleAlert, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -45,11 +43,10 @@ import EmptyList from '@/components/shared/empty-list'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
-import Select from '@/components/shared/select'
-import SegmentedControl from '@/components/shared/segmented'
 import ManagedFolderPanel, { useManagedFolders } from '@/components/shared/managed-folder-panel'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import { type ActionMenuItem } from '@/components/shared/action-menu';
+import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
+import { Bookmark, Check } from 'lucide-react'
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu';
 import { withViewTransition } from '@/components/shared/view-transition';
 import { ListPagePagination } from '@/components/templates/list-page'
@@ -74,7 +71,6 @@ import { Field } from '@/components/shared/form-controls';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { useDuplicateFeedback } from '@/components/shared/use-duplicate-feedback';
 import { notifyToast } from '@/components/shared/toast';
-import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Notice from '@/components/shared/notice'
 import FriendFilterBand from '@/components/shared/friend-filter-band'
 import { friendReminderPage } from '@/lib/friend-reminder-list'
@@ -199,6 +195,8 @@ export default function RemindersListV8() {
   const [nameQuery, setNameQuery] = useListUrlParam('q')
   const [friendId] = useListUrlParam('friendId')
   const [filterFriend, setFilterFriend] = useState<{ id: string; value: FriendDetail } | null>(null)
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const deferredNameQuery = useDeferredValue(nameQuery.trim())
   const [folderFilter, setFolderFilter] = useListUrlParam('folder')
   const [statusFilter, setStatusFilter] = useListUrlParam('status')
@@ -726,11 +724,7 @@ export default function RemindersListV8() {
     const folder = folders.find((f) => f.id === row.folderId)
     return folder ? { name: folder.name, color: folder.color } : null
   }
-  const folderSelectOptions = [
-    { value: '', label: 'フォルダ：すべて' },
-    ...folders.map((folder) => ({ value: folder.id, label: `フォルダ：${folder.name}` })),
-    { value: UNFILED, label: 'フォルダ：未分類' },
-  ]
+
 
   const reminderStats = stats?.reminders as (ListStats['reminders'] & { failed?: number | null }) | undefined
 
@@ -744,11 +738,16 @@ export default function RemindersListV8() {
       link: null as null | (() => void),
     },
     {
-      title: 'これから送る',
+      /*
+       * waiting は、取り消し・送り終わりの前の登録の行数（期間で絞らず、同じ友だちの別の登録も1件ずつ）。
+       * 予約・イベント予約のお知らせは別の仕組みで送るので入らない。数は変えず、名前と説明で数える範囲を示す。
+       */
+      title: '有効な登録',
       icon: CalendarClock,
       value: statsFailed ? null : reminderStats?.waiting ?? null,
-      unit: '通',
-      detail: '今後7日',
+      unit: '件',
+      detail: 'この一覧のリマインダ',
+      help: 'この一覧のリマインダで、まだ送る通知が残っている登録の件数です（同じ友だちの別の登録もそれぞれ1件）。予約・イベント予約に合わせて送るお知らせは含まず、予約の詳細やイベントの申込記録で確認できます。',
       link: null,
     },
     {
@@ -772,9 +771,13 @@ export default function RemindersListV8() {
   /* ===== 行の「…」の中身（★V8 ） ===== */
 
   /** 一覧の行→詳細はつながる移り変わりで開く。 */
-  const goDetail = (href: string) => {
-    withViewTransition(() => {
-      router.push(href)
+  const [navigatingDetail, startNavigatingDetail] = useTransition()
+  const [navigatingEdit, startNavigatingEdit] = useTransition()
+  const goDetail = (href: string, kind?: 'detail' | 'edit') => {
+    const start = kind === 'detail' ? startNavigatingDetail : kind === 'edit' ? startNavigatingEdit : null
+    return withViewTransition(() => {
+      if (start) start(() => router.push(href))
+      else router.push(href)
     })
   }
 
@@ -1109,10 +1112,10 @@ export default function RemindersListV8() {
                 }
                 hasPrev={panelIndex > 0}
                 hasNext={panelIndex < reminders.length - 1}
-                actions={{ primary: <Button variant="primary" onClick={() => goDetail(detailHref(panelRow.id))}>
+                actions={{ primary: <Button variant="primary" busy={navigatingDetail} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(detailHref(panelRow.id), 'detail')}>
                       詳細を見る
                     </Button>,
-    secondary: (<Button variant="secondary" onClick={() => goDetail(`/reminders/edit?id=${encodeURIComponent(panelRow.id)}`)}>
+    secondary: (<Button variant="secondary" busy={navigatingEdit} busyLabel="移動中…" widthReserve="idle" onClick={() => goDetail(`/reminders/edit?id=${encodeURIComponent(panelRow.id)}`, 'edit')}>
                           編集する
                         </Button>),
     menuItems: [...([{ allowed: canEdit, id: 'detail-0', label: "複製する", onSelect: () => {
@@ -1132,7 +1135,7 @@ export default function RemindersListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {canEdit && selectedCount > 0 ? (
-          <BulkBar count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
+          <BulkBar filtered={filterActive} count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
             <Button
               type="button"
               variant="secondary"
@@ -1171,40 +1174,113 @@ export default function RemindersListV8() {
       </>
     )
 
-  const folderSelect = (
-    <SaveErrorField names={["folderFilter","folder","folder_filter"]}><Select
-      narrowFolderPicker aria-label="フォルダ"
-      value={folderFilter}
-      onChange={setFolderFilter}
-      options={folderSelectOptions}
-    /></SaveErrorField>
-  )
-  const statusChips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={statusFilter}
-      onChange={setStatusFilter}
-      options={[
-        { value: '', label: 'すべて' },
-        ...STATUS_CHIPS.map((status) => ({ value: status, label: status })),
-      ]}
-    />
-  )
+  const filterChoices = [{ value: '', label: 'すべて' }, ...STATUS_CHIPS.map(status => ({ value: status, label: status }))]
+  const selectedStatus = filterChoices.find(option => option.value === statusFilter)?.label ?? '状態の絞り込み'
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={Boolean(statusFilter)}
+      aria-label={statusFilter ? `よく使う絞り込み：${selectedStatus}` : 'よく使う絞り込み'}
+      title={statusFilter ? selectedStatus : 'よく使う絞り込み'} aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <Bookmark size={16} aria-hidden="true" />{statusFilter ? selectedStatus : 'よく使う絞り込み'}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="状態" items={[
+        ...filterChoices.map(option => ({ id: option.value || 'all', label: option.label,
+          icon: option.value === statusFilter ? <Check size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); setStatusFilter(option.value) },
+        })),
+        ...(statusFilter ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); setStatusFilter('') },
+        }] : []),
+      ]} />
+  </>
   const sortSelect = <SortSelect value={sort} onChange={setSort} options={SORT_OPTIONS} label="並び：" />
   const perPageSelect = <PageSizeSelect value={perPage} onChange={setPerPage} options={PER_PAGE_OPTIONS} label={null} />
 
   return (
-    <SaveErrorScope errors={saveErrors}><PageFrame heightMode="content" skeleton kind="list" boardId={narrow ? 'Iffil' : 'apLqS'}>
-      <PageHeading headingSize="regular" title={<>リマインダ</>} help={<>
-            予約日時・誕生日・契約終了日などの「基準日」を決めて、その前や後に自動で送ります。
-          </>}  />
-      {friendId && filterFriend?.id === friendId ? <FriendFilterBand friend={filterFriend.value} subject="リマインダ" listHref={typeof window === 'undefined' ? '/reminders' : `${window.location.pathname}${window.location.search}`} /> : null}
+    <SaveErrorScope errors={saveErrors}>
+      <ListPage heightMode="content" createPlacement="narrow-heading" skeleton
+        boardId={narrow ? 'Iffil' : 'apLqS'} headingSize="regular" title="リマインダ"
+        help="予約日時・誕生日・契約終了日などの「基準日」を決めて、その前や後に自動で送ります。"
+        readOnly={role !== null && !canEdit}
+        tabs={friendId && filterFriend?.id === friendId ? <FriendFilterBand friend={filterFriend.value} subject="リマインダ" listHref={typeof window === 'undefined' ? '/reminders' : `${window.location.pathname}${window.location.search}`} /> : undefined}
+        stats={!friendId ? <KpiBand border="dividers" data-design="KPIs">
+          {kpis.map((kpi) => (
+            <KpiCard key={kpi.title} presentation="band" title={kpi.title} icon={<kpi.icon size={16} aria-hidden="true" />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} help={kpi.help} action={kpi.link && !statsFailed && kpi.value !== null && kpi.value > 0 ? { label: '失敗を見る', onClick: kpi.link } : undefined} />
+          ))}
+        </KpiBand> : null}
+        folders={<>
+          <ManagedFolderPanel
+            createAction={<PermissionGatedButton allowed={canEdit} href="/reminders/new" variant="primary" className="v8-folder-create w-full">
+              ＋ リマインダを作る
+            </PermissionGatedButton>}
+            kind="reminder"
+            accountId={selectedAccountId}
+            folders={folders}
+            onChanged={loadFolders}
+            canManage={canEdit}
+            itemLabel="リマインダ"
+            activeId={folderFilter}
+            onSelect={setFolderFilter}
+            allId=""
+            unfiledId={UNFILED}
+            allCount={reminderList.total ?? null}
+            unfiledCount={unfiledCount}
+            placeholder="例：予約"
+          >
+            {foldersError && (reminders.length > 0 || !reminderList.error) ? (
+            <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
+              <Button variant="text" size="inline" data-notice-inline-action
+                type="button"
+                busyLabel="読み込んでいます…"
+                widthReserve="idle"
+                onClick={() => loadFolders()}
+              >
+                もう一度
+              </Button>
+            </>}>フォルダを読み込めませんでした。
+            </Notice>
+            ) : null}
+          </ManagedFolderPanel>
+        </>}
+        folderNav={{ rows: [
+          { id: '', kind: 'all', label: 'すべて' },
+          ...folders.map(folder => ({ ...folder, label: folder.name, kind: 'folder' as const })),
+          { id: UNFILED, kind: 'unfiled', label: '未分類' },
+        ], activeId: folderFilter, onSelect: setFolderFilter,
+        createAction: <PermissionGatedButton allowed={canEdit} href="/reminders/new" variant="primary">＋ リマインダを作る</PermissionGatedButton> }}
+        toolbar={<>
+          {/* 道具の段は型の toolbar 枠に渡す（中身だけ渡す）。 */}
+          <ListToolbar singleRow
+            search={{
+              placeholder: '名前・内容で探す',
+              width: 200,
+              value: nameQuery,
+              onChange: (value) => setNameQuery(clampSearchQuery(value)),
+            }}
+            trailing={<>
+              {savedBox}
+              {sortSelect}
+              {perPageSelect}
+            </>}
+          />
+          {filterActive && reminderList.loaded && (
+            <p className={`${styles.folderNote} ${styles.filteredCount}`}>
+              条件に一致したリマインダ：{formatNumber(reminderList.total)}件
+            </p>
+          )}
+        </>}>
 
-      {/* 見るだけの人への帯（`a5C1p`）。押せない操作は置かずに隠す（2026-10-06 オーナー決定）。 */}
-      {role !== null && !canEdit && (
-        <div className={styles.viewerBand}><ReadOnlyNotice role="status" data-design-node="a5C1p">閲覧のみで見ています。{permissionDeniedMessage('store')}</ReadOnlyNotice></div>
-      )}
+          {actionError && (
+          <Notice tone="danger" className={styles.errorBandNoticePlacement} action={<>
+            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => setActionError('')}>閉じる</Button>
+          </>}>
+            {actionError}
+          </Notice>
+          )}
 
+          <RefreshCover refreshing={reminderList.refreshing}>{table}</RefreshCover>
+        </ListPage>
       <ConfirmDialog
         open={bulkPauseIds !== null}
         title={`${bulkPauseIds?.length ?? 0} 件のリマインダを停止しますか？`}
@@ -1322,83 +1398,6 @@ export default function RemindersListV8() {
         </div>
       </ConfirmDialog>
 
-      <ListPageBody skeleton
-        stats={!friendId ? <KpiBand border="dividers" data-design="KPIs">
-          {kpis.map((kpi) => (
-            <KpiCard key={kpi.title} presentation="band" title={kpi.title} icon={<kpi.icon size={16} aria-hidden="true" />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} action={kpi.link && !statsFailed && kpi.value !== null && kpi.value > 0 ? { label: '失敗を見る', onClick: kpi.link } : undefined} />
-          ))}
-        </KpiBand> : null}
-        folders={<>
-          <ManagedFolderPanel
-            createAction={<PermissionGatedButton allowed={canEdit} href="/reminders/new" variant="primary" className="v8-folder-create w-full">
-              ＋ リマインダを作る
-            </PermissionGatedButton>}
-            kind="reminder"
-            accountId={selectedAccountId}
-            folders={folders}
-            onChanged={loadFolders}
-            canManage={canEdit}
-            itemLabel="リマインダ"
-            activeId={folderFilter}
-            onSelect={setFolderFilter}
-            allId=""
-            unfiledId={UNFILED}
-            allCount={reminderList.total ?? null}
-            unfiledCount={unfiledCount}
-            placeholder="例：予約"
-          >
-            {foldersError && (reminders.length > 0 || !reminderList.error) ? (
-            <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
-              <Button variant="text" size="inline" data-notice-inline-action
-                type="button"
-                onClick={() => loadFolders()}
-              >
-                もう一度
-              </Button>
-            </>}>フォルダを読み込めませんでした。
-            </Notice>
-            ) : null}
-          </ManagedFolderPanel>
-        </>}
-        collapsedFolders={<>
-          <PermissionGatedButton allowed={canEdit} href="/reminders/new" variant="primary">
-            ＋ リマインダを作る
-          </PermissionGatedButton>
-          {folderSelect}
-        </>}
-        toolbar={<>
-          {/* 道具の段は型の toolbar 枠に渡す（中身だけ渡す）。 */}
-          <ListToolbar
-            search={{
-              placeholder: '名前・内容で探す',
-              width: 200,
-              value: nameQuery,
-              onChange: (value) => setNameQuery(clampSearchQuery(value)),
-            }}
-            filters={<>{statusChips}</>}
-            trailing={<>
-              {sortSelect}
-              {perPageSelect}
-            </>}
-          />
-        </>}>
-
-          {filterActive && reminderList.loaded && (
-            <p className={styles.folderNote} style={{ fontVariantNumeric: 'tabular-nums' }}>
-              条件に一致したリマインダ：{formatNumber(reminderList.total)}件
-            </p>
-          )}
-
-          {actionError && (
-          <Notice tone="danger" className={styles.errorBandNoticePlacement} action={<>
-            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => setActionError('')}>閉じる</Button>
-          </>}>
-            {actionError}
-          </Notice>
-          )}
-
-          <RefreshCover refreshing={reminderList.refreshing}>{table}</RefreshCover>
-        </ListPageBody>
-    </PageFrame></SaveErrorScope>
+    </SaveErrorScope>
   )
 }

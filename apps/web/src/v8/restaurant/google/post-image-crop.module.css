@@ -5,7 +5,8 @@
   --crop-strong-size: 14px;
   --crop-dialog-shadow: 0 16px 48px rgba(0, 0, 0, .18);
   --crop-frame-shadow: 0 0 0 999px rgba(17, 27, 32, .58);
-  --crop-frame-text-shadow: 0 1px 3px #263238;
+  --crop-handle-size: 14px; --crop-handle-offset: -1px; --crop-handle-hit: -12px;
+  --crop-frame-line: 2px; --crop-focus-line: 2px;
 }
 .backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: var(--space-20); background: rgba(26, 42, 51, .7); }
 .dialog { width: min(100%, var(--crop-dialog-w)); max-height: calc(100vh - var(--crop-dialog-max-h-sub)); overflow: auto; border-radius: var(--radius-panel); background: var(--color-canvas); box-shadow: var(--crop-dialog-shadow); padding: calc(var(--space-24) + var(--space-2)); color: var(--color-ink); }
@@ -16,14 +17,20 @@
 .close { align-self: start; border: 0; background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
 .body { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(var(--crop-side-min), 1fr); gap: var(--space-24); padding: calc(var(--space-24) + var(--space-2)) 0 calc(var(--space-32) + var(--space-12)); }
 .stageWrap, .settings { border-radius: var(--radius-tile); background: var(--color-surface-pearl); padding: var(--space-8); }
-.stage { position: relative; width: 100%; height: var(--crop-stage-h); overflow: hidden; background: var(--crop-stage-bg); cursor: grab; touch-action: none; }
-.stage:active { cursor: grabbing; }
-.stage img { position: absolute; max-width: none; object-fit: fill; transform: translate(-50%, -50%); user-select: none; pointer-events: none; }
-.frame { position: absolute; top: 50%; left: 50%; height: 100%; transform: translate(-50%, -50%); border: 1px solid white; box-shadow: var(--crop-frame-shadow); pointer-events: none; background-image: linear-gradient(90deg, transparent 33.2%, rgba(255,255,255,.55) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.55) 66.7%, transparent 66.9%), linear-gradient(0deg, transparent 33.2%, rgba(255,255,255,.55) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.55) 66.7%, transparent 66.9%); }
-.landscape { aspect-ratio: 4 / 3; max-width: 100%; }
-.portrait { aspect-ratio: 4 / 5; }
-.square { aspect-ratio: 1 / 1; }
-.frame span { position: absolute; bottom: var(--space-4); left: 0; width: 100%; color: white; font-size: var(--text-caption); text-align: center; text-shadow: var(--crop-frame-text-shadow); }
+.stage { display: grid; place-items: center; width: 100%; height: var(--crop-stage-h); overflow: hidden; background: var(--crop-stage-bg); }
+/* 画像の全体を見せる入れ物。枠の外を暗くする影は、この入れ物の外へはみ出させない。 */
+.canvas { position: relative; max-width: 100%; max-height: 100%; overflow: hidden; }
+.canvas img { display: block; width: 100%; height: 100%; max-width: none; user-select: none; pointer-events: none; }
+.frame { position: absolute; border: var(--crop-frame-line) solid var(--color-on-action); box-shadow: var(--crop-frame-shadow); cursor: move; touch-action: none; background-image: linear-gradient(90deg, transparent 33.2%, rgba(255,255,255,.55) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.55) 66.7%, transparent 66.9%), linear-gradient(0deg, transparent 33.2%, rgba(255,255,255,.55) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.55) 66.7%, transparent 66.9%); }
+.frame:focus-visible { outline: var(--crop-focus-line) solid var(--color-action); outline-offset: var(--crop-focus-line); }
+/* 角のつまみ。見た目より広い範囲で受ける（指でも引けるように）。 */
+.handle { position: absolute; width: var(--crop-handle-size); height: var(--crop-handle-size); border: 1px solid var(--color-ink); border-radius: var(--radius-mini); background: var(--color-on-action); touch-action: none; }
+.handle::after { content: ''; position: absolute; inset: var(--crop-handle-hit); }
+.nw { top: var(--crop-handle-offset); left: var(--crop-handle-offset); cursor: nwse-resize; }
+.ne { top: var(--crop-handle-offset); right: var(--crop-handle-offset); cursor: nesw-resize; }
+.sw { bottom: var(--crop-handle-offset); left: var(--crop-handle-offset); cursor: nesw-resize; }
+.se { bottom: var(--crop-handle-offset); right: var(--crop-handle-offset); cursor: nwse-resize; }
+.shapes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
 .settings { display: flex; flex-direction: column; gap: calc(var(--space-24) + var(--space-4)); padding: var(--space-20) calc(var(--space-16) + var(--space-2)); }
 .settings > div { display: flex; flex-direction: column; gap: var(--space-6); }
 .settings span, .settings label { font-size: var(--text-caption); color: var(--color-ink-secondary); }

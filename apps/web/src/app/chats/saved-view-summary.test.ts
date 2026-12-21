@@ -38,7 +38,7 @@ describe('保存した検索の要約', () => {
 
   it('全部選んでいる軸は「絞っていない」ので出さない', () => {
     const all = conditions({
-      channels: ['line', 'email'],
+      channels: ['line', 'instagram', 'email'],
       statuses: ['unread', 'in_progress', 'on_hold', 'resolved'],
     })
     expect(savedViewSummary(all)).toBe('絞り込みなし')

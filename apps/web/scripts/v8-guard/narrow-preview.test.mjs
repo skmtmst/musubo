@@ -7,6 +7,7 @@ import { extname, join, resolve } from 'node:path'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
 import { verifyScenarioNarrowContainer, withBuiltAdminServer } from '../../../../scripts/visual-qa/scenario-narrow-container.mjs'
+import { verifyCustomerLookPhoneFit, verifyLiffConsumers, verifyPhoneShadowRoom } from './liff-phone-fit-browser.mjs'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 
@@ -31,7 +32,7 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
     cases.find(item => item.board === 'U8Xm3X').url += '?id=rule-shop'
     cases.find(item => item.board === 'V6xAo').url += '?id=scenario-0'
     cases.push(
-      { board: 'rich-message', url: '/templates/edit?kind=rich_message' },
+      { board: 'rich-message', url: '/templates/edit?kind=rich_message', window: true },
       { board: 'rich-video', url: '/templates/edit?kind=rich_video' },
       { board: 'coupon', url: '/templates/edit?kind=coupon' },
       { board: 'research', url: '/templates/edit?kind=research' },
@@ -47,7 +48,6 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
       ['ctLwT', '試算を見る', 'マイルの試算'],
       ['L2Bzp', 'お客さまの見え方を見る', 'お客さまの見え方', '/mileage/rewards/edit'],
       ['Qat9s', '使用状況を見る', '使っている所', '/tags/edit?id=tag-ec-customer'],
-      ['w9zY5', '種類と設定を見る', '項目の種類と設定', '/tags/fields/new'],
       ['ulq9Y', '表示設定を見る', '対応マークの表示', '/tags/marks/edit?id=mark-in-progress'],
       ['d9xoI', '設定内容を見る', 'タグの設定'],
       ['AqDWN', '検索結果と使用状況を見る', '検索結果と使っている所', '/tags/searches/edit?id=ss-1'],
@@ -58,8 +58,10 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
     Object.assign(cases.find(item => item.board === 'K7HWG'), { label: '設定内容を見る', title: '設定内容', phone: false })
     // 作成・編集の実際の入口と保存済みID。古い一覧URLを板の名前で測らない。
     for (const [board, label, title, url = map.boards[board].url] of roles) cases.push({ board, url, label, title, phone: false })
+    // 情報欄は種類・値の扱いを本文へ統合済み。右欄の開閉ではなく本文と入力保持を確かめる。
+    cases.push({ board: 'w9zY5', url: '/tags/fields/new', inlineSettings: true })
     cases.push({ board: 'j7PP04', url: '/webinars/new' })
-    for (const { board, url, label = 'LINEの見え方を確認', title = 'LINEの見え方', phone = true } of cases) for (const width of [1152, 1440]) {
+    for (const { board, url, label = 'プレビューを見る', title = 'LINEの見え方', phone = true, inlineSettings = false, window = false } of cases) for (const width of [1152, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 1128 } })
       console.log(`preview ${board} ${width}`)
       const phoneSelector = board === 'research' ? '[data-liff-phone-frame]' : '[data-line-preview-part="phone"]'
@@ -76,11 +78,27 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
           assert.ok(await page.getByText(/送り先：.*（自分）/).count(), '自己宛先は文字で読める')
         }
         if (board === 'j7PP04') assert.equal(await page.getByRole('button', { name: '案内する相手', exact: true }).count(), 0, '固定の参加者へ選ぶ操作を置かない')
-        const trigger = page.locator('main [class*="asideToggle"] button:visible')
-        if (width === 1440) {
+        const scope = window ? '[data-create-dialog]' : 'main'
+        if (window) await page.locator(scope).waitFor()
+        const trigger = page.locator(`${scope} [class*="asideToggle"] button:visible, ${scope} [class*="launcher"] button:visible`)
+        if (inlineSettings) {
+          assert.equal(await trigger.count(), 0, `${board}: 設定は本文で扱う`)
+          assert.equal(await page.locator('main [data-template-region="preview"]').count(), 0, `${board}: 設定を右欄へ分けない`)
+          const name = page.getByLabel('項目名', { exact: true })
+          await name.fill('設定確認中の入力')
+          for (const id of ['ff-type', 'ff-values', 'ff-options']) {
+            const heading = page.locator(`#${id}`)
+            await heading.scrollIntoViewIfNeeded()
+            assert.ok(await heading.isVisible(), `${board}: ${id} を本文で読める`)
+          }
+          assert.equal(await name.inputValue(), '設定確認中の入力', `${board}: 設定を読んでも入力を保つ`)
+          assert.deepEqual(errors, [], board)
+          continue
+        }
+        if (width === 1440 || window) {
           assert.equal(await trigger.count(), 0, `${board}: 広い板は右欄をそのまま出す`)
-          assert.ok(await page.locator('main [data-template-region="preview"]:visible').count(), `${board}: 右欄を消さない`)
-          if (phone) assert.ok(await page.locator(`main ${phoneSelector}:visible`).count(), `${board}: 広い板でも見え方を出す`)
+          assert.ok(await page.locator(`${scope} [data-template-region="preview"]:visible`).count(), `${board}: 右欄を消さない`)
+          if (phone) assert.ok(await page.locator(`${scope} ${phoneSelector}:visible`).count(), `${board}: 広い板でも見え方を出す`)
           assert.deepEqual(errors, [], board)
           continue
         }
@@ -110,8 +128,13 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
   }
 })
 
-test('シナリオ作成と共通型の実画面でコンテナ幅と画面幅に応じた右欄折りたたみ・種類折り返し・縦積みを保つ', async () => {
-  await withBuiltAdminServer(root, verifyScenarioNarrowContainer)
+test('共通型の右欄を幅に応じて畳み、LIFFの全体縮小・拡大窓の操作と焦点復帰を保つ', async () => {
+  await withBuiltAdminServer(root, async (browser, baseUrl) => {
+    await verifyScenarioNarrowContainer(browser, baseUrl)
+    await verifyCustomerLookPhoneFit(browser, baseUrl)
+    await verifyLiffConsumers(browser, baseUrl)
+    await verifyPhoneShadowRoom(browser, baseUrl)
+  })
 })
 
 test('静的配信サーバーはブラウザ接続失敗時と終了失敗時でも必ず閉じられる', async () => {

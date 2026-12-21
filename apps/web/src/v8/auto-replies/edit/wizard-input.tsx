@@ -40,7 +40,7 @@ export function buildWizardInput({ accounts, form, matchedAccountId, selectedAcc
       return { error: '受信元を確認できません。選び直してください', step: 'trigger' }
     }
     if (form.receiveSources.length === 0) {
-      return { error: '受信元を1つ以上選んでください', step: 'trigger' }
+      return { error: '受信元を1つ以上選んでください', field: 'wiz-receive-source', step: 'trigger' }
     }
     const conditionIssue = findConditionDraftIssue(
       form.friendTarget === 'filtered' ? form.friendConditions : null,

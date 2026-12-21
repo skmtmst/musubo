@@ -4,8 +4,8 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
-/* 名前の不足は普通のdisabledと操作の理由1行で伝える。
- * 保持された保存callbackの必須エラー・欄への焦点は実画面guard試験で守る。 */
+/* 押せる保存：シナリオ名が空でも押せ、押すと作らずに欄を赤くして「保存できません」を出し、最初の欄へ移る。
+ * 編集（id あり）の確かめは create-existing.test.tsx で守る。 */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -78,21 +78,24 @@ function nameInput(): HTMLInputElement {
 }
 
 describe('名前空欄の下書き保存', () => {
-  it('不足は普通のdisabledと理由で伝え、押してもAPIを呼ばない', async () => {
+  it('作る時は名前が空でも押せ、押すと作らずに名前の欄を赤くして「保存できません」を出す', async () => {
     await mount()
     expect(nameInput().closest('[data-template-region="content"]')?.closest('[data-page-template="create"]')).toBeTruthy()
     const draft = ([...host.querySelectorAll('button')].find(el => el.textContent?.includes('あとで決める')) ?? querySupplementaryPageAction('あとで決める')) as HTMLButtonElement
     expect(draft).toBeTruthy()
-    expect(draft.getAttribute('aria-disabled') === 'true' || draft.disabled).toBe(true)
+    expect(draft.disabled).toBe(false)
+    expect(draft.getAttribute('aria-disabled')).toBeNull()
     expect(draft.hasAttribute('data-permission-locked')).toBe(false)
-    expect(draft.getAttribute('aria-description')).toBe('シナリオ名を入力してください')
-    expect(draft.title).toBe('シナリオ名を入力してください')
+    expect(draft.getAttribute('aria-description')).toBeNull()
     expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
     await act(async () => { draft.click() })
     expect(api.scenarios.create).not.toHaveBeenCalled()
+    expect(host.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
+    expect(nameInput().getAttribute('aria-invalid')).toBe('true')
+    expect(host.querySelector('#scenario-name-error')?.textContent).toBe('シナリオ名を入力してください')
   })
 
-  it('名前を入れると主ボタンの不足理由が消えて保存できる', async () => {
+  it('名前を入れると「保存できません」と欄の理由が消えて保存できる', async () => {
     await mount()
     const draft = ([...host.querySelectorAll('button')].find((el) =>
       el.textContent?.includes('あとで決める'),
@@ -101,8 +104,8 @@ describe('名前空欄の下書き保存', () => {
       draft.click()
     })
     const save = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('この方式で保存する'))!
-    expect(save.disabled).toBe(true)
-    expect(save.getAttribute('aria-description')).toBe('シナリオ名を入力してください')
+    expect(save.disabled).toBe(false)
+    expect(api.scenarios.create).not.toHaveBeenCalled()
     const input = nameInput()
     await act(async () => {
       // React の onChange を通すためネイティブ setter を使う。
@@ -111,6 +114,7 @@ describe('名前空欄の下書き保存', () => {
       input.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
     expect(host.querySelector('#scenario-name-error')).toBeNull()
+    expect(host.querySelector('[data-missing-input]')).toBeNull()
     expect(save.disabled).toBe(false)
     expect(save.getAttribute('aria-description')).toBeNull()
     await act(async () => { save.click() })

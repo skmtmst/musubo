@@ -43,7 +43,7 @@ import { OPERATOR_NOTIFICATION_SWEEP_LIMIT, sweepOperatorNotifications } from '.
 import { runIsolatedScheduledJobs, scheduledLane, STAGING_BANNER_GENERATION_CRON, STAGING_LINE_TOKEN_REFRESH_CRON } from '../services/scheduled-job-isolation.js';
 import { qaEnvironment, qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
-
+import { googleBusinessEnabled, restaurantTestEnabled } from '../lib/environment-features.js';
 import { runFrequentHeavyJobs } from './frequent.js';
 import { runSixHourlyHeavyJobs } from './six-hourly.js';
 
@@ -57,10 +57,23 @@ export async function scheduled(
   // 重い処理は次の専用tickで処理単位ごとに再試行され、通知tickを占有しない。
   if (event.cron === STAGING_LINE_TOKEN_REFRESH_CRON) {
     if (qaEnvironment(env)) {
-      await refreshLineAccessTokens(env.DB, {
-        credentialEncryptionKey: env.LINE_CREDENTIAL_ENCRYPTION_KEY,
-        syncProfiles: false,
-      });
+      try {
+        await refreshLineAccessTokens(env.DB, {
+          credentialEncryptionKey: env.LINE_CREDENTIAL_ENCRYPTION_KEY,
+          syncProfiles: false,
+        });
+      } finally {
+        if (restaurantTestEnabled(env)) {
+          await runIsolatedScheduledJobs([{
+            name: 'restaurant held email retention',
+            run: async () => {
+              const { expireHeldReservationEmails } = await import('../services/restaurant-media-email-import.js');
+              const result = await expireHeldReservationEmails(env, { now: new Date(event.scheduledTime), maxPerRun: 200 });
+              if (result.failed) throw new Error('restaurant_held_email_retention_retry_required');
+            },
+          }]);
+        }
+      }
     }
     return;
   }
@@ -69,9 +82,26 @@ export async function scheduled(
       const { processDueBannerGenerations } = await import('../services/banner-jobs.js');
       await processDueBannerGenerations(env, { stagingOnly: true });
     }
+    // 検証には重い処理の列が無いので、予約した投稿はこの2分ごとの tick で出す。
+    // 出せるのは投稿の試験を許した LINE アカウントだけ（publishDueGooglePosts の中で見る）。
+    // 外への送信を止めているあいだ（QA）は動かさない。
+    if (qaEnvironment(env) && !qaOutboundStopped(env) && googleBusinessEnabled(env)) {
+      try {
+        const { publishDueGooglePosts } = await import('../routes/restaurant-google-posts.js');
+        await publishDueGooglePosts(env, { now: new Date(event.scheduledTime).toISOString() });
+      } catch {
+        logger.error("google_scheduled_posts_staging_failed");
+      }
+    }
     return;
   }
   const lane = scheduledLane(event.cron);
+  if(lane==='hqMediaPurge'){
+    if(env.HQ_MEDIA_PURGE_ENABLED==='true')await runIsolatedScheduledJobs([{name:'HQ media retention',run:async()=>{
+      const {runHqMediaPurgeTick}=await import('../services/hq-media-purge-tick.js');await runHqMediaPurgeTick(env);
+    }}]);
+    return;
+  }
   if (lane === 'delivery' && (env.DEPLOY_ENV === 'staging' || env.WORKER_NAME === 'nen-line-stg')) return;
   if (lane === 'restaurantMinute') {
     await runIsolatedScheduledJobs([

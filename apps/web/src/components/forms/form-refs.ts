@@ -10,14 +10,14 @@
  */
 export interface FormRefs {
   tags: { id: string; name: string; groupId?: string | null }[]
-  friendFields: { id: string; name: string; ecIsMaster: boolean }[]
+  friendFields: { id: string; name: string; ecIsMaster: boolean; folderId?: string | null }[]
   scenarios: { id: string; name: string; folderId?: string | null }[]
   reminders: { id: string; name: string; folderId?: string | null }[]
   templates: { id: string; name: string; type: string; folderId?: string | null; updatedAt?: string | null }[]
   /** 「予約を入れる」欄のメニュー選び。HQなど持たない画面では空のまま */
-  bookingMenus?: { id: string; name: string; durationMinutes: number }[]
+  bookingMenus?: { id: string; name: string; durationMinutes: number; folderId?: string | null }[]
   bookingGroups?: { id: string; name: string; menuIds?: string[] }[]
-  routingMenus?: { id: string; name: string; durationMinutes: number }[]
+  routingMenus?: { id: string; name: string; durationMinutes: number; folderId?: string | null }[]
   routingMenuStaff?: Record<string, { id: string; name: string }[]>
   bookingGroupsError?: boolean
   /** メニューごとの担当選び。読んでいないメニューは不在＝まだ読んでいない */

@@ -3,6 +3,7 @@ import type { Area } from './area-types'
 export type { Area } from './area-types'
 
 import { intentLabelOf } from '@/components/rich-menus/area-properties'
+import { isAreaActionConfigured } from '@/components/rich-menus/action-drafts'
 import Notice from '@/components/shared/notice'
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -62,9 +63,9 @@ function snap(value: number, others: number[]): number {
   return value
 }
 
-/** 読み上げと一覧で使う名前。未命名なら位置から通し番号を振る。 */
+/** 読み上げと一覧で使う名前。未命名なら動きの名前、動きも未設定なら位置から通し番号を振る。 */
 export function areaDisplayName(area: Area, index: number): string {
-  return area.label?.trim() || `${index + 1}番目のボタン`
+  return area.label?.trim() || (isAreaActionConfigured(area) ? intentLabelOf(area) : `${index + 1}番目のボタン`)
 }
 
 function isOverlapping(a: Area, others: Area[]): boolean {

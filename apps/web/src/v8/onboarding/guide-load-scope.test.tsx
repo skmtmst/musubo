@@ -243,17 +243,18 @@ describe('途中からの再開', () => {
     expect(nav.push).toHaveBeenCalledWith('/attributes')
   })
 
-  it('ガイド実行中の帯の見出しは標準で「はじめの設定ガイド」、ECでは「開店準備ガイド」を出す', async () => {
+  it('ガイド実行中の案内を標準では「はじめの設定ガイド」、ECでは「開店準備ガイド」と読み上げる（黒い帯は出さない）', async () => {
     nav.path = '/attributes'
     writeGuideEngineState('acc-1', { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'active', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    expect(await screen.findByText('はじめの設定ガイド')).toBeTruthy()
-    expect(screen.queryByText('開店準備ガイド')).toBeNull()
+    expect(await screen.findByRole('region', { name: 'はじめの設定ガイド' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '開店準備ガイド' })).toBeNull()
+    expect(document.querySelector('[data-guide-bar]')).toBeNull()
 
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     reopen('/ec-commerce')
-    expect(await screen.findByText('開店準備ガイド')).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '開店準備ガイド' })).toBeTruthy()
   })
 })
 
@@ -317,9 +318,18 @@ describe('読まない人・画面', () => {
     expect(net.gettingStarted).not.toHaveBeenCalled()
   })
 
-  it('統括の画面でも札を出す', async () => {
+  it('統括の画面では、選んでいる店の進み具合を読めていても札を出さず、店の画面へ戻るとまた出す', async () => {
+    function SummaryProbe() {
+      const shared = useSharedGuide()
+      return <p>{shared?.summary ? `進み具合 ${shared.summary.done}/${shared.summary.total}` : '進み具合なし'}</p>
+    }
     nav.path = '/hq'
-    render(<Shell />)
+    const view = render(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
+    expect(await screen.findByText('進み具合 1/5')).toBeTruthy()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /はじめの設定/ })).toBeNull()
+    nav.path = '/tags'
+    view.rerender(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
     expect(await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
   })
 })

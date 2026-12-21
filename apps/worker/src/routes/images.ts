@@ -1,3 +1,4 @@
+import { imageUploadAccount } from '../services/image-upload-account.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { photoImageScanAllowed } from '../services/photo-image-gate.js';
 import {
@@ -9,7 +10,7 @@ import {
 import { inputError, inputJsonBoundary, readBoundedBytes } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
+import { canAccessAllLineAccounts } from '../services/account-access.js';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { builtinFileScan, checkKeyGate, checkMediaGate } from '../services/file-scan.js';
@@ -47,9 +48,8 @@ images.post('/api/images', requireRole('owner', 'admin', 'staff'), async (c, nex
 }, inputJsonBoundary({"data":["string"],"mimeType":["string"],"filename":["string"]}), async (c) => {
   try {
     const staff = c.get('staff');
-    const scope = await getVisibleLineAccountScope(c.env.DB, staff);
-    const accountId = c.req.query('account_id') ?? c.req.header('X-Line-Account-Id')
-      ?? (scope.ids.length === 1 ? scope.ids[0] : null);
+    const { accountId, accountMismatch } = await imageUploadAccount(c);
+    if (accountMismatch) return inputError(c, { success: false, error: 'LINEアカウントの指定が一致しません' }, 400, []);
     if (accountId && !await canAccessAllLineAccounts(c.env.DB, staff, [accountId])) {
       return c.json({ success: false, error: '対象が見つかりません' }, 404);
     }
@@ -81,8 +81,12 @@ images.post('/api/images', requireRole('owner', 'admin', 'staff'), async (c, nex
       mimeType ??= body.mimeType ?? 'image/png';
       filename = body.filename;
 
-      const binary = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-      data = binary.buffer;
+      try {
+        const binary = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+        data = binary.buffer;
+      } catch {
+        return inputError(c, { success: false, error: '画像のbase64データが正しくありません' }, 400, ["data"]);
+      }
     } else {
       data = await c.req.arrayBuffer();
       mimeType = contentType.split(';')[0] || 'image/png';
@@ -165,6 +169,15 @@ images.get('/images/*', async (c) => {
   // 写真審査の原本は公開配信しない。管理画面もreview/public派生画像だけを使う。
   if (key.startsWith('nen-photo-originals/') || key.startsWith('private/') || /^hq-templates\/[^/]+\/pending\//.test(key)) {
     return fail(c, 404, 'IMAGE_NOT_FOUND');
+  }
+  if (key.startsWith('hq-media-published/')) {
+    const receipt = await c.env.DB.prepare(`SELECT m.id,m.filename,m.mime_type,m.size_bytes,m.width,m.height,p.source_key
+      FROM hq_media_publications p JOIN media m ON m.id=p.media_id WHERE p.r2_key=?`).bind(key)
+      .first<{id:string;filename:string;mime_type:string;size_bytes:number;width:number|null;height:number|null;source_key:string}>();
+    if (!receipt) return fail(c, 404, 'IMAGE_NOT_FOUND');
+    const gate = await checkMediaGate(c.env.DB,c.env.IMAGES,{id:receipt.id,lineAccountId:null,r2Key:receipt.source_key,
+      filename:receipt.filename,mimeType:receipt.mime_type,sizeBytes:receipt.size_bytes,width:receipt.width,height:receipt.height});
+    if (!gate.allowed) return c.json({success:false,code:gate.code,error:gate.message},409);
   }
   const isPrivate = privateImageKey(key);
   if (isPrivate ? !await privateImageSignatureValid(new URL(c.req.url), c.env.API_KEY) : !publicImageKey(key)) {

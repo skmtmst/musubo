@@ -48,6 +48,10 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   }
 })
 
+vi.mock('@/components/shared/media-library-upload', async (importOriginal: () => Promise<typeof import('@/components/shared/media-library-upload')>) => ({
+  ...(await importOriginal()),
+  uploadImageFile: vi.fn(async () => 'https://example.test/article.jpg'),
+}))
 vi.mock('next/link', () => ({
   default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
     React.createElement('a', { href, className }, children),
@@ -350,6 +354,11 @@ describe('V8 NEN配信「配信を直す」（w5pwG）', () => {
     expect(button('配信内容を保存する')).toBeUndefined()
     expect(host.textContent).not.toContain('自分にテストを送る')
     expect([...document.querySelectorAll('button[disabled]')].map((b) => b.textContent)).toEqual([])
+    const insert = button('項目を選ぶ')!
+    expect(insert.getAttribute('aria-disabled')).toBe('true')
+    expect(insert.getAttribute('aria-describedby')).toBeTruthy()
+    await act(async () => { fireEvent.click(insert) })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(host.textContent).toContain('注文が届いた日から 10 日後')
   })
 })
@@ -409,14 +418,15 @@ describe('V8 NEN配信「コラムを書く」（yRDwW）', () => {
     for (const [label, value] of [['題名', '季節のコラム'], ['分類', '秋のごはん'], ['概要', '食事の短い紹介'], ['記事の URL', 'https://example.test/article']]) {
       await act(async () => { fireEvent.change(host.querySelector(`input[aria-label="${label}"]`)!, { target: { value } }) })
     }
-    await act(async () => { fireEvent.click(button('URL で入れる')!) })
-    await act(async () => { fireEvent.change(host.querySelector('input[aria-label="画像の URL"]')!, { target: { value: 'https://example.test/article.jpg' } }) })
+    await act(async () => { fireEvent.change(host.querySelector('input[type="file"][aria-label="画像を追加（ファイル）"]')!, { target: { files: [new File(['i'], 'article.jpg', { type: 'image/jpeg' })] } }) })
+    await flush()
     const preview = host.querySelector('[data-template-region="preview"]')!
     for (const text of ['季節のコラム', '秋のごはん', '食事の短い紹介', 'コラムを読む']) expect(preview.textContent).toContain(text)
     expect(preview.querySelector('img[src="https://example.test/article.jpg"]')).not.toBeNull()
     await act(async () => { fireEvent.click(host.querySelector('input[type="radio"][value="text"]')!) })
     expect(preview.querySelector('img[src="https://example.test/article.jpg"]')).toBeNull()
-    expect((host.querySelector('input[aria-label="画像の URL"]') as HTMLInputElement).value).toBe('')
+    expect(host.querySelector('input[aria-label="画像の URL"]')).toBeNull()
+    expect(button('URL で入れる')).toBeFalsy()
     expect(calls.createColumn).not.toHaveBeenCalled()
   })
 

@@ -468,3 +468,27 @@ describe('リッチテキストの追加処理の保存', () => {
     expect(saved!.published_version).toBe(1);
   });
 });
+
+describe('複数通テンプレートの新規保存', () => {
+  it('複製した全通を再取得でき、公開版にも全通が残る', async () => {
+    const messageBubbles = [
+      { id: 'first', type: 'text', content: { text: '1通目' } },
+      { id: 'second', type: 'text', content: { text: '2通目' } },
+    ];
+    const created = await json('POST', '/api/templates', { accountId: 'account-1', name: '複製した見本', messageType: 'text', messageContent: '1通目', messageBubbles });
+    expect(created.status).toBe(201);
+    const { data } = await created.json() as { data: { id: string } };
+    const reread = await app().request(`/api/templates/${data.id}`, {}, { DB: store.db } as Env['Bindings']);
+    expect((await reread.json() as { data: { messageBubbles: unknown } }).data.messageBubbles).toEqual(messageBubbles);
+    const published = await json('POST', `/api/templates/${data.id}/publish`, { expectedVersion: 0, expectedDraftRevision: 1 }, 'copy-publish');
+    expect(published.status).toBe(200);
+    const versions = await app().request(`/api/templates/${data.id}/versions`, {}, { DB: store.db } as Env['Bindings']);
+    expect((await versions.json() as { data: Array<{ messageBubbles: unknown }> }).data[0].messageBubbles).toEqual(messageBubbles);
+  });
+});
+
+it.each([[], Array.from({ length: 6 }, (_, i) => ({ id: String(i), type: 'text', content: { text: '見本' } })), [{ id: 'empty', type: 'text', content: {} }], [{ id: 'ref', type: 'text', content: { text: '見本', templateId: 'other' } }]].map(messageBubbles => ({ messageBubbles })))('不正な複数通を保存せず拒否する %j', async ({ messageBubbles }) => {
+  const response = await json('POST', '/api/templates', { accountId: 'account-1', name: '見本', messageType: 'text', messageContent: '本文', messageBubbles });
+  expect(response.status).toBe(422);
+  expect(store.raw.prepare('SELECT COUNT(*) AS count FROM templates').get()).toEqual({ count: 0 });
+});

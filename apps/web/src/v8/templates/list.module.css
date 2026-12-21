@@ -111,7 +111,7 @@
 }
 
 .selectCell {
-  text-align: center;
+  text-align: left;
 }
 
 .cellTitle {
@@ -394,19 +394,6 @@
   padding-top: var(--tpl-tl-usage-more-pad);
   color: var(--color-ink-faint);
   font-size: var(--text-caption);
-}
-
-/* フォルダへ移す窓の中身。 */
-.moveBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-cell-gap-half);
-}
-
-.moveLabel {
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  font-weight: 600;
 }
 
 /* 種類を選ぶ窓：段の間 20・カードの間 12・カードは高さ 184・余白 16・中の間 6。 */

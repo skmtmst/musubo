@@ -120,7 +120,7 @@ export function stepHrefLockKind(
   }
   // 管理者以上（統括担当者含む）の requireRole('owner','admin') / edit(c) が必要な設定
   if (
-    (pathname === '/' && params.get('guide') === 'richMenu')
+    (pathname === '/' && (params.get('guide') === 'richMenu' || params.get('guide') === 'precheck'))
     || pathname === '/settings/google-hours'
     || (pathname === '/restaurant-test/google' && params.get('tab') === 'hours')
     || matchesPath(pathname, '/tags')
@@ -206,7 +206,7 @@ export function stepActionLockKind(
   if (step.key === 'featureSet' && !canAdministerRole(role)) {
     return 'manager'
   }
-  if ((step.key === 'hours' || step.key === 'richMenu' || step.key === 'followup') && !isManagerAccess(role, effectiveIdentity)) {
+  if ((step.key === 'hours' || step.key === 'richMenu' || step.key === 'followup' || step.key === 'precheck') && !isManagerAccess(role, effectiveIdentity)) {
     return 'manager'
   }
   return 'feature'

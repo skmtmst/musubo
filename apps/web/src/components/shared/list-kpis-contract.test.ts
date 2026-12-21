@@ -62,7 +62,7 @@ beforeEach(() => {
   mocks.listStatsGet.mockRejectedValue(new Error('network'))
   mocks.scenariosList.mockResolvedValue({ success: true, data: [], pagination: { total: 0, limit: 20, offset: 0 } })
   mocks.foldersList.mockResolvedValue({ success: true, data: [] })
-  mocks.fetchApi.mockResolvedValue({ success: true, data: [], pagination: { total: 0, limit: 20, offset: 0 } })
+  mocks.fetchApi.mockImplementation(async (path: string) => ({ success: true, data: path.startsWith('/api/reminders?') ? { items: [], total: 0, page: 1, limit: 20 } : [] }))
 })
 
 afterEach(() => {
