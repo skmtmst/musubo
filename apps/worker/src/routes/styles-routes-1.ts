@@ -262,24 +262,20 @@ for (const path of [
   '/schedule',
 ])
   styles.get(base + path, async (c) => {
-    const id = await account(c),
-      p = await profile(c.env.DB, id),
-      style = checkStyle(c.req.query('style') ?? p?.style);
+    const id = await account(c);
+    // 確認に使う読み取りは互いに依存しないので、まとめて同時に読む（確認の順番は下で今までどおり）。
+    const [p, restaurantOn, bookingOn, eventsOn] = await Promise.all([
+      profile(c.env.DB, id),
+      restaurantEffectivelyEnabledForAccount(c, id),
+      accountFeatureIsEnabled(c.env.DB, id, 'booking'),
+      accountFeatureIsEnabled(c.env.DB, id, 'events'),
+    ]);
+    const style = checkStyle(c.req.query('style') ?? p?.style);
     if (style === 'standard' || style === 'ec')
       throw new StyleError('industry_required');
-    if (
-      style === 'restaurant' &&
-      !(await restaurantEffectivelyEnabledForAccount(c, id))
-    )
+    if (style === 'restaurant' && !restaurantOn)
       throw new StyleError('not_found', 404);
-    if (
-      style !== 'restaurant' &&
-      !(await accountFeatureIsEnabled(
-        c.env.DB,
-        id,
-        style === 'lesson' ? 'events' : 'booking',
-      ))
-    )
+    if (style !== 'restaurant' && !(style === 'lesson' ? eventsOn : bookingOn))
       throw new StyleError('feature_disabled', 403);
     const permission =
       style === 'restaurant'
@@ -291,20 +287,11 @@ for (const path of [
       throw new StyleError('forbidden', 403);
     const staffId = await staffFilter(c, id, style);
     const kinds: import('@line-crm/shared').StyleBooking['kind'][] = [];
-    if (
-      hasStaffPermission(c, '/booking/bookings') &&
-      (await accountFeatureIsEnabled(c.env.DB, id, 'booking'))
-    )
+    if (hasStaffPermission(c, '/booking/bookings') && bookingOn)
       kinds.push('booking', 'meet');
-    if (
-      hasStaffPermission(c, '/events') &&
-      (await accountFeatureIsEnabled(c.env.DB, id, 'events'))
-    )
+    if (hasStaffPermission(c, '/events') && eventsOn)
       kinds.push('event');
-    if (
-      (await restaurantEffectivelyEnabledForAccount(c, id)) &&
-      hasStaffPermission(c, '/restaurant-test/reservations')
-    )
+    if (restaurantOn && hasStaffPermission(c, '/restaurant-test/reservations'))
       kinds.push('restaurant');
     let ownMeetStaffId: string | undefined;
     if (c.get('staff').role === 'staff' && kinds.includes('meet')) {
@@ -353,6 +340,12 @@ for (const path of [
       }));
       return c.json({ success: true, data });
     }
+    const canSeePayments = hasStaffPermission(c, '/booking/bookings');
+    // 今日の支払いの集計は期間の計算に依存しないので、まとめの計算と同時に読み始める。
+    const todayPayments = canSeePayments && path !== '/analytics'
+      ? paymentSummary(c.env.DB, id, new Date(), 'today', staffId)
+      : null;
+    todayPayments?.catch(() => undefined);
     const data = await styleSnapshot(
       c.env.DB,
       id,
@@ -361,16 +354,24 @@ for (const path of [
       staffId,
       Date.now(),
       bookingAccess,
+      path === '/summary' ? 'summary' : 'full',
     );
-    const badges = hasStaffPermission(c, '/booking/bookings')
-      ? await paymentBadges(
-          c.env.DB,
-          id,
-          [...data.items, ...data.newBookings]
-            .filter((r) => r.kind === 'booking')
-            .map((r) => r.id),
-        )
-      : new Map();
+    const [badges, paymentTotals] = await Promise.all([
+      canSeePayments
+        ? paymentBadges(
+            c.env.DB,
+            id,
+            [...data.items, ...data.newBookings]
+              .filter((r) => r.kind === 'booking')
+              .map((r) => r.id),
+          )
+        : Promise.resolve(new Map()),
+      canSeePayments
+        ? path === '/analytics'
+          ? paymentSummaryInWindow(c.env.DB, id, data, staffId)
+          : todayPayments
+        : Promise.resolve(null),
+    ]);
     data.items = data.items.map((r) => ({
       ...r,
       payment: r.kind === 'booking' ? (badges.get(r.id) ?? null) : null,
@@ -379,12 +380,12 @@ for (const path of [
       ...r,
       payment: r.kind === 'booking' ? (badges.get(r.id) ?? null) : null,
     }));
-    const payments = hasStaffPermission(c, '/booking/bookings')
+    const payments = canSeePayments
       ? {
           status: 'available',
           ...(path === '/analytics'
-            ? { ...(await paymentSummaryInWindow(c.env.DB, id, data, staffId)), period: { from: data.from, to: data.to, timeZone: data.timeZone, dateBasis: 'payment' } }
-            : await paymentSummary(c.env.DB, id, new Date(), 'today', staffId)),
+            ? { ...paymentTotals, period: { from: data.from, to: data.to, timeZone: data.timeZone, dateBasis: 'payment' } }
+            : paymentTotals),
           source: '/api/booking/admin/payments',
         }
       : { status: 'forbidden' };

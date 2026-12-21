@@ -2168,6 +2168,17 @@
 - [来店にすると予約の帯が真っ白になるのを直した反映履歴](release-log/unreleased/583-claude-booking-card-color.md)
 - [来店の直後でも退店の金額を打てるようにした反映履歴](release-log/unreleased/585-claude-checkout-amount-input.md)
 - [認証コードでiPhoneだと同じ数字が2つ入るのを直した反映履歴](release-log/unreleased/586-claude-otp-double-digit.md)
+- [12/21 の列車の反映履歴](release-log/unreleased/595-claude-train-1221.md)
+- [来店・退店を押したらすぐ反映するようにした反映履歴](release-log/unreleased/587-claude-attendance-fast.md)
+- [組織を作った本人も自分の二段階認証を解除できるようにした反映履歴](release-log/unreleased/588-claude-self-2fa-remove.md)
+- [Googleの口コミ・投稿・分析を全業種で使えるようにした反映履歴](release-log/unreleased/589-claude-google-restaurant-style.md)
+- [検証環境のGoogle投稿テストの許可先にMeta審査用の組織を足した反映履歴](release-log/unreleased/590-claude-google-post-test-review-org.md)
+- [Googleをつないだ直後に口コミ・投稿を取り込むようにした反映履歴](release-log/unreleased/591-claude-google-initial-import.md)
+- [Googleビジネスを全業種で開け、取り込みの時刻を出すようにした反映履歴](release-log/unreleased/592-claude-google-all-styles-ui.md)
+- [Googleビジネスの営業時間タブで左メニューの幅が変わらないようにした反映履歴](release-log/unreleased/593-claude-google-hours-shell.md)
+- [ダッシュボードの表示を速くした反映履歴](release-log/unreleased/594-claude-dashboard-speed.md)
+- [ダッシュボードを開いた直後に前回の表示を出す反映履歴](release-log/unreleased/599-claude-dashboard-instant.md)
+- [ログイン・二段階認証の見た目をそろえた反映履歴](release-log/unreleased/602-claude-login-refresh.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 

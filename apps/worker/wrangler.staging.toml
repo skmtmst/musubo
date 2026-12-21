@@ -92,9 +92,10 @@ GOOGLE_BUSINESS_OAUTH_CLIENT_ID = "904803281314-ufqj5bmmhqnl9hv58uigo4ct6jvfmdkg
 GOOGLE_BUSINESS_WRITE_ENABLED = "false"
 # Meta審査の返信実績と録画のため、検証環境からのInstagram返信を許可する。録画後にMasatoの判断で "false" に戻す。
 INSTAGRAM_STAGING_SEND_ENABLED = "true"
-# 通常のGoogle書き込みは止めたまま、承認済みの1アカウントだけ投稿テストを許可する。
-# 対象は「然-NEN- TEST」。口コミ返信・店舗情報変更・削除は引き続き停止。
-GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = "b9dac3d2-b9a7-44b8-bdcf-6d466fd3fb51"
+# 通常のGoogle書き込みは止めたまま、承認済みのアカウントだけ投稿テストを許可する（カンマ区切り）。
+# 対象は「然-NEN- TEST」と、Meta審査の録画用の組織（Shed Procust株式会社(審査)）。
+# 審査用は録画が終わったらMasatoの判断で外す。口コミ返信・店舗情報変更・削除は引き続き停止。
+GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = "b9dac3d2-b9a7-44b8-bdcf-6d466fd3fb51,740cb698-ec9a-42eb-b081-1f5d4d0354ba"
 WORKER_NAME = "nen-line-stg"
 ADMIN_PAGES_PROJECT = "nen-line-stg-admin"
 LIFF_PAGES_PROJECT = ""

@@ -400,10 +400,22 @@ describe('書き込みガード', () => {
     expect((await removed.json()) as { code: string }).toMatchObject({ code: 'write_disabled' });
   });
 
+  it('検証環境の許可先はカンマ区切りで複数書ける', async () => {
+    env.DEPLOY_ENV = 'staging';
+    env.GOOGLE_BUSINESS_WRITE_ENABLED = 'false';
+    env.GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = 'account-1, account-2';
+    const draft = await createDraft();
+    const published = await publish(draft.json.post!.id);
+    expect(published.status).toBe(200);
+    expect(createCalls()).toHaveLength(1);
+  });
+
   it.each([
     ['staging', ''],
     ['staging', 'account-1'],
+    ['staging', 'account-1, account-22'],
     ['production', 'account-2'],
+    ['production', 'account-1, account-2'],
   ])('対象外では投稿も停止する（環境=%s、許可先=%s）', async (deployEnv, accountId) => {
     env.DEPLOY_ENV = deployEnv;
     env.GOOGLE_BUSINESS_WRITE_ENABLED = 'false';

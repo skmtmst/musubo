@@ -52,6 +52,7 @@ export function RestaurantTimeTableBoard({
   onCancelReservation,
   onEditReservation,
   onReloadDashboard,
+  previousRows = null,
 }: {
   accountId: string
   storeId: string
@@ -73,6 +74,8 @@ export function RestaurantTimeTableBoard({
   onCancelReservation: (reservation: RestaurantReservation) => void
   onEditReservation: (id: string) => void
   onReloadDashboard: () => void
+  /** 最新を読み終えるまで出す、この端末に残した前回の予約（同じ店舗・同じ日だけ）。操作は止めて渡す。 */
+  previousRows?: RestaurantReservation[] | null
 }) {
   const [retryCount, setRetryCount] = useState(0)
   const baseScope = JSON.stringify([accountId, storeId, date])
@@ -112,9 +115,10 @@ export function RestaurantTimeTableBoard({
     }
   }, [accountId, storeId, date, baseScope, fetchScope])
 
-  const hasCurrentRows = dayState?.baseScope === baseScope
+  const hasFreshRows = dayState?.baseScope === baseScope
   const currentError = dayError?.baseScope === baseScope ? dayError.error : null
-  const dayRows = useMemo(() => (hasCurrentRows && dayState ? dayState.rows : []), [hasCurrentRows, dayState])
+  const hasCurrentRows = hasFreshRows || Boolean(previousRows)
+  const dayRows = useMemo(() => (hasFreshRows && dayState ? dayState.rows : previousRows ?? []), [hasFreshRows, dayState, previousRows])
 
   const liveRows = useMemo(
     () => dayRows.filter((item) => !INACTIVE_STATUSES.includes(item.status)),

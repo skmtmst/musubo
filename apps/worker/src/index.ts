@@ -193,7 +193,8 @@ import { snsConnections } from './routes/sns-connections.js';
 
 import { restaurantTest } from './routes/restaurant-test.js';
 import { restaurantExternalLinks } from './routes/restaurant-external-links.js';
-import { restaurantGoogle } from './routes/restaurant-google.js';
+import { restaurantGoogle, setInitialGoogleImportRunner } from './routes/restaurant-google.js';
+import { processGoogleBusinessHourlyResync } from './services/google-business-resync.js';
 import { googleSheets } from './routes/google-sheets.js';
 import { tiktokPnl } from './routes/tiktok-pnl.js';
 import { restaurantGoogleProfile } from './routes/restaurant-google-profile.js';
@@ -533,6 +534,7 @@ app.route('/', visitStamps);
 app.route('/', restaurantExternalLinks);
 app.route('/', restaurantTest);
 app.route('/', restaurantCustomerBooking);
+setInitialGoogleImportRunner(processGoogleBusinessHourlyResync);
 app.route('/', restaurantGoogle);
 app.route('/', restaurantGoogleProfile);
 app.route('/', restaurantGooglePosts);
