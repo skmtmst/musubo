@@ -17,7 +17,7 @@ import { useSaveConflict, SaveConflictBand, SaveConflictCompareDialog, saveConfl
  */
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import CopyTextButton from '@/components/shared/copy-text-button'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Copy, Plus } from 'lucide-react'
 import Card, { CardHeader } from '@/components/shared/card'
 import type { LineAccount, PoolAccount, TrafficPool } from '@line-crm/shared'
@@ -61,38 +61,54 @@ export default function PoolsV8() {
   const [accounts, setAccounts] = useState<AccountWithStats[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  // どこも無効と確定したときは口を呼ばず、案内だけ出す（403 自体が console error になるため・#703）。
+  const [accountsError, setAccountsError] = useState(false)
+  // どこも無効と確定したときは API を呼ばず、案内だけ出す（不要な 403 による console error を防ぐため）。
   const [featureOff, setFeatureOff] = useState(false)
+  const loadSeqRef = useRef(0)
+  const loadInFlightRef = useRef(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { force?: boolean }) => {
+    if (!options?.force && loadInFlightRef.current) return
+    const seq = ++loadSeqRef.current
+    loadInFlightRef.current = true
     setLoading(true)
     setError('')
+    setAccountsError(false)
     setFeatureOff(false)
     if (!(await isPoolsFeatureAvailable())) {
+      if (seq !== loadSeqRef.current) return
+      loadInFlightRef.current = false
       setPools([])
       setFeatureOff(true)
       setLoading(false)
       return
     }
-    try {
-      const [poolsRes, accRes] = await Promise.all([api.pools.list(), api.lineAccounts.list()])
-      if (poolsRes.success) setPools(poolsRes.data)
-      else setError('プール一覧の取得に失敗しました。もう一度読み込んでください。')
-      if (accRes.success) setAccounts(accRes.data as AccountWithStats[])
-    } catch (err) {
+    const [poolsRes, accRes] = await Promise.allSettled([api.pools.list(), api.lineAccounts.list()])
+    if (seq !== loadSeqRef.current) return
+    loadInFlightRef.current = false
+    if (poolsRes.status === 'fulfilled' && poolsRes.value.success) {
+      setPools(poolsRes.value.data)
+    } else if (poolsRes.status === 'rejected' && poolsRes.reason instanceof ApiError && poolsRes.reason.code === 'FEATURE_DISABLED') {
       // FEATURE_DISABLED は共通ゲートが案内へ切り替える。それ以外だけここで伝える。
-      if (err instanceof ApiError && err.code === 'FEATURE_DISABLED') {
-        setFeatureOff(true)
-      } else {
-        setError('プール一覧の取得に失敗しました。もう一度読み込んでください。')
-      }
-    } finally {
-      setLoading(false)
+      setFeatureOff(true)
+    } else {
+      setError('プール一覧の取得に失敗しました。もう一度読み込んでください。')
     }
+    if (accRes.status === 'fulfilled' && accRes.value.success) {
+      setAccounts(accRes.value.data as AccountWithStats[])
+      setAccountsError(false)
+    } else {
+      setAccountsError(true)
+    }
+    setLoading(false)
   }, [])
 
   useEffect(() => {
-    void load()
+    void load({ force: true })
+    return () => {
+      loadSeqRef.current += 1
+      loadInFlightRef.current = false
+    }
   }, [load])
 
   if (featureOff) {
@@ -125,7 +141,7 @@ export default function PoolsV8() {
         navigation={<SettingsInnerNav inline />}
       >
         {loading ? <ListState kind="loading" /> : error ? (
-          <ListState kind="error" title="プール一覧を表示できませんでした" description={error} onRetry={() => { void load() }} />
+          <ListState kind="error" title="プール一覧を表示できませんでした" description={error} onRetry={() => load()} />
         ) : isEmpty ? (
           <ListState
             kind="empty"
@@ -135,9 +151,14 @@ export default function PoolsV8() {
           />
         ) : (
           <>
+            {accountsError ? (
+              <Notice tone="danger" action={<Button widthReserve="idle" onClick={() => load()} disabled={loading} busy={loading} busyLabel="読み込み中…">もう一度読み込む</Button>}>
+                LINEアカウント一覧を読み込めませんでした。アカウント名・友だち数や追加候補を表示できないため、もう一度読み込んでください。
+              </Notice>
+            ) : null}
             <div className={styles.cards}>
               {ordered.map((pool) => (
-                <PoolCard key={pool.id} pool={pool} accounts={accounts} canManage={canManage} onChange={() => void load()} />
+                <PoolCard key={pool.id} pool={pool} accounts={accounts} canManage={canManage} onChange={() => void load({ force: true })} />
               ))}
             </div>
             {/* 決まり2: 外した時の説明は帯にせず、題の横の「？」（explanation）へ入れる。 */}
@@ -196,20 +217,23 @@ function PoolCard({ pool, accounts, canManage, onChange }: {
     if (editBusy) return
     setEditing(false)
   }
-  const saveEdit = async () => {
-    if (!canManage || editBusy || conflict.conflict || editName.trim() === savedName.trim()) return
+  const editLock = useRef(false)
+  const saveEdit = () => {
+    if (!canManage || editBusy || editLock.current || conflict.conflict || editName.trim() === savedName.trim()) return
     if (!editName.trim()) { setNameError('名前を入力してください'); return }
-    setEditBusy(true); setEditError('')
-    try {
-      const response = await api.pools.update(pool.id, { name: editName.trim(), expectedUpdatedAt: editVersion })
-      if (!response.success) throw new Error(response.error)
-      setEditing(false); notifyToast('プールを保存しました'); onChange()
-    } catch (cause) {
-      if ((cause as { status?: number })?.status === 409) {
-        conflict.mark((cause as ApiError).data && typeof (cause as ApiError).data === 'object' ? ((cause as ApiError).data as { updatedAt?: string }).updatedAt : undefined)
-      } else if (!saveErrors.capture(cause)) setEditError('保存できませんでした。入力は残っています。もう一度お試しください。')
-    }
-    finally { setEditBusy(false) }
+    editLock.current = true; setEditBusy(true); setEditError('')
+    return (async () => {
+      try {
+        const response = await api.pools.update(pool.id, { name: editName.trim(), expectedUpdatedAt: editVersion })
+        if (!response.success) throw new Error(response.error)
+        setEditing(false); notifyToast('プールを保存しました'); onChange()
+      } catch (cause) {
+        if ((cause as { status?: number })?.status === 409) {
+          conflict.mark((cause as ApiError).data && typeof (cause as ApiError).data === 'object' ? ((cause as ApiError).data as { updatedAt?: string }).updatedAt : undefined)
+        } else if (!saveErrors.capture(cause)) setEditError('保存できませんでした。入力は残っています。もう一度お試しください。')
+      }
+      finally { editLock.current = false; setEditBusy(false) }
+    })()
   }
 
 
@@ -269,7 +293,8 @@ function PoolCard({ pool, accounts, canManage, onChange }: {
   }
 
   return (
-    <Card layout="vertical" padding="compact" gap="var(--polish-space-field)" aria-label={pool.name}>
+    <PoolMembers poolId={pool.id} poolName={pool.name} accounts={accounts} canManage={canManage} onChange={onChange}
+      header={<>
       <CardHeader size="stacked" title={pool.name} meta={`URLの名前：${pool.slug}${isMain ? '・既定' : ''}`} action={
         canManage ? (
           <div className={styles.menuBox}>
@@ -287,15 +312,16 @@ function PoolCard({ pool, accounts, canManage, onChange }: {
         <CopyTextButton value={publicUrl} aria-label="公開URLをコピー" variant="secondary" label="公開 URL コピー" icon={<Copy size={16} aria-hidden="true" />} />
       </Card>
       {copyError ? <Notice tone="danger" >{copyError}</Notice> : null}
-      <PoolMembers poolId={pool.id} poolName={pool.name} accounts={accounts} canManage={canManage} onChange={onChange} />
+      </>}
+      overlays={<>
 
-      <SaveErrorScope errors={saveErrors}><FormLeaveGuard dirty={editing && editName.trim() !== savedName.trim()} busy={editBusy} /><Dialog open={editing} title="プールを編集" designWidth={560} dirty={editName.trim() !== savedName.trim()} busy={editBusy} error={editError} onCancel={closeEdit} onConfirm={conflict.conflict || editName.trim() === savedName.trim() ? undefined : () => void saveEdit()} confirmLabel="保存する">
-        {conflict.conflict && <SaveConflictBand title={saveConflictTitle(conflict.conflict.updatedAt, 'プール', pool.name)} description="ほかの人が先に保存しました。入力は残っています。" compareBusy={conflict.compareBusy} onCompare={() => void conflict.compare()} onReload={() => void conflict.reloadLatest()} />}
+      <SaveErrorScope errors={saveErrors}><FormLeaveGuard dirty={editing && editName.trim() !== savedName.trim()} busy={editBusy} /><Dialog open={editing} title="プールを編集" designWidth={560} dirty={editName.trim() !== savedName.trim()} busy={editBusy} error={editError} onCancel={closeEdit} onConfirm={conflict.conflict || editName.trim() === savedName.trim() ? undefined : () => saveEdit()} confirmLabel="保存する">
+        {conflict.conflict && <SaveConflictBand title={saveConflictTitle(conflict.conflict.updatedAt, 'プール', pool.name)} description="ほかの人が先に保存しました。入力は残っています。" compareBusy={conflict.compareBusy} onCompare={() => conflict.compare()} onReload={() => conflict.reloadLatest()} />}
         <Field label="プール名" htmlFor={`pool-name-${pool.id}`} required error={nameError}>
           <SaveErrorField names={["name"]}><TextField id={`pool-name-${pool.id}`} value={editName} maxLength={100} onChange={(event) => { setEditName(event.target.value); setNameError('') }} /></SaveErrorField>
         </Field>
       </Dialog></SaveErrorScope>
-      <SaveConflictCompareDialog open={conflict.compareOpen} busy={conflict.compareBusy} error={conflict.compareError} lines={conflict.latest ? (conflict.latest.name === editName ? [] : [{ text: `プール名：あなたの下書き「${editName}」／最新「${conflict.latest.name}」`, kind: 'change' }]) : null} onReload={() => void conflict.reloadLatest()} onCancel={conflict.closeCompare} />
+      <SaveConflictCompareDialog open={conflict.compareOpen} busy={conflict.compareBusy} error={conflict.compareError} lines={conflict.latest ? (conflict.latest.name === editName ? [] : [{ text: `プール名：あなたの下書き「${editName}」／最新「${conflict.latest.name}」`, kind: 'change' }]) : null} onReload={() => conflict.reloadLatest()} onCancel={conflict.closeCompare} />
       <ConfirmDialog
         open={confirmOpen}
         title={`プール「${pool.name}」を削除しますか？`}
@@ -315,18 +341,21 @@ function PoolCard({ pool, accounts, canManage, onChange }: {
           setDeleteError('')
         }}
       >
-        {deleteContext?.accounts ? <OperationTargetSummary accounts={deleteContext.accounts.map(id => ({ id, name: accounts.find(account => account.id === id)?.name }))} showAccountCount /> : <p>{accountsLoading ? '所属アカウントを確認しています。' : '所属アカウントを確認できません。'}</p>}
+        {deleteContext?.accounts ? <OperationTargetSummary accounts={deleteContext.accounts.map(id => ({ id, name: accounts.find(account => account.id === id)?.name }))} showAccountCount /> : <p className="text-body">{accountsLoading ? '所属アカウントを確認しています。' : '所属アカウントを確認できません。'}</p>}
       </ConfirmDialog>
-    </Card>
+      </>}
+    />
   )
 }
 
-function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
+function PoolMembers({ poolId, poolName, accounts, canManage, onChange, header, overlays }: {
   poolId: string
   poolName: string
   accounts: AccountWithStats[]
   canManage: boolean
   onChange: () => void
+  header: ReactNode
+  overlays: ReactNode
 }) {
   const [members, setMembers] = useState<PoolAccount[]>([])
   const poolScope = useRef({ id: poolId, generation: 0 })
@@ -344,14 +373,19 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
   const [removing, setRemoving] = useState(false)
   const [removeError, setRemoveError] = useState('')
   const [listError, setListError] = useState('')
+  const [membersLoading, setMembersLoading] = useState(true)
+  const reloadInFlightRef = useRef(false)
   const [addOpen, setAddOpen] = useState(false)
   const addRef = useRef<HTMLButtonElement>(null)
 
   // 読み直しの失敗は握りつぶさない（空のままだと「所属なし」と読み違える）。
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (options?: { force?: boolean }) => {
     if (!alive.current || renderedScope !== poolScope.current) return
+    if (!options?.force && reloadInFlightRef.current) return
     loadedScope.current = null
     const sequence = ++request.current
+    reloadInFlightRef.current = true
+    setMembersLoading(true)
     const current = () => alive.current && renderedScope === poolScope.current && request.current === sequence
     try {
       const res = await api.pools.accounts.list(poolId)
@@ -365,11 +399,20 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
       }
     } catch {
       if (current()) setListError('所属アカウントを読み込めませんでした。もう一度お試しください。')
+    } finally {
+      if (current()) {
+        reloadInFlightRef.current = false
+        setMembersLoading(false)
+      }
     }
   }, [poolId, renderedScope])
 
   useEffect(() => {
-    void reload()
+    void reload({ force: true })
+    return () => {
+      request.current += 1
+      reloadInFlightRef.current = false
+    }
   }, [reload])
 
   const memberIds = new Set(members.map((m) => m.lineAccountId))
@@ -379,7 +422,7 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
     try {
       const res = await api.pools.accounts.add(poolId, lineAccountId)
       if (!res.success) throw new Error(res.error)
-      await reload()
+      await reload({ force: true })
       onChange()
     } catch {
       setListError('このアカウントをプールに追加できませんでした。もう一度お試しください。')
@@ -398,7 +441,7 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
       if (!res.success) throw new Error(res.error)
       ticketRef.current = null
       setRemoveTarget(null)
-      await reload()
+      await reload({ force: true })
       if (alive.current && manageRef.current && removeTarget.scope === poolScope.current) onChange()
     } catch {
       if (current()) setRemoveError('このアカウントをプールから外せませんでした。状態を読み直してから、もう一度お試しください。')
@@ -409,29 +452,7 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
   }
 
   return (
-    <>
-      <p className={styles.membersLabel}>所属アカウント（来たお客さまをランダムに振り分けます）</p>
-      <ul className={styles.members}>
-        {members.map((m) => {
-          const acc = accounts.find((a) => a.id === m.lineAccountId)
-          const name = acc?.name ?? m.lineAccountId
-          const friends = acc?.stats?.friendCount == null ? '—' : polishFormatNumber(acc.stats.friendCount)
-          return (
-            <li key={m.id}><Card frame="inset" layout="horizontal" surface="inset" corner="control" padding="compact" gap="var(--polish-space-row)">
-              <span className={styles.memberName} ><TruncatedText value={String(name ?? '')} /></span>
-              <span className={styles.memberFriends}>{`友だち ${friends}`}</span>
-              {canManage ? (
-                <Button variant="secondary" onClick={() => { if (!alive.current || !manageRef.current || renderedScope !== poolScope.current || loadedScope.current !== renderedScope) return; const ticket = {}; ticketRef.current = ticket; setRemoveError(''); setRemoveTarget({ id: m.id, lineAccountId: m.lineAccountId, name, accountName: acc?.name ?? null, poolName, scope: renderedScope, ticket }) }}>外す</Button>
-              ) : null}
-            </Card></li>
-          )
-        })}
-        {members.length === 0 && !listError ? <li className={styles.empty}>所属アカウントなし</li> : null}
-      </ul>
-      {listError ? (
-        <Notice tone="danger" >{listError}{' '}<Button type="button" variant="text" onClick={() => void reload()}>もう一度読み込む</Button></Notice>
-      ) : null}
-      {canManage && candidates.length > 0 ? (
+    <Card layout="vertical" padding="compact" gap="var(--polish-space-field)" aria-label={poolName} actions={canManage ? <>{candidates.length > 0 ? (
         <div className={styles.menuBox}>
           <Button
             ref={addRef}
@@ -453,7 +474,30 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
             items={candidates.map((a) => ({ id: a.id, label: a.name, onSelect: () => { setAddOpen(false); void onAdd(a.id) } }))}
           />
         </div>
+      ) : null}</> : null}>
+      {header}
+      <p className={styles.membersLabel}>所属アカウント（来たお客さまをランダムに振り分けます）</p>
+      <ul className={styles.members}>
+        {members.map((m) => {
+          const acc = accounts.find((a) => a.id === m.lineAccountId)
+          const name = acc?.name ?? m.lineAccountId
+          const friends = acc?.stats?.friendCount == null ? '—' : polishFormatNumber(acc.stats.friendCount)
+          return (
+            <li key={m.id}><Card frame="inset" layout="horizontal" surface="inset" corner="control" padding="compact" gap="var(--polish-space-row)">
+              <span className={styles.memberName} ><TruncatedText value={String(name ?? '')} /></span>
+              <span className={styles.memberFriends}>{`友だち ${friends}`}</span>
+              {canManage ? (
+                <Button variant="secondary" onClick={() => { if (!alive.current || !manageRef.current || renderedScope !== poolScope.current || loadedScope.current !== renderedScope) return; const ticket = {}; ticketRef.current = ticket; setRemoveError(''); setRemoveTarget({ id: m.id, lineAccountId: m.lineAccountId, name, accountName: acc?.name ?? null, poolName, scope: renderedScope, ticket }) }}>外す</Button>
+              ) : null}
+            </Card></li>
+          )
+        })}
+        {membersLoading && members.length === 0 ? <li><ListState kind="loading" title="所属アカウントを読み込んでいます…" /></li> : members.length === 0 && !listError ? <li><ListState kind="empty" title="所属アカウントなし" description="" /></li> : null}
+      </ul>
+      {listError ? (
+        <Notice tone="danger" >{listError}{' '}<Button type="button" variant="text" widthReserve="idle" disabled={membersLoading} busy={membersLoading} busyLabel="読み込み中…" onClick={() => reload()}>もう一度読み込む</Button></Notice>
       ) : null}
+
 
       <ConfirmDialog
         open={removeTarget !== null && removeTarget.scope === poolScope.current}
@@ -473,6 +517,7 @@ function PoolMembers({ poolId, poolName, accounts, canManage, onChange }: {
       >
         {removeTarget ? <OperationTargetSummary accounts={[{ id: removeTarget.lineAccountId, name: removeTarget.accountName }]} externalTarget={{ label: 'プール', name: removeTarget.poolName }} /> : null}
       </ConfirmDialog>
-    </>
+      {overlays}
+    </Card>
   )
 }

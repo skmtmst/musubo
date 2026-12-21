@@ -287,17 +287,17 @@ describe('validateRichMenuGroupForPublish', () => {
       ['空文字', { data: '' }],
       ['空白のみ', { data: '   ' }],
     ])('data が %s なら拒否する', (_label, data) => {
-      rejects(groupWith('postback', data), 'postback dataを入力してください');
+      rejects(groupWith('postback', data), '合図の文字列を入力してください');
     });
 
     it('data が300文字を超えたら拒否する', () => {
-      rejects(groupWith('postback', { data: 'a'.repeat(301) }), 'postback dataは300文字以内');
+      rejects(groupWith('postback', { data: 'a'.repeat(301) }), '合図の文字列は300文字以内');
     });
 
     it('displayText が300文字を超えたら拒否する', () => {
       rejects(
         groupWith('postback', { data: 'ok', displayText: 'あ'.repeat(301) }),
-        'displayTextは300文字以内',
+        'トークに残す文言は300文字以内',
       );
     });
 
@@ -329,15 +329,15 @@ describe('validateRichMenuGroupForPublish', () => {
       .toThrow('ページ「クーポン」の「ボタン」: 送信テキストを入力してください');
   });
 
-  describe('#827: 読み上げラベルと行き先', () => {
+  describe('公開前にボタン名の長さと行き先を検証する', () => {
     it.each([
       ['未設定', undefined],
       ['空文字', ''],
       ['空白のみ', '   '],
-    ])('ボタン名が %s なら拒否する', (_label, label) => {
+    ])('ボタン名が %s でも許可する（管理用の名前で、空なら画面は動きの名前を出す）', (_label, label) => {
       const group = groupWith('uri', { uri: 'https://x.example' });
       group.pages[0].areas[0].label = label as unknown as string;
-      rejects(group, 'ボタン名（読み上げラベル）を入力してください');
+      accepts(group);
     });
 
     it('ボタン名が21文字なら拒否する', () => {
@@ -1241,7 +1241,7 @@ describe('intent の入力チェック', () => {
   });
 });
 
-describe('段階公開 (E-08 #621 案A)', () => {
+describe('リッチメニューの段階公開と切替失敗時の復旧を扱う', () => {
   const group = {
     id: 'gid12345-aaaa', size: 'large' as const, chatBarText: 'm', isDefaultForAll: false,
     pages: [{

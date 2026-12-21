@@ -10,7 +10,7 @@
 
 呼び出し側：[v8/dashboard/dashboard.tsx](../dashboard/dashboard.tsx)、[v8/dashboard/first-steps.tsx](../dashboard/first-steps.tsx)、[v8/hq-attention/attention.tsx](../hq-attention/attention.tsx)、[v8/hq-starter-sets/starter-sets.tsx](../hq-starter-sets/starter-sets.tsx)、[v8/rich-menu-sample/sample.tsx](../rich-menu-sample/sample.tsx)、[v8/settings/accounts/accounts.tsx](../settings/accounts/accounts.tsx)、[v8/settings/getting-started/getting-started.tsx](../settings/getting-started/getting-started.tsx)
 
-登録・質問・選び直しのメニュー選択は [initial-menu-choice.tsx](initial-menu-choice.tsx) を共有します。
+はじめの設定での質問・選び直しは [initial-menu-choice.tsx](initial-menu-choice.tsx) を共有します。
 
 本体：[icons.tsx](icons.tsx)、[style-experience-player/player.tsx](style-experience-player/player.tsx)（スタイル体験の見本）、[sample-menu.tsx](sample-menu.tsx)、[setup-card.tsx](setup-card.tsx)、[setup-links.tsx](setup-links.tsx)、[style-entry.tsx](style-entry.tsx)、[style-choice-step.tsx](style-choice-step.tsx)、[wizard.tsx](wizard.tsx)
 
@@ -45,7 +45,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [first-run-watch.test.tsx](first-run-watch.test.tsx)
 - [guide-engine.test.ts](guide-engine.test.ts)
 - [guide-overlay-geometry.test.ts](guide-overlay-geometry.test.ts)（枠 04-1 の寸法どおりの位置計算）
-- [guide-overlay-react.test.tsx](guide-overlay-react.test.tsx)（吹き出しの文面・進行トリガー・スキップ・ESC・対象外画面での自動一時停止）
+- [guide-overlay-react.test.tsx](guide-overlay-react.test.tsx)（吹き出しの文面・進行トリガー・スキップ・一時停止・ESC・対象外画面での自動一時停止・黒い帯を出さないこと）
 - [load-state.test.tsx](load-state.test.tsx)
 - [model.test.ts](model.test.ts)
 - [initial-menu-choice.test.tsx](initial-menu-choice.test.tsx)

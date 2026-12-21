@@ -35,7 +35,7 @@ import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components
 import { useAccount } from '@/contexts/account-context'
 import { formatDate } from '@/lib/format'
 import { MCP_STEP_UP, mcpApi, type McpConnection, type McpIssued, type McpLevel } from './api'
-import { EXPIRY_OPTIONS, LEVEL_LABEL, LEVEL_NOTE, connectionState } from './words'
+import { EXPIRY_OPTIONS, LEVEL_LABEL, mcpLevelLabel, LEVEL_NOTE, connectionState } from './words'
 import { useMcpPermissions, currentMcpPermissions, captureMcpCreation } from './write-access'
 export { useMcpPermissions } from './write-access'
 import styles from './section.module.css'
@@ -74,11 +74,11 @@ export default function McpConnectionsSection() {
   if (!permissions.see) return null
 
   const stop = async () => {
-    if (!stopTarget || !currentMcpPermissions().stop) return
+    if (!selectedAccountId || !stopTarget || !currentMcpPermissions().stop) return
     setBusy(true)
     setDialogError('')
     try {
-      await mcpApi.stop(stopTarget.id, stopTarget.version)
+      await mcpApi.stop(stopTarget.id, stopTarget.version, selectedAccountId)
       notifyToast(`「${stopTarget.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchList()
@@ -90,12 +90,12 @@ export default function McpConnectionsSection() {
   }
 
   const rotate = async (stepUpToken?: string) => {
-    if (!rotateTarget || !currentMcpPermissions().create) return
+    if (!selectedAccountId || !rotateTarget || !currentMcpPermissions().create) return
     const canContinue = captureMcpCreation()
     setBusy(true)
     setDialogError('')
     try {
-      const res = await mcpApi.rotate(rotateTarget.id, rotateTarget.version, stepUpToken)
+      const res = await mcpApi.rotate(rotateTarget.id, rotateTarget.version, selectedAccountId, stepUpToken)
       setRotateTarget(null)
       setIssued(res.data)
       void fetchList()
@@ -151,7 +151,7 @@ export default function McpConnectionsSection() {
               return (
                 <Tr key={connection.id} data-row-id={connection.id}>
                   <Td grow title={connection.name}><TruncatedText value={connection.name} /></Td>
-                  <Td>{LEVEL_LABEL[connection.level]}</Td>
+                  <Td>{mcpLevelLabel(connection.level)}</Td>
                   <Td title={accountsText}><TruncatedText value={accountsText} /></Td>
                   <Td>{day(connection.expiresAt)}</Td>
                   <Td>{used(connection.lastUsedAt)}</Td>
@@ -294,7 +294,7 @@ function McpCreateDialog({ open, defaultAccountId, accountOptions, onClose, onCr
           </RadioCardGroup>
           <p className={styles.note}>どの段でも、消す・設定・権限・鍵・お金・個人情報の書き出しはできません。作った後に段は変えられません。</p>
           <div className={styles.selects}>
-            <EntityPickerField label="使えるアカウント" noun="アカウント" title="使えるアカウントを選ぶ" value={accountId} items={accountOptions.map((option) => ({ id: option.value, name: String(option.label) }))} onChange={(id) => setAccountId(id ?? '')} />
+            <EntityPickerField kind="line_account" label="使えるアカウント" noun="アカウント" title="使えるアカウントを選ぶ" value={accountId} items={accountOptions.map((option) => ({ id: option.value, name: String(option.label) }))} onChange={(id) => setAccountId(id ?? '')} />
             <Select size="full" aria-label="期限" value={days} options={EXPIRY_OPTIONS} onChange={setDays} />
           </div>
         </div>
@@ -322,7 +322,7 @@ export function McpIssuedDialog({ issued, onClose }: { issued: McpIssued | null;
       >
         {issued ? (
           <div className={styles.issued}>
-            <p className={styles.issuedMeta}>{`${issued.connection.name}・${LEVEL_LABEL[issued.connection.level]}・${issued.connection.accounts.map((account) => account.name).join('・')}・${day(issued.connection.expiresAt)} まで`}</p>
+            <p className={styles.issuedMeta}>{`${issued.connection.name}・${mcpLevelLabel(issued.connection.level)}・${issued.connection.accounts.map((account) => account.name).join('・')}・${day(issued.connection.expiresAt)} まで`}</p>
             <div className={styles.issuedRow}>
               <span className={styles.issuedLabel}>URL</span>
               <code className={styles.code}>{issued.url}</code>

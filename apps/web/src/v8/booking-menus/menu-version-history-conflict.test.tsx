@@ -59,7 +59,7 @@ describe('版を戻すときの競合（WEB051）', () => {
     expect(retry.hasAttribute('disabled')).toBe(true)
     await act(async () => { retry.click() })
     expect(net.revert).toHaveBeenCalledTimes(1)
-    // 口は今の版を 5 と返した。読み直した一覧が古くても、5 で送る。
+    // 口は今の版を 5 と返した。再取得した一覧が古くても、5 で送る。
     net.list.mockResolvedValue({ versions: [version(5, 'in_use'), version(4, 'past'), version(3, 'past'), version(2, 'past'), version(1, 'past')] })
     await act(async () => { within(failed).getByRole('button', { name: 'キャンセル' }).click() })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '第1版に戻しますか？' })).toBeNull())

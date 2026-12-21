@@ -11,3 +11,8 @@ export function changeText(before: string, after: string): string {
   const head = /^(\S+\s)/.exec(from)?.[1]
   return `${from} → ${head && to.startsWith(head) && to.length > head.length ? to.slice(head.length) : to}`
 }
+
+/** 運用画面の真偽値。保存と実際の差し込みに渡す値は変えない。 */
+export function booleanValueText(value: string): string {
+  return value === 'true' ? 'はい' : value === 'false' ? 'いいえ' : value ? '確認できません' : '未選択'
+}

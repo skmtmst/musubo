@@ -9,6 +9,6 @@ export default defineConfig({
     clearMocks: true,
     environment: 'node',
     globals: false,
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'preview/**/*.test.ts', 'preview/**/*.test.tsx'],
   },
 });

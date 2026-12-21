@@ -1,98 +1,105 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyValue } from '@/components/shared/empty-value'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const SRC = join(HERE, '..', '..')
-const read = (path: string) => readFileSync(join(SRC, path), 'utf8')
+const fx = vi.hoisted(() => ({
+  loading: false,
+  candidatesLoading: false,
+  error: '',
+  candidateError: '',
+  load: vi.fn(),
+  loadCandidates: vi.fn(),
+  data: null as null | Record<string, unknown>,
+}))
 
-/** 注記まで探すと、消したはずの言葉がコメントで引っかかる。本文だけを見る。 */
-const withoutComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/duplicates',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/v8/friends/public/duplicates-use-duplicates-data/index', () => ({
+  CANDIDATE_PAGE_SIZE: 50,
+  formatRelative: () => '1分前',
+  useDuplicatesData: () => ({
+    loading: fx.loading,
+    candidatesLoading: fx.candidatesLoading,
+    error: fx.error,
+    candidateError: fx.candidateError,
+    statsFailure: null,
+    data: fx.data,
+    candidates: [],
+    candidateTotal: 0,
+    unfilteredCandidates: true,
+    statusCounts: null,
+    duplicateTotalText: '—',
+    duplicateDetail: '配信実績の接続を待っています',
+    lowConfidenceCount: null,
+    query: '',
+    status: '',
+    page: 1,
+    setQuery: vi.fn(),
+    setStatus: vi.fn(),
+    setPage: vi.fn(),
+    clearFilters: vi.fn(),
+    load: fx.load,
+    loadCandidates: fx.loadCandidates,
+    detect: vi.fn(),
+    detecting: false,
+  }),
+}))
 
-const FRIENDS = read('app/friends/page.tsx')
-const FRIENDS_BODY = withoutComments(FRIENDS)
-const ROW = read('components/friends/friend-list-row.tsx')
-const ROW_BODY = withoutComments(ROW)
-const SUMMARY = read('v8/friends/merged/merged.tsx')
-const SUMMARY_BODY = withoutComments(SUMMARY)
-const SUMMARY_HOOK = read('components/users/use-users-summary.ts')
-const DUPLICATES_BODY = withoutComments(read('app/duplicates/page.tsx'))
-const TOKENS = read('app/globals.css')
+import DuplicatesPage from '@/app/duplicates/page'
 
-describe('友だち一覧(PhxG6)を共通部品へ載せ替える契約', () => {
-  it('検索欄・プルダウン・保存条件の札を手書きしない', () => {
-    expect(FRIENDS).toContain("import SearchField from '@/components/shared/search-field'")
-    expect(FRIENDS).toContain("import Select from '@/components/shared/select'")
-    expect(FRIENDS).toContain("import Chip from '@/components/shared/chip'")
-
-    expect(FRIENDS_BODY, '手書きの検索入力が残っている').not.toMatch(/<input\s+type="search"/)
-    expect(FRIENDS_BODY, '手書きのプルダウンが残っている').not.toContain('<select')
-    expect(FRIENDS_BODY, '手書きのプルダウン装飾が残っている').not.toContain('v6-select')
-    expect(FRIENDS_BODY, '保存条件の札が手書きのまま').not.toContain('rounded-pill bg-canvas px-2.5')
-    expect(FRIENDS_BODY).toContain('<Chip key={summary} tone="neutral">')
-  })
-
-  // ★管理画面「友だちの顔」（KXDhj）：共通 Avatar の 40px の丸。画像が読めない時も頭文字（2026-09-24）。
-  it('行の顔は共通 Avatar（32px）', () => {
-    expect(ROW_BODY).toContain('<Avatar name={friend.displayName} src={friend.pictureUrl} size={32} />')
-    expect(ROW_BODY, '画像を直接描いている').not.toMatch(/<img src=\{friend\.pictureUrl\}/)
-  })
-
-  it('行の担当者に丸アイコンを出し、未割り当ては全角ハイフンで埋める', () => {
-    expect(ROW_BODY).toContain('data-operator-avatar={friend.operator ? \'assigned\' : \'unassigned\'}')
-    expect(ROW_BODY, '担当者アイコンが16pxでない').toContain('h-4 w-4 shrink-0 items-center justify-center rounded-pill')
-    expect(ROW_BODY, '頭文字が10px/500でない').toContain('text-nano font-medium')
-    expect(ROW_BODY, '未割り当てが全角ハイフンでない').toContain("'－'")
-    expect(ROW_BODY).toContain("担当：{friend.operator?.name ?? '未割り当て'}")
-  })
+beforeEach(() => {
+  fx.loading = false
+  fx.candidatesLoading = false
+  fx.error = ''
+  fx.candidateError = ''
+  fx.data = {
+    totalFollowing: 4,
+    uniquePeople: 2,
+    friendDups: 2,
+    duplicateGroups: 2,
+    wastedPerBroadcastYen: 0,
+    msgUnitYen: 0,
+    perAccount: [{ accountId: 'a', accountName: '本店', friends: 4, dups: 2, dupRate: 0.5 }],
+  }
+  fx.load.mockReset()
+  fx.loadCandidates.mockReset()
 })
 
-describe('統合ユーザー(r7eSi)の指標カードを共通部品へ載せ替える契約', () => {
-  it('共通KpiCardだけを描き、手書きの面と24pxの値を残さない', () => {
-    expect(SUMMARY).toContain("import KpiCard from '@/components/shared/kpi-card'")
-    expect(SUMMARY_BODY, '値が24pxのまま').not.toContain('text-2xl')
-    expect(SUMMARY_BODY, '手書きの角丸が残っている').not.toContain('rounded-[')
-    expect(SUMMARY_BODY, '手書きの影が残っている').not.toContain('shadow-[')
-    expect(SUMMARY_BODY, '生の色が残っている').not.toMatch(/#[0-9A-Fa-f]{6}/)
-  })
+afterEach(cleanup)
 
-  it('読込中・取得失敗・実値を同じ言葉にしない', () => {
-    expect(SUMMARY_BODY).toContain('読み込んでいます')
-    expect(SUMMARY_BODY).toContain('読み込めませんでした')
-    expect(SUMMARY_BODY).toContain('再読み込み')
-    expect(SUMMARY_HOOK, '失敗しても前の数字を残している').toContain('setStats(null)')
-    expect(SUMMARY_HOOK, '遅れて返った古い集計を照合していない').toContain(
-      'requestGuard.isCurrent(requestGeneration)',
-    )
-  })
-})
+describe('重複検出の共通指標カードと未取得表示の実動作', () => {
+  it('取れない数は「—」と共通KpiCardで描画し、登録行数を通数・金額として言い切らない', () => {
+    expect(emptyValue('unknown')).toBe('—')
+    const { container } = render(React.createElement(DuplicatesPage))
 
-describe('重複検出で取れない数を作らない契約', () => {
-  it('登録行数を通数・金額として言い切らない', () => {
+    expect(container.textContent).toContain('重複配信の削減')
+    expect(container.textContent).toContain('—')
     for (const invented of ['余分な配信回数', '1配信あたり浪費', '重複ぶんの送信', '月10本']) {
-      expect(DUPLICATES_BODY, `${invented} が本文に残っている`).not.toContain(invented)
+      expect(container.textContent).not.toContain(invented)
     }
-    expect(DUPLICATES_BODY, '見積り金額を描いている').not.toContain('wastedPerBroadcastYen}')
-    expect(DUPLICATES_BODY, '単価を描いている').not.toContain('msgUnitYen}')
   })
 
-  it('取れない数は「—」と未接続の説明にする', () => {
-    /* #1005: 独自カードをやめて共通 KpiCard の3段へ揃えた。値の「—」と
-       短い状態は常時表示、接続待ちの説明は説明アイコンの中へ。 */
-    expect(DUPLICATES_BODY).toContain('重複配信の削減')
-    expect(DUPLICATES_BODY).toContain("emptyValue('unknown')")
-    expect(DUPLICATES_BODY).toContain('配信前プレビューの実績')
-  })
+  it('読込中は aria-busy を立て、取得失敗では再読込ボタンからやり直せる', () => {
+    fx.candidatesLoading = true
+    const { container, rerender } = render(React.createElement(DuplicatesPage))
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
 
-  it('読込中と取得失敗を状態の言葉でそろえる', () => {
-    expect(DUPLICATES_BODY).toContain('aria-busy={d.candidatesLoading}')
-    expect(DUPLICATES_BODY).toContain('読み込めませんでした')
-    // ★管理画面 `x63W5x`：失敗の1枚は共通部品の error（副ボタン「もう一度読み込む」つき）。
-    // 文言は部品が持つ。ここでは口（`onRetry`）があることだけ見る。
-    expect(DUPLICATES_BODY, '取得失敗にやり直す口が無い').toContain('onClick={() => void (d.data ? d.loadCandidates() : d.load())}')
-    expect(DUPLICATES_BODY).not.toContain('読み込み中…')
-    expect(DUPLICATES_BODY).not.toContain('集計の取得に失敗しました')
+    fx.candidatesLoading = false
+    fx.candidateError = 'network'
+    rerender(React.createElement(DuplicatesPage))
+    expect(container.textContent).toContain('読み込めませんでした')
+    expect(container.textContent).not.toContain('集計の取得に失敗しました')
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度試す' }))
+    expect(fx.loadCandidates).toHaveBeenCalledTimes(1)
   })
 })

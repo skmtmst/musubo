@@ -26,14 +26,14 @@ export function TestStartDialog({row,accountId,storeId,storeName,recipient,canMa
   }catch(e){if(active.current){setError(describeSaveFailure(e));if(e instanceof ApiError&&e.code==='delivery_unconfirmed')setUnconfirmed(true)}}finally{lock.current=false;if(active.current)setBusy(false)}
  }
  return <Dialog open size="large" title={`${FOLLOWUP_NAMES[row.trigger]}を試す・送り始める`} busy={busy} onCancel={()=>{active.current=false;onCancel()}}
-  footer={started?null:<DialogActions><Button variant="secondary" disabled={busy} onClick={()=>{active.current=false;onCancel()}}>キャンセル</Button><Button variant="primary" busy={busy} disabled={!permission.current||!ready||unconfirmed} lockedReason={lockedReason} disabledReason={unconfirmed?'送信結果を確認できないため、送り直しません':!ready?'本人の LINE か、登録済みのテスト送信先を設定してください':undefined} onClick={()=>void run()}>{proof?'この内容で送り始める':testLabel}</Button></DialogActions>}>
+  footer={started?null:<DialogActions><Button variant="secondary" disabled={busy} onClick={()=>{active.current=false;onCancel()}}>キャンセル</Button><Button variant="primary" widthReserve="idle" busy={busy} disabled={!permission.current||!ready||unconfirmed} lockedReason={lockedReason} disabledReason={unconfirmed?'送信結果を確認できないため、送り直しません':!ready?'本人の LINE か、登録済みのテスト送信先を設定してください':undefined} onClick={()=>run()}>{proof?'この内容で送り始める':testLabel}</Button></DialogActions>}>
   <div className={styles.stack}>
    <OperationTargetSummary accounts={[{id:accountId}]} store={{id:storeId,name:storeName}} />
    <NoticeStack>
     {started&&<Notice tone="success">公開と承認が完了しました。この内容で送り始めます。</Notice>}
     {unconfirmed?<Notice tone="warn">送信結果が分からないため、送り直しません。履歴を確認し、サポートへお問い合わせください。</Notice>:error?<Notice tone="danger" role="alert">{error}</Notice>:!started?(proof?<Notice tone="success">{withHonorific(proof.recipientName)}へテスト送信できました。同じ版を公開し、承認してからお客さまへ送り始めます。</Notice>:<Notice tone="info">まだお客さまへ送っていません。{ready?`${self?'自分のLINE':'登録済みテスト宛先'}（${recipient.recipient?.displayName}）へ、見本の予約情報を使って試します。`:'本人のLINEを接続するか、登録済みのテスト送信先を設定してください。'}</Notice>):null}
    </NoticeStack>
-   <FollowupMessageSample bubbles={row.bubbles} storeName={storeName}/>
+   <FollowupMessageSample trigger={row.trigger} bubbles={row.bubbles} storeName={storeName}/>
   </div>
  </Dialog>
 }

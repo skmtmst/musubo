@@ -571,7 +571,7 @@ async function executeAction(
     case 'send_message': {
       if (!lineAccessToken || !friendId) break;
       const friend = await db
-        .prepare('SELECT line_user_id FROM friends WHERE id = ?')
+        .prepare('SELECT line_platform_user_id AS line_user_id FROM friends WHERE id = ?')
         .bind(friendId)
         .first<{ line_user_id: string }>();
       if (!friend) break;
@@ -608,7 +608,9 @@ async function executeAction(
       let logContent: string;
       if (resolvedType === 'flex') {
         const contents = JSON.parse(resolvedContent);
-        msg = { type: 'flex', altText: action.params.altText || extractFlexAltText(contents), contents };
+        const altText=action.params.altText?await expandSendCommonVars(db,action.params.altText,{kind:'automation',id:automationId??tplId??'send_message'},{lineAccountId:lineAccountId??null,friendId,messageType:'text'}):extractFlexAltText(contents);
+        if([...altText].length>400)throw new Error('通知に出る文章は400文字までです');
+        msg = { type: 'flex', altText, contents };
         logContent = JSON.stringify(contents);
       } else if (resolvedType === 'image') {
         // template に "originalContentUrl" / "previewImageUrl" を持つ JSON が入る前提。
@@ -690,7 +692,7 @@ async function executeAction(
     case 'switch_rich_menu': {
       if (!lineAccessToken || !friendId) break;
       const friend = await db
-        .prepare('SELECT line_user_id FROM friends WHERE id = ?')
+        .prepare('SELECT line_platform_user_id AS line_user_id FROM friends WHERE id = ?')
         .bind(friendId)
         .first<{ line_user_id: string }>();
       if (!friend) break;
@@ -714,7 +716,7 @@ async function executeAction(
     case 'remove_rich_menu': {
       if (!lineAccessToken || !friendId) break;
       const friend = await db
-        .prepare('SELECT line_user_id FROM friends WHERE id = ?')
+        .prepare('SELECT line_platform_user_id AS line_user_id FROM friends WHERE id = ?')
         .bind(friendId)
         .first<{ line_user_id: string }>();
       if (!friend) break;

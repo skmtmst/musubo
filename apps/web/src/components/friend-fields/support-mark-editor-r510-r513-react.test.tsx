@@ -109,7 +109,7 @@ describe('R511 権限のない担当者に作成を案内しない', () => {
   it('一覧の403では作成ボタンを出さず、理由だけ出す', async () => {
     fixture.marksList.mockRejectedValueOnce({ status: 403 })
     render(<SupportMarkEditor />)
-    await screen.findByText('この操作の権限がありません。オーナーか管理者に頼んでください。')
+    await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')
     expect(screen.queryByRole('button', { name: '対応マークを作る' })).toBeNull()
   })
 
@@ -127,9 +127,18 @@ describe('R511 権限のない担当者に作成を案内しない', () => {
     await screen.findByPlaceholderText('例：要確認')
     fixture.marksCreate.mockRejectedValueOnce({ status: 403 })
     fireEvent.click(createButton())
-    await screen.findByText('この操作の権限がありません。オーナーか管理者に頼んでください。')
+    await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')
     expect(createButton().disabled).toBe(true)
     expect(fixture.marksCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('admin の保存403では自分ではなくオーナーへの依頼を出す', async () => {
+    identity.role = 'admin'
+    render(<SupportMarkEditor />)
+    await screen.findByPlaceholderText('例：要確認')
+    fixture.marksCreate.mockRejectedValueOnce({ status: 403 })
+    fireEvent.click(createButton())
+    await screen.findByText('この操作の権限がありません。オーナーに頼んでください。')
   })
 })
 

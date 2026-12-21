@@ -4,16 +4,16 @@ import { validateCatalogDefinition } from './style-starter-catalog-definition.js
 import { StyleError } from './style-setup-core.js';
 
 export async function listStarterCatalog(db: D1Database, tenant: string): Promise<StarterCatalogOption[]> {
-  const rows = (await db.prepare(`SELECT t.id,t.name,t.current_version_id,COALESCE(t.catalog_type,t.delivery_type,t.friend_attribute_type,t.extended_type,t.template_type) type,
+  const rows = (await db.prepare(`SELECT t.id,t.name,t.folder_id AS folderId,t.current_version_id,COALESCE(t.catalog_type,t.delivery_type,t.friend_attribute_type,t.extended_type,t.template_type) type,
     v.id versionId,v.version,v.definition_json FROM hq_templates t JOIN hq_template_versions v ON v.template_id=t.id AND v.tenant_id=t.tenant_id
     WHERE t.tenant_id=? AND t.archived_at IS NULL AND
       (v.id=t.current_version_id OR v.id IN(SELECT json_extract(j.value,'$.versionId') FROM style_starter_sets s,json_each(s.definition_json,'$.selections') j
         WHERE s.tenant_id=t.tenant_id AND s.archived_at IS NULL))
-    ORDER BY t.name,v.version DESC`).bind(tenant).all<{ id: string; name: string; type: string; versionId: string; version: number; definition_json: string }>()).results;
+    ORDER BY t.name,v.version DESC`).bind(tenant).all<{ id: string; name: string; type: string; folderId: string | null; versionId: string; version: number; definition_json: string }>()).results;
   return rows.flatMap(row => {
     const kind = row.type === 'template' && templateKind(JSON.parse(row.definition_json)) === 'coupon' ? 'coupon' : row.type;
     if (!STARTER_CATALOG_KINDS.some(spec => spec.catalogType !== null && spec.kind === kind)) return [];
-    return [{ kind: kind as StarterCatalogOption['kind'], templateId: row.id, versionId: row.versionId, version: row.version, name: row.name }];
+    return [{ kind: kind as StarterCatalogOption['kind'], templateId: row.id, versionId: row.versionId, version: row.version, name: row.name, folderId: row.folderId }];
   });
 }
 

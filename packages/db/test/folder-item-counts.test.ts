@@ -55,7 +55,7 @@ beforeEach(() => {
   insertReminder.run('r-null1', 'N1', 'folder-1', null)
 })
 
-describe('getFolderItemCounts(#631)', () => {
+describe('閲覧できる項目をフォルダごとに数える', () => {
   it('自アカウントの行だけを、フォルダごとに数える', async () => {
     const counts = await getFolderItemCounts(db, 'reminder', {
       allowedAccountIds: ['account-a'],
@@ -209,17 +209,17 @@ describe('getFolderItemCounts(#631)', () => {
   })
 })
 
-describe('FOLDER_ITEM_COUNT_TABLES(#631)', () => {
+describe('フォルダ内の件数を数える対象種別を管理する', () => {
   it('対応表のキーはすべて FOLDER_KINDS に含まれる', () => {
     for (const kind of Object.keys(FOLDER_ITEM_COUNT_TABLES)) {
       expect(FOLDER_KINDS).toContain(kind)
     }
   })
 
-  it('対応表は統一パターンの16種別ちょうど。新しい種別が増減したらこの試験が気づく', () => {
+  it('対応表は統一パターンの17種別ちょうど。新しい種別が増減したらこの試験が気づく', () => {
     // 自動化・共通アクション・成果も folder_id 列（migration 582）で件数を数える。
     expect(Object.keys(FOLDER_ITEM_COUNT_TABLES).sort()).toEqual(
-      ['affiliate', 'affiliate_offer', 'mileage_reward', 'friend_add_rule', 'auto_reply', 'automation', 'broadcast', 'common_action', 'common_var', 'conversion', 'media', 'reminder', 'rich_menu', 'scenario', 'tag', 'template'].sort(),
+      ['booking_menu', 'affiliate', 'affiliate_offer', 'mileage_reward', 'friend_add_rule', 'auto_reply', 'automation', 'broadcast', 'common_action', 'common_var', 'conversion', 'media', 'reminder', 'rich_menu', 'scenario', 'tag', 'template'].sort(),
     )
   })
 

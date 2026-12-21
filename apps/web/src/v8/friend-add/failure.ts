@@ -1,4 +1,4 @@
-import { extractApiErrorMessage } from '@/lib/api/transport/errors'
+import { isStepUpRequired, describeSaveFailure, extractApiErrorMessage } from '@/lib/api/transport/errors'
 
 export type FriendAddFailureAction = 'load' | 'create' | 'delete' | 'retry'
 
@@ -19,10 +19,15 @@ export function describeFriendAddFailure(
   target: string,
   action: FriendAddFailureAction,
 ): { status: number | null; message: string } {
+  if (isStepUpRequired(caught)) return { status: (caught as { status: number }).status, message: describeSaveFailure(caught) }
   const verb = action === 'load' ? '表示' : action === 'create' ? '追加' : action === 'delete' ? '削除' : '再試行'
-  const shape = caught as { status?: unknown; message?: unknown } | null
-  const status = typeof shape?.status === 'number' && Number.isInteger(shape.status) ? shape.status : null
-  const detail = extractApiErrorMessage(JSON.stringify({ error: typeof shape?.message === 'string' ? shape.message : '' }), status ?? 400)
+  const shape = caught && typeof caught === 'object' ? (caught as { status?: unknown; message?: unknown }) : null
+  const status =
+    typeof shape?.status === 'number' && Number.isInteger(shape.status) && shape.status >= 100 && shape.status <= 599
+      ? shape.status
+      : null
+  const rawMessage = typeof caught === 'string' ? caught : typeof shape?.message === 'string' ? shape.message : ''
+  const detail = extractApiErrorMessage(JSON.stringify({ error: rawMessage }), status ?? 400)
   const serverMessage = /[ぁ-んァ-ヶ一-龠]/u.test(detail) ? detail : ''
   if (status !== null) {
     // サーバの回復案内（利用者向けの本文）はそのまま出す。

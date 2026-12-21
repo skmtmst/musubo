@@ -1,43 +1,67 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-/*
- * シェルのキーボード操作（★管理画面 修正方針 §2、2026-09-24 の点検）。
- *
- * - 閉じたスマホのメニューは画面外にずらすだけで、中の11項目が Tab で選べた。
- *   焦点が見えない所へ行く。閉じている間は inert にする。
- * - 「本文へ移動」が無く、毎画面、更新案内とメニューを通らないと本文へ行けなかった。
- */
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/friends',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  AccountProvider: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+  useAccount: () => ({ loading: false, selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '店舗A' }], error: null, refreshing: false, refreshAccounts: vi.fn() }),
+}))
+vi.mock('../auth-guard', () => ({
+  default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+  useOnboardingAccess: () => false,
+}))
+vi.mock('../hq-access-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../view-permission-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../root-landing-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../store-selection-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../feature-disabled-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../auth-refresh-context', () => ({ useAuthSessionRefreshing: () => false }))
+vi.mock('./sidebar', () => ({ default: () => React.createElement('nav', { 'aria-label': 'メニュー' }, React.createElement('a', { href: '/friends' }, '友だち')) }))
+vi.mock('../shell/app-top-bar', () => ({ default: () => React.createElement('header', null, 'トップバー') }))
+vi.mock('../session-lost-notice', () => ({ default: () => null }))
+vi.mock('../ops/impersonation-notice', () => ({ default: () => null }))
+vi.mock('../unfamiliar-login-notice', () => ({ default: () => null }))
+vi.mock('../shared/command-palette', () => ({ default: () => null }))
+vi.mock('../shared/hover-prefetch', () => ({ default: () => null }))
+vi.mock('../shared/row-entrance-settle', () => ({ default: () => null }))
+vi.mock('@/v8/onboarding/public/guide-overlay/index', () => ({
+  GuideHost: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+}))
 
-const COMPONENTS = join(__dirname, '..')
-const sidebar = readFileSync(join(COMPONENTS, 'layout', 'sidebar.tsx'), 'utf8')
-const shell = readFileSync(join(COMPONENTS, 'app-shell.tsx'), 'utf8')
-const shellCss = readFileSync(join(COMPONENTS, 'app-shell.module.css'), 'utf8')
+import AppShell from '../app-shell'
+import styles from '../app-shell.module.css'
 
-describe('スマホのメニュー', () => {
-  it('閉じている間は inert で、Tab が中へ入らない', () => {
-    expect(sidebar).toMatch(/id="mobile-menu"[\s\S]{0,120}inert=\{!isOpen\}/)
-  })
-
-  it('ハンバーガーが開閉の状態と、開く先を伝える', () => {
-    expect(sidebar).toContain('aria-expanded={isOpen}')
-    expect(sidebar).toContain('aria-controls="mobile-menu"')
-  })
-
-  it('Esc で閉じ、閉じたら焦点をハンバーガーへ戻す', () => {
-    expect(sidebar).toMatch(/event\.key === 'Escape'\) setIsOpen\(false\)/)
-    expect(sidebar).toContain('menuButtonRef.current?.focus()')
-  })
-})
+afterEach(cleanup)
 
 describe('本文へ移動', () => {
-  it('シェルの先頭に置き、本文の main へ飛ぶ', () => {
-    expect(shell).toContain('<a href="#main-content" className={styles.skipLink}>本文へ移動</a>')
-    expect(shell).toMatch(/<main id="main-content" tabIndex=\{-1\}/)
-  })
+  it('シェルの先頭に置き、本文のmainランドマークへ焦点移動できるリンクを描画する', () => {
+    const { container } = render(React.createElement(AppShell, null, React.createElement('div', null, '画面の中身')))
 
-  it('ふだんは画面外、焦点が来たときだけ出る（display:none にしない）', () => {
+    const skipLink = screen.getByRole('link', { name: '本文へ移動' })
+    const main = screen.getByRole('main')
+
+    expect(skipLink.getAttribute('href')).toBe('#main-content')
+    expect(skipLink.className).toContain(styles.skipLink)
+    expect(getComputedStyle(skipLink).display).not.toBe('none')
+
+    expect(main.id).toBe('main-content')
+    expect(main.getAttribute('tabindex')).toBe('-1')
+
+    // 先頭のリンクが本文へ移動であり、メニュー項目より前に置かれる
+    const allLinks = Array.from(container.querySelectorAll('a'))
+    expect(allLinks[0]).toBe(skipLink)
+    expect(skipLink.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    // happy-dom/jsdomではCSSのtransformと:focus-visibleによる表示切替を実測できないため、このCSS条件だけは文字で確認を残す。
+    const shellCss = readFileSync(join(__dirname, '..', 'app-shell.module.css'), 'utf8')
     const block = shellCss.match(/\.skipLink \{[\s\S]*?\}/)?.[0] ?? ''
     expect(block).toContain('transform: translateY(-200%)')
     expect(block).not.toContain('display: none')

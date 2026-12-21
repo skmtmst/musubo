@@ -1,3 +1,4 @@
+import {assertNoHqMediaPreview} from './hq-media-message-url.js';
 import {findUnsupportedInterpolations} from '@line-crm/shared';
 import {sha256Hex} from '../middleware/auth.js';
 import {GapError} from './gap-common.js';
@@ -7,6 +8,7 @@ export async function mcpBroadcastDraft(db:D1Database,input:{connectionId:string
  const allowed=['accountId','title','text','targetTagId',...(tool==='create_broadcast_draft'?['idempotencyKey']:['broadcastId','expectedVersion'])];
  if(Object.keys(args).some(k=>!allowed.includes(k))||typeof args.title!=='string'||!args.title.trim()||args.title.length>200||typeof args.text!=='string'||!args.text.trim()||args.text.length>5000||findUnsupportedInterpolations(args.text).length)throw new GapError('invalid_draft');
  if(args.targetTagId!==undefined&&(typeof args.targetTagId!=='string'||!await db.prepare('SELECT id FROM tags WHERE id=? AND line_account_id=? AND archived_at IS NULL').bind(args.targetTagId,account).first()))throw new GapError('invalid_tag');
+ assertNoHqMediaPreview(args.text);
  const content={title:args.title.trim(),text:args.text,targetTagId:args.targetTagId??null},fingerprint=await sha256Hex(JSON.stringify(content));
  const origin={createdVia:'mcp',mcpConnectionId:connectionId};
  if(tool==='create_broadcast_draft'){

@@ -37,7 +37,7 @@ async function turnOff(h: Awaited<ReturnType<typeof ready>>) {
   expect(item).toBeTruthy()
   act(() => { h.result.current.toggleItem(item, false); h.result.current.setReason('運用を変更') })
 }
-it('オフの影響を先に確認し、確認時に取り直したトークンと版だけで保存する', async () => {
+it('オフの影響を先に確認し、確認時に再取得したトークンと版だけで保存する', async () => {
   m.fetch.mockResolvedValueOnce(impact('old')).mockResolvedValueOnce(impact('fresh')).mockResolvedValueOnce({ success: true, data: { version: 4 } })
   const h = await ready(); await turnOff(h)
   await act(async () => h.result.current.save())

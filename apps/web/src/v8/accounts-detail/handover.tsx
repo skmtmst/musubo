@@ -16,6 +16,7 @@ import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import StickyBar from '@/components/shared/sticky-bar'
+import { FormSaveStatus, formSaveHelp } from '@/components/shared/form-save-status'
 import { DataTable, TableHeadRow, Th, Tr, Td, TableStateRow } from '@/components/shared/table'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -58,7 +59,7 @@ type HandoverView = AccountHandover & {
   unresolvedReviews: number | null
 }
 
-/** 見るだけの担当者（staff）には変更の入口を出さない（R522）。口側も owner/admin だけ。 */
+/** 閲覧のみの担当者には変更の入口を出さない（API側も owner/admin に限定）。 */
 const NO_MANAGE_NOTE = '閲覧のみで見ています。引き継ぎの変更はオーナーと管理者だけができます。引き継ぎの状態はこのまま見られます。'
 
 /** サーバの言葉があればそれを、無ければ決まった文を出す。 */
@@ -75,7 +76,7 @@ export default function AccountHandoverV8() {
   const canManage = canManageRole(staffRole)
   const [account, setAccount] = useState<LineAccount | null>(null)
   const [accounts, setAccounts] = useState<LineAccount[]>([])
-  /** 補助の一覧（受け取り先の名前）だけの失敗。本体は隠さず、ここだけ読み直す（R521）。 */
+  /** 受け取り先のアカウント一覧は補助情報のため、取得に失敗しても本体は表示し、一覧だけ再取得できるようにする。 */
   const [accountsFailed, setAccountsFailed] = useState(false)
   const [accountsRetrying, setAccountsRetrying] = useState(false)
   const [handover, setHandover] = useState<HandoverView | null>(null)
@@ -83,6 +84,7 @@ export default function AccountHandoverV8() {
   const [missing, setMissing] = useState(false)
   const [copyState, setCopyState] = useState<'idle' | 'copied'>('idle')
   const [refreshing, setRefreshing] = useState(false)
+  const refreshingRef = useRef(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [executeConfirmation, setExecuteConfirmation] = useState<{ id: string; revision: number | undefined } | null>(null)
   const [executing, setExecuting] = useState(false)
@@ -189,7 +191,7 @@ export default function AccountHandoverV8() {
 
   useEffect(() => { void load() }, [load])
   usePageTitle('乗り換え')
-  /* 板の頭の［アカウントの詳細へ戻る］は 2026-10-08 に無くした。詳細へは上の帯のパンくずで戻る。 */
+  /* 詳細画面へは上部のパンくずから戻るため、ヘッダーに個別の戻るボタンは置かない。 */
   usePageCrumbs(account
     ? [{ label: '設定' }, { label: 'LINEアカウント', href: '/accounts' }, { label: account.name, href: `/accounts/detail?id=${account.id}` }]
     : [{ label: '設定' }, { label: 'LINEアカウント', href: '/accounts' }])
@@ -199,20 +201,40 @@ export default function AccountHandoverV8() {
 
   /** 事前確認をやり直す。申告の数も一緒に送る。 */
   const rerunPreview = async () => {
-    if (!handover?.counts || !countsAreComplete) return
+    if (!handover?.counts || !countsAreComplete || refreshing || refreshingRef.current) return
+    const declared = declaredTotalInput.trim()
+    let declaredFriendTotal: number | null = null
+    if (declared !== '') {
+      const parsed = Number(declared)
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        setDecisionError('申告の数は 0 以上の整数で入力してください。')
+        return
+      }
+      declaredFriendTotal = parsed
+    }
+    refreshingRef.current = true
     setRefreshing(true)
+    setDecisionError('')
     try {
       const { sourceTotal, auto, review, unmatched, lookalike } = handover.counts
-      const declared = declaredTotalInput.trim()
       const result = await api.accountHandovers.preview(handover.id, {
         sourceFriendTotal: sourceTotal,
         counts: { auto, review, unmatched, lookalike },
-        declaredFriendTotal: declared === '' ? null : Number(declared),
+        declaredFriendTotal,
       })
-      if (!result.success) return
+      if (!result.success) {
+        setDecisionError(result.error || '事前確認をやり直せませんでした。しばらくおいてから、もう一度お試しください。')
+        return
+      }
       const detail = await api.accountHandovers.get(handover.id)
       if (detail.success) setHandover(detail.data as HandoverView)
+    } catch (caught) {
+      const fieldFailure = saveErrors.capture(caught)
+      if (!fieldFailure) {
+        setDecisionError(apiMessage(caught, '事前確認をやり直せませんでした。しばらくおいてから、もう一度お試しください。'))
+      }
     } finally {
+      refreshingRef.current = false
       setRefreshing(false)
     }
   }
@@ -247,7 +269,7 @@ export default function AccountHandoverV8() {
       setLinkCode('')
       const detail = await api.accountHandovers.get(res.data.id)
       if (detail.success && detail.data.fromAccountId) {
-        window.location.href = `/accounts/handover?id=${detail.data.fromAccountId}`
+        window.location.href = `/accounts/handover?id=${encodeURIComponent(detail.data.fromAccountId)}`
         return
       }
       await load()
@@ -375,7 +397,7 @@ export default function AccountHandoverV8() {
 
   const frame = (title: string, description: string | undefined, children: ReactNode) => (
     <div className={styles.screen}>
-      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} help={description} navigation={<SettingsInnerNav inline />}>
+      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} statusNote={canManage && handover ? <FormSaveStatus dirty={Object.keys(decisionEdits).length > 0} location="comparison-table" /> : undefined} help={<>{description}{canManage && handover ? <p className="text-body">{formSaveHelp('comparison-table')}</p> : null}</>} navigation={<SettingsInnerNav inline />}>
         {children}
       </SettingsPage>
       {stepUpPrompt}
@@ -411,7 +433,7 @@ export default function AccountHandoverV8() {
         kind="error"
         title="乗り換えの情報を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     ))
   }
@@ -481,7 +503,7 @@ export default function AccountHandoverV8() {
             <span className={styles.boxLabel}>どこからどこへ</span>
             <span className={styles.boxLabel}>
               コード {handover.code}{handover.codeExpiresAt ? `（${formatDateTime(handover.codeExpiresAt)} まで）` : ''}{' '}
-              <CopyTextButton value={handover?.code ?? ""} aria-label="引き継ぎコードをコピー"  />
+              <CopyTextButton variant="secondary" value={handover?.code ?? ""} aria-label="引き継ぎコードをコピー"  />
             </span>
           </p>
           <p className={styles.boxValue}>{account.name}（引継ぎ元・元データを残す）→ {destination?.name ?? emptyValue('unknown')}（引継ぎ先）</p>
@@ -500,7 +522,7 @@ export default function AccountHandoverV8() {
           <p className={styles.boxHead}>
             <span className={styles.boxLabel}>事前確認の結果</span>
             {canManage ? (
-              <Button type="button" variant="text" textTone="ink" presentation="account-inline" aria-expanded={declaredOpen} onClick={() => setDeclaredOpen((open) => !open)}>
+              <Button type="button" variant="secondary" aria-expanded={declaredOpen} onClick={() => setDeclaredOpen((open) => !open)}>
                 {handover.declaredFriendTotal != null ? `申告 ${formatNumber(handover.declaredFriendTotal)} 人` : '申告の数を入れる'}
               </Button>
             ) : handover.declaredFriendTotal != null ? (
@@ -605,11 +627,11 @@ export default function AccountHandoverV8() {
 
       {executeError ? <Notice tone="danger" message={executeError} onClose={() => setExecuteError('')} /> : null}
 
-      <StickyBar presentation="account-handover" status={<p className={styles.bottomNote}>
+      <StickyBar presentation="account-handover" status={unresolved > 0 ? <p className={styles.bottomNote}>
           {unresolved > 0
             ? `未判断が ${unresolved} 人残っています${reviewTotal !== null && decided !== null ? `（要確認 ${formatNumber(reviewTotal)} 人のうち ${decided} 人を決めた）` : ''}。全員を決めると本実行できます`
             : ''}
-        </p>} actions={<>
+        </p> : undefined} actions={<>
         {/* 取り消しは進行中だけ。変更なので見るだけの人には出さない。 */}
         {canManage && handover.status !== 'completed' && handover.status !== 'failed' && handover.status !== 'cancelled' ? (
           <Button type="button" onClick={() => { setExecuteError(''); openConfirmation('cancel'); setCancelConfirmation({ id: handover.id, revision: handover.confirmationRevision }); setCancelOpen(true) }}>引き継ぎをやめる</Button>
@@ -628,7 +650,7 @@ export default function AccountHandoverV8() {
           <Card surface="standard" layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--tpl-acd-ho-list-gap)" className={styles.card}>
             <h3 className={styles.cardTitle}>移した友だちを元へ戻す</h3>
             <p className={styles.list}>{formatDateTime(handover.rollbackDeadline)} まで切り戻せます。動かした友だちだけを元のアカウントへ戻します。</p>
-            <span><Button type="button" variant="danger" onClick={() => { setRollbackError(''); openConfirmation('rollback'); setRollbackConfirmation({ id: handover.id, revision: handover.confirmationRevision }); setRollbackOpen(true) }}>切り戻す</Button></span>
+            <span><Button type="button" variant="danger-outline" onClick={() => { setRollbackError(''); openConfirmation('rollback'); setRollbackConfirmation({ id: handover.id, revision: handover.confirmationRevision }); setRollbackOpen(true) }}>切り戻す</Button></span>
 
           </Card>
         ) : null}

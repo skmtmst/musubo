@@ -1,3 +1,5 @@
+import { restaurantReservationAllergyLabels } from '@line-crm/shared';
+import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -107,8 +109,17 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (body.notifyLine !== undefined && typeof body.notifyLine !== 'boolean') {
     return inputError(c, { success: false, error: 'notifyLine は true または false を指定してください' }, 400, ["notifyLine"]);
   }
+  if (body.entryPoint !== undefined && body.entryPoint !== null && body.entryPoint !== 'other') {
+    return inputError(c, { success: false, error: '入口の指定が正しくありません' }, 400, ["entryPoint"]);
+  }
+  if (body.entryPoint === 'other' && body.source === 'phone') {
+    return inputError(c, { success: false, error: '入口「その他」は手動経路でのみ指定できます' }, 400, ["source", "entryPoint"]);
+  }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
+  const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
   const checked = validateInboundReservation({ ...body, externalId: `manual-${crypto.randomUUID()}` });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
   if (body.source === 'phone') {
@@ -143,12 +154,15 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
       return c.json({ success: false, error: '同じ卓に重なる時間の予約があるため登録できません' }, 409);
     }
     const id = crypto.randomUUID();
+    const savedSource = body.source === 'phone' ? 'phone' : 'manual';
+    const savedEntryPoint = body.entryPoint === 'other' ? 'other' : null;
     await capacity.commit([dbFor(c.env, storeId).prepare(`INSERT INTO rt_reservations
-      (id, store_id, source, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-        id, storeId, body.source === 'phone' ? 'phone' : 'manual', checked.value.externalId, checked.value.customerName, checked.value.customerPhone,
+      (id, store_id, source, entry_point, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note${allergyResult?.ok ? ', allergies_json' : ''})
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${allergyResult?.ok ? ', ?' : ''})`).bind(
+        id, storeId, savedSource, savedEntryPoint, checked.value.externalId, checked.value.customerName, checked.value.customerPhone,
         checked.value.lineUid, checked.value.guestCount, checked.value.startsAt, checked.value.endsAt,
-        tableId, checked.value.courseId, checked.value.status, checked.value.allergyNote, checked.value.note,
+        tableId, checked.value.courseId, checked.value.status, allergyResult?.ok ? restaurantReservationAllergyLabels(allergyResult.values).join('、') || null : checked.value.allergyNote, checked.value.note,
+        ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []),
       )]);
     if (reservationSlotActive(checked.value.status)) {
       await adjustInventoryReservedCount(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.guestCount);
@@ -165,7 +179,16 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
       courseId: checked.value.courseId ?? null, status: checked.value.status ?? 'confirmed',
     })
     : { sent: false, reason: 'not_requested' };
-  return c.json({ success: true, data: { ...saved, syncDirection: 'inbound_only', lineNotice } }, 201);
+  return c.json({
+    success: true,
+    data: {
+      ...saved,
+      source: body.source === 'phone' ? 'phone' : 'manual',
+      entryPoint: body.entryPoint === 'other' ? 'other' : null,
+      syncDirection: 'inbound_only',
+      lineNotice,
+    },
+  }, 201);
 };
 
 export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Context<Env, "/api/restaurant-test/reservations/walk-in">) => {
@@ -176,6 +199,12 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   if (body.notifyLine !== undefined && typeof body.notifyLine !== 'boolean') {
     return inputError(c, { success: false, error: 'notifyLine は true または false を指定してください' }, 400, ["notifyLine"]);
   }
+  if (body.entryPoint !== undefined && body.entryPoint !== null && body.entryPoint !== 'other') {
+    return inputError(c, { success: false, error: '入口の指定が正しくありません' }, 400, ["entryPoint"]);
+  }
+  if (body.entryPoint === 'other' && body.source === 'phone') {
+    return inputError(c, { success: false, error: '入口「その他」は手動経路でのみ指定できます' }, 400, ["source", "entryPoint"]);
+  }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
   if (!Number.isSafeInteger(body.guestCount) || Number(body.guestCount) < 1 || Number(body.guestCount) > 100
@@ -183,6 +212,9 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   for (const key of ['customerName', 'customerPhone', 'lineUid']) {
     if (body[key] !== undefined && (typeof body[key] !== 'string' || String(body[key]).length > 200)) return inputError(c, { success: false, error: '連絡先の形式を確認してください' }, 400, [key]);
   }
+  if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
+  const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
   const startsAt = new Date().toISOString();
   const checked = validateInboundReservation({ ...body, customerName: body.customerName || '予約なしの来店',
     startsAt, endsAt: new Date(Date.now() + DEFAULT_STAY_MINUTES * 60000).toISOString(), status: 'visited', externalId: `walk-in-${crypto.randomUUID()}` });
@@ -218,11 +250,12 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     const db = dbFor(c.env, storeId);
     await capacity.commit([
       db.prepare(`INSERT INTO rt_reservations
-        (id, store_id, source, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+        (id, store_id, source, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note${allergyResult?.ok ? ', allergies_json' : ''})
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${allergyResult?.ok ? ', ?' : ''})`).bind(
           id, storeId, 'walk_in', checked.value.externalId, checked.value.customerName, checked.value.customerPhone,
           checked.value.lineUid, checked.value.guestCount, checked.value.startsAt, checked.value.endsAt,
-          tableId, checked.value.courseId, checked.value.status, checked.value.allergyNote, checked.value.note),
+          tableId, checked.value.courseId, checked.value.status, allergyResult?.ok ? restaurantReservationAllergyLabels(allergyResult.values).join('、') || null : checked.value.allergyNote, checked.value.note,
+          ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : [])),
       db.prepare(`INSERT INTO rt_seat_visit_marks
         (id,reservation_id,store_id,kind,marked_by_staff_id,marked_by_name,marked_at) VALUES(?,?,?,'visited',?,?,?)`)
         .bind(crypto.randomUUID(),id,storeId,c.get('staff')?.id??null,c.get('staff')?.name??null,startsAt),
@@ -248,7 +281,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     ).first<{
       id: string; store_id: string; customer_name: string; customer_phone: string | null;
       guest_count: number; starts_at: string; ends_at: string; table_id: string | null;
-      course_id: string | null; status: string; allergy_note: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
+      course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
     }>();
   if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
   if (!await storeBelongsTo(c, organization.id, current.store_id)) return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
@@ -340,6 +373,13 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
       return inputError(c, { success: false, error: 'コースが正しくありません' }, 400, ["courseId"]);
     }
   }
+  const existingAllergies = reservationAllergyProjection(current).allergies ?? [];
+  const existingOptions = existingAllergies.filter(item => item.kind === 'option').map(item => item.value);
+  const existingOthers = existingAllergies.filter(item => item.kind === 'other').map(item => item.value);
+  const allergyResult = has('allergies') ? await validateReservationAllergies(dbFor(c.env), current.store_id, body.allergies, existingOptions, current.allergies_json == null ? current.allergy_note?.trim() : undefined, existingOthers) : null;
+  if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  if (allergyResult?.ok && has('allergyNote')) return inputError(c, { success: false, error: 'アレルギーの指定が重複しています' }, 400, ['allergies']);
+  if (allergyResult?.ok) next.allergy_note = restaurantReservationAllergyLabels(allergyResult.values).join('、') || null;
   if (has('allergyNote')) {
     next.allergy_note = typeof body.allergyNote === 'string' && body.allergyNote.trim()
       ? body.allergyNote.trim()
@@ -358,23 +398,27 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const changesSlot=next.table_id!==current.table_id||next.guest_count!==current.guest_count||next.starts_at!==current.starts_at||next.ends_at!==current.ends_at||(!reservationSlotActive(current.status)&&reservationSlotActive(next.status));
   if(changesSlot && next.table_id && reservationSlotActive(next.status)) {
     const candidates=await openSeatTables(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,false,current.id);
-    if(!candidates.some(t=>t.id===next.table_id||t.tableIds?.includes(next.table_id!)))return c.json({success:false,code:'availability_conflict',error:'人数・休業・卓の停止を確認してください'},409);
+    if(!candidates.some(t=>t.id===next.table_id||t.tableIds?.includes(next.table_id!))) {
+      const eligible = await openSeatTables(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,true,current.id);
+      if(eligible.some(t=>t.id===next.table_id||t.tableIds?.includes(next.table_id!)))return c.json({success:false,code:'table_conflict',data:{tableId:next.table_id},error:'同じ卓に重なる時間の予約があります'},409);
+      return c.json({success:false,code:'availability_conflict',error:'人数・休業・卓の停止を確認してください'},409);
+    }
   }
   if (next.table_id && reservationSlotActive(next.status)
     && await overlappingReservationExists(
       dbFor(c.env, current.store_id), current.store_id, next.table_id, next.starts_at, next.ends_at, current.id, c.env,
     )) {
-    return c.json({ success: false, error: '同じ卓に重なる時間の予約があるため変更できません' }, 409);
+    return c.json({ success: false, code: 'table_conflict', data: { tableId: next.table_id }, error: '同じ卓に重なる時間の予約があるため変更できません' }, 409);
   }
   const db = dbFor(c.env, current.store_id);
   const capacity = changesSlot && reservationSlotActive(next.status) ? await restaurantSeatCapacity(db,current.store_id,next.starts_at,next.ends_at,current.id) : null;
   if(capacity && !capacity.select({startsAt:next.starts_at,endsAt:next.ends_at,guestCount:next.guest_count,tableId:next.table_id}))return c.json({success:false,code:'availability_conflict',error:'未配席の予約を含め、人数が入る空き卓がありません'},409);
   const update = db.prepare(`UPDATE rt_reservations SET
-    confirmation_revision = confirmation_revision + 1, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
-    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?, customer_version=customer_version+1, updated_at = datetime('now')
+    confirmation_revision = confirmation_revision + 1, customer_anonymized = CASE WHEN customer_name = '削除済みのお客さま' THEN 1 ELSE customer_anonymized END, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
+    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : ''}, customer_version=customer_version+1, updated_at = datetime('now')
     WHERE id = ? AND customer_version = ?`).bind(
       next.customer_name, next.customer_phone, next.guest_count, next.starts_at, next.ends_at,
-      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, current.id, Number(body.expectedVersion),
+      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), current.id, Number(body.expectedVersion),
     );
   const statements = [update];
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {
@@ -391,7 +435,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     { starts_at: current.starts_at, guest_count: current.guest_count, status: current.status },
     { starts_at: next.starts_at, guest_count: next.guest_count, status: next.status },
   );
-  if (next.status === 'cancelled' && next.table_id) {
+  if (next.status === 'cancelled' && next.table_id && !c.get('restaurantPastAccess')) {
     // 席の空き待ち：空いた卓に入る組の早い順で1組に知らせる。
     // 知らせの失敗で取り消し自体を失敗させない。
     try {
@@ -428,7 +472,7 @@ export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, 
     lineUid: typeof body.lineUid === 'string' && body.lineUid.trim() ? body.lineUid.trim() : null,
   });
   if (!result.ok) {
-    return inputError(c, { success: false, error: result.error }, SEAT_WAITLIST_ERROR_STATUS[result.error] as 400 | 409, []);
+    return inputError(c, { success: false, error: result.error }, SEAT_WAITLIST_ERROR_STATUS[result.error] as 400 | 403 | 409, []);
   }
   return c.json({ success: true, data: { id: result.id } }, 201);
 };
@@ -570,11 +614,12 @@ export const post__api_restaurant_test_inbound_reservations_13 = async (c: Conte
   if (!body.eventId?.trim()) return inputError(c, { success: false, error: 'eventId が必要です' }, 400, ["eventId"]);
   const checked = validateInboundReservation(body.reservation);
   if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["reservation"]);
+  // 通知記録に個人情報を残さず、検証済みの値はこのリクエスト内だけで使う。
   const eventDbId = crypto.randomUUID();
   const inserted = await dbFor(c.env, body.storeId).prepare(`INSERT INTO rt_sync_events
     (id, store_id, provider, external_event_id, payload_json, status)
     VALUES (?, ?, ?, ?, ?, 'received') ON CONFLICT(store_id, provider, external_event_id) DO NOTHING`).bind(
-      eventDbId, body.storeId, body.provider, body.eventId.trim(), JSON.stringify(body.reservation),
+      eventDbId, body.storeId, body.provider, body.eventId.trim(), JSON.stringify({}),
     ).run();
   // 処理済みだけを重複終了にする。失敗・受信中の再送は取り込み直す。
   let syncEventId = eventDbId;
@@ -592,7 +637,7 @@ export const post__api_restaurant_test_inbound_reservations_13 = async (c: Conte
     await dbFor(c.env, body.storeId).prepare(
       `UPDATE rt_sync_events SET payload_json = ?, status = 'received', error_message = NULL,
         received_at = datetime('now') WHERE id = ?`,
-    ).bind(JSON.stringify(body.reservation), existing.id).run();
+    ).bind(JSON.stringify({}), existing.id).run();
   }
   try {
     const value = checked.value;
@@ -638,10 +683,14 @@ export const post__api_restaurant_test_inbound_reservations_13 = async (c: Conte
       (id, store_id, source, external_id, hub_source, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note, source_updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(store_id, source, external_id) DO UPDATE SET confirmation_revision = rt_reservations.confirmation_revision + 1,
-        customer_name = excluded.customer_name, customer_phone = excluded.customer_phone,
-        line_uid = excluded.line_uid, guest_count = excluded.guest_count, starts_at = excluded.starts_at,
+        customer_name = CASE WHEN rt_reservations.customer_anonymized = 1 OR rt_reservations.customer_name = '削除済みのお客さま' THEN rt_reservations.customer_name ELSE excluded.customer_name END,
+        customer_phone = CASE WHEN rt_reservations.customer_anonymized = 1 OR rt_reservations.customer_name = '削除済みのお客さま' THEN rt_reservations.customer_phone ELSE excluded.customer_phone END,
+        line_uid = CASE WHEN rt_reservations.customer_anonymized = 1 OR rt_reservations.customer_name = '削除済みのお客さま' THEN rt_reservations.line_uid ELSE excluded.line_uid END,
+        guest_count = excluded.guest_count, starts_at = excluded.starts_at,
         ends_at = excluded.ends_at, table_id = excluded.table_id, course_id = excluded.course_id,
-        status = excluded.status, allergy_note = excluded.allergy_note, note = excluded.note,
+        status = excluded.status,
+        allergy_note = CASE WHEN rt_reservations.customer_anonymized = 1 OR rt_reservations.customer_name = '削除済みのお客さま' THEN rt_reservations.allergy_note ELSE excluded.allergy_note END,
+        note = CASE WHEN rt_reservations.customer_anonymized = 1 OR rt_reservations.customer_name = '削除済みのお客さま' THEN rt_reservations.note ELSE excluded.note END,
         source_updated_at = excluded.source_updated_at, updated_at = datetime('now')`).bind(
           id, body.storeId, body.provider, value.externalId,
           body.provider === 'restaurant_board' || body.provider === 'reszaiko' ? body.provider : null,

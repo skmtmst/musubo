@@ -1,13 +1,16 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
 import Card from '@/components/shared/card'
 import KpiCard from '@/components/shared/kpi-card'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import HelpTip from '@/components/shared/help-tip'
+import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary, { type OperationAccountTarget } from '@/components/shared/operation-target-summary'
 import StatusBadge from '@/components/shared/status-badge'
@@ -40,21 +43,59 @@ export function abStatusDefinition(result: AbResult | null): { label: string; to
 export function useAbResult(broadcastId: string | null) {
   const [result, setResult] = useState<AbResult | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'none' | 'error'>('idle')
-  const load = useCallback(async () => {
-    if (!broadcastId) return
+  const genRef = useRef(0)
+  const inFlightGenRef = useRef<number | null>(null)
+  const currentIdRef = useRef<string | null>(broadcastId)
+
+  useEffect(() => () => {
+    genRef.current += 1
+    inFlightGenRef.current = null
+  }, [])
+
+  const runLoad = useCallback(async (targetId: string) => {
+    if (inFlightGenRef.current !== null && currentIdRef.current === targetId) return
+    const gen = ++genRef.current
+    inFlightGenRef.current = gen
     setState('loading')
     try {
-      const res = await broadcastAbApi.result(broadcastId)
+      const res = await broadcastAbApi.result(targetId)
+      if (genRef.current !== gen) return
       if (!res.success) throw new Error('ab result failed')
       setResult(res.data)
       setState('ready')
     } catch (caught) {
+      if (genRef.current !== gen) return
       /* A/B を使っていない配信は 404。区画を出さない。 */
       if ((caught as { status?: number })?.status === 404) { setResult(null); setState('none'); return }
       setState('error')
+    } finally {
+      if (inFlightGenRef.current === gen) {
+        inFlightGenRef.current = null
+      }
     }
-  }, [broadcastId])
-  useEffect(() => { void load() }, [load])
+  }, [])
+
+  const load = useCallback(async () => {
+    if (!broadcastId) return
+    if (currentIdRef.current === broadcastId && inFlightGenRef.current !== null) return
+    await runLoad(broadcastId)
+  }, [broadcastId, runLoad])
+
+  useEffect(() => {
+    if (currentIdRef.current !== broadcastId) {
+      currentIdRef.current = broadcastId
+      genRef.current += 1
+      inFlightGenRef.current = null
+      setResult(null)
+    }
+    if (!broadcastId) {
+      setResult(null)
+      setState('idle')
+      return
+    }
+    void runLoad(broadcastId)
+  }, [broadcastId, runLoad])
+
   return { result, state, reload: load }
 }
 
@@ -106,7 +147,7 @@ export default function BroadcastAbResult({ broadcastId, ab, canSend, accounts }
       setBusy(false)
     }
   }
-  const metricLine = result ? `勝ちの決め方：${METRIC_WORD[result.metric]}・${result.status === 'undecided' ? `${result.decideAfterMinutes / 60} 時間たっても差が小さく決められない` : `${result.decideAfterMinutes / 60} 時間で決めた`}` : ''
+  const metricLine = result ? `勝ちの決め方：${knownValue(METRIC_WORD, result.metric, '指標を確認できません')}・${result.status === 'undecided' ? `${result.decideAfterMinutes / 60} 時間たっても差が小さく決められない` : `${result.decideAfterMinutes / 60} 時間で決めた`}` : ''
   const winner = result?.winner ? result.variants.find((variant) => variant.key === result.winner) : null
   return (
     <Card as="section" className={styles.resultCard} contentPadding="var(--ab-pad)" aria-labelledby="ab-result-title" data-design-node={result?.status === 'undecided' ? 'Eoi7q' : 'n4kwM'}>
@@ -118,8 +159,8 @@ export default function BroadcastAbResult({ broadcastId, ab, canSend, accounts }
       </div>
       {result?.testMode ? <p className={styles.note}>今は試しの送信です（本物の LINE には送っていません）。</p> : null}
       {ab.state === 'error' ? (
-        <Notice tone="danger" action={<Button onClick={() => void ab.reload()}>もう一度試す</Button>}>結果を読めませんでした。</Notice>
-      ) : !result ? <p className={styles.note} role="status">読み込んでいます…</p> : (
+        <Notice tone="danger" action={<Button onClick={() => ab.reload()} busyLabel="読み込んでいます…">もう一度試す</Button>}>結果を読めませんでした。</Notice>
+      ) : !result ? <ListState kind="loading" title="A/B の結果を読み込んでいます" /> : (
         <>
           {result.status === 'testing' && result.variants.every((variant) => variant.sent === 0) ? (
             <p className={styles.note}>{`まだ結果がありません（${result.decideAt ? hm(new Date(result.decideAt)) : '—'} に決まります）`}</p>
@@ -131,7 +172,7 @@ export default function BroadcastAbResult({ broadcastId, ab, canSend, accounts }
           {result.status === 'decided' || result.status === 'finished' ? (
             winner ? (
                 <Notice tone="success" icon={<Check aria-hidden="true" />}>
-                  {`${result.fallback ? '決められなかったため A 案を送りました' : `${winner.key} 案が勝ちました（${METRIC_WORD[result.metric]}${result.metric === 'click' ? `率 ${pct(winner.clickRate)}` : ''}）`}。残りの ${formatNumber(result.remainder.count)} 人へ ${result.remainder.sentAt ? `${hm(new Date(result.remainder.sentAt))} に送りました` : `${result.remainder.scheduledAt ? hm(new Date(result.remainder.scheduledAt)) : '—'} に送ります`}。`}
+                  {`${result.fallback ? '決められなかったため A 案を送りました' : `${winner.key} 案が勝ちました（${knownValue(METRIC_WORD, result.metric, '指標を確認できません')}${result.metric === 'click' ? `率 ${pct(winner.clickRate)}` : ''}）`}。残りの ${formatNumber(result.remainder.count)} 人へ ${result.remainder.sentAt ? `${hm(new Date(result.remainder.sentAt))} に送りました` : `${result.remainder.scheduledAt ? hm(new Date(result.remainder.scheduledAt)) : '—'} に送ります`}。`}
                 </Notice>
             ) : <p className={styles.note}>送らずに終えました。</p>
           ) : result.status === 'undecided' ? (

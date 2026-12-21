@@ -1,4 +1,5 @@
 'use client'
+import { notifySaved } from '@/components/shared/toast'
 
 import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, IdCard, Ticket } from 'lucide-react'
@@ -35,7 +36,7 @@ export interface BasicsValue {
   triggerFieldId: string
   triggerEventId: string
   repeatYearly: boolean
-  /** N-068: 2月29日が基準日のときの平年の扱い。 */
+  /** 2月29日が基準日のときの平年の扱い。 */
   leapYearPolicy: 'feb28' | 'mar1' | 'skip'
 }
 
@@ -91,7 +92,7 @@ export function basicsBaseSummary(value: BasicsValue, fields: FriendField[], eve
 }
 
 /*
- * #996 DEEP-06/07: ひな形。選んだときだけ用途に合う基準日・タイミング・
+ * ひな形。選んだときだけ用途に合う基準日・タイミング・
  * 本文をまとめて入れる。fieldNameMatch は friend_field 起点のとき、
  * 候補の名前に含まれていればその情報欄を自動で選ぶ目印（例：「誕生日」）。
  */
@@ -151,6 +152,7 @@ export const reminderTemplatesV8: ReminderTemplateV8[] = [
 
 export function ReminderBasicsFormV8({
   value,
+  autoSelectBookingFolder = false,
   fieldError,
   onChange,
   appliedTemplateId,
@@ -161,9 +163,10 @@ export function ReminderBasicsFormV8({
   onEventsReady,
 }: {
   value: BasicsValue
+  autoSelectBookingFolder?: boolean
   fieldError?: { key: 'name' | 'triggerFieldId' | 'triggerEventId'; message: string } | null
   onChange: (next: BasicsValue) => void
-  /** 適用中のひな形。手で起点を選び直したら外れる。 */
+  /** 適用中のひな形。手で起点を変更したら解除される。 */
   appliedTemplateId: string | null
   /** ひな形のカードを押したとき。置き換え確認は呼び出し側が持つ。 */
   onRequestTemplate: (template: ReminderTemplateV8) => void
@@ -191,21 +194,27 @@ export function ReminderBasicsFormV8({
   latestOnChange.current = onChange
 
   // DEEP-05: 応答が届いた時点でアカウントが変わっていたら、その応答は捨てる。
+  const folderScope = useRef({ accountId: selectedAccountId, generation: 0, mounted: true })
+  if (folderScope.current.accountId !== selectedAccountId) folderScope.current = { ...folderScope.current, accountId: selectedAccountId, generation: folderScope.current.generation + 1 }
+  const folderGeneration = folderScope.current.generation
+  useEffect(() => { folderScope.current.mounted = true; return () => { folderScope.current.mounted = false } }, [])
   const accountRef = useRef(selectedAccountId)
 
   useEffect(() => {
     let active = true
     setFoldersLoadState('loading')
-    void api.folders.list('reminder').then((res) => {
+    setFolders([])
+    if (!selectedAccountId) return
+    void api.folders.list('reminder', selectedAccountId).then((res) => {
       if (!active) return
       if (!res.success) return setFoldersLoadState('error')
       setFolders(res.data)
       setFoldersLoadState('ready')
       const booking = res.data.find((folder) => folder.name.includes('予約'))
-      if (booking && !latestValue.current.folderId) latestOnChange.current({ ...latestValue.current, folderId: booking.id })
+      if (autoSelectBookingFolder && booking && !latestValue.current.folderId) latestOnChange.current({ ...latestValue.current, folderId: booking.id })
     }).catch(() => { if (active) setFoldersLoadState('error') })
     return () => { active = false }
-  }, [foldersReloadToken])
+  }, [foldersReloadToken, selectedAccountId, autoSelectBookingFolder])
 
   // アカウントが切り替わったら候補一覧・選択ID・取得状態を捨てて取り直す。
   useEffect(() => {
@@ -281,6 +290,7 @@ export function ReminderBasicsFormV8({
             <Field label="フォルダ">
             <div className={styles.testRow}>
               <SaveErrorField names={["folderId","value.folderId","folder_id","value.folder_id"]}><FolderSelect
+                key={selectedAccountId ?? 'no-account'}
                 value={value.folderId}
                 onChange={(next) => patch({ folderId: next })}
                 disabled={foldersLoadState !== 'ready'}
@@ -290,7 +300,7 @@ export function ReminderBasicsFormV8({
                 folders={folders.map(folderById)}
                 // 一覧の左の列の「フォルダを追加」と同じ口（リマインダのフォルダは共有）。
                 onCreate={canCreateFolder
-                  ? folderCreator((name, color) => api.folders.create({ kind: 'reminder', name, color, accountId: selectedAccountId }), folderById, (created) => setFolders((current) => [...current, created]))
+                  ? folderCreator(async (name, color) => { const result = await api.folders.create({ kind: 'reminder', name, color, accountId: selectedAccountId }); if (!folderScope.current.mounted || folderScope.current.generation !== folderGeneration) throw new Error('アカウントが切り替わりました。'); return result }, folderById, (created) => { setFolders((current) => [...current, created]); notifySaved('リマインダのフォルダを作りました。') })
                   : undefined}
               /></SaveErrorField>
               {foldersLoadState === 'error' ? (
@@ -350,7 +360,7 @@ export function ReminderBasicsFormV8({
                 value={value.triggerFieldId}
                 onChange={(next) => patch({ triggerFieldId: next })}
                 disabled={fieldsLoadState !== 'ready'}
-                aria-label="基準日に使う情報欄"
+                kind="friend_field" aria-label="基準日に使う情報欄"
                 size="full"
                 options={[
                   { value: '', label: fieldsLoadState === 'loading' || fieldsLoadState === 'idle' ? '情報欄を読み込み中' : fieldsLoadState === 'error' ? '情報欄を読み込めませんでした' : '選んでください' },

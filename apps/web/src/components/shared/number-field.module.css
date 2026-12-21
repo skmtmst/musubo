@@ -11,5 +11,6 @@
 html:root .row input[data-design-node] { flex: 1 1 0; width: 0; min-width: calc(var(--space-24) * 2); font-variant-numeric: tabular-nums; }
 html:root .row[data-number-formatted] input { color: transparent; }
 
-/* 止めた入力は焦点を受けず、焦点の無い外枠だけを文字表示にする。 */
-html:root .row:has(input:disabled) > [data-affixed-layout='field']:not([data-look='derived']):not(:focus-visible):first-child { background: transparent; border: 0; outline: 0; box-shadow: none; }
+/* 止めた入力も枠を残し、灰色の地で「今は入力できない欄」と分かるようにする（空でも欄の場所が見える）。枠は薄めず、中の数と単位だけを薄くする。 */
+html:root .row:has(input:disabled) > [data-affixed-layout='field']:not([data-look='derived']):first-child { background: var(--color-canvas-sunken); opacity: var(--polish-enabled-opacity); cursor: not-allowed; }
+html:root .row:has(input:disabled) > [data-affixed-layout='field']:not([data-look='derived']):first-child :is(input:disabled, [data-number-unit]) { opacity: var(--polish-disabled-opacity); }

@@ -1,6 +1,5 @@
 'use client'
 
-import SharedStatusPill from '@/components/shared/status-pill'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useEffect, useRef, useState } from 'react'
 import { RowNameLink, DataTable, TableHeadRow, Tr, Th, Td } from '@/components/shared/table'
@@ -47,7 +46,7 @@ const MEMBER_ROLE_LABEL: Record<string, string> = {
   staff: 'スタッフ',
 }
 
-export function StaffTabV8({ accountId, staff, status, error, matrices, extras, members, canEdit, onReload }: {
+export function StaffTabV8({ accountId, staff, status, error, matrices, extras, members, canEdit, onReload, inFlightCalendarWrites: externalCalendarWrites, inFlightStaffOps: externalStaffOps }: {
   accountId: string
   staff: BookingStaff[]
   status: LoadStatus
@@ -57,7 +56,13 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
   members: StaffMember[]
   canEdit: boolean
   onReload: () => void
+  inFlightCalendarWrites?: Set<string>
+  inFlightStaffOps?: Set<string>
 }) {
+  const localCalendarWritesRef = useRef(new Set<string>())
+  const inFlightCalendarWrites = externalCalendarWrites ?? localCalendarWritesRef.current
+  const localStaffOpsRef = useRef(new Set<string>())
+  const inFlightStaffOps = externalStaffOps ?? localStaffOpsRef.current
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
@@ -102,18 +107,30 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
   const visible = staff.slice((safePage - 1) * STAFF_PAGE_SIZE, safePage * STAFF_PAGE_SIZE)
 
   async function saveStaff(input: Partial<BookingStaff>) {
-    if (input.id) {
-      await bookingApi.updateStaff(accountId, input.id, input)
-    } else {
-      await bookingApi.createStaff(accountId, input)
+    const lockKey = `${accountId}:staff:${input.id ?? 'new'}`
+    if (inFlightStaffOps.has(lockKey)) return
+    const startedGeneration = scope.current.generation
+    inFlightStaffOps.add(lockKey)
+    try {
+      if (input.id) {
+        await bookingApi.updateStaff(accountId, input.id, input)
+      } else {
+        await bookingApi.createStaff(accountId, input)
+      }
+      if (!alive.current || scope.current.generation !== startedGeneration) return
+      setEditing(null)
+      onReload()
+    } finally {
+      inFlightStaffOps.delete(lockKey)
     }
-    setEditing(null)
-    onReload()
   }
 
   async function setActive(person: BookingStaff, nextActive: boolean) {
     if (!pauseScope || !alive.current || !canEditRef.current || statusRef.current !== 'ready' || scope.current.awaitingLoad || pauseScope.generation !== scope.current.generation || operationLock.current) return
+    const lockKey = `${pauseScope.accountId}:staff:${person.id}`
+    if (inFlightStaffOps.has(lockKey)) return
     operationLock.current = true
+    inFlightStaffOps.add(lockKey)
     setPausing(true)
     setPauseError(null)
     try {
@@ -130,6 +147,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
         ? permissionDeniedMessage('store')
         : '変更できませんでした。もう一度お試しください。') }
     } finally {
+      inFlightStaffOps.delete(lockKey)
       operationLock.current = false
       if (alive.current) setPausing(false)
     }
@@ -138,7 +156,10 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
   async function remove() {
     const target = removeTarget
     if (!target || !removeScope || !alive.current || !canEditRef.current || statusRef.current !== 'ready' || scope.current.awaitingLoad || removeScope.generation !== scope.current.generation || operationLock.current) return
+    const lockKey = `${removeScope.accountId}:staff:${target.id}`
+    if (inFlightStaffOps.has(lockKey)) return
     operationLock.current = true
+    inFlightStaffOps.add(lockKey)
     setRemoving(true)
     setRemoveError('')
     try {
@@ -155,6 +176,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
         ? permissionDeniedMessage('store')
         : '消せませんでした。もう一度お試しください。') }
     } finally {
+      inFlightStaffOps.delete(lockKey)
       operationLock.current = false
       if (alive.current) setRemoving(false)
     }
@@ -196,7 +218,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
           icon={<AccountIcon />}
           title="スタッフはまだいません"
           description="お客さまが予約するときに指名できる担当者を登録します。"
-          action={canEdit ? <Button variant="primary" onClick={() => setEditing(EMPTY_STAFF)}>スタッフを登録</Button> : undefined}
+          action={<PermissionGatedButton allowed={canEdit} variant="primary" onClick={() => setEditing(EMPTY_STAFF)}>スタッフを登録</PermissionGatedButton>}
         />
       ) : (
       <section className={styles.staffTable}>
@@ -290,7 +312,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
               <span className={styles.staffCellSub}>ログイン：{memberLabel(person)}</span>
             </Td>
             <Td className={styles.staffColStatus}>
-              <SharedStatusPill tone={person.is_active ? 'success' : 'neutral'}>{person.is_active ? '受付中' : '停止中'}</SharedStatusPill>
+              <StatusBadge tone={person.is_active ? 'success' : 'neutral'}>{person.is_active ? '受付中' : '停止中'}</StatusBadge>
             </Td>
             <Td className={styles.staffColMenu}>
               <RowMenu
@@ -325,7 +347,7 @@ export function StaffTabV8({ accountId, staff, status, error, matrices, extras, 
 
       {preparing.dialog}
       <StaffCalendarPanel accountId={accountId} person={calendarPerson} menuCount={calendarPerson ? (matrices[calendarPerson.id] ?? []).filter((entry) => entry.is_offered).length : 0}
-        canEdit={canEdit} onClose={() => setCalendarStaffId(null)} />
+        canEdit={canEdit} inFlightWrites={inFlightCalendarWrites} onClose={() => setCalendarStaffId(null)} />
       <AssignmentRowDialog open={assignTarget !== null} name={assignTarget?.name ?? ''} unit="件"
         value={assignTarget ? assignment.resources[assignTarget.id] : undefined}
         onClose={() => setAssignTarget(null)}

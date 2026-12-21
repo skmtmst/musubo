@@ -873,7 +873,7 @@ export const DUPLICATE_STATS = {
   perAccount: [
     {
       accountId: 'visual-qa-account',
-      accountName: '然-NEN-TEST',
+      accountName: '見本 アカウント',
       friends: 2140,
       dups: 318,
       dupRate: 318 / 2140,
@@ -1090,7 +1090,7 @@ export const FORM_DETAIL = {
     options: {
       thanksUrl: null,
       thanksText: 'ご回答ありがとうございました！次回のご来店をお待ちしています。',
-      restorePrevious: true, pageTitle: '来店アンケート｜然', submitLabel: '答えを送る',
+      restorePrevious: true, pageTitle: '来店アンケート｜見本', submitLabel: '答えを送る',
       prevLabel: '戻る', nextLabel: '次へ', sectionHeader: 'name',
       confirmDialog: { enabled: true, text: 'この内容で送信しますか？', okLabel: '送信する', cancelLabel: '戻る' },
       deadline: { enabled: false, endsAt: null, message: '受付は終了しました。またのご来店をお待ちしています' },
@@ -3049,7 +3049,7 @@ const RUN_BASE = {
   ownerKind: 'reminder',
   ownerId: 'reminder-1',
   lineAccountId: 'visual-qa-account',
-  accountLabel: '然-NEN-TEST',
+  accountLabel: '見本 アカウント',
   triggerLabel: '予約前日のお知らせ',
   reference: null,
   reminderId: 'reminder-1',
@@ -3341,7 +3341,7 @@ export const IDENTITY_CANDIDATE_LISTS = {
           id: 'identity-friend-2', status: 'pending',
           confidence: { ...IDENTITY_CANDIDATE_FRIEND.confidence, label: 'high', score: 78 },
           left: { ...IDENTITY_CANDIDATE_FRIEND.left, label: '見本 141', lineAccountName: '公式A' },
-          right: { ...IDENTITY_CANDIDATE_FRIEND.right, label: 'Yamada', lineAccountName: '然-NEN-TEST' },
+          right: { ...IDENTITY_CANDIDATE_FRIEND.right, label: 'Yamada', lineAccountName: '見本 アカウント' },
         }),
         evidenceSummary: ['電話番号が同じ'],
       },
@@ -4453,7 +4453,7 @@ const autoReplyRun = (id, friendName, occurredAt, inputPreview, status, detail, 
   lineAccountId: 'visual-qa-account',
   occurredAt,
   subject: friendName,
-  accountLabel: '然-NEN-TEST',
+  accountLabel: '見本 アカウント',
   triggerLabel: '予約',
   reference: `message-${id}`,
   status,
@@ -4909,8 +4909,8 @@ export const SITE_TRACKING_PAGES = [
 
 /* ★V8 サイトスクリプト（XjOte）：本番の GET /api/measurement-sites と同じ形。 */
 export const MEASUREMENT_SITES = [
-  { id: 'site-1', label: '然 公式サイト', domains: ['nen.example'], createdAt: '2026-06-01T00:00:00.000Z', rejectedCount: 0, lastRejectedHost: null, lastRejectedAt: null, stoppedAt: null, stoppedReason: null, lastReceivedAt: '2026-10-01T12:14:00.000Z' },
-  { id: 'site-2', label: '然 オンラインショップ', domains: ['shop.nen.example'], createdAt: '2026-06-01T00:00:00.000Z', rejectedCount: 0, lastRejectedHost: null, lastRejectedAt: null, stoppedAt: null, stoppedReason: null, lastReceivedAt: '2026-10-01T11:58:00.000Z' },
+  { id: 'site-1', label: '見本 公式サイト', domains: ['nen.example'], createdAt: '2026-06-01T00:00:00.000Z', rejectedCount: 0, lastRejectedHost: null, lastRejectedAt: null, stoppedAt: null, stoppedReason: null, lastReceivedAt: '2026-10-01T12:14:00.000Z' },
+  { id: 'site-2', label: '見本 オンラインショップ', domains: ['shop.nen.example'], createdAt: '2026-06-01T00:00:00.000Z', rejectedCount: 0, lastRejectedHost: null, lastRejectedAt: null, stoppedAt: null, stoppedReason: null, lastReceivedAt: '2026-10-01T11:58:00.000Z' },
   { id: 'site-3', label: '秋のキャンペーン LP', domains: ['lp.nen.example'], createdAt: '2026-08-01T00:00:00.000Z', rejectedCount: 0, lastRejectedHost: null, lastRejectedAt: null, stoppedAt: '2026-09-20T00:00:00.000Z', stoppedReason: 'キャンペーン終了', lastReceivedAt: '2026-09-15T01:02:00.000Z' },
 ]
 
@@ -5364,7 +5364,7 @@ export const MILEAGE_HISTORY = {
     id, primaryFriendId, displayName, pictureUrl: null, entryType, status, amount, reason, source,
     hasSourceEvent: sourceReferenceId !== null, sourceReferenceId,
     ruleName: reason, mode, executedByStaffName, occurredAt,
-    lineAccountName: primaryFriendId === 'friend-3' || primaryFriendId === 'friend-6' ? '然 渋谷店' : '然 本店',
+    lineAccountName: primaryFriendId === 'friend-3' || primaryFriendId === 'friend-6' ? '見本 渋谷店' : '見本 本店',
     balanceAfter: ({ 'ml-1': 2340, 'ml-2': 1820, 'ml-3': 1560, 'ml-4': 640, 'ml-5': 450, 'ml-6': 200 })[id],
   })),
   pagination: { total: 1245, limit: 20, offset: 0 },
@@ -5902,11 +5902,11 @@ export const AUTOMATION_RUNS = {
   },
   /* 板 `g98F9` の5行（動いた3・失敗1・条件に外れた1。5行目はテスト実行）。 */
   items: [
-    { ...automationRun({ id: 'run-1', occurredAt: '2026-09-30T14:12:00+09:00', subject: 'Demo Person', accountLabel: '然 本店', triggerLabel: 'メッセージが届いたとき', status: 'succeeded', detail: '担当者通知／タグを追加', durationMs: 800, automationId: 'au-1', automationName: '問い合わせを担当へ知らせる', domainStatus: 'success', successfulActions: ['担当へ知らせる', 'タグ'] }), versionNumber: 4 },
-    { ...automationRun({ id: 'run-2', occurredAt: '2026-09-30T11:05:00+09:00', subject: 'Masato S.', accountLabel: '然 本店', triggerLabel: '注文が確定したとき', status: 'permanent_failed', detail: 'ブロック中で送れず', durationMs: 300, automationId: 'au-3', automationName: '購入のお礼とフォロー', domainStatus: 'failed', successfulActions: ['購入のお礼'], failedAction: null, failureReason: 'ブロック中で送れず' }), versionNumber: 2 },
-    automationRun({ id: 'run-3', occurredAt: '2026-09-30T09:40:00+09:00', subject: '見本 15', accountLabel: '然 渋谷店', triggerLabel: '予約が確定したとき', status: 'succeeded', detail: 'メッセージ／タグ', durationMs: 1100, automationId: 'au-2', automationName: '予約が入ったらお礼', domainStatus: 'success', successfulActions: ['メッセージ', 'タグ'] }),
-    { ...automationRun({ id: 'run-4', occurredAt: '2026-09-29T21:18:00+09:00', subject: '見本 141', accountLabel: '然 本店', triggerLabel: '友だちが追加されたとき', status: 'skipped', detail: 'タグ「購入前」がない', durationMs: 100, automationId: 'au-4', automationName: '定期フォロー 1', domainStatus: 'skipped_condition' }), versionNumber: 6 },
-    { ...automationRun({ id: 'run-5', occurredAt: '2026-09-29T19:22:00+09:00', subject: '見本 25', accountLabel: '然 本店', triggerLabel: 'フォームに回答したとき', status: 'succeeded', detail: 'タグ「回答済み」', durationMs: 400, automationId: 'au-5', automationName: 'アンケートの回答でタグ', domainStatus: 'success', successfulActions: ['タグ「回答済み」'] }), isTest: true, versionNumber: 1 },
+    { ...automationRun({ id: 'run-1', occurredAt: '2026-09-30T14:12:00+09:00', subject: 'Demo Person', accountLabel: '見本 本店', triggerLabel: 'メッセージが届いたとき', status: 'succeeded', detail: '担当者通知／タグを追加', durationMs: 800, automationId: 'au-1', automationName: '問い合わせを担当へ知らせる', domainStatus: 'success', successfulActions: ['担当へ知らせる', 'タグ'] }), versionNumber: 4 },
+    { ...automationRun({ id: 'run-2', occurredAt: '2026-09-30T11:05:00+09:00', subject: 'Masato S.', accountLabel: '見本 本店', triggerLabel: '注文が確定したとき', status: 'permanent_failed', detail: 'ブロック中で送れず', durationMs: 300, automationId: 'au-3', automationName: '購入のお礼とフォロー', domainStatus: 'failed', successfulActions: ['購入のお礼'], failedAction: null, failureReason: 'ブロック中で送れず' }), versionNumber: 2 },
+    automationRun({ id: 'run-3', occurredAt: '2026-09-30T09:40:00+09:00', subject: '見本 15', accountLabel: '見本 渋谷店', triggerLabel: '予約が確定したとき', status: 'succeeded', detail: 'メッセージ／タグ', durationMs: 1100, automationId: 'au-2', automationName: '予約が入ったらお礼', domainStatus: 'success', successfulActions: ['メッセージ', 'タグ'] }),
+    { ...automationRun({ id: 'run-4', occurredAt: '2026-09-29T21:18:00+09:00', subject: '見本 141', accountLabel: '見本 本店', triggerLabel: '友だちが追加されたとき', status: 'skipped', detail: 'タグ「購入前」がない', durationMs: 100, automationId: 'au-4', automationName: '定期フォロー 1', domainStatus: 'skipped_condition' }), versionNumber: 6 },
+    { ...automationRun({ id: 'run-5', occurredAt: '2026-09-29T19:22:00+09:00', subject: '見本 25', accountLabel: '見本 本店', triggerLabel: 'フォームに回答したとき', status: 'succeeded', detail: 'タグ「回答済み」', durationMs: 400, automationId: 'au-5', automationName: 'アンケートの回答でタグ', domainStatus: 'success', successfulActions: ['タグ「回答済み」'] }), isTest: true, versionNumber: 1 },
   ],
   pagination: { total: 4234, limit: 20, offset: 0 },
 }
@@ -6022,7 +6022,7 @@ export const BOOKING_MENUS = [
 /** 予約の店舗共通設定。設計 `W6465r` の受付期間・承認・営業時間。 */
 export const BOOKING_SETTINGS = {
   id: 'booking-settings-visual-qa', lineAccountId: 'visual-qa-account',
-  organizationName: '然-NEN- 本店', version: 1, timeZone: 'Asia/Tokyo',
+  organizationName: '見本 本店', version: 1, timeZone: 'Asia/Tokyo',
   bookingWindowDays: 60, cutoffMinutesBefore: 1440, cancelDeadlineMinutesBefore: 1440,
   maxActiveBookingsPerFriend: 2, approvalMode: 'manual', holdMinutes: 15, slotGranularityMinutes: 15,
   liffDateView: 'list',
@@ -6789,7 +6789,7 @@ export const ADMIN_EVENTS = [
 ].map((event, index) => ({
   ...event,
   /* 板 `e2ekFu` の名前の前の丸：教室・体験・相談会・未分類（上から）。 */
-  venue_name: ['渋谷ベース 3F', 'オンライン', '然 渋谷店', '渋谷ベース 3F'][index],
+  venue_name: ['渋谷ベース 3F', 'オンライン', '見本 渋谷店', '渋谷ベース 3F'][index],
   folderId: ['event-folder-class', 'event-folder-consult', 'event-folder-trial', 'event-folder-class'][index] ?? null,
 }))
 
@@ -6997,28 +6997,28 @@ const tagSummary = (...ids) => LINE_ACCOUNT_TAGS.filter((tag) => ids.includes(ta
  * 絵 `JKjsE`・`a7lUk`・`V7vn3` に合わせて親子関係と状態を用意する。
  */
 export const LINE_ACCOUNTS = [
-  lineAccount('visual-qa-account', '2007123456', '然-NEN-TEST', 2, {
-    basicId: 'nen-test', isDefault: true, role: '検証用。本番の配信には使わない',
+  lineAccount('visual-qa-account', '2007123456', '見本 アカウント', 2, {
+    basicId: 'example-test', isDefault: true, role: '検証用。本番の配信には使わない',
     stats: { friendCount: 231, activeScenarios: 4, messagesThisMonth: 1842, staffCount: 2 },
     tags: tagSummary('tag-test'), connection: { status: 'warn', checkedAt: '2026-09-30T09:00:00.000Z' },
   }),
-  lineAccount('visual-qa-account-prod', '2007111222', '然-NEN- 本店', 0, {
-    basicId: 'nen-honten', stats: { friendCount: 1284, activeScenarios: 3, messagesThisMonth: 1820, staffCount: 4 },
+  lineAccount('visual-qa-account-prod', '2007111222', '見本 本店', 0, {
+    basicId: 'example-honten', stats: { friendCount: 1284, activeScenarios: 3, messagesThisMonth: 1820, staffCount: 4 },
     iconUrl: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%23087a3e%22/%3E%3Ctext x=%2232%22 y=%2243%22 text-anchor=%22middle%22 font-family=%22sans-serif%22 font-size=%2230%22 font-weight=%22700%22 fill=%22white%22%3EN%3C/text%3E%3C/svg%3E',
     tags: tagSummary('tag-shibuya'), connection: { status: 'ok', checkedAt: '2026-09-30T09:00:00.000Z' },
   }),
-  lineAccount('visual-qa-account-store', '2007333444', '然-NEN- 渋谷店', 1, {
-    basicId: 'nen-shibuya', parentLineAccountId: 'visual-qa-account-prod', stats: { friendCount: 612, activeScenarios: 1, messagesThisMonth: 946, staffCount: 3 },
+  lineAccount('visual-qa-account-store', '2007333444', '見本 渋谷店', 1, {
+    basicId: 'example-shibuya', parentLineAccountId: 'visual-qa-account-prod', stats: { friendCount: 612, activeScenarios: 1, messagesThisMonth: 946, staffCount: 3 },
     webhook: { expectedUrl: 'https://api.example/webhook', actualUrl: 'https://old.example/webhook', active: true, status: 'mismatched', checkedAt: '2026-08-22T00:00:00.000Z' },
     tags: tagSummary('tag-shibuya'), connection: { status: 'ok', checkedAt: '2026-09-30T09:00:00.000Z' },
   }),
   lineAccount('visual-qa-account-old', '2007555666', '旧キャンペーン', 4, {
-    basicId: 'nen-old', isActive: false, archivedAt: '2026-04-01T00:00:00.000Z', stats: { friendCount: 0, activeScenarios: 0, messagesThisMonth: 0, staffCount: 0 },
+    basicId: 'example-old', isActive: false, archivedAt: '2026-04-01T00:00:00.000Z', stats: { friendCount: 0, activeScenarios: 0, messagesThisMonth: 0, staffCount: 0 },
     webhook: { expectedUrl: 'https://api.example/webhook', actualUrl: null, active: null, status: 'unknown', checkedAt: '2026-08-12T00:00:00.000Z' },
     tags: tagSummary('tag-event'), connection: { status: 'unknown', checkedAt: null },
   }),
   lineAccount('visual-qa-account-event-2025', '2007777888', '2025年イベント', 3, {
-    basicId: 'nen-event', stats: { friendCount: 18, activeScenarios: 0, messagesThisMonth: 634, staffCount: 2 },
+    basicId: 'example-event', stats: { friendCount: 18, activeScenarios: 0, messagesThisMonth: 634, staffCount: 2 },
     tags: tagSummary('tag-event'), connection: { status: 'ok', checkedAt: '2026-09-30T09:00:00.000Z' },
   }),
 ]
@@ -7050,7 +7050,7 @@ export const LINE_ACCOUNT_VERIFY_CONNECTION = {
  */
 export const LINE_ACCOUNT_DETAIL = {
   ...LINE_ACCOUNTS[0],
-  name: '然-NEN-TEST', channelId: '@nen-test', isDefault: false,
+  name: '見本 アカウント', channelId: '@example-test', isDefault: false,
   role: '本店の検証用。お客さまへの配信には使わない',
   friendCapacity: 5000, capacityWarnAt: 4500,
   stats: { friendCount: 1284, activeScenarios: 4, messagesThisMonth: 1842 },
@@ -7058,7 +7058,7 @@ export const LINE_ACCOUNT_DETAIL = {
   channelSecretLast4: null, channelSecretUpdatedAt: null,
   loginChannelSecretLast4: null, loginChannelSecretUpdatedAt: null,
   webhook: {
-    expectedUrl: 'https://api.musubo.jp/webhook/nen-test', actualUrl: 'https://api.musubo.jp/webhook/nen-test',
+    expectedUrl: 'https://example.com/webhook/example-test', actualUrl: 'https://example.com/webhook/example-test',
     active: true, status: 'matched', checkedAt: '2026-10-01T21:00:00.000Z',
   },
   connection: {
@@ -8235,7 +8235,7 @@ export const HQ_BANNER_PRESETS = [
 /** 統括バナー生成の利用状況。本物は `usageSnapshot` の形。絵（B9ZAr）の数：今月 40/150・今日 6/30。 */
 export const HQ_BANNER_USAGE = {
   month: { used: 40, limit: 150, remaining: 110 },
-  today: { used: 6, limit: 30, remaining: 24 },
+  today: { used: 6 },
   paused: false,
   blocked: false,
   blockedReason: null,

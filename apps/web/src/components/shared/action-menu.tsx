@@ -8,6 +8,7 @@ import MenuPortal, { type MenuPortalAlign } from './menu-portal'
 import TooltipBubble from './tooltip-bubble'
 import { useV8Leave } from './overlay-utils'
 import styles from './action-menu.module.css'
+import { formatNumber } from '@/lib/format'
 
 export type ActionMenuGroup = 'view' | 'manage' | 'destructive'
 
@@ -16,6 +17,8 @@ export type ActionMenuItem = {
   group?: ActionMenuGroup
   id: string
   label: string
+  /** 絞り込みの件数は文字と分けて右端へ置く。 */
+  count?: number | string
   /** 共通の操作から移した説明と読み上げ名を保つ。 */
   title?: string
   'aria-label'?: string
@@ -103,10 +106,12 @@ export type ActionMenuProps = {
    * 渡した順のまま、先頭にこの見出しを出す。
    */
   choiceHeading?: string
+  /** 開くボタンの幅より狭くしない（「よく使う絞り込み」など、ボタンの真下に開く絞り込みの箱）。 */
+  matchAnchorWidth?: boolean
 }
 
 /** Pencil ★V8 `hnuY9`「その他操作メニュー」を正本にした小型操作メニュー。 */
-export default function ActionMenu({ open, items, showGroupHeadings = true, note, onClose, ariaLabel = '操作', inline = false, anchorRef, align = 'end', choiceHeading }: ActionMenuProps) {
+export default function ActionMenu({ open, items, showGroupHeadings = true, note, onClose, ariaLabel = '操作', inline = false, anchorRef, align = 'end', choiceHeading, matchAnchorWidth = false }: ActionMenuProps) {
   const navigationHref = useListNavigationHref()
   const leaving = useV8Leave(open, 80)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -151,6 +156,13 @@ export default function ActionMenu({ open, items, showGroupHeadings = true, note
     const buttons = anchor.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])')
     return buttons.length > 0 ? buttons[buttons.length - 1] : null
   }
+  const [anchorWidth, setAnchorWidth] = useState<number | null>(null)
+  useEffect(() => {
+    if (!open || !matchAnchorWidth) return
+    const width = getAnchor()?.getBoundingClientRect().width
+    setAnchorWidth(width ? Math.round(width) : null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, matchAnchorWidth])
   const getAnchorRef = useRef(getFocusTarget)
   getAnchorRef.current = getFocusTarget
 
@@ -226,7 +238,7 @@ export default function ActionMenu({ open, items, showGroupHeadings = true, note
 
   const orderedItems = choiceHeading === undefined
     ? orderActionMenuItems(items).map((item) => showGroupHeadings ? item : { ...item, sectionBefore: undefined })
-    : items.map((item, index) => ({ ...item, sectionBefore: index === 0 ? choiceHeading : undefined }))
+    : items.map((item, index) => ({ ...item, sectionBefore: index === 0 ? choiceHeading : item.sectionBefore }))
   const menu = (
     <div
       ref={menuRef}
@@ -236,6 +248,7 @@ export default function ActionMenu({ open, items, showGroupHeadings = true, note
       data-closing={leaving || undefined}
       aria-label={ariaLabel}
       className={`${styles.menu} ${inline ? styles.inline : styles.menuPortal}`}
+      style={matchAnchorWidth && anchorWidth ? { minWidth: anchorWidth } : undefined}
       onKeyDown={moveFocus}
       /*
        * R13: メニューは行の中（tr の詳細遷移など）に置く。
@@ -307,6 +320,7 @@ export default function ActionMenu({ open, items, showGroupHeadings = true, note
                 <span id={reasonId} className={styles.reason} hidden={locked}>{reason}</span>
               ) : null}
             </span>
+            {item.count !== undefined && item.count !== '' ? <span className={styles.count} data-menu-count>{typeof item.count === 'number' ? formatNumber(item.count) : item.count}</span> : null}
             {Item === 'a' &&item.external ? (
               <ArrowUpRight size={16} aria-hidden="true" className={styles.externalIcon} />
             ) : null}

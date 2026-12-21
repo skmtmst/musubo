@@ -10,6 +10,7 @@ import RootLandingGate from './root-landing-gate'
 import StoreSelectionGate from './store-selection-gate'
 import FeatureDisabledGate from './feature-disabled-gate'
 import AppTopBar from './shell/app-top-bar'
+import NewVersionNotice, { NewVersionProvider } from './shell/new-version-notice'
 import { PageChromeProvider, usePageChrome } from './shell/page-chrome'
 import styles from './app-shell.module.css'
 import { isPublicAuthPath } from '@/lib/auth-email'
@@ -32,10 +33,13 @@ import { PagePendingLayout } from './templates/page-pending'
 import { routePendingForPath } from '@/lib/route-pending'
 import MusuboLogo from './shared/musubo-logo'
 import { GuideHost } from '@/v8/onboarding/public/guide-overlay/index'
+import { useAuthSessionRefreshing } from './auth-refresh-context'
+import PagePending from './templates/page-pending'
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  return <PagePendingLayout {...routePendingForPath(pathname)}><AppShellContent pathname={pathname}>{children}</AppShellContent></PagePendingLayout>
+  // 新しいバージョンの見張りは、店・統括と運営の両方の外枠より上に1つだけ置く（外枠をまたいでも状態を保つ）。
+  return <NewVersionProvider><PagePendingLayout {...routePendingForPath(pathname)}><AppShellContent pathname={pathname}>{children}</AppShellContent></PagePendingLayout></NewVersionProvider>
 }
 
 function AppShellContent({ children, pathname }: { children: React.ReactNode; pathname: string }) {
@@ -71,7 +75,7 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
       <AccountProvider>
         <div className={styles.workspace}>
           <Sidebar />
-          <main className={styles.main}>
+          <main aria-label="管理画面の内容" className={styles.main}>
             <div data-design-shell="v6-1920" data-design-node="J33xq" className={styles.content}>
               {children}
             </div>
@@ -98,6 +102,7 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
 
 function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNode; pathname: string }) {
   const onboarding = useOnboardingAccess() || pathname.startsWith('/hq/onboarding/')
+  const refreshing = useAuthSessionRefreshing()
   return (
       <AccountProvider>
         <PageChromeProvider>
@@ -130,7 +135,7 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
                 {!onboarding ? <CommandPalette /> : null}
                 {onboarding ? <div className={styles.onboardingBrand}><MusuboLogo /></div> : <Sidebar />}
                 <Workspace>
-                  {children}
+                  {refreshing ? <PagePending stage="auth" /> : children}
                 </Workspace>
               </div>
             </div>
@@ -169,7 +174,7 @@ function SuspendedSupportWorkspace({ children }: { children: React.ReactNode }) 
               onLogout={logoutAndGoToLogin}
             />
           </div>
-          <main id="main-content" tabIndex={-1} className={styles.main}>
+          <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={styles.main}>
             <div className={`${styles.content} ${styles.contentFull} flex min-h-full flex-col`}>
               <div className="flex min-h-full flex-1 flex-col gap-4">
                 <div data-design-node="MdTiR">
@@ -212,9 +217,11 @@ export function Workspace({ children }: { children: React.ReactNode }) {
   return (
     <div className={styles.side}>
       <AppTopBar />
-      <main id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
+      <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
         {/* V-2: いつもと違う端末・場所からのログイン。そのログイン中だけ、白いカードで出す。 */}
         <UnfamiliarLoginNotice className={styles.securityNotice} />
+        {/* 新しいバージョンが配備されたら読み込み直しを案内する。取れない（手元など）ときは出さない。 */}
+        <NewVersionNotice className={styles.securityNotice} />
         {/* V6 共通メニュー J33xq と同じ256pxサイドバーを基準にする。 */}
         <div
           data-design-shell="v6-1920"

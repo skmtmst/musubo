@@ -1,3 +1,4 @@
+import { within } from '@testing-library/react'
 // @vitest-environment happy-dom
 import React, { createRef, type ComponentProps } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -108,7 +109,7 @@ it.each(['add', 'edit', 'delete'] as const)('開いた%s窓は閲覧者への切
   if (mode === 'add') {
     await act(async () => control.current!.startAdd())
     fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '新しいフォルダ' } })
-  } else await menu(mode === 'edit' ? '名前を変える' : '消す')
+  } else await menu(mode === 'edit' ? '名前を変更する' : '消す')
   expect(screen.getByRole(dialogRole)).toBeTruthy()
   if (mode !== 'delete') expect(captures.editor!.canSaveNow).toBeTypeOf('function')
   const held = mode === 'delete' ? captures.confirm!.onConfirm! : captures.editor!.canSaveNow!
@@ -116,7 +117,7 @@ it.each(['add', 'edit', 'delete'] as const)('開いた%s窓は閲覧者への切
   verifiedStaffRole('viewer')
   rerender(<Panel canWriteNow={() => false} enabled={false} lockedReason={reason} />)
   expect(screen.getByRole(dialogRole)).toBeTruthy()
-  const button = screen.getByRole('button', { name: mode === 'delete' ? '削除する' : mode === 'edit' ? '保存する' : '追加する' }) as HTMLButtonElement
+  const button = within(screen.getByRole(dialogRole)).getByRole('button', { name: mode === 'delete' ? '削除する' : mode === 'edit' ? '保存する' : 'フォルダを追加' }) as HTMLButtonElement
   expect(button.disabled).toBe(false)
   expect(button.getAttribute('aria-disabled')).toBe('true')
   expect(button.tabIndex).toBe(0)
@@ -147,7 +148,7 @@ it('開いた追加窓は本人未確定でも残り、拒否理由なしの普�
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '入力は残す' } })
   verifiedStaffRole(null)
   rerender(<Panel canWriteNow={() => false} enabled={false} lockedReason={null} />)
-  const save = screen.getByRole('button', { name: '追加する' }) as HTMLButtonElement
+  const save = within(screen.getByRole('dialog', { name: /フォルダ/ })).getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement
   expect(save.disabled).toBe(true)
   expect(save.hasAttribute('data-permission-locked')).toBe(false)
   expect(screen.getByRole('textbox', { name: 'フォルダ名' }).getAttribute('value')).toBe('入力は残す')
@@ -215,7 +216,7 @@ it.each(['auto_reply', 'common_action', 'mileage_reward'])('%sの追加・編集
 
 it.each(['auto_reply', 'common_action', 'mileage_reward'])('%sの行メニューからの編集も未保存の入力を守る', async kind => {
   render(<Rows kind={kind} canWriteNow={() => true} />)
-  await menu('名前を変える')
+  await menu('名前を変更する')
   const input = screen.getByRole('textbox', { name: 'フォルダ名' }) as HTMLInputElement
   fireEvent.change(input, { target: { value: '変更した名前' } })
   await click(screen.getByRole('button', { name: 'キャンセル' }))
@@ -338,7 +339,7 @@ it.each(['add', 'delete'] as const)('アカウント切替のlayout時点で古�
   let sawOldWindow: boolean | undefined
   captures.probe = () => {
     sawOldWindow = Boolean(document.querySelector('[role="dialog"],[role="alertdialog"]'))
-    const button = [...document.querySelectorAll('button')].find(el => el.textContent === (mode === 'add' ? '追加する' : '削除する'))
+    const button = [...document.querySelectorAll('button')].find(el => el.textContent === (mode === 'add' ? 'フォルダを追加' : '削除する'))
     if (button) fireEvent.click(button)
   }
   rerender(<Panel canWriteNow={() => true} accountId="account-b" />)

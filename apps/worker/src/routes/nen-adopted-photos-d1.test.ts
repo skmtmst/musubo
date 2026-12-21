@@ -90,6 +90,7 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
     consentAt,
     input.consentWithdrawnAt ?? null,
   );
+  testDb.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,?, 'photo',?,'photo.jpg','image/jpeg',1,'clean')").run(`scan-${input.id}`,photoAccountId,input.id);
 
   testDb.raw.prepare(
     `INSERT INTO nen_photo_publications
@@ -126,7 +127,7 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
 function app(db: D1Database) {
   const target = new Hono<any>();
   target.use('*', async (c, next) => {
-    c.env = { DB: db };
+    c.env = { DB: db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);

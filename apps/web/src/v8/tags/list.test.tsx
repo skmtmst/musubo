@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
+
 import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 import { findDetailMenuItem } from '@/test-utils/detail-menu'
-// @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /**
  * ★V8 タグ タグの一覧（src/v8/tags）の動きの試験。
@@ -81,7 +82,7 @@ describe('V8 タグ タグの一覧', () => {
   it('絵の列（タグ・人数・付け方・連動・使っている所・操作）と4つのタブを出し、名前の前にフォルダの色の丸', async () => {
     await render(<TagsList fixture={fixture} />)
     const heads = [...container.querySelectorAll('thead th')].map((th) => th.textContent?.trim())
-    // 左にフォルダの列があるので表にフォルダ列は置かない（2026-10-07 オーナー）。
+    // 左にフォルダの列があるため、表にはフォルダ列を置かない。
     expect(heads).toEqual(['タグ', '人数', '付け方', '連動', '使っている所', '操作'])
     expect(container.querySelectorAll('tbody [data-list-name]').length).toBe(FRIEND_ATTRIBUTES_QA_TAGS.length)
     for (const label of ['タグ', '友だち情報欄', '対応マーク', '保存した検索']) {
@@ -100,7 +101,7 @@ describe('V8 タグ タグの一覧', () => {
     expect(screen.getByText('名前が重なっている')).toBeTruthy()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   it('1152 の板 ID は aPeD8、閲覧のみは fkGUR で帯を出し、作る・CSV・行の「…」を出さない', async () => {
     narrow.value = true
     await render(<TagsList fixture={fixture} />)
@@ -143,11 +144,11 @@ describe('V8 タグ タグの一覧', () => {
     expect(container.querySelectorAll('tbody tr').length).toBe(FRIEND_ATTRIBUTES_QA_TAGS.length)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み' })) })
     expect(screen.queryByRole('menuitem', { name: /★|☆|注目/ })).toBeNull()
-    expect(screen.getAllByRole('menuitem')).toHaveLength(4)
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '未使用のタグ' })) })
+    expect(screen.getAllByRole('menuitem')).toHaveLength(8)
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '追加条件：未使用のタグ' })) })
     const unused = FRIEND_ATTRIBUTES_QA_TAGS.filter(isUnused).length
     expect(container.querySelectorAll('tbody tr').length).toBe(unused)
-    expect(screen.getByRole('button', { name: /よく使う絞り込み（1 件選択中）/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み：未使用のタグ/ })).toBeTruthy()
   })
 
   it('タブを押すとそのタブの本文に切り替わる', async () => {

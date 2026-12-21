@@ -62,7 +62,7 @@ function PreviewImage({ block }: { block: FormBlock & { kind: 'image' } }) {
   if (status === 'error') {
     return (
       <div className="border-hairline rounded-control border border-dashed py-4 text-center text-xs">
-        <p className="text-danger">画像を読み込めませんでした。URLを確認してください。</p>
+        <p className="text-xs text-danger">画像を読み込めませんでした。URLを確認してください。</p>
         <button
           type="button"
           onClick={() => setStatus('loading')}

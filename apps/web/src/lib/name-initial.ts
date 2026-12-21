@@ -14,7 +14,7 @@ const CORPORATE_PREFIXES = [
 ]
 
 /* 先頭に付く空白・句読点・記号。絵文字は「1文字目」として残す。 */
-const LEADING_SIGNS = /^[\s\u3000\u3001\u3002\uff0c\uff0e.,:;!?'"`~\-_/\\|#*+<>{}\[\]()\uff08\uff09\u300c\u300d\u300e\u300f\u3010\u3011\u3008\u3009\u300a\u300b\u3014\u3015\u2026\u2014\u2013\u30fb]+/u
+const LEADING_SIGNS = /^[\s\u3000\u3001\u3002\uff0c\uff0e.,:;!?'"`~\-_/\\|#*+@\uff20<>{}\[\]()\uff08\uff09\u300c\u300d\u300e\u300f\u3010\u3011\u3008\u3009\u300a\u300b\u3014\u3015\u2026\u2014\u2013\u30fb]+/u
 const TRAILING_SPACE = /\s+$/u
 
 function stripLeadingSigns(value: string): string {

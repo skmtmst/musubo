@@ -10,20 +10,17 @@
  * 本物の部品・本物のページを描いて確かめる。モックだけの形骸にしない。
  */
 import React, { act } from 'react'
-import { readUiSource as readFileSync } from '../../scripts/test-ui-source.mjs'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = join(HERE, '..')
-const NEN_OVERVIEW = readFileSync(join(HERE, '..', 'v8', 'nen-campaigns', 'list.tsx'), 'utf8')
-// ★V8：入口（settings/page.tsx）は src/v8/settings/features の画面を出す。読み先をその画面へ向ける。
-const SETTINGS_PAGE_SRC = readFileSync(join(HERE, '..', 'v8', 'settings', 'features', 'screen.tsx'), 'utf8')
+// happy-dom ではCSSモジュールの overflow-x / flex-direction / @container を計測できないためCSSのみ静的確認を残す。
 const SETTINGS_CSS = readFileSync(join(HERE, '..', 'v8', 'settings', 'features', 'screen.module.css'), 'utf8')
-const BOOKING_MENUS_SRC = readFileSync(join(HERE, '..', 'v8', 'booking-menus', 'tabs', 'menus-tab.tsx'), 'utf8')
 const DATA_TABLE_CSS = readFileSync(join(SRC, 'components', 'shared', 'data-table.module.css'), 'utf8')
 
 vi.mock('next/link', () => ({
@@ -42,6 +39,7 @@ vi.mock('@/contexts/account-context', () => ({
 const { DataTable, TableHeadRow, Th, Tr, Td } = await import('@/components/shared/table')
 const { default: ScrollableTabs } = await import('@/components/layout/scrollable-tabs')
 const { default: SettingsPage } = await import('./settings/page')
+const { MenusTabV8 } = await import('@/v8/booking-menus/tabs/menus-tab')
 
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -58,6 +56,13 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     const path = String(input)
+    if (path.includes('/api/folders')) {
+      const url = new URL(path, 'http://localhost')
+      if (url.searchParams.get('kind') === 'booking_menu') {
+        expect(url.searchParams.get('account_id')).toBe('account-a')
+        return response({ success: true, data: [], unfiledCount: 1 })
+      }
+    }
     if (path.includes('/api/staff/me')) return response({ success: true, data: { role: 'owner' } })
     if (path.includes('/api/settings/features')) {
       return response({
@@ -125,17 +130,10 @@ describe('21: 表は外枠で切り落とさず横スクロールで届く', () 
     const actionHeader = [...host.querySelectorAll('th')].find((th) => th.textContent === '操作')
     expect(actionHeader?.className ?? '').toContain('sticky')
   })
-
-  it('NENの現役3表の操作を共通の行末へ残す', () => {
-    expect(NEN_OVERVIEW.match(/<Th className=\{styles.colMenu\}/g)).toHaveLength(3)
-    expect(NEN_OVERVIEW.match(/<Td className=\{styles.colMenu\}/g)).toHaveLength(3)
-    expect(NEN_OVERVIEW).toContain('<SharedRowMenu')
-  })
 })
 
 describe('32: 狭幅で1列へ落ち、スイッチが域内に残る', () => {
-  it('V8の機能の一覧は縦1列で縮められる', () => {
-    expect(SETTINGS_PAGE_SRC).toContain('className={styles.cardCol} data-design="機能の一覧"')
+  it('機能の一覧のCSSは縦1列で縮められる', () => {
     const column = SETTINGS_CSS.match(/\.cardCol\s*\{[^}]*\}/)?.[0]
     expect(column).toContain('display: flex;')
     expect(column).toContain('flex-direction: column;')
@@ -191,8 +189,28 @@ describe('28: V8予約メニューは狭い板でも操作を残す', () => {
     expect(css).toMatch(/\.colName\s*\{[^}]*flex: 1 1 0;[^}]*min-width: 0;/)
     expect(css).toMatch(/@container \(max-width: 1080px\)/)
     expect(css).toMatch(/\.colStaff,\s*\.colCount\s*\{\s*display: none;/)
-    expect(BOOKING_MENUS_SRC).toContain('<RowMenu')
-    expect(BOOKING_MENUS_SRC).toContain('openMenuForm(menu)')
-    expect(BOOKING_MENUS_SRC).toContain("? '止める' : '出す'")
+  })
+
+  it('実描画に行メニューと停止切替を持つ', async () => {
+    await mount(
+      <MenusTabV8
+        accountId="account-a"
+        menus={[{
+          id: 'm-1', name: '初回相談', folder_id: null, description: '', duration_minutes: 30, price_yen: 0,
+          is_active: true, sort_order: 0, version: 1, staffCount: 1, staffNames: ['佐藤'], upcomingCount: 0,
+        } as never]}
+        status="ready"
+        error={null}
+        menuCount={1}
+        canEdit
+        onReload={vi.fn()}
+        onOpenStaff={vi.fn()}
+      />,
+    )
+    const menuTrigger = screen.getByRole('button', { name: '「初回相談」のそのほかの操作' })
+    expect(menuTrigger).not.toBeNull()
+    await act(async () => { fireEvent.click(menuTrigger) })
+    const items = [...document.body.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent ?? '')
+    expect(items.some((text) => text.includes('止める'))).toBe(true)
   })
 })

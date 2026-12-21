@@ -266,4 +266,19 @@ describe('閲覧しかできない人（F8）', () => {
     fireEvent.click(menu)
     expect(screen.queryByRole('menuitem')).toBeNull()
   })
+
+  it('各接続の名前をカード内の見出し（レベル3）として出す', () => {
+    render(
+      <SnsConnectionList
+        slots={googleSlots()}
+        canManage
+        onReconnect={vi.fn()}
+        onDisconnect={vi.fn()}
+        onSetPrimary={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { level: 3, name: '然カフェ 本店' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 3, name: '然カフェ 駅前店' })).toBeTruthy()
+  })
 })

@@ -4,8 +4,8 @@
  * ★V8 運用状態（Pencil：健全性チェック ・更新履歴 ・緊急コントロール ）。
  *
  * 外側（型・中のメニュー）とタブ、健全性チェックはここで描く。更新履歴と緊急コントロールは
- * 今の部品を入口（app/emergency/page.tsx）から差し込む。動き（手動確認の連打止め N-458・
- * アカウント一覧の失敗を黙らせない #518）は今の画面と同じ。動きの一覧は同じ場所の BEHAVIOR.md。
+ * 既存の部品を入口（app/emergency/page.tsx）から差し込む。動き（手動確認の連打止め・
+ * アカウント一覧の失敗を黙らせない扱い）は既存画面と揃える。動きの一覧は同じ場所の BEHAVIOR.md。
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -27,7 +27,9 @@ import styles from './screen.module.css'
 import { RowActions } from '@/components/shared/row-actions'
 import HistoryDetails, { type HistoryDetail } from './history-details'
 import Notice from '@/components/shared/notice'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import { SecurityMonitorPanel } from './security-monitor'
+import { PaymentNoticeReviewCard, paymentReviewAccess } from './payment-notice-review'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import type { EmergencyControlAccess } from '@/v8/emergency'
 
@@ -73,7 +75,7 @@ export default function EmergencyScreen({
   const canReviewSecurity = canManage && session !== null && !session.impersonation
   const [, setSeverity] = useState<OperationSeverity>('unknown')
   const [manualRunRequest, setManualRunRequest] = useState(0)
-  /* 手動確認の連打・同時実行を止める（N-458）。終わったら外す。 */
+  /* 手動確認の連打・同時実行を止める。終わったら解除する。 */
   const [manualBusy, setManualBusy] = useState(false)
   const manualRunLock = useRef(false)
   const requestManualRun = useCallback(() => {
@@ -87,18 +89,46 @@ export default function EmergencyScreen({
     setManualBusy(false)
   }, [])
   const [accounts, setAccounts] = useState<LineAccount[]>([])
+  const [accountsLoading, setAccountsLoading] = useState(false)
   const [accountsFailed, setAccountsFailed] = useState(false)
-  /* 対象アカウント欄の元。失敗しても黙らせない（#518 9）。 */
+  const [accountsError, setAccountsError] = useState('')
+  const accountsSeqRef = useRef(0)
+  const accountsLoadingRef = useRef(false)
+  /* 対象アカウント欄の取得。失敗しても黙らせずに理由を見せる。 */
   const loadAccounts = useCallback(() => {
-    setAccountsFailed(false)
+    if (accountsLoadingRef.current) return
+    const seq = ++accountsSeqRef.current
+    accountsLoadingRef.current = true
+    setAccountsLoading(true)
     api.health.accounts()
       .then((response) => {
-        if (response.success) setAccounts(response.data)
-        else setAccountsFailed(true)
+        if (seq !== accountsSeqRef.current) return
+        accountsLoadingRef.current = false
+        setAccountsLoading(false)
+        if (response.success) {
+          setAccounts(response.data)
+          setAccountsFailed(false)
+          setAccountsError('')
+        } else {
+          setAccountsFailed(true)
+          setAccountsError(describeApiFailure(typeof response.error === 'string' && response.error.trim() ? new Error(response.error) : null, '読み込み'))
+        }
       })
-      .catch(() => setAccountsFailed(true))
+      .catch((caught: unknown) => {
+        if (seq !== accountsSeqRef.current) return
+        accountsLoadingRef.current = false
+        setAccountsLoading(false)
+        setAccountsFailed(true)
+        setAccountsError(describeApiFailure(caught, '読み込み'))
+      })
   }, [])
-  useEffect(() => { loadAccounts() }, [loadAccounts])
+  useEffect(() => {
+    loadAccounts()
+    return () => {
+      accountsSeqRef.current += 1
+      accountsLoadingRef.current = false
+    }
+  }, [loadAccounts])
   const controlRef = useRef<EmergencyControlHandle | null>(null)
   const [controlAccess, setControlAccess] = useState<EmergencyControlAccess>({ allowed: null, stopDisabled: true })
 
@@ -109,7 +139,7 @@ export default function EmergencyScreen({
       </Button>
     : tab === 'control'
       // 止める操作は赤（中の［選んだものを止める］と同じ・絵 ）。
-      ? <Button variant="danger" type="button" icon={<OctagonPause size={16} />} disabled={controlAccess.stopDisabled} lockedReason={controlAccess.lockedReason} onClick={() => controlRef.current?.openStop()}>緊急停止する</Button>
+      ? <Button variant="secondary" type="button" icon={<OctagonPause size={16} />} disabled={controlAccess.stopDisabled} lockedReason={controlAccess.lockedReason} onClick={() => controlRef.current?.openStop()}>緊急停止の影響を確認</Button>
       : tab === 'history' ? <RowActions subjectName="履歴" menuItems={[
         { id: 'incidents', label: '止めた・戻した記録を見る', onSelect: () => setHistoryDetail('incidents') },
         { id: 'updates', label: '更新内容を見る', onSelect: () => setHistoryDetail('updates') },
@@ -133,7 +163,7 @@ export default function EmergencyScreen({
     >
       <Tabs size="compact" spacing="settings" label="運用状態の中の切り替え" items={tabs.map((item) => ({ label: item.label, href: hqOrigin ? `${TAB_HREF[item.key]}${TAB_HREF[item.key].includes('?') ? '&' : '?'}from=hq` : TAB_HREF[item.key], current: tab === item.key }))} />
       {accountsFailed ? (
-        <Notice tone="danger" action={<> <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => loadAccounts()}>もう一度読み込む</Button> </>} >アカウント一覧を読み込めませんでした。{tab === 'security' ? '安全監視は選んだアカウントだけを確認します。選べないときは、一覧を読み直してください。' : '個別のアカウントを選べず、全体が対象になります。'}</Notice>
+        <Notice tone="danger" action={<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => loadAccounts()} disabled={accountsLoading} busy={accountsLoading}>もう一度読み込む</Button>} >アカウント一覧を読み込めませんでした。{accountsError ? `（${accountsError}）` : ''}{tab === 'security' ? '安全監視は選んだアカウントだけを確認します。選べないときは、一覧を読み直してください。' : '個別のアカウントを選べず、全体が対象になります。'}</Notice>
       ) : null}
       {tab === 'health' ? (
         <HealthPanelV8
@@ -143,6 +173,7 @@ export default function EmergencyScreen({
           onManualRunSettled={settleManualRun}
           accountCount={accountsFailed ? null : accounts.length}
           canManage={canManage}
+          afterChecks={<PaymentNoticeReviewCard accountId={selectedAccountId} access={paymentReviewAccess(identity)} refreshRequest={manualRunRequest} />}
         />
       ) : null}
       {tab === 'control' ? renderControl?.(accounts, controlRef, setControlAccess) : null}

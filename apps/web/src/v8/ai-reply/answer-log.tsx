@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { knownValue } from '@/lib/known-value'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
 
 import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-options'
@@ -8,6 +11,8 @@ import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-optio
  * 要件 G2 §2-1・§4（AI-14・18・19・20）。数の帯 3 つ・したこと／期間・件数・表（日時・お客さま・質問・したこと・元の Q&A）。
  * 行を押すと引き出しに 質問・送った答えの全文・元の Q&A・そのあとの会話。行末「…」に［受信箱で開く］［Q&A に足す］。
  */
+
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
@@ -61,11 +66,18 @@ type Detail = { kind: 'loading' } | { kind: 'ready'; data: AiAnswerLogDetail } |
 
 const at = (value: string) => formatDate(value, { style: 'list', fallback: '—' })
 
-export default function AnswerLogV8() {
+export default function AnswerLogV8({ inFlightStops: externalStops }: { inFlightStops?: Set<string> } = {}) {
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
   const accountScope = useRef({ accountId })
   if (accountScope.current.accountId !== accountId) accountScope.current = { accountId }
+  const localStopsRef = useRef(new Set<string>())
+  const inFlightStops = externalStops ?? localStopsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const { permissions } = useAiSettings(selectedAccountId)
   usePageTitle('AI が答えた記録')
   usePageCrumbs([{ label: '自動応答', href: '/auto-replies' }])
@@ -122,20 +134,24 @@ export default function AnswerLogV8() {
 
   const stopAnswer = async () => {
     if (!stopTarget || stopTarget.scope !== accountScope.current || stopTarget.ticket !== stopTicket.current || stopLock.current === stopTarget.ticket || !stopTarget.scope.accountId) return
+    const lockKey = `${stopTarget.scope.accountId}:${stopTarget.qaEntryId}`
+    if (inFlightStops.has(lockKey)) return
     stopLock.current = stopTarget.ticket
+    inFlightStops.add(lockKey)
     setStopBusy(true)
     setStopError('')
     try {
       await aiReplyApi.stopQa(stopTarget.scope.accountId, stopTarget.qaEntryId, stopTarget.version)
-      if (stopTarget.scope !== accountScope.current || stopTicket.current !== stopTarget.ticket) return
+      if (!aliveRef.current || stopTarget.scope !== accountScope.current || stopTicket.current !== stopTarget.ticket) return
       stopTicket.current = null
       notifyToast('この答えを止めました。返信案にも自動の答えにも使いません')
       setStopTarget(null)
       if (url.log) void openLog(url.log)
     } catch (caught) {
-      if (stopTarget.scope === accountScope.current && stopTicket.current === stopTarget.ticket) setStopError(describeApiFailure(caught, '止める操作'))
+      if (aliveRef.current && stopTarget.scope === accountScope.current && stopTicket.current === stopTarget.ticket) setStopError(describeApiFailure(caught, '止める操作'))
     } finally {
-      if (stopLock.current === stopTarget.ticket) { stopLock.current = null; setStopBusy(false) }
+      inFlightStops.delete(lockKey)
+      if (stopLock.current === stopTarget.ticket) { stopLock.current = null; if (aliveRef.current) setStopBusy(false) }
     }
   }
 
@@ -161,9 +177,9 @@ export default function AnswerLogV8() {
         </KpiBand>
       </>}
       toolbar={<ListToolbarFrame><ListToolbarRow>
-        <Select size="content" aria-label="したこと" value={url.action} options={ACTION_OPTIONS} onChange={(action) => setUrl({ action, page: '1' })} />
+
         <Select size="content" aria-label="期間" value={String(days)} options={PERIOD_OPTIONS} onChange={(next) => setUrl({ days: next, page: '1' })} />
-        <ListToolbarEnd>
+        <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "answer-log-state", label: "したこと", defaultValue: "", value: url.action, options: ACTION_OPTIONS, onChange: (action) => setUrl({ action, page: '1' }) })]} />
           <Select size="page-size" aria-label="表示件数" value={String(size)} options={pageSizeOptions(PAGE_SIZES)} onChange={(next) => setUrl({ size: next, page: '1' })} />
         </ListToolbarEnd>
       </ListToolbarRow></ListToolbarFrame>}
@@ -176,12 +192,12 @@ export default function AnswerLogV8() {
           closeAppearance="box"
           heightMode="viewport"
           onClose={() => setUrl({ log: '' })}
-          status={opened ? <StatusBadge tone={ACTION_TONE[opened.action]}>{ACTION_LABEL[opened.action]}</StatusBadge> : null}
+          status={opened ? <StatusBadge tone={knownValue(ACTION_TONE, opened.action, 'neutral' as const)}>{knownValue(ACTION_LABEL, opened.action, '内容を確認できません')}</StatusBadge> : null}
           actions={{ primary: opened ? <Button variant="primary" href={`/chats?friend=${encodeURIComponent(opened.friendId)}`}>受信箱で会話を開く</Button> : null, menuItems: [...(opened?.qa ? [{id: 'open-qa', label: 'Q&A を開く', href: '/auto-replies?tab=qa'}] : []), ...(opened && opened.qa && opened.qa.status === 'published' && opened.action === 'answered' ? [{ allowed: permissions.publishQa, id: 'detail-0', label: "この答えを止める", onSelect: () => { if (!detailScope || detailScope !== accountScope.current) return; setStopError(''); const ticket = {}; stopTicket.current = ticket; setStopTarget({ qaEntryId: opened.qa!.id, title: opened.qa!.title, version: opened.qa!.version, scope: detailScope, ticket }); } }] : [])] }}
         >
 <DetailContent>
           {detail?.kind === 'loading' ? <ListState kind="loading" /> : null}
-          {detail?.kind === 'error' ? <ListState kind="error" title="記録を読み込めませんでした" description={detail.message} onRetry={() => void openLog(url.log)} /> : null}
+          {detail?.kind === 'error' ? <ListState kind="error" title="記録を読み込めませんでした" description={detail.message} onRetry={() => openLog(url.log)} /> : null}
           {opened ? <LogDetailBody log={opened} /> : null}
 
 </DetailContent>
@@ -201,13 +217,13 @@ export default function AnswerLogV8() {
           confirmLabel="止める"
           busy={stopBusy && stopLock.current === stopTarget?.ticket}
           error={stopError || undefined}
-          onConfirm={() => void stopAnswer()}
+          onConfirm={() => stopAnswer()}
           onCancel={() => { if (stopLock.current !== stopTarget?.ticket) { stopTicket.current = null; setStopTarget(null) } }}
         ><OperationTargetSummary accounts={[{ id: stopTarget?.scope.accountId ?? '' }]} /></ConfirmDialog>
       </>}
     >
       {load.kind === 'loading' ? <ListState kind="loading" /> : null}
-      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => void fetchList() : undefined} /> : null}
+      {failure ? <ListState kind="error" title={failure.title} description={failure.description} onRetry={failure.retryable ? () => fetchList() : undefined} /> : null}
       {load.kind === 'ready' && load.items.length === 0 ? (
         <EmptyList
           icon={<History aria-hidden="true" />}
@@ -235,7 +251,7 @@ export default function AnswerLogV8() {
                 <Td grow weight={1}>{at(log.createdAt)}</Td>
                 <Td grow weight={1} title={log.friendName}><TruncatedText value={log.friendName} /></Td>
                 <Td grow weight={3} title={log.questionText}><TruncatedText value={log.questionText} /></Td>
-                <Td><StatusBadge tone={ACTION_TONE[log.action]}>{ACTION_LABEL[log.action]}</StatusBadge></Td>
+                <Td><StatusBadge tone={knownValue(ACTION_TONE, log.action, 'neutral' as const)}>{knownValue(ACTION_LABEL, log.action, '内容を確認できません')}</StatusBadge></Td>
                 <Td grow weight={2} title={log.qaTitle ?? handoffReasonText(log.handoffReason)}><TruncatedText value={log.qaTitle ?? '—'} /></Td>
                 <ActionCell>
                   <RowMenu
@@ -275,7 +291,7 @@ function LogDetailBody({ log }: { log: AiAnswerLogDetail }) {
       </DetailSection>
       <DetailSection title="元の Q&A">
         {log.qa ? (
-          <DetailField label="Q&A" note={`${QA_STATUS_LABEL[log.qa.status]}・使われた ${formatNumber(log.qa.useCount)} 回・最後に直した ${formatDate(log.qa.updatedAt, { style: 'list-day', fallback: '—' })}`}>{log.qa.title}
+          <DetailField label="Q&A" note={`${knownValue(QA_STATUS_LABEL, log.qa.status, '状態を確認できません')}・使われた ${formatNumber(log.qa.useCount)} 回・最後に直した ${formatDate(log.qa.updatedAt, { style: 'list-day', fallback: '—' })}`}>{log.qa.title}
             {differs ? <p className={styles.differs}>今の答えと違います（送った時の答えを出しています）</p> : null}
           </DetailField>
         ) : <p className={styles.after}>—</p>}

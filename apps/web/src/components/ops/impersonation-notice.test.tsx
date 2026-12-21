@@ -10,10 +10,10 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => '/',
-}))
+vi.mock('next/navigation', () => {
+  const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }
+  return { useRouter: () => router, usePathname: () => '/' }
+})
 
 import AuthGuard, { invalidateAuthSessionCheck } from '../auth-guard'
 import ImpersonationNotice from './impersonation-notice'

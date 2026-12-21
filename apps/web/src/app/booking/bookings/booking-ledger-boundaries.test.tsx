@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BookingRequest } from '@/lib/api'
 import type { BookingLedgerModel } from './use-booking-ledger'
@@ -62,13 +62,13 @@ it.each([['consult', '相談者'], ['lesson', '会員']] as const)('%sでは検�
   expect(screen.getByText(`${person}からのご希望`)).toBeTruthy()
   expect(m.list).toHaveBeenCalledWith('A', 'confirmed', expect.anything())
 })
-it('ページ分だけ取得して総数でページを決め、予約元は画面側で当て、CSVにも同じ絞り込みを渡す', async () => {
+it('予約元を含めAPIでページ分だけ取得し、一覧とCSVへ同じ絞り込みを渡す', async () => {
   const h = mountController()
   await waitFor(() => expect(h.result.current.total).toBe(51))
   expect(h.result.current.pageCount).toBe(3)
   act(() => { h.result.current.setStaffFilter('staff-2'); h.result.current.setSourceFilter('phone'); h.result.current.setQuery('花子') })
-  await waitFor(() => expect(m.list).toHaveBeenLastCalledWith('A', 'confirmed', expect.objectContaining({ staffId: 'staff-2', query: '花子', limit: 20, offset: 0 })))
-  expect(m.list.mock.calls.at(-1)?.[2]?.source).toBeUndefined()
+  await waitFor(() => expect(m.list).toHaveBeenLastCalledWith('A', 'confirmed', expect.objectContaining({ staffId: 'staff-2', source: 'phone', query: '花子', limit: 20, offset: 0 })))
+  expect(h.result.current.pageCount).toBe(3)
   act(() => h.result.current.setPage(2))
   await waitFor(() => expect(m.list).toHaveBeenLastCalledWith('A', 'confirmed', expect.objectContaining({ limit: 20, offset: 20 })))
   await act(async () => h.result.current.downloadLedgerCsv())
@@ -201,3 +201,60 @@ it('閲覧のみの一覧・詳細パネルには作成と状態変更の操作�
   expect(screen.queryByRole('button', { name: '予約を取り消す' })).toBeNull()
   expect(m.decide).not.toHaveBeenCalled()
 })
+
+it.each([['line', 'liff'], ['phone', 'phone'], ['other', 'other']] as const)('予約元%sは先頭20件の外も取得しAPI総数で次ページへ進める', async (selected, apiSource) => {
+  m.list.mockImplementation((_account: string, _status: string, params: { source?: string; offset: number }) => {
+    if (params.source !== apiSource) return Promise.resolve({ requests: Array.from({ length: 20 }, (_, i) => row(`対象外-${i}`)), total: 51 })
+    const source = apiSource === 'other' ? 'counter' : apiSource
+    const offset = params.offset || 0
+    const length = offset ? 11 : 20
+    return Promise.resolve({ requests: Array.from({ length }, (_, i) => ({ ...row(`対象-${offset + i + 1}`), source })), total: 31 })
+  })
+  const h = mountController()
+  await waitFor(() => expect(h.result.current.loading).toBe(false))
+  act(() => h.result.current.setSourceFilter(selected))
+  await waitFor(() => expect(h.result.current.items[0]?.id).toBe('対象-1'))
+  expect(m.list).toHaveBeenLastCalledWith('A', 'confirmed', expect.objectContaining({ source: apiSource, limit: 20, offset: 0 }))
+  expect(h.result.current.total).toBe(31)
+  expect(h.result.current.pageCount).toBe(2)
+  act(() => h.result.current.setPage(2))
+  await waitFor(() => expect(h.result.current.items[0]?.id).toBe('対象-21'))
+  expect(h.result.current.current).toBe(2)
+  expect(h.result.current.items).toHaveLength(11)
+  expect(h.result.current.shown.map(item => item.id)).toEqual(h.result.current.items.map(item => item.id))
+  expect(m.list).toHaveBeenLastCalledWith('A', 'confirmed', expect.objectContaining({ source: apiSource, limit: 20, offset: 20 }))
+  await act(async () => h.result.current.downloadLedgerCsv())
+  expect(m.csv).toHaveBeenCalledWith('A', expect.objectContaining({ source: apiSource }))
+  act(() => h.result.current.setSourceFilter('all'))
+  await waitFor(() => expect(h.result.current.items[0]?.id).toBe('対象外-0'))
+  expect(h.result.current.page).toBe(1)
+  expect(m.list.mock.calls.at(-1)?.[2]?.source).toBeUndefined()
+})
+
+// 料金の数値は同じ0でも、予約した時の写しでお問い合わせと無料を区別する。
+for (const surface of ['一覧', '右の小窓'] as const) {
+  it.each([
+    ['inquiry', 0, 'お問い合わせ'],
+    ['free', 0, '無料'],
+    ['fixed', 8400, '¥8,400'],
+  ] as const)(`${surface}は予約時の%sの料金を表示する`, async (mode, price, label) => {
+    m.realView = true
+    const booking = { ...row('price-case'), price_at_booking: price, menu_snapshot_json: JSON.stringify({ price_mode: mode }) }
+    m.list.mockResolvedValue({ requests: [booking], total: 1 })
+    // 現在のメニューは予約時と違う。現在の金額・料金種別から推測しない。
+    m.menus.mockResolvedValue({ menus: [{ id: 'menu-now', name: 'カット', base_price: 1000, price_mode: 'fixed', is_active: 1 }] })
+    const h = mountController()
+    await waitFor(() => expect(h.result.current.loading).toBe(false))
+    if (surface === '一覧') {
+      const rowElement = screen.getByText('price-case').closest('tr')!
+      expect(rowElement.cells[5].textContent).toBe(label)
+    } else {
+      await act(async () => { await h.result.current.openBookingDetail('price-case') })
+      const drawer = await screen.findByRole('dialog')
+      const priceRow = within(drawer).getByText('料金', { exact: true }).closest('dl') ?? within(drawer).getByText('料金', { exact: true }).parentElement!
+      expect(priceRow.textContent).toContain(label)
+      if (mode !== 'fixed') expect(priceRow.textContent).not.toContain('¥0')
+    }
+    expect(m.decide).not.toHaveBeenCalled()
+  })
+}

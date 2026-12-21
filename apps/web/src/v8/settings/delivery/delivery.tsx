@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Check, LogIn, Plug, Send, X } from 'lucide-react'
-import { PageFrame, PageHeading } from '@/components/templates/page-frame'
+import { SettingsPage } from '@/components/templates'
+import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
@@ -36,7 +37,6 @@ import styles from './delivery.module.css'
 /**
  * ★V8-B 設定 › デリバリー連携
  * （`dF4Ov` 未接続 ／ `OIY4Z` 接続後の状態 ／ `kJLks` 解除の確認 ／ `X5d8UF` つなぐお店を選ぶ）。
- * 承認案：`新規デザイン/2026-10-12_デリバリー管理_デリバリー連携/デリバリー連携_v04.pen`（2026-10-18 利用者承認）
  *
  * 画面の作りは設定 › SNS 連携（`v8/settings/sns/sns.tsx`）に合わせ、1列のカードを縦に並べる。
  * お店での入力欄は作らない。つなぐ操作は各社のログイン、または musubo への申し込みだけ。
@@ -61,14 +61,10 @@ import styles from './delivery.module.css'
  * 確定は結果が分からないまま送り直すと連携が重なるため、自動では再送しない。
  *
  * 承認案と作りが食い違うところ（`docs/v8-design-rules.md` §1 正本の順位で決めた。詳しくは同じ場所の `BEHAVIOR.md`）：
- *  - 社名のうしろの半角の空き … 絵のとおり直した（`withParticle`）。
- *  - 窓の左のボタン … 絵は「やめる」だが、オーナーの決まり （入力をやめる＝「キャンセル」、
- *    「やめる」は使わない）が絵より上なので「キャンセル」のまま。
+ *  - 社名のうしろの半角の空き … 設計どおり `withParticle` で制御する。
+ *  - 窓の左のボタン … 入力中止は「キャンセル」に統一する方針に従う。
  *  - 右上の×と窓の高さ … ×は共通部品が必ず出す（UI-25、`dialog-close-ui25.test.tsx` の見張り）。
- *    絵には×がないが「見張りに反する絵は、今の作りに合わせて絵を直す」ため、×は消さない。
- *    高さ 396 と 451 の差は、絵の余白（12/20）と間隔（12）が共通部品の値（24・16）と違うせい。
- *    「作る画面の細かい違いは共通部品の値にそろえる」ので、ここでは数字を合わせ込まない。
- *  → 絵の側は `デリバリー連携_v04.pen` で直し、2026-10-18 に承認を受けた（前の v03 はそのまま残す）。
+ *    余白・間隔は共通部品の値（24・16）に揃えるため、個別画面で数値を上書きしない。
  *
  * 出前館・ロケットナウの状態と日付は、各社の受け口が決まったあとサーバから受け取る。
  * それまでの間も画面の経路を確かめられるよう、入口の値は `services` の引数で
@@ -127,6 +123,9 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
    * 承認済みの札は4つのままなので、この続きがあることは画面の状態では持たず別に覚える。
    */
   const [uberPendingStore, setUberPendingStore] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadLoading, setLoadLoading] = useState(false)
+  const loadLoadingRef = useRef(false)
   const accountRef = useRef(selectedAccountId)
   const canManageRef = useRef(canManage)
   const initialServicesRef = useRef(initialServices)
@@ -183,6 +182,9 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
     setPicking(null)
     setPickedStoreId('')
     setUberPendingStore(false)
+    setLoadFailed(false)
+    setLoadLoading(false)
+    loadLoadingRef.current = false
     return () => { disconnectWindow.current = {} }
   }, [selectedAccountId])
 
@@ -193,6 +195,9 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
     loadRequestRef.current += 1
     operationRequestRef.current += 1
     operationLockRef.current = false
+    loadLoadingRef.current = false
+    setLoadFailed(false)
+    setLoadLoading(false)
     setBusy(null)
     setDisconnecting(null)
     setDisconnectError('')
@@ -210,22 +215,36 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
     const accountId = selectedAccountId
     const request = ++loadRequestRef.current
     const stale = () => loadRequestRef.current !== request || accountRef.current !== accountId || !canManageRef.current
+    loadLoadingRef.current = true
+    setLoadLoading(true)
+    setLoadFailed(false)
     try {
       const data = await restaurantDeliveryApi.ubereatsConnection(accountId)
       if (stale()) return
+      loadLoadingRef.current = false
+      setLoadLoading(false)
+      setLoadFailed(false)
       setScopeStore(data.store?.id && data.store.name ? { accountId, id: data.store.id, name: data.store.name } : null)
       setUberPendingStore(data.connection.status === 'pending_store')
       patch('uber', uberPatch(data, uberReturn))
     } catch {
       if (stale()) return
+      loadLoadingRef.current = false
+      setLoadLoading(false)
+      setLoadFailed(true)
       setScopeStore(null)
       // 読めなかっただけなので、出ている状態はそのまま残し、つなぐ操作も止めない。
       patch('uber', {
-        stateNote: 'いまの接続の状態を読み取れませんでした。少し待ってから画面を開き直してください。',
-        stateNoteTone: 'warn',
+        stateNote: 'いまの接続の状態を読み取れませんでした。通信を確認して、もう一度読み込んでください。',
+        stateNoteTone: 'danger',
       })
     }
   }, [canManage, patch, selectedAccountId, uberReturn])
+
+  const retryLoad = useCallback(() => {
+    if (loadLoadingRef.current || operationLockRef.current) return
+    void load()
+  }, [load])
 
   useEffect(() => { void load() }, [load])
 
@@ -453,12 +472,13 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
 
   return (
     <>
-      <PageFrame kind="settings" boardId="dF4Ov">
-        {/* 板の頭は型の PageHeading だけ。頭の下に説明の行を置かず、説明は題の横の「？」へ入れる
-            （docs/v8-design-rules.md:66・§6.12-2／B-158・B-172 page-head）。承認案 v03 の説明文は
-            つながっている会社があるかどうかで書き分け、そのまま「？」の中身にする。 */}
-        <PageHeading
-          headingSize="compact"
+      {/* 板の頭は型の頭だけ。頭の下に説明の行を置かず、説明は題の横の「？」へ入れる
+          （docs/v8-design-rules.md:66・§6.12-2）。説明文はつながっている会社があるかどうかで書き分け、
+          そのまま「？」の中身にする。 */}
+      <SettingsPage
+          layout="narrow-nav"
+          boardId="dF4Ov"
+          navigation={<SettingsInnerNav inline />}
           readOnlyBand={role !== null && !canManage}
           readOnlyNeed="manager"
           title="デリバリー連携"
@@ -466,14 +486,15 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
           help={`デリバリーサービスへの接続を設定します。Uber Eats の注文の取り込みと注文ごとの操作は、連携の利用準備が整った店舗では受注画面に表示されます。営業状態の変更・メニューの同期はまだ利用できません。${
             anyConnected
               ? 'つながっているサービスの状態をここに出します。お店での入力はありません。うまくいっていない時は musubo が原因を確認し、必要な手続きを行います。'
-              : 'お店での入力はありません。Uber Eats は連携できる場合、「ログインしてつなぐ」から Uber Eats の画面で許可します。出前館とロケットナウは今は申し込めません。Uber Eats の連携状況をご確認ください。鍵・接続先アドレス・通知の設定は、すべて musubo 側で行います。'
+              : 'お店での入力はありません。Uber Eats は連携できる場合、「ログインしてつなぐ」から Uber Eats の画面で許可します。出前館とロケットナウは今は申し込めません。鍵・接続先アドレス・通知の設定は、すべて musubo 側で行います。'
           }`}
-        />
+        >
         <div className={styles.body}>
           {services.map((service) => {
             const state = STATUS[service.status]
             const connectable = service.ready
             const serviceBusy = busy?.serviceId === service.id
+            const showActions = service.status !== 'disconnected' || service.connect !== 'apply' || connectable
             return (
               /* 角丸・線・影は共通の Card に任せる。中の間と余白だけ承認案 v03 の寸法で足す。 */
               <Card key={service.id} appearance="outlined" layout="vertical" className={styles.card} aria-labelledby={`delivery-${service.id}-title`}>
@@ -494,7 +515,15 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                 {/* 帯を先に見るのは、ログイン済み・お店は未選択（`pending_store`）が
                     札の上では「未接続」のままで、続きを伝えるのがこの帯だけだから。 */}
                 {service.stateNote ? (
-                  <Notice tone={service.stateNoteTone ?? (service.status === 'error' ? 'danger' : 'warn')} appearance="soft">{service.stateNote}</Notice>
+                  <Notice
+                    tone={service.stateNoteTone ?? (service.status === 'error' ? 'danger' : 'warn')}
+                    appearance="soft"
+                    action={service.id === 'uber' && loadFailed ? (
+                      <Button onClick={retryLoad} disabled={loadLoading || busy !== null} busy={loadLoading}>もう一度読み込む</Button>
+                    ) : undefined}
+                  >
+                    {service.stateNote}
+                  </Notice>
                 ) : service.status === 'disconnected' ? (
                   <p className={styles.note}>{service.guide}</p>
                 ) : null}
@@ -509,10 +538,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                   ]} />
                 )}
 
-                <div className={styles.actions}>
-                  {service.status === 'disconnected' && service.connect === 'apply' && !connectable ? (
-                    <p className={styles.note}>今は申し込めません。Uber Eats の連携状況をご確認ください。</p>
-                  ) : service.status === 'disconnected' ? (
+                {showActions ? <div className={styles.actions}>
+                  {service.status === 'disconnected' ? (
                     <Button
                       variant={service.connect === 'apply' && !connectable ? 'secondary' : 'primary'}
                       lockedReason={permissionReason}
@@ -520,7 +547,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                       title={connectable ? undefined : WAITING}
                       busy={serviceBusy && (busy?.action === 'connect' || busy?.action === 'stores')}
                       busyLabel="開いています…"
-                      onClick={() => void connect(service)}
+                      widthReserve="idle"
+                      onClick={() => connect(service)}
                     >
                       {service.connect === 'login' ? <LogIn size={16} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                       {connectLabel(service)}
@@ -546,7 +574,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                           disabled={!canManage || !service.ready || busy !== null}
                           busy={serviceBusy && busy?.action === 'reauthorize'}
                           busyLabel="開いています…"
-                          onClick={() => void startUberOAuth(service, true)}
+                          widthReserve="idle"
+                          onClick={() => startUberOAuth(service, true)}
                         >
                           <LogIn size={16} aria-hidden="true" />
                           Uber Eats にログインし直す
@@ -559,7 +588,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                         title={service.connectionCheckBlocked ? '結果の確認が終わるまで操作できません' : undefined}
                         busy={serviceBusy && busy?.action === 'check'}
                         busyLabel="確認しています…"
-                        onClick={() => void checkConnection(service)}
+                        widthReserve="idle"
+                        onClick={() => checkConnection(service)}
                       >
                         <Plug size={16} aria-hidden="true" />
                         接続を確かめる
@@ -575,13 +605,13 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                       </Button>
                     </>
                   )}
-                </div>
+                </div> : null}
               </Card>
             )
           })}
         </div>
 
-      </PageFrame>
+      </SettingsPage>
 
       {/* 解除を確かめる窓（`kJLks`）。幅480は共通の small。 */}
       <Dialog

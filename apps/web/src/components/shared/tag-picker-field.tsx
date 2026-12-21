@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, useCallback, type Ref } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo, type Ref } from 'react'
 import { ChevronRight, Plus, Tag as TagIcon } from 'lucide-react'
 import { folderDisplayColor } from './folder-dot'
 import { api } from '@/lib/api'
@@ -25,9 +25,16 @@ function useTagChangeAccess(access: TagChangeAccess, enabled: boolean) {
   return () => permits(captured) && permits(latest.current)
 }
 
-export type TagPickerOption = { id: string; name: string; groupId?: string | null; isStarred?: boolean; lineAccountId?: string | null }
+export type TagPickerUsage = 'selection' | 'manual-assignment'
+export type TagPickerOption = { id: string; name: string; groupId?: string | null; isStarred?: boolean; lineAccountId?: string | null; manualAssignmentAllowed?: boolean; status?: 'active' | 'archived' }
+/** APIはランクもmanualAssignmentAllowed=falseで返す。検索・自動設定にはこの判定を使わない。 */
+function canAssignTag(tag: TagPickerOption, accountId: string | null) {
+  return Boolean(accountId) && (tag.lineAccountId === accountId || tag.lineAccountId === null) && (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false
+}
 /** 案A：欄全体が押せる。窓を開いても、選ぶまで保存値は変えない。 */
-export default function TagPickerField({ label = 'タグを付ける', value, onChange, options, accountId, readOnly = false, disabled = false, disabledReason, invalid = false, multiple = true, id: fieldId, buttonRef, describedBy, lockedReason, canChangeNow: suppliedCanChange, createDisabled, createLockedReason, canCreateNow }: {
+export default function TagPickerField({ label = 'タグを付ける', usage = 'selection', value, onChange, options, accountId, readOnly = false, disabled = false, disabledReason, invalid = false, multiple = true, id: fieldId, buttonRef, describedBy, lockedReason, canChangeNow: suppliedCanChange, createDisabled, createLockedReason, canCreateNow }: {
+  /** 手動の友だち付与だけ候補を制限する。検索・条件・自動設定はselectionのまま。 */
+  usage?: TagPickerUsage
   label?: string; value: string[]; onChange: (ids: string[]) => void; options?: readonly TagPickerOption[]
   accountId?: string | null; readOnly?: boolean; disabled?: boolean; invalid?: boolean; multiple?: boolean; id?: string; buttonRef?: Ref<HTMLButtonElement>; describedBy?: string
   disabledReason?: string
@@ -46,6 +53,8 @@ export default function TagPickerField({ label = 'タグを付ける', value, on
   const account = useTapActionAccount()
   const id = accountId === undefined ? account?.selectedAccountId ?? null : accountId
   const [items, setItems] = useState<TagPickerOption[]>(() => [...(options ?? [])])
+  const manual = usage === 'manual-assignment'
+  const candidates = useMemo(() => manual ? items.filter(tag => canAssignTag(tag, id)) : items, [manual, items, id])
   const [folders, setFolders] = useState<Array<{ id: string; name: string; color?: string | null; accountId?: string | null }>>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(options ? 'ready' : 'loading')
   const [folderFailed, setFolderFailed] = useState(false)
@@ -55,7 +64,7 @@ export default function TagPickerField({ label = 'タグを付ける', value, on
   const hasSelection = value.length > 0
   const createdItems = useRef<TagPickerOption[]>([])
   useEffect(() => { if (options) setItems([...options, ...createdItems.current.filter(item => !options.some(option => option.id === item.id))]) }, [options])
-  useEffect(() => { request.current += 1; createdItems.current = []; if (!hasProvidedOptions) { setItems([]); setStatus('loading') } setFolders([]); setOpen(false); return () => { request.current += 1 } }, [id, hasProvidedOptions])
+  useEffect(() => { request.current += 1; createdItems.current = []; if (!hasProvidedOptions) { setItems([]); setStatus('loading') } setFolders([]); setOpen(false); return () => { request.current += 1 } }, [id, hasProvidedOptions, usage])
   const load = useCallback(async () => {
     const current = ++request.current
     setStatus('loading')
@@ -79,19 +88,20 @@ export default function TagPickerField({ label = 'タグを付ける', value, on
     return <TagPill size="xs" key={key} name={names[index]} color={folder ? folderDisplayColor(folder) : null} />
   }) : <span className={styles.placeholder}>タグを選ぶ</span>}</span>
   return <>
-    {readOnly ? <div className={styles.field}>{selection}</div> : <button data-input-field id={fieldId} ref={lockedReason ? node => { lock.ref.current = node; if (typeof buttonRef === 'function') buttonRef(node); else if (buttonRef) buttonRef.current = node } : buttonRef} aria-describedby={describedBy} type="button" className={styles.field} aria-label={`${label}：${value.length ? '変える' : '選ぶ'}`} aria-haspopup="dialog" aria-invalid={invalid || undefined} disabled={changeDisabled} title={changeDisabled ? disabledReason : undefined} onClick={() => { if (!canChangeNow()) return; setOpen(true); void load() }} {...lock.handlers}>
-      <TagIcon size={16} aria-hidden="true" />{selection}<span className={styles.change}>{value.length ? '変える' : '選ぶ'}</span><ChevronRight size={16} aria-hidden="true" />
+    {readOnly ? <div className={styles.field}>{selection}</div> : <button data-input-field id={fieldId} ref={lockedReason ? node => { lock.ref.current = node; if (typeof buttonRef === 'function') buttonRef(node); else if (buttonRef) buttonRef.current = node } : buttonRef} aria-describedby={describedBy} type="button" className={styles.field} aria-label={`${label}：${value.length ? '変更する' : '選択する'}`} aria-haspopup="dialog" aria-invalid={invalid || undefined} disabled={changeDisabled} title={changeDisabled ? disabledReason : undefined} onClick={() => { if (!canChangeNow()) return; setOpen(true); void load() }} {...lock.handlers}>
+      <TagIcon size={16} aria-hidden="true" />{selection}<span className={styles.change}>{value.length ? '変更する' : '選択する'}</span><ChevronRight size={16} aria-hidden="true" />
     </button>}
     {lock.node}
-    {open ? <TagPickerDialog key={id ?? "hq"} multiple={multiple} disabled={permissionProvided ? changeDisabled : undefined} lockedReason={lockedReason} canChangeNow={permissionProvided ? canChangeNow : undefined} createDisabled={createDisabled} createLockedReason={createLockedReason} canCreateNow={canCreateNow} items={items} folders={folders} folderFailed={folderFailed} status={status} initialIds={value} accountId={id} onCreated={tag => { if (!canChangeNow()) return; createdItems.current.push(tag); setItems(current => [...current.filter(item => item.id !== tag.id), tag]) }} onCancel={() => setOpen(false)} onConfirm={ids => { if (!canChangeNow()) return; onChange(ids); setOpen(false) }} onRetry={() => void load()} /> : null}
+    {open ? <TagPickerDialog key={id ?? "hq"} multiple={multiple} disabled={permissionProvided ? changeDisabled : undefined} lockedReason={lockedReason} canChangeNow={permissionProvided ? canChangeNow : undefined} createDisabled={manual && !id ? true : createDisabled} createLockedReason={createLockedReason} canCreateNow={canCreateNow} items={candidates} pruneUnavailable={manual} folders={folders} folderFailed={folderFailed} status={status} initialIds={value} accountId={id} onCreated={tag => { if (!canChangeNow() || (manual && !canAssignTag(tag, id))) return false; createdItems.current.push(tag); setItems(current => [...current.filter(item => item.id !== tag.id), tag]); return true }} onCancel={() => setOpen(false)} onConfirm={ids => { if (!canChangeNow()) return; onChange(manual ? ids.filter(key => candidates.some(tag => tag.id === key)) : ids); setOpen(false) }} onRetry={() => void load()} /> : null}
   </>
 }
-function TagPickerDialog({ multiple, items, folders, folderFailed, status, initialIds, accountId, onCreated, onConfirm, onCancel, onRetry, disabled, lockedReason, canChangeNow, createDisabled, createLockedReason, canCreateNow }: {
+function TagPickerDialog({ multiple, items, pruneUnavailable, folders, folderFailed, status, initialIds, accountId, onCreated, onConfirm, onCancel, onRetry, disabled, lockedReason, canChangeNow, createDisabled, createLockedReason, canCreateNow }: {
+  pruneUnavailable?: boolean
   multiple: boolean; items: TagPickerOption[]; folders: Array<{ id: string; name: string; color?: string | null; accountId?: string | null }>
   folderFailed: boolean; status: 'loading' | 'ready' | 'error'; initialIds: string[]; accountId: string | null
   disabled?: boolean; lockedReason?: string; canChangeNow?: () => boolean
   createDisabled?: boolean; createLockedReason?: string; canCreateNow?: () => boolean
-  onCreated: (tag: TagPickerOption) => void; onConfirm: (ids: string[]) => void; onCancel: () => void; onRetry: () => void
+  onCreated: (tag: TagPickerOption) => boolean; onConfirm: (ids: string[]) => void; onCancel: () => void; onRetry: () => void
 }) {
   const permissionProvided = canChangeNow !== undefined || createDisabled !== undefined || createLockedReason !== undefined || canCreateNow !== undefined
   const canSelect = useTagChangeAccess({ disabled, lockedReason, canChangeNow }, permissionProvided)
@@ -101,6 +111,7 @@ function TagPickerDialog({ multiple, items, folders, folderFailed, status, initi
   const creationDisabled = !creationReason && (disabled || createDisabled || canChangeNow?.() === false || canCreateNow?.() === false)
   const creatingRef = useRef(false)
   const [selected, setSelected] = useState(initialIds)
+  useEffect(() => { if (pruneUnavailable && status === 'ready') setSelected(current => current.filter(key => items.some(item => item.id === key))) }, [items, pruneUnavailable, status])
   const [query, setQuery] = useState('')
   const [folder, setFolder] = useState('all')
   const [creating, setCreating] = useState(false)
@@ -129,14 +140,15 @@ function TagPickerDialog({ multiple, items, folders, folderFailed, status, initi
       const res = await api.tags.create({ name: name.trim(), groupId: ['all', 'frequent', 'none'].includes(folder) ? null : folder, lineAccountId: sourceAccountId })
       if (!mounted.current || !canCreate()) return
       if (!res.success) { setError('タグを作れませんでした。名前とフォルダを確認してください。'); return }
-      onCreated(res.data); setSelected(current => multiple ? [...new Set([...current, res.data.id])] : [res.data.id]); setCreating(false); setName('')
+      if (!onCreated(res.data)) { setError('タグを作れませんでした。もう一度お試しください。'); return }
+      setSelected(current => multiple ? [...new Set([...current, res.data.id])] : [res.data.id]); setCreating(false); setName('')
     } catch { if (mounted.current && canCreate()) setError('タグを作れませんでした。もう一度お試しください。') }
     finally { creatingRef.current = false; if (mounted.current) setBusy(false) }
   }
   return <FolderPickerShell busy={busy} title="タグを選ぶ" onClose={() => { if (!busy) onCancel() }} rows={rows} activeId={folder} onFolder={setFolder}
     search={<div className={styles.searchRow}><SearchField ref={inputRef} aria-label="タグ名で探す" placeholder="タグ名で探す" value={query} onChange={setQuery} onClear={() => setQuery('')} />{!creating && status === 'ready' ? <Button variant="text" disabled={creationDisabled} lockedReason={creationReason} onClick={() => { if (canCreate()) setCreating(true) }}><Plus size={16} />その場でタグを作る</Button> : null}</div>}
     sideNote={folderFailed ? <p className={styles.error}>フォルダを読み込めませんでした</p> : null}
-    footer={<><span className={styles.count} aria-live="polite">{formatNumber(selected.length)}件選んでいます</span><Button disabled={busy} onClick={onCancel}>キャンセル</Button><Button variant="primary" disabled={busy || status !== 'ready' || selectionDisabled} lockedReason={lockedReason} onClick={() => { if (canSelect()) onConfirm(selected) }}>選ぶ（{formatNumber(selected.length)}件）</Button></>}
+    footer={<><span className={styles.count} aria-live="polite">{formatNumber(selected.length)}件選んでいます</span><Button disabled={busy} onClick={onCancel}>キャンセル</Button><Button variant="primary" disabled={busy || status !== 'ready' || selectionDisabled} lockedReason={lockedReason} onClick={() => { if (canSelect()) onConfirm(selected) }}>選択する（{formatNumber(selected.length)}件）</Button></>}
   >
     {status === 'loading' ? <p>タグを読み込んでいます。</p> : status === 'error' ? <><p role="alert" className={styles.error}>タグを読み込めませんでした。</p><Button onClick={onRetry}>もう一度読み込む</Button></> : <>
       {creating ? <div className={styles.create}><TextField aria-label="新しいタグの名前" placeholder="タグの名前" value={name} disabled={creationDisabled || Boolean(creationReason)} onChange={event => { if (canCreate()) setName(event.target.value) }} invalid={Boolean(error)} /><Button busy={busy} disabled={busy || !name.trim() || creationDisabled} lockedReason={creationReason} onClick={() => void create()}>作る</Button><Button disabled={busy} onClick={() => setCreating(false)}>やめる</Button></div> : null}

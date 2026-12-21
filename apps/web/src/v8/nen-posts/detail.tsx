@@ -42,15 +42,15 @@ export function PhotoReviewDetail({
   assetStatus: PhotoAssetStatus | null
   derivatives: PhotoDerivatives | null
   assetsFailed: boolean
-  onReloadAssets: () => void
-  onReloadPhoto?: () => void
+  onReloadAssets: () => unknown
+  onReloadPhoto?: () => unknown
   assetProcessing: boolean
   rotationSaving: boolean
   onBack: () => void
   onMove: (direction: -1 | 1) => void
   onApprove: () => void
   onReturn: () => void
-  // #817: 重複のときの「報酬なしで採用」。無いときは通常の採用へ倒す。
+  // 重複投稿のときの「報酬なしで採用」。未指定のときは通常の採用へフォールバックする。
   onAdoptWithoutReward?: () => void
   onProcessReviewAsset: () => void
   onSaveRotation: (rotation: 0 | 90 | 180 | 270) => void
@@ -63,7 +63,7 @@ export function PhotoReviewDetail({
   const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(0)
   /*
    * 保存済みの向き。写真が変わる・保存が確定するたびに表示へ戻す。
-   * 「回す」は見た目だけでなく、保存ボタンで残る（#931 N-309）。
+   * 「回す」はプレビューだけでなく、保存ボタンで永続化する。
    */
   const savedRotation = ([0, 90, 180, 270].includes(Number(photo?.display_rotation))
     ? Number(photo?.display_rotation)
@@ -80,13 +80,13 @@ export function PhotoReviewDetail({
   const stepUpMethod = readSessionSnapshot()?.stepUpMethod ?? 'totp'
   const downloadReady = stepUpMethod === 'password' ? downloadCode.length > 0 : /^\d{6}$/.test(downloadCode)
   if (loading) return <div><DetailLoading label="写真を読み込んでいます" /></div>
-  if (loadKind === 'forbidden') return <div><ListState kind="forbidden" onRetry={onReloadPhoto} /></div>
-  if (loadKind === 'error') return <div><ListState kind="error" title="写真を読み込めませんでした" description="通信状態を確認して、もう一度読み込んでください。" onRetry={onReloadPhoto} /></div>
+  if (loadKind === 'forbidden') return <div><ListState kind="forbidden" onRetry={onReloadPhoto ? () => { void onReloadPhoto() } : undefined} /></div>
+  if (loadKind === 'error') return <div><ListState kind="error" title="写真を読み込めませんでした" description="通信状態を確認して、もう一度読み込んでください。" onRetry={onReloadPhoto ? () => onReloadPhoto() : undefined} /></div>
   if (!photo || loadKind === 'empty') return <div><ListState kind="empty" title="確認する写真はありません" /></div>
 
   const risks = Array.isArray(photo.risks) ? photo.risks as Array<Record<string, unknown>> : []
   /*
-   * 採用履歴・報酬・公開先（Issue #1040 IDEA-22）。口が古い場合は
+   * 採用履歴・報酬・公開先。API 応答に含まれない場合は
    * 項目ごとに「未取得」へ倒し、詳細自体は開いたままにする。
    */
   const history = Array.isArray(photo.history) ? photo.history as Array<Record<string, unknown>> : []
@@ -106,7 +106,7 @@ export function PhotoReviewDetail({
     ?? safePhotoSrc(photo.image_url)
   const latestAssetJob = assetStatus?.jobs[0] ?? null
   /*
-   * #817: 同じ中身の写真で、すでに採用されて報酬が付いた前の投稿。
+   * 同じ中身の写真で、すでに採用されて報酬が付いた過去の投稿。
    * 前の投稿と並べて見せ、選べるのは「却下」か「報酬なしで採用」。
    * 似ている写真は自動で却下せず、注意候補の札だけに留める。
    */
@@ -208,7 +208,7 @@ export function PhotoReviewDetail({
           <Button onClick={() => { setDownloadOpen(true); setDownloadCode(''); setDownloadError('') }}>もとの画像を保存する</Button>
         </div>
         <p className="px-4 pb-4 pt-1 text-xs text-ink-faint">{numberOrDash(reviewDerivative?.width ?? photo.image_width)} × {numberOrDash(reviewDerivative?.height ?? photo.image_height)} ／ {(reviewDerivative?.byteSize ?? photo.image_byte_size) == null ? '—（未取得）' : `${(Number(reviewDerivative?.byteSize ?? photo.image_byte_size) / 1024 / 1024).toFixed(1)}MB`} ／ {text(photo.captured_device) || '—（未取得）'}　派生画像：{reviewDerivative ? `審査用 第${reviewDerivative.sourceVersion}版` : latestAssetJob ? `${assetStatusLabel(latestAssetJob.status)}（第${latestAssetJob.requestedVersion}版）` : '未取得'}</p>
-        {assetsFailed ? <div className="flex items-center gap-2 px-4 pb-4"><p className="text-xs text-ink-faint">審査用画像の状態を読み込めませんでした。</p><Button onClick={onReloadAssets}>状態を読み直す</Button></div> : null}
+        {assetsFailed ? <div className="flex items-center gap-2 px-4 pb-4"><p className="text-xs text-ink-faint">審査用画像の状態を読み込めませんでした。</p><Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => onReloadAssets()}>状態を読み直す</Button></div> : null}
       </Card>
 
       <aside className="flex flex-col gap-3">
@@ -294,9 +294,9 @@ export function PhotoReviewDetail({
                 : null}
               {canEdit && reward && ['stale', 'failed_retryable'].includes(text(reward.state))
                 ? <dd className="mt-2 flex flex-wrap gap-2">
-                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => void onPointAction('retry')} busy={pointActionBusy === 'retry'} busyLabel="送り直しています…">マイル手続きをもう一度送る
+                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => onPointAction('retry')} busy={pointActionBusy === 'retry'} busyLabel="送り直しています…" widthReserve="idle">マイル手続きをもう一度送る
                   </Button>
-                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => void onPointAction('reconcile')} busy={pointActionBusy === 'reconcile'} busyLabel="照合しています…">EC側と照合する
+                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => onPointAction('reconcile')} busy={pointActionBusy === 'reconcile'} busyLabel="照合しています…" widthReserve="idle">EC側と照合する
                   </Button>
                 </dd>
                 : null}
@@ -324,7 +324,7 @@ export function PhotoReviewDetail({
         <Button disabled title="切り取り版の生成口を接続後に使えます">切り取ってから採用</Button>
         <Button variant="primary" disabled={reviewing} onClick={adoptWithoutReward} busy={reviewing} busyLabel="処理中…">報酬なしで採用</Button>
         </> : <>
-        <Button variant="text" textTone="danger" disabled={reviewing} onClick={onReturn}>見送る（理由を選ぶ）</Button>
+        <Button variant="text" textTone="danger" disabled={reviewing} onClick={onReturn}>見送る（理由を選択する）</Button>
         <Button disabled title="切り取り版の生成口を接続後に使えます">切り取ってから採用</Button>
         <Button variant="primary" disabled={reviewing} onClick={onApprove} busy={reviewing} busyLabel="処理中…">このまま採用</Button>
         </>}

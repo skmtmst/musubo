@@ -158,7 +158,7 @@ async function openSaveDialog() {
   expect(toggle, '「保存した検索」の開閉ボタン').toBeTruthy()
   await act(async () => { toggle!.click() })
   await flush()
-  const openCreate = findButton(host, '今の条件を保存する')
+  const openCreate = findButton(document.body, '今の条件を保存する')
   expect(openCreate, '「現在の条件を保存」ボタン').toBeTruthy()
   await act(async () => { openCreate!.click() })
   await flush()
@@ -256,6 +256,6 @@ it('窓で変えた条件と「よく使う」を、そのまま保存の口へ�
   expect(net.saveBodies[0]).toMatchObject({
     name: '対応済みの要返信',
     isFavorite: true,
-    conditions: { statuses: ['resolved'], quickFilter: 'reply', unread: 'all', channels: ['line', 'email'] },
+    conditions: { statuses: ['resolved'], quickFilter: 'reply', unread: 'all', channels: ['line', 'instagram', 'email'] },
   })
 })

@@ -59,6 +59,9 @@ export default function WaitlistSheet({
     api
       .waitlistMine(staff.id, menu.id, startsAt)
       .then((res) => {
+        if (!res || !(res.entry === null || (res.entry && typeof res.entry.id === 'string' && res.entry.id.trim()))) {
+          throw new Error('Invalid waitlist lookup response');
+        }
         if (alive) setEntryId(res.entry?.id ?? null);
       })
       .catch((e) => {
@@ -77,16 +80,22 @@ export default function WaitlistSheet({
     setFailed(false);
     try {
       const res = await api.registerWaitlist({ staff_id: staff.id, menu_id: menu.id, starts_at: startsAt });
+      if (!res || typeof res.id !== 'string' || !res.id.trim()) {
+        setEntryId(undefined); setFailed(true);
+        return;
+      }
       setEntryId(res.id);
       setDoneMessage('登録しました。空いたらLINEで知らせます。');
     } catch (e) {
       logFailure('waitlist-register', e);
       const code=(e as {body?:{error?:string}}).body?.error;
+      if(code==='waitlist_disabled'){setErrorMessage('この店では空いたら知らせるを使っていません。');return;}
       if(code==='waitlist_limit'||code==='registration_closed'||code==='slot_not_full'){setErrorMessage(code==='waitlist_limit'?'待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。':code==='registration_closed'?'開始1時間前を過ぎたため、受付を締めました。':'この時間には空きがあります。予約の時刻を選び直してください。');return;}
       // 二重登録（409）は、もう待っているという意味。入り直して取り消せる形にする。
       if ((e as { status?: number }).status === 409) {
         try {
           const mine = await api.waitlistMine(staff.id, menu.id, startsAt);
+          if (!mine || !mine.entry || typeof mine.entry.id !== 'string' || !mine.entry.id.trim()) throw new Error('Invalid waitlist lookup response');
           setEntryId(mine.entry?.id ?? null);
           if (!mine.entry) setFailed(true);
         } catch (retryError) {

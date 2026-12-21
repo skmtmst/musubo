@@ -16,6 +16,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { EntityMultiPickerDialog } from '@/components/shared/entity-picker'
 import { loadEntityCandidates } from '@/components/shared/entity-remote-field'
+import { useEntityFolders } from '@/components/shared/entity-picker-data'
 import type { EntityPickerItem } from '@/components/shared/entity-picker'
 import { Field } from '@/components/shared/form-controls'
 import ListState from '@/components/shared/list-state'
@@ -122,9 +123,13 @@ function PassCreateInner() {
   }, [attempt])
 
 
+  const menuFolders = useEntityFolders('booking_menu', accountId)
+  useEffect(() => { if (pickerOpen && accountId) menuFolders.load() }, [pickerOpen, accountId, menuFolders.load])
+
   const patch = (next: Partial<Form>) => { setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
 
   useEffect(() => {
+    setMenus([])
     if (!accountId) return
     let alive = true
     loadEntityCandidates('booking_menu', accountId).then((items) => { if (alive) setMenus(items) }).catch(() => undefined)
@@ -277,7 +282,7 @@ function PassCreateInner() {
             {form.menuIds.map((id) => (
               <Button key={id} variant="secondary" onClick={() => patch({ menuIds: form.menuIds.filter((value) => value !== id) })} title="押すと外します">{`${menuNameOf(id)} ×`}</Button>
             ))}
-            <Button variant="secondary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setPickerOpen(true)}>選ぶ</Button>
+            <Button variant="secondary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setPickerOpen(true)}>選択する</Button>
           </div>
           <div><Button variant="primary" onClick={() => setOpen(3)}>次へ</Button></div>
         </>
@@ -301,7 +306,7 @@ function PassCreateInner() {
           <Field label="券が無い人の予約">
             <span className={styles.picked}>
               <Toggle checked={form.allowWithoutPass} label="券が無い人も予約できる" onChange={(checked) => patch({ allowWithoutPass: checked })} />
-              <span>券が無い人も予約できる</span>
+              <span className="text-body">券が無い人も予約できる</span>
             </span>
           </Field>
           <div><Button variant="primary" onClick={() => setOpen(4)}>次へ</Button></div>
@@ -333,7 +338,7 @@ function PassCreateInner() {
         <EntityMultiPickerDialog
           title="使える予約"
           description="この券で予約できるメニュー・クラスを選びます。"
-          items={menus}
+          items={menus} folders={menuFolders.folders} foldersFailed={menuFolders.failed}
           initialIds={form.menuIds}
           unit="件"
           onCancel={() => setPickerOpen(false)}

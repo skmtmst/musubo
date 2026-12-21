@@ -54,7 +54,8 @@ export async function loadMediaList({ folderFilter, kinds, latestAccountRef, lis
         offset: (page - 1) * pageSize,
       }).catch(() => null)
       if (!isLatest()) return
-      if (res?.success) {
+      if (res?.success && res.data && Array.isArray(res.data.items)
+        && Number.isInteger(res.data.total) && res.data.total >= 0) {
         setItems(res.data.items)
         setTotal(res.data.total)
         setListKnown(true)
@@ -129,7 +130,7 @@ export async function loadMediaFolders({ latestAccountRef, saveErrors, selectedA
     setFolderReloading(true)
     setFolderFailure(null)
     try {
-      // #730: 選択中の1件に閉じた母集団で数える。
+      // 選択中のアカウント1件に閉じた母集団でフォルダ件数を数える。
       const folderResponse = await api.folders.list('media', accountAtRequest)
       if (accountAtRequest !== latestAccountRef.current) return
       if (folderResponse.success) {

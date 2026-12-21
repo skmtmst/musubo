@@ -1,9 +1,8 @@
 /*
- * src/v8/rich-menus/errors.ts の試験。元の app/rich-menus/rich-menu-errors.ts は、
- * rich-menu-safe-errors-contract.test.ts がソースの文字列で見ている（2026-10-06 時点）。
- * そこで見ている中身（権限・不存在・競合・混雑を次の行動が分かる文にする／操作ごとに別の文／
- * 内部のエラー文をそのまま出さない）を、こちらは関数を呼んで確かめる。
- * 元の試験は切り替えの日まで残す。中身を変えるときは両方を直す。
+ * src/v8/rich-menus/errors.ts の試験。元の app/rich-menus/rich-menu-errors.ts と同じ仕様
+ * （権限・不存在・競合・混雑を次の行動が分かる文にする／操作ごとに別の文／
+ * 内部のエラー文をそのまま出さない）を関数呼び出しで検証する。
+ * 中身を変えるときは両方を揃える。
  */
 import { describe, expect, it } from 'vitest'
 

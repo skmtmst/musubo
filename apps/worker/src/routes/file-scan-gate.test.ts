@@ -544,3 +544,16 @@ describe('S01 設定の保存境界と監査', () => {
       expect(JSON.parse(audit.after_json).endpointHostParts.flat().join('')).toBe(host);
     });
 });
+
+it('統括から配られたコピーも隔離後に実体を消し、台帳の退避を確定できる', async () => {
+  testDb.raw.exec(`INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES('hq-original','image','source.png','image/png',10,'private/hq-media/source.png');
+    INSERT INTO media(id,line_account_id,kind,filename,mime_type,size_bytes,r2_key) VALUES('hq-copy','acc-1','image','source.png','image/png',10,'media/hq-copy.png');`);
+  testDb.raw.prepare("INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES('hqm-source',?,'hq-original','upload')").run(DEFAULT_TENANT_ID);
+  testDb.raw.exec("INSERT INTO hq_media_deliveries(hq_media_id,line_account_id,media_id) VALUES('hqm-source','acc-1','hq-copy')");
+  const scan = insertScan({ subject_kind: 'media', subject_id: 'hq-copy', media_id: 'hq-copy' });
+  const response = await call(`/api/file-scans/${scan.id}?accountId=acc-1&expectedConfirmationRevision=1`, 'owner-1', {method:'DELETE'});
+  expect(response.status).toBe(200);
+  expect(deletedObjects).toHaveBeenCalledWith('media/hq-copy.png');
+  expect(testDb.raw.prepare("SELECT archived_at FROM media WHERE id='hq-copy'").get()).toMatchObject({archived_at:expect.any(String)});
+  expect(testDb.raw.prepare('SELECT id FROM media_file_scans WHERE id=?').get(scan.id)).toBeUndefined();
+});

@@ -1,41 +1,30 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import SegmentedControl from '@/components/shared/segmented'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import { formatYen } from '@line-crm/shared';
-
-import { definitionRange } from './list-export'
-
-import { downloadCsvBlob } from './list-export'
-
+import { definitionRange, downloadCsvBlob } from './list-export'
 import { useStaffRole } from '@/lib/staff-role';
-import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd, ListToolbarSearchSlot, ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar';
+import ListToolbar, { ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar';
 import { useListUrlValue, useListUrlParam } from '@/components/shared/list-url-state';
 import TruncatedText from '@/components/shared/truncated-text'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
-
-
-
-
 import { useFolderMove } from '@/components/shared/use-folder-move';
 import { moveConversionToFolder } from '@/lib/move-to-folder';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation';
-import { Banknote, Bookmark, CircleOff, CirclePause, Download, FilePen, KeyRound, Pause, Play, Plus, Target, TriangleAlert, Trophy, Unplug } from 'lucide-react'
-
+import { Banknote, CircleOff, CirclePause, Download, FilePen, KeyRound, Pause, Play, Plus, Target, TriangleAlert, Trophy, Unplug } from 'lucide-react';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage } from '@/components/templates';
 import { ListPager } from '@/components/templates/list-page';
-import SearchField from '@/components/shared/search-field'
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
-import ManagedFolderPanel, { folderDotFor, managedFolderOptions, useManagedFolders } from '@/components/shared/managed-folder-panel';
+import ManagedFolderPanel, { folderDotFor, managedFolderNavRows, useManagedFolders } from '@/components/shared/managed-folder-panel';
 import { FolderDotName } from '@/components/shared/folder-dot';
 import { DataTable, TableHeadRow, Th, Tr, Td, ActionCell, RowNameButton } from '@/components/shared/table';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
@@ -51,7 +40,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import Card from '@/components/shared/card'
 import Pagination from '@/components/shared/pagination'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton';
-import { findConditionDraftIssue, pruneCondition } from '@/components/shared/condition-builder';
+import { findConditionDraftIssue, isRuleComplete, pruneCondition } from '@/components/shared/condition-builder';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { useAccount } from '@/contexts/account-context';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
@@ -60,12 +49,12 @@ import { formatNumber, formatDate as polishFormatDate } from '@/lib/format';
 import { api, describeSaveFailure, type ConversionDefinitionDeleteImpact, type ConversionDefinitionEvent, type ConversionDefinitionFilter, type ConversionDefinitionList, type ConversionDefinitionListItem, type ConversionDefinitionReport, type ConversionIngestionEvent } from '@/lib/api';
 import { deduplicationLabel } from './dedup';
 import { originInfoOf } from './origin-labels';
-import { readExclusionCondition, readExclusionMemo } from './exclusion';
-import { ConversionDetailDialog, ConversionEditDialog, ConversionReversalDialog, EDIT_VALUE_MODE_LABELS, STATE_LABELS, sourceTriggerLabel, usageLabel, type ConversionStopAction, type EditForm } from './dialogs';
+import { readEditableExclusion, readExclusionMemo } from './exclusion';
+import { ConversionDetailDialog, ConversionEditDialog, ConversionReversalDialog, EDIT_VALUE_MODE_LABELS, STATE_LABELS, sourceTriggerLabel, usageLabel, useConversionWriteLock, type ConversionStopAction, type EditForm } from './dialogs';
 import { notifyToast } from '@/components/shared/toast';
 import { focusConversionField, type ConversionFieldIssue } from './field-issue';
 import styles from './list.module.css'
-import { describeApiFailure, withPermissionFailure } from '@/components/shared/api-error-message';
+import { describeApiFailure, isForbiddenOrRateLimited, withPermissionFailure } from '@/components/shared/api-error-message';
 import { csvFileName } from '@/lib/csv-file-name';
 import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
@@ -125,9 +114,27 @@ function toEditForm(item: ConversionDefinitionListItem): EditForm {
     reversalPolicy: item.reversalPolicy,
     attributionDays: item.attributionDays == null ? '' : String(item.attributionDays),
     targetUrl: item.targetUrl ?? '',
-    exclusion: readExclusionCondition(item.sourceConfig),
+    exclusion: readEditableExclusion(item.sourceConfig),
+    unreadableExclusion: item.sourceConfig?.exclusion != null && readEditableExclusion(item.sourceConfig) === null,
     exclusionMemo: readExclusionMemo(item.sourceConfig),
   }
+}
+
+function exclusionHasIncompleteRule(condition: NonNullable<EditForm['exclusion']>): boolean {
+  return (condition.rules ?? []).some((rule) => !isRuleComplete(rule))
+    || (condition.groups ?? []).some(exclusionHasIncompleteRule)
+}
+
+function exclusionHasEmptyGroup(condition: NonNullable<EditForm['exclusion']>): boolean {
+  return (condition.groups ?? []).some((group) =>
+    ((group.rules ?? []).length === 0 && (group.groups ?? []).length === 0) || exclusionHasEmptyGroup(group))
+}
+
+function exclusionHasInvalidShape(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return true
+  const node = value as { operator?: unknown; rules?: unknown; groups?: unknown }
+  if ((node.operator !== 'AND' && node.operator !== 'OR') || !Array.isArray(node.rules) || (node.groups !== undefined && !Array.isArray(node.groups))) return true
+  return Array.isArray(node.groups) && node.groups.some(exclusionHasInvalidShape)
 }
 
 /* 「何が起きたら数えるか」の1行目（短い言葉）。くわしい起点は title と詳細で読む。 */
@@ -186,7 +193,7 @@ function TableHead({ selection }: { selection?: ReactNode } = {}) {
         <Th grow>{selection}成果地点</Th>
         <Th className={styles.colState}>状態</Th>
             <Th className={styles.colTrigger} collapseAt="narrow">何が起きたら数えるか</Th>
-        <Th className={styles.colCount} align="right">この30日</Th>
+        <Th className={styles.colCount} align="right">過去30日</Th>
         <Th className={styles.colValue} align="right">金額</Th>
         <Th className={styles.colUsage} collapseAt="narrow">使われている場所</Th>
         <Th className={styles.colOps}>操作</Th>
@@ -224,15 +231,20 @@ function ListSkeleton() {
   )
 }
 
-export default function ConversionListV8({ accountId, editId, embedded = false }: { accountId: string | null; editId?: string | null; embedded?: boolean }) {
+export default function ConversionListV8({ accountId, editId, embedded = false, pendingWrites }: { accountId: string | null; editId?: string | null; embedded?: boolean; pendingWrites?: Set<string> }) {
+  const localPending = useRef(new Set<string>())
   return (
     <Suspense fallback={<ListState kind="loading" />}>
-      <ConversionList accountId={accountId} editId={editId} embedded={embedded} />
+      <ConversionList accountId={accountId} editId={editId} embedded={embedded} pendingWrites={pendingWrites ?? localPending.current} />
     </Suspense>
   )
 }
 
-function ConversionList({ accountId, editId, embedded }: { accountId: string | null; editId?: string | null; embedded: boolean }) {
+function ConversionList({ accountId, editId, embedded, pendingWrites }: { accountId: string | null; editId?: string | null; embedded: boolean; pendingWrites: Set<string> }) {
+  const writes = useConversionWriteLock(pendingWrites)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const editWindow = useRef(0), stopWindow = useRef(0), reversalWindow = useRef(0), stopDialogKey = useRef('')
   const saveErrors = useSaveFormErrors()
   const affiliateShell = useAffiliateShell()
   const inAffiliateTabs = embedded && affiliateShell.tab === 'points'
@@ -245,6 +257,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const highlightId = useSearchParams().get('highlight')
 
   const [definitions, setDefinitions] = useState<ConversionDefinitionList | null>(null)
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null | undefined>(undefined)
   const [summaryReport, setSummaryReport] = useState<ConversionDefinitionReport | null>(null)
   const [listTruncated, setListTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -259,26 +272,29 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const folderState = useManagedFolders('conversion', accountId)
   const folders = folderState.folders
   const [loadFailed, setLoadFailed] = useState(false)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [reportFailed, setReportFailed] = useState(false)
+  const [reportLoading, setReportLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const loadSeq = useRef(0)
+  const reportSeq = useRef(0)
+  const reportLoadingRef = useRef(false)
   const accountIdRef = useRef(accountId)
   accountIdRef.current = accountId
 
   /* 行の詳細パネルと、停止の確認画面。 */
   const [panelId, setPanelId] = useDetailPanelUrl('point')
+  const panelIdRef = useRef(panelId)
+  panelIdRef.current = panelId
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [stopTarget, setStopTarget] = useState<ConversionDefinitionListItem | null>(null)
-  const [stopEpoch, setStopEpoch] = useState(-1)
+  const [stopEpoch, setStopEpoch] = useState(-1), [stopReloadSeq, setStopReloadSeq] = useState(0)
   const stopRequest = useRef(0)
   const [stopImpact, setStopImpact] = useState<ConversionDefinitionDeleteImpact | null>(null)
-  const [stopImpactLoading, setStopImpactLoading] = useState(false)
+  const [stopImpactLoading, setStopImpactLoading] = useState(false), [stopping, setStopping] = useState(false)
   const [stopAction, setStopAction] = useState<ConversionStopAction>('stop')
-  const [replacementId, setReplacementId] = useState('')
-  const [stopping, setStopping] = useState(false)
-  const [stopError, setStopError] = useState('')
-  const [stopReason, setStopReason] = useState('')
+  const [replacementId, setReplacementId] = useState(''), [stopError, setStopError] = useState(''), [stopReason, setStopReason] = useState('')
   /* 中身を見る窓・編集の窓・取消の窓（今の画面と同じ窓）。 */
   const [detailTarget, setDetailTarget] = useState<ConversionDefinitionListItem | null>(null)
   const detailTargetRef = useRef(detailTarget)
@@ -292,13 +308,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     if (editFieldIssue) focusConversionField(editFieldIssue.field)
   }, [editFieldIssue])
   const [editValueModeNotice, setEditValueModeNotice] = useState<string | null>(null)
-  const [publishing, setPublishing] = useState(false)
-  const [ingestBusy, setIngestBusy] = useState<'' | 'issue' | 'toggle'>('')
+  const [publishingId, setPublishingId] = useState<string | null>(null), [issuingId, setIssuingId] = useState<string | null>(null), [togglingId, setTogglingId] = useState<string | null>(null)
   const [issuedSecret, setIssuedSecret] = useState('')
   const [ingestError, setIngestError] = useState('')
   const [ingestEvents, setIngestEvents] = useState<ConversionIngestionEvent[]>([])
   const [definitionEvents, setDefinitionEvents] = useState<ConversionDefinitionEvent[]>([])
-  const [eventsSource, setEventsSource] = useState<{ id: string; epoch: number } | null>(null)
+  const [eventsSource, setEventsSource] = useState<{ id: string; epoch: number } | null>(null), [ingestSource, setIngestSource] = useState<{ id: string; epoch: number } | null>(null)
   const [eventsFailed, setEventsFailed] = useState(false)
   const [reversalTarget, setReversalTarget] = useState<ConversionDefinitionEvent | null>(null)
   const [reversalScope, setReversalScope] = useState<{ epoch: number; definitionId: string; lineAccountId: string | null } | null>(null)
@@ -310,11 +325,55 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const role = useStaffRole()
   const canEdit = canEditFeature('/conversions', role) && canEditFeature('conversion.definition.edit', role)
   const canExport = canEditFeature('/conversions', role) && canEditFeature('conversion.report.export', role)
-  const stopScope = useRef({ accountId, canEdit, epoch: 0 })
-  if (stopScope.current.accountId !== accountId || stopScope.current.canEdit !== canEdit) stopScope.current = { accountId, canEdit, epoch: stopScope.current.epoch + 1 }
-  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
-  const [actionError, setActionError] = useState('')
-  const [actionNotice, setActionNotice] = useState('')
+  const stopScope = useRef({ accountId, canEdit, canExport, epoch: 0 })
+  if (stopScope.current.accountId !== accountId || stopScope.current.canEdit !== canEdit || stopScope.current.canExport !== canExport) {
+    stopScope.current = { accountId, canEdit, canExport, epoch: stopScope.current.epoch + 1 }
+  }
+  const activeAttempts = useRef<Record<string, object | null>>({})
+  const startAttempt = (slot: string) => { const token = {}; activeAttempts.current[slot] = token; return () => mounted.current && activeAttempts.current[slot] === token }
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null), [actionError, setActionError] = useState(''), [actionNotice, setActionNotice] = useState('')
+
+  const scopeKey = accountId ?? selectedAccountId ?? ''
+  const lockKey = (kind: string, id = '') => JSON.stringify([kind, scopeKey, id])
+  const editLock = (id: string) => lockKey('edit', id), stopLock = (id: string) => lockKey('stop', id)
+  const publishLock = (id: string) => lockKey('publish', id), issueLock = (id: string) => lockKey('issue-ingest', id)
+  const toggleLock = (id: string) => lockKey('toggle-ingest', id), reversalLock = (id: string) => lockKey('reversal', id)
+  const duplicateLock = (id: string) => lockKey('duplicate', id), exportLock = lockKey('export')
+  const isPublishing = (id: string) => publishingId === id || pendingWrites.has(publishLock(id))
+  const isIssuing = (id: string) => issuingId === id || pendingWrites.has(issueLock(id))
+  const isToggling = (id: string) => togglingId === id || pendingWrites.has(toggleLock(id))
+  const isDuplicating = (id: string) => duplicatingId === id || pendingWrites.has(duplicateLock(id))
+  const editWaiting = editSaving || Boolean(editTarget && pendingWrites.has(editLock(editTarget.id)))
+  const stopWaiting = stopping || Boolean(stopTarget && pendingWrites.has(stopLock(stopTarget.id)))
+  const reversalWaiting = reversalBusy || Boolean(reversalTarget && pendingWrites.has(reversalLock(reversalTarget.id)))
+  const exportWaiting = exporting || pendingWrites.has(exportLock)
+  if (stopTarget) stopDialogKey.current = `${scopeKey}:${stopTarget.id}`
+
+  const resetScopeRef = useRef({ accountId, canEdit, epoch: stopScope.current.epoch })
+  useEffect(() => {
+    const prev = resetScopeRef.current
+    if (prev.accountId === accountId && prev.epoch === stopScope.current.epoch) return
+    const accountChanged = prev.accountId !== accountId
+    const editScopeChanged = accountChanged || prev.canEdit !== canEdit || !canEdit
+    resetScopeRef.current = { accountId, canEdit, epoch: stopScope.current.epoch }
+    activeAttempts.current = {}; editWindow.current += 1; stopWindow.current += 1; reversalWindow.current += 1
+    setOpenMenuId(null); setEditSaving(false); setStopping(false); setReversalBusy(false)
+    setPublishingId(null); setIssuingId(null); setTogglingId(null); setDuplicatingId(null); setExporting(false)
+    if (accountChanged || !canExport) setExportError('')
+    if (editScopeChanged) {
+      setIssuedSecret(''); setIngestError('')
+      setStopTarget(null); setStopImpact(null); setStopImpactLoading(false); setStopError(''); setStopReason(''); setReplacementId('')
+      setReversalTarget(null); setReversalScope(null); setReversalReason(''); setReversalError('')
+    } else {
+      setReversalScope((current) => (current ? { ...current, epoch: stopScope.current.epoch } : null))
+    }
+    if (accountChanged) {
+      setDetailTarget(null); setEditTarget(null); setEditForm(null); setEditError(''); setEditFieldIssue(null); setEditValueModeNotice(null)
+      setActionError(''); setActionNotice(''); setExportError('')
+    } else if (!canEdit && editId === undefined) {
+      setEditTarget(null); setEditForm(null); setEditError(''); setEditFieldIssue(null); setEditValueModeNotice(null)
+    }
+  }, [accountId, canEdit, canExport])
 
   useEffect(() => {
     setDebouncedQuery(query.trim())
@@ -323,10 +382,15 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   /* 一覧は検索・並びを口へ渡し、続く頁をすべて読む（50頁・5000件で止め、切れたら断る）。 */
   const load = useCallback(async () => {
     const seq = ++loadSeq.current
+    reportSeq.current += 1
+    reportLoadingRef.current = false
     setLoading(true)
+    setReportLoading(true)
     setLoadFailed(false)
+    setLoadError(null)
     setReportFailed(false)
     setDefinitions(null)
+    setLoadedAccountId(undefined)
     setSummaryReport(null)
     setListTruncated(false)
     const range = definitionRange(30)
@@ -358,8 +422,10 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     if (loadSeq.current !== seq) return
     if (listResult.status === 'fulfilled' && listResult.value !== null) {
       setDefinitions(listResult.value.data)
+      setLoadedAccountId(accountId)
       setListTruncated(listResult.value.truncated)
     } else {
+      setLoadError(listResult.status === 'rejected' ? listResult.reason : null)
       setLoadFailed(true)
     }
     if (reportResult.status === 'fulfilled' && reportResult.value.success
@@ -368,16 +434,23 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     } else {
       setReportFailed(true)
     }
-    if (loadSeq.current === seq) setLoading(false)
+    if (loadSeq.current === seq) {
+      setLoading(false)
+      setReportLoading(false)
+    }
   }, [accountId, debouncedQuery, sort])
 
   /* 集計だけを読み直す。一覧は触らない。遅れた応答は世代とアカウントで捨てる。 */
   const reloadReport = useCallback(async () => {
-    const seq = ++loadSeq.current
+    if (reportLoadingRef.current) return
+    const seq = ++reportSeq.current
     const requestAccountId = accountId
+    reportLoadingRef.current = true
+    setReportLoading(true)
+    setReportFailed(false)
     try {
       const response = await api.conversions.definitionReport({ ...definitionRange(30), lineAccountId: accountId ?? undefined })
-      if (loadSeq.current !== seq || accountIdRef.current !== requestAccountId) return
+      if (reportSeq.current !== seq || accountIdRef.current !== requestAccountId) return
       if (response.success && Array.isArray(response.data?.byDefinition)) {
         setSummaryReport(response.data)
         setReportFailed(false)
@@ -385,9 +458,14 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         setReportFailed(true)
       }
     } catch (saveFailure) {
-      if (loadSeq.current !== seq || accountIdRef.current !== requestAccountId) return
+      if (reportSeq.current !== seq || accountIdRef.current !== requestAccountId) return
       saveErrors.capture(saveFailure)
       setReportFailed(true)
+    } finally {
+      if (reportSeq.current === seq) {
+        reportLoadingRef.current = false
+        setReportLoading(false)
+      }
     }
   }, [accountId, saveErrors])
 
@@ -398,7 +476,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     let active = true
     setIngestEvents([])
     setDefinitionEvents([])
-    setEventsSource(null)
+    setEventsSource(null); setIngestSource(null)
     setEventsFailed(false)
     if (!detailTarget) return () => { active = false }
     const id = detailTarget.id
@@ -412,42 +490,38 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       .catch(() => { if (active && stopScope.current.epoch === epoch) setEventsFailed(true) })
     if (detailTarget.measureMethod === 'webhook') {
       void api.conversions.ingestionEvents(id, 5)
-        .then((response) => { if (active && stopScope.current.epoch === epoch && response.success) setIngestEvents(response.data.items) })
+        .then((response) => { if (active && stopScope.current.epoch === epoch && response.success) { setIngestEvents(response.data.items); setIngestSource({ id, epoch }) } })
         .catch(() => undefined)
     }
     return () => { active = false }
-  }, [detailTarget, accountId, canEdit])
+  }, [detailTarget, accountId, canEdit, canExport])
 
   /* 鍵の平文は、見せた相手が変わったら消す（別の行に見せない）。 */
-  useEffect(() => {
-    setIssuedSecret('')
-    setIngestError('')
-  }, [panelId, detailTarget])
+  useEffect(() => { setIssuedSecret(''); setIngestError('') }, [panelId, detailTarget])
 
   const beginEdit = (target: ConversionDefinitionListItem) => {
     if (!canEdit) return
-    setDetailTarget(null)
-    setEditTarget(target)
-    const form = toEditForm(target)
-    const allowed = originInfoOf(form.sourceType).valueModes
+    editWindow.current += 1; setEditSaving(false); setDetailTarget(null); setEditTarget(target)
+    const form = toEditForm(target), allowed = originInfoOf(form.sourceType).valueModes
     if (!allowed.includes(form.valueMode)) {
       const fallback = originInfoOf(form.sourceType).defaultValueMode
       setEditForm({ ...form, valueMode: fallback })
       setEditValueModeNotice(`起点に注文の金額が無いため、金額の決め方を「${EDIT_VALUE_MODE_LABELS[fallback]}」に戻しました。`)
     } else {
-      setEditForm(form)
-      setEditValueModeNotice(null)
+      setEditForm(form); setEditValueModeNotice(null)
     }
-    setEditError('')
-    setEditFieldIssue(null)
+    setEditError(''); setEditFieldIssue(null)
   }
 
   /* 編集を送る。開いたときの版をそのまま渡し、409 は上書きせずに読み直しを促す。 */
   const openEdit = (target: ConversionDefinitionListItem) => router.push(`/conversions/edit?id=${encodeURIComponent(target.id)}`)
+  const openedEditDefsRef = useRef<ConversionDefinitionList | null>(null)
   useEffect(() => {
+    if (loadedAccountId !== accountId || !canEdit) return
+    if (openedEditDefsRef.current === definitions && editTarget?.id === editId) return
     const target = definitions?.items.find((item) => item.id === editId)
-    if (target) beginEdit(target)
-  }, [editId, definitions])
+    if (target) { openedEditDefsRef.current = definitions; beginEdit(target) }
+  }, [accountId, canEdit, canExport, editId, editTarget, definitions, loadedAccountId])
   const submitEdit = async () => {
     if (!editTarget || !editForm || editSaving || !canEdit) return
     const invalid = (field: string, message: string) => {
@@ -470,8 +544,25 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       return
     }
     if (editForm.exclusionMemo.trim().length > 500) { invalid('cv-edit-memo', '数えない条件のメモは500文字以内で入力してください'); return }
+    if (editForm.unreadableExclusion || (editForm.exclusion && exclusionHasInvalidShape(editForm.exclusion))) {
+      invalid('cv-edit-exclusion', '保存された数えない条件を確認できません。条件を見直してください。')
+      return
+    }
     const exclusionIssue = findConditionDraftIssue(editForm.exclusion)
-    if (exclusionIssue) { invalid('cv-edit-exclusion', exclusionIssue); return }
+    const unchangedExclusion = editForm.exclusion !== null
+      && JSON.stringify(editForm.exclusion) === JSON.stringify(readEditableExclusion(editTarget.sourceConfig))
+    if (editForm.exclusion && exclusionHasIncompleteRule(editForm.exclusion)) {
+      invalid('cv-edit-exclusion', '入力が未完成の条件があります。空欄を埋めるか、「この条件を外す」で取り除いてください。')
+      return
+    }
+    if (exclusionIssue && !(unchangedExclusion && editForm.exclusion && exclusionHasEmptyGroup(editForm.exclusion))) { invalid('cv-edit-exclusion', exclusionIssue); return }
+    const lock = editLock(editTarget.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt('edit')
+    const startedEpoch = stopScope.current.epoch
+    const startedWindow = editWindow.current
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch && editWindow.current === startedWindow
     setEditFieldIssue(null)
     setEditSaving(true)
     setEditError('')
@@ -482,7 +573,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         sourceType: editForm.sourceType,
         sourceConfig: {
           ...editTarget.sourceConfig,
-          exclusion: pruneCondition(editForm.exclusion),
+          exclusion: unchangedExclusion ? editForm.exclusion : pruneCondition(editForm.exclusion),
           exclusionMemo: editForm.exclusionMemo.trim() || null,
         },
         deduplicationMode: editForm.deduplicationMode,
@@ -494,13 +585,16 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         targetUrl: editForm.targetUrl.trim() ? editForm.targetUrl.trim() : null,
         reason: '管理画面で成果地点を編集',
       })
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error)
+      setEditSaving(false)
       setEditTarget(null)
       setEditForm(null)
       setEditValueModeNotice(null)
       await load()
-      if (editId !== undefined) router.push('/conversions')
+      if (mounted.current && stopScope.current.epoch === startedEpoch && editId !== undefined) router.push('/conversions')
     } catch (error) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(error);
 
 
@@ -510,12 +604,15 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         ? 'ほかの人がこの成果地点を先に直しました。上書きしていません。画面を閉じて読み直してから、もう一度お試しください。'
         : withPermissionFailure(error, describeSaveFailure(error), 'store')) }
     } finally {
-      setEditSaving(false)
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current.edit = null; setEditSaving(false) }
     }
   }
 
   const openReversal = (event: ConversionDefinitionEvent, kind: 'reverse' | 'restore') => {
     if (!canEdit || !detailTarget || eventsSource?.id !== detailTarget.id || eventsSource.epoch !== stopScope.current.epoch || !definitionEvents.includes(event)) return
+    reversalWindow.current += 1
+    setReversalBusy(false)
     setReversalScope({ epoch: stopScope.current.epoch, definitionId: detailTarget.id, lineAccountId: detailTarget.lineAccountId })
     setReversalTarget({ ...event })
     setReversalKind(kind)
@@ -525,77 +622,108 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   /* 成果の取り消し・戻し。元の行は消さず、理由つきの追記を足す。 */
   const submitReversal = async () => {
-    if (!reversalTarget || !reversalScope || !detailTarget || !canEdit || reversalScope.epoch !== stopScope.current.epoch || reversalScope.definitionId !== detailTarget.id) return
+    if (!reversalTarget || !reversalScope || !detailTarget || reversalBusy || !canEdit || reversalScope.epoch !== stopScope.current.epoch || reversalScope.definitionId !== detailTarget.id) return
     if (reversalTarget.latestReversalId === undefined || (reversalTarget.approvalRevision !== null && (typeof reversalTarget.approvalRevision !== 'number' || !Number.isSafeInteger(reversalTarget.approvalRevision) || reversalTarget.approvalRevision < 1))) { setReversalError('確認情報を読み直してから、もう一度お試しください。'); return }
     if (!reversalReason.trim()) { setReversalError('理由を入れてください'); return }
+    const lock = reversalLock(reversalTarget.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt('reversal')
+    const startedEpoch = reversalScope.epoch
+    const startedWindow = reversalWindow.current
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch && reversalWindow.current === startedWindow
     setReversalBusy(true)
     setReversalError('')
     try {
       const res = await api.conversions.appendReversal(reversalTarget.id, { kind: reversalKind, reason: reversalReason.trim(), expectedReversalId: reversalTarget.latestReversalId, expectedApprovalStatus: reversalTarget.approvalStatus, expectedCancelled: reversalTarget.cancelled, expectedApprovalRevision: reversalTarget.approvalRevision ?? undefined })
-      if (stopScope.current.epoch !== reversalScope.epoch) return
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error || '記録できませんでした。時間をおいて、もう一度お試しください。')
       const targetId = reversalScope.definitionId
+      setReversalBusy(false)
       setReversalTarget(null)
       setReversalReason('')
       void api.conversions.definitionEvents(targetId, 10)
-        .then((ev) => { if (stopScope.current.epoch === reversalScope.epoch && detailTargetRef.current?.id === targetId && ev.success) setDefinitionEvents(ev.data.items) })
+        .then((ev) => { if (mounted.current && stopScope.current.epoch === startedEpoch && detailTargetRef.current?.id === targetId && ev.success) setDefinitionEvents(ev.data.items) })
         .catch(() => undefined)
       void api.conversions
         .definitions({ ...definitionRange(30), lineAccountId: accountId ?? undefined })
         .then((list) => {
-          if (!list.success || stopScope.current.epoch !== reversalScope.epoch) return
+          if (!mounted.current || !list.success || stopScope.current.epoch !== startedEpoch) return
           const fresh = list.data.items.find((item) => item.id === targetId)
           if (fresh) setDetailTarget((current) => (current && current.id === targetId ? { ...current, ...fresh } : current))
         })
         .catch(() => undefined)
     } catch (err) {
-      if (stopScope.current.epoch !== reversalScope.epoch) return
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(err)
 
       { if (!fieldFailure)
       setReversalError(describeApiFailure(err, '保存')) }
     } finally {
-      setReversalBusy(false)
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current.reversal = null; setReversalBusy(false) }
     }
   }
 
   /* 下書きを計測中へ。開いた時点の版を渡す。 */
   const publishDraft = async (target: ConversionDefinitionListItem) => {
-    if (publishing || !canEdit) return
-    setPublishing(true)
+    if (!canEdit || isPublishing(target.id)) return
+    const lock = publishLock(target.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt(`publish:${target.id}`)
+    const startedEpoch = stopScope.current.epoch
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
+    setPublishingId(target.id)
     setIngestError('')
     try {
       const res = await api.conversions.publishDefinition(target.id, { expectedVersion: target.version })
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error)
-      setDetailTarget(null)
+      setPublishingId((current) => (current === target.id ? null : current))
+      setDetailTarget((current) => (current?.id === target.id ? null : current))
       await load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
+      const activeTargetId = detailTargetRef.current?.id ?? panelIdRef.current
+      { if (!fieldFailure && (!activeTargetId || activeTargetId === target.id))
       setIngestError('公開できませんでした。画面を閉じて読み直してから、もう一度お試しください。') }
     } finally {
-      setPublishing(false)
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current[`publish:${target.id}`] = null; setPublishingId((current) => (current === target.id ? null : current)) }
     }
   }
 
   /* 受信鍵の発行・再発行。平文はこの応答でだけ返る。 */
   const issueIngest = async (target: ConversionDefinitionListItem) => {
-    if (ingestBusy || !canEdit) return
-    setIngestBusy('issue')
+    if (!canEdit || isIssuing(target.id) || isToggling(target.id)) return
+    const lock = issueLock(target.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt(`issue:${target.id}`)
+    const startedEpoch = stopScope.current.epoch
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
+    setIssuingId(target.id)
     setIngestError('')
     try {
       const res = await api.conversions.issueIngestSecret(target.id, { expectedVersion: target.version })
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error)
       await load()
-      setIssuedSecret(res.data.secret)
+      if (!isCurrent()) return
+      if (detailTargetRef.current?.id === target.id || panelIdRef.current === target.id) {
+        setIssuedSecret(res.data.secret)
+      }
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
+      const activeTargetId = detailTargetRef.current?.id ?? panelIdRef.current
+      { if (!fieldFailure && (!activeTargetId || activeTargetId === target.id))
       setIngestError('鍵を発行できませんでした。画面を閉じて読み直してから、もう一度お試しください。') }
     } finally {
-      setIngestBusy('')
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current[`issue:${target.id}`] = null; setIssuingId((current) => (current === target.id ? null : current)) }
     }
   }
 
@@ -604,7 +732,13 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
    * （触り心地 5 回目）。成功したら返ってきた版に置き換える。失敗したら元に戻してトーストで知らせる。
    */
   const toggleIngest = async (target: ConversionDefinitionListItem) => {
-    if (ingestBusy || !canEdit) return
+    if (!canEdit || isToggling(target.id) || isIssuing(target.id)) return
+    const lock = toggleLock(target.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt(`toggle:${target.id}`)
+    const startedEpoch = stopScope.current.epoch
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     const before = target.ingest.disabledAt
     const disable = !before
     const patch = (id: string, change: Partial<Pick<ConversionDefinitionListItem, 'version'>> & { disabledAt: string | null }) => setDefinitions((current) => current && ({
@@ -613,57 +747,60 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         ? { ...item, ...(change.version !== undefined ? { version: change.version } : {}), ingest: { ...item.ingest, disabledAt: change.disabledAt } }
         : item)),
     }))
-    setIngestBusy('toggle')
+    setTogglingId(target.id)
     setIngestError('')
     setDetailTarget(null)
     patch(target.id, { disabledAt: disable ? new Date().toISOString() : null })
     try {
       const res = await api.conversions.setIngestDisabled(target.id, { expectedVersion: target.version, disabled: disable })
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error)
       patch(target.id, { disabledAt: res.data.disabledAt, version: res.data.version })
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
       patch(target.id, { disabledAt: before })
       { if (!fieldFailure)
       notifyToast(`「${target.name}」の受け口を${disable ? '止められ' : '再開でき'}ませんでした。元に戻しました。`, {
         tone: 'error',
         actionLabel: '読み直す',
-        onAction: () => { void load() },
+        onAction: () => { if (isCurrent()) void load() },
       }) }
     } finally {
-      setIngestBusy('')
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current[`toggle:${target.id}`] = null; setTogglingId((current) => (current === target.id ? null : current)) }
     }
   }
 
-  const openStop = async (target: ConversionDefinitionListItem, action: ConversionStopAction = 'stop') => {
+  const openStop = (target: ConversionDefinitionListItem, action: ConversionStopAction = 'stop') => {
     if (!canEdit) return
-    const epoch = stopScope.current.epoch
-    const request = ++stopRequest.current
-    setStopEpoch(epoch)
-    setStopReason('')
-    setDetailTarget(null)
-    setStopTarget(target)
-    setStopImpact(null)
-    setStopError('')
-    setStopAction(action)
-    setReplacementId('')
-    setStopImpactLoading(true)
-    try {
-      const response = await api.conversions.definitionDeleteImpact(target.id)
-      if (stopRequest.current !== request || stopScope.current.epoch !== epoch) return
-      if (!response.success) throw new Error(response.error)
-      if (response.data.definition.id !== target.id || response.data.definition.version !== target.version) throw new Error('stale')
-      setStopImpact(response.data)
-    } catch (saveFailure) {
-      if (stopRequest.current !== request || stopScope.current.epoch !== epoch) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setStopError('利用先と停止の影響を読み込めませんでした。画面を閉じて、もう一度お試しください。') }
-    } finally {
-      if (stopRequest.current === request && stopScope.current.epoch === epoch) setStopImpactLoading(false)
-    }
+    stopWindow.current += 1; setStopping(false); setStopEpoch(stopScope.current.epoch); setStopReason('')
+    setDetailTarget(null); setStopAction(action); setReplacementId(''); setStopImpact(null); setStopError('')
+    setStopImpactLoading(true); setStopTarget(target); setStopReloadSeq((seq) => seq + 1)
   }
+  useEffect(() => {
+    const target = stopTarget
+    if (!target || !canEdit) return
+    let active = true
+    const epoch = stopScope.current.epoch, request = ++stopRequest.current
+    setStopEpoch(epoch); setStopImpact(null); setStopError(''); setStopImpactLoading(true)
+    void api.conversions.definitionDeleteImpact(target.id)
+      .then((response) => {
+        if (!active || !mounted.current || stopRequest.current !== request || stopScope.current.epoch !== epoch) return
+        if (!response.success) throw new Error(response.error)
+        if (response.data.definition.id !== target.id || response.data.definition.version !== target.version) throw new Error('stale')
+        setStopImpact(response.data)
+      })
+      .catch((saveFailure) => {
+        if (!active || !mounted.current || stopRequest.current !== request || stopScope.current.epoch !== epoch) return
+        const fieldFailure = saveErrors.capture(saveFailure)
+        { if (!fieldFailure) setStopError('利用先と停止の影響を読み込めませんでした。画面を閉じて、もう一度お試しください。') }
+      })
+      .finally(() => {
+        if (active && mounted.current && stopRequest.current === request && stopScope.current.epoch === epoch) setStopImpactLoading(false)
+      })
+    return () => { active = false }
+  }, [stopTarget, stopReloadSeq, accountId, canEdit, canExport])
 
   /* 止める・差し替える・削除する。影響が読めていないまま確定しない。理由は必須。 */
   const runStop = async () => {
@@ -676,6 +813,13 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       setStopError('止める・差し替える・削除する理由を入力してください')
       return
     }
+    const lock = stopLock(stopTarget.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt('stop')
+    const startedEpoch = stopScope.current.epoch
+    const startedWindow = stopWindow.current
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch && stopWindow.current === startedWindow
     setStopping(true)
     setStopError('')
     try {
@@ -692,10 +836,13 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         : stopAction === 'delete'
           ? await api.conversions.deleteDefinition(stopTarget.id, { expectedVersion: stopImpact.definition.version, reason: stopReason.trim() })
           : await api.conversions.stopDefinition(stopTarget.id, { expectedVersion: stopImpact.definition.version, reason: stopReason.trim() })
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error)
+      setStopping(false)
       setStopTarget(null)
       await load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -705,18 +852,25 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           ? 'この成果地点は削除できませんでした。利用先と成果件数を確認してください。'
           : 'この成果地点の計測を止められませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
-      setStopping(false)
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current.stop = null; setStopping(false) }
     }
   }
 
   /* 複製：同じ数え方で「〇〇のコピー」を作る。使う場所は版が違うと結び直せないので引き継がない。 */
   const duplicatePoint = async (point: ConversionDefinitionListItem) => {
-    if (!canEdit || duplicatingId) return
+    if (!canEdit || isDuplicating(point.id)) return
     const lineAccountId = point.lineAccountId ?? selectedAccountId ?? ''
     if (!lineAccountId) {
       setActionError('集計対象のアカウントが無いため、コピーを作れませんでした。')
       return
     }
+    const lock = duplicateLock(point.id)
+    if (pendingWrites.has(lock)) return
+    writes.add(lock)
+    const isLatestAttempt = startAttempt(`duplicate:${point.id}`)
+    const startedEpoch = stopScope.current.epoch
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     setDuplicatingId(point.id)
     setActionError('')
     setActionNotice('')
@@ -735,33 +889,44 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         attributionDays: point.attributionDays,
         usages: [],
       })
+      if (!isCurrent()) return
       if (!res.success) throw new Error(res.error)
       setActionNotice(`「${point.name}」のコピーを作りました。使う場所は引き継がないので、要れば足してください。`)
       await load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setActionError('コピーを作れませんでした。読み直してから、もう一度お試しください。') }
     } finally {
-      setDuplicatingId(null)
+      writes.delete(lock)
+      if (isLatestAttempt()) { activeAttempts.current[`duplicate:${point.id}`] = null; setDuplicatingId((current) => (current === point.id ? null : current)) }
     }
   }
 
   const exportCsv = async () => {
-    if (exporting) return
+    if (exportWaiting) return
+    if (pendingWrites.has(exportLock)) return
+    writes.add(exportLock)
+    const isLatestAttempt = startAttempt('export')
+    const startedEpoch = stopScope.current.epoch
+    const isCurrent = () => mounted.current && stopScope.current.epoch === startedEpoch
     setExporting(true)
     setExportError('')
     try {
       const blob = await api.conversions.exportDefinitions({ ...definitionRange(30), lineAccountId: accountId ?? undefined })
+      if (!isCurrent()) return
       downloadCsvBlob(blob, csvFileName("成果地点"))
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setExportError('CSVを書き出せませんでした。権限を確認して、もう一度お試しください。') }
     } finally {
-      setExporting(false)
+      writes.delete(exportLock)
+      if (isLatestAttempt()) { activeAttempts.current.export = null; setExporting(false) }
     }
   }
 
@@ -820,86 +985,52 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     onChanged: async () => { await load(); await folderState.reload() },
   })
 
-  const rowMenuItems = (point: ConversionDefinitionListItem): ActionMenuItem[] => [
-    { id: 'detail', label: "成果地点の詳細を見る", onSelect: () => setDetailTarget(point) },
-    { id: 'usage', label: '使う場所を見る', onSelect: () => setPanelId(point.id) },
-    ...(canEdit ? [
-      { id: 'move', label: 'フォルダへ移す', onSelect: () => folderMove.open(point) },
-      { id: 'add-usage', label: '使う場所を足す', external: false, href: addUsageHref(point), onSelect: () => router.push(addUsageHref(point)) },
-      ...(point.status !== 'stopped' ? [{ id: 'edit', label: '編集する', onSelect: () => openEdit(point) }] : []),
-      ...(point.state === 'draft'
-        ? [{ id: 'publish', label: '公開する', disabled: publishing, onSelect: () => void publishDraft(point) }]
-        : point.status !== 'stopped'
-          ? [{ id: 'stop', label: '止める', onSelect: () => void openStop(point, 'stop') }]
-          : []),
-      { id: 'duplicate', label: '複製する', disabled: duplicatingId !== null, onSelect: () => void duplicatePoint(point) },
-    ] : []),
-  ]
+  const rowMenuItems = (point: ConversionDefinitionListItem): ActionMenuItem[] => {
+    const pointPublishing = isPublishing(point.id)
+    const pointDuplicating = isDuplicating(point.id)
+    return [
+      { id: 'detail', label: "成果地点の詳細を見る", onSelect: () => setDetailTarget(point) },
+      { id: 'usage', label: '使う場所を見る', onSelect: () => setPanelId(point.id) },
+      ...(canEdit ? [
+        { id: 'move', label: 'フォルダへ移す', onSelect: () => folderMove.open(point) },
+        { id: 'add-usage', label: '使う場所を足す', external: false, href: addUsageHref(point), onSelect: () => router.push(addUsageHref(point)) },
+        ...(point.status !== 'stopped' ? [{ id: 'edit', label: '編集する', onSelect: () => openEdit(point) }] : []),
+        ...(point.state === 'draft'
+          ? [{ id: 'publish', label: pointPublishing ? '公開しています…' : '公開する', disabled: pointPublishing, onSelect: () => void publishDraft(point) }]
+          : point.status !== 'stopped'
+            ? [{ id: 'stop', label: '止める', onSelect: () => void openStop(point, 'stop') }]
+            : []),
+        { id: 'duplicate', label: '複製する', disabled: pointDuplicating, disabledReason: pointDuplicating ? '複製しています…' : undefined, onSelect: () => void duplicatePoint(point) },
+      ] : []),
+    ]
+  }
 
   /* ===== フォルダ ===== */
   /* 共通のフォルダ（種類 conversion）。すべて・各フォルダ・未分類・追加・「…」（名前・色・並べ替え・消す）。 */
-  const folderSelect = (
-    <SaveErrorField names={["folderFilter","folder_filter"]}><Select
-      narrowFolderPicker aria-label="フォルダ"
-      value={folderFilter}
-      onChange={setFolderFilter}
-      options={managedFolderOptions('conversion', folders, { allId: '', unfiledId: FOLDER_UNFILED })}
-    /></SaveErrorField>
-  )
-  const createLink = <PermissionGatedButton allowed={canEdit} variant="primary" href="/conversions/new"><Plus size={16} aria-hidden="true" />成果地点を作る</PermissionGatedButton>
-  const createButton = createLink
-  const createInRow = createLink
+  const createButton = <PermissionGatedButton allowed={canEdit} variant="primary" href="/conversions/new"><Plus size={16} aria-hidden="true" />成果地点を作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
-  /* 1152 の板は札を2つ（動いている・止めている）だけ。ほかの状態は「よく使う絞り込み」から選ぶ。 */
-  const chipList = narrow || (role !== null && !canEdit) ? CHIPS.slice(0, 2) : CHIPS
-  const filterChips = (
-    <SegmentedControl<StatusFilter> aria-label="状態で絞り込む" fit="content" value={status} onClear={() => setStatus('all')} onChange={setStatus}
-      options={[{ value: 'all', label: 'すべて' }, ...chipList.map((chip) => ({ value: chip.value, label: chip.value === 'unused' ? '使っていない' : chip.label, title: chip.label, ariaLabel: stateCounts?.[chip.value] === undefined ? chip.label : `${chip.label} ${formatNumber(stateCounts[chip.value])}`, count: stateCounts?.[chip.value] }))]} />
-  )
+  const filterChips = favoriteFilterChoices<StatusFilter>({ id: "filterChips", label: "状態で絞り込む", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべて' }, ...CHIPS.map((chip) => ({ value: chip.value, label: chip.value === 'unused' ? '使っていない' : chip.label, title: chip.label, ariaLabel: stateCounts?.[chip.value] === undefined ? chip.label : `${chip.label} ${formatNumber(stateCounts[chip.value])}`, count: stateCounts?.[chip.value] }))], onChange: setStatus, onClear: () => setStatus('all') })
   const sortBox = (
-    <>
-      <SortSelect value={sort} onChange={(value) => setSort(value as PointSort)} options={SORT_OPTIONS} label="並び：" />
-    </>
+    <SortSelect value={sort} onChange={(value) => setSort(value as PointSort)} options={SORT_OPTIONS} label="並び：" />
   )
-  const savedBox = (
-    <SaveErrorField names={["status","sort"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={status === 'all' ? '' : status}
-        onChange={(value) => {
-          if (value.startsWith('sort:')) setSort(value.slice(5) as PointSort)
-          else setStatus((value || 'all') as StatusFilter)
-        }}
-        options={[
+  const savedBox = ((group) => ({ ...group, active: false, items: group.items.filter(item => item.id.startsWith('sort:')).map(item => ({ ...item, isDefault: true })) }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: `sort:${sort}`, options: [
           { value: '', label: 'よく使う絞り込み' },
           ...CHIPS.map((chip) => ({ value: chip.value, label: `${chip.label}だけ` })),
           ...(role !== null && !canEdit ? SORT_OPTIONS.map((option) => ({ value: `sort:${option.value}`, label: `並び：${option.label}` })) : []),
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => {
+          if (value.startsWith('sort:')) setSort(value.slice(5) as PointSort)
+          else setStatus((value || 'all') as StatusFilter)
+        } }))
   const perPageBox = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
-  const notice = (
-    null
-  )
-  const searchBox = (
-    <SearchField value={query} onChange={setQuery} onClear={() => setQuery('')} placeholder="成果地点の名前で探す" aria-label="成果地点の名前で探す" />
-  )
-  /* 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。 */
 
   const wideToolbar = (
-    <div className={styles.wideTools} data-viewer={role !== null && !canEdit || undefined}>
-
-      {/* 絵 r6dJFy：1段目「探す・状態の札」、2段目の右端に「よく使う絞り込み・並び・件数」。1段に詰めると札が選ぶ欄へ畳まれる。 */}
-      <ListToolbarFrame layout="stacked">
-        <ListToolbarRow>
-          <ListToolbarSearchSlot width={160} search={{ placeholder: '成果地点の名前で探す', label: '成果地点の名前で探す', value: query, onChange: setQuery }} />
-          {filterChips}
-        </ListToolbarRow>
-        <ListToolbarRow>
-          <ListToolbarEnd>{savedBox}{canEdit ? sortBox : null}{perPageBox}</ListToolbarEnd>
-        </ListToolbarRow>
-      </ListToolbarFrame>
-    </div>
+    <ListToolbar
+      singleRow
+      search={{ placeholder: '成果地点の名前で探す', label: '成果地点の名前で探す', value: query, onChange: setQuery }}
+      favoriteFilters={{ groups: [filterChips, savedBox] }}
+      trailing={<>{canEdit ? sortBox : null}{perPageBox}</>}
+    />
   )
 
   const clearFilters = () => {
@@ -910,20 +1041,25 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   }
 
   /* ===== 右の詳細パネルと停止の確認 ===== */
+  const panelPublishing = panelPoint ? isPublishing(panelPoint.id) : false
+  const panelIssuing = panelPoint ? isIssuing(panelPoint.id) : false
+  const panelToggling = panelPoint ? isToggling(panelPoint.id) : false
+  const panelIngestBusy = panelIssuing || panelToggling
   const detailCard = panelPoint ? (
     <DetailPanel open contentSpacing="sections" title={panelPoint.name} onClose={() => setPanelId(null)}
-      actions={{menuLabel: `詳細「${panelPoint.name}」のその他の操作`, menuItems: [...(panelPoint.measureMethod === 'webhook' && panelPoint.status !== 'stopped' ? [{ allowed: canEdit, id: 'body-0', label: ingestBusy ? "発行しています…" : "鍵を発行する", disabled: ingestBusy !== '', onSelect: () => issueIngest(panelPoint) }] : []),
-        ...(panelPoint.state === 'draft' ? [{ allowed: canEdit, id: 'body-2', label: publishing ? "公開しています…" : "公開する", disabled: publishing, onSelect: () => publishDraft(panelPoint) }] : []),
-        ...(panelPoint.status !== 'stopped' && panelPoint.state !== 'draft' ? [{ allowed: canEdit, id: 'body-3', label: "止める", onSelect: () => openStop(panelPoint, 'stop') }] : []),
+      actions={{menuLabel: `詳細「${panelPoint.name}」のその他の操作`, menuItems: [...(panelPoint.measureMethod === 'webhook' && panelPoint.status !== 'stopped' ? [{ allowed: canEdit, id: 'body-0', label: panelIssuing ? "発行しています…" : "鍵を発行する", disabled: panelIngestBusy, onSelect: () => { void issueIngest(panelPoint) } }] : []),
+        ...(panelPoint.state === 'draft' ? [{ allowed: canEdit, id: 'body-2', label: panelPublishing ? "公開しています…" : "公開する", disabled: panelPublishing, onSelect: () => { void publishDraft(panelPoint) } }] : []),
+        ...(panelPoint.status !== 'stopped' && panelPoint.state !== 'draft' ? [{ allowed: canEdit, id: 'body-3', label: "止める", onSelect: () => { void openStop(panelPoint, 'stop') } }] : []),
         ...([
             ...(panelPoint.measureMethod === 'webhook' && panelPoint.ingest.configured && panelPoint.status !== 'stopped' ? [{
                     allowed: canEdit,
                     id: 'toggle-ingest', label: panelPoint.ingest.disabledAt ? '受け口を再開する' : '受け口を止める',
-                    disabled: ingestBusy !== '', onSelect: () => void toggleIngest(panelPoint)
+                    disabledReason: panelToggling ? (panelPoint.ingest.disabledAt ? '再開しています…' : '止めています…') : panelIssuing ? '受信の鍵を発行しています…' : undefined,
+                    disabled: panelIngestBusy, onSelect: () => { void toggleIngest(panelPoint) }
                 }] : []),
             { id: 'events', label: "成果地点の詳細を見る", onSelect: () => setDetailTarget(panelPoint) },
             { id: 'close', label: '閉じる', onSelect: () => setPanelId(null) },
-        ]), ...(panelPoint.status !== 'stopped' ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => openStop(panelPoint, 'delete'), tone: 'danger' as const }] : [])], primary: (panelPoint.status !== 'stopped' ? <Button variant="primary" onClick={() => openEdit(panelPoint)}>編集する</Button> : null), primaryAllowed: canEdit }} status={<StatePill point={panelPoint} />}>
+        ]), ...(panelPoint.status !== 'stopped' ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => { void openStop(panelPoint, 'delete') }, tone: 'danger' as const }] : [])], primary: (panelPoint.status !== 'stopped' ? <Button variant="primary" onClick={() => openEdit(panelPoint)}>編集する</Button> : null), primaryAllowed: canEdit }} status={<StatePill point={panelPoint} />}>
 <DetailContent>
 
       <div className={styles.panelFact}>
@@ -948,24 +1084,23 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       {ingestError ? <Notice tone="danger" >{ingestError}</Notice> : null}
 
 
-
 </DetailContent>
 </DetailPanel>
   ) : null
 
   const stopCard = stopTarget && stopEpoch === stopScope.current.epoch ? (
-    <Dialog open contentLayout="form" description={stopImpactLoading
+    <Dialog key={stopDialogKey.current} open contentLayout="form" description={stopImpactLoading
           ? '利用先と影響を読み込んでいます。'
           : stopImpact
             ? `${formatNumber(stopImpact.stopImpact.affectedUsageCount)}か所で使われています。どうしますか。`
-            : '利用先と影響を読み込めませんでした。'} title={`「${stopTarget.name}」を止めますか？`} designWidth={480} designTop={220} busy={stopping} onCancel={() => setStopTarget(null)} footer={<DialogActions>
-        <Button onClick={() => setStopTarget(null)} disabled={stopping}>キャンセル</Button>
+            : '利用先と影響を読み込めませんでした。'} title={`「${stopTarget.name}」を止めますか？`} designWidth={480} designTop={220} busy={stopWaiting} onCancel={() => { if (!stopWaiting) setStopTarget(null) }} footer={<DialogActions>
+        <Button onClick={() => { if (!stopWaiting) setStopTarget(null) }} disabled={stopWaiting}>キャンセル</Button>
         <Button
           variant={stopAction === 'delete' ? 'danger' : 'primary'}
-          disabled={stopping || stopImpactLoading || !stopReason.trim() || (stopAction === 'replace' && !replacementId)}
-          disabledReason={stopping ? '止めています。' : stopImpactLoading ? '利用先と影響を確認しています。' : !stopReason.trim() ? '止める理由を入力してください。' : stopAction === 'replace' && !replacementId ? '差し替え先を選んでください。' : undefined}
-          onClick={() => runStop()}
-          busy={stopping || stopImpactLoading}
+          disabled={stopWaiting || stopImpactLoading || !stopReason.trim() || (stopAction === 'replace' && !replacementId)}
+          disabledReason={stopWaiting ? '止めています。' : stopImpactLoading ? '利用先と影響を確認しています。' : !stopReason.trim() ? '止める理由を入力してください。' : stopAction === 'replace' && !replacementId ? '差し替え先を選んでください。' : undefined}
+          onClick={() => { void runStop() }}
+          busy={stopWaiting || stopImpactLoading}
           busyLabel="止めています" widthReserve="idle"
         >
           {stopAction === 'delete' ? '削除する' : '止める'}
@@ -1006,7 +1141,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       {stopAction === 'replace' ? (
         <div className={styles.fieldBox}>
           <SaveErrorField names={["replacementId","replacement_id"]}><EntitySelect
-            aria-label="差し替え先の成果地点"
+            kind="conversion" accountId={accountId} aria-label="差し替え先の成果地点"
             value={replacementId}
             options={[
               { value: '', label: '差し替え先を選ぶ' },
@@ -1025,7 +1160,18 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           onChange={(event) => setStopReason(event.target.value)}
         /></SaveErrorField>
       </Field>
-      {stopError ? <Notice tone="danger" >{stopError}</Notice> : null}
+      {stopError ? (
+        <Notice
+          tone="danger"
+          action={!stopImpact && !stopImpactLoading ? (
+            <Button type="button" busy={stopImpactLoading} busyLabel="読み込んでいます…" onClick={() => { void openStop(stopTarget, stopAction) }}>
+              影響を読み直す
+            </Button>
+          ) : undefined}
+        >
+          {stopError}
+        </Notice>
+      ) : null}
       <Disclosure title="操作の影響を確認する" size="compact">
         <p className={styles.panelText}>対象：{stopTarget.name}</p>
         <p className={styles.panelText}>止める：これから先は数えません。過去の記録と分析は残します。</p>
@@ -1044,8 +1190,10 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       <ListState
         kind="error"
         title="成果地点を読み込めませんでした"
-        description="数の帯は「—」です。検索や絞り込みはそのまま使えます（条件を変えてから試し直せます）。"
+        description={loadError && isForbiddenOrRateLimited(loadError) ? undefined : '数の帯は「—」です。検索や絞り込みはそのまま使えます（条件を変えてから試し直せます）。'}
+        error={loadError ?? undefined}
         onRetry={() => void load()}
+        retrying={loading}
       />
     )
   } else if (shown.length === 0) {
@@ -1148,6 +1296,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           editTarget={editTarget}
           setEditTarget={(target) => { setEditTarget(target); if (!target && editId) router.push('/conversions') }}
           editForm={editForm}
+          invalidExclusion={Boolean(editForm?.unreadableExclusion || (editForm?.exclusion && exclusionHasInvalidShape(editForm.exclusion)))}
+          canEdit={canEdit}
           setEditForm={(next) => {
             const changed = typeof next === 'function' ? next(editForm) : next
             if (editFieldIssue && editForm && changed) {
@@ -1163,19 +1313,30 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           }}
           editValueModeNotice={editValueModeNotice}
           setEditValueModeNotice={setEditValueModeNotice}
-          editSaving={editSaving}
+          editSaving={editWaiting}
           editError={editError}
           editFieldIssue={editFieldIssue}
           submitEdit={() => void submitEdit()}
         />)
   if (editId !== undefined) {
     if (loading) return <ListState kind="loading" />
+    if (loadFailed) {
+      return (
+        <ListState
+          kind="error"
+          title="成果地点を読み込めませんでした"
+          description="通信を確かめて、もう一度お試しください。"
+          onRetry={() => void load()}
+        />
+      )
+    }
     if (!canEdit || !editTarget) return <ListState kind="error" title="この成果地点を編集できません" description="権限と成果地点を確認してください。" />
     return editSurface
   }
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
+      createPlacement="narrow-heading"
       skeleton
       help={canEdit
             ? '行の「…」から 編集・使う場所を見る・使う場所を足す・止める・複製。止めると、使っている配信や流入リンクでも数えなくなります。'
@@ -1186,7 +1347,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       title={inAffiliateTabs ? '成果とアフィリエイト' : 'コンバージョン'}
       tabs={inAffiliateTabs ? <AffiliateTabs /> : undefined}
       actions={
-        <Button onClick={() => exportCsv()} disabled={exporting} busy={exporting} busyLabel="書き出しています…">
+        <Button onClick={() => { void exportCsv() }} disabled={exportWaiting} busy={exportWaiting} busyLabel="書き出しています…">
           <Download size={16} aria-hidden="true" />CSVで書き出す
         </Button>
       }
@@ -1200,7 +1361,21 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         {highlightedPoint ? <div className={styles.statsNotice}><Notice tone="success">{`「${highlightedPoint.name}」を保存しました。色の付いた行です。`}</Notice></div> : null}
         {reportFailed && !loadFailed ? (
           <div className={styles.statsNotice}>
-            <Notice tone="info" action={<Button onClick={() => reloadReport()} busyLabel="処理中…">集計を読み直す</Button>}>集計を表示できませんでした。一覧はそのまま使えます。</Notice>
+            <Notice
+              tone="info"
+              action={(
+                <Button
+                  onClick={() => void reloadReport()}
+                  disabled={reportLoading}
+                  busy={reportLoading}
+                  busyLabel="読み込み中…"
+                >
+                  集計を読み直す
+                </Button>
+              )}
+            >
+              集計を表示できませんでした。一覧はそのまま使えます。
+            </Notice>
           </div>
         ) : null}
         <KpiBand>
@@ -1211,26 +1386,37 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
             help="登録している成果地点の数です。"
             value={listUnavailable ? null : total}
             unit="件"
+            loading={loading}
             detail={stateCounts ? `有効 ${formatNumber(stateCounts.active)}・下書き ${formatNumber(stateCounts.draft)}・停止中 ${formatNumber(stateCounts.stopped)}` : emptyValue('unknown')}
           />
           <KpiCard
             presentation="band"
-            title="この30日の成果"
+            title="過去30日の成果"
             icon={<Trophy size={16} aria-hidden="true" />}
-            help="この30日に数えた成果の件数です（取り消しを引いた数）。"
+            help="過去30日に数えた成果の件数です（取り消しを引いた数）。"
             value={reportUnavailable ? null : kpi.currentCount}
             unit="件"
-            detail={delta === null || reportUnavailable ? emptyValue('unknown') : <span title={`前の30日 ${formatNumber(kpi.previousCount ?? 0)}件`}>{`その前の30日より ${delta >= 0 ? '+' : ''}${formatNumber(delta)}`}</span>}
+            loading={loading || reportLoading}
+            detail={reportFailed && !loadFailed
+              ? '集計を読み込めませんでした'
+              : delta === null || reportUnavailable
+                ? emptyValue('unknown')
+                : <span title={`前の30日 ${formatNumber(kpi.previousCount ?? 0)}件`}>{`その前の30日より ${delta >= 0 ? '+' : ''}${formatNumber(delta)}`}</span>}
+            onRetry={reportFailed && !loadFailed && !reportLoading ? () => void reloadReport() : undefined}
           />
           <KpiCard
             presentation="band"
-            title="この30日の金額"
+            title="過去30日の金額"
             icon={<Banknote size={16} aria-hidden="true" />}
-            help="この30日に数えた成果の金額の合計です。"
+            help="過去30日に数えた成果の金額の合計です。"
             value={reportUnavailable ? null : kpi.currentValue}
             valueText={reportUnavailable ? undefined : `${formatYen(kpi.currentValue)}`}
             unit=""
-            detail={<span title={listUnavailable ? '金額の内訳を読み込めませんでした' : `${formatNumber(points.filter(point => point.value != null).length)}個の成果地点で金額を記録`}>{listTruncated ? '直近5000件までの合計です' : '注文の金額で数えるもの'}</span>}
+            loading={loading || reportLoading}
+            detail={reportFailed && !loadFailed
+              ? <span title={`${formatNumber(points.filter(point => point.value != null).length)}個の成果地点で金額を記録`}>集計を読み込めませんでした</span>
+              : <span title={listUnavailable ? '金額の内訳を読み込めませんでした' : `${formatNumber(points.filter(point => point.value != null).length)}個の成果地点で金額を記録`}>{listTruncated ? '直近5000件までの合計です' : '注文の金額で数えるもの'}</span>}
+            onRetry={reportFailed && !loadFailed && !reportLoading ? () => void reloadReport() : undefined}
           />
           <KpiCard
             presentation="band"
@@ -1239,6 +1425,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
             help="配信・流入リンク・アフィリエイトのどこからも使われていない成果地点です。"
             value={listUnavailable ? null : kpi.unusedCount}
             unit="件"
+            loading={loading}
             detail="配信・流入・アフィリエイトで未使用"
           />
         </KpiBand>
@@ -1259,7 +1446,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           unfiledCount={folderState.unfiledCount}
           error={folderState.error}
         />}
-      collapsedFolders={<>{createInRow}{folderSelect}</>}
+      folderNav={{
+        rows: managedFolderNavRows('conversion', folders, { allId: '', unfiledId: FOLDER_UNFILED }),
+        activeId: folderFilter,
+        onSelect: setFolderFilter,
+        createAction: createButton,
+      }}
       toolbar={wideToolbar}
       pagination={pager}
       overlays={<>
@@ -1267,16 +1459,16 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         <ConversionDetailDialog
           detailTarget={detailTarget}
           setDetailTarget={setDetailTarget}
-          publishing={publishing}
+          publishing={Boolean(detailTarget && isPublishing(detailTarget.id))}
           publishDraft={(target) => void publishDraft(target)}
           openEdit={openEdit}
           openStop={(target) => void openStop(target)}
           issueIngest={(target) => void issueIngest(target)}
           toggleIngest={(target) => void toggleIngest(target)}
-          ingestBusy={ingestBusy}
+          ingestBusy={detailTarget ? (isIssuing(detailTarget.id) ? 'issue' : isToggling(detailTarget.id) ? 'toggle' : '') : ''}
           ingestError={ingestError}
           issuedSecret={issuedSecret}
-          ingestEvents={ingestEvents}
+          ingestEvents={ingestSource?.id === detailTarget?.id && ingestSource?.epoch === stopScope.current.epoch ? ingestEvents : []}
           definitionEvents={eventsSource?.id === detailTarget?.id && eventsSource?.epoch === stopScope.current.epoch ? definitionEvents : []}
           eventsFailed={eventsFailed}
           canReverse={canEdit}
@@ -1286,7 +1478,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           reversalTarget={reversalScope?.epoch === stopScope.current.epoch && reversalScope?.definitionId === detailTarget?.id ? reversalTarget : null}
           account={{ id: reversalScope?.lineAccountId ?? '', name: reversalScope?.lineAccountId ? accounts.find(account => account.id === reversalScope.lineAccountId)?.name : '不明' }}
           reversalKind={reversalKind}
-          reversalBusy={reversalBusy}
+          reversalBusy={reversalWaiting}
           reversalError={reversalError}
           reversalReason={reversalReason}
           setReversalTarget={setReversalTarget}

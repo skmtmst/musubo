@@ -1,3 +1,4 @@
+import { customerRefundReviews } from '../features/booking/booking-refund-review/index.js';
 import { readBodyWithinLimit } from '../services/stripe-signature.js';
 import { externalBookingStripeObject } from '../features/booking/booking-stripe-webhooks/index.js';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
@@ -354,6 +355,13 @@ bookingPayments.onError((error,c) => {
   const code = 'payment_refund_storage_not_ready';
   logger.error(code);
   return (c.req.path.startsWith('/api/liff/') ? liffBookingJson(c, {success:false,error:code,code}, /\/(refund|refunds|booking)$/.test(c.req.path) ? 503 : 500) : c.json({success:false,error:code,code}, /\/(refund|refunds|booking)$/.test(c.req.path) ? 503 : 500));
+});
+bookingPayments.get('/api/booking/payment-refund-reviews',requireRole('owner','admin','staff'),async c=>{
+  c.header('Cache-Control','no-store');
+  const account=c.req.query('account_id')?.trim();
+  if(!account)return inputError(c,{success:false,error:'account_id が必要です'},400,['account_id']);
+  if(!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[account]))return c.json({success:false,error:'not_found'},404);
+  return c.json({success:true,data:{items:await customerRefundReviews(c.env.DB,account)}});
 });
 bookingPayments.post('/api/booking/payments/:id/refund',requireRole('owner','admin'),denyReadOnly(),inputJsonBoundary(),async c => {
   c.header('Cache-Control','no-store');

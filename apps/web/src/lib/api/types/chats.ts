@@ -46,6 +46,15 @@ export interface ScheduledChatSend {
 
 /** `GET /api/chats` が返す、受信箱一覧専用の会話行。 */
 export type ChatListItem = Chat & {
+  channel?: import('@line-crm/shared').InboxChannel
+  lineAccountId?: string | null
+  instagramId?: string
+  instagramUsername?: string | null
+  emailSource?: 'account'
+  threadId?: string
+  connectionId?: string
+  canReply?: boolean
+
   friendName: string
   operatorName?: string | null
   friendPictureUrl: string | null
@@ -54,6 +63,8 @@ export type ChatListItem = Chat & {
   lastMessageType: string | null
   /** ログイン中の担当者だけの未読。対応状況とは別。 */
   isUnread: boolean
+  /** 担当者ごとの未読受信数。旧バージョンの口では省略。 */
+  unreadCount?: number
   /** 友だち一覧と共通の注目印。旧応答では未指定。 */
   isAttention?: boolean
 }
@@ -62,6 +73,8 @@ export type ChatListItem = Chat & {
 export type ChatDetail = Pick<ChatListItem,
   'id' | 'friendId' | 'operatorId' | 'status' | 'notes' | 'revision' | 'lastMessageAt' | 'createdAt'
 > & {
+  /** 実際の会話相手の所属店。旧応答では省略されるため候補は取得前に確認する。 */
+  lineAccountId?: string | null
   friendName: string
   friendRealName: string | null
   operatorName?: string | null

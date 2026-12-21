@@ -6,7 +6,7 @@ import { ArrowRight, MoreHorizontal } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import StatusBadge from './status-badge'
 import ActionMenu, { type ActionMenuItem } from './action-menu'
-import { isKpiNumberText, isZeroNumberText } from './kpi-number-text'
+import { isKpiNumberText, isZeroNumberText, kpiFitChars, kpiFitUnitPx, kpiRowChars, kpiRowUnitPx } from './kpi-number-text'
 import HelpTip from './help-tip'
 import { isCountableValue } from './not-connected'
 import styles from './kpi-card.module.css'
@@ -122,8 +122,11 @@ export type KpiCardProps = {
   onRetry?: () => void
   retryLabel?: string
   badge?: string
+  badgeAction?: () => void
   /** warning は「見ておくとよい」。止まっている・壊れている（danger）ほど強くない注意に使う。 */
   badgeTone?: 'accent' | 'neutral' | 'warning' | 'danger'
+  /** 押せる札（badgeAction あり）を置く場所。value-row は数の行の右（行き先のリンクの代わり）。省略時は数の下の行。 */
+  badgePlacement?: 'below' | 'value-row'
   /** 行き先を数の行の右に置く。省略時・cards型の帯では補足の行（detail）を使う。 */
   actionPlacement?: 'detail' | 'value-row'
   action?: { label: string; href: string; onClick?: never } | { label: string; onClick: () => void; href?: never }
@@ -181,7 +184,9 @@ export default function KpiCard({
   onRetry,
   retryLabel,
   badge,
+  badgeAction,
   badgeTone = 'accent',
+  badgePlacement = 'below',
   action,
   actionPlacement = 'detail',
   loading = false,
@@ -235,6 +240,7 @@ export default function KpiCard({
   const toneBadge = !loading && (valueTone === 'warning' || valueTone === 'danger') ? valueTone : null
   const shownBadge = badge ?? (toneBadge === 'warning' ? '要確認' : toneBadge === 'danger' ? '要対応' : undefined)
   const shownBadgeTone = badge ? badgeTone : toneBadge ?? badgeTone
+  const badgeButton = shownBadge && badgeAction ? <button type="button" onClick={badgeAction} aria-label={`${title}：${shownBadge}を開く`} data-kpi-badge={shownBadgeTone} className={[styles.badge, ({ neutral: styles.badgeNeutral, warning: styles.badgeWarning, danger: styles.badgeDanger, accent: undefined })[shownBadgeTone]].filter(Boolean).join(' ')}>{shownBadge}</button> : null
   const numberAndUnit = primaryText !== undefined ? (
     <span data-kpi-text-value className={styles.textValue} title={primaryText}>{primaryText || '—'}</span>
   ) : <>
@@ -291,7 +297,7 @@ export default function KpiCard({
           ) : null}
         </p>
         {menu && !menuDescription ? <span className={styles.menu}>{menu}</span> : null}
-        {shownBadge ? (
+        {shownBadge && !badgeAction ? (
           <span data-kpi-badge={shownBadgeTone} className={[styles.badge, ({ neutral: styles.badgeNeutral, warning: styles.badgeWarning, danger: styles.badgeDanger, accent: undefined })[shownBadgeTone]].filter(Boolean).join(' ')}>{shownBadge}</span>
         ) : null}
       </div>
@@ -301,7 +307,12 @@ export default function KpiCard({
         省略はしない。数の字数と単位の幅を CSS へ渡し、マスの幅から入る大きさを決める。
       */}
       <div className={styles.valueRow} data-unit-spacing={unitSpacing} data-kpi-fit
-        style={{ '--kpi-fit-chars': Math.max(1, displayedNumber.length), '--kpi-fit-unit': `${showUnit ? (unit ?? '').length * 12 + 2 : 0}px` } as CSSProperties}>
+        style={{
+          '--kpi-fit-chars': kpiFitChars(displayedNumber),
+          '--kpi-fit-unit': `${showUnit ? kpiFitUnitPx(unit ?? '') : 0}px`,
+          '--kpi-row-chars': kpiRowChars(displayedNumber),
+          '--kpi-row-unit': `${showUnit ? kpiRowUnitPx(unit ?? '') : 0}px`,
+        } as CSSProperties}>
       {/* 状態の言葉（「有効」など）は札だけで出す。数の場所に空の「—」を並べない（「—」は値が本当に無い時だけ）。 */}
       {loading ? (
         <div data-kpi-skeleton className={styles.skeleton} aria-hidden="true" />
@@ -325,7 +336,10 @@ export default function KpiCard({
       {statusText && !loading ? <StatusBadge>{statusText}</StatusBadge> : null}
       {delta ? <span className={styles.delta} data-kpi-delta-slot>{delta}</span> : null}
       {actionPlacement === 'value-row' && actionNode ? <span className={styles.valueActionSlot} data-kpi-action-slot>{actionNode}</span> : null}
+      {shownBadge && badgeAction && badgePlacement === 'value-row' ? <span className={styles.valueActionSlot} data-kpi-action-slot>{badgeButton}</span> : null}
       </div>
+
+      {shownBadge && badgeAction && badgePlacement !== 'value-row' ? <div className={styles.badgeActionRow}>{badgeButton}</div> : null}
 
       {sparkline && sparkline.length > 1 && !loading ? <Sparkline values={sparkline} /> : null}
       {meter && !loading ? <ProgressBar appearance="quota" tone={meter.tone} value={meter.value} label={meter.label} className={styles.meter} /> : null}

@@ -1,7 +1,10 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { knownValue } from '@/lib/known-value'
+
 import { useEffect, useState, type ReactNode } from 'react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import { eventsApi, type EventBookingItem, type EventBookingSummary } from '@/lib/api'
 import { formatDateTime, formatNumber } from '@/lib/format'
 import { parseEventQuestions } from '@/components/events/event-questions-editor'
@@ -9,7 +12,7 @@ import Button from '@/components/shared/button'
 import Disclosure from '@/components/shared/disclosure'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import Select from '@/components/shared/select'
+
 import StatusBadge from '@/components/shared/status-badge'
 import { EventRosterTable, EventRosterRow } from '@/components/shared/event-roster'
 import { useBookingRequests } from './booking-requests'
@@ -27,6 +30,10 @@ const REMINDER_KIND_LABELS: Record<string, string> = {
 const REMINDER_STATUS_LABELS: Record<string, string> = {
   pending: '送信予定', sent: '送信済み', cancelled: '停止済み', failed: '失敗', failed_permanent: '失敗',
 }
+
+export const bookingStatusWord = (status: string) => knownValue(STATUS_LABELS, status, '状態は未取得')
+export const bookingReminderKindWord = (kind: string) => knownValue(REMINDER_KIND_LABELS, kind, '通知')
+export const bookingReminderStatusWord = (status: string) => knownValue(REMINDER_STATUS_LABELS, status, '状態を確認できません')
 
 function formatJp(value: string | null | undefined, fallback = '日時未取得') {
   return formatDateTime(value, fallback)
@@ -64,9 +71,9 @@ function RecordSummary({ accountId, eventId, revision }: Pick<Props, 'accountId'
     action={<Button onClick={() => setRetry((value) => value + 1)}>件数を読み直す</Button>} />
   const activeSeats = summary.activeSeats ?? (summary.confirmedSeats ?? summary.confirmed) + (summary.requestedSeats ?? summary.requested) + (summary.offeredSeats ?? 0)
   return <>
-    <p>{`全開催回：承認待ち ${summary.requested}件・確定 ${summary.confirmed}件・拒否 ${summary.rejected ?? '—'}件・キャンセル ${summary.cancelled ?? '—'}件・期限切れ ${summary.expired ?? '—'}件・参加済 ${summary.attended ?? '—'}件・無断 ${summary.noShow ?? '—'}件`}</p>
-    <p>{describeBookingCapacity(activeSeats, summary.totalCapacity ?? null)}</p>
-    <p>{summary.requested > 0 ? `対応が必要：${summary.requested}件を確認してください` : '確認待ちはありません'}。{summary.cancelled > 0 ? '空いた枠を確認してください' : 'キャンセルはありません'}。</p>
+    <p className="text-body">{`全開催回：承認待ち ${summary.requested}件・確定 ${summary.confirmed}件・拒否 ${summary.rejected ?? '—'}件・キャンセル ${summary.cancelled ?? '—'}件・期限切れ ${summary.expired ?? '—'}件・参加済 ${summary.attended ?? '—'}件・無断 ${summary.noShow ?? '—'}件`}</p>
+    <p className="text-body">{describeBookingCapacity(activeSeats, summary.totalCapacity ?? null)}</p>
+    <p className="text-body">{summary.requested > 0 ? `対応が必要：${summary.requested}件を確認してください` : '確認待ちはありません'}。{summary.cancelled > 0 ? '空いた枠を確認してください' : 'キャンセルはありません'}。</p>
   </>
 }
 
@@ -99,8 +106,7 @@ function Records({ accountId, eventId, occurrenceId, questionsJson, revision, re
 
   const labels = new Map((parseEventQuestions(questionsJson) ?? []).map((question) => [question.id, question.label]))
   return <>
-    <Select aria-label="申込記録の状態" value={filter} onChange={(value) => { setPage(1); setFilter(value) }}
-      options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} />
+    <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "booking-records-state", label: "申込記録の状態", defaultValue: "all", value: filter, options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })), onChange: (value) => { setPage(1); setFilter(value) } })]} />
     {status === 'loading' ? <ListState kind="loading" /> : status === 'error' ?
       <ListState kind="error" description="申込記録を読み込めませんでした。開き直してもう一度お試しください。"
         action={<Button onClick={() => setRetry((value) => value + 1)}>開き直す</Button>} /> : rows.length === 0 ?
@@ -121,21 +127,21 @@ function Records({ accountId, eventId, occurrenceId, questionsJson, revision, re
                 {booking.customer_note ? <span>備考：{booking.customer_note}</span> : null}
                 {booking.companion_note ? <span>同行者：{booking.companion_note}</span> : null}
               </span>
-              <span role="cell"><StatusBadge tone={booking.status === 'no_show' ? 'danger' : booking.status === 'confirmed' || booking.status === 'attended' ? 'success' : 'neutral'}>{STATUS_LABELS[booking.status] ?? '状態は未取得'}</StatusBadge></span>
+              <span role="cell"><StatusBadge tone={booking.status === 'no_show' ? 'danger' : booking.status === 'confirmed' || booking.status === 'attended' ? 'success' : 'neutral'}>{bookingStatusWord(booking.status)}</StatusBadge></span>
               <span role="cell" className={styles.cellText}>{formatJp(booking.requested_at ?? booking.created_at)}</span>
               <span role="cell">
                 {formatJp(booking.slot_starts_at)}
                 {(booking.reminders ?? []).length ? <ul data-booking-reminders={booking.id}>
                   {(booking.reminders ?? []).map((reminder, index) => <li key={`${reminder.kind}:${reminder.scheduled_at}:${index}`}>
-                    {REMINDER_KIND_LABELS[reminder.kind]}{' '}{formatJp(reminder.scheduled_at)}{' '}{REMINDER_STATUS_LABELS[reminder.status] ?? reminder.status}
+                    {bookingReminderKindWord(reminder.kind)}{' '}{formatJp(reminder.scheduled_at)}{' '}{bookingReminderStatusWord(reminder.status)}
                   </li>)}
                 </ul> : null}
               </span>
-              <span role="cell"><Link href={`/chats?friend=${encodeURIComponent(booking.friend_id)}`}>個別トーク</Link>{renderActions?.(booking)}</span>
+              <span role="cell"><TextLink inline href={`/chats?friend=${encodeURIComponent(booking.friend_id)}`}>個別トーク</TextLink>{renderActions?.(booking)}</span>
             </EventRosterRow>
           })}
         </EventRosterTable>
-        <p>{(page - 1) * PAGE_SIZE + 1}〜{Math.min(page * PAGE_SIZE, total)}件 / 全{formatNumber(total)}件</p>
+        <p className="text-body">{(page - 1) * PAGE_SIZE + 1}〜{Math.min(page * PAGE_SIZE, total)}件 / 全{formatNumber(total)}件</p>
         <Pagination page={page} pageCount={Math.ceil(total / PAGE_SIZE)} onPageChange={setPage} ariaLabel="申込記録のページ送り" />
       </>}
   </>

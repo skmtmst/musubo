@@ -7,7 +7,8 @@ const statusSql=`CASE WHEN r.status='cancelled' THEN 'cancelled' WHEN r.status='
  WHEN r.status='prepared' THEN CASE WHEN json_extract(r.approval_json,'$.status')='pending' THEN 'pending_approval' ELSE 'draft' END
  WHEN EXISTS(SELECT 1 FROM hq_broadcast_targets t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.run_id=r.id AND t.excluded=0 AND b.status='sending') THEN 'sending'
  WHEN EXISTS(SELECT 1 FROM hq_broadcast_targets t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.run_id=r.id AND t.excluded=0 AND b.status='scheduled') THEN 'scheduled'
- WHEN EXISTS(SELECT 1 FROM hq_broadcast_targets t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.run_id=r.id AND t.excluded=0 AND (b.status='draft' OR EXISTS(SELECT 1 FROM broadcast_send_claims s WHERE s.broadcast_id=b.id AND s.state IN ('failed','unknown')))) THEN 'failed'
+ WHEN EXISTS(SELECT 1 FROM hq_broadcast_targets t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.run_id=r.id AND t.excluded=0 AND EXISTS(SELECT 1 FROM broadcast_send_claims s WHERE s.broadcast_id=b.id AND s.state='unknown')) THEN 'needs_confirmation'
+ WHEN EXISTS(SELECT 1 FROM hq_broadcast_targets t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.run_id=r.id AND t.excluded=0 AND (b.status='draft' OR EXISTS(SELECT 1 FROM broadcast_send_claims s WHERE s.broadcast_id=b.id AND s.state='failed'))) THEN 'failed'
  WHEN EXISTS(SELECT 1 FROM hq_broadcast_targets t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.run_id=r.id AND t.excluded=0 AND b.status='sent') THEN 'sent' ELSE 'scheduled' END`;
 /** 配列応答の互換性を保ち、統括一覧にページと件数の情報を返す。 */
 export async function listHqBroadcasts(db:D1Database,tenantId:string,input:Record<string,string|undefined>) {
@@ -16,7 +17,7 @@ export async function listHqBroadcasts(db:D1Database,tenantId:string,input:Recor
   const number=(raw:string|undefined,def:number,min:number,max:number)=>{if(raw===undefined)return def;if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)<min||Number(raw)>max)throw new StampError('ページの指定を確認してください',400);return Number(raw)};
   const limit=number(input.limit,100,1,100),offset=number(input.cursor,0,0,1000000);
   if(input.q&&input.q.length>200)throw new StampError('検索は200文字以内にしてください',400);
-  const allowed=['draft','pending_approval','scheduled','sending','sent','failed','stopped','cancelled'];
+  const allowed=['draft','pending_approval','scheduled','sending','sent','needs_confirmation','failed','stopped','cancelled'];
   if(input.status&&!allowed.includes(input.status))throw new StampError('状態を選び直してください',400);
   const conditions=['r.tenant_id=?'],bindings:(string|number)[]=[tenantId];
   // 送信・予約日時は時差を持ち、統括の代替 created_at は UTC として解釈する。

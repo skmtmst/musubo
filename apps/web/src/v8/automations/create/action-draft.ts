@@ -9,7 +9,7 @@ export interface ActionDraft {
   tagId: string
   message: string
   scenarioId: string
-  /** #942 N-356: 共通アクションを呼ぶときの選択。 */
+  /** 共通アクションを呼び出すステップで選択した対象ID。 */
   commonActionId: string
   /**
    * 担当へ知らせる（notify_staff）の中身。この画面では選び直せないので、

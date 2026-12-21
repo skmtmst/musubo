@@ -1,4 +1,4 @@
-/* app/mileage/rewards/edit/reward-form.ts から写した（src/v8 は @/app を import できない）。古い側を直したら、ここも同じ判断を入れる。 */
+/* app/mileage/rewards/edit/reward-form.ts と同じ判定を持つ（src/v8 は @/app を import できない）。古い側を変えるときは、ここも同じ判断を揃える。 */
 import type { MileageRewardFailurePolicy, MileageRewardKind } from '@/lib/api'
 import type { SegmentCondition } from '@/lib/segment-condition'
 import { requiredText, type FormRequirement } from '@/lib/form-requirement'
@@ -32,7 +32,7 @@ export function normalizeDigits(value: string): string {
 }
 
 /**
- * R298: 空欄だけを `null`（限りなし・決めない）にする。
+ * 空欄だけを `null`（限りなし・決めない）にする。
  * 数にならない入力は `undefined`——「無制限」へ黙って潰すと、
  * 上限を入れたつもりの使い道が実は無制限になるため、ここで区別する。
  */
@@ -73,7 +73,7 @@ export function validateReward(form: FormState): string[] {
   const actionError = rewardActionRequirement(form.rewardKind).check(form.commonActionVersionId)
   if (actionError) errors.push(actionError)
   /*
-   * R298/R299: 在庫は 0（品切れ）を許し、それ以外の上限・日数は 1 以上。
+   * 在庫は 0（品切れ）を許し、それ以外の上限・日数は 1 以上とする。
    * Worker の保存検証と同じ境界にする。
    */
   const stock = optionalInteger(form.stockLimit)

@@ -1,11 +1,13 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import TextLink from '@/components/shared/text-link'
 import { LINE_TOKEN_REFRESH_DAYS } from '@line-crm/shared'
 import { useRunningVersion } from '@/lib/use-running-version'
 
 import { operationFailureText } from './health-error'
 import TruncatedText from '@/components/shared/truncated-text'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from '@/components/shared/list-navigation'
 import Button from '@/components/shared/button'
 import { GridTable, GridHeadRow, GridRow, GridCell } from '@/components/shared/grid-table'
@@ -97,7 +99,7 @@ const SEVERITY: Record<OperationSeverity, { label: string; tone: 'good' | 'warn'
 
 /** 札（点＋文字）。古い確認は灰。 */
 export function StatusPill({ severity, stale = false }: { severity: OperationSeverity; stale?: boolean }) {
-  const style = stale ? { label: '古い確認', tone: 'muted' as const } : SEVERITY[severity]
+  const style = stale ? { label: '古い確認', tone: 'muted' as const } : knownValue(SEVERITY, severity, { label: '未確認', tone: 'muted' })
   const tones: Record<string, StatusBadgeTone> = { good: 'success', warn: 'warning', danger: 'danger', muted: 'neutral' }
   return <StatusBadge tone={tones[style.tone]}>{style.label}</StatusBadge>
 }
@@ -145,10 +147,10 @@ function mostSevere(items: HealthCheckItem[]): OperationSeverity {
 }
 
 const ALERT_ACTION_LABEL: Record<OperationAlert['events'][number]['action'], string> = {
-  opened: '検知', escalated: '悪化', acknowledged: '受領', resolved: '解消', reopened: '再発',
+  opened: '検知', escalated: '悪化', acknowledged: '確認済み', resolved: '解消', reopened: '再発',
 }
 
-/* 異常が出たとき、運用者が最初に知りたい3つ（#1050）。可能性として書く（A32-01）。 */
+/* 異常が出たとき、運用者が最初に知りたい3点。断定せず可能性として書く。 */
 const ALERT_RESPONSE_FIRST: Record<OperationHealthCheckKey, { impact: string; recovery: string; href: string }> = {
   line_connection: { impact: 'LINEへの返信や配信が止まっている可能性があります。', recovery: 'アカウント設定でLINE接続を確認し直してください。', href: '/accounts' },
   message_quota: { impact: '配信が途中で止まる可能性があります。', recovery: '配信数を減らすか、月の更新を待ってください。', href: '/broadcasts' },
@@ -166,6 +168,7 @@ export function OpenAlerts({
   alerts,
   failed,
   busyId,
+  busyAction,
   canManage,
   onAcknowledge,
   onRetry,
@@ -173,13 +176,14 @@ export function OpenAlerts({
   alerts: OperationAlert[]
   failed: boolean
   busyId: string | null
+  busyAction?: 'ack' | 'retry' | null
   canManage: boolean
   onAcknowledge: (alert: OperationAlert, note: string) => Promise<void>
   onRetry: (alert: OperationAlert) => Promise<void>
 }) {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [openNoteId, setOpenNoteId] = useState<string | null>(null)
-  if (failed) return <p className={styles.alertsNote} role="status">異常の受領・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
+  if (failed) return <p className={styles.alertsNote} role="status">異常の確認・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
   if (alerts.length === 0) return <p className={styles.alertsNote}>異常の記録はありません。健全性チェックで新しい異常が見つかると、ここで担当者と通知結果を確認できます。</p>
   return (
     <section className={styles.alerts} aria-label="開いている異常">
@@ -187,7 +191,7 @@ export function OpenAlerts({
       <div className={styles.alertRows}>
         {[...alerts].sort((a, b) => {
           const rank = { danger: 0, warning: 1, unknown: 2 }
-          const priority = rank[a.severity] - rank[b.severity]
+          const priority = knownValue(rank, a.severity, 3) - knownValue(rank, b.severity, 3)
           if (priority) return priority
           const time = (value: string) => { const parsed = Date.parse(value); return Number.isFinite(parsed) ? parsed : 0 }
           return time(b.lastDetectedAt) - time(a.lastDetectedAt)
@@ -203,13 +207,13 @@ export function OpenAlerts({
                 : alert.notification.queued + alert.notification.sending > 0
                   ? '通知を送っています。'
                   : `${formatNumber(alert.notification.sent)} 件の通知を送信しました。`
-          const response = ALERT_RESPONSE_FIRST[alert.checkKey]
-          const checkTitle = CHECK_DEFINITIONS.find((item) => HEALTH_CHECK_ID[alert.checkKey] === item.id)?.sub ?? alert.checkKey
+          const response = Object.prototype.hasOwnProperty.call(ALERT_RESPONSE_FIRST, alert.checkKey) ? ALERT_RESPONSE_FIRST[alert.checkKey] : undefined
+          const checkTitle = CHECK_DEFINITIONS.find((item) => (Object.prototype.hasOwnProperty.call(HEALTH_CHECK_ID, alert.checkKey) ? HEALTH_CHECK_ID[alert.checkKey] : undefined) === item.id)?.sub ?? '確認項目を特定できません'
           const detail = [
-            lastEvent ? `${ALERT_ACTION_LABEL[lastEvent.action]}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
+            lastEvent ? `${knownValue(ALERT_ACTION_LABEL, lastEvent.action, '状態を確認できません')}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
             notification,
             alert.status !== 'resolved' && response ? `お客さまへの影響：${alert.severity === 'unknown' ? 'この項目はまだ確認できていないため、影響の有無も未確認です。' : response.impact}` : null,
-            `担当：${alert.acknowledgedById ?? 'まだ受領されていません'}`,
+            `担当：${alert.acknowledgedById ?? 'まだ確認されていません'}`,
             response ? `直し方：${response.recovery}` : null,
           ].filter(Boolean).join('\n')
           const canRetry = alert.notification.failed + alert.notification.unconfigured > 0
@@ -218,24 +222,24 @@ export function OpenAlerts({
               <div className={styles.alertLine}>
                 <StatusPill severity={alert.severity} />
                 <p className={styles.alertText} title={detail}>{`${checkTitle}：${alert.summary}${formatDetectedSince(alert.firstDetectedAt)}`}</p>
-                {alert.status === 'acknowledged' ? <StatusBadge tone="info">受領済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
+                {alert.status === 'acknowledged' ? <StatusBadge tone="info">確認済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
                 {response ? <Link href={response.href} className={styles.srOnly}>対象画面へ</Link> : null}
                 {canManage && alert.status === 'open' ? (
-                  <Button variant="secondary" disabled={busy} busy={busy} onClick={() => {
+                  <Button variant="secondary" disabled={busy} busy={busy && busyAction !== 'retry'} widthReserve="idle" onClick={() => {
                     if (openNoteId !== alert.id) { setOpenNoteId(alert.id); return }
-                    void onAcknowledge(alert, notes[alert.id] ?? '')
+                    return onAcknowledge(alert, notes[alert.id] ?? '')
                   }}>
-                    {openNoteId === alert.id ? '受領を記録する' : '受領する'}
+                    {openNoteId === alert.id ? '確認済みを記録する' : '確認済みにする'}
                   </Button>
                 ) : null}
                 {canManage ? (
-                  <Button variant="secondary" disabled={busy || !canRetry} title={canRetry ? undefined : 'やり直せる通知はありません'}  onClick={() => void onRetry(alert)}>
+                  <Button variant="secondary" disabled={busy || !canRetry} busy={busy && busyAction === 'retry'} busyLabel="送信中…" widthReserve="idle" title={canRetry ? undefined : 'やり直せる通知はありません'} onClick={() => onRetry(alert)}>
                     {alert.notification.unconfigured > 0 ? '通知先を再確認する' : '通知をやり直す'}
                   </Button>
                 ) : null}
               </div>
               {openNoteId === alert.id && alert.status === 'open' ? (
-                <Field label="受領メモ。「受領を記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
+                <Field label="確認した内容のメモ。「確認済みを記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
                     id={`operation-alert-note-${alert.id}`}
                     value={notes[alert.id] ?? ''}
                     maxLength={500}
@@ -258,6 +262,7 @@ export function HealthPanelV8({
   onManualRunSettled,
   accountCount = null,
   canManage,
+  afterChecks,
 }: {
   accountId: string | null
   manualRunRequest: number
@@ -265,6 +270,8 @@ export function HealthPanelV8({
   onManualRunSettled?: () => void
   accountCount?: number | null
   canManage: boolean
+  /** 確かめていることの表の下・数の帯の上に置く中身（決済通知の要確認）。 */
+  afterChecks?: ReactNode
 }) {
   const runningVersion = useRunningVersion()
   const blankChecks = useCallback((): HealthCheckItem[] => CHECK_DEFINITIONS.map((item) => ({
@@ -276,7 +283,7 @@ export function HealthPanelV8({
     stale: false,
   })), [accountCount])
   const [checks, setChecks] = useState<HealthCheckItem[]>(blankChecks)
-  /* 初回だけ読み込み中（#518 中2）。2回目以降は前回の結果のまま。 */
+  /* 初回だけ読み込み中表示にし、2回目以降は前回の結果を維持する。 */
   const [loading, setLoading] = useState(true)
   const hasLoaded = useRef(false)
   const [checkedAt, setCheckedAt] = useState<string | null>(null)
@@ -284,7 +291,7 @@ export function HealthPanelV8({
   const [snapshotStatus, setSnapshotStatus] = useState<OperationHealthSnapshot['overallStatus']>('unknown')
   const [alerts, setAlerts] = useState<OperationAlert[]>([])
   const [stats, setStats] = useState<{ stops: number; longest: string } | null>(null)
-  const [statsNote, setStatsNote] = useState('この30日')
+  const [statsNote, setStatsNote] = useState('過去30日')
   const [alertsFailed, setAlertsFailed] = useState(false)
   const [alertBusyId, setAlertBusyId] = useState<string | null>(null)
   const [alertNotice, setAlertNotice] = useState<ControlMessage | null>(null)
@@ -345,7 +352,7 @@ export function HealthPanelV8({
     const results = snapshot.latestRun?.results ?? []
     const snapshotStale = snapshot.overallStatus === 'stale'
     setChecks(CHECK_DEFINITIONS.map((definition) => {
-      const result = results.find((item) => HEALTH_CHECK_ID[item.checkKey] === definition.id)
+      const result = results.find((item) => Object.prototype.hasOwnProperty.call(HEALTH_CHECK_ID, item.checkKey) && HEALTH_CHECK_ID[item.checkKey] === definition.id)
       const stale = Boolean(result) && (snapshotStale || isOldCheck(result?.observedAt ?? snapshot.lastCheckedAt))
       return {
         ...definition,
@@ -379,7 +386,7 @@ export function HealthPanelV8({
         return Math.max(found, Math.round((Date.parse(item.resolvedAt) - Date.parse(item.stoppedAt)) / 60000))
       }, 0)
       setStats({ stops: recent.length, longest: longest > 0 ? formatMinutesRough(longest) : emptyValue('unknown') })
-      setStatsNote('この30日')
+      setStatsNote('過去30日')
     } catch {
       setStats(null)
       setStatsNote('読み込めませんでした')
@@ -433,11 +440,13 @@ export function HealthPanelV8({
   }, [accountId, applySnapshot, blankChecks, onManualRunSettled])
 
   useEffect(() => {
+    alertBusyRef.current = false
     setAlertBusyId(null)
+    setAlertBusyAction(null)
     setAlertNotice(null)
   }, [accountId])
 
-  /* クリック由来の増分だけ手動実行と見なす（N-458）。 */
+  /* クリック由来の増分だけ手動実行と見なす。 */
   const handledManualRequest = useRef(manualRunRequest)
   useEffect(() => {
     const manual = manualRunRequest > handledManualRequest.current
@@ -476,28 +485,38 @@ export function HealthPanelV8({
           ? { tone: 'warn', title: '全体の状態：未確認', body: '前回の確認結果が期限切れです。自動確認が止まっている可能性があります。「いますぐ確かめる」で確かめ直してください。' }
           : { tone: 'info', title: '全体の状態：未確認', body: 'まだ確認できていない項目があります。時間をおいて確かめ直してください。' }
 
+  const [alertBusyAction, setAlertBusyAction] = useState<'ack' | 'retry' | null>(null)
+  const alertBusyRef = useRef(false)
   const acknowledgeAlert = useCallback(async (alert: OperationAlert, note: string) => {
-    if (!accountId) return
+    if (!accountId || alertBusyRef.current) return
     const requestedAccountId = accountId
+    alertBusyRef.current = true
     setAlertBusyId(alert.id)
+    setAlertBusyAction('ack')
     try {
       const response = await api.operations.acknowledgeAlert(alert.id, { lineAccountId: accountId, expectedVersion: alert.version, note })
       if (!response.success) throw new Error(response.error)
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlerts((current) => current.map((item) => item.id === alert.id ? response.data : item))
-      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに受領済みです。' : '異常を受領しました。対応内容は履歴に残ります。' })
+      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに確認済みです。' : '異常を確認済みにしました。対応内容は履歴に残ります。' })
     } catch (error) {
       if (requestedAccountId !== currentAccountIdRef.current) return
-      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を受領できませんでした。最新の状態を読み直してください。') })
+      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を確認済みにできませんでした。最新の状態を読み直してください。') })
     } finally {
-      if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
+      alertBusyRef.current = false
+      if (requestedAccountId === currentAccountIdRef.current) {
+        setAlertBusyId(null)
+        setAlertBusyAction(null)
+      }
     }
   }, [accountId])
 
   const retryAlertNotifications = useCallback(async (alert: OperationAlert) => {
-    if (!accountId) return
+    if (!accountId || alertBusyRef.current) return
     const requestedAccountId = accountId
+    alertBusyRef.current = true
     setAlertBusyId(alert.id)
+    setAlertBusyAction('retry')
     try {
       const response = await api.operations.retryAlertNotifications(alert.id, accountId)
       if (!response.success) throw new Error(response.error)
@@ -508,7 +527,11 @@ export function HealthPanelV8({
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlertNotice({ tone: 'danger', text: operationFailureText(error, '通知を再送待ちへ戻せませんでした。') })
     } finally {
-      if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
+      alertBusyRef.current = false
+      if (requestedAccountId === currentAccountIdRef.current) {
+        setAlertBusyId(null)
+        setAlertBusyAction(null)
+      }
     }
   }, [accountId, load])
 
@@ -535,11 +558,12 @@ export function HealthPanelV8({
           alerts={openAlerts}
           failed={alertsFailed}
           busyId={alertBusyId}
+          busyAction={alertBusyAction}
           canManage={canManage}
           onAcknowledge={acknowledgeAlert}
           onRetry={retryAlertNotifications}
         />
-        {canManage && accountId && lineReceiptsFailed ? <Notice tone="danger" action={<Button variant="secondary" onClick={() => void loadLineReceipts()}>読み直す</Button>}>LINE受信の失敗を読み込めませんでした。失敗なしとは扱いません。</Notice> : null}
+        {canManage && accountId && lineReceiptsFailed ? <Notice tone="danger" action={<Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadLineReceipts()}>読み直す</Button>}>LINE受信の失敗を読み込めませんでした。失敗なしとは扱いません。</Notice> : null}
         {canManage && !lineReceiptsFailed && lineReceipts.some((item) => item.lineAccountId === accountId) ? (
           <section className={styles.alerts} aria-label="LINE受信の失敗">
             <h2 className={styles.alertsTitle}>LINE受信の失敗</h2>
@@ -549,7 +573,7 @@ export function HealthPanelV8({
                   <div className={styles.alertLine}>
                     <StatusBadge tone={item.recoveryStatus === 'needs_review' ? 'caution' : 'warning'}>{item.recoveryStatus === 'needs_review' ? '要確認' : '未完了'}</StatusBadge>
                     <p className={styles.alertText} title={item.webhookEventId}>受信：{formatOperationDate(item.receivedAt)}</p>
-                    {item.canRetry === true && item.recoveryStatus !== 'needs_review' ? <Button variant="secondary" disabled={lineRetryId !== null} busy={lineRetryId === item.webhookEventId} onClick={() => void retryLineReceipt(item)}>やり直す</Button> : null}
+                    {item.canRetry === true && item.recoveryStatus !== 'needs_review' ? <Button variant="secondary" widthReserve="idle" disabled={lineRetryId !== null} busy={lineRetryId === item.webhookEventId} onClick={() => retryLineReceipt(item)}>やり直す</Button> : null}
                   </div>
                   <Notice tone="warn">
                     {item.recoveryReason ?? (item.canRetry ? '保存済みの受信から、やり直せる工程が残っています。' : 'やり直せる工程を確認できません。受信と処理の履歴を照らしてください。')}
@@ -560,7 +584,7 @@ export function HealthPanelV8({
             </div>
           </section>
         ) : null}
-        <GridTable label="確かめていること" framed={false} design={{ columns: 'minmax(0, 1fr) var(--tpl-sb-hc-col-judge) var(--tpl-sb-hc-col-time) var(--tpl-sb-hc-col-how)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
+        <GridTable label="確かめていること" framed={false} design={{ columns: '230px var(--tpl-sb-hc-col-judge) 70px minmax(0, 1fr)', gap: 'var(--tpl-sb-ec-gap)', rowPadding: 'var(--tpl-sb-hc-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)', fontSize: 'var(--tpl-sb-band-text)', headFontSize: 'var(--tpl-sb-row-sub)', headLineHeight: 'var(--tpl-sb-row-sub-lh)', headBackground: 'var(--color-surface-pearl)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">確かめていること</GridCell>
@@ -587,6 +611,7 @@ export function HealthPanelV8({
           </div>
         </GridTable>
       </section>
+      {afterChecks}
       <KpiBand presentation="band">
         <KpiCard presentation="band" title="止めた回数" value={stats ? stats.stops : null} unit="" detail={statsNote} />
         <KpiCard presentation="band" title="いちばん長かった停止" value={null} valueText={stats?.longest ?? '—'} unit="" detail={statsNote} />

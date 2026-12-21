@@ -53,7 +53,7 @@ export const GAP_ROUTES = {
     "/templates/detail?id=template-1",
     "/templates/edit",
     "/templates/edit?id=template-80",
-    "/templates/edit?kind=coupon&visual=1",
+    "/coupons/edit?visual=1",
     "/templates/edit?kind=research&visual=1",
     "/templates/edit?kind=rich_message&visual=1",
     "/webhooks/new",

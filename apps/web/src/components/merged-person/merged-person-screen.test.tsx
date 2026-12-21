@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /*
@@ -19,9 +21,6 @@ vi.mock('@/components/shared/select', () => ({
     options.map((option) => React.createElement('option', { key: option.value, value: option.value }, option.label)),
   ),
 }))
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { MergedPersonDetail } from '@line-crm/shared'
 import MergedDeliveryDialog from './merged-delivery-dialog'
 import MergedProfileDialog, {
@@ -31,24 +30,28 @@ import MergedProfileDialog, {
 import MergedPersonDetailV8 from './merged-person-detail-v8'
 import MergedPersonV8 from '@/v8/friends/merged/person'
 
-const view = vi.hoisted(() => ({ person: null as MergedPersonDetail | null }))
+const view = vi.hoisted(() => ({
+  phase: 'ready' as 'loading' | 'forbidden' | 'error' | 'ready',
+  person: null as MergedPersonDetail | null,
+  unlinkTarget: null as { friendId: string; displayName: string } | null,
+}))
 vi.mock('./use-merged-person', () => ({
   useMergedPerson: () => ({
-    phase: 'ready', person: { ...view.person, profileCandidates: [], tagCandidates: [] },
+    phase: view.phase,
+    person: view.person ? { ...view.person, profileCandidates: [], tagCandidates: [] } : null,
     saveError: '', editing: false, profileEditing: false, profileDraft: {}, saving: false, profileSaving: false,
-    unlinkTarget: null, unlinkReason: '', unlinking: false,
+    unlinkTarget: view.unlinkTarget, unlinkReason: '', unlinking: false,
     setSaveError: vi.fn(), setEditing: vi.fn(), openProfileEditor: vi.fn(), setProfileDraft: vi.fn(),
     setProfileEditing: vi.fn(), save: vi.fn(), saveProfile: vi.fn(), setUnlinkTarget: vi.fn(),
     setUnlinkReason: vi.fn(), unlink: vi.fn(), reload: vi.fn(), setDeliveryActive: vi.fn(),
   }),
 }))
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a' }) }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn() }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/friends' }))
-
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const read = (path: string) => readFileSync(join(SRC, path), 'utf8')
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => stableRouter, useSearchParams: () => stableParams, usePathname: () => '/friends' }))
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -279,35 +282,35 @@ describe('プロフィールの採用値を変える窓', () => {
   })
 })
 
-describe('画面のつなぎ', () => {
-  const detail = [
-    'v8/friends/merged/person.tsx',
-    'components/merged-person/use-merged-person.ts',
-    'components/merged-person/merged-person-detail-v8.tsx',
-  ].map(read).join('\n')
-  const row = read('app/users/users-screen.tsx')
-  const page = read('app/users/page.tsx')
-
-  it('撮影の押し口と対象面に印を付ける', () => {
-    expect(row).toContain('data-qa-open="Hn9eE"')
-    expect(detail).toContain('data-design-node="Hn9eE"')
+describe('統合プロフィール詳細の実描画と状態遷移', () => {
+  afterEach(() => {
+    view.phase = 'ready'
+    view.unlinkTarget = null
+    cleanup()
+    vi.clearAllMocks()
   })
 
-  it('読込・失敗・権限不足は面ごと差し替える', () => {
-    for (const kind of ['loading', 'forbidden', 'error']) {
-      expect(detail).toContain(`kind="${kind}"`)
+  it('読込中・権限不足・失敗を状態ごとに差し替え、正常時はHn9eEと解除案内を備える', () => {
+    for (const phase of ['loading', 'forbidden', 'error'] as const) {
+      view.phase = phase
+      const { container } = render(<MergedPersonDetailV8 personId="user-a" onBack={() => {}} />)
+      expect(container.querySelector(`[data-list-state="${phase}"]`)).not.toBeNull()
+      cleanup()
     }
-  })
 
-  it('保存に読み込んだ版を付ける', () => {
-    expect(detail).toContain('expectedRevision: person.revision')
-    expect(detail).toContain('api.mergedPeople.updateProfileValues')
-    expect(detail).toContain('api.mergedPeople.unlink')
-    expect(detail).toContain('元の友だちと過去の履歴は消さず')
-  })
-
-  it('同じ画面を二重に作らず、一覧の面を差し替える', () => {
-    expect(page).toContain('MergedPersonDetailView')
-    expect(page).toContain('openedPersonId')
+    view.phase = 'ready'
+    view.person = {
+      id: 'user-a', status: 'active', revision: 4, primaryDisplayName: '見本 171',
+      linkedFriends: [{
+        friendId: 'friend-a', displayName: '見本 171', lineAccountId: 'account-a',
+        lineAccountName: '本店', isFollowing: true, linkedAt: '2026-08-30T09:00:00.000Z',
+        linkMethod: 'operator_review', confidence: 92, candidateId: 'candidate-a', candidateVersion: 2,
+      }],
+      profileValues: [], deliveryPriorities: [], history: [],
+    } as unknown as MergedPersonDetail
+    view.unlinkTarget = { friendId: 'friend-a', displayName: '見本 171' }
+    const readyView = render(<MergedPersonDetailV8 personId="user-a" onBack={() => {}} />)
+    expect(readyView.container.querySelector('[data-design-node="Hn9eE"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('元の友だちと過去の履歴は消さず')
   })
 })

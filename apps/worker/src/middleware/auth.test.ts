@@ -12,6 +12,7 @@ import {
 import { resolveCorsOrigin } from './admin-auth-config.js';
 import { requirePlatformAdmin } from './platform-admin.js';
 import { adminAuth } from '../routes/admin-auth.js';
+import { photoSafetyRechecks } from '../routes/photo-safety-rechecks.js';
 import { encryptTotpSecret, totpAtStep } from '../lib/totp.js';
 import type { Env } from '../worker-env.js';
 
@@ -33,9 +34,12 @@ vi.mock('@line-crm/db', async original => ({
   getStaffByApiKey: vi.fn(async (_db: unknown, token: string) => {
     if (token === 'suspended-key') return { id: 'suspended-owner', name: 'Stopped Owner', role: 'owner', tenant_id: 'tenant-stopped', tenant_status: 'suspended' };
     if (token === 'archived-key') return { id: 'archived-owner', name: 'Archived Owner', role: 'owner', tenant_id: 'tenant-archived', tenant_status: 'archived' };
+    if (token === 'inbox-view-key') return { id: 'inbox-viewer', name: 'Reader', role: 'staff', access_level: 'read_only', permission_keys: '[]', view_permission_keys: '["/chats"]' };
     if (token === 'viewer-key') return { id: 'viewer-1', name: 'Viewer One', role: 'staff', access_level: 'read_only' };
     if (token === 'friends-key') return { id: 'friends-1', name: 'Friends Staff', role: 'staff', permission_keys: '["/friends"]' };
     if (token === 'chats-key') return { id: 'chats-1', name: 'Chats Staff', role: 'staff', permission_keys: '["/chats"]' };
+    if (token === 'booking-menus-key') return { id: 'booking-editor', name: 'Booking', role: 'staff', permission_keys: '["/booking/menus"]' };
+    if (token === 'booking-menus-view-key') return { id: 'booking-reader', name: 'Booking Reader', role: 'staff', access_level: 'read_only', permission_keys: '[]', view_permission_keys: '["/booking/menus"]' };
     if (token === 'tags-key') return { id: 'tags-1', name: 'Tags Staff', role: 'staff', permission_keys: '["/tags"]' };
     if (token === 'mileage-key') return { id: 'mileage-1', name: 'Mileage Staff', role: 'staff', permission_keys: '["/mileage"]' };
     if (token === 'auto-replies-key') return { id: 'auto-replies-1', name: 'Auto Replies Staff', role: 'staff', permission_keys: '["/auto-replies"]' };
@@ -125,6 +129,36 @@ function env(overrides: Partial<Env['Bindings']> = {}): Env['Bindings'] {
 
 const sessionDatabases: ReturnType<typeof createTestD1>[] = [];
 afterEach(() => { for (const db of sessionDatabases.splice(0)) db.raw.close(); });
+
+test('admin without individual permission keys reaches the actual photo safety route', async () => {
+  const db = createTestD1();
+  sessionDatabases.push(db);
+  db.raw.exec("INSERT INTO staff_members(id,name,role,api_key) VALUES ('staff-1','Fixture','admin','fixture-key'); INSERT INTO tenants(id,name) VALUES ('other-tenant','Other'); INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES ('a','a','a','token','secret',NULL),('b','b','b','token','secret','other-tenant')");
+  const target = new Hono<Env>();
+  target.use('*', authMiddleware);
+  target.route('/', photoSafetyRechecks);
+  const response = await target.request('/api/nen-members/photos/nonexistent/safety/history?accountId=a', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(response.status).toBe(404);
+  const other = await target.request('/api/nen-members/photos/nonexistent/safety/history?accountId=b', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(other.status).toBe(403);
+  expect(permissionForApiPath('/api/nen-members/photos/safety')).toBe('photo.publication.manage');
+  const list = await target.request('/api/nen-members/photos/safety?accountId=a', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(list.status).toBe(200);
+  const otherList = await target.request('/api/nen-members/photos/safety?accountId=b', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(otherList.status).toBe(403);
+  const viewer = await target.request('/api/nen-members/photos/safety?accountId=a', { headers: { Authorization: 'Bearer viewer-key' } }, env({DB:db.db}));
+  expect(viewer.status).toBe(403);
+  expect(permissionForApiPath('/api/nen-members/photos/nonexistent/safety/preview')).toBe('photo.publication.manage');
+  const previewPath='/api/nen-members/photos/nonexistent/safety/preview?accountId=a&revision=1';
+  const adminPreview=await target.request(previewPath,{headers:{Authorization:'Bearer staff-key'}},env({DB:db.db}));
+  expect(adminPreview.status).toBe(409); // 権限は通過し、対象の版がないため停止。
+  const viewerPreview=await target.request(previewPath,{headers:{Authorization:'Bearer viewer-key'}},env({DB:db.db}));
+  expect(viewerPreview.status).toBe(403);
+  const staffPreview=await target.request(previewPath,{headers:{Authorization:'Bearer photo-view-key'}},env({DB:db.db}));
+  expect(staffPreview.status).toBe(403);
+  const otherPreview=await target.request('/api/nen-members/photos/nonexistent/safety/preview?accountId=b&revision=1',{headers:{Authorization:'Bearer staff-key'}},env({DB:db.db}));
+  expect(otherPreview.status).toBe(403);
+});
 
 // セッション発行は既知端末も記録するため、成功するログインの fixture には実スキーマと外部キー先の staff 行を用意する。
 function sessionEnv(bindings: Env['Bindings']): Env['Bindings'] {
@@ -588,6 +622,15 @@ describe('staff feature permissions', () => {
   ])('friend-attributes permission protects %s', async (path) => {
     expect((await app().request(path, bearer('tags-key'), crossSiteEnv())).status).toBe(200);
     expect((await app().request(path, bearer('friends-key'), crossSiteEnv())).status).toBe(403);
+  });
+
+  test.each(['booking-menus-key', 'booking-menus-view-key'])('予約メニューの分類だけを予約メニューの閲覧権限で読める（%s）', async key => {
+    expect((await app().request('/api/folders?kind=booking_menu&account_id=a', bearer(key), crossSiteEnv())).status).toBe(200);
+    for (const path of ['/api/folders', '/api/folders?kind=tag', '/api/folders?kind=template', '/api/folders/other']) {
+      expect((await app().request(path, bearer(key), crossSiteEnv())).status).toBe(403);
+    }
+    expect((await app().request('/api/folders?kind=booking_menu', { method: 'POST', ...bearer(key) }, crossSiteEnv())).status).toBe(403);
+    expect((await app().request('/api/folders?kind=booking_menu', bearer('tags-key'), crossSiteEnv())).status).toBe(403);
   });
 
   test('friend permission still allows ordinary friend APIs but not nested chat or attributes', async () => {
@@ -1257,3 +1300,15 @@ test('閲覧のみは明示保存の印があっても初期メニューの保�
  const response=await app().request('/api/dashboard/style',{method:'PUT',headers:{Authorization:'Bearer viewer-key','Content-Type':'application/json'},body:JSON.stringify({expectedVersion:1,confirmInitialMenu:true,answers:{image:{mode:'configured',value:'simple'}}})},crossSiteEnv());
  expect(response.status).toBe(403);
 });
+
+test('閲覧のみでも自分の会話の既読位置は保存でき、業務変更は拒否する', async () => {
+  const target = new Hono<Env>()
+  target.use('*', authMiddleware)
+  target.all('/api/chats/:id/:action', c => c.json({ success: true }))
+  const request = (action: string, token = 'inbox-view-key') => target.request(`/api/chats/friend-a/${action}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` },
+  }, crossSiteEnv())
+  expect((await request('read')).status).toBe(200)
+  expect((await request('send')).status).toBe(403)
+  expect((await request('read', 'no-permissions-key')).status).toBe(403)
+})

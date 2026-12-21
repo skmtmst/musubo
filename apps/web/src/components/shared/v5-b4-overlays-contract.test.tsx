@@ -1,17 +1,20 @@
+// @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dialog from './dialog'
 import NotificationPanel from './notification-panel'
+import LinkedActionList from '../friend-fields/linked-action-list'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const SRC = join(HERE, '..', '..')
-const readSource = (path: string) => readFileSync(join(SRC, path), 'utf8')
 const read = (name: string) => readFileSync(join(HERE, name), 'utf8')
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+afterEach(cleanup)
 
 describe('V5 B4 オーバーレイ共通部品', () => {
   it('標準・重要操作ダイアログが確認中と失敗の状態を持つ', () => {
@@ -45,18 +48,18 @@ describe('V5 B4 オーバーレイ共通部品', () => {
     expect(unavailable).toContain('通知を読み込めませんでした')
   })
 
-  it('代表画面は共通部品を使い、既存の保存・削除・追加処理を残す', () => {
-    const editor = readSource('components/friend-fields/tag-editor-v4.tsx') + readSource('v8/tag-edit/edit-form.tsx')
-    const list = readSource('v8/tags/tags-tab.tsx')
-    const actions = readSource('components/friend-fields/linked-action-list.tsx')
-    expect(actions).toContain('ActionAddButton')
-    expect(editor).toMatch(/import Notice/)
-    expect(actions).toContain('params: { delayMinutes: 0, cancelIfTagRemoved: true }')
-    expect(actions).toContain('newStepId()')
-    expect(list).toMatch(/import ActionMenu/)
-    expect(list).toMatch(/import ConfirmDialog/)
-    expect(list).toContain('api.tagGroups.delete')
-    expect(list).toContain('api.tagGroups.update')
+  it('タグ連動アクション一覧は追加操作で初期遅延0分・タグ解除時キャンセル付きのアクションを追加できる', () => {
+    const onChange = vi.fn()
+    render(<LinkedActionList value={[]} onChange={onChange} accountId={null} />)
+    fireEvent.click(screen.getByRole('button', { name: /行うことを足す/ }))
+    const menuItems = screen.getAllByRole('menuitem')
+    const textItem = menuItems.find((item) => /テキスト|メッセージ/.test(item.textContent ?? '')) ?? menuItems[0]
+    expect(textItem).toBeTruthy()
+    fireEvent.click(textItem!)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const added = onChange.mock.calls[0][0][0]
+    expect(added.id).toBeTruthy()
+    expect(added.definition?.params).toEqual(expect.objectContaining({ delayMinutes: 0, cancelIfTagRemoved: true }))
   })
 
   it('CSSモジュールは生の色とローカル変数を持たず、フォーカスを消さない', () => {
@@ -70,7 +73,6 @@ describe('V5 B4 オーバーレイ共通部品', () => {
   })
 
   it('ダイアログのボタンは最小幅を保ち、長いラベルを折り返さない', () => {
-    // #976: 高さ・文字・色は共通Buttonへ委譲した。ここに残るのは幅の指定だけ。
     const css = read('dialog.module.css')
     expect(css).toMatch(/:root \.designButton \{[^}]*min-width: 0;/s)
     for (const className of ['designButton']) {

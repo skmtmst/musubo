@@ -23,7 +23,7 @@ export function useBroadcastAb() {
   }, [])
   const removeB = useCallback(() => { setB(null); setTab('A'); setEnabled(false) }, [])
 
-  /* 保存のあと：B 案と設定を口へ送る。A/B を外したら設定を消す。 */
+  /* 保存のあと：B 案と設定を口へ送る。A/B を無効化したときは設定を送らない。 */
   /* 版は配信の lock_version。案・設定を保存するたびに新しい版が返るので、続けて渡す。返り値は最後の版。 */
   const persist = useCallback(async (broadcastId: string, version: number, aBubbles: BroadcastBubble[]): Promise<number> => {
     if (!b || !enabled) return version

@@ -17,3 +17,7 @@ describe('共通アクションを作る（j2hfkS）の処理の行の2行目', 
     expect(stepSummary(step('wait', { mode: 'next_day', sendAtTime: '09:30' }), resources)).toBe('きっかけの翌日 09:30 まで待つ')
   })
 })
+
+it.each(['future_step', 'toString', 'constructor', '__proto__'])('未知の種類 %s は案内を表示する', type => {
+  expect(stepSummary(step(type as CommonActionStep['type'], { tagId: 't1' }), resources)).toBe('この手順の種類は表示できません')
+})

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /*
- * 個別操作の窓（dialogs.tsx）の対象の固定（WEB125）。
+ * 個別操作ダイアログ（dialogs.tsx）の対象固定の検証。
  * 友だち A で開いた入力・改訂値を、同じ画面のまま ?id= が B に変わった後で B へ送らない。
- * A の遅い読込が、B で開き直した窓の値を上書きしない。
+ * A の遅い読込が、B で再度開いた窓の値を上書きしない。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -101,7 +101,7 @@ describe('対応状況の窓は開いた友だちに固定する（WEB125）', (
     expect(chatUpdate).not.toHaveBeenCalled()
   })
 
-  it('A の遅い読込は、B で開き直した窓の値（改訂値）を上書きしない', async () => {
+  it('A の遅い読込は、B で再度開いた窓の値（改訂値）を上書きしない', async () => {
     let releaseA: (value: unknown) => void = () => {}
     chatGet.mockImplementation((id: string) => id === 'friend-a'
       ? new Promise((resolve) => { releaseA = resolve })

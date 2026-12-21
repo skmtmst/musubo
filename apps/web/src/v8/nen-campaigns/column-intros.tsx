@@ -10,14 +10,15 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { DetailPage } from '@/components/templates'
 import Button from '@/components/shared/button'
+import ColumnIntroField from './column-intro-field'
+import styles from './list.module.css'
 import FormSection from '@/components/shared/form-section'
 import { Field } from '@/components/shared/form-controls'
-import { TextArea } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
 import { formatDay } from '@/lib/format'
-import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
 
 
@@ -26,39 +27,49 @@ type Column = Pick<NenColumn, 'id' | 'slug' | 'title' | 'introText' | 'published
 /**
  * NENコラムに添える紹介文の編集。
  *
- * コラムの本文はEC側にある。ここで直せるのは「LINEで配るときに前に付ける
- * 一言」だけ。本文まで直せるように見せると、直したのに反映されない、
+ * コラムの本文はEC側にある。ここで編集できるのは「LINEで配るときに前に付ける
+ * 一言」だけ。本文まで編集できるように見せると、変更しても反映されない、
  * という食い違いになる。
  */
-export default function ColumnIntros() {
+export default function ColumnIntros({ columnId = '', saveLocks: externalLocks }: { columnId?: string; saveLocks?: Set<string> } = {}) {
+  const { selectedAccountId } = useAccount()
+  const saveLocksRef = useRef(new Set<string>())
+  return <ColumnIntrosEditor key={JSON.stringify([selectedAccountId, columnId])} columnId={columnId} saveLocks={externalLocks ?? saveLocksRef.current} />
+}
+
+function ColumnIntrosEditor({ columnId, saveLocks }: { columnId: string; saveLocks: Set<string> }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('コラムの紹介文')
   usePageCrumbs([{ label: 'NEN配信', href: '/nen-campaigns' }, { label: 'コラムの紹介文' }])
   const canEdit = canManageRole(useStaffRole())
-  const saveLocks = useRef(new Set<string>())
   const { selectedAccountId } = useAccount()
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   const [columns, setColumns] = useState<Column[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [forbidden, setForbidden] = useState(false)
   /*
-   * U102: カードごとの保存状態。保存の成否は「どの紹介文か」と一緒に
+   * カードごとの保存状態。保存の成否は「どの紹介文か」と一緒に
    * 持つ。ページ上端の共通帯に出すと、どのカードの話か見失う。
    */
   const [savedId, setSavedId] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<{ id: string; message: string } | null>(null)
   /*
-   * M507残差: 409で止めるだけでは元受入「最新を見せる」に届かない。
-   * 読み直した最新の紹介文を、下書きを置き換えず同カード内に
-   * 読み取り専用で別表示するためのもの。保存成功・読み直しで消す。
-   * 書き直しても消さない（比べながら直す助けに残す）。
+   * 409競合時に再取得した最新の紹介文を、下書きを置き換えず同カード内に
+   * 読み取り専用で別表示するための状態。保存成功・再取得でクリアする。
+   * 下書きを編集しても残し、比べながら修正できるようにする。
    */
   const [latestIntro, setLatestIntro] = useState<{ id: string; text: string } | null>(null)
   /*
-   * #935 N-301: 紹介文を書きかけのまま離れると消えていた。
-   * 保存済みの紹介文と違う間だけ、ブラウザ離脱・画面内リンク・戻る操作を止めて確認する。
+   * 紹介文の書きかけ破棄を防ぐため、保存済みの紹介文と違う間だけ、
+   * ブラウザ離脱・画面内リンク・戻る操作を止めて確認する。
    * hooksは分岐の前に置く（下の早期returnより先に呼ぶ）。
    */
   const dirty = columns.some((column) => (drafts[column.id] ?? '') !== (column.introText ?? ''))
@@ -71,44 +82,67 @@ export default function ColumnIntros() {
   const gate = useResponseGate()
   const accountRef = useRef(selectedAccountId)
   accountRef.current = selectedAccountId
+  const loadedAccountRef = useRef<string | null>(null)
 
   const load = useCallback(async (preserveDrafts = false) => {
     const token = gate.begin()
     setLoading(true)
     setError('')
+    setForbidden(false)
     setLatestIntro(null)
     if (!selectedAccountId) {
+      loadedAccountRef.current = null
       setColumns([])
+      setDrafts({})
       setLoading(false)
-      setError('LINEアカウントを選んでください')
       return
     }
+    if (loadedAccountRef.current !== selectedAccountId) {
+      loadedAccountRef.current = null
+      setColumns([])
+      setDrafts({})
+    }
     try {
-      const res = await api.nenCampaigns.columns(selectedAccountId)
-      if (!gate.current(token)) return
-      if (res.success) {
-        setColumns(res.data)
-        const next: Record<string, string> = {}
-        for (const c of res.data) next[c.id] = c.introText ?? ''
-        setDrafts((current) => preserveDrafts ? Object.fromEntries(res.data.map((c) => [c.id, current[c.id] ?? c.introText ?? ''])) : next)
+      let res = await api.nenCampaigns.columns(selectedAccountId)
+      let offset = 0
+      while (true) {
+        if (!gate.current(token)) return
+        if (!res.success) throw new Error(res.error || 'コラムの紹介文を読み込めませんでした')
+        if (!columnId || res.data.some((column) => column.id === columnId)) break
+        const total = res.pagination?.total ?? res.data.length
+        offset += res.data.length
+        if (offset >= total) break
+        if (res.data.length === 0) throw new Error('コラムの続きを読み込めませんでした')
+        res = await api.nenCampaigns.columns(selectedAccountId, { limit: 200, offset })
       }
-    } catch {
+      const visible = columnId ? res.data.filter((column) => column.id === columnId) : res.data
+      loadedAccountRef.current = selectedAccountId
+      setColumns(visible)
+      const next: Record<string, string> = {}
+      for (const c of visible) next[c.id] = c.introText ?? ''
+      setDrafts((current) => preserveDrafts ? Object.fromEntries(visible.map((c) => [c.id, current[c.id] ?? c.introText ?? ''])) : next)
+    } catch (reason) {
       if (!gate.current(token)) return
-      setError('読み込みに失敗しました。もう一度読み込んでください。')
+      if (reason instanceof ApiError && reason.status === 403) {
+        setForbidden(true)
+      } else {
+        setError(describeApiFailure(reason, 'コラムの紹介文の読み込み'))
+      }
     } finally {
       if (gate.current(token)) setLoading(false)
     }
-  }, [selectedAccountId, gate])
+  }, [selectedAccountId, columnId, gate])
 
   useEffect(() => {
     void load()
   }, [load])
 
   const save = async (column: Column) => {
-    if (!selectedAccountId || !canEdit || saveLocks.current.has(column.id)) return
-    saveLocks.current.add(column.id)
     const accountId = selectedAccountId
-    const stale = () => accountRef.current !== accountId
+    const lockKey = `${accountId ?? ''}:${column.id}`
+    if (!accountId || !canEdit || saveLocks.has(lockKey)) return
+    saveLocks.add(lockKey)
+    const stale = () => !aliveRef.current || accountRef.current !== accountId
     setSavingId(column.id)
     setError('')
     setSaveError(null)
@@ -150,32 +184,43 @@ export default function ColumnIntros() {
       }
       setSaveError({ id: column.id, message: describeApiFailure(e, '保存') })
     } finally {
-      saveLocks.current.delete(column.id)
-      setSavingId(null)
+      saveLocks.delete(lockKey)
+      if (!stale()) setSavingId(null)
     }
   }
 
 
   {/* 119: いつも同じ説明は帯・題下に出さず、題の横の「？」へ。 */}
   return <SaveErrorScope errors={saveErrors}><DetailPage title="コラムの紹介文" readOnly={!canEdit} help="コラムの本文はEC側にあります。ここで直せるのは、LINEで配るときに前に付ける一言だけです。">
-    {error ? <Notice tone="danger" message={error} action={<Button onClick={() => void load()}>読み直す</Button>} /> : null}
-    {loading ? <ListState kind="loading" /> : columns.length === 0 ? error ? null : <ListState kind="empty" title="コラムがまだありません。EC側で公開されると、ここに出ます。" /> : columns.map((column) => <FormSection
+    {!selectedAccountId ? (
+      <ListState kind="empty" title="LINEアカウントを選んでください" description="上のバーから、コラムの紹介文を編集するLINEアカウントを選びます。" />
+    ) : forbidden ? (
+      <ListState kind="forbidden" onRetry={() => void load()} />
+    ) : (
+      <>
+        {error && columns.length > 0 ? <Notice tone="danger" message={error} action={<Button type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(true)}>読み直す</Button>} /> : null}
+        {loading && columns.length === 0 ? <ListState kind="loading" /> : columns.length === 0 && error ? (
+          <ListState kind="error" title="コラムの紹介文を読み込めませんでした" description={error} onRetry={() => load()} />
+        ) : columns.length === 0 ? (
+          <ListState kind="empty" title={columnId ? "指定したコラムが見つかりませんでした" : "コラムがまだありません。EC側で公開されると、ここに出ます。"} description={columnId ? "コラム一覧から、編集するコラムを選び直してください。" : undefined} />
+        ) : columns.map((column) => <FormSection
       key={column.id} id={`column-intro-${column.id}`} title={column.title}
       description={column.publishedAt ? formatDay(column.publishedAt) : '未公開'}
-      action={canEdit ? <Button onClick={() => save(column)} disabled={savingId === column.id || (drafts[column.id] ?? '') === (column.introText ?? '')} disabledReason={(drafts[column.id] ?? '') === (column.introText ?? '') ? '変えたところはありません' : null} busy={savingId === column.id} done={savedId === column.id}>保存する</Button> : undefined}>
-      <Field label={`${column.title}の紹介文`}>
-        <SaveErrorField names={[`${column.id}.introText`]}><TextArea rows={3} value={drafts[column.id] ?? ''} maxLength={1500} readOnly={!canEdit} onChange={(event) => {
-          setDrafts((previous) => ({ ...previous, [column.id]: event.target.value }))
-          if (savedId === column.id) setSavedId(null)
-          if (saveError?.id === column.id) setSaveError(null)
-        }} /></SaveErrorField>
-      </Field>
-      {latestIntro?.id === column.id ? <Field label="ほかの人が保存した最新の紹介文"><p>{latestIntro.text === '' ? '（空になっています）' : latestIntro.text}</p></Field> : null}
+      >
+      <ColumnIntroField label={`${column.title}の紹介文`} value={drafts[column.id] ?? ''} errorNames={[`${column.id}.introText`]} readOnly={!canEdit} onChange={value => {
+        setDrafts(previous => ({ ...previous, [column.id]: value }))
+        if (savedId === column.id) setSavedId(null)
+        if (saveError?.id === column.id) setSaveError(null)
+      }} />
+      {canEdit ? <span className={styles.buttonRow}><Button onClick={() => save(column)} disabled={savingId === column.id || (drafts[column.id] ?? '') === (column.introText ?? '')} disabledReason={(drafts[column.id] ?? '') === (column.introText ?? '') ? '変えたところはありません' : null} busy={savingId === column.id} done={savedId === column.id}>保存する</Button></span> : null}
+      {latestIntro?.id === column.id ? <Field label="ほかの人が保存した最新の紹介文"><p className="text-body">{latestIntro.text === '' ? '（空になっています）' : latestIntro.text}</p></Field> : null}
       {savingId === column.id ? <Notice tone="info" message="保存しています…" />
         : saveError?.id === column.id ? <Notice tone="danger" message={saveError.message} />
         : savedId === column.id ? <Notice tone="success" message="この紹介文を保存しました" />
         : (drafts[column.id] ?? '') !== (column.introText ?? '') ? <Notice tone="info" message="変更があります。保存するまで反映されません。" /> : null}
     </FormSection>)}
+      </>
+    )}
     <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した紹介文" onConfirm={confirmLeave} onCancel={cancelLeave} />
   </DetailPage></SaveErrorScope>
 }

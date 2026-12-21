@@ -84,3 +84,17 @@ test('681 preserves previous selection and defaults automatic insertion on; inva
   ).toThrow();
   db.close();
 });
+
+test('style preferences migration copies each current account style', () => {
+  const db = new Database(':memory:');
+  db.exec(`CREATE TABLE line_accounts(id TEXT PRIMARY KEY);
+    INSERT INTO line_accounts VALUES('a'),('b');
+    CREATE TABLE account_styles(line_account_id TEXT PRIMARY KEY,style TEXT,answers_json TEXT,cards_json TEXT,metrics_json TEXT);
+    INSERT INTO account_styles VALUES('a','salon','{"booking":{"mode":"manual"}}','[]','["bookings"]'),('b','ec','{}',NULL,NULL);`);
+  db.exec(readFileSync(resolve(import.meta.dirname, '../../../../packages/db/migrations/801_account_style_preferences.sql'), 'utf8'));
+  expect(db.prepare('SELECT * FROM account_style_preferences ORDER BY line_account_id').all()).toEqual([
+    { line_account_id: 'a', style: 'salon', answers_json: '{"booking":{"mode":"manual"}}', cards_json: '[]', metrics_json: '["bookings"]' },
+    { line_account_id: 'b', style: 'ec', answers_json: '{}', cards_json: null, metrics_json: null },
+  ]);
+  db.close();
+});

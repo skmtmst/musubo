@@ -79,11 +79,24 @@ export function useMergedUsers(memberAccountId: string | null) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [accountOptions, setAccountOptions] = useState<UsersAccountOption[]>([])
+  const [accountOptionsLoading, setAccountOptionsLoading] = useState(true)
+  const [accountOptionsError, setAccountOptionsError] = useState(false)
+  const accountOptionsSeqRef = useRef(0)
+  const accountOptionsInFlightRef = useRef<number | null>(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      accountOptionsSeqRef.current += 1
+      accountOptionsInFlightRef.current = null
+    }
+  }, [])
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [debouncedQ, setDebouncedQ] = useState('')
-  // フィルタ変更 / ページ移動で複数リクエストが in-flight になり、
-  // 古い応答が後着で UI を上書きする事故を防ぐ。
+  // フィルタ変更 / ページ移動で複数リクエストが並列実行された際に、
+  // 古い応答が後着で UI を上書きしないよう世代番号で保護する。
   const requestSeqRef = useRef(0)
   // 次の load で最新状態を取り直すフラグ。
   const [pendingForceRefresh, setPendingForceRefresh] = useState(false)
@@ -106,18 +119,39 @@ export function useMergedUsers(memberAccountId: string | null) {
 
   // アカウント候補は LINE アカウント API から取得（ページ依存させない）。
   // /api/users-grouped は inactive を除外して集計するので、候補も active のみ。
-  useEffect(() => {
-    api.lineAccounts.list().then((res) => {
-      if (res.success) {
+  const loadAccountOptions = useCallback(async (options?: { force?: boolean }) => {
+    if (!options?.force && accountOptionsInFlightRef.current !== null) return
+    const seq = ++accountOptionsSeqRef.current
+    accountOptionsInFlightRef.current = seq
+    setAccountOptionsLoading(true)
+    setAccountOptionsError(false)
+    try {
+      const res = await api.lineAccounts.list()
+      if (!mountedRef.current || seq !== accountOptionsSeqRef.current) return
+      if (res.success && Array.isArray(res.data)) {
         setAccountOptions(
           res.data
             .filter((a) => a.isActive)
             .map((a) => ({ id: a.id, name: a.name }))
             .sort((x, y) => x.name.localeCompare(y.name)),
         )
+        setAccountOptionsError(false)
+      } else {
+        setAccountOptionsError(true)
       }
-    })
+    } catch {
+      if (mountedRef.current && seq === accountOptionsSeqRef.current) {
+        setAccountOptionsError(true)
+      }
+    } finally {
+      if (accountOptionsInFlightRef.current === seq) accountOptionsInFlightRef.current = null
+      if (mountedRef.current && seq === accountOptionsSeqRef.current) setAccountOptionsLoading(false)
+    }
   }, [])
+
+  useEffect(() => {
+    void loadAccountOptions({ force: true })
+  }, [loadAccountOptions])
 
   const load = useCallback(async () => {
     if (currentScope.current !== scope) return
@@ -177,10 +211,8 @@ export function useMergedUsers(memberAccountId: string | null) {
   }, [load])
 
   /*
-   * FRIEND-09/10: CSV は「表示中の条件」に合う全件を対象にする。
-   * 以前は表示中ページの50行だけを出していたため、UID条件を掛けた画面と
-   * 書き出しの対象がずれていた。1回の応答上限（200件）で順に取り、
-   * 件数と同じだけ集まるまで続ける。
+   * CSV は「表示中の条件」に合う全件を対象にする（ページ表示分の50行だけに限定せず、
+   * UID条件を含む絞り込み結果と一致させるため1回の応答上限200件ずつ全件取得する）。
    * セル整形は共通の csvCell（先頭 = + - @ への ' 付け + 引用符の二重化）。
    */
   const [exporting, setExporting] = useState(false)
@@ -254,6 +286,9 @@ export function useMergedUsers(memberAccountId: string | null) {
     loading: loadedScope === scope ? loading : Boolean(memberAccountId),
     error: loadedScope === scope ? error : '',
     accountOptions,
+    accountOptionsLoading,
+    accountOptionsError,
+    loadAccountOptions,
     refreshing,
     setPendingForceRefresh,
     load,

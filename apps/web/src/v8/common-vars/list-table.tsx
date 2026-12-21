@@ -1,6 +1,6 @@
 'use client'
 
-import { stateBadge } from './list-model'
+import { stateBadge, formatMonthDay } from './list-model'
 import { placeholderText } from './model'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -16,11 +16,11 @@ import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
-import SharedStatusPill from '@/components/shared/status-pill'
-import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
+import StatusBadge from '@/components/shared/status-badge'
+import { DataTable,NameCell,RowNameLink,StatusCell,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
 import { formatStamp } from '@/lib/common-vars'
-import { formatNumber } from '@/lib/format'
+import { formatListTimestamp, formatNumber } from '@/lib/format'
 import type { CommonVar } from '@line-crm/shared'
 import { Braces } from 'lucide-react'
 import type { Dispatch,SetStateAction } from 'react'
@@ -37,6 +37,7 @@ type RenderCommonVarListContext = {
   contextMenuItems: ContextMenuItem[]
   current: CommonVar[]
   error: string
+  filterActive?: boolean
   filtered: CommonVar[]
   folderDotOf: (row: { folderId: string | null; }) => FolderDotFolder | null
   items: CommonVar[]
@@ -58,7 +59,7 @@ type RenderCommonVarListContext = {
   toggle: (id: string) => void
 }
 
-export function renderCommonVarList({ accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
+export function renderCommonVarList({ accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
   return (accountLoading || (loading && items.length === 0 && !listFailed) ? (
     <div className={styles.skeletonRows} aria-label="読み込み中">
         {[0, 1, 2, 3].map((n) => (
@@ -101,6 +102,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
             <colgroup>
               <col className={styles.colSelect} />
               <col />
+              <col />
               <col className={styles.colValue} />
               <col className={styles.colState} />
               {!narrow && <col className={styles.colUsage} />}
@@ -125,7 +127,8 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                       aria-label="このページの共通情報をすべて選ぶ"
                     /></SaveErrorField>) : <UnavailableSelection label="このページの共通情報をすべて選ぶ" />}
                 </Th>
-                <Th className={styles.headCell}>共通情報（差し込み名）</Th>
+                <Th className={styles.headCell}>共通情報</Th>
+                <Th className={styles.headCell} help="このコードを本文に入れると、送るときに共通情報の中身へ置き換わります。">差し込みコード</Th>
                 <Th className={styles.headCell}>中身</Th>
                 <Th className={styles.headCell}>状態</Th>
                 {!narrow && <Th className={styles.headCell}>使っている所</Th>}
@@ -171,14 +174,16 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                             </RowNameLink>
                           </>
                         </div>
-                      } description={placeholderText(item.varKey)} folder={folderDotOf(item)}
+                      } folder={folderDotOf(item)}
                     />
+                    <Td><TruncatedText value={placeholderText(item.varKey)} /></Td>
                     <Td className={styles.valueCell} title={displayValue(valueText, 'unconfigured')}>
-                      {valueText || <span className={styles.valueEmpty}>{emptyValue('unconfigured')}</span>}
+                      {valueText || emptyValue('unconfigured')}
                     </Td>
-                    <Td>
-                      <SharedStatusPill tone={badge.tone}>{badge.label}</SharedStatusPill>
-                    </Td>
+                    <StatusCell primary={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}>
+                      {item.validUntil ? <TruncatedText value={`期限 ${formatMonthDay(item.validUntil)}`} /> : null}
+                      {pending ? <TruncatedText value={`変更予定 ${formatListTimestamp(pending.effectiveFrom)}`} /> : null}
+                    </StatusCell>
                     {!narrow && (
                       <Td>
                         {item.usageCount === undefined ? (
@@ -219,9 +224,8 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
       </ContextMenu>
 
       {/* まとめての帯（選ぶと表の下に出る）。 */}
-      {canWrite ? <BulkBar count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
-        <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>選択を外す</Button>
-        <Button type="button" variant="danger" onClick={() => prepareRemoveSelected()} busyLabel="処理中…">選択した共通情報を削除</Button>
+      {canWrite ? <BulkBar filtered={filterActive} count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
+        <Button type="button" variant="text" textTone="danger" onClick={() => prepareRemoveSelected()} busyLabel="処理中…">選択した共通情報を削除</Button>
       </BulkBar> : null}
     </>
   ))

@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -18,7 +20,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import NoteBar from '@/components/shared/note-bar'
-import Select from '@/components/shared/select'
+
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge';
 import ScenarioResultSummary from './result-summary'
@@ -109,7 +111,7 @@ export default function ScenarioResultsV8() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [resultsMissing, setResultsMissing] = useState(false)
-  /* 友だち単位の操作（N-054）。busy は「購読ID:操作」で持ち、押した行だけを止める。 */
+  /* 友だち単位の操作。busy は「購読ID:操作」で持ち、押した行だけを止める。 */
   const [opBusy, setOpBusy] = useState<string | null>(null)
   const [opError, setOpError] = useState('')
   const [moveTarget, setMoveTarget] = useState<{ subscriptionId: string; friendName: string; revision: number | undefined; status: string; ticket: object } | null>(null)
@@ -127,15 +129,20 @@ export default function ScenarioResultsV8() {
 
   /* 画面（id）やアカウントを切り替えたあとに返ってきた古い応答を捨てる世代番号（SCENARIO-11）。 */
   const loadSeqRef = useRef(0)
+  const mainInFlightRef = useRef(false)
+  const runsInFlightRef = useRef(false)
 
   /** シナリオ本体と集計。ここだけ先に読めれば本文は見せられる。 */
-  const loadMain = useCallback(async (seq: number) => {
+  const loadMain = useCallback(async (seq: number, options?: { force?: boolean }) => {
     if (!id) {
+      mainInFlightRef.current = false
       setLoading(false)
       setError('')
       setResultsMissing(false)
       return
     }
+    if (!options?.force && mainInFlightRef.current) return
+    mainInFlightRef.current = true
     setLoading(true)
     setError('')
     setResultsMissing(false)
@@ -156,7 +163,10 @@ export default function ScenarioResultsV8() {
         setError('配信結果を読み込めませんでした。時間を置いてもう一度お試しください。')
       }
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false)
+      if (seq === loadSeqRef.current) {
+        mainInFlightRef.current = false
+        setLoading(false)
+      }
     }
   }, [id])
 
@@ -164,21 +174,24 @@ export default function ScenarioResultsV8() {
    * 購読一覧は50件ずつカーソルで辿る（SCENARIO-12）。続きのページは購読の行だけを
    * 後ろへ足し、集計・通別結果は新しい応答のものへ置き換える。
    */
-  const loadRuns = useCallback(async (seq: number, cursor?: string) => {
+  const loadRuns = useCallback(async (seq: number, cursor?: string, options?: { force?: boolean }) => {
     if (!id) return
     const requestScope = accountScope.current
     if (!selectedAccountId) {
       // アカウントが選ばれていないと購読は読めない。「0件」ではなく未取得。
       if (seq === loadSeqRef.current) {
+        runsInFlightRef.current = false
         setRuns(null)
         setRunsState('idle')
       }
       return
     }
+    if (!cursor && !options?.force && runsInFlightRef.current) return
     if (cursor) {
       setRunsLoadingMore(true)
       setRunsMoreError('')
     } else {
+      runsInFlightRef.current = true
       runsScope.current = null
       setRuns(null)
       setRunsState('loading')
@@ -213,7 +226,10 @@ export default function ScenarioResultsV8() {
         setRunsState('error')
       }
     } finally {
-      if (seq === loadSeqRef.current) setRunsLoadingMore(false)
+      if (seq === loadSeqRef.current) {
+        if (!cursor) runsInFlightRef.current = false
+        setRunsLoadingMore(false)
+      }
     }
   }, [id, selectedAccountId, subscriptionStatus])
 
@@ -230,6 +246,8 @@ export default function ScenarioResultsV8() {
   useEffect(() => {
     if (accountLoading) return
     const seq = ++loadSeqRef.current
+    mainInFlightRef.current = false
+    runsInFlightRef.current = false
     setScenario(null)
     setStats(null)
     setRuns(null)
@@ -239,21 +257,26 @@ export default function ScenarioResultsV8() {
     moveTicket.current = null
     setMoveOptions(null)
     setMoveOptionsError(false)
-    void loadMain(seq)
-    void loadRuns(seq)
+    void loadMain(seq, { force: true })
+    void loadRuns(seq, undefined, { force: true })
+    return () => {
+      loadSeqRef.current += 1
+      mainInFlightRef.current = false
+      runsInFlightRef.current = false
+    }
   }, [accountLoading, loadMain, loadRuns])
 
   /** 購読一覧だけを読み直す。再試行と操作後の更新はこの領域に限る（SCENARIO-13）。 */
   const reloadRuns = useCallback(() => {
     const seq = loadSeqRef.current
-    void loadRuns(seq)
+    void loadRuns(seq, undefined, { force: true })
     void refreshStats(seq)
   }, [loadRuns, refreshStats])
 
   const loadMoreRuns = () => {
     const cursor = runs?.pagination.nextCursor
     if (!cursor || runsLoadingMore) return
-    void loadRuns(loadSeqRef.current, cursor)
+    return loadRuns(loadSeqRef.current, cursor)
   }
 
   const sortedSteps = useMemo(
@@ -271,7 +294,7 @@ export default function ScenarioResultsV8() {
 
   const exportCsv = () => {
     if (!scenario || !stats) return
-    /* 到達率の分母は集計（stats）の参加人数で統一する（#495 軽19）。 */
+    /* 到達率の分母は集計（stats）の参加人数で統一する。 */
     const rows = [
       ['ステップ', '配信時期', '到達人数', '到達率', '開封率', 'クリック率'],
       ...sortedSteps.map((step, index) => {
@@ -403,7 +426,7 @@ export default function ScenarioResultsV8() {
         kind="error"
         title="配信結果を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void loadMain(loadSeqRef.current)}
+        onRetry={() => loadMain(loadSeqRef.current)}
       />
     )
   }
@@ -438,7 +461,7 @@ export default function ScenarioResultsV8() {
 
       {!loading && scenario && stats ? (
         <>
-          <ScenarioResultSummary stats={stats} summary={runs?.summary} />
+          <ScenarioResultSummary stats={stats} summary={runs?.summary} runsState={runsState} />
           <section className={styles.section} aria-labelledby="scenario-results-steps">
             <div className={styles.sectionHead}>
               <h2 id="scenario-results-steps" className={styles.sectionTitle}>通ごとの反応</h2>
@@ -500,18 +523,13 @@ export default function ScenarioResultsV8() {
             <div className={styles.tools}>
               {/* 状態の絞り込みはサーバーへ渡して全件へ掛ける（SCENARIO-12）。 */}
               <span className={styles.statusSelect}>
-                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><Select
-                  value={subscriptionStatus}
-                  onChange={(value) => setSubscriptionStatus(value)}
-                  aria-label="購読の状態で絞り込む"
-                  options={[
+                <SaveErrorField names={["subscriptionStatus","status","subscription_status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "results-state", label: "購読の状態で絞り込む", defaultValue: "", value: subscriptionStatus, options: [
                     { value: '', label: '購読の状態：すべて' },
                     { value: 'active', label: '購読の状態：途中' },
                     { value: 'delivering', label: '購読の状態：送信中' },
                     { value: 'paused', label: '購読の状態：止まっている' },
                     { value: 'completed', label: '購読の状態：読み終えた' },
-                  ]}
-                /></SaveErrorField>
+                  ], onChange: (value) => setSubscriptionStatus(value) })]} /></SaveErrorField>
               </span>
               {runs ? (
                 <span className={styles.count}>{`${formatNumber(runs.subscriptions.length)} / ${formatNumber(runs.pagination.total)} 件（購読）`}</span>
@@ -536,7 +554,7 @@ export default function ScenarioResultsV8() {
                 kind="error"
                 title="購読一覧を表示できませんでした"
                 description="登録が消えたわけではありません。もう一度読み込んでください。"
-                onRetry={() => void loadRuns(loadSeqRef.current)}
+                onRetry={() => loadRuns(loadSeqRef.current)}
               />
             ) : !runs || runs.subscriptions.length === 0 ? (
               <ListState
@@ -628,7 +646,7 @@ export default function ScenarioResultsV8() {
                 {/* 続きを読めるかぎり読む。読み込み中の失敗は一覧を消さず、再試行口だけ出す。 */}
                 {runsMoreError ? (
                   <Notice tone="danger" className={styles.moreErrorNoticePlacement} >{runsMoreError}
-                    <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={loadMoreRuns}>もう一度読み込む</Button></Notice>
+                    <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={loadMoreRuns}>もう一度読み込む</Button></Notice>
                 ) : null}
                 {runs.pagination.nextCursor ? (
                   <div className={styles.more}>
@@ -677,7 +695,7 @@ export default function ScenarioResultsV8() {
         {/* 候補の取得失敗は「移せるシナリオがありません」と分ける（SCENARIO-10 と同じ分け方）。 */}
         {moveOptionsError ? (
           <Notice tone="danger" className={styles.moreErrorNoticePlacement} >移し先の候補を読み込めませんでした。
-            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadMoveOptions()} disabled={opBusy !== null}>
+            <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMoveOptions()} disabled={opBusy !== null}>
               もう一度読み込む
             </Button></Notice>
         ) : (

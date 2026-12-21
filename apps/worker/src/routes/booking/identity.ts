@@ -1,4 +1,4 @@
-import { tracedFetch as fetch } from '@line-crm/shared/server';
+import { verifyLineIdToken } from '../../services/line-id-token-verify.js';
 import type { SelfBookingChange } from '../booking-self-meet-sync.js';
 import { inputError } from '../../lib/input-errors.js';
 import { type Context, type MiddlewareHandler } from 'hono';
@@ -43,17 +43,8 @@ export async function verifyCallerLineUserId(c: Context<Env>, expectedAccountId?
   }
 
   for (const channelId of candidates) {
-    const res = await fetch('https://api.line.me/oauth2/v2.1/verify', {
-      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
-    });
-    if (res.ok) {
-      const verified = await res.json<{ sub?: string }>();
-      if (verified.sub) return verified.sub;
-    } else {
-      // Provider failure is an authentication failure; do not read/log its body.
-    }
+    const verified = await verifyLineIdToken(idToken, channelId, { timeoutMs: 10_000 });
+    if (verified) return verified.sub;
   }
   return null;
 }
@@ -177,7 +168,7 @@ export async function resolveFriendId(
   const f = await c.env.DB
     .prepare(
       `SELECT id FROM friends
-        WHERE line_user_id = ? AND line_account_id = ?`,
+        WHERE line_platform_user_id = ? AND line_account_id = ?`,
     )
     .bind(lineUserId, accountId)
     .first<{ id: string }>();

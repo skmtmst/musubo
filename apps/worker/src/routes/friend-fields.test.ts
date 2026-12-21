@@ -223,6 +223,55 @@ describe('項目の作成', () => {
     expect(await res.json()).toMatchObject({ code: 'idempotency_conflict' });
   });
 
+  describe('差し込みの名前を送らないときは自動で付ける', () => {
+    function fakeDb(taken: string[], previousKey: string | null = null) {
+      return {
+        prepare: (sql: string) => ({
+          bind: (...args: unknown[]) => ({
+            first: async () => {
+              if (sql.includes('friend_field_create_requests')) return previousKey ? { field_key: previousKey } : null;
+              return taken.includes(String(args[0])) ? { hit: 1 } : null;
+            },
+          }),
+        }),
+      } as unknown as D1Database;
+    }
+    function createWith(db: D1Database, body: unknown, key = 'auto-1') {
+      return makeApp().fetch(new Request('https://example.com/api/friend-fields?lineAccountId=account-1', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(body),
+      }), { DB: db });
+    }
+    const sentKey = () => (mocks.createFriendFieldIdempotent.mock.calls.at(-1)?.[2] as { fieldKey: string }).fieldKey;
+
+    it('日本語だけなら f_ ＋英数字6文字', async () => {
+      const res = await createWith(fakeDb([]), { name: 'ペットの名前', type: 'text' });
+      expect(res.status).toBe(201);
+      expect(sentKey()).toMatch(/^f_[a-z0-9]{6}$/);
+    });
+
+    it('英字に直せるならその英字、使われていれば _2', async () => {
+      await createWith(fakeDb([]), { name: 'Pet Name', fieldKey: '', type: 'text' });
+      expect(sentKey()).toBe('pet_name');
+      await createWith(fakeDb(['pet_name']), { name: 'Pet Name', type: 'text' }, 'auto-2');
+      expect(sentKey()).toBe('pet_name_2');
+    });
+
+    it('使えない英字（予約語）は避ける', async () => {
+      await createWith(fakeDb([]), { name: 'name', type: 'text' });
+      expect(sentKey()).toBe('name_2');
+    });
+
+    it('同じ要求キーの再送は前に付けた名前を使う', async () => {
+      await createWith(fakeDb([], 'f_abc123'), { name: 'ペットの名前', type: 'text' });
+      expect(sentKey()).toBe('f_abc123');
+    });
+
+    it('送られた差し込みの名前をそのまま使う', async () => {
+      await createWith(fakeDb(['pet_name']), { name: 'ペットの名前', fieldKey: 'pet_name', type: 'text' });
+      expect(sentKey()).toBe('pet_name');
+    });
+  });
+
   it('差し込み名の形が違えば422', async () => {
     const res = await createReq(makeApp(), {
       name: 'x',
@@ -928,7 +977,7 @@ const DATE_FIELD = {
   type: 'date',
 };
 
-describe('値の型検証（N-042 単票）', () => {
+describe('友だち情報の個別更新は値の型を検証して保存する', () => {
   it('数値項目に文字列は422で何も保存しない', async () => {
     mocks.getFriendFields.mockResolvedValue([NUMBER_FIELD]);
     const res = await req(makeApp(), '/api/friends/f-1/fields', 'PUT', {
@@ -1037,7 +1086,7 @@ describe('値の型検証（N-042 単票）', () => {
   });
 });
 
-describe('値の型検証（N-042 一括）', () => {
+describe('友だち情報の一括更新は値の型と所属を検証する', () => {
   const bulk = (fieldId: string, value: unknown) => ({
     lineAccountId: 'account-1',
     friendIds: ['f-1', 'f-2'],
@@ -1097,7 +1146,7 @@ describe('値の型検証（N-042 一括）', () => {
   });
 });
 
-describe('個人情報の個別権限（N-045）', () => {
+describe('個人情報の閲覧と更新はそれぞれの権限を確認する', () => {
   const personal = { ...FIELD, id: 'ff-2', name: '電話番号', field_key: 'phone', is_personal: 1, value: '090' };
 
   it('view キーを持つ staff は個人情報を読め、見たことが記録される', async () => {
@@ -1226,7 +1275,7 @@ describe('個人情報の個別権限（N-045）', () => {
   });
 });
 
-describe('項目の並び替え（#1014 ATTR-02/03/04）', () => {
+describe('友だち情報の並び替えはアカウントと権限を確認して保存する', () => {
   it('並び替えは1回の呼び出しでまとめて保存される', async () => {
     const res = await req(makeApp(), '/api/friend-fields/reorder?lineAccountId=account-1', 'PATCH', { ids: ['ff-2', 'ff-1'] });
     expect(res.status).toBe(200);

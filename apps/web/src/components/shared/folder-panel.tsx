@@ -4,7 +4,7 @@ import { Children, Fragment, isValidElement, useContext, useLayoutEffect, useRef
 import { FolderNarrowContext, folderRowIds } from './folder-narrow-context'
 import ActionMenu, { type ActionMenuItem } from './action-menu'
 import HelpTip from './help-tip'
-import { usePermissionLockTip } from './permission-lock-tip'
+import { permissionLockControlClass, usePermissionLockTip } from './permission-lock-tip'
 import { folderDisplayColor } from './folder-dot'
 import { ArrowDown, ArrowUp, Ellipsis, Folder, FolderOpen, FolderPlus, Inbox, Palette, Pencil, Star, Trash2 } from 'lucide-react'
 import { RowMenu } from './row-actions'
@@ -101,7 +101,7 @@ function folderMenuItems(
    * ★V8（V8.pen 共通部品4 の H・nH0fZ、 2026-10-08）：言葉は 名前を変える・色を変える・並べ替える・消す。
    * 印を左に付ける。並べ替えは隣と入れ替える口なので、上へ・下へを括弧で添える。互換経路は今までの言葉のまま。
    */
-  const label = { rename: '名前を変える', color: '色を変える', up: '並べ替える（上へ）', down: '並べ替える（下へ）', remove: '消す' }
+  const label = { rename: '名前を変更する', color: '色を変更する', up: '並べ替える（上へ）', down: '並べ替える（下へ）', remove: '消す' }
   const icon = (node: ReactNode) => (node)
   const items: ActionMenuItem[] = []
   if (row.onEdit) {
@@ -237,12 +237,12 @@ export default function FolderPanel({
     <aside aria-label="フォルダ" className={`${styles.panel} overflow-visible`}>
       {createAction ? <div className={styles.create}>{createAction}</div> : reserveCreateSpace ? <div className={`${styles.create} ${styles.createPlaceholder}`} aria-hidden="true" /> : null}
       {showHeading && !headingAfterAll ? <div className={`${styles.heading} flex items-center justify-between`}>
-        {hasExplanation ? <p className=" font-semibold">{heading}<HelpTip label={`${heading}の説明`}>
+        {hasExplanation ? <p className="text-caption font-semibold">{heading}<HelpTip label={`${heading}の説明`}>
           {heading === 'フォルダ' ? <span>{FOLDER_DELETE_HELP}</span> : null}
           {headingHelp ? <span>{headingHelp}</span> : null}
           {[...notes.help, ...addNotes.help].map((help, index) => <span key={index}>{help}</span>)}
         </HelpTip></p>
-          : <p className=" font-semibold">{heading}</p>}
+          : <p className="text-caption font-semibold">{heading}</p>}
         {total === undefined ? null : <span className="text-ink-faint">{total}</span>}
       </div> : null}
       <nav aria-label={heading} className={styles.rows}>
@@ -342,7 +342,7 @@ export default function FolderPanel({
             ref={addLock.ref}
             title={addFolderLockedReason ? undefined : addFolderTitle}
             {...addLock.handlers}
-            className={styles.add}
+            className={[styles.add, addFolderLockedReason && permissionLockControlClass].filter(Boolean).join(' ')}
           >
             <span className={styles.addIcon} aria-hidden="true"><FolderPlus size={16} /></span>
             <span className={styles.addLabel}>{addFolderLabel}</span>

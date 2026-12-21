@@ -14,11 +14,11 @@ export type FriendImportRow = {
 }
 
 /*
- * R113: 引用符を意識して行を割る。書き出しは改名・改行を含む名前を
- * `"..."` で包む正しいCSVにするため、先に改行で割ると1人ぶんが
- * 複数行に割れて余分なUID行ができる。`""` は `"` 1つに戻す。
+ * 引用符を意識して行を分割する。書き出しは改行を含む名前を `"..."` で包むため、
+ * 単純に改行で割ると1人ぶんが複数行に割れて余分なUID行ができてしまう。`""` は `"` 1つへ戻す。
  */
 export function splitCsvRecords(text: string): string[][] {
+  if (typeof text !== 'string') return []
   const source = text.replace(/^\uFEFF/, '')
   const records: string[][] = []
   let cells: string[] = []
@@ -54,7 +54,7 @@ export function splitCsvRecords(text: string): string[][] {
       touched = true
       continue
     }
-    if (character === '"') {
+    if (character === '"' && cell.length === 0) {
       quoted = true
       touched = true
       index += 1
@@ -75,8 +75,8 @@ export function splitCsvRecords(text: string): string[][] {
 }
 
 /*
- * R113: 書き出しが表計算の数式化け防止に付けた `'` を外す。
- * 付くのは先頭が `= + - @` の値だけなので、その形の先頭 `'` だけを外す。
+ * 書き出しが表計算の数式化け防止に付けた先頭の `'` を取り除く。
+ * 付くのは先頭が `= + - @` の値だけなので、その形の先頭 `'` だけを除き
  * それ以外の `'`（「'hello」など名前そのもの）は残す。
  */
 function unprotectCsvCell(value: string | null): string | null {

@@ -9,6 +9,7 @@ import { tables } from './test-data'
 
 const api = vi.hoisted(() => ({ openingHours: vi.fn(), reservationsDay: vi.fn(), customerSearch: vi.fn(), customerHistory: vi.fn(), createReservation: vi.fn() }))
 const scope = vi.hoisted(() => ({ account: 'account-a' }))
+vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({success:true,data:{version:1,options:['卵','乳']}})) } } } })
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: api }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: scope.account }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/restaurant-test/reservations', useSearchParams: () => new URLSearchParams() }))
@@ -89,7 +90,7 @@ it.each<Entry>(['page','drawer'])('%s 未設定は受付を止め設定画面へ
  api.openingHours.mockResolvedValue({data:{hours:null,version:0}})
  render(node(entry,'account-a','store-a'))
  await screen.findByText(/営業時間が未設定/)
- expect(screen.getByRole('link',{name:'開ける時間を設定する'}).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
+ expect(screen.getByRole('link',{name:'営業時間を設定する'}).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
  if(entry==='page')fireEvent.submit(document.querySelector('form')!)
  else expect((screen.getByRole('button',{name:'予約を入れる'}) as HTMLButtonElement).disabled).toBe(true)
  expect(onSave).not.toHaveBeenCalled();expect(api.createReservation).not.toHaveBeenCalled()
@@ -106,7 +107,7 @@ it.each<Entry>(['page','drawer'])('%s 休業日の理由と設定への入口を
  api.openingHours.mockResolvedValue({data:{hours:hours('17:00','23:00').map(day=>({...day,periods:[]})),version:1}})
  render(node(entry,'account-a','store-a'))
  if(entry==='drawer')fireEvent.click(screen.getByRole('button',{name:/明日/}))
- expect((await screen.findByRole('link',{name:'開ける時間を確認する'})).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
+ expect((await screen.findByRole('link',{name:'営業時間を確認する'})).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
 })
 
 it.each<Entry>(['page','drawer'])('%s 営業時間の取得失敗から再試行し、旧応答を使わない',async entry=>{
@@ -168,14 +169,14 @@ it.each<Entry>(['page','drawer'])('%s 店名付きの案内から対象店舗の
  if(entry==='page') render(<PhoneReservation storeId="store-b" storeName="二号店" accountStyle="restaurant" staffRole="owner" tables={tables} menuItems={[]} busy={false} preset={{hold:true,date:new Date('2026-11-03T00:00:00+09:00'),time:''}} onBack={vi.fn()} onSave={onSave} />)
  else render(<PhoneReservationDrawer open accountId="account-a" storeId="store-b" storeName="二号店" staffRole="owner" tables={tables} onClose={vi.fn()} onSaved={vi.fn()} />)
  await screen.findByText(/二号店.*営業時間が未設定/)
- expect(screen.getByRole('link',{name:'開ける時間を設定する'}).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
+ expect(screen.getByRole('link',{name:'営業時間を設定する'}).getAttribute('href')).toBe('/restaurant-test/google?tab=hours')
 })
 it.each<Entry>(['page','drawer'])('%s staff には設定を依頼する案内を出す', async entry => {
  api.openingHours.mockResolvedValue({data:{hours:null,version:0}})
  if(entry==='page') render(<PhoneReservation storeId="store-b" storeName="二号店" accountStyle="restaurant" staffRole="staff" tables={tables} menuItems={[]} busy={false} preset={{hold:true,date:new Date('2026-11-03T00:00:00+09:00'),time:''}} onBack={vi.fn()} onSave={onSave} />)
  else render(<PhoneReservationDrawer open accountId="account-a" storeId="store-b" storeName="二号店" staffRole="staff" tables={tables} onClose={vi.fn()} onSaved={vi.fn()} />)
  await screen.findByText(/管理者に営業時間の設定を依頼/)
- expect(screen.queryByRole('link',{name:'開ける時間を設定する'})).toBeNull()
+ expect(screen.queryByRole('link',{name:'営業時間を設定する'})).toBeNull()
 })
 it.each([['salon','/booking/bookings/new'],['consult','/booking/bookings/new'],['lesson','/events'],['standard',null],['ec',null]] as const)('%s 旧画面では受付を止め適切な入口を案内する', async (style,href) => {
  render(<PhoneReservation storeId="store-b" storeName="二号店" accountStyle={style} staffRole="owner" canUseAlternateBooking tables={tables} menuItems={[]} busy={false} preset={{hold:true,date:new Date('2026-11-03T00:00:00+09:00'),time:''}} onBack={vi.fn()} onSave={onSave} />)

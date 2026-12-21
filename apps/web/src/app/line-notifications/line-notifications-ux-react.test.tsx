@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * V8 サクサク感（お知らせ）：顧客タブの読み込み中は表の形の骨組みが出て
@@ -162,8 +163,8 @@ it('未設定の絞り込み件数と行の状態が一致し、任意の前後�
   ] })
   fixture.definitions.mockResolvedValue({ success: true, data: [] })
   render(<LineNotificationsPage />)
-  const filters = screen.getByRole('group', { name: 'お知らせの絞り込み' })
-  const incomplete = await within(filters).findByRole('button', { name: '文面が未設定 2' })
+  const filters = favoriteFiltersMenu()
+  const incomplete = await within(filters).findByRole('menuitem', { name: /文面が未設定.*2/ })
   const table = screen.getByRole('table')
   expect(within(table).getAllByRole('row')).toHaveLength(5)
   const warnings = within(table).getAllByTitle('要確認：文面が未設定')
@@ -177,6 +178,6 @@ it('未設定の絞り込み件数と行の状態が一致し、任意の前後�
   expect(within(table).getAllByTitle('要確認：文面が未設定')).toHaveLength(2)
   expect(within(table).getAllByText('出している')).toHaveLength(1)
   expect(within(table).getAllByText('停止中')).toHaveLength(1)
-  fireEvent.click(within(filters).getByRole('button', { name: 'すべて 4' }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /すべて.*4/ }))
   expect(within(table).getAllByRole('row')).toHaveLength(5)
 })

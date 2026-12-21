@@ -2,7 +2,7 @@
  * マイルの V8 画面が使う表示の言い換え・応答の検査。
  * app/mileage の mileage-display.ts・mileage-response-state.ts・
  * friends-overview-guard.ts・earning-rule-view.ts から写した（src/v8 は @/app を import できない）。
- * 古い側を直したら、ここも同じ判断を入れる（V8 へ切り替えるまでの二重管理）。
+ * 古い側を変えるときは、ここも同じ判断を揃える（V8 へ切り替えるまでの二重管理）。
  */
 import type { MileageAdminHistoryItem, MileageConnectedAccount, MileageFriendsV6Overview, MileageHistoryItem } from '@/lib/api'
 import { formatDateTime, formatNumber } from '@/lib/format'
@@ -89,7 +89,7 @@ export function mileageDetailHasSourceEvent(item: MileageDetailHistoryItem): boo
  * 管理向け履歴の行を明細表示の形へ移す。
  *
  * 管理向けAPIは元記録の出来事IDを返さないので、台帳行自身のIDを元記録IDへ
- * 偽装しない。有無だけを `hasSourceEvent` へ直通する(#816)。
+ * 偽装しない。有無だけを `hasSourceEvent` へそのまま渡す。
  */
 export function friendHistoryItem(item: MileageAdminHistoryItem): MileageDetailHistoryItem {
   return {
@@ -227,7 +227,7 @@ export function describeMileageCsvExportFailure(status: number | null): string {
 export function mileageConnectedAccounts(value: unknown): MileageConnectedAccount[] | null {
   if (!Array.isArray(value)) return null
   /*
-   * R386: 同じアカウントの複数プロフィールを同じ本人へ結ぶと、接続先の
+   * 同じアカウントの複数プロフィールを同じ本人へ結ぶと、接続先の
    * 一覧に同じアカウントが重なって返ることがある。表示はアカウント単位に
    * 絞り、同じアカウントIDの重複キー警告も防ぐ。
    */

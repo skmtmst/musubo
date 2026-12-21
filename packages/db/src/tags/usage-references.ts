@@ -166,22 +166,22 @@ export async function getTagsWithUsage(
 
   type UsageField = keyof typeof usageQueries | 'used_in_scenarios';
   const usageCounts = new Map<UsageField, Map<string, number>>();
-  for (const [field, refsQuery] of Object.entries(usageQueries) as
-    [keyof typeof usageQueries, string][]) {
-    const distinctKey = field === 'other_action_count' ? 'action_key' : 'entity_id';
-    const counts = await db.prepare(`${refsQuery}
-      SELECT r.tag_id, COUNT(DISTINCT r.${distinctKey}) count
-        FROM refs r JOIN tags known ON known.id = r.tag_id
-       WHERE ${referenceScope.sql}
-       GROUP BY r.tag_id`).bind(...referenceScope.binds).all<TagUsageCountRow>();
-    usageCounts.set(field, new Map(
-      counts.results.map((row) => [row.tag_id, Number(row.count)]),
-    ));
-  }
-
+  const [countsByField, scenarioBatches, blockingTagIds] = await Promise.all([
+    Promise.all((Object.entries(usageQueries) as [keyof typeof usageQueries, string][]).map(async ([field, refsQuery]) => {
+      const distinctKey = field === 'other_action_count' ? 'action_key' : 'entity_id';
+      const counts = await db.prepare(`${refsQuery}
+        SELECT r.tag_id, COUNT(DISTINCT r.${distinctKey}) count
+          FROM refs r JOIN tags known ON known.id = r.tag_id
+         WHERE ${referenceScope.sql}
+         GROUP BY r.tag_id`).bind(...referenceScope.binds).all<TagUsageCountRow>();
+      return [field, new Map(counts.results.map((row) => [row.tag_id, Number(row.count)]))] as const;
+    })),
+    Promise.all(scenarioReferenceQueries.map(query => db.prepare(query).bind(...referenceScope.binds).all<TagUsageReferenceRow>())),
+    collectTagUsageBlockingTagIds(db, TAG_USAGE_BLOCKING_REFERENCE_SELECTS, scope),
+  ]);
+  for (const [field, counts] of countsByField) usageCounts.set(field, counts);
   const scenarioReferences = new Map<string, Set<string>>();
-  for (const query of scenarioReferenceQueries) {
-    const references = await db.prepare(query).bind(...referenceScope.binds).all<TagUsageReferenceRow>();
+  for (const references of scenarioBatches) {
     for (const reference of references.results) {
       const entityIds = scenarioReferences.get(reference.tag_id) ?? new Set<string>();
       entityIds.add(reference.entity_id);
@@ -218,8 +218,6 @@ export async function getTagsWithUsage(
       other_action_count: usageCounts.get('other_action_count')?.get(tag.id) ?? 0,
     };
   });
-
-  const blockingTagIds = await collectTagUsageBlockingTagIds(db, TAG_USAGE_BLOCKING_REFERENCE_SELECTS, scope);
 
   const duplicateCounts = new Map<string, number>();
   for (const row of rows) {

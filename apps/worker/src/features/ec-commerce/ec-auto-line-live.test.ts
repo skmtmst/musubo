@@ -152,3 +152,13 @@ it('送信前に残った古い上限枠を解放し、予定を再処理でき�
  expect(send).toHaveBeenCalledTimes(1);expect(state()).toEqual({state:'sent'});
  expect(f.raw.prepare("SELECT state,release_reason FROM ec_auto_line_cap_reservations WHERE id='orphan'").get()).toEqual({state:'released',release_reason:'unclaimed_reservation_expired'});
 });
+
+it('無効にした種類の先行予定が、有効な種類の送信を止めない',async()=>{
+ f.raw.exec(`INSERT INTO ec_auto_line_rules(account_id,kind,enabled,wait_minutes,messages_json) VALUES('a','browse',0,0,'[]');
+ INSERT INTO ec_auto_line_live_intents(id,account_id,kind,occurrence_key,friend_id,product_id,due_at,payload_json,created_at,updated_at)
+ VALUES('disabled-earlier','a','browse','disabled-event','f','p','2026-10-16T01:30:00Z','[]','now','now')`);
+ expect(await processLiveAutoLine(f.db,now,send)).toEqual({processed:1});
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(f.raw.prepare("SELECT state FROM ec_auto_line_live_intents WHERE id='disabled-earlier'").get()).toEqual({state:'scheduled'});
+ expect(f.raw.prepare("SELECT count(*) n FROM ec_auto_line_live_intents WHERE kind='cart' AND state='sent'").get()).toEqual({n:1});
+});

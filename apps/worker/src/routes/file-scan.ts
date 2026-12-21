@@ -4,6 +4,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { purgeUnsafeFormDocuments } from '../features/forms/form-documents/index.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { allowedFileScanEndpoint, isFileScanSecretRef } from '../lib/file-scan-policy.js';
+import { pausedPhotoOperationResponse, photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
@@ -132,9 +133,18 @@ export async function processDueFileScans(
   limit = 20,
 ): Promise<{ processed: number; stillPending: number }> {
   const now = new Date().toISOString();
-  const due = await claimDueFileScans(env.DB, now, limit);
+  const photoEnabled = photoPublicPipelineEnabled(env);
+  const due = await claimDueFileScans(env.DB, now, limit, { excludePhoto: !photoEnabled });
+  let processed = 0;
   let stillPending = 0;
   for (const scan of due) {
+    if (scan.subject_kind === 'photo' && !photoEnabled) {
+      stillPending += 1;
+      continue;
+    }
+    processed += 1;
+    const expectedRevision = scan.subject_kind === 'photo' ? scan.confirmation_revision : undefined;
+    if (scan.subject_kind === 'photo' && !Number.isSafeInteger(expectedRevision)) continue;
     try {
       if (isPrivateFormDocumentScan(scan) && scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS) {
         await markFileScanRejected(env.DB, scan.id, 'scan_attempts_exhausted', '検査を5回試しても終わりませんでした');
@@ -142,33 +152,34 @@ export async function processDueFileScans(
       }
       const target = await findR2Key(env.DB, scan);
       if (!target) {
-        if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined) === 'pending') stillPending += 1;
+        if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
         continue;
       }
       const config = await getFileScanConfig(env.DB, scan.line_account_id);
       const external = resolveExternalScanner(
         env as unknown as Record<string, string | undefined>, config,
       );
+      if (scan.subject_kind === 'photo' && config?.external_provider && !external) throw new ScanRetryableError('external scanner unavailable');
       if (external) {
         // 外の検査は設定があれば使う。鍵は設定の secret_ref が指す環境値から。
         const head = await env.IMAGES.get(target.key, { ...(target.key.startsWith('private/form-documents/') ? {} : { range: { offset: 0, length: 256 * 1024 } }), ...(target.etag ? { onlyIf: { etagMatches: target.etag } } : {}) });
         if ((target.etag && !head) || (head && !('body' in head))) throw new ScanRetryableError('object_changed');
-        if (isPrivateFormDocumentScan(scan) && !head) throw new ScanRetryableError('document_missing');
+        if ((isPrivateFormDocumentScan(scan) || scan.subject_kind === 'photo') && !head) throw new ScanRetryableError('object_missing');
         const bytes = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
         try {
           const verdict = await external.scan(bytes, {
             filename: scan.filename, mimeType: scan.mime_type, sizeBytes: scan.size_bytes,
           });
           if (verdict === 'clean') {
-            await markFileScanClean(env.DB, scan.id);
+            await markFileScanClean(env.DB, scan.id, expectedRevision);
           } else {
-            await markFileScanQuarantined(env.DB, scan.id, 'external_flagged', '外部の検査で問題が見つかりました');
+            await markFileScanQuarantined(env.DB, scan.id, 'external_flagged', '外部の検査で問題が見つかりました', expectedRevision);
             if (isPrivateFormDocumentScan(scan)) await purgeUnsafeFormDocuments(env.DB, env.IMAGES, scan.id);
           }
           continue;
         } catch (err) {
           if (err instanceof ScanRetryableError) {
-            if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined) === 'pending') stillPending += 1;
+            if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
             continue;
           }
           throw err;
@@ -179,14 +190,14 @@ export async function processDueFileScans(
       }, {
         maxBytes: config?.max_bytes_override ?? null,
         maxPixels: config?.max_pixels_override ?? null,
-      }, target.etag);
+      }, target.etag, expectedRevision);
       if (next.status === 'pending') stillPending += 1;
     } catch (err) {
       logger.error("file_scan.process_due_file_scans_failed");
-      if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined) === 'pending') stillPending += 1;
+      if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
     }
   }
-  return { processed: due.length, stillPending };
+  return { processed, stillPending };
 }
 
 fileScan.get('/api/file-scans', requireRole('owner', 'admin'), async (c) => {
@@ -329,6 +340,9 @@ fileScan.post('/api/file-scans/:id/retry', requireRole('owner', 'admin'), inputJ
   if (!scan || scan.line_account_id !== accountId) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
+  if (scan.subject_kind === 'photo' && !photoPublicPipelineEnabled(c.env)) {
+    return pausedPhotoOperationResponse(c);
+  }
   if (isPrivateFormDocumentScan(scan) && (scan.status !== 'pending' || scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS)) {
     return c.json({ success: false, error: 'この書類は検査をやり直せません。別のファイルを選んでください' }, 409);
   }
@@ -371,6 +385,9 @@ fileScan.post('/api/file-scans/:id/release', requireRole('owner', 'admin'), inpu
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   if (isPrivateFormDocumentScan(scan)) return c.json({ success: false, error: '回答の書類は戻せません。別のファイルを選んでください' }, 409);
+  if (scan.subject_kind === 'photo' && !photoPublicPipelineEnabled(c.env)) {
+    return pausedPhotoOperationResponse(c);
+  }
   if (scan.status !== 'quarantined') {
     return c.json({ success: false, code: 'file_scan_not_quarantined', error: 'しまったファイルだけ戻せます', current: serializeScan(scan) }, 409);
   }

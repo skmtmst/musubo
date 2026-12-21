@@ -1,7 +1,7 @@
 import { FORM_THEME_DEFAULT, normalizeFormTheme } from './form-layout.js';
 import { type FormOptions, type FormTheme, type CustomerDesignPreset } from './types/form-layout.js';
 export type CustomerHeadingFont = 'default' | 'mincho' | 'marugothic' | 'sans';
-export type CustomerLook = {preset: CustomerDesignPreset; primaryColor: string | null; backgroundColor: string | null; headingFont: CustomerHeadingFont};
+export type CustomerLook = {preset: CustomerDesignPreset; primaryColor: string | null; backgroundColor: string | null; headingFont: CustomerHeadingFont; showFullSlots?: boolean; waitlistEnabled?: boolean};
 export const DEFAULT_CUSTOMER_LOOK: CustomerLook = {preset:'line',primaryColor:null,backgroundColor:null,headingFont:'default'};
 /** 採用済みLIFF5型の色。予約・フォーム・見本で同じ組を使う。 */
 export const CUSTOMER_DESIGNS = [
@@ -17,12 +17,13 @@ export function customerLookError(raw: unknown): string | null {
   if (![...CUSTOMER_DESIGNS.map(item=>item.id),'custom'].includes(value.preset as never)) return 'デザインの型を選んでください';
   for(const key of ['primaryColor','backgroundColor']) if (value[key] != null && (typeof value[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(value[key] as string))) return '色は6桁のHEXで入力してください';
   if (!['default','mincho','marugothic','sans'].includes(value.headingFont as string)) return '見出しの書体を選び直してください';
+  for (const key of ['showFullSlots','waitlistEnabled']) if (value[key] !== undefined && typeof value[key] !== 'boolean') return '予約の表示設定を確認してください';
   return null;
 }
 export function resolveCustomerLook(raw?: unknown): CustomerLook {
   if (customerLookError(raw)) return {...DEFAULT_CUSTOMER_LOOK};
   const value=raw as CustomerLook;
-  return {preset:value.preset,primaryColor:value.primaryColor?.toLowerCase() ?? null,backgroundColor:value.backgroundColor?.toLowerCase() ?? null,headingFont:value.headingFont};
+  return {preset:value.preset,primaryColor:value.primaryColor?.toLowerCase() ?? null,backgroundColor:value.backgroundColor?.toLowerCase() ?? null,headingFont:value.headingFont,...(value.showFullSlots === undefined ? {} : {showFullSlots:value.showFullSlots}),...(value.showFullSlots===false ? {waitlistEnabled:false} : value.waitlistEnabled===undefined ? {} : {waitlistEnabled:value.waitlistEnabled})};
 }
 export function customerPalette(look: CustomerLook) {
   const preset=CUSTOMER_DESIGNS.find(item=>item.id===look.preset) ?? CUSTOMER_DESIGNS[4];
@@ -44,7 +45,7 @@ export function resolveCustomerFormTheme(options: FormOptions, accountLook=DEFAU
   return options.theme ? normalizeFormTheme(options.theme) : customerFormTheme(accountLook);
 }
 export function customerLookPublicSettings(look: CustomerLook) {
-  return {liff_theme:look.preset === 'custom'?'line':look.preset,
+  return {liff_show_full_slots:look.showFullSlots !== false,liff_waitlist_enabled:look.showFullSlots !== false && look.waitlistEnabled !== false,liff_theme:look.preset === 'custom'?'line':look.preset,
     shop_primary_color:look.preset==='custom'?look.primaryColor:null,
     shop_background_color:look.preset==='custom'?look.backgroundColor:null,
     shop_heading_font:look.preset==='custom'?look.headingFont:'default'};

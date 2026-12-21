@@ -197,7 +197,7 @@ async function adPlatformWriteScope(
 }
 
 // 読み取り疎通確認を済ませた設定だけを接続する。外部応答・鍵は返さない。
-adPlatforms.post('/api/ad-platforms/:id/connect', requireRole('owner'), inputJsonBoundary(), async c => {
+adPlatforms.post('/api/ad-platforms/:id/connect', requireRole('owner'), inputJsonBoundary({}, { allowEmpty: true }), async c => {
   const platform = await getAdPlatformById(c.env.DB, c.req.param('id'));
   if (!platform?.line_account_id || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[platform.line_account_id])) return c.json({success:false,error:'対象が見つかりません'},404);
   try { await verifyAdPlatformReadAccess(platform,c.env.LINE_CREDENTIAL_ENCRYPTION_KEY); }
@@ -547,7 +547,7 @@ adPlatforms.get('/api/ad-platforms/:id/logs', requireRole('owner', 'admin', 'sta
 });
 
 /** 再送する内容や宛先は引数で受けず、保存済みの1件を使う。 */
-adPlatforms.post('/api/ad-platforms/logs/:id/retry', requireRole('owner'), inputJsonBoundary(), async (c) => {
+adPlatforms.post('/api/ad-platforms/logs/:id/retry', requireRole('owner'), inputJsonBoundary({}, { allowEmpty: true }), async (c) => {
   try {
     const row = await getAdConversionRetrySource(c.env.DB, c.req.param('id'));
     if (!row?.line_account_id || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [row.line_account_id])) {

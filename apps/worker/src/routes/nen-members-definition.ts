@@ -1,4 +1,5 @@
 import { truncatedListLimit, truncatedListOffset } from '../lib/list-paging.js';
+import { photoSafetySql } from '../services/photo-safety-state.js';
 import { logger } from '@line-crm/shared/server';
 import { petCard } from './nen-pet-card.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -72,7 +73,7 @@ export function dateOnly(value: unknown): string | null {
 export function feedingGuide(animalType: string, weightKg: number) {
   // NENの初期目安。主食商品の熱量・年齢・活動量・体調で調整する前提で、
   // LIFF画面にも必ず「医療判断ではない目安」と表示する。
-  // DEEP-24: 係数は犬・猫専用。「その他」に犬の式を当てず null を返す。
+  // 係数は犬・猫専用。「その他」に犬の式を当てず null を返す。
   if (!isFeedingSupportedAnimal(toPetAnimalType(animalType))) return null;
   const minPerKg = animalType === 'cat' ? 25 : 20;
   const maxPerKg = animalType === 'cat' ? 35 : 30;
@@ -190,7 +191,7 @@ export async function loadPhotoReviewRecipient(
   input: { photoId: string; lineAccountId: string },
 ): Promise<ReviewPhotoRow | null> {
   return db.prepare(
-    `SELECT ps.*, s.customer_id, f.line_user_id, f.line_account_id, f.is_following,
+    `SELECT ps.*, s.customer_id, f.line_platform_user_id AS line_user_id, f.line_account_id, f.is_following,
             a.channel_access_token, a.channel_access_token_encrypted
        FROM nen_photo_submissions ps
        JOIN friends f ON f.id = ps.friend_id
@@ -385,7 +386,7 @@ export /**
  */
 function mapPet(row: Record<string, unknown>, products: FeedingProductRow[] = [], treatLimitPercent = DEFAULT_TREAT_LIMIT_PERCENT) {
   const neutered = neuteredFromRow(row.neutered);
-  // DEEP-24: 「その他」の動物を犬へ変換しない。犬・猫専用の給与計算も対象外。
+  // 「その他」の動物を犬へ変換しない。犬・猫専用の給与計算も対象外。
   const animalType = toPetAnimalType(row.animal_type);
   const feedingSupported = isFeedingSupportedAnimal(animalType);
   const plan = planForPetRow({
@@ -485,20 +486,20 @@ async function ensureConsentedPhotoSitePublication(
     siteUrl: string;
     now: string;
   },
-): Promise<void> {
+): Promise<boolean> {
   const existing = await db.prepare(
     `SELECT id FROM nen_photo_publications WHERE photo_id = ? AND line_account_id = ?`,
   ).bind(input.photoId, input.lineAccountId).first<{ id: string }>();
   const publicationId = existing?.id ?? `photo-publication:${input.photoId}`;
   const placementId = `photo-publication-site:${input.photoId}`;
   const siteLabel = `${input.siteUrl.replace(/\/+$/, '')}/`;
-  await db.batch([
+  const result = await db.batch([
     db.prepare(
-      `UPDATE nen_photo_submissions
+      `UPDATE nen_photo_submissions AS ps
           SET publication_consent_version = ?, publication_consent_at = ?,
               publication_withdrawn_at = NULL, public_pet_name = ?,
               public_image_url = COALESCE(public_image_url, review_image_url), updated_at = ?
-        WHERE id = ? AND friend_id = ? AND line_account_id = ?`,
+        WHERE ps.id = ? AND ps.friend_id = ? AND ps.line_account_id = ? AND ${photoSafetySql('ps')}`,
     ).bind(
       input.consentVersion, input.now, input.showPetName ? 1 : 0, input.now,
       input.photoId, input.friendId, input.lineAccountId,
@@ -507,7 +508,7 @@ async function ensureConsentedPhotoSitePublication(
       `INSERT INTO nen_photo_publications
         (id, photo_id, line_account_id, status, show_owner_name, version,
          published_at, withdrawn_at, withdrawn_by, updated_at)
-       VALUES (?, ?, ?, 'published', 0, 1, ?, NULL, NULL, ?)
+       SELECT ?, ?, ?, 'published', 0, 1, ?, NULL, NULL, ? WHERE changes()=1
        ON CONFLICT(photo_id) DO UPDATE SET
          status = 'published',
          withdrawn_at = NULL,
@@ -520,12 +521,13 @@ async function ensureConsentedPhotoSitePublication(
       `INSERT INTO nen_photo_publication_placements
         (id, publication_id, line_account_id, placement_type, placement_label,
          active, created_at, removed_at)
-       VALUES (?, ?, ?, 'site', ?, 1, ?, NULL)
+       SELECT ?, ?, ?, 'site', ?, 1, ?, NULL WHERE changes()=1
        ON CONFLICT(publication_id, placement_type, placement_label) DO UPDATE SET
          active = 1,
          removed_at = NULL`,
     ).bind(placementId, publicationId, input.lineAccountId, siteLabel, input.now),
   ]);
+  return result[0]?.meta.changes === 1;
 }
 
 export

@@ -20,6 +20,7 @@ import type { StaffMember } from '@line-crm/shared'
  * next/link）だけ。画面の判断は差し替えない。
  */
 import React, { act } from 'react'
+import { flushSync } from 'react-dom'
 import { fireEvent, screen, within } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -163,6 +164,11 @@ const screenText = () => container.textContent ?? ''
 
 /** 入力の欄へ、画面と同じく入力の出来事で入れる。 */
 function typeInto(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  if (input.getAttribute('contenteditable') === 'true') {
+    input.textContent = value
+    flushSync(() => input.dispatchEvent(new Event('input', { bubbles: true })))
+    return
+  }
   const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
   const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!
   setter.call(input, value)
@@ -179,7 +185,7 @@ function typeName(value: string) {
 
 /** 選択肢の「ボタンの文字」の欄。 */
 const choiceLabelInput = () =>
-  container.querySelector('input[placeholder="ボタンの文字"]') as HTMLInputElement | null
+  container.querySelector('[role="textbox"][placeholder="ボタンの文字"]') as HTMLInputElement | null
 
 function click(element: HTMLElement) {
   element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -484,7 +490,7 @@ describe('カルーセルを作る：枚数・ボタン・見え方・フォル�
     await act(async () => { click(add()) })
     expect(add().disabled).toBe(true)
     expect(add().title).toBe('ボタンは3つまでです。')
-    expect(container.querySelectorAll('input[placeholder="ボタンの文字"]')).toHaveLength(3)
+    expect(container.querySelectorAll('[role="textbox"][placeholder="ボタンの文字"]')).toHaveLength(3)
   })
 
   it('画像の大きさの目安を出し、入れたタイトルを右のLINEの見え方に映す', async () => {
@@ -509,11 +515,22 @@ describe('カルーセルを作る：枚数・ボタン・見え方・フォル�
   })
 
   it('既存のカルーセルを読み込めないときは理由を出し、保存の口を押せない形にする', async () => {
-    calls.templatesGet.mockRejectedValue(new Error('network'))
+    calls.templatesGet.mockRejectedValueOnce(new Error('network'))
     await mountAt('id=tmpl-1')
-    expect(screenText()).toContain('読み込めませんでした。開き直してください。')
+    expect(screenText()).toContain('読み込めませんでした。もう一度お試しください。')
     expect((byText('button', '下書きを保存') as HTMLButtonElement).disabled).toBe(true)
     expect((byText('button', '保存して公開') as HTMLButtonElement).disabled).toBe(true)
+    expect(calls.templatesUpdate).not.toHaveBeenCalled()
+
+    const retryLoad = byText('button', 'もう一度読み込む')
+    expect(retryLoad).not.toBeNull()
+    await act(async () => { click(retryLoad!) })
+    await settle()
+    expect(calls.templatesGet).toHaveBeenCalledTimes(2)
+    expect(screenText()).not.toContain('読み込めませんでした。もう一度お試しください。')
+    expect(nameInput()!.value).toBe('既存のカルーセル')
+    expect((byText('button', '下書きを保存') as HTMLButtonElement).disabled).toBe(false)
+    expect((byText('button', '保存して公開') as HTMLButtonElement).disabled).toBe(false)
     expect(calls.templatesUpdate).not.toHaveBeenCalled()
   })
 })

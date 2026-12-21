@@ -12,6 +12,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const folderFixture = vi.hoisted(() => ({ account: 'account-a', list: vi.fn() }))
 const notifySaved = vi.hoisted(() => vi.fn())
 vi.mock('@/components/shared/toast', async original => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: notifySaved }))
 const navigationPush = vi.hoisted(() => vi.fn())
@@ -24,7 +25,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     api: {
       ...api,
       templates: { ...api.templates, ...templatesApi },
-      folders: { ...api.folders, list: async () => ({ success: true, data: [] }) },
+      folders: { ...api.folders, list: folderFixture.list },
       tags: { ...api.tags, list: async () => ({ success: true, data: [] }) },
       scenarios: { ...api.scenarios, list: async () => ({ success: true, data: [] }) },
     },
@@ -38,12 +39,16 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-a', accounts: [{ id: 'account-a', name: '然 - NEN -' }], loading: false }),
+  useAccount: () => ({ selectedAccountId: folderFixture.account, accounts: [{ id: folderFixture.account, name: '見本' }], loading: false }),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
 vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
 
+vi.mock('@/components/auto-replies/inline-action-list', async original => ({
+  ...await original<typeof import('@/components/auto-replies/inline-action-list')>(),
+  useActionOptions: () => ({ tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], notificationRules: [] }),
+}))
 import QuestionNewV8 from './question-new'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -56,6 +61,8 @@ async function frames(count = 3) {
 }
 
 beforeEach(async () => {
+  folderFixture.account = 'account-a'
+  folderFixture.list.mockReset().mockResolvedValue({ success: true, data: [] })
   document.documentElement.setAttribute('data-theme', 'v8')
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -87,7 +94,7 @@ describe('質問を作る：保存で欄に知らせる', () => {
     const extra = screen.getAllByRole('button', { name: '押されたときにあわせて行うことを足す' })[0]
     const reply = screen.getAllByLabelText('押したときの返信')[0]
     expect(extra.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '選択肢 1 の押されたら：変える' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '選択肢 1 の押されたら：変更する' })).toBeNull()
   })
 
   it('閉じた動きの欄に保存エラーが返ると、その選択肢だけ開いて理由を出す', async () => {
@@ -127,7 +134,7 @@ describe('質問を作る：保存で欄に知らせる', () => {
     expect(screen.getAllByLabelText('ボタンの文字（20文字まで）')).toHaveLength(1)
     expect(name.value).toBe('継続を確認する')
     // 押したときの動きは「押されたら」の欄から窓で開いて決める。
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選択肢 1 の押されたら：変える' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選択肢 1 の押されたら：変更する' })) })
     const message = screen.getByLabelText('ユーザーメッセージ') as HTMLInputElement
     await act(async () => { fireEvent.change(message, { target: { value: '入力を保つ' } }) })
     const hideMessage = screen.getByRole('checkbox', { name: 'ユーザーメッセージを使用しない' })
@@ -140,7 +147,7 @@ describe('質問を作る：保存で欄に知らせる', () => {
     expect(message.value).toBe('入力を保つ')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '決める' })) })
     expect(screen.queryByLabelText('ユーザーメッセージ')).toBeNull()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選択肢 1 の押されたら：変える' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選択肢 1 の押されたら：変更する' })) })
     expect((screen.getByLabelText('ユーザーメッセージ') as HTMLInputElement).value).toBe('入力を保つ')
     expect(templatesApi.create).not.toHaveBeenCalled()
   })
@@ -210,12 +217,16 @@ it('20文字を超す既存のボタン名は消さずその欄へ案内し、�
   expect(templatesApi.create.mock.calls[0][0].question.choices[1].label).toBe('あ'.repeat(20))
 })
 
-it('必須不足は主保存を押せない形と理由にし、欄の検証入口を残す', () => {
+/* 押せる保存（案 A）：必須不足でも押せ、押すまでは下の帯に行を増やさず、押しても送らない。 */
+it('必須不足でも主保存は押せ、押すまでは下の帯に行を増やさず、押しても送らずに「保存できません」を出す', () => {
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
-  expect(screen.getByText('テンプレート名を入力してください。')).toBeTruthy()
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
   fireEvent.click(save);expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。テンプレート名・質問文を入れてください。')
+  expect(screen.getByLabelText('テンプレート名').getAttribute('aria-invalid')).toBe('true')
 })
 
 
@@ -263,4 +274,108 @@ it('公開に失敗しても作成済みの下書きを使い、二重作成せ�
   expect(templatesApi.update).toHaveBeenCalledTimes(1)
   expect(templatesApi.publish).toHaveBeenLastCalledWith('question-1', { expectedVersion: 0, expectedDraftRevision: 2 })
   expect(navigationPush).toHaveBeenCalledWith('/templates?tab=question')
+})
+
+it('質問のフォルダ取得失敗を知らせ、名前を残して読み直せる', async () => {
+  await act(async () => { fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '編集中' } }) })
+  folderFixture.list.mockResolvedValueOnce({ success: false })
+  folderFixture.account = 'account-b'
+  await act(async () => { root.render(<QuestionNewV8 />) })
+  expect(await screen.findByText(/フォルダを読み込めませんでした/)).toBeTruthy()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'フォルダ' }).disabled).toBe(true)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' })) })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'フォルダ' }).disabled).toBe(false)
+  expect((screen.getByLabelText('テンプレート名') as HTMLInputElement).value).toBe('編集中')
+  expect(folderFixture.list).toHaveBeenCalledTimes(3)
+})
+it('質問のアカウント切替後は選択したフォルダと分類を外す', async () => {
+  folderFixture.list.mockResolvedValue({ success: true, data: [{ id: 'summer', name: '夏' }] })
+  folderFixture.account = 'account-b'
+  await act(async () => { root.render(<QuestionNewV8 />) })
+  await frames()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダ' })) })
+  await act(async () => { fireEvent.click(screen.getByText('夏')) })
+  expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).toContain('夏')
+  folderFixture.account = 'account-c'
+  await act(async () => { root.render(<QuestionNewV8 />) })
+  await frames()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'フォルダ' }).disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).toContain('未分類')
+  templatesApi.create.mockResolvedValue({ success: true, data: { id: 'q1', publishedVersion: 0, draftRevision: 1 } })
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '質問' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '続けますか？' } })
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
+  })
+  await frames()
+  expect(templatesApi.create.mock.calls[0][0]).toMatchObject({ accountId: 'account-c', folderId: null, category: '未分類' })
+})
+it('質問の切替前の遅いフォルダ応答を使わない', async () => {
+  let resolveOld!: (value: unknown) => void
+  folderFixture.list.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+  folderFixture.account = 'account-b'; await act(async () => { root.render(<QuestionNewV8 />) })
+  folderFixture.list.mockResolvedValue({ success: true, data: [{ id: 'new', name: '新しい店' }] })
+  folderFixture.account = 'account-c'; await act(async () => { root.render(<QuestionNewV8 />) })
+  await act(async () => { resolveOld({ success: true, data: [{ id: 'old', name: '前の店' }] }) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダ' })) })
+  expect(screen.getByText('新しい店')).toBeTruthy()
+  expect(screen.queryByText('前の店')).toBeNull()
+})
+it('統括の質問は親のフォルダを使い取得しない', async () => {
+  folderFixture.list.mockClear()
+  await act(async () => { root.render(<QuestionNewV8 host={{ description: '', folders: [{ value: 'hq', label: '統括フォルダ' }], folder: '', onFolderChange: vi.fn(), busy: false, onSave: vi.fn(), onCancel: vi.fn() }} />) })
+  expect(folderFixture.list).not.toHaveBeenCalled()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'フォルダ' }).disabled).toBe(false)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダ' })) })
+  expect(screen.getByText('統括フォルダ')).toBeTruthy()
+})
+it('質問のスマホプレビューでは質問文とボタンの差し込みを見本の値で出す', async () => {
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '{{name}}様、{{date}}のご希望を教えてください' } })
+    fireEvent.change(screen.getAllByLabelText('ボタンの文字（20文字まで）')[0], { target: { value: '{{name}}で予約する' } })
+  })
+  const preview = screen.getByLabelText('LINEでの見え方')
+  expect(preview.textContent).toContain('見本 花子様、10月2日のご希望を教えてください')
+  expect(preview.textContent).toContain('見本 花子で予約する')
+  expect(preview.textContent).not.toContain('{{name}}')
+  expect(preview.textContent).not.toContain('{{date}}')
+})
+
+it('選択肢に複数の共通アクションを設定して保存する', async () => {
+  templatesApi.create.mockResolvedValue({ success: true, data: { id: 'saved', publishedVersion: 0, draftRevision: 1 } })
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '複数の処理' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: 'どちらですか？' } })
+    fireEvent.click(screen.getByRole('button', { name: /選択肢 1 の押されたら/ }))
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選択後の挙動' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '動きを実行する' })) })
+  for (const text of ['最初の案内', '次の案内']) {
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '行うことを足す' })[0]) })
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'テキスト送信' })) })
+    await act(async () => { fireEvent.change(screen.getByPlaceholderText('送信する本文'), { target: { value: text } }) })
+  }
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '決める', exact: true })) })
+  expect(screen.getByText('押したあとに行うこと 2件')).toBeTruthy()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(templatesApi.create).toHaveBeenCalled()
+  const payload = templatesApi.create.mock.calls[0][0]
+  expect(payload.question.choices[0]).toMatchObject({ behavior: 'action', actions: [
+    { actionType: 'send_message', config: { content: '最初の案内' }, onFailure: 'continue' },
+    { actionType: 'send_message', config: { content: '次の案内' }, onFailure: 'continue' },
+  ] })
+  expect(payload.question.choices[1].actions).toBeUndefined()
+})
+
+it('空欄の下書き保存は保存せず欄を示し、入力後は古い不足の案内を残さない', async () => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')).toBeTruthy()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '質問' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '続けますか？' } })
+  })
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
 })

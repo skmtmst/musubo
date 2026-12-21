@@ -36,6 +36,7 @@ it.each([
   expect(explanation).toContain('アカウント全体')
   expect(explanation).toContain('「取り込みの記録」タブで一件ずつ「もう一度やる」')
   expect(destination.getAttribute('href')).toBe('/nen-campaigns')
+  expect(destination.getAttribute('data-inline')).toBe('true')
   expect(fx.save).not.toHaveBeenCalled()
 })
 

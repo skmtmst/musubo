@@ -35,6 +35,10 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [customer-panel-react.test.tsx](customer-panel-react.test.tsx)
 - [deep-link-react.test.tsx](deep-link-react.test.tsx)
 - [head-menus.test.tsx](head-menus.test.tsx)
+- [inbox-reply-composer-inserts.test.tsx](inbox-reply-composer-inserts.test.tsx)（返信欄の差し込み：テンプレートを入れた後の札・札を消す・カーソル・コピー・送る値は {{…}} のまま・送るとこうなりますの改行と「入りません」・全文の窓・入らない差し込みの知らせ）
+- [send-preview.test.tsx](send-preview.test.tsx)（全文の窓は相手・本文・結果が変わったら閉じ、戻っても開き直さない）
+- [chat-inserts.test.ts](chat-inserts.test.ts)（入らない差し込みの知らせと送信を止めた時の文：札の名前・理由を言い切らない・生の記号を出さない）
+- [use-reservation-warning.test.tsx](use-reservation-warning.test.tsx)（送るとこうなりますの取得：未解決の全部・確かめられない時・遅れた応答）
 - [manual-send-path.test.ts](manual-send-path.test.ts)
 - [mobile-talk-screen.test.tsx](mobile-talk-screen.test.tsx)（電話の画面：1 回だけ送る・失敗の後に同じキー・閲覧のみ・別のアカウント・権限）
 - [rules-popover.test.tsx](rules-popover.test.tsx)
@@ -47,3 +51,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - 一覧の時刻（今日は時刻・6日前までは曜日・前は月/日）：[format-list-recent.test.ts](../../lib/format-list-recent.test.ts)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/inbox-chat`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。
+
+## 3経路の一覧と識別
+
+[use-inbox-lists.tsx](use-inbox-lists.tsx) は全体一覧と各タブを同じ店のAPIへ接続します。[inbox-channel-scope.ts](inbox-channel-scope.ts) が店・経路・メール接続世代を確認し、[inbox-channel-identity.ts](inbox-channel-identity.ts) が共通カーソルと複合キーを扱います。Instagram は [use-instagram-selection.ts](use-instagram-selection.ts)、店メールは [store-email-thread.tsx](store-email-thread.tsx) へ渡し、LINE の友だちとして取得しません。統括の共有メールは [shared-email-inbox.tsx](shared-email-inbox.tsx) が専用入口を持ちます。

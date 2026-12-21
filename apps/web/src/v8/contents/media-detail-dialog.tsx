@@ -1,5 +1,6 @@
 'use client'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { requiredText } from '@/lib/form-requirement'
 const changeReasonRequirement = requiredText('変更理由を入力してください。')
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
@@ -12,12 +13,13 @@ import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import MediaSlot from '@/components/shared/media-slot'
 import Notice from '@/components/shared/notice'
+import { notifySaved } from '@/components/shared/toast'
 import { isSaveConflict, SaveConflictBand } from '@/components/shared/save-conflict'
 import Select from '@/components/shared/select'
 import { formatMediaSize } from './media-usage-display'
 import { checkedAtText, referenceKindText, referenceNameText } from './media-delete-impact'
 import { setMediaUsageReference, type MediaUsageImpact, type MediaUsageReferenceItem, type MediaUsageReferenceState, type MediaUsageReferenceTarget } from './media-usage-references'
-import { extractMediaMetadata, fileMatchesMediaKind, mediaAcceptForKind, putMediaFile, validateMediaFile } from './media-direct-upload'
+import { extractMediaMetadata, fileMatchesMediaKind, mediaAcceptForKind, mediaFileLimitBytes, putMediaFile, validateMediaFile } from './media-direct-upload'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
 import { Field } from '@/components/shared/form-controls'
@@ -128,6 +130,7 @@ export default function MediaDetailDialog({
   accountId,
   folderName,
   canManage,
+  inFlightOps,
   onClose,
   onVersionCreated,
   onItemUpdated,
@@ -137,12 +140,25 @@ export default function MediaDetailDialog({
   folderName: string
   /** owner/admin のみ true。staff には押して失敗する口を見せない。 */
   canManage: boolean
+  inFlightOps?: Set<string>
   onClose: () => void
   onVersionCreated: (message: string) => void
   /** 利用期限・同意の記録を保存したとき、一覧側の表示を新しい行へ追従させる。 */
   onItemUpdated?: (item: MediaItem) => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole()
+  const fallbackOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? fallbackOpsRef.current
+  const saveContext = useRef({ accountId, itemId: item?.id, active: true })
+  if (saveContext.current.accountId !== accountId || saveContext.current.itemId !== item?.id) {
+    saveContext.current = { accountId, itemId: item?.id, active: true }
+  }
+  useEffect(() => {
+    const context = saveContext.current
+    context.active = true
+    return () => { context.active = false }
+  }, [accountId, item?.id])
 
   const fileInputId = useId()
   const requestRef = useRef(0)
@@ -194,6 +210,10 @@ export default function MediaDetailDialog({
 
   async function downloadItem() {
     if (!item || !accountId || downloading) return
+    const lockKey = `${accountId}:${item.id}:download`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    opsSet.add(lockKey)
     setDownloading(true)
     setDownloadError('')
     try {
@@ -205,18 +225,24 @@ export default function MediaDetailDialog({
       anchor.click()
       URL.revokeObjectURL(href)
     } catch (caught) {
+      if (!context.active) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setDownloadError(describeApiFailure(caught, 'ダウンロード')) }
+      setDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
-      setDownloading(false)
+      opsSet.delete(lockKey)
+      if (context.active) setDownloading(false)
     }
   }
 
   /** 指定した版を認証・監査つきの口から取り出す。第1版＝登録時の元ファイル。 */
   async function downloadVersion(versionNo: number) {
     if (!item || !accountId || downloadingVersion !== null) return
+    const lockKey = `${accountId}:${item.id}:download:${versionNo}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    opsSet.add(lockKey)
     setDownloadingVersion(versionNo)
     setVersionDownloadError('')
     try {
@@ -228,12 +254,14 @@ export default function MediaDetailDialog({
       anchor.click()
       URL.revokeObjectURL(href)
     } catch (caught) {
+      if (!context.active) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setVersionDownloadError(describeApiFailure(caught, 'ダウンロード')) }
+      setVersionDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
-      setDownloadingVersion(null)
+      opsSet.delete(lockKey)
+      if (context.active) setDownloadingVersion(null)
     }
   }
 
@@ -250,42 +278,54 @@ export default function MediaDetailDialog({
   async function saveTerms() {
     if (!item || !accountId || termsBusy) return
     if (termsConflict) return
+    const lockKey = `terms:${accountId}:${item.id}`
+    if (opsSet.has(lockKey)) return
     if (!item.revision) {
       setTermsError('現在の版を確認できません。画面を開き直してから保存してください。')
       return
     }
+    opsSet.add(lockKey)
     setTermsBusy(true)
     setTermsError('')
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
     try {
       const response = await api.media.update(item.id, accountId, {
         expectedRevision: item.revision,
         usageExpiresAt: termsExpiresAt || null,
         usageConsentNote: termsConsentNote.trim() || null,
       })
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       setTermsEditing(false)
       setTermsConflict(false)
       onItemUpdated?.(response.data)
+      notifySaved('利用期限と同意の記録を保存しました。')
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
 
       if (isSaveConflict(caught)) {
         setTermsError('')
         setTermsConflict(true)
       } else if (!fieldFailure) {
-        setTermsError(describeApiFailure(caught, '保存'))
+        setTermsError(describeApiFailureForRole(caught, '保存', staffRole, 'store'))
       }
     } finally {
-      setTermsBusy(false)
+      opsSet.delete(lockKey)
+      if (current()) setTermsBusy(false)
     }
   }
 
   async function reloadTerms() {
     if (!item || !accountId || termsBusy) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
     setTermsBusy(true)
     setTermsError('')
     try {
       const response = await api.media.detail(item.id, accountId)
+      if (!current()) return
       if (!response.success || !response.data.item.revision) {
         setTermsError('最新の内容を読み込めませんでした。もう一度お試しください。')
         return
@@ -295,9 +335,9 @@ export default function MediaDetailDialog({
       setTermsConsentNote(response.data.item.usageConsentNote ?? '')
       setTermsConflict(false)
     } catch (caught) {
-      setTermsError(describeApiFailure(caught, '最新の内容の読み込み'))
+      if (current()) setTermsError(describeApiFailureForRole(caught, '最新の内容の読み込み', staffRole, 'store'))
     } finally {
-      setTermsBusy(false)
+      if (current()) setTermsBusy(false)
     }
   }
 
@@ -340,19 +380,27 @@ export default function MediaDetailDialog({
     }
     if (!target) return
     const request = `${reference.refKind}:${reference.refId}`
+    const lockKey = `usage:${accountId}:${item.id}:${request}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
+    opsSet.add(lockKey)
     setUsageSwitching(request)
     setUsageError('')
     try {
       const response = await setMediaUsageReference(item.id, accountId, target)
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       await loadImpact()
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setUsageError(describeApiFailure(caught, '切り替え')) }
+      setUsageError(describeApiFailureForRole(caught, '切り替え', staffRole, 'store')) }
     } finally {
-      setUsageSwitching(null)
+      opsSet.delete(lockKey)
+      if (current()) setUsageSwitching(null)
     }
   }
 
@@ -373,11 +421,14 @@ export default function MediaDetailDialog({
     setDownloadingVersion(null)
     setVersionDownloadError('')
     setTermsEditing(false)
+    setTermsBusy(false)
     setTermsError('')
     setTermsConflict(false)
+    setUsageSwitching(null)
+    setUsageError('')
     setVersionNotice('')
     setPendingVersionMessage(null)
-  }, [item?.id])
+  }, [accountId, item?.id])
 
   function chooseVersionFile(file: File | null) {
     setVersionPreview(null)
@@ -407,6 +458,11 @@ export default function MediaDetailDialog({
 
   async function prepareVersion() {
     if (!item || !accountId || !versionFile || versionPhase === 'uploading') return
+    const lockKey = `prepare:${accountId}:${item.id}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
+    opsSet.add(lockKey)
     setVersionPhase('uploading')
     setVersionProgress(0)
     setVersionError('')
@@ -424,7 +480,7 @@ export default function MediaDetailDialog({
       })
       const session = prepared.success ? prepared.data.sessions[0] : null
       if (!session) throw new Error('送信の準備結果を確認できませんでした。時間をおいて、もう一度お試しください。')
-      const etag = await putMediaFile(session, versionFile, setVersionProgress)
+      const etag = await putMediaFile(session, versionFile, (p) => { if (current()) setVersionProgress(p) })
       const completed = await api.media.completeUpload(session.id, { accountId, etag })
       if (!completed.success || completed.data.status !== 'verified') {
         throw new Error('差し替え用ファイルを確認できませんでした。時間をおいて、もう一度お試しください。')
@@ -433,19 +489,28 @@ export default function MediaDetailDialog({
         accountId,
         uploadSessionId: session.id,
       })
+      if (!current()) return
       if (!previewed.success) throw new Error(previewed.error)
       setVersionPreview(previewed.data)
       setVersionPhase('preview')
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('error')
       { if (!fieldFailure)
-      setVersionError(describeApiFailure(caught, '読み込み')) }
+      setVersionError(describeApiFailureForRole(caught, '読み込み', staffRole, 'store')) }
+    } finally {
+      opsSet.delete(lockKey)
     }
   }
 
   async function publishVersion() {
-    if (!item || !accountId || !versionPreview?.canReplace || Boolean(changeReasonRequirement.check(changeReason))) return
+    if (!item || !accountId || !versionPreview?.canReplace || Boolean(changeReasonRequirement.check(changeReason)) || versionPhase === 'publishing') return
+    const lockKey = `publish:${accountId}:${item.id}`
+    if (opsSet.has(lockKey)) return
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
+    opsSet.add(lockKey)
     setVersionPhase('publishing')
     setVersionError('')
     try {
@@ -455,6 +520,7 @@ export default function MediaDetailDialog({
         previewToken: versionPreview.previewToken,
         changeReason: changeReason.trim(),
       })
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       const message = `「${item.filename}」へ第${response.data.versionNo}版を追加しました。使用先の固定版は変えていません。`
       setVersionFile(null)
@@ -464,10 +530,13 @@ export default function MediaDetailDialog({
       setVersionNotice(message)
       setPendingVersionMessage(message)
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('preview')
       { if (!fieldFailure)
-      setVersionError(describeApiFailure(caught, '保存')) }
+      setVersionError(describeApiFailureForRole(caught, '保存', staffRole, 'store')) }
+    } finally {
+      opsSet.delete(lockKey)
     }
   }
 
@@ -513,7 +582,7 @@ export default function MediaDetailDialog({
             ) : item.kind === 'audio' ? (
               <audio src={displaySrc} controls />
             ) : (
-              <TextLink external href={displaySrc}   className="text-action text-sm font-semibold">PDFへ</TextLink>
+              <TextLink external href={displaySrc}>PDFへ</TextLink>
             )}
           </div>
 
@@ -530,6 +599,7 @@ export default function MediaDetailDialog({
                 kind={item.kind}
                 title={`新しい${item.kind === 'image' ? '画像' : item.kind === 'video' ? '動画' : item.kind === 'audio' ? '音声' : 'ファイル'}を追加`}
                 accept={mediaAcceptForKind(item.kind)}
+                maxBytes={mediaFileLimitBytes({ type: mediaAcceptForKind(item.kind).split(',')[0] }) ?? undefined}
                 help="いまのメディアと同じ種類"
                 busy={versionPhase === 'uploading'}
                 progress={versionPhase === 'uploading' ? versionProgress : undefined}
@@ -545,7 +615,7 @@ export default function MediaDetailDialog({
               </Notice>
             ) : null}
             {versionPreview?.canReplace ? (
-              <div className="mt-3"><Field label="変更理由" htmlFor={`${fileInputId}-reason`} requirement={changeReasonRequirement}><SaveErrorField names={["changeReason","change_reason"]}><SharedTextField id={`${fileInputId}-reason`} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} className="border-hairline rounded-control mt-1 min-h-10 w-full border px-3 text-sm" placeholder="例：秋の写真へ更新" /></SaveErrorField></Field></div>
+              <div className="mt-3"><Field label="変更理由" htmlFor={`${fileInputId}-reason`} requirement={changeReasonRequirement}><div className="mt-1"><SaveErrorField names={["changeReason","change_reason"]}><SharedTextField id={`${fileInputId}-reason`} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} maxLength={500} controlHeight="tall" bordered textSize="body" lineHeight="body" placeholder="例：秋の写真へ更新" /></SaveErrorField></div></Field></div>
             ) : null}
             {versionNotice ? <Notice tone="success" message={versionNotice} className="mt-3" /> : null}
             {versionError ? <Notice tone="danger" message={versionError} className="mt-3" /> : null}
@@ -559,7 +629,7 @@ export default function MediaDetailDialog({
                 <Button type="button" variant="primary" onClick={() => void publishVersion()} disabled={Boolean(changeReasonRequirement.check(changeReason)) || versionPhase === 'publishing'} busy={versionPhase === 'publishing'} busyLabel="追加しています…">新しい版を追加する
                 </Button>
               ) : (
-                <Button type="button" variant="primary" onClick={() => void prepareVersion()} disabled={!versionFile || versionPhase === 'uploading'}>
+                <Button type="button" variant="primary" busy={versionPhase === 'uploading'} busyLabel="確認中…" widthReserve="idle" onClick={() => prepareVersion()} disabled={!versionFile || versionPhase === 'uploading'}>
                   差し替え内容を確認
                 </Button>
               )}
@@ -624,15 +694,15 @@ export default function MediaDetailDialog({
                     onChange={setTermsExpiresAt}
                     className="mt-1"
                   /></SaveErrorField></Field></div>
-                <div><Field label="同意・権利の記録（確認した内容だけ）" htmlFor={`${fileInputId}-consent`}><SaveErrorField names={["termsConsentNote","usageConsentNote","terms_consent_note"]}><SharedTextField
+                <div><Field label="同意・権利の記録（確認した内容だけ）" htmlFor={`${fileInputId}-consent`}><div className="mt-1"><SaveErrorField names={["termsConsentNote","usageConsentNote","terms_consent_note"]}><SharedTextField
                     id={`${fileInputId}-consent`}
                     type="text"
                     value={termsConsentNote}
                     onChange={(event) => setTermsConsentNote(event.target.value)}
                     maxLength={500}
-                    className="border-hairline rounded-control mt-1 w-full border px-3 py-2 text-sm"
+                    textSize="body"
                     placeholder="例：出演者の同意書を確認済み（2026-01-10）"
-                  /></SaveErrorField></Field></div>
+                  /></SaveErrorField></div></Field></div>
                 {termsError ? <Notice tone="danger" message={termsError} /> : null}
                 {termsConflict ? <SaveConflictBand title="ほかの人が先に利用の期限・同意を変更しました" description="入力中の内容は保存されていません。最新を読み込んでから編集してください。" reloadVariant="secondary" onReload={() => void reloadTerms()} /> : null}
                 <div className="flex justify-end gap-2">
@@ -699,8 +769,8 @@ export default function MediaDetailDialog({
                   const itemKey = `${usage.refKind}:${usage.refId}`
                   return (
                     <li key={`${reference.kind}-${index}`} className="border-hairline rounded-control border p-3 text-xs">
-                      <p className="text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
-                      <p className="text-ink-faint mt-1">{usageModeText(usage.reference)}</p>
+                      <p className="text-xs text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
+                      <p className="text-xs text-ink-faint mt-1">{usageModeText(usage.reference)}</p>
                       {canSwitch ? (
                         <div className="mt-2">
                           <SaveErrorField names={["selectValue","select_value"]}><Select
@@ -711,11 +781,11 @@ export default function MediaDetailDialog({
                             disabled={usageSwitching !== null}
                           /></SaveErrorField>
                           {usageSwitching === itemKey ? (
-                            <p className="text-ink-faint mt-1" aria-live="polite">切り替えています…</p>
+                            <p className="text-xs text-ink-faint mt-1" aria-live="polite">切り替えています…</p>
                           ) : null}
                         </div>
                       ) : null}
-                      {reference.href ? <a href={reference.href} className="text-action mt-2 inline-flex font-semibold">ここを開く</a> : <p className="text-ink-faint mt-2">この画面からは開けません</p>}
+                      {reference.href ? <TextLink href={reference.href} className="mt-2">ここを開く</TextLink> : <p className="text-xs text-ink-faint mt-2">この画面からは開けません</p>}
                     </li>
                   )
                 })}
@@ -743,16 +813,16 @@ export default function MediaDetailDialog({
               <ul className="mt-3 space-y-2">
                 {impact.versions.map((version) => (
                   <li key={version.versionNo} className="border-hairline rounded-control border p-3 text-xs">
-                    <p className="text-ink font-semibold">
+                    <p className="text-xs text-ink font-semibold">
                       第{version.versionNo}版
                       {version.isCurrent ? '（最新）' : ''}
                       {version.versionNo === 1 ? '（元ファイル）' : ''}
                     </p>
-                    <p className="text-ink-faint mt-1">
+                    <p className="text-xs text-ink-faint mt-1">
                       {formatMediaSize(version.sizeBytes)}・{version.mimeType}・{formatDate(version.createdAt)}
                     </p>
                     {version.changeReason ? (
-                      <p className="text-ink-faint mt-1">変更理由：{version.changeReason}</p>
+                      <p className="text-xs text-ink-faint mt-1">変更理由：{version.changeReason}</p>
                     ) : null}
                     <div className="mt-2">
                       <Button

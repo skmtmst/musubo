@@ -187,7 +187,7 @@ describe('Deploy Cloudflare Staging workflow', () => {
     );
   });
 
-  it('allows only the LINE token renewal cron and keeps migrations separate', () => {
+  it('enforces the staging cron allowlist and keeps migrations separate', () => {
     expect(workflow).toContain('node scripts/deploy/staging-cron-policy.mjs apps/worker/wrangler.staging.toml');
     expect(workflow).not.toContain('d1 migrations apply');
     expect(workflow).not.toContain('apply-d1-migrations');
@@ -248,6 +248,14 @@ describe('Deploy Cloudflare Staging workflow', () => {
     expect(workflow).toContain('$STAGING_API_URL/admin/version');
     expect(workflow).toContain('.git_commit == $commit and .version == $version');
     expect(workflow).toContain('test "$matched" = true');
+  });
+  it('stamps the built Worker, Admin and LIFF hashes after both builds and before the Worker publish', () => {
+    const stamp = workflow.indexOf('stamp-staging-hashes.ts');
+    expect(stamp).toBeGreaterThan(workflow.indexOf('pnpm --filter worker build'));
+    expect(stamp).toBeGreaterThan(workflow.indexOf('pnpm --filter web build'));
+    expect(stamp).toBeLessThan(workflow.indexOf('- name: Deploy Worker to staging'));
+    expect(workflow).toContain('--dry-run --outdir "$identity_dir"');
+    expect(workflow).toContain('--worker "$identity_dir/index.js"');
   });
 
 });

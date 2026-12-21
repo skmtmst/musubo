@@ -8,11 +8,24 @@ describe('受信箱の空と失敗はほかの一覧と同じ形', () => {
     const empty = renderToStaticMarkup(<InboxListEmpty filtered={false} onClear={() => {}} />)
     expect(empty).toContain('data-inbox-list-state="empty"')
     expect(empty).toContain('まだ会話がありません')
-    expect(empty).toContain('LINE で話しかけられるとここに出ます。')
+    expect(empty).toContain('LINE・Instagram・店のメールにメッセージが届くとここに出ます。')
     expect(empty).not.toContain('<button')
+    const lineEmpty = renderToStaticMarkup(<InboxListEmpty filtered={false} channel="line" onClear={() => {}} />)
+    expect(lineEmpty).toContain('LINE で話しかけられるとここに出ます。')
     const filtered = renderToStaticMarkup(<InboxListEmpty filtered onClear={() => {}} />)
     expect(filtered).toContain('data-inbox-list-state="filtered-empty"')
     expect(filtered).toContain('絞り込みを外す')
+  })
+
+  it('未設定の Instagram・メールはそれぞれの空案内とマークを出す', () => {
+    const ig = renderToStaticMarkup(<InboxListEmpty filtered={false} channel="instagram" unconfigured onClear={() => {}} />)
+    expect(ig).toContain('data-brand-mark="instagram"')
+    expect(ig).toContain('Instagram はまだつながっていません')
+    expect(ig).toContain('Instagram をつなぐと、DM がここに届きます。')
+
+    const mail = renderToStaticMarkup(<InboxListEmpty filtered={false} channel="email" unconfigured onClear={() => {}} />)
+    expect(mail).toContain('メールはまだ設定されていません')
+    expect(mail).toContain('メールを設定すると、問い合わせメールがここに届きます。')
   })
 
   it('会話とメールが両方失敗しても、知らせと「もう一度読み込む」は1つ', () => {

@@ -28,6 +28,7 @@ export function prepareAutoLineLiveCap(db: D1Database, accountId: string, intent
         WHERE h.tenant_id=a.tenant_id AND h.user_id=l.user_id AND (other.tenant_id!=a.tenant_id OR other.user_id!=l.user_id))
       AND julianday(s.due_at) IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM ec_auto_line_live_intents earlier
+        JOIN ec_auto_line_rules er ON er.account_id=earlier.account_id AND er.kind=earlier.kind AND er.enabled=1
         JOIN line_accounts ea ON ea.id=earlier.account_id AND ea.tenant_id=a.tenant_id
         JOIN friend_identity_links el ON el.friend_id=earlier.friend_id AND el.tenant_id=a.tenant_id
           AND el.user_id=l.user_id AND el.unlinked_at IS NULL

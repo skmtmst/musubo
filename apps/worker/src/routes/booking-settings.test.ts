@@ -1037,16 +1037,50 @@ describe('LIFF 日時表示の最初の形 (liff_date_view)', () => {
     expect(own.status).toBe(200);
     await expect(own.json()).resolves.toEqual({
       success: true, liff_date_view: 'calendar',
+      liff_show_full_slots: true,
+      liff_waitlist_enabled: true,
+      liff_theme: 'line',
+      shop_primary_color: null,
+      shop_background_color: null,
+      shop_heading_font: 'default',
       booking_window_days: 45,
       // 承認なし確定の店だけ automatic。ここは通常の店なので manual。
       approval_mode: 'manual',
       cancel_deadline_minutes_before: 720,
     });
-    // 別店舗の liffId では別店舗の値にならない（設定行が無い新店舗は既定値）。
+    sqlite.prepare(`INSERT INTO account_settings (id, line_account_id, key, value)
+      VALUES ('look-a', 'account-a', 'customer.look_v1', ?)`).run(JSON.stringify({
+      version: 1,
+      data: {
+        preset: 'custom', primaryColor: '#123456', backgroundColor: '#abcdef',
+        headingFont: 'mincho', showFullSlots: false, waitlistEnabled: false,
+      },
+    }));
+    const updatedOwn = await app.request('/api/liff/booking/settings?liffId=liff-a', {}, env);
+    expect(updatedOwn.status).toBe(200);
+    await expect(updatedOwn.json()).resolves.toEqual({
+      success: true, liff_date_view: 'calendar',
+      liff_show_full_slots: false,
+      liff_waitlist_enabled: false,
+      liff_theme: 'line',
+      shop_primary_color: '#123456',
+      shop_background_color: '#abcdef',
+      shop_heading_font: 'mincho',
+      booking_window_days: 45,
+      approval_mode: 'manual',
+      cancel_deadline_minutes_before: 720,
+    });
+    // 自店の表示・待ち受付をOFFにしても、設定行が無い別店舗は既定値のまま。
     const other = await app.request('/api/liff/booking/settings?liffId=liff-empty', {}, env);
     expect(other.status).toBe(200);
     await expect(other.json()).resolves.toEqual({
       success: true, liff_date_view: 'list',
+      liff_show_full_slots: true,
+      liff_waitlist_enabled: true,
+      liff_theme: 'line',
+      shop_primary_color: null,
+      shop_background_color: null,
+      shop_heading_font: 'default',
       booking_window_days: 60,
       approval_mode: 'manual',
       cancel_deadline_minutes_before: 1440,
@@ -1062,7 +1096,7 @@ describe('LIFF 日時表示の最初の形 (liff_date_view)', () => {
   });
 
   test('LIFF の空き枠口は休みの日を closed_dates で返す', async () => {
-    // R92: 店舗の受付期間（60日）の内側の日で確かめる。期間の外は
+    // 店舗の受付期間（60日）の内側の日で確かめる。期間の外は
     // 休み印の対象外（枠自体が出ない）になる。
     const jst = (offsetDays: number) =>
       new Date(Date.now() + offsetDays * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10);

@@ -46,9 +46,8 @@ export function useInboxDraft({ selectedAccountId, selectedChatId }: Options) {
   /**
    * 画像を1枚選ぶ。
    *
-   * **1MB まで。** LINE はプレビュー用の画像が1MBまでで、ここは元画像と
-   * プレビューに同じURLを渡している。10MB と書いてあった案内は、
-   * 実際には1MBで弾かれるので直した。
+   * **1MB まで。** LINE のプレビュー用画像の上限が 1MB であり、ここでは元画像と
+   * プレビューに同じ URL を渡しているため 1MB を上限として検証する。
    */
   const handlePickImage = async (file: File) => {
     // 選んだ時点のアカウント＋会話を固定する(INBOX-23)。完了時に
@@ -97,6 +96,7 @@ export function useInboxDraft({ selectedAccountId, selectedChatId }: Options) {
       reportError('画像を添付できませんでした。選び直してください')
     } finally {
       setImageBusyKeys((prev) => {
+        if (imageJobGenRef.current.get(ownerKey) !== generation) return prev
         const next = new Set(prev)
         next.delete(ownerKey)
         return next
@@ -175,6 +175,7 @@ export function useInboxDraft({ selectedAccountId, selectedChatId }: Options) {
   const clearPendingImage = () => {
     const ownerKey = draftKeyOf(selectedAccountId, selectedChatId)
     imageJobGenRef.current.set(ownerKey, (imageJobGenRef.current.get(ownerKey) ?? 0) + 1)
+    setImageBusyKeys((prev) => { const next = new Set(prev); next.delete(ownerKey); return next })
     imageDraftsRef.current.delete(ownerKey)
     imageMetaDraftsRef.current.delete(ownerKey)
     imageErrorDraftsRef.current.delete(ownerKey)
@@ -188,10 +189,9 @@ export function useInboxDraft({ selectedAccountId, selectedChatId }: Options) {
   const [pendingImage, setPendingImage] = useState<ImageUploaderValue | null>(null)
 
   /*
-   * 入力中の下書き(本文・添付画像)は「アカウント＋会話」ごとに預かる
-   * (#962 F06)。切替のたびに消すと、送信応答を待つ間に別の会話を
-   * 開いただけで書きかけが消える。預かった下書きは送信した版だけを
-   * 破棄し、追記・差し替えされた版は残す(dropSentDraft)。
+   * 入力中の下書き(本文・添付画像)は「アカウント＋会話」ごとに退避する。
+   * 切替のたびに消すと、送信応答を待つ間に別の会話を開いただけで書きかけが失われるため。
+   * 退避した下書きは送信した版だけを破棄し、追記・差し替えされた版は残す(dropSentDraft)。
    */
   const messageContentRef = useRef(messageContent)
 
@@ -208,8 +208,8 @@ export function useInboxDraft({ selectedAccountId, selectedChatId }: Options) {
   const draftOwnerKeyRef = useRef(draftKeyOf(selectedAccountId, selectedChatId))
 
   /*
-   * 会話・アカウントを切り替えたら、いまの下書きを前の会話の鍵で預け、
-   * 次の会話に預けてあった下書きを戻す(#962 F06)。切り替えただけで
+   * 会話・アカウントを切り替えたら、いまの下書きを前の会話の鍵で退避し、
+   * 次の会話に退避してあった下書きを復元する。切り替えただけで
    * 書きかけの文面や添付が消えないようにする。
    */
   useEffect(() => {
@@ -240,7 +240,7 @@ export function useInboxDraft({ selectedAccountId, selectedChatId }: Options) {
   }, [selectedAccountId, selectedChatId])
 
   /*
-   * 送信・予約に使った版の下書きだけを預かりから外す(#962 F06)。
+   * 送信・予約に使った版の下書きだけを退避領域から破棄する。
    * 応答を待つ間に文面へ追記したり画像を付け替えたりしていれば、
    * それは別の版なので残す。
    */

@@ -64,6 +64,20 @@ async function flush() {
   for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve() })
 }
 
+describe('未知の操作名', () => {
+  it('継承名でも空欄にせず「そのほかの操作」と出し、吹き出しと記録の詳細で内部の名前を確かめられる', async () => {
+    auditAction = 'constructor'
+    totalRows = 1
+    await act(async () => { root.render(<OpsAuditPage />) })
+    await flush()
+    const button = host.querySelector<HTMLButtonElement>('[data-part="row-name"]')!
+    expect(button.textContent).toBe('そのほかの操作')
+    expect(button.title).toContain('constructor')
+    await act(async () => { button.click() })
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('constructor')
+  })
+})
+
 describe('日付範囲の折返し（R158）', () => {
   it('省略される長い操作名も、タイトルで全文を確認できる', async () => {
     auditAction = 'impersonation.write'
@@ -90,7 +104,7 @@ describe('日付範囲の折返し（R158）', () => {
     expect(reason.textContent).toBe('テスト')
     const operation = [...host.querySelectorAll('th')].find(cell => cell.textContent === '操作')!
     expect(operation.querySelector('.sr-only')).toBeNull()
-    expect(titles).toContain('120件中 1〜50件を表示')
+    expect(host.textContent).toContain('120件中 1〜50件')
   })
   it('開始・終了の欄はV8の折返す道具の段で幅を守る', async () => {
     await act(async () => { root.render(<OpsAuditPage />) })
@@ -130,7 +144,7 @@ describe('CSVで書き出す（R159）', () => {
     await act(async () => { root.render(<OpsAuditPage />) })
     await flush()
     // 範囲が画面に出る（一覧の件数の1か所。見出しの横では繰り返さない m22d）
-    expect(host.querySelector('[title="120件中 1〜50件を表示"]')).not.toBeNull()
+    expect(host.textContent?.match(/120件中 1〜50件/g)).toHaveLength(1)
     expect(host.textContent).not.toContain('いまの条件の全')
 
     const csvButton = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('CSVで書き出す'))!

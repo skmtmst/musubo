@@ -21,7 +21,7 @@ import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { adminSessionTokenHashFromRequest } from '../middleware/auth/credentials/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
-import { BILLING_PLANS, findPlan, type PlanKey } from '../services/billing-plans.js';
+import { BANNER_IMAGES_PER_LINE_ACCOUNT, BILLING_PLANS, findPlan, type PlanKey } from '../services/billing-plans.js';
 import { dbFor } from '../services/db-router.js';
 import { firstRunFunnel } from '../services/first-run-funnel.js';
 
@@ -191,7 +191,7 @@ opsDashboard.get('/api/ops/dashboard', async (c) => {
       const plan = findPlan(row.plan_key);
       const limits = {
         messages: plan?.monthlyMessages ?? null,
-        images: plan?.monthlyImages ?? null,
+        images: plan ? BANNER_IMAGES_PER_LINE_ACCOUNT * Math.max(1, row.banner_line_accounts) : null,
         mediaBytes: plan?.mediaBytes ?? null,
       };
       const ratios = [

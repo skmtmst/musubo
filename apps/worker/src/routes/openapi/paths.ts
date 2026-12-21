@@ -1,3 +1,6 @@
+import { interpolationPaths } from './interpolation-paths.js';
+import { accountEmailPaths } from './account-email-paths.js';
+import { instagramInboxPaths } from './instagram-inbox-paths.js';
 import { stagingQaPaths } from './staging-qa-paths.js';
 import { trackedLinkIdentityPaths } from './tracked-link-identity-paths.js';
 import { bookingPhotosPaths } from './booking-photos-paths.js';
@@ -39,6 +42,7 @@ import { eventApplicationPaths } from './event-application-paths.js';
 import { photoPublicationsPaths } from './photo-publications-paths.js';
 import { authenticationPaths } from './authentication-paths.js';
 import { hqBannersPaths } from './hq-banners-paths.js';
+import { hqMediaPaths } from './hq-media-paths.js';
 import { nenMembersPaths } from './nen-members-paths.js';
 import { hqBillingPaths } from './hq-billing-paths.js';
 import { musuboOnboardingPaths } from './musubo-onboarding-paths.js';
@@ -84,6 +88,8 @@ import { webinarsPaths } from './webinars-paths.js';
 
 // 後の定義が先の定義を上書きする場合があるため、展開の優先順と挿入順を保つ。
 export const paths = {
+  ...interpolationPaths,
+  ...accountEmailPaths,
   ...trackedLinkIdentityPaths,
   ...bookingPhotosPaths,
   ...stagingQaPaths,
@@ -103,6 +109,7 @@ export const paths = {
   ...archiveRestorePaths,
   ...formDocumentPaths,
   ...tabCountPaths,
+  ...instagramInboxPaths,
   ...tenantCompanyContactPaths,
   ...trafficPoolSavePaths,
   ...chatAttachmentPaths,
@@ -126,6 +133,7 @@ export const paths = {
   ...photoPublicationsPaths,
   ...authenticationPaths,
   ...hqBannersPaths,
+  ...hqMediaPaths,
   ...nenMembersPaths,
   ...hqBillingPaths,
   ...musuboOnboardingPaths,

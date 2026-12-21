@@ -18,6 +18,7 @@ export type GoogleConnection = {
   connectedAt?: string | null
   disconnectedAt?: string | null
   lastSyncedAt?: string | null
+  lastPostsSyncedAt?: string | null
   lastSyncError?: string | null
   averageRating?: number | null
   totalReviewCount?: number | null
@@ -38,6 +39,13 @@ export type GoogleConnectionData = {
   oauthConfigured: boolean
   aiAvailable: boolean
   permissions: { canManageConnection: boolean; canPublishReply: boolean }
+}
+
+/** 接続一覧の返事。接続が複数あっても全件入る。先頭が「宛先を付けないときに操作される接続」。 */
+export type GoogleConnectionsData = {
+  success: true
+  store: { id: string; name: string; lineAccountId: string }
+  connections: GoogleConnection[]
 }
 
 export type GoogleReview = {
@@ -189,7 +197,8 @@ export type GooglePostSchedule = { startDate: string; startTime: string; endDate
 export type GooglePostMedia = { mediaId: string; filename: string; sourceUrl: string; originalMediaId?: string | null }
 
 /** Instagram への同時投稿（★V8-B `U1X7T2`・`HEEN9`／2026-10-07 承認）。 */
-export type GooglePostInstagramStatus = 'none' | 'published' | 'failed'
+/** `sending` は、Google の公開を返したあと裏で Instagram へ出している間（instagram-crosspost-background.pen）。 */
+export type GooglePostInstagramStatus = 'none' | 'sending' | 'published' | 'failed'
 export type GooglePostInstagram = {
   /** この投稿を Instagram にも出すか。 */
   enabled: boolean
@@ -197,6 +206,8 @@ export type GooglePostInstagram = {
   caption: string | null
   mediaId: string | null
   originalMediaId?: string | null
+  /** 2枚目からの画像（Instagram にだけ出す。1枚目と合わせて10枚まで）。 */
+  extraMedia?: Array<{ mediaId: string; originalMediaId: string | null }>
   status: GooglePostInstagramStatus
   permalink: string | null
   error: string | null
@@ -216,6 +227,8 @@ export type GooglePost = {
   /** `null` は「この口が Instagram 同時投稿に未対応」。札も操作も出さない。 */
   instagram: GooglePostInstagram | null
   publishMode: 'now' | 'scheduled'
+  /** 日時を指定したときの公開する日時（UTC の ISO 文字列）。 */
+  publishAt?: string | null
   status: GooglePostStatus
   googleState: string | null
   searchUrl: string | null
@@ -236,8 +249,10 @@ export type GooglePostDraftInput = {
   offer?: GooglePostOffer | null
   mediaId?: string | null
   mediaOriginalId?: string | null
+  publishMode?: 'now' | 'scheduled'
+  publishAt?: string | null
   /** Instagram 同時投稿（★V8-B `U1X7T2`／2026-10-07 承認）。`caption` が空なら本文を使う。 */
-  instagram?: { enabled: boolean; caption?: string | null; mediaId?: string | null; originalMediaId?: string | null } | null
+  instagram?: { enabled: boolean; caption?: string | null; mediaId?: string | null; originalMediaId?: string | null; extraMedia?: Array<{ mediaId: string; originalMediaId: string | null }> } | null
 }
 
 export type GooglePostListData = {
@@ -278,8 +293,24 @@ const base = '/api/restaurant-test/google'
 
 export const restaurantGoogleApi = {
   connection: (accountId: string) => fetchApi<GoogleConnectionData>(withAccount(`${base}/connection`, accountId)),
-  connectStart: (accountId: string, source?: 'hours') =>
-    fetchApi<{ success: true; mode: 'connect' | 'reconnect'; authorizeUrl: string }>(withAccount(`${base}/connect/start`, accountId), { method: 'POST', body: JSON.stringify({ source }) }),
+  // 一覧の行の元。connection が返す1件ぶんの欄（まとめ・候補・権限）はこちらには入らないので、
+  // 画面は両方を読む。
+  connections: (accountId: string) => fetchApi<GoogleConnectionsData>(withAccount(`${base}/connections`, accountId)),
+  // connection_id はつなぎ直す接続そのものの id。`add` は接続を増やすとき（宛先なし）。
+  // どちらも付けないと、サーバーは接続が1件だけのときその1件を相手にする。
+  // `'hours'`（= `{ source: 'hours' }`）は営業時間の画面から始めた合図。認可のあとは営業時間へ戻る。
+  connectStart: (accountId: string, target?: { connectionId?: string | null; add?: boolean; source?: 'hours' } | 'hours') => {
+    const opts = typeof target === 'string' ? { source: target } : target ?? {}
+    const add = 'add' in opts ? opts.add : false
+    const connectionId = 'connectionId' in opts ? opts.connectionId : null
+    return fetchApi<{ success: true; mode: 'connect' | 'reconnect'; authorizeUrl: string }>(
+      withAccount(`${base}/connect/start`, accountId, {
+        connection_id: add ? undefined : connectionId ?? undefined,
+        mode: add ? 'add' : undefined,
+      }),
+      { method: 'POST', body: JSON.stringify({ source: opts.source }) },
+    )
+  },
   // confirmSwitch は「前につないでいた店舗とは別の店舗に切り替える」確認を取れたときだけ true。
   // 付けずに別店舗を送ると、サーバーが code: 'switch_confirmation_required' で止める。
   selectLocation: (accountId: string, locationName: string, confirmSwitch?: boolean, expected?: { expectedConnectionId: string; expectedConfirmationRevision: number }) =>
@@ -287,8 +318,12 @@ export const restaurantGoogleApi = {
       method: 'POST',
       body: JSON.stringify(confirmSwitch ? { locationName, confirmSwitch: true, ...expected } : { locationName }),
     }),
+  // 解除は1件だけ。expected を付けると「その接続・その版」以外では止まる。
   disconnect: (accountId: string, expected?: { expectedConnectionId: string; expectedConfirmationRevision: number }) =>
-    fetchApi<{ success: true; revoked: boolean; connection: GoogleConnection }>(withAccount(`${base}/disconnect`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true, ...expected }) }),
+    fetchApi<{ success: true; revoked: boolean; connection: GoogleConnection }>(
+      withAccount(`${base}/disconnect`, accountId, { connection_id: expected?.expectedConnectionId }),
+      { method: 'POST', body: JSON.stringify({ confirmed: true, ...expected }) },
+    ),
   syncReviews: (accountId: string) =>
     fetchApi<{ success: true; fetched: number; complete: boolean; averageRating: number | null; totalReviewCount: number | null; syncedAt: string }>(
       withAccount(`${base}/reviews/sync`, accountId),
@@ -343,8 +378,10 @@ export const restaurantGoogleApi = {
     fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}`, accountId), { method: 'PUT', body: JSON.stringify(input) }),
   cancelPost: (accountId: string, id: string) =>
     fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/cancel`, accountId), { method: 'POST', body: '{}' }),
+  unschedulePost: (accountId: string, id: string) =>
+    fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/unschedule`, accountId), { method: 'POST', body: '{}' }),
   publishPost: (accountId: string, id: string) =>
-    fetchApi<{ success: true; alreadyPublished: boolean; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/publish`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true }) }),
+    fetchApi<{ success: true; alreadyPublished?: boolean; scheduled?: boolean; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/publish`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true }) }),
   removePost: (accountId: string, id: string, expected?: { expectedPostRevision: number; expectedConnectionRevision: number; expectedConnectionId: string }) =>
     fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/remove`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true, ...expected }) }),
   /** Instagram だけをもう一度送る（Google の公開はそのまま・★V8-B `HEEN9`／2026-10-07 承認）。 */

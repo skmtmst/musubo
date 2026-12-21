@@ -119,6 +119,15 @@ describe('dashboard organization account policy', () => {
     vi.unstubAllGlobals();
   });
 
+  test('店舗の概要では所属が決まらない共有メールを件数に混ぜない', async () => {
+    dbMocks.getDashboardOverview.mockResolvedValue(overview());
+    const response = await app().request('/api/dashboard/overview?account_id=account-2', {}, env());
+    expect(response.status).toBe(200);
+    expect(dbMocks.getDashboardOverview).toHaveBeenCalledWith(expect.anything(), 'today',
+      { allowedAccountIds: ['account-2'], includeUnassigned: false },
+      { allowedAccountIds: ['account-2'], includeUnassigned: false });
+  });
+
   test('staff can select another account in the same organization', async () => {
     dbMocks.getDashboardOverview.mockResolvedValue(overview());
     const response = await app().request('/api/dashboard/overview?accountId=account-2', {}, env());
@@ -126,7 +135,7 @@ describe('dashboard organization account policy', () => {
     expect(dbMocks.getDashboardOverview).toHaveBeenCalledWith(expect.anything(), 'today', {
       allowedAccountIds: ['account-2'], includeUnassigned: false,
     }, {
-      allowedAccountIds: ['account-2'], includeUnassigned: true,
+      allowedAccountIds: ['account-2'], includeUnassigned: false,
     });
   });
 
@@ -136,7 +145,7 @@ describe('dashboard organization account policy', () => {
     expect(response.status).toBe(200);
     expect(dbMocks.getDashboardOverview).toHaveBeenCalledWith(expect.anything(), 'last30', {
       allowedAccountIds: ['account-2'], includeUnassigned: false,
-    }, { allowedAccountIds: ['account-2'], includeUnassigned: true });
+    }, { allowedAccountIds: ['account-2'], includeUnassigned: false });
   });
 
   test('account-scoped staff cannot select an unassigned account', async () => {

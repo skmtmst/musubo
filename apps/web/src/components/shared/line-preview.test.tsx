@@ -127,14 +127,12 @@ describe('LINEでの見え方共通部品', () => {
   })
 
   it('枠の色は生の色値ではなくトークンで読む', () => {
+    const { container } = render(<LinePreview><p>確認</p></LinePreview>)
+    expect(container.querySelector('[data-line-preview-part="talk"]')).not.toBeNull()
     const tsx = read('line-preview.tsx')
-    // トーク背景色のトークンを使い、#16進も素の Tailwind 色も書かない。
-    expect(tsx).toContain('styles.phone')
     expect(read('line-preview.module.css')).toContain('var(--v8-line-screen)')
     expect(tsx).not.toMatch(/#[0-9a-fA-F]{3,8}/)
     expect(tsx).not.toMatch(/bg-(white|black|gray|slate|blue|green|red)-/)
-    // ★V8 の枠だけモジュール CSS に切り出した（`cfVyj` の板の決まり）。
-    // モジュール内も値はトークンだけ。生の #16進・rgb を置かない。
     const css = read('line-preview.module.css')
     expect(css).toContain(":root")
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/)

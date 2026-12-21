@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { INSTAGRAM_CONTAINER_POLL } from '../services/instagram.js';
 
 type MockStaff = {
   id: string;
@@ -57,7 +58,7 @@ vi.mock('@line-crm/db', async () => {
 });
 
 const { authMiddleware, ADMIN_SESSION_BEARER_PREFIX } = await import('../middleware/auth.js');
-const { restaurantGooglePosts } = await import('./restaurant-google-posts.js');
+const { restaurantGooglePosts, publishDueGooglePosts } = await import('./restaurant-google-posts.js');
 const { encryptCredential } = await import('@line-crm/db');
 type Env = import('../index.js').Env;
 
@@ -78,6 +79,8 @@ let createSeq = 0;
 let instagramCalls: Array<{ url: string; init?: RequestInit }>;
 /** null 以外にすると、コンテナ作成（`/media`）がそのHTTP状態で落ちる。 */
 let instagramFailStatus: number | null;
+/** コンテナの準備の答え（順に返す。最後の値をくり返す）。 */
+let containerStatuses: string[];
 /** R2 の `IMAGES` の代わり。キーごとのバイト列を持つだけ。 */
 let imageStore: Map<string, Uint8Array>;
 let cfImagesEnabled: boolean;
@@ -158,12 +161,12 @@ async function seedInstagramConnection(options: { scopes?: string; expiresAt?: s
   testDb.raw
     .prepare(
       `INSERT INTO instagram_connections
-        (line_account_id, page_id, instagram_id, page_name, username, page_token_encrypted, user_token_encrypted,
+        (id, line_account_id, page_id, instagram_id, page_name, username, page_token_encrypted, user_token_encrypted,
          expires_at, data_access_expires_at, refreshed_at, connected_by, scopes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
-      'account-2', 'page-1', 'ig-1', 'こもれび食堂 渋谷店', 'komorebi',
+      'igc_account-2', 'account-2', 'page-1', 'ig-1', 'こもれび食堂 渋谷店', 'komorebi',
       await encryptCredential('page-secret', META_ENV.META_TOKEN_ENCRYPTION_KEY),
       await encryptCredential('user-secret', META_ENV.META_TOKEN_ENCRYPTION_KEY),
       options.expiresAt ?? '2099-01-01T00:00:00.000Z',
@@ -233,6 +236,8 @@ beforeEach(async () => {
   createSeq = 0;
   instagramCalls = [];
   instagramFailStatus = null;
+  containerStatuses = ['FINISHED'];
+  INSTAGRAM_CONTAINER_POLL.intervalMs = 0;
   imageStore = new Map();
   imageTransforms = [];
   vi.stubGlobal(
@@ -246,9 +251,14 @@ beforeEach(async () => {
         const path = new URL(url).pathname;
         if (path.endsWith('/media')) {
           if (instagramFailStatus) return jsonResponse({ error: { message: 'メタ側の生の本文', code: 190 } }, instagramFailStatus);
-          return jsonResponse({ id: 'ig-container-1' });
+          // コンテナは作るたびに別のID（複数枚では、子のコンテナと親のコンテナを見分ける）。
+          return jsonResponse({ id: `ig-container-${instagramCalls.filter((x) => new URL(x.url).pathname.endsWith('/media')).length}` });
         }
         if (path.endsWith('/media_publish')) return jsonResponse({ id: 'ig-media-1' });
+        if (url.includes('fields=status_code')) {
+          const status = containerStatuses.length > 1 ? containerStatuses.shift()! : containerStatuses[0];
+          return jsonResponse({ status_code: status });
+        }
         if (url.includes('fields=permalink')) return jsonResponse({ permalink: 'https://www.instagram.com/p/abc123/' });
         return jsonResponse({}, 404);
       }
@@ -390,10 +400,22 @@ describe('書き込みガード', () => {
     expect((await removed.json()) as { code: string }).toMatchObject({ code: 'write_disabled' });
   });
 
+  it('検証環境の許可先はカンマ区切りで複数書ける', async () => {
+    env.DEPLOY_ENV = 'staging';
+    env.GOOGLE_BUSINESS_WRITE_ENABLED = 'false';
+    env.GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = 'account-1, account-2';
+    const draft = await createDraft();
+    const published = await publish(draft.json.post!.id);
+    expect(published.status).toBe(200);
+    expect(createCalls()).toHaveLength(1);
+  });
+
   it.each([
     ['staging', ''],
     ['staging', 'account-1'],
+    ['staging', 'account-1, account-22'],
     ['production', 'account-2'],
+    ['production', 'account-1, account-2'],
   ])('対象外では投稿も停止する（環境=%s、許可先=%s）', async (deployEnv, accountId) => {
     env.DEPLOY_ENV = deployEnv;
     env.GOOGLE_BUSINESS_WRITE_ENABLED = 'false';
@@ -415,14 +437,6 @@ describe('公開（GB-14）', () => {
     expect(createCalls()).toHaveLength(1);
     expect(JSON.parse(String(createCalls()[0].init?.body))).toMatchObject({ topicType: 'STANDARD', summary: standardBody.summary });
     expect(r.json.post).toMatchObject({ status: 'published', googleState: 'LIVE' });
-  });
-
-  it('予約投稿(publish_mode=scheduled)は受け付けない', async () => {
-    const draft = await createDraft();
-    testDb.raw.prepare(`UPDATE rt_google_posts SET publish_mode = 'scheduled' WHERE id = ?`).run(draft.json.post!.id);
-    const r = await publish(draft.json.post!.id);
-    expect(r.status).toBe(400);
-    expect((r.json as { code?: string }).code).toBe('not_supported');
   });
 
   it('二重投稿しない：送信結果不明のあとGoogle側に実際は届いていた場合、次の確認で作成し直さない', async () => {
@@ -491,6 +505,118 @@ describe('公開（GB-14）', () => {
     const r = await publish(draft.json.post!.id);
     expect(JSON.stringify(r.json)).not.toContain('refresh-secret');
     expect(JSON.stringify(r.json)).not.toContain('access-secret');
+  });
+});
+
+describe('予約投稿（日時を指定）', () => {
+  /** 日本時間では翌日の午前11時。 */
+  const AT = '2026-09-24T02:00:00.000Z';
+  const scheduledBody = { ...standardBody, publishMode: 'scheduled', publishAt: '2026-09-24T11:00:00+09:00' };
+  const statusOf = (id: string) => testDb.raw.prepare('SELECT status, error, publish_mode, publish_at, instagram_status FROM rt_google_posts WHERE id = ?').get(id) as { status: string; error: string | null; publish_mode: string; publish_at: string | null; instagram_status: string | null };
+
+  async function schedule(body: Record<string, unknown> = scheduledBody) {
+    const draft = await createDraft(body);
+    expect(draft.status).toBe(200);
+    const r = await publish(draft.json.post!.id);
+    return { id: draft.json.post!.id, status: r.status, json: r.json };
+  }
+
+  it('日時を指定した下書きは、確認しても Google へ送らずに「予約」になる', async () => {
+    const r = await schedule();
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ scheduled: true, post: { status: 'scheduled', publishMode: 'scheduled', publishAt: AT } });
+    expect(createCalls()).toHaveLength(0);
+    const list = (await (await call('/api/restaurant-test/google/posts?filter=scheduled')).json()) as { items: Array<{ id: string }>; counts: { scheduled: number } };
+    expect(list.items.map((x) => x.id)).toEqual([r.id]);
+    expect(list.counts.scheduled).toBe(1);
+  });
+
+  it('日時が無い・過ぎている・90日より先のときは欄へ返し、予約にしない', async () => {
+    const missing = await call('/api/restaurant-test/google/posts', { body: { ...standardBody, publishMode: 'scheduled' } });
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { fields: Record<string, string> }).fields.publishAt).toBe('公開する日時を入力してください');
+    for (const [publishAt, code] of [['2026-09-23T11:59:00+09:00', 'publish_at_past'], ['2027-01-10T11:00:00+09:00', 'publish_at_too_far']] as const) {
+      const r = await schedule({ ...scheduledBody, publishAt });
+      expect(r.status).toBe(400);
+      expect(r.json).toMatchObject({ code, fields: { publishAt: expect.any(String) } });
+      expect(statusOf(r.id).status).toBe('draft');
+    }
+    expect(createCalls()).toHaveLength(0);
+  });
+
+  it('担当者は予約できない', async () => {
+    useStaffRole('staff');
+    const draft = await createDraft(scheduledBody);
+    expect((await publish(draft.json.post!.id, 'staff-session')).status).toBe(403);
+    expect(statusOf(draft.json.post!.id).status).toBe('draft');
+  });
+
+  it('指定した日時まで待ち、過ぎた定期処理で1回だけ Google へ出す', async () => {
+    const r = await schedule();
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T01:59:00.000Z' })).toEqual({ published: 0, failed: 0, unknown: 0 });
+    expect(createCalls()).toHaveLength(0);
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' })).toEqual({ published: 1, failed: 0, unknown: 0 });
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T02:06:00.000Z' })).toEqual({ published: 0, failed: 0, unknown: 0 });
+    expect(createCalls()).toHaveLength(1);
+    expect(JSON.parse(String(createCalls()[0].init?.body))).toMatchObject({ topicType: 'STANDARD', summary: standardBody.summary });
+    expect(statusOf(r.id).status).toBe('published');
+  });
+
+  it('Instagram にも出す予約は、Google のあとに Instagram へ出す', async () => {
+    await seedInstagramConnection();
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    const r = await schedule({ ...scheduledBody, mediaId: 'media-ig', instagram: { enabled: true, caption: null } });
+    expect(instagramCalls).toHaveLength(0);
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' });
+    expect(createCalls()).toHaveLength(1);
+    expect(instagramCalls.some((x) => new URL(x.url).pathname.endsWith('/media_publish'))).toBe(true);
+    expect(statusOf(r.id)).toMatchObject({ status: 'published', instagram_status: 'published' });
+  });
+
+  it('予約を取り消すと下書きへ戻り、時刻を過ぎても出さない。戻したあとは直せる', async () => {
+    const r = await schedule();
+    const edit = await call(`/api/restaurant-test/google/posts/${r.id}`, { method: 'PUT', body: { ...scheduledBody, summary: '直した本文です。' } });
+    expect(edit.status).toBe(409);
+    const undo = await call(`/api/restaurant-test/google/posts/${r.id}/unschedule`, { body: {} });
+    expect(undo.status).toBe(200);
+    expect(((await undo.json()) as { post: { status: string } }).post.status).toBe('draft');
+    expect((await call(`/api/restaurant-test/google/posts/${r.id}/unschedule`, { body: {} })).status).toBe(409);
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' });
+    expect(createCalls()).toHaveLength(0);
+    const again = await call(`/api/restaurant-test/google/posts/${r.id}`, { method: 'PUT', body: { ...standardBody, summary: '直した本文です。' } });
+    expect(again.status).toBe(200);
+    expect(statusOf(r.id)).toMatchObject({ status: 'draft', publish_mode: 'now', publish_at: null });
+  });
+
+  it('担当者は予約を取り消せない', async () => {
+    const r = await schedule();
+    useStaffRole('staff');
+    expect((await call(`/api/restaurant-test/google/posts/${r.id}/unschedule`, { body: {}, token: 'staff-session' })).status).toBe(403);
+    expect(statusOf(r.id).status).toBe('scheduled');
+  });
+
+  it('書き込みを止めた環境・切れた接続・丸1日を過ぎた予約は、送らずに失敗にする', async () => {
+    const stopped = await schedule();
+    expect(await publishDueGooglePosts({ ...env, GOOGLE_BUSINESS_WRITE_ENABLED: 'false' }, { now: '2026-09-24T02:01:00.000Z' })).toEqual({ published: 0, failed: 1, unknown: 0 });
+    expect(statusOf(stopped.id)).toMatchObject({ status: 'failed', error: 'write_disabled' });
+    const missed = await schedule();
+    await publishDueGooglePosts(env, { now: '2026-09-25T02:01:00.000Z' });
+    expect(statusOf(missed.id)).toMatchObject({ status: 'failed', error: 'schedule_missed' });
+    const cut = await schedule();
+    testDb.raw.prepare(`UPDATE rt_google_connections SET status = 'disconnected'`).run();
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' });
+    expect(statusOf(cut.id)).toMatchObject({ status: 'failed', error: 'not_connected' });
+    expect(createCalls()).toHaveLength(0);
+  });
+
+  it('Google の答えが分からないときは確認中のまま残し、次の定期処理で送り直さない', async () => {
+    const r = await schedule();
+    createFailStatus = 503;
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' })).toEqual({ published: 0, failed: 0, unknown: 1 });
+    createFailStatus = null;
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:06:00.000Z' });
+    expect(statusOf(r.id).status).toBe('pending_confirm');
+    expect(createCalls()).toHaveLength(1);
   });
 });
 
@@ -609,12 +735,75 @@ describe('Instagram 同時投稿', () => {
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_posts').get()).toEqual({ n: 0 });
   });
 
+  it('2枚目からの画像があるときは、1つの投稿（横にめくる形）でInstagramへ出す。Googleは1枚目だけ', async () => {
+    await seedInstagramConnection();
+    seedMedia('media-ig-2', 'ig-2.jpg', 'account-2');
+    seedMedia('media-ig-3', 'ig-3.jpg', 'account-2');
+    const r = await publishWithInstagram({ ...instagramBody, instagram: { enabled: true, caption: '3枚の文章', extraMedia: [{ mediaId: 'media-ig-2', originalMediaId: null }, { mediaId: 'media-ig-3' }] } });
+    expect(r.status).toBe(200);
+    // 子のコンテナを3つ作る → 3つの準備を確かめる → 親のコンテナ → 親の準備 → 公開 → 見に行く先の取得。
+    expect(graphPaths()).toEqual([
+      'ig-1/media', 'ig-1/media', 'ig-1/media',
+      'ig-container-1', 'ig-container-2', 'ig-container-3',
+      'ig-1/media', 'ig-container-4', 'ig-1/media_publish', 'ig-media-1',
+    ]);
+    const children = instagramCalls.slice(0, 3).map((x) => new URL(x.url).searchParams);
+    expect(children.map((q) => q.get('image_url'))).toEqual([
+      'https://worker.example.test/images/images/ig.jpg',
+      'https://worker.example.test/images/images/ig-2.jpg',
+      'https://worker.example.test/images/images/ig-3.jpg',
+    ]);
+    // 文章は親に付ける（子には付けない）。
+    expect(children.map((q) => [q.get('is_carousel_item'), q.get('caption')])).toEqual([['true', null], ['true', null], ['true', null]]);
+    const parent = new URL(instagramCalls[6].url).searchParams;
+    expect([parent.get('media_type'), parent.get('children'), parent.get('caption')]).toEqual(['CAROUSEL', 'ig-container-1,ig-container-2,ig-container-3', '3枚の文章']);
+    expect(new URL(instagramCalls[8].url).searchParams.get('creation_id')).toBe('ig-container-4');
+    const post = await instagramOf(r.id);
+    expect(post.instagram).toMatchObject({ status: 'published', extraMedia: [{ mediaId: 'media-ig-2', originalMediaId: null }, { mediaId: 'media-ig-3', originalMediaId: null }] });
+    // Google の投稿に付ける画像は1枚目だけ。
+    const created = googleCalls.find((x) => x.url.endsWith('/localPosts') && x.init?.method === 'POST')!;
+    expect((JSON.parse(String(created.init!.body)) as { media: unknown[] }).media).toHaveLength(1);
+  });
+
+  it('2枚目からの画像が1枚でも読めなければ、欠けたまま出さずに失敗にする', async () => {
+    await seedInstagramConnection();
+    seedMedia('media-ig-2', 'ig-2.jpg', 'account-2');
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    const draft = await createDraft({ ...instagramBody, instagram: { enabled: true, caption: null, extraMedia: [{ mediaId: 'media-ig-2' }] } });
+    expect(draft.status).toBe(200);
+    testDb.raw.prepare("UPDATE media SET archived_at = '2026-12-10T00:00:00Z' WHERE id = 'media-ig-2'").run();
+    const p = await publish(draft.json.post!.id);
+    expect(p.status).toBe(200);
+    expect(instagramCalls).toHaveLength(0);
+    expect((await instagramOf(draft.json.post!.id)).instagram).toMatchObject({ status: 'failed', error: 'instagram_image_unavailable' });
+  });
+
+  it('画像は10枚まで。11枚目からは欄へ返し、下書きを増やさない', async () => {
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    const extraMedia = Array.from({ length: 10 }, () => ({ mediaId: 'media-ig' }));
+    const r = await createDraft({ ...instagramBody, instagram: { enabled: true, caption: null, extraMedia } });
+    expect(r.status).toBe(400);
+    expect(r.json).toMatchObject({ error: '画像は10枚までです', fields: { 'instagram.extraMedia': expect.any(String) } });
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_posts').get()).toEqual({ n: 0 });
+  });
+
+  it('2枚目からの画像も、このアカウントの登録メディアにある画像だけを受け付ける。Instagram に出さないときは持たない', async () => {
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    seedMedia('media-other', 'other.jpg', 'account-9');
+    const missing = await createDraft({ ...instagramBody, instagram: { enabled: true, caption: null, extraMedia: [{ mediaId: 'media-other' }] } });
+    expect(missing.status).toBe(404);
+    seedMedia('media-ig-2', 'ig-2.jpg', 'account-2');
+    const off = await createDraft({ ...instagramBody, instagram: { enabled: false, caption: null, extraMedia: [{ mediaId: 'media-ig-2' }] } });
+    expect(off.status).toBe(200);
+    expect((await instagramOf(off.json.post!.id)).instagram).toMatchObject({ enabled: false, extraMedia: [] });
+  });
+
   it('Googleへの公開が成功すると、同じ写真と文章でInstagramへも出す', async () => {
     await seedInstagramConnection();
     const r = await publishWithInstagram();
     expect(r.status).toBe(200);
     // コンテナ作成 → 公開 → 見に行く先の取得、の順で呼ぶ。
-    expect(graphPaths()).toEqual(['ig-1/media', 'ig-1/media_publish', 'ig-media-1']);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
     const container = new URL(instagramCalls[0].url);
     expect(container.searchParams.get('caption')).toBe(standardBody.summary);
     // Metaが取りに来られる公開URLを渡す（JPEGなので元のURLのまま）。
@@ -626,10 +815,31 @@ describe('Instagram 同時投稿', () => {
       caption: null,
       mediaId: 'media-ig',
       originalMediaId: null,
+      extraMedia: [],
       status: 'published',
       permalink: 'https://www.instagram.com/p/abc123/',
       error: null,
     });
+  });
+
+  it('Instagram の投稿の準備が終わるまで待ってから公開する', async () => {
+    await seedInstagramConnection();
+    containerStatuses = ['IN_PROGRESS', 'IN_PROGRESS', 'FINISHED'];
+    const r = await publishWithInstagram();
+    expect(r.status).toBe(200);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-container-1', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
+    expect((await instagramOf(r.id)).instagram.status).toBe('published');
+  });
+
+  it('Instagram の投稿の準備が失敗したら公開を頼まず、Google の公開は残す', async () => {
+    await seedInstagramConnection();
+    containerStatuses = ['ERROR'];
+    const r = await publishWithInstagram();
+    expect(r.status).toBe(200);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1']);
+    const post = await instagramOf(r.id);
+    expect(post.status).toBe('published');
+    expect(post.instagram.status).toBe('failed');
   });
 
   it('GoogleとInstagramに別の画像を保存し、Instagramには専用画像を送る', async () => {
@@ -676,7 +886,7 @@ describe('Instagram 同時投稿', () => {
     const result = await publishWithInstagram();
     expect(result.status).toBe(200);
     expect(createCalls()).toHaveLength(1);
-    expect(graphPaths()).toEqual(['ig-1/media', 'ig-1/media_publish', 'ig-media-1']);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
     expect((await instagramOf(result.id)).instagram.status).toBe('published');
   });
 
@@ -769,7 +979,7 @@ describe('Instagram 同時投稿', () => {
     expect(retry.status).toBe(200);
     const body = (await retry.json()) as { post: { status: string; instagram: Record<string, unknown> } };
     // Googleは触らない。出すのはInstagramだけ。
-    expect(graphPaths()).toEqual(['ig-1/media', 'ig-1/media_publish', 'ig-media-1']);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
     expect(body.post.status).toBe('published');
     expect(body.post.instagram).toMatchObject({ status: 'published', permalink: 'https://www.instagram.com/p/abc123/', error: null });
     expect(testDb.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='restaurant.google.post.instagram_retry'").get()).toEqual({ n: 1 });
@@ -804,13 +1014,105 @@ describe('Instagram 同時投稿', () => {
     expect(res.status).toBe(403);
   });
 
-  it('Instagramへ出さない投稿ではMetaへ一度も通信しない。返り値の形は5つで変わらない', async () => {
+  /**
+   * 画面を待たせない形（instagram-crosspost-background.pen）。
+   * Google の結果だけで先に返し、Instagram は「送信中」にして裏で出す。
+   */
+  describe('画面を待たせない形', () => {
+    /** 応答のあとに裏で続ける処理を受け取る実行環境。 */
+    function background() {
+      const tasks: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+      return { ctx, done: async () => { for (let i = 0; i < tasks.length; i++) await tasks[i]; } };
+    }
+
+    function post(path: string, body: unknown, ctx: ExecutionContext) {
+      return app().request(
+        `${path}?account_id=account-2`,
+        { method: 'POST', headers: { Authorization: `Bearer ${ADMIN_SESSION_BEARER_PREFIX}owner-session`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+        env,
+        ctx,
+      );
+    }
+
+    it('公開の応答は Instagram を待たず「送信中」で返し、裏で終わると「済み」になる', async () => {
+      await seedInstagramConnection();
+      seedMedia('media-ig', 'ig.jpg', 'account-2');
+      // 準備が1回目では終わらないようにして、応答が先に返ることを確かめる。
+      containerStatuses = ['IN_PROGRESS', 'FINISHED'];
+      const draft = await createDraft(instagramBody);
+      const bg = background();
+      const res = await post(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish`, { confirmed: true }, bg.ctx);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { post: { status: string; instagram: Record<string, unknown> } };
+      expect(body.post.status).toBe('published');
+      expect(body.post.instagram).toMatchObject({ status: 'sending', permalink: null, error: null });
+      expect(graphPaths()).not.toContain('ig-1/media_publish');
+
+      await bg.done();
+      expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
+      expect((await instagramOf(draft.json.post!.id)).instagram).toMatchObject({ status: 'published', permalink: 'https://www.instagram.com/p/abc123/' });
+    });
+
+    it('裏の公開が失敗したら「失敗」になり、Google の公開は残る', async () => {
+      await seedInstagramConnection();
+      seedMedia('media-ig', 'ig.jpg', 'account-2');
+      containerStatuses = ['ERROR'];
+      const draft = await createDraft(instagramBody);
+      const bg = background();
+      const res = await post(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish`, { confirmed: true }, bg.ctx);
+      expect(res.status).toBe(200);
+      await bg.done();
+      const after = await instagramOf(draft.json.post!.id);
+      expect(after.status).toBe('published');
+      expect(after.instagram.status).toBe('failed');
+    });
+
+    it('再送も「送信中」で先に返し、裏で終わってから結果を記録する', async () => {
+      await seedInstagramConnection();
+      instagramFailStatus = 400;
+      const r = await publishWithInstagram();
+      instagramFailStatus = null;
+      instagramCalls = [];
+      containerStatuses = ['IN_PROGRESS', 'FINISHED'];
+      const bg = background();
+      const res = await post(`/api/restaurant-test/google/posts/${r.id}/instagram/retry`, {}, bg.ctx);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { post: { instagram: Record<string, unknown> } }).post.instagram).toMatchObject({ status: 'sending', error: null });
+      // 送信中の間は、もう一度の再送を受けない（二重投稿を防ぐ）。
+      const twice = await call(`/api/restaurant-test/google/posts/${r.id}/instagram/retry`, { body: {} });
+      expect(twice.status).toBe(409);
+      await bg.done();
+      expect((await instagramOf(r.id)).instagram.status).toBe('published');
+      expect(graphPaths().filter((x) => x === 'ig-1/media_publish')).toHaveLength(1);
+      expect(testDb.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='restaurant.google.post.instagram_retry'").get()).toEqual({ n: 1 });
+    });
+
+    it('送信中のまま2分たった投稿は「失敗」として見せ、再送できる', async () => {
+      await seedInstagramConnection();
+      const r = await publishWithInstagram();
+      const setPending = (updatedAt: Date) =>
+        testDb.raw.prepare("UPDATE rt_google_posts SET instagram_status='pending', instagram_permalink=NULL, updated_at=? WHERE id=?").run(updatedAt.toISOString(), r.id);
+
+      setPending(new Date(NOW.getTime() - 119_000));
+      expect((await instagramOf(r.id)).instagram).toMatchObject({ status: 'sending', error: null });
+
+      setPending(new Date(NOW.getTime() - 120_000));
+      expect((await instagramOf(r.id)).instagram).toMatchObject({ status: 'failed', error: 'instagram_timeout' });
+      instagramCalls = [];
+      const retry = await call(`/api/restaurant-test/google/posts/${r.id}/instagram/retry`, { body: {} });
+      expect(retry.status).toBe(200);
+      expect((await instagramOf(r.id)).instagram.status).toBe('published');
+    });
+  });
+
+  it('Instagramへ出さない投稿ではMetaへ一度も通信しない。返り値の形は出す投稿と同じ（2枚目からの画像は空）', async () => {
     await seedInstagramConnection();
     const draft = await createDraft();
     await publish(draft.json.post!.id);
     expect(instagramCalls).toHaveLength(0);
     const post = await instagramOf(draft.json.post!.id);
-    expect(post.instagram).toEqual({ enabled: false, caption: null, mediaId: null, originalMediaId: null, status: 'none', permalink: null, error: null });
+    expect(post.instagram).toEqual({ enabled: false, caption: null, mediaId: null, originalMediaId: null, extraMedia: [], status: 'none', permalink: null, error: null });
   });
 });
 
@@ -910,5 +1212,83 @@ describe('削除', () => {
     const byStaff = await call(`/api/restaurant-test/google/posts/${draft.json.post!.id}/remove`, { body: { confirmed: true }, token: 'staff-session' });
     expect(byStaff.status).toBe(403);
     expect(googleCalls.some((x) => x.init?.method === 'DELETE')).toBe(false);
+  });
+});
+
+/*
+ * 772 で1つの店舗に2つのGoogle接続（別のlocation）を持てるようにしたので、
+ * 「送信を始めた接続」と「いま選んでいる接続」が違う場合の決めごとを固める（受入条件4）。
+ * ここを守らないと、送達不明の再確認が別のlocationの一覧を見て空振りし、そのまま
+ * 再投稿して行の connection_id を付け替える＝二重投稿になる。
+ */
+describe('接続が2件あるとき（複数接続）', () => {
+  const LOCATION_2 = 'accounts/111/locations/333';
+
+  /** 同じ店舗の2件目の接続。location が違うので一意索引（store_id, location_name）に当たらない。 */
+  async function seedSecondConnection(): Promise<void> {
+    testDb.raw
+      .prepare(
+        `INSERT INTO rt_google_connections
+          (id, store_id, line_account_id, google_account_email, location_name, location_title, refresh_token_enc, access_token_enc, access_token_expires_at, status, connected_at, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('conn-2', 'store-shibuya', 'account-2', 'owner2@example.test', LOCATION_2, 'こもれび食堂 原宿店', await encryptCredential('refresh-secret-2', ENC_KEY), await encryptCredential('access-secret-2', ENC_KEY), '2099-01-01T00:00:00.000Z', 'connected', '2026-09-23T01:00:00.000Z', 1);
+  }
+
+  const connectionIdOf = (id: string) =>
+    (testDb.raw.prepare('SELECT connection_id FROM rt_google_posts WHERE id = ?').get(id) as { connection_id: string | null }).connection_id;
+
+  it('送信を始めた接続と別の接続で再確認しても、Googleへ出さず付け替えない', async () => {
+    await seedSecondConnection();
+    const draft = await createDraft();
+    // 1件目の接続で送って結果不明にする（送達不明＝pending_confirm）。
+    createFailStatus = 500;
+    expect((await publish(draft.json.post!.id)).status).toBe(502);
+    createFailStatus = null;
+    expect(connectionIdOf(draft.json.post!.id)).toBe('conn-1');
+
+    const calls = googleCalls.length;
+    const wrong = await call(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish?connection_id=conn-2`, { body: { confirmed: true } });
+    expect(wrong.status).toBe(409);
+    expect(await wrong.json()).toMatchObject({ code: 'connection_mismatch' });
+    // 別の接続の一覧を見に行かない（空振り→再投稿の入口を閉じる）。
+    expect(googleCalls).toHaveLength(calls);
+    expect(connectionIdOf(draft.json.post!.id)).toBe('conn-1');
+  });
+
+  it('送信を始めた接続を選べば、同じ接続で再確認して付け替えずに確定する', async () => {
+    await seedSecondConnection();
+    const draft = await createDraft();
+    createFailStatus = 500;
+    expect((await publish(draft.json.post!.id)).status).toBe(502);
+    createFailStatus = null;
+
+    // Googleには実際は届いていた。1件目のlocationの一覧に出す。
+    const row = testDb.raw.prepare('SELECT sent_at FROM rt_google_posts WHERE id = ?').get(draft.json.post!.id) as { sent_at: string };
+    googlePostsOnGoogle.push({ name: `${LOCATION}/localPosts/silent1`, topicType: 'STANDARD', summary: standardBody.summary, state: 'LIVE', createTime: new Date(Date.parse(row.sent_at) + 1000).toISOString() });
+
+    const again = await call(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish?connection_id=conn-1`, { body: { confirmed: true } });
+    expect(again.status).toBe(200);
+    expect((await again.json()) as Record<string, unknown>).toMatchObject({ post: { status: 'published' } });
+    expect(createCalls()).toHaveLength(1); // 作り直していない
+    expect(connectionIdOf(draft.json.post!.id)).toBe('conn-1');
+  });
+
+  it('2件目の接続を選んだ下書きは、2件目のlocationへ出して2件目を記録する', async () => {
+    await seedSecondConnection();
+    const draft = await createDraft();
+    const r = await call(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish?connection_id=conn-2`, { body: { confirmed: true } });
+    expect(r.status).toBe(200);
+    expect(createCalls().map((x) => x.url)).toEqual([`https://mybusiness.googleapis.com/v4/${LOCATION_2}/localPosts`]);
+    expect(connectionIdOf(draft.json.post!.id)).toBe('conn-2');
+  });
+
+  it('存在しない接続IDは404で、Googleへ一度も通信しない', async () => {
+    await seedSecondConnection();
+    const draft = await createDraft();
+    const r = await call(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish?connection_id=conn-404`, { body: { confirmed: true } });
+    expect(r.status).toBe(404);
+    expect(await r.json()).toMatchObject({ code: 'connection_not_found' });
+    expect(googleCalls).toHaveLength(0);
   });
 });

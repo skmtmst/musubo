@@ -100,6 +100,11 @@ export default function OtpInput({
    * 古い値を見て「空いたマスが先にある」と判断し、1マス目へ戻してしまう。
    */
   const pendingFocus = useRef<number | null>(null)
+  /**
+   * keydown で受けた数字。iPhone の Safari などは keydown の preventDefault が効かず、
+   * 同じ数字が input でもう一度届いて2つ入った（12/19 Masato）。直後に届いた同じ1桁は捨てる。
+   */
+  const keyHandled = useRef<{ index: number; digit: string; at: number } | null>(null)
   const normalize = otpDigits
   const digits = normalize(value).slice(0, length)
   const locked = disabled || busy
@@ -178,9 +183,12 @@ export default function OtpInput({
   }
 
   const onKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+    // 日本語入力がオンのとき（keyCode 229）は keydown の数字を受けない。確定した文字は compositionend で受ける。
+    // ここで受けると、変換の確定でもう一度届き、同じ数字が2つ入った（12/19 Masato・PC）。
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return
     if (/^[0-9０-９]$/.test(event.key)) {
       event.preventDefault()
+      keyHandled.current = { index, digit: normalize(event.key), at: Date.now() }
       writeFrom(index, event.key)
       return
     }
@@ -239,7 +247,25 @@ export default function OtpInput({
       onKeyDown={(event) => onKeyDown(index, event)}
       onPaste={(event) => onPaste(index, event)}
       // 変換確定・自動入力・携帯のキーボードなど、keydown で数字が来ない入力はここで受ける。
+      onCompositionEnd={(event) => {
+        keyHandled.current = null
+        const typed = normalize(event.data ?? '')
+        if (typed) writeFrom(index, typed)
+        else commit(digits, index)
+      }}
       onChange={(event) => {
+        const native = event.nativeEvent as InputEvent
+        // 変換中の文字は compositionend でまとめて受ける（途中で次のマスへ移らない）。
+        if (native?.isComposing || (typeof native?.inputType === 'string' && /Composition/.test(native.inputType))) return
+        const inserted = native?.inputType === 'insertText' && typeof native.data === 'string' ? normalize(native.data) : ''
+        const handled = keyHandled.current
+        keyHandled.current = null
+        if (handled && inserted && inserted === handled.digit && Date.now() - handled.at < 500) return
+        // 1桁を打ったときは、その1桁だけを使う（前の数字が選ばれずに残っても、2桁にしない）。
+        if (inserted.length === 1) {
+          writeFrom(index, inserted)
+          return
+        }
         const typed = normalize(event.target.value)
         const current = digits[index] ?? ''
         if (!typed) {

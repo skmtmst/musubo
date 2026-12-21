@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -7,7 +9,6 @@ import { CircleAlert, CircleCheck, Power, Send } from 'lucide-react'
 import type { FriendAddRoutingValidation } from '@line-crm/shared'
 import { CreatePage } from '@/components/templates'
 import { Steps } from '@/components/templates/steps'
-import { CreateSummaryCard } from '@/components/templates/create-parts'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Card, { CardHeader } from '@/components/shared/card'
@@ -177,8 +178,10 @@ function FriendAddPublish() {
   }, [ruleId, selectedAccountId, reloadKey, readChecks, saveErrors, canEdit])
 
   /** テストする（送らずに判定）。本番の登録・タグ・マイルは変えない。終わったら確認を読み直す。 */
+  const testingLock = useRef(false)
   const runTest = async () => {
-    if (!canEdit || !selectedAccountId || !detail || testing) return
+    if (!canEdit || !selectedAccountId || !detail || testing || testingLock.current) return
+    testingLock.current = true
     const at = { accountId: selectedAccountId, generation: requestRef.current.generation }
     const stillHere = () => requestRef.current.accountId === at.accountId && requestRef.current.generation === at.generation
     setTesting(true)
@@ -209,6 +212,7 @@ function FriendAddPublish() {
       if (stillHere()) { if (!fieldFailure)
  setError('テストを実行できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
+      testingLock.current = false
       if (stillHere()) setTesting(false)
     }
   }
@@ -325,14 +329,6 @@ function FriendAddPublish() {
   /* 4つの行に入らないサーバの確認（参照先が無い など）は、理由を帯で出す。 */
   const otherFailed = validation?.checks.filter((check) => check.status === 'failed' && check.key !== 'duplicate_prevention') ?? []
 
-  const summary = (
-    <CreateSummaryCard rows={[
-      { label: 'だれに', value: rule.friendKind === 'returning' ? '以前からの友だち' : 'はじめての人' },
-      { label: '流入リンク', value: routeNames.length === 0 ? '未選択' : routeNames.length === 1 ? routeNames[0] : `${routeNames.length}つ（${routeNames[0]}ほか）` },
-      { label: '最初に送るもの', value: noneMode ? '配信なし' : `${def.messageType === 'text' ? 'テキスト' : 'メッセージ'}＋${def.actions.length}つ` },
-      { label: '状態', value: `${statusLabel} → 有効にする` },
-    ]} />
-  )
   const message = noneMode
     ? '再追加では配信しません。案内後の操作だけを行います。'
     : def.messageText || `シナリオ「${rule.scenarioName ?? '選択中'}」を始めます。`
@@ -344,12 +340,7 @@ function FriendAddPublish() {
       </LinePreviewMessage>
     </LinePreview>
   )
-  const preview = (
-    <>
-      {summary}
-      {phone}
-    </>
-  )
+  const preview = <PreviewFirst preview={phone} />
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
@@ -358,7 +349,7 @@ function FriendAddPublish() {
       steps={(
         <Steps
           label="初回案内の作る手順"
-          readOnly={!canEdit} summaries={{ 基本設定: rule.name, 流入リンク: routeNames.join('・') || '未選択', 初回案内: firstSendText(rule), あわせて行うこと: actionSummaryText(rule) }}
+          readOnly={!canEdit}
           steps={PUBLISH_STEPS.map((label, index) => ({
             label,
             state: index < PUBLISH_STEPS.length - 1 ? 'done' as const : 'current' as const,
@@ -395,14 +386,14 @@ function FriendAddPublish() {
       {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
 
       <Card variant="form" gap="normal" className={styles.card} aria-label="設定の確認">
-        <CardHeader size="stacked" title={<>設定の確認</>} />
+        <CardHeader size="stacked" title={<>設定の確認</>} meta={<>{`状態：${statusLabel} → 有効にする`}</>} />
         <dl className={styles.confirmRows}>
           {rows.map((row) => (
             <div key={row.label} className={styles.confirmRow}>
               <dt>{row.label}</dt>
               <dd title={row.value}>{row.value}</dd>
               <dd className={styles.rowAction}>
-                {<PermissionGatedButton allowed={canEdit} href={row.href} variant="text">変える</PermissionGatedButton>}
+                {<PermissionGatedButton allowed={canEdit} href={row.href} variant="text">変更する</PermissionGatedButton>}
               </dd>
             </div>
           ))}
@@ -441,7 +432,7 @@ function FriendAddPublish() {
               {canEdit ? (
                 check.href
                   ? <Button href={check.href} variant="text">{check.action}</Button>
-                  : <Button type="button" variant="text" disabled={testing} onClick={() => void runTest()} busyLabel="判定中…">{check.action}</Button>
+                  : <Button type="button" variant="text" disabled={testing} busy={testing} onClick={() => runTest()} busyLabel="判定中…">{check.action}</Button>
               ) : null}
             </li>
           ))}

@@ -1,3 +1,4 @@
+import { eventNoticeMessages } from './event-notice-template.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { readNotificationStyle } from './notification-words.js';
 import { workflowBindings, workflowJson } from '@line-crm/db';
@@ -13,7 +14,7 @@ export async function prepareEventNotification(db:D1Database,input:{accountId:st
   const now=(input.now??new Date()).getTime();
   const ctx={...input.ctx,style:input.ctx.style??await readNotificationStyle(db,input.accountId)};
   const snapshot={to:input.to,kind:input.kind,ctx,
-    messages:[{type:'text' as const,text:renderEventNotificationText(input.kind,ctx)}],subject:input.subject};
+    messages:await eventNoticeMessages(db,{...input,ctx,fallback:[{type:'text',text:renderEventNotificationText(input.kind,ctx)}]}),subject:input.subject};
   const plan=await bookingLinePlan({...input,snapshot,now:()=>now});
   return db.prepare(`INSERT OR IGNORE INTO workflow_steps
     (scope_id,process_kind,subject_id,step_key,retry_key,input_json,max_attempts,status,created_at,updated_at,attempt_count)
@@ -28,7 +29,7 @@ export async function prepareEventNotification(db:D1Database,input:{accountId:st
 export async function prepareConfirmedEventBooking(db:D1Database,bookingId:string,now:Date):Promise<D1PreparedStatement[]> {
   const row=await db.prepare(`SELECT e.name AS event_name,e.venue_name,e.venue_url,e.confirmation_message_extra,
       e.reminder_day_before_enabled,e.reminder_hours_before,s.starts_at AS slot_starts_at,
-      b.line_account_id,b.slot_id,b.lock_version,f.line_user_id
+      b.line_account_id,b.slot_id,b.lock_version,f.line_platform_user_id AS line_user_id
     FROM event_bookings b JOIN events e ON e.id=b.event_id JOIN event_slots s ON s.id=b.slot_id
     JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id WHERE b.id=?`)
     .bind(bookingId).first<{event_name:string;venue_name:string|null;venue_url:string|null;confirmation_message_extra:string|null;

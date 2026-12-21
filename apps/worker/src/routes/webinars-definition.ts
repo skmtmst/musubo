@@ -453,8 +453,6 @@ export async function buildPublishValidation(c: Context<Env>, row: Webinar) {
       row.account_id,
       actions.map(serializeWebinarAction),
     );
-  const notificationTest = editor.notificationTest as { status?: unknown } | null;
-  const publicPageTest = editor.publicPage.test as { status?: unknown } | null;
   const videoAsset = await getWebinarVideoAsset(c.env.DB, row.id);
   // N: 準備（ready）が済むまで配信に選べない。資産の行が無い従来の
   // 動画（video_prefix だけ）はそのまま通す。準備中の資産がある時は止める。
@@ -485,7 +483,7 @@ export async function buildPublishValidation(c: Context<Env>, row: Webinar) {
       ) ? 'passed' : 'failed',
       detail: 'CTAは動画の長さ以内、外部URLはhttpsで検査します',
     },
-    // R96: 日時指定の配信は枠が無いと「次の回」が出ない。枠なしで
+    // 日時指定の配信は枠が無いと「次の回」が出ない。枠なしで
     // 公開できるのはオンデマンド（いつでも視聴）だけにする。
     {
       key: 'delivery_schedule',
@@ -497,18 +495,8 @@ export async function buildPublishValidation(c: Context<Env>, row: Webinar) {
         ? '日時指定の配信には配信枠を1件以上設定してください'
         : '配信方法と枠の組み合わせは正しいです',
     },
-    {
-      key: 'notification_test',
-      label: '通知のテスト送信が成功しています',
-      status: notificationTest?.status === 'passed' ? 'passed' : 'failed',
-      detail: notificationTest?.status === 'passed' ? '最後のテスト送信は成功です' : '通知をテスト送信してください',
-    },
-    {
-      key: 'public_page_test',
-      label: '公開ページを確認済みです',
-      status: publicPageTest?.status === 'passed' && editor.publicPage.url ? 'passed' : 'failed',
-      detail: editor.publicPage.url ? '公開ページの表示結果を確認します' : editor.publicPage.unavailableReason,
-    },
+    // 通知のテスト送信と公開ページの確認は公開の条件にしない。
+    // テストは画面の［テストを送る］でいつでもできる。
     {
       key: 'notification_duplicates',
       label: '通知の重複がありません',

@@ -10,17 +10,20 @@ vi.mock('next/link', () => ({ default: ({ children, href, ...rest }: React.Props
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
 vi.mock('./change-review-model', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./change-review-model')>()
-  return { ...actual, useChangeReview: () => ({
-    selectedAccountId: 'account-a', status: 'ready',
-    event: { id: 'ev-1', name: '教室', is_published: 1, venue_name: null },
-    slotList: [{ id: 'slot-1', starts_at: '2026-10-12T01:00:00Z', ends_at: '2026-10-12T03:00:00Z', capacity: 12, active_count: 10, is_active: 1 }],
-    edits: { 'slot-1': { startsAt: '2026-10-12T10:30', endsAt: state.endsAt, capacity: '12', isActive: true } },
-    setEdits: vi.fn(), venueName: '', setVenueName: vi.fn(), venueUrl: '', setVenueUrl: vi.fn(),
-    preview: { blocked: false, total_confirmed: 10, total_waiting: 2, impacts: [] },
-    previewBusy: false, previewError: '', reason: state.reason, setReason: vi.fn(),
-    applyBusy: false, applyError: null, applied: null, isPublished: true,
-    refresh: vi.fn(), touchEdits: vi.fn(), runApply: apply,
-  }) }
+  return { ...actual, useChangeReview: () => {
+    const [reasonValue, setReasonValue] = React.useState(state.reason)
+    return {
+      selectedAccountId: 'account-a', status: 'ready',
+      event: { id: 'ev-1', name: '教室', is_published: 1, venue_name: null },
+      slotList: [{ id: 'slot-1', starts_at: '2026-10-12T01:00:00Z', ends_at: '2026-10-12T03:00:00Z', capacity: 12, active_count: 10, is_active: 1 }],
+      edits: { 'slot-1': { startsAt: '2026-10-12T10:30', endsAt: state.endsAt, capacity: '12', isActive: true } },
+      setEdits: vi.fn(), venueName: '', setVenueName: vi.fn(), venueUrl: '', setVenueUrl: vi.fn(),
+      preview: { blocked: false, total_confirmed: 10, total_waiting: 2, impacts: [] },
+      previewBusy: false, previewError: '', reason: reasonValue, setReason: (next: string) => { state.reason = next; setReasonValue(next) },
+      applyBusy: false, applyError: null, applied: null, isPublished: true,
+      refresh: vi.fn(), touchEdits: vi.fn(), runApply: apply,
+    }
+  } }
 })
 import ChangeReview from './change-review'
 
@@ -50,16 +53,29 @@ describe('イベント変更の入力確認', () => {
     expect(apply).not.toHaveBeenCalled()
   })
 
-  it('公開中の理由が空なら、確認窓を開かず理由へ移る', () => {
+  it('公開中の理由が空なら保存できません＋赤枠＋理由へ移り、入力すると消えて確認窓へ進める', () => {
     render(<ChangeReview />)
     fireEvent.click(screen.getByRole('button', { name: '変えてお知らせする' }))
     const reason = screen.getByLabelText('変える理由')
     expect(reason.getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(reason)
     expect(reason.scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
-    expect(screen.getAllByRole('alert').map((node) => node.textContent)).toEqual(['変える理由を入れてください'])
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。変える理由を入れてください。')
+    expect(screen.getAllByRole('alert').map((node) => node.textContent)).toEqual([
+      '変える理由を入れてください',
+      '保存できません。変える理由を入れてください。',
+    ])
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(apply).not.toHaveBeenCalled()
+
+    fireEvent.change(reason, { target: { value: '会場の都合で30分遅らせます' } })
+    expect(reason.getAttribute('aria-invalid')).toBeNull()
+    expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '変えてお知らせする' }))
+    const dialog = screen.getByRole('dialog', { name: '変更内容を確認' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '変えて 10 人にお知らせする' }))
+    expect(apply).toHaveBeenCalledTimes(1)
   })
 
   it('終了が開始より前なら、その日時欄を知らせて変更を止める', () => {
@@ -75,7 +91,7 @@ describe('イベント変更の入力確認', () => {
   it('ID69: 会場・URLの変える操作は押せる形（text）', () => {
     render(<ChangeReview />)
     /* 直す前の素のbuttonだと data-variant が無く落ちる。 */
-    expect(screen.getByRole('button', { name: '会場・オンラインの URL も変える' }).getAttribute('data-variant')).toBe('text')
+    expect(screen.getByRole('button', { name: '会場・オンラインの URL も変更する' }).getAttribute('data-variant')).toBe('text')
   })
 })
 

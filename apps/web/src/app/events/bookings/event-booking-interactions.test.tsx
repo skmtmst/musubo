@@ -450,7 +450,7 @@ describe('Issue #684 イベント予約の実操作', () => {
     })
     apiMocks.reorderOccurrenceWaitlist.mockResolvedValue({ success: true, occurrence_version: 5, order: ['wait-2', 'wait-1'], log_id: 'log-2' })
     const view = await mount(<EventBookingsPage />)
-    const reorderButtons = elements(view.container).filter((element) => element.tagName === 'BUTTON' && element.textContent === '待ち順を変える')
+    const reorderButtons = elements(view.container).filter((element) => element.tagName === 'BUTTON' && element.textContent === '待ち順を変更する')
     expect(reorderButtons).toHaveLength(2)
     await click(reorderButtons[1])
     await click(buttonByText(view.container, '上へ'))
@@ -965,7 +965,7 @@ describe('Issue #684 イベント予約の実操作', () => {
     expect(view.container.textContent).not.toContain('来場・不参加の記録を変えられませんでした。')
   })
 
-  it('切り替えて戻ったあとの押し直しを、前の応答が終わらせない', async () => {
+  it('戻っても通信中の同じ予約へ再送せず、別の店の処理を古い応答が終わらせない', async () => {
     const stale = deferred<{ ok: true }>()
     const fresh = deferred<{ ok: true }>()
     let updateCalls = 0
@@ -986,18 +986,25 @@ describe('Issue #684 イベント予約の実操作', () => {
     accountMock.selectedAccountId = 'account-a'
     await view.rerender(<EventBookingsPage />)
 
-    // 切替で世代が変わったので、同じ行をもう一度押せる。
-    expect(propsOf(actionButton(view.container, 'booking-a', 'attended')).disabled).toBe(false)
+    await click(actionButton(view.container, 'booking-a', 'attended'))
+    expect(updateCalls).toBe(1)
+
+    accountMock.selectedAccountId = 'account-b'
+    await view.rerender(<EventBookingsPage />)
     await click(actionButton(view.container, 'booking-a', 'attended'))
     expect(updateCalls).toBe(2)
 
-    // 前の世代の応答は、今の「記録中…」を解かない。
+    // 別の店の通信は続けられ、前の店の応答では処理中を解かない。
     stale.resolve({ ok: true })
     await flush()
     expect(propsOf(actionButton(view.container, 'booking-a', 'attended')).disabled).toBe(true)
 
     fresh.resolve({ ok: true })
     await flush()
+    accountMock.selectedAccountId = 'account-a'
+    await view.rerender(<EventBookingsPage />)
+    await click(actionButton(view.container, 'booking-a', 'attended'))
+    expect(updateCalls).toBe(3)
     expect(view.container.textContent).not.toContain('来場・不参加の記録を変えられませんでした。')
   })
 

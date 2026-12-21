@@ -16,6 +16,7 @@ export function formatPreviousDate(startsAt: string): string {
 }
 
 type Ready = {
+  source: MenuItem[] | null | undefined;
   menu: MenuItem;
   staff: StaffItem;
   startsAt: string;
@@ -26,8 +27,9 @@ type Ready = {
  * 1-0 前回と同じで予約 (booking-plus 1)。
  * 予約の最初に、前回の予約（メニュー・担当・前回の日）を札で出す。
  * 押すとメニューと担当が入ったまま日時へ直接進む。
- * 対象外（履歴なし・担当が辞めた・メニューが止まっている）・読み込み失敗は
- * 黙って出さない（今までどおりの最初になる）。
+ * 対象外（履歴なし・担当が辞めた・メニューが止まっている）は表示しない。
+ * 「前回」と呼ぶのは今より前の予約だけ。口が今より後や読めない日時を返しても札を出さない
+ * （これからの予約は予約の履歴の「これから」で確かめる）。
  */
 export default function RepeatCard({
   menus: menusProp,
@@ -39,15 +41,20 @@ export default function RepeatCard({
   onRepeat: (menu: MenuItem, staff: StaffItem) => void;
 }) {
   const [ready, setReady] = useState<Ready | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setReady(null); setFailed(false);
     (async () => {
       try {
         const menus = menusProp ?? (await api.menus()).menus;
         if (!alive) return;
         const res: LastBookingResponse = await api.lastBooking();
         if (!alive || !res.available || !res.booking) return;
+        const startedAt = Date.parse(res.booking.starts_at);
+        if (!Number.isFinite(startedAt) || startedAt >= Date.now()) return;
         const menu = menus.find((m) => m.id === res.booking!.menu.id);
         if (!alive || !menu) return;
         // 担当の札に要る顔写真つきの全体像を取り直す（辞めた・外れたら出さない）。
@@ -56,6 +63,7 @@ export default function RepeatCard({
         const staff = staffRes.staff.find((s) => s.id === res.booking!.staff.id);
         if (!staff) return;
         setReady({
+          source: menusProp,
           menu,
           staff,
           startsAt: res.booking.starts_at,
@@ -63,14 +71,16 @@ export default function RepeatCard({
         });
       } catch (e) {
         logFailure('last-booking', e);
+        if (alive) setFailed(true);
       }
     })();
     return () => {
       alive = false;
     };
-  }, [menusProp]);
+  }, [menusProp, retry]);
 
-  if (!ready) return null;
+  if (failed) return <Button variant="secondary" onClick={() => setRetry(n => n + 1)}>前回の予約を読み直す</Button>;
+  if (!ready || ready.source !== menusProp) return null;
 
   return (
     <Button variant="option"
@@ -84,9 +94,7 @@ export default function RepeatCard({
           alt=""
           className="h-14 w-14 shrink-0 rounded-[10px] object-cover"
         />
-      ) : (
-        <span className="h-14 w-14 shrink-0 rounded-[10px] bg-liff-photo" aria-hidden="true" />
-      )}
+      ) : null}
       <span className="min-w-0 flex-1">
         <span className="mb-1 inline-block rounded-full bg-liff-soft px-2 py-0.5 text-[11px] font-bold text-liff-primary">
           前回と同じ

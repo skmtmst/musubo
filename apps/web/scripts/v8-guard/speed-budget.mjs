@@ -11,6 +11,7 @@ import {cpus,loadavg,platform,arch} from 'node:os'
 import {execFileSync} from 'node:child_process'
 import { chromium } from '@playwright/test'
 import { screenReady } from './screen-ready.mjs'
+import { answerWithGuardStoreStyle, prepareGuardStoreStyle } from './store-style.mjs'
 import { finishSpeedCheck } from './speed-outcome.mjs'
 import { SAMPLE_COUNT, REGRESSION_FACTOR, LONG_TASK_FLOOR_MS, ONE_FRAME_MS, speedPolicy } from './speed-policy.mjs'
 export { screenReady } from './screen-ready.mjs'
@@ -75,6 +76,8 @@ async function newPage(browser) {
       /* longtask が無いブラウザでは 0 のまま */
     }
   }, [SESSION])
+  // 飲食店の画面は、偽APIサーバーの店のスタイルの読みだけを飲食店にして測る（stubApi を使う目標はそちらで差し替える）。
+  await prepareGuardStoreStyle(page)
   return page
 }
 
@@ -159,7 +162,8 @@ export async function stubApi(page, mockFetch) {
       status: answered.status,
       contentType: 'application/json; charset=utf-8',
       headers: apiCorsHeaders(route),
-      body: answered.body,
+      // 飲食店の画面を開いているページでは、店のスタイルの読みを飲食店にする（store-style.mjs）。
+      body: answerWithGuardStoreStyle(typeof page.url === 'function' ? page.url() : '', route.request().method(), path, answered.body),
     })
   }
   await page.route('**/api/**', answer)

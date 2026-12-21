@@ -1,9 +1,10 @@
 'use client'
 import Card, { CardHeader } from '@/components/shared/card'
+import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from '@/components/shared/list-navigation'
-import { AlignLeft, Calendar, Check, CircleDot, Hash, ListChecks, Star, Type } from 'lucide-react';
+import { AlignLeft, Calendar, Check, CircleDot, Clock, FileText, Hash, Image, Link2, ListChecks, Mail, Phone, ToggleLeft, Type } from 'lucide-react';
 import type { FriendField, FriendFieldType, Folder } from '@line-crm/shared';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { CreatePage } from '@/components/templates';
@@ -18,27 +19,17 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { requestUnsavedAction } from '@/lib/unsaved-action';
 import { AttributeKindGuide, DuplicateNameNote, findDuplicateNames } from '@/components/friend-fields/attribute-kind-guide';
 import DefaultValueInput from '@/components/friend-fields/default-value-input'
-import { sameLabels, storedDefaultLabels, suggestKey } from './field-model';
+import { autoKey, randomKeyTail, sameLabels, storedDefaultLabels } from './field-model';
 import styles from './create.module.css'
 import { formatNumber } from '@/lib/format'
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { ToggleField } from '@/components/shared/toggle'
 
 const nameRequirement = requiredText('項目名を入力してください')
-const keyRequirement = requiredText('差し込みの名前を入力してください')
 const ecPathRequirement = requiredText('EC側の項目名を入力してください')
 
-/*
- * ★V8 友だち情報欄を作る・編集（Pencil ）。
- *
- * 型（CreatePage）の左に段「基本」（項目名・差し込みの名前・フォルダ）と段「種類」（よく使う6つの選ぶカード）、
- * 右の列に「種類（つづき）」の札・「値の扱い」（選択肢・既定値）・「オプション」3つの箱と「出す場所」、
- * （編集のみ）「いまの使用状況」。下の帯はキャンセル・保存を真ん中に。
- * 入力・検査・保存の中身は今の部品（src/v8/tags/field-editor.tsx）と同じ。
- * 絵に無い説明（種別の違い・作成後に変えられないもの）は板の頭の「？」へ入れた。
- */
-
-/* よく使う 6 つは左の選ぶカード、残りは右の札。 */
+/* 種類・選択肢・既定値の順に、共通のカードと欄を並べる。 */
+/* よく使う6つを先に出し、残りも同じ選ぶカードで広げる。 */
 const PRIMARY_TYPES: FriendFieldType[] = ['text', 'textarea', 'select', 'multi_select', 'date', 'number']
 const SECONDARY_TYPES: FriendFieldType[] = ['datetime', 'time', 'checkbox', 'url', 'tel', 'email', 'image', 'pdf']
 export const FIELD_TYPE_WORDS: Record<FriendFieldType, string> = {
@@ -57,19 +48,27 @@ export const FIELD_TYPE_WORDS: Record<FriendFieldType, string> = {
   image: '画像',
   pdf: 'PDF',
 }
-const TYPE_HINTS: Partial<Record<FriendFieldType, string>> = {
+const TYPE_HINTS: Record<FriendFieldType, string> = {
   text: '名前・番号など',
   textarea: '長い文',
   select: '都道府県など',
   multi_select: '興味のあることなど',
   date: '生年月日など',
   number: '回数・金額など',
+  datetime: '予約の日時など',
+  time: '希望の時刻など',
+  checkbox: '同意の有無など',
+  url: 'Webサイトなど',
+  tel: '連絡先の電話など',
+  email: '連絡先のメールなど',
+  image: '写真など',
+  pdf: '書類など',
 }
-const TYPE_ICONS: Partial<Record<FriendFieldType, typeof Type>> = {
+const TYPE_ICONS: Record<FriendFieldType, typeof Type> = {
   text: Type, textarea: AlignLeft, select: CircleDot, multi_select: ListChecks, date: Calendar, number: Hash,
+  datetime: Calendar, time: Clock, checkbox: ToggleLeft, url: Link2, tel: Phone, email: Mail, image: Image, pdf: FileText,
 }
 /* 「時刻」は保存できるようになった（時刻の口・既定値は HH:MM）。ほかの種類と同じく押して選ぶ。 */
-const TYPE_COUNT = PRIMARY_TYPES.length + SECONDARY_TYPES.length
 const NEEDS_OPTIONS = new Set<FriendFieldType>(['select', 'multi_select'])
 const FILE_TYPES = new Set<FriendFieldType>(['image', 'pdf'])
 /* 選択肢は絵のとおり3つの欄から（足すと増える）。 */
@@ -118,12 +117,12 @@ export default function FieldEditor({
   folders: Folder[]
   foldersState: 'loading' | 'ready' | 'error'
   foldersReloading?: boolean
-  onRetryFolders?: () => void
+  onRetryFolders?: () => unknown
   /** フォルダを選ぶ欄からその場で作る（dLffh）。閲覧のみ・引き継いだ項目は渡さない。 */
   onCreateFolder?: FolderSelectCreate
   /** 同名・同じ差し込み名の確認に使う既存の項目（IDEA-04）。 */
   siblings: FriendField[]
-  /** 既存項目を読めていない間の保存は送らない（R514）。 */
+  /** 既存項目を読めていない間の保存は送らない。 */
   siblingsReady: boolean
   saving: boolean
   error?: string
@@ -131,19 +130,28 @@ export default function FieldEditor({
   notices?: ReactNode
   backHref: string
   onCancel: () => void
-  /** 作成は第2引数に冪等キーが入る（R515）。編集では使わない。 */
+  /** 作成は第2引数に冪等キーが入る。編集では使わない。 */
   onDraftChange?: (values: FieldEditorValues) => void
   onSubmit: (values: FieldEditorValues, requestKey: string) => void
 }) {
   usePageTitle(host?.title ?? (mode === 'create' ? '項目を作る' : '項目を編集'))
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'タグ', href: host ? '/hq/friend-attributes?tab=fields' : '/tags?tab=fields', onSelect: host ? () => requestUnsavedAction(onCancel) : undefined }])
 
-  /* 編集では保存済みの既定値を選択肢名へ戻して持つ（R139・R182）。 */
+  /* 編集では保存済みの既定値を選択肢名へ戻して持つ。 */
   const stored = field ? storedDefaultLabels(field) : { single: '', multi: [] }
   const [name, setName] = useState(field?.name ?? '')
-  const [fieldKey, setFieldKey] = useState(host && field ? field.fieldKey : '')
-  const [keyTouched, setKeyTouched] = useState(false)
+  /*
+   * 差し込みの名前を作るときに人が入れない。店はサーバーが付け、
+   * 統括のひな形はここで付ける（配るときに店ごとに重ならない名前へ直る）。
+   */
+  const [keyTail] = useState(randomKeyTail)
+  const fieldKey = useMemo(() => {
+    if (mode !== 'create') return field?.fieldKey ?? ''
+    if (!host) return ''
+    return autoKey(name, new Set(siblings.map((item) => item.fieldKey)), keyTail)
+  }, [mode, field?.fieldKey, host, name, siblings, keyTail])
   const [type, setType] = useState<FriendFieldType>(field?.type ?? 'text')
+  const [showMoreTypes, setShowMoreTypes] = useState(false)
   const [options, setOptions] = useState<string[]>(field?.options ?? [])
   const [defaultValue, setDefaultValue] = useState(stored.single)
   const [defaultOptions, setDefaultOptions] = useState<string[]>(stored.multi)
@@ -165,19 +173,14 @@ export default function FieldEditor({
   }
   const fieldError = (key: string) => validationTarget === key && validationError
     ? <p className={styles.fieldError} role="alert" id={`ff-error-${key}`}>{validationError}</p> : null
-  useEffect(() => { setValidationError(''); setValidationTarget('') }, [name, fieldKey, options, defaultValue, defaultOptions, ecFieldPath])
+  useEffect(() => { setValidationError(''); setValidationTarget('') }, [name, type, options, defaultValue, defaultOptions, ecFieldPath])
 
   const optionList = useMemo(() => options.map((value) => value.trim()).filter(Boolean), [options])
   const nameDuplicates = useMemo(() => findDuplicateNames(siblings, name, field?.id ?? null), [siblings, name, field?.id])
-  const keyOwners = useMemo(() => {
-    const key = fieldKey.trim()
-    if (!key) return []
-    return siblings.filter((item) => item.fieldKey === key && item.id !== field?.id).map((item) => item.name)
-  }, [siblings, fieldKey, field?.id])
 
   /* 未保存の番兵：作るは何か入れたら、編集は読み込んだ項目と違えば。 */
   const dirty = mode === 'create'
-    ? Boolean(name || fieldKey || keyTouched || type !== 'text' || optionList.length > 0 || defaultValue || defaultOptions.length > 0
+    ? Boolean(name || type !== 'text' || optionList.length > 0 || defaultValue || defaultOptions.length > 0
       || isPersonal || !isStarred || ecIsMaster || ecFieldPath || folderId)
     : field !== null && !locked && (
       name !== field.name
@@ -194,7 +197,7 @@ export default function FieldEditor({
   const folderDraftGuard = useRef<FolderDraftGuard | null>(null)
   const [folderCreating, setFolderCreating] = useState(false)
 
-  /* 入力を変えたら次の作成は別の要求として新しいキーにする（R515）。 */
+  /* 入力を変えたら次の作成は別の要求として新しいキーにする。 */
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID())
   useEffect(() => {
     idempotencyKeyRef.current = crypto.randomUUID()
@@ -221,16 +224,16 @@ export default function FieldEditor({
       ecFieldPath: ecIsMaster ? ecFieldPath.trim() : '',
     }), [name, fieldKey, effectiveType, folderId, optionList, host, options, field?.optionDefinitions, defaultOptions, defaultValue, isPersonal, isStarred, ecIsMaster, ecFieldPath])
   useEffect(() => { onDraftChange?.(draftValues) }, [draftValues, onDraftChange])
+  const visibleTypes = [...PRIMARY_TYPES, ...SECONDARY_TYPES.filter(item => showMoreTypes || effectiveType === item)]
   const typeLocked = mode === 'edit' || locked
   const optionsActive = NEEDS_OPTIONS.has(effectiveType) && !locked
   const optionsDisabledReason = locked ? 'この情報欄は編集できません' : !optionsActive ? '種類が選択肢の項目のときに追加できます' : undefined
   const destination = folders.find((folder) => folder.id === folderId)?.name ?? '未分類'
-  const shownKey = mode === 'create' ? (fieldKey.trim() || 'pet_name') : (field?.fieldKey ?? '')
 
   const selectType = (next: FriendFieldType) => {
-    if (typeLocked) return
+    if (typeLocked || next === effectiveType) return
     setType(next)
-    /* 種類を変えたら既定値は捨てる（見えない古い値が 422 で弾かれる。ATTR-07・R139）。 */
+    /* 種類を変えたら既定値は捨てる（見えない古い値が 422 で弾かれるのを防ぐため）。 */
     setDefaultValue('')
     setDefaultOptions([])
   }
@@ -239,10 +242,9 @@ export default function FieldEditor({
     if (saving || folderCreating) return
     if (mode === 'create' && !siblingsReady) return
     if (nameRequirement.check(name)) return failField('name', nameRequirement.check(name)!)
-    if (mode === 'create' && keyRequirement.check(fieldKey)) return failField('key', keyRequirement.check(fieldKey)!)
     if (NEEDS_OPTIONS.has(effectiveType) && optionList.length === 0) return failField('options', '選択肢を1つ以上入力してください')
     if (ecIsMaster && ecPathRequirement.check(ecFieldPath)) return failField('ec', ecPathRequirement.check(ecFieldPath)!)
-    /* 選択肢から外れた既定値は送る前に止める（R139）。 */
+    /* 選択肢から外れた既定値は送る前に止める。 */
     if (effectiveType === 'multi_select') {
       const missing = defaultOptions.filter((item) => !optionList.includes(item))
       if (missing.length > 0) return failField('default', `既定値の「${missing[0]}」は選択肢にありません。選択肢か既定値を直してください`)
@@ -254,8 +256,6 @@ export default function FieldEditor({
     if (effectiveType === 'select' && defaultValue && !optionList.includes(defaultValue)) {
       return failField('default', `既定値の「${defaultValue}」は選択肢にありません。選択肢か既定値を直してください`)
     }
-    if (mode === 'create' && !/^[a-z][a-z0-9_]{0,31}$/.test(fieldKey.trim())) return failField('key', '差し込みの名前は英小文字で始まる英数字と _ の32文字以内にしてください')
-    if (keyOwners.length) return failField('key', 'この差し込みの名前はすでに使われています')
     setValidationTarget(''); setValidationError('')
     const save = () => onSubmit(draftValues, idempotencyKeyRef.current)
     if (folderDraftGuard.current) folderDraftGuard.current(save)
@@ -277,25 +277,12 @@ export default function FieldEditor({
     </>
   )
 
-  const aside = (
+  const additionalSettings = (
     <div className={styles.aside}>
       <div className={styles.sideStack}>
-        <Card variant="aside" aria-labelledby="ff-more-types">
-          <h2 className={styles.sideCardTitle} id="ff-more-types">{`種類（つづき：全${TYPE_COUNT}種）`}</h2>
-          <RadioCardGroup className={styles.chipColumn} legend="項目の種類（つづき）">
-            {SECONDARY_TYPES.map((item) => (
-              <RadioCard key={item} variant="row" name="friend-field-secondary-type" value={item}
-                checked={effectiveType === item} disabled={typeLocked}
-                icon={<Star aria-hidden="true" />} title={FIELD_TYPE_WORDS[item]} ariaLabel={FIELD_TYPE_WORDS[item]}
-                onChange={() => selectType(item)} onClick={() => selectType(item)} />
-            ))}
-          </RadioCardGroup>
-        </Card>
-
-        <Card variant="aside" aria-labelledby="ff-values" data-field="options">
-          <h2 className={styles.sideCardTitle} id="ff-values">値の扱い</h2>
-          <p className={styles.sideNote}>{`「${FIELD_TYPE_WORDS.select}」「${FIELD_TYPE_WORDS.multi_select}」のときは選択肢を並べます。`}</p>
-          <div className={styles.optionStack}>
+        {!FILE_TYPES.has(effectiveType) ? <Card variant="form" aria-labelledby="ff-values" data-field="options">
+          <CardHeader size="stacked" titleId="ff-values" title={NEEDS_OPTIONS.has(effectiveType) ? '値の扱い' : '既定値の設定'} />
+          {NEEDS_OPTIONS.has(effectiveType) ? <div className={styles.optionStack}>
             {optionRows.map((value, index) => (
               <Field key={index} label="選択肢"><SaveErrorField names={["value","option"]}><TextField
                   ref={index === 0 ? (element) => { validationRefs.current.options = element } : undefined}
@@ -313,7 +300,7 @@ export default function FieldEditor({
             <span>
               <Button type="button" disabled={!optionsActive} title={optionsDisabledReason} onClick={() => setOptions([...optionRows, ''])}>選択肢を足す</Button>
             </span>
-          </div>
+          </div> : null}
           <div className={styles.defaultBox} ref={(element) => { validationRefs.current.default = element }}>
             <Field label="既定値（任意）" htmlFor="ff-default" error={validationTarget === 'default' ? validationError : undefined}>
             {/* 複数選択は登録済みの選択肢から複数選ぶ。単一選択は一覧から1つ選ぶ（R139）。 */}
@@ -331,10 +318,10 @@ export default function FieldEditor({
             />
             </Field>
           </div>
-        </Card>
+        </Card> : null}
 
-        <Card variant="aside" aria-labelledby="ff-options">
-          <h2 className={styles.sideCardTitle} id="ff-options">オプション</h2>
+        <Card variant="form" aria-labelledby="ff-options">
+          <CardHeader size="stacked" titleId="ff-options" title="オプション" />
           <SaveErrorField names={["isPersonal","is_personal"]}><ToggleField checked={isPersonal} onChange={setIsPersonal} disabled={locked || saving}>個人情報として保護（画面で伏せる）</ToggleField></SaveErrorField>
           <SaveErrorField names={["isStarred","is_starred"]}><ToggleField checked={isStarred} onChange={setIsStarred} disabled={locked || saving}>友だち一覧の列に出す</ToggleField></SaveErrorField>
           <SaveErrorField names={["ecIsMaster","ec_is_master"]}><ToggleField checked={ecIsMaster} onChange={setEcIsMaster} disabled={locked || saving}>EC側の値を正とする（EC連携で上書き）</ToggleField></SaveErrorField>
@@ -358,10 +345,10 @@ export default function FieldEditor({
       {!host && mode === 'edit' ? (
         <>
           <h2 className={styles.asideTitle}>いまの使用状況</h2>
-          <dl className={styles.placeList}>
-            <div className={styles.placeRow}><dt>値が入っている友だち</dt><dd>{typeof field?.usageCount === 'number' ? `${formatNumber(field.usageCount)} 人` : '未集計'}</dd></div>
-            {field?.displayTargets?.length ? <div className={styles.placeRow}><dt>使用先</dt><dd>{field.displayTargets.join('・')}</dd></div> : null}
-          </dl>
+          <DetailContent>
+            <DetailField label="値が入っている友だち">{typeof field?.usageCount === 'number' ? `${formatNumber(field.usageCount)} 人` : '未集計'}</DetailField>
+            {field?.displayTargets?.length ? <DetailField label="使用先">{field.displayTargets.join('・')}</DetailField> : null}
+          </DetailContent>
           <p className={styles.asideText}>{field?.isPersonal ? '個人情報として保護されています。見られる・変えられるのは権限のある担当者だけです。' : '個人情報の保護は未設定です。'}</p>
         </>
       ) : null}
@@ -377,9 +364,6 @@ export default function FieldEditor({
         help={<>{host ? '各アカウントへ配る情報欄のひな形を作ります。種類と差し込みの名前は作ったあと変えられません。' : mode === 'create' ? '友だち1人ひとりに持たせる情報欄を作ります。種類は作ったあと「移行」でだけ変えられます' : '名前・フォルダ・値の扱いを変えられます。種類は「移行」でだけ変えられます'}{help}</>}
         identity={host ? undefined : back}
         notice={host?.notice}
-        previewLabel="種類と設定を見る"
-        previewTitle="項目の種類と設定"
-        preview={aside}
         footerActions={host ? host.footer(submit, () => requestUnsavedAction(onCancel)) : <>
           <Button type="button" onClick={() => requestUnsavedAction(onCancel)} disabled={saving}>キャンセル</Button>
           <Button
@@ -410,37 +394,22 @@ export default function FieldEditor({
               disabled={locked || saving}
               aria-required="true"
               placeholder="例：愛犬のお名前"
-              onChange={(event) => { setName(event.target.value); if (mode === 'create' && !keyTouched) setFieldKey(suggestKey(event.target.value)) }}
+              onChange={(event) => setName(event.target.value)}
             /></SaveErrorField>
 {fieldError('name')}
 <DuplicateNameNote duplicates={nameDuplicates} kindLabel="項目" /></Field>
-          <div  data-field="key"><Field requirement={mode === 'create' ? keyRequirement : undefined} label={<span id="ff-key">{mode === 'create' ? '差し込みの名前（英字）' : '差し込みの名前（変えられません）'}</span>}>
-
+          {mode === 'edit' ? <div data-field="key"><Field readOnly label={<span id="ff-key">差し込みの名前（変えられません）</span>}>
             <span className={styles.keyRow}>
-              {mode === 'create' ? (
-                <SaveErrorField names={["fieldKey","keyTouched","field_key","key_touched"]}><AffixedTextField monospace startAdornment="{{field." endAdornment="}}"
-                  ref={(element) => { validationRefs.current.key = element }}
-                  invalid={validationTarget === 'key' && Boolean(validationError)}
-                  aria-describedby={validationTarget === 'key' && validationError ? 'ff-error-key' : undefined}
-                  value={fieldKey}
-                  aria-labelledby="ff-key"
-                  aria-required="true"
-                  placeholder="pet_name"
-                  onChange={(event) => { setKeyTouched(true); setFieldKey(event.target.value) }}
-                /></SaveErrorField>
-              ) : <AffixedTextField monospace startAdornment="{{field." endAdornment="}}" readOnly value={field?.fieldKey ?? ''} aria-labelledby="ff-key" />}
+              <AffixedTextField monospace startAdornment="{{field." endAdornment="}}" readOnly value={field?.fieldKey ?? ''} aria-labelledby="ff-key" />
             </span>
-            {fieldError('key')}
-            {keyOwners.length > 0
-              ? <p className={styles.fieldError}>{`この差し込みの名前はすでに「${keyOwners[0]}」で使われています。別の名前にしてください。`}</p>
-              : <p className={styles.keyNote}>{`メッセージに {{field.${shownKey}}} と書くと、その人の値に置き換わります`}</p>}
-          </Field></div>
+            <p className={styles.keyNote}>{`メッセージに {{field.${field?.fieldKey ?? ''}}} と書くと、その人の値に置き換わります`}</p>
+          </Field></div> : null}
           <div ><Field label={<span>フォルダ</span>}>
 
             {foldersState === 'error' ? (
               <div className={styles.inlineRetry}>
                 <Notice tone="danger" className={styles.fieldErrorNoticePlacement} >{mode === 'create' ? 'フォルダを読み込めませんでした。今は未分類にしか入れられません。' : '所属を読み込めませんでした。今の所属は変わらず保存されます。'}</Notice>
-                {onRetryFolders ? <Button type="button" variant="text" onClick={onRetryFolders} disabled={foldersReloading}>もう一度読み込む</Button> : null}
+                {onRetryFolders ? <Button type="button" variant="text" busy={foldersReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={onRetryFolders} disabled={foldersReloading}>もう一度読み込む</Button> : null}
               </div>
             ) : (
               <span className={styles.selectBox}>
@@ -463,28 +432,30 @@ export default function FieldEditor({
         <Card variant="form" gap="normal" aria-labelledby="ff-type">
           <CardHeader size="stacked" titleId="ff-type" title="種類"
             meta={host ? '種類は作ったあと変えられません。別の種類は新しいひな形として作ってください。' : mode === 'edit' ? '種類は変えられません。別の種類にしたいときは一覧の「移行」から新しい項目へ移してください。' : '作ったあとは「移行」でだけ変えられます'} />
-          <RadioCardGroup className={styles.typeGrid} legend="項目の種類（よく使う）">
-            {PRIMARY_TYPES.map((item) => {
-              const Icon = TYPE_ICONS[item] ?? Type
+          <RadioCardGroup id="ff-type-choices" columns={3} legend="項目の種類">
+            {visibleTypes.map((item) => {
+              const Icon = TYPE_ICONS[item]
               return (
                 <RadioCard
                   key={item}
-                  name="friend-field-primary-type"
+                  name="friend-field-type"
                   value={item}
                   checked={effectiveType === item}
                   disabled={typeLocked}
                   icon={<Icon aria-hidden="true" />}
-                  contentPlacement="below-indicator"
                   title={FIELD_TYPE_WORDS[item]}
                   ariaLabel={FIELD_TYPE_WORDS[item]}
                   note={TYPE_HINTS[item]}
                   onChange={(value) => selectType(value as FriendFieldType)}
-                  onClick={() => { if (effectiveType === item) selectType(item) }}
                 />
               )
             })}
           </RadioCardGroup>
+          {!typeLocked ? <span><Button type="button" aria-expanded={showMoreTypes} aria-controls="ff-type-choices" onClick={() => setShowMoreTypes(!showMoreTypes)}>
+            {showMoreTypes ? 'ほかの種類を閉じる' : 'ほかの種類を見る'}
+          </Button></span> : null}
         </Card>
+        {additionalSettings}
       </CreatePage>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject={mode === 'edit' ? '項目への変更' : '入力した項目'} onConfirm={confirmLeave} onCancel={cancelLeave} />
     </>

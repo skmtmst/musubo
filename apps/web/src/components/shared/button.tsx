@@ -1,11 +1,12 @@
 
 import Link from '@/components/shared/list-navigation'
 import type { LinkProps } from 'next/link'
-import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw } from 'lucide-react'
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw, Download } from 'lucide-react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
-import TooltipBubble from './tooltip-bubble'
+import { MISSING_INPUT_PRESSED, useMissingInputHostContext } from './missing-input-host'
+import { usePermissionLockTip } from './permission-lock-tip'
 
 type CommonProps = {
   /**
@@ -19,7 +20,7 @@ type CommonProps = {
    * そろえるときだけ使う（★管理画面：行内の操作は32）。本文の操作は
    * `standard` のままにする。
    */
-  size?: 'standard' | 'field' | 'compact' | 'inline' | 'slot' | 'thumbnail' | 'composer' | 'composer-small' | 'inbox-tool' | 'booking'
+  size?: 'standard' | 'field' | 'large' | 'compact' | 'inline' | 'slot' | 'thumbnail' | 'composer' | 'composer-small' | 'inbox-tool' | 'booking'
   fullWidth?: boolean
   align?: 'start'
   /**
@@ -38,7 +39,7 @@ type CommonProps = {
   /** 権限で使えない理由。Tab・吹き出しを保ち、送信と移動を止める専用の口。 */
   lockedReason?: string | null
   /** 欄の横の小さな文字操作。指定した操作だけ詰め、既定のボタンは変えない。 */
-  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text'
+  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text' | 'media-slot'
   className?: string
   /** Authored action words only; entity names and arbitrary values remain unchanged. */
   actionWording?: boolean
@@ -52,6 +53,17 @@ type NativeButtonProps = CommonProps &
     href?: never
     /** 既存の無効条件に対応する理由。押せる状態では表示しない。 */
     disabledReason?: string | null
+    /** 選択確定の操作が未確定で保存を止めた時の赤枠（［このスタイルにする］など）。 */
+    invalid?: boolean
+    /**
+     * 必須の入力が足りない時の「押せる保存」（渡した画面だけに効く）。`reason` がある間も押せる形のまま置き、
+     * 押されたら `onClick` を呼ばずに `onPress`（足りない欄を赤くして1つ目へ移す処理）を呼んで、
+     * ボタンの下に「保存できません。」＋`reason` の1行を出す。入力がそろって `reason` が無くなると1行も消える。
+     * 権限（lockedReason）・処理中（busy）・ほかの理由で押せない形（disabled）は、これより先に効く。
+     * `reason` がある間は押し下げで打っている欄の焦点を外さない（欄の赤字でボタンがずれて押しが消えるのを防ぐ）。
+     * 渡さない画面は今までどおり（入力不足は disabled＋disabledReason）。
+     */
+    missingInput?: { reason?: string | null; onPress: () => void }
     /** 開いた直後に標的を寄せたいときだけ渡す（未保存の離脱確認の主ボタン）。 */
     ref?: React.Ref<HTMLButtonElement>
     /**
@@ -93,6 +105,14 @@ type LinkButtonProps = CommonProps &
   }
 
 export type ButtonProps = NativeButtonProps | LinkButtonProps
+
+/** Reserve an external tab during the click when the destination comes from an asynchronous request. */
+export function openPendingExternalTab(): Window | null {
+  const tab = window.open('about:blank', '_blank')
+  // Keep the handle for navigation without letting the destination control the admin tab.
+  if (tab) tab.opener = null
+  return tab
+}
 
 /** 「完了」の見せ時間（★管理画面 仕上げ §2: 1.2秒）。 */
 const DONE_FLASH_MS = 1200
@@ -142,7 +162,7 @@ export default function Button(props: ButtonProps) {
 
   if ('href' in props && props.href !== undefined) {
     const { children, icon, count, lockedReason: _lockedReason, actionWording: _actionWording, className: _className, href, external, size: _size, variant: _variant, align, fullWidth, textTone: _textTone, presentation, filterActive: _filterActive, ...linkProps } = props
-    for (const key of ['busy', 'busyLabel', 'done', 'doneLabel', 'widthReserve', 'disabledReason']) delete (linkProps as Record<string, unknown>)[key]
+    for (const key of ['busy', 'busyLabel', 'done', 'doneLabel', 'widthReserve', 'disabledReason', 'missingInput', 'invalid']) delete (linkProps as Record<string, unknown>)[key]
     const newTab = external || linkProps.target === '_blank'
     return (
       <Link href={href} className={classes} data-shared-button="" data-variant={variant} data-align={fullWidth ? undefined : align} data-full-width={fullWidth || undefined} data-presentation={presentation} {...linkProps} data-text-content={hasButtonText(children) || undefined} target={newTab ? '_blank' : linkProps.target} rel={newTab ? 'noopener noreferrer' : linkProps.rel} aria-label={iconButtonLabel(props)}>
@@ -182,12 +202,15 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     widthReserve = 'states',
     disabled,
     disabledReason,
+    invalid,
+    missingInput,
     lockedReason,
     onPointerEnter: onPointerEnterProp,
     onPointerLeave: onPointerLeaveProp,
     onPointerDown: onPointerDownProp,
     onFocus: onFocusProp,
     onBlur: onBlurProp,
+    onDoubleClick: onDoubleClickProp,
     onKeyDown: onKeyDownProp,
     ref,
     onClick,
@@ -196,35 +219,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
   const children = props.actionWording ? normalizeActionNode(rawChildren) : rawChildren
   const permissionLocked = Boolean(lockedReason)
   const ariaLocked = buttonProps['aria-disabled'] === true || buttonProps['aria-disabled'] === 'true'
-  const reasonId = useId()
-  const tipId = useId()
-  const focusFrame = useRef(0)
-  const [tip, setTip] = useState<{ left: number; top: number; below: boolean } | null>(null)
-  const showReason = useCallback(() => {
-    const element = elementRef.current
-    if (!element) return
-    const css = getComputedStyle(document.documentElement)
-    const edge = Number.parseFloat(css.getPropertyValue('--polish-space-row')) || 8
-    const width = Number.parseFloat(css.getPropertyValue('--polish-tooltip-width')) || 288
-    const gap = Number.parseFloat(css.getPropertyValue('--polish-tooltip-gap')) || 8
-    const rect = element.getBoundingClientRect()
-    const below = rect.top < 48
-    setTip({ left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)), top: below ? rect.bottom + gap : rect.top - gap, below })
-  }, [])
-  const hideReason = useCallback(() => setTip(null), [])
-  useEffect(() => () => cancelAnimationFrame(focusFrame.current), [])
-  useEffect(() => {
-    if (!tip) return
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { cancelAnimationFrame(focusFrame.current); hideReason() } }
-    document.addEventListener('keydown', key)
-    window.addEventListener('scroll', hideReason, true)
-    window.addEventListener('resize', hideReason)
-    return () => {
-      document.removeEventListener('keydown', key)
-      window.removeEventListener('scroll', hideReason, true)
-      window.removeEventListener('resize', hideReason)
-    }
-  }, [tip, hideReason])
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, buttonProps['aria-describedby'])
 
   /*
    * ★管理画面 仕上げ §2「保存中・完了」。DOM に出す文字は常に今のラベル1つだけ
@@ -237,6 +232,39 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
   const automaticLock = useRef(false)
   const stateful = busy !== undefined || done !== undefined || props.busyLabel !== undefined || automaticBusy
   const busyNow = busy === true || automaticBusy
+
+  /*
+   * 入力不足の「押せる保存」（missingInput を渡した画面だけ）。押した後だけ「保存できません。〜」の1行を出し、
+   * 入力がそろって理由が無くなったら1行を消す（もう一度空にしても、押すまでは出さない）。
+   */
+  const missingHost = useMissingInputHostContext()
+  const missingReason = missingInput?.reason || null
+  const missingActive = Boolean(missingReason) && !permissionLocked && !ariaLocked && !disabled && !busyNow
+  const [missingPressed, setMissingPressed] = useState(false)
+  if (missingPressed && !missingReason) setMissingPressed(false)
+  const missingLineId = useId()
+  const missingShown = missingHost
+    ? missingActive && !buttonProps.hidden && missingHost.entry?.sourceId === missingLineId
+    : missingActive && missingPressed
+  /* 同じ画面で別の押せる保存が押されたら、こちらの1行は消す（1行を2本重ねない）。 */
+  const hasMissingInput = Boolean(missingInput)
+  const activeMissingReason = missingActive && !buttonProps.hidden ? missingReason : null
+  const syncMissingHost = missingHost?.sync
+  const clearMissingHost = missingHost?.clear
+  useLayoutEffect(() => {
+    if (!syncMissingHost || !hasMissingInput) return
+    syncMissingHost(missingLineId, missingLineId, activeMissingReason)
+  }, [syncMissingHost, hasMissingInput, missingLineId, activeMissingReason])
+  useLayoutEffect(() => {
+    if (!clearMissingHost || !hasMissingInput) return
+    return () => clearMissingHost(missingLineId)
+  }, [clearMissingHost, hasMissingInput, missingLineId])
+  useEffect(() => {
+    if (missingHost || !hasMissingInput) return
+    const pressedElsewhere = (event: Event) => { if ((event as CustomEvent<string>).detail !== missingLineId) setMissingPressed(false) }
+    window.addEventListener(MISSING_INPUT_PRESSED, pressedElsewhere)
+    return () => window.removeEventListener(MISSING_INPUT_PRESSED, pressedElsewhere)
+  }, [missingHost, hasMissingInput, missingLineId])
 
   /* done が true になったら 1.2 秒だけ ✓ を出して元の文字へ戻す。 */
   const [doneFlashing, setDoneFlashing] = useState(false)
@@ -307,13 +335,31 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
 
   const setRefs = (el: HTMLButtonElement | null) => {
     elementRef.current = el
+    lock.ref.current = el
     if (typeof ref === 'function') ref(el)
     else if (ref) ref.current = el
   }
 
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (permissionLocked || ariaLocked) { event.preventDefault(); event.stopPropagation(); return }
+    if (permissionLocked || ariaLocked) {
+      if (lock.handlers) lock.handlers.onClick(event)
+      else { event.preventDefault(); event.stopPropagation() }
+      return
+    }
     if (busyNow || disabled || automaticLock.current) return
+    // 入力不足の押せる保存：保存は呼ばず、欄の検査（赤くして1つ目へ移る）と「保存できません」の1行だけ。
+    // フォームの中の送信ボタン（type=submit）でも本来の送信を起こさない。
+    if (missingActive && missingInput && missingReason) {
+      event.preventDefault()
+      if (missingHost) {
+        missingHost.show({ sourceId: missingLineId, lineId: missingLineId, reason: missingReason })
+      } else {
+        window.dispatchEvent(new CustomEvent(MISSING_INPUT_PRESSED, { detail: missingLineId }))
+        setMissingPressed(true)
+      }
+      missingInput.onPress()
+      return
+    }
     // Reactがbusyを描き直す前と、onClick内からの再入も共通の門で止める。
     automaticLock.current = true
     setAutomaticError('')
@@ -350,31 +396,40 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       disabled={!permissionLocked && (Boolean(disabled) || busyNow)}
       aria-busy={busyNow ? true : undefined}
       {...buttonProps}
+      data-invalid={invalid ? 'true' : undefined}
       aria-disabled={permissionLocked || ariaLocked ? true : undefined}
-      aria-describedby={[buttonProps['aria-describedby'], permissionLocked ? reasonId : null].filter(Boolean).join(' ') || undefined}
+      aria-describedby={lock.handlers?.['aria-describedby'] ?? (missingShown ? [buttonProps['aria-describedby'], missingLineId].filter(Boolean).join(' ') : buttonProps['aria-describedby'])}
       data-text-content={hasButtonText(busyNow ? busyLabel : shownDone ? doneLabel : children) || undefined}
       data-permission-locked={permissionLocked ? '' : undefined}
+      data-no-name-tip={lock.handlers?.['data-no-name-tip']}
       title={buttonProps.title}
       aria-description={permissionLocked ? undefined : disabled && disabledReason ? disabledReason : buttonProps['aria-description']}
       aria-label={iconButtonLabel(props)}
-      onPointerEnter={(event) => { onPointerEnterProp?.(event); if (permissionLocked && event.pointerType !== 'touch') showReason() }}
-      onPointerLeave={(event) => {
-        onPointerLeaveProp?.(event)
-        if (permissionLocked && event.pointerType !== 'touch' && document.activeElement !== event.currentTarget) hideReason()
+      onPointerEnter={(event) => { onPointerEnterProp?.(event); lock.handlers?.onPointerEnter(event) }}
+      onPointerLeave={(event) => { onPointerLeaveProp?.(event); lock.handlers?.onPointerLeave(event) }}
+      onPointerDown={(event) => { if (permissionLocked) lock.handlers?.onPointerDown(event); else if (!ariaLocked) onPointerDownProp?.(event) }}
+      onMouseDown={(event) => {
+        buttonProps.onMouseDown?.(event)
+        /*
+         * 入力不足の押せる保存では、押し下げで打っている欄の焦点を外さない。外すと欄の赤字（焦点が外れた時に出す）が先に出て
+         * 下の帯がずれ、離した所がボタンの外になって押しが消える（作るページの 1152 で起きた）。押した後は onPress が最初の欄へ移す。
+         */
+        if (missingActive && missingInput) event.preventDefault()
       }}
-      onPointerDown={(event) => { if (permissionLocked) { if (event.pointerType === 'touch') showReason() } else if (!ariaLocked) onPointerDownProp?.(event) }}
-      onFocus={(event) => {
-        onFocusProp?.(event)
+      onFocus={(event) => { onFocusProp?.(event); lock.handlers?.onFocus() }}
+      onBlur={(event) => { onBlurProp?.(event); lock.handlers?.onBlur() }}
+      onDoubleClick={(event) => {
         if (permissionLocked) {
-          showReason()
-          // Tabの自動スクロールが終わった位置で描き直す。最初のscrollで理由を消したままにしない。
-          cancelAnimationFrame(focusFrame.current)
-          focusFrame.current = requestAnimationFrame(() => { if (document.activeElement === elementRef.current) showReason() })
-        }
+          if (lock.handlers) lock.handlers.onDoubleClick(event)
+          else { event.preventDefault(); event.stopPropagation() }
+        } else if (!ariaLocked) onDoubleClickProp?.(event)
       }}
-      onBlur={(event) => { onBlurProp?.(event); cancelAnimationFrame(focusFrame.current); if (permissionLocked) hideReason() }}
       onKeyDown={(event) => {
-        if ((permissionLocked || ariaLocked) && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); return }
+        if ((permissionLocked || ariaLocked) && (event.key === 'Enter' || event.key === ' ')) {
+          if (lock.handlers) lock.handlers.onKeyDown(event)
+          else { event.preventDefault(); event.stopPropagation() }
+          return
+        }
         onKeyDownProp?.(event)
       }}
       onClick={handleClick}
@@ -385,9 +440,10 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       {busyNow ? busyLabel : shownDone ? doneLabel : children}
       <ConditionCount count={count} />
     </button>
-    {permissionLocked ? <><span id={reasonId} hidden>{lockedReason}</span>{tip ? <TooltipBubble id={tipId} text={lockedReason!} left={tip.left} top={tip.top} below={tip.below} /> : null}</> : null}
+    {lock.node}
     {disabled && !buttonProps.hidden && !permissionLocked && !busyNow && disabledReason ? <span className={styles.disabledReason} role="status">{disabledReason}</span> : null}
-    {automaticError ? <span role="alert" data-button-error>{automaticError}</span> : null}
+    {!missingHost && missingShown && !buttonProps.hidden ? <span id={missingLineId} className={styles.missingInput} role="alert" data-missing-input="">{`保存できません。${missingReason}`}</span> : null}
+    {automaticError ? <span className="text-caption" role="alert" data-button-error>{automaticError}</span> : null}
   </>)
 }
 
@@ -407,4 +463,14 @@ const ACCOUNT_ACTIONS = {
 export function AccountActionButton({ action, ...props }: Omit<NativeButtonProps, 'children' | 'icon'> & { action: keyof typeof ACCOUNT_ACTIONS }) {
   const { label, icon: Icon } = ACCOUNT_ACTIONS[action]
   return <Button {...props} icon={Icon ? <Icon aria-hidden="true" /> : undefined}>{label}</Button>
+}
+
+/** 本文内の操作を横に並べ、入力不足や押せない理由の1行を同じ幅の下段へ折り返す。 */
+export function ButtonRow({ align = 'start', children }: { align?: 'start' | 'center'; children: ReactNode }) {
+  return <div className={styles.buttonRow} data-button-row="" data-align={align === 'center' ? 'center' : undefined}>{children}</div>
+}
+
+/** CSVの書き出しは、同じ印・白い副ボタンで示す。対象と取得処理は呼び出す画面が持つ。 */
+export function CsvActionButton({ children = 'CSVで書き出す', variant = 'secondary', ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode; variant?: 'secondary' | 'text' }) {
+  return <Button {...props as ButtonProps} variant={variant} icon={<Download aria-hidden="true" />}>{children}</Button>
 }
