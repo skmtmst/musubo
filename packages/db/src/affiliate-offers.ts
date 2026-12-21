@@ -1038,7 +1038,7 @@ export function jstMonthRange(at?: string): { start: string; end: string } {
   const month = jst.getUTCMonth();
   const pad = (n: number) => String(n).padStart(2, '0');
   const start = `${year}-${pad(month + 1)}-01T00:00:00+09:00`;
-  const next = new Date(Date.UTC(year, month + 1, 1) - 9 * 60 * 60 * 1000);
+  const next = new Date(Date.UTC(year, month + 1, 1));
   const end = `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}T00:00:00+09:00`;
   return { start, end };
 }
