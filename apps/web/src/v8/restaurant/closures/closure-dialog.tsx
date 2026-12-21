@@ -152,6 +152,8 @@ export default function ClosureDialog({
   const problem = inputError(input, today)
   const effectiveTableIds = useMemo(() => (pickTables ? (input.tableIds ?? []) : []), [pickTables, input.tableIds])
   const partial = effectiveTableIds.length > 0
+  const effectiveNotifyMedia = mediaStatus === 'ready' && media.length > 0 ? input.notifyMedia !== false : false
+  const mediaCodesKey = useMemo(() => media.map((m) => m.code).sort().join(','), [media])
   const previewScopeKey = useMemo(() => JSON.stringify([
     accountId,
     input.storeId,
@@ -160,9 +162,13 @@ export default function ClosureDialog({
     input.allDay,
     input.allDay ? null : input.startTime,
     input.allDay ? null : input.endTime,
+    input.kind,
+    effectiveNotifyMedia,
+    mediaStatus === 'ready',
+    mediaCodesKey,
     effectiveTableIds,
     editing?.id ?? null,
-  ]), [accountId, input.storeId, input.startDate, input.endDate, input.allDay, input.startTime, input.endTime, effectiveTableIds, editing?.id])
+  ]), [accountId, input.storeId, input.startDate, input.endDate, input.allDay, input.startTime, input.endTime, input.kind, effectiveNotifyMedia, mediaStatus, mediaCodesKey, effectiveTableIds, editing?.id])
 
   const executePreview = (id: number, scopeKey: string): Promise<PreviewState | null> => {
     const current = latestRef.current
@@ -221,8 +227,8 @@ export default function ClosureDialog({
 
   /*
    * 重なる予約。preview の口（電話番号・LINE の友だちか・連絡済みも返る）。
-   * 変える窓は自分自身を除く（excludeId）。日付・時間・卓の対象範囲が変わったときだけ再確認し、
-   * メモや種類・通知設定の変更では確認済みの予約スナップショットを破棄しない。
+   * 変える窓は自分自身を除く（excludeId）。メモ以外の条件（日時・卓・種類・他サイト通知）が変わったとき再確認し、
+   * メモだけの入力では確認済みのスナップショットを破棄しない。
    */
   useEffect(() => {
     if (!targetReady || problem || !accountId) {
@@ -235,9 +241,12 @@ export default function ClosureDialog({
       setPreviewLoading(false)
       return
     }
+    setPreview(null)
+    setPreviewFailed(false)
+    setPreviewError('')
     const id = ++seq.current
     const run = () => {
-      initialPreviewDoneRef.current = true
+      if (mediaStatus === 'ready') initialPreviewDoneRef.current = true
       void executePreview(id, previewScopeKey)
     }
     if (!initialPreviewDoneRef.current || previewAttempt > 0) {
@@ -260,6 +269,8 @@ export default function ClosureDialog({
       const next = { ...current, ...patch }
       const currentTables = pickTables ? (current.tableIds ?? []) : []
       const nextTables = nextPickTables ? (next.tableIds ?? []) : []
+      const currentNotify = mediaStatus === 'ready' && media.length > 0 ? current.notifyMedia !== false : false
+      const nextNotify = mediaStatus === 'ready' && media.length > 0 ? next.notifyMedia !== false : false
       const scopeChanged =
         current.storeId !== next.storeId
         || current.startDate !== next.startDate
@@ -267,6 +278,8 @@ export default function ClosureDialog({
         || current.allDay !== next.allDay
         || (current.allDay ? null : current.startTime) !== (next.allDay ? null : next.startTime)
         || (current.allDay ? null : current.endTime) !== (next.allDay ? null : next.endTime)
+        || current.kind !== next.kind
+        || currentNotify !== nextNotify
         || currentTables.length !== nextTables.length
         || currentTables.some((id, index) => id !== nextTables[index])
       if (scopeChanged) {

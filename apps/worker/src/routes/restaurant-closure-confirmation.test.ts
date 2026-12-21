@@ -115,41 +115,40 @@ describe('休業の確認', () => {
   expect(testDb.raw.prepare("SELECT confirmation_revision FROM rt_reservations WHERE id='reservation-ginza'").get()).toEqual({confirmation_revision:2});
  });
 
- it('予約0件の日でpreview後にnotifyMedia:falseやメモ・種類を変えても登録でき、日時や卓が変われば409で拒む',async()=>{
+ it('予約0件・同じnotifyMediaならメモ追記で登録でき、日時・卓・種類・notifyMediaが変われば409で拒む',async()=>{
   seedRestaurantFixture();
-  const previewInput={storeId:'store-ginza',startDate:'2099-02-01',endDate:'2099-02-01',allDay:true,kind:'temporary_closed',memo:null,tableIds:[],notifyMedia:true};
+  const previewInput={storeId:'store-ginza',startDate:'2099-02-01',endDate:'2099-02-01',allDay:true,kind:'temporary_closed',memo:null,tableIds:[],notifyMedia:false};
   const previewRes=await request('/api/restaurant-test/closures/preview?account_id=account-1',previewInput);
   expect(previewRes.status).toBe(200);
   const previewData=(await previewRes.json() as any).data;
   expect(previewData.reservations).toHaveLength(0);
   expect(typeof previewData.confirmationSnapshot).toBe('string');
 
-  // 閉じる知らせ対象の予約サイトが0件の店舗（notifyMedia:false）かつメモ追記・種類変更は同じ予約対象範囲なので登録できる
-  const createRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+  // 種類を勝手に変えた保存は409で拒否する
+  const changedKindRes=await request('/api/restaurant-test/closures?account_id=account-1',{
    ...previewInput,
    kind:'private_event',
+   expectedSnapshot:previewData.confirmationSnapshot,
+  });
+  expect(changedKindRes.status).toBe(409);
+
+  // 同じnotifyMedia:false・同じ種類のままメモを追記した保存は登録できる
+  const createRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...previewInput,
    memo:'QA-1221-test-closure',
-   notifyMedia:false,
    expectedSnapshot:previewData.confirmationSnapshot,
   });
   expect(createRes.status).toBe(201);
 
-  // 一方、対象日付や対象卓がpreview時点と異なる場合は409 confirmation_changedで拒否する
+  // 対象日付や対象卓がpreview時点と異なる場合は409 confirmation_changedで拒否する
   const changedDateRes=await request('/api/restaurant-test/closures?account_id=account-1',{
    ...previewInput,
    startDate:'2099-02-02',
    endDate:'2099-02-02',
-   notifyMedia:false,
    expectedSnapshot:previewData.confirmationSnapshot,
   });
   expect(changedDateRes.status).toBe(409);
 
-  const changedTableRes=await request('/api/restaurant-test/closures?account_id=account-1',{
-   ...previewInput,
-   startDate:'2099-02-03',
-   endDate:'2099-02-03',
-  });
-  expect(changedTableRes.status).toBe(201);
   const preview2=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...previewInput,startDate:'2099-02-04',endDate:'2099-02-04'})).json() as any).data;
   const mismatchTable=await request('/api/restaurant-test/closures?account_id=account-1',{
    ...previewInput,
@@ -159,6 +158,107 @@ describe('休業の確認', () => {
    expectedSnapshot:preview2.confirmationSnapshot,
   });
   expect(mismatchTable.status).toBe(409);
+ });
+
+ it('通知オフで事前確認したスナップショットを通知オンの保存・更新へ使い回すと409で拒み、通知タスクを作らない',async()=>{
+  seedRestaurantFixture();
+  testDb.raw.exec(`
+   INSERT INTO rt_media(id,code,name,parser_key,accepts_reservations) VALUES('m-rev','review-media','検証媒体','p',1);
+   INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','m-rev',1);
+  `);
+  const baseInput={storeId:'store-ginza',startDate:'2099-03-01',endDate:'2099-03-01',allDay:true,kind:'temporary_closed',memo:null,tableIds:[]};
+  const offPreview=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...baseInput,notifyMedia:false})).json() as any).data;
+  const escalatedCreate=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...baseInput,
+   notifyMedia:true,
+   expectedSnapshot:offPreview.confirmationSnapshot,
+  });
+  expect(escalatedCreate.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closures WHERE start_date='2099-03-01'").get()).toEqual({n:0});
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 通知オフで正しく作成した後、編集でも通知オフのpreviewで通知オンへPATCHすることは拒む
+  const validOff=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...baseInput,
+   notifyMedia:false,
+   expectedSnapshot:offPreview.confirmationSnapshot,
+  });
+  expect(validOff.status).toBe(201);
+  const created=(await validOff.json() as any).data.closure;
+  const editOffPreview=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...baseInput,notifyMedia:false,excludeId:created.id})).json() as any).data;
+  const escalatedPatch=await app().request(`/api/restaurant-test/closures/${created.id}?account_id=account-1`,{
+   method:'PATCH',
+   headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},
+   body:JSON.stringify({...baseInput,notifyMedia:true,expectedVersion:created.version,expectedSnapshot:editOffPreview.confirmationSnapshot}),
+  },env);
+  expect(escalatedPatch.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+ });
+
+ it('通知オンで事前確認した後に通知先サイトや通知先スタッフ設定が変わったら409で拒み、再確認後のみ保存できる',async()=>{
+  seedRestaurantFixture();
+  testDb.raw.exec(`
+   INSERT INTO rt_media(id,code,name,parser_key,accepts_reservations) VALUES('m-a','media-a','媒体A','pa',1),('m-b','media-b','媒体B','pb',1);
+   INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','m-a',1),('store-ginza','m-b',0);
+   INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid,status)
+     VALUES('mgr-1','org-fixture','store-ginza','店長1','store_manager','U-mgr-1','active'),
+           ('mgr-2','org-fixture','store-ginza','店長2','staff','U-mgr-2','active');
+  `);
+  const input={storeId:'store-ginza',startDate:'2099-03-10',endDate:'2099-03-10',allDay:true,kind:'temporary_closed',memo:null,tableIds:[],notifyMedia:true};
+
+  // 1) preview後に閉じる知らせ対象サイト（close_on_booking）が増えた場合は409
+  const snapBeforeMediaAdd=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+  testDb.raw.prepare("UPDATE rt_store_media_links SET close_on_booking=1 WHERE store_id='store-ginza' AND media_id='m-b'").run();
+  const afterMediaAdd=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   expectedSnapshot:snapBeforeMediaAdd.confirmationSnapshot,
+  });
+  expect(afterMediaAdd.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 2) preview後に通知先スタッフ設定（rt_close_notification_settings）が変わった場合も409
+  const snapBeforeRecipientChange=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+  testDb.raw.prepare("INSERT INTO rt_close_notification_settings(store_id,notify_reopen,recipient_mode,membership_ids_json,version) VALUES('store-ginza',1,'selected','[\"mgr-2\"]',1)").run();
+  const afterRecipientChange=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   expectedSnapshot:snapBeforeRecipientChange.confirmationSnapshot,
+  });
+  expect(afterRecipientChange.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 3) preview後に自動通知の有効フラグ（rt_inventory_rules.notify）がオフ→オンに変わった場合も409
+  testDb.raw.prepare("INSERT INTO rt_inventory_rules(store_id,stop_line,stop_same_day,threshold,notify) VALUES('store-ginza',0,0,2,0) ON CONFLICT(store_id) DO UPDATE SET notify=0").run();
+  const snapWhileRuleMuted=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+  testDb.raw.prepare("UPDATE rt_inventory_rules SET notify=1 WHERE store_id='store-ginza'").run();
+  const afterRuleUnmuted=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   expectedSnapshot:snapWhileRuleMuted.confirmationSnapshot,
+  });
+  expect(afterRuleUnmuted.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 4) preview後に通知先スタッフのLINE送り先（line_uid）が変わった場合も409
+  const snapBeforeUidChange=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+  testDb.raw.prepare("UPDATE rt_memberships SET line_uid='U-mgr-2-new' WHERE id='mgr-2'").run();
+  const afterUidChange=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   expectedSnapshot:snapBeforeUidChange.confirmationSnapshot,
+  });
+  expect(afterUidChange.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 5) 最新の通知先状態でpreviewし直せば201で保存でき、確認した2媒体分の通知タスクが作られる
+  const confirmedSnap=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+  const confirmedRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   memo:'確認後のメモ追記は通る',
+   expectedSnapshot:confirmedSnap.confirmationSnapshot,
+  });
+  expect(confirmedRes.status).toBe(201);
+  expect(testDb.raw.prepare("SELECT channel,status FROM rt_closure_close_tasks WHERE store_id='store-ginza' ORDER BY channel").all()).toEqual([
+   {channel:'media-a',status:'close'},
+   {channel:'media-b',status:'close'},
+  ]);
  });
 
 });

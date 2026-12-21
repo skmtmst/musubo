@@ -28,6 +28,8 @@ function scopeOf(input: RestaurantClosureInput) {
     allDay: input.allDay,
     startTime: input.allDay ? null : input.startTime,
     endTime: input.allDay ? null : input.endTime,
+    kind: input.kind,
+    notifyMedia: Boolean(input.notifyMedia),
     tableIds: input.tableIds ?? [],
   })
 }
@@ -270,5 +272,111 @@ describe('臨時休業・貸切ダイアログ：予約0件の保存と日付欄
     const endField = endButton.closest('[data-field]') ?? endButton.parentElement?.parentElement
     expect(startField?.parentElement).toBe(formStack)
     expect(endField?.parentElement).toBe(formStack)
+  })
+
+  it('INV-1 連携サイト読込完了や通知オンオフ切替でnotifyMediaが変わったら、古い確認証跡を使い回さず再確認してから保存する', async () => {
+    fixture.previewClosure.mockImplementation(async (_accountId: string, body: RestaurantClosureInput) => ({
+      data: {
+        reservations: [],
+        waitlistCount: 0,
+        contactedCount: 0,
+        conflicts: [],
+        confirmationSnapshot: scopeOf(body),
+      },
+    }))
+    fixture.createClosure.mockImplementation(async (_accountId: string, body: RestaurantClosureInput) => {
+      if (body.expectedSnapshot !== scopeOf(body)) {
+        throw new Error('confirmation_changed')
+      }
+      return {
+        data: {
+          closure: {
+            id: 'cl-notify',
+            storeId: body.storeId,
+            name: '臨時休業',
+            startDate: body.startDate,
+            endDate: body.endDate,
+            allDay: body.allDay,
+            startTime: null,
+            endTime: null,
+            kind: body.kind,
+            memo: body.memo ?? null,
+            tableIds: [],
+            notifyMedia: Boolean(body.notifyMedia),
+            createdBy: null,
+            createdByName: null,
+            createdAt: '',
+            updatedAt: '',
+            version: 1,
+          },
+          reservations: [],
+          waitlistCount: 0,
+          contactedCount: 0,
+          conflicts: [],
+        },
+      }
+    })
+
+    const media = [{ code: 'hotpepper', name: 'Hot Pepper グルメ' }]
+    const onSaved = vi.fn()
+    const view = render(
+      <ClosureDialog
+        target={{ mode: 'add', day: '2026-12-31' }}
+        accountId="acc-1"
+        storeId="store-1"
+        timezone="Asia/Tokyo"
+        today="2026-12-21"
+        tables={TABLES}
+        reservations={[]}
+        media={[]}
+        mediaStatus="loading"
+        canGoogle={false}
+        googleStatus="none"
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />,
+    )
+
+    // 予約サイト読込完了で notifyMedia:true が確定したら、その値で事前確認を取り直す
+    view.rerender(
+      <ClosureDialog
+        target={{ mode: 'add', day: '2026-12-31' }}
+        accountId="acc-1"
+        storeId="store-1"
+        timezone="Asia/Tokyo"
+        today="2026-12-21"
+        tables={TABLES}
+        reservations={[]}
+        media={media}
+        mediaStatus="ready"
+        canGoogle={false}
+        googleStatus="none"
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: '臨時休業・貸切を足す' })
+    await waitFor(() => expect(fixture.previewClosure).toHaveBeenLastCalledWith(
+      'acc-1',
+      expect.objectContaining({ notifyMedia: true }),
+    ))
+
+    // 通知チェックを一度オフにして事前確認を完了させた後、オンへ戻して即「この日を閉じる」を押す
+    const checkbox = within(dialog).getByRole('checkbox', { name: /Hot Pepper グルメに「閉じる知らせ」を出す/ })
+    fireEvent.click(checkbox)
+    await waitFor(() => expect(fixture.previewClosure).toHaveBeenLastCalledWith(
+      'acc-1',
+      expect.objectContaining({ notifyMedia: false }),
+    ))
+
+    fireEvent.click(checkbox)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'この日を閉じる' }))
+
+    await waitFor(() => expect(fixture.createClosure).toHaveBeenCalledTimes(1))
+    const savedBody = fixture.createClosure.mock.calls[0][1] as RestaurantClosureInput
+    expect(savedBody.notifyMedia).toBe(true)
+    expect(savedBody.expectedSnapshot).toBe(scopeOf(savedBody))
+    expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })

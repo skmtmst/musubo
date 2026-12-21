@@ -7,6 +7,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { validateClosure, publicClosure, closurePreview, restaurantClosureSnapshotQuery, type ClosureRow } from '../services/restaurant-closures.js';
 
 import { readCloseNotificationSettings, saveCloseNotificationSettings } from '../services/restaurant-close-settings.js';
+import { restaurantResponsibleMembers } from '../services/restaurant-inventory-rules.js';
 import { StampError } from '../services/visit-stamps.js';
 import { updateRestaurantFollowupBinding } from './restaurant-followup-binding.js';
 import { putRestaurantFollowupSetup, putRestaurantFollowupRow, get__api_restaurant_test_followups_storeId_15 } from './restaurant-followup-row.js';
@@ -260,8 +261,8 @@ restaurantTest.post('/api/restaurant-test/reservation-link', requireRole('owner'
 
 restaurantTest.get('/api/restaurant-test/closures', requireRole('owner','admin','staff'), get__api_restaurant_test_closures_14);
 
-/** previewと保存で重なる予約の対象範囲（店舗・日付・時間帯・対象卓）が変わっていないかを検査する。 */
-function sameClosureReservationScope(expectedInput: unknown, currentInput: import('@line-crm/shared').RestaurantClosureInput): boolean {
+/** previewと保存でメモ以外の入力（店舗・日付・時間帯・種類・対象卓・他サイト通知）が一致しているかを検査する。 */
+function sameClosureConfirmedInput(expectedInput: unknown, currentInput: import('@line-crm/shared').RestaurantClosureInput): boolean {
   if (!expectedInput || typeof expectedInput !== 'object') return false;
   const left = expectedInput as Partial<import('@line-crm/shared').RestaurantClosureInput>;
   const leftTables = Array.isArray(left.tableIds) ? left.tableIds : [];
@@ -271,8 +272,63 @@ function sameClosureReservationScope(expectedInput: unknown, currentInput: impor
     && left.endDate === currentInput.endDate
     && left.allDay === currentInput.allDay
     && (currentInput.allDay ? !left.startTime && !left.endTime : left.startTime === currentInput.startTime && left.endTime === currentInput.endTime)
+    && left.kind === currentInput.kind
+    && left.notifyMedia === currentInput.notifyMedia
     && leftTables.length === rightTables.length
     && leftTables.every((id, index) => id === rightTables[index]);
+}
+
+/** 休業保存時に作成・再開され得る他サイト通知タスクと通知先スタッフ設定の証跡を作る。 */
+async function closureNotificationTargets(
+  db: D1Database,
+  input: import('@line-crm/shared').RestaurantClosureInput,
+  existingClosureId: string | null,
+): Promise<string> {
+  const openTasks = existingClosureId
+    ? (await db.prepare(`SELECT channel, start_date AS startDate FROM rt_closure_close_tasks WHERE closure_id=? AND status<>'reopen' ORDER BY start_date, channel`).bind(existingClosureId).all<{ channel: string; startDate: string }>()).results
+    : [];
+  if (!input.notifyMedia && openTasks.length === 0) {
+    return JSON.stringify({ notifyMedia: false, channels: [], reopenTargets: [] });
+  }
+  const channels = input.notifyMedia
+    ? (await db.prepare(`SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code`).bind(input.storeId).all<{ code: string }>()).results.map((r) => r.code)
+    : [];
+  const storeFlag = await db.prepare(`SELECT s.line_account_id AS lineAccountId, COALESCE((SELECT notify FROM rt_inventory_rules r WHERE r.store_id=s.id), 1) AS ruleNotify FROM rt_stores s WHERE s.id=?`).bind(input.storeId).first<{ lineAccountId: string | null; ruleNotify: number }>();
+  const closeSettings = await readCloseNotificationSettings(db, input.storeId);
+  const recipients = input.notifyMedia
+    ? (await restaurantResponsibleMembers(db, input.storeId, input.startDate)).map((m) => ({ id: m.id, lineUid: m.line_uid }))
+    : [];
+  const reopenDates = [...new Set(openTasks.map((t) => t.startDate))];
+  const reopenTargets = await Promise.all(reopenDates.map(async (startDate) => ({
+    startDate,
+    channels: openTasks.filter((t) => t.startDate === startDate).map((t) => t.channel),
+    recipients: (await restaurantResponsibleMembers(db, input.storeId, startDate)).map((m) => ({ id: m.id, lineUid: m.line_uid })),
+  })));
+  return JSON.stringify({
+    notifyMedia: Boolean(input.notifyMedia),
+    channels,
+    lineAccountId: storeFlag?.lineAccountId ?? null,
+    ruleNotify: Boolean(storeFlag?.ruleNotify ?? 1),
+    settings: {
+      notifyReopen: closeSettings.notifyReopen,
+      recipientMode: closeSettings.recipientMode,
+      membershipIds: closeSettings.membershipIds,
+      version: closeSettings.version,
+    },
+    recipients,
+    reopenTargets,
+  });
+}
+
+function closureNotifyBatchGuardSql(storeId: string, existingClosureId: string | null) {
+  const sql = `SELECT json_object(
+    'channels', (SELECT json_group_array(code) FROM (SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code)),
+    'acct', (SELECT line_account_id FROM rt_stores WHERE id=?),
+    'rule', COALESCE((SELECT notify FROM rt_inventory_rules WHERE store_id=?), 1),
+    'cfgVer', COALESCE((SELECT version FROM rt_close_notification_settings WHERE store_id=?), 0),
+    'openTasks', (SELECT COUNT(*) FROM rt_closure_close_tasks WHERE ? IS NOT NULL AND closure_id=? AND status<>'reopen')
+  )`;
+  return { sql, binds: [storeId, storeId, storeId, storeId, existingClosureId, existingClosureId] as unknown[] };
 }
 
 /** previewも保存も同じ検査・影響計算。版はPATCH/DELETEで必須。 */
@@ -307,17 +363,25 @@ for(const action of ['preview','create','patch'] as const) {
    const preview=await closurePreview(db,input,periods,current?.id??excluded??null);
    if(preview.conflicts.length)return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:preview},409);
    if(action==='preview') {
+    const targetClosureId=current?.id??excluded??null;
     const rows=JSON.stringify(preview.reservations.map(r=>({id:r.id,revision:r.confirmationRevision})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
-    return c.json({success:true,data:{...preview,confirmationSnapshot:JSON.stringify({input,periods,rows})}});
+    const notify=await closureNotificationTargets(db,input,targetClosureId);
+    const guardQuery=closureNotifyBatchGuardSql(input.storeId,targetClosureId);
+    const notifyGuard=(await db.prepare(`${guardQuery.sql} AS guard`).bind(...guardQuery.binds).first<{guard:string}>())?.guard??'';
+    return c.json({success:true,data:{...preview,confirmationSnapshot:JSON.stringify({input,periods,rows,notify,notifyGuard})}});
    }
    let expectedRows: string | undefined;
+   let expectedNotifyGuard: string | undefined;
    if(b.expectedSnapshot!==undefined){
     if(typeof b.expectedSnapshot!=='string'||b.expectedSnapshot.length>90000)return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);
-    let expected: { input: unknown; periods: unknown; rows: unknown };
+    let expected: { input: unknown; periods: unknown; rows: unknown; notify?: unknown; notifyGuard?: unknown };
     try{expected=JSON.parse(b.expectedSnapshot);}catch{return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);}
-    if(!expected||typeof expected.rows!=='string'||!sameClosureReservationScope(expected.input,input)||JSON.stringify(expected.periods)!==JSON.stringify(periods))
+    const currentNotify=await closureNotificationTargets(db,input,current?.id??null);
+    if(!expected||typeof expected.rows!=='string'||typeof expected.notify!=='string'||!sameClosureConfirmedInput(expected.input,input)||JSON.stringify(expected.periods)!==JSON.stringify(periods)||expected.notify!==currentNotify)
       return c.json({success:false,error:'confirmation_changed',code:'confirmation_changed',data:{count:preview.reservations.length}},409);
     expectedRows=expected.rows;
+    const needsAtomicNotifyGuard=Boolean(input.notifyMedia)||(typeof expected.notifyGuard==='string'&&!expected.notify.includes('"channels":[],"reopenTargets":[]'));
+    expectedNotifyGuard=needsAtomicNotifyGuard&&typeof expected.notifyGuard==='string'?expected.notifyGuard:undefined;
    }
    const values=[input.startDate,input.endDate,Number(input.allDay),input.startTime,input.endTime,input.kind,input.memo,JSON.stringify(input.tableIds),JSON.stringify(periods),Number(input.notifyMedia)];
    try {
@@ -328,7 +392,11 @@ for(const action of ['preview','create','patch'] as const) {
      if(expectedRows===undefined) saved=await write.run();
      else {
       const snapshot=restaurantClosureSnapshotQuery(input,periods);
-      const results=await db.batch([db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows),write]);
+      const notifyCheck=expectedNotifyGuard!==undefined?closureNotifyBatchGuardSql(input.storeId,current?.id??null):null;
+      const guardStmt=notifyCheck
+        ? db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? AND (${notifyCheck.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows,...notifyCheck.binds,expectedNotifyGuard)
+        : db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows);
+      const results=await db.batch([guardStmt,write]);
       saved=results[1];
      }
      if(!saved.meta.changes)return c.json({success:false,error:'version_conflict'},409);
@@ -338,7 +406,11 @@ for(const action of ['preview','create','patch'] as const) {
      if(expectedRows===undefined) await write.run();
      else {
       const snapshot=restaurantClosureSnapshotQuery(input,periods);
-      await db.batch([db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows),write]);
+      const notifyCheck=expectedNotifyGuard!==undefined?closureNotifyBatchGuardSql(input.storeId,null):null;
+      const guardStmt=notifyCheck
+        ? db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? AND (${notifyCheck.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows,...notifyCheck.binds,expectedNotifyGuard)
+        : db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows);
+      await db.batch([guardStmt,write]);
      }
     }
    }catch(error){if(String(error).includes('closure_overlap'))return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:await closurePreview(db,input,periods,current?.id??excluded??null)},409);
