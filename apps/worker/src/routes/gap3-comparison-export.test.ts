@@ -42,3 +42,25 @@ test('CMP-11: 実際の認証の閲覧専用境界も集計CSVのPOSTを許す',
  d.raw.exec("UPDATE staff_members SET access_level='read_only' WHERE id='o'");const a=new Hono<Env>();a.use('*',async(c,next)=>{c.env={DB:d.db} as any;await next();});a.use('*',authMiddleware);a.route('/',storeComparison);
  const r=await a.request('/api/hq/store-comparison/export',{method:'POST',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json','Idempotency-Key':'auth-export'},body:JSON.stringify(filters)});expect(r.status,await r.clone().text()).toBe(202);
 });
+
+test('C18: 選んだ組の一覧・平均・CSVは同じ可視店だけを含み、組外を混ぜない', async () => {
+ d.raw.exec("INSERT INTO traffic_pools(id,slug,name,active_account_id,is_active,created_at,updated_at) VALUES('pool','pool','比較組','store1',1,'now','now'); INSERT INTO pool_accounts(id,pool_id,line_account_id) VALUES('p1','pool','store1'),('p2','pool','store2'),('p3','pool','store3')");
+ const app = gapApp(d, [storeComparison], {...gapOwner, readOnly: true});
+ const query = new URLSearchParams({...filters, poolId: 'pool'});
+ const response = await gapCall(app, `/api/hq/store-comparison?${query}`);
+ expect(response.status).toBe(200);
+ const { data } = await response.json() as any;
+ expect(data.total).toBe(3);
+ expect(data.average.bookings).toBe(2);
+ expect(data.rows.map((row:any) => row.accountId)).toEqual(['store3', 'store2', 'store1']);
+ const started = await gapCall(app, '/api/hq/store-comparison/export', 'POST', {...filters, poolId: 'pool'}, 'pool-export');
+ expect(started.status).toBe(202);
+ const {data: job} = await started.json() as any;
+ await processComparisonExports(d.db);
+ const csv = await gapCall(app, `/api/hq/store-comparison/exports/${job.id}/download`);
+ expect(csv.status).toBe(200);
+ const lines = (await csv.text()).split('\r\n');
+ expect(lines).toHaveLength(4);
+ expect(lines.slice(1).map(line => line.split(',')[0])).toEqual(['"店3"', '"店2"', '"店1"']);
+ expect(lines[1]).toContain('"3","1"');
+});

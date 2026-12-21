@@ -3,6 +3,7 @@
 - [大きいデータでの速度点検の修正履歴](release-log/unreleased/609-kenta-scale-benchmark-fix-1221.md)
 - [店の業種に合うテンプレートの見本](release-log/unreleased/620-kenta-template-samples-1221.md)
 - [マイルの閲覧専用操作の修正履歴](release-log/unreleased/600-kenta-mileage-viewer-save.md)
+- [店の比較の店の組絞り込みの修正履歴](release-log/unreleased/607-kenta-c18-store-pool-1221.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
 - [お客さまの画面の見本を全体表示する変更履歴](release-log/unreleased/527-kenta-customer-look-phone-fit.md)
