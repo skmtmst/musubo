@@ -20,6 +20,7 @@ CREATE TABLE broadcast_correction_recipients (
  friend_id TEXT NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
  PRIMARY KEY(broadcast_id,friend_id)
 );
+CREATE INDEX idx_broadcast_correction_recipients_friend ON broadcast_correction_recipients(friend_id);
 CREATE INDEX idx_broadcast_correction_original ON broadcasts(correction_of_broadcast_id) WHERE correction_of_broadcast_id IS NOT NULL;
 
 ALTER TABLE template_versions ADD COLUMN sender_id TEXT REFERENCES line_senders(id);

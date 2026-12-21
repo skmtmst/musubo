@@ -10672,6 +10672,8 @@ CREATE INDEX idx_broadcast_asset_versions_asset
 
 CREATE INDEX idx_broadcast_correction_original ON broadcasts(correction_of_broadcast_id) WHERE correction_of_broadcast_id IS NOT NULL;
 
+CREATE INDEX idx_broadcast_correction_recipients_friend ON broadcast_correction_recipients(friend_id);
+
 CREATE INDEX idx_broadcast_insights_broadcast_id ON broadcast_insights(broadcast_id);
 
 CREATE INDEX idx_broadcast_insights_status ON broadcast_insights(status);

@@ -40,3 +40,16 @@ test('テンプレートの送り手は下書きだけを更新し、公開時�
         raw.close();
     }
 });
+
+test('訂正宛先を友だちで探すときは単独索引を使い、全件走査しない', () => {
+    const raw = new Database(':memory:');
+    try {
+        raw.exec(readFileSync(new URL('../bootstrap.sql', import.meta.url), 'utf8'));
+        const plan = raw.prepare('EXPLAIN QUERY PLAN SELECT broadcast_id FROM broadcast_correction_recipients WHERE friend_id=?').all('friend') as { detail: string }[];
+        expect(plan.some(row => row.detail.includes('SEARCH broadcast_correction_recipients USING INDEX idx_broadcast_correction_recipients_friend (friend_id=?)'))).toBe(true);
+        const columns = raw.prepare('PRAGMA index_info(idx_broadcast_correction_recipients_friend)').all() as { name: string }[];
+        expect(columns.map(column => column.name)).toEqual(['friend_id']);
+    } finally {
+        raw.close();
+    }
+});
