@@ -1,10 +1,14 @@
 'use client'
+import { countInterpolationTemplateCharacters } from '@line-crm/shared'
+
 
 import { Fragment, useState } from 'react'
 import { Zap } from 'lucide-react'
 import { CardHeader } from '@/components/shared/card'
 import { Field, FieldError } from '@/components/shared/form-controls'
-import { TextField } from '@/components/shared/text-field'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
+import InterpolationInput, { type useMessageInterpolation } from '@/components/shared/interpolation-input'
+import { MessageBody } from '@/components/shared/message-insert-row'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import Button from '@/components/shared/button'
@@ -18,9 +22,10 @@ import { isTapActionKind } from '@/lib/tap-actions'
 import { MESSAGE_TEXT_MAX, type Panel, type ChoiceKind } from './carousel-core'
 import { inlineActionsText } from './carousel-button-options'
 
-export default function CarouselButtons({ actions, selectedIndex, fields, hqHost, host, folderAccountId, liffId, sources, actionOptions, onChange, kindOptions, extraKinds }: {
+export default function CarouselButtons({ interpolation, actions, selectedIndex, fields, hqHost, host, folderAccountId, liffId, sources, actionOptions, onChange, kindOptions, extraKinds }: {
   kindOptions: (current: ChoiceKind) => ChoiceKind[]
   extraKinds: readonly TapActionExtraKind[]
+  interpolation?: ReturnType<typeof useMessageInterpolation>
   actions: Panel['actions']
   selectedIndex: number
   fields: ReturnType<typeof useFormErrors>
@@ -32,16 +37,16 @@ export default function CarouselButtons({ actions, selectedIndex, fields, hqHost
   actionOptions: ReturnType<typeof useActionOptions>
   onChange: (actions: Panel['actions']) => void
 }) {
+  const hq = useHqInterpolation()
   const [editing, setEditing] = useState<number | null>(null)
   return <>{actions.map((action, ai) => {
     const setAction = (patch: Partial<typeof action>) => onChange(actions.map((item, index) => index === ai ? { ...item, ...patch } : item))
-    const label = <Field label="ボタンの文字"><SaveErrorField names={[`actions.${ai}.label`, 'label', 'action.label']}>
-      <TextField value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onChange={event => setAction({ label: event.target.value })} />
-    </SaveErrorField></Field>
+    const label = <Field label="ボタンの文字" required><MessageBody><SaveErrorField names={[`actions.${ai}.label`, 'label', 'action.label']}>
+      <InterpolationInput countCharacters={countInterpolationTemplateCharacters} maxLength={20} singleLine interpolation={interpolation} accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onValueChange={label => setAction({ label })} />
+    </SaveErrorField></MessageBody></Field>
     const editActions = () => <InlineActionList actions={action.actions} {...actionOptions} onChange={next => setAction({ actions: next })} />
-    const tap = <Field label={host ? '押したら・中身' : undefined}><SaveErrorField names={['action']}><TapActionField
+    const tap = <Field label="押したときの動き" required><SaveErrorField names={['action']}><TapActionField
       name={`カード${selectedIndex + 1}のボタン${ai + 1}`} kindLabel={`カード${selectedIndex + 1}のボタン${ai + 1}の動き`}
-      labelControl={host ? undefined : label}
       allowExtras accountId={hqHost ? null : folderAccountId} extrasError={fields.error(`card-${selectedIndex}-button-${ai}`)}
       value={{ kind: action.kind, uri: action.uri, text: action.text, refId: action.formId, tapExtras: action.tapExtras }}
       onChange={patch => setAction({
@@ -61,7 +66,7 @@ export default function CarouselButtons({ actions, selectedIndex, fields, hqHost
     return <Fragment key={ai}>
       <CardHeader size="stacked" headingLevel={3} title={`ボタン ${ai + 1}`} />
       <div {...fields.bind(`card-${selectedIndex}-button-${ai}`)} aria-describedby={fields.invalid(`card-${selectedIndex}-button-${ai}`) ? `cr-button-${ai}-error` : undefined}>
-        {host ? <SettingsFormRow layout="columns">{label}{tap}</SettingsFormRow> : tap}
+        <SettingsFormRow layout="columns">{label}{tap}</SettingsFormRow>
       </div>
       <FieldError id={`cr-button-${ai}-error`}>{fields.error(`card-${selectedIndex}-button-${ai}`)}</FieldError>
       {actions.length > 1 ? <div><Button variant="text" textTone="danger" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}を外す`} onClick={() => { setEditing(null); onChange(actions.filter((_, index) => index !== ai)) }}>このボタンを消す</Button></div> : null}

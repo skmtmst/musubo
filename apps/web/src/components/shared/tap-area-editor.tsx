@@ -86,7 +86,7 @@ export default function TapAreaEditor({
           {description ? <p className={styles.note}>{description}</p> : null}
         </div>
         <div className={styles.body}>
-          <div className={styles.canvas} data-tap-area-canvas="">
+          <div className={styles.canvas} data-tap-area-canvas={canvas ? 'custom' : 'image'}>
             {canvas ?? (
               <div className={styles.image} style={{ aspectRatio: String(aspectRatio) }} data-image={imageUrl ? '' : undefined}>
                 {imageUrl ? (

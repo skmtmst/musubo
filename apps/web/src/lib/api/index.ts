@@ -1,3 +1,5 @@
+import { accountEmailMethods } from './features/account-email'
+export type { AccountEmailStatus, AccountEmailIssue, AccountEmailConnection, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail } from './types/account-email'
 export type { BroadcastPreflight } from './types/broadcast-preflight-types';
 export type { AccountHealthSummary, PhotoAssetRun } from './types/publication-types';
 export { type RichMenuPublishRun } from './types/rich-menu-publish-types'
@@ -33,6 +35,7 @@ import { accessMethods } from './features/access'
 import { formsMethods } from './features/forms'
 import { trackingMethods } from './features/tracking'
 import { mediaMethods } from './features/media'
+import { interpolationMethods } from './features/interpolation'
 import { commonVarsMethods } from './features/common-vars'
 import { scenariosMethods } from './features/scenarios'
 import { broadcastsMethods } from './features/broadcasts'
@@ -74,6 +77,8 @@ import { entryRoutesMethods } from './features/entry-routes'
 import { identityMethods } from './features/identity'
 import { adsMethods } from './features/ads'
 export const api = {
+  ...accountEmailMethods,
+  interpolation: interpolationMethods.interpolation,
   individualQuotes: individualQuoteMethods.individualQuotes,
   pricingConditions: pricingConditionMethods.pricingConditions,
   musuboOnboardingPricing: musuboOnboardingPricingMethods.musuboOnboardingPricing,
@@ -107,6 +112,7 @@ export const api = {
   scenarios: scenariosMethods.scenarios,
   broadcasts: broadcastsMethods.broadcasts,
   broadcastMessageAssets: broadcastsMethods.broadcastMessageAssets,
+  coupons: broadcastsMethods.coupons,
   segments: broadcastsMethods.segments,
   accountSettings: settingsMethods.accountSettings,
   users: accessMethods.users,
@@ -281,6 +287,8 @@ export type {
   OperationSendPath,
   OperationSendPathsResponse,
   OperationHistoryEntry,
+  StripeReviewItem,
+  StripeReviewPage,
 } from './types/operations'
 export type {
   FormDeleteImpact,
@@ -340,6 +348,8 @@ export type {
   BroadcastSavedView,
   BroadcastAssetKind,
   BroadcastMessageAsset,
+  CouponRedemption,
+  CouponStats,
   BroadcastInsight,
 } from './types/broadcasts'
 export type {
@@ -544,6 +554,7 @@ export type {
   NenCampaignAfterAction,
   NenColumn,
   NenColumnCreateInput,
+  NenColumnUpdateInput,
   NenColumnDeliveryPreview,
   NenPetProfile,
   NenUnavailableMetric,
@@ -575,6 +586,13 @@ export type {
   PhotoDerivatives,
   PhotoBulkDecision,
   PhotoBulkReviewResult,
+  PhotoSafetyStatus,
+  PhotoSafetyEvent,
+  PhotoSafetyHistory,
+  PhotoSafetyQueue,
+  PhotoSafetyQueueItem,
+  PhotoSafetyScanStatus,
+  PhotoSafetyResult,
 } from './types/nen-photos'
 export type { AdPlatform, AdConversionLog } from './types/ads'
 export type {

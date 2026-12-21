@@ -40,7 +40,7 @@ export default function PeopleDayList({ rows, canMark, visits, onOpen, usageStyl
           </span>
           <PeopleVisitActions usageStyle={usageStyle} mark={visits.mark(row.id)} ready={visits.status === 'ready'} busy={visits.busy(row.id)}
             canMark={canMark && (row.status === 'confirmed' || visits.mark(row.id) !== null)}
-            onMark={(kind, minutes) => void visits.markVisit(row.id, kind, minutes)} onUnmark={() => void visits.markVisit(row.id, null)} />
+            onMark={(kind, minutes) => visits.markVisit(row.id, kind, minutes)} onUnmark={() => visits.markVisit(row.id, null)} />
         </Card></li>
       })}
     </ol>}

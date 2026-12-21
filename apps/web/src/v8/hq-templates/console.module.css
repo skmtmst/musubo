@@ -133,9 +133,9 @@
 /* 絵：棒は高さ 8・地は薄い灰（#fafafc）。 */
 .progressBar { flex: 1; }
 
-/* 下の帯：本文のすぐ下・長いときは画面の下に追従。ボタンは中央。 */
+/* 下の帯：ページ末尾。ボタンは中央。 */
 .footer {
-  position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: center; align-items: center; gap: var(--tpl-htn-gap-s);
+  position: static; display: flex; justify-content: center; align-items: center; gap: var(--tpl-htn-gap-s);
   padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top);
 }
 .folderResultFooter { flex-wrap: wrap; }

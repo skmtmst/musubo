@@ -1070,6 +1070,8 @@
 
 ## 受信箱の列・入力・補助面（inbox-frame）
 
+- `InboxChannelBadge` は経路の文字と印を色と合わせて出す（LINE＝緑、Instagram＝公式ブランド色、メール＝灰色）。顧客タグの色には触れない。
+- `InboxChannelRow` は各経路の名前・本文の要約・未読・経路札を同じ形で並べ、`InboxChannelRows` は一覧のスクロールを持つ。取得と選択は画面が担当する。
 - **役目**：受信箱の3列、会話の媒体、返信入力、保存した検索と内部メモの補助面。
 - 絞り込みと並びの操作は `InboxFilterSlot`・`InboxSortSlot` に入れ、`InboxFilterControls` の中で内容幅を保つ。未読名は `InboxListName`。`InboxFilterPanel` の `value.quickFilter` は一覧と同じ期限条件、`slaEnabled` は期限超過／1時間以上待ちの区別、`auxiliaryActions` は対応ルール等の操作、`unassignedUnreadCount` は未割り当ての集計値（未取得はnull、0件は0）を受ける。取得・保存・URL更新は画面が持つ。
 - **持ち主（コード）**：`components/templates/inbox-page.tsx`、`components/shared/inbox-conversation-head.tsx`・同CSSと`inbox-head-menus.tsx`（会話の頭・担当・対応・検索・顧客欄の開閉）、`components/shared/inbox-thread.tsx`・同CSS（日付・吹き出し・時刻・送り手・引用、送信状態と `InboxThreadLoading` の骨組み）、`components/shared/inbox-list.tsx`・同CSS（題・札・探す欄・担当と経路、`InboxListRow` の選択表示）、`components/shared/inbox-composer.tsx`・同CSS、`components/shared/inbox-content.tsx`・同CSS。欄の保存・送信・開閉は画面が渡す。
@@ -1254,3 +1256,7 @@
 持ち主は `components/shared/operation-target-summary.tsx`。呼び出し側が実際の操作先のIDと名前を渡し、既存の詳細項目の型でLINEアカウント・店舗（店舗の操作のみ）・動いている環境を表示する。名前と環境を推測しない。正本は [操作する対象の確認](v8-requirements/confirmation-targets.md)。
 
 - スタンプのマスの数と描画用データは visit-stamps/public/preview が公開し、既存displayのslotCount/previewSlotsを再利用する。別のマス数の計算を作らない。
+
+### 受信箱の入力用途（U-19）
+
+`InboxComposerModeSwitch` は共通の `Tabs` で返信と社内メモを排他的に選びます。`InboxInputBox` の `mode="memo"` は薄黄地、`InboxComposerModeLabel` は用途を表示します。`SenderSelect` は全幅の選択欄と送信名の全文を持ちます（`components/shared/sender-select.tsx` と同CSS）。返信本文の差し込み部品は変更しません。

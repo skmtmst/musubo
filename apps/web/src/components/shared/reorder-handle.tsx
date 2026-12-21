@@ -281,22 +281,22 @@ export function useReorder<T>({
       : undefined,
   })
 
-  /** 「…」に入れる「上へ」「下へ」。つまみと同じ入口を通る。動かせない時は出さない。 */
-  const menuItems = (id: string, onDone?: () => void): ActionMenuItem[] => {
-    if (blocked) return []
+  /** 「…」に入れる「上へ」「下へ」。つまみと同じ入口を通る。指定時は動かせない理由付きで残す。 */
+  const menuItems = (id: string, onDone?: () => void, showBlocked = false): ActionMenuItem[] => {
+    if (blocked && !showBlocked) return []
     const from = ids.indexOf(id)
     return [
       {
         id: 'move-up',
         label: '上へ',
-        disabled: from <= 0,
+        disabled: blocked || from <= 0,
         disabledReason: moveReason(id, -1) ?? undefined,
         onSelect: () => { moveBy(id, -1, 'menu'); onDone?.() },
       },
       {
         id: 'move-down',
         label: '下へ',
-        disabled: from < 0 || from >= ids.length - 1,
+        disabled: blocked || from < 0 || from >= ids.length - 1,
         disabledReason: moveReason(id, 1) ?? undefined,
         onSelect: () => { moveBy(id, 1, 'menu'); onDone?.() },
       },

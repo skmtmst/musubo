@@ -17,27 +17,49 @@ function choose(container: HTMLElement, file: File) {
   fireEvent.change(inputOf(container), { target: { files: [file] } })
 }
 
-it('空の形：題・説明・制限・文字リンク。［ファイルを選ぶ］ボタンは置かない', () => {
+it('空の形：題・説明・制限。URL を手で入れる口と［ファイルを選ぶ］ボタンは置かない', () => {
   render(
-    <MediaSlot title="メイン画像を追加" accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024} onUrl={() => {}} onMediaPick={() => {}} />,
+    <MediaSlot title="メイン画像を追加" accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024} onFile={() => {}} />,
   )
   expect(frameOf().dataset.state).toBe('empty')
   expect(frameOf().dataset.designNode).toBe('Z7vd2')
   expect(screen.getByText('（PNG・JPEG・10MB まで）')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'URL で入れる' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: '登録メディアから選択する' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /URL/ })).toBeNull()
+  expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('button', { name: 'ファイルを選択する' })).toBeNull()
 })
 
-it('枠のどこを押してもファイルを選ぶ窓が開く。文字リンクは窓を開かない', () => {
-  const onUrl = vi.fn()
-  const { container } = render(<MediaSlot title="メイン画像を追加" onUrl={onUrl} onFile={() => {}} />)
+it('登録メディアから選べない枠は、どこを押してもファイルを選ぶ窓が開く', () => {
+  const { container } = render(<MediaSlot title="メイン画像を追加" onFile={() => {}} />)
   const click = vi.spyOn(inputOf(container), 'click')
   fireEvent.click(frameOf())
   expect(click).toHaveBeenCalledTimes(1)
-  fireEvent.click(screen.getByRole('button', { name: 'URL で入れる' }))
-  expect(onUrl).toHaveBeenCalledTimes(1)
-  expect(click).toHaveBeenCalledTimes(1)
+})
+
+it('登録メディアから選べる枠は、枠の中に［登録メディアから選択する］を置き、枠を押すと選ぶ窓を開く（ファイルの窓は開かない）', () => {
+  const onMediaPick = vi.fn()
+  const { container } = render(<MediaSlot title="メイン画像を追加" accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024} onFile={() => {}} onMediaPick={onMediaPick} dropsToLibrary />)
+  const click = vi.spyOn(inputOf(container), 'click')
+  const button = screen.getByRole('button', { name: '登録メディアから選択する' })
+  expect(frameOf().contains(button)).toBe(true)
+  expect(frameOf().textContent).toContain('ファイルをドロップしても入れられます')
+  expect(frameOf().querySelector('[title="ドロップしたファイルは登録メディアに入れてから使います"]')).toBeTruthy()
+  expect(screen.queryByText(/またはクリック/)).toBeNull()
+  fireEvent.click(button)
+  expect(onMediaPick).toHaveBeenCalledTimes(1)
+  fireEvent.click(frameOf())
+  expect(onMediaPick).toHaveBeenCalledTimes(2)
+  expect(click).not.toHaveBeenCalled()
+})
+
+it('登録メディアから選べる枠でも、ドロップしたファイルは受け取る。送り先が登録メディアでない所は、その文を出さない', () => {
+  const onFile = vi.fn()
+  render(<MediaSlot title="メイン画像を追加" accept="image/png" onFile={onFile} onMediaPick={() => {}} />)
+  expect(frameOf().textContent).toContain('ファイルをドロップしても入れられます')
+  expect(frameOf().textContent).not.toContain('登録メディアに入れてから使います')
+  const file = png()
+  fireEvent.drop(frameOf(), { dataTransfer: { files: [file], items: [] } })
+  expect(onFile).toHaveBeenCalledWith(file)
 })
 
 it('送って返った URL を渡す。取り込み中は％を出す', async () => {
@@ -132,10 +154,10 @@ it('読み取りのみ：押せる口を出さない', () => {
 
 it('小さい所は文字を減らす', () => {
   render(<MediaSlot title="画像を追加" size="compact" accept="image/png,image/jpeg" maxBytes={10 * 1024 * 1024} onFile={() => {}} />)
-  expect(screen.getByText('PNG・JPEG・10MB まで')).toBeTruthy()
+  expect(screen.getByText('（PNG・JPEG・10MB まで）')).toBeTruthy()
   expect(screen.queryByText(/ファイルをアップロード/)).toBeNull()
   // 案内は狭い枠でも1行のまま省略し、全文は title で見せる。
-  expect(screen.getByTitle('ドラッグ＆ドロップ またはクリック').textContent).toBe('ドラッグ＆ドロップまたはクリック')
+  expect(screen.getByText(/ファイルをドロップしても/).textContent).toBe('ファイルをドロップしても入れられます')
 })
 
 it('形式の名前', () => {
@@ -143,23 +165,12 @@ it('形式の名前', () => {
   expect(formatNamesOf('video/mp4')).toBe('MP4')
 })
 
-it('「URL で入れる」で枠の下に URL の欄を開く', () => {
-  const onChange = vi.fn()
-  render(<MediaSlot title="音声を追加" kind="audio" onFile={() => {}} urlEntry={{ id: 'audio-url', value: '', onChange, label: '音声の URL' }} />)
-  expect(screen.queryByRole('textbox', { name: '音声の URL' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'URL で入れる' }))
-  expect(screen.getByRole('textbox', { name: '音声の URL' }).id).toBe('audio-url')
-  fireEvent.change(screen.getByRole('textbox', { name: '音声の URL' }), { target: { value: 'https://cdn.test/a.m4a' } })
-  expect(onChange).toHaveBeenCalledWith('https://cdn.test/a.m4a')
-})
-
-it('ファイルを受け取る口が無いときは、枠を押しても窓を開かず URL だけ出す', () => {
-  const { container } = render(<MediaSlot title="音声を追加" kind="audio" urlEntry={{ value: '', onChange: () => {}, label: '音声の URL' }} />)
+it('ファイルを受け取る口が無いときは、枠を押しても窓を開かない', () => {
+  const { container } = render(<MediaSlot title="音声を追加" kind="audio" />)
   const click = vi.spyOn(inputOf(container), 'click')
   fireEvent.click(screen.getByRole('group', { name: '音声を追加' }))
   expect(click).not.toHaveBeenCalled()
   expect(screen.queryByText(/ドラッグ＆ドロップ/)).toBeNull()
-  expect(screen.getByRole('button', { name: 'URL で入れる' })).toBeTruthy()
 })
 
 it('外せないもの（removable=false）は［差し替える］だけを出し、［消す］は出さない', () => {
@@ -185,15 +196,19 @@ it.each(['regular', 'compact'] as const)('補足は%sの枠の外に置き、開
   expect(chooseFile).toHaveBeenCalledTimes(1)
 })
 
-it('URL と登録メディアの口は共通の文字ボタンで、枠のファイル選択へ伝わらない', () => {
- const onFile=vi.fn(),onMediaPick=vi.fn()
- render(<MediaSlot title="画像を追加" onFile={onFile} onMediaPick={onMediaPick} urlEntry={{value:'',onChange:()=>{},label:'画像URL'}} />)
- for(const name of ['URL で入れる','登録メディアから選択する']){
-  const button=screen.getByRole('button',{name})
+it('小さい画像枠でも登録メディアの共通ボタンを枠内に出し、端末の選択へ伝わらない', () => {
+  const onFile = vi.fn(), onMediaPick = vi.fn()
+  const { container } = render(<MediaSlot title="メイン画像を追加" size="compact" controlsBelow onFile={onFile} onMediaPick={onMediaPick} />)
+  const click = vi.spyOn(inputOf(container), 'click')
+  const button = screen.getByRole('button', { name: '登録メディアから選択する' })
+  expect(frameOf().contains(button)).toBe(true)
   expect(button.hasAttribute('data-shared-button')).toBe(true)
-  expect(button.getAttribute('data-variant')).toBe('text')
+  expect(button.getAttribute('data-presentation')).toBe('media-slot')
   fireEvent.click(button)
- }
- expect(screen.getByRole('textbox',{name:'画像URL'})).toBeTruthy()
- expect(onMediaPick).toHaveBeenCalledTimes(1);expect(onFile).not.toHaveBeenCalled()
+  expect(onMediaPick).toHaveBeenCalledTimes(1)
+  expect(click).not.toHaveBeenCalled()
+  expect(onFile).not.toHaveBeenCalled()
+  fireEvent.click(frameOf())
+  expect(onMediaPick).toHaveBeenCalledTimes(2)
+  expect(click).not.toHaveBeenCalled()
 })

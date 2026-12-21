@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PoolNewPage from './page'
 
@@ -26,5 +27,41 @@ describe('プール作成時のアカウント取得', () => {
     await waitFor(() => expect(screen.getAllByText(/本店/).length).toBeGreaterThan(0))
     expect(screen.queryByText(/LINEアカウントを読み込めませんでした/)).toBeNull()
     expect(count).toBe(2)
+  })
+
+  it('アカウント一覧の再取得が返っても、すでに選んだ受け入れ先を上書きしない', async () => {
+    let resolveDelayed!: (response: Response) => void
+    let count = 0
+    const accounts = [
+      { id: 'a1', name: '本店', isActive: true },
+      { id: 'a2', name: '支店', isActive: true },
+    ]
+    vi.stubGlobal('fetch', vi.fn(() => {
+      count += 1
+      if (count === 1) {
+        return new Promise<Response>((resolve) => { resolveDelayed = resolve })
+      }
+      return Promise.resolve(new Response(JSON.stringify({ success: true, data: accounts }), { status: 200 }))
+    }))
+
+    render(<StrictMode><PoolNewPage /></StrictMode>)
+    await waitFor(() => expect(count).toBe(2))
+    await waitFor(() => expect(screen.getByText('本店（有効の所属先からランダムに振り分け）')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: '＋ アカウントを足す' }))
+    fireEvent.click(screen.getByRole('button', { name: '足すアカウント' }))
+    fireEvent.click(await screen.findByRole('radio', { name: '支店' }))
+    fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+    fireEvent.click(screen.getByRole('button', { name: '追加' }))
+    await waitFor(() => expect(screen.getByText('本店・支店（有効の所属先からランダムに振り分け）')).toBeTruthy())
+
+    fireEvent.click(screen.getByTitle('本店を外す'))
+    await waitFor(() => expect(screen.getByText('支店（有効の所属先からランダムに振り分け）')).toBeTruthy())
+
+    await act(async () => {
+      resolveDelayed(new Response(JSON.stringify({ success: true, data: accounts }), { status: 200 }))
+    })
+    expect(screen.getByText('支店（有効の所属先からランダムに振り分け）')).toBeTruthy()
+    expect(screen.queryByText('本店（有効の所属先からランダムに振り分け）')).toBeNull()
   })
 })

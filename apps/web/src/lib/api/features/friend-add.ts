@@ -48,6 +48,8 @@ export const friendAddMethods = {
       { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ expectedVersion }) },
     ),
     list: (accountId: string, kind: FriendAddRuleKind, params?: {
+      /** 他機能の補助表示用。機能オフで画面全体を切り替えない。サーバーには送らない。 */
+      suppressFeatureDisabledEvent?: boolean
       status?: FriendAddRuleStatus
       cursor?: string
       limit?: number
@@ -65,7 +67,7 @@ export const friendAddMethods = {
       if (params?.q) query.set('q', params.q)
       if (params?.folder) query.set('folder', params.folder)
       if (params?.highlightId) query.set('highlight', params.highlightId)
-      return fetchApi<ApiResponse<FriendAddRuleListData>>(`/api/friend-add-rules?${query}`)
+      return fetchApi<ApiResponse<FriendAddRuleListData>>(`/api/friend-add-rules?${query}`, params?.suppressFeatureDisabledEvent ? { suppressFeatureDisabledEvent: true } : undefined)
     },
     get: (accountId: string, ruleId: string) =>
       fetchApi<ApiResponse<{

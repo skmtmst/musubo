@@ -93,4 +93,33 @@ describe('ウェビナーCTAの版を確かめる保存', () => {
     expect((await request('/api/webinars/w1/ctas', 'PUT', { expectedVersion: 1, ctas: [] }, 'staff-key')).status).toBe(200);
     expect(sqlite.raw.prepare('SELECT cta_version FROM webinars').get()).toEqual({ cta_version: 2 });
   });
+
+  test('他店のフォームIDは稼働状態を問わず存在しないIDと同じ form_not_found を返す', async () => {
+    sqlite.raw.exec(`
+      INSERT INTO forms (id, name, fields, is_active) VALUES
+        ('f-own-inactive', '自店停止', '[]', 0),
+        ('f-other-active', '他店公開', '[]', 1),
+        ('f-other-inactive', '他店停止', '[]', 0);
+      INSERT INTO form_accounts (form_id, line_account_id) VALUES
+        ('f-own-inactive', 'acc-1'),
+        ('f-other-active', 'acc-2'),
+        ('f-other-inactive', 'acc-2');
+    `);
+    const formCta = (formId: string) => ({ atSeconds: 10, kind: 'form', title: '回答', buttonLabel: '開く', formId });
+
+    const missing = await request('/api/webinars/w1/ctas', 'PUT', { expectedVersion: 0, ctas: [formCta('f-ghost')] });
+    const otherActive = await request('/api/webinars/w1/ctas', 'PUT', { expectedVersion: 0, ctas: [formCta('f-other-active')] });
+    const otherInactive = await request('/api/webinars/w1/ctas', 'PUT', { expectedVersion: 0, ctas: [formCta('f-other-inactive')] });
+    const ownInactive = await request('/api/webinars/w1/ctas', 'PUT', { expectedVersion: 0, ctas: [formCta('f-own-inactive')] });
+
+    expect(missing.status).toBe(400);
+    const missingBody = await missing.json();
+    expect(missingBody).toMatchObject({ success: false, code: 'form_not_found' });
+    expect(otherActive.status).toBe(400);
+    expect(await otherActive.json()).toEqual(missingBody);
+    expect(otherInactive.status).toBe(400);
+    expect(await otherInactive.json()).toEqual(missingBody);
+    expect(ownInactive.status).toBe(400);
+    expect(await ownInactive.json()).toMatchObject({ success: false, code: 'form_inactive' });
+  });
 });

@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
-import { columnsWithDiff, diffCount, diffTone, formatDiff, formatMetric, METRICS } from './metrics'
+import { columnsWithDiff, diffCount, diffTone, displayedDiffIsZero, formatDiff, formatMetric, hasDiff, METRICS } from './metrics'
 import { columnPreferenceKey } from './column-preference'
 
 const navigation = vi.hoisted(() => ({push:vi.fn(),select:vi.fn(),replace:vi.fn(),search:''}))
@@ -164,9 +164,8 @@ describe('店の比較の表', () => {
     expect(screen.getByText('−25')).toBeTruthy()
     expect(screen.getAllByTitle('この数はまだ取れていません').length).toBe(2)
     const average = screen.getByText('2 店の平均')
-    const fullSummary = average.parentElement?.querySelector('[data-truncated-text]')
-    expect(fullSummary?.getAttribute('title')).toBe(fullSummary?.textContent)
-    for (const def of METRICS) expect(fullSummary?.getAttribute('title')).toContain(def.label)
+    const fullSummary = average.closest('[data-design-part="notice"]')
+    for (const def of METRICS) expect(fullSummary?.textContent).toContain(def.label)
     expect(screen.getByText(/数の横の印は前の期間との差（赤＝悪い・緑＝良い）/)).toBeTruthy()
   })
 
@@ -556,4 +555,21 @@ describe('違いだけ表示と「7 項目中 5 つが違う」（全店の平�
     await waitFor(() => expect(api.download).toHaveBeenCalledWith('x1'))
     expect(Object.keys(api.export.mock.calls[0][0]).sort()).toEqual(['compare', 'from', 'order', 'sort', 'to'])
   })
+})
+
+
+it('人数の平均を整数へそろえ、丸めると0になる数と差を同じように扱う', () => {
+  expect(formatMetric('friendChange', 1.333)).toBe('+1 人')
+  expect(formatMetric('friendChange', -1.333)).toBe('−1 人')
+  for (const value of [0.4, -0.4, 0, -0]) {
+    expect(formatMetric('friendChange', value)).toBe('0 人')
+    expect(displayedDiffIsZero('friendChange', value)).toBe(true)
+    expect(hasDiff('friendChange', value)).toBe(false)
+    expect(formatDiff('friendChange', value)).toBeNull()
+  }
+  for (const value of [0.5, -0.5]) {
+    expect(displayedDiffIsZero('friendChange', value)).toBe(false)
+    expect(formatMetric('friendChange', value)).toBe(`${value > 0 ? '+' : '−'}1 人`)
+    expect(formatDiff('friendChange', value)).toBe(`${value > 0 ? '+' : '−'}1`)
+  }
 })

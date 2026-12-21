@@ -1,22 +1,97 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-/*
- * V6R-S2-c: フォルダの並べ替えは、2つの PATCH ではなくサーバの1回の入れ替えで行う。
- * 2回に分けると、1回目だけ成功したときに同じ番号のフォルダが2つ残る。
- */
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
-const PAGES = ['v8/templates/list.tsx', 'v8/broadcasts/list.tsx']
+const fx = vi.hoisted(() => ({
+  swapOrder: vi.fn(),
+  updateFolder: vi.fn(),
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+  account: { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false },
+}))
 
-describe('フォルダの並べ替えは1回の入れ替えで行う（V6R-S2-c）', () => {
-  for (const file of PAGES) {
-    it(`${file} は swapOrder を使い、displayOrder を2回に分けて送らない`, () => {
-      const source = readFileSync(join(SRC, file), 'utf8')
-      const move = source.slice(source.indexOf('const moveFolder'), source.indexOf('\n  }\n', source.indexOf('const moveFolder')))
-      expect(move).toContain('api.folders.swapOrder(target.id, neighbor.id')
-      expect(move).not.toMatch(/api\.folders\.update\([^)]*displayOrder/)
-    })
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  usePathname: () => '/templates',
+  useSearchParams: () => fx.params,
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  const folders = [
+    { id: 'f-1', name: '第一フォルダ', kind: 'template', displayOrder: 0, itemCount: 1, accountId: 'acc-1', color: 'blue' },
+    { id: 'f-2', name: '第二フォルダ', kind: 'template', displayOrder: 1, itemCount: 0, accountId: 'acc-1', color: 'green' },
+  ]
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      folders: {
+        ...actual.api.folders,
+        list: vi.fn().mockResolvedValue({ success: true, data: folders }),
+        swapOrder: fx.swapOrder,
+        update: fx.updateFolder,
+      },
+      templates: {
+        ...actual.api.templates,
+        list: vi.fn().mockResolvedValue({ success: true, data: [] }),
+        listWithMeta: vi.fn().mockResolvedValue({ success: true, data: { items: [], total: 0, unfiledCount: 0 } }),
+      },
+      broadcasts: {
+        ...actual.api.broadcasts,
+        list: vi.fn().mockResolvedValue({ success: true, data: [], total: 0, unfiledCount: 0 }),
+        savedViews: { list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      },
+      tags: { ...actual.api.tags, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      scenarios: { ...actual.api.scenarios, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      dashboard: { ...actual.api.dashboard, overview: vi.fn().mockResolvedValue({ success: true, data: { delivery: { quotaLimit: 100, quotaUsed: 0 } } }) },
+    },
   }
+})
+
+import TemplatesListV8 from '@/v8/templates/list'
+import BroadcastsListV8 from '@/v8/broadcasts/list'
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.swapOrder.mockReset().mockResolvedValue({ success: true, data: { swapped: true } })
+  fx.updateFolder.mockReset().mockResolvedValue({ success: true })
+})
+
+afterEach(cleanup)
+
+async function triggerMoveDown() {
+  await screen.findByText('第一フォルダ')
+  const menuBtn = await screen.findByRole('button', { name: /第一フォルダ.*操作/ })
+  fireEvent.click(menuBtn)
+  const downItem = await screen.findByRole('menuitem', { name: /下へ/ })
+  fireEvent.click(downItem)
+}
+
+describe('フォルダの並べ替えは1回の swapOrder で行う', () => {
+  it('テンプレート一覧は swapOrder を1回だけ呼び、update で2回に分けない', async () => {
+    render(React.createElement(TemplatesListV8))
+    await triggerMoveDown()
+    await waitFor(() => expect(fx.swapOrder).toHaveBeenCalledWith('f-1', 'f-2', 'acc-1'))
+    expect(fx.updateFolder).not.toHaveBeenCalled()
+  })
+
+  it('一斉配信一覧は swapOrder を1回だけ呼び、update で2回に分けない', async () => {
+    render(React.createElement(BroadcastsListV8))
+    await triggerMoveDown()
+    await waitFor(() => expect(fx.swapOrder).toHaveBeenCalledWith('f-1', 'f-2'))
+    expect(fx.updateFolder).not.toHaveBeenCalled()
+  })
 })

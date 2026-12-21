@@ -30,7 +30,7 @@ describe('0件の言い分け', () => {
 
   it('1人もいないときは次にやることを書く', () => {
     // 友だちは管理画面からは増やせない。増やし方を指す。
-    expect(emptyMessageOf(none).description).toContain('流入と計測')
+    expect(emptyMessageOf(none).description).toContain('友だち追加URL')
   })
 
   it('空白だけの検索は絞り込みに数えない', () => {

@@ -33,7 +33,7 @@ it('再試行も失敗したら再び理由と再試行を出す', async () => {
   expect(screen.queryByText('統括のテンプレートがまだありません。「テンプレート」で作ってください。')).toBeNull()
 })
 
-it('閉じて開き直したあとの古い取得成功を捨てる', async () => {
+it('閉じて再度開いたあとの古い取得成功を捨てる', async () => {
   let finish!: (value: typeof rows) => void
   list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
   const view = render(<HqTemplatePicker open {...props} />)

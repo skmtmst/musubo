@@ -55,3 +55,17 @@ test('赤い欄は、正しく入れるとすぐ赤と理由を消す', () => {
   expect(field('cv-key').getAttribute('aria-invalid')).toBeNull()
   expect(alerts()).toEqual([])
 })
+
+test('選択済みの種別カードをもう一度押しても入力中の中身を消さない（別の種別に変えたときだけ消す）', () => {
+  const { getByRole } = render(<NewCommonVarV8 />)
+  fireEvent.change(field('cv-value'), { target: { value: '10:00〜19:00' } })
+  expect(field('cv-value').value).toBe('10:00〜19:00')
+
+  const standardRadio = getByRole('radio', { name: /標準/ })
+  fireEvent.click(standardRadio.closest('label') ?? standardRadio)
+  expect(field('cv-value').value).toBe('10:00〜19:00')
+
+  const urlRadio = getByRole('radio', { name: /^URL/ })
+  fireEvent.click(urlRadio)
+  expect(field('cv-value').value).toBe('')
+})

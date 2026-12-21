@@ -179,7 +179,7 @@ async function fillInput() {
   await click(byText('button', '予約者NY'))
   await setValue(byLabel('予約メニュー'), 'menu-ny')
   await act(async () => { await Promise.resolve() })
-  await setValue(byLabel('スタッフ'), 'staff-ny')
+  await setValue(byLabel('担当'), 'staff-ny')
   await act(async () => { await Promise.resolve() })
   await pickDate('2026-11-02')
   await act(async () => { await Promise.resolve() })
@@ -219,6 +219,31 @@ describe('代理予約: 店舗タイムゾーンの instant で確定する（�
   afterEach(async () => {
     await act(async () => { root.unmount() })
     container.remove()
+  })
+
+  it('相手の種類をラジオで切り替え、電話の入力と通知の選択を保つ', async () => {
+    api.getAvailability.mockResolvedValue(availability([slot(NY_1000)]))
+    await mount()
+    const line = byText('button', 'LINEの友だち')
+    const phone = byText('button', 'LINE未連携の電話客')
+    expect(line.getAttribute('role')).toBe('radio')
+    expect(line.getAttribute('aria-checked')).toBe('true')
+    const confirmation = all('input[type="checkbox"]')[0] as HTMLInputElement
+    expect(confirmation.checked).toBe(true)
+    await click(confirmation)
+    expect(confirmation.checked).toBe(false)
+    await click(phone)
+    expect(phone.getAttribute('aria-checked')).toBe('true')
+    expect(line.getAttribute('aria-checked')).toBe('false')
+    await setValue(byLabel('電話客の名前'), '見本の電話客')
+    await setValue(byLabel('電話客の電話番号'), '09012345678')
+    await click(line)
+    expect((all('input[type="checkbox"]')[0] as HTMLInputElement).checked).toBe(false)
+    await click(phone)
+    expect((byLabel('電話客の名前') as HTMLInputElement).value).toBe('見本の電話客')
+    expect((byLabel('電話客の電話番号') as HTMLInputElement).value).toBe('09012345678')
+    expect(api.createCustomer).not.toHaveBeenCalled()
+    expect(api.createProxyBooking).not.toHaveBeenCalled()
   })
 
   it('NY 10:00 の候補は、店舗の instant のまま送る（JST 固定のずれで読み直さない）', async () => {

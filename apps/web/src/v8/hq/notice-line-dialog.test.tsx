@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * 監査 WEB213：契約者専用 LINE の案内。読めなかったら「まだ設定されていません」と言わず、
- * 開き直したら前の確認コードを残さない。
+ * 契約者専用 LINE 案内ダイアログの動作検証。
+ * 取得失敗時に「まだ設定されていません」と誤表示せず、再度開いたときに前回の確認コードを残さない。
  */
 import React from 'react'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
@@ -28,7 +28,7 @@ test('読めなかったら「まだ設定されていません」と言わな�
   expect(screen.queryByText(/まだ運営側で設定されていません/)).toBeNull()
 })
 
-test('開き直したとき、前の確認コードを出したままにしない', async () => {
+test('再度開いたとき、前回の確認コードを出したままにしない', async () => {
   net.lineRegistration.mockResolvedValueOnce({ success: true, data: { available: true, addFriendUrl: 'https://line.me/x', accountName: '運営', linked: false, code: '123456', codeExpiresAt: new Date(Date.now() + 60_000).toISOString() } })
   const view = render(<NoticeLineDialogV8 open onClose={() => undefined} />)
   await waitFor(() => expect(screen.getByLabelText('確認コード 123456')).toBeTruthy())

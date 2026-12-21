@@ -66,4 +66,14 @@ describe('共通情報CSVの本人確認と失敗からのやり直し',()=>{
   expect(calls.create).toHaveBeenCalledTimes(1);expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1);
  });
  it('業務の失敗の安全な理由を通信障害へ置き換えない',async()=>{calls.create.mockResolvedValueOnce({success:false,error:'このフォルダは見つかりません。一覧から選び直してください。'});await render();await click('CSVで書き出す');expect(host.textContent).toContain('このフォルダは見つかりません。一覧から選び直してください。');expect(host.textContent).not.toContain('接続を確かめて');});
+ it('書き出し履歴の取得失敗時の再読み込みを連続で押しても1回しか取得しない',async()=>{
+  let finishRetry!:(value:unknown)=>void
+  calls.list.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(()=>new Promise(resolve=>{finishRetry=resolve}))
+  await render()
+  const retry=[...host.querySelectorAll('button')].find(n=>n.textContent?.includes('もう一度読み込む')) as HTMLButtonElement | undefined
+  expect(retry).toBeTruthy()
+  await act(async()=>{retry!.click();retry!.click()})
+  expect(calls.list).toHaveBeenCalledTimes(2)
+  await act(async()=>{finishRetry({success:true,data:[]})})
+ });
 });

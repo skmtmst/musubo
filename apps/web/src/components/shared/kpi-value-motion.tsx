@@ -20,22 +20,87 @@ const ROLL_FALLBACK_MS = 700
 function useInitialContentReady() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    const observer = new MutationObserver(check)
-    function check() {
-      const main = document.querySelector('main')
-      if (main) {
-        const visible = (element: Element) => element.getClientRects().length > 0
-          && !element.closest('[hidden],[inert],[aria-hidden="true"]')
-        const busy = Array.from(main.querySelectorAll('[aria-busy="true"], [data-list-state="loading"]')).some(visible)
-        const hasValue = Array.from(main.querySelectorAll('[data-kpi-number]')).some(element => visible(element) && /[0-9]/.test(element.textContent ?? ''))
-        if (busy || !hasValue) return
-      }
-      observer.disconnect()
-      setReady(true)
+    let blocker: Element | null = null
+    let watchedBlocker: Element | null = null
+    let blockerSizes: ResizeObserver | null = null
+    const hiddenSelector = '[hidden],[inert],[aria-hidden="true"]'
+    const busySelector = '[aria-busy="true"], [data-list-state="loading"]'
+    const visible = (element: Element) =>
+      !element.closest(hiddenSelector)
+      && element.getClientRects().length > 0
+      && getComputedStyle(element).visibility !== 'hidden'
+    const watchBlocker = (next: Element | null) => {
+      blocker = next
+      if (watchedBlocker === next) return
+      if (watchedBlocker) blockerSizes?.unobserve?.(watchedBlocker)
+      watchedBlocker = next
+      if (next) blockerSizes?.observe(next)
     }
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'data-list-state', 'hidden', 'inert', 'aria-hidden'] })
-    check()
-    return () => observer.disconnect()
+    const isReady = (checkBlockerVisibility = false) => {
+      const main = document.querySelector('main')
+      if (!main) return true
+      if (
+        blocker
+        && blocker.isConnected
+        && main.contains(blocker)
+        && blocker.matches(busySelector)
+        && !blocker.closest(hiddenSelector)
+        && (!checkBlockerVisibility || visible(blocker))
+      ) {
+        return false
+      }
+      watchBlocker(null)
+      const hasValue = Array.from(main.querySelectorAll('[data-kpi-number]')).some(
+        element => /[0-9]/.test(element.textContent ?? '') && visible(element),
+      )
+      if (!hasValue) return false
+      const activeBlocker = Array.from(main.querySelectorAll(busySelector)).find(visible) ?? null
+      watchBlocker(activeBlocker)
+      return activeBlocker === null
+    }
+    if (isReady()) {
+      setReady(true)
+      return
+    }
+    let disconnectAll = () => {}
+    if (typeof ResizeObserver !== 'undefined') {
+      blockerSizes = new ResizeObserver(() => {
+        if (!blocker) return
+        // 同じ読込要素を通知の中で再監視すると、初回通知が再発して循環する。
+        if (!isReady(true)) return
+        disconnectAll()
+        setReady(true)
+      })
+      if (blocker) {
+        watchedBlocker = blocker
+        blockerSizes.observe(blocker)
+      }
+    }
+    const observer = new MutationObserver((records) => {
+      if (blocker && records.some((record) => {
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        return !target || target.contains(blocker)
+      })) {
+        watchBlocker(null)
+      }
+      const main = document.querySelector('main')
+      if (main && !records.some((record) => {
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        if (!target) return true
+        if (!main.contains(target) && !target.contains(main)) return false
+        if (record.type === 'childList' && target.closest(hiddenSelector)) return false
+        return true
+      })) return
+      if (!isReady()) return
+      disconnectAll()
+      setReady(true)
+    })
+    disconnectAll = () => {
+      observer.disconnect()
+      blockerSizes?.disconnect()
+    }
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'data-list-state', 'hidden', 'inert', 'aria-hidden', 'style', 'class'] })
+    return disconnectAll
   }, [])
   return ready
 }
@@ -58,7 +123,7 @@ export function KpiValueMotionProvider({ scope, updates = true, children }: { sc
   return <ValueMotion.Provider value={context}>{children}</ValueMotion.Provider>
 }
 
-/** 本当の文字は常にDOMに置き、描画後に読み上げ対象外の数字だけを滑らせる。 */
+/** 本当の文字は常にDOMに置き、描画後に読み上げ対象外の本当の桁1つだけを起こす。 */
 export function KpiRollingValue({ text, identity, loading }: { text: string; identity: string; loading: boolean }) {
   const context = useContext(ValueMotion)
   const [roll, setRoll] = useState<{ scope: string; text: string } | null>(null)
@@ -134,12 +199,8 @@ export function KpiRollingValue({ text, identity, loading }: { text: string; ide
     {active ? <span aria-hidden="true" data-kpi-roll className={styles.rollingOverlay} onAnimationEnd={() => setRoll(null)}>
       {Array.from(text, (character, index) => /[0-9]/.test(character) ? (
         <span key={index} className={styles.digitWindow}>
-          <span className={styles.digitColumn}>
-            {/* 始めと終わりを本当の数字にし、動きが止まっても正しい値に見せる。 */}
-            <span>{character}</span>
-            <span>{(Number(character) + 5) % 10}</span>
-            <span>{character}</span>
-          </span>
+          {/* 本当の桁1つだけを回す。別の数字や上下2段の断片は作らない。 */}
+          <span className={styles.digitColumn}>{character}</span>
         </span>
       ) : <span key={index}>{character}</span>)}
     </span> : null}

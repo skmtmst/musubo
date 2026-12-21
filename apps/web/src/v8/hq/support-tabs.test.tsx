@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api'
 import HqSupportV8 from './support'
 
 const source = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn() }))
@@ -53,7 +54,7 @@ it('取得失敗からの再読込中も履歴タブで待ち、送信へ移ら�
   expect(await screen.findByText('履歴を読み込めませんでした。')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
   expect(screen.getByRole('tab', { name: 'これまでの問い合わせ' }).getAttribute('aria-selected')).toBe('true')
-  expect(screen.getByText('読み込んでいます…').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(false)
+  expect(screen.getByLabelText('問い合わせ履歴を読み込んでいます').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(false)
   expect(screen.queryByRole('textbox', { name: '件名' })).toBeNull()
   complete({ success: true, data: [] })
   await waitFor(() => expect(screen.getByRole('tab', { name: '問い合わせを送る' }).getAttribute('aria-selected')).toBe('true'))
@@ -65,4 +66,23 @@ it.each(['constructor', 'toString', '__proto__', 'future'])('未知の問い合�
   render(<HqSupportV8 />)
   expect(await screen.findByText('状態を確認できません')).toBeTruthy()
   expect(screen.queryByText('解決済み')).toBeNull()
+})
+
+it('履歴の403失敗では統括の管理者に頼む案内を出し、再読み込みの連打で1回しか取得しない', async () => {
+  source.list.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'FORBIDDEN'))
+  const view = render(<HqSupportV8 />)
+  expect(await screen.findByText(/統括の管理者に頼んでください/)).toBeTruthy()
+  view.unmount()
+
+  let finishRetry!: (value: { success: true; data: [] }) => void
+  source.list
+    .mockRejectedValueOnce(new Error('network failed'))
+    .mockImplementationOnce(() => new Promise((resolve) => { finishRetry = resolve }))
+  render(<HqSupportV8 />)
+  const retry = await screen.findByRole('button', { name: 'もう一度読み込む' })
+  fireEvent.click(retry)
+  fireEvent.click(retry)
+  expect(source.list).toHaveBeenCalledTimes(3)
+  finishRetry({ success: true, data: [] })
+  await waitFor(() => expect(screen.getByRole('tab', { name: '問い合わせを送る' }).getAttribute('aria-selected')).toBe('true'))
 })

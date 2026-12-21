@@ -66,7 +66,7 @@ export default function BroadcastKpis({
       {cards.map((card) => (
         <div key={card.title} className="bg-canvas rounded-card border-hairline border p-4">
           <p className="text-ink-secondary text-xs font-medium">{card.title}</p>
-          <p className="mt-1 flex items-baseline gap-1">
+          <p className="text-body mt-1 flex items-baseline gap-1">
             <DelayedSkeleton
               loading={loading}
               skeleton={<Skeleton className="h-7 w-14" />}

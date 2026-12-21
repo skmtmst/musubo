@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   connectionLabel,
   hasConnectionProblem,
@@ -11,9 +11,49 @@ import {
   webhookLabel,
 } from '@/v8/settings/accounts/view'
 import type { LineAccount } from '@line-crm/shared'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, '../../v8/settings/accounts/accounts.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  listAccounts: vi.fn(),
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/accounts',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'a1', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => ({
+  ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(),
+  usePageTitle: () => {},
+  usePageChrome: () => ({}),
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api/helpers/styles', () => ({
+  styleApi: { get: vi.fn(async () => ({ success: true, data: { style: 'standard', styleSelected: true } })) },
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      lineAccounts: { ...actual.api.lineAccounts, list: fx.listAccounts },
+    },
+  }
+})
+
+import AccountsPage from './page'
 
 const account = (over: Partial<LineAccount> = {}): LineAccount => ({
   id: 'a1', channelId: '2007123456', name: '然-NEN- TEST',
@@ -24,16 +64,27 @@ const account = (over: Partial<LineAccount> = {}): LineAccount => ({
   ...over,
 })
 
-/**
- * LINEアカウントの一覧（設計板 ）。
- *
- * 板の言葉が正本。接続は「正常／確認停止中／アーカイブ」、
- * Webhook は「正常／未確認」の2択で出す。
- */
-describe('V7vn3 LINEアカウント一覧', () => {
-  it('古い板 QT91v の骨組みへ戻さない', () => {
-    // 板 V7vn3 の枠・数の4枚・表・行の操作は accounts-row-actions-react.test.tsx が描いて確かめる。
-    expect(PAGE).not.toContain('data-design-node="QT91v"')
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{}}', { status: 200, headers: { 'content-type': 'application/json' } })))
+  fx.listAccounts.mockReset().mockResolvedValue({
+    success: true,
+    data: [account({ webhook: { expectedUrl: '', actualUrl: null, active: true, status: 'matched' }, connection: { status: 'ok' } })],
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('LINEアカウント一覧の描画と表示判定', () => {
+  it('現行の板構成で描画し、旧板ノードや余分な説明の塊を出さない', async () => {
+    const { container } = render(React.createElement(AccountsPage))
+    await screen.findByText('然-NEN- TEST')
+    expect(container.querySelector('[data-design-node="V7vn3"]')).not.toBeNull()
+    expect(container.querySelector('[data-design-node="QT91v"]')).toBeNull()
+    expect(container.textContent).not.toContain('ここで見えること')
   })
 
   it('接続状態を、色だけでなく文字で言う', () => {
@@ -43,18 +94,12 @@ describe('V7vn3 LINEアカウント一覧', () => {
   })
 
   it('Webhook は「正常／未確認」の2択にする', () => {
-    /*
-      板  の Webhook 欄は2択。合っていない・登録が無い・
-      まだ確かめていないは、どれも「未確認」にまとめる。
-      直し方は詳しい画面で言い分ける。
-    */
     const w = (status: NonNullable<LineAccount['webhook']>['status']) =>
       webhookLabel(account({ webhook: { expectedUrl: '', actualUrl: null, active: null, status } })).label
     expect(w('matched')).toBe('正常')
     expect(w('mismatched')).toBe('未確認')
     expect(w('unconfigured')).toBe('未確認')
     expect(w('unknown')).toBe('未確認')
-    // `webhook` そのものが付いてこないときも「未確認」。
     expect(webhookLabel(account()).label).toBe('未確認')
   })
 
@@ -85,12 +130,7 @@ describe('V7vn3 LINEアカウント一覧', () => {
     const parent = account({ id: 'p1', name: '然-NEN- 本番' })
     const child = account({ id: 'c1', parentLineAccountId: 'p1' })
     expect(parentName(child, [parent, child])).toBe('然-NEN- 本番')
-    // 親が消えていたら `—`。IDをそのまま出さない。
     expect(parentName(account({ parentLineAccountId: 'nope' }), [])).toBe('—')
     expect(parentName(account(), [])).toBe('—')
-  })
-
-  it('一覧に「ここで見えること」の説明の塊を置かない', () => {
-    expect(PAGE).not.toContain('ここで見えること')
   })
 })

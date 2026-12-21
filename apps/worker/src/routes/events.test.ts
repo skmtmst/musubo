@@ -1,3 +1,4 @@
+import { runEventSlotUpdate } from '../test-utils/event-slot-update.js';
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 import { Hono } from 'hono';
 
@@ -473,7 +474,7 @@ function makeEventDb(state: {
           if (sql.startsWith('SELECT id FROM event_slots')) {
             const [id, event_id] = bound as [string, string];
             const s = (state.slots ?? []).find(
-              (x) => x.id === id && x.event_id === event_id && x.deleted_at == null,
+              (x) => x.id === id && (!sql.includes('event_id = ?') || x.event_id === event_id) && x.deleted_at == null,
             );
             return (s ? { id: s.id } : null) as T | null;
           }
@@ -976,39 +977,8 @@ function makeEventDb(state: {
             });
             return { success: true, meta: { changes: 1 } };
           }
-          if (sql.startsWith('UPDATE event_slots SET deleted_at')) {
-            const [deleted_at, _updated, id] = bound as [string, string, string];
-            const s = (state.slots ?? []).find((x) => x.id === id);
-            if (!s) return { success: true, meta: { changes: 0 } };
-            s.deleted_at = deleted_at;
-            return { success: true, meta: { changes: 1 } };
-          }
           if (sql.startsWith('UPDATE event_slots SET ')) {
-            // m26g: 条件付き更新（AND version = ?）を本番どおりに再現する。
-            const conditionalVersion = sql.includes('AND version = ?');
-            const id = bound[bound.length - (conditionalVersion ? 2 : 1)] as string;
-            const s = (state.slots ?? []).find((x) => x.id === id);
-            if (!s) return { success: true, meta: { changes: 0 } };
-            if (conditionalVersion && (s.version ?? 1) !== bound[bound.length - 1]) {
-              return { success: true, meta: { changes: 0 } };
-            }
-            const setPart = sql.substring('UPDATE event_slots SET '.length, sql.indexOf(' WHERE'));
-            const cols = setPart.split(',').map((x) => x.trim());
-            let valIdx = 0;
-            for (const col of cols) {
-              if (/^version\s*=\s*version\s*\+\s*1$/.test(col)) {
-                s.version = ((s.version ?? 1) as number) + 1;
-                continue;
-              }
-              const m = /^(\w+)\s*=\s*(\?|strftime)/.exec(col);
-              if (!m) continue;
-              const colName = m[1];
-              if (m[2] === '?') {
-                (s as Record<string, unknown>)[colName] = bound[valIdx];
-                valIdx++;
-              }
-            }
-            return { success: true, meta: { changes: 1 } };
+            return runEventSlotUpdate(sql, bound, state.slots ?? [], state.bookings ?? [], state.waitlist ?? []);
           }
           if (sql.startsWith('INSERT INTO events')) {
             const [
@@ -3607,7 +3577,7 @@ describe('イベント申込のカスタム質問 (#841)', () => {
     ]);
   });
 
-  test('必須質問への回答が無い申込は 422 missing_required_answers', async () => {
+  test('必須質問への回答が無い申込は 400 missing_required_answers と欄別理由を返す', async () => {
     const state = {
       events: [baseEvent({
         id: 'e1',
@@ -3626,8 +3596,8 @@ describe('イベント申込のカスタム質問 (#841)', () => {
     idempotencyMocks.reserveEventIdempotency.mockResolvedValue({ kind: 'inserted' });
     const app = setupApp(state);
     const res = await book(app, { slot_id: 's1', answers: { q2: ['A'] } });
-    expect(res.status).toBe(422);
-    expect((await res.json()) as { error: string; code: string }).toEqual({ success: false, code: 'missing_required_answers', error: 'missing_required_answers', fields: {} });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ success: false, code: 'missing_required_answers', error: '未回答の必須項目があります。入力してからもう一度お試しください。', fields: { 'answers.q1': 'この項目を入力してください。' } });
     expect(state.bookings).toHaveLength(0);
   });
 

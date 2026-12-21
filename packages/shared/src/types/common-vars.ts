@@ -56,6 +56,8 @@ export interface CommonVarDeleteImpactItem {
   status: string;
   href: string;
   blocksDeletion: boolean;
+  /** 予約したときに値を固定した予約中の一斉配信か。値の変更はその配信に届かない。 */
+  fixedAtReservation: boolean;
   currentPreview: string;
 }
 
@@ -79,6 +81,12 @@ export interface CommonVarDeleteImpact {
    * 送られる。
    */
   sendingFixedTotal: number;
+  /**
+   * 予約中の一斉配信のうち、予約したときに値を固定した件数。件数は
+   * blockingTotal の「配信予約中」に数えたまま。値を変えても、その配信は
+   * 予約したときの値で送られる（消す・止めると送られなくなる）。
+   */
+  reservationFixedTotal: number;
   unscopedFormTotal: number;
   canDelete: boolean;
   byKind: Record<CommonVarUsageKind, number>;

@@ -197,3 +197,12 @@ it('実行の日時は日付と日本時間を同じ欄に出し、機械用の�
     expect(timestamp?.textContent).toContain('10:00')
   })
 })
+
+it.each(['=1+1', '+1+1', '-1+1', '@SUM(1)', '\t=1', '\r=1', '  =1'])('CSVの外部入力を数式にしない: %j', async value => {
+  serve(1, async () => { const result = page(0, 1, 1); result.data.items[0].friendName = value; return result })
+  await startExport()
+  await waitFor(() => expect(createObjectURL).toHaveBeenCalled())
+  const blob = createObjectURL.mock.calls[0][0] as Blob
+  const csv = await blob.text()
+  expect(csv).toContain(`"'${value}"`)
+})

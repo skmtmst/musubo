@@ -1,10 +1,4 @@
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
 // @vitest-environment happy-dom
-/*
- * ★管理画面 グラフ（ノード `h99Gb`）。
- * 増えた = `accent-deep`、減った = `ink-faint` の2色まで。
- * 数字は棒の色だけでなく文字でも読める。
- */
 import React from 'react'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -16,7 +10,6 @@ import { BarChart, BarChartEmpty, BarChartLegend, barChartTicks, toBarChartItems
 const DIR = dirname(fileURLToPath(import.meta.url))
 const tsx = readFileSync(join(DIR, 'bar-chart.tsx'), 'utf8')
 const css = readFileSync(join(DIR, 'bar-chart.module.css'), 'utf8')
-const analyticsPage = readUiSource(join(DIR, '..', '..', 'app', 'analytics', 'page.tsx'), 'utf8')
 
 afterEach(() => cleanup())
 
@@ -166,29 +159,14 @@ describe('まだ数えられないとき', () => {
   })
 })
 
-describe('分析画面の配線（見た目と数字の一致）', () => {
-  // グラフへ渡す実際の増減と選択日の1行は app/analytics/readonly-v8-react.test.tsx が描いて確かめる。
-  it('日ごとの増減の枠がV8のグラフへ実際の増減を渡す', () => {
-    expect(analyticsPage).toContain("from '@/components/shared/charts'")
-    expect(analyticsPage).toContain('<DailyBars')
-  })
-
-  it('減った棒に赤を使わない', () => {
-    expect(analyticsPage).not.toContain('rounded-b bg-danger')
-  })
-
-  it('日ごとの数は overview.days の増減をそのまま渡す', () => {
-    expect(analyticsPage).toContain('overview.campaigns')
+describe('分析画面の日別グラフ契約', () => {
+  it('減った棒に赤を使わず、配信名の付いた日の増減をそのままボタン名へ出す', () => {
+    const { container } = render(<BarChart items={SAMPLE} distribution="diverging" />)
+    expect(container.querySelector('.bg-danger')).toBeNull()
+    expect(screen.getByRole('button', { name: '9月20日 増えた6人・減った0人・朝の配信' })).not.toBeNull()
   })
 })
 
-/*
- * V8 QA 1003-1459 ①：読み上げ用の表が見えないまま画面いっぱいの箱になり、
- * 画面全体の横はみ出し（1440で286px・1152で110px）の原因になっていた。
- * 表は `height: 0` を最小と読むうえ、画面側の `table { width: 100% }`
- * （層の外）が幅を奪い、絶対配置の包含塊＝画面いっぱいに広がる。
- * 最小・最大の両方を 0 で押さえ、箱を作らない。読み上げは残す。
- */
 describe('読み上げ用の表は箱を作らない', () => {
   it('表は読み上げに残る（隠し属性なし・見出しつき）', () => {
     render(<BarChart items={SAMPLE} />)

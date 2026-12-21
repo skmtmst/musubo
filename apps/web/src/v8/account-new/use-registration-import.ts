@@ -9,6 +9,8 @@ export function useRegistrationImport(createdId: string, enabled: boolean, initi
   const [importStepError, setImportStepError] = useState(false)
   const importRequestError = importReadError || importStepError
   const [importRefreshing, setImportRefreshing] = useState(false)
+  const [importStarting, setImportStarting] = useState(false)
+  const startLock = useRef(false)
   const [idleSeconds, setIdleSeconds] = useState(0)
   const importProgressRef = useRef('')
   const importFriends = preference ?? Boolean(importState && importState.phase !== 'not_started')
@@ -113,5 +115,23 @@ export function useRegistrationImport(createdId: string, enabled: boolean, initi
       setImportRefreshing(false)
     }
   }
-  return { importState, importRunning, importFriends, importAttention, importRequestError, importRefreshing, idleSeconds, handover, refreshImport }
+  const startImport = async () => {
+    if (!createdId || startLock.current || importRunning) return false
+    startLock.current = true
+    setImportStarting(true)
+    try {
+      const response = await api.lineAccounts.startFollowerImport(encodeURIComponent(createdId))
+      if (!response.success || !isValidFollowerImportState(response.data)) throw new Error('import start failed')
+      setImportState(current => latestFollowerImportState(current, response.data))
+      setImportStepError(false)
+      return true
+    } catch {
+      setImportStepError(true)
+      return false
+    } finally {
+      startLock.current = false
+      setImportStarting(false)
+    }
+  }
+  return { importState, importRunning, importFriends, importAttention, importRequestError, importRefreshing, idleSeconds, handover, refreshImport, startImport, importStarting }
 }

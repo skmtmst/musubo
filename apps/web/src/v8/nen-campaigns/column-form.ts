@@ -7,7 +7,7 @@ import type { NenColumnCreateInput } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 
 /**
- * このアカウントのタグだけを候補にする(点検 #512 の中4)。
+ * このアカウントのタグだけを候補にする。
  *
  * `GET /api/tags` は見える範囲の全タグを返す。保存口はこのアカウントの
  * タグしか受け付けないので、他アカウントのものを選べると400で失敗する。
@@ -18,7 +18,7 @@ export function visibleAccountTags(tags: Tag[], accountId: string): Tag[] {
 }
 
 /**
- * NENコラムの下書き作成（設計 `ymXJK` 21-1-E／契約 #618）。
+ * NENコラムの下書き作成。
  *
  * **記事の本文はここに保存しない。** 正本はEC側にあり、この画面が作るのは
  * 「外部記事へのリンクを持つ下書き」だけ。本文の入力欄を置くと、
@@ -119,7 +119,7 @@ export function validateDraft(draft: ColumnDraft): FieldError[] {
  */
 export function publishedAtIso(value: string): string | null {
   /*
-    入れ物は `datetime-local` で、時差を持たない文字列（`2026-08-31T10:00`）を返す。
+    入れ物は `datetime-local` で、時差を持たない文字列（`YYYY-MM-DDTHH:mm`）を返す。
     **この端末の時差を使わない。** 開発機はUTC+7のこともあり、そのまま渡すと
     実際の予定と1〜2時間ずれる。事業の時計は日本時間なので、+09:00を明示する。
   */
@@ -140,7 +140,7 @@ export function publishedAtIso(value: string): string | null {
 }
 
 /*
- * #935 N-304: 配信予約の日時は「いまより先」だけを通す。
+ * 配信予約の日時は「いまより先」だけを通す。
  * 過去を通すとWorkerの次のtickで即送され、「予約した」のに「今届いた」になる。
  * Worker側の新規作成口・予約口も同じ判定で断る（ここは入力中の早い知らせ）。
  */

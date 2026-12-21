@@ -33,10 +33,17 @@ const config = {
   META_TOKEN_ENCRYPTION_KEY: btoa('x'.repeat(32)),
   META_WEBHOOK_VERIFY_TOKEN: 'verify_mock',
 };
-function app(staff = admin, configured = true, enforceFeatures = false) {
+function app(
+  staff = admin,
+  configured = true,
+  extraOrEnforce: Record<string, string> | boolean = {},
+  enforceFeaturesArg = false,
+) {
+  const enforceFeatures = typeof extraOrEnforce === 'boolean' ? extraOrEnforce : enforceFeaturesArg;
+  const extra = typeof extraOrEnforce === 'boolean' ? {} : extraOrEnforce;
   const a = new Hono<Env>();
   a.use('*', async (c, next) => {
-    c.env = { DB: db.db, ...(configured ? config : {}) } as Env['Bindings'];
+    c.env = { DB: db.db, ...(configured ? config : {}), ...extra } as Env['Bindings'];
     c.set('staff', staff);
     await next();
   });
@@ -65,6 +72,7 @@ type Payload = {
     url: string;
     attemptId: string;
     state: string;
+    dmReconnectRequired: boolean;
     connection: { version: number; id: string };
     connections: { id: string; instagramId: string; state: string; version: number }[];
     version: number;
@@ -132,6 +140,7 @@ async function connect() {
   expect(url.searchParams.get('scope')).toContain(
     'instagram_business_content_publish',
   );
+  expect(url.searchParams.get('scope')).toContain('instagram_business_manage_messages');
   // 前につないだことのあるアカウントだと、Instagram は許可の一覧を出さず短い確認だけで
   // 戻すことがある。そのとき後から足した許可は渡されず接続が必ず失敗するため、
   // 毎回ログインと許可の一覧からやり直させる。
@@ -379,6 +388,65 @@ it('同時投稿の許可が無い古い接続は認可切れにして取り直�
   );
   // 期限内でも投稿できないので、更新ではなく接続のやり直しへ回す。
   expect((await req('/api/instagram/refresh', {})).status).toBe(409);
+});
+it('DM の許可がない接続には再接続が必要と返す', async () => {
+  await connect();
+  expect((await read(await req('/api/instagram/connection'))).data.dmReconnectRequired).toBe(true);
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  expect((await read(await req('/api/instagram/connection'))).data.dmReconnectRequired).toBe(false);
+});
+it('DM返信を模擬送信し、同じキーを再送しても一度だけ送る', async () => {
+  await connect();
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  const now = new Date().toISOString();
+  db.raw.prepare(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES('m1','a1','20','customer','20','hello',?,?)`).run(now, now);
+  const send = vi.fn(async () => Response.json({ message_id: 'sent-1' }));
+  vi.stubGlobal('fetch', send);
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }) };
+  const staging = app(admin, true, { DEPLOY_ENV: 'staging', INSTAGRAM_STAGING_SEND_ENABLED: 'true' });
+  const first = await staging.request('/api/instagram/messages/m1/reply?lineAccountId=a1', options);
+  expect(first.status).toBe(200);
+  const second = await staging.request('/api/instagram/messages/m1/reply?lineAccountId=a1', options);
+  expect(second.status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(db.raw.prepare("SELECT status,staff_id FROM instagram_outbound_messages").get()).toEqual({ status: 'sent', staff_id: 'staff' });
+  const history = await app().request('/api/instagram/conversations/customer?lineAccountId=a1');
+  expect(((await history.json()) as { data: { messages: Array<{ direction: string }> } }).data.messages.map(m => m.direction)).toEqual(['incoming', 'outgoing']);
+  expect((await app().request('/api/instagram/conversations/customer/read?lineAccountId=a1', { method: 'POST' })).status).toBe(200);
+});
+it('24時間を過ぎたDMと閲覧専用の返信は送らない', async () => {
+  await connect();
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  db.raw.prepare(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES('old','a1','20','customer','20','hello','2000-01-01T00:00:00.000Z','2000-01-01T00:00:00.000Z')`).run();
+  const send = vi.fn(); vi.stubGlobal('fetch', send);
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }) };
+  expect((await app().request('/api/instagram/messages/old/reply?lineAccountId=a1', options)).status).toBe(409);
+  expect((await app({ ...admin, readOnly: true }).request('/api/instagram/messages/old/reply?lineAccountId=a1', options)).status).toBe(403);
+  db.raw.prepare("UPDATE instagram_messages SET received_at=? WHERE id='old'").run(new Date().toISOString());
+  db.raw.exec("UPDATE instagram_connections SET scopes='instagram_business_basic,instagram_business_content_publish'");
+  const noPermission = await app().request('/api/instagram/messages/old/reply?lineAccountId=a1', options);
+  expect(noPermission.status).toBe(409);
+  expect(await noPermission.text()).toContain('つなぎ直し');
+  expect(send).not.toHaveBeenCalled();
+});
+it('検証環境で送信を有効にしていなければ外部へ送らない', async () => {
+  await connect();
+  db.raw.exec("UPDATE instagram_connections SET scopes=scopes || ',instagram_business_manage_messages'");
+  const now = new Date().toISOString();
+  db.raw.prepare(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES('m1','a1','20','customer','20','hello',?,?)`).run(now, now);
+  const send = vi.fn(); vi.stubGlobal('fetch', send);
+  const response = await app(admin, true, { DEPLOY_ENV: 'staging' }).request('/api/instagram/messages/m1/reply?lineAccountId=a1', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }),
+  });
+  expect(response.status).toBe(403);
+  const qa = await app(admin, true, { DEPLOY_ENV: 'staging', INSTAGRAM_STAGING_SEND_ENABLED: 'true', STAGING_QA_ENABLED: 'true' }).request('/api/instagram/messages/m1/reply?lineAccountId=a1', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '123e4567-e89b-12d3-a456-426614174000' }, body: JSON.stringify({ text: '返信' }),
+  });
+  expect(qa.status).toBe(403);
+  expect(send).not.toHaveBeenCalled();
 });
 /** 折り返しを1回通し、画面へ戻すURLを読む。 */
 async function callback(query: Record<string, string>) {
@@ -676,7 +744,7 @@ it('Webhookの確認・署名・宛先・重複を検査し、審査前の返信
   const previous = vi.mocked(fetch).mock.calls.length;
   expect(
     (await req('/api/instagram/messages/mid1/reply', { text: '返信' })).status,
-  ).toBe(403);
+  ).toBe(400);
   expect(vi.mocked(fetch).mock.calls).toHaveLength(previous);
   db.raw.exec("UPDATE instagram_messages SET created_at='2000-01-01'");
   await purgeInstagramTransientData(db.db);
@@ -1151,7 +1219,7 @@ function addSecondConnection() {
       `INSERT INTO instagram_connections
          (id,line_account_id,page_id,instagram_id,page_name,username,page_token_encrypted,user_token_encrypted,
           expires_at,data_access_expires_at,profile_json,posts_json,refreshed_at,synced_at,connected_by,version,scopes,sort_order)
-       SELECT 'igc-2',line_account_id,'21','21',page_name,'nen_cafe_2',page_token_encrypted,user_token_encrypted,
+       SELECT 'igc-2',line_account_id,'21','21',page_name,'sample_shop_2',page_token_encrypted,user_token_encrypted,
               expires_at,data_access_expires_at,profile_json,posts_json,refreshed_at,synced_at,connected_by,7,scopes,1
          FROM instagram_connections WHERE line_account_id='a1' ORDER BY sort_order, id LIMIT 1`,
     )
@@ -1223,7 +1291,7 @@ it('接続が2件あるとき、接続確認は指定した接続だけを更新
     'fetch',
     vi.fn(async (url: URL | string, init?: RequestInit) =>
       new URL(String(url)).pathname.endsWith('/me')
-        ? Response.json({ id: '21', username: 'nen_cafe_2' })
+        ? Response.json({ id: '21', username: 'sample_shop_2' })
         : upstream(url as RequestInfo, init),
     ),
   );
@@ -1338,4 +1406,72 @@ it('別のLINEアカウントの接続IDを渡しても見つからない扱い�
   expect(
     db.raw.prepare("SELECT version FROM instagram_connections WHERE id='igc-other'").get(),
   ).toEqual({ version: 1 });
+});
+
+it('接続解除でも結果不明の送信記録は残す', async () => {
+  await connect();
+  const row = db.raw.prepare('SELECT version FROM instagram_connections WHERE instagram_id=?').get('20') as { version: number };
+  db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at)
+    VALUES ('pending-key','a1','20','customer','staff','返信','unknown',?)`).run(new Date().toISOString());
+  expect((await req('/api/instagram/connection', { expectedVersion: row.version }, 'DELETE')).status).toBe(200);
+  expect(db.raw.prepare("SELECT status FROM instagram_outbound_messages WHERE idempotency_key='pending-key'").get()).toEqual({ status: 'unknown' });
+});
+
+
+it('90日を過ぎても確認待ちの返信は本文と自由記述を消して最小限へ縮め、確認済みの返信は削除する', async () => {
+  const insert = db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,meta_message_id,created_at,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence)
+    VALUES (?,'a1','20',?,'staff-private','顧客の氏名入り返信本文',?,'mid-private','2020-01-01T00:00:00.000Z','staff-resolver','2020-01-01T00:00:00.000Z','reason','自由記述の確認理由と担当者メモ')`);
+  for (const status of ['pending', 'unknown', 'not_sent_confirmed', 'sent']) insert.run(status, `sender-${status}`, status);
+  await purgeInstagramTransientData(db.db, new Date('2026-12-02T00:00:00.000Z'));
+  const remaining = db.raw.prepare(`SELECT idempotency_key,status,content,staff_id,meta_message_id,resolved_by_staff_id,resolution_evidence
+    FROM instagram_outbound_messages ORDER BY status`).all();
+  expect(remaining).toEqual([
+    {
+      idempotency_key: 'not_sent_confirmed',
+      status: 'not_sent_confirmed',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: 'redacted',
+      resolution_evidence: 'redacted_after_retention',
+    },
+    {
+      idempotency_key: 'pending',
+      status: 'pending',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: null,
+      resolution_evidence: null,
+    },
+    {
+      idempotency_key: 'unknown',
+      status: 'unknown',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: null,
+      resolution_evidence: null,
+    },
+  ]);
+
+  const audits = db.raw.prepare(`SELECT action,actor_principal_id,after_json,reason,retention_class
+    FROM audit_events WHERE action='instagram_outbound.retention_minimized'`).all() as Array<Record<string, string | null>>;
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toMatchObject({
+    action: 'instagram_outbound.retention_minimized',
+    actor_principal_id: 'system:retention',
+    reason: null,
+    retention_class: 'security',
+  });
+  expect(JSON.parse(audits[0]!.after_json ?? '{}')).toEqual({ minimizedCount: 3, deletedSentCount: 1 });
+  expect(JSON.stringify(audits[0])).not.toMatch(/顧客|氏名|自由記述|staff-private|staff-resolver|sender-|mid-private/);
+
+  // 2回目の実行ではすでに縮小済みの行を再更新せず、監査記録も増やさない。
+  await purgeInstagramTransientData(db.db, new Date('2026-12-03T00:00:00.000Z'));
+  expect(
+    db.raw.prepare(`SELECT COUNT(*) AS n FROM audit_events WHERE action='instagram_outbound.retention_minimized'`).get(),
+  ).toEqual({ n: 1 });
 });

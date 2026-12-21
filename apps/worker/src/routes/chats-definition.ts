@@ -97,7 +97,7 @@ export type ChatLike = {
 export const EMPTY_INBOX_SAVED_VIEW_CONDITIONS: InboxSavedViewConditions = {
   version: 1,
   query: '',
-  channels: ['line', 'email'],
+  channels: ['line', 'instagram', 'email'],
   statuses: ['unread', 'in_progress', 'on_hold', 'resolved'],
   assignees: [],
   unread: 'all',

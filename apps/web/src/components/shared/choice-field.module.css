@@ -52,6 +52,7 @@ html:root .frame [data-choice-chevron] {
 html:root .frame [data-choice-action] { position: absolute; top: 50%; inset-inline-end: calc(var(--polish-space-field) - (var(--choice-action-h) - var(--polish-icon-control)) / 2); transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: var(--choice-action-h); height: var(--choice-action-h); min-height: 0; border: 0; background: transparent; box-shadow: none; }
 html:root .frame [data-choice-action] > svg { width: var(--polish-icon-control); height: var(--polish-icon-control); }
 html:root .frame [data-choice-clear] { inset-inline-end: calc(var(--polish-space-field) + var(--polish-icon-control)); }
+html:root .frame[data-choice-field]:where(:has([data-choice-action]):not(:has([data-choice-clear]))) { padding-inline-end: calc(var(--polish-space-field) + (var(--choice-action-h) + var(--polish-icon-control)) / 2); }
 html:root .frame[data-choice-field]:has([data-choice-clear]) { padding-inline-end: calc(var(--polish-space-field) + var(--choice-action-h) + var(--polish-icon-control)); }
 @media (pointer: coarse) {
   .frame { --choice-action-h: var(--choice-touch-h); }

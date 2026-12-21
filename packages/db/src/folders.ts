@@ -39,6 +39,7 @@ export const FOLDER_KINDS = [
   'affiliate_offer',
   'mileage_reward',
   'friend_add_rule',
+  'booking_menu',
 ] as const;
 
 export type FolderKind = (typeof FOLDER_KINDS)[number];
@@ -138,7 +139,7 @@ export async function createFolder(
       now,
     )
     .run(); } catch (error) {
-      if (/UNIQUE/.test(String(error))) throw new FolderConflictError();
+      if (/UNIQUE constraint failed: folders\.account_id, folders\.name/i.test(String(error))) throw new FolderNameConflictError();
       throw error;
     }
   return (await getFolderById(db, id))!;
@@ -319,6 +320,7 @@ export const FOLDER_ITEM_COUNT_TABLES: Partial<Record<FolderKind, {
   affiliate_offer: { table: 'affiliate_offers', accountColumn: 'line_account_id' },
   mileage_reward: { table: 'mileage_rewards', accountColumn: 'line_account_id', listFilter: "status <> 'archived'" },
   friend_add_rule: { table: 'friend_add_rules', accountColumn: 'line_account_id', listFilter: 'archived_at IS NULL' },
+  booking_menu: { table: 'menus', accountColumn: 'line_account_id', listFilter: 'deleted_at IS NULL' },
   reminder: { table: 'reminders', accountColumn: 'line_account_id', listFilter: 'deleted_at IS NULL' },
   scenario: { table: 'scenarios', accountColumn: 'line_account_id' },
   tag: { table: 'tags', accountColumn: 'line_account_id' },
@@ -396,7 +398,7 @@ export async function getFolderItemCounts(
       unfiled: Number(results.find(row => row.folder_id === null)?.item_count ?? 0),
     };
   }
-  if (['affiliate', 'affiliate_offer', 'mileage_reward', 'friend_add_rule'].includes(kind)) {
+  if (['affiliate', 'affiliate_offer', 'mileage_reward', 'friend_add_rule', 'booking_menu'].includes(kind)) {
     scope = { ...scope, canSeeUnassigned: false };
   }
   const target = FOLDER_ITEM_COUNT_TABLES[kind];
@@ -439,10 +441,11 @@ export async function getFolderItemCounts(
 }
 
 export class FolderConflictError extends Error { constructor() { super('FOLDER_CONFLICT'); } }
+export class FolderNameConflictError extends FolderConflictError {}
 export function folderRevisionGuard(db: D1Database, id: string, revision: number) {
   return db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM folders WHERE id=? AND revision=?) THEN '{}' ELSE 'FOLDER_CONFLICT' END)").bind(id,revision);
 }
 export async function folderBatch(db: D1Database, statements: D1PreparedStatement[]) {
   try { return await db.batch(statements); }
-  catch (error) { if (/malformed JSON|FOLDER_CONFLICT|UNIQUE/i.test(String(error))) throw new FolderConflictError(); throw error; }
+  catch (error) { if (/UNIQUE constraint failed: folders\.account_id, folders\.name/i.test(String(error))) throw new FolderNameConflictError(); if (/malformed JSON|FOLDER_CONFLICT/i.test(String(error))) throw new FolderConflictError(); throw error; }
 }

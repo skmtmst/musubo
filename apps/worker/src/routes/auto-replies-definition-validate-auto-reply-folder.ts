@@ -116,6 +116,8 @@ export interface EffectiveAccount {
 }
 
 export interface SerializedAutoReply {
+  replyDelaySeconds: number | null;
+  unmatchedAction: Record<string, unknown> | null;
   id: string;
   keyword: string;
   matchType: 'exact' | 'contains';

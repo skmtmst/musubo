@@ -5,11 +5,7 @@ import { CreateStepColumns } from '@/components/templates/create-step-columns'
 import { STYLE_EXPERIENCE_SCRIPT } from '@/v8/onboarding/style-experience-player'
 import styles from './register.module.css'
 
-/*
- * ★LINE新規追加_v07.pen（2026-10-18承認）④使い方を選ぶ X0pGdw の描画だけ。
- * register.tsx が行数の関所（apps/web/scripts/v8-guard/code-size.mjs）を越えたので
- * 切り出した。登録④の背景画面だけを描き、選択は共通のスタイル体験を使うポップアップで行う。
- */
+/** 登録④の背景画面だけを描き、実際の選択は共通のスタイル体験ダイアログで行う。 */
 export default function Step4Template({ templateKey, onOpen }: {
   templateKey: AccountStyle | ''
   onOpen: () => void

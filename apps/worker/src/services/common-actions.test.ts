@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite';
-import { createTemplate, publishTemplate } from '@line-crm/db';
+import { createFolder, createTemplate, publishTemplate } from '@line-crm/db';
 import {
   archiveCommonAction,
   createCommonAction,
@@ -165,9 +165,21 @@ describe('共通アクション', () => {
     });
 
     const resources = await listCommonActionResources(testDb.db, { lineAccountId: 'account-1' });
-    expect(resources.templates).toEqual([{ id: published.id, name: '公開中' }]);
+    expect(resources.templates).toEqual([{ id: published.id, name: '公開中', folderId: null }]);
     expect(resources.templates).not.toContainEqual({ id: unpublished.id, name: '編集中' });
     expect(resources.templates).not.toContainEqual({ id: other.id, name: '別アカウント' });
+  });
+
+  it('候補は同じ店のフォルダ所属を保ち、別の店の候補を混ぜない', async () => {
+    const ownFolder = await createFolder(testDb.db, { kind: 'tag', name: '来店', accountId: 'account-1' });
+    const otherFolder = await createFolder(testDb.db, { kind: 'tag', name: '別の店', accountId: 'account-2' });
+    testDb.raw.prepare('UPDATE tags SET folder_id=? WHERE id=?').run(ownFolder.id, 'tag-1');
+    testDb.raw.prepare('UPDATE tags SET folder_id=? WHERE id=?').run(otherFolder.id, 'tag-2');
+    const own = await listCommonActionResources(testDb.db, { lineAccountId: 'account-1' });
+    expect(own.tags).toEqual([{ id: 'tag-1', name: 'tag-1', groupId: ownFolder.id }]);
+    expect(own.tags.some(tag => tag.id === 'tag-2')).toBe(false);
+    const other = await listCommonActionResources(testDb.db, { lineAccountId: 'account-2' });
+    expect(other.tags).toEqual([{ id: 'tag-2', name: 'tag-2', groupId: otherFolder.id }]);
   });
 
   it('未知の処理を保存も公開もしない', async () => {
@@ -901,13 +913,13 @@ describe('共通アクション', () => {
     const resources = await listCommonActionResources(testDb.db, {
       lineAccountId: 'account-1',
     });
-    expect(resources.tags).toEqual([{ id: 'tag-1', name: 'tag-1' }]);
+    expect(resources.tags).toEqual([{ id: 'tag-1', name: 'tag-1', groupId: null }]);
     expect(resources.tags).not.toContainEqual(expect.objectContaining({ id: 'tag-2' }));
     expect(resources.commonActions).toContainEqual({
       id: published.id,
       name: '公開済み',
       version: 1,
-      currentPublishedVersionId: published.draftVersionId,
+      currentPublishedVersionId: published.draftVersionId, folderId: null,
     });
   });
 

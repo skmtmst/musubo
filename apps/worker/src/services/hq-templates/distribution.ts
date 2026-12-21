@@ -1,3 +1,6 @@
+import { withHqMediaMessagePublication, type HqMediaMessageCommit } from '../hq-media-publication.js';
+import { assertNoHqMediaPreview, hqMediaPreviewUrls, HqMediaMessageUrlError } from '../hq-media-message-url.js';
+import type { HqMediaRuntime } from '../hq-media.js';
 import {catalogWarnings} from './catalog.js';
 import { canonicalDefinition } from './canonical-definition.js';
 import { isCatalogType, parseCatalogDefinition, catalogSnapshot, inspectCatalog, planCatalog } from './catalog.js';
@@ -12,9 +15,10 @@ import type { HqTemplateArchiveStatus } from '@line-crm/shared';
 import { parseTextOverrides } from './text-overrides.js';
 
 import { messageListFacts } from './message-list-facts.js';
-import { templateContentSummary } from './list-display.js';
+import { templateContentSummary, templateCouponFacts } from './list-display.js';
+import { hqCouponCounts } from './coupon-counts.js';
 import { captureDistributionName, targetDistributionVersion } from './distribution-display.js';
-import { parseScenarioDefinition, scenarioSnapshot, inspectScenario, planScenario } from './scenario.js';
+import { mappedScenarioDefinition, parseScenarioDefinition, scenarioSnapshot, inspectScenario, planScenario } from './scenario.js';
 import {
   beginHqTemplateDistributionRun, getHqTemplate, listHqTemplateDisplaySources, HQ_TEMPLATE_TYPES, validRestaurantCoursesSql,
   type HqTemplate, type HqTemplatePreflight, type HqTemplatePreflightResolution,
@@ -73,7 +77,10 @@ async function replayTemplateCreation(db: D1Database, authority: HqTemplateAutho
   // 現在の行が編集・保管済みでも、同じ作成には最初の応答を返す。
   return { template: { id: templateId, tenant_id: authority.tenantId, template_type: initial.template_type, name, description, current_version_id: initial.id, revision: 2, created_by: initial.created_by, created_at: initial.template_created_at, updated_at: initial.created_at, archived_at: null, folder_id: folderId }, definition: JSON.parse(initial.definition_json) as unknown };
 }
-export async function saveTemplate(db: D1Database, authority: HqTemplateAuthority, body: Record<string, unknown>, id?: string) {
+export async function saveTemplate(db: D1Database, authority: HqTemplateAuthority, body: Record<string, unknown>, id?: string, runtime?:HqMediaRuntime, commit?:HqMediaMessageCommit):Promise<Awaited<ReturnType<typeof templateDetail>>> {
+  if(!commit&&hqMediaPreviewUrls(body).length)boundedText(body.name,200,'name');
+  if(!commit&&hqMediaPreviewUrls(body).length)return withHqMediaMessagePublication(db,authority.tenantId,body,runtime,(normalized,batch)=>saveTemplate(db,authority,normalized,id,undefined,batch));
+  assertNoHqMediaPreview(body);
   const requestId = id ? null : templateCreationRequestId(body.requestId);
   const requestHash = await digest(canonicalCreationBody(body));
   if (requestId) {
@@ -107,8 +114,9 @@ export async function saveTemplate(db: D1Database, authority: HqTemplateAuthorit
   statements.push({ sql: `INSERT INTO hq_template_versions(id,tenant_id,template_id,version,definition_json,content_hash,created_by,created_at) VALUES (?,?,?,(SELECT COALESCE(MAX(version),0)+1 FROM hq_template_versions WHERE tenant_id=? AND template_id=?),?,?,?,?)`, bindings: [versionId, authority.tenantId, templateId, authority.tenantId, templateId, json, await digest(json), authority.actorId, createdAt] });
   statements.push({ sql: `UPDATE hq_templates SET name=?,description=?,current_version_id=?,revision=revision+1,updated_at=? WHERE id=? AND tenant_id=?`, bindings: [name, description, versionId, createdAt, templateId, authority.tenantId] }, audit(authority, current ? 'edited' : 'created', templateId));
   statements.push({ sql: 'UPDATE hq_templates SET folder_id=? WHERE id=? AND tenant_id=?', bindings: [folderId as string | null, templateId, authority.tenantId] });
-  try { await batch(db, statements); }
-  catch {
+  try { if(commit)await commit(statements.map(s=>db.prepare(s.sql).bind(...s.bindings)));else await batch(db, statements); }
+  catch (error) {
+    if(error instanceof HqMediaMessageUrlError)throw error;
     if (type === 'form') {
       const valid = await db.prepare(`SELECT ${validRestaurantCoursesSql} AS valid`).bind(json, null).first<{valid:number}>();
       if (!valid?.valid) throw new HqTemplateError('restaurant_course_unavailable', 409);
@@ -135,7 +143,7 @@ export async function deleteTemplate(db: D1Database, authority: HqTemplateAuthor
 }
 export async function listTemplates(db: D1Database, authority: HqTemplateAuthority, type?: HqTemplateType, status: HqTemplateArchiveStatus = 'active'): Promise<(HqTemplate & HqTemplateListDisplay)[]> {
   const rows = await listHqTemplateDisplaySources(db, authority.tenantId, type, status);
-  return rows.map(({ definition_json, distributed_account_names_json, display_type: _displayType, ...template }) => {
+  const listed = rows.map(({ definition_json, distributed_account_names_json, display_type: _displayType, ...template }) => {
     const names = JSON.parse(distributed_account_names_json) as string[];
     return {
       ...template,
@@ -171,8 +179,13 @@ export async function listTemplates(db: D1Database, authority: HqTemplateAuthori
       distributed_account_more: Math.max(0, template.distributed_account_count - names.length),
       kind: template.template_type==='template' && definition_json ? (()=>{try{return templateKind(parseMessageTemplateDefinition(JSON.parse(definition_json)))}catch{return null}})() : null,
       content_summary: templateContentSummary(template.template_type, definition_json, authority.tenantId),
+      coupon_facts: templateCouponFacts(template.template_type, definition_json),
     };
   });
+  const coupons = listed.filter(row => row.coupon_facts);
+  if (!coupons.length) return listed;
+  const counts = await hqCouponCounts(db, authority.tenantId, coupons.map(row => row.id));
+  return listed.map(row => row.coupon_facts ? { ...row, coupon_facts: { ...row.coupon_facts, ...(counts.get(row.id) ?? { received_count: null, used_count: null }) } } : row);
 }
 export async function preflightDistribution(db: D1Database, authority: HqTemplateAuthority, id: string, accountIds: string[], bucket?: R2Bucket, textOverrides?: unknown, initial?: { versionId: string }) {
   const accounts = await requireTargetAccounts(db, authority, accountIds);
@@ -191,6 +204,7 @@ export async function preflightDistribution(db: D1Database, authority: HqTemplat
   const statements: HqTemplateStatement[] = [], stores = [];
   for (const account of accounts) {
     const snapshot = catalogDefinition ? await catalogSnapshot(db,account.id,template.template_type as import('@line-crm/shared').HqCatalogTemplateType) : tagDefinition ? await tagSnapshot(db, account.id) : scenarioDefinition ? await scenarioSnapshot(db,account.id) : deliveryDefinition ? await deliverySnapshot(db,account.id,template.template_type as import('@line-crm/shared').HqDeliveryTemplateType) : null;
+    if(scenarioDefinition)await mappedScenarioDefinition(db,account.id,scenarioDefinition);
     if(deliveryDefinition) await validateDeliveryReferences(db,account.id,template.template_type as import('@line-crm/shared').HqDeliveryTemplateType,deliveryDefinition,Boolean(initial));
     let form: Awaited<ReturnType<typeof inspectFormTemplate>> | null = null;
     let formReferences: Awaited<ReturnType<typeof inspectFormTemplateReferences>> = [];
@@ -352,7 +366,7 @@ export async function distributeTemplate(db: D1Database, authority: HqTemplateAu
         }
         else if(isCatalogType(template.template_type)) plan = planCatalog(p.target_account_id,parseCatalogDefinition(template.template_type,definition),snapshot,template.template_type,selected,{templateId,versionId:p.template_version_id});
         else if(isDeliveryType(template.template_type)) plan = await planDelivery(db,p.target_account_id,await parseDeliveryDefinition(db,template.template_type,definition),snapshot,template.template_type,selected,p.initial_insert===1);
-        else if (template.template_type === 'scenario') plan = planScenario(p.target_account_id,parseScenarioDefinition(definition),snapshot,selected);
+        else if (template.template_type === 'scenario') plan = planScenario(p.target_account_id,await mappedScenarioDefinition(db,p.target_account_id,parseScenarioDefinition(definition)),snapshot,selected);
         else {
         const adapter = getHqTemplateAdapter('tag', { db, authority });
         const ok = <T>(result: HqTemplateAdapterResult<T>): T => { if (result.kind !== 'OK') throw new HqTemplateError('UNSUPPORTED', 422); return result.value; };

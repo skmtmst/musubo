@@ -9,7 +9,7 @@ import { formatDate as polishFormatDate } from '@/lib/format'
  * から写した。src/v8 は古い画面ファイルを import できないので写しで持つ。
  */
 
-/** 10の状態が無い古い応答の読み替え（#816）。新しい口は displayStatus を返すので予備。 */
+/** displayStatus を返さない古い応答向けのフォールバック変換。 */
 function fallbackDisplayStatus(broadcast: ApiBroadcast): BroadcastDisplayStatus {
   if (broadcast.approvalStatus === 'pending') return 'pending_approval'
   if (broadcast.approvalStatus === 'expired') return 'expired'

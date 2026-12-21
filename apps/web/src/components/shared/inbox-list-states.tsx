@@ -42,7 +42,7 @@ export function InboxListEmpty({
         ? 'メールを設定すると、問い合わせメールがここに届きます。'
         : channel === 'email'
           ? 'メールが届くとここに出ます。'
-          : 'LINE で話しかけられるとここに出ます。'
+          : channel === 'instagram' ? 'Instagram のDMが届くとここに出ます。' : channel === 'all' ? 'LINE・Instagram・店のメールにメッセージが届くとここに出ます。' : 'LINE で話しかけられるとここに出ます。'
   return (
     <div data-inbox-list-state={filtered ? 'filtered-empty' : 'empty'}>
       <ListState
@@ -57,8 +57,8 @@ export function InboxListEmpty({
   )
 }
 
-export type InboxSource = 'line' | 'email'
-const SOURCE_NAME: Record<InboxSource, string> = { line: 'LINE の会話', email: 'メール' }
+export type InboxSource = 'line' | 'instagram' | 'email'
+const SOURCE_NAME: Record<InboxSource, string> = { line: 'LINE の会話', instagram: 'Instagram の会話', email: 'メール' }
 
 /** 読めなかった物と、読めている物を 1 つの文にする。 */
 export function inboxFailureText(failed: readonly InboxSource[], shown: readonly InboxSource[]): string | null {

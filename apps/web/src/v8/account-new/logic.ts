@@ -2,15 +2,15 @@
 import { jstDateOffset } from '@/lib/jst-datetime'
 import { ApiError } from '@/lib/api/transport/errors'
 /*
- * ★V8 LINEアカウントを登録の、画面に依らない小さな計算。
- * src/v8 からは @/app を読めないので、今の登録（app/accounts/connection-check-view.ts・
- * app/accounts/new/account-recovery.ts・app/accounts/new/register-v8.tsx）から写した。
- * 中身・判定は同じ。片方を直したらもう片方も同じに直す。
+ * LINEアカウント新規登録の、画面に依存しない計算と下書きの読み書き。
+ * src/v8 からは @/app を読めないため、app/accounts の登録画面
+ * （connection-check-view.ts・new/account-recovery.ts）と同じ判定をここにも持つ。
+ * 判定を変えるときは両方を同じに変える。画面ごとに判定が食い違わないようにするため。
  */
 // 下の readDraft で使う。下の `export * from './precheck'` は出し直しだけで、ここでは使えない。
 import { PRECHECK_VERIFIED_ACK, precheckAnswersAfterChange, readPrecheckAnswers, readPrecheckAt, type PrecheckAnswers, type PrecheckAt } from './precheck'
 
-/** R523: 同じチャネルIDで作られた行が1件だけなら、その ID。 */
+/** 同じチャネルIDで作られた行が1件に特定できるときだけ、その ID を返す。 */
 export function matchRegisteredAccountId(accounts: Array<{ id: string; channelId: string }>, channelId: string): string | null {
   const want = channelId.trim()
   if (!want) return null
@@ -85,7 +85,7 @@ export function readDraft(storage: Pick<Storage, 'getItem'>, key = DRAFT_KEY): D
       importFriendsExplicit: parsed.importFriendsExplicit === true
         || (parsed.importFriendsExplicit === undefined && parsed.step >= 3 && typeof parsed.importFriends === 'boolean'),
     }
-    // 手順1のまま何も入れていない下書きは戻さない（画面を開き直しただけで「下書きから続けます」を出さない）。
+    // 手順1のまま未入力の下書きは復元しない（画面を開き直すたびに「下書きから続けます」が出るのを防ぐ）。
     const empty = draft.step === 1 && draft.precheckAt === 'q1' && Object.keys(draft.precheck).length === 0
       && !draft.name && !draft.channelId && !draft.providerId && !draft.loginChannelId
       && !draft.lineId && draft.tagIds.length === 0 && !draft.parentId && draft.staffIds.length === 0 && !draft.liffId
@@ -101,7 +101,7 @@ export function channelErrors(form: ChannelFields): Record<string, string> {
   return { ...messagingApiErrors(form), ...providerIdErrors(form), ...loginChannelErrors(form) }
 }
 
-/* ===== ここから v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算 ===== */
+/* ===== 入力検証・確認ステップの計算 ===== */
 
 /** ②の Step1 で入れる Messaging API の2項目を調べる。 */
 export function messagingApiErrors(form: Pick<ChannelFields, 'channelId' | 'channelSecret'>): Record<string, string> {
@@ -138,7 +138,7 @@ export function channelLengthWarning(field: ChannelField, value: string): string
   if (isSecret ? value.length >= 24 && value.length <= 64 : value.length >= 8 && value.length <= 16) return null
   const source = field === 'channelId' || field === 'channelSecret' ? '公式アカウントマネージャー'
     : 'LINE Developers'
-  return `桁数が通常と異なる可能性があります（現在${value.length}${isSecret ? '文字' : '桁'}）。${source}のコピー元を確認してください。正しければ「次のステップへ」をもう一度押して進めます。`
+  return `桁数が通常と異なる可能性があります（現在${value.length}${isSecret ? '文字' : '桁'}）。${source}のコピー元を確認してください。正しければ Enter キーで進めます。`
 }
 
 /** ②は4つ、③は2つの小さな段に分かれる。ほかの画面に小さな段は無い。 */
@@ -161,16 +161,15 @@ export function stepLabel(stage: StepNumber, sub: number): string {
  */
 export interface AckItem { key: string; label: string; note: string }
 export const WEBHOOK_ACKS: ReadonlyArray<AckItem> = [
-  /* 承認済み v07（LINE新規追加_v07.pen・2026-10-18承認）で足した印（dqe2M）。
-     URLを貼って「更新」を押すまで、LINE側に下の3つのスイッチが出てこない。 */
-  { key: 'webhookUrlPasted', label: 'Webhook URL を貼り付けて「更新」を押した', note: '貼り付けて更新しないと、下の3つのスイッチが表示されません。' },
-  { key: 'webhookUse', label: 'Webhookの利用をONにした', note: 'OFFのままだと、お客さまのメッセージが musubo に届きません。' },
-  { key: 'webhookRedelivery', label: 'Webhookの再送をONにした', note: '通信が一時的に失敗したとき、LINEが送り直してくれます。' },
-  { key: 'webhookErrorStats', label: 'エラーの統計情報をONにした', note: '届かなかったときの原因が分かるようになります。' },
+  /* URLを貼って「更新」を押すまで、LINE側に下の3つのスイッチが出てこないため先頭で確認する。 */
+  { key: 'webhookUrlPasted', label: 'URLを貼り付けて「更新」を押した', note: '貼り付けて更新しないと、下の3つのスイッチが表示されません。' },
+  { key: 'webhookUse', label: '「Webhookの利用」をONにした', note: 'OFFのままだと、お客さまのメッセージが musubo に届きません。' },
+  { key: 'webhookRedelivery', label: '「Webhookの再送」をONにした', note: '通信が一時的に失敗したとき、LINEが送り直してくれます。' },
+  { key: 'webhookErrorStats', label: '「エラーの統計情報」をONにした', note: '届かなかったときの原因が分かるようになります。' },
 ]
 export const LOGIN_ACKS: ReadonlyArray<AckItem> = [
-  { key: 'addFriendLink', label: '友だち追加オプションで、この公式アカウントをリンクした', note: 'ここをつないでおくと、musubo が作る友だち追加の窓口が正しく動きます。' },
-  { key: 'published', label: 'チャネルを「開発中」から「公開済み」にした', note: '開発中のままだと、お客さま側でログインの画面が開きません。' },
+  { key: 'addFriendLink', label: 'このLINE公式アカウントをリンクした', note: 'ここをつないでおくと、musubo が作る友だち追加の窓口が正しく動きます。' },
+  { key: 'published', label: 'チャネルを「公開済み」にした', note: '開発中のままだと、お客さま側でログインの画面が開きません。' },
 ]
 
 /** 印がすべて入っているか。1つでも残っていれば次の段へ進めない。 */

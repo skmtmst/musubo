@@ -39,13 +39,6 @@
 
 .cover { inline-size: min(100%, calc(var(--space-20) * 9)); }
 
-.addLabel {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-caption);
-}
-
 .image { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 .imageUnavailable {
   display: grid;
@@ -75,3 +68,6 @@
   font-weight: 600;
 }
 .adjust { display: grid; gap: var(--space-8); margin-block: var(--space-12); }
+
+.row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-12); min-inline-size: 0; }
+.slot { flex: none; inline-size: min(100%, var(--tpl-carousel-media-first-w)); }

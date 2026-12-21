@@ -1,18 +1,18 @@
 'use client'
+import { INBOX_READ_REFRESH_EVENT } from '@/lib/events';
+import { withRequestTimeout } from '@/lib/request-timeout'
 import { notifySaved } from '@/components/shared/toast'
 
-import { japaneseDetailOf } from '@/components/shared/api-error-message';
+import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import type { SavedViewDraft, SavedViewSaveResult } from '@/components/chats/saved-view-dialog';
-import FriendInfoSidebarBoundary from '@/components/chats/friend-info-sidebar-boundary';
-import FriendInfoSidebar from '@/components/chats/friend-info-sidebar';
 import Notice from '@/components/shared/notice';
 import type { InsertTextFieldHandle } from '@/components/shared/insert-text-field';
 import Button from '@/components/shared/button';
-import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors';
+import { SaveErrorScope } from '@/components/shared/save-form-errors';
 import { InboxPage } from '@/components/templates/inbox-page';
 import { useAccount } from '@/contexts/account-context';
-import { api,fetchApi,type ChatDetailMessage } from '@/lib/api';
+import { api,type ChatDetailMessage } from '@/lib/api';
 import { IdempotencyKeyStore } from '@/lib/idempotency-key-store';
 import { useStaffRole } from '@/lib/staff-role';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
@@ -20,13 +20,21 @@ import { useSamePageUrl } from '@/lib/use-same-page-url';
 import { useInsertTokenNames } from '@/lib/use-insert-token-names';
 import { useInboxAi } from '@/v8/ai-reply/public/inbox-ai/index'
 import { useRouter,useSearchParams } from 'next/navigation';
-import { Suspense,useEffect,useRef,useState } from 'react';
+import { Suspense,useCallback,useEffect,useRef,useState } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
+import { ConnectedInstagramConversation } from './instagram-conversation'
+import FriendInfoSidebarBoundary from '@/components/chats/friend-info-sidebar-boundary'
+import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'
+import { useInstagramSelection } from './use-instagram-selection'
+import { accountEmailChatTarget } from './account-email-chat-target'
+import { inboxChatKey, isLineChat } from './inbox-channel-identity'
+import StoreEmailThread from './store-email-thread'
+import { useStoreEmailConnection } from './use-store-email-connection'
 import InboxConversation from './inbox-conversation-view';
 import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
-import { useInboxChannelTabs } from './inbox-channel-tabs';
+import { InstagramInboxPermissionNotice, useInboxChannelTabs } from './inbox-channel-tabs';
 import { savedViewFailureMessage } from './saved-view-failure';
 import { useInboxActions } from './use-inbox-actions';
 import { useInboxConversation } from './use-inbox-conversation';
@@ -47,28 +55,30 @@ const CHAT_PAGE_SIZE = 200
 const EMAIL_PAGE_SIZE = 200
 const CHAT_MESSAGE_PAGE_SIZE = 100
 
-function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line' | 'email'; emailInboxEnabled: boolean }) {
+function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailConnectionError, emailConnectionLoading, retryEmailConnection }: { channel: 'all' | 'line' | 'instagram' | 'email'; emailInboxEnabled: boolean; storeConnectionId: string | null; emailConnectionError: string; emailConnectionLoading: boolean; retryEmailConnection: () => void }) {
 
-  const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
 
   const params = useSearchParams()
-  // URLが指す保存検索のID。再読込・URL共有からの復元元(N-021)。
+  // URLが指す保存検索のID。再読込・URL共有からの復元元。
   const savedViewParam = (params.get(SAVED_VIEW_URL_KEY) ?? '').trim()
 
   const { selectedAccountId, loading: accountsLoading } = useAccount()
 
   const channelTabs = useInboxChannelTabs()
-  const unconfiguredChannel = channelTabs.unconfiguredChannel
 
   // 中央ペインで開いているメール。LINEのトークと排他。
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
+  const [readAttempt, setReadAttempt] = useState(0)
+  const [emailSelectionScope, setEmailSelectionScope] = useState<string | null>(null)
+  const emailScope = JSON.stringify([selectedAccountId, storeConnectionId])
+  const setDeepLinkedThread = useCallback<typeof setSelectedThreadId>(next => { setEmailSelectionScope(null); setSelectedThreadId(next) }, [])
   // 切替直後の1描画でも、前のアカウントで開いたメールを表示しない。
-  const visibleThreadId = !unconfiguredChannel && emailInboxEnabled && channel !== 'line' ? selectedThreadId : null
+  const visibleThreadId = emailInboxEnabled && (!emailSelectionScope || emailSelectionScope === emailScope) && (channel === 'all' || channel === 'email') ? selectedThreadId : null
 
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null)
-  const visibleChatId = unconfiguredChannel || channel === 'email' ? null : selectedChatId
+  const visibleChatId = channel === 'all' || channel === 'line' ? selectedChatId : null
 
   /*
    * URLの `?status=` で絞り込み済みの受信箱を開けるようにする（IDEA-01）。
@@ -84,11 +94,10 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 
   /* 並び（未読が先／新しい順）は URL の `?sort=` が正本。戻る・共有で同じ並びに戻る。 */
   const samePageUrl = useSamePageUrl()
-  const sortOrder = inboxSortFromParam(params.get('sort'))
+  const sortOrder = inboxSortFromParam(params.get('sort') ?? (channel === 'all' ? 'latest' : null))
   const setSortOrder = (next: InboxSort) => {
     const query = new URLSearchParams(params.toString())
-    if (next === 'latest') query.set('sort', 'latest')
-    else query.delete('sort')
+    query.set('sort', next)
     const text = query.toString()
     samePageUrl.replace(`${window.location.pathname}${text ? `?${text}` : ''}`)
   }
@@ -126,12 +135,11 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 
   // Send mode: 'enter' = Enter sends, Shift+Enter = newline; 'shift-enter' = reverse
   /*
-   * 送信キーの初期値は Shift + Enter。**選び直せる。**
+   * 送信キーの初期値は Shift + Enter（設定で切り替え可能）。
    *
-   * Enter 単体だと、書きかけで改行しようとして送ってしまう。取り消せない
-   * ものが相手へ飛ぶので、既定は事故の起きにくい方にする。
-   * 一度選ぶと chat.sendMode に残り、次からはその設定が使われる。
-   * メール側（email-thread.tsx）も同じ置き場・同じ既定。
+   * Enter 単体だと書きかけの改行操作で取り消せない送信が起きてしまうため、
+   * 誤送信の起きにくい方を既定にする。一度選ぶと chat.sendMode に保存される。
+   * メール側（email-thread.tsx）も同じ保存キー・同じ既定値に揃える。
    */
   const [sendMode, setSendMode] = useState<'enter' | 'shift-enter'>('shift-enter')
 
@@ -139,7 +147,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 
   const [sending, setSending] = useState(false)
 
-  // N-025: 引用返信。会話の中の1件を引用して返す。
+  // 引用返信の対象メッセージ。会話の中の1件を引用して返す。
   const [quotedMessage, setQuotedMessage] = useState<ChatDetailMessage | null>(null)
 
   /* 訂正：送ったあとは取り消せない。間違えた吹き出しの［訂正を送る］から、見本の文と引用を入れて人が送る。 */
@@ -148,7 +156,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const staffRole = useStaffRole()
 
   /* 送り手（G8）：選ぶと、お客さまの LINE でメッセージの上に出る名前と顔が変わる。空は店の名前。 */
-  const [senderId, setSenderId] = useState('')
+  const { value: senderId, setValue: setSenderId } = useListSnapshot(selectedAccountId ?? '', '')
 
   const sendLockRef = useRef(false)
 
@@ -163,7 +171,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const tokenNames = useInsertTokenNames(selectedAccountId)
 
   // 会話を素早く切り替えたとき、前の会話の遅い応答で現在の詳細を
-  // 上書きしない。注目操作が別の友だちへ向く事故もここで防ぐ。
+  // 上書きしない。注目操作が別の友だちへ向く取り違えもここで防ぐ。
   const detailRequestIdRef = useRef(0)
 
   const detailAccountRef = useRef(selectedAccountId)
@@ -171,8 +179,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   /*
    * いま画面で開いている会話ID。通信の応答が「どの会話へ向けたものか」を
    * 照合するために描画のたびに同期する（listFilterKeyRef と同じ型）。
-   * 切替後に届いた古い応答の履歴マージ・入力欄クリア・予約一覧反映を
-   * 止める(#962 F03/F06/F07)。
+   * 切替後に届いた古い応答の履歴マージ・入力欄クリア・予約一覧反映を止める。
    */
   const selectedChatIdRef = useRef<string | null>(selectedChatId)
 
@@ -239,10 +246,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const {
     chats,
     setChats,
-    emailItems,
-    setEmailItems,
-    emailError,
-    emailLoading,
+    beginChatRead,
     debouncedNameQuery,
     setDebouncedNameQuery,
     statusFilterRef,
@@ -256,10 +260,6 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setSlaReload,
     listFilterKey,
     chatListCompletedKey,
-    emailListCompletedKey,
-    loadingMoreEmails,
-    hasMoreEmails,
-    loadEmails,
     loadChats,
     loadMoreChats,
     loadChatsQuietly,
@@ -268,28 +268,48 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     EMAIL_PAGE_SIZE,
     nameQuery,
     selectedAccountId,
-    emailInboxEnabled: emailInboxEnabled && channel !== 'line',
+    emailInboxEnabled: false,
     statusFilter,
     assigneeFilter,
     unreadOnly,
     quickFilter,
     sort: sortOrder,
+    socialChannel: channel, respectSla: channel === 'line', emailConnectionId: storeConnectionId, storeEmailEnabled: emailInboxEnabled,
     setError,
   })
+
+  const emailItems = chats.map(accountEmailChatTarget).filter((item): item is NonNullable<typeof item> => item !== null)
+  const emailError = emailConnectionError
+  const emailLoading = emailConnectionLoading
+  const unconfiguredChannel = !loading && chatListCompletedKey === listFilterKey && !chatListFailed && chats.length === 0
+    ? channel === 'email' && !emailInboxEnabled && !emailError && !emailLoading ? 'email'
+      : channelTabs.unconfiguredChannel
+    : null
+  const hasMoreEmails = false
+  const loadingMoreEmails = false
+  const loadEmails = async (_offset?: number, append?: boolean) => {
+    if (emailConnectionError) { retryEmailConnection(); return }
+    if (append) await loadMoreChats(); else await loadChatsQuietly()
+  }
+
+  const instagram = useInstagramSelection(selectedAccountId, chats, Boolean(visibleChatId || visibleThreadId || (channel !== 'all' && channel !== 'instagram')), () => {
+    setSelectedChatId(null); setSelectedThreadId(null); setNarrowList(false); if (narrowDesktop && narrowMode === 'list') narrowFocus.current = 'back'
+    deepLinkRequestIdRef.current += 1; deepLinkIdRef.current = null; setDeepLinkNotice('')
+  }, setError)
+  const selectAccountEmail = (chat: (typeof chats)[number]) => {
+    const target = accountEmailChatTarget(chat)
+    if (!target || target.accountId !== selectedAccountId || target.connectionId !== storeConnectionId) { retryEmailConnection(); setError('メールの接続情報を読み直しています。もう一度会話を選んでください。'); return }
+    handleSelectEmail(target.threadId)
+  }
 
   // 入力からdebounce反映までを「0件」と断定しない。古い条件の結果が一瞬見えるため。
   const nameQueryPending = nameQuery.trim() !== debouncedNameQuery
 
-  const currentFilterNotLoaded = (channel !== 'email' && chatListCompletedKey !== listFilterKey)
-    || (channel !== 'line' && emailListCompletedKey !== listFilterKey)
-
-  const inboxListLoading = nameQueryPending
-    || currentFilterNotLoaded
-
-  const inboxListRefreshing = !inboxListLoading && ((channel !== 'email' && loading) || (channel !== 'line' && emailLoading))
-
-  const inboxListFailed = (channel !== 'email' && chatListFailed)
-    || (channel !== 'line' && Boolean(emailError))
+  const currentFilterNotLoaded = chatListCompletedKey !== listFilterKey
+    || ((channel === 'all' || channel === 'email') && emailConnectionLoading)
+  const inboxListLoading = nameQueryPending || currentFilterNotLoaded
+  const inboxListRefreshing = !inboxListLoading && (loading || emailLoading)
+  const inboxListFailed = chatListFailed || ((channel === 'all' || channel === 'email') && Boolean(emailError))
 
   const {
     scheduledSends,
@@ -361,6 +381,9 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     unreadOnly,
     channel,
   })
+
+  // 接続を確認できない経路では、集計が返っても対応件数として案内しない。
+  const instagramCountsUnavailable = channel === 'instagram' && channelTabs.connection !== 'connected'
 
   const {
     saveDialogOpen,
@@ -444,10 +467,9 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     } catch (reason) {
       saveErrors.capture(reason)
       /*
-        **失敗の種類で言い分ける。** fetchApi は !ok を ApiError として投げる
-        ので、409(同名の競合)も403(権限)も通信障害もここへ来る。全部を
-        「時間を置いて」と言うと、名前を変えれば直る競合まで待たせてしまう
-        (N-027)。文言は運用者向けに作り、APIの内部文言は素通ししない。
+        **失敗の種類で言い分ける。** fetchApi は !ok を ApiError として投げるため、
+        409(同名の競合)・403(権限)・通信障害を区別して案内する。
+        文言は運用者向けに作り、APIの内部文言は素通ししない。
       */
       const message = savedViewFailureMessage(reason)
       setSavedViewError(message)
@@ -464,10 +486,10 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setQuickFilter('all')
     setAssigneeFilter('all')
     setUnreadOnly(false)
-    // 手動で解除したので、URLの保存検索IDも外す(N-021)。
+    // 手動で解除したため、URLの保存検索IDもクリアする。
     dropSavedViewParam()
   }
-  const { inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
+  const { wideInfoPanel, inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
   const [narrowList, setNarrowList] = useState(true)
   const previousSelection = useRef({ account: selectedAccountId, chat: selectedChatId, thread: selectedThreadId })
   const narrowFocus = useRef<'back' | 'row' | null>(null)
@@ -489,8 +511,8 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   } = useInboxDeepLink({
     params,
     setSelectedChatId,
-    setSelectedThreadId,
-    accountsLoading,
+    setSelectedThreadId: setDeepLinkedThread,
+    accountsLoading, emailConnectionLoading,
     emailInboxEnabled,
     selectedAccountId,
     router,
@@ -498,7 +520,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     savedViewParam,
   })
 
-  const narrowMode = narrowDesktop ? (deepLinkNotice ? 'detail' : narrowList || !(visibleChatId || visibleThreadId) ? 'list' : 'detail') : undefined
+  const narrowMode = narrowDesktop ? (deepLinkNotice ? 'detail' : narrowList || !(visibleChatId || visibleThreadId || instagram.visible) ? 'list' : 'detail') : undefined
   useEffect(() => {
     if (!narrowMode) narrowFocus.current = null
     if (narrowMode === 'detail' && narrowFocus.current === 'back') {
@@ -517,70 +539,65 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     query.delete('friend')
     query.delete('friendId')
     query.delete('thread')
+    query.delete('source')
+    query.delete('igSender')
+    query.delete('igAccount')
     const suffix = query.toString()
     router.replace(suffix ? `/chats?${suffix}` : '/chats')
   }
   const handleSelectChat = (chatId: string) => {
+    instagram.clear()
     setNarrowList(false)
     if (narrowDesktop) { if (narrowMode === 'list') narrowFocus.current = 'back'; setShowFriendInfo(true) }
     // 手選びはURL指定を上書きする。古い案内とURL状態を残さない。
-    // friend / thread を残すと、再読込で手選び前の会話へ戻る(#673)。
+    // friend / thread を残すと、再読込で手選び前の会話へ戻ってしまうため消す。
     // 世代も進める。進めないと、走っている友だち照会が後から
     // 手で選んだ会話を上書きする。
     deepLinkRequestIdRef.current += 1
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
     setSelectedChatId(chatId)
-    // friend は外すが、一覧条件の savedView は残す(N-021)。
+    if (selectedChatId === chatId) setReadAttempt(current => current + 1)
+    // friend パラメータは消すが、一覧条件の savedView は維持する。
     clearConversationParams()
-    // 既読はログイン中の担当者だけに反映する。対応状況は変えない。
-    setChats((prev) => prev.map((chat) => (
-      chat.id === chatId ? { ...chat, isUnread: false } : chat
-    )))
-    void api.chats.markRead(chatId).catch(() => {
-      // 会話を開く処理は止めない。次の一覧取得で正しい未読へ戻る。
-    })
     /*
-     * 開いていたメールを外す。
-     *
-     * 右側は「メールが選ばれていたらメール」を先に見るので、ここで
-     * 外さないと、LINEのトークを選んでも前のメールが出たままになる。
-     * メールを一度開くと、以後どのトークも開けなくなっていた。
-     * メール側は逆にLINEの選択を外していたので、片側だけ抜けていた。
+     * 開いていたメール選択をクリアする。
+     * 右ペインはメール選択を優先して描画するため、LINE会話を選んだときに
+     * クリアしないとメール表示が残り続ける（メール側も逆にLINE選択をクリアして対称にする）。
      */
     setSelectedThreadId(null)
-    // 下書きは会話ごとの預かりに移した(#962 F06)。ここで消すと、
-    // 切り替えただけで書きかけが消える。預け・戻しは上の効果が担う。
+    // 下書きは会話ごとの預かりで管理しているため、ここで消さず切替時の退避・復元に任せる。
   }
 
-  // メールの行（一覧）と中央の行き先（ID27）で共用する開き方。
+  // メールの行（一覧）と中央の行き先で共用する開き方。
   const handleSelectEmail = (threadId: string) => {
+    instagram.clear()
     setNarrowList(false)
     if (narrowDesktop) { if (narrowMode === 'list') narrowFocus.current = 'back'; setShowFriendInfo(true) }
-    // LINEの選択を外す。両方開いていると中央に何を
-    // 出すのか決まらない。URL指定の案内とURL状態も外す。
-    // friend を残すと、再読込で古いLINE会話へ戻る(#673)。
+    // LINEの選択をクリアする。両方開いていると中央に表示対象が定まらないため。
+    // URL指定の案内とURL状態も消し、再読込で古いLINE会話へ戻らないようにする。
     deepLinkRequestIdRef.current += 1
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
     setSelectedChatId(null)
+    setEmailSelectionScope(emailScope)
     setSelectedThreadId(threadId)
     clearConversationParams()
-    setEmailItems((prev) => prev.map((email) => (
-      email.threadId === threadId ? { ...email, isUnread: false } : email
-    )))
-    void fetchApi(`/api/support/email/threads/${encodeURIComponent(threadId)}/read`, {
-      method: 'POST',
-    }).catch(() => undefined)
+
   }
 
   // 未選択の中央の「いちばん古い会話を開く」（ID27）。一覧の行を押した時と同じ開き方。
   const openAttentionTarget = (target: OldestAttentionTarget) => {
     if (target.kind === 'chat') {
+      const row = chats.find(row => target.key ? inboxChatKey(row) === target.key : isLineChat(row) && row.id === target.id)
+      if (row?.channel === 'instagram') { instagram.select(row); return }
+      if (row?.channel === 'email') { selectAccountEmail(row); return }
+      if (target.channel && target.channel !== 'line') { setError('会話を一覧から選び直してください。'); return }
       handleSelectChat(target.id)
       return
     }
-    handleSelectEmail(target.threadId)
+    const row = chats.find(row => row.channel === 'email' && row.threadId === target.threadId && row.connectionId === storeConnectionId)
+    if (row) selectAccountEmail(row)
   }
 
   const {
@@ -603,17 +620,38 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setError,
     deepLinkIdRef,
     setDeepLinkNotice,
-    selectedChatId,
+    selectedChatId: visibleChatId,
     selectedAccountId,
     setChats,
     chats,
   })
 
+  // 一覧のクリックとURL指定の両方で、会話が実際に開けてから既読を保存する。
+  const readActions = useRef({ beginChatRead, setError })
+  readActions.current = { beginChatRead, setError }
+  const openedChatId = chatDetail?.id === visibleChatId ? visibleChatId : null
+  useEffect(() => {
+    if (!openedChatId) return
+    const accountId = selectedAccountId
+    readActions.current.setError('')
+    const finish = readActions.current.beginChatRead(openedChatId)
+    void withRequestTimeout(api.chats.markRead(openedChatId)).then(res => {
+      if (!res.success) throw new Error('read failed')
+      finish(true)
+      window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
+    }).catch(() => {
+      finish(false)
+      if (detailAccountRef.current === accountId && selectedChatIdRef.current === openedChatId) {
+        readActions.current.setError('既読を保存できませんでした。会話を開き直して、もう一度お試しください。')
+      }
+    })
+  }, [openedChatId, selectedAccountId, readAttempt, detailAccountRef, selectedChatIdRef])
+
   /* G2：会話の要約と返信案（l1i3v）。AI を使っていない店では何も出さない。 */
   const inboxAi = useInboxAi(chatDetail?.id ?? null, selectedAccountId, chatDetail?.messages)
 
   const activeFriendId = (chatDetail?.id === selectedChatId ? chatDetail.friendId : null)
-    ?? chats.find((chat) => chat.id === selectedChatId)?.friendId
+    ?? chats.find((chat) => chat.id === selectedChatId && (!chat.channel || chat.channel === 'line'))?.friendId
     ?? null
 
   const {
@@ -683,14 +721,14 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   })
 
   const {
+    saveErrors,
     showMemoEditor,
     setShowMemoEditor,
     memoDraft,
     setMemoDraft,
+    handleSaveMemo, discardAllMemos, hasUnsavedMemos,
     memoSaving,
-    setMemoSaving,
-    memoError,
-    setMemoError,
+    memoError, memoConflictNotes,
     attentionSaving,
     setAttentionSaving,
     handleStatusUpdate,
@@ -698,7 +736,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     closeMemoEditor,
     memoPopoverRef,
   } = useInboxActions({
-    chatDetail,
+    chatDetail, selectedAccountId,
     selectedChatId,
     loadChatDetail,
     loadChats,
@@ -720,51 +758,11 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     }
   }
 
-  const handleSaveMemo = async () => {
-    if (!selectedChatId || memoSaving) return
-    /*
-     * 保存を始めた会話と版を固定する(INBOX-25)。応答を待つ間に別の
-     * 会話・アカウントへ切り替わっても、その画面へ結果を書き込まない。
-     */
-    const savingChatId = selectedChatId
-    const savingAccountId = selectedAccountId
-    const savingRevision = chatDetail?.revision
-    const notes = memoDraft.trim() || null
-    setMemoSaving(true)
-    setMemoError('')
-    try {
-      const response = await api.chats.update(savingChatId, {
-        notes,
-        revision: savingRevision,
-      })
-      if (!response.success) throw new Error(response.error || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
-      // 返ってきた版を採用する。古い版のまま次の保存を送ると409になる。
-      setChatDetail((current) => current && current.id === savingChatId
-        ? { ...current, notes: response.data?.notes ?? notes, revision: response.data.revision }
-        : current)
-      setChats((current) => current.map((chat) => chat.id === savingChatId
-        ? { ...chat, notes }
-        : chat))
-      // 開いている紙を閉じるのは、いまも同じ会話を見ているときだけ。
-      if (selectedChatIdRef.current === savingChatId && detailAccountRef.current === savingAccountId) {
-        setShowMemoEditor(false)
-        notifySaved(`「${chatDetail?.friendName ?? '友だち'}」の内部メモを保存しました`)
-      }
-    } catch (memoSaveError) {
-      if (selectedChatIdRef.current === savingChatId && detailAccountRef.current === savingAccountId) {
-        saveErrors.capture(memoSaveError)
-        setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
-      }
-    } finally {
-      setMemoSaving(false)
-    }
-  }
-
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
-    dirty: showMemoEditor && memoDraft !== (chatDetail?.notes ?? ''),
+    dirty: hasUnsavedMemos,
     busy: memoSaving,
     samePage: (destination) => destination.pathname === '/chats',
-    onDiscard: () => { setShowMemoEditor(false); setMemoDraft(chatDetail?.notes ?? '') },
+    onDiscard: () => { setShowMemoEditor(false); discardAllMemos() },
   })
 
   // 同じ会話IDが別アカウントにも存在していても、切替前の遅い応答を表示しない。
@@ -776,6 +774,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setSelectedChatId(null)
     setSelectedThreadId(null)
     setChatDetail(null)
+    setEmailSelectionScope(null)
     setDetailLoading(false)
     setAttentionSaving(false)
   }, [selectedAccountId, setAttentionSaving, setChatDetail, setDetailLoading])
@@ -791,37 +790,26 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   })
 
   // 顧客情報は選択中の会話と同じ友だちを対象にする。
-  const lineContent = (<FriendInfoSidebarBoundary resetKey={`${selectedAccountId ?? ''}:${activeFriendId ?? ''}`}><FriendInfoSidebar
-            lastContactAt={chatDetail && chatDetail.id === selectedChatId ? chatDetail.lastMessageAt : null}
-            friendId={activeFriendId}
-            accountId={selectedAccountId ?? undefined}
-            chatId={chatDetail && chatDetail.id === selectedChatId ? chatDetail.id : null}
-            revision={chatDetail && chatDetail.id === selectedChatId ? chatDetail.revision : undefined}
-            operators={operators}
-            operatorId={chatDetail && chatDetail.id === selectedChatId ? chatDetail.operatorId : null}
-            onChatChanged={() => {
-              if (selectedChatId) void loadChatDetail(selectedChatId)
-              void loadChats()
-            }}
-            operatorName={
-              chatDetail?.operatorId
-                ? operators.find((operator) => operator.id === chatDetail.operatorId)?.name ?? chatDetail.operatorName ?? '担当者不明'
-                : null
-            }
-            chatStatus={
-              chatDetail && chatDetail.id === selectedChatId
-                ? { status: chatDetail.status, notes: chatDetail.notes }
-                : undefined
-            }
-          /></FriendInfoSidebarBoundary>)
+  const currentLineChat = chatDetail?.id === selectedChatId ? chatDetail : null
+  const lineContent = <FriendInfoSidebarBoundary resetKey={`${selectedAccountId ?? ''}:${activeFriendId ?? ''}`}><FriendInfoSidebar
+    lastContactAt={currentLineChat?.lastMessageAt ?? null}
+    friendId={activeFriendId} accountId={selectedAccountId ?? undefined}
+    chatId={currentLineChat?.id ?? null} revision={currentLineChat?.revision}
+    operators={operators} operatorId={currentLineChat?.operatorId ?? null}
+    onChatChanged={() => { if (selectedChatId) void loadChatDetail(selectedChatId); void loadChats() }}
+    operatorName={chatDetail?.operatorId ? operators.find(operator => operator.id === chatDetail.operatorId)?.name ?? chatDetail.operatorName ?? '担当者不明' : null}
+    chatStatus={currentLineChat ? { status: currentLineChat.status, notes: currentLineChat.notes } : undefined}
+  /></FriendInfoSidebarBoundary>
 
   return (
     <SaveErrorScope errors={saveErrors}><div className="space-y-3">
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した内部メモ" onConfirm={confirmLeave} onCancel={cancelLeave} />
 
-      {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
-      {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
-      <InboxPage elementRef={panesRef} boardId="eovoG" composed narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
+      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice || (channelTabs.requestedInstagram && channelTabs.connection === 'permission_required') ? <>
+        {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
+        {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
+        <InstagramInboxPermissionNotice state={channelTabs} />
+      </> : null} narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
         <InboxList {...{
           unreadOnly, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setFilterOpen, filterOpen, setSavedViewsOpen,
           setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId,
@@ -831,14 +819,18 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter,
           setAssigneeFilter, setUnreadOnly, channel, emailInboxEnabled, router, nameQuery, setNameQuery, assigneeUnreadStatus,
           assigneeUnread, listScrollRef,
-          emailError, loadEmails, chatListFailed, loadChats, emailItems, chats,
-          handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters,
+          emailError, loadEmails, chatListFailed, loadChats, emailItems: [], chats,
+          handleSelectChat, handleSelectEmail, selectedInstagramKey: instagram.key, handleSelectInstagram: instagram.select, handleSelectAccountEmail: selectAccountEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters,
           clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder,
-          channelTabs, unconfiguredChannel, narrowDesktop, staffRole,
+          channelTabs, unconfiguredChannel, channelSetupInList: !wideInfoPanel, staffRole,
         }} />
 
-        <InboxConversation {...{
-          operators, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setSelectedThreadId, showFriendInfo, setShowFriendInfo,
+        {instagram.visible ? <ConnectedInstagramConversation key={instagram.key} chat={instagram.visible} onChanged={() => void loadChatsQuietly()} onRead={() => { if (instagram.visible) beginChatRead(inboxChatKey(instagram.visible))(true) }} onBack={instagram.clear} /> : visibleThreadId && selectedAccountId && storeConnectionId ? <StoreEmailThread
+          key={JSON.stringify([selectedAccountId, storeConnectionId, visibleThreadId])}
+          item={emailItems.find(item => item.threadId === visibleThreadId) ?? { accountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }}
+          onRead={() => beginChatRead(inboxChatKey({ id: '', channel: 'email', lineAccountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }))(true)} onBack={() => setSelectedThreadId(null)}
+        /> : <InboxConversation {...{
+          operators, selectedChatId: visibleChatId, selectedThreadId: null, setSelectedThreadId, showFriendInfo, setShowFriendInfo,
           loadEmails, deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId,
           attentionSaving, handleAttentionUpdate, handleOperatorUpdate, handleStatusUpdate, chatSearch,
           openChatSearch, inboxAi, selectedAccountId, chatSearchFocusSeq, chatSearchFilling, messagesScrollRef,
@@ -846,7 +838,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           textareaRef, tokenNames, staffRole, setCorrectingId, setMessageContent, unseenIncoming, setUnseenIncoming,
           dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey,
           setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor,
-          setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError,
+          setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, memoConflictNotes,
           closeMemoEditor, handleSaveMemo, memoSaving, quotedMessage, pendingImage, setImagePreviewOpen,
           pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending,
           scheduling, clearPendingAttachment, retryAttachment, messageContent, handleKeyDown, isComposingRef,
@@ -854,14 +846,14 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput,
           handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule,
           handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack,
-          imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled,
-          overdueTotal, chats, emailItems, onOpenAttentionTarget: openAttentionTarget,
+          imagePreviewOpen, sendError, pendingMessages, quickCountsNow: instagramCountsUnavailable ? null : quickCountsNow, statusCountsNow: instagramCountsUnavailable ? null : statusCountsNow, slaEnabled,
+          overdueTotal: instagramCountsUnavailable ? null : overdueTotal, chats, emailItems: [], hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
           unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
-        }} />
+        }} />}
 
         <InboxCustomerPanel
           lineContent={lineContent}
-          showFriendInfo={showFriendInfo}
+          showFriendInfo={showFriendInfo && !instagram.visible && !visibleThreadId}
           selectedChatId={visibleChatId}
           selectedThreadId={visibleThreadId}
           wideInfoPanel={inlineInfoPanel}
@@ -877,21 +869,15 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 
 function ChatsPageHost() {
   const params = useSearchParams()
-  const { selectedAccountId, selectedAccount, loading } = useAccount()
-  // 既存アカウントはこれまでどおり。新規アカウントはメール接続が未設計なのでLINEだけ。
-  const emailInboxEnabled = !loading && (!selectedAccountId || selectedAccount?.emailInboxEnabled === true)
+  const { selectedAccountId, loading } = useAccount()
+  const storeEmail = useStoreEmailConnection(loading ? null : selectedAccountId, !['line', 'instagram'].includes(params.get('channel') ?? 'all'))
+  const emailInboxEnabled = storeEmail.canReceive
   const channel = resolveInboxChannel(params.get('channel'), emailInboxEnabled)
+
 
   return (
     <div className="space-y-3">
-      {/*
-        1つの受信箱。LINEもメールも同じ一覧に並び、同じ場所で開く。
-
-        以前はメールを下に別ブロックで積んでいたが、返信を待っている人を
-        2か所で探すことになっていた。設計 `V2 2-1 受信箱` の一覧も
-        「✉ 定期便の解約について」のように1本に混ざっている。
-      */}
-      <ChatsPageInner channel={channel} emailInboxEnabled={emailInboxEnabled} />
+      <ChatsPageInner channel={channel} emailInboxEnabled={emailInboxEnabled} storeConnectionId={storeEmail.connection?.connectionId ?? null} emailConnectionError={storeEmail.error} emailConnectionLoading={storeEmail.loading} retryEmailConnection={storeEmail.retry} />
 
     </div>
   )

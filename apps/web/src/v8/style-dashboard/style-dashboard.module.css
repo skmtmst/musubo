@@ -5,9 +5,6 @@
 
 /* 頭の下の段（日付・担当・比べる・読み直す） */
 .head { display: flex; flex-direction: column; gap: var(--polish-space-row); }
-.filters { display: flex; align-items: center; gap: var(--polish-space-row); min-inline-size: 0; }
-.filters > * { flex: 0 0 auto; }
-.filters > .grow { flex: 1 1 auto; }
 .dateBox { flex: 0 0 var(--tpl-sd-date-w); inline-size: var(--tpl-sd-date-w); }
 .dateBox[data-short] { flex-basis: var(--tpl-sd-date-short-w); inline-size: var(--tpl-sd-date-short-w); }
 .updated { color: var(--color-ink-faint); font-size: var(--text-label); white-space: nowrap; }
@@ -52,6 +49,14 @@
 .todayValueText[data-tone='danger'] { color: var(--color-danger); }
 .todayNote { margin: var(--polish-space-row) 0 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); }
 .todayNote:first-child { margin-top: 0; }
+/* 飲食の新着予約の確認済み：行の操作は来店の日時の右（2段目の右端）。すべて確認済み・直前の分を戻す操作は行の下に1行ずつ。 */
+.todayBooking[data-ack] { grid-template-areas: 'name source' 'when ack'; }
+.todayBookingAck { grid-area: ack; display: inline-flex; justify-self: end; min-inline-size: 0; }
+.todayAckAll { display: flex; min-inline-size: 0; margin-block-start: var(--polish-space-row); }
+/* 戻す操作は文のすぐ右。並ばない幅では次の行へ送り、文は1行のまま（入りきらない時だけ省略し title で全文）。 */
+.todayAckDone { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--polish-space-row); row-gap: var(--space-2); min-inline-size: 0; margin: var(--polish-space-row) 0 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); }
+.todayAckDoneText { flex: 0 1 auto; max-inline-size: 100%; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.todayAckDoneAction { display: inline-flex; flex: none; }
 .cardNote { margin: var(--tpl-sd-text-margin); color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--text-caption--line-height); }
 
 /* 一覧（表） */
@@ -87,7 +92,7 @@
 .faceName strong { overflow: hidden; text-overflow: ellipsis; }
 .faceNext { color: var(--color-accent-deep); font-size: var(--text-label); font-weight: 600; white-space: nowrap; }
 .faceNext[data-off] { color: var(--color-status-warn-deep); }
-.boardGrid, .weekGrid { position: relative; min-inline-size: 0; }
+.boardGrid, .weekGrid { position: relative; isolation: isolate; min-inline-size: 0; }
 .weekGrid { block-size: calc(var(--tpl-sd-week-hour) * 10 + var(--tpl-sd-board-top)); }
 .boardPast { position: absolute; inset-inline: var(--tpl-sd-time-col) 0; inset-block-start: 0; background: var(--tpl-sd-past); }
 .boardLine { position: absolute; inset-inline: var(--tpl-sd-time-col) 0; border-block-start: 1px solid var(--tpl-sd-line); }
@@ -96,7 +101,7 @@
 .boardDivider { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--tpl-sd-line); }
 .boardDivider[data-closed] { display: flex; align-items: center; justify-content: center; background: var(--color-canvas-sunken); }
 .closedLabel { color: var(--color-ink-secondary); font-size: var(--text-label); font-weight: 600; }
-.entryWrap { position: absolute; padding-inline: var(--polish-space-row); }
+.entryWrap { position: absolute; z-index: 2; padding-inline: var(--polish-space-row); }
 .star { color: inherit; flex: 0 0 auto; }
 .boardLegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-field); padding: var(--polish-space-field) var(--polish-space-card); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
 
@@ -178,12 +183,13 @@
 .dialogInline { display: flex; align-items: center; gap: var(--polish-space-row); }
 .chipRow { display: flex; flex-wrap: wrap; gap: var(--polish-space-row); padding-block-start: var(--polish-space-row); }
 
-/* 白い板が 1100 未満のときは右の列を畳む（決まり：右の欄は 1100 未満で畳む）。日付の段は折り返す。 */
+/* 白い板が 1100 未満のときは右の列を畳む（決まり：右の欄は 1100 未満で畳む）。 */
 @container v8-page (max-width: 1099px) {
-  .filters { flex-wrap: wrap; row-gap: var(--polish-space-row); }
   .tabAsideToggle { display: contents; }
-  /* B28: 1152 では日付の段を1段に保つ。更新時刻は補足なので狭い板では隠し、読み直すを落とさない。 */
+  /* 更新時刻は補足なので狭い板では隠し、1段の操作を落とさない。 */
   .updated { display: none; }
+  /* 前回の表示を出している間は、古い数字だと分かるよう狭い板でも出す。 */
+  .updated[data-dashboard-previous] { display: inline; }
 }
 
 .statePay { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }

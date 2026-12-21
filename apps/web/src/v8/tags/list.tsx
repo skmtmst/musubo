@@ -95,7 +95,7 @@ export default function TagsList({
 
   const boardId = tab === 'marks' ? 'vKDj5' : tab === 'searches' ? 'IWnYX' : tab === 'fields' ? 'q5gbcM' : tab !== 'tags' ? undefined : readOnly ? 'fkGUR' : narrow ? 'aPeD8' : 'I1E7Bt'
 
-  /* 見出しの右はタブごとの作る口。閲覧のみには押せない作る口を置かない（2026-10-06 オーナー決定）。 */
+  /* 見出しの右はタブごとの作成操作。閲覧のみ権限には押せない作成操作を置かない。 */
   const actions = currentTabBlocked ? null : tab === 'tags' ? (
     canEdit ? (
       <Button type="button" onClick={() => setCsvOpen(true)}>

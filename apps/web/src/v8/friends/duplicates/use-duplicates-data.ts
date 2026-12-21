@@ -58,8 +58,8 @@ export function useDuplicatesData() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  // R598: 集計だけ失敗しても候補一覧は残す。集計欄の失敗表示に使うため、
-  // 捕まえた失敗をそのまま残す（403は権限の案内・再試行なしに言い分ける）。
+  // 集計だけ失敗しても候補一覧は残す。集計欄の失敗表示に使うため、
+  // 捕まえた失敗をそのまま保持する（403は権限案内・再試行なしに分ける）。
   const [statsFailure, setStatsFailure] = useState<unknown>(null)
   const [candidates, setCandidates] = useState<IdentityCandidateListItem[]>([])
   const [candidateTotal, setCandidateTotal] = useState(0)
@@ -225,11 +225,9 @@ export function useDuplicatesData() {
   }, [])
 
   /*
-   * R598の件数矛盾の修正：statusCounts が無い（旧Worker）とき合計を0組と
-   * 誤案内しない。絞り込み無しなら一覧の total が全体の総数と確実に等しい
-   * のでそれを出し、内訳（確認待ち・確認済み・根拠不足）は「—」にする。
-   * 絞り込み中は全体が分からないので合計も「—」（一覧の下に絞り込み後の
-   * 件数が出ている）。読み込み待ちの0も出さない（FRIEND-12）。
+   * statusCounts が無い旧応答のとき合計を0組と誤案内しないための集計ルール。
+   * 絞り込み無しなら一覧の total が全体の総数と等しいためそれを出し、内訳は「—」にする。
+   * 絞り込み中は全体が分からないため合計も「—」にし、読み込み待ちの0も表示しない。
    */
   const unfilteredCandidates = status === '' && debouncedQuery.trim() === ''
   const validStatusCounts =

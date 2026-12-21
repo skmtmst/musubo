@@ -64,7 +64,7 @@ vi.mock('@line-crm/db', async () => {
 });
 
 const { authMiddleware, ADMIN_SESSION_BEARER_PREFIX } = await import('../middleware/auth.js');
-const { restaurantGoogle } = await import('./restaurant-google.js');
+const { restaurantGoogle, setInitialGoogleImportRunner } = await import('./restaurant-google.js');
 const { restaurantTest } = await import('./restaurant-test.js');
 const { restaurantDelivery } = await import('./restaurant-delivery.js');
 const { restaurantGoogleProfile } = await import('./restaurant-google-profile.js');
@@ -302,13 +302,14 @@ describe('Googleビジネス：APIキーによる間接利用の遮断（受入�
 });
 
 describe('Googleビジネス：設定（接続）', () => {
-  it('飲食店以外の統括もGoogleビジネスの接続画面を使える', async () => {
+
+  it('飲食店以外の統括も、Googleビジネスの接続・口コミ・投稿・分析を使える', async () => {
     testDb.raw.prepare(`UPDATE tenants SET feature_packs = '[]' WHERE id = ?`).run(TENANT);
     seedStore();
-    const response = await call('/api/restaurant-test/google/connection?account_id=account-2');
-    expect(response.status).toBe(200);
-    const reviews = await call('/api/restaurant-test/google/reviews?account_id=account-2');
-    expect(reviews.status).toBe(404);
+    for (const path of ['connection', 'reviews', 'posts']) {
+      const response = await call(`/api/restaurant-test/google/${path}?account_id=account-2`);
+      expect(response.status).toBe(200);
+    }
   });
 
   it('店舗未登録のLINEアカウントは1店舗として初期化し、接続画面を表示できる', async () => {
@@ -565,6 +566,36 @@ describe('Googleビジネス：設定（接続）', () => {
     expect(ok.status).toBe(200);
     expect(testDb.raw.prepare('SELECT status, location_title, location_maps_url FROM rt_google_connections').get()).toEqual({ status: 'connected', location_title: '渋谷店', location_maps_url: 'https://maps.google.com/?cid=222' });
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_location_candidates').get()).toEqual({ n: 0 });
+  });
+
+  it('店舗を選んで接続したら、その場で口コミを裏で取り込み始める', async () => {
+    seedStore();
+    googleHandler = (url) => {
+      if (url === 'https://oauth2.googleapis.com/token') return jsonResponse({ access_token: 'a', refresh_token: 'r', expires_in: 3600 });
+      if (url.includes('userinfo')) return jsonResponse({ email: 'owner@example.test' });
+      if (url.startsWith('https://mybusinessaccountmanagement.googleapis.com/v1/accounts')) return jsonResponse({ accounts: [{ name: 'accounts/111' }] });
+      if (url.includes('/reviews')) return jsonResponse({ reviews: [{ name: `${LOCATION}/reviews/r1`, reviewId: 'r1', starRating: 'FIVE', comment: 'おいしい', createTime: '2026-09-20T00:00:00Z' }], averageRating: 5, totalReviewCount: 1 });
+      if (url.includes('/localPosts')) return jsonResponse({ localPosts: [] });
+      if (url.includes('/accounts/111/locations')) return jsonResponse({ locations: [{ name: 'locations/222', title: '渋谷店', metadata: { mapsUri: 'https://maps.google.com/?cid=222' } }, { name: 'locations/333', title: '新宿店', metadata: { mapsUri: 'https://maps.google.com/?cid=333' } }] });
+      if (url.includes('/locations/222')) return jsonResponse({ name: 'locations/222', title: '渋谷店' });
+      return jsonResponse({}, 404);
+    };
+    await startAndCallback((state) => `state=${state}&code=c`);
+    const { processGoogleBusinessHourlyResync } = await import('../services/google-business-resync.js');
+    setInitialGoogleImportRunner(processGoogleBusinessHourlyResync);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (task: Promise<unknown>) => { pending.push(task); }, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+    const ok = await app().request(
+      '/api/restaurant-test/google/connect/select-location?account_id=account-2',
+      { method: 'POST', headers: { Authorization: `Bearer ${ADMIN_SESSION_BEARER_PREFIX}owner-session`, 'Content-Type': 'application/json' }, body: JSON.stringify({ locationName: 'accounts/111/locations/222' }) },
+      env,
+      ctx,
+    );
+    expect(ok.status).toBe(200);
+    await Promise.all(pending);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_reviews').get()).toEqual({ n: 1 });
+    expect((testDb.raw.prepare('SELECT last_synced_at FROM rt_google_connections').get() as { last_synced_at: string | null }).last_synced_at).not.toBeNull();
+    setInitialGoogleImportRunner(null);
   });
 
   it('再接続：以前の店舗を持たないアカウントでも店舗選択へ進み、確認したときだけ切り替えて前の店舗のデータを消す', async () => {

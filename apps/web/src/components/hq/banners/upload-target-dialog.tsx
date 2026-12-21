@@ -2,8 +2,9 @@
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { Upload } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import Button from '@/components/shared/button'
+import MediaSlot from '@/components/shared/media-slot'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Select from '@/components/shared/select'
 import { api } from '@/lib/api'
@@ -33,9 +34,13 @@ export default function UploadTargetDialog({
   const [loading, setLoading] = useState(false)
   /** 選んだファイル。選んでから「取り込む」を押すまで送らない。 */
   const [file, setFile] = useState<File | null>(null)
+  const [filePreview, setFilePreview] = useState('')
+  useEffect(() => {
+    if (!file) { setFilePreview(''); return }
+    const url = URL.createObjectURL(file); setFilePreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
   const [uploading, setUploading] = useState(false)
-  const [dragging, setDragging] = useState(false)
-  const fileRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -139,54 +144,9 @@ export default function UploadTargetDialog({
       ) : (
         <div className="flex flex-col gap-4">
           {projectField}
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="取り込むファイルを選ぶ"
-            onClick={() => fileRef.current?.click()}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') fileRef.current?.click()
-            }}
-            onDragOver={(event) => {
-              event.preventDefault()
-              setDragging(true)
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(event) => {
-              event.preventDefault()
-              setDragging(false)
-              pickFile(event.dataTransfer.files?.[0])
-            }}
-            className={`flex flex-col items-center gap-2 rounded-control border border-dashed px-4 py-8 text-center ${dragging ? 'border-accent bg-accent-soft' : 'border-hairline bg-canvas-sunken'}`}
-          >
-            <Upload aria-hidden="true" className="h-6 w-6 text-ink-faint" />
-            {file ? (
-              <>
-                <p className="max-w-full truncate text-label font-medium text-ink" title={file.name}>{file.name}</p>
-                <span className="text-caption text-action">選び直す</span>
-              </>
-            ) : (
-              <>
-                <p className="text-label text-ink-secondary">ここへドラッグ、または</p>
-                <Button onClick={(event) => { event.stopPropagation(); fileRef.current?.click() }}>
-                  <Upload aria-hidden="true" className="h-4 w-4" />
-                  ファイルを選択する
-                </Button>
-              </>
-            )}
-            <input
-              ref={fileRef}
-              type="file"
-              accept={BANNER_UPLOAD_ACCEPT.join(',')}
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={(event) => {
-                pickFile(event.target.files?.[0])
-                event.target.value = ''
-              }}
-            />
-          </div>
+          <MediaSlot kind="image" title="取り込むファイルを選ぶ" accept={BANNER_UPLOAD_ACCEPT.join(',')}
+            maxBytes={BANNER_UPLOAD_MAX_BYTES} busy={uploading} value={filePreview} previewAlt={file?.name} onRemove={() => setFile(null)} onFile={pickFile} />
+          {file ? <p className="text-caption">{file.name}</p> : null}
         </div>
       )}
     </Dialog>

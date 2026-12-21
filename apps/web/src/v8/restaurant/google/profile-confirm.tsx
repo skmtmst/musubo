@@ -48,7 +48,7 @@ function describeHours(value: unknown, kind: GoogleChange['kind']): ReactNode {
       <div key={d.date}>
         {days.length > 1 ? <p>{formatYmdShort(d.date)}</p> : null}
         {d.remove ? <p>特別営業時間を外す</p> : null}
-        {d.remove ? <p><span>通常</span>{d.closed ? '定休日' : d.periods.map((p) => displayRange(p.open, p.close === '00:00' ? '24:00' : p.close)).join(' ／ ')}</p> : d.closed ? <p>休業</p> : d.periods.map((p, i) => <p key={i}>{displayRange(p.open, p.close === '00:00' ? '24:00' : p.close)}</p>)}
+        {d.remove ? <p className="text-body"><span>通常</span>{d.closed ? '定休日' : d.periods.map((p) => displayRange(p.open, p.close === '00:00' ? '24:00' : p.close)).join(' ／ ')}</p> : d.closed ? <p>休業</p> : d.periods.map((p, i) => <p key={i} className="text-body">{displayRange(p.open, p.close === '00:00' ? '24:00' : p.close)}</p>)}
       </div>
     ))
   }
@@ -149,7 +149,7 @@ export function ChangeConfirmScreen({ accountId, ids, go }: { accountId: string;
   }
 
   if (loading) return <ListState kind="loading" title="変更内容を読み込んでいます" />
-  if (loadError || !change || !store) return <ListState kind="error" title="変更内容を表示できませんでした" description={loadError} onRetry={() => void load()} />
+  if (loadError || !change || !store) return <ListState kind="error" title="変更内容を表示できませんでした" description={loadError} onRetry={() => load()} />
 
   const isHours = change.kind === 'special_hours' || change.kind === 'regular_hours'
   const field = 'field' in change.target ? change.target.field : null
@@ -224,8 +224,8 @@ export function ChangeConfirmScreen({ accountId, ids, go }: { accountId: string;
         <Button onClick={() => go({ tab: 'profile', view: 'history' })}>変更履歴を見る</Button>
       </> : <>
         <Button lockedReason={lockedReason} onClick={() => { if (canEdit) backTo() }} disabled={!canEdit || busy}>修正する</Button>
-        {change.status === 'failed' || change.status === 'conflict' ? <Button lockedReason={lockedReason} onClick={() => void cancel()} disabled={!canEdit || busy}>キャンセル</Button> : null}
-        {writeEnabled ? <Button variant="primary" lockedReason={sendReason} onClick={() => void send()} disabled={!canPress} busy={busy} busyLabel="送信中…">Googleに変更を送信する</Button> : null}
+        {change.status === 'failed' || change.status === 'conflict' ? <Button lockedReason={lockedReason} busyLabel="処理中…" widthReserve="idle" onClick={() => cancel()} disabled={!canEdit || busy}>キャンセル</Button> : null}
+        {writeEnabled ? <Button variant="primary" lockedReason={sendReason} widthReserve="idle" onClick={() => send()} disabled={!canPress} busyLabel="送信中…">Googleに変更を送信する</Button> : null}
       </>} />
     </>
   )

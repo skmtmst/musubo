@@ -6,6 +6,7 @@ import { Inbox, Lock } from 'lucide-react'
 import Button from './button'
 import TargetMissing from './target-missing'
 import { loadFailureCopy, permissionDeniedMessage, type PermissionScope } from './api-error-message'
+import { specificForbiddenDetail } from './role-forbidden-message'
 import styles from './list-state.module.css'
 import { DelayedSkeleton, ListSkeleton, type LoadingShape } from './skeleton'
 import { ListNavigationAccount } from './list-navigation'
@@ -108,11 +109,14 @@ function LoadingListState({ title, className, dataDesign, designNode, shape }: {
 
 export default function ListState({
   kind,
+  density,
   permissionScope = 'store',
   title,
   description,
+  forbiddenDescription,
   permissionReason,
   action,
+  actionLayout,
   onRetry,
   retrying = false,
   emptyPreset = 'createable',
@@ -127,15 +131,21 @@ export default function ListState({
   loadingShape?: LoadingShape
   permissionScope?: PermissionScope
   kind: ListStateKind
+  /** 候補・フォルダなど、本文を保った一部分の状態。 */
+  density?: 'compact'
   /** 空の表示で、その機能の印を渡す。 */
   icon?: ReactNode
   /** 設計どおりの文言で足りないとき（「まだタグがありません」など）だけ渡す。 */
   title?: string
   description?: string
+  /** 403 のときだけ使う役割別の案内文。未指定なら共通の permissionScope 文を使う。 */
+  forbiddenDescription?: string
   /** 権限以外にも分かっている制約。頼む先の文は部品が出す。 */
   permissionReason?: string
   /** 作成導線つきの空状態（設計 `fRgeK`）。押せる操作が画面の他所にあるなら渡さない。 */
   action?: ReactNode
+  /** 失敗のカード内の複数操作を横に並べる。 */
+  actionLayout?: 'row'
   /** もう一度読み込む。`error`・`forbidden` で押し口を出す。 */
   onRetry?: () => void
   /** 読み直している間。二度押しを止める。 */
@@ -163,15 +173,18 @@ export default function ListState({
   // className は付けない（見た目は TargetMissing が持つ。余白は親で付ける）。
   if (kind === 'error') {
     const failure = error === undefined ? null : loadFailureCopy(error, 'この画面', permissionScope)
+    const specificForbidden = specificForbiddenDetail(error)
     return (
-      <div data-list-state="error" role="alert" data-design={dataDesign} data-design-node={designNode}>
+      <div className={density === 'compact' ? styles.compactError : undefined} data-list-state="error" role="alert" data-design={dataDesign} data-design-node={designNode}>
         <TargetMissing
           kind="error"
+          density={density}
           title={title ?? failure?.title ?? preset.title}
-          description={failure && !failure.retryable ? failure.description : description ?? failure?.description ?? preset.description}
+          description={failure && !failure.retryable ? (specificForbidden || forbiddenDescription || failure.description) : description ?? failure?.description ?? preset.description}
           onRetry={onRetry ?? (() => window.location.reload())}
           retrying={retrying}
           action={onRetry ? undefined : action}
+          actionLayout={actionLayout}
         />
         {onRetry ? action : null}
       </div>

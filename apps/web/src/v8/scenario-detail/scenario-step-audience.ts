@@ -1,3 +1,4 @@
+import { contentExcerpt } from '@/lib/broadcast-summary'
 /*
  * コンテンツ表の「配信対象」の桁に出す1行。
  *
@@ -97,7 +98,7 @@ export function describeAfterSend(afterSend: unknown): {
 }
 
 /*
- * R215: 一覧の「内容」「種別」の桁に出す見出し。
+ * 一覧の「内容」「種別」の列に出す見出し。
  *
  * 質問の通は messageContent が空（' '）のまま残る。質問文を見出しにし、
  * 種別は「質問・分岐」と出す。空の本文で代用しない。
@@ -110,11 +111,11 @@ export function stepQuestionHeading(raw: unknown): string | null {
 
 /** 一覧の「内容」の桁。テンプレ名 → 質問文 → 本文1行目の順で出す。 */
 export function stepListTitle(
-  step: { messageContent: string; question?: unknown },
+  step: { messageContent: string; messageType?: string; question?: unknown },
   templateName: string | null,
 ): string {
   if (templateName) return templateName
-  const bodyLine = (step.messageContent || '').split('\n')[0].slice(0, 60).trim()
+  const bodyLine = step.messageType === 'flex' ? contentExcerpt(step.messageType, step.messageContent, 120) : (step.messageContent || '').split('\n')[0].slice(0, 60).trim()
   return stepQuestionHeading(step.question) || bodyLine || '（空）'
 }
 

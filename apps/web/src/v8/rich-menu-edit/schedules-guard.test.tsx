@@ -69,7 +69,7 @@ describe('RichMenuSchedules 権限エラー表示と再オープン時の古い�
     expect(within(dialog).queryByRole('button', { name: '再試行' })).toBeNull()
   })
 
-  it('取消後に閉じて開き直したとき、前回の完了通知や古い一覧を引き継がない', async () => {
+  it('取消後に閉じて再度開いたとき、前回の完了通知や古い一覧を引き継がない', async () => {
     fx.listSchedules
       .mockResolvedValueOnce({ success: true, data: [scheduleItem('s-1', 'scheduled')] })
       .mockResolvedValueOnce({ success: true, data: [scheduleItem('s-1', 'cancelled')] })
@@ -94,6 +94,7 @@ describe('RichMenuSchedules 権限エラー表示と再オープン時の古い�
     const dialog2 = await screen.findByRole('dialog', { name: '公開予約の一覧' })
     expect(within(dialog2).queryByText('予約を取り消しました。')).toBeNull()
     expect(within(dialog2).queryByText('取消済み')).toBeNull()
-    expect(within(dialog2).getByText('読み込み中…')).toBeTruthy()
+    expect(dialog2.querySelector('[data-list-state="loading"]')).not.toBeNull()
+    expect(within(dialog2).getByLabelText('公開予約の一覧を読み込んでいます')).toBeTruthy()
   })
 })

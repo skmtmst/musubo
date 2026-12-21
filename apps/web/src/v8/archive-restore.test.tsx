@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -70,7 +71,7 @@ describe('一覧の保管から戻す操作', () => {
     it(`${entry.name}を保管の札で探し、確認後だけ戻すAPIを呼ぶ`, async () => {
       render(entry.node())
       expect(screen.queryByText(entry.title)).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: entry.name === 'ルール' ? '保管したもの' : '保管', exact: true }))
+      fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: entry.name === 'ルール' ? '保管したもの' : '保管', exact: true }))
       await screen.findByText(entry.title)
       fireEvent.click(screen.getByRole('button', { name: entry.menu }))
       fireEvent.click(await screen.findByRole('menuitem', { name: '保管から戻す' }))
@@ -83,7 +84,7 @@ describe('一覧の保管から戻す操作', () => {
     it(`${entry.name}の失敗は確認窓に残り、再試行できる`, async () => {
       entry.call.mockResolvedValueOnce({ success: false, error: '状態が変わりました' })
       render(entry.node())
-      fireEvent.click(screen.getByRole('button', { name: entry.name === 'ルール' ? '保管したもの' : '保管', exact: true }))
+      fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: entry.name === 'ルール' ? '保管したもの' : '保管', exact: true }))
       await screen.findByText(entry.title)
       fireEvent.click(screen.getByRole('button', { name: entry.menu }))
       fireEvent.click(await screen.findByRole('menuitem', { name: '保管から戻す' }))
@@ -98,7 +99,7 @@ describe('一覧の保管から戻す操作', () => {
     it(`${entry.name}を閲覧のみで見ると戻す操作を出さない`, async () => {
       state.canEdit = false
       render(entry.node())
-      fireEvent.click(screen.getByRole('button', { name: entry.name === 'ルール' ? '保管したもの' : '保管', exact: true }))
+      fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: entry.name === 'ルール' ? '保管したもの' : '保管', exact: true }))
       await screen.findByText(entry.title)
       const menu = screen.queryByRole('button', { name: entry.menu })
       if (menu) fireEvent.click(menu)

@@ -10,18 +10,19 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FriendPlanStepRow, TestSendDialog } from './scenario-dialogs'
+import { FriendPlanDialog, FriendPlanStepRow, TestSendDialog } from './scenario-dialogs'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const send = vi.hoisted(() => vi.fn())
 const friendsList = vi.hoisted(() => vi.fn())
 const preview = vi.hoisted(() => vi.fn())
+const friendPlan = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/api', () => ({
   api: {
     friends: { list: friendsList },
-    scenarios: { runs: vi.fn(async () => ({ success: true, data: { testSends: [] } })), testSend: send, testSendStep: send, preview },
+    scenarios: { runs: vi.fn(async () => ({ success: true, data: { testSends: [] } })), testSend: send, testSendStep: send, preview, friendPlan },
     accountSettings: {
       getTestRecipientLoginUsers: vi.fn(async () => ({ success: true, data: [] })),
       getTestRecipients: vi.fn(async () => ({ success: true, data: [] })),
@@ -131,7 +132,7 @@ describe('g2UNV 送り先を選ぶ段', () => {
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByText('テストを送る').closest('button')!) })
     expect(send).toHaveBeenCalledTimes(1)
-    await screen.findByText('処理できませんでした。もう一度お試しください。')
+    await screen.findByText('送信に失敗しました。時間をおいて、もう一度お試しください。')
     const again = screen.getByText(/^(テストを送る|もう一度送る)$/).closest('button')!
     expect(again.disabled).toBe(false)
     expect(screen.queryByText('送信中…')).toBeNull()
@@ -148,4 +149,18 @@ it('過去版の配信予定はAPIが返した通の表示順を使い、旧API�
   expect(screen.queryByText('8通目')).toBeNull()
   view.rerender(<ul><FriendPlanStepRow step={{ ...step, displayOrder: undefined }} /></ul>)
   expect(screen.getByText('通の順番は未取得')).toBeTruthy()
+})
+
+it.each(['toString', 'constructor', '__proto__'])('知らない配信予定の結果 %s を案内する', outcome => {
+  const step = { stepId: 's', stepOrder: 1, displayOrder: 1, scheduledAt: null, outcome, reason: null, dynamic: false }
+  render(<ul><FriendPlanStepRow step={step as never} /></ul>)
+  expect(screen.getByText('結果を確認できません')).toBeTruthy()
+})
+
+
+it.each(['toString', 'constructor', '__proto__'])('未知の配信状態と基準 %s を配信予定に案内する', async code => {
+  friendPlan.mockResolvedValue({ success: true, data: { friendId: 'customer-1', friendName: '試験 太郎', subscription: { status: code }, basis: code, computedAt: '2026-09-21T00:00:00Z', start: { state: 'ok', reasons: [] }, steps: [], warnings: [] } })
+  render(<FriendPlanDialog scenarioId="sc-1" lineAccountId="acc-1" initialFriend={{ id: 'customer-1', name: '試験 太郎' }} onClose={vi.fn()} />)
+  expect(await screen.findByText('状態を確認できません')).toBeTruthy()
+  expect(screen.getByText('基準を確認できません')).toBeTruthy()
 })

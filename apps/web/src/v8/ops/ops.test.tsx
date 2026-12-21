@@ -272,7 +272,7 @@ describe('送る・止める前に確かめる', () => {
     expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/api/ops/announcements'))).toHaveLength(0)
   })
 
-  it('契約先の停止：名前と理由がそろう前はボタンがあっても口を呼ばず、足りないものを知らせる', async () => {
+  it('契約先の停止：名称と理由がそろうまではボタンがあっても口を呼ばず、足りないものを知らせる', async () => {
     search = 'id=t1'
     await act(async () => { root.render(<OpsTenantDetailV8 />) })
     await settle()
@@ -394,6 +394,11 @@ describe('契約先の詳細の操作履歴', () => {
     try {
       await act(async () => { root.render(<OpsTenantDetailV8 />) })
       await settle()
+      const auditTable = document.querySelector('[role="table"][aria-label="運営の操作"]')!
+      const actionHeading = [...auditTable.querySelectorAll('[role="columnheader"]')].find(cell => cell.textContent === '操作')!
+      expect(actionHeading).toBeTruthy()
+      expect(actionHeading.querySelector('.sr-only')).toBeNull()
+      expect(actionHeading.querySelector('[data-truncated-text]')?.textContent).toBe('操作')
       const unknown = document.querySelector('[data-audit-action="future.unknown_action"]')!
       expect(unknown.textContent).toBe('そのほかの操作')
       /* マウスを乗せる文字そのもの（内側の span）の吹き出しに、内部の名前を出す。 */

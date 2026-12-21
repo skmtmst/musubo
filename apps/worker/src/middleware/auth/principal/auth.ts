@@ -18,7 +18,7 @@ export type AuthenticatedStaff = {
   readOnly: boolean;
   hqRole?: 'operator' | 'viewer' | null;
   permissionKeys?: string[];
-  /** 「見えるだけ」の key。GET系だけを許可し、変更系は edit の key が要る。 */
+  /** 「見えるだけ」の key。GET系と明示登録した本人の既読保存等を許可し、業務変更は edit の key が要る。 */
   viewPermissionKeys?: string[];
   /** スタッフのメール表示。未設定は従来判定（access.user.email.view）。 */
   emailMask?: 'full' | 'masked' | 'none' | null;

@@ -73,6 +73,7 @@
   flex-wrap: wrap;
   gap: var(--tpl-hq-card-gap);
   margin: 0;
+  font-size: var(--text-body);
 }
 
 .priceValue {

@@ -24,7 +24,7 @@ export type FriendTimelineItem = {
   lineAccount: { id: string; name: string | null } | null
 }
 
-/** 受信箱への深いリンク。受信箱は `?friend=` を読む（#673）。 */
+/** 受信箱への深いリンクを生成する（受信箱は `?friend=` を読む）。 */
 export function inboxHrefForFriend(friendId: string) {
   return `/chats?friend=${encodeURIComponent(friendId)}`
 }

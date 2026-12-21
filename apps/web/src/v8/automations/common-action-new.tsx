@@ -1,7 +1,10 @@
 'use client'
 
+import CommonActionDetailsFields from './common-action-details-fields'
+
 import { requiredText } from '@/lib/form-requirement'
 import { knownValue } from '@/lib/known-value'
+import { missingInputsReason } from '@/lib/required-input-reason'
 const FIELD_REQUIREMENTS = {
   name: requiredText("共通アクション名を入力してください"),
 }
@@ -71,15 +74,17 @@ export function CommonActionNew() {
   const [resourcesReloadKey, setResourcesReloadKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [inputError, setInputError] = useState<{ target: string; message: string } | null>(null)
+  const [nameMissing, setNameMissing] = useState(false)
+  const [stepsMissing, setStepsMissing] = useState(false)
+  const [focusTarget, setFocusTarget] = useState<{ id: string; nonce: number } | null>(null)
   const [requestKey] = useState(() => newStepId())
 
   useEffect(() => {
-    if (!inputError) return
-    const control = document.getElementById(inputError.target)
+    if (!focusTarget) return
+    const control = document.getElementById(focusTarget.id)
     control?.focus()
     control?.scrollIntoView?.({ block: 'center' })
-  }, [inputError])
+  }, [focusTarget])
 
   useEffect(() => {
     if (accountLoading || canManage !== true || !selectedAccountId) {
@@ -118,13 +123,37 @@ export function CommonActionNew() {
     return () => { cancelled = true }
   }, [accountLoading, canManage, selectedAccountId, resourcesReloadKey])
 
+  const nameError = nameMissing && FIELD_REQUIREMENTS.name.check(name) !== null ? '共通アクション名を入力してください' : undefined
+  const stepsError = stepsMissing && actions.length === 0 ? '処理を1つ以上追加してください' : undefined
+  const missingReason = !resourcesLoading && !resourcesFailed && Boolean(selectedAccountId)
+    ? missingInputsReason([
+        { label: '共通アクション名', value: name },
+        { label: '処理', value: actions.length > 0 },
+      ])
+    : null
+
+  const revealMissingInputs = () => {
+    setError('')
+    const missingName = FIELD_REQUIREMENTS.name.check(name) !== null
+    const missingSteps = actions.length === 0
+    setNameMissing(missingName)
+    setStepsMissing(missingSteps)
+    const target = missingName ? 'ca-name' : missingSteps ? 'ca-add-step' : null
+    if (target) {
+      setFocusTarget((previous) => ({ id: target, nonce: (previous?.nonce ?? 0) + 1 }))
+      const control = document.getElementById(target)
+      control?.focus()
+      control?.scrollIntoView?.({ block: 'center' })
+    }
+  }
+
   const save = async () => {
 
     if (!selectedAccountId) return setError('LINE公式アカウントを選んでください')
     setError('')
-    if ((FIELD_REQUIREMENTS.name.check(name) !== null)) return setInputError({ target: 'ca-name', message: '共通アクション名を入力してください' })
-    if (actions.length === 0) return setInputError({ target: 'ca-add-step', message: '処理を1つ以上追加してください' })
-    setInputError(null)
+    if (FIELD_REQUIREMENTS.name.check(name) !== null || actions.length === 0) return revealMissingInputs()
+    setNameMissing(false)
+    setStepsMissing(false)
     setSaving(true)
     setError('')
     try {
@@ -205,6 +234,7 @@ export function CommonActionNew() {
           variant="primary"
           onClick={() => save()}
           disabled={saving || resourcesLoading || resourcesFailed}
+          missingInput={{ reason: missingReason, onPress: revealMissingInputs }}
           title={resourcesFailed ? '選択肢を読み込めていないため保存できません' : undefined}
           busy={saving}
           busyLabel="保存中"
@@ -215,13 +245,9 @@ export function CommonActionNew() {
     >
       {error ? <Notice tone="danger" message={error} /> : null}
 
-      <section className={styles.card} aria-labelledby="ca-what">
-        <div className={styles.cardHead}><h2 className={styles.cardTitle} id="ca-what">どんなアクションか</h2></div>
-        <Field label="名前" htmlFor="ca-name" error={inputError?.target === 'ca-name' ? inputError.message : undefined} requirement={FIELD_REQUIREMENTS.name}>
-          <SaveErrorField names={["name"]}><TextField id="ca-name" value={name} maxLength={120} placeholder="例：購入のお礼" onChange={(event) => { setName(event.target.value); if (inputError?.target === 'ca-name') setInputError(null) }} /></SaveErrorField>
-        </Field>
-        <Field label="説明"><SaveErrorField names={["description"]}><TextField value={description} maxLength={200} placeholder="使う場面や目的を書きます" onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
-      </section>
+      <CommonActionDetailsFields nameId="ca-name" name={name} description={description} descriptionMaxLength={200}
+        nameError={nameError}
+        onNameChange={value => { setName(value); if (FIELD_REQUIREMENTS.name.check(value) === null) setNameMissing(false) }} onDescriptionChange={setDescription} />
 
       <section className={styles.card} aria-labelledby="ca-steps">
         <div className={styles.cardHead}>
@@ -232,12 +258,13 @@ export function CommonActionNew() {
         {!resourcesLoading && resourcesFailed ? (
           <Notice tone="danger" ><p>{`${resourcesError} 入力した名前や処理はそのままです。`}</p><Button onClick={() => setResourcesReloadKey((key) => key + 1)}>選択肢をもう一度読み込む</Button></Notice>
         ) : null}
-        <ActionList value={actions} onChange={setActions} choices={[]} appearance="numbered" idOf={step => step.id}
-          kindOf={step => knownValue(ACTION_LABELS, step.type, '処理')} titleOf={step => stepSummary(step, resources)}
-          addActions={<CommonActionAddActions actions={actions} onChange={next => { setActions(next); if (inputError?.target === 'ca-add-step') setInputError(null) }} resources={resources} resourcesFailed={resourcesFailed} />}
-          renderEditor={(step, _update, index) => <CommonActionStepEditor step={step} index={index} actions={actions} onChange={setActions} resources={resources} resourcesFailed={resourcesFailed} />}
-        />
-        {inputError?.target === 'ca-add-step' ? <p className={styles.inputError} role="alert">{inputError.message}</p> : null}
+        <Field label="処理" labelHidden error={stepsError} errorFrame={Boolean(stepsError)}>
+          <ActionList value={actions} onChange={next => { setActions(next); if (next.length > 0) setStepsMissing(false) }} choices={[]} appearance="numbered" idOf={step => step.id}
+            kindOf={step => knownValue(ACTION_LABELS, step.type, '処理')} titleOf={step => stepSummary(step, resources)}
+            addActions={<CommonActionAddActions actions={actions} onChange={next => { setActions(next); if (next.length > 0) setStepsMissing(false) }} resources={resources} resourcesFailed={resourcesFailed} />}
+            renderEditor={(step, _update, index) => <CommonActionStepEditor step={step} index={index} actions={actions} onChange={setActions} resources={resources} resourcesFailed={resourcesFailed} />}
+          />
+        </Field>
       </section>
 
       <section className={styles.card} aria-labelledby="ca-failure">

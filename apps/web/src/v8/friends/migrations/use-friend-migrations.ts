@@ -23,7 +23,7 @@ export const JOB_STATUS_LABELS: Record<string, string> = Object.assign(Object.cr
   completed: '反映ずみ', previewed: '確認まで', expired: '期限切れ', failed: '失敗',
 })
 
-// 取り込みファイルの上限（#496-22）。全文を画面のメモリへ読むため、
+// 取り込みファイルの上限。全文を画面のメモリへ読むため、
 // 大きすぎるファイルは固まる前に断る。5000行の取り込み上限に対し十分な大きさ。
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024
 
@@ -46,10 +46,10 @@ export function useFriendMigrations() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'forbidden'>('loading')
   // M016：書き出し・取り込みは owner/admin 専用。押せる人かで案内を変える目安。
   const role = useStaffRole()
-  // R114: タグ・友だち情報と対応情報の書き出しは未接続のため、初期選択は
-  // 実際に出る基本だけにする。選べるのに出ない状態を作らない。
+  // タグ・友だち情報と対応情報の書き出しは未接続のため、初期選択は
+  // 実際に出力される基本項目だけにして「選べるのに出ない」状態を防ぐ。
   const [columns, setColumns] = useState<Array<'basic' | 'tags_fields' | 'support'>>(['basic'])
-  // Shift_JIS書き出しはAPI未対応(#496-5)。対応までUTF-8固定で、選択肢は出さない。
+  // Shift_JIS書き出しはAPI未対応のため UTF-8 固定とし、選択肢は出さない。
   const encoding = 'utf-8' as const
   const [exportResult, setExportResult] = useState<{ id: string; rowCount: number | null; downloadUrl: string } | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -127,7 +127,7 @@ export function useFriendMigrations() {
   const onPickFile = async (selected: File | null) => {
     setSummary(null)
     if (!selected) { setFile(null); setRows([]); return }
-    // 元バイトで重複判定の指紋を取る（再符号化した文の指紋では意味が薄れる、#496-22）。
+    // 元バイトで重複判定の指紋を取る（再符号化した文の指紋では元ファイルとの一致判定が弱まるため）。
     // UTF-8以外（Shift_JIS等）は文字化けするため、UTF-8の案内とセットで断る。
     if (selected.size > MAX_IMPORT_FILE_BYTES) {
       setFile(null); setRows([])

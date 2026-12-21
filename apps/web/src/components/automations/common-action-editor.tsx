@@ -79,38 +79,40 @@ export default function CommonActionEditor({
   const numberOf = (index: number, step: CommonActionStep) => stepNumbers?.[step.id] ?? index + 1
 
   return <ActionList value={value} onChange={onChange} choices={commonActionChoices(resources)} idOf={step => step.id} numberOf={(step, index) => numberOf(index, step)}
-    titleOf={step => commonActionSummary(step, resources)} kindOf={step => step.type === 'wait' ? '待つ' : ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? step.type}
+    titleOf={step => commonActionSummary(step, resources)} kindOf={step => step.type === 'wait' ? '待つ' : ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? '処理'}
     renderEditor={(step, patch, index) => <CommonActionConfig index={index} step={step} resources={resources} resourcesFailed={resourcesFailed} onChange={patch} />} />
 }
 
 export function commonActionChoices(resources: CommonActionResources): ActionChoice<CommonActionStep>[] {
   const choices: ActionChoice<CommonActionStep>[] = ACTION_OPTIONS.map(option => {
-    const target = option.value === 'add_tag' || option.value === 'remove_tag' ? { items: resources.tags, key: 'tagId', label: 'タグ' }
-      : ['start_scenario', 'stop_scenario', 'resume_scenario'].includes(option.value) ? { items: resources.scenarios, key: 'scenarioId', label: 'シナリオ' }
-      : option.value === 'send_webhook' ? { items: resources.webhooks, key: 'webhookId', label: '送信先' }
-      : option.value === 'switch_rich_menu' ? { items: resources.richMenus, key: 'richMenuPageId', label: 'リッチメニュー' }
-      : option.value === 'common_action' ? { items: resources.commonActions, key: 'commonActionId', label: '共通アクション' } : null
+    const target = option.value === 'add_tag' || option.value === 'remove_tag' ? { items: resources.tags, key: 'tagId', label: 'タグ', kind: 'tag' as EntityKind }
+      : ['start_scenario', 'stop_scenario', 'resume_scenario'].includes(option.value) ? { items: resources.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind }
+      : option.value === 'send_webhook' ? { items: resources.webhooks, key: 'webhookId', label: '送信先', kind: 'webhook' as EntityKind }
+      : option.value === 'switch_rich_menu' ? { items: resources.richMenus, key: 'richMenuPageId', label: 'リッチメニュー', kind: 'rich_menu' as EntityKind }
+      : option.value === 'common_action' ? { items: resources.commonActions, key: 'commonActionId', label: '共通アクション', kind: 'common_action' as EntityKind } : null
     return { id: option.value, label: option.label, make: () => newCommonActionStep(option.value), picker: target ? {
-      title: `${target.label}を選ぶ`, items: target.items, apply: (step, ids) => ({ ...step, params: { ...step.params, [target.key]: ids[0] } }),
+      title: `${target.label}を選ぶ`, kind: target.kind, items: target.items, apply: (step, ids) => ({ ...step, params: { ...step.params, [target.key]: ids[0] } }),
     } : undefined }
   })
   choices.splice(choices.findIndex(choice => choice.id === 'send_message') + 1, 0, {
     id: 'send_template', label: 'テンプレートを送る', make: () => newCommonActionStep('send_message'),
-    picker: { title: 'テンプレートを選ぶ', items: resources.templates, apply: (step, ids) => ({ ...step, params: { templateId: ids[0] } }) },
+    picker: { title: 'テンプレートを選ぶ', kind: 'template', items: resources.templates, apply: (step, ids) => ({ ...step, params: { templateId: ids[0] } }) },
   })
   return choices
 }
 export function commonActionSummary(step: CommonActionStep, resources: CommonActionResources): string {
+  if (step.type !== 'wait' && !ACTION_OPTIONS.some(item => item.value === step.type)) return 'この手順の種類は表示できません'
   const params = step.params
   const id = String(params.tagId ?? params.scenarioId ?? params.templateId ?? params.webhookId ?? params.richMenuPageId ?? params.commonActionId ?? '')
   if (id) return [...resources.tags, ...resources.scenarios, ...resources.templates, ...resources.webhooks, ...resources.richMenus, ...resources.commonActions].find(item => item.id === id)?.name ?? '未設定'
   if (step.type === 'send_message') return String(params.content || '未設定')
   if (step.type === 'wait') return automationWaitLabel(params)
-  return ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? step.type
+  return ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? 'この手順の種類は表示できません'
 }
 export function CommonActionConfig({ step, resources, resourcesFailed = false, onChange, index = 0 }: {
   index?: number; step: CommonActionStep; resources: CommonActionResources; resourcesFailed?: boolean; onChange: (next: CommonActionStep) => void
 }) {
+  if (step.type !== 'wait' && !ACTION_OPTIONS.some(item => item.value === step.type)) return <p className="text-body">この手順の種類は表示できません</p>
   return <>
     <SaveErrorField names={[`value.${index}.onFailure`,`value.${index}.on_failure`,"onFailure","step.onFailure","on_failure","step.on_failure"]}><Select aria-label="失敗したとき" value={step.onFailure} onChange={value => onChange({ ...step, onFailure: value as 'stop' | 'continue' })}
       options={[{ value: 'stop', label: 'ここで止める' }, { value: 'continue', label: '次の処理へ進む' }]} /></SaveErrorField>

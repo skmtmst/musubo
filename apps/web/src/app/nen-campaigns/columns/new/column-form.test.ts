@@ -94,7 +94,7 @@ describe('失敗の言い換え', () => {
   })
 
   it('知らない合図をそのまま出さない', () => {
-    for (const code of ['nope_unknown_code', undefined]) {
+    for (const code of ['nope_unknown_code', 'toString', 'constructor', '__proto__', undefined]) {
       expect(failureOf({ status: 500, code }).message).not.toMatch(/[a-z_]{4,}/)
       expect(failureOf({ status: 400, code }).message).not.toMatch(/[a-z_]{4,}/)
     }

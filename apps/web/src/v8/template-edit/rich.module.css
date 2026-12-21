@@ -5,7 +5,7 @@
 
 /* 画像：160角の画像を入れる所・右に注記と URL（間12・右の中は間8）。 */
 .imageRow { display: flex; align-items: flex-start; gap: var(--tpl-wa-rich-img-gap); width: 100%; }
-/* 画像を入れる所（MediaSlot・Z7vd2）の小さい形を 160 角で置く。 */
+/* 画像を入れる所（MediaSlot・Z7vd2）の小さい形。幅は「PNG・JPEG・10MB まで」が1行で読める 184。 */
 .imageBox { flex-shrink: 0; width: var(--tpl-wa-rich-img); }
 .imageSide { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-wa-rich-side-gap); flex: 1 1 0; min-width: 0; }
 .imageSide > :last-child { align-self: stretch; }

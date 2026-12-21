@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,6 +18,8 @@ import {
   setMileageRewardStatus,
   updateMileageRewardDraft,
 } from '../src/mileage/rewards.js';
+
+import { getMileageSummaryForFriend } from '../src/mileage/wallet.js';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BENIGN = /duplicate column name|already exists/i;
@@ -110,6 +112,30 @@ describe('mileage rewards', () => {
   });
 
   afterEach(() => sqlite.close());
+
+  it('does not spend expired JST lots and writes exchange/refund ledger in JST', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T01:00:00.000Z'));
+    try {
+      const draft = await createMileageRewardDraft(db, {
+        lineAccountId: 'account-1', draft: { name: '特典', rewardKind: 'coupon', requiredMiles: 300 },
+      });
+      await importMileageRewardCodes(db, { rewardId: draft.id, lineAccountId: 'account-1', codes: [{ ciphertext: 'code', fingerprint: 'time-test' }] });
+      await publishMileageReward(db, { id: draft.id, lineAccountId: 'account-1' });
+      const input = { lineAccountId: 'account-1', friendId: 'friend-1', rewardId: draft.id, idempotencyKey: 'time-test', requestFingerprint: 'time-test' };
+      for (const expiry of ['2026-12-11T09:59:59.999+09:00', '2026-12-11T00:59:59.999Z', '2026-12-11T10:00:00.000+09:00', '2026-12-11T01:00:00.000Z']) {
+        sqlite.prepare('UPDATE mileage_grant_lots SET expires_at = ?').run(expiry);
+        expect((await getMileageSummaryForFriend(db, 'friend-1')).available).toBe(0);
+        await expect(reserveMileageRewardRedemption(db, input)).rejects.toMatchObject({ code: 'insufficient_miles' });
+      }
+      sqlite.prepare(`UPDATE mileage_grant_lots SET expires_at = '2026-12-11T01:00:00.001Z'`).run();
+      const reserved = await reserveMileageRewardRedemption(db, input);
+      await refundMileageRewardRedemption(db, { redemptionId: reserved.redemption.id, reason: '交換取消' });
+      const rows = sqlite.prepare(`SELECT occurred_at FROM mileage_ledger WHERE entry_type IN ('spend', 'reversal')`).all() as { occurred_at: string }[];
+      expect(rows).toHaveLength(2);
+      expect(rows.every(row => row.occurred_at === '2026-12-11T10:00:00.000+09:00')).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
 
   it('publishes an immutable coupon version only after inventory is registered', async () => {
     const draft = await createMileageRewardDraft(db, {

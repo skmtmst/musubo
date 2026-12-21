@@ -62,7 +62,7 @@ it('共通キーに途中の手順と作成済みIDが残っていても、新�
   localStorage.setItem(DRAFT_KEY, legacy)
   sessionStorage.setItem(REGISTRATION_STYLE_KEY, 'foreign-account')
   render(<AccountRegisterV8 />)
-  expect(screen.getByRole('heading', { level: 1, name: 'LINEについて教えてください' })).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 1, name: /^LINEについて\s?教えてください$/ })).toBeTruthy()
   entrance()
   expect(screen.queryByText(/保存した入力があります/)).toBeNull()
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
@@ -128,10 +128,15 @@ it('受信待ちで読み直しても同じLINEを確認し、受信できたと
   expect(calls.receipt).toHaveBeenCalledExactlyOnceWith('own-account')
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-  expect(screen.getByText('受信の確認に問題があります')).toBeTruthy()
+  expect(screen.getByText('受信を確認できませんでした')).toBeTruthy()
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(screen.getByText('受信できました')).toBeTruthy()
+  expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(2999) })
+  expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeTruthy()
   expect(sessionStorage.getItem(key)).toBe('own-account')
   expect(calls.connect).not.toHaveBeenCalled()
@@ -238,7 +243,7 @@ it.each([
   initial.unmount()
   calls.me.mockResolvedValue({ success: true, data: identity })
   render(<AccountRegisterV8 />)
-  await screen.findByRole('heading', { level: 1, name: 'LINEについて教えてください' })
+  await screen.findByRole('heading', { level: 1, name: /^LINEについて\s?教えてください$/ })
   expect(precheckChoice('q1', 'はい').checked).toBe(true)
   expect(precheckChoice('q2', 'はい').checked).toBe(false)
 })
@@ -256,7 +261,8 @@ it('初回導入のLINE接続も下の帯から途中保存でき、秘密値を
   const secret = document.getElementById('v8-channel-secret') as HTMLInputElement
   fireEvent.change(secret, { target: { value: 'test-secret' } })
   const close = screen.getByRole('button', { name: '保存して閉じる' })
-  expect(close.closest('[data-shared-part="sticky-bar"]')).toBeTruthy()
+  // Pen A07 H64CY：LINE接続では、4つの入力の下（左の列）に［保存して閉じる］を置く。
+  expect(close.closest('[data-connect-footer]')).toBeTruthy()
   const key = registrationStorageKey(DRAFT_KEY, readStaffIdentity())!
   localStorage.removeItem(key)
   const storageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')

@@ -70,7 +70,10 @@ describe('restaurant/dashboard/summarize の未確定集計・不正日時ガー
     const todayKpi = model.kpis.find((kpi) => kpi.id === 'today')!
     render(<KpiCard presentation="band" title={todayKpi.title} value={todayKpi.value} unit={todayKpi.unit} detail={todayKpi.detail} />)
 
-    expect(screen.getByText('組・人数を確認できません')).toBeTruthy()
+    expect(todayKpi.unit).toBe('組')
+    expect(todayKpi.detail).toContain('人数を確認できません')
+    expect(screen.getByText('組')).toBeTruthy()
+    expect(screen.getByText(/人数を確認できません/)).toBeTruthy()
     expect(screen.queryByText(/組・4人/)).toBeNull()
     expect(screen.queryByText(/NaN/)).toBeNull()
   })

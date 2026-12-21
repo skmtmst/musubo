@@ -44,19 +44,24 @@ export function webhookDetail(webhook: LineAccountConnectVerification['webhook']
   return '受け口へ届きませんでした'
 }
 
-/** ④の5行。検査前はすべて「まだ」。内訳（verification）が無い古い応答は5段の合否から作る。 */
+/** ④の5行。未検査のときはすべて「まだ」。内訳（verification）が無い応答は5段の合否から組み立てる。 */
 export function toV8CheckRows(connection: LineAccountConnectData | null): V8CheckRow[] {
-  const steps = toSteps(connection ? { steps: connection.steps } : null)
+  const receivedSteps = toSteps(connection ? { steps: connection.steps } : null)
+  const steps = [1, 2, 3, 4, 5].map(order => receivedSteps.find(step => step.order === order))
   const verification = connection?.verification
   const webhookChecked = Boolean(connection) && steps[2] !== undefined && steps[2].state !== 'skipped'
   const webhookPassed = Boolean(connection) && steps[2]?.state === 'passed'
-  const channelPassed = verification ? verification.tokenOk && verification.loginOk : steps[0]?.state === 'passed' && steps[3]?.state === 'passed'
-  const channelFailed = Boolean(connection) && !channelPassed && (steps[0]?.state === 'failed' || steps[3]?.state === 'failed')
-  const providerPassed = verification ? verification.sameProvider : channelPassed
-  const providerFailed = Boolean(connection) && !providerPassed && (steps[0]?.state === 'failed' || steps[3]?.state === 'failed')
+  const loginFailure = steps[3]?.state === 'failed' && steps[3].message.includes('シークレット')
+  const channelPassed = steps[0]?.state === 'passed' && !loginFailure
+  const channelFailed = steps[0]?.state === 'failed' || loginFailure
+  const authenticated = channelPassed && steps[3]?.state === 'passed'
+  const providerPassed = authenticated && verification?.sameProvider !== false
+  const providerFailed = authenticated && verification?.sameProvider === false
   const basicId = typeof connection?.basicId === 'string' && connection.basicId.trim() !== '' ? connection.basicId.trim() : null
-  const lineIdState: CheckRowState = connection && webhookPassed && basicId ? 'passed' : 'todo'
-  const addUrlState: CheckRowState = connection && webhookPassed && basicId ? 'passed' : 'todo'
+  const lineIdState: CheckRowState = steps[1]?.state === 'failed' ? 'failed'
+    : connection && webhookPassed && basicId && steps[1]?.state === 'passed' ? 'passed' : 'todo'
+  const addUrlState: CheckRowState = (steps[3]?.state === 'failed' && !loginFailure) || steps[4]?.state === 'failed' ? 'failed'
+    : connection && webhookPassed && basicId && steps[3]?.state === 'passed' && steps[4]?.state === 'passed' ? 'passed' : 'todo'
   return [
     {
       key: 'channel', title: 'チャネル ID とシークレット', detail: 'Messaging API・LINE Login とも認証済み',
@@ -66,15 +71,15 @@ export function toV8CheckRows(connection: LineAccountConnectData | null): V8Chec
     {
       key: 'provider', title: '2つのチャネルの認証', detail: 'Messaging API・LINEログインの認証結果',
       state: !connection ? 'todo' : providerPassed ? 'passed' : providerFailed ? 'failed' : 'todo',
-      message: providerFailed ? 'チャネルID・シークレットを確認してください。' : null,
+      message: providerFailed ? 'LINE Developersで、2つのチャネルが同じプロバイダーにあるか確認してください。' : null,
     },
     {
       key: 'webhook', title: 'Webhook', detail: webhookDetail(verification?.webhook, webhookChecked, webhookPassed),
       state: !connection || !webhookChecked ? 'todo' : webhookPassed ? 'passed' : 'failed',
       message: !connection || !webhookChecked || webhookPassed ? null : (steps[2]?.message ?? null),
     },
-    { key: 'lineId', title: 'LINE ID の取得', detail: lineIdState === 'passed' && basicId ? basicId : '3 が通ると確かめます', state: lineIdState, message: null },
-    { key: 'addUrl', title: '友だち追加 URL', detail: addUrlState === 'passed' && basicId ? `https://line.me/R/ti/p/@${basicId.replace(/^@/, '')}` : '3 が通ると確かめます', state: addUrlState, message: null },
+    { key: 'lineId', title: 'LINE ID の取得', detail: lineIdState === 'passed' && basicId ? basicId : '3 が通ると確かめます', state: lineIdState, message: lineIdState === 'failed' ? steps[1]?.message ?? null : null },
+    { key: 'addUrl', title: '友だち追加 URL', detail: addUrlState === 'passed' && basicId ? `https://line.me/R/ti/p/@${basicId.replace(/^@/, '')}` : '3 が通ると確かめます', state: addUrlState, message: addUrlState === 'failed' ? (steps.find(step => step?.state === 'failed' && step.order >= 4)?.message ?? null) : null },
   ]
 }
 

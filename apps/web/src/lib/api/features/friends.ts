@@ -64,6 +64,8 @@ export const friendsMethods = {
         '/api/friends?' + new URLSearchParams(query)
       )
     },
+    store: (id: string) =>
+      fetchApi<ApiResponse<{ lineAccountId: string; displayName: string }>>(`/api/friends/${encodeURIComponent(id)}/store`, { cache: 'no-store' }),
     get: (id: string, options?: { includeSubmissions?: boolean }) => {
       const query = options?.includeSubmissions === false ? '?submissions=0' : ''
       return fetchApi<ApiResponse<FriendDetail>>(`/api/friends/${id}${query}`)

@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailField, DetailInlineEdit } from '@/components/shared/detail-content'
 
@@ -7,11 +9,11 @@ import { useListUrlValue } from '@/components/shared/list-url-state'
 import { RowNameLink } from '@/components/shared/table'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { moveEventToFolder } from '@/lib/move-to-folder'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
 import Link from '@/components/shared/list-navigation'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Bookmark, CalendarClock, CalendarX, Eye, Hourglass, Plus, TrendingDown, TriangleAlert, Users } from 'lucide-react'
+import { CalendarClock, CalendarX, Eye, Hourglass, Plus, TrendingDown, TriangleAlert, Users } from 'lucide-react';
 import type { Folder } from '@line-crm/shared'
 import { api, ApiError, eventsApi, fetchApi, type EventListItem, type EventListSummary } from '@/lib/api'
 import { clampSearchQuery, SEARCH_QUERY_MAX_LENGTH } from '@/lib/search-query'
@@ -25,7 +27,7 @@ import EmptyList from '@/components/shared/empty-list'
 import TagPill from '@/components/shared/tag-pill'
 import Select from '@/components/shared/select'
 import ListToolbar from '@/components/shared/list-toolbar'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
@@ -64,7 +66,7 @@ import { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/shared/page-size
  * 型（ListPage）に、数の帯（これからの回・申込・あと少しで満席・申し込みが少ない）、
  * 左のフォルダの列（上に「イベントを作る」）、案内の帯と道具の段、表、ページ送りをはめる。
  * データの口は取得・絞り込み・並び・ページ送り・名前の変更・削除・フォルダ。
- * 行の名前の前にフォルダの色の丸（2026-10-07 オーナー）。
+ * 行の名前の前にフォルダの色の丸を表示する。
  */
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
@@ -77,10 +79,7 @@ const VIEWER_NOTE = '閲覧のみで見ています。イベントを作る・�
 /*
  * よく使う絞り込み（絵の選ぶ欄）。「満席の回がある」をここから選ぶ。
  */
-const SAVED_OPTIONS = [
-  { value: '', label: 'よく使う絞り込み' },
-  { value: 'full', label: '満席のイベントだけ' },
-]
+
 
 const STATE_LABEL: Record<EventRowState, string> = {
   draft: '下書き',
@@ -123,6 +122,7 @@ export default function EventsListV8() {
   usePageTitle('イベント予約')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
+  const [navigatingApplicants, startApplicantsTransition] = useTransition()
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   /* 作る・名前の変更・削除・フォルダの追加は統括と管理者だけ（Worker も同じ権限）。 */
@@ -398,12 +398,12 @@ export default function EventsListV8() {
     >
       {foldersError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} >フォルダを読み込めませんでした。
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadFolders()}>もう一度</Button></Notice>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度</Button></Notice>
       ) : null}
     </ManagedFolderPanel>
   )
 
-  const savedValue = filter === 'full' ? 'full' : ''
+
   const toolbar = (
     <>
 
@@ -416,36 +416,13 @@ export default function EventsListV8() {
           onChange: (value) => setQuery(clampSearchQuery(value)),
           maxLength: SEARCH_QUERY_MAX_LENGTH,
         }}
-        filters={(
-          <SegmentedControl
-            aria-label="状態で絞り込む"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'すべて' },
-              { value: 'open', label: '公開中のみ' },
-              { value: 'pending', label: '承認待ちあり', count: pendingTotal !== null && pendingTotal > 0 ? pendingTotal : undefined },
-            ]}
-          />
-        )}
+        favoriteFilters={{ groups: [favoriteFilterChoices({ id: 'status', label: '状態', value: filter, defaultValue: 'all', onChange: setFilter,
+          options: [{ value: 'all', label: 'すべて' }, { value: 'open', label: '公開中のみ' },
+            { value: 'pending', label: '承認待ちあり', count: pendingTotal !== null && pendingTotal > 0 ? pendingTotal : undefined },
+            { value: 'full', label: '満席のイベントだけ' }],
+        })] }}
         trailing={(
           <>
-            <div className={styles.savedBox}>
-              <SaveErrorField names={["savedValue","filter","saved_value"]}><Select
-                aria-label="よく使う絞り込み"
-                icon={<Bookmark aria-hidden="true" />}
-                size="full"
-                value={savedValue}
-                options={SAVED_OPTIONS}
-                onChange={(value) => {
-                  if (value === 'full') {
-                    setFilter('full')
-                  } else {
-                    if (filter === 'full') setFilter('all')
-                  }
-                }}
-              /></SaveErrorField>
-            </div>
             <SaveErrorField names={["sort"]}><Select aria-label="並び順" size="content" value={sort} options={[{ value: 'soon', label: '開催日順' }, { value: 'name', label: 'イベント名順' }]} onChange={(value) => setSort(value === 'name' ? 'name' : 'soon')} /></SaveErrorField>
             <div className={styles.perPageBox}>
               <SaveErrorField names={["perPage","per_page"]}><Select
@@ -644,7 +621,7 @@ export default function EventsListV8() {
         onPrev={activeIndex > 0 ? () => goDetail(-1) : undefined}
         onNext={activeIndex >= 0 && activeIndex < items.length - 1 ? () => goDetail(1) : undefined}
         actions={{permissionNeed: "manager", primary: (active ? <Button variant="primary" href={`/events/edit?id=${active.id}`}>中身を見る</Button> : null),
-    menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])], secondary: (active ? <Button variant="secondary" onClick={() => detailGuard.protect(() => router.push(`/events/bookings?id=${active.id}`))}>申込者を見る</Button> : null) }}
+    menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])], secondary: (active ? <Button variant="secondary" disabled={navigatingApplicants} busy={navigatingApplicants} busyLabel="移動中…" widthReserve="idle" onClick={() => detailGuard.protect(() => withViewTransition(() => { startApplicantsTransition(() => { router.push(`/events/bookings?id=${active.id}`) }) }))}>申込者を見る</Button> : null) }}
        status={active ? <StatusBadge tone={eventRowState(active) === 'open' ? 'success' : 'neutral'}>{STATE_LABEL[eventRowState(active)]}</StatusBadge> : null}>
 <DetailContent>
         {active ? (

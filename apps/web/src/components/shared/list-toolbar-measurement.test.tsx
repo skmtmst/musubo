@@ -292,3 +292,38 @@ it('並び・件数と同じ段に収まらない時だけ札の組をまとめ�
   act(() => { observers.forEach(observer => observer.callback([], {} as ResizeObserver)) })
   expect(unit.hasAttribute('data-toolbar-chips-drop')).toBe(false)
 })
+
+it('1行指定の道具の段では検索欄が最小幅まで先に縮んで1行を保ち、最小幅を割る幅だけ折り返す', async () => {
+  const { toolbarContentFit } = await import('./list-toolbar-fit.mjs')
+  const toolbar = document.createElement('div')
+  const leading = document.createElement('button')
+  const search = document.createElement('div')
+  const trailing = document.createElement('div')
+  toolbar.setAttribute('data-toolbar-single-row', '')
+  toolbar.style.display = 'flex'
+  toolbar.style.columnGap = '8px'
+  leading.textContent = 'フォルダ'
+  search.setAttribute('data-toolbar-search', '')
+  search.style.minWidth = 'min(var(--tpl-list-search-min), 100%)'
+  search.style.setProperty('--tpl-list-search-min', '120px')
+  search.style.setProperty('--list-search-content-min', '238px')
+  search.append(document.createElement('input'))
+  trailing.textContent = '操作'
+  toolbar.append(leading, search, trailing)
+  document.body.append(toolbar)
+  let available = 852
+  vi.spyOn(toolbar, 'clientWidth', 'get').mockImplementation(() => available)
+  vi.spyOn(leading, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 156, 32))
+  vi.spyOn(leading, 'scrollWidth', 'get').mockReturnValue(156)
+  vi.spyOn(search, 'getBoundingClientRect').mockReturnValue(new DOMRect(164, 0, 164, 32))
+  vi.spyOn(search, 'scrollWidth', 'get').mockReturnValue(238)
+  vi.spyOn(trailing, 'getBoundingClientRect').mockReturnValue(new DOMRect(336, 0, 516, 32))
+  vi.spyOn(trailing, 'scrollWidth', 'get').mockReturnValue(516)
+  try {
+    expect(toolbarContentFit(toolbar)).toEqual({ available: 852, required: 808, fits: true })
+    available = 800
+    expect(toolbarContentFit(toolbar)).toEqual({ available: 800, required: 808, fits: false })
+  } finally {
+    toolbar.remove()
+  }
+})

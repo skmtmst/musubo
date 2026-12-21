@@ -223,6 +223,55 @@ describe('項目の作成', () => {
     expect(await res.json()).toMatchObject({ code: 'idempotency_conflict' });
   });
 
+  describe('差し込みの名前を送らないときは自動で付ける', () => {
+    function fakeDb(taken: string[], previousKey: string | null = null) {
+      return {
+        prepare: (sql: string) => ({
+          bind: (...args: unknown[]) => ({
+            first: async () => {
+              if (sql.includes('friend_field_create_requests')) return previousKey ? { field_key: previousKey } : null;
+              return taken.includes(String(args[0])) ? { hit: 1 } : null;
+            },
+          }),
+        }),
+      } as unknown as D1Database;
+    }
+    function createWith(db: D1Database, body: unknown, key = 'auto-1') {
+      return makeApp().fetch(new Request('https://example.com/api/friend-fields?lineAccountId=account-1', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(body),
+      }), { DB: db });
+    }
+    const sentKey = () => (mocks.createFriendFieldIdempotent.mock.calls.at(-1)?.[2] as { fieldKey: string }).fieldKey;
+
+    it('日本語だけなら f_ ＋英数字6文字', async () => {
+      const res = await createWith(fakeDb([]), { name: 'ペットの名前', type: 'text' });
+      expect(res.status).toBe(201);
+      expect(sentKey()).toMatch(/^f_[a-z0-9]{6}$/);
+    });
+
+    it('英字に直せるならその英字、使われていれば _2', async () => {
+      await createWith(fakeDb([]), { name: 'Pet Name', fieldKey: '', type: 'text' });
+      expect(sentKey()).toBe('pet_name');
+      await createWith(fakeDb(['pet_name']), { name: 'Pet Name', type: 'text' }, 'auto-2');
+      expect(sentKey()).toBe('pet_name_2');
+    });
+
+    it('使えない英字（予約語）は避ける', async () => {
+      await createWith(fakeDb([]), { name: 'name', type: 'text' });
+      expect(sentKey()).toBe('name_2');
+    });
+
+    it('同じ要求キーの再送は前に付けた名前を使う', async () => {
+      await createWith(fakeDb([], 'f_abc123'), { name: 'ペットの名前', type: 'text' });
+      expect(sentKey()).toBe('f_abc123');
+    });
+
+    it('送られた差し込みの名前をそのまま使う', async () => {
+      await createWith(fakeDb(['pet_name']), { name: 'ペットの名前', fieldKey: 'pet_name', type: 'text' });
+      expect(sentKey()).toBe('pet_name');
+    });
+  });
+
   it('差し込み名の形が違えば422', async () => {
     const res = await createReq(makeApp(), {
       name: 'x',

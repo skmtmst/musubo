@@ -1,0 +1,310 @@
+{
+  "run": 47639022584,
+  "sha": "97523434c3c7ba91387467e8ea770abceefdc04f",
+  "note": "Unmodified Node summary lines from successful job logs, with Actions timestamps removed. Historical evidence; do not lower to match a failing policy.",
+  "steps": {
+    "navigation-1152": {
+      "output": "# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 995618.87329\n",
+      "minimums": [
+        2
+      ],
+      "job": 146051707017
+    },
+    "navigation-remaining": {
+      "output": "# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 999438.587651\n",
+      "minimums": [
+        2
+      ],
+      "job": 146051707011
+    },
+    "mixed-3": {
+      "output": "# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 17976.734328\n# tests 10\n# suites 0\n# pass 10\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 803841.333768\n",
+      "minimums": [
+        6,
+        10
+      ],
+      "job": 146051707062
+    },
+    "mixed-4": {
+      "output": "# tests 7\n# suites 0\n# pass 7\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 64461.782999\n# tests 30\n# suites 0\n# pass 30\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 547263.04754\n",
+      "minimums": [
+        7,
+        30
+      ],
+      "job": 146051706983
+    },
+    "mixed-5": {
+      "output": "# tests 90\n# suites 0\n# pass 90\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 95092.320284\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 18337.571097\n# tests 17\n# suites 0\n# pass 17\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 364704.214741\n",
+      "minimums": [
+        90,
+        1,
+        17
+      ],
+      "job": 146051707104
+    },
+    "virtual": {
+      "output": "# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 2639.040587\n",
+      "minimums": [
+        3
+      ],
+      "job": 146051707090
+    },
+    "close-menu": {
+      "output": "# tests 4\n# suites 0\n# pass 4\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4554.157221\n",
+      "minimums": [
+        4
+      ],
+      "job": 146051707024
+    },
+    "permission-flash": {
+      "output": "# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 9858.373628\n",
+      "minimums": [
+        6
+      ],
+      "job": 146051707024
+    },
+    "navigation-tracking": {
+      "output": "# tests 16\n# suites 0\n# pass 16\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1937.263669\n",
+      "minimums": [
+        16
+      ],
+      "job": 146051707024
+    },
+    "mixed-7": {
+      "output": "# tests 174\n# suites 0\n# pass 174\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 357924.902633\n# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 30996.389523\n",
+      "minimums": [
+        174,
+        6
+      ],
+      "job": 146051707024
+    },
+    "pages": {
+      "output": "# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 12033.618982\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 142056.737262\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 14471.416981\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 12344.617259\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 12013.500419\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 17035.96365\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 10589.709885\n# tests 5\n# suites 0\n# pass 5\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 45433.901656\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 21783.258123\n# tests 9\n# suites 0\n# pass 9\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 31076.24965\n",
+      "minimums": [
+        2,
+        2,
+        2,
+        2,
+        1,
+        1,
+        2,
+        5,
+        1,
+        9
+      ],
+      "job": 146051707024
+    },
+    "sidebar": {
+      "output": "# tests 11\n# suites 0\n# pass 11\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 53683.337293\n",
+      "minimums": [
+        11
+      ],
+      "job": 146051707024
+    },
+    "narrow": {
+      "output": "# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 100381.089341\n",
+      "minimums": [
+        3
+      ],
+      "job": 146051707024
+    },
+    "footer": {
+      "output": "# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 12324.000174\n",
+      "minimums": [
+        2
+      ],
+      "job": 146051707024
+    },
+    "mixed-8": {
+      "output": "# tests 103\n# suites 0\n# pass 103\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 142023.425817\n# tests 47\n# suites 0\n# pass 47\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 160712.32941\n",
+      "minimums": [
+        103,
+        47
+      ],
+      "job": 146051706959
+    },
+    "components": {
+      "output": "# tests 42\n# suites 0\n# pass 42\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 139043.319193\n",
+      "minimums": [
+        42
+      ],
+      "job": 146051706959
+    },
+    "speed-controls": {
+      "output": "# tests 27\n# suites 0\n# pass 27\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 8935.218219\n",
+      "minimums": [
+        27
+      ],
+      "job": 146051706959
+    }
+  },
+  "report_floors": {
+    "train17": [
+      {
+        "path": "/tmp/v8-guard/stgfix17/results.json",
+        "minimum": 5,
+        "fresh": true,
+        "keys": [
+          "results"
+        ],
+        "complete": true
+      }
+    ],
+    "preview": [
+      {
+        "path": "/tmp/v8-guard/stgfix18-preview/results.json",
+        "minimum": 4,
+        "fresh": true,
+        "keys": [
+          "results"
+        ],
+        "complete": true
+      }
+    ],
+    "list-rows": [
+      {
+        "path": "/tmp/v8-guard/list-rows.json",
+        "minimum": 176,
+        "fresh": true
+      },
+      {
+        "path": "/tmp/v8-guard/list-skeleton.json",
+        "minimum": 124,
+        "fresh": true
+      }
+    ],
+    "virtual": [
+      {
+        "path": "/tmp/v8-guard/stress-table/results.json",
+        "minimum": 3,
+        "fresh": true
+      }
+    ],
+    "speed-measurement": [
+      {
+        "path": "/tmp/v8-guard/speed.json",
+        "minimum": 11,
+        "fresh": true,
+        "keys": [
+          "measured"
+        ],
+        "complete": true,
+        "samples": 5
+      }
+    ],
+    "train17-targets": [
+      {
+        "path": "/tmp/v8-guard/speed.json",
+        "minimum": 11,
+        "fresh": false,
+        "keys": [
+          "measured"
+        ],
+        "complete": true,
+        "samples": 5
+      }
+    ],
+    "stress-targets": [
+      {
+        "path": "/tmp/v8-guard/speed.json",
+        "minimum": 11,
+        "fresh": false,
+        "keys": [
+          "measured"
+        ],
+        "complete": true,
+        "samples": 5
+      }
+    ],
+    "perf-targets": [
+      {
+        "path": "/tmp/v8-guard/speed.json",
+        "minimum": 11,
+        "fresh": false,
+        "keys": [
+          "measured"
+        ],
+        "complete": true,
+        "samples": 5
+      }
+    ],
+    "speed-report": [
+      {
+        "path": "/tmp/v8-guard/speed.json",
+        "minimum": 11,
+        "fresh": false,
+        "keys": [
+          "measured"
+        ],
+        "complete": true,
+        "samples": 5
+      }
+    ]
+  },
+  "report_shapes": {
+    "/tmp/v8-guard/list-rows.json": {
+      "keys": [],
+      "count": 176,
+      "flags": {},
+      "shard": 6
+    },
+    "/tmp/v8-guard/list-skeleton.json": {
+      "keys": [],
+      "count": 124,
+      "flags": {},
+      "shard": 6
+    },
+    "/tmp/v8-guard/stress-table/results.json": {
+      "keys": [],
+      "count": 3,
+      "flags": {},
+      "shard": 6
+    },
+    "/tmp/v8-guard/stgfix17/results.json": {
+      "keys": [
+        "results"
+      ],
+      "count": 5,
+      "flags": {
+        "complete": true,
+        "fatal": null
+      },
+      "shard": 7
+    },
+    "/tmp/v8-guard/stgfix18-preview/results.json": {
+      "keys": [
+        "results"
+      ],
+      "count": 4,
+      "flags": {
+        "complete": true
+      },
+      "shard": 7
+    },
+    "/tmp/v8-guard/speed.json": {
+      "keys": [
+        "measured"
+      ],
+      "count": 11,
+      "flags": {
+        "complete": true,
+        "error": null
+      },
+      "shard": 8,
+      "sample_counts": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ]
+    }
+  },
+  "report_shapes_note": "Projection of actual successful artifacts: array lengths, completion/error flags, and individual sample counts only. Customer fixture values and large screenshots omitted."
+}

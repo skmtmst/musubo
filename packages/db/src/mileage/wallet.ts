@@ -32,7 +32,7 @@ export function expiredLotHoldbackSql(): string {
             WHERE l.program_id = mp.id
               AND l.status = 'available'
               AND l.remaining_amount > 0
-              AND l.expires_at IS NOT NULL AND l.expires_at <= ?
+              AND l.expires_at IS NOT NULL AND julianday(l.expires_at) <= julianday(?)
               AND (l.beneficiary_key = 'friend:' || ?
                    OR l.beneficiary_key = 'user:' || (SELECT user_id FROM friends WHERE id = ?))
          ), 0)`;
@@ -116,7 +116,7 @@ export async function getMileageHistoryForFriend(
          LEFT JOIN mileage_adjustment_notifications man ON man.ledger_entry_id = ml.id
         WHERE ml.program_id = ?
           AND ${FRIEND_WALLET_SCOPE_SQL}
-        ORDER BY ml.occurred_at DESC, ml.created_at DESC, ml.id DESC
+        ORDER BY julianday(ml.occurred_at) DESC, julianday(ml.created_at) DESC, ml.id DESC
         LIMIT ?`,
     )
     .bind(friendId, programId, friendId, limit)
@@ -212,9 +212,9 @@ export async function getMileageSelfInsights(
                 THEN COALESCE(json_extract(ml.metadata, '$.referredUserId'),
                               json_extract(ml.metadata, '$.referredFriendId'))
                 ELSE NULL END) AS quality_referral_count,
-              MAX(CASE
+              strftime('%Y-%m-%dT%H:%M:%f+09:00', MAX(CASE
                 WHEN ml.entry_type = 'grant' AND ml.status != 'void'
-                THEN ml.occurred_at ELSE NULL END) AS last_earned_at
+                THEN julianday(ml.occurred_at) ELSE NULL END), '+9 hours') AS last_earned_at
          FROM mileage_ledger ml
          LEFT JOIN identity ON 1 = 1
         WHERE ml.program_id = ?

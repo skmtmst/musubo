@@ -247,7 +247,7 @@ export function RegistrationPaymentRecovery(props: RegistrationPaymentProps) {
       aria-labelledby="registration-payment-title" data-registration-payment-state={state}>
       <div className={styles.registrationCopy} aria-live="polite">
         <h2 id="registration-payment-title">{title}</h2>
-        <p>{description}</p>
+        <p className="text-body">{description}</p>
       </div>
       {error && (state === 'failed' || state === 'processing') &&
         <Notice tone="danger" role="alert">決済状況を確認できませんでした。もう一度お試しください。</Notice>}

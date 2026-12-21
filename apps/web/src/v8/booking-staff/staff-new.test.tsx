@@ -94,7 +94,7 @@ describe('予約スタッフを登録（V8）', () => {
   })
 })
 
- test('WEB186：割当の再試行前に直した名前も登録済みスタッフに保存する', async () => {
+ test('割当の再試行前に変更した名前も登録済みスタッフに保存する', async () => {
     fixture.assign.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ ok: true })
     render(<StaffNewV8 />)
     await screen.findByRole('button', { name: '予約を受けられるメニュー' })
@@ -115,7 +115,7 @@ test('REM3-06 new staff can choose registered media and save its public URL',asy
  fireEvent.change(screen.getByLabelText('スタッフ名（管理画面での呼び名）'),{target:{value:'人工スタッフ'}})
  await pickEntities('予約を受けられるメニュー',['カット'])
  fireEvent.click(screen.getByRole('button',{name:'登録メディアから選択する'}))
- fireEvent.click(await screen.findByRole('option',{name:/人工画像/}))
+ fireEvent.click(await screen.findByRole('checkbox',{name:/人工画像/})); fireEvent.click(screen.getByRole('button', { name: /を使う$/ }))
  fireEvent.click(screen.getByRole('button',{name:'スタッフを登録する'}))
  await waitFor(()=>expect(fixture.create).toHaveBeenCalled())
  expect(fixture.create.mock.calls[0][1]).toMatchObject({profile_image_url:'https://fixture.invalid/photo.png'})

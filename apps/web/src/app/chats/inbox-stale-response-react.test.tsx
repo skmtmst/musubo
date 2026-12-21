@@ -461,6 +461,87 @@ describe('受信箱の遅延応答の対象照合(#962)と予約の冪等キー(
     expect(scheduledRowsText()).not.toContain('Aの予約文面')
   })
 
+  it('同じ会話IDでアカウントだけ切り替えた後、旧アカウントの遅い予約一覧と過去履歴の応答が混ざらない', async () => {
+    const schedOldAccount = deferred<unknown>()
+    const olderOldAccount = deferred<unknown>()
+    const base = baseHandler({
+      scheduled: (id) => {
+        if (id === 'friend-a' && fixture.accountId === 'account-a') return schedOldAccount.promise
+        return Promise.resolve({
+          success: true,
+          data: {
+            scheduled: [{
+              id: 'sched-acc-b', friendId: 'friend-a', content: 'Bアカウントの予約文面',
+              scheduledAt: '2026-09-21T10:00:00.000Z', status: 'scheduled',
+              createdAt: '2026-09-10T00:00:00.000Z',
+            }],
+          },
+        })
+      },
+      older: (id) => {
+        if (id === 'friend-a' && fixture.accountId === 'account-a') return olderOldAccount.promise
+        return Promise.resolve({ success: true, data: chatDetail(id, 'B店のお客さま', 'Bアカウントの最新', false) })
+      },
+    })
+    net.handler = (path, init) => {
+      if (/^\/api\/chats\/friend-a(\?|$)/.test(path) && !path.includes('beforeId=')) {
+        return Promise.resolve({
+          success: true,
+          data: fixture.accountId === 'account-a'
+            ? chatDetail('friend-a', 'A店のお客さま', 'Aアカウントの最新', true)
+            : chatDetail('friend-a', 'B店のお客さま', 'Bアカウントの最新', false),
+        })
+      }
+      return base(path, init)
+    }
+
+    await openFriend('friend-a')
+    expect(talkPaneText()).toContain('Aアカウントの最新')
+    const olderButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '前のメッセージ')
+    await click(olderButton ?? null)
+    await flush()
+    expect(net.calls.some((c) => c === 'GET /api/chats/friend-a/scheduled')).toBe(true)
+    expect(net.calls.some((c) => c.startsWith('GET /api/chats/friend-a?') && c.includes('beforeId='))).toBe(true)
+
+    // 会話IDは同じ friend-a のまま、アカウントだけ account-b へ切り替えて開き直す。
+    fixture.accountId = 'account-b'
+    fixture.params = new URLSearchParams()
+    await render()
+    await flush()
+    await openFriend('friend-a')
+    await eventually(() => expect(talkPaneText()).toContain('Bアカウントの最新'))
+    await openSchedulePanel()
+    await eventually(() => expect(scheduledRowsText()).toContain('Bアカウントの予約文面'))
+
+    // 遅れていた account-a の予約一覧・過去履歴の応答が届いても無視される。
+    await act(async () => {
+      schedOldAccount.resolve({
+        success: true,
+        data: {
+          scheduled: [{
+            id: 'sched-acc-a', friendId: 'friend-a', content: 'Aアカウントの予約文面',
+            scheduledAt: '2026-09-20T10:00:00.000Z', status: 'scheduled',
+            createdAt: '2026-09-10T00:00:00.000Z',
+          }],
+        },
+      })
+      olderOldAccount.resolve({
+        success: true,
+        data: {
+          ...chatDetail('friend-a', 'A店のお客さま', 'Aアカウントの最新', false),
+          messages: [chatMessage('old-acc-a-1', 'Aアカウントの古いメッセージ', '2026-09-01T00:00:00.000Z')],
+        },
+      })
+    })
+    await flush()
+
+    expect(scheduleToggleText()).toBe('送信予約(1)')
+    expect(scheduledRowsText()).toContain('Bアカウントの予約文面')
+    expect(scheduledRowsText()).not.toContain('Aアカウントの予約文面')
+    expect(talkPaneText()).toContain('Bアカウントの最新')
+    expect(talkPaneText()).not.toContain('Aアカウントの古いメッセージ')
+  })
+
   it('F07失敗: 予約一覧の取得失敗は「予約なし」にせず再読み込みを出す', async () => {
     const schedA = deferred<unknown>()
     net.handler = baseHandler({

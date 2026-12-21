@@ -86,3 +86,9 @@ it('管理者が店の画面で権限不足の帯を見るときはオーナー�
   rerender(<ReadOnlyNotice need="feature" />)
   expect(screen.getByRole('status').textContent).toBe(PERMISSION_LOCK_SUMMARY.feature)
 })
+it.each(['owner', 'admin'] as const)('%sには画面固有の自分への依頼を出さない', staffRole => {
+  rememberStaffIdentity({ role: staffRole } as StaffMember)
+  render(<ReadOnlyNotice>変更は管理者へ依頼してください。</ReadOnlyNotice>)
+  expect(screen.getByRole('status').textContent).not.toContain('管理者へ依頼')
+  expect(screen.getByRole('status').textContent).toContain(staffRole === 'admin' ? 'オーナー' : '権限や対象範囲')
+})

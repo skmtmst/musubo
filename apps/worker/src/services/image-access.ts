@@ -5,6 +5,7 @@ import { verifyCallerLineIdentity } from './liff-auth.js';
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { getChatById, getFriendById } from '@line-crm/db';
 import { attachmentFromObject, CHAT_ATTACHMENT_ID, CHAT_ATTACHMENT_PREFIX, signedAttachment } from './chat-attachments.js';
+import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 
 export const PRIVATE_IMAGE_TTL_SECONDS = 300;
 export function privateImageKey(key: string): boolean {
@@ -17,6 +18,9 @@ export function publicImageKey(key: string): boolean {
   return /^[^/]+\.(?:png|jpg|jpeg|gif|webp)$/i.test(key)
     || /^(?:media|broadcast-media|rich-menus|imagemaps|instagram-jpeg|nen-photo-public)\//.test(key)
     || /^banner\/.+\.(?:png|jpg|jpeg|gif|webp)$/i.test(key)
+    /* 統括の登録メディア（T01）。統括の一括配信でLINEが読むため、画像だけを公開する。 */
+    || /^hq-media\/[^/]+\.(?:png|jpg|jpeg)$/i.test(key)
+    || /^hq-media-published\/[^/]+\.(?:png|jpg|webp)$/i.test(key)
     || /^hq-templates\/[^/]+\/uploads\//.test(key);
 }
 
@@ -69,6 +73,7 @@ export async function privateImageSignatureValid(url: URL, secret: string | unde
 /** 所有者は要求 URL でなく、バケットと友だち台帳から確定する。 */
 export async function canSignPrivateImage(c: Context<Env>, key: string): Promise<boolean> {
   if (!privateImageKey(key) || key.includes('..') || /[\\%\x00-\x1f]/.test(key)) return false;
+  if (key.startsWith('nen-photo-review/') && !photoPublicPipelineEnabled(c.env)) return false;
   const staff = c.get('staff');
   // 無関係なプロフィール・設定の URL だけで権限を発行しない。画像の各入口で機能と対象の権限を検査する。
   if (staff && !staffImageSurface(c.req.path, key)) return false;

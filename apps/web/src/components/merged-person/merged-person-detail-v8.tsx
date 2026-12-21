@@ -292,17 +292,19 @@ export default function MergedPersonDetailViewV8({
           </DialogActions>)}
       >
         <OperationTargetSummary accounts={[{ id: m.unlinkTarget?.lineAccountId ?? '', name: m.unlinkTarget?.lineAccountId ? m.unlinkTarget.lineAccountName : '不明' }]} externalTarget={{ label: '友だち', name: m.unlinkTarget?.displayName }} />
-        <p style={{ fontSize: 13, color: 'var(--color-ink-secondary)', margin: '0 0 8px' }}>
+        <p className="text-body" style={{ color: 'var(--color-ink-secondary)', margin: '0 0 8px' }}>
           解除する友だち：<strong>{m.unlinkTarget?.displayName}</strong>
         </p>
         <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--color-ink)' }}>
           <span>解除する理由<RequiredBadge /></span>
-          <SaveErrorField names={["unlinkReason","m.unlinkReason","unlink_reason","m.unlink_reason"]}><SharedTextArea
+          <span className="mt-1.5 block"><SaveErrorField names={["unlinkReason","m.unlinkReason","unlink_reason","m.unlink_reason"]}><SharedTextArea
             value={m.unlinkReason}
             onChange={(event) => m.setUnlinkReason(event.target.value)}
             placeholder="確認した根拠を書いてください"
-            className={styles.reasonArea}
-          /></SaveErrorField>
+            height="reason"
+            padding="snug"
+            lineHeight="normal"
+          /></SaveErrorField></span>
         </label>
       </Dialog>
     </div>

@@ -72,11 +72,11 @@ export default function MfaPolicy({ loginPath = '/login', accountMembers, compac
       {!compact ? <SectionHeader title="ログインで二段階認証を必須にする" description={policy?.required ? '全員が、ログインのたびに認証アプリの6桁を入れます。まだ登録していない人は、次のログインで登録します。' : 'パスワードやLINEだけで入れます。自分で登録した人には、確かめが出ます。'} actions={toggle} /> : null}
       {error ? <Notice tone="danger" message={error} /> : null}
       {policy?.notice ? <Notice tone="warn" message={policy.notice} /> : null}
-      {policy ? compact ? <AuthDetailRow label="登録済み" value={`${registered ?? '—'} / ${total ?? '—'} 人`} /> : <Card surface="muted" padding="compact"><AuthDetailRow label={accountMembers === undefined ? '登録済み' : '登録済み（このアカウント）'} value={`${registered ?? '—'} / ${total ?? '—'} 人`} actions={policy.canEdit ? <Button variant="text" size="inline" disabled={accountMembers === null} onClick={() => showUnregistered()}>未登録の人を見る →</Button> : undefined} /></Card> : <ListState kind={error ? 'error' : 'loading'} onRetry={() => void load()} />}
+      {policy ? compact ? <AuthDetailRow label="登録済み" value={`${registered ?? '—'} / ${total ?? '—'} 人`} /> : <Card surface="muted" padding="compact"><AuthDetailRow label={accountMembers === undefined ? '登録済み' : '登録済み（このアカウント）'} value={`${registered ?? '—'} / ${total ?? '—'} 人`} actions={policy.canEdit ? <Button variant="text" size="inline" disabled={accountMembers === null} onClick={() => showUnregistered()}>未登録の人を見る →</Button> : undefined} /></Card> : <ListState kind={error ? 'error' : 'loading'} onRetry={() => load()} />}
       {!compact ? <AuthHelp>{accountMembers !== undefined ? '必須設定は統括全体に適用されます。' : ''}切り替えられるのはオーナー（運営）だけです。切り替えは記録に残ります。</AuthHelp> : null}
       <ConfirmDialog open={turnOn} title="二段階認証をオンにする" description="全員が一度ログアウトします。まだ登録していない人は、次のログインで登録できます。" confirmLabel="オンにする" onConfirm={() => save(true)} onCancel={() => setTurnOn(false)} busy={busy} error={error} />
       <Dialog open={unregistered !== null} title="二段階認証が未登録の人" onCancel={() => setUnregistered(null)} cancelLabel="閉じる" error={peopleError}>
-        {peopleLoading ? <ListState kind="loading" /> : unregistered?.length ? <ul>{unregistered.map((name, index) => <li key={index}>{name}</li>)}</ul> : peopleError ? null : <p>未登録の人はいません</p>}
+        {peopleLoading ? <ListState kind="loading" /> : unregistered?.length ? <ul>{unregistered.map((name, index) => <li key={index}>{name}</li>)}</ul> : peopleError ? null : <p className="text-body">未登録の人はいません</p>}
       </Dialog>
       {stepUp.prompt}
     </FormSection>

@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '@/lib/api'
-import { isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message'
+import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message'
 import { isTemplateDetailData, type TemplateDetailData } from '@/v8/template-detail/public/model/index'
 
 /** 一覧のパネルでも使用先と公開前の版を読む。行・アカウントが替わった応答は捨てる。 */
-export function useTemplatePanelDetail(id: string | null, accountId: string | null, canPublish: boolean, onChanged: () => Promise<void>) {
+export function useTemplatePanelDetail(id: string | null, accountId: string | null, canPublish: boolean, onChanged: () => Promise<void>, staffRole?: string | null) {
   const [snapshot, setSnapshot] = useState<{ id: string; accountId: string | null; detail: TemplateDetailData } | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -32,13 +33,13 @@ export function useTemplatePanelDetail(id: string | null, accountId: string | nu
     } catch (caught) {
       if (token === generation.current) {
         setError(isForbiddenOrRateLimited(caught)
-          ? loadFailureNotice(caught, 'テンプレートの詳細', 'store')
+          ? loadFailureNoticeForRole(caught, 'テンプレートの詳細', staffRole, 'store')
           : '使用先と公開前の状態を確認できませんでした。もう一度読み込むか、詳細画面で確認してください。')
       }
     } finally {
       if (token === generation.current) setLoading(false)
     }
-  }, [id, read])
+  }, [id, read, staffRole])
 
   useEffect(() => {
     setSnapshot(null)

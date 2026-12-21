@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { DetailContent, DetailFields, DetailInlineEdit } from '@/components/shared/detail-content'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -21,12 +23,13 @@ import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-m
 import InlineEdit from '@/components/shared/inline-edit'
 import { withViewTransition } from '@/components/shared/view-transition';
 import Button from '@/components/shared/button'
-import FilterChip from '@/components/shared/filter-chip'
+
 import StatusBadge from '@/components/shared/status-badge'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message';
-import Select from '@/components/shared/select'
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
+import { useStaffRole } from '@/lib/staff-role';
+
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import KpiCard from '@/components/shared/kpi-card'
@@ -38,14 +41,15 @@ import PageSizeSelect, { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/
 import ReorderHandle from '@/components/shared/reorder-handle'
 import { useFlipRows, useLiveReorder } from '@/lib/use-live-reorder';
 import { mergeVisibleOrder, movableIds } from '@/components/friend-fields/reorder-utils';
-import { ArchiveMarkDialog, autoRuleLabel, isUsed, usageLabel } from '@/components/friend-fields/mark-list';
+import { ArchiveMarkDialog, autoRuleLabel, isUsed, referenceCount, usageLabel } from '@/components/friend-fields/mark-list';
 import styles from './list.module.css'
 import type { AttributeListHost } from './attribute-host';
 import { emptyValue } from '@/components/shared/empty-value';
-import { SaveErrorField } from '@/components/shared/save-form-errors';
+
 import { ListToolbarEnd, ListToolbarSearchSlot } from '@/components/shared/list-toolbar';
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import TruncatedText from '@/components/shared/truncated-text'
 import { formatNumber } from '@/lib/format'
 
 /*
@@ -55,19 +59,30 @@ import { formatNumber } from '@/lib/format'
  * 名前のその場の直し）は現役の V8 タブ（src/v8/tags/marks-tab.tsx）から写した。数え方・判定・
  * 保管の窓は共通のV8部品（components/friend-fields/mark-list）を使う。見た目だけを絵に合わせた：
  * 数の帯は共通の帯（板の端から端）、案内は青い帯、道具の段の右端に表示件数、
- * 表は板の端から端（行の右端は必ず「…」）、表の下に安全確認の段。
+ * 表は板の端から端（行の右端は必ず「…」）、表の前に共通の安全確認の案内。
  */
 
 type MarkRow = SupportMarkListItem
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 
+/** 取得できた内訳だけを要約し、元の表示先と参照内訳は全文へ残す。 */
+function placeSummary(mark: MarkRow): string {
+  if (!Array.isArray(mark.displayTargets) || mark.usedIn == null) return usageLabel(mark)
+  const places = mark.displayTargets.length
+  const references = referenceCount(mark)
+  return places === 0 && references === 0 ? usageLabel(mark) : `${formatNumber(places)}か所・参照${formatNumber(references)}件`
+}
+
 const PAGE_SIZES = STANDARD_PAGE_SIZES
 
 export default function MarksTab({ accountId, canEdit, host, explanation = false }: { accountId: string | null; canEdit: boolean; host?: AttributeListHost<MarkRow>; explanation?: boolean }) {
+  const staffRole = useStaffRole()
+  const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const router = useRouter()
   const { value: items, setValue: setItems, hasValue: loaded } = useListSnapshot<MarkRow[]>(accountId ?? '', [])
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [error, setError] = useState('')
+  const [errorCause, setErrorCause] = useState<unknown>(null)
   // 並び替え・保管の失敗は読み込み失敗と別に持つ（ATTR-02）。
   const [actionError, setActionError] = useState('')
   const [retryOrder, setRetryOrder] = useState<MarkRow[] | null>(null)
@@ -98,6 +113,9 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   /* アカウント切替のあとに届いた古い応答で一覧を上書きしない（ATTR-01）。 */
   const gateRef = useRef(createResponseGate())
   const statsGateRef = useRef(createResponseGate())
+  const loadInFlight = useRef(false)
+  const statsInFlight = useRef(false)
+  const reorderInFlight = useRef(false)
   const accountRef = useRef(accountId)
   accountRef.current = accountId
   const archiveScope = useRef<{ accountId: string | null; generation: number }>({ accountId, generation: 0 })
@@ -109,6 +127,8 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   useEffect(() => {
     gateRef.current.invalidate()
     statsGateRef.current.invalidate()
+    loadInFlight.current = false
+    statsInFlight.current = false
     restoreScopeRef.current = null
     setRestoreTarget(null)
     setRestoreError('')
@@ -118,24 +138,29 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     setDragId(null)
     setPage(1)
     setError('')
+    setErrorCause(null)
     setActionError('')
     setRetryOrder(null)
     setDeleteError('')
     setOpenMenuId(null)
   }, [accountId])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
     if (host) { host.reload(); return }
+    if (userInitiated && loadInFlight.current) return
     const account = accountId
     const token = gateRef.current.begin()
     if (!account) {
       setItems([])
       setStatus('error')
       setError('LINE公式アカウントを選んでください')
+      setErrorCause(null)
       return
     }
+    loadInFlight.current = true
     setStatus('loading')
     setError('')
+    setErrorCause(null)
     try {
       const res = await api.supportMarks.list(account, { includeArchived: true })
       if (!gateRef.current.current(token) || accountRef.current !== account) return
@@ -144,20 +169,24 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       setStatus('ready')
     } catch (reason) {
       if (!gateRef.current.current(token) || accountRef.current !== account) return
+      setErrorCause(reason)
       if (reason instanceof ApiError && reason.status === 403) {
         setStatus('forbidden')
       } else {
         setStatus('error')
-        setError(describeApiFailure(reason, '対応マークの読み込み'))
+        setError(describeApiFailureForRole(reason, '対応マークの読み込み', staffRoleRef.current, host ? 'hq' : 'store'))
       }
+    } finally {
+      if (gateRef.current.current(token)) loadInFlight.current = false
     }
   }, [accountId, host, setItems])
   useEffect(() => { if (!host) void load() }, [load, host])
   useEffect(() => { if (host) { setItems(host.items); setStatus(host.status); setError(host.error ?? '') } }, [host])
 
   /* 帯の人数は受信箱の集計（/api/list-stats）から。一覧とは別の要求。失敗時はその場から読み直せる。 */
-  const loadStats = useCallback(async () => {
+  const loadStats = useCallback(async ({ userInitiated = false } = {}) => {
     if (host) return
+    if (userInitiated && statsInFlight.current) return
     const account = accountId
     const token = statsGateRef.current.begin()
     if (!account) {
@@ -165,6 +194,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       setStatsStatus('error')
       return
     }
+    statsInFlight.current = true
     setStats(null)
     setStatsStatus('loading')
     try {
@@ -180,6 +210,8 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     } catch (reason) {
       if (!statsGateRef.current.current(token) || accountRef.current !== account) return
       setStatsStatus(reason instanceof ApiError && reason.status === 403 ? 'forbidden' : 'error')
+    } finally {
+      if (statsGateRef.current.current(token)) statsInFlight.current = false
     }
   }, [accountId, host])
   useEffect(() => {
@@ -211,7 +243,8 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   /* 並び替え：/api/support-marks/reorder へ「動かせる行だけの新しい順」を1回で渡す。共有マークは位置を保つ。 */
   const applyOrder = async (next: MarkRow[]) => {
     if (host) { await host.onOrder(next.map((item) => item.id)); return }
-    if (!accountId) return
+    if (!accountId || reorderInFlight.current) return
+    reorderInFlight.current = true
     const previous = items
     setItems(next)
     setActionError('')
@@ -222,10 +255,12 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       await load()
     } catch (reason) {
       setItems(previous)
-      const message = describeApiFailure(reason, '並び順の保存')
+      const message = describeApiFailureForRole(reason, '並び順の保存', staffRoleRef.current, 'store')
       setActionError(message)
       setRetryOrder(next)
       notifyToast(message, { tone: 'error', actionLabel: 'もう一度', onAction: () => { void applyOrder(next) } })
+    } finally {
+      reorderInFlight.current = false
     }
   }
 
@@ -252,7 +287,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     await reorderTo(order)
   }
 
-  /** つまみにフォーカスして ↑/↓。共有マークに隣接する方向には動かさない（N-049）。 */
+  /** つまみにフォーカスして ↑/↓。共有マークに隣接する方向には動かさない。 */
   const keyboardMove = async (id: string, direction: -1 | 1) => {
     const order = visible.map((mark) => mark.id)
     const from = order.indexOf(id)
@@ -292,7 +327,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   }
 
   const confirmRemove = async (mark: MarkRow) => {
-    // R180: 0人のときは置換先なしで保管する。
+    // 対象が0人のときは置換先なしで保管する。
     const replacement = (archiveImpact?.friendCount ?? 0) > 0 ? replacementMarkId : (replacementMarkId || null)
     if (!accountId || openArchiveGeneration.current !== archiveScope.current.generation || !archiveImpact || ((archiveImpact.friendCount ?? 0) > 0 && !replacementMarkId) || deleting) return
     const generation = archiveScope.current.generation
@@ -333,7 +368,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       notifyToast(`「${mark.name}」を保管から戻しました`)
       await load()
     } catch (error) {
-      if (accountRef.current === account) setRestoreError(describeApiFailure(error, '保管から戻す操作', { forbidden: 'この操作はオーナーか管理者に頼んでください。' }))
+      if (accountRef.current === account) setRestoreError(describeApiFailureForRole(error, '保管から戻す操作', staffRoleRef.current, 'store'))
     } finally { setRestoring(false) }
   }
 
@@ -406,26 +441,31 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   const filterActive = Boolean(query || usage !== 'all' || onlyArchived)
   const archivedCount = useMemo(() => items.filter((mark) => Boolean(mark.archivedAt)).length, [items])
 
+  const retryFromError = () => Promise.all([
+    load({ userInitiated: true }),
+    statsStatus === 'error' ? loadStats({ userInitiated: true }) : Promise.resolve(),
+  ])
+
   const table = status === 'forbidden' ? (
-    <ListState kind="error" title="対応マークを見る権限がありません" description={permissionDeniedMessage('store')}  />
+    <ListState kind="error" title="対応マークを見る権限がありません" description={forbiddenMessageForRole(staffRole, host ? 'hq' : 'store', { error: errorCause })} onRetry={retryFromError} />
   ) : status === 'error' ? (
-    <ListState kind="error" title="対応マークを読み込めませんでした" description={error || '再読み込みしても直らない場合はエラー報告へ。'}  action={<><Button type="button" onClick={() => { void load(); if (statsStatus === 'error') void loadStats() }} busyLabel="処理中…">もう一度読み込む</Button></>} />
+    <ListState kind="error" error={errorCause} title="対応マークを読み込めませんでした" description={errorCause instanceof ApiError && errorCause.status === 429 ? undefined : (error || '再読み込みしても直らない場合はエラー報告へ。')} onRetry={retryFromError} />
   ) : listReady && items.length === 0 ? (
     <ListState kind="empty" title="まだ対応マークはありません" description="受信箱で、対応の進み具合を見分ける印です。"  icon={<Flag className={styles.stateIcon} aria-hidden="true" />} action={<>{canEdit ? <Button href={host ? undefined : "/tags/marks/new"} onClick={host?.onCreate} variant="primary">マークを作る</Button> : null}</>} />
   ) : listReady && visible.length === 0 ? (
     <ListState kind="empty" title="条件に合うものはありません" description="検索や絞り込みを外すと、すべて出ます"  action={<>{filterActive ? <Button type="button" onClick={() => { setQuery(''); setUsage('all'); setView({ archived: '' }) }}>条件を外す</Button> : null}</>} />
   ) : (
     <DelayedSkeleton loading={!listReady} skeleton={<div className={styles.skeleton} aria-busy="true" />}>
-      <DataTable className={styles.table}>
+      <DataTable className={styles.table} columnWeights={[0.45, 0.9, 0.8, 0.9, 2.8, 1.1, 0.6]}>
         <thead>
           <TableHeadRow>
-            <Th className={styles.markColGrip}><span className="sr-only">並び替え</span></Th>
-            <Th className={styles.markColName}>マーク</Th>
-            <Th className={styles.markColCount}>付いている人</Th>
-            <Th className={styles.markColDefault}>はじめの値</Th>
-            <Th className={styles.markColAuto}>自動で変わる</Th>
-            <Th className={styles.markColPlace}>出す場所</Th>
-            <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+            <Th><span className="sr-only">並び替え</span></Th>
+            <Th>マーク</Th>
+            <Th>付いている人</Th>
+            <Th>はじめの値</Th>
+            <Th>自動で変わる</Th>
+            <Th help="表示先の数と、配信・シナリオなどの設定から参照されている件数です。各行の全文で、具体的な表示先と参照の内訳を確かめられます。">出す場所</Th>
+            <Th align="right"><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
         <tbody ref={bodyRef}>
@@ -445,7 +485,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                 detailKey="mark" onOpen={() => openMarkDetail(mark.id)}
                  data-row-id={mark.id}
               >
-                <Td className={styles.markColGrip}>
+                <Td>
                   {canEdit ? (
                     <span
                       className={styles.gripBox}
@@ -464,7 +504,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                     </span>
                   ) : <span className={styles.gripSpace} aria-hidden="true" />}
                 </Td>
-                <Td className={styles.markColName}>
+                <Td>
                   <ContextMenu label={`対応マーク「${mark.name}」の操作`} items={markContextItems(mark)}>
                     {!canEdit || mark.archivedAt ? <span className={styles.markPill} style={{ '--mark-color': mark.color } as CSSProperties} title={mark.name}>
                       <span className={styles.markPillDot} aria-hidden="true" />
@@ -483,12 +523,12 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                   </ContextMenu>
                   {mark.archivedAt ? <StatusBadge size="annotation" dot={false}>保管</StatusBadge> : null}
                 </Td>
-                <Td className={styles.markColCount}><span className={styles.cellText}>{mark.friendCount == null ? emptyValue('unknown') : `${formatNumber(mark.friendCount)}人`}</span></Td>
-                <Td className={styles.markColDefault}><span className={styles.cellText}>{mark.isDefault ? '新規の初期値' : emptyValue('unknown')}</span></Td>
-                <Td className={styles.markColAuto}><span className={styles.cellText} title={host ? (mark.autoOnInbound ? '受信時' : emptyValue('unknown')) : autoRuleLabel(mark)}>{host ? (mark.autoOnInbound ? '受信時' : emptyValue('unknown')) : autoRuleLabel(mark)}</span></Td>
-                <Td className={styles.markColPlace}><span className={styles.cellText} title={host ? undefined : usageLabel(mark)}>{host ? emptyValue('unknown') : usageLabel(mark)}</span></Td>
+                <Td><span className={styles.cellText}>{mark.friendCount == null ? emptyValue('unknown') : `${formatNumber(mark.friendCount)}人`}</span></Td>
+                <Td><span className={styles.cellText}>{mark.isDefault ? '新規の初期値' : emptyValue('unknown')}</span></Td>
+                <Td><TruncatedText className={styles.cellText} value={host ? (mark.autoOnInbound ? '受信時' : emptyValue('unknown')) : autoRuleLabel(mark)} /></Td>
+                <Td><TruncatedText className={styles.cellText} value={host ? emptyValue('unknown') : placeSummary(mark)} fullText={host ? undefined : usageLabel(mark)} /></Td>
                 {/* 統括の［配る］は行の「…」の中（B-253：行の右端は「…」1つ）。 */}
-                <Td className={styles.colMenu}>
+                <Td align="right">
                   <span className={styles.menuAnchor}>
                     {(!host || canEdit) ? <RowMenu
                       size="row"
@@ -505,38 +545,28 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         </tbody>
       </DataTable>
 
-      {/* 表の下の段（安全確認）。 */}
-      <section className={styles.safetyNote}>
-        <h2 className={styles.safetyNoteTitle}>受信時の自動変更・保留・初期値の安全確認</h2>
-        <p className={styles.safetyNoteBody}>「受信時」の自動変更は、返信・保留・担当が決まったものも上書きすることがあります。保留中は自動で変えない設定にしてから使ってください。初期値は新しく友だちになった人に付きます。</p>
-      </section>
     </DelayedSkeleton>
+  )
+
+  const kpiBand = host ? (host.kpis ?? undefined) : (
+    <KpiBand data-design="KPIs" className={styles.kpis}>
+      {kpis.map((kpi) => (
+        <KpiCard
+          key={kpi.title}
+          presentation="band"
+          title={kpi.title}
+          icon={<kpi.icon size={16} aria-hidden="true" />}
+          value={kpi.value}
+          unit={kpi.value == null ? '' : kpi.unit}
+          detail={kpi.detail}
+          loading={kpi.loading}
+        />
+      ))}
+    </KpiBand>
   )
 
   return (
     <>
-      {host?.kpis ?? <KpiBand data-design="KPIs" className={styles.kpis}>
-        {kpis.map((kpi) => (
-          <KpiCard
-            key={kpi.title}
-            presentation="band"
-            title={kpi.title}
-            icon={<kpi.icon size={16} aria-hidden="true" />}
-            value={kpi.value}
-            unit={kpi.value == null ? '' : kpi.unit}
-            detail={kpi.detail}
-            loading={kpi.loading}
-          />
-        ))}
-      </KpiBand>}
-
-      {!explanation ? <div className={styles.infoRow}>
-        <p className={styles.readonlyBand}>
-          <Info className={styles.readonlyIcon} aria-hidden="true" />
-          対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。
-        </p>
-      </div> : null}
-
       <ConfirmDialog open={restoreTarget !== null} title={`「${restoreTarget?.name ?? ''}」を保管から戻しますか？`}
         description="同じ対応マークを通常の一覧へ戻します。初期値や自動変更は再開せず、友だちの付け替えはそのまま残ります。"
         confirmLabel="保管から戻す" busy={restoring} error={restoreError}
@@ -544,13 +574,25 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         <OperationTargetSummary accounts={[{ id: restoreScope?.accountId ?? '' }]} externalTarget={{ label: '対象件数', name: restoreTarget ? '1件' : null }} />
       </ConfirmDialog>
       <ListPageBody
-        pagination={status === 'ready' ? (
-          // ページ送りは表の下の安全確認のあと、板の下。
+        notice={listReady && visible.length > 0 ? (
+          <Notice tone="warn" statusWord={false} heading="受信時の自動変更・保留・初期値の安全確認">
+            「受信時」の自動変更は、返信・保留・担当が決まったものも上書きすることがあります。保留中は自動で変えない設定にしてから使ってください。初期値は新しく友だちになった人に付きます。
+          </Notice>
+        ) : undefined}
+        stats={kpiBand}
+        pagination={status === 'ready' && visible.length > 0 ? (
+          // 内容があるときだけ、表のあとで件数とページを読む。
           <Pagination page={currentPage} pageCount={pages} onPageChange={setPage} ariaLabel="対応マークのページ送り"
             range={{ total: visible.length, first: (currentPage - 1) * pageSize + 1, last: Math.min(currentPage * pageSize, visible.length) }} />
         ) : undefined}
         skeleton explanation={explanation ? '対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。' : undefined}
         toolbar={<>
+          {!explanation ? <div className={styles.infoRow}>
+            <p className={`${styles.readonlyBand} text-label`}>
+              <Info className={styles.readonlyIcon} aria-hidden="true" />
+              対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。
+            </p>
+          </div> : null}
           <ListToolbarSearchSlot>
             <SearchField
               aria-label="マーク名で探す"
@@ -560,19 +602,15 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
               onClear={() => setQuery('')}
             />
           </ListToolbarSearchSlot>
-          <SaveErrorField names={["usage"]}><Select
-            aria-label="使っているかで絞り込む"
-            width={157}
-            value={usage}
-            onChange={(value) => setUsage(value as typeof usage)}
-            options={[
-              { value: 'all', label: '使っている：すべて' },
-              { value: 'used', label: '使っている：あり' },
-              { value: 'unused', label: '使っている：なし' },
-            ]}
-          /></SaveErrorField>
-          {!host ? <FilterChip selected={onlyArchived} icon={<Archive aria-hidden="true" />} count={archivedCount || undefined} onChange={(next) => { setView({ archived: next ? '1' : '' }); setPage(1) }}>保管</FilterChip> : null}
           <ListToolbarEnd>
+            <FavoriteFiltersMenu groups={[
+              favoriteFilterChoices({ id: 'usage', label: '使っているか', value: usage, defaultValue: 'all',
+                onChange: value => setUsage(value as typeof usage),
+                options: [{ value: 'all', label: 'すべて' }, { value: 'used', label: 'あり' }, { value: 'unused', label: 'なし' }],
+              }),
+              { id: 'archive', heading: '保管', items: !host ? [{ id: 'archived', label: '保管', count: archivedCount || undefined, selected: onlyArchived,
+                onSelect: () => { setView({ archived: onlyArchived ? '' : '1' }); setPage(1) } }] : [] },
+            ]} />
             <PageSizeSelect value={pageSize} onChange={(value) => setPageSize(value || 20)} options={PAGE_SIZES} label={null} />
           </ListToolbarEnd>
         </>}
@@ -580,16 +618,16 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         {!host && statsStatus === 'error' && status === 'ready' ? (
           <Notice tone="danger">
             受信箱の集計を読み込めませんでした。
-            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadStats()}>
+            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => loadStats({ userInitiated: true })}>
               もう一度読み込む
             </Button>
           </Notice>
         ) : null}
         {actionError ? (
           <Notice tone="danger" >{actionError}{retryOrder ? (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); if (next) void applyOrder(next) }}>再試行</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); return next ? applyOrder(next) : undefined }}>再試行</Button>
             ) : (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void load() }}>状態を確認する</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button>
             )}</Notice>
         ) : null}
         <RefreshCover refreshing={status === 'loading' && loaded}>{table}</RefreshCover>
@@ -623,7 +661,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                     disabled={!accountId}
                     onSave={async (next) => {
                       if (!accountId) throw new Error('no account')
-                      // R513: 読んだときの版を送る。先に変えていたら409で止める（編集画面と同じ）。
+                      // 読んだときの版を送る。先に変えていたら409で止める（編集画面と同じ）。
                       const res = await api.supportMarks.update(activeMark.id, accountId, {
                         name: next,
                         ...(typeof activeMark.version === 'number' ? { expectedVersion: activeMark.version } : {}),

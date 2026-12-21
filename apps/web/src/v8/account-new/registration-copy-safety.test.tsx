@@ -15,6 +15,6 @@ it('Webhookをオンにする手順の場所を正しく案内する', () => {
   const connection = {steps:[1,2,3,4,5].map(order=>({order,state:order===3?'failed':'passed',message:''})), verification:{tokenOk:true,loginOk:true,sameProvider:true,webhook:{active:false}}} as unknown as LineAccountConnectData
   const row=toV06CheckRows(connection,{running:false,cursor:5}).find(row=>row.key==='webhook')!
   expect(row.phase).toBe('error')
-  expect(row.detail).toContain('下の案内')
-  expect(row.detail).not.toContain('上の案内')
+  expect(row.detail).toContain('LINE Developers で「Webhook の利用」がオフです')
+  expect(row.detail).not.toMatch(/[上下]の案内/)
 })

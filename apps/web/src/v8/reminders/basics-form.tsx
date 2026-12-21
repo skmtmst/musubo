@@ -36,7 +36,7 @@ export interface BasicsValue {
   triggerFieldId: string
   triggerEventId: string
   repeatYearly: boolean
-  /** N-068: 2月29日が基準日のときの平年の扱い。 */
+  /** 2月29日が基準日のときの平年の扱い。 */
   leapYearPolicy: 'feb28' | 'mar1' | 'skip'
 }
 
@@ -92,7 +92,7 @@ export function basicsBaseSummary(value: BasicsValue, fields: FriendField[], eve
 }
 
 /*
- * #996 DEEP-06/07: ひな形。選んだときだけ用途に合う基準日・タイミング・
+ * ひな形。選んだときだけ用途に合う基準日・タイミング・
  * 本文をまとめて入れる。fieldNameMatch は friend_field 起点のとき、
  * 候補の名前に含まれていればその情報欄を自動で選ぶ目印（例：「誕生日」）。
  */
@@ -152,6 +152,7 @@ export const reminderTemplatesV8: ReminderTemplateV8[] = [
 
 export function ReminderBasicsFormV8({
   value,
+  autoSelectBookingFolder = false,
   fieldError,
   onChange,
   appliedTemplateId,
@@ -162,9 +163,10 @@ export function ReminderBasicsFormV8({
   onEventsReady,
 }: {
   value: BasicsValue
+  autoSelectBookingFolder?: boolean
   fieldError?: { key: 'name' | 'triggerFieldId' | 'triggerEventId'; message: string } | null
   onChange: (next: BasicsValue) => void
-  /** 適用中のひな形。手で起点を選び直したら外れる。 */
+  /** 適用中のひな形。手で起点を変更したら解除される。 */
   appliedTemplateId: string | null
   /** ひな形のカードを押したとき。置き換え確認は呼び出し側が持つ。 */
   onRequestTemplate: (template: ReminderTemplateV8) => void
@@ -201,16 +203,18 @@ export function ReminderBasicsFormV8({
   useEffect(() => {
     let active = true
     setFoldersLoadState('loading')
-    void api.folders.list('reminder').then((res) => {
+    setFolders([])
+    if (!selectedAccountId) return
+    void api.folders.list('reminder', selectedAccountId).then((res) => {
       if (!active) return
       if (!res.success) return setFoldersLoadState('error')
       setFolders(res.data)
       setFoldersLoadState('ready')
       const booking = res.data.find((folder) => folder.name.includes('予約'))
-      if (booking && !latestValue.current.folderId) latestOnChange.current({ ...latestValue.current, folderId: booking.id })
+      if (autoSelectBookingFolder && booking && !latestValue.current.folderId) latestOnChange.current({ ...latestValue.current, folderId: booking.id })
     }).catch(() => { if (active) setFoldersLoadState('error') })
     return () => { active = false }
-  }, [foldersReloadToken])
+  }, [foldersReloadToken, selectedAccountId, autoSelectBookingFolder])
 
   // アカウントが切り替わったら候補一覧・選択ID・取得状態を捨てて取り直す。
   useEffect(() => {
@@ -356,7 +360,7 @@ export function ReminderBasicsFormV8({
                 value={value.triggerFieldId}
                 onChange={(next) => patch({ triggerFieldId: next })}
                 disabled={fieldsLoadState !== 'ready'}
-                aria-label="基準日に使う情報欄"
+                kind="friend_field" aria-label="基準日に使う情報欄"
                 size="full"
                 options={[
                   { value: '', label: fieldsLoadState === 'loading' || fieldsLoadState === 'idle' ? '情報欄を読み込み中' : fieldsLoadState === 'error' ? '情報欄を読み込めませんでした' : '選んでください' },

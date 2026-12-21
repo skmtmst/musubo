@@ -62,7 +62,7 @@ export default function RecipesPage() {
 
   return (
     <div className={styles.page}>
-      <PageHeader
+      <PageHeader inset="none"
         breadcrumb={[{ label: 'レシピ' }]}
         title="レシピから作る"
         help="よくある組み立てを、まとめて下書きにします。作られるのは、ふつうのタグ・ルール・シナリオ・テンプレートです。レシピとはつながらないので、あとから自由に直せます。公開はひとつずつ自分で行います。"

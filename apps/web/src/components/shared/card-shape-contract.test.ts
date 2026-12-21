@@ -72,8 +72,6 @@ const EXCEPTIONS: [file: string, selector: string, reason: string][] = [
   ["components/friends/single-friend-actions.tsx", "className=\"bg-canvas rounded-card border-hairline mt-2 border p-3\"", "カード内の小箱・入力のまとまり・内容の見本。影を重ねない。"],
   ["components/scenarios/action-editor.tsx", "className=\"text-ink-faint rounded-card border-hairline border border-dashed py-8 text-center text-sm\"", "未取得・未選択・空の状態・警告。線とメッセージで区別する。"],
   ["components/scenarios/carousel-picker.tsx", "className=\"border-hairline rounded-card border border-dashed px-4 py-6 text-center\"", "未取得・未選択・空の状態・警告。線とメッセージで区別する。"],
-  ["components/scenarios/insert-toolbar.tsx", "className=\"border-hairline rounded-card bg-canvas max-h-64 w-64 overflow-y-auto border shadow-float\"", "開いた窓・メニュー。浮く面の影を使い、カードの影を重ねない。"],
-  ["components/scenarios/insert-toolbar.tsx", "className=\"border-hairline rounded-card bg-canvas w-72 border p-3 shadow-float\"", "開いた窓・メニュー。浮く面の影を使い、カードの影を重ねない。"],
   ["components/scenarios/question-editor.tsx", "className=\"border-hairline rounded-card border\"", "絞り込み・段の切り替え・選択の枠。中身のカードではない。"],
   ["components/scenarios/step-preview.tsx", "className=\"border-hairline rounded-card text-ink-faint border border-dashed px-3 py-6 text-center text-micro\"", "未取得・未選択・空の状態・警告。線とメッセージで区別する。"],
   ["components/scenarios/trigger-editor.tsx", "className=\"border-hairline rounded-card flex flex-wrap items-center justify-between gap-2 border px-4 py-3\"", "カード内の小箱・入力のまとまり・内容の見本。影を重ねない。"],
@@ -89,7 +87,6 @@ const EXCEPTIONS: [file: string, selector: string, reason: string][] = [
   ["v8/scenario-detail/scenario-step-form.tsx", "className=\"border-hairline rounded-card border p-4\"", "カード内の小箱・入力のまとまり・内容の見本。影を重ねない。"],
   ["v8/settings/staff/staff.tsx", "className=\"rounded-card border border-hairline bg-canvas p-4\"", "カード内の小箱・入力のまとまり・内容の見本。影を重ねない。"],
   ["v8/settings/staff/staff.tsx", "className=\"mt-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline\"", "表・履歴・一覧の器。内容は行で区切り、影は重ねない。"],
-  ["v8/templates/staff-asset-list.tsx", "className=\"bg-canvas border-hairline text-ink-faint col-span-full rounded-card border border-dashed p-12 text-center text-sm\"", "未取得・未選択・空の状態・警告。線とメッセージで区別する。"],
 ]
 
 function candidates(): Candidate[] {

@@ -10,8 +10,8 @@ import { OptionalBadge } from '@/components/shared/form-controls'
 
 /*
  * 送り手（板 Asa6v・G8）：メッセージの送り主として、お客さまの LINE に出る名前と顔。
- * 一覧（アイコン・名前・使える人）と［送り手を追加］。口は lineSenderApi（Codex・GAP1）。
- * 名前は 20 文字まで・「LINE」「ライン」は使えない（サーバーが拒否し、理由をそのまま出す）。
+ * 一覧（アイコン・名前・使える人）と［送り手を追加］を表示し、API は lineSenderApi を使う。
+ * 送り手名は 20 文字までで「LINE」「ライン」は不可（サーバー側の検証エラーをそのまま表示する）。
  * 閲覧のみには追加・使わないを出さない。スタッフは自分用だけ、オーナー・管理者は全員用も作れる。
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
@@ -128,7 +128,7 @@ export default function SendersCard({ accountId, accountName }: { accountId: str
         meta="メッセージの送り主として、名前とアイコンを切り替えられます（LINE の決まり：名前は 20 文字まで・公式アカウントの名前と並んで出ます）"
         action={canAdd ? <Button onClick={() => { setError(''); setAdding(true) }}><Plus size={16} aria-hidden="true" />送り手を追加</Button> : undefined} />
       {failed ? (
-        <ListState kind="error" title="送り手を読み込めませんでした" onRetry={() => void load()} />
+        <ListState kind="error" title="送り手を読み込めませんでした" onRetry={() => load()} />
       ) : senders === null ? (
         <ListState kind="loading" title="送り手を読み込んでいます" />
       ) : (

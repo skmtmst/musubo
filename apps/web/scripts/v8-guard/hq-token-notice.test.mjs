@@ -12,7 +12,7 @@ import { mockFetch } from './mock-local.mjs'
  * 数の帯の補足＋行き先は1行。同じ意味の知らせの重複と素の期限切れを見張る。
  */
 const EXPIRED_LABEL = 'トークンの期限が切れています'
-const EXPIRING_LABEL = 'トークンの期限が近づいています'
+const EXPIRING_LABEL = 'LINE のトークンを自動で取り替えられていません'
 
 async function hqTokenFetch(method, path) {
   const answered = await mockFetch(method, path)
@@ -27,7 +27,7 @@ async function hqTokenFetch(method, path) {
     return rewrite((data) => {
       if (!Array.isArray(data) || data.length < 5) return
       data[0].tokenExpiry = { status: 'expired', label: EXPIRED_LABEL, daysLeft: null }
-      data[1].tokenExpiry = { status: 'expiring', label: EXPIRING_LABEL, daysLeft: 7 }
+      data[1].tokenExpiry = { status: 'expiring', label: EXPIRING_LABEL, daysLeft: 5 }
       delete data[2].tokenExpiry
       data[4].connection = undefined
     })
@@ -106,7 +106,7 @@ function checkTable(rows) {
   assert.ok(rows.length > 0, '表の行がある')
   for (const text of rows) assert.ok(!text.includes(EXPIRED_LABEL) && !text.includes(EXPIRING_LABEL), '素の期限の文字は無い')
   assert.ok(rows.some(text => text.includes('期限切れ')), '期限切れの札がある')
-  assert.ok(rows.some(text => text.includes('期限が近い')), '期限が近い札がある')
+  assert.ok(rows.some(text => text.includes('更新未完了')), '自動取り替え未完了札がある')
 }
 
 function checkClips(clips) {
@@ -183,6 +183,19 @@ for (const width of [1152, 1440]) test(`統括のアカウントは知らせの�
     await page.locator('[data-bare-fault]').evaluate(el => el.remove())
     checkCards(await page.evaluate(cardNoticeState, labels))
 
+    const tableControlPositions = await page.locator('button[aria-label="表"]').evaluate(async element => {
+      await document.fonts.ready
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      const positions = []
+      for (let frame = 0; frame < 16; frame++) {
+        await new Promise(requestAnimationFrame)
+        const { x, y, width, height } = element.getBoundingClientRect()
+        positions.push(JSON.stringify({ x, y, width, height }))
+      }
+      return positions
+    })
+    assert.equal(new Set(tableControlPositions).size, 1, '表の切り替えが段を往復せず、位置が安定する')
     await page.locator('button[aria-label="表"]').click()
     await page.locator('tbody tr').first().waitFor()
     checkTable(await page.evaluate(tableTokenState))

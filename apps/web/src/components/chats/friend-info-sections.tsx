@@ -2,6 +2,8 @@
 import { asArray } from './friend-detail-shape'
 import { PrepayBadgeV8 } from '@/v8/booking/index'
 import Button from '@/components/shared/button'
+import { CustomerInfoEmpty } from '@/components/shared/customer-info-panel'
+import customerPanelStyles from '@/components/shared/customer-info-panel.module.css'
 import { EntityPickerField, type EntityPickerFolder } from '@/components/shared/entity-picker'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import InlineEdit from '@/components/shared/inline-edit'
@@ -17,7 +19,7 @@ import v8 from '@/v8/inbox-chat/customer-panel.module.css'
 import type { Tag } from '@line-crm/shared'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { Children, cloneElement, isValidElement } from 'react'
-import { DETAIL_SECTIONS, DetailSectionKey, ExpandableText, FriendFieldsState, PurchaseState, RichMenuState, UpcomingState, formatAddedDate, formatDate, renderValue, statusLabels, upcomingBookingHref, upcomingDeliveryHref } from './friend-info-model'
+import { DETAIL_SECTIONS, DetailSectionKey, ExpandableText, FriendFieldsState, PurchaseState, RichMenuState, UpcomingState, formatAddedDate, formatDate, formatFriendCreatedAt, renderValue, statusLabels, upcomingBookingHref, upcomingDeliveryHref } from './friend-info-model'
 import { STATUS_OPTIONS } from './friend-info-status'
 import { type ChatStatusInfo, type FriendDetail } from './friend-info-types'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
@@ -237,10 +239,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
 
   /* 対応の節の「次回予約」「次の自動配信」の値。未取得と「予定なし」は分ける（IDEA-02）。 */
   const upcomingRowValue = (which: 'booking' | 'delivery'): React.ReactNode => {
-    if (upcoming.kind === 'loading') return '読み込み中…'
+    if (upcoming.kind === 'loading') return <CustomerInfoEmpty>読み込み中…</CustomerInfoEmpty>
     const failed = upcoming.kind === 'error' || (which === 'booking' ? upcoming.data.nextBookingError : upcoming.data.nextAutoDeliveryError)
     if (failed) return <span className="text-danger">読み込めませんでした</span>
-    if (upcoming.kind !== 'data') return '予定なし'
+    if (upcoming.kind !== 'data') return <CustomerInfoEmpty>予定なし</CustomerInfoEmpty>
     if (which === 'booking' && upcoming.data.nextBooking) {
       const next = upcoming.data.nextBooking
       return <a href={upcomingBookingHref(next, friendId ?? '')} title={`${next.title} ${formatDate(next.startsAt)}`} className="text-action block min-w-0 truncate hover:underline">{formatDate(next.startsAt)} {next.title}</a>
@@ -249,7 +251,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
       const next = upcoming.data.nextAutoDelivery
       return <a href={upcomingDeliveryHref(next)} title={`${next.name} ${formatDate(next.scheduledAt)}`} className="text-action block min-w-0 truncate hover:underline">{formatDate(next.scheduledAt)} {next.name}</a>
     }
-    return '予定なし'
+    return <CustomerInfoEmpty>予定なし</CustomerInfoEmpty>
   }
 
   const renderTags = (friend: FriendDetail) => (
@@ -263,7 +265,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
       <div className="flex flex-wrap gap-1">
         <TagOverflow maxVisible={2}>{(effectiveTags ?? []).map((tag) => (
           <TagPill key={tag.id} name={tag.name} color={tag.color} size="xs"
-            onRemove={canEditFriend && friendId ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined} />
+            onRemove={canEditFriend && friendId && tagOptions.some(option => option.id === tag.id) ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined} />
         ))}</TagOverflow>
       </div>
       {(effectiveTags ?? []).length === 0 ? (
@@ -281,7 +283,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
             title="タグを選ぶ"
             unit="件"
             searchPlaceholder="タグの名前で探す"
-            items={tagOptions.filter((t) => (t.status ?? 'active') === 'active').map((t) => ({ id: t.id, name: t.name, color: t.color, folderId: t.groupId ?? null, frequent: Boolean(t.isStarred), meta: t.friendCount == null ? undefined : `${formatNumber(t.friendCount)} 人` }))}
+            items={[
+              ...tagOptions.map((t) => ({ id: t.id, name: t.name, color: t.color, folderId: t.groupId ?? null, frequent: Boolean(t.isStarred), meta: t.friendCount == null ? undefined : `${formatNumber(t.friendCount)} 人` })),
+              ...(effectiveTags ?? []).filter(tag => !tagOptions.some(option => option.id === tag.id)).map(tag => ({ ...tag, locked: true })),
+            ]}
             folders={tagFolders}
             onOpen={loadTagFolders}
             headerCreate={{ label: 'タグを作る', placeholder: '新しいタグの名前', onCreate: createTagForPicker }}
@@ -358,7 +363,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
     <div data-customer-section="richMenu" style={sectionStyle('richMenu')} className={`p-4`}>
       <h4 className="text-micro font-semibold text-ink-faint mb-1.5">リッチメニュー</h4>
       {richMenu.kind === 'loading' ? (
-        <p className="text-micro text-ink-faint italic">読み込み中…</p>
+        <CustomerInfoEmpty>読み込み中…</CustomerInfoEmpty>
       ) : richMenu.kind === 'error' ? (
         /* INBOX-08: 失敗と未設定を分け、その場で再試行できる。 */
         <div className="space-y-1.5">
@@ -372,10 +377,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
           </button>
         </div>
       ) : richMenu.id === null ? (
-        <p className="text-micro text-ink-faint italic">未設定</p>
+        <CustomerInfoEmpty>未設定</CustomerInfoEmpty>
       ) : (
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-ink-secondary">{richMenu.name ?? '（名前なし）'}</span>
+          <span className={customerPanelStyles.value}>{richMenu.name ?? '（名前なし）'}</span>
           {richMenu.isDefault && (
             <span className="px-1.5 py-0 rounded-mini text-nano font-medium bg-shell text-ink-faint">
               デフォルト
@@ -502,7 +507,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
         <dl className="mb-2 space-y-1 text-xs">
           <div className="flex justify-between gap-2">
             <dt className="text-micro text-ink-faint shrink-0">追加日</dt>
-            <dd className="text-ink-secondary">{formatDate(friend.createdAt)}</dd>
+            <dd className="text-ink-secondary">{formatFriendCreatedAt(friend.createdAt)}</dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-micro text-ink-faint shrink-0">流入元</dt>

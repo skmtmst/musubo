@@ -23,6 +23,7 @@ import {
   claimReminderDeliveryRun,
   verifyClaimedRunBeforeSend,
 } from '@line-crm/db';
+import { seedLiffCancelTarget, fixtureConfirmationNotified, confirmLegacyEventReminder } from '../test-utils/legacy-event-reminder-fixture.js';
 import type { LineClient } from '@line-crm/line-sdk';
 import type { Env } from '../worker-env.js';
 import { processPendingCalendarDeleteOperations } from '../features/booking/booking-calendar-sync.js';
@@ -59,8 +60,12 @@ vi.mock('../features/booking/booking-notifier.js', async (importOriginal) => ({
   ...notifierMocks,
 }));
 
-const eventNotifierMocks = vi.hoisted(() => ({ sendEventBookingNotification: vi.fn(async () => {}) }));
-vi.mock('../services/event-booking-notifier.js', () => eventNotifierMocks);
+const eventPush = vi.hoisted(() => vi.fn(async () => {}));
+// 通知の組み立て・保存は実物で通し、LINEへの外部要求だけを差し替える。
+vi.mock('@line-crm/line-sdk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@line-crm/line-sdk')>()),
+  LineClient: class { pushMessage = eventPush; },
+}));
 
 const liffAuthMocks = vi.hoisted(() => ({ verifyCallerLineUserId: vi.fn(async () => 'U9') }));
 vi.mock('../services/liff-auth.js', () => liffAuthMocks);
@@ -753,39 +758,6 @@ describe('イベント却下の再送は待機者登録を重複させず回復�
   });
 });
 
-function seedLiffCancelTarget(raw: Database.Database) {
-  raw.exec(`
-    INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, liff_id, is_active)
-    VALUES ('account-9','channel-9','9店','token9','secret9','L9',1);
-    INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following)
-    VALUES ('friend-9','U9','本人','account-9',1);
-    INSERT INTO events (id, line_account_id, name, target_type, cancel_deadline_hours_before)
-    VALUES ('ev-9','account-9','体験会','single',24);
-    INSERT INTO event_slots (id, event_id, starts_at, ends_at)
-    VALUES ('slot-9','ev-9','2099-06-01T10:00:00.000Z','2099-06-01T12:00:00.000Z');
-    INSERT INTO event_bookings
-      (id, line_account_id, event_id, slot_id, friend_id, status, requested_at)
-    VALUES ('eb-l1','account-9','ev-9','slot-9','friend-9','requested','2026-09-01T00:00:00.000Z');
-    INSERT INTO reminders
-      (id, name, line_account_id, is_active, trigger_type, delivery_mode, lifecycle_status)
-    VALUES ('rule-event-9','rule','account-9',1,'event','countdown','published');
-    INSERT INTO reminder_steps
-      (id, reminder_id, offset_minutes, message_type, message_content)
-    VALUES ('step-rule-event-9','rule-event-9',-60,'text','お待ちしています');
-    INSERT INTO friend_reminders (id, friend_id, reminder_id, target_date, status, source_kind, source_id, source_event_id, created_at, updated_at) VALUES ('FR-l1','friend-9','rule-event-9','2099-06-01T10:00:00.000Z','active','event','eb-l1','eb-l1','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
-    INSERT INTO event_booking_reminders
-      (id, booking_id, kind, scheduled_at, status, retry_count)
-    VALUES ('LEG-l1','eb-l1','day_before','2099-05-31T10:00:00.000Z','pending',0);
-  `);
-}
-
-function confirmLegacyEventReminder(raw: Database.Database) {
-  // 承認で確定した予約の世代に対して通知予定を作る。
-  raw.exec(`UPDATE event_bookings SET status='confirmed' WHERE id='eb-l1';
-    UPDATE event_booking_reminders SET booking_version=(SELECT lock_version FROM event_bookings WHERE id='eb-l1')
-      WHERE id='LEG-l1' AND status='pending';`);
-}
-
 it('イベント: 確定ずみでも旧版の通知は送らず、現行版の予定を回収して一度だけ送る', async () => {
   const dual = openDualDb();
   try {
@@ -793,6 +765,7 @@ it('イベント: 確定ずみでも旧版の通知は送らず、現行版の�
     dual.raw1.exec(`UPDATE events SET reminder_day_before_enabled=1,reminder_hours_before=NULL WHERE id='ev-9';
       UPDATE event_booking_reminders SET scheduled_at='2099-05-31T07:00:00.000Z' WHERE id='LEG-l1';
       UPDATE event_bookings SET status='confirmed' WHERE id='eb-l1'`);
+    fixtureConfirmationNotified(dual.raw1);
     const sender=vi.fn(async()=>{});
     const params={now:new Date('2099-05-31T08:00:00.000Z'),sender};
     expect(await processDueEventReminders(dual.db1,params)).toEqual({sent:0,failed:0});
@@ -1709,7 +1682,7 @@ describe('旧表の送信直前に予約状態そのものを見る (自主検�
     }
   });
 
-  it('イベント: 取消が旧表まで届く前でも、確定でなくなった予約へは送らない', async () => {
+  it('イベント: 取消が旧表まで届く前でも、確定でなくなった予約へリマインダは送らない', async () => {
     const dual = openDualDb();
     try {
       seedLiffCancelTarget(dual.raw1);
@@ -1749,7 +1722,12 @@ describe('旧表の送信直前に予約状態そのものを見る (自主検�
         `SELECT status FROM event_booking_reminders WHERE id = 'LEG-l1'`,
       ).get()).toEqual({ status: 'cancelled' });
       expect(sentTo).toEqual([]);
-      expect(result).toEqual({ sent: 0, failed: 0 });
+      // リマインダは送らず、取消のお知らせだけが回復処理から届く。
+      expect(result).toEqual({ sent: 1, failed: 0 });
+      expect(eventPush).toHaveBeenCalledTimes(1);
+      expect(eventPush).toHaveBeenCalledWith('U9', [expect.objectContaining({
+        type: 'text', text: expect.stringContaining('キャンセルさせていただきました'),
+      })], expect.any(String));
       expect(dual.raw1.prepare(
         `SELECT status, sent_at, retry_count FROM event_booking_reminders WHERE id = 'LEG-l1'`,
       ).get()).toEqual({ status: 'cancelled', sent_at: null, retry_count: 0 });

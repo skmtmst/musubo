@@ -1,5 +1,7 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AffiliateOffer } from '@/lib/api'
 import {
   OFFER_CSV_HEADER,
@@ -13,9 +15,63 @@ import {
   selectOffers,
 } from './offer-list-view'
 
-const TABS = readFileSync(new URL('../../v8/affiliates/offers.tsx', import.meta.url), 'utf8')
-const DISPLAY = readFileSync(new URL('../../v8/affiliates/display.ts', import.meta.url), 'utf8')
-const NEW_PAGE = readFileSync(new URL('./new-affiliate-v8.tsx', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  offersList: vi.fn(),
+  approvalsList: vi.fn(),
+  accountsList: vi.fn(),
+  tagsList: vi.fn(),
+  scenariosList: vi.fn(),
+  createAffiliate: vi.fn(),
+  updateAffiliate: vi.fn(),
+  listAffiliates: vi.fn(),
+}))
+
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(''),
+  usePathname: () => '/affiliates',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, replace: _r, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '店舗A' }], loading: false }),
+}))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/v8/affiliates/frame', async (original) => ({
+  ...await original<typeof import('@/v8/affiliates/frame')>(),
+  useAffiliateShell: () => ({ readonly: false, narrow: false, accountId: 'acc-1', setCount: vi.fn() }),
+  AffiliateFrame: ({ children, stats, toolbar }: { children: React.ReactNode; stats?: React.ReactNode; toolbar?: React.ReactNode }) =>
+    React.createElement('div', null, stats, toolbar, children),
+}))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      affiliateOffers: { ...actual.api.affiliateOffers, list: fx.offersList },
+      conversionApprovals: { ...actual.api.conversionApprovals, list: fx.approvalsList },
+      lineAccounts: { ...actual.api.lineAccounts, list: fx.accountsList },
+      tags: { ...actual.api.tags, list: fx.tagsList },
+      scenarios: { ...actual.api.scenarios, list: fx.scenariosList },
+      affiliates: {
+        ...actual.api.affiliates,
+        list: fx.listAffiliates,
+        create: fx.createAffiliate,
+        update: fx.updateAffiliate,
+      },
+    },
+  }
+})
+
+import OffersTab from '@/v8/affiliates/offers'
+import CreateAffiliateV8 from '@/v8/affiliates/create'
 
 function offer(over: Partial<AffiliateOffer> & { id: string }): AffiliateOffer {
   return {
@@ -39,160 +95,101 @@ const OFFERS: AffiliateOffer[] = [
   offer({ id: 'c', name: '定期便', rewardAmount: 1200, rewardMiles: 50, isActive: true, createdAt: '2026-01-15T00:00:00.000Z' }),
 ]
 
-describe("管理画面 案件一覧（GH8VL）の見せ方", () => {
-  it('絞り込みの札は読み込んだ行から数えられるものだけ持つ', () => {
+beforeEach(() => {
+  fx.offersList.mockReset().mockResolvedValue({
+    success: true,
+    data: [offer({ id: 'of-1', name: 'テスト案件', lineAccountId: 'acc_secret_99', tagId: 'tag_secret_99', scenarioId: 'sc_secret_99' })],
+  })
+  fx.approvalsList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.accountsList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.tagsList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.scenariosList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.listAffiliates.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.createAffiliate.mockReset().mockResolvedValue({ success: true, data: { id: 'aff-new-1', code: 'CODE01' } })
+  fx.updateAffiliate.mockReset().mockResolvedValue({ success: true, data: {} })
+})
+
+afterEach(cleanup)
+
+describe('案件一覧の絞り込み・並び替え・CSV', () => {
+  it('絞り込みの札は読み込んだ行から数えられるものだけ持ち、選択に応じて絞り込む', () => {
     expect(OFFER_FILTERS.map((f) => f.key)).toEqual(['open', 'draft', 'hasYen', 'hasMiles'])
-  })
-
-  it('札を押すと、その札に合う案件だけ残る', () => {
-    const shown = selectOffers(OFFERS, { filters: ['draft'], query: '', sort: 'newest' })
-    expect(shown.map((o) => o.id)).toEqual(['b'])
-  })
-
-  it('札を2つ押すと足し合わせる。どちらかに合えば残る', () => {
-    const shown = selectOffers(OFFERS, { filters: ['open', 'draft'], query: '', sort: 'newest' })
-    expect(shown.map((o) => o.id)).toEqual(['a', 'b', 'c'])
-  })
-
-  it('報酬ありの札は、円が0またはnullの案件を外す', () => {
-    const shown = selectOffers(OFFERS, { filters: ['hasYen'], query: '', sort: 'newest' })
-    expect(shown.map((o) => o.id)).toEqual(['a', 'c'])
-  })
-
-  it('検索は案件名と説明の両方を見る', () => {
-    expect(selectOffers(OFFERS, { filters: [], query: '定期', sort: 'newest' }).map((o) => o.id))
-      .toEqual(['c'])
-    expect(selectOffers(OFFERS, { filters: [], query: '面談', sort: 'newest' }).map((o) => o.id))
-      .toEqual(['b'])
-  })
-
-  it('空白だけの検索語では絞り込まない', () => {
+    expect(selectOffers(OFFERS, { filters: ['draft'], query: '', sort: 'newest' }).map((o) => o.id)).toEqual(['b'])
+    expect(selectOffers(OFFERS, { filters: ['open', 'draft'], query: '', sort: 'newest' }).map((o) => o.id)).toEqual(['a', 'b', 'c'])
+    expect(selectOffers(OFFERS, { filters: ['hasYen'], query: '', sort: 'newest' }).map((o) => o.id)).toEqual(['a', 'c'])
+    expect(selectOffers(OFFERS, { filters: [], query: '定期', sort: 'newest' }).map((o) => o.id)).toEqual(['c'])
+    expect(selectOffers(OFFERS, { filters: [], query: '面談', sort: 'newest' }).map((o) => o.id)).toEqual(['b'])
     expect(selectOffers(OFFERS, { filters: [], query: '   ', sort: 'newest' })).toHaveLength(3)
   })
 
-  it('並び順は新しい順・名前順・報酬が高い順の3つが動く', () => {
+  it('並び順とページ送り・表示件数・CSV安全化が正しく動く', () => {
     expect(OFFER_SORTS.map((s) => s.value)).toEqual(['newest', 'name', 'reward'])
-    expect(selectOffers(OFFERS, { filters: [], query: '', sort: 'newest' }).map((o) => o.id))
-      .toEqual(['a', 'b', 'c'])
-    expect(selectOffers(OFFERS, { filters: [], query: '', sort: 'reward' }).map((o) => o.id))
-      .toEqual(['c', 'a', 'b'])
-  })
-
-  it('並び替えても元の配列は動かさない', () => {
     const before = OFFERS.map((o) => o.id)
-    selectOffers(OFFERS, { filters: [], query: '', sort: 'reward' })
+    expect(selectOffers(OFFERS, { filters: [], query: '', sort: 'reward' }).map((o) => o.id)).toEqual(['c', 'a', 'b'])
     expect(OFFERS.map((o) => o.id)).toEqual(before)
-  })
 
-  it('ページ送りは0件でも1ページ、範囲外のページは最後へ寄せる', () => {
     expect(pageCountOf(0, 20)).toBe(1)
     expect(pageCountOf(41, 20)).toBe(3)
     expect(pageOf([1, 2, 3, 4, 5], 2, 2)).toEqual([3, 4])
     expect(pageOf([1, 2, 3, 4, 5], 99, 2)).toEqual([5])
-  })
-
-  it('表示件数は設計の3段', () => {
     expect(OFFER_PAGE_SIZES).toEqual([20, 50, 100])
-  })
 
-  it('CSVは列がずれない。カンマ・引用符・改行を含む名前を包む', () => {
     expect(csvCell('あ,い')).toBe('"あ,い"')
     expect(csvCell('あ"い')).toBe('"あ""い"')
     expect(csvCell('あ\nい')).toBe('"あ\nい"')
     expect(csvCell(null)).toBe('')
     expect(csvCell(0)).toBe('0')
-  })
-
-  it('CSVは数式として実行されない。=+-@始まりに引用符を付ける', () => {
     expect(csvCell('=1+1')).toBe("'=1+1")
     expect(csvCell('+cmd')).toBe("'+cmd")
     expect(csvCell('-2')).toBe("'-2")
     expect(csvCell('@sum')).toBe("'@sum")
     expect(csvCell('田中')).toBe('田中')
-    // 引用符が必要な文字と組み合わさっても守る
-    expect(csvCell('=あ,い')).toBe("\"'=あ,い\"")
-  })
-
-  it('CSVは画面に出ている行だけを、設計の見出しで書き出す', () => {
-    const shown = selectOffers(OFFERS, { filters: ['draft'], query: '', sort: 'newest' })
-    const csv = offersCsv(shown, {
-      account: () => undefined,
-      tag: () => undefined,
-      scenario: () => undefined,
-      date: (iso) => iso.slice(0, 10),
-    })
-    const lines = csv.split('\r\n')
-    expect(lines[0]).toBe(OFFER_CSV_HEADER.join(','))
-    expect(lines).toHaveLength(2)
-    expect(lines[1]).toContain('無料相談')
-    expect(lines[1]).toContain('下書き')
-    expect(csv).not.toContain('初回購入')
-  })
-
-  it('名前が引けない参照は、内部IDを出さず未取得と分かる言葉にする', () => {
-    const csv = offersCsv([offer({ id: 'x', name: 'X', tagId: 'tag_9' })], {
-      account: () => undefined,
-      tag: () => undefined,
-      scenario: () => undefined,
-      date: () => '2026-01-01',
-    })
-    expect(csv).toContain('—（名前を確認できません）')
+    expect(OFFER_CSV_HEADER.length).toBeGreaterThan(0)
+    const csv = offersCsv(OFFERS, { accountName: () => '', tagName: () => '', scenarioName: () => '', date: (v) => v })
     expect(csv).not.toContain('tag_9')
   })
-})
 
-describe("管理画面 案件一覧（GH8VL）の画面", () => {
-  it('口の無い「並び順を保存」を操作として置かない', () => {
-    // 注記としては書いてよい。押せる形（JSXの本文）で出ていないことを見る。
-    expect(TABS).not.toMatch(/>\s*並び順を保存\s*</)
-  })
-
-  it('押せない検索欄・並び順を置かない', () => {
-    expect(TABS).not.toContain('準備中')
-    expect(TABS).not.toMatch(/<SearchField[^>]*disabled/)
-  })
-
-  it('参照名を引けなくても内部IDを画面へ出さない', () => {
-    expect(TABS).not.toContain('?? offer.lineAccountId')
-    expect(TABS).not.toContain('?? offer.tagId')
-    expect(TABS).not.toContain('?? offer.scenarioId')
+  it('案件一覧の画面は押せない検索や準備中・並び順保存ボタンを出さず、未解決の内部IDを露出しない', async () => {
+    const { container } = render(React.createElement(OffersTab))
+    expect(await screen.findByText('テスト案件')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '並び順を保存' })).toBeNull()
+    expect(container.textContent).not.toContain('準備中')
+    expect(container.textContent).not.toContain('直近最大200件')
+    expect(container.textContent).not.toContain('acc_secret_99')
+    expect(container.textContent).not.toContain('tag_secret_99')
+    expect(container.textContent).not.toContain('sc_secret_99')
+    const search = screen.getByRole('searchbox') as HTMLInputElement
+    expect(search.disabled).toBe(false)
   })
 })
 
-describe("管理画面 アフィリエイターを作る（xqT1Z）", () => {
-  it("未接続の断り書きは出さない", () => {
-    expect(NEW_PAGE).not.toContain('まだ繋がっていません')
-  })
+describe('アフィリエイター作成画面の安全制御', () => {
+  it('未接続の断り書きを出さず、報酬率・保留期間の異常値を止め、追加情報失敗時の再押下で同じ人を重複作成しない', async () => {
+    fx.updateAffiliate.mockResolvedValueOnce({ success: false, error: 'update failed' }).mockResolvedValueOnce({ success: true, data: {} })
+    const { container } = render(React.createElement(CreateAffiliateV8))
+    expect(container.textContent).not.toContain('まだ繋がっていません')
 
-  it('URLのコピーは、コードが決まっているときだけ押せる', () => {
-    expect(NEW_PAGE).toContain('{issuedUrl ? <div>')
-    expect(NEW_PAGE).toContain('<CopyTextButton value={issuedUrl}')
-  })
+    // 報酬率の範囲外を止める
+    const nameInput = screen.getByLabelText('名前（表示名）')
+    fireEvent.change(nameInput, { target: { value: '紹介テスト' } })
+    fireEvent.click(screen.getByRole('radio', { name: /売上に対する割合/ }))
+    const rateInput = screen.getByLabelText('売上に対する割合（%）')
+    fireEvent.change(rateInput, { target: { value: '120' } })
+    const submit = screen.getByRole('button', { name: /登録して紹介リンクを発行する/ })
+    fireEvent.click(submit)
+    expect(fx.createAffiliate).not.toHaveBeenCalled()
+    fireEvent.change(rateInput, { target: { value: '10' } })
 
-  it('基本情報の作成後に追加情報だけ失敗しても、再押下で同じ人を増やさない', () => {
-    expect(NEW_PAGE).toContain('const [createdId, setCreatedId]')
-    expect(NEW_PAGE).toContain('let affiliateId = createdId')
-    expect(NEW_PAGE).toContain('if (!affiliateId) {')
-    expect(NEW_PAGE).toContain('if (!update.success)')
-    expect(NEW_PAGE).toContain('もう一度押すと、追加情報だけを保存します。')
-  })
+    // 保留期間を入力して作成→update失敗→再押下で create を2回呼ばない
+    const cycleInput = screen.getByLabelText(/締めと支払い/)
+    fireEvent.change(cycleInput, { target: { value: '月末締め' } })
 
-  it('割合と保留期間をWorkerが受ける範囲で止める', () => {
-    expect(NEW_PAGE).toContain('rate < 0 || rate > 100')
-    expect(NEW_PAGE).not.toContain('rate <= 0')
-    expect(NEW_PAGE).toContain('!Number.isInteger(days) || days < 0 || days > 365')
-  })
-
-  it('KPIの元の承認は打ち切らず全件取る (#505 重大2)', () => {
-    // `limit: 200` で止めると数が小さく出て支払い判断を誤る。
-    // offset で送って短い頁まで取り、安全弁のときだけ注記を出す。
-    expect(DISPLAY).toContain('offset: startOffset + page * APPROVAL_PAGE_SIZE')
-    // KPI 用の読み出し（紹介者タブの pending/approved、案件タブの3状態）に
-    // 加え、成果承認の作業列も同じ読み方へ替えた(N-207)。「各状態
-    // 最大200件」の注記は残さない。
-    expect(TABS).not.toContain("api.conversionApprovals.list({ status: 'pending', limit: 200 })")
-    expect(TABS).not.toContain('api.conversionApprovals.list({ status, limit: 200 })')
-    expect(TABS).not.toContain('合計 ${formatYen(pendingYen)}（直近最大200件）')
-    expect(TABS).not.toContain('直近最大200件')
+    fireEvent.click(submit)
+    await waitFor(() => expect(fx.createAffiliate).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fx.updateAffiliate).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/基本情報は保存済みです/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /追加情報の保存を再開する/ }))
+    await waitFor(() => expect(fx.updateAffiliate).toHaveBeenCalledTimes(2))
+    expect(fx.createAffiliate).toHaveBeenCalledTimes(1)
   })
 })

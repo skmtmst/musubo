@@ -134,8 +134,11 @@ export function StoreForm({ store, accounts, stores, busy, onSubmit, onCancel, o
   const formDirty = useFormInputDirty(true)
   const [picking, setPicking] = useState(false)
   useLayoutEffect(() => { onDirtyChange?.(formDirty.dirty || picking) }, [formDirty.dirty, picking, onDirtyChange])
+  const [submitting, setSubmitting] = useState(false)
+  useEffect(() => { if (!busy) setSubmitting(false) }, [busy])
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setSubmitting(true)
     onSubmit(new FormData(event.currentTarget))
   }
   return (
@@ -145,7 +148,7 @@ export function StoreForm({ store, accounts, stores, busy, onSubmit, onCancel, o
         <Field label="店舗コード" name="code" defaultValue={store?.code} required />
         <Field label="エリア" name="area" defaultValue={store?.area || ''} />
         <Field label="収容人数" name="capacity" type="number" defaultValue={String(store?.capacity ?? 24)} required />
-        <div className={styles.field}><span className={styles.fieldLabel}>タイムゾーン</span><span>日本時間（Asia/Tokyo）</span><SaveErrorField names={["timezone"]}><input type="hidden" name="timezone" value="Asia/Tokyo" /></SaveErrorField></div>
+        <div className={styles.field}><span className={styles.fieldLabel}>タイムゾーン</span><span className="text-body">日本時間（Asia/Tokyo）</span><SaveErrorField names={["timezone"]}><input type="hidden" name="timezone" value="Asia/Tokyo" /></SaveErrorField></div>
         {store ? (
           <SharedField label={<><span className={styles.fieldLabel}>状態</span></>}><DefaultSelect name="status" ariaLabel="状態" defaultValue={store.status} options={[{ value: 'active', label: '有効' }, { value: 'paused', label: '停止中' }, { value: 'archived', label: 'アーカイブ' }]} /></SharedField>
         ) : null}
@@ -153,7 +156,7 @@ export function StoreForm({ store, accounts, stores, busy, onSubmit, onCancel, o
       </div>
       <div className={styles.formActions}>
         <Button type="button" disabled={busy} onClick={onCancel}>キャンセル</Button>
-        <Button variant="primary" type="submit" disabled={busy}>{store ? <Check aria-hidden className={styles.buttonIcon} /> : null}{store ? '保存する' : '店舗を登録する'}</Button>
+        <Button variant="primary" type="submit" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={busy}>{store ? <Check aria-hidden className={styles.buttonIcon} /> : null}{store ? '保存する' : '店舗を登録する'}</Button>
       </div>
     </form>
   )
@@ -262,7 +265,7 @@ export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: 
       ) : loading ? (
         <p className={styles.muted}>取り込みアドレスを確認中…</p>
       ) : error ? (
-        <Notice tone="danger" action={<Button onClick={() => void loadAddresses(false)}>もう一度読み込む</Button>}>{error}</Notice>
+        <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadAddresses(false)}>もう一度読み込む</Button>}>{error}</Notice>
       ) : addresses.length === 0 ? (
         <Notice tone="info">{emptyValue('unconfigured')}</Notice>
       ) : (
@@ -283,7 +286,7 @@ export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: 
       )}
       {store && !error && !readOnly ? (
         <div className={styles.intakeFoot}>
-          <Button disabled={issuing || loading} onClick={() => { if (addresses.length > 0) setReissueOpen(true); else void issue() }} busy={issuing} busyLabel="発行中…">
+          <Button widthReserve="idle" disabled={issuing || loading} onClick={() => (addresses.length > 0 ? setReissueOpen(true) : issue())} busy={issuing} busyLabel="発行中…">
             <MailPlus aria-hidden className={styles.buttonIcon} />アドレスを発行
           </Button>
         </div>
@@ -304,8 +307,9 @@ export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: 
 }
 
 /** ログインとの連携（窓  の中。今の画面では表の中にあった）。 */
-export function LoginConnection({ member, logins, busy, save, onDirtyChange }: { member: RestaurantMembership; logins: RestaurantLoginMember[]; busy: boolean; save: (id: string | null) => void; onDirtyChange: (dirty: boolean) => void }) {
+export function LoginConnection({ member, logins, busy, save, onDirtyChange }: { member: RestaurantMembership; logins: RestaurantLoginMember[]; busy: boolean; save: (id: string | null) => void | Promise<unknown>; onDirtyChange: (dirty: boolean) => void }) {
   const [selected, setSelected] = useState(member.staff_id || '')
+  const [linking, setLinking] = useState(false)
   useEffect(() => setSelected(member.staff_id || ''), [member.staff_id])
   useLayoutEffect(() => { onDirtyChange(selected !== (member.staff_id || '')) }, [selected, member.staff_id, onDirtyChange])
   return (
@@ -315,7 +319,14 @@ export function LoginConnection({ member, logins, busy, save, onDirtyChange }: {
       {logins.length ? (
         <div className={styles.loginRow}>
           <SaveErrorField names={["selected"]}><EntitySelect aria-label={`${member.staff_name}のログインメンバー`} value={selected} onChange={setSelected} size="full" options={[{ value: '', label: '連携しない' }, ...logins.map((l) => ({ ...entityOptionMetadata(l), value: l.id, label: l.name }))]} /></SaveErrorField>
-          <Button disabled={busy || selected === (member.staff_id || '')} onClick={() => save(selected || null)}>ログインと連携</Button>
+          <Button busy={linking} busyLabel="連携中…" widthReserve="idle" disabled={busy || linking || selected === (member.staff_id || '')} onClick={() => {
+            const res = save(selected || null)
+            if (res && typeof (res as Promise<unknown>).finally === 'function') {
+              setLinking(true)
+              return (res as Promise<unknown>).finally(() => setLinking(false))
+            }
+            return res
+          }}>ログインと連携</Button>
         </div>
       ) : null}
     </div>
@@ -335,8 +346,11 @@ export function MemberForm({ member, stores, busy, onSubmit, onCancel, login, on
   const formDirty = useFormInputDirty(true)
   const [picking, setPicking] = useState(false)
   useLayoutEffect(() => { onDirtyChange?.(formDirty.dirty || picking) }, [formDirty.dirty, picking, onDirtyChange])
+  const [submitting, setSubmitting] = useState(false)
+  useEffect(() => { if (!busy) setSubmitting(false) }, [busy])
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setSubmitting(true)
     onSubmit(new FormData(event.currentTarget))
   }
   return (
@@ -352,7 +366,7 @@ export function MemberForm({ member, stores, busy, onSubmit, onCancel, login, on
       {login}
       <div className={`${styles.formActions} ${styles.memberActions}`}>
         <Button type="button" disabled={busy} onClick={onCancel}>キャンセル</Button>
-        <Button variant="primary" type="submit" disabled={busy}>{member ? null : <Plus aria-hidden className={styles.buttonIcon} />}{member ? '保存する' : '追加する'}</Button>
+        <Button variant="primary" type="submit" busy={busy && submitting} busyLabel="保存しています…" widthReserve="idle" disabled={busy}>{member ? null : <Plus aria-hidden className={styles.buttonIcon} />}{member ? '保存する' : '追加する'}</Button>
       </div>
     </form>
   )

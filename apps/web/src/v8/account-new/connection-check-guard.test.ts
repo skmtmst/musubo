@@ -30,7 +30,7 @@ describe('account-new/connection-check ガード', () => {
       remainingActions: [],
     }
     const rows = toV8CheckRows(mismatchedProvider)
-    expect(rows[1].state).toBe('todo')
+    expect(rows[1]).toMatchObject({ state: 'failed', message: expect.stringContaining('同じプロバイダーにあるか確認') })
     expect(rows[3].state).toBe('todo')
     expect(rows[4].state).toBe('todo')
     expect(allV8RowsPassed(rows)).toBe(false)

@@ -129,7 +129,7 @@ export function WizardPriorityStep({ canEdit = true, lockedReason, conflictsRead
                           </div>
                           {isSelf && (
                             <span className={styles.orderMove}>
-                              <Button type="button" disabled={!canEdit || myIndex <= 0 || saving} lockedReason={lockedReason} onClick={moveUp}>
+                              <Button type="button" disabled={!canEdit || myIndex <= 0 || saving} disabledReason={myIndex === 0 ? 'すでにいちばん上です' : myIndex < 0 ? 'ルールの順番を確認しています' : saving ? '保存中です' : undefined} lockedReason={lockedReason} onClick={moveUp}>
                                 <ArrowUp size={16} aria-hidden="true" />
                                 上へ
                               </Button>
@@ -200,12 +200,12 @@ export function WizardPriorityStep({ canEdit = true, lockedReason, conflictsRead
                   <Button
                     type="button"
                     variant="primary"
-                    onClick={() => void runTest()}
+                    widthReserve="idle"
+                    onClick={() => runTest()}
                     disabled={!canEdit || !selectedFriendId || !testMessage.trim() || saving}
                     lockedReason={lockedReason}
                     disabledReason={canEdit && !selectedFriendId ? '送信者を選んでください。' : canEdit && !testMessage.trim() ? '届いたメッセージを入力してください。' : undefined}
                     title={!selectedFriendId ? '送信者を選んでください' : canEdit && !testMessage.trim() ? '届いたメッセージを入力してください' : undefined}
-                    busy={saving}
                     busyLabel="試しています…"
                   >
                     <Play size={16} aria-hidden="true" />

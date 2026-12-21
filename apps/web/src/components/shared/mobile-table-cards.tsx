@@ -72,7 +72,7 @@ export default function MobileTableCards({ items }: { items: MobileTableCard[] }
             style={item.onSelect ? { cursor: 'pointer' } : undefined}
           >
             <div className="flex min-w-0 items-start gap-2">
-              <p className="line-clamp-2 min-w-0 flex-1 font-bold text-ink" style={{ fontSize: 15, lineHeight: '21px' }} title={title}>
+              <p className="text-lead line-clamp-2 min-w-0 flex-1 font-bold text-ink" style={{ fontSize: 15, lineHeight: '21px' }} title={title}>
                 {item.name}
               </p>
               {item.status ? <div className="shrink-0">{item.status}</div> : null}

@@ -68,8 +68,8 @@ describe('画像の上で面を選ぶ（共通部品 TapAreaEditor・採用案 W
     expect(screen.getByText('画像の上をドラッグすると、面を足せます。')).toBeTruthy()
   })
 
-  it('見た目：画像は幅 320、記号は薄い地＋灰色の字、選んだ行の記号は濃い緑・白い字', () => {
-    expect(block('.canvas {')).toContain('width: 320px')
+  // 画像の高さが右の6行一覧にそろうことは ui-polish-geometry.test.mjs の実ブラウザ検査で確かめる。
+  it('見た目：記号は薄い地＋灰色の字、選んだ行の記号は濃い緑・白い字', () => {
     expect(block('.letter {')).toContain('var(--color-surface-pearl)')
     expect(block('.letter {')).toContain('var(--color-ink-secondary)')
     const on = block('.row[data-selected] .letter {')

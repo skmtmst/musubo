@@ -17,7 +17,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 it('権限の時も選ぶ口を残し、焦点とホバーで理由を出す。クリック・Enter・Spaceは拒む', () => {
   const onFile = vi.fn(), parent = vi.fn()
   const { container } = render(<div onClick={parent}><MediaSlot title={title} onFile={onFile} lockedReason={reason} /></div>)
-  const button = screen.getByRole('button', { name: /画像を追加/ }) as HTMLButtonElement
+  const button = screen.getByRole('button', { name: '画像を選ぶ' }) as HTMLButtonElement
   const open = vi.spyOn(input(container), 'click')
   expect(button.disabled).toBe(false)
   expect(button.tabIndex).toBe(0)
@@ -56,12 +56,12 @@ it('本人未確定の時は普通のdisabledで、権限の印・説明を出�
   expect(onFile).not.toHaveBeenCalled()
 })
 
-it('既存画像と差し替え・消去・URL・登録メディアの口を残し、全操作を理由付きで拒む', () => {
-  const onChange = vi.fn(), onRemove = vi.fn(), onUrl = vi.fn(), onMediaPick = vi.fn()
-  const { container } = render(<MediaSlot title={title} value="https://cdn.test/old.png" onFile={vi.fn()} onChange={onChange} onRemove={onRemove} onUrl={onUrl} onMediaPick={onMediaPick} controlsBelow lockedReason={reason} />)
+it('既存画像と差し替え・消去・登録メディアの口を残し、全操作を理由付きで拒む', () => {
+  const onChange = vi.fn(), onRemove = vi.fn(), onMediaPick = vi.fn()
+  const { container } = render(<MediaSlot title={title} value="https://cdn.test/old.png" onFile={vi.fn()} onChange={onChange} onRemove={onRemove} onMediaPick={onMediaPick} controlsBelow lockedReason={reason} />)
   const open = vi.spyOn(input(container), 'click')
   expect(screen.getByRole('img').getAttribute('src')).toBe('https://cdn.test/old.png')
-  for (const name of ['差し替える', '消す', 'URL で入れる', '登録メディアから選択する']) {
+  for (const name of ['差し替える', '消す', '登録メディアから選択する']) {
     const button = screen.getByRole('button', { name }) as HTMLButtonElement
     expect(button.disabled).toBe(false)
     expect(button.tabIndex).toBe(0)
@@ -72,20 +72,21 @@ it('既存画像と差し替え・消去・URL・登録メディアの口を残�
     fireEvent.blur(button)
   }
   expect(open).not.toHaveBeenCalled()
-  for (const fn of [onChange, onRemove, onUrl, onMediaPick]) expect(fn).not.toHaveBeenCalled()
+  for (const fn of [onChange, onRemove, onMediaPick]) expect(fn).not.toHaveBeenCalled()
 })
 
-it('URLの欄を開いた後に拒否へ替わっても欄と値を保ち、書き換えない', () => {
-  const onChange = vi.fn()
-  const props: MediaSlotProps = { title, urlEntry: { value: 'https://cdn.test/old.png', onChange, label: '画像のURL' } }
-  const view = render(<MediaSlot {...props} />)
-  fireEvent.click(screen.getByRole('button', { name: 'URL で入れる' }))
-  view.rerender(<MediaSlot {...props} lockedReason={reason} />)
-  const field = screen.getByRole('textbox') as HTMLInputElement
-  expect(field.value).toBe('https://cdn.test/old.png')
-  expect(field.disabled).toBe(true)
-  fireEvent.change(field, { target: { value: 'https://cdn.test/new.png' } })
-  expect(onChange).not.toHaveBeenCalled()
+it('枠の中の［登録メディアから選択する］と枠そのものも、権限が無い時は選ぶ窓を開かず理由を出す', () => {
+  const onMediaPick = vi.fn()
+  const { container } = render(<MediaSlot title={title} onFile={vi.fn()} onMediaPick={onMediaPick} lockedReason={reason} />)
+  const open = vi.spyOn(input(container), 'click')
+  const button = screen.getByRole('button', { name: '登録メディアから選択する' }) as HTMLButtonElement
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.focus(button)
+  expect(screen.getAllByRole('tooltip').at(-1)?.textContent).toBe(reason)
+  fireEvent.click(button)
+  fireEvent.click(screen.getByRole('group', { name: title }))
+  expect(onMediaPick).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
 })
 
 it('再描画なしで実行直前に権限を失っても、保持した選択と入力・drop・pasteを止める', () => {
@@ -169,19 +170,17 @@ it('任意の口なしで始めた検査でも、途中で理由を足したらu
   expect(upload).not.toHaveBeenCalled()
 })
 
-it('口が未指定なら権限属性・余分な包み・Tabの変更を足さず、URL/登録メディア/消去も使える', () => {
-  const onChange = vi.fn(), onUrl = vi.fn(), onMediaPick = vi.fn()
-  const view = render(<MediaSlot title={title} value="https://cdn.test/a.png" onFile={vi.fn()} onChange={onChange} onUrl={onUrl} onMediaPick={onMediaPick} controlsBelow />)
+it('口が未指定なら権限属性・余分な包み・Tabの変更を足さず、登録メディア/消去も使える', () => {
+  const onChange = vi.fn(), onMediaPick = vi.fn()
+  const view = render(<MediaSlot title={title} value="https://cdn.test/a.png" onFile={vi.fn()} onChange={onChange} onMediaPick={onMediaPick} controlsBelow />)
   expect(view.container.childElementCount).toBe(1)
   expect(view.container.querySelector('[data-permission-locked], [hidden], [aria-disabled]')).toBeNull()
   const buttons = screen.getAllByRole('button') as HTMLButtonElement[]
   expect(buttons.map((button) => [button.textContent, button.disabled, button.tabIndex])).toEqual([
-    ['差し替える', false, 0], ['消す', false, 0], ['URL で入れる', false, 0], ['登録メディアから選択する', false, 0],
+    ['差し替える', false, 0], ['消す', false, 0], ['登録メディアから選択する', false, 0],
   ])
-  fireEvent.click(screen.getByRole('button', { name: 'URL で入れる' }))
   fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
   fireEvent.click(screen.getByRole('button', { name: '消す' }))
-  expect(onUrl).toHaveBeenCalledExactlyOnceWith()
   expect(onMediaPick).toHaveBeenCalledExactlyOnceWith()
   expect(onChange).toHaveBeenCalledExactlyOnceWith(null)
 })

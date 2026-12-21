@@ -158,13 +158,12 @@ function FollowerHandover({ accountId }: { accountId: string }) {
     />} />
     <div className={styles.body}>
       {!accountId ? <ListState kind="error" title="アカウントを確認できません" />
-        : readError && !state ? <ListState kind="error" title="引き継ぎの状態を確認できません" onRetry={() => void refresh()} />
-        : state?.phase === 'not_started' && !skipped ? <ListState kind="error" title="引き継ぎが開始されていません" onRetry={() => void refresh()} />
+        : readError && !state ? <ListState kind="error" title="引き継ぎの状態を確認できません" onRetry={() => refresh()} />
+        : state?.phase === 'not_started' && !skipped ? <ListState kind="error" title="引き継ぎが開始されていません" onRetry={() => refresh()} />
         : <Step5Completion connection={connection} accountName={account?.name ?? ''} createdId={accountId}
-          importRunning={running || !state} importFriends={!skipped} importState={state} handover={progress}
+          importRunning={running || !state} importFriends={!skipped} importState={state} handover={progress} styleLabel={styleLabel}
           idleSeconds={idleSeconds} requestError={readError || stepError} onRefresh={() => void refresh()} refreshing={refreshing} />}
       <StickyBar presentation="account-registration" actions={<>
-        {(readError || stepError || (running && (idleSeconds === null || idleSeconds >= 60))) && <Button type="button" variant="primary" busy={refreshing} busyLabel="確認中…" onClick={() => void refresh()}>状態を再確認</Button>}
         {complete && <Button type="button" variant="primary" onClick={enter}>アカウントに入る</Button>}
         <Button href="/hq" variant={complete || readError || stepError ? 'secondary' : 'primary'}><ArrowLeft size={16} aria-hidden="true" />統括コンソールへ戻る</Button>
       </>} />

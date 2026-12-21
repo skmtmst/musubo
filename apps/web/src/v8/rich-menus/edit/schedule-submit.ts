@@ -11,7 +11,7 @@ export const SCHEDULE_FAILED_MESSAGE =
 
 /**
  * 「同じ操作」の目印。予約の中身が同じならこの文字列も同じになる。
- * 中身を直してから送り直したときは別の操作になり、新しいキーが振られる。
+ * 中身を変更して再送したときは別の操作になり、新しいキーが振られる。
  */
 export function scheduleSignature(groupId: string, input: RichMenuScheduleInput): string {
   return JSON.stringify([

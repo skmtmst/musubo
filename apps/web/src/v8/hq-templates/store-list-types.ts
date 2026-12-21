@@ -6,6 +6,8 @@ export interface HqStoreListProps {
   rows: HqTemplate[]
   ready: boolean
   busy: boolean
+  loadError?: unknown
+  onRetry?: () => void
   canEdit: boolean
   /** 配る先になるアカウントの数（数の帯の「全 N アカウントのうち」）。 */
   accountTotal: number
@@ -15,6 +17,8 @@ export interface HqStoreListProps {
   kind?: TemplateKind
   kindCounts?: Partial<Record<TemplateKind, number>> | null
   onKindChange?: (kind: TemplateKind) => void
+  /** /hq/coupons：クーポンだけの一覧（店のクーポン一覧と同じ列＋配布先）。 */
+  couponOnly?: boolean
   folders: HqTemplateFolder[]
   folderLoadFailed: boolean
   folderFilter: string
@@ -22,7 +26,7 @@ export interface HqStoreListProps {
   onAddFolder: (name: string, color: string | null) => Promise<void>
   onRenameFolder: (folder: HqTemplateFolder, name: string, color: string | null) => Promise<void>
   onDeleteFolder: (folder: HqTemplateFolder) => Promise<void>
-  /** ほかの人が先に直した・消した（409・404）ときにフォルダの一覧を読み直す。 */
+  /** 他者が先に更新・削除した（409・404）ときにフォルダ一覧を再取得する。 */
   onReloadFolders?: () => Promise<void>
   onCreate: () => void
   onEdit: (row: HqTemplate) => void

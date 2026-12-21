@@ -10,6 +10,7 @@ import { MENU_SECTION_BY_ID, type MenuItem } from '@/lib/menu'
 import { styleMenuItemVisible } from './style-menu'
 import { SIDEBAR_FEATURE_BY_HREF } from '@/lib/feature-settings'
 import { FEATURE_SETTINGS_UPDATED_EVENT } from '@/lib/feature-settings-event'
+import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
 import { Activity, Layers, Palette, Rocket, Share2, ShoppingCart, SlidersHorizontal, Store, Truck, Users, type LucideIcon } from 'lucide-react'
 import { useSettingsNavInline } from '@/components/shell/page-chrome'
 import styles from './settings-inner-nav.module.css'
@@ -62,7 +63,7 @@ const SETTINGS_ICONS: Record<(typeof SETTINGS_ORDER)[number], LucideIcon> = {
 /** 左のメニュー（lib/menu）に無く、設定の中のメニューにだけ出す項目。 */
 const SETTINGS_ONLY_ITEMS: MenuItem[] = [
   { id: 'settings-customer-look', href: '/settings/customer-look', label: 'お客さまのデザイン', icon: '', note: '予約・回答フォームなど、お客さまに見える画面のデザイン', required: true },
-  { id: 'settings-sns', href: '/settings/sns', label: 'SNS 連携', icon: '', note: 'Google ビジネスと Instagram をつなぎます', required: true },
+  { id: 'settings-sns', href: '/settings/sns', label: 'メール・SNS連携', icon: '', note: 'メール・Googleビジネス・Instagram をつなぎます', required: true },
   { id: 'settings-booking-media', href: '/settings/booking-media', label: '予約サイト・グルメ媒体', icon: '', note: '店ごとの予約サイト・グルメ媒体の URL と、他のサイトの枠を閉じる知らせ', required: true },
   { id: 'settings-delivery', href: '/settings/delivery', label: 'デリバリー連携', icon: '', note: 'Uber Eats・出前館・ロケットナウの注文をまとめて受け取ります', required: true },
 ]
@@ -71,6 +72,11 @@ const SETTINGS_ONLY_ITEMS: MenuItem[] = [
 // 統括から開いた旧一覧でも設定の板を保つが、項目には出さない。
 const SETTINGS_AREA_PATHS = [...SETTINGS_ORDER, '/accounts']
 const RESTAURANT_ONLY_SETTINGS = new Set<string>(['/settings/booking-media', '/settings/delivery'])
+/**
+ * メニューには出さない画面（12/19 Masato）。予約サイトの状態と操作は「予約枠・在庫 › 予約経路の連携」で見る。
+ * 店舗の情報を読めなかったときの［店舗の選択を確認する］の行き先として画面は残し、開いているときだけ出す。
+ */
+const HIDDEN_FROM_MENU = new Set<string>(['/settings/booking-media'])
 
 /** いまのパスが設定の中のメニューを出す画面か。 */
 export function isSettingsAreaPath(pathname: string): boolean {
@@ -100,6 +106,7 @@ export default function SettingsInnerNav({ inline = false }: { inline?: boolean 
   const restaurantSettingsVisible = accountStyle.status === 'ready' && !accountStyle.stale && accountStyle.data?.style === 'restaurant'
   const staffIdentity = useStaffIdentity()
   const staffRole = effectiveStaffRole(staffIdentity)
+  const opsStatusShown = useOpsStatusVisible()
   const [staffPermissions, setStaffPermissions] = useState<string[]>([])
   const [staffViewPermissions, setStaffViewPermissions] = useState<string[]>([])
   const [visibility, setVisibility] = useState<Record<string, boolean> | null>(null)
@@ -151,6 +158,8 @@ export default function SettingsInnerNav({ inline = false }: { inline?: boolean 
    * 設定の中のメニュー）。出し分けの決まりは左のメニューと同じ。
    */
   const itemVisible = (item: MenuItem): boolean => {
+    // 運用状態は、運営が代理で入っている時だけ出す。
+    if (item.href === OPS_STATUS_PATH && !opsStatusShown) return false
     if (item.href === '/ec-commerce' && !styleMenuItemVisible(item, accountStyle.data?.style ?? null, null, accountStyle.data?.styleSelected === true)) return false
     if (item.href === '/staff' && !canAdministerRole(staffRole)) return false
     if (item.href === '/settings/customer-look' && !canManageRole(staffRole)) return false
@@ -172,6 +181,7 @@ export default function SettingsInnerNav({ inline = false }: { inline?: boolean 
     .filter((item): item is MenuItem => Boolean(item))
     .filter((item) => {
       if (RESTAURANT_ONLY_SETTINGS.has(item.href) && !restaurantSettingsVisible) return false
+      if (HIDDEN_FROM_MENU.has(item.href) && !itemActive(item.href)) return false
       if (item.featureKey === 'ec_commerce' && !itemVisible(item)) return false
       return itemActive(item.href) && item.href !== '/settings' ? true : itemVisible(item)
     })

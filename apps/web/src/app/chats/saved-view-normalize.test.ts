@@ -1,21 +1,30 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeSavedViewConditions } from '@/v8/inbox-chat/saved-view-types'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/chats',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, loading: false }),
+}))
 
-/**
- * 保存した検索の中身をそろえる（設計 `ASsb3` 2-13）。
- *
- * **受信箱より前に作られた行がある。** 保存した検索の仕組みは受信箱より
- * 先にあり、古い行は友だち側と同じ `{ all: [], any: [] }` の形で入っている。
- * 形を確かめずに `conditions.statuses.length` を読むと、受信箱ごと真っ白になった。
- */
-describe('古い形の保存した検索でも落ちない', () => {
+import ChatsPage from './page'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('古い形の保存した検索の正規化と画面表示', () => {
   it('友だち側の形（all/any）は「何も絞っていない」として読む', () => {
     const conditions = normalizeSavedViewConditions({ all: [], any: [] })
     expect(conditions.statuses).toEqual([])
@@ -54,12 +63,10 @@ describe('古い形の保存した検索でも落ちない', () => {
     expect(conditions.unread).toBe('mine')
     expect(conditions.sort).toBe('waiting_desc')
     expect(conditions.due).toBe('overdue')
-    // quickFilter を持たない古い行は due から復元する（N-020）。
     expect(conditions.quickFilter).toBe('overdue')
   })
 
-  it('quickFilter は保存された値をそのまま戻す（N-020）', () => {
-    // 「要返信」が「すべて」へ潰れていた不具合の回帰。
+  it('quickFilter は保存された値をそのまま戻す', () => {
     expect(normalizeSavedViewConditions({ version: 1, quickFilter: 'reply' }).quickFilter).toBe('reply')
     expect(normalizeSavedViewConditions({ version: 1, quickFilter: 'overdue' }).quickFilter).toBe('overdue')
     expect(normalizeSavedViewConditions({ version: 1, quickFilter: 'bogus', due: 'overdue' }).quickFilter).toBe('overdue')
@@ -67,10 +74,6 @@ describe('古い形の保存した検索でも落ちない', () => {
   })
 
   it('知らない値は捨てる（そのまま画面へ流さない）', () => {
-    /*
-      保存した時点では正しかった値が、あとから無くなることがある。
-      知らない値を通すと、絞り込みの選び口に**選べない選択肢**が出る。
-    */
     const conditions = normalizeSavedViewConditions({
       statuses: ['unread', 'archived'],
       channels: ['line', 'sms'],
@@ -83,11 +86,27 @@ describe('古い形の保存した検索でも落ちない', () => {
     expect(conditions.due).toBe('all')
   })
 
-  it('画面は形をそろえてから読む', () => {
-    // **考え方が正しくても、繋いでいなければ落ちる。**
-    expect(PAGE).toContain('const conditions = normalizeSavedViewConditions(view.conditions)')
-    expect(PAGE).toContain('savedViewSummary(normalizeSavedViewConditions(view.conditions), operatorNames)')
-    // そろえずに直接読む形へ戻さない。
-    expect(PAGE).not.toContain('const conditions = view.conditions')
+  it('旧形式（all/any）の保存した検索を受け取っても画面が落ちずに表示できる', async () => {
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      const raw = typeof input === 'string' ? input : String(input)
+      const url = new URL(raw.startsWith('http') ? raw : `https://worker.example.com${raw}`)
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (url.pathname.includes('saved-views') || url.pathname.includes('inbox-views')) {
+        return json({
+          success: true,
+          data: [{ id: 'sv-old', name: '旧形式ビュー', conditions: { all: [], any: [] } }],
+        })
+      }
+      if (url.pathname === '/api/chats') return json({ success: true, data: [] })
+      if (url.pathname === '/api/support-emails') return json({ success: true, data: [] })
+      if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-1', role: 'owner', name: '担当者' } })
+      return json({ success: true, data: [] })
+    })
+
+    const { container } = render(React.createElement(ChatsPage))
+    await waitFor(() => {
+      expect(container.textContent).toContain('受信箱')
+    })
   })
 })

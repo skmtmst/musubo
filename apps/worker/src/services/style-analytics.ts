@@ -1,3 +1,4 @@
+import { restaurantCheckoutAnalytics } from './restaurant-checkout-analytics.js';
 import { withDisplayReadCache } from '@line-crm/db/src/display-read-cache.js';
 import { restaurantCivilTime } from './restaurant-booking.js';
 import { styleDashboardSidebar } from './style-dashboard-sidebar.js';
@@ -53,6 +54,8 @@ export async function styleSnapshot(
     kinds?: import('@line-crm/shared').StyleBooking['kind'][];
     ownMeetStaffId?: string;
   } = {},
+  /** summary＝ダッシュボードの数の帯だけ。分析・対象者の写し（担当者・活動の集計、結果の記録）は作らない。 */
+  purpose: 'summary' | 'full' = 'full',
 ): Promise<
   StyleSnapshot & {
     people: ReturnType<typeof personMetrics>['people'];
@@ -165,35 +168,41 @@ export async function styleSnapshot(
     analytics,
     period,
   };
-  await restaurantMetrics(context);
-  await staffMetrics(context);
-  const selected = await activityMetrics(context);
-  if (style === 'lesson')
-    await lessonMetrics(
-      liveDb,
+  if(style==='restaurant') analytics.checkout=restaurantCheckoutAnalytics(rows,from,to,previousFrom,previousTo,timeZone);
+  // 業種ごとの数・担当者・活動・横の欄は、それぞれ別の項目へ書くだけで互いに読まないので、同時に読む。
+  const [, , selected, sidebar] = await Promise.all([
+    restaurantMetrics(context),
+    purpose === 'full' ? staffMetrics(context) : Promise.resolve(),
+    purpose === 'full' ? activityMetrics(context) : Promise.resolve(period(from, to)),
+    styleDashboardSidebar(
+      db,
       account,
+      style,
       rows,
-      from,
-      to,
-      weekFrom,
-      weekTo,
+      timeZone,
       now,
-      metrics,
-      analytics,
-      staffId,
       settings,
-    );
-  analytics.sidebar = await styleDashboardSidebar(
-    db,
-    account,
-    style,
-    rows,
-    timeZone,
-    now,
-    settings,
-    staffId,
-    query.store_id,
-  );
+      staffId,
+      query.store_id,
+    ),
+    style === 'lesson'
+      ? lessonMetrics(
+          liveDb,
+          account,
+          rows,
+          from,
+          to,
+          weekFrom,
+          weekTo,
+          now,
+          metrics,
+          analytics,
+          staffId,
+          settings,
+        )
+      : Promise.resolve(),
+  ]);
+  analytics.sidebar = sidebar;
   analytics.resultPending = past.filter(
     (r) => r.status !== 'no_show' && (!r.visited || !r.outcome),
   );
@@ -276,38 +285,80 @@ export async function styleSnapshot(
   suppress(previous);
   suppress(analytics);
   analytics.holidays = holidays;
-  analytics.targets = (
-    await db
+  // ダッシュボードの数の帯（summary）は対象者を作らないので、結果の記録（書き込み）と目標の読み取りをしない。
+  const resultId = purpose === 'full' ? crypto.randomUUID() : '';
+  const nowIso = new Date(now).toISOString();
+  // 目標の読み取りと、古い結果の掃除・今回の結果の記録は、1回の往復で済ませる。
+  const [targets] = purpose === 'summary' ? [{ results: [] as unknown[] }] : await Promise.all([
+    db
       .prepare(
         'SELECT metric,period,value FROM style_targets WHERE line_account_id=?',
       )
       .bind(account)
-      .all()
-  ).results;
-  await db
-    .prepare(
-      `DELETE FROM style_analytics_results WHERE id IN(SELECT r.id FROM style_analytics_results r WHERE r.expires_at<=? AND NOT EXISTS(SELECT 1 FROM analytics_result_audiences a WHERE a.source_result_id=r.id AND a.expires_at>?) LIMIT 100)`,
-    )
-    .bind(new Date(now).toISOString(), new Date(now).toISOString())
-    .run();
-  const resultId = crypto.randomUUID();
-  await db
-    .prepare(
-      'INSERT INTO style_analytics_results(id,line_account_id,style,selection_json,created_at,expires_at) VALUES(?,?,?,?,?,?)',
-    )
-    .bind(
-      resultId,
-      account,
-      style,
-      JSON.stringify({
-        ids: selectedPeople,
-        selection,
-        staffId: staffId ?? null,
-      }),
-      new Date(now).toISOString(),
-      new Date(now + DAY).toISOString(),
-    )
-    .run();
+      .all(),
+    liveDb.batch([
+      liveDb
+        .prepare(
+          `DELETE FROM style_analytics_results WHERE id IN(SELECT r.id FROM style_analytics_results r WHERE r.expires_at<=? AND NOT EXISTS(SELECT 1 FROM analytics_result_audiences a WHERE a.source_result_id=r.id AND a.expires_at>?) LIMIT 100)`,
+        )
+        .bind(nowIso, nowIso),
+      liveDb
+        .prepare(
+          'INSERT INTO style_analytics_results(id,line_account_id,style,selection_json,created_at,expires_at) VALUES(?,?,?,?,?,?)',
+        )
+        .bind(
+          resultId,
+          account,
+          style,
+          JSON.stringify({
+            ids: selectedPeople,
+            selection,
+            staffId: staffId ?? null,
+          }),
+          nowIso,
+          new Date(now + DAY).toISOString(),
+        ),
+    ]),
+  ]);
+  analytics.targets = targets.results;
+  let newBookings = rows.filter(
+    (r) => !cancelled(r) && instant(r.requestedAt) >= from && instant(r.requestedAt) < to,
+  );
+  let unconfirmedNewBookingsCount: number | undefined;
+  if (style === 'restaurant') {
+    // 同じ現地日に入る可能性がない予約だけなら、店舗の時間帯も確認状態も読まない。
+    // 当日の厳密な判定は、候補があるときに各店舗の時間帯で行う。
+    const candidates = raw.filter(r => {
+      const received = instant(r.requestedAt);
+      return r.kind === 'restaurant' && (!query.store_id || r.storeId === query.store_id)
+        && !cancelled(r) && Number.isFinite(received) && received >= now - 2 * DAY && received < now + 2 * DAY;
+    });
+    // 店舗の時間帯と確認済みの一覧は互いに依存しないので、候補があるときに同時に読む。
+    const [storeRows, confirmedRows] = candidates.length ? await Promise.all([
+      liveDb.prepare('SELECT id,timezone FROM rt_stores WHERE line_account_id=?')
+        .bind(account).all<{id:string;timezone:string}>(),
+      liveDb.prepare(`SELECT a.store_id,a.booking_id FROM restaurant_booking_acknowledgements a
+      JOIN rt_reservations r ON r.id=a.booking_id AND r.store_id=a.store_id
+      WHERE a.line_account_id=? AND a.booking_kind='restaurant'
+      AND julianday(r.created_at)>=julianday(?,'-2 days') AND julianday(r.created_at)<julianday(?,'+2 days')`)
+        .bind(account,nowIso,nowIso)
+        .all<{store_id:string;booking_id:string}>(),
+    ]) : [null, null];
+    const stores = storeRows?.results ?? [];
+    const timeZones = new Map(stores.map(store=>[store.id,store.timezone]));
+    // 新着欄は担当者やメニューの絞り込みに左右されない店舗共有の一覧。
+    newBookings = candidates.filter(r=>{
+      const zone = r.storeId ? timeZones.get(r.storeId) : undefined;
+      const received = instant(r.requestedAt);
+      return r.kind === 'restaurant' && (!query.store_id || r.storeId === query.store_id) && !!zone && !cancelled(r) && Number.isFinite(received)
+        && civilDate(received,zone) === civilDate(now,zone);
+    });
+    const confirmed = newBookings.length ? confirmedRows?.results ?? [] : [];
+    const keys = new Set(confirmed.map(r=>JSON.stringify([r.store_id,r.booking_id])));
+    newBookings = newBookings.filter(r=>r.kind!=='restaurant' || !keys.has(JSON.stringify([r.storeId,r.id])));
+    unconfirmedNewBookingsCount = newBookings.length;
+    newBookings = newBookings.slice(0,1000);
+  }
   return {
     style,
     asOf: new Date(now).toISOString(),
@@ -321,9 +372,8 @@ export async function styleSnapshot(
     metrics,
     previous,
     items: selected,
-    newBookings: rows.filter(
-      (r) => !cancelled(r) && instant(r.requestedAt) >= from && instant(r.requestedAt) < to,
-    ),
+    newBookings,
+    ...(unconfirmedNewBookingsCount === undefined ? {} : {unconfirmedNewBookingsCount}),
     resultId,
     people: personMetrics(rows, from, to, now, settings).people,
     analytics,

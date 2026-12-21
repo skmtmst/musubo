@@ -1,19 +1,21 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
-/* 項目と値を直接並べ、顧客パネルの基本欄の固定幅とは独立させる。 */
+/* 項目と値を直接並べる。顧客パネル内では共通の列幅・間隔・文字サイズを受け継ぎ、外の画面（設定など）は従来のまま保つ。 */
 .rows {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: var(--customer-info-label-width, max-content) minmax(0, 1fr);
   row-gap: var(--space-4);
-  column-gap: var(--space-8);
+  column-gap: var(--customer-info-column-gap, var(--space-8));
   margin: 0;
-  font-size: var(--polish-text-body);
+  font-size: var(--customer-info-value-size, var(--polish-text-body));
   line-height: var(--tpl-inbox-row-preview-lh);
 }
 .rows > dt {
   min-height: var(--space-24);
   display: flex;
   align-items: center;
+  font-size: var(--customer-info-label-size, var(--polish-text-body));
+  line-height: var(--tpl-inbox-row-preview-lh);
   color: var(--color-ink-secondary);
   white-space: nowrap;
 }

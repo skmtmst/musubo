@@ -1,6 +1,10 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import BookingSetupGuide from './setup-guide'
+import { bookingSetupReadiness } from './setup-readiness'
+import { PreviewFirst } from '@/components/templates/preview-first'
+
+import { useRef, useState, type ReactNode } from 'react'
 import ChannelsSummaryBand, { type ChannelsSummary } from './channels-summary'
 import { Check, Smartphone } from 'lucide-react'
 import { CreatePage } from '@/components/templates/create-page'
@@ -19,7 +23,16 @@ import { MenusTabV8, HoursTabV8, HolidaysTabV8, RulesTabV8, StaffTabV8, Payments
 import { useSearchParams } from 'next/navigation'
 
 export default function BookingSettingsView({ accountId, tab, previewUrl, tabNode, canEditMenus, canEditSettings, tabReadOnly, menus, menusStatus, menusError, settings, settingsStatus, settingsError, staff, staffStatus, staffError, staffMatrices, staffExtras, members, resources, resourcesStatus, resourcesError, closedBookingCount, storeExceptions, tabEdit, hasChanges, registerTabEdit, switchTarget, setSwitchTarget, requestTab, confirmSwitch, reloadCore, saveSettings, saveResource, createResource, deleteResource, retryResources, closedWeekdays, phone }: ReturnType<typeof useBookingSettings> & { phone: ReactNode }) {
+  const [noticePreview, setNoticePreview] = useState<ReactNode | null>(null)
   const [channelsSummary, setChannelsSummary] = useState<ChannelsSummary | null>(null)
+  const inFlightPhotoSavesRef = useRef(new Set<string>())
+  const inFlightMenuRevertsRef = useRef(new Set<string>())
+  const inFlightMenuOpsRef = useRef(new Set<string>())
+  const inFlightStaffCalendarWritesRef = useRef(new Set<string>())
+  const inFlightStaffOpsRef = useRef(new Set<string>())
+  const inFlightChannelConnectsRef = useRef(new Set<string>())
+  const inFlightChannelConflictMovesRef = useRef(new Set<string>())
+  const inFlightChannelAssignAccountsRef = useRef(new Set<string>())
   /* お支払いタブ：記録・届いた知らせ（?view=）は横いっぱい。設定のときは右の欄に「メニューごとの支払い方法」。 */
   const paymentsView = useSearchParams().get('view')
   const [paymentsConnected, setPaymentsConnected] = useState(true)
@@ -28,15 +41,15 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
   /* 担当スタッフは割り当て方（QJMoY）が入って横いっぱいの表になった。スマホの見本は出さない。 */
   const withoutPreview = tab === 'photos' || tab === 'channels' || tab === 'payments' || tab === 'staff' || tab === 'passes'
   const currentSummary: ChannelsSummary = channelsSummary?.accountId === accountId ? channelsSummary : { accountId: accountId ?? '', status: 'loading', data: null, conflicts: 0 }
-  const previewContent = <>
-            <div className={styles.sideActions}>
+  const previewContent = tab === 'rules' && noticePreview ? noticePreview : <>
+            <PreviewFirst preview={<> <p className={styles.sideTitle}>お客さまの予約画面</p>
+            {phone} </>}> <div className={styles.sideActions}>
               {previewUrl ? <Button href={previewUrl} external fullWidth><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
             </div>
-            <p className={styles.sideTitle}>お客さまの予約画面</p>
-            {phone}
+
             {previewUrl ? null : (
               <p className={styles.sideLineLink}>このアカウントには予約画面のURLがまだありません</p>
-            )}
+            )} </PreviewFirst>
   </>
 
   return (
@@ -52,17 +65,23 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
             その時間は自動で LINE の予約受付から外れます（いまの作りでできます）。
             Google カレンダーに書き出せない入り口は、予約通知メールを取り込みアドレスへ転送して読み取ります（見本のメールがそろった媒体から順に）。</> : null}
         </>}
-        tabs={<Tabs
+        tabs={<>
+          {accountId && (canEditMenus || canEditSettings) ? <div className={styles.setupGuide}><BookingSetupGuide key={accountId} tab={tab}
+            ready={bookingSetupReadiness({ menus, staff, settings, menusStatus, staffStatus, settingsStatus })}
+            failed={[menusStatus, staffStatus, settingsStatus].includes('error')}
+            onSelect={requestTab} /></div> : null}
+          <Tabs
               label="予約設定のタブ"
               items={V8_TABS.map((item) => ({
                 label: item.label,
                 current: item.key === tab,
                 onClick: () => requestTab(item.key),
               }))}
-            />}
+            /></>}
 
 
         actions={tab === 'passes' ? <PermissionGatedButton allowed={canEditSettings} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton> : undefined}
+        hidePreviewWhenNarrow
         preview={tab === 'payments' && accountId && !paymentsWide ? <PaymentsSideV8 accountId={accountId} menus={menus} connected={paymentsConnected} /> : withoutPreview ? undefined : previewContent}
         previewToggle={tab === 'payments' && accountId && !paymentsWide ? (
           /* 狭い幅（1152）：右の欄を畳み、「メニューごとの支払い方法」を窓で開く。 */
@@ -70,7 +89,7 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
         ) : withoutPreview ? undefined : (
           /* 絵 ：畳んだときも「LINEでの見え方を見る」と「お客さまに見える画面を確かめる」の2つを並べる。 */
           <div className={styles.narrowActions}>
-            <PreviewLauncher title="お客さまの予約画面" label="LINEでの見え方を見る">{previewContent}</PreviewLauncher>
+            <PreviewLauncher title={tab === 'rules' ? '予約のお知らせの見本' : 'お客さまの予約画面'} label="LINEでの見え方を見る">{previewContent}</PreviewLauncher>
             {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
           </div>
         )}
@@ -114,6 +133,8 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
                 canEdit={canEditMenus}
                 onReload={reloadCore}
                 onOpenStaff={() => requestTab('staff')}
+                inFlightReverts={inFlightMenuRevertsRef.current}
+                inFlightMenuOps={inFlightMenuOpsRef.current}
               />
             ) : tab === 'hours' ? (
               <HoursTabV8
@@ -148,6 +169,7 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
               />
             ) : tab === 'rules' ? (
               <RulesTabV8
+                onNoticePreview={setNoticePreview}
                 accountId={accountId}
                 settings={settings}
                 status={settingsStatus}
@@ -169,16 +191,26 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
                 members={members}
                 canEdit={canEditSettings}
                 onReload={reloadCore}
+                inFlightCalendarWrites={inFlightStaffCalendarWritesRef.current}
+                inFlightStaffOps={inFlightStaffOpsRef.current}
               />
             ) : tab === 'photos' ? (
-              <PhotosTabV8 key={accountId} accountId={accountId} canEditMenus={canEditMenus} canEditSettings={canEditSettings} onSaved={reloadCore} />
+              <PhotosTabV8 key={accountId} accountId={accountId} canEditMenus={canEditMenus} canEditSettings={canEditSettings} onSaved={reloadCore} inFlightSaves={inFlightPhotoSavesRef.current} />
             ) : tab === 'passes' ? (
               <PassesTabV8 accountId={accountId} canEdit={canEditSettings} />
             ) : tab === 'payments' ? (
               <PaymentsTabV8 accountId={accountId} canEdit={canEditSettings} onConnectedChange={setPaymentsConnected} />
             ) : (
               <><ChannelsSummaryBand summary={currentSummary} />
-              <ChannelsTabV8 accountId={accountId} canEdit={canEditSettings} staff={staff} onSummaryChange={setChannelsSummary} /></>
+              <ChannelsTabV8
+                accountId={accountId}
+                canEdit={canEditSettings}
+                staff={staff}
+                onSummaryChange={setChannelsSummary}
+                inFlightConnects={inFlightChannelConnectsRef.current}
+                inFlightConflictMoves={inFlightChannelConflictMovesRef.current}
+                inFlightAssignAccounts={inFlightChannelAssignAccountsRef.current}
+              /></>
             )}
       </CreatePage>
 

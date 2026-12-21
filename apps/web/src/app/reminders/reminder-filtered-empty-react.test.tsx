@@ -172,9 +172,9 @@ it('読み込みが続く間はスケルトンを表示する', async () => {
 it('閲覧のみの人には閲覧中の案内を表示する', async () => {
   rememberStaffIdentity({ role: 'owner' } as StaffMember)
   await act(async () => { root.render(<RemindersPage />) }); await flush()
-  expect(host.querySelector('[data-design-node="a5C1p"]')).toBeNull()
+  expect(host.querySelector('[data-template-region="heading"] [data-template-region="notice"]')).toBeNull()
   role.value = 'viewer'
   rememberStaffIdentity({ role: 'viewer' } as StaffMember)
   await act(async () => { root.render(<RemindersPage />) }); await flush()
-  expect(host.querySelector('[data-design-node="a5C1p"]')?.textContent).toContain('閲覧のみで見ています')
+  expect(host.querySelector('[data-template-region="heading"] [data-template-region="notice"]')?.textContent).toContain('閲覧のみで見ています')
 })

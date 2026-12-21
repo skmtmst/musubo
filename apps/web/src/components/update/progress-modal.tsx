@@ -166,10 +166,10 @@ export function ProgressModal({
         {final && (
           <div className="mt-4 p-3 rounded-mini bg-surface-pearl">
             {final.status === 'success' && (
-              <p className="text-success font-semibold">完了しました</p>
+              <p className="text-body text-success font-semibold">完了しました</p>
             )}
             {final.status === 'rolled_back' && (
-              <p className="text-warning">
+              <p className="text-body text-warning">
                 失敗。前バージョンに復旧済み。
                 {final.error && (
                   <span className="block text-xs mt-1 text-ink-secondary">
@@ -179,7 +179,7 @@ export function ProgressModal({
               </p>
             )}
             {final.status === 'failed' && (
-              <p className="text-danger">
+              <p className="text-body text-danger">
                 失敗 + 復旧失敗。手動対応が必要です。
                 {final.error && (
                   <span className="block text-xs mt-1 text-ink-secondary">

@@ -1,3 +1,4 @@
+import { hqMediaMessageBoundary } from '../middleware/hq-media-message-boundary.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 
 import { Hono } from 'hono';
@@ -18,6 +19,8 @@ import { delete__api_broadcasts_id_1, post__api_broadcasts_id_send_2, post__api_
 import { get__api_broadcasts_id_insight_1, post__api_broadcasts_id_fetch_insight_2, post__api_broadcasts_id_test_send_3, get__api_broadcasts_id_progress_4, post__api_segments_count_5 } from './broadcasts-insights.js';
 
 const broadcasts = new Hono<Env>();
+broadcasts.use('/api/broadcasts/*',hqMediaMessageBoundary);
+broadcasts.use('/api/broadcasts',hqMediaMessageBoundary);
 export type { BroadcastStatusView } from './broadcasts-definition.js';
 
 broadcasts.use('/api/broadcasts/:id/*',use__api_broadcasts_id__1);

@@ -1,5 +1,7 @@
 'use client'
 
+import { Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
@@ -17,11 +19,21 @@ export default function LineRegistrationResume() {
     <PageContent>
       <div className={styles.precheckColumn}>
         <Card layout="vertical" contentPadding="var(--line-resume-card-padding) var(--line-resume-card-padding)" className={styles.lineResumeCard}>
-          <Button href="/accounts/new" variant="primary" className={styles.lineResumeButton}>
-            LINE登録を再開する<ArrowRight size={16} aria-hidden="true" />
-          </Button>
+          <Suspense fallback={<ResumeLink href="/accounts/new" />}><ResumeDestination /></Suspense>
         </Card>
       </div>
     </PageContent>
   </PageFrame>
+}
+
+
+function ResumeDestination() {
+  const pricing = useSearchParams().get('resume') === 'pricing'
+  return <ResumeLink href={pricing ? '/hq/onboarding/pricing' : '/accounts/new'} />
+}
+
+function ResumeLink({ href }: { href: string }) {
+  return <Button href={href} variant="primary" className={styles.lineResumeButton}>
+    LINE登録を再開する<ArrowRight size={16} aria-hidden="true" />
+  </Button>
 }

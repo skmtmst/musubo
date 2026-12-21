@@ -100,7 +100,7 @@ export default function MemberDialogV8({
   session: number
   /** 変えるとき。招待は null。 */
   member: StaffMember | null
-  /** 自分自身を変えるとき。役割と状態は触らせない（自分の管理者権限を外す事故を防ぐ）。 */
+  /** 自分自身を編集するときは、管理者権限を誤って失わないよう役割と状態を変更不可にする。 */
   isSelf?: boolean
   busy?: boolean
   error?: string
@@ -263,7 +263,7 @@ export function MemberChangeConfirmV8({ member, value, accountNames, busy, error
   const beforeScope = member.accountScope ?? 'all'
   const beforeIds = member.scopedLineAccountIds ?? []
   const rows = [
-    { label: '役割', before: roleOf(member.role), after: roleOf(value.role), changed: member.role !== value.role },
+    { label: '役割', before: roleOf(member.role), after: roleOf(member.role === 'owner' && value.role === 'admin' ? 'owner' : value.role), changed: value.role !== (member.role === 'owner' ? 'admin' : member.role) },
     {
       label: '担当範囲',
       before: scopeOf(beforeScope, beforeIds),

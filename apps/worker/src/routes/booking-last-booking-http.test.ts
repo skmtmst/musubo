@@ -3,7 +3,7 @@
  *
  * 実 Worker + 実 D1（better-sqlite3 に bootstrap.sql を流したもの）で検証する。
  *
- * - 友だちの最新の予約（取り消し・却下・期限切れを除く）のメニューと担当を返す。
+ * - 友だちの過去の来店済み予約の最新のメニューと担当を返す。
  * - 前回の担当が辞めた・メニューが止まっているときは返さない（available=false）。
  * - 履歴が無ければ available=false。
  */
@@ -99,7 +99,7 @@ beforeEach(async () => {
 describe('前回と同じで予約', () => {
   test('最新の予約のメニューと担当を返す（取り消しは飛ばす）', async () => {
     seedBooking('booking-old', '2026-10-01T05:00:00.000Z', 'completed');
-    seedBooking('booking-new', '2026-10-02T05:00:00.000Z', 'confirmed');
+    seedBooking('booking-new', '2026-10-02T05:00:00.000Z', 'completed');
     seedBooking('booking-cancelled', '2026-10-03T05:00:00.000Z', 'cancelled');
     const { app, env } = makeApp(db, bookingRoute);
     const res = await app.request('/api/booking/admin/last-booking?account_id=account-a&friend_id=friend-a', {}, env);
@@ -137,6 +137,16 @@ describe('前回と同じで予約', () => {
     const { app, env } = makeApp(db, bookingRoute);
     const res = await app.request('/api/booking/admin/last-booking?account_id=account-a&friend_id=friend-a', {}, env);
     expect(await res.json()).toMatchObject({ available: false, reason: 'not_offered' });
+  });
+
+  test('未来と来店なしを除き、過去の来店済みだけを返す', async () => {
+    seedBooking('visited', '2026-09-01T05:00:00.000Z', 'completed');
+    seedBooking('no-show', '2026-10-01T05:00:00.000Z', 'no_show');
+    seedBooking('unvisited', '2026-11-01T05:00:00.000Z', 'confirmed');
+    seedBooking('future', '2099-01-01T05:00:00.000Z', 'completed');
+    const { app, env } = makeApp(db, bookingRoute);
+    const res = await app.request('/api/booking/admin/last-booking?account_id=account-a&friend_id=friend-a', {}, env);
+    expect(await res.json()).toMatchObject({ available: true, booking: { id: 'visited' } });
   });
 
   test('履歴が無ければ no_history', async () => {

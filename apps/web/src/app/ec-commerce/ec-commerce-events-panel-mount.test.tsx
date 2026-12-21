@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -269,7 +270,7 @@ describe('EC取込一覧(#685) 逆変異で赤になる実mount試験', () => {
       await drainMicrotasks()
     })
     expect(el.textContent).toContain('商品1')
-    expect(el.textContent).toContain('111')
+    expect(favoriteFiltersMenu().textContent).toContain('111')
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const committed = waitForCommit(el)
@@ -363,7 +364,7 @@ describe('EC取込一覧(#685) 逆変異で赤になる実mount試験', () => {
 
     // 一覧は読み込めなかった帯が出るが、集計の111件は残っているべき。
     expect(el.textContent).toContain('取り込みの記録を読み込めませんでした')
-    expect(el.textContent).toContain('111')
+    expect(favoriteFiltersMenu().textContent).toContain('111')
   })
 
   it('M6: 検索語をページ内フィルタではなくサーバへのURLへ反映する(query)', async () => {
@@ -496,7 +497,7 @@ describe('EC取込一覧の絞り込み0件 (#635)', () => {
  */
 describe('R599 一覧未取得の状態別件数', () => {
   function statusTabText(el: HTMLDivElement, label: string): string | null {
-    const tab = Array.from(el.querySelectorAll('button[aria-pressed]'))
+    const tab = Array.from(favoriteFiltersMenu().querySelectorAll('[role="menuitem"]'))
       .find((node) => (node.textContent ?? '').startsWith(label))
     return tab ? tab.textContent?.replaceAll(' ', '') ?? null : null
   }

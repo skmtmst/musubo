@@ -1,12 +1,17 @@
 'use client'
-import { lockReason } from '@/components/shared/permission-lock'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { knownValue } from '@/lib/known-value'
+import { lockReason, permissionLockReason } from '@/components/shared/permission-lock'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
 
 import Toggle from '@/components/shared/toggle'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Check, CircleHelp, Copy, Download, History, PenLine, Send, Undo2 } from 'lucide-react';
-import type { NenCampaignSetting, NenColumn, NenColumnDeliveryPreview, NenColumnMetrics, NenDeliveryDetail, NenDeliveryList, NenFlowMetrics } from '@/lib/api';
+import { Check, CircleHelp, Copy, Download, History, PenLine, Send, Undo2 } from 'lucide-react';
+import type { NenCampaignSetting, NenColumn, NenColumnDeliveryPreview, NenColumnMetrics, NenColumnUpdateInput, NenDeliveryDetail, NenDeliveryList, NenFlowMetrics } from '@/lib/api';
+import { ColumnEditDialog } from './column-edit-dialog'
 import { useListItemHref } from '@/components/shared/list-navigation';
 
 
@@ -16,13 +21,14 @@ import { RowNameLink } from '@/components/shared/table';
 import { jstDate } from '@/lib/jst-datetime';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import { Eye } from 'lucide-react';
 
 import { ListPage, ListPagePagination } from '@/components/templates';
 import Button from '@/components/shared/button'
+import ColumnIntroField from './column-intro-field'
 import Card from '@/components/shared/card'
-import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
+import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu as SharedRowMenu } from '@/components/shared/row-actions';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import LinePreview, { LinePreviewFlex, LinePreviewMessage } from '@/components/shared/line-preview'
@@ -30,7 +36,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import Drawer from '@/components/shared/drawer'
 import Dialog from '@/components/shared/dialog'
 import ColumnPreview, { replaceCampaignSamples } from './preview'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -122,10 +128,14 @@ export type NenCampaignsListProps = {
   onDeliverColumn: (column: NenColumn, scheduledAt: string | undefined, confirmation: { recipientCount: number; confirmationToken: string }) => Promise<boolean | void>
   onDuplicateColumn: (column: NenColumn) => void
   duplicatingColumnId?: string | null
+  onUpdateColumn?: (column: NenColumn, input: NenColumnUpdateInput) => Promise<void>
+  updatingColumnId?: string | null
+  onDeleteColumn?: (column: NenColumn) => Promise<boolean | void>
+  deletingColumnId?: string | null
   onTestColumn: (column: NenColumn) => void
   onShowDelivery: (id: string) => void
-  onRetryDelivery: (id: string, version: number, reason: string) => void
-  onChangeDeliveryView: (status?: string, cursor?: string, q?: string) => void
+  onRetryDelivery: (id: string, version: number, reason: string) => Promise<boolean | void> | boolean | void
+  onChangeDeliveryView: (status?: string, cursor?: string, q?: string, pageSize?: number) => void
 }
 
 const BOARD: Record<NenTab, string> = { auto: 'MuhWR', paused: 'MuhWR', columns: 'Jxmqh', history: 'Tj7n4' }
@@ -241,7 +251,7 @@ export default function NenCampaignsList(props: NenCampaignsListProps) {
   const kpiPending = loading && kpis === null
   const kpiMissing = props.kpisFailed || tabError ? '読み込めませんでした' : kpiPending ? '読み込んでいます' : emptyValue('unknown')
   const sentDiff = kpis?.sentThisMonth != null && kpis.sentLastMonth != null ? kpis.sentThisMonth - kpis.sentLastMonth : null
-  const openDetail = tab === 'history' ? '配信ごとの開封は LINE から取れません' : tab === 'columns' ? 'コラムを開いた割合' : '自動配信は開封を取れません（コラムだけ）'
+  const openDetail = tab === 'history' ? '配信ごとの開封は取得不可' : tab === 'columns' ? 'コラムを開いた割合' : '自動配信の開封は取得不可'
   const stats = (
     <>
       {!canEdit ? (
@@ -250,7 +260,7 @@ export default function NenCampaignsList(props: NenCampaignsListProps) {
       <KpiBand data-design="KPIs">
         <KpiCard presentation="band" title="自動配信" icon={<History size={16} aria-hidden="true" />} help="注文・発送・誕生日などのきっかけで送る配信の数です。" value={settingsUnknown ? null : autoSettings.length} unit="件" detail={settingsUnknown ? kpiMissing : `動いている ${enabledCount}・止めている ${pausedCount}`} />
         <KpiCard presentation="band" title="今月送った" icon={<CircleHelp size={16} aria-hidden="true" />} help={`今月（日本時間の月初から）送った通数です。先月 ${num(kpis?.sentLastMonth)}通。配信からの注文 ${num(kpis?.orders)}件・${kpis?.orderAmount == null ? '金額未取得' : polishFormatYen(kpis.orderAmount)}（送信後7日以内）。届かなかった ${num(kpis?.undelivered)}通・友だち解除 ${num(kpis?.unfollowed)}・ブロック ${num(kpis?.blocked)}。`} value={kpis?.sentThisMonth ?? null} unit={kpis?.sentThisMonth == null ? '' : '通'} detail={sentDiff == null ? kpiMissing : `先月より ${sentDiff >= 0 ? '+' : ''}${formatNumber(sentDiff)}`} />
-        <KpiCard presentation="band" detailLayout="single" title={tab === 'history' ? '取得不可' : '開封率'} helpLabel={tab === 'history' ? undefined : '開封（コラムを開いた割合）'} icon={<CircleHelp size={16} aria-hidden="true" />} help={tab === 'history' ? '配信ごとの開封は LINE から取れません。' : 'コラムの記事を開いた割合です。自動配信は LINE から一人ずつの開封を取れません。'} value={tab === 'history' ? null : kpis?.openRate ?? null} unit={tab === 'history' || kpis?.openRate == null ? '' : '%'} detail={kpis ? openDetail : kpiMissing} />
+        <KpiCard presentation="band" title={tab === 'history' ? '取得不可' : '開封率'} helpLabel={tab === 'history' ? undefined : '開封（コラムを開いた割合）'} icon={<CircleHelp size={16} aria-hidden="true" />} help={tab === 'history' ? '配信ごとの開封は LINE から取れません。' : 'コラムの記事を開いた割合です。自動配信は LINE から一人ずつの開封を取れません。'} value={tab === 'history' ? null : kpis?.openRate ?? null} unit={tab === 'history' || kpis?.openRate == null ? '' : '%'} detail={kpis ? openDetail : kpiMissing} />
         <KpiCard presentation="band" title="コラム" icon={<Undo2 size={16} aria-hidden="true" />} help="外部サイトの記事へつなぐコラムの本数です。" value={columnsUnknown ? null : columnTotal} unit="本" detail={columnsUnknown ? kpiMissing : `公開中 ${publishedCount}・下書き ${columns.length - publishedCount}`} />
       </KpiBand>
     </>
@@ -309,7 +319,6 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
   const [saved, setSaved] = useState('')
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
-  const [savedOpen, setSavedOpen] = useState(false)
   const [stopTarget, setStopTarget] = useState<NenCampaignSetting | null>(null)
   const scope = useRef({ id: props.accountId, generation: 0 })
   if (scope.current.id !== props.accountId) scope.current = { id: props.accountId, generation: scope.current.generation + 1 }
@@ -322,7 +331,6 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const [stopScope, setStopScope] = useState<{ id: string; generation: number } | null>(null)
   const [stopTried, setStopTried] = useState(false)
-  const savedRef = useRef<HTMLSpanElement | null>(null)
 
   const followUpCount = autoSettings.filter((s) => s.category === 'follow_up').length
   const birthdayCount = autoSettings.filter((s) => s.category === 'birthday').length
@@ -377,36 +385,15 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
       <div className={styles.toolsRow}>
         <ListToolbar
           search={{ placeholder: '配信名で探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-          filters={pausedOnly ? undefined : (
-            <SegmentedControl<AutoFilter>
-              aria-label="きっかけで絞り込む"
-              value={filter}
-              onChange={(next) => { setFilter(next); setPage(1) }}
-              options={[
+          favoriteFilters={{ groups: [...(!pausedOnly ? [favoriteFilterChoices<AutoFilter>({ id: 'status', label: "きっかけで絞り込む", defaultValue: "", value: filter, onChange: (next) => { setFilter(next); setPage(1) }, options: [
                 { value: '', label: 'すべて' },
                 { value: 'follow_up', label: '注文のあと', count: followUpCount, title: '注文のあとに送る配信だけ出します' },
                 { value: 'birthday', label: '誕生日', count: birthdayCount, title: 'ペットの誕生日に送る配信だけ出します' },
                 { value: 'off', label: '止めている', count: offCount, title: '止めている配信だけ出します' },
-              ]}
-            />
-          )}
+              ] })] : []), favoriteFilterChoices({ id: 'saved', label: '追加条件', defaultValue: '', value: saved, onChange: value => { setSaved(value); setPage(1) }, options: [{ value: '', label: '追加条件を外す' }, ...savedOptions] })] }}
           trailing={(
             <>
-              <span ref={savedRef} className={styles.savedBox}>
-                <Button type="button" aria-haspopup="menu" aria-expanded={savedOpen} onClick={() => setSavedOpen((current) => !current)}>
-                  <Bookmark size={16} aria-hidden="true" />{saved ? savedOptions.find((option) => option.value === saved)?.label : 'よく使う絞り込み'}
-                </Button>
-                <ActionMenu
-                  open={savedOpen}
-                  onClose={() => setSavedOpen(false)}
-                  anchorRef={savedRef}
-                  ariaLabel="よく使う絞り込み"
-                  items={[
-                    ...savedOptions.map((option) => ({ id: option.value, label: option.label, onSelect: () => { setSaved(option.value); setPage(1); setSavedOpen(false) } })),
-                    ...(saved ? [{ id: 'clear', label: '絞り込みを外す', onSelect: () => { setSaved(''); setPage(1); setSavedOpen(false) } }] : []),
-                  ]}
-                />
-              </span>
+
               <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="1ページに出す件数" size="page-size" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1) }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))} /></SaveErrorField>
             </>
           )}
@@ -425,16 +412,16 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
         )
       ) : (
         <>
-          <DataTable className={styles.table}>
+          <DataTable columnWeights={[1.8, 1.1, 1.1, 0.7, 0.6, 0.8, 0.4]}>
             <thead>
-              <TableHeadRow className={styles.headRow} data-table-layout="columns">
-                <Th className={styles.colName}>配信</Th>
-                <Th className={styles.colTrigger}>きっかけ</Th>
-                <Th className={styles.colTarget}>対象</Th>
-                <Th className={styles.colSent}>{monthLabel ? `${monthLabel} 送信` : '今月 送信'}</Th>
-                <Th className={styles.colOrders}>注文</Th>
-                <Th className={styles.colState}>状態</Th>
-                <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+              <TableHeadRow>
+                <Th>配信</Th>
+                <Th>きっかけ</Th>
+                <Th>対象</Th>
+                <Th align="right">{monthLabel ? `${monthLabel} 送信` : '今月 送信'}</Th>
+                <Th align="right">注文</Th>
+                <Th>状態</Th>
+                <Th><span className="sr-only">操作</span></Th>
               </TableHeadRow>
             </thead>
             <tbody>
@@ -443,20 +430,20 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
                 const timing = formatCampaignTiming(setting)
                 const audience = formatCampaignAudience(setting)
                 return (
-                  <Tr data-row-id={setting.campaignKey} key={setting.campaignKey} className={styles.row} data-table-layout="columns" detailKey="campaign" onOpen={() => props.onPreviewCampaign(props.previewCampaignKey === setting.campaignKey ? null : setting.campaignKey)}>
-                    <Td className={styles.colName}>
+                  <Tr data-row-id={setting.campaignKey} key={setting.campaignKey} detailKey="campaign" onOpen={() => props.onPreviewCampaign(props.previewCampaignKey === setting.campaignKey ? null : setting.campaignKey)}>
+                    <Td>
                       {canEdit ? (
                         <RowNameLink href={`/nen-campaigns/edit?key=${encodeURIComponent(setting.campaignKey)}`} className={styles.name} title={setting.title} ><TruncatedText value={String(setting.label ?? '')} /></RowNameLink>
                       ) : (
                         <button type="button" className={styles.name} title={setting.label}  onClick={() => props.onPreviewCampaign(setting.campaignKey)}>{setting.label}</button>
                       )}
                     </Td>
-                    <Td className={styles.colTrigger}><span className={styles.cell} title={timing}>{timing}</span></Td>
-                    <Td className={styles.colTarget}><span className={styles.cell} title={audience}>{audience}</span></Td>
-                    <Td className={styles.colSent}><span className={styles.num}>{sent == null ? emptyValue('unknown') : formatNumber(sent)}</span></Td>
-                    <Td className={styles.colOrders}><span className={styles.num} title="配信からの注文は配信ごとに取れていません">{emptyValue('unknown')}</span></Td>
-                    <Td className={styles.colState}>{props.saving === setting.campaignKey ? <Pill tone="off">切り替え中</Pill> : setting.isEnabled ? <Pill tone="ok">有効</Pill> : <Pill tone="off">停止中</Pill>}</Td>
-                    <Td className={styles.colMenu}><RowMenu subject={setting.label} items={menuFor(setting)} /></Td>
+                    <Td><span className={styles.cell} title={timing}>{timing}</span></Td>
+                    <Td><span className={styles.cell} title={audience}>{audience}</span></Td>
+                    <Td align="right"><span className={styles.num}>{sent == null ? emptyValue('unknown') : formatNumber(sent)}</span></Td>
+                    <Td align="right"><span className={styles.num} title="配信からの注文は配信ごとに取れていません">{emptyValue('unknown')}</span></Td>
+                    <Td>{props.saving === setting.campaignKey ? <Pill tone="off">切り替え中</Pill> : setting.isEnabled ? <Pill tone="ok">有効</Pill> : <Pill tone="off">停止中</Pill>}</Td>
+                    <Td><RowMenu subject={setting.label} items={menuFor(setting)} /></Td>
                   </Tr>
                 )
               })}
@@ -512,7 +499,7 @@ function TestRecipientPicker({ friends, value, onChange, accountId, canEdit = tr
     return (
       <span className={styles.muted}>
         テスト送信先が未登録です
-        {accountId ? <> <Link className={styles.link} href={`/accounts/detail?id=${encodeURIComponent(accountId)}`}>テスト送信先を登録する</Link></> : null}
+        {accountId ? <> <TextLink inline href={`/accounts/detail?id=${encodeURIComponent(accountId)}`}>テスト送信先を登録する</TextLink></> : null}
       </span>
     )
   }
@@ -637,9 +624,13 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const previewColumn = columns.find((column) => column.id === previewId) ?? null
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
-  const [savedOpen, setSavedOpen] = useState(false)
   const [stopTarget, setStopTarget] = useState<{ setting: NenCampaignSetting; accountId: string; generation: number } | null>(null)
   const [stopTried, setStopTried] = useState(false)
+  const [editTarget, setEditTarget] = useState<NenColumn | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ column: NenColumn; accountId: string; generation: number } | null>(null)
+  const [deleteTried, setDeleteTried] = useState(false)
+  const staffRole = useStaffRole()
+  const editLockReason = usePermissionLockReason(canEdit, 'manager') ?? (!canEdit && staffRole !== null ? permissionLockReason(staffRole, false, 'manager') : undefined)
   const scope = useRef({ id: props.accountId, generation: 0 })
   if (scope.current.id !== props.accountId) scope.current = { id: props.accountId, generation: scope.current.generation + 1 }
   const renderedScope = scope.current
@@ -649,7 +640,6 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   canEditRef.current = canEdit
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const savedRef = useRef<HTMLSpanElement | null>(null)
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -682,13 +672,19 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const filtering = query !== '' || filter !== '' || category !== ''
 
   const menuFor = (column: NenColumn): ActionMenuItem[] => canEdit ? [
+    ...(column.deliveryStatus === 'draft' ? [{ id: 'edit', label: '編集する', disabled: props.updatingColumnId === column.id || props.currentAccountData === false, disabledReason: props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined, onSelect: () => { if (renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; setEditTarget(column) } }] : []),
     { id: 'reserve', label: 'この内容で予約する', onSelect: () => props.onSelectColumn(column.id) },
     { id: 'duplicate', label: '複製', disabled: props.duplicatingColumnId === column.id, onSelect: () => props.onDuplicateColumn(column) },
     { id: 'test', label: 'テスト送信', disabled: props.testing !== null, onSelect: () => props.onTestColumn(column) },
     { id: 'preview', label: 'LINEでの見え方', onSelect: () => setPreviewId(column.id) },
+    ...(column.deliveryStatus === 'draft' ? [{ id: 'delete', label: '削除する', tone: 'danger' as const, disabled: props.deletingColumnId === column.id || props.currentAccountData === false, disabledReason: props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined, onSelect: () => { if (!props.accountId || renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; setDeleteTried(false); setDeleteTarget({ column, accountId: props.accountId, generation: scope.current.generation }) } }] : []),
   ] : [
-    { id: 'open', label: "配信の文面を見る", onSelect: () => props.onSelectColumn(column.id) },
+    { id: 'open', label: '配信の文面を見る', onSelect: () => props.onSelectColumn(column.id) },
     { id: 'preview', label: 'LINEでの見え方', onSelect: () => setPreviewId(column.id) },
+    ...(column.deliveryStatus === 'draft' ? [
+      { id: 'edit', label: '編集する', lockedReason: editLockReason, disabled: !editLockReason },
+      { id: 'delete', label: '削除する', tone: 'danger' as const, lockedReason: editLockReason, disabled: !editLockReason },
+    ] : []),
   ]
 
   return (
@@ -697,43 +693,22 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
       <div className={styles.toolsRow}>
         <ListToolbar
           search={{ placeholder: 'コラムを探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-          filters={(
-            <SegmentedControl<ColumnFilter>
-              aria-label="コラムを絞り込む"
-              value={filter}
-              onChange={(next) => { setFilter(next); setPage(1) }}
-              options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices<ColumnFilter>({ id: 'status', label: "コラムを絞り込む", defaultValue: "", value: filter, onChange: (next) => { setFilter(next); setPage(1) }, options: [
                 { value: '', label: 'すべて' },
                 { value: 'published', label: '公開中', count: publishedCount },
                 { value: 'draft', label: '下書き', count: columns.length - publishedCount },
                 ...(topCategory ? [{ value: 'category' as const, label: topCategory[0], count: topCategory[1] }] : []),
-              ]}
-            />
-          )}
+              ] }), favoriteFilterChoices({ id: 'category', label: '分類', defaultValue: '', value: category, onChange: value => { setCategory(value); setPage(1) }, options: [{ value: '', label: 'すべての分類' }, ...categories.map(([name, count]) => ({ value: name, label: name, count }))] })] }}
           trailing={(
             <>
-              <span ref={savedRef} className={styles.savedBox}>
-                <Button type="button" aria-haspopup="menu" aria-expanded={savedOpen} onClick={() => setSavedOpen((current) => !current)}>
-                  <Bookmark size={16} aria-hidden="true" />{category || 'よく使う絞り込み'}
-                </Button>
-                <ActionMenu
-                  open={savedOpen}
-                  onClose={() => setSavedOpen(false)}
-                  anchorRef={savedRef}
-                  ariaLabel="よく使う絞り込み"
-                  items={[
-                    ...categories.map(([name, count]) => ({ id: name, label: `${name} ${count}`, onSelect: () => { setCategory(name); setPage(1); setSavedOpen(false) } })),
-                    ...(category ? [{ id: 'clear', label: '絞り込みを外す', onSelect: () => { setCategory(''); setPage(1); setSavedOpen(false) } }] : []),
-                    ...(canEdit && columnSetting ? [{ id: 'toggle-column', label: columnSetting.isEnabled ? 'コラム配信を止める' : 'コラム配信を動かす', disabled: props.saving === columnSetting.campaignKey || props.currentAccountData === false, disabledReason: props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined, onSelect: () => { if (!props.accountId || renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; if (columnSetting.isEnabled) { setStopTried(false); setStopTarget({ setting: columnSetting, accountId: props.accountId, generation: scope.current.generation }) } else void props.onToggleSetting(columnSetting); setSavedOpen(false) } }] : []),
-                  ]}
-                />
-              </span>
+              {canEdit && columnSetting ? <Button variant="text" textTone={columnSetting.isEnabled ? 'danger' : 'ink'} disabled={props.saving === columnSetting.campaignKey || props.currentAccountData === false} lockedReason={props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined} onClick={() => { if (!props.accountId || renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; if (columnSetting.isEnabled) { setStopTried(false); setStopTarget({ setting: columnSetting, accountId: props.accountId, generation: scope.current.generation }) } else void props.onToggleSetting(columnSetting) }}>{columnSetting.isEnabled ? 'コラム配信を止める' : 'コラム配信を動かす'}</Button> : null}
               <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="1ページに出す件数" size="page-size" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1) }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))} /></SaveErrorField>
             </>
           )}
         />
       </div>
 
+      <SelectedColumn {...props} />
       {props.loading && columns.length === 0 && !tabError ? (
         <ListState kind="loading" title="コラムを読み込んでいます" />
       ) : tabError ? (
@@ -794,10 +769,31 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
               />
             </div>
           ) : null}
-          <p className={styles.hint}>{canEdit ? '行の「…」から この内容で予約する・複製・テスト送信。' : '行の「…」から 中身を見る。'}</p>
+          <p className={styles.hint}>{canEdit ? '行の「…」から 編集する・この内容で予約する・複製・テスト送信・削除する。' : '行の「…」から 中身を見る。'}</p>
         </>
       )}
-      <SelectedColumn {...props} />
+      <ColumnEditDialog
+        column={canEdit && renderedScope === scope.current ? editTarget : null}
+        busy={Boolean(editTarget && props.updatingColumnId === editTarget.id)}
+        onCancel={() => setEditTarget(null)}
+        onSave={async (column, input) => { if (props.onUpdateColumn) await props.onUpdateColumn(column, input) }}
+      />
+      <ConfirmDialog
+        open={deleteTarget !== null && deleteTarget.generation === scope.current.generation}
+        deleteName={deleteTarget?.column.title}
+        title="下書きを削除しますか？"
+        description="この下書きコラムを削除します。削除すると元に戻せません。"
+        destructive
+        confirmVariant="danger"
+        busy={Boolean(deleteTarget && props.deletingColumnId === deleteTarget.column.id)}
+        busyLabel="削除しています…"
+        error={deleteTried && props.notice?.tone === 'error' ? props.notice.text : undefined}
+        onCancel={() => setDeleteTarget(null)}
+        onSuccess={() => setDeleteTarget(null)}
+        onConfirm={() => { if (!deleteTarget || !alive.current || !canEditRef.current || currentDataRef.current === false || deleteTarget.generation !== scope.current.generation) return; setDeleteTried(true); return props.onDeleteColumn?.(deleteTarget.column) }}
+      >
+        {deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.accountId }]} /> : null}
+      </ConfirmDialog>
       <ConfirmDialog open={stopTarget !== null && stopTarget.generation === scope.current.generation} title="コラム配信を止めますか？" description="止めるとコラムの配信を送れません。すでに送った配信は取り消されません。" confirmLabel="止める" destructive busy={Boolean(stopTarget && props.saving === stopTarget.setting.campaignKey)} error={stopTried && props.notice?.tone === 'error' ? props.notice.text : undefined} onCancel={() => setStopTarget(null)} onSuccess={() => setStopTarget(null)} onConfirm={() => { if (!stopTarget || !alive.current || !canEditRef.current || currentDataRef.current === false || stopTarget.generation !== scope.current.generation) return; setStopTried(true); return props.onToggleSetting(stopTarget.setting) }}>{stopTarget ? <OperationTargetSummary accounts={[{ id: stopTarget.accountId }]} /> : null}</ConfirmDialog>
       <Dialog open={previewColumn !== null} title="コラムのLINEでの見え方" onCancel={() => setPreviewId(null)}>
         {previewColumn ? <ColumnPreview column={previewColumn} introText={props.selectedColumnId === previewColumn.id ? props.introDraft : previewColumn.introText} buttonLabel={columnSetting?.buttonLabel ?? 'コラムを読む'} /> : null}
@@ -825,7 +821,7 @@ function LoadMoreColumnsButton({ onLoadMore }: { onLoadMore: () => Promise<void>
   )
 }
 
-/** 選んだコラム（表の下）。LINE に届く紹介文と、送る相手・時刻を決める。予約は確認の窓を挟む。 */
+/** 選んだコラム（表の上）。LINE に届く紹介文と、送る相手・時刻を決める。予約は確認の窓を挟む。 */
 function SelectedColumn(props: NenCampaignsListProps & { canEdit: boolean }) {
   const { columns, selectedColumnId, plan, audienceCount, introDraft, canEdit } = props
   const selected = columns.find((column) => column.id === selectedColumnId) ?? null
@@ -861,9 +857,7 @@ function SelectedColumn(props: NenCampaignsListProps & { canEdit: boolean }) {
       <p className={styles.selectDescription}>LINE に届くカードと、送る相手・時刻を決めます。</p>
       <div className={styles.selectGrid}>
         <div className={styles.selectFields}>
-          <Field label="LINE に出る紹介文">
-            <SaveErrorField names={["introDraft","intro_draft"]}><TextArea size="single-row" rows={1} aria-label="LINE に出る紹介文" value={introDraft} maxLength={1500} readOnly={!canEdit} onChange={(event) => props.onIntroChange(event.target.value)} /></SaveErrorField>
-          </Field>
+          <ColumnIntroField label="LINE に出る紹介文" value={introDraft} errorNames={["introDraft", "intro_draft"]} readOnly={!canEdit} onChange={props.onIntroChange} />
           {canEdit ? (
             <span className={styles.buttonRow}>
               <Button type="button" disabled={introDraft === selected.introText || props.savingColumnId === selected.id || !introDraft.trim()} busy={props.savingColumnId === selected.id} busyLabel="保存中…" onClick={() => props.onSaveIntro(selected)}>紹介文を保存する</Button>
@@ -945,6 +939,27 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const [filter, setFilter] = useListUrlValue<HistoryFilter>('filter', 'all')
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [retryFocusId, setRetryFocusId] = useState<string | null>(null)
+  const scope = useRef({ id: props.accountId, generation: 0 })
+  if (scope.current.id !== props.accountId) scope.current = { id: props.accountId, generation: scope.current.generation + 1 }
+  const renderedScope = scope.current
+  const canEditRef = useRef(canEdit)
+  canEditRef.current = canEdit
+  const currentDataRef = useRef(props.currentAccountData)
+  currentDataRef.current = props.currentAccountData
+  const alive = useRef(false)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const dialogScope = useRef<object>({})
+  const retryLock = useRef(false)
+  const [retrying, setRetrying] = useState(false)
+  const [retryTried, setRetryTried] = useState(false)
+  const [retryTarget, setRetryTarget] = useState<{
+    delivery: NenDeliveryList['deliveries'][number]
+    detail: NenDeliveryDetail
+    reason: string
+    accountId: string | null
+    generation: number
+    dialog: object
+  } | null>(null)
   const shown = deliveryList?.deliveries ?? []
   const summary = deliveryList?.summary
   const cursor = Number(deliveryList?.pagination.cursor ?? 0)
@@ -968,23 +983,14 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
       <div className={styles.toolsRow}>
         <ListToolbar
           search={{ placeholder: '友だち・配信の名前で探す', width: 240, value: query, onChange: changeQuery }}
-          filters={(
-            <div role="group" aria-label="送った結果で絞り込む" className={styles.chips}>
-              <SegmentedControl<HistoryFilter>
-                aria-label="送った結果で絞り込む"
-                value={filter}
-                onChange={(next) => { setFilter(next); props.onChangeDeliveryView(historyStatus(next), undefined, query.trim()) }}
-                options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices<HistoryFilter>({ id: 'status', label: "送った結果で絞り込む", defaultValue: "all", value: filter, onChange: (next) => { setFilter(next); props.onChangeDeliveryView(historyStatus(next), undefined, query.trim()) }, options: [
                   { value: 'all', label: 'すべて' },
                   { value: 'sent', label: '送りました', count: summary ? formatNumber(summary.sent) : emptyValue('unknown') },
                   { value: 'pending', label: 'これから', count: summary ? formatNumber(summary.pending + summary.processing) : emptyValue('unknown') },
                   { value: 'failed', label: '届きませんでした', count: summary ? formatNumber(summary.failed) : emptyValue('unknown') },
                   { value: 'skipped', label: '送りませんでした', count: summary ? formatNumber(summary.skipped) : emptyValue('unknown') },
-                ]}
-              />
-            </div>
-          )}
-          trailing={<span className={styles.muted}>送った日が新しい順</span>}
+                ] })] }}
+          trailing={<><span className={styles.muted}>送った日が新しい順</span><Select aria-label="表示件数" size="page-size" value={String(limit)} options={PAGE_SIZES.map(size => ({ value: String(size), label: `${size}件表示` }))} onChange={value => props.onChangeDeliveryView(historyStatus(filter), undefined, query.trim(), Number(value))} /></>}
         />
       </div>
 
@@ -1033,7 +1039,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                       <Td className={styles.colName}><span className={styles.cell} title={delivery.label}>{delivery.label}</span></Td>
                       <Td className={styles.colResult}>
                         <span className={styles.nameStack}>
-                          <Pill tone={tone}>{statusLabel[delivery.status] ?? '状態を確認できません'}</Pill>
+                          <Pill tone={tone}>{knownValue(statusLabel, delivery.status, '状態を確認できません')}</Pill>
                           {delivery.unmetReason ? <span className={styles.subDanger} title={delivery.unmetReason}>{delivery.unmetReason}</span> : null}
                         </span>
                       </Td>
@@ -1052,10 +1058,29 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                             {retryable ? (
                               <Field label="再送する理由（500文字まで）"><SaveErrorField names={["reasons"]}><TextArea value={reasons[delivery.id] ?? ''} rows={3} maxLength={500} autoFocus={retryFocusId === delivery.id} onChange={(event) => setReasons((current) => ({ ...current, [delivery.id]: event.target.value }))} /></SaveErrorField>
 <span className={styles.buttonRow}>
-                                  <Button type="button" variant="primary" disabled={!(reasons[delivery.id] ?? '').trim()} onClick={() => props.onRetryDelivery(delivery.id, delivery.version, reasons[delivery.id] ?? '')}>再送待ちへ戻す</Button>
+                                  <Button
+                                    type="button"
+                                    variant="primary"
+                                    disabled={!(reasons[delivery.id] ?? '').trim() || retrying || props.currentAccountData === false}
+                                    disabledReason={props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined}
+                                    onClick={() => {
+                                      const trimmedReason = (reasons[delivery.id] ?? '').trim()
+                                      if (!trimmedReason || retrying || retryLock.current || !alive.current || !canEditRef.current || currentDataRef.current === false || renderedScope !== scope.current) return
+                                      dialogScope.current = {}
+                                      setRetryTried(false)
+                                      setRetryTarget({
+                                        delivery: { ...delivery },
+                                        detail: deliveryDetail,
+                                        reason: trimmedReason,
+                                        accountId: props.accountId,
+                                        generation: scope.current.generation,
+                                        dialog: dialogScope.current,
+                                      })
+                                    }}
+                                  >再送待ちへ戻す</Button>
                                 </span></Field>
                             ) : delivery.status === 'skipped' ? (
-                              <span className={styles.muted}>{skippedNoRetryNote[delivery.unmetReasonCode ?? ''] ?? 'この記録は再送できません。'}</span>
+                              <span className={styles.muted}>{knownValue(skippedNoRetryNote, delivery.unmetReasonCode ?? '', 'この記録は再送できません。')}</span>
                             ) : null}
                           </div>
                         </td>
@@ -1074,6 +1099,69 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
           <p className={styles.hint}>{canEdit ? '行の「…」から 中身を見る・再送待ちへ戻す。' : '行の「…」から 中身を見る。'}</p>
         </>
       )}
+      <ConfirmDialog
+        open={retryTarget !== null && retryTarget.generation === scope.current.generation}
+        title={`「${retryTarget?.delivery.label ?? ''}」を再送待ちへ戻しますか？`}
+        description="確定すると配信待ちに戻り、対象の友だちへLINEで再送されます。送る相手・配信内容・理由を確認してください。"
+        confirmLabel="再送待ちへ戻す"
+        busy={retrying}
+        busyLabel="処理中…"
+        error={retryTried && props.notice?.tone === 'error' ? props.notice.text : undefined}
+        onCancel={() => {
+          if (retryLock.current || retrying) return
+          if (retryTarget?.dialog === dialogScope.current) {
+            dialogScope.current = {}
+            setRetryTarget(null)
+            setRetryTried(false)
+          }
+        }}
+        onSuccess={() => {
+          if (retryTarget?.dialog === dialogScope.current) {
+            const completedId = retryTarget.delivery.id
+            dialogScope.current = {}
+            setRetryTarget(null)
+            setRetryTried(false)
+            setReasons((current) => {
+              if (!(completedId in current)) return current
+              const next = { ...current }
+              delete next[completedId]
+              return next
+            })
+          }
+        }}
+        onConfirm={async () => {
+          if (!retryTarget || !alive.current || !canEditRef.current || currentDataRef.current === false || retryLock.current || retryTarget.generation !== scope.current.generation || retryTarget.dialog !== dialogScope.current) return
+          retryLock.current = true
+          setRetrying(true)
+          setRetryTried(true)
+          try {
+            const outcome = await props.onRetryDelivery(retryTarget.delivery.id, retryTarget.delivery.version, retryTarget.reason)
+            return outcome !== false
+          } finally {
+            retryLock.current = false
+            if (alive.current) setRetrying(false)
+          }
+        }}
+      >
+        {retryTarget ? (
+          <>
+            <DetailContent>
+              <DetailSection label="再送の確認">
+                <DetailField label="対象の友だち">{retryTarget.delivery.friendName?.trim() || '名前未取得'}</DetailField>
+                <DetailField label="配信内容" multiline>
+                  {[
+                    retryTarget.detail.content.title?.trim() || retryTarget.delivery.label,
+                    retryTarget.detail.content.bodyText?.trim() || retryTarget.detail.content.reason?.trim() || emptyValue('unknown'),
+                    retryTarget.detail.content.buttonLabel?.trim() ? `ボタン：${retryTarget.detail.content.buttonLabel.trim()}` : null,
+                  ].filter(Boolean).join('\n')}
+                </DetailField>
+                <DetailField label="再送する理由" multiline>{retryTarget.reason}</DetailField>
+              </DetailSection>
+            </DetailContent>
+            <OperationTargetSummary accounts={[{ id: retryTarget.accountId ?? '', name: retryTarget.delivery.lineAccountName }]} />
+          </>
+        ) : null}
+      </ConfirmDialog>
     </div>
   )
 }
