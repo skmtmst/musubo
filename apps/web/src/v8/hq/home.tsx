@@ -2,7 +2,7 @@
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
-import { tokenExpiryBadge, tokenExpirySummary } from '@/lib/line-account-state'
+import { tokenExpiryStatusView, tokenExpirySummary } from '@/lib/line-account-state'
 
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import { RegistrationWelcome } from './first-run-welcome'
@@ -770,8 +770,8 @@ export default function HqHomeV8() {
                 } />
                 <Td><StatusBadge tone={state.tone === 'ok' ? 'success' : state.tone === 'warn' ? 'caution' : 'neutral'}>{state.label}</StatusBadge>
                   {(() => {
-                    const badge = tokenExpiryBadge(account)
-                    return badge ? <StatusBadge tone={account.tokenExpiry?.status === 'expired' ? 'danger' : 'caution'} title={badge.title}>{badge.text}</StatusBadge> : null
+                    const expiryView = tokenExpiryStatusView(account)
+                    return expiryView ? <StatusBadge tone={account.tokenExpiry?.status === 'expired' ? 'danger' : 'caution'} title={expiryView.title}>{expiryView.text}</StatusBadge> : null
                   })()}
                 </Td>
                 <Td>{(() => {
