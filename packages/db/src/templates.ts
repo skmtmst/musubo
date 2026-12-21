@@ -49,7 +49,7 @@ export async function templateDraftFingerprint(
     'draft_message_type' | 'draft_message_content' |
     'draft_carousel_actions_json' | 'draft_carousel_tap_limit_mode' |
     'draft_carousel_tap_limit_text' | 'draft_question_json' |
-    'draft_question_status' | 'draft_message_bubbles_json'>,
+    'draft_question_status' | 'draft_message_bubbles_json' | 'draft_sender_id' | 'draft_sender_snapshot_json'>,
 ): Promise<string> {
   const canonical = JSON.stringify([
     draft.draft_message_type ?? null,
@@ -60,6 +60,7 @@ export async function templateDraftFingerprint(
     draft.draft_question_json ?? null,
     draft.draft_question_status ?? null,
     draft.draft_message_bubbles_json ?? null,
+    ...(draft.draft_sender_id||draft.draft_sender_snapshot_json?[draft.draft_sender_id??null,draft.draft_sender_snapshot_json??null]:[]),
   ]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -135,6 +136,8 @@ export interface QuestionOptions {
 export async function createTemplate(
   db: D1Database,
   input: {
+    senderId?: string | null;
+    senderSnapshotJson?: string | null;
     name: string;
     category?: string;
     messageType: string;
@@ -165,9 +168,9 @@ export async function createTemplate(
           folder_id, published_version, published_at,
           draft_message_type, draft_message_content,
           draft_carousel_actions_json, draft_carousel_tap_limit_mode, draft_carousel_tap_limit_text,
-          draft_question_json, draft_question_status, draft_revision, message_bubbles_json, draft_message_bubbles_json)
+          draft_question_json, draft_question_status, draft_revision, message_bubbles_json, draft_message_bubbles_json, draft_sender_id, draft_sender_snapshot_json)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL,
-               ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+               ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     ).bind(
       id,
       input.name,
@@ -192,6 +195,8 @@ export async function createTemplate(
       questionStatus,
       input.messageBubblesJson ?? null,
       input.messageBubblesJson ?? null,
+      input.senderId ?? null,
+      input.senderSnapshotJson ?? null,
     );
   await applyMediaUsageMutation(db, {
     lineAccountId: input.lineAccountId ?? null,
@@ -305,6 +310,8 @@ export async function deleteCreatedTemplateDraft(db: D1Database, id: string, rev
 }
 
 export interface TemplateDraftUpdates {
+  senderId?: string | null;
+  senderSnapshotJson?: string | null;
   /** 編集画面を読み込んだ時点の版。保存直前の読み直しで置き換えない。 */
   expectedVersion?: number;
   expectedDraftRevision?: number;
@@ -383,6 +390,7 @@ export async function saveTemplateDraft(
             draft_question_json = ?,
             draft_question_status = ?,
             draft_message_bubbles_json = ?,
+            draft_sender_id = ?, draft_sender_snapshot_json = ?,
             draft_revision = draft_revision + 1,
             updated_at = ?
       WHERE id = ? AND published_version = ? AND draft_revision = ?
@@ -397,6 +405,8 @@ export async function saveTemplateDraft(
     draftQuestionJson,
     draftQuestionStatus,
     updates.messageBubblesJson === undefined ? (snapshot ? current.draft_message_bubbles_json ?? null : current.message_bubbles_json ?? null) : updates.messageBubblesJson,
+    updates.senderId === undefined ? (snapshot?current.draft_sender_id:current.sender_id)??null : updates.senderId,
+    updates.senderSnapshotJson === undefined ? (snapshot?current.draft_sender_snapshot_json:current.sender_snapshot_json)??null : updates.senderSnapshotJson,
     savedAt,
     id,
     expectedVersion,
@@ -427,6 +437,8 @@ export async function saveTemplateDraft(
     name: updates.name ?? current.name,
     category: updates.category ?? current.category,
     folder_id: updates.folderId === undefined ? current.folder_id : updates.folderId,
+    draft_sender_id: updates.senderId===undefined?(snapshot?current.draft_sender_id:current.sender_id)??null:updates.senderId,
+    draft_sender_snapshot_json:updates.senderSnapshotJson===undefined?(snapshot?current.draft_sender_snapshot_json:current.sender_snapshot_json)??null:updates.senderSnapshotJson,
     draft_message_type: draftMessageType,
     draft_message_content: draftMessageContent,
     draft_carousel_actions_json: draftCarouselActionsJson,
@@ -548,6 +560,8 @@ export async function publishTemplate(
     db.prepare(
       `UPDATE templates
           SET confirmation_revision=confirmation_revision+1, message_type = draft_message_type,
+              sender_id = draft_sender_id, sender_snapshot_json = draft_sender_snapshot_json,
+              draft_sender_id = NULL, draft_sender_snapshot_json = NULL,
               message_content = draft_message_content,
               message_bubbles_json = draft_message_bubbles_json,
               draft_message_bubbles_json = NULL,

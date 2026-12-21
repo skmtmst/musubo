@@ -1,3 +1,4 @@
+import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -272,6 +273,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   if (!await canAccessBroadcast(c.env.DB, c.get('staff'), broadcast)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(!await mayUseBroadcastSender(c,broadcast))return c.json({success:false,error:'sender_forbidden'},403);
   if (broadcast.status !== 'draft' && broadcast.status !== 'scheduled') {
     return inputError(c, { success: false, error: 'Only draft or scheduled broadcasts can be test-sent' }, 400, []);
   }
@@ -389,7 +391,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
         {accountName:account.name,liffId,vars:commonVars,deliveredAt:testSendAt});
       const rendered = renderMessageParts(parts, context);
       assertMessagePartsResolved(rendered);
-      await lineClient.pushMessage(friend.line_user_id, buildMessages(rendered));
+      await lineClient.pushMessage(friend.line_user_id, withBroadcastSender(buildMessages(rendered),await effectiveBroadcastSender(c.env.DB,broadcast)));
       sent++;
       await c.env.DB.batch(rendered.map((part) => c.env.DB.prepare(
         `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, delivery_type, source, created_at)

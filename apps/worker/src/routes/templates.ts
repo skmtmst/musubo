@@ -1,3 +1,5 @@
+import { selectedBroadcastSender } from '../services/broadcast-sender.js';
+import { GapError } from '../services/gap-common.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { maskInterpolationTokensForValidation } from '@line-crm/shared';
 import { maskMessageTextPropertiesForValidation } from '../services/interpolation-placement.js';
@@ -263,6 +265,7 @@ templates.get('/api/templates', async (c) => {
     try {
       taps = await getCarouselTapTotals(c.env.DB);
     } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
       // 数が出ないだけ。一覧そのものは出す。
       logger.error("templates.list_failed");
     }
@@ -270,6 +273,7 @@ templates.get('/api/templates', async (c) => {
     try {
       sends = await getTemplateSendCounts(c.env.DB, items.map((item) => item.id));
     } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
       // 集計だけ取れないときも、テンプレートそのものは操作できるようにする。
       logger.error("templates.list_failed");
     }
@@ -280,6 +284,7 @@ templates.get('/api/templates', async (c) => {
      * 詳細口で読む。未公開(版0・公開日時なし)は候補から外す目印付きで返す。
      */
     const serialized = items.map((t) => ({
+      senderId:t.sender_id??null,sender:t.sender_snapshot_json?JSON.parse(t.sender_snapshot_json):null,
       id: t.id,
       confirmationRevision: t.confirmation_revision,
       accountId: t.line_account_id,
@@ -333,6 +338,7 @@ templates.get('/api/templates', async (c) => {
     }
     return c.json({ success: true, data: withSamples });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     throw err;
   }
 });
@@ -399,6 +405,8 @@ templates.get('/api/templates/:id', async (c) => {
         name: item.name,
         category: item.category,
         messageType: draftMessageTypeOf(item),
+        senderId:hasTemplateDraft(item)?item.draft_sender_id??null:item.sender_id??null,
+        sender:JSON.parse((hasTemplateDraft(item)?item.draft_sender_snapshot_json:item.sender_snapshot_json)??'null'),
         messageContent: draftMessageContentOf(item),
         messageBubbles: (hasTemplateDraft(item) ? item.draft_message_bubbles_json : item.message_bubbles_json) ? JSON.parse((hasTemplateDraft(item) ? item.draft_message_bubbles_json : item.message_bubbles_json)!) : null,
         question: questionValue(draftQuestionJsonOf(item)),
@@ -414,6 +422,7 @@ templates.get('/api/templates/:id', async (c) => {
       },
     });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     throw err;
   }
 });
@@ -469,6 +478,7 @@ templates.get('/api/templates/:id/usages', async (c) => {
     );
     return c.json({ success: true, data: { ...usage, broadcasts, reminderEnrollments } });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     throw err;
   }
 });
@@ -486,6 +496,7 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
   try {
     const body = await c.req.json<{
       accountId?: string;
+      senderId?: string | null;
       name: string;
       category?: string;
       messageType: string;
@@ -568,7 +579,9 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
     const extraTree = { question: question.question?.choices.map(choice => ({ tapExtras: { tagIds: choice.addTagIds, scoreChange: choice.scoreChange } })), content: !question.question && body.messageType !== 'text' && body.messageContent ? JSON.parse(body.messageContent) : null };
     const extrasError = await validateTapExtraReferences(c.env.DB, extraTree, body.accountId ?? null);
     if (extrasError) return c.json({ success: false, error: extrasError, code: 'TAP_EXTRA_INVALID', field: 'tapExtras', fieldErrors: { tapExtras: extrasError } }, 422);
+    const selectedSender=await selectedBroadcastSender(c,body.accountId,body.senderId);
     const item = await createTemplate(c.env.DB, {
+      ...selectedSender,
       ...body,
       folderId: folder.folderId ?? null,
       lineAccountId: body.accountId,
@@ -585,6 +598,7 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
     // 作った直後は未公開(版0・公開日時なし・下書きあり)。
     return c.json({ success: true, data: { id: item.id, name: item.name, category: item.category, messageType: item.message_type, messageContent: item.message_content, messageBubbles: item.message_bubbles_json ? JSON.parse(item.message_bubbles_json) : null, question: questionValue(item.question_json), questionStatus: item.question_status, folderId: item.folder_id ?? null, hasDraft: true, publishedVersion: 0, publishedAt: null, draftRevision: 1, createdAt: item.created_at, updatedAt: item.updated_at } }, 201);
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     if (err instanceof MediaReferenceAccountError) {
       return inputError(c, { success: false, error: '別のLINEアカウントのメディアは使用できません' }, 422, ["messageContent"]);
     }
@@ -596,6 +610,7 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
   try {
     const id = c.req.param('id');
     const body = await c.req.json<{
+      senderId?: string | null;
       name?: string;
       category?: string;
       messageType?: string;
@@ -637,7 +652,7 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
       || 'carouselTapLimitMode' in body
       || 'carouselTapLimitText' in body;
     const touchesQuestion = 'question' in body || body.questionStatus !== undefined;
-    const hasContentEdit = changesMessage || touchesCarousel || touchesQuestion;
+    const hasContentEdit = changesMessage || touchesCarousel || touchesQuestion || body.senderId!==undefined;
     // 種別・本文の土台は「編集中の下書きがあればそれ、なければ公開版」。
     // 本文だけ直す場合や、2回目の保存で1回目の下書きへ足す場合がある。
     const baseMessageType = body.messageType
@@ -713,7 +728,9 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
     }
     let savedDraft;
     if (hasContentEdit) {
+      const selectedSender=body.senderId===undefined?{}:await selectedBroadcastSender(c,existing.line_account_id,body.senderId);
       savedDraft = await saveTemplateDraft(c.env.DB, id, {
+        ...selectedSender,
         ...metadataUpdates,
         expectedVersion: body.expectedVersion,
         expectedDraftRevision: body.expectedDraftRevision,
@@ -755,6 +772,7 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
       },
     });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     if (err instanceof MediaReferenceAccountError) {
       return inputError(c, { success: false, error: '別のLINEアカウントのメディアは使用できません' }, 422, ["messageContent"]);
     }
@@ -870,6 +888,7 @@ templates.post('/api/templates/:id/publish', requireDeliveryAccess('templates'),
       },
     });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     const code = err instanceof Error ? err.message : '';
     if (code === 'TEMPLATE_VERSION_CONFLICT') {
       return c.json({ success: false, error: 'ほかの人が先に公開しました。開き直して確認してください' }, 409);
@@ -917,6 +936,7 @@ templates.get('/api/templates/:id/versions', async (c) => {
       })),
     });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     throw err;
   }
 });
@@ -967,6 +987,7 @@ templates.post('/api/templates/:id/revert', requireDeliveryAccess('templates'), 
       },
     });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     const code = err instanceof Error ? err.message : '';
     if (code === 'TEMPLATE_NOT_FOUND') {
       return fail(c, 404, 'TEMPLATE_NOT_FOUND');
@@ -1048,6 +1069,7 @@ templates.delete('/api/templates/:id', requireDeliveryAccess('templates'), async
     } else await deleteTemplate(c.env.DB, id);
     return c.json({ success: true, data: null });
   } catch (err) {
+    if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     throw err;
   }
 });

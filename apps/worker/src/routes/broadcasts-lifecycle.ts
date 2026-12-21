@@ -1,3 +1,5 @@
+import { selectedBroadcastSender } from '../services/broadcast-sender.js';
+import { GapError } from '../services/gap-common.js';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { storedDeliveryLimit, deliveryLimitFromOptions, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { logger } from '@line-crm/shared/server';
@@ -38,6 +40,7 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   }
 
   const body = await c.req.json<{
+    senderId?: string | null;
     title?: string;
     messageType?: BroadcastMessageType;
     messageContent?: string;
@@ -210,6 +213,7 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   }
 
   const snapshotSemanticsChanged = (
+    (body.senderId!==undefined&&(body.senderId||null)!==(existing.sender_id??null)) ||
     (body.messageType !== undefined && body.messageType !== existing.message_type)
     || (body.messageContent !== undefined && body.messageContent !== existing.message_content)
     || (body.messageBubbles !== undefined
@@ -337,7 +341,13 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     }
   }
 
+  let selectedSender;
+  if(body.senderId!==undefined && (body.senderId||null)!==(existing.sender_id??null)){
+    try{selectedSender=await selectedBroadcastSender(c,body.lineAccountId??existing.line_account_id,body.senderId);}catch(e){if(e instanceof GapError)return c.json({success:false,error:e.code},e.status);throw e;}
+  }
+  if(existing.correction_of_broadcast_id && (body.targetType!==undefined&&body.targetType!==existing.target_type || body.targetTagId || body.segmentConditions && !sameJsonMeaning(existing.segment_conditions,body.segmentConditions) || body.lineAccountId&&body.lineAccountId!==existing.line_account_id || body.messageOptions&&deliveryLimitFromOptions(body.messageOptions))) return c.json({success:false,error:'correction_audience_is_fixed'},409);
   const updates: Parameters<typeof updateBroadcast>[2] = {
+    ...(selectedSender?{sender_id:selectedSender.senderId,sender_snapshot_json:selectedSender.senderSnapshotJson}:{}),
     title: body.title,
     message_type: body.messageType,
     message_content: body.messageContent,

@@ -1,4 +1,6 @@
 export interface TemplateVersionRow {
+  sender_id?: string | null;
+  sender_snapshot_json?: string | null;
   id: string;
   template_id: string;
   version_number: number;

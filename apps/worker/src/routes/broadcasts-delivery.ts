@@ -1,3 +1,4 @@
+import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
@@ -54,6 +55,7 @@ export const delete__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcas
   if (!existing || !await canAccessBroadcast(c.env.DB, c.get('staff'), existing)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
   if (existing.status !== 'draft' && existing.status !== 'scheduled') {
     return c.json({ success: false, error: broadcastDeleteConflictMessage(existing.status) }, 409);
@@ -87,6 +89,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   if (!await canAccessBroadcast(c.env.DB, c.get('staff'), existing)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
   // 行のaccountを共通境界へ渡す。/broadcasts持ちstaffだけが送れる。
   const sendBoundary = await broadcastWriteBoundary(c, broadcastAccountIds(existing), { operationKey: BROADCAST_DEFINITION_PUBLISH_KEY });
@@ -592,7 +595,9 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
   if (!await canAccessBroadcast(c.env.DB, c.get('staff'), existing)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(existing.correction_of_broadcast_id)return c.json({success:false,error:'correction_requires_saved_audience'},409);
   if (storedDeliveryLimit(existing)) return c.json({success:false,error:'上限付きの配信は、送信前の確認から送ってください。'},409);
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
 
   const body = await c.req.json<{ conditions: SegmentCondition }>();
