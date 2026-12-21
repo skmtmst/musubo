@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CardHeader } from '@/components/shared/card'
 import DateField from '@/components/shared/date-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { isDetailColumnsCollapsedWidth, useDetailColumnsCollapsed } from '@/components/templates/detail-columns'
 import { dayLabel } from './format'
 import styles from './inventory.module.css'
 
@@ -11,12 +12,30 @@ export default function StockListHeading({ date, busy, onChange, children }: {
   children?: ReactNode
   onChange: (date: string) => void
 }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const templateCollapsed = useDetailColumnsCollapsed()
+  const [fallbackCollapsed, setFallbackCollapsed] = useState(false)
+  useLayoutEffect(() => {
+    if (templateCollapsed !== null) return
+    const frame = ref.current?.closest('[data-page-template]')
+    if (!frame) return
+    const measure = () => setFallbackCollapsed(isDetailColumnsCollapsedWidth(frame.getBoundingClientRect().width))
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(frame)
+    return () => observer.disconnect()
+  }, [templateCollapsed])
+  const asideCollapsed = templateCollapsed ?? fallbackCollapsed
   const handleChange = (next: string) => {
     if (busy) return
     onChange(next)
   }
-  return <div className={styles.sectionHeadRow}>
-    <CardHeader size="stacked" titleId="rs-stock-title" title={`時間帯ごとの在庫（${dayLabel(date)}）`} meta="予約台帳の予約から、埋まっている卓と空きを出します。行を押すと右に空席の状況が出ます" />
+  const meta = asideCollapsed
+    ? '予約台帳の予約から、埋まっている卓と空きを出します。行を選び「この時間帯の卓を見る」で空席の状況を確認できます'
+    : '予約台帳の予約から、埋まっている卓と空きを出します。行を押すと右に空席の状況が出ます'
+  return <div ref={ref} className={styles.sectionHeadRow}>
+    <CardHeader size="stacked" titleId="rs-stock-title" title={`時間帯ごとの在庫（${dayLabel(date)}）`} meta={meta} />
     <span className={styles.datePicker}><SaveErrorField names={["date"]}><DateField displayFormat="short" aria-label="在庫の日付" value={date} disabled={busy} onChange={handleChange} /></SaveErrorField></span>
     {children}
   </div>

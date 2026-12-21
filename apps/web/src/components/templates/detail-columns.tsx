@@ -6,8 +6,15 @@ import { PreviewFirst } from './preview-first'
 import styles from './page-templates.module.css'
 import detailStyles from '@/components/shared/detail-content.module.css'
 
-export const DetailColumnsCollapsedContext = createContext(false)
-export function useDetailColumnsCollapsed() { return useContext(DetailColumnsCollapsedContext) }
+/** page-templates.module.css の @container v8-page と同じ、単独描画時の境界。 */
+export const DETAIL_COLUMNS_COLLAPSE_MAX_WIDTH = 1099
+export function isDetailColumnsCollapsedWidth(width: number): boolean {
+  return width > 0 && width <= DETAIL_COLUMNS_COLLAPSE_MAX_WIDTH
+}
+
+export const DetailColumnsCollapsedContext = createContext<boolean | null>(null)
+/** 型の内側では実際のCSSの畳み状態を共有し、単独描画ではnullを返す。 */
+export function useDetailColumnsCollapsed(): boolean | null { return useContext(DetailColumnsCollapsedContext) }
 
 /** 詳細の本文と補助欄。狭い板では補助欄を畳み、操作は開いて使う。 */
 export function DetailColumns({ children, aside, preview, asideLabel, expanded, onExpandedChange, presentation, variant, toggleLabel, showToggle = true, asideLayout, collapsedActions }: {
@@ -42,7 +49,7 @@ export function DetailColumns({ children, aside, preview, asideLabel, expanded, 
     if (frame) observer?.observe(frame)
     window.addEventListener('resize', measure)
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
-  }, [hasAside, showToggle])
+  }, [hasAside, showToggle, variant])
   const scrollFrame = useRef(0)
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), [])
   const toggle = () => {

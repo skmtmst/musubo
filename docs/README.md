@@ -2243,3 +2243,4 @@
 
 - [お金以外の直し39本の列車](release-log/unreleased/0000-kenta-train-1222.md)
 - [飲食店の設定導線と見本の拡大表示の修正履歴](release-log/unreleased/633-kenta-restaurant-settings.md) — 反映履歴、確認 2026-12-21。
+- [予約枠・在庫の臨時休業登録と空き卓・日付欄・案内文の修正履歴](release-log/unreleased/635-kenta-restaurant-inventory.md) — 反映履歴、確認 2026-12-21。
