@@ -40,6 +40,7 @@ events.post('/api/liff/events/waitlist/:token/accept', inputJsonBoundary(), asyn
   });
   if (result.kind === 'not_found') return liffBookingResponse(c, bad(c, 'waitlist_offer_not_found', 404));
   if (result.kind === 'expired') return liffBookingResponse(c, bad(c, 'waitlist_offer_expired', 410));
+  if (result.kind === 'pass_required') return liffBookingJson(c, { error: 'pass_required', message: '回数券・月謝を用意してからもう一度承諾してください', retryable: true }, 400);
   if (result.kind === 'unavailable') return liffBookingResponse(c, bad(c, 'waitlist_offer_unavailable', 409));
 
   // DB上の予約確定が先。以降の派生処理が失敗しても、承諾そのものを失敗へ戻さない。

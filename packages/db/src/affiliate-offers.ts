@@ -3,7 +3,7 @@ import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from './id-queries.js';
 import { readFolderAssignment } from './folder-assignment.js';
-import { dbTableExists, jstNow } from './utils.js';
+import { dbTableExists, followTimeSql, jstNow } from './utils.js';
 import {
   ensureConversionRewardSnapshot,
   resolveApprovalRewardBasis,
@@ -1032,7 +1032,10 @@ export async function createOfferVersion(
  * 時刻として比べる(文字列の形に依存しないため。affiliate-attribution 参照)。
  */
 export function jstMonthRange(at?: string): { start: string; end: string } {
-  const base = at ? new Date(at) : new Date();
+  const time = at?.replace(' ', 'T');
+  const zoned = time && !/(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(time)
+    ? time + (time.length === 10 ? 'T00:00:00+09:00' : '+09:00') : time;
+  const base = zoned ? new Date(zoned) : new Date();
   const jst = japanCalendar(base);
   const year = jst.getUTCFullYear();
   const month = jst.getUTCMonth();
@@ -1088,8 +1091,8 @@ export async function getOfferCapStatus(
            FROM conversion_events ce
            JOIN affiliate_links al ON al.ref_code = ce.attributed_ref_code
           WHERE al.offer_id = ? AND ce.affiliate_id = ?
-            AND julianday(ce.created_at) >= julianday(?)
-            AND julianday(ce.created_at) < julianday(?)`,
+            AND ${followTimeSql('ce.created_at')} >= julianday(?)
+            AND ${followTimeSql('ce.created_at')} < julianday(?)`,
       )
       .bind(offerId, opts.affiliateId, start, end)
       .first<{ used: number }>();

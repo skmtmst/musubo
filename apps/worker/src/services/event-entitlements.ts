@@ -26,7 +26,8 @@ export async function eventEntitlementUse(db: D1Database, account: string, booki
   return db.prepare(`INSERT INTO event_booking_entitlement_uses
     (event_booking_id,event_booking_id_history,line_account_id,event_id,slot_id,starts_at,entitlement_id,period_start,period_end,operation_key,created_at,updated_at)
     SELECT b.id,b.id,b.line_account_id,b.event_id,b.slot_id,s.starts_at,?,?,?,'event-use:'||b.id,?,?
-    FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id WHERE b.id=? AND b.line_account_id=?`)
+    FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id WHERE b.id=? AND b.line_account_id=?
+      AND NOT EXISTS(SELECT 1 FROM event_booking_entitlement_uses u WHERE u.operation_key='event-use:'||b.id)`)
     .bind(id, period.periodStart, period.periodEnd, new Date().toISOString(), new Date().toISOString(), booking, account);
 }
 
@@ -79,4 +80,26 @@ export async function discardUnacceptedEventBooking(db:D1Database,account:string
 async function eventEntitlementPeriod(db:D1Database,account:string,id:string,at:string) {
  const fixed=await db.prepare('SELECT period_start,service_end FROM booking_monthly_bound_rights WHERE entitlement_id=? AND account_id=?').bind(id,account).first<{period_start:string;service_end:string}>();
  return fixed?{periodStart:fixed.period_start,periodEnd:fixed.service_end}:entitlementMonth(at,await getAccountTimeZone(db,account));
+}
+
+/** 事前確認後に券必須へ変わっても、予約INSERT自身で止める。 */
+export function eventPassRequirementSql(account: string, event: string): string {
+ return `(? IS NOT NULL OR NOT EXISTS (SELECT 1 FROM booking_pass_plans p
+   WHERE p.line_account_id=${account} AND p.status!='draft' AND p.allow_without_pass=0
+     AND p.event_target_scope_json IS NOT NULL AND (json_array_length(p.event_target_scope_json)=0
+       OR EXISTS(SELECT 1 FROM json_each(p.event_target_scope_json) WHERE value=${event}))))`;
+}
+
+/** 待ちの承諾時に本人の使える券を選ぶ。券不要なら消化しない。 */
+export async function waitlistEntitlement(db:D1Database,account:string,friend:string,event:string,at:string) {
+ try { await assertEventPassRequirement(db,account,event,null); return { required:false, id:null }; }
+ catch(error) { if(!(error instanceof EntitlementError))throw error; }
+ const candidates=await db.prepare(`SELECT id FROM booking_entitlements
+   WHERE line_account_id=? AND friend_id=? AND status='active' ORDER BY expires_at,id`)
+   .bind(account,friend).all<{id:string}>();
+ for(const row of candidates.results) {
+   try { await validateEventEntitlement(db,account,friend,event,row.id,at); return {required:true,id:row.id}; }
+   catch(error) { if(!(error instanceof EntitlementError))throw error; }
+ }
+ return {required:true,id:null};
 }

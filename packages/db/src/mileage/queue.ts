@@ -1,3 +1,4 @@
+import { recoverAdjustmentLots } from './adjustments-recovery.js';
 import { accountFeatureOffExclusionSql, isAccountFeatureEnabled } from '../account-settings.js';
 import { jstNow } from '../utils.js';
 import { type MileageQueueResult, type EngagementEvent, type FollowingMileageReconcileResult } from './types.js';
@@ -25,6 +26,7 @@ export async function processPendingMileageEvents(
   db: D1Database,
   options: { limit?: number; now?: string } = {},
 ): Promise<MileageQueueResult> {
+  await recoverAdjustmentLots(db);
   const requested = Math.min(250, Math.max(1, options.limit ?? 100));
   const limit = Math.min(30, requested);
   const now = options.now ?? jstNow();

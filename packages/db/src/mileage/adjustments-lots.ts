@@ -164,10 +164,10 @@ export async function repairAdjustmentLotShortfall(
   db: D1Database,
   entry: MileageLedgerEntry,
   owedTotal: number,
-): Promise<void> {
+): Promise<boolean> {
   const recorded = readLotConsumed(entry.metadata);
   let claimed = owedTotal - recorded.reduce((sum, item) => sum + item.amount, 0);
-  if (claimed <= 0) return;
+  if (claimed <= 0) return true;
   const key = entry.beneficiary_user_id
     ? `user:${entry.beneficiary_user_id}`
     : `friend:${entry.beneficiary_friend_id}`;
@@ -186,7 +186,7 @@ export async function repairAdjustmentLotShortfall(
   ).bind(entry.program_id, key, now).first<{ total: number }>();
   const excess = Number(usableRow?.total ?? 0) - Number(balanceRow?.available ?? 0);
   claimed = Math.min(claimed, excess);
-  if (claimed <= 0) return;
+  if (claimed <= 0) return true;
   let guard = 0;
   while (claimed > 0 && guard < 8) {
     guard += 1;
@@ -237,6 +237,7 @@ export async function repairAdjustmentLotShortfall(
       lotConsumed: recorded,
     });
   }
+  return claimed <= 0;
 }
 
 export function tryParseMetadata(metadata: string | null | undefined): Record<string, unknown> {

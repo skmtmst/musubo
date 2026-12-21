@@ -14,8 +14,9 @@ import {
   getMileageSummaryForFriend,
   postMileageAdjustment,
   postMileageEntry,
+  processPendingMileageEvents,
 } from '../src/mileage/index.js';
-import { voidMileageLedgerEntry } from '../src/mileage/approvals.js';
+import { approveMileageAdjustmentRequest, createMileageAdjustmentApprovalRequest, voidMileageLedgerEntry } from '../src/mileage/approvals.js';
 import {
   MileageRewardError,
   createMileageRewardDraft,
@@ -23,6 +24,7 @@ import {
   publishMileageReward,
   reserveMileageRewardRedemption,
 } from '../src/mileage/rewards.js';
+import { recoverAdjustmentLots } from '../src/mileage/adjustments-recovery.js';
 import { asD1 } from './d1-test-helper.js';
 
 let sqlite: Database.Database;
@@ -347,7 +349,10 @@ describe('R359 手動減算と付与内訳の一致', () => {
     db = good;
     expect(faulted).toBe(true);
 
-    const failed = results[0].status === 'rejected' ? failedKey : otherKey;
+    expect(results.map(result => result.status)).toEqual(['fulfilled','fulfilled']);
+    const pending = sqlite.prepare("SELECT idempotency_key FROM mileage_ledger WHERE json_extract(metadata,'$.lotRepairPending')=1").get() as {idempotency_key:string};
+    expect(pending).toBeDefined();
+    const failed = {idempotencyKey:pending.idempotency_key};
     const retried = await adjust(-80, failed);
     expect(retried.replayed).toBe(true);
     expect(await balance()).toBe(40);
@@ -383,7 +388,10 @@ describe('R359 手動減算と付与内訳の一致', () => {
     db = good;
     expect(faulted).toBe(true);
 
-    const failed = results[0].status === 'rejected' ? failedKey : otherKey;
+    expect(results.map(result => result.status)).toEqual(['fulfilled','fulfilled']);
+    const pending = sqlite.prepare("SELECT idempotency_key FROM mileage_ledger WHERE json_extract(metadata,'$.lotRepairPending')=1").get() as {idempotency_key:string};
+    expect(pending).toBeDefined();
+    const failed = {idempotencyKey:pending.idempotency_key};
     const retried = await Promise.all([
       adjust(-60, failed),
       adjust(-60, failed),
@@ -392,4 +400,63 @@ describe('R359 手動減算と付与内訳の一致', () => {
     expect(await balance()).toBe(80);
     expect(usableLotsTotal()).toBe(80);
   });
+});
+
+it('確定後の消費印が落ちても成功し、再送で二重減額しない', async () => {
+  await grant(100);
+  const good = db;
+  db = { ...good, prepare(sql: string) {
+    if (sql.includes("'$.lotConsumed'")) throw Error('fixture marker failure');
+    return good.prepare(sql);
+  }} as D1Database;
+  const key = { idempotencyKey: 'post-commit-marker-failure' };
+  const result = await adjust(-60, key);
+  expect(result.balanceAfter).toBe(40);
+  db = good;
+  await processPendingMileageEvents(db);
+  await recoverAdjustmentLots(db);
+  expect(sqlite.prepare("SELECT COUNT(*) n FROM mileage_ledger WHERE json_extract(metadata,'$.lotRepairPending')=1").get()).toEqual({n:0});
+  await adjust(-60, key);
+  expect(await balance()).toBe(40);
+  expect(usableLotsTotal()).toBe(40);
+});
+
+it('高額減額の消費印だけ失敗しても承認済みを返し見回りで復旧する', async () => {
+  await grant(10000);
+  const {request} = await createMileageAdjustmentApprovalRequest(db, {
+    lineAccountId:'acc-a',friendId:'fa-1',direction:'decrease',amount:5000,
+    reasonCategory:'correction',reason:'残高補正',idempotencyKey:'approval-marker-failure',
+    staffId:'owner-a',staffName:'依頼者',
+  });
+  const good=db;
+  const faulty={...good,prepare(sql:string) {
+    if(sql.includes("'$.lotConsumed'"))throw Error('fixture marker failure');
+    return good.prepare(sql);
+  }} as D1Database;
+  const input={requestId:request.id,lineAccountId:'acc-a',staffId:'owner-b',staffName:'承認者'};
+  expect(await approveMileageAdjustmentRequest(faulty,input)).toMatchObject({request:{status:'approved'},entry:{amount:-5000}});
+  await recoverAdjustmentLots(good); await recoverAdjustmentLots(good);
+  await expect(approveMileageAdjustmentRequest(good,input)).rejects.toMatchObject({code:'approval_request_not_pending'});
+  expect(await balance()).toBe(5000);
+  expect(usableLotsTotal()).toBe(5000);
+  expect(sqlite.prepare("SELECT COUNT(*) n FROM mileage_adjustment_approval_events WHERE action='approved'").get()).toEqual({n:1});
+});
+
+it('取り直しに不足が残る間は見回り対象から消さない',async()=>{
+ await grant(100);
+ const good=db; let first=true;
+ db={...good,batch:async(statements:D1PreparedStatement[])=>{
+   if(first){first=false;const result=await good.batch(statements.slice(0,1));return [...result,...statements.slice(1).map(()=>({meta:{changes:0}}))];}
+   return statements.map(()=>({meta:{changes:0}}));
+ }} as D1Database;
+ const result=await adjust(-60,{idempotencyKey:'unfinished-shortfall'});
+ expect(JSON.parse(result.entry.metadata!).lotRepairPending).toBe(true);
+ db=good; await recoverAdjustmentLots(db); await recoverAdjustmentLots(db);
+ expect(await balance()).toBe(40); expect(usableLotsTotal()).toBe(40);
+});
+
+it('ロット表のない最小DBでは見回りを実行しない',async()=>{
+ const minimal=new Database(':memory:');
+ try { await expect(recoverAdjustmentLots(asD1(minimal))).resolves.toBeUndefined(); }
+ finally { minimal.close(); }
 });

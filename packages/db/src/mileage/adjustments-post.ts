@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { dbTableExists, jstNow } from '../utils.js';
 import { type MileageLedgerEntry, type MileageAdjustmentResult, type PostMileageAdjustmentInput, type AdjustmentLotConsumption } from './types.js';
 import { DEFAULT_MILEAGE_PROGRAM_ID, ensureBuiltInProgram } from './program.js';
@@ -40,6 +41,7 @@ export async function postMileageAdjustment(
   const now = input.occurredAt ?? jstNow();
   const baseMetadata = JSON.stringify({
     adjustmentFingerprint: fingerprint,
+    lotRepairPending: input.amount < 0,
     reasonCategory: input.reasonCategory,
     sourceReferenceId: input.sourceReferenceId ?? null,
     lineAccountId: input.lineAccountId,
@@ -142,10 +144,11 @@ export async function postMileageAdjustment(
   // （期限切れ・過去の不整合の不足受容は従来どおり）。
   // 台帳を書かなかった再送（ledgerChanges 0）は、台帳を書いた側が取り直しを済ませている
   // ため、ここでは何もしない（二重消費防止）。
+  let shortfall = 0;
+  try {
   if (input.amount < 0 && ledgerChanges > 0 && lotSpends.length > 0) {
     // 確定した消費の印。再送の請求はこの印の残りだけにする。
     const consumed: AdjustmentLotConsumption[] = [];
-    let shortfall = 0;
     for (let index = 0; index < lotSpends.length; index += 1) {
       if (Number(batchResults[1 + index]?.meta?.changes ?? 0) === 0) {
         shortfall += lotSpends[index].amount;
@@ -204,6 +207,15 @@ export async function postMileageAdjustment(
     // 確定分を台帳へ刻む。再送はこの印の残りだけを請求するため、
     // 印が無くても残高超過の上限で二重消費しない。
     await recordLotConsumed(db, id, programId, input.idempotencyKey, consumed);
+  }
+
+    if (input.amount < 0 && ledgerChanges > 0 && shortfall === 0) {
+      await db.prepare("UPDATE mileage_ledger SET metadata=json_set(metadata,'$.lotRepairPending',json('false')) WHERE id=?")
+        .bind(id).run();
+    }
+  } catch {
+    // 台帳は確定済み。後処理の失敗を承認失敗に変えず、永続の印から次回回収する。
+    logger.error('mileage_adjustment.lot_repair_deferred');
   }
 
   const inserted = await db
