@@ -21,7 +21,7 @@ export function returnOrigin(env:StripeTestEnv):string {
 export async function stripeRequest(env:StripeTestEnv,account:string,method:'GET'|'POST',path:string,
  params:URLSearchParams,key?:string,signal?:AbortSignal):Promise<Record<string,unknown>> {
  const secret=requireStripeTest(env);
- if(!/^acct_[A-Za-z0-9]+$/.test(account)||!/^\/(customers(?:\/search)?|checkout\/sessions|payment_intents|setup_intents|refunds)(?:\/[A-Za-z0-9_]+)?$/.test(path))throw new GapError('stripe_test_invalid_target',409);
+ if(!/^acct_[A-Za-z0-9]+$/.test(account)||(!/^\/(customers(?:\/search)?|checkout\/sessions|payment_intents|setup_intents|refunds)(?:\/[A-Za-z0-9_]+)?$/.test(path)&&!/^\/(?:payment_intents\/pi_[A-Za-z0-9_]+\/cancel|checkout\/sessions\/cs_test_[A-Za-z0-9_]+\/expire)$/.test(path)))throw new GapError('stripe_test_invalid_target',409);
  const response=await tracedFetch('https://api.stripe.com/v1'+path+(method==='GET'&&params.size?'?'+params.toString():''),{
   method,redirect:'error',signal:signal??AbortSignal.timeout(10_000),
   headers:{Authorization:'Bearer '+secret,'Stripe-Account':account,'Stripe-Version':STRIPE_BOOKING_API_VERSION,

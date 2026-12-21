@@ -7,6 +7,7 @@ import { BookingStripeError, normalizeBookingStripeEvent, storeBookingStripeRece
 export const bookingStripeWebhook = new Hono<Env>();
 /** Connect試験イベントの唯一の実受信口。署名鍵は模擬やSaaSの鍵へ戻さない。 */
 bookingStripeWebhook.post('/api/booking/stripe-test/webhook',async c => {
+  if(c.env.DEPLOY_ENV!=='staging')return c.json({success:false,error:'stripe_test_environment_required'},503);
   const raw = await readBodyWithinLimit(c.req.raw);
   if (raw === null) return c.json({success: false, error: 'body_too_large'},413);
   const secret = c.env.BOOKING_STRIPE_TEST_CONNECT_WEBHOOK_SECRET;

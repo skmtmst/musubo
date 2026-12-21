@@ -68,8 +68,8 @@ it('別本人・金額不一致の通知は受信だけ保存し業務を変え�
  expect(f.raw.prepare('SELECT status FROM booking_payments').get()).toEqual({status:'pending'});
 });
 it('同じPaymentIntentの成功は失敗の受信順を越えて確定し、成功を遅い失敗で戻さない',async()=>{
- f.raw.exec(`INSERT INTO booking_payment_methods(id,friend_id,line_account_id,setup_id,stripe_customer_id,stripe_payment_method_id,status,idempotency_key,created_at,connected_account)
- VALUES('card','f','a','seti_card','cus_fixture','pm_fixture','ready','card','2026-12-21','acct_fixture');
+ f.raw.exec(`INSERT INTO booking_payment_methods(id,friend_id,line_account_id,setup_id,stripe_customer_id,stripe_payment_method_id,status,idempotency_key,created_at,connected_account,connection_identity)
+ VALUES('card','f','a','seti_card','cus_fixture','pm_fixture','ready','card','2026-12-21','acct_fixture','2026-12-21');
  UPDATE bookings SET status='cancelled' WHERE id='bk';
  INSERT INTO booking_charges(id,booking_id,line_account_id,kind,amount,policy_snapshot_json,status,created_at,updated_at)
  VALUES('charge','bk','a','cancellation_fee',8400,'{}','pending','2026-12-21','2026-12-21');`);
@@ -97,6 +97,7 @@ it('非同期の全額返金は署名済みtest通知・元入金・金額を突
  revision=(f.raw.prepare('SELECT confirmation_revision FROM booking_payments').get() as {confirmation_revision:number}).confirmation_revision;
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({id:'re_fixture',object:'refund',status:'pending',amount:8400,currency:'jpy',payment_intent:'pi_fixture',metadata:{operation_id:op('refund').id}})));
  expect(await (await call('/payments/p/refund',{expectedVersion:revision,reason:'試験返金',confirmed:true,confirmedIrreversible:true},'refund')).json()).toMatchObject({data:{status:'processing'}});
+ f.raw.exec("UPDATE booking_payments SET confirmation_revision=confirmation_revision+1 WHERE id='p'");
  const refunded={id:'re_fixture',object:'refund',livemode:undefined,status:'succeeded',amount:8400,currency:'jpy',payment_intent:'pi_fixture'};
  expect((await webhook('refund.updated',{...refunded,payment_intent:'pi_other'},'evt_refund_bad')).status).toBe(202);
  expect(f.raw.prepare('SELECT status FROM booking_payments').get()).toEqual({status:'paid'});

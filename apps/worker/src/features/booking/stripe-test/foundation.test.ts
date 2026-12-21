@@ -16,7 +16,7 @@ beforeEach(()=>{
  f=gapFixture();seedGapBooking(f,'bk','cancelled');
  f.raw.exec(`INSERT INTO booking_payment_connections(line_account_id,provider,provider_account_id,test_mode,connected_at) VALUES('a','stripe','acct_fixture',1,'2026-12-21');
  INSERT INTO booking_payment_methods(id,friend_id,line_account_id,setup_id,stripe_customer_id,stripe_payment_method_id,test_mode,status,idempotency_key,created_at) VALUES('card','f','a','seti_fixture','cus_fixture','pm_fixture',1,'ready','card','2026-12-21');
- UPDATE booking_payment_methods SET connected_account='acct_fixture';
+ UPDATE booking_payment_methods SET connected_account='acct_fixture',connection_identity='2026-12-21';
  INSERT INTO booking_charges(id,booking_id,line_account_id,kind,amount,policy_snapshot_json,status,created_at,updated_at) VALUES('charge','bk','a','cancellation_fee',8400,'{"enabled":true}','pending','2026-12-21T00:00:00Z','2026-12-21T00:00:00Z');`);
  mock(()=>pi());
 });
@@ -142,9 +142,9 @@ it('年越しのJST確定から24時間・1時間前を守り、取消撤回後�
  expect(f.raw.prepare('SELECT scheduled_at,notice_due_at FROM booking_charges').get()).toEqual({scheduled_at:'2027-01-01T14:30:00.000Z',notice_due_at:'2027-01-01T13:30:00.000Z'});
  expect(fetch).not.toHaveBeenCalled();
 });
-it('管理者が無効化された場合は送信開始のCASでも止める',async()=>{
+it('無効な管理者は入口で拒否して送信しない',async()=>{
  f.raw.exec("UPDATE staff_members SET is_active=0 WHERE id='o'");
- expect((await charge()).status).toBe(409);expect(fetch).not.toHaveBeenCalled();
+ expect((await charge()).status).toBe(403);expect(fetch).not.toHaveBeenCalled();
 });
 it('入金後に再接続した口座で返金しない',async()=>{
  await charge();const row=f.raw.prepare("SELECT version FROM booking_charges WHERE id='charge'").get() as {version:number};

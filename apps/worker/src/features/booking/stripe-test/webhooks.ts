@@ -44,6 +44,7 @@ export async function applyStripeTestEvent(db:D1Database,event:BookingStripeEven
  return applyBookingStripeReceipt(db,event.account,event.id,async({binding,event:e})=>{
   const o=await readOperation(db,found.line_account_id,found.id),s=JSON.parse(o.request_json) as RequestSnapshot;
   if(binding.targetId!==o.id||binding.accountId!==o.line_account_id||binding.friendId!==o.friend_id||binding.tenantId!==o.tenant_id)throw new GapError('stripe_test_event_scope_mismatch',409);
+  if(o.active_slot===0)return [];
   if(['succeeded','expired','canceled'].includes(o.status)||(o.status==='failed'&&!(o.kind==='charge'&&e.type==='payment_intent.succeeded')))return [];
   return resultStatements(db,o,s,eventResult(o,s,e));
  });
@@ -54,6 +55,7 @@ export async function drainStripeTestReceipts(db:D1Database){
  ON b.scope_id=r.scope_id AND b.process_kind='booking_stripe_object' AND b.step_key='binding'
  AND b.subject_id=json_extract(r.input_json,'$.event.object.id')
  JOIN booking_stripe_test_operations o ON o.id=json_extract(b.input_json,'$.targetId')
+ JOIN booking_payment_connections live ON live.line_account_id=o.line_account_id AND live.disconnected_at IS NULL AND live.test_mode=1 AND live.provider_account_id=o.connected_account AND live.connected_at=o.connection_identity
  WHERE r.process_kind='booking_stripe_webhook' AND r.step_key='apply' AND r.status='pending'
  AND r.customer_redaction_requested_at IS NULL AND r.error_code IS NULL ORDER BY r.created_at LIMIT 100`).all<{input_json:string}>();
  for(const row of rows.results)await applyStripeTestEvent(db,(JSON.parse(row.input_json) as {event:BookingStripeEvent}).event);

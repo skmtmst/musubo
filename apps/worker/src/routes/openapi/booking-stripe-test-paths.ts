@@ -12,7 +12,7 @@ const version={type:'integer',minimum:1};
 const refundProperties={expectedVersion:version,reason:{type:'string',minLength:1,maxLength:500},confirmed:{const:true},confirmedIrreversible:{const:true}};
 function action(summary:string,properties:Record<string,unknown>,required:string[]){return {
  tags:['Booking'],summary,
- description:'Stripe試験専用。stagingと明示ON、予約専用test鍵の種類を検査。本番不可。金額・通貨・外部IDはサーバの保存値を使用。同じ操作の別キー再実行は不可。結果不明は読取り照合まで保持。',
+ description:'Stripe試験専用。stagingと明示ON、予約専用test鍵の種類を検査。本番不可。金額・通貨・外部IDはサーバの保存値を使用。決済・返金は50〜99,999,999円の整数のみ。結果不明は読取り照合まで保持し再送しない。期限切れ・確定失敗は外部の終了（請求は取消済み）を確認した後だけ新しいキーで再発行可能。元のキーは元の結果を返す。解放済みの予約枠は復活させず、新しい予約でやり直す。',
  parameters:[account,target,key],requestBody:{required:true,content:{'application/json':{schema:{type:'object',additionalProperties:false,required,properties}}}},responses
 };}
 export const bookingStripeTestPaths={

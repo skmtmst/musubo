@@ -1,3 +1,4 @@
+import {requirePaymentAmount} from './amounts.js';
 import { GapError } from '../../../services/gap-common.js';
 import type { Kind,Operation,RequestSnapshot } from './types.js';
 export async function scope(db:D1Database,account:string,friend:string){
@@ -27,7 +28,8 @@ export async function loadTarget(db:D1Database,account:string,kind:Kind,id:strin
   .bind(id,account).first<{id:string;friend_id:string;booking_id:string;status:string;booking_status:string;amount:number;currency?:string;version?:number;confirmation_revision?:number;policy_snapshot_json?:string;provider?:string;provider_payment_id?:string;stripe_payment_intent_id?:string;refunded_amount?:number}>();
  if(!row)throw new GapError('not_found',404);
  if(!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion!==(row.version??row.confirmation_revision))throw new GapError('stale_confirmation',409);
- if(!Number.isSafeInteger(row.amount)||row.amount<=0||(!isCharge&&row.currency!=='JPY'))throw new GapError('stripe_test_invalid_amount',409);
+ requirePaymentAmount(row.amount);
+ if(!isCharge&&row.currency!=='JPY')throw new GapError('stripe_test_invalid_amount',409);
  if(kind==='refund'){
   if(row.status!==(isCharge?'succeeded':'paid')||(!isCharge&&row.refunded_amount!==0))throw new GapError('full_refund_not_available',409);
   const origin=await db.prepare(`SELECT * FROM booking_stripe_test_operations WHERE line_account_id=? AND target_id=? AND kind=? AND status='succeeded'`).bind(account,id,isCharge?'charge':'checkout').first<Operation>();
@@ -42,7 +44,8 @@ export async function loadTarget(db:D1Database,account:string,kind:Kind,id:strin
   const uncertain=await db.prepare(`SELECT 1 FROM booking_payments WHERE booking_id=? AND line_account_id=? AND status='pending'`).bind(row.booking_id,account).first();
   const remaining=row.amount-(paid?.amount??0);
   if(uncertain||remaining<=0||!Number.isSafeInteger(remaining))throw new GapError('charge_balance_unavailable',409);
-  return {friend:row.friend_id,amount:remaining,economicKey:'charge:'+row.booking_id,snapshot:{bookingId:row.booking_id,policySnapshot:row.policy_snapshot_json}};
+  requirePaymentAmount(remaining);
+  return {friend:row.friend_id,amount:remaining,economicKey:'charge:'+row.booking_id,snapshot:{bookingId:row.booking_id,policySnapshot:row.policy_snapshot_json,paidTotal:paid?.amount??0,chargeTotal:row.amount}};
  }
  if(row.provider!=='stripe'||!['unpaid','pending'].includes(row.status)||!['requested','confirmed'].includes(row.booking_status))throw new GapError('checkout_not_available',409);
  return {friend:row.friend_id,amount:row.amount,economicKey:'checkout:'+row.booking_id,snapshot:{paymentId:id,bookingId:row.booking_id}};

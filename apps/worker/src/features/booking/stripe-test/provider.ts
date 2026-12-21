@@ -80,9 +80,22 @@ export async function retrieveProviderOperation(env:StripeTestEnv,o:Operation,s:
  let path=pathFor(o),params:URLSearchParams;
  if(o.kind==='customer'){path='/customers/search';params=new URLSearchParams({query:`metadata['operation_id']:'${o.id}'`,limit:'100'});}
  else params=new URLSearchParams(o.kind==='refund'?{payment_intent:s.paymentIntent!,limit:'100'}:{customer:s.customer!,limit:'100'});
- const list=await stripeRequest(env,o.connected_account,'GET',path,params);
- if(!Array.isArray(list.data))throw new GapError('stripe_test_invalid_response',503);
- const found=list.data.filter(v=>v&&typeof v==='object'&&(v.metadata as {operation_id?:unknown})?.operation_id===o.id);
- if(found.length!==1)return null;
- return verifyResult(o,s,found[0]);
+ if(o.kind!=='customer'){
+  params.set('created[gte]',String(Math.floor(Date.parse(o.created_at)/1000)-300));
+  params.set('created[lte]',String(Math.floor(Date.parse(o.created_at)/1000)+86_700));
+ }
+ const found:Record<string,unknown>[]=[],cursors=new Set<string>();
+ for(let page=0;page<20;page++){
+  const list=await stripeRequest(env,o.connected_account,'GET',path,params);
+  if(!Array.isArray(list.data))throw new GapError('stripe_test_invalid_response',503);
+  const items=list.data as Record<string,unknown>[];
+  for(const item of items)if(item&&typeof item==='object'&&(item.metadata as {operation_id?:unknown})?.operation_id===o.id)found.push(item);
+  if(found.length>1)return null;
+  if(list.has_more!==true)return found.length===1?verifyResult(o,s,found[0]):null;
+  const cursor=o.kind==='customer'?list.next_page:items.at(-1)?.id;
+  if(typeof cursor!=='string'||!cursor||cursor.length>512||cursors.has(cursor))return null;
+  cursors.add(cursor);params.set(o.kind==='customer'?'page':'starting_after',cursor);
+ }
+ // Exhausting a bounded read budget is still unknown, never permission for another write.
+ return null;
 }

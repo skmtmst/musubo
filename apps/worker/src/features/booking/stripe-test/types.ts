@@ -2,11 +2,11 @@ export type Kind='customer'|'setup'|'checkout'|'charge'|'refund';
 export interface Operation {
  id:string;line_account_id:string;tenant_id:string;friend_id:string;connected_account:string;connection_identity:string;
  kind:Kind;target_id:string;economic_key:string;request_key:string;request_json:string;amount:number;currency:'jpy';
- review_required:number;status:string;provider_object_id:string|null;provider_payment_id:string|null;checkout_url:string|null;created_at:string;
+ active_slot:number;retired_at:string|null;review_required:number;status:string;provider_object_id:string|null;provider_payment_id:string|null;checkout_url:string|null;created_at:string;
 }
 export interface RequestSnapshot {
  expectedVersion?:number;reason?:string;confirmed?:boolean;confirmedIrreversible?:boolean;policyAccepted?:boolean;
- expiresAt?:number;returnOrigin?:string;policySnapshot?:string;customer?:string;paymentMethod?:string;paymentIntent?:string;paymentId?:string;bookingId?:string;
+ paidTotal?:number;chargeTotal?:number;expiresAt?:number;returnOrigin?:string;policySnapshot?:string;customer?:string;paymentMethod?:string;paymentIntent?:string;paymentId?:string;bookingId?:string;
  actorId:string;actorLabel:string;targetType:'booking'|'charge'|'payment'|'customer';
 }
 export interface ProviderResult {id:string;status:string;customer:string|null;paymentMethod:string|null;paymentIntent:string|null;url:string|null;setupIntent?:string;}

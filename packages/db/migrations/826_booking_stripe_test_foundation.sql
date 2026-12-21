@@ -11,9 +11,11 @@ CREATE TABLE booking_stripe_test_operations (
  economic_key TEXT NOT NULL,
  request_key TEXT NOT NULL,
  request_json TEXT NOT NULL CHECK(json_valid(request_json)),
- amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount>=0),
+ amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND ((kind IN('customer','setup') AND amount=0) OR (kind IN('checkout','charge','refund') AND amount BETWEEN 50 AND 99999999))),
  currency TEXT NOT NULL DEFAULT 'jpy' CHECK(currency='jpy'),
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','processing','requires_action','succeeded','failed','unknown','expired','canceled')),
+ active_slot INTEGER NOT NULL DEFAULT 1 CHECK(active_slot IN(0,1)),
+ retired_at TEXT CHECK(retired_at IS NULL OR julianday(retired_at) IS NOT NULL),
  review_required INTEGER NOT NULL DEFAULT 0 CHECK(review_required IN(0,1)),
  provider_object_id TEXT,
  provider_payment_id TEXT,
@@ -21,17 +23,18 @@ CREATE TABLE booking_stripe_test_operations (
  test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
- UNIQUE(line_account_id,kind,target_id),
  UNIQUE(line_account_id,request_key),
- UNIQUE(line_account_id,economic_key),
  UNIQUE(connected_account,provider_object_id)
 );
+CREATE UNIQUE INDEX idx_booking_stripe_test_active_target ON booking_stripe_test_operations(line_account_id,kind,target_id) WHERE active_slot=1;
+CREATE UNIQUE INDEX idx_booking_stripe_test_active_economic ON booking_stripe_test_operations(line_account_id,economic_key) WHERE active_slot=1;
 CREATE INDEX idx_booking_stripe_test_person ON booking_stripe_test_operations(line_account_id,friend_id,status);
 CREATE TABLE booking_stripe_test_settings (
  line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
  auto_charge INTEGER NOT NULL DEFAULT 0 CHECK(auto_charge IN(0,1))
 );
 ALTER TABLE booking_payment_methods ADD COLUMN connected_account TEXT;
+ALTER TABLE booking_payment_methods ADD COLUMN connection_identity TEXT;
 ALTER TABLE booking_charges ADD COLUMN confirmed_at TEXT;
 UPDATE booking_charges SET confirmed_at=updated_at;
 ALTER TABLE booking_charges ADD COLUMN scheduled_at TEXT;

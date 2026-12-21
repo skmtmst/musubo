@@ -1,17 +1,19 @@
+import {adminFence} from './admin.js';
 import { paidBookingPaymentStatements } from '../booking-payment-recovery.js';
 import { prepareBookingStripeBinding, type BookingStripeBinding } from '../booking-stripe-webhooks/index.js';
 import { scopeFence } from './targets.js';
 import type { Operation,ProviderResult,RequestSnapshot } from './types.js';
 const checkChanges=(db:D1Database)=>db.prepare("SELECT json(CASE WHEN changes()=1 THEN 'true' ELSE 'stripe_test_business_conflict' END)");
 export function startStatements(db:D1Database,o:Operation,s:RequestSnapshot):D1PreparedStatement[]{
- const now=new Date().toISOString(),q=[scopeFence(db,o),db.prepare(`SELECT json(CASE WHEN EXISTS(
-  SELECT 1 FROM staff_members WHERE id=? AND is_active=1 AND role IN('owner','admin') AND access_level='full') THEN 'true' ELSE 'stripe_test_admin_changed' END)`).bind(s.actorId)];
+ const now=new Date().toISOString(),q=[scopeFence(db,o),adminFence(db,o.tenant_id,s.actorId)];
  if(o.kind==='charge'){
   q.push(db.prepare(`UPDATE booking_charges SET status='processing',source_operation_id=?,idempotency_key=?,amount=?,version=version+1,updated_at=?
    WHERE id=? AND line_account_id=? AND status='pending' AND version=?
+   AND amount=? AND (SELECT COALESCE(SUM(p.amount-p.refunded_amount),0) FROM booking_payments p WHERE p.booking_id=booking_charges.booking_id AND p.line_account_id=booking_charges.line_account_id AND p.status='paid')=?
+   AND NOT EXISTS(SELECT 1 FROM booking_payments p WHERE p.booking_id=booking_charges.booking_id AND p.line_account_id=booking_charges.line_account_id AND p.status='pending')
    AND NOT EXISTS(SELECT 1 FROM booking_charges other WHERE other.booking_id=booking_charges.booking_id AND other.id<>booking_charges.id AND other.status IN('processing','unknown','succeeded','refunded'))
    AND EXISTS(SELECT 1 FROM bookings b WHERE b.id=booking_charges.booking_id AND b.line_account_id=booking_charges.line_account_id AND b.friend_id=? AND b.status IN('cancelled','no_show'))`)
-   .bind(o.id,o.request_key,o.amount,now,o.target_id,o.line_account_id,s.expectedVersion,o.friend_id),checkChanges(db));
+   .bind(o.id,o.request_key,o.amount,now,o.target_id,o.line_account_id,s.expectedVersion,s.chargeTotal,s.paidTotal,o.friend_id),checkChanges(db));
  }else if(o.kind==='checkout'){
   q.push(db.prepare(`UPDATE booking_payments SET provider='stripe_test_connect',status='pending',confirmation_revision=confirmation_revision+1,updated_at=?
    WHERE id=? AND line_account_id=? AND status IN('unpaid','pending') AND confirmation_revision=? AND amount=? AND currency='JPY'
@@ -66,20 +68,20 @@ export function resultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:P
    purpose:'payment_method',targetId:o.id,objectId:v.setupIntent,objectKind:'setup_intent',amount:null,currency:null,customerId:s.customer!}));
  }
  if(o.kind==='setup'&&v.paymentMethod){
-  q.push(db.prepare(`INSERT INTO booking_payment_methods(id,friend_id,line_account_id,setup_id,stripe_customer_id,stripe_payment_method_id,status,idempotency_key,created_at,connected_account)
-   VALUES(?,?,?,?,?,?,'ready',?,?,?) ON CONFLICT(line_account_id,friend_id,idempotency_key) DO NOTHING`)
-   .bind(o.id,o.friend_id,o.line_account_id,v.setupIntent!,s.customer!,v.paymentMethod,o.request_key,now,o.connected_account));
+  q.push(db.prepare(`INSERT INTO booking_payment_methods(id,friend_id,line_account_id,setup_id,stripe_customer_id,stripe_payment_method_id,status,idempotency_key,created_at,connected_account,connection_identity)
+   VALUES(?,?,?,?,?,?,'ready',?,?,?,?) ON CONFLICT(line_account_id,friend_id,idempotency_key) DO NOTHING`)
+   .bind(o.id,o.friend_id,o.line_account_id,v.setupIntent!,s.customer!,v.paymentMethod,o.request_key,now,o.connected_account,o.connection_identity));
  }
  if(o.kind==='refund')q.push(...prepareBookingStripeBinding(db,{tenantId:o.tenant_id,accountId:o.line_account_id,friendId:o.friend_id,
   connectAccount:o.connected_account,purpose:'payment_refund',targetId:o.id,objectId:v.id,objectKind:'refund',amount:o.amount,currency:'jpy',customerId:s.customer!,paymentIntentId:s.paymentIntent!}));
  if(o.kind==='refund'&&v.status==='succeeded'){
   if(s.targetType==='charge')q.push(db.prepare(`UPDATE booking_charges SET status='refunded',reason=?,actor_staff_id=?,version=version+1,updated_at=?
-   WHERE id=? AND line_account_id=? AND status='succeeded' AND version=?`).bind(s.reason!,s.actorId,now,o.target_id,o.line_account_id,s.expectedVersion),checkChanges(db),
+   WHERE id=? AND line_account_id=? AND status='succeeded' AND amount=? AND stripe_payment_intent_id=?`).bind(s.reason!,s.actorId,now,o.target_id,o.line_account_id,o.amount,s.paymentIntent!),checkChanges(db),
    db.prepare("INSERT INTO booking_cancellation_events(id,charge_id,actor_id,action,created_at) VALUES(?,?,?,'refund_stripe_test',?) ON CONFLICT(id) DO NOTHING").bind(o.id,o.target_id,s.actorId,now));
   else q.push(db.prepare(`INSERT INTO booking_payment_refunds(id,payment_id,line_account_id,idempotency_key,amount,requested_amount,reason,actor_id,actor_label,notify_line,notification_status,created_at,provider_refund_id,connected_account)
    SELECT ?,id,line_account_id,?,amount,amount,?,?,?,0,'not_requested',?,?,? FROM booking_payments
-   WHERE id=? AND line_account_id=? AND status='paid' AND refunded_amount=0 AND confirmation_revision=?`)
-   .bind(o.id,o.request_key,s.reason!,s.actorId,s.actorLabel,now,v.id,o.connected_account,o.target_id,o.line_account_id,s.expectedVersion),checkChanges(db),
+   WHERE id=? AND line_account_id=? AND status='paid' AND refunded_amount=0 AND amount=? AND currency='JPY' AND provider_payment_id=?`)
+   .bind(o.id,o.request_key,s.reason!,s.actorId,s.actorLabel,now,v.id,o.connected_account,o.target_id,o.line_account_id,o.amount,s.paymentIntent!),checkChanges(db),
    db.prepare(`UPDATE booking_payments SET status='refunded',refunded_amount=amount,refunded_at=?,updated_at=?,confirmation_revision=confirmation_revision+1
     WHERE id=? AND line_account_id=? AND EXISTS(SELECT 1 FROM booking_payment_refunds WHERE id=?)`).bind(now,now,o.target_id,o.line_account_id,o.id),checkChanges(db));
  }
