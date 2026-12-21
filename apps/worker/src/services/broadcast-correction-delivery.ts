@@ -4,7 +4,7 @@ import { listInterpolations } from '@line-crm/shared';
 import { GapError } from './gap-common.js';
 import { RELEASE_RESERVATION_PIN_SQL } from './common-var-snapshot.js';
 import { combinedMessageContent,parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
-import { BROADCAST_DEFINITION_GUARD_SQL,broadcastDefinitionGuardArgs } from '../features/broadcasts/broadcast-definition-guard.js';
+import { BROADCAST_DEFINITION_GUARD_SQL,broadcastDefinitionGuardArgs } from '../features/broadcasts/broadcast-definition-guard/index.js';
 
 /** The count, name guard and claims all use the saved set, in one write transaction. */
 export async function prepareCorrectionRecipients(db:D1Database,b:Broadcast,expectedRecipients?:number):Promise<number>{
