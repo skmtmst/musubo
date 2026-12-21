@@ -604,6 +604,7 @@
 - [振り分け条件の自動確認](release-log/unreleased/93-kenta-gap-booking.md) — フォームの振り分け条件の確認追加の履歴。確認 2026-11-16。
 - [運用の決まりと受けた訂正の記録を今の進め方に合わせる](release-log/unreleased/229-kenta-train-docs-1125.md) — 反映履歴、確認 2026-11-25。
 - [検証環境の見回りで見つかった3件の修正履歴](release-log/unreleased/326-kenta-staging-findings.md)
+- [スタイルを後から選ぶ店の初期セット](release-log/unreleased/80-kenta-style-later.md) — 修正の履歴。確認 2026-11-15。
 - [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/439-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
 
 - [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。
