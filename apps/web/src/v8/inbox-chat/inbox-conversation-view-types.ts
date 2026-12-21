@@ -61,9 +61,10 @@ export type Props = {
   memoPopoverRef: RefObject<HTMLDivElement | null>
   memoDraft: string
   setMemoDraft: Dispatch<SetStateAction<string>>
+  memoConflictNotes?: string | null
   memoError: string
   closeMemoEditor: () => void
-  handleSaveMemo: () => Promise<void>
+  handleSaveMemo: (overwrite?: { revision: number; notes: string; draft: string }) => Promise<void>
   memoSaving: boolean
   quotedMessage: ChatDetailMessage | null
   pendingImage: ImageUploaderValue | null

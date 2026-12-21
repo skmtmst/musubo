@@ -31,7 +31,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: 
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => React.createElement('a', { href }, children) }))
 
 import HqBroadcastList from './list'
-import styles from '../broadcasts/list.module.css'
 import HqBroadcastDetail, { deliveryWayText } from './detail'
 
 const target = (accountId: string, status: string, success: number, opened: number | null) => ({
@@ -87,14 +86,14 @@ describe('統括の一括配信の一覧（U4Eep0）', () => {
     expect(cells[3].textContent).not.toContain('予約')
   })
 
-  it('まだ1件も無いときは主ボタンを1つにし、左の列の「配信を作る」を出さない', async () => {
+  it('まだ1件も無いときもフォルダの作成操作を残し、空一覧の入口からも作成できる', async () => {
     hq.list.mockResolvedValue({ data: [] })
     render(<HqBroadcastList />)
     await screen.findByText('一括配信はまだありません')
-    expect(screen.getByText('最初の一括配信を作る')).toBeTruthy()
-    expect(screen.queryByText('配信を作る')).toBeNull()
-    /* 空のときも左の列の場所を空け、1件目で列が動かない */
-    expect(document.querySelector(`.${styles.viewerAddSpace}`)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '最初の一括配信を作る' }).getAttribute('href')).toBe('/hq/broadcasts/new')
+    const folders = document.querySelector('aside[aria-label="フォルダ"]') as HTMLElement
+    expect(within(folders).getByRole('link', { name: '配信を作る' }).getAttribute('href')).toBe('/hq/broadcasts/new')
+    expect(document.querySelector('[data-narrow-heading-create] a[href="/hq/broadcasts/new"]')).toBeTruthy()
     cleanup()
     hq.list.mockResolvedValue({ data: [run('r1', 'ある配信', [target('a', 'sent', 100, 50)])] })
     render(<HqBroadcastList />)
@@ -120,7 +119,7 @@ describe('統括の一括配信の詳細（M2tJM）', () => {
     const labels = within(rail).getAllByRole('listitem').map((item) => item.textContent)
     expect(labels).toEqual(['下書き', '送信中', '送信済み', '失敗あり'])
     expect(within(rail).getByText('送信済み').getAttribute('aria-current')).toBe('step')
-    await waitFor(() => expect(screen.getByText('すぐに全員へ（分けて送らない）')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('一斉配信（分割なし）')).toBeTruthy())
   })
 
   it('予約した配信は予約中の段を出す', async () => {
@@ -129,10 +128,87 @@ describe('統括の一括配信の詳細（M2tJM）', () => {
     render(<HqBroadcastDetail />)
     const rail = await screen.findByRole('list', { name: '配信の状態' })
     expect(within(rail).getByText('予約中').getAttribute('aria-current')).toBe('step')
+    expect(screen.getByRole('heading', { name: '配信の設定' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '配信した設定' })).toBeNull()
+    expect(screen.getByText('送る日時')).toBeTruthy()
+    expect(screen.queryByText('送った日時')).toBeNull()
+  })
+
+  it('未送信の下書きでは「配信の設定」、送信済みでは「配信した設定」を表示する', async () => {
+    hq.approval.mockResolvedValue({ success: true, data: { gate: { required: false, singleOperator: false, recipientCount: 0 }, approval: { status: 'not_required' } } })
+    params.value = new URLSearchParams('id=r-draft')
+    hq.get.mockResolvedValue({ data: run('r-draft', '下書きの配信', [target('a', 'prepared', 0, null)], { status: 'prepared', scheduledAt: '2026-01-15T02:00:00.000Z' }) })
+    render(<HqBroadcastDetail />)
+    expect(await screen.findByRole('heading', { name: '配信の設定' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '配信した設定' })).toBeNull()
+    expect(screen.getByRole('complementary', { name: '配信の設定とメッセージ' })).toBeTruthy()
+    expect(screen.getByText('送る日時')).toBeTruthy()
+    cleanup()
+
+    params.value = new URLSearchParams('id=r-sent')
+    hq.get.mockResolvedValue({ data: run('r-sent', '送った配信', [target('a', 'sent', 100, 50)], { status: 'scheduled', scheduledAt: '2026-01-15T02:00:00.000Z' }) })
+    render(<HqBroadcastDetail />)
+    expect(await screen.findByRole('heading', { name: '配信した設定' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '配信の設定' })).toBeNull()
+    expect(screen.getByRole('complementary', { name: '配信した設定とメッセージ' })).toBeTruthy()
+    expect(screen.getByText('送った日時')).toBeTruthy()
+  })
+
+  const startedCases = [
+    { name: '一部送信済み・残り送信中', status: 'scheduled', targets: [target('a', 'sent', 100, 50), target('b', 'sending', 0, null)] },
+    { name: '成功がまだ0人の送信中', status: 'scheduled', targets: [target('a', 'sending', 0, null)] },
+    { name: '一部送信済みで途中停止', status: 'stopped', targets: [target('a', 'sent', 100, 50), { ...target('b', 'sending', 0, null), stopped: true }] },
+    { name: 'アカウント側だけ停止', status: 'scheduled', targets: [target('a', 'sent', 100, 50), { ...target('b', 'sending', 0, null), stopped: true }] },
+    { name: '送信前に停止', status: 'stopped', targets: [target('a', 'scheduled', 0, null)] },
+    { name: '一部失敗・残り待機中', status: 'scheduled', targets: [target('a', 'partial_failed', 40, null), target('b', 'scheduled', 0, null)] },
+    { name: '取り消した配信', status: 'cancelled', targets: [target('a', 'scheduled', 0, null)] },
+  ]
+  it.each(startedCases.flatMap(state => [null, '2026-01-15T02:00:00.000Z'].flatMap(scheduledAt =>
+    [0, 30].map(minutes => ({ ...state, scheduledAt, minutes })))))('$name・日時$scheduledAt・分割$minutesでは未送信の予定と案内しない', async ({ name, status, targets, scheduledAt, minutes }) => {
+    params.value = new URLSearchParams('id=started')
+    const input = { ...run('started', name, targets).input, scheduledAt, stealthSpreadMinutes: minutes }
+    hq.get.mockResolvedValue({ data: run('started', name, targets, { status, scheduledAt, input }) })
+    render(<HqBroadcastDetail />)
+    const aside = await screen.findByRole('complementary', { name: '配信の設定とメッセージ' })
+    expect(within(aside).getByRole('heading', { name: '配信の設定' })).toBeTruthy()
+    expect(within(aside).getByText('配信日時')).toBeTruthy()
+    expect(within(aside).queryByText('送る日時')).toBeNull()
+    expect(within(aside).queryByText('送った日時')).toBeNull()
+    expect(within(aside).getByText(minutes ? '30分で分割' : '一斉配信（分割なし）')).toBeTruthy()
+    expect(aside.textContent).not.toMatch(/すぐ送る|分けて送る/)
+    expect(screen.queryByText(/に送る予定/)).toBeNull()
+    if (!scheduledAt) expect(screen.getAllByText('即時配信').length).toBeGreaterThan(0)
+  })
+
+  it('除外中の送信済みアカウントがあっても、残る対象が未送信なら予定として案内する', async () => {
+    params.value = new URLSearchParams('id=scheduled')
+    hq.get.mockResolvedValue({ data: run('scheduled', '未送信の配信', [
+      { ...target('a', 'sent', 100, 50), excluded: true }, target('b', 'scheduled', 0, null),
+    ], { scheduledAt: '2026-01-15T02:00:00.000Z' }) })
+    render(<HqBroadcastDetail />)
+    const aside = await screen.findByRole('complementary', { name: '配信の設定とメッセージ' })
+    expect(within(aside).getByText('送る日時')).toBeTruthy()
+    expect(screen.getByText(/に送る予定/)).toBeTruthy()
+  })
+
+  it.each([null, '2026-01-15T02:00:00.000Z'].flatMap(scheduledAt =>
+    [0, 30].map(minutes => ({ scheduledAt, minutes }))))('送信完了・日時$scheduledAt・分割$minutesは実績として案内する', async ({ scheduledAt, minutes }) => {
+    params.value = new URLSearchParams('id=completed')
+    const targets = [target('a', 'sent', 100, 50), target('b', 'sent', 200, 100)]
+    const input = { ...run('completed', '送信完了', targets).input, scheduledAt, stealthSpreadMinutes: minutes }
+    hq.get.mockResolvedValue({ data: run('completed', '送信完了', targets, { scheduledAt, input }) })
+    render(<HqBroadcastDetail />)
+    const aside = await screen.findByRole('complementary', { name: '配信した設定とメッセージ' })
+    expect(within(aside).getByRole('heading', { name: '配信した設定' })).toBeTruthy()
+    expect(within(aside).getByText('送った日時').nextElementSibling?.textContent)
+      .toBe(scheduledAt ? '1月15日（木）11:00' : 'すぐに送信')
+    expect(within(aside).getByText(minutes ? '30分で分割' : '一斉配信（分割なし）')).toBeTruthy()
+    expect(aside.textContent).not.toMatch(/日時の指定なし|すぐ送る|分けて送る/)
+    expect(screen.queryByText(/に送る予定/)).toBeNull()
   })
 
   it('送り方：分けて送る分数があればその分数', () => {
-    expect(deliveryWayText({ stealthSpreadMinutes: 30 }, true)).toBe('30分かけて分けて送る')
+    expect(deliveryWayText({ stealthSpreadMinutes: 30 }, true)).toBe('30分で分割')
     expect(deliveryWayText({}, false)).toBe('すぐに全員へ')
   })
 })
@@ -171,12 +247,11 @@ it('統括のフォルダは色の保存に失敗しても窓を残し、再試�
   fireEvent.click(screen.getByRole('button', { name: 'フォルダ「キャンペーン」の操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '色を変更する' }))
   const dialog = within(screen.getByRole('dialog', { name: 'フォルダを編集する' }))
-  fireEvent.click(dialog.getByRole('button', { name: 'フォルダの色：青' }))
   expect(screen.getAllByRole('radio')).toHaveLength(9) // フォルダ色は9色のみで、色なしは選べない。
   fireEvent.click(screen.getByRole('radio', { name: 'ピンク' }))
   fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('保存できませんでした'))
-  expect(dialog.getByRole('button', { name: 'フォルダの色：ピンク' })).toBeTruthy()
+  expect(dialog.getByRole('radio', { name: 'ピンク' }).getAttribute('aria-checked')).toBe('true')
   fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(hq.updateFolder).toHaveBeenLastCalledWith('f1', 'キャンペーン', 1, '#ec4899')
@@ -226,7 +301,7 @@ it('統括のフォルダ窓をキャンセルすると確認は1回だけで閉
   await screen.findByText('ある配信')
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '連絡' } })
-  fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'やめる' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'キャンセル' }))
   expect(screen.getAllByRole('dialog', { name: '入力を破棄しますか？' })).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
   expect(screen.queryByRole('dialog', { name: '入力を破棄しますか？' })).toBeNull()

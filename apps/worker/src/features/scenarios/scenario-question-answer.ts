@@ -1,3 +1,6 @@
+import type { Env } from '../../worker-env.js'
+import { prepareQuestionActions, questionRuntimeRow } from '../../services/question-choice-actions.js'
+import { runAutoReplyAction } from '../auto-replies/auto-reply-operator-action/index.js'
 import { logger } from '@line-crm/shared/server';
 import { attachTagAndFireSideEffects, detachTagAndFireSideEffects } from '../friends/friend-tag-attach/index.js';
 import { applyTapExtras } from '../../services/tap-extras.js'
@@ -46,6 +49,7 @@ export interface HandleQuestionAnswerInput {
   kind?: 'version' | 'live'
   stepId: string
   choiceIndex: number
+  operatorMailEnv?: Env['Bindings']
   lineAccountId?: string | null
 }
 
@@ -147,7 +151,7 @@ export async function handleQuestionAnswer(
   if(!execution) { result.repeat=true;return result }
   try {
     await execution.step('received',()=>logPostback(execution.mutationDb('received'),friend.id,input.choiceIndex,target,accountId))
-    result.replyTokenConsumed=await executeQuestionAnswer(db,execution,lineClient,friend,target,input.choiceIndex,replyToken,false)
+    result.replyTokenConsumed=await executeQuestionAnswer(db,execution,lineClient,friend,target,input.choiceIndex,replyToken,false,input.operatorMailEnv)
   }catch(error){await execution.fail();throw error}
   return result
 }
@@ -156,11 +160,14 @@ export async function handleQuestionAnswer(
 export async function executeQuestionAnswer(
   db:D1Database,execution:WorkflowExecution,lineClient:LineClient,
   friend:{id:string;line_user_id:string},target:ResolvedAnswerTarget,choiceIndex:number,
-  replyToken:string|undefined,resuming:boolean,
+  replyToken:string|undefined,resuming:boolean,operatorMailEnv?:Env['Bindings'],
 ):Promise<boolean> {
   const question=parseQuestion(target.questionJson)
   if(!question || !question.choices[choiceIndex]) { await execution.fail();throw new Error('answer_snapshot_invalid') }
   const choice=question.choices[choiceIndex]
+  const executorDependencies = resuming && operatorMailEnv
+    ? { credentialEncryptionKey: operatorMailEnv.LINE_CREDENTIAL_ENCRYPTION_KEY, operatorMailEnv }
+    : { resolveLineAccessToken: async () => 'existing-client', createLineClient: () => lineClient }
   let failed=false,consumed=false
   const stage=async(key:string,work:(owned:D1Database)=>Promise<unknown>)=>{
     try { await execution.step(key,()=>work(execution.mutationDb(key)),{maxAttempts:50}) }
@@ -191,6 +198,30 @@ export async function executeQuestionAnswer(
     if(choice.scenario!.scenarioId && !await isResourceInScenarioAccount(db,'scenario',choice.scenario!.scenarioId,target.scenarioAccountId)) throw new Error('answer_resource_unavailable')
     await runScenarioOp(owned,friend.id,target.scenarioId,choice.scenario!)
   })
+  if (choice.behavior === 'action') {
+    for (const [index, action] of (choice.actions ?? []).entries()) {
+      try {
+        const key = `choice-action:${index}`
+        await execution.step(key, async () => {
+          const single = { ...question, choices: [{ ...choice, actions: [action] }] }
+          if (await prepareQuestionActions(db, single, target.scenarioAccountId, false)) throw new Error('answer_resource_unavailable')
+          const row = questionRuntimeRow(action, key, target.scenarioId)
+          const owned = execution.mutationDb(key)
+          const outcome = row.action_type === 'notify_staff'
+            ? await runAutoReplyAction(owned, row, friend.id, { lineAccountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`, env: operatorMailEnv })
+            : await runActionRows(owned, [row as import('./scenario-actions.js').ScenarioActionRow], friend.id, {
+                fires: 'pinned', accountId: target.scenarioAccountId, sourceEventId: `${execution.sourceEventId}:${key}`,
+                executorDependencies,
+              })
+          if (outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
+          return outcome
+        }, { maxAttempts: 50 })
+      } catch {
+        failed = true
+        if (action.onFailure === 'stop') { await execution.fail(); return consumed }
+      }
+    }
+  }
   let actions = target.pinnedActions ? pinnedActionsToRows(target.pinnedActions) : null
   if (!actions) {
     actions=await execution.step('action_plan',async()=>{
@@ -203,7 +234,7 @@ export async function executeQuestionAnswer(
     && (a.choice_index ?? null)===choiceIndex)) await stage(`action:${action.id}`,async owned=>{
       const references=await validateScenarioActionReferences(db,target.scenarioAccountId,action.action_type,JSON.parse(action.config_json))
       if(!references.ok)throw new Error('answer_resource_unavailable')
-      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,sourceEventId:execution.sourceEventId,executorDependencies:{resolveLineAccessToken:async()=> 'existing-client',createLineClient:()=>lineClient}})
+      const outcome=await runActionRows(owned,[action],friend.id,{fires:target.pinnedActions?'pinned':'live',accountId:target.scenarioAccountId,sourceEventId:execution.sourceEventId,executorDependencies})
       if(outcome.failed || outcome.skippedIncomplete) throw new Error('answer_action_failed')
       return outcome
     })
@@ -225,7 +256,7 @@ export async function executeQuestionAnswer(
 
 export async function resumeQuestionAnswer(db:D1Database,input:{
   scopeId:string;executionId:string;actorId:string;reason:string;lineClient:LineClient;
-  confirmedChoiceIndex?:number;confirmedCompletedSteps?:string[];
+  confirmedChoiceIndex?:number;confirmedCompletedSteps?:string[];operatorMailEnv?:Env['Bindings'];
 }):Promise<boolean> {
   if(!input.actorId || !input.reason.trim() || input.reason.length>500)throw new Error('answer_resume_reason_invalid')
   const ref={scopeId:input.scopeId,processKind:'question_answer',subjectId:input.executionId,stepKey:'__run'}
@@ -248,6 +279,7 @@ export async function resumeQuestionAnswer(db:D1Database,input:{
       ...(choice.addTagIds ?? []).map(id=>`tag:add:${id}`),...(choice.removeTagIds ?? []).map(id=>`tag:remove:${id}`),
       ...(choice.field?.fieldId?['field']:[]),...(choice.behavior==='scenario' && choice.scenario?['scenario']:[]),
       ...(choice.reply?.trim()?['reply_attempt','reply_confirmed']:[]),
+      ...(choice.behavior === 'action' ? (choice.actions ?? []).map((_, index) => `choice-action:${index}`) : []),
     ]);
     const actions=snapshot.target.pinnedActions?pinnedActionsToRows(snapshot.target.pinnedActions):
       (await db.prepare('SELECT * FROM scenario_actions WHERE scenario_id=? ORDER BY sort_order,id').bind(snapshot.target.scenarioId)
@@ -274,7 +306,7 @@ export async function resumeQuestionAnswer(db:D1Database,input:{
   await execution.db.prepare(`UPDATE workflow_steps SET status='pending',attempt_count=0,next_attempt_at=NULL,error_code=NULL
     WHERE scope_id=? AND process_kind=? AND subject_id=? AND step_key!='__run' AND status IN ('failed','exhausted')`)
     .bind(ref.scopeId,ref.processKind,ref.subjectId).run()
-  await executeQuestionAnswer(db,execution,input.lineClient,friend,snapshot.target,snapshot.choiceIndex,undefined,true)
+  await executeQuestionAnswer(db,execution,input.lineClient,friend,snapshot.target,snapshot.choiceIndex,undefined,true,input.operatorMailEnv)
   return true
   }catch(error){await execution.fail();throw error}
 }

@@ -22,7 +22,7 @@ export function useAutomationDraftResume({
   setTestRun, draftByAccountRef, createOpKeyRef, formStashRef,
   selectedAccountRef, chrome, setTagsLoading, setTagsFailed,
   selectedAccountId, setTags, setScenarios, setCommonActions,
-  setExistingAutomations, setExistingError, existingRetry, setResumeTarget,
+  setExistingAutomations, setExistingError, setExistingAccountId, existingRetry, setResumeTarget,
   setStoredDraftHint, previousAccountRef, accountSwitchPendingRef, setError,
   setInputError, setTestConfirmation, refreshTestRun, setNotice,
   resumeTarget, setResumeStatus, resumedKeyRef, setResumeErrorKind,
@@ -72,6 +72,7 @@ export function useAutomationDraftResume({
   setTags: Dispatch<SetStateAction<{ id: string; name: string; }[]>>
   setScenarios: Dispatch<SetStateAction<{ id: string; name: string; }[]>>
   setCommonActions: Dispatch<SetStateAction<{ id: string; name: string; }[]>>
+  setExistingAccountId?: Dispatch<SetStateAction<string | null>>
   setExistingAutomations: Dispatch<SetStateAction<Automation[]>>
   setExistingError: Dispatch<SetStateAction<boolean>>
   existingRetry: number
@@ -203,23 +204,25 @@ export function useAutomationDraftResume({
     let cancelled = false
     if (!selectedAccountId) {
       setExistingAutomations([])
+      setExistingAccountId?.(null)
       return () => {
         cancelled = true
       }
     }
+    setExistingAccountId?.(null)
     setExistingError(false)
     api.automations.list({ accountId: selectedAccountId })
       .then((response) => {
         if(!response.success)throw new Error(response.error)
-        if (!cancelled) setExistingAutomations(response.data)
+        if (!cancelled) { setExistingAutomations(response.data); setExistingAccountId?.(selectedAccountId) }
       })
       .catch(() => {
-        if (!cancelled) setExistingError(true)
+        if (!cancelled) { setExistingError(true); setExistingAccountId?.(selectedAccountId) }
       })
     return () => {
       cancelled = true
     }
-  }, [selectedAccountId, existingRetry, setExistingAutomations, setExistingError])
+  }, [selectedAccountId, existingRetry, setExistingAutomations, setExistingError, setExistingAccountId])
 
   /*
    * DETAIL-13: `?draft=` の読み取りは画面が開いてから1回。

@@ -48,10 +48,6 @@ function renderTablesWithLeftMenu() {
 }
 const leaveDialog = () => screen.queryByRole('dialog', { name: LEAVE })
 const saveState = () => screen.getByText(/^(保存済み|未保存の変更があります)$/).textContent
-async function answerFloors(from: number, order: 'requested' | 'reversed') {
-  const indexes = order === 'requested' ? [from, from + 1] : [from + 1, from]
-  for (const index of indexes) await act(async () => floorReplies[index]({ success: true, data: [floor] }))
-}
 /* 座席図の読み込みが終わった描画の中で左メニューを押し、その時の保存の表示を控える。 */
 function clickWhenFloorLoaded(link: HTMLElement) {
   const seen: { state?: string | null } = {}
@@ -74,40 +70,40 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-describe('座席・卓管理の左メニューの移動と2系統の座席図の読み込み', () => {
-  it.each([['頼んだ順', 'requested'], ['逆の順', 'reversed']] as const)('予約と座席図の取得が遅れ、2系統の座席図が%sに返っても、何も変えていなければ確認を出さずに移る', async (_label, order) => {
+describe('座席・卓管理の左メニューの移動と共通の座席図の読み込み', () => {
+  it('予約と座席図の取得が遅れても、何も変えていなければ確認を出さずに移る', async () => {
     const link = renderTablesWithLeftMenu()
     fireEvent.click(link)
     expect(nav.follow).toHaveBeenCalledTimes(1)
 
-    // 予約データが届くと、座席画面と座席図がそれぞれ座席図を取りに行く。
+    // 予約データが届くと、座席図を1回取得して卓の作成候補と共有する。
     await act(async () => snapshotReplies[0]({ data: snapshotOf({ reservations: [] }) }))
-    await waitFor(() => expect(floorReplies).toHaveLength(2))
+    await waitFor(() => expect(floorReplies).toHaveLength(1))
     expect(screen.getByText('座席図を読み込み中です。')).toBeTruthy()
     fireEvent.click(link)
     expect(nav.follow).toHaveBeenCalledTimes(2)
     expect(leaveDialog()).toBeNull()
 
     const first = clickWhenFloorLoaded(link)
-    await answerFloors(0, order)
+    await act(async () => floorReplies[0]({success:true,data:[floor]}))
     expect(first.state).toBe('保存済み')
     expect(leaveDialog()).toBeNull()
     expect(nav.follow).toHaveBeenCalledTimes(3)
 
-    // 停止中の卓を再開すると予約データを読み直し、卓の一覧が変わるので2系統とも座席図を取り直す。
+    // 停止中の卓を再開すると予約データを読み直し、卓の一覧が変わるので共有の座席図を取り直す。
     const stopped = (await screen.findByText('個室B · 個室')).closest('li')!
     fireEvent.click(within(stopped).getByRole('button', { name: '個室B・個室のその他操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '再開' }))
     await waitFor(() => expect(snapshotReplies).toHaveLength(2))
     await act(async () => snapshotReplies[1]({ data: snapshotOf({ reservations: [], tables: tables.map(table => ({ ...table, is_active: 1 })) }) }))
-    await waitFor(() => expect(floorReplies).toHaveLength(4))
+    await waitFor(() => expect(floorReplies).toHaveLength(2))
     expect(screen.getByText('座席図を読み込み中です。')).toBeTruthy()
     fireEvent.click(link)
     expect(nav.follow).toHaveBeenCalledTimes(4)
     expect(leaveDialog()).toBeNull()
 
     const again = clickWhenFloorLoaded(link)
-    await answerFloors(2, order)
+    await act(async () => floorReplies[1]({success:true,data:[floor]}))
     expect(again.state).toBe('保存済み')
     expect(leaveDialog()).toBeNull()
     expect(nav.follow).toHaveBeenCalledTimes(5)

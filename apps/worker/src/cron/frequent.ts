@@ -61,6 +61,7 @@ export async function runFrequentHeavyJobs(
 
   const defaultLineClient = new LineClient(env.LINE_CHANNEL_ACCESS_TOKEN);
   const jobs: ScheduledJob[] = [
+    {name:'customer workflow redaction',run:async()=>{const {redactCustomerWorkflows}=await import('../services/customer-workflow-redaction.js');await redactCustomerWorkflows(env.DB,event.scheduledTime);}},
     {name:'operator push digest',run:async()=>{await sweepOperatorPush(env.DB,env,new Date(event.scheduledTime));await retryOperatorPush(env.DB,env,new Date(event.scheduledTime));}},
     {name:'makeup credit expiry',run:()=>expireMakeup(env.DB,new Date(event.scheduledTime))},
     {name:'AB test decisions (test transport)',run:()=>decideAbTests(env.DB,new Date(event.scheduledTime))},
@@ -369,6 +370,14 @@ export async function runFrequentHeavyJobs(
 
   if (restaurantTestEnabled(env)) {
     jobs.push({
+      name: 'restaurant held email retention',
+      run: async () => {
+        const { expireHeldReservationEmails } = await import('../services/restaurant-media-email-import.js');
+        const result = await expireHeldReservationEmails(env, { now: new Date(event.scheduledTime), maxPerRun: 200 });
+        if (result.failed) throw new Error('restaurant_held_email_retention_retry_required');
+      },
+    });
+    jobs.push({
       name: 'restaurant hold expiry',
       run: async () => {
         const { expireRestaurantHolds, applyDueRestaurantMenuPrices } = await import('../services/restaurant-booking.js');
@@ -393,6 +402,18 @@ export async function runFrequentHeavyJobs(
         });
         if (result.reviewsSynced + result.postsSynced + result.failed > 0) {
           logger.log("google_business_resync_tick");
+        }
+      },
+    });
+    jobs.push({
+      // 日時を指定して予約した投稿を、時刻を過ぎた最初の tick で Google（と Instagram）へ出す。
+      // 書き込みを許されていない環境・アカウントの行は、送らずに失敗にする（publishDueGooglePosts 側で見る）。
+      name: 'google scheduled posts',
+      run: async () => {
+        const { publishDueGooglePosts } = await import('../routes/restaurant-google-posts.js');
+        const result = await publishDueGooglePosts(env, { now: new Date(event.scheduledTime).toISOString() });
+        if (result.published + result.failed + result.unknown > 0) {
+          logger.log("google_scheduled_posts_tick");
         }
       },
     });

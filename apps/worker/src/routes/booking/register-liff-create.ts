@@ -67,7 +67,6 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
     const friend=await resolveFriendId(c,callerLineUserId,accountId);if(!friend)return liffBookingJson(c, {error:'friend_not_found'},404);
     const {createBulkBooking}=await import('../../features/booking/booking-bulk/index.js');return liffBookingResponse(c, await createBulkBooking(c,accountId,friend,body as Record<string,unknown>));
   }
-  try { await assertPassRequirement(c.env.DB,accountId,body.menu_id,body.entitlement_id); } catch(e) { if(e instanceof EntitlementError)return liffBookingJson(c, {error:e.code},e.status);throw e; }
   if (body.entitlement_id !== undefined && (typeof body.entitlement_id !== 'string' || !body.entitlement_id)) return liffBookingInputError(c,{error:'invalid_entitlement_id'},400,['entitlement_id']);
   if (body.payment_method !== undefined && !['onsite','online'].includes(body.payment_method)) return liffBookingInputError(c,{error:'invalid_payment_method'},400,['payment_method']);
   if (body.party_size !== undefined && body.party_size !== 1) return liffBookingInputError(c, { error: 'unsupported_party_size' }, 422, ["party_size"]);
@@ -86,6 +85,8 @@ booking.post('/api/liff/booking/requests', inputJsonBoundary({"menu_id":["string
     }
   }
   if (!body.menu_id || !body.starts_at) return liffBookingInputError(c,{error:'missing_params'},400,['menu_id','starts_at']);
+
+  try { await assertPassRequirement(c.env.DB,accountId,body.menu_id,body.entitlement_id); } catch(e) { if(e instanceof EntitlementError)return liffBookingJson(c, {error:e.code},e.status);throw e; }
 
   // Idempotency lookup は account+friend スコープ。同じ key を別 caller が送っても
   // それぞれの caller のキャッシュを返す（=cross-tenant leak 防止）。

@@ -10,10 +10,10 @@
 .selection { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tap-action-gap); flex: 1; min-width: 0; }
 .placeholder { color: var(--color-placeholder); font-size: var(--text-body); }
 .change { color: var(--color-action); font-size: var(--text-caption); white-space: nowrap; }
-.rows { display: flex; flex-direction: column; gap: 0; }
-.item { display: flex; align-items: center; gap: var(--tap-action-gap); min-height: var(--tap-action-row-h); font-size: var(--text-body); cursor: pointer; }
+.rows { display: flex; flex-direction: column; gap: var(--tpl-picker-row-gap); min-height: 0; overflow-y: auto; }
+.item { display: flex; flex: none; align-items: center; gap: var(--tpl-picker-gap); min-height: var(--tpl-picker-row-h); padding: var(--tpl-picker-row-pad); border-radius: var(--radius-control); box-shadow: var(--tpl-bd-ring); font-size: var(--text-body); cursor: pointer; }
 .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item[data-selected] { background: var(--color-accent-soft); }
+.item[data-selected] { background: var(--polish-selection-bg); box-shadow: var(--tpl-bd-ring); }
 .tagName { display: inline-flex; align-items: center; gap: var(--tap-action-gap); min-width: 0; }
 .tagName > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .searchRow { display: flex; align-items: center; gap: var(--tap-action-gap); }

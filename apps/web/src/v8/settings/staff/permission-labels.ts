@@ -26,7 +26,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   '/conversions': '成果とアフィリエイト',
   'conversion.approval.edit': '成果を承認・却下する',
   '/mileage': 'マイル',
-  '/inflow-links': '流入と計測',
+  '/inflow-links': '友だち追加URL',
   '/analytics': '分析',
   '/automations': 'オートメーション',
   '/webhooks': '外部連携',

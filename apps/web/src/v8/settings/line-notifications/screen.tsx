@@ -1,4 +1,8 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { CsvActionButton } from '@/components/shared/button'
+
 import { customerNotificationIncomplete as isIncomplete, customerNotificationStatus } from './customer-status'
 import { requiredText } from '@/lib/form-requirement'
 const notificationTitleRequirement = requiredText('通知の見出しを入力してください。')
@@ -13,7 +17,7 @@ import { useMergedTab } from '@/components/layout/merged-tabs'
 import KpiBand from '@/components/shared/kpi-band'
 import { ListFolderContext } from '@/components/shared/list-folder-context'
 import Toggle from '@/components/shared/toggle'
-import { Download, Inbox, Plus } from 'lucide-react'
+import { Inbox, Plus } from 'lucide-react'
 import { formatNumber } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
@@ -29,6 +33,8 @@ import { Tabs } from '@/components/shared/tabs'
 import Button from '@/components/shared/button'
 import { DialogActions } from '@/components/shared/dialog'
 import { PageFooter } from '@/components/templates/page-footer'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
@@ -40,8 +46,9 @@ import { useAccount } from '@/contexts/account-context'
 import { canOpenCustomerNotificationKpi, customerNotificationKpis, type CustomerNotificationKpi, type LineNotificationQuota } from './customer-kpis'
 import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import TruncatedText from '@/components/shared/truncated-text'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message'
 import { emptyValue } from '@/components/shared/empty-value'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
@@ -582,6 +589,7 @@ function CustomerNotificationEditor({
   setting,
   definition,
   busy,
+  busyKind,
   onChange,
   onClose,
   onPublish,
@@ -592,18 +600,18 @@ function CustomerNotificationEditor({
 }: {
   setting: EcNotificationSetting
   definition: LineNotificationDefinition | null
-  busy: boolean
+  busy: boolean; busyKind?: 'save' | 'publish' | 'test' | 'toggle' | null
   onChange: (patch: Partial<EcNotificationSetting>) => void
   onClose: () => void
-  onPublish: () => void
-  onSave: () => void
+  onPublish: () => unknown
+  onSave: () => unknown
   onTestSend: () => void
   notice: { tone: 'success' | 'error'; text: string } | null
   hasUnsaved: boolean
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
   const [titleError, setTitleError] = useState('')
-  const validateEditor = (action: () => void) => {
+  const validateEditor = (action: () => unknown) => {
     if (notificationTitleRequirement.check(setting.title ?? '')) {
       setTitleError('通知の見出しを入力してください。')
       titleRef.current?.focus()
@@ -611,7 +619,7 @@ function CustomerNotificationEditor({
       return
     }
     setTitleError('')
-    action()
+    return action()
   }
   return <div data-design-node="Q55bb" className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -621,7 +629,7 @@ function CustomerNotificationEditor({
         <p className="mt-1 text-xs text-ink-faint">{definition ? `公開中 ${definition.currentVersionNumber ? `第${definition.currentVersionNumber}版` : emptyValue('none')} ／ 編集中の下書き` : '公開中の内容を編集します。保存した内容は次の通知から使われます。'}</p>
         {hasUnsaved ? <p className="mt-1 text-xs font-semibold text-warning">未保存の変更があります</p> : null}
       </div>
-      <DialogActions padding="none"><Button onClick={onTestSend} disabled={busy}>テスト受信者に送る</Button>{definition ? <Button variant={hasUnsaved ? "secondary" : "primary"} onClick={() => validateEditor(onPublish)} disabled={busy}>顧客へのお知らせを公開</Button> : null}</DialogActions>
+      <DialogActions padding="none"><Button onClick={onTestSend} disabled={busy}>テスト受信者に送る</Button>{definition ? <Button variant={hasUnsaved ? "secondary" : "primary"} busy={busy && busyKind === 'publish'} busyLabel="公開しています…" widthReserve="idle" onClick={() => validateEditor(onPublish)} disabled={busy && busyKind !== 'publish'}>顧客へのお知らせを公開</Button> : null}</DialogActions>
     </div>
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}
 
@@ -668,7 +676,6 @@ function CustomerNotificationEditor({
               maxBytes={10 * 1024 * 1024}
               upload={uploadImageFile}
               onChange={(url) => onChange({ imageUrl: url ?? '' })}
-              urlEntry={{ value: setting.imageUrl, onChange: (url) => onChange({ imageUrl: url }), label: 'カード画像URL', placeholder: 'https://…' }}
             /></SaveErrorField>
           </div>
         </section>
@@ -706,7 +713,7 @@ function CustomerNotificationEditor({
 
     {hasUnsaved ? <PageFooter
       status={definition ? '下書きの保存だけでは公開中の内容は変わりません。確認後に公開してください。' : '保存すると、次のお知らせから新しい文面が使われます。'}
-      actions={<><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => validateEditor(onSave)} disabled={busy}>{definition ? '下書きを保存する' : 'お知らせを保存する'}</Button></>}
+      actions={<><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" busy={busy && (busyKind === 'save' || busyKind == null)} busyLabel="保存しています…" widthReserve="idle" onClick={() => validateEditor(onSave)} disabled={busy && busyKind !== 'save' && busyKind != null}>{definition ? '下書きを保存する' : 'お知らせを保存する'}</Button></>}
     /> : null}
   </div>
 }
@@ -749,7 +756,8 @@ function LineNotificationsPage() {
   const [filter, setFilter] = useListUrlValue<CustomerFilter>('filter', 'all')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<CustomerLoadState>('loading')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busyState, setBusyState] = useState<{ eventType: string; kind: 'save' | 'publish' | 'test' | 'toggle' } | null>(null)
+  const busy = busyState?.eventType ?? null; const customerLockRef = useRef<object | null>(null); const inFlightCustomerOpsRef = useRef(new Set<string>())
   const [pendingToggle, setPendingToggle] = useState<{ setting: EcNotificationSetting; accountId: string; accountName: string | null; scope: object; generation: number } | null>(null)
   const [definitionsFailed, setDefinitionsFailed] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
@@ -817,7 +825,7 @@ function LineNotificationsPage() {
     setOperatorCountError(null)
     setCustomerLoadError(null)
     setDirtyEvents([])
-    setBusy(null)
+    setBusyState(null); customerLockRef.current = null
     lastSavedRef.current = new Map()
     editFingerprintRef.current = new Map()
     if (!selectedAccountId) {
@@ -1081,13 +1089,25 @@ function LineNotificationsPage() {
     setCloseConfirmOpen(false)
     setExpanded(null)
   }
-  // 未保存のまま再読込・タブを閉じるときは警告する。
-  useEffect(() => {
-    if (dirtyEvents.length === 0) return
-    const handler = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [dirtyEvents.length])
+  const discardAllDirty = () => {
+    for (const eventType of dirtyEvents) {
+      const saved = lastSavedRef.current.get(eventType)
+      if (saved) {
+        update(eventType, { ...saved })
+        editFingerprintRef.current.set(eventType, customerDraftFingerprint(pickCustomerDraft(saved)))
+      }
+      if (selectedAccountId) clearCustomerDraft(selectedAccountId, eventType)
+    }
+    setDirtyEvents([])
+    setCloseConfirmOpen(false)
+    setExpanded(null)
+  }
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
+    dirty: dirtyEvents.length > 0,
+    busy: busy !== null,
+    subject: '通知文面の変更',
+    onDiscard: discardAllDirty,
+  })
 
   /*
    * 応答が返った時点で、まだ同じアカウントを見ているときだけ画面へ書く。
@@ -1150,7 +1170,7 @@ function LineNotificationsPage() {
   }
 
   const save = async (setting: EcNotificationSetting, enabled = setting.isEnabled) => {
-    if (!canChange) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     if (enabled === setting.isEnabled && !dirtyEvents.includes(setting.eventType)) return
     if (notificationTitleRequirement.check(setting.title ?? '')) { setNotice({ tone: 'error', text: '通知の見出しを入力してください。' }); return }
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
@@ -1158,34 +1178,33 @@ function LineNotificationsPage() {
       setNotice({ tone: 'error', text: 'お知らせの設定を読み込めなかったため、保存できません。読み直してから、もう一度お試しください。' })
       return
     }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     const guard = guardFor(setting)
-    setBusy(setting.eventType)
-    const outcome = await saveCustomerNotification({
-      api: mutationApi,
-      accountId,
-      setting,
-      definition: definitionByEvent.get(setting.eventType) ?? null,
-      enabled,
-      guard,
-    })
-    applyOutcome(accountId, setting, guard.generation, outcome)
-    if (guard.generation !== loadGeneration.current || outcome.kind === 'stale') return
-    setBusy(null)
-    return outcome.kind === 'applied' && outcome.tone === 'success'
+    const lockToken = {}
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: enabled === setting.isEnabled ? 'save' : 'toggle' })
+    try {
+      const outcome = await saveCustomerNotification({ api: mutationApi, accountId, setting, definition: definitionByEvent.get(setting.eventType) ?? null, enabled, guard })
+      applyOutcome(accountId, setting, guard.generation, outcome)
+      if (guard.generation !== loadGeneration.current || outcome.kind === 'stale') return
+      return outcome.kind === 'applied' && outcome.tone === 'success'
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const publish = async (setting: EcNotificationSetting) => {
-    if (!canChange) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     const definition = definitionByEvent.get(setting.eventType)
     if (!definition) return
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     const guard = guardFor(setting)
-    setBusy(setting.eventType)
-    const outcome = await publishCustomerNotification({ api: mutationApi, setting, definition, guard })
-    applyOutcome(accountId, setting, guard.generation, outcome)
-    if (guard.generation === loadGeneration.current) setBusy(null)
+    const lockToken = {}
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: 'publish' })
+    try {
+      const outcome = await publishCustomerNotification({ api: mutationApi, setting, definition, guard })
+      applyOutcome(accountId, setting, guard.generation, outcome)
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   /*
@@ -1222,25 +1241,21 @@ function LineNotificationsPage() {
   }
 
   const testSend = async (setting: EcNotificationSetting, expectedRecipientIds: string[], expectedConfirmationRevision: number) => {
-    if (!canChange) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:test:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     // 保存・公開とまったく同じ見張りを渡す。テスト送信の結果も「返った時点で
     // 同じアカウント・同じ世代を見ているか」で入れる・入れないを決める。
     const guard = guardFor(setting)
-    setBusy(setting.eventType)
-    const outcome = await sendCustomerTestNotification({
-      api: { testSend: api.ecCommerce.testSend },
-      setting,
-      accountId,
-      expectedRecipientIds,
-      expectedConfirmationRevision,
-      guard,
-    })
-    if (outcome.kind === 'stale') return
-    setNotice({ tone: outcome.tone, text: outcome.message })
-    setBusy(null)
-    return outcome.tone === 'success'
+    const lockToken = {}
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: 'test' })
+    try {
+      const outcome = await sendCustomerTestNotification({ api: { testSend: api.ecCommerce.testSend }, setting, accountId, expectedRecipientIds, expectedConfirmationRevision, guard })
+      if (outcome.kind === 'stale') return
+      setNotice({ tone: outcome.tone, text: outcome.message })
+      return outcome.tone === 'success'
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const tabHref: Record<string, string> = {
@@ -1253,9 +1268,9 @@ function LineNotificationsPage() {
 
   return <SaveErrorScope errors={saveErrors}><SbSettingsScreen
     boardId={expandedSetting === null ? ({ customer: 'g3iDs', operator: 'u8xibp', failures: 'DrwMm', history: 'PZBVb' } as Record<string, string>)[tab] : undefined}
-    contentLayout={tab === 'customer' ? 'wide' : undefined}
+    contentLayout="wide"
     actions={tab === 'operator' && expandedSetting === null ? <>
-      <Button onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}><Download aria-hidden="true" size={16} />CSVで書き出す</Button>
+      <CsvActionButton onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}>CSVで書き出す</CsvActionButton>
       <Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}><Plus aria-hidden="true" size={16} />運用者へのお知らせを作る</Button>
     </> : undefined}
     title="LINE通知" help={tab === 'customer' ? '注文・入金・発送・返金・定期便など、取引に必要なお知らせを LINE で送ります。' : tab === 'failures' ? '送れなかった理由や再試行の予定を確かめます。ブロックなどの対象外と、再試行が必要な失敗を分けて確認してください。' : undefined}
@@ -1270,7 +1285,7 @@ function LineNotificationsPage() {
       <Notice tone="danger" className={styles.minorNoticePlacement} >{isForbiddenOrRateLimited(operatorCountError)
           ? loadFailureNotice(operatorCountError, '運用者へのお知らせ')
           : '運用者へのお知らせの件数を読み込めませんでした。'}
-        <Button variant="text" size="inline" type="button" onClick={() => void load()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+        <Button variant="text" size="inline" type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} data-notice-inline-action>もう一度読み込む</Button></Notice>
     ) : null}
     {staffRole !== null && !canChange && expandedSetting === null ? <section className={styles.viewerBand} aria-label="操作権限の案内">
       {staffRole === 'viewer' && manageLockReason !== PERMISSION_LOCK_REASON.impersonation
@@ -1286,11 +1301,11 @@ function LineNotificationsPage() {
       <CustomerNotificationEditor
         setting={expandedSetting}
         definition={definitionByEvent.get(expandedSetting.eventType) ?? null}
-        busy={busy === expandedSetting.eventType}
+        busy={busy === expandedSetting.eventType} busyKind={busyState?.eventType === expandedSetting.eventType ? busyState.kind : null}
         onChange={(patch) => edit(expandedSetting.eventType, patch)}
         onClose={() => closeEditor(expandedSetting)}
-        onPublish={() => void publish(expandedSetting)}
-        onSave={() => void save(expandedSetting)}
+        onPublish={() => publish(expandedSetting)}
+        onSave={() => save(expandedSetting)}
         onTestSend={() => openTestSendConfirm(expandedSetting)}
         notice={notice}
         hasUnsaved={dirtyEvents.includes(expandedSetting.eventType)}
@@ -1305,6 +1320,13 @@ function LineNotificationsPage() {
         onConfirm={() => discardEditorChanges(expandedSetting)}
         onCancel={() => setCloseConfirmOpen(false)}
       />
+      <UnsavedLeaveDialog
+        open={leaveTarget !== null}
+        subject="通知文面の変更"
+        busy={busy !== null}
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
+      />
       {/*
         * #988 NEXT-05: 送信前に「どのアカウントの・何を・誰に・何人へ」送るかを
         * 確認させる。宛先が読めていない・0人のときは onConfirm を渡さず、
@@ -1315,7 +1337,7 @@ function LineNotificationsPage() {
         title="テスト受信者に送信しますか？"
         description="編集中の文面を、テスト受信者として登録されている人へ送ります。お客さま全員への一斉配信ではありません。"
         confirmLabel={testRecipients.state === 'ready' && testRecipients.items.length > 0 ? `テスト受信者 ${formatNumber(testRecipients.items.length)}名へ送信` : 'テスト受信者に送信'}
-        busy={busy === testSendDraft?.setting.eventType}
+        busy={busyState?.eventType === testSendDraft?.setting.eventType && busyState?.kind === 'test'}
         error={notice?.tone === 'error' ? notice.text : testRecipients.state === 'error' ? 'テスト受信者を読み込めませんでした。時間をおいて、もう一度お試しください。' : undefined}
         onSuccess={closeTestSendConfirm}
         onConfirm={testRecipients.state === 'ready' && testRecipients.items.length > 0 ? confirmTestSend : undefined}
@@ -1351,7 +1373,7 @@ function LineNotificationsPage() {
       title={pendingToggle?.setting.isEnabled ? `「${pendingToggle.setting.label}」のお知らせを止めますか？` : `「${pendingToggle?.setting.label ?? ''}」のお知らせを出しますか？`}
       description={pendingToggle?.setting.isEnabled ? '止めると、この出来事が起きてもお客さまへLINEが送られなくなります。あとからまた出せます。' : '出すと、この出来事が起きたお客さまへLINEが送られ始めます。'}
       confirmLabel={pendingToggle?.setting.isEnabled ? 'お知らせを止める' : 'お知らせを出す'}
-      busy={busy === pendingToggle?.setting.eventType}
+      busy={busyState?.eventType === pendingToggle?.setting.eventType && busyState?.kind === 'toggle'}
       error={notice?.tone === 'error' ? notice.text : undefined}
       onSuccess={() => setPendingToggle(null)}
       onConfirm={pendingToggle ? () => canChangeRef.current && pendingToggle.scope === testAccountScope.current && pendingToggle.generation === loadGeneration.current ? save(pendingToggle.setting, !pendingToggle.setting.isEnabled) : undefined : undefined}
@@ -1368,26 +1390,21 @@ function LineNotificationsPage() {
     {loadState === 'error' ? <p className={styles.minor}>お知らせの件数は取得失敗です。下の一覧の「もう一度読み込む」から読み直してください。</p> : null}
     {sendCountsFailed && loadState === 'ready' ? <div className={styles.inlineRow}>
       <p className={styles.minor}>送信件数を読み込めませんでした。時間をおいて、もう一度お試しください。</p>
-      <Button variant="secondary" size="compact" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>
+      <Button variant="secondary" size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
     </div> : null}
 
     {/* 板 g3iDs：絞り込みは共通の札。並びは送った数が多い順のまま。 */}
     <div className={styles.toolbar} aria-label="お知らせの絞り込み">
-      <SegmentedControl
-        aria-label="お知らせの絞り込み"
-        value={filter}
-        onChange={setFilter}
-        options={customerFilters.map(([value, label]) => ({
+      <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "screen-state", label: "お知らせの絞り込み", defaultValue: "all", value: filter, options: customerFilters.map(([value, label]) => ({
           value,
           label,
           count: loadState === 'ready' ? filterCount(value) : undefined,
-        }))}
-      />
+        })), onChange: setFilter })]} />
     </div>
 
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}
 
-    <ListFolderContext.Provider value={false}><Card padding="rows" overflow="hidden" data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
+    <ListFolderContext.Provider value={false}><ListTableSection data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
       {loadState === 'loading' ? (
         <div aria-busy="true" aria-label="顧客へのお知らせを読み込んでいます">
           <DelayedSkeleton
@@ -1406,8 +1423,8 @@ function LineNotificationsPage() {
           />
         </div>
       )
-        : loadState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => void load()} />
-        : loadState === 'error' ? <ListState kind="error" title="顧客へのお知らせを表示できませんでした" error={customerLoadError ?? undefined} onRetry={() => void load()} />
+        : loadState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => load()} />
+        : loadState === 'error' ? <ListState kind="error" title="顧客へのお知らせを表示できませんでした" error={customerLoadError ?? undefined} onRetry={() => load()} />
         : settings.length === 0 ? <ListState kind="empty" title="顧客へのお知らせはまだありません" description="EC連携の取引イベントを接続すると、ここで種類ごとに管理できます。" />
         : visible.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合うものはありません" description="絞り込みや検索を外すと、すべて出ます" action={<Button variant="secondary" onClick={() => setFilter('all')}>条件を外す</Button>} />
         : <DataTable label="顧客へのお知らせ" grid={{ columns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) var(--tpl-sb-ln-col-count) var(--tpl-sb-ln-col-status) var(--tpl-sb-ln-col-toggle) max-content', padding: 'var(--tpl-sb-ec-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)' }}>
@@ -1441,7 +1458,7 @@ function LineNotificationsPage() {
             })}
           </tbody>
         </DataTable>}
-    </Card></ListFolderContext.Provider>
+    </ListTableSection></ListFolderContext.Provider>
     </> : null}
   </SbSettingsScreen></SaveErrorScope>
 }

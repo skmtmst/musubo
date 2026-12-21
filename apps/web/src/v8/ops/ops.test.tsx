@@ -394,6 +394,11 @@ describe('契約先の詳細の操作履歴', () => {
     try {
       await act(async () => { root.render(<OpsTenantDetailV8 />) })
       await settle()
+      const auditTable = document.querySelector('[role="table"][aria-label="運営の操作"]')!
+      const actionHeading = [...auditTable.querySelectorAll('[role="columnheader"]')].find(cell => cell.textContent === '操作')!
+      expect(actionHeading).toBeTruthy()
+      expect(actionHeading.querySelector('.sr-only')).toBeNull()
+      expect(actionHeading.querySelector('[data-truncated-text]')?.textContent).toBe('操作')
       const unknown = document.querySelector('[data-audit-action="future.unknown_action"]')!
       expect(unknown.textContent).toBe('そのほかの操作')
       /* マウスを乗せる文字そのもの（内側の span）の吹き出しに、内部の名前を出す。 */

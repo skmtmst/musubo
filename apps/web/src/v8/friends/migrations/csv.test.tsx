@@ -70,15 +70,17 @@ test('書き出し直後の保存も同じ認証付き操作へ渡す', () => {
 })
 
 
-test('CSVを追加する欄をキー操作でき、閲覧者はファイルを追加できない', () => {
+test('CSVの共通選択ボタンがあり、閲覧者はファイルを追加できない', () => {
   const { rerender } = render(<Csv />)
-  const zone = screen.getByRole('button', { name: 'CSVを追加', exact: true })
-  expect(zone.querySelector('button')).toBeNull()
+  const zone = screen.getByRole('group', { name: 'CSVを追加', exact: true })
+  const choose = screen.getByRole('button', { name: 'CSVを選ぶ' }) as HTMLButtonElement
+  expect(choose.tagName).toBe('BUTTON')
+  expect(choose.tabIndex).toBe(0)
   const input = zone.querySelector('input')!; const opened = vi.fn(); input.addEventListener('click', opened)
-  fireEvent.keyDown(zone, { key: 'Enter' }); expect(opened).toHaveBeenCalledTimes(1)
+  fireEvent.click(choose); expect(opened).toHaveBeenCalledTimes(1)
   model.locked = true; rerender(<Csv />)
-  fireEvent.keyDown(zone, { key: 'Enter' }); expect(opened).toHaveBeenCalledTimes(1)
-  expect(zone.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(choose); expect(opened).toHaveBeenCalledTimes(1)
+  expect(choose.disabled).toBe(true)
 })
 
 test('本人未取得では拒否理由を決めつけず、管理操作を止める', () => {

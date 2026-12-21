@@ -16,13 +16,14 @@ function uploadReasonOf(caught: unknown): string {
 }
 
 /** カードの画像。共通の画像を入れる所（MediaSlot・Z7vd2）の小さい形。店と統括で送る口だけ替える。失敗しても元の画像・選んだファイルを残す。 */
-export default function CarouselImage({ url, disabled, maxMB = 10, upload, onUploaded, onBusyChange, onMediaPick, onUrl, scope }: {
+export default function CarouselImage({ url, disabled, maxMB = 10, upload, onUploaded, onBusyChange, onMediaPick, dropsToLibrary = false, scope }: {
   url: string; disabled: boolean; maxMB?: number; scope: string
   upload: (file: File) => Promise<string>
   onUploaded: (url: string) => void
   onBusyChange: (busy: boolean) => void
   onMediaPick?: () => void
-  onUrl: () => void
+  /** ドロップした画像が登録メディアへ入るとき true（店のカルーセル）。 */
+  dropsToLibrary?: boolean
 }) {
   const alive = useRef(true)
   const locked = useRef(false)
@@ -73,25 +74,22 @@ export default function CarouselImage({ url, disabled, maxMB = 10, upload, onUpl
     }
   }
   return (
-    <div className={styles.column}>
-      <SaveErrorField names={["url"]}><ImageFrame
-        title="画像を追加"
-        previewAlt="カードの画像"
-        value={url || null}
-        accept="image/jpeg,image/png"
-        maxBytes={maxMB * 1024 * 1024}
-        busy={busy}
-        error={error}
-        disabled={disabled}
-        onFile={(chosen) => void send(chosen)}
-        onRemove={() => {
-          if (disabled || locked.current) return
-          setScopedState({ scope, file: null, error: '' })
-          onUploaded('')
-        }}
-        onMediaPick={onMediaPick}
-        onUrl={onUrl}
-      /></SaveErrorField>
+    <div className={styles.column} data-media-first={onMediaPick ? '' : undefined}>
+      <SaveErrorField names={["url"]}>{(() => {
+        const slot = {
+          title: '画像を追加', previewAlt: 'カードの画像', value: url || null, accept: 'image/jpeg,image/png', maxBytes: maxMB * 1024 * 1024,
+          busy, error, disabled, onFile: (chosen: File) => void send(chosen),
+          onRemove: () => {
+            if (disabled || locked.current) return
+            setScopedState({ scope, file: null, error: '' })
+            onUploaded('')
+          },
+        }
+        /* 登録メディアから選べる店の画面は、枠の中に［登録メディアから選択する］を置く。統括は今までの小さい枠。 */
+        return onMediaPick
+          ? <MediaSlot {...slot} kind="image" size="compact" framePart="image-frame" onMediaPick={onMediaPick} dropsToLibrary={dropsToLibrary} />
+          : <ImageFrame {...slot} />
+      })()}</SaveErrorField>
       {file && <span className={styles.filename} ><TruncatedText value={String(file.name ?? '')} /></span>}
       {error && file && !validateCarouselImage(file, maxMB) && <Button disabled={disabled || busy} onClick={() => void send(file)} busy={Boolean(busy)} busyLabel="処理中…">もう一度受け取る</Button>}
     </div>

@@ -388,7 +388,7 @@ function ReferralCard({
       <ReferralSummary links={links} />
       {pendingMiles > 0 && (
         <p className="text-xs font-semibold text-liff-wait-ink">
-          確定待ち {pendingMiles.toLocaleString()} マイル（{ecManaged ? 'EC管理のため保留しています' : '成果の確認後に入ります'}）
+          確定待ち {pendingMiles.toLocaleString()} マイル（{ecManaged ? 'ご利用先での確認が必要です' : '成果の確認後に入ります'}）
         </p>
       )}
       {ordered.map((l) => (
@@ -420,7 +420,7 @@ function LinkRow({ link }: { link: AffiliateLinkData }) {
             {link.url}
           </p>
         </div>
-        <CopyButton url={link.url} urlRef={urlRef} />
+        <CopyButton url={link.url} urlRef={urlRef} compact />
       </div>
       <p className="mt-2 text-xs whitespace-nowrap text-ink-faint tabular-nums">
         開いた {link.clickCount}・友だち追加 {link.friendAdds}・成果 {link.conversionsApproved}・審査中 {link.conversionsPending}
@@ -556,19 +556,17 @@ function OfferCard({
 
   return (
     <Card className="space-y-3 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-bold text-ink" title={offer.name}>
-            {offer.name}
-          </h3>
-          {offer.description && (
-            <p className="mt-1 text-xs leading-relaxed text-ink-faint">{offer.description}</p>
-          )}
-        </div>
-        <p className="shrink-0 text-xs font-bold whitespace-nowrap text-ok-ink tabular-nums">
-          {rewardText(offer.rewardAmount, showMileageReward ? offer.rewardMiles : 0)}
-        </p>
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-bold text-ink" title={offer.name}>
+          {offer.name}
+        </h3>
+        {offer.description && (
+          <p className="mt-1 text-xs leading-relaxed text-ink-faint">{offer.description}</p>
+        )}
       </div>
+      <p className="text-xs font-bold text-ok-ink tabular-nums">
+        {rewardText(offer.rewardAmount, showMileageReward ? offer.rewardMiles : 0)}
+      </p>
 
       {offer.halted ? (
         <p className="text-xs font-bold text-danger">受付は終了しました（上限に達したため）</p>
@@ -655,6 +653,7 @@ export default function Affiliate() {
   if (state.phase === 'loading') {
     return (
       <div className="min-h-screen bg-ground">
+        <LiffHeader title="マイル・紹介" />
         <div className="mx-auto w-full max-w-md px-4 pt-4">
           <LoadingView />
         </div>
@@ -665,6 +664,7 @@ export default function Affiliate() {
   if (state.phase === 'error') {
     return (
       <div className="min-h-screen bg-ground">
+        <LiffHeader title="マイル・紹介" />
         <div className="mx-auto w-full max-w-md px-4 pt-4">
           <LoadErrorView message={state.message} onRetry={() => void loadMe()} />
         </div>

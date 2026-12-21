@@ -137,7 +137,7 @@ describe('booking-menus/customer-booking ガード', () => {
 
     function Harness() {
       const state = useMenuCustomerBooking(false)
-      return <CustomerBookingCard state={state} menus={menus} selfId="m1" readOnly={false} />
+      return <CustomerBookingCard accountId="a" state={state} menus={menus} selfId="m1" readOnly={false} />
     }
     render(<Harness />)
     expect(screen.queryByText(/NaN/)).toBeNull()

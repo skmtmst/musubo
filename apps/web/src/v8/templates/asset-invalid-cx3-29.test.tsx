@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AssetTemplatesList from './asset-list'
 const fixture = vi.hoisted(() => ({ folders: vi.fn(), items: [] as unknown[] }))
@@ -23,7 +23,8 @@ it('公開中の未公開変更は型の状態に従って表示する', async (
   fixture.items = [{ ...item, status: 'published_with_draft', hasDraft: true }]
   show()
   await waitFor(() => expect(screen.getByText('未公開の変更')).toBeTruthy())
-  fireEvent.click(within(screen.getByRole('group', { name: '公開の状態' })).getByRole('button', { name: '公開中' }))
+  fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '公開中' }))
   expect(screen.getByText('顧客アンケート')).toBeTruthy()
 })
 it('内容が不正でも一覧を開き、確認できないと表示する', async () => {

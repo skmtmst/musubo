@@ -254,7 +254,6 @@ export default function ColumnNew() {
             error={errorFor('imageUrl') || undefined}
             upload={uploadImageFile}
             onChange={(url) => set({ imageUrl: url ?? '' })}
-            urlEntry={{ value: draft.imageUrl, onChange: (url) => set({ imageUrl: url }), label: '画像の URL', placeholder: 'https://cdn.example.com/...' }}
           /></SaveErrorField>
           </Field>
         </div>

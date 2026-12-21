@@ -2,6 +2,9 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import Button from './button'
 import type { HTMLAttributes } from 'react'
 import styles from './inbox-list.module.css'
+import Avatar from './avatar'
+import UnreadCountBadge from './unread-count-badge'
+import { formatListRecent, formatListRecentTitle } from '@/lib/format'
 import { Star } from 'lucide-react'
 
 type PartProps = HTMLAttributes<HTMLDivElement>
@@ -10,7 +13,12 @@ export const INBOX_LOAD_MORE_LABEL = 'さらに読み込む'
 export const INBOX_EMAIL_LOAD_MORE_LABEL = 'メールの続きを読み込む'
 /** 絞り込みの動きは画面が渡し、受信箱の列の並びはここが持つ。 */
 export function InboxListHeader(props: HTMLAttributes<HTMLElement>) { return <section {...props} className={styles.header} /> }
-export function InboxListHeadline(props: PartProps) { return <div {...props} className={styles.headline} /> }
+export function InboxListHeadline({ title, help, children, ...props }: Omit<PartProps, 'title'> & { title?: ReactNode; help?: ReactNode }) {
+  return <div {...props} className={styles.headline}>
+    {title ? <div className={styles.headlineTitle}>{title}{help}</div> : null}
+    {children}
+  </div>
+}
 export function InboxListSearch(props: PartProps) { return <div {...props} className={styles.search} /> }
 export function InboxFilterControls(props: PartProps) { return <div {...props} className={styles.filters} /> }
 /** 絞り込みの行で内容幅を保つ補助操作の置き場。 */
@@ -37,3 +45,18 @@ export function InboxHistoryButton({ context, busy, onClick, children }: { conte
 export function InboxListRow({ selected, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { selected: boolean }) {
   return <button {...props} type="button" aria-current={selected ? 'true' : undefined} className={[styles.row, props.className].filter(Boolean).join(' ')} />
 }
+
+/** 3経路で共用する会話の行。余白と区切りは受信箱の持ち主に集約する。 */
+export function InboxChannelRow({ name, pictureUrl, preview, at, now, unread, badge, selected, onClick }: {
+  name: string; pictureUrl?: string | null; preview: string; at: string; now?: number; unread: boolean
+  badge: ReactNode; selected: boolean; onClick: () => void
+}) {
+  return <div className={styles.channelDivider}><InboxListRow selected={selected} onClick={onClick} aria-label={name} aria-description={`${unread ? '未読。' : ''}${preview}`}>
+    <div className={styles.channelRow}>
+      <Avatar name={name} src={pictureUrl} size={34} />
+      <div className={styles.channelContent}><InboxListName name={name} unread={unread} /><span className={styles.channelPreview} title={preview}>{preview}</span>{badge}</div>
+      <span className={styles.channelAside}><time dateTime={at} title={formatListRecentTitle(at, { now }) || undefined}>{formatListRecent(at, { now })}</time>{unread ? <UnreadCountBadge /> : null}</span>
+    </div>
+  </InboxListRow></div>
+}
+export function InboxChannelRows({ children }: { children: ReactNode }) { return <div className={styles.channelRows}>{children}</div> }

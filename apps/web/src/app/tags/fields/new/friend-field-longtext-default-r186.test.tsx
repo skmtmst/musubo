@@ -68,7 +68,6 @@ describe('R186 複数行テキストの既定値', () => {
       fireEvent.change(screen.getByLabelText(/項目名/), { target: { value: 'あいさつ文' } })
     })
     await act(async () => {
-      fireEvent.change(screen.getByLabelText(/差し込みの名前/), { target: { value: 'greeting' } })
     })
     await chooseType('複数行テキスト')
 

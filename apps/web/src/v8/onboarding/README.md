@@ -45,7 +45,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [first-run-watch.test.tsx](first-run-watch.test.tsx)
 - [guide-engine.test.ts](guide-engine.test.ts)
 - [guide-overlay-geometry.test.ts](guide-overlay-geometry.test.ts)（枠 04-1 の寸法どおりの位置計算）
-- [guide-overlay-react.test.tsx](guide-overlay-react.test.tsx)（吹き出しの文面・進行トリガー・スキップ・ESC・対象外画面での自動一時停止）
+- [guide-overlay-react.test.tsx](guide-overlay-react.test.tsx)（吹き出しの文面・進行トリガー・スキップ・一時停止・ESC・対象外画面での自動一時停止・黒い帯を出さないこと）
 - [load-state.test.tsx](load-state.test.tsx)
 - [model.test.ts](model.test.ts)
 - [initial-menu-choice.test.tsx](initial-menu-choice.test.tsx)

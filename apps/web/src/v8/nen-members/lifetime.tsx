@@ -222,10 +222,10 @@ export default function LifetimeV8({
         </div>
 
         <div className={styles.lifeAdd}>
-            <Button variant="secondary" lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} disabled={drafts.length >= MAX_MILESTONES} title={drafts.length >= MAX_MILESTONES ? '節目は12個までです' : undefined} onClick={() => openEdit(drafts.length)}>
-              ＋ 節目を足す
-            </Button>
-          </div>
+          <Button type="button" variant="secondary" lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} disabled={drafts.length >= MAX_MILESTONES} title={drafts.length >= MAX_MILESTONES ? '節目は12個までです' : undefined} onClick={() => openEdit(drafts.length)}>
+            ＋ 節目を足す
+          </Button>
+        </div>
       </Card>
 
       <div className={styles.saveRow}>

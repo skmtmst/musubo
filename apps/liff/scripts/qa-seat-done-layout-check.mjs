@@ -65,13 +65,15 @@ try {
       assert.ok((await fetch(`${api}/__qa/reset`, { method: 'POST' })).ok);
       await page.goto(`${base}/restaurant/reserve/qa-seat`);
       await page.getByRole('radio', { name: '19:00 残りわずか', exact: true }).waitFor();
-      if (course) {
-        await page.getByRole('button', { name: 'コース：席のみ', exact: true }).click();
-        await page.getByRole('radio', { name: /秋の鹿肉コース/ }).click();
-        await page.getByRole('button', { name: 'コース：秋の鹿肉コース', exact: true }).waitFor();
-      }
       await page.getByRole('radio', { name: '19:00 残りわずか', exact: true }).click();
       await page.getByRole('button', { name: 'この時刻で進む', exact: true }).click();
+      // 公開コースがある店は、日時の次にコースの段（写真のカード）で選んでから仮押さえする。
+      await page.getByRole('heading', { name: 'コースを選んでください', exact: true }).waitFor();
+      if (course) {
+        await page.getByRole('button', { name: /秋の鹿肉コース/ }).click();
+        await page.locator('[aria-pressed="true"]', { hasText: '秋の鹿肉コース' }).waitFor();
+      }
+      await page.getByRole('button', { name: 'このコースで進む', exact: true }).click();
       await page.getByRole('button', { name: '予約を確定する', exact: true }).click();
       await page.getByText('ご予約を受け付けました', { exact: true }).waitFor();
       await page.evaluate(() => document.fonts.ready);

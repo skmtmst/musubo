@@ -7,6 +7,8 @@ export function styleMenuItemVisible(item: MenuItem, style: AccountStyle | null,
   if (item.required || item.href === '/nen/members') return true
   if (item.href === '/ec-commerce') return style === 'ec' && styleSelected
   if (style === 'restaurant') return !['/booking/bookings', '/booking/menus', '/booking/staff/shifts'].includes(item.href)
+  // Googleビジネスは全業種で使う（12/20 Masato承認）。機能のオン・オフは呼び手の門が見る。
+  if (item.id === 'restaurant-google' && style) return true
   if (item.href.startsWith('/restaurant-test') || item.featureKey === 'restaurant_test') return false
   if (!style) return !item.featureKey
   // 旧応答はNENの契約と「未設定=全提供」の既定を区別できない。保存版だけで契約を推測しない。

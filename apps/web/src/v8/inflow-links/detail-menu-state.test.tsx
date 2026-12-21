@@ -129,3 +129,24 @@ describe('経路の状態と操作の案内', () => {
     expect(screen.getByRole('button', { name: '受付を再開する', exact: true })).toBeTruthy()
   })
 })
+
+it.each(['owner', 'viewer'])('詳細の見出しは %s の編集権限を保ち、コピーを副操作、QRをその他へ置く', async role => {
+  fixture.role = role
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const { container } = render(<Detail />)
+  const copy = await screen.findByRole('button', { name: 'URL をコピー', exact: true })
+  expect(copy.getAttribute('data-variant')).toBe('text')
+  await waitFor(() => {
+    const edit = screen.queryByRole('button', { name: 'リンクを編集', exact: true })
+    if (role === 'owner') expect(edit?.getAttribute('data-variant')).toBe('primary')
+    else expect(edit).toBeNull()
+  })
+  expect([...container.querySelectorAll('[data-page-heading-actions] button')].map(button => button.getAttribute('aria-label') || button.textContent)).toEqual(role === 'owner' ? ['URL をコピー', 'リンクを編集', 'その他の操作'] : ['URL をコピー', 'その他の操作'])
+  expect(screen.queryByRole('button', { name: 'QR コードを表示', exact: true })).toBeNull()
+  fireEvent.click(copy)
+  await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/r/menu-fixture')))
+  fireEvent.click(screen.getByRole('button', { name: 'その他の操作', exact: true }))
+  expect(await screen.findByRole('menuitem', { name: 'QR コードを表示', exact: true })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: 'リンクを編集', exact: true })).toBeNull()
+})

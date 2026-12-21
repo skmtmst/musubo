@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 板  メンバー管理の絵合わせ（V8）。
@@ -67,7 +68,7 @@ describe('運営メンバー管理の承認済みデザイン', () => {
     const body = text()
     expect(host.querySelector('input[aria-label="名前・メールで探す"]')).not.toBeNull()
     expect(body).toContain('有効')
-    expect(body).toContain('止めた')
+    expect(favoriteFiltersMenu().textContent).toContain('止めた')
     expect(body).toContain('招待する')
     expect(body).toContain('運営メンバー')
     expect(host.querySelector('[aria-label="自分の設定"]')?.textContent).toContain('パスキーを追加')

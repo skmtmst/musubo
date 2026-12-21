@@ -29,8 +29,10 @@ const net = vi.hoisted(() => ({
 }))
 
 vi.mock('next/link', () => ({
-  default: ({ children, href, className }: { children?: React.ReactNode; href: string; className?: string }) =>
-    React.createElement('a', { href, className }, children),
+  default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) => {
+    delete props.prefetch
+    return React.createElement('a', { ...props, href }, children)
+  },
 }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), usePathname: () => '/analytics',
   useSearchParams: () => new URLSearchParams(fixture.params),
@@ -480,6 +482,8 @@ describe('経路と成果は、未取得を0にせず実測と分ける', () => 
     ]))
     const consoleLink = Array.from(host.querySelectorAll('a')).find((item) => item.textContent?.includes('Search Console を見る'))
     expect(consoleLink?.getAttribute('href')).toBe('https://search.google.com/search-console?resource_id=example')
+    expect(consoleLink?.title).toBe('Search Console を見る')
+    expect(consoleLink?.dataset.truncate).toBe('true')
   })
 })
 
@@ -500,7 +504,7 @@ describe('配信の反応は、シナリオの送信通数を人数と分ける'
     expect(host.querySelector('[role="columnheader"][title^="一斉配信で届いた人数です。シナリオは届いた人数が取れないため「—」です"]')).not.toBeNull()
     expect(host.querySelector('#reactions-hours-title')?.textContent).toBe('押された時間帯ごとの回数')
 
-    await click(button('CSVで書き出す', host.querySelector('[aria-label="配信ごとの反応"]')?.parentElement ?? host))
+    await click(button('CSVで書き出す', host.querySelector('[data-page-heading-actions]') ?? host))
     const lines = (await csv()).replace(/^﻿/, '').split('\n')
     expect(lines[0]).toContain('"送信通数"')
     expect(lines.find((line) => line.includes('入会のステップ'))).toMatch(/"シナリオ","[^"]*","30","","42",/)

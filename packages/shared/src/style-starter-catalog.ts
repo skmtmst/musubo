@@ -23,6 +23,7 @@ export interface StarterCatalogDefinition {
   selections: StarterCatalogSelection[];
 }
 export interface StarterCatalogOption extends StarterCatalogSelection {
+  folderId?: string | null;
   name: string;
   version: number;
 }

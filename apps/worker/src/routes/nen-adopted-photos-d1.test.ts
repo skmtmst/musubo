@@ -127,7 +127,7 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
 function app(db: D1Database) {
   const target = new Hono<any>();
   target.use('*', async (c, next) => {
-    c.env = { DB: db };
+    c.env = { DB: db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);

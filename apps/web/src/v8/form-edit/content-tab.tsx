@@ -1,5 +1,7 @@
 'use client'
 
+import { HelpTipLabel } from '@/components/shared/help-tip'
+
 import { AddGrid,blockIcon } from './content-add-grid';
 
 import { japaneseDetailOf } from '@/components/shared/api-error-message';
@@ -15,7 +17,7 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button';
 import Toggle from '@/components/shared/toggle';
 import Dialog from '@/components/shared/dialog';
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
-import EntitySelect from '@/components/shared/entity-select';
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { Field,FieldError } from '@/components/shared/form-controls';
 import FormFileSettings from '@/components/shared/form-file-settings';
 import ImageFrame from '@/components/shared/image-frame';
@@ -36,12 +38,14 @@ CalendarCheck,
 Plus,
 X
 } from 'lucide-react';
-import { useEffect,useMemo,useRef,useState,type DragEvent,type KeyboardEvent,type ReactNode } from 'react';
+import { useEffect,useMemo,useRef,useState,useSyncExternalStore,type DragEvent,type KeyboardEvent,type ReactNode } from 'react';
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot';
 import styles from './edit.module.css';
 import { useFormEditAttempted } from './field-issues';
 import { blockKindLine,blockTitleKind,blockTitleLine,inputTypeLabel,isChoiceType } from './model';
-import type { FormRouting } from './routing-model';
+import type { FormRouting, RoutingStoreScope } from './routing-model';
 import RoutingSection from './routing-section';
+import { formRoutingApi } from '@/lib/api/helpers/gap2';
 
 /*
  * 「中身」のタブ（・・・・ の左の列）。
@@ -62,6 +66,7 @@ type Props = {
   selectedBlockId: string | null
   inputCount: number
   accountId: string | null
+  formId?: string
   /** 統括のひな形（host.ts）：配った先の ID に直せない画像（登録メディア・画像の URL）は足せない。 */
   portable?: boolean
   onSelectPage: (index: number) => void
@@ -78,6 +83,9 @@ type Props = {
   onRemoveBlock: (id: string) => void
   /** 答えで予約の行き先を分ける（B6）。決まりは回答フォームの版に含める。 */
   routing?: FormRouting
+  routingRefs?: Pick<FormRefs, 'routingMenus'|'routingMenuStaff'|'bookingGroups'|'bookingGroupsError'>
+  /** このフォームを使う店（行き先のメニューは店ごとに違うため、ほかの店でも使うフォームでは行き先を分けられない）。 */
+  routingStores?: RoutingStoreScope
   onChangeRouting?: (next: FormRouting) => void
   /** 公開用の参照（F2）。保存は layout ごと送るため、一覧だけを編集画面へ返す。 */
   references?: FormReferenceDefinition[]
@@ -86,8 +94,13 @@ type Props = {
   onChangeReferences?: (next: FormReferenceDefinition[]) => void
 }
 
+const subscribeSession = (callback: () => void) => { window.addEventListener(SESSION_SNAPSHOT_CHANGED, callback); return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, callback) }
+const serverSession = () => null
+
 export function ContentTab(props: Props) {
   const { layout, page, blocks } = props
+  const routingBlocks = useMemo(() => [...layout.header, ...layout.sections.flatMap((section) => section.blocks)], [layout.header, layout.sections])
+  const permissionSession = useSyncExternalStore(subscribeSession, readPermissionSessionSnapshot, serverSession)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
   const section = layout.sections[page]
@@ -139,7 +152,7 @@ export function ContentTab(props: Props) {
         </div>
       </Card>
 
-      {props.onChangeRouting ? <RoutingSection blocks={layout.sections.flatMap((s) => s.blocks)} refs={props.refs} routing={props.routing} readOnly={props.readOnly} onChange={props.onChangeRouting} /> : null}
+      {props.onChangeRouting ? <RoutingSection blocks={routingBlocks} refs={{...props.refs, ...props.routingRefs}} routing={props.routing} readOnly={props.readOnly || Boolean(permissionSession?.impersonation)} stores={props.routingStores} onChange={props.onChangeRouting} onPreview={props.accountId && props.formId ? async (answers) => (await formRoutingApi.preview(props.accountId!, props.formId!, answers, undefined, layout)).data : undefined} /> : null}
 
       <Card layout="vertical" contentPadding="var(--tpl-fe-card-pad)" gap="var(--tpl-fe-card-gap)" aria-labelledby="fe-blocks-title">
         <div className={styles.cardHeadText}>
@@ -455,24 +468,24 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
   if (fixedKey) {
     const fixedLabel = `${FIXED_FRIEND_FIELDS.find(f => f.key === fixedKey)?.label ?? ''}（決まった欄）`
     return <div className={styles.saveTo}>
-      <span className={styles.fieldLabel}>答えを保存する先</span>
+      <span className={styles.fieldLabel}><HelpTipLabel label="答えを保存する先" help={<>選んだ答えを友だち情報のどの項目に残すかを選びます。残すと絞り込みや差し込みに使えます。本名・表示名・メモへの保存は「詳しい設定」で設定します。</>} /></span>
       <span className={styles.saveSelect}>
-        <EntitySelect aria-label="答えを保存する先" size="full" readOnly actionHidden value={fixedKey} onChange={() => {}} options={[{ value: fixedKey, label: fixedLabel }]} />
+        <EntitySelect kind="friend_field" aria-label="答えを保存する先" size="full" readOnly actionHidden value={fixedKey} onChange={() => {}} options={[{ value: fixedKey, label: fixedLabel }]} />
       </span>
     </div>
   }
   const current = block.destinations?.friendFieldIds?.[0] ?? ''
   const options = [
     { value: '', label: '保存しない' },
-    ...refs.friendFields.map((f) => ({ value: f.id, label: `友だち情報「${f.name}」`, disabled: f.ecIsMaster })),
+    ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: `友だち情報「${f.name}」`, disabled: f.ecIsMaster })),
   ]
   if (current && !refs.friendFields.some((f) => f.id === current)) options.push({ value: current, label: '友だち情報「（消えた項目）」', disabled: false })
   return (
     <div className={styles.saveTo}>
-      <span className={styles.fieldLabel}>答えを保存する先</span>
+      <span className={styles.fieldLabel}><HelpTipLabel label="答えを保存する先" help={<>選んだ答えを友だち情報のどの項目に残すかを選びます。残すと絞り込みや差し込みに使えます。本名・表示名・メモへの保存は「詳しい設定」で設定します。</>} /></span>
       <span className={styles.saveSelect}>
         <SaveErrorField names={["current"]}><EntitySelect
-          aria-label="答えを保存する先"
+          kind="friend_field" aria-label="答えを保存する先"
           size="full"
           value={current}
           onChange={(value) => {
@@ -615,11 +628,11 @@ function DecoFields({ block, patch, accountId }: { block: FormBlock; patch: (nex
               title="画像を追加"
               previewAlt={block.alt || "フォームの画像"}
               value={block.mediaUrl || null}
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp" maxBytes={10 * 1024 * 1024}
               upload={async (file, progress) => accountId ? (await uploadToMediaLibrary(file, accountId, 'image', progress)).url : uploadImageFile(file)}
               onChange={(url) => patch({ mediaUrl: url ?? '' } as Partial<FormBlock>)}
               onMediaPick={() => setPicking(true)}
-              urlEntry={{ value: block.mediaUrl, onChange: (url) => patch({ mediaUrl: url } as Partial<FormBlock>), label: '画像のURL', placeholder: 'https://...' }}
+              dropsToLibrary={Boolean(accountId)}
             /></SaveErrorField>
             <Labeled label="代わりの文" htmlFor={`${id}-alt`}>
               <SaveErrorField names={["linkUrl","block.linkUrl","link_url","block.link_url"]}><TextField id={`${id}-alt`} value={block.alt ?? ''} onChange={(e) => patch({ alt: e.target.value } as Partial<FormBlock>)} /></SaveErrorField>

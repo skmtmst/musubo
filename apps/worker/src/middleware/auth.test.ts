@@ -34,9 +34,12 @@ vi.mock('@line-crm/db', async original => ({
   getStaffByApiKey: vi.fn(async (_db: unknown, token: string) => {
     if (token === 'suspended-key') return { id: 'suspended-owner', name: 'Stopped Owner', role: 'owner', tenant_id: 'tenant-stopped', tenant_status: 'suspended' };
     if (token === 'archived-key') return { id: 'archived-owner', name: 'Archived Owner', role: 'owner', tenant_id: 'tenant-archived', tenant_status: 'archived' };
+    if (token === 'inbox-view-key') return { id: 'inbox-viewer', name: 'Reader', role: 'staff', access_level: 'read_only', permission_keys: '[]', view_permission_keys: '["/chats"]' };
     if (token === 'viewer-key') return { id: 'viewer-1', name: 'Viewer One', role: 'staff', access_level: 'read_only' };
     if (token === 'friends-key') return { id: 'friends-1', name: 'Friends Staff', role: 'staff', permission_keys: '["/friends"]' };
     if (token === 'chats-key') return { id: 'chats-1', name: 'Chats Staff', role: 'staff', permission_keys: '["/chats"]' };
+    if (token === 'booking-menus-key') return { id: 'booking-editor', name: 'Booking', role: 'staff', permission_keys: '["/booking/menus"]' };
+    if (token === 'booking-menus-view-key') return { id: 'booking-reader', name: 'Booking Reader', role: 'staff', access_level: 'read_only', permission_keys: '[]', view_permission_keys: '["/booking/menus"]' };
     if (token === 'tags-key') return { id: 'tags-1', name: 'Tags Staff', role: 'staff', permission_keys: '["/tags"]' };
     if (token === 'mileage-key') return { id: 'mileage-1', name: 'Mileage Staff', role: 'staff', permission_keys: '["/mileage"]' };
     if (token === 'auto-replies-key') return { id: 'auto-replies-1', name: 'Auto Replies Staff', role: 'staff', permission_keys: '["/auto-replies"]' };
@@ -621,6 +624,15 @@ describe('staff feature permissions', () => {
   ])('friend-attributes permission protects %s', async (path) => {
     expect((await app().request(path, bearer('tags-key'), crossSiteEnv())).status).toBe(200);
     expect((await app().request(path, bearer('friends-key'), crossSiteEnv())).status).toBe(403);
+  });
+
+  test.each(['booking-menus-key', 'booking-menus-view-key'])('予約メニューの分類だけを予約メニューの閲覧権限で読める（%s）', async key => {
+    expect((await app().request('/api/folders?kind=booking_menu&account_id=a', bearer(key), crossSiteEnv())).status).toBe(200);
+    for (const path of ['/api/folders', '/api/folders?kind=tag', '/api/folders?kind=template', '/api/folders/other']) {
+      expect((await app().request(path, bearer(key), crossSiteEnv())).status).toBe(403);
+    }
+    expect((await app().request('/api/folders?kind=booking_menu', { method: 'POST', ...bearer(key) }, crossSiteEnv())).status).toBe(403);
+    expect((await app().request('/api/folders?kind=booking_menu', bearer('tags-key'), crossSiteEnv())).status).toBe(403);
   });
 
   test('friend permission still allows ordinary friend APIs but not nested chat or attributes', async () => {
@@ -1295,3 +1307,15 @@ test('閲覧のみは明示保存の印があっても初期メニューの保�
  const response=await app().request('/api/dashboard/style',{method:'PUT',headers:{Authorization:'Bearer viewer-key','Content-Type':'application/json'},body:JSON.stringify({expectedVersion:1,confirmInitialMenu:true,answers:{image:{mode:'configured',value:'simple'}}})},crossSiteEnv());
  expect(response.status).toBe(403);
 });
+
+test('閲覧のみでも自分の会話の既読位置は保存でき、業務変更は拒否する', async () => {
+  const target = new Hono<Env>()
+  target.use('*', authMiddleware)
+  target.all('/api/chats/:id/:action', c => c.json({ success: true }))
+  const request = (action: string, token = 'inbox-view-key') => target.request(`/api/chats/friend-a/${action}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` },
+  }, crossSiteEnv())
+  expect((await request('read')).status).toBe(200)
+  expect((await request('send')).status).toBe(403)
+  expect((await request('read', 'no-permissions-key')).status).toBe(403)
+})

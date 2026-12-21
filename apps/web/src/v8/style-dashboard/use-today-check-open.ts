@@ -31,9 +31,12 @@ export function parseTodayCheckOpen(raw: string | null): string[] | null {
   }
 }
 
-/** 覚えた値が無い時の開き方。新着予約の本当の件数で決める（「まだありません」の行を数えない）。 */
+/**
+ * 覚えた値が無い時の開き方。新着予約と席のキャンセル待ちは、本当の件数・人数が1以上の時だけ開く
+ * （「まだありません」の行や、読み込み中の「—」を数えない）。
+ */
 export function initialTodayCheckOpen(cards: readonly Pick<StyleSideCard, 'id' | 'count'>[]): string[] {
-  return cards.some((card) => card.id === 'new' && (card.count ?? 0) > 0) ? ['new'] : []
+  return ['new', 'waitlist'].filter((id) => cards.some((card) => card.id === id && (card.count ?? 0) > 0))
 }
 
 function readStored(key: string | null): string[] | null {

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -63,10 +64,10 @@ it('題から安全説明を開閉し、用語説明と候補の操作を保つ'
   expect(screen.getByRole('button', { name: 'もう一度見直す' })).toBeTruthy()
 })
 
-it('状態の札は元の絞り込みの値を送る', () => {
+it('よく使う絞り込みから元の状態値を送る', async () => {
   render(<DuplicatesList />)
   for (const [label, value] of [['未確認', 'pending'], ['保留', 'deferred'], ['結び付けた', 'linked'], ['別人', 'different'], ['すべて', '']]) {
-    fireEvent.click(screen.getByRole('button', { name: label, exact: true }))
+    await chooseFavoriteFilter(label)
     expect(actions.setStatus).toHaveBeenLastCalledWith(value)
   }
 })
@@ -95,4 +96,13 @@ it('確認候補0と同じIDの重なりを区別し、登録の重なりの実�
   expect(screen.getByText('同じIDの登録を数えたものです。上の確認対象の候補の組数とは別の集計です。')).toBeTruthy()
   const cells = [...screen.getByText('本店').closest('tr')!.querySelectorAll('td')].map(cell => cell.textContent)
   expect(cells).toEqual(['本店', '4', '2', '50%'])
+})
+
+ it('一覧の型が数・道具・表を配置し、表をカードで二重に囲まない', () => {
+  const { container } = render(<DuplicatesList />)
+  expect(container.querySelector('[data-page-template="list"]')?.getAttribute('data-height-mode')).toBe('content')
+  expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull()
+  expect(container.querySelector('[data-template-region="toolbar"] input')).not.toBeNull()
+  expect(screen.getByRole('table').closest('[data-template-region="content"]')).not.toBeNull()
+  expect(screen.getByRole('table').closest('[data-design-part="card"]')).toBeNull()
 })

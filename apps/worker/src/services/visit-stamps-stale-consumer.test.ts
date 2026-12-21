@@ -32,7 +32,7 @@ function stopAfterRead(pattern: RegExp) {
   return {db,ready,release};
 }
 function setupVisit(kind: 'restaurant'|'booking') {
-  if(kind==='booking') f.raw.exec(`UPDATE rt_reservations SET status='confirmed';DELETE FROM visit_stamp_visit_queue;
+  if(kind==='booking') f.raw.exec(`INSERT INTO account_styles(line_account_id,style,selected_at,updated_at) VALUES ('shop','salon','2026-12-09','2026-12-09');UPDATE rt_reservations SET status='confirmed';DELETE FROM visit_stamp_visit_queue;
     INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
     VALUES ('visit','shop','friend','staff','menu',datetime('now'),datetime('now','+1 hour'),datetime('now','+1 hour'),'confirmed',0,datetime('now'));
     UPDATE bookings SET status='completed' WHERE id='visit';`);
@@ -59,7 +59,7 @@ for(const kind of ['restaurant','booking'] as const) {
     const old=processVisitStampQueue({DB:paused.db} as Env['Bindings']);
     await paused.ready;status(kind,true);await processVisitStampQueue({DB:f.db} as Env['Bindings']);
     paused.release();await old;
-    expect((await stampWallet(f.db,card,'friend','shop')).balance).toBe(2);
+    expect((await stampWallet(f.db,card,'friend','shop')).balance).toBe(kind==='booking'?1:2);
     expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE kind='reverse'").get()).toEqual({n:0});
   });
   test(`D-06 ${kind}: 古い再確認は、取り消しを終えた来店を復元しない`,async()=>{

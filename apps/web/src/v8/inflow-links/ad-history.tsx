@@ -1,7 +1,10 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
+import { AD_UNAVAILABLE_TITLE, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
 import { useListUrlValue } from '@/components/shared/list-url-state'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, RotateCw } from 'lucide-react'
 import { api, type AdConversionLog } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
@@ -13,7 +16,7 @@ import { INFLOW_TABLE_LAYOUT } from './table-layout'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import ListToolbar from '@/components/shared/list-toolbar'
-import Select from '@/components/shared/select'
+
 import EntitySelect from '@/components/shared/entity-select'
 import StatusBadge from '@/components/shared/status-badge'
 import { notifyToast } from '@/components/shared/toast'
@@ -54,11 +57,11 @@ export function adLogsCsv(logs: AdConversionLog[]): string {
   return ['"日時","成果","クリックの種類","状態"', ...rows].join('\n')
 }
 
-export default function AdHistoryV8() {
+export default function AdHistoryV8({ inFlightRetries: externalRetries }: { inFlightRetries?: Set<string> } = {}) {
   usePageTitle('広告への送信履歴')
   usePageCrumbs([
     { label: 'ホーム', href: '/' },
-    { label: '流入と計測', href: '/inflow-links' },
+    { label: '友だち追加URL', href: '/inflow-links' },
     { label: '広告とのつなぎ', href: '/inflow-links?tab=connections' },
   ])
   const role = useStaffRole()
@@ -71,6 +74,19 @@ export default function AdHistoryV8() {
   const [retryingId, setRetryingId] = useState<string | null>(null)
   const [retryError, setRetryError] = useState('')
   const model = useAdLogs({ page, status, query })
+  const localRetriesRef = useRef(new Set<string>())
+  const inFlightRetries = externalRetries ?? localRetriesRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const latestAccountRef = useRef(model.selectedAccountId)
+  latestAccountRef.current = model.selectedAccountId
+  useEffect(() => {
+    setRetryingId(null)
+    setRetryError('')
+  }, [model.selectedAccountId])
 
   const mediaOptions = useMemo(() => [
     { value: 'all', label: 'すべて' },
@@ -92,11 +108,16 @@ export default function AdHistoryV8() {
   }
 
   const retry = async (log: AdConversionLog) => {
-    if (retryingId) return
+    const targetAccountId = model.selectedAccountId
+    if (!targetAccountId || retryingId) return
+    const lockKey = `${targetAccountId}:${log.id}`
+    if (inFlightRetries.has(lockKey)) return
+    inFlightRetries.add(lockKey)
     setRetryingId(log.id)
     setRetryError('')
     try {
       const res = await api.adPlatforms.retryLog(log.id)
+      if (!aliveRef.current || latestAccountRef.current !== targetAccountId) return
       if (!res.success) {
         setRetryError(res.error ?? '広告への送信をやり直せませんでした')
       } else {
@@ -105,9 +126,11 @@ export default function AdHistoryV8() {
       }
       await model.reload()
     } catch {
+      if (!aliveRef.current || latestAccountRef.current !== targetAccountId) return
       setRetryError('広告への送信をやり直せませんでした。通信状態を確かめて、もう一度お試しください。')
     } finally {
-      setRetryingId(null)
+      inFlightRetries.delete(lockKey)
+      if (aliveRef.current && latestAccountRef.current === targetAccountId) setRetryingId(null)
     }
   }
 
@@ -118,13 +141,15 @@ export default function AdHistoryV8() {
   let body
   if (model.loading && model.logs.length === 0) {
     body = <ListState kind="loading" title="広告への送信履歴を読み込んでいます" />
+  } else if (model.unavailable) {
+    body = <ListState kind="empty" title={AD_UNAVAILABLE_TITLE} description={AD_UNAVAILABLE_DESCRIPTION} />
   } else if (model.failed) {
     body = (
       <ListState
         kind="error"
         title="広告への送信履歴を表示できませんでした"
         description="送信の記録は消えていません。読み直して、もう一度お試しください。"
-        onRetry={() => void model.reload()}
+        onRetry={() => model.reload()}
       />
     )
   } else if (visible.length === 0) {
@@ -160,7 +185,7 @@ export default function AdHistoryV8() {
               </Td>
               <Td className={styles.colOps}>
                 {log.status === 'failed' && canRetry ? (
-                  <Button onClick={() => void retry(log)} busy={retryingId === log.id} busyLabel="やり直しています…" disabled={retryingId !== null}>
+                  <Button onClick={() => retry(log)} busy={retryingId === log.id} busyLabel="やり直しています…" widthReserve="idle" disabled={retryingId !== null}>
                     <RotateCw size={16} aria-hidden="true" />やり直す
                   </Button>
                 ) : <EmptyCell />}
@@ -177,10 +202,10 @@ export default function AdHistoryV8() {
         help={<>成果と広告のクリックが結びつき、送信処理が始まるとここに並びます。</>}
         actions={<><Button onClick={exportLogs} disabled={model.loading || model.failed || visible.length === 0} disabledReason={model.loading ? '送信履歴を読み込んでいます。' : model.failed ? '送信履歴を読み直してください。' : visible.length === 0 ? '書き出す送信履歴がありません。' : undefined}><Download size={16} aria-hidden="true" />CSVで書き出す</Button></>}>
       <div className={adsStyles.body}>
-        <ListToolbar
+        <ListToolbar trailing={<SaveErrorField names={["status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "ad-history-state", label: "送信状態", defaultValue: "all", value: status, options: STATUS_OPTIONS, onChange: (value) => { setStatus(value); setPage(1) } })]} /></SaveErrorField>}
           search={{ value: query, onChange: (value) => { setQuery(value); setPage(1) }, placeholder: '成果・クリックの種類で探す' }}
           filters={<>
-            <SaveErrorField names={["status"]}><Select aria-label="送信状態" label="送信状態" value={status} onChange={(value) => { setStatus(value); setPage(1) }} options={STATUS_OPTIONS} width={160} /></SaveErrorField>
+
             <SaveErrorField names={["media"]}><EntitySelect aria-label="媒体" noun="媒体" valuePrefix="媒体：" value={media} onChange={setMedia} options={mediaOptions} width={160} /></SaveErrorField>
             <span className={styles.toolsCount}>{`${formatNumber(model.total)} 件中 ${formatNumber(visible.length)} 件`}</span>
           </>}

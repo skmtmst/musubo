@@ -773,8 +773,8 @@ export async function testMileageEarningRuleDraft(
         WHERE f.line_account_id = ?
           AND ee.event_type = ?
           AND (? IS NULL OR ee.source = ?)
-          AND ee.occurred_at >= ?
-          AND ee.occurred_at <= ?
+          AND julianday(ee.occurred_at) >= julianday(?)
+          AND julianday(ee.occurred_at) <= julianday(?)
           AND ee.actor_friend_id IS NOT NULL
         GROUP BY ee.actor_friend_id
         LIMIT 500`,

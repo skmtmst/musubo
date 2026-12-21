@@ -253,7 +253,7 @@ test('v8 でフォルダの追加を押すと共通の窓で名前と色を入�
   expect(dialog).not.toBeNull()
   expect(dialog?.textContent).toContain('フォルダを追加')
   expect(dialog?.querySelector('[data-folder-name-color] input')).not.toBeNull()
-  expect(dialog?.querySelector('[data-folder-color-button]')).not.toBeNull()
+  expect(dialog?.querySelector('[role="radiogroup"]')).not.toBeNull()
 })
 
 test('v8 の読み込み中は骨組みで場所を取り「読み込み中」の文字は出さない', async () => {
@@ -294,9 +294,9 @@ test('アーカイブ済みを開いて記録を読み、確認してから下�
   })
   await renderPage()
   await act(async () => { (host.querySelector('button[aria-label="よく使う絞り込み"]') as HTMLButtonElement).click() })
-  const option = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent === 'アーカイブ済み') as HTMLElement
+  const option = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === 'アーカイブ済み') as HTMLElement
   expect(option).toBeTruthy()
-  await act(async () => { option.querySelector('button')!.click() })
+  await act(async () => { option.click() })
   expect(requests.some((r) => r.url.includes('status=archived'))).toBe(true)
   const row = host.querySelector('tbody tr')!
   expect(row.textContent).toContain('アーカイブ')

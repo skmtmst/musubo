@@ -230,7 +230,7 @@ describe('R585 選択肢の失敗と真の0件の言い分け（本物のReact�
       fireEvent.change(nameInput!, { target: { value: '監査の記録' } })
     })
 
-    const description = container.querySelector<HTMLInputElement>('input[placeholder="使う場面や目的を書きます"]')!
+    const description = container.querySelector<HTMLTextAreaElement>('textarea[placeholder="使う場面や目的を書きます"]')!
     await act(async () => { fireEvent.change(description, { target: { value: '残したい説明' } }); buttonNamed('待ち時間を入れる')!.click() })
     expect(container.querySelectorAll('[data-action-row]')).toHaveLength(2)
     expect(container.querySelectorAll('[data-action-row]')[1].textContent).toContain('5 分待つ')
@@ -242,7 +242,7 @@ describe('R585 選択肢の失敗と真の0件の言い分け（本物のReact�
     // 失敗文は消え、入力は保たれる。
     expect(text()).not.toContain('読み込みに失敗しました')
     expect((container.querySelector('input') as HTMLInputElement).value).toBe('監査の記録')
-    expect(container.querySelector<HTMLInputElement>('input[placeholder="使う場面や目的を書きます"]')?.value).toBe('残したい説明')
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[placeholder="使う場面や目的を書きます"]')?.value).toBe('残したい説明')
     expect(container.querySelectorAll('[data-action-row]')).toHaveLength(2)
     expect(container.querySelectorAll('[data-action-row]')[1].textContent).toContain('5 分待つ')
     // 候補が戻る（空でない取得なので真の0件の文は出ない）。共有Selectは

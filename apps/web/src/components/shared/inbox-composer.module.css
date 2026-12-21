@@ -3,6 +3,10 @@
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-inbox-composer-gap); margin-bottom: var(--tpl-inbox-composer-gap); }
 .input { display: flex; flex-direction: column; gap: var(--tpl-inbox-composer-gap); padding: var(--tpl-inbox-composer-input-pad); border-radius: var(--tpl-inbox-composer-input-radius); background: var(--color-canvas); outline: 1px solid var(--color-control-border); outline-offset: -1px; }
 
+.input[data-composer-mode="memo"] { background: var(--color-status-warn-soft); outline-color: var(--color-status-warn); }
+.modeSwitch { margin-bottom: var(--polish-space-field); }
+.panel { display: flex; flex-direction: column; min-width: 0; gap: var(--tpl-inbox-composer-gap); }
+.modeLabel { margin: 0; font-size: var(--text-label); font-weight: 600; color: var(--color-ink); }
 .draft { width: 100%; min-height: var(--tpl-inbox-composer-input-h); padding: 0; border: 0; background: transparent; color: var(--color-ink); font-size: var(--text-label); line-height: var(--tpl-inbox-row-preview-lh); resize: none; outline: 1px solid transparent; }
 .draft::placeholder { color: var(--color-placeholder); }
 /* 札の入る返信の文：外枠が線と輪を持つので、枠・地・影を持たない。高さは上限まで伸びて、超えたら中でスクロールする。 */

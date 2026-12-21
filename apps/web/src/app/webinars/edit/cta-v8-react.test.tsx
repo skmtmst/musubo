@@ -232,4 +232,17 @@ describe('案内ボタン・フォームのV8（Q0Jrk）', () => {
     expect(title.value).toBe('入力を残すCTA')
   })
 
+  it('CTAカードの保存が form_not_found で断られたら運用者向けの理由を出し、フォーム一覧を読み直す', async () => {
+    let save: (() => Promise<boolean>) | null = null
+    const host = render({ registerSave: (handler) => { save = handler } })
+    await act(async () => undefined)
+    const initialReads = apiMocks.fetchApi.mock.calls.length
+    fireEvent.change(host.querySelector('#cta-title')!, { target: { value: 'フォーム確認CTA' } })
+    apiMocks.saveCtas.mockRejectedValueOnce(new ApiError(400, '入力内容を確認してください', 'form_not_found'))
+    await act(async () => { expect(await save!()).toBe(false) })
+    await act(async () => undefined)
+    expect(apiMocks.fetchApi.mock.calls.length).toBe(initialReads + 1)
+    expect(host.textContent).toContain('このフォームは使えません。一覧を読み直して選び直してください。')
+  })
+
 })

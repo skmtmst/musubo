@@ -25,3 +25,12 @@ it('状態の札と数字0を値として残し、再読込後の値へ更新す
   expect(screen.queryByText('接続済み')).toBeNull()
   expect(screen.getByTitle('未確認')).toBeTruthy()
 })
+
+it('値が無い行と値がある行を空値の属性で区別する', () => {
+  render(<CustomerInfoRows rows={[
+    { label: '状況', value: '対応中', empty: false },
+    { label: '担当', value: '未割り当て', empty: true },
+  ]} />)
+  expect(screen.getByTitle('対応中').hasAttribute('data-empty-value')).toBe(false)
+  expect(screen.getByTitle('未割り当て').hasAttribute('data-empty-value')).toBe(true)
+})

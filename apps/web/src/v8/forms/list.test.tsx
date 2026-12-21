@@ -354,7 +354,8 @@ it('アーカイブの絞り込みと復元は版番号を送り、受付を勝�
     ? { items: [{ ...baseForm, id: 'f-old', name: '過去のフォーム', status: 'archived', isActive: false, revision: 7 }], total: 1 }
     : { items: [], total: 0 } }));
   await mount();
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'アーカイブ済み' })));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ })));
+  await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブ済み' })));
   await flush();
   expect(fetchApi.mock.calls.some(([path]) => path.includes('filter=archived'))).toBe(true);
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '「過去のフォーム」のその他の操作' })));
@@ -520,4 +521,16 @@ describe('フォームを片付ける時の案内', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+})
+
+
+it('フォーム名を一行で表示し、質問数を専用の列に残す', async () => {
+  await mount()
+  const row = host.querySelector('tbody tr[data-row-id="f-1"]')!
+  expect(row.querySelector('[data-list-name-cell]')?.textContent).toBe('来店アンケート')
+  const headers = [...host.querySelectorAll('thead th')].map(cell => cell.textContent)
+  const index = headers.indexOf('質問')
+  expect(index).toBeGreaterThan(-1)
+  expect(row.querySelectorAll('td')[index].textContent).toBe('0問')
+  expect((host.querySelector('input[aria-label="フォーム名・質問文で探す"]') as HTMLInputElement).placeholder).toBe('フォーム名・質問文で探す')
 })

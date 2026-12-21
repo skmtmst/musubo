@@ -112,3 +112,14 @@ it('自分の行の「二段階認証を解除する」で、止まる物と戻�
   expect(dialog.textContent).toContain('LINEログインだけでログインできるようになります。')
   expect(dialog.textContent).toContain('あとから「二段階認証を設定する」で、設定し直せます。')
 })
+
+/* 組織を作った本人は役割を変えられないが、自分の二段階認証は自分で外せる（Meta審査用の組織で見つかった） */
+it('組織を作った本人でも、自分の行に「二段階認証を解除する」が出る。役割の変更は出さない', async () => {
+  state.members = state.members.map((item) => item.id === 'me' ? { ...item, role: 'owner', isAccountCreator: true } as StaffMember : item)
+  await act(async () => { render(<StaffPage />) })
+  const table = await screen.findByRole('table', { name: 'ユーザーの一覧' })
+  await waitFor(() => expect(within(table).getByRole('button', { name: 'ログイン中の人の中身を見る' })).toBeTruthy())
+  fireEvent.click(within(table).getByRole('button', { name: 'ログイン中の人の操作' }))
+  expect(await screen.findByRole('menuitem', { name: '二段階認証を解除する' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: '役割を変更する' })).toBeNull()
+})

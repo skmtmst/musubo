@@ -11,6 +11,7 @@ import Link from '@/components/shared/list-navigation'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
 import Dialog from '@/components/shared/dialog'
 import Select from '@/components/shared/select'
@@ -166,7 +167,12 @@ export default function HqSupportV8() {
   const blocked = useMemo(() => validateSupportInput(input), [input])
 
   const send = async () => {
-    if (blocked || sending) return
+    if (sending) return
+    if (blocked) {
+      saveErrors.apply({ kind: !input.kind ? '種類を選んでください' : null, subject: !input.subject.trim() ? '件名を入力してください' : input.subject.trim().length > SUPPORT_SUBJECT_MAX ? `件名は${SUPPORT_SUBJECT_MAX}文字以内で入力してください` : null, body: !input.body.trim() ? '本文を入力してください' : input.body.trim().length > SUPPORT_BODY_MAX ? `本文は${SUPPORT_BODY_MAX}文字以内で入力してください` : null })
+      setError(`保存できません。${blocked}`)
+      return
+    }
     setSending(true)
     setError('')
     try {
@@ -303,7 +309,10 @@ export default function HqSupportV8() {
               disabled={sending}
               placeholder="困っていること・期待する動き・起きた日時"
               onChange={(e) => set('body', e.target.value)}
-              className={styles.textarea}
+              height="inquiry"
+              padding="compact"
+              textSize="caption"
+              lineHeight="hq"
             /></SaveErrorField>
           </Field>
 
@@ -321,8 +330,8 @@ export default function HqSupportV8() {
             </ul>
           ) : null}
           {attachments.length < SUPPORT_ATTACHMENT_MAX ? (
-            <div className={styles.attachSlot}>
-              <ImageFrame
+            <div>
+              <ImageFrame presentation="attachment"
 
                 title="画像を添える"
                 accept="image/png,image/jpeg"
@@ -345,14 +354,12 @@ export default function HqSupportV8() {
           </div>
 
           {error ? <Notice tone="danger" >{error}</Notice> : null}
-          {blocked && (input.subject || input.body || input.kind) ? <Notice tone="danger" className={styles.warnNoticePlacement} >{blocked}</Notice> : null}
 
-          <div className={styles.actions}>
-            <Button onClick={clear} disabled={sending}>内容をクリア</Button>
-            <Button variant="primary" title={sending ? '送信しています' : blocked || undefined} onClick={() => void send()} disabled={sending || Boolean(blocked)} busy={sending} busyLabel="送信中…">
+          <StickyBar leadAction={<Button onClick={clear} disabled={sending}>内容をクリア</Button>} actions={<>
+            <Button variant="primary" title={sending ? '送信しています' : blocked || undefined} onClick={() => void send()} disabled={sending} busy={sending} busyLabel="送信中…">
               <Plus aria-hidden="true" className={styles.buttonIcon} />送信する
             </Button>
-          </div>
+          </>} />
         </form>
         </div>
 
@@ -361,7 +368,7 @@ export default function HqSupportV8() {
           {history === null ? (
             <ListState kind="loading" title="問い合わせ履歴を読み込んでいます" />
           ) : historyError ? (
-            <ListState kind="error" permissionScope="hq" title="履歴を読み込めませんでした。" error={historyErrorCause ?? undefined} onRetry={() => void loadHistory()} retrying={historyLoading} />
+            <ListState kind="error" permissionScope="hq" title="履歴を読み込めませんでした。" error={historyErrorCause ?? undefined} onRetry={() => loadHistory()} retrying={historyLoading} />
           ) : history.length === 0 ? (
             <EmptyList icon={<MessageCircleQuestion aria-hidden="true" />} title="まだ問い合わせはありません" description="「問い合わせを送る」から送った問い合わせと、運営からの返事がここに並びます。" canCreate={false} />
           ) : (

@@ -1,3 +1,4 @@
+import { confirmedHqAudience } from '../features/broadcasts/broadcast-audience-snapshot/index.js';
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray, parseJsonObject } from './broadcast-json.js';
 import type { Context } from 'hono';
@@ -256,6 +257,20 @@ export function sameCreateRequest(existing: DbBroadcast, body: CreateBroadcastBo
     && (existing.after_action_version_id ?? null) === (body.afterActionVersionId ?? null);
 }
 
+/** undefined のときだけ、未送信の目安を現在の条件で数え直してよい。 */
+export function storedBroadcastAudienceCount(row: DbBroadcast): number | null | undefined {
+  // 送信を開始した行は、それ以降の送信記録を正とする。
+  if (row.status !== 'draft' && row.status !== 'scheduled') return row.total_count;
+  const raw = row as unknown as { hq_run_id?: string | null; stopped_at?: string | null };
+  try {
+    const fixed = confirmedHqAudience({ hq_run_id: raw.hq_run_id, message_options_json: row.message_options_json });
+    if (fixed) return fixed.count;
+  } catch { return null; }
+  // 停止後は宛先を増減させない。未送信の初期値0しか無い場合は未確定。
+  if (raw.stopped_at != null) return row.total_count > 0 ? row.total_count : null;
+  return undefined;
+}
+
 export function serializeBroadcast(row: DbBroadcast) {
   const r = row as unknown as Record<string, unknown>;
   return {
@@ -270,7 +285,7 @@ export function serializeBroadcast(row: DbBroadcast) {
     purpose:r.purpose??'marketing',executionMode:r.execution_mode??'live',testMode:r.execution_mode==='simulation',createdVia:r.created_via??'manual',
     scheduledAt: row.scheduled_at,
     sentAt: row.sent_at,
-    totalCount: row.total_count,
+    totalCount: storedBroadcastAudienceCount(row) ?? null,
     successCount: row.success_count,
     lineRequestId: r.line_request_id || null,
     aggregationUnit: r.aggregation_unit || null,
@@ -490,15 +505,16 @@ export // GET /api/broadcasts/:id/recipients — 宛先台帳
 // 台帳の行が無い相手（まだ送っていない）は名前が無いので、件数だけ返す。
 // 完了済みの旧配信は台帳を捏造せず、集約だけ返す。
 const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch')";
+const RECIPIENT_TEMPORARY_SQL = `(c.error_code IN ${RECIPIENT_TEMPORARY_CODES} OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL))`;
 
 export function recipientResultFilter(result: string): string {
   switch (result) {
     case 'delivered':
       return ` AND c.state = 'sent'`;
     case 'temporary':
-      return ` AND ((c.state = 'failed' AND c.error_code IN ${RECIPIENT_TEMPORARY_CODES}) OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+      return ` AND ((c.state = 'failed' AND ${RECIPIENT_TEMPORARY_SQL}) OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
     case 'permanent':
-      return ` AND c.state = 'failed' AND (c.error_code NOT IN ${RECIPIENT_TEMPORARY_CODES} OR c.error_code IS NULL)`;
+      return ` AND c.state = 'failed' AND (NOT ${RECIPIENT_TEMPORARY_SQL} OR c.error_code IS NULL)`;
     case 'unknown':
       return ` AND c.state = 'unknown'`;
     case 'inflight':

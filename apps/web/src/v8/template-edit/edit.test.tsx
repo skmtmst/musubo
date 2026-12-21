@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
@@ -6,7 +8,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -33,7 +35,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   return {
     ...actual,
     api: {
-      ...api,
+      ...api, interpolation: { candidates: async (request: InterpolationCandidatesRequest) => interpolationFixture(request) },
       templates: { ...api.templates, ...templatesApi },
       broadcastMessageAssets: { ...api.broadcastMessageAssets, create: assetsCreate, publish: assetsPublish, list: assetsList, update: assetsUpdate, folders: { list: assetFoldersList } },
       folders: { ...api.folders, list: listFolders },
@@ -92,9 +94,13 @@ const detail = (patch: Record<string, unknown> = {}) => ({
 async function flush() {
   for (let i = 0; i < 8; i += 1) await act(async () => { await Promise.resolve() })
 }
+/* クーポンは独立した画面（/coupons/edit）へ移した。同じ編集部品を、新しい入口と同じ形で開く。 */
 async function mount(query = '') {
   search.value = query
-  await act(async () => { root.render(<TemplateEditV8 />) })
+  const params = new URLSearchParams(query)
+  await act(async () => { root.render(params.get('kind') === 'coupon'
+    ? <TemplateAssetEditor key={`coupon:${params.get('id') ?? 'new'}`} id={params.get('id')} kind="coupon" visual={params.get('visual') === '1'} />
+    : <TemplateEditV8 />) })
   await flush()
 }
 const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } })
@@ -214,7 +220,7 @@ describe('V8 メッセージを作る・編集', () => {
     expect(document.querySelector('[data-design-node="a1k3d"]')).toBeTruthy()
     type(screen.getByLabelText('テンプレート名'), '確認中の名前')
     type(screen.getByLabelText('本文'), '確認中の本文')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'LINEの見え方を確認' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'プレビューを見る' })) })
     await flush()
     const dialog = screen.getByRole('dialog', { name: 'LINEの見え方' })
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
@@ -259,7 +265,8 @@ describe('V8 メッセージを作る・編集', () => {
 
   it('差し込む「名前」を押すと本文へ {{name}} が入り、数が増える', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: '名前' }))
+    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await flush()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('{{name}}')
     expect(screen.getByText('8 / 5,000')).toBeTruthy()
@@ -475,22 +482,32 @@ describe('V8 テンプレートの下書き自動保存（一斉配信と同じ�
 })
 
 describe('V8 クーポン・リサーチを作る', () => {
-  it('新規の種類は表示なしで、割引を選ぶと金額を入力できる', async () => {
+  it('新規のタイプは割引・円引きで始まり、選んでいない行の欄は入力できない。無料などは欄を出さない', async () => {
     await mount('kind=coupon')
-    expect(screen.getByLabelText('クーポンタイプ').textContent).toContain('種類の表示なし')
-    expect(screen.queryByLabelText('割引額')).toBeNull()
+    expect(screen.getByLabelText('クーポンタイプ').textContent).toContain('割引')
+    expect(screen.queryByLabelText('テンプレート名')).toBeNull()
+    expect(screen.queryByLabelText('獲得条件')).toBeNull()
+    expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).disabled).toBe(false)
+    for (const label of ['割引率', '割引前の金額', '割引後の金額']) expect((screen.getByLabelText(label) as HTMLInputElement).disabled).toBe(true)
+    type(screen.getByLabelText('円引きの金額'), '500')
+    fireEvent.click(screen.getByRole('radio', { name: '%引き' }))
+    expect((screen.getByLabelText('割引率') as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).value).toBe('500')
     fireEvent.click(screen.getByLabelText('クーポンタイプ'))
-    fireEvent.click(screen.getByRole('button', { name: '割引', exact: true }))
-    expect(screen.getByLabelText('割引額')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '種類の表示なし' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'キャッシュバック', exact: true }))
+    expect(screen.queryByLabelText('円引きの金額')).toBeNull()
+    expect((screen.getByLabelText('キャッシュバックの金額') as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByLabelText('キャッシュバック率') as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('クーポンタイプ'))
+    fireEvent.click(screen.getByRole('button', { name: 'プレゼント', exact: true }))
+    expect(screen.queryByRole('radio')).toBeNull()
   })
   it('クーポン：期間が無ければ保存の口を呼ばない', async () => {
     await mount('kind=coupon')
     expect(document.querySelector('[data-design-node="S6FEuB"]')).toBeTruthy()
-    type(screen.getByLabelText('テンプレート名'), '夏の20%オフ')
     type(screen.getByLabelText('クーポン名'), '夏の20%オフ')
-    fireEvent.click(screen.getByLabelText('クーポンタイプ'))
-    fireEvent.click(screen.getByRole('button', { name: '割引', exact: true }))
-    type(screen.getByLabelText('割引額'), '500')
+    type(screen.getByLabelText('円引きの金額'), '500')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
     await flush()
     expect(assetsCreate).not.toHaveBeenCalled()
@@ -515,7 +532,14 @@ describe('V8 クーポン・リサーチを作る', () => {
     }))
     expect(assetsCreate.mock.calls[0][0].payload.description).toBe(assetsCreate.mock.calls[0][0].payload.instructions)
     expect(assetsPublish).toHaveBeenCalledWith('asset-1', { expectedVersion: 0, expectedDraftRevision: 1 }, expect.any(String))
-    expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+    /* 初めて公開した直後は、渡し方を選ぶ案内を出す。あとで決めると一覧へ戻る。 */
+    expect(push).not.toHaveBeenCalled()
+    const guide = screen.getByRole('dialog', { name: 'クーポンを公開しました' })
+    expect(guide.textContent).toContain('公開しただけでは、まだ誰にも届いていません。')
+    expect(within(guide).getByRole('link', { name: '配信で送る' }).getAttribute('href')).toBe('/broadcasts/new?contentTemplateId=asset-1')
+    expect(within(guide).getByRole('link', { name: 'リッチメニューに置く' }).getAttribute('href')).toBe('/rich-menus')
+    fireEvent.click(within(guide).getByRole('button', { name: 'あとで決める' }))
+    expect(push).toHaveBeenCalledWith('/coupons?highlight=asset-1')
   })
 
   it('リサーチ：質問を足す・消すと問の数が変わり、選択肢の無い質問は保存を断る', async () => {
@@ -576,7 +600,7 @@ describe('V8 クーポン・リサーチを作る', () => {
 it('畳んだ右欄は共通の窓で見え方を読め、保存せずに閉じられる', async () => {
   await mount()
   expect(host.querySelector('[data-template-region="preview"]')?.getAttribute('data-preview-narrow')).toBe('hidden')
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'LINEの見え方を確認' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'プレビューを見る' })) })
   expect(screen.getByRole('dialog', { name: 'LINEの見え方' })).toBeTruthy()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '閉じる' })) })
   expect(screen.queryByRole('dialog', { name: 'LINEの見え方' })).toBeNull()
@@ -586,10 +610,14 @@ it('畳んだ右欄は共通の窓で見え方を読め、保存せずに閉じ�
 
 it('リサーチ（EsYo4）：選択肢は札の並び。札を押すとその選択肢の「行うこと」が出て、届き方はお客さまが答える画面', async () => {
   await mount('kind=research&visual=1')
-  // 問1 は「止めたい」に点数が入っているので、その行うことが出ている。
+  // 問1 は「止めたい」に保存済みの点数が入っているので、読むだけの行と外す操作が出ている。
   const q1 = screen.getByRole('region', { name: '問 1' })
   expect(q1.textContent).toContain('選択肢「止めたい」が選ばれたら')
-  expect(q1.textContent).toContain('スコアを足す')
+  expect(q1.textContent).toContain('保存済みのスコア')
+  expect(q1.textContent).toContain('+10 点（新しく足せません）')
+  expect(q1.textContent).not.toContain('スコアを足す')
+  expect(within(q1).queryByRole('spinbutton')).toBeNull()
+  expect(within(q1).getByRole('button', { name: '問1の選択肢3の保存済みスコアを外す' })).toBeTruthy()
   expect(within(q1).getByRole('switch', { name: '問 1 を必ず答えてもらう' }).getAttribute('aria-checked')).toBe('true')
   // 問2 は押すまで出さない。札を押すと出る。
   const q2 = screen.getByRole('region', { name: '問 2' })
@@ -779,7 +807,7 @@ describe('V8 クーポン・リサーチ：保存のあと', () => {
       await flush()
       expect(toastHost.textContent).toContain('下書きを保存しました')
       expect(assetsPublish).not.toHaveBeenCalled()
-      expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+      expect(push).toHaveBeenCalledWith('/coupons?highlight=asset-1')
       expect(assetsCreate).toHaveBeenCalledTimes(1)
     } finally {
       act(() => toastRoot.unmount())
@@ -795,6 +823,19 @@ afterEach(() => { verifiedStaffRole(null) })
 describe('クーポンの同じ編集画面と公開の失敗', () => {
   const payload = { title: '昔の券', description: '元の説明', instructions: '元のガイド', startsAt: '2026-01-01T00:00', endsAt: '2027-01-01T00:00', maxUsesPerFriend: 3, oncePerFriend: true, visibility: 'link', imageUrl: 'https://example.com/old.png', imageMediaId: 'media-old', imageMediaKind: 'image', useActions: [{ type: 'tag_add', tagId: 'tag-old', unknown: '保持' }], legacyNote: '保持', folder: '旧名' }
   const asset = { id: 'coupon-old', lineAccountId: 'account-a', kind: 'coupon', name: '昔の管理名', payload, folderId: 'asset-folder-1', publishedVersion: 2, draftRevision: 0 }
+  it('クーポンを編集：クーポン名を空にしても押せ、押すと送らずに「保存できません」と赤枠を出してクーポン名へ移る', async () => {
+    assetsList.mockResolvedValue({ success: true, data: [asset] })
+    await mount('kind=coupon&id=coupon-old')
+    type(screen.getByLabelText('クーポン名'), '')
+    const primary = screen.getAllByRole('button').find(button => button.getAttribute('data-variant') === 'primary' && /保存/.test(button.textContent ?? '')) as HTMLButtonElement
+    expect(primary.disabled).toBe(false)
+    await act(async () => { fireEvent.click(primary) })
+    await flush()
+    expect(assetsUpdate).not.toHaveBeenCalled(); expect(assetsPublish).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。クーポン名を入れてください。')
+    expect(screen.getByLabelText('クーポン名').getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('クーポン名')))
+  })
   it('一覧からの編集も同じ画面で、旧回数・処理・画像・未知の値を失わず保存する', async () => {
     assetsList.mockResolvedValue({ success: true, data: [asset] })
     assetsUpdate.mockResolvedValue({ success: true, data: { ...asset, draftRevision: 1 } })
@@ -802,9 +843,12 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     expect(screen.getByRole('heading', { name: 'クーポンを編集する' })).toBeTruthy()
     expect((screen.getByLabelText('使うときの説明') as HTMLTextAreaElement).value).toBe('元のガイド')
     expect(screen.getByRole('button', { name: '1人3回' })).toBeTruthy()
-    type(screen.getByLabelText('テンプレート名'), '管理名だけ変更')
+    /* 「クーポン名」1つだけを出す。管理名が別のクーポンは、お客さま向けの名前を出し、保存するとそろう。 */
+    expect(screen.queryByLabelText('テンプレート名')).toBeNull()
+    expect((screen.getByLabelText('クーポン名') as HTMLInputElement).value).toBe('昔の券')
+    type(screen.getByLabelText('クーポン名'), '名前だけ変更')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
-    expect(assetsUpdate).toHaveBeenCalledWith('coupon-old', expect.objectContaining({ folderId: 'asset-folder-1', payload: expect.objectContaining(payload) }))
+    expect(assetsUpdate).toHaveBeenCalledWith('coupon-old', expect.objectContaining({ name: '名前だけ変更', folderId: 'asset-folder-1', payload: expect.objectContaining({ ...payload, title: '名前だけ変更' }) }))
     expect(assetsUpdate.mock.calls[0][1].payload).not.toHaveProperty('couponType')
     expect(assetsCreate).not.toHaveBeenCalled(); expect(assetsPublish).not.toHaveBeenCalled()
   })
@@ -813,7 +857,13 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     assetsUpdate.mockResolvedValue({ success: true, data: { ...asset, draftRevision: 1 } })
     await mount('kind=coupon&id=coupon-old')
     type(screen.getByLabelText('使うときの説明'), '3,000円以上で利用可')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
+    /* 公開済みのクーポンは「変更を保存する」。受け取り済みの人の内容は変わらないことを確かめてから保存する。 */
+    expect(screen.queryByRole('button', { name: '保存して公開' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '変更を保存する' }))
+    const confirm = screen.getByRole('dialog', { name: '変更を保存しますか？' })
+    expect(confirm.textContent).toContain('受け取り済みの人の内容は変わりません。')
+    expect(assetsUpdate).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(within(confirm).getByRole('button', { name: '変更を保存する' })) })
     expect(assetsUpdate).toHaveBeenCalledWith('coupon-old', expect.objectContaining({payload:expect.objectContaining({description:'3,000円以上で利用可',instructions:'3,000円以上で利用可',maxUsesPerFriend:3,legacyNote:'保持'})}))
     expect(assetsPublish).toHaveBeenCalledWith('coupon-old', {expectedVersion:2,expectedDraftRevision:1}, expect.any(String))
   })
@@ -822,7 +872,7 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     expect(screen.getByText('友だちだけ')).toBeTruthy()
     expect(screen.queryByRole('button',{name:'友だちだけ'})).toBeNull()
     expect(screen.queryByText('当選した数')).toBeNull()
-    expect(screen.getByRole('button',{name:'タグ・スコアを足す'}).closest('[data-design-part="card"]')).toBeTruthy()
+    expect(screen.getByRole('button',{name:'タグを足す'}).closest('[data-design-part="card"]')).toBeTruthy()
   })
   it('金額2欄の誤りは行の下の1つにまとめ、両方の入力へ説明を結ぶ', async () => {
     assetsList.mockResolvedValue({success:true,data:[{...asset,payload:{...payload,couponType:'discount',discount:{mode:'price',beforeYen:1000,afterYen:500}}}]})
@@ -839,7 +889,7 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
   it('使用記録時の2種類の処理を同じカードに置き、追加入口は枠付きでそろえる', async()=>{
     await mount('kind=coupon&visual=1')
     const card=screen.getByRole('heading',{name:'クーポンを使ったときに行うこと'}).closest('[data-design-part="card"]')!
-    const add=within(card as HTMLElement).getByRole('button',{name:'タグ・スコアを足す'})
+    const add=within(card as HTMLElement).getByRole('button',{name:'タグを足す'})
     expect(add.getAttribute('data-variant')).toBe('secondary')
     expect(within(card as HTMLElement).getByRole('button',{name:'行うことを足す'}).getAttribute('data-variant')).toBe('secondary')
     expect(screen.queryByRole('heading',{name:'ボタンを押されたときに行うこと'})).toBeNull()
@@ -855,7 +905,9 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
     expect(assetsCreate).toHaveBeenCalledTimes(1)
     expect(assetsPublish.mock.calls[1]).toEqual(first)
-    expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+    expect(push).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'クーポンを公開しました' })).getByRole('button', { name: 'あとで決める' }))
+    expect(push).toHaveBeenCalledWith('/coupons?highlight=asset-1')
   })
   it('閲覧のみでは欄と公開操作を残して灰色にし、保存の口を呼ばない', async () => {
     role.value = verifiedStaffRole('viewer')
@@ -873,7 +925,7 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     role.value = verifiedStaffRole('viewer')
     assetsList.mockResolvedValue({success:true,data:[{...asset,payload:{...payload,couponType:'discount',discount:{mode:'price',beforeYen:1000,afterYen:500}}}]})
     await mount('kind=coupon&id=coupon-old')
-    for(const name of ['差し替える','消す','URL で入れる','登録メディアから選択する']){
+    for(const name of ['差し替える','消す','登録メディアから選択する']){
       const button=screen.getByRole('button',{name}) as HTMLButtonElement
       expect(button.disabled).toBe(false)
       expect(button.closest('fieldset[disabled]')).toBeNull()
@@ -898,13 +950,56 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
   })
 })
 
-it.each(['', 'kind=coupon', 'kind=research'])('必須が空の主保存は押せず、下書きの欄検証の入口は保つ: %s', async query => {
-  await mount(query);
-  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement;
-  expect(save.disabled).toBe(true);
-  expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false);
-  expect(screen.getByText('テンプレート名を入力してください。')).toBeTruthy();
-  fireEvent.click(save);await flush();expect(templatesApi.create).not.toHaveBeenCalled();expect(assetsCreate).not.toHaveBeenCalled();
+/* 押せる保存：メッセージを作る画面は必須が空でも主保存を押せ、押すと送らずに止める。 */
+it('メッセージを作るは必須が空でも主保存を押せ、押すと送らずに「保存できません」と名前・本文の欄を赤くする', async () => {
+  await mount('')
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.create).not.toHaveBeenCalled(); expect(templatesApi.update).not.toHaveBeenCalled(); expect(templatesApi.publish).not.toHaveBeenCalled()
+  expect(screen.getByText('保存できません。テンプレート名・本文を入れてください。').getAttribute('role')).toBe('alert')
+  expect(document.getElementById('te-name')?.getAttribute('aria-invalid')).toBe('true')
+  expect(document.getElementById('te-name-error')?.textContent).toBe('テンプレート名を入力してください。')
+  expect(screen.getByText(/2か所直してください/)).toBeTruthy()
+  type(document.getElementById('te-name')!, '予約前日のご案内')
+  expect(screen.getByText('保存できません。本文を入れてください。')).toBeTruthy()
+})
+
+/* 押せる保存を当てた店の画面ごとの確かめ：押せる・押すと送らず「保存できません」と赤枠・最初の欄へ移る。 */
+const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
+it('メッセージを編集：名前を空にしても押せ、押すと送らずに「保存できません」と名前の赤枠を出して名前へ移る', async () => {
+  templatesApi.get.mockResolvedValue(detail())
+  await mount('id=template-1')
+  type(document.getElementById('te-name')!, '')
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.update).not.toHaveBeenCalled(); expect(templatesApi.publish).not.toHaveBeenCalled()
+  expect(missingLine()?.textContent).toBe('保存できません。テンプレート名を入れてください。')
+  expect(document.getElementById('te-name')?.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(document.getElementById('te-name')))
+})
+
+it.each([
+  ['クーポンを作る', 'kind=coupon', 'クーポン名'],
+  ['リサーチを作る', 'kind=research', 'テンプレート名'],
+])('%s：必須が空でも主保存を押せ、押すと送らずに「保存できません」と足りない欄の赤枠を出して最初の欄へ移る', async (_screen, query, firstLabel) => {
+  await mount(query)
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.create).not.toHaveBeenCalled(); expect(assetsCreate).not.toHaveBeenCalled(); expect(assetsPublish).not.toHaveBeenCalled()
+  expect(missingLine()?.textContent).toMatch(new RegExp(`^保存できません。${firstLabel}`))
+  const first = screen.getByLabelText(firstLabel)
+  expect(first.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(first))
 })
 
 it.each(['rich_message', 'research'])('%s の「保存して公開」は下書き作成後にその版を公開する', async kind => {

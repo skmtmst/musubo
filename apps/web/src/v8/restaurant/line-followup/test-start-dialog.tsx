@@ -26,7 +26,7 @@ export function TestStartDialog({row,accountId,storeId,storeName,recipient,canMa
   }catch(e){if(active.current){setError(describeSaveFailure(e));if(e instanceof ApiError&&e.code==='delivery_unconfirmed')setUnconfirmed(true)}}finally{lock.current=false;if(active.current)setBusy(false)}
  }
  return <Dialog open size="large" title={`${FOLLOWUP_NAMES[row.trigger]}を試す・送り始める`} busy={busy} onCancel={()=>{active.current=false;onCancel()}}
-  footer={started?null:<DialogActions><Button variant="secondary" disabled={busy} onClick={()=>{active.current=false;onCancel()}}>キャンセル</Button><Button variant="primary" busy={busy} disabled={!permission.current||!ready||unconfirmed} lockedReason={lockedReason} disabledReason={unconfirmed?'送信結果を確認できないため、送り直しません':!ready?'本人の LINE か、登録済みのテスト送信先を設定してください':undefined} onClick={()=>void run()}>{proof?'この内容で送り始める':testLabel}</Button></DialogActions>}>
+  footer={started?null:<DialogActions><Button variant="secondary" disabled={busy} onClick={()=>{active.current=false;onCancel()}}>キャンセル</Button><Button variant="primary" widthReserve="idle" busy={busy} disabled={!permission.current||!ready||unconfirmed} lockedReason={lockedReason} disabledReason={unconfirmed?'送信結果を確認できないため、送り直しません':!ready?'本人の LINE か、登録済みのテスト送信先を設定してください':undefined} onClick={()=>run()}>{proof?'この内容で送り始める':testLabel}</Button></DialogActions>}>
   <div className={styles.stack}>
    <OperationTargetSummary accounts={[{id:accountId}]} store={{id:storeId,name:storeName}} />
    <NoticeStack>

@@ -11,6 +11,8 @@ export interface OrderedRule {
   id: string
   priority: number
   createdAt: string
+  lineAccountId?: string | null
+  respondToAll?: boolean
 }
 
 /** Worker の受け付け範囲（`readPriority` と同じ）。 */
@@ -29,16 +31,26 @@ function sortableCreatedAt(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-/** Worker の ORDER BY と同じ：小さいほど先・同じなら作った順。 */
+/** 実行側と同じ：個別店舗優先 → priority 昇順 → キーワード優先（respondToAll=false）→ 作成日時昇順。 */
+export function compareEvaluationOrder(a: OrderedRule, b: OrderedRule): number {
+  const scopeOrder =
+    a.lineAccountId === undefined || b.lineAccountId === undefined
+      ? 0
+      : Number(a.lineAccountId === null) - Number(b.lineAccountId === null)
+  return (
+    scopeOrder ||
+    sortablePriority(a.priority) - sortablePriority(b.priority) ||
+    Number(Boolean(a.respondToAll)) - Number(Boolean(b.respondToAll)) ||
+    sortableCreatedAt(a.createdAt).localeCompare(sortableCreatedAt(b.createdAt))
+  )
+}
+
+/** Worker の ORDER BY と同じ：個別店舗優先・小さいほど先・キーワード優先・同じなら作った順。 */
 export function inEvaluationOrder<T extends OrderedRule>(rules: T[]): T[] {
   if (!Array.isArray(rules)) return []
   return rules
     .filter((rule): rule is T => Boolean(rule) && typeof rule === 'object')
-    .sort(
-      (a, b) =>
-        sortablePriority(a.priority) - sortablePriority(b.priority) ||
-        sortableCreatedAt(a.createdAt).localeCompare(sortableCreatedAt(b.createdAt)),
-    )
+    .sort(compareEvaluationOrder)
 }
 
 export interface PriorityUpdate {
@@ -64,16 +76,36 @@ export function movePriorityUpdates(
   const current = ordered[index]
   const neighbor = ordered[nextIndex]
   if (!current || !neighbor) return null
+  if (
+    current.lineAccountId !== undefined &&
+    neighbor.lineAccountId !== undefined &&
+    (current.lineAccountId === null) !== (neighbor.lineAccountId === null)
+  ) {
+    return null
+  }
+  const desired = ordered.map((rule) => rule?.id)
+  ;[desired[index], desired[nextIndex]] = [desired[nextIndex], desired[index]]
   if (isValidPriority(current.priority) && isValidPriority(neighbor.priority)) {
     if (current.priority !== neighbor.priority) {
-      return [
+      const swaps = [
         { id: current.id, priority: neighbor.priority },
         { id: neighbor.id, priority: current.priority },
       ]
+      const priorities = new Map(swaps.map((update) => [update.id, update.priority]))
+      if (
+        inEvaluationOrder(ordered.map((rule) => ({ ...rule, priority: priorities.get(rule.id) ?? rule.priority }))).every(
+          (rule, position) => rule.id === desired[position],
+        )
+      ) {
+        return swaps
+      }
     }
     const moved = current.priority + delta
-    if (moved >= PRIORITY_MIN && moved <= PRIORITY_MAX) {
-      return [{ id: current.id, priority: moved }]
+    if (current.priority === neighbor.priority && moved >= PRIORITY_MIN && moved <= PRIORITY_MAX) {
+      const trial = ordered.map((rule) => (rule.id === id ? { ...rule, priority: moved } : rule))
+      if (inEvaluationOrder(trial).every((rule, position) => rule.id === desired[position])) {
+        return [{ id: current.id, priority: moved }]
+      }
     }
   }
   // 端で詰まった同点や不正な優先度値：順序だけ変えて全件を安全範囲で振り直す（変わる行だけ返す）。

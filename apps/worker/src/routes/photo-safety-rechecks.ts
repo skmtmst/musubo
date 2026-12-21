@@ -8,6 +8,11 @@ import { builtinFileScan, getFileScanConfig, resolveExternalScanner } from '../s
 import { stripImageMetadata, imageDimensions } from '../features/media/media-metadata/index.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { publicDeliveryContentType } from '../services/image-access.js';
+import {
+  pausedPhotoImageResponse,
+  pausedPhotoOperationResponse,
+  photoPublicPipelineEnabled,
+} from '../lib/photo-public-pipeline.js';
 
 export const photoSafetyRechecks = new Hono<Env>();
 const blocked = { success: false, code: 'PHOTO_SAFETY_PENDING', error: '写真の安全性を確認中です' };
@@ -103,6 +108,7 @@ photoSafetyRechecks.post('/api/nen-members/photos/:id/safety/recheck', async c =
  const body = await c.req.json<{ accountId?:string; revision?:number; reopen?:boolean; reason?:string }>().catch(() => null);
  const account = body?.accountId?.trim() ?? '';
  if (!account || !await access(c,account)) return c.json({success:false},403);
+ if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
  if (body?.revision === 0) {
   const id = c.req.param('id'), now = new Date().toISOString();
   const started = await c.env.DB.batch([
@@ -147,6 +153,7 @@ photoSafetyRechecks.post('/api/nen-members/photos/:id/safety/decision', async c 
  const body = await c.req.json<{accountId?:string;revision?:number;decision?:string}>().catch(() => null);
  const account = body?.accountId?.trim() ?? '';
  if (!account || !await access(c,account)) return c.json({success:false},403);
+ if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
  const photo = await load(c.env.DB,c.req.param('id'),account);
  if (!photo || photo.status !== 'ready' || photo.revision !== body?.revision || !['approved','rejected'].includes(body?.decision ?? '')) return c.json(blocked,409);
  if (body?.decision === 'rejected') {
@@ -224,6 +231,7 @@ photoSafetyRechecks.post('/api/nen-members/photos/:id/safety/interrupt', async c
 photoSafetyRechecks.get('/api/nen-members/photos/:id/safety/preview', async c => {
  const account=c.req.query('accountId')?.trim() ?? '';
  if (!account || !await access(c,account)) return c.json({success:false},403);
+ if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoImageResponse(c);
  const rawRevision=c.req.query('revision') ?? '';
  if (!/^[1-9]\d*$/.test(rawRevision) || !Number.isSafeInteger(Number(rawRevision))) return c.json(blocked,409);
  const id=c.req.param('id'), revision=Number(rawRevision);
@@ -297,5 +305,5 @@ photoSafetyRechecks.get('/api/nen-members/photos/:id/safety/history', async c =>
   return missing ? c.json({success:true,data:{status:'missing',revision:0,previewAvailable:false,events:[]}}) : c.json({success:false},404);
  }
  const events = await c.env.DB.prepare(`SELECT actor_id,action,outcome,reason,interrupted_actor_id,interrupted_at,revision,scan_id,scan_revision,original_etag,original_sha256,review_etag,public_etag,created_at FROM photo_safety_recheck_events WHERE photo_id=? AND line_account_id=? ORDER BY created_at,id`).bind(photo.id,account).all();
- return c.json({success:true,data:{status:photo.status,revision:photo.revision,previewAvailable:photo.status==='ready' && !photo.lock_token && !!photo.review_r2_key && !!photo.public_r2_key && !!photo.review_etag && !!photo.original_etag && !!photo.content_hash && photo.review_r2_key===photo.checked_review_key && photo.public_r2_key===photo.checked_public_key && photo.r2_key===photo.checked_original_key && photo.content_hash===photo.checked_hash && !await blockedScan(c.env.DB,photo),reviewVersion:photo.review_version,checking:!!photo.lock_token,checkingAt:photo.lock_acquired_at,checkingBy:photo.lock_actor_id,events:events.results}});
+ return c.json({success:true,data:{status:photo.status,revision:photo.revision,previewAvailable:photoPublicPipelineEnabled(c.env) && photo.status==='ready' && !photo.lock_token && !!photo.review_r2_key && !!photo.public_r2_key && !!photo.review_etag && !!photo.original_etag && !!photo.content_hash && photo.review_r2_key===photo.checked_review_key && photo.public_r2_key===photo.checked_public_key && photo.r2_key===photo.checked_original_key && photo.content_hash===photo.checked_hash && !await blockedScan(c.env.DB,photo),reviewVersion:photo.review_version,checking:!!photo.lock_token,checkingAt:photo.lock_acquired_at,checkingBy:photo.lock_actor_id,events:events.results}});
 });

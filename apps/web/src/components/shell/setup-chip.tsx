@@ -3,17 +3,17 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
+import { isHqShellPath } from '@/lib/menu'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
-import { markSetupChipReopenPending, requestSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
+import { moreGuideSummary } from '@/v8/onboarding/public/more-guide/index'
 import styles from './setup-chip.module.css'
 
 /*
-  上の帯の「開店準備 N/M」の札（全画面で同じ動き）。
+  上の帯の「開店準備 N/M」の札（店の画面ならどこでも同じ動き。統括の画面には出さない）。
   承認済み Pen 枠 02 (C5i3rw) の札 IJocF は薄い主色の丸い地、文字 XzDt5 は主色の太字。
   - ガイドの案内中：押せない札（いまの手順は重ね表示が案内する）
-  - ガイドの一時停止中：押すとガイドを同じ手順から再開する
-  - それ以外：押すと開店準備のポップアップを開き直す。
-    ダッシュボード以外では、ダッシュボードへ移ってから開き直す
+  - 押せる札は「はじめの設定」へ移る。ホームのポップアップは開き直さない
+  - 一時停止中も「はじめの設定」へ移り、そこで同じ手順からガイドを再開する
   - 保存の後の読み直し中：前の数を出さず「確認中」。読み直しに失敗したら、押すともう一度読み込む札
     一時停止中は、確認中・失敗の間も再開のボタンのまま。失敗の時は読み直し、成功してから再開する
     （もう一度失敗したら再開せず「読み込めません」のまま。待っている間にもう一度押しても重ねない）
@@ -52,10 +52,23 @@ export function SetupChip() {
   const guide = shared?.guide
   const accountId = shared?.setup?.accountId ?? null
   const resumeAfterRetry = useResumeAfterRetry(shared?.refresh?.state ?? null, accountId, guide?.resume, guide?.phase === 'paused')
-  if (!summary || shared?.dismissed !== false || summary.total === 0 || summary.done >= summary.total) return null
+  /*
+    統括の画面は店をまたぐ所。選択中の店（保存値から戻ることがある）の札を出すと、押した先が
+    その店の「はじめの設定」になってしまうので、どの状態でも出さない。店の画面へ戻ればまた出る。
+  */
+  if (isHqShellPath(pathname)) return null
+  if (!summary || summary.total === 0) return null
+  if (summary.done >= summary.total) {
+    /* はじめにやることが全部済んだ飲食店は「もっと使いこなす N/M」（A08）。押すとダッシュボードのカードへ。全部済んだら出さない。 */
+    const more = shared?.style === 'restaurant' ? moreGuideSummary(shared.setup?.progress.progress?.moreGuide) : null
+    if (!more) return null
+    const text = `もっと使いこなす ${more.done}/${more.total}`
+    return <Link href="/#more-guide" className={styles.chip} data-setup-chip="more" aria-label={`${text}。ダッシュボードで開く`}>{text}</Link>
+  }
+  if (shared?.dismissed !== false) return null
   const label = shared?.style === 'standard' ? 'はじめの設定' : '開店準備'
   const refresh = shared?.refresh ?? null
-  if (guide?.phase === 'paused' && refresh) {
+  if (pathname === '/getting-started' && guide?.phase === 'paused' && refresh) {
     const failed = refresh.state === 'failed'
     return <button type="button" className={styles.chip} data-setup-chip={failed ? 'failed' : 'refreshing'} aria-busy={failed ? undefined : true}
       onClick={() => {
@@ -76,18 +89,14 @@ export function SetupChip() {
   const count = `${label} ${summary.done}/${summary.total}`
   if (guide?.phase === 'active') return <span className={styles.chip} data-setup-chip="active">{count}</span>
   const paused = guide?.phase === 'paused'
-  if (paused) {
+  if (paused && pathname === '/getting-started') {
     return <button type="button" className={styles.chip} onClick={guide.resume} data-setup-chip="open" aria-label={`${count}。ガイドを再開する`}>{count}</button>
   }
-  /* ダッシュボードではその場で開き直し、ほかの画面では印を残してダッシュボードへ移る。 */
   return (
     <Link
-      href="/"
+      href="/getting-started"
+      prefetch={false}
       className={styles.chip}
-      onClick={(event) => {
-        if (pathname === '/') { event.preventDefault(); requestSetupChipReopen(accountId); return }
-        if (accountId) markSetupChipReopenPending(accountId)
-      }}
       data-setup-chip="open"
       aria-label={`${count}。${label}を開く`}
     >

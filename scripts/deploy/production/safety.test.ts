@@ -1,3 +1,4 @@
+import { SAMPLE_ADMIN_HEADERS, SAMPLE_PREVIEW_HEADERS } from '../../security/header-fixtures.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { assertProductionApproval, assertReleaseSource, assertStagingRun } from './preflight.js';
@@ -95,6 +96,24 @@ describe('build and public response headers follow each response kind', () => {
       expect(() => assertHeaderRules(source, source.replace("object-src 'none'", "object-src *"), kind)).toThrow();
     });
   }
+  it('rejects missing, reordered or weakened preview exceptions in production artifacts', () => {
+    const document = `${SAMPLE_ADMIN_HEADERS}\n${SAMPLE_PREVIEW_HEADERS}`;
+    expect(() => assertHeaderRules(document, document, 'admin')).not.toThrow();
+    const mutations = [
+      SAMPLE_ADMIN_HEADERS,
+      `${SAMPLE_PREVIEW_HEADERS}\n${SAMPLE_ADMIN_HEADERS}`,
+      document.replace('/customer-booking-preview/*', '/another-path/*'),
+      document.replace('  ! X-Frame-Options\n', ''),
+      document.replace('  ! Content-Security-Policy\n', ''),
+      document.replace("connect-src 'none'", "connect-src 'self'"),
+      document.replace("img-src 'self' data:", 'img-src *'),
+      document.replace("connect-src 'none'", "connect-src 'self'; connect-src 'none'"),
+      `${document}\n  Access-Control-Allow-Credentials: true`,
+      `${document}\n/another-path/*\n  X-Frame-Options: SAMEORIGIN`,
+    ];
+    for (const built of mutations) expect(() => assertHeaderRules(document, built, 'admin')).toThrow();
+    for (const unsafe of mutations.slice(1)) expect(() => assertHeaderRules(unsafe, unsafe, 'admin')).toThrow();
+  });
   it('requires Pages security headers on JSON and 404 too, without applying LIFF framing rules', () => {
     const source = readFileSync('apps/web/public/_headers', 'utf8');
     for (const [kind, status, type] of [['admin-json', 200, 'application/json'], ['admin-error', 404, 'text/html'], ['admin-static', 200, 'application/javascript']] as const) {

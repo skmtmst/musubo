@@ -54,3 +54,13 @@ test('singleLine指定では折り返し禁止クラスと全文titleを付け�
   const field = label.closest('span[title="テンプレートとしても保存する"]')
   expect(field?.className).toContain('singleLine')
 })
+
+test('道具の段のスイッチは共通スイッチの役割と切り替え動作を保つ', () => {
+  const change = vi.fn()
+  render(<ToggleField size="toolbar" checked={false} onChange={change}>違いだけ表示</ToggleField>)
+  const sw = screen.getByRole('switch', { name: '違いだけ表示' })
+  expect(sw.getAttribute('data-size')).toBe('toolbar')
+  expect(sw.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(sw)
+  expect(change).toHaveBeenCalledWith(true)
+})

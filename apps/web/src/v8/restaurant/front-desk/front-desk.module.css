@@ -181,7 +181,7 @@
   gap: var(--tpl-e1-gap-l);
 }
 
-.contactRow, .peopleDateRow {
+.contactRow, .peopleDateRow, .dateTimeRow {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--tpl-e1-gap-l);
@@ -190,4 +190,16 @@
 
 .peopleDateRow {
   grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dateTimeRow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--tpl-rt-col-110);
+}
+
+.statusRow,
+.freeTableButtons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-e1-gap-s);
 }

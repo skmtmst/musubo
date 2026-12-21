@@ -11,7 +11,7 @@ export const FEATURE_CATALOG = [
   { featureId: 'reminders', defaultEnabled: true, required: false, bundleId: 'reminders', entitlementKey: 'send', dependencies: [], disablePolicy: 'stop' },
   { featureId: 'auto_replies', defaultEnabled: true, required: false, bundleId: 'auto_replies', entitlementKey: 'send', dependencies: [], disablePolicy: 'stop' },
   { featureId: 'rich_menus', defaultEnabled: true, required: false, bundleId: 'rich_menus', entitlementKey: 'included', dependencies: [], disablePolicy: 'stop' },
-  { featureId: 'inflow_tracking', defaultEnabled: true, required: false, bundleId: 'inflow_tracking', entitlementKey: 'included', dependencies: [], disablePolicy: 'stop' },
+  { featureId: 'inflow_tracking', defaultEnabled: true, required: true, bundleId: 'inflow_tracking', entitlementKey: 'included', dependencies: [], disablePolicy: 'stop' },
   { featureId: 'forms', defaultEnabled: true, required: false, bundleId: 'forms', entitlementKey: 'included', dependencies: [], disablePolicy: 'stop' },
   { featureId: 'photo_review', defaultEnabled: true, required: false, bundleId: 'photo_review', entitlementKey: 'included', dependencies: [], disablePolicy: 'stop' },
   { featureId: 'automations', defaultEnabled: true, required: false, bundleId: 'automations', entitlementKey: 'included', dependencies: [], disablePolicy: 'stop' },
@@ -47,6 +47,18 @@ export const FEATURE_IDS = FEATURE_CATALOG.map(({ featureId }) => featureId) as 
 
 export function featureCatalogEntry(featureId: FeatureId) {
   return FEATURE_CATALOG.find((item) => item.featureId === featureId)!;
+}
+
+/**
+ * 消せない機能（required）。保存されている値がオフでも、いつもオンとして扱う。
+ * 友だち追加URL（inflow_tracking）は全店でいつも使えるようにしたため、以前オフで保存した店でも止めない。
+ */
+export const REQUIRED_FEATURE_IDS: readonly FeatureId[] = FEATURE_CATALOG
+  .filter(({ required }) => required)
+  .map(({ featureId }) => featureId);
+
+export function featureIsRequired(featureId: string): boolean {
+  return (REQUIRED_FEATURE_IDS as readonly string[]).includes(featureId);
 }
 
 type DependencyCatalogEntry = {

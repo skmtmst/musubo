@@ -12,5 +12,9 @@ export function fitListSearchPlaceholder(input) {
     + (parseFloat(controlStyle.paddingLeft) || 0) + (parseFloat(controlStyle.paddingRight) || 0)
     + (parseFloat(textStyle.paddingLeft) || 0) + (parseFloat(textStyle.paddingRight) || 0)
   const width = `${Math.ceil(context.measureText(input.placeholder).width + chrome)}px`
-  if (slot.style.getPropertyValue('--list-search-content-min') !== width) slot.style.setProperty('--list-search-content-min', width)
+  // 検索を包む道具も同じ最小幅を持つ。内側だけの100%では外側が先に縮む。
+  const tool = slot.closest('[data-toolbar-role="search"]')
+  for (const element of new Set([slot, tool].filter(Boolean))) {
+    if (element.style.getPropertyValue('--list-search-content-min') !== width) element.style.setProperty('--list-search-content-min', width)
+  }
 }

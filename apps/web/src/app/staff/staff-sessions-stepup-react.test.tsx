@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { StaffMember } from '@line-crm/shared'
+import { ApiError } from '@/lib/api'
 
 const fixture = vi.hoisted(() => ({
   tab: 'members',
@@ -68,19 +69,8 @@ const state = {
   users: [] as ReturnType<typeof accessUser>[],
 }
 
-class MockApiError extends Error {
-  status: number
-  code: string | undefined
-  constructor(status: number, message?: string, code?: string) {
-    super(message || `API error: ${status}`)
-    this.status = status
-    this.code = code
-  }
-}
-
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  ApiError: MockApiError,
   fetchApi: vi.fn().mockResolvedValue({ success: true, data: [] }),
   api: {
     auth: {
@@ -197,7 +187,7 @@ describe('権限変更の直前再認証 (N-427)', () => {
 
   it('保存が 428 で止まったら本人確認の窓が立ち、grant を付けて保存し直す', async () => {
     fixture.staffUpdate
-      .mockRejectedValueOnce(new MockApiError(428, '権限の変更には二段階認証による再認証が必要です', 'STEP_UP_REQUIRED'))
+      .mockRejectedValueOnce(new ApiError(428, '権限の変更には二段階認証による再認証が必要です', 'STEP_UP_REQUIRED'))
       .mockResolvedValueOnce({ success: true, data: member({ role: 'admin' }) })
     fixture.staffStepUp.mockResolvedValue({ success: true, data: { token: 'grant-token-1', purpose: 'staff.permissions.change', expiresAt: '2026-09-08T01:05:00.000Z' } })
 

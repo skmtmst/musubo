@@ -7,23 +7,24 @@
  * テーマ指定にかかわらず、現役のLINEの吹き出しを描く。
  */
 import type { BroadcastMessageButton } from '@/lib/api'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { LinePreviewMessage, LinePreviewButtons } from '@/components/shared/line-preview'
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../templates/template-preview-model'
 
-export default function BroadcastTextBubble({ text, buttons, accountName, time = '' }: {
+export default function BroadcastTextBubble({ text, buttons, accountName, time = '', tokenNames }: {
   text: string
   buttons: BroadcastMessageButton[]
   accountName?: string
   time?: string
+  tokenNames?: InsertTokenNames
 }) {
 
   const name = accountName || '公式アカウント'
   return (
     <div>
-      <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time={time}>
-        {buildTemplatePreview(text, EMPTY_TEMPLATE_REFERENCES).content || 'テキストを入力すると表示されます'}
+      <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time={time} tokenNames={tokenNames}>
+        {text.trim() ? text : 'テキストを入力すると表示されます'}
       </LinePreviewMessage>
-      <LinePreviewButtons buttons={buttons} />
+      <LinePreviewButtons buttons={buttons} tokenNames={tokenNames} />
     </div>
   )
 }

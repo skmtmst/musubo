@@ -69,11 +69,15 @@ export function countOrDash(value: number | null | undefined, unit = ''): string
     : NOT_AVAILABLE
 }
 
-/** 閲覧・集計・補助の情報が未接続であることを、その場に書く。 */
-export function NotConnected({ source }: { source: string }) {
+/**
+ * 閲覧・集計・補助の情報が未接続であることを、その場に書く。
+ * `source` は何が足りないかの印（画面には出さない）。運用者が読む文を画面ごとに
+ * 言い換えるときは `text` で渡す（何が出せないか・代わりにどこで確かめられるか）。
+ */
+export function NotConnected({ source, text }: { source: string; text?: string }) {
   return (
     <p className={styles.note} data-not-connected={source}>
-      {notConnectedText(source)}
+      {text ?? notConnectedText(source)}
     </p>
   )
 }

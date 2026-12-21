@@ -150,7 +150,7 @@ export function PayoutStepUpDialog({
   onClose,
   onExported,
 }: {
-  batch: AffiliatePayoutBatch | null
+  batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'> | null
   accountId: string
   onClose: () => void
   onExported: (downloadUrl: string) => void
@@ -221,7 +221,6 @@ export function PayoutStepUpDialog({
               onChange={(event) => setCode(event.target.value)}
               autoFocus
               autoComplete="current-password"
-              className={styles.stepInput}
             /></SaveErrorField></Field>
         ) : stepUpMethod === 'totp' ? (
           <SaveErrorField names={["code"]}><OtpInput

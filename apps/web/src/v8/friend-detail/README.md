@@ -33,7 +33,10 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [detail.test.tsx](detail.test.tsx)
 - [dialogs.test.tsx](dialogs.test.tsx)
 - [forms-tab-answers.test.tsx](forms-tab-answers.test.tsx)
+- [friend-store-gate.test.tsx](friend-store-gate.test.tsx)（所属店と選んでいる店がちがう時は、友だちの中身を読まずに所属店を名指しする）
+- [friend-store-old-worker.test.tsx](friend-store-old-worker.test.tsx)（Worker に所属店の口がまだ無い間は、今までどおり開く）
 - [info-tab.test.tsx](info-tab.test.tsx)
+- [mileage-off.test.tsx](mileage-off.test.tsx)・[mileage-off-gate.test.tsx](mileage-off-gate.test.tsx)・[use-friend-detail-mileage.test.tsx](use-friend-detail-mileage.test.tsx)（マイルを使っていない店と、本当の読み込み失敗を分ける）
 - [use-friend-detail.test.tsx](use-friend-detail.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/friend-detail`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

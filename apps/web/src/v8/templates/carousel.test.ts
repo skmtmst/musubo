@@ -88,8 +88,8 @@ describe('カルーセルのボタンの押したら（JkLOF）：保存の形',
 })
 
 describe('カルーセルのボタンの押したら（YPzmo）：出す候補', () => {
-  it('店は LIFF の有無にかかわらず6つ＋動きを実行する（LIFF が無いときは中身の欄で案内する）', () => {
-    expect(choiceKindOptions({ host: false })).toEqual(['uri', 'message', 'booking', 'form', 'booking_history', 'visit_stamp', 'action'])
+  it('店は LIFF の有無にかかわらず7つ＋動きを実行する（LIFF が無いときは中身の欄で案内する）', () => {
+    expect(choiceKindOptions({ host: false })).toEqual(['uri', 'message', 'booking', 'form', 'booking_history', 'visit_stamp', 'coupon', 'action'])
   })
   it('統括は URL を開く・テキストを送るだけ（配った先の LIFF に付け替える口がまだ無い）', () => {
     expect(choiceKindOptions({ host: true })).toEqual(['uri', 'message'])

@@ -17,11 +17,12 @@
 - `/restaurant-test/menu` → [app/restaurant-test/menu/page.tsx](../../app/restaurant-test/menu/page.tsx)
 - `/restaurant-test/organization` → [app/restaurant-test/organization/page.tsx](../../app/restaurant-test/organization/page.tsx)
 - `/restaurant-test/reservations` → [app/restaurant-test/reservations/page.tsx](../../app/restaurant-test/reservations/page.tsx)
+- `/restaurant-test/reservations/waitlist` → [app/restaurant-test/reservations/waitlist/page.tsx](../../app/restaurant-test/reservations/waitlist/page.tsx)
 - `/restaurant-test/stores/new` → [app/restaurant-test/stores/new/page.tsx](../../app/restaurant-test/stores/new/page.tsx)
 - `/restaurant-test/tables` → [app/restaurant-test/tables/page.tsx](../../app/restaurant-test/tables/page.tsx)
 - `/restaurant-test/terms` → [app/restaurant-test/terms/page.tsx](../../app/restaurant-test/terms/page.tsx)
 
-本体：[approvals/approvals.tsx](approvals/approvals.tsx)、[close-tasks/close-tasks.tsx](close-tasks/close-tasks.tsx)、[dashboard/entry.tsx](dashboard/entry.tsx)、[delivery/delivery.tsx](delivery/delivery.tsx)、[google/google.tsx](google/google.tsx)、[inventory/inventory.tsx](inventory/inventory.tsx)、[line-followup/line-followup.tsx](line-followup/line-followup.tsx)、[menu/edit.tsx](menu/edit.tsx)、[menu/menu.tsx](menu/menu.tsx)、[organization/organization.tsx](organization/organization.tsx)、[reservations/reservations.tsx](reservations/reservations.tsx)、[store-new/store-new.tsx](store-new/store-new.tsx)、[tables/tables.tsx](tables/tables.tsx)、[terms/terms.tsx](terms/terms.tsx)
+本体：[approvals/approvals.tsx](approvals/approvals.tsx)、[close-tasks/close-tasks.tsx](close-tasks/close-tasks.tsx)、[dashboard/entry.tsx](dashboard/entry.tsx)、[delivery/delivery.tsx](delivery/delivery.tsx)、[google/google.tsx](google/google.tsx)、[inventory/inventory.tsx](inventory/inventory.tsx)、[line-followup/line-followup.tsx](line-followup/line-followup.tsx)、[menu/edit.tsx](menu/edit.tsx)、[menu/menu.tsx](menu/menu.tsx)、[organization/organization.tsx](organization/organization.tsx)、[reservations/reservations.tsx](reservations/reservations.tsx)、[seat-waitlist/seat-waitlist-page.tsx](seat-waitlist/seat-waitlist-page.tsx)、[store-new/store-new.tsx](store-new/store-new.tsx)、[tables/tables.tsx](tables/tables.tsx)、[terms/terms.tsx](terms/terms.tsx)
 
 ## 外に見せる名前（index.ts）
 
@@ -41,8 +42,9 @@
 - [dashboard/public/summarize/index.ts](dashboard/public/summarize/index.ts)：`CloseGroup`・`canMarkVisited`・`canWriteRole`・`groupCloseTasks`・`openItems`・`reasonText`・`slotTitle`・`summarizeToday`・`visitState`
 - [dashboard/public/use-store-today/index.ts](dashboard/public/use-store-today/index.ts)：`StoreMedium`・`StoreToday`・`loadStoreMedia`・`useStoreToday`
 - [delivery/index.ts](delivery/index.ts)：`DeliveryPage`
-- [front-desk/index.ts](front-desk/index.ts)：`isWalkIn`・`pad2`・`tableBusy`・`toYmd`・`PhoneReservationDrawer`・`WalkInDialog`
+- [front-desk/index.ts](front-desk/index.ts)：`isWalkIn`・`pad2`・`tableBusy`・`toYmd`・`PhoneReservationDrawer`・`ReservationCreateDialog`・`ReservationCreatePreset`・`ReservationCreateResult`・`ReservationCreateSubmitInput`・`ReservationRoute`・`WalkInDialog`
 - [front-desk/public/phone-drawer/index.ts](front-desk/public/phone-drawer/index.ts)：`PhoneReservationDrawer`
+- [front-desk/public/reservation-create-dialog/index.ts](front-desk/public/reservation-create-dialog/index.ts)：`ReservationCreateDialog`・`ReservationCreatePreset`・`ReservationCreateResult`・`ReservationCreateSubmitInput`・`ReservationRoute`
 - [front-desk/public/slots/index.ts](front-desk/public/slots/index.ts)：`pad2`・`tableBusy`・`toYmd`
 - [front-desk/public/walk-in/index.ts](front-desk/public/walk-in/index.ts)：`isWalkIn`
 - [front-desk/public/walk-in-dialog/index.ts](front-desk/public/walk-in-dialog/index.ts)：`WalkInDialog`
@@ -54,6 +56,9 @@
 - [organization/index.ts](organization/index.ts)：`OrganizationV8`
 - [reservations/index.ts](reservations/index.ts)：`ReservationsPage`・`INACTIVE_STATUSES`・`hm`・`mdWeek`・`sourceName`・`maskPhone`
 - [reservations/public/format/index.ts](reservations/public/format/index.ts)：`INACTIVE_STATUSES`・`hm`・`maskPhone`・`mdWeek`・`sourceName`
+- [seat-waitlist/index.ts](seat-waitlist/index.ts)：`SeatWaitlistPage`・`useSeatWaitlistToday`・`TODAY_WAITLIST_ROWS`・`SeatWaitlistToday`・`seatWaitlistHref`
+- [seat-waitlist/public/links/index.ts](seat-waitlist/public/links/index.ts)：`seatWaitlistHref`
+- [seat-waitlist/public/today/index.ts](seat-waitlist/public/today/index.ts)：`useSeatWaitlistToday`・`TODAY_WAITLIST_ROWS`・`SeatWaitlistToday`
 - [store-new/index.ts](store-new/index.ts)：`StoreNewV8`・`TermsBody`・`termsSectionId`
 - [store-new/public/terms-body/index.ts](store-new/public/terms-body/index.ts)：`TermsBody`・`termsSectionId`
 - [tables/index.ts](tables/index.ts)：`TablesPage`
@@ -86,6 +91,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [menu/BEHAVIOR.md](menu/BEHAVIOR.md)
 - [organization/BEHAVIOR.md](organization/BEHAVIOR.md)
 - [reservations/BEHAVIOR.md](reservations/BEHAVIOR.md)
+- [seat-waitlist/BEHAVIOR.md](seat-waitlist/BEHAVIOR.md)
 - [store-new/BEHAVIOR.md](store-new/BEHAVIOR.md)
 - [tables/BEHAVIOR.md](tables/BEHAVIOR.md)
 - [terms/BEHAVIOR.md](terms/BEHAVIOR.md)
@@ -114,7 +120,8 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [reservations/format.test.ts](reservations/format.test.ts)
 - [reservations/list-print.test.tsx](reservations/list-print.test.tsx)
 - [reservations/reservations.test.tsx](reservations/reservations.test.tsx)
-- [reservations/waitlist-independent.test.tsx](reservations/waitlist-independent.test.tsx)
+- [seat-waitlist/model.test.ts](seat-waitlist/model.test.ts)
+- [seat-waitlist/seat-waitlist-page.test.tsx](seat-waitlist/seat-waitlist-page.test.tsx)
 - [store-new/terms-state.test.ts](store-new/terms-state.test.ts)
 - [tables/tables.test.tsx](tables/tables.test.tsx)
 

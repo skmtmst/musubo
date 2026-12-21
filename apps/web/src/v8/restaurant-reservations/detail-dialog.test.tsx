@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -293,7 +293,11 @@ describe('AjZhH 予約台帳 予約の詳細', () => {
       busy={false} canWrite onClose={() => {}} onCancel={() => {}} onRestore={() => {}} onEdit={() => {}} onAttendance={attendance} />)
     const dialog = await screen.findByRole('dialog', { name: '見本 114さん・2名' })
     fireEvent.click(within(dialog).getByRole('button', { name: '退店にする' }))
-    expect(attendance).toHaveBeenCalledWith('r3', 'depart')
+    expect(attendance).not.toHaveBeenCalled()
+    const checkout = screen.getByRole('dialog', { name: '退店にしますか？' })
+    fireEvent.change(within(checkout).getByRole('textbox'), { target: { value: '8600' } })
+    await act(async () => fireEvent.click(within(checkout).getByRole('button', { name: '退店にする' })))
+    expect(attendance).toHaveBeenCalledWith('r3', 'depart', {checkoutAmount:8600,requestId:expect.any(String)})
     expect(within(dialog).queryByRole('button', { name: '無断にする' })).toBeNull()
   })
   it('連絡先が無い予約は来店を数えない（口を呼ばない）', async () => {

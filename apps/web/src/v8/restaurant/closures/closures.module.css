@@ -536,3 +536,14 @@
 }
 
 .affectedRow > :last-child { grid-column: 1 / -1; justify-self: start; max-width: 100%; }
+
+/* 予約の件数が増えても入力と保存を押し出さない。 */
+.affectedList {
+  --closure-reservations-max: min(240px, 30dvh);
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e1-gap-s);
+  min-height: 0;
+  max-height: var(--closure-reservations-max);
+  overflow-y: auto;
+}

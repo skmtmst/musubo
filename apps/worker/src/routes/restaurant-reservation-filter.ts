@@ -1,5 +1,6 @@
 import { parseOffsetPaging } from '../lib/list-paging.js';
-import { isCalendarDate as isExistingCalendarDate, scheduledJstIso } from '@line-crm/shared';
+import { normalizedPhoneSql } from '../lib/phone-sql.js';
+import { isCalendarDate as isExistingCalendarDate, normalizePhone, scheduledJstIso } from '@line-crm/shared';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 
@@ -7,7 +8,7 @@ export const RESERVATION_FILTER_STATUSES = ['pending', 'confirmed', 'seated', 'v
 
 /**
  * 予約台帳の絞り込み条件を読む。期間は開始日時の範囲、状態は複数可、
- * 件数と開始位置でページを切る。既定は従来どおり先頭300件。
+ * 検索は顧客名・正規化済み電話番号の部分一致、件数と開始位置でページを切る。既定は従来どおり先頭300件。
  */
 export function parseReservationFilter(c: Context<Env>, orgId: string, scopedStoreId: string | null):
   | { ok: true; where: string; params: unknown[]; limit: number; offset: number }
@@ -46,6 +47,21 @@ export function parseReservationFilter(c: Context<Env>, orgId: string, scopedSto
     }
     where += ` AND r.status IN (${list.map(() => '?').join(', ')})`;
     params.push(...list);
+  }
+  const searchParam = (c.req.query('reservationSearch') || (c.req.path.endsWith('/board') ? c.req.query('q') : '') || '').trim();
+  if (searchParam) {
+    if (searchParam.length > 100) {
+      return { ok: false, error: '検索文字は100文字以内で指定してください' };
+    }
+    const compactName = searchParam.replace(/[\s\u3000]+/g, '');
+    const phoneDigits = normalizePhone(searchParam);
+    if (phoneDigits) {
+      where += ` AND (INSTR(LOWER(r.customer_name), LOWER(?)) > 0 OR (? != '' AND INSTR(REPLACE(REPLACE(LOWER(r.customer_name), ' ', ''), '　', ''), LOWER(?)) > 0) OR INSTR(${normalizedPhoneSql}, ?) > 0)`;
+      params.push(searchParam, compactName, compactName, phoneDigits);
+    } else {
+      where += ` AND (INSTR(LOWER(r.customer_name), LOWER(?)) > 0 OR (? != '' AND INSTR(REPLACE(REPLACE(LOWER(r.customer_name), ' ', ''), '　', ''), LOWER(?)) > 0))`;
+      params.push(searchParam, compactName, compactName);
+    }
   }
   const { limit, offset } = parseOffsetPaging({ limit: c.req.query('reservationLimit') || undefined, offset: c.req.query('reservationOffset') || undefined }, { defaultLimit: 300, limitPolicy: {}, offsetPolicy: {} });
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) {

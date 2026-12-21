@@ -23,7 +23,7 @@ test('G4-13 G4-24: 好みの古い版409・役割変更で全端末を外す',as
 });
 test('G4-01 G4-06: RFC8291で暗号化しVAPID署名、外部通信は模擬のみ',async()=>{
  const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']) as CryptoKeyPair,jwk=await crypto.subtle.exportKey('jwk',pair.privateKey) as JsonWebKey,pub=new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey) as ArrayBuffer),capture=vi.fn(async(_url:RequestInfo|URL,_init?:RequestInit)=>new Response('',{status:201}));
- const r=await sendWebPush({endpoint:body.endpoint,p256dh:body.keys.p256dh,auth:body.keys.auth,payload:pushPayload('new_inquiry','chat'),publicKey:b64(pub),privateKey:jwk.d!,subject:'mailto:operator@example.test'},capture);expect(r.ok).toBe(true);const init=capture.mock.calls[0][1]!;expect((init.headers as any).Authorization).toMatch(/^vapid t=/);expect(init.redirect).toBe('error');expect(Buffer.from(init.body as Uint8Array).toString()).not.toContain('新しい問い合わせ');expect(fetch).not.toHaveBeenCalled();
+ const r=await sendWebPush({endpoint:body.endpoint,p256dh:body.keys.p256dh,auth:body.keys.auth,payload:pushPayload('new_inquiry','chat'),publicKey:b64(pub),privateKey:jwk.d!,subject:'mailto:operator@example.test'},capture);expect(r.ok).toBe(true);const init=capture.mock.calls[0][1]!;expect((init.headers as any).Authorization).toMatch(/^vapid t=/);expect(init.redirect).toBe('manual');expect(Buffer.from(init.body as Uint8Array).toString()).not.toContain('新しい問い合わせ');expect(fetch).not.toHaveBeenCalled();
 });
 test('G4-08: 夜の3件は送らず、朝にまとめて1件だけ',async()=>{
  const {sweepOperatorPush}=await import('../services/operator-push.js');await gapCall(gapApp(d,[operatorPush]),'/api/me/push/subscriptions','POST',body);

@@ -156,11 +156,29 @@ export default function ActionScoreRulesPage() {
   }, [selectedAccountId])
   const [configuration, setConfiguration] = useState<ActionScoreRuleConfiguration | null>(null)
   const [bundle, setBundle] = useState<ActionScoreRuleBundle | null>(null)
+  const [savedBundleSnapshot, setSavedBundleSnapshot] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [forbidden, setForbidden] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'draft' | 'prepare-publish' | 'publish' | 'stop' | 'test' | null>(null)
+  const actionLockRef = useRef<object | null>(null)
+  const inFlightWriteAccountsRef = useRef(new Set<string>())
+  const [loadedGeneration, setLoadedGeneration] = useState(-1)
+  useEffect(() => {
+    actionLockRef.current = null
+    setBusyKind(null)
+    setBusy(false)
+    setConfiguration(null)
+    setBundle(null)
+    setSavedBundleSnapshot(null)
+    setConfirmAction(null)
+    setEditRuleIndex(null)
+    setEditDraft(null)
+    setDeleteRuleIndex(null)
+    setActionError('')
+  }, [selectedAccountId])
   const canEdit = canManageRole(useStaffRole())
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
@@ -222,7 +240,10 @@ export default function ActionScoreRulesPage() {
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
       loadedScope.current = requestScope
-      setBundle(cloneBundle(response.data))
+      setLoadedGeneration(requestScope)
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setTestScore(String(response.data.editableVersion.bands.normalMin))
     } catch (error) {
       if (accountAtRequest !== latestAccountRef.current) return
@@ -340,29 +361,39 @@ export default function ActionScoreRulesPage() {
     } : current)
   }
 
-  const saveDraft = async () => {
-    if (!selectedAccountId || !bundle) return null
+  const isCurrentAccountLoaded = Boolean(selectedAccountId && loadedGeneration === scope.current.generation && loadedScope.current === scope.current.generation)
+  const activeConfiguration = isCurrentAccountLoaded ? configuration : null
+  const activeBundle = isCurrentAccountLoaded ? bundle : null
+
+  const saveDraft = async (kind: 'draft' | 'prepare-publish' = 'draft') => {
+    if (!selectedAccountId || !isCurrentAccountLoaded || !activeBundle || busy || actionLockRef.current || inFlightWriteAccountsRef.current.has(selectedAccountId)) return null
     const accountAtRequest = selectedAccountId
     const requestScope = scope.current.generation
     // M505: 同じ内容のやり直しは同じ要求キーで送る。応答消失後の再送は
     // 保存済みの結果として復帰し、「ほかの人が先に保存」の輪にならない。
-    const fingerprint = JSON.stringify(bundle)
+    const fingerprint = `${accountAtRequest}:${JSON.stringify(activeBundle)}`
     if (saveKeyRef.current?.fingerprint !== fingerprint) {
       saveKeyRef.current = { fingerprint, key: crypto.randomUUID() }
     }
     const requestKey = saveKeyRef.current.key
+    const lockToken = {}
+    actionLockRef.current = lockToken
+    inFlightWriteAccountsRef.current.add(accountAtRequest)
+    setBusyKind(kind)
     setBusy(true)
     setActionError('')
     try {
       const response = await api.actionScores.saveDraft({
         accountId: accountAtRequest,
-        expectedDraftVersionId: configuration?.currentDraftVersionId ?? null,
-        configuration: bundle,
+        expectedDraftVersionId: activeConfiguration?.currentDraftVersionId ?? null,
+        configuration: activeBundle,
       }, { idempotencyKey: requestKey })
       if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation || !alive.current) return null
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       if (response.replayed) {
         notifyToast('直前の保存が通っていました。保存済みの内容を読み込みました。')
       } else {
@@ -370,67 +401,103 @@ export default function ActionScoreRulesPage() {
       }
       return response.data
     } catch (error) {
-      saveErrors.capture(error)
-      setActionError(fieldError(error))
+      if (accountAtRequest === latestAccountRef.current && requestScope === scope.current.generation) {
+        saveErrors.capture(error)
+        setActionError(fieldError(error))
+      }
       return null
     } finally {
-      setBusy(false)
+      inFlightWriteAccountsRef.current.delete(accountAtRequest)
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const preparePublish = async () => {
-    if (!selectedAccountId || !canEditRef.current || loadedScope.current !== scope.current.generation) return
+    if (!selectedAccountId || !canEditRef.current || !isCurrentAccountLoaded) return
     const target = { accountId: selectedAccountId, generation: scope.current.generation }
-    const saved = await saveDraft()
+    const saved = await saveDraft('prepare-publish')
     if (saved?.currentDraftVersionId && alive.current && canEditRef.current && target.generation === scope.current.generation) {
       setConfirmAction({ kind: 'publish', draftVersionId: saved.currentDraftVersionId, ...target })
     }
   }
 
   const publish = async (draftVersionId: string) => {
-    if (!selectedAccountId) return
+    if (!selectedAccountId || !isCurrentAccountLoaded || busy || actionLockRef.current || inFlightWriteAccountsRef.current.has(selectedAccountId)) return
     const accountAtRequest = selectedAccountId
+    const requestScope = scope.current.generation
+    const lockToken = {}
+    actionLockRef.current = lockToken
+    inFlightWriteAccountsRef.current.add(accountAtRequest)
+    setBusyKind('publish')
     setBusy(true)
     setActionError('')
     try {
       const response = await api.actionScores.publishRules({ accountId: accountAtRequest, draftVersionId })
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setConfirmAction(null)
       notifyToast(`第${response.data.publishedVersion?.versionNumber ?? '—'}版を公開しました。利用先は公開した版に固定されます。`)
     } catch (error) {
-      saveErrors.capture(error)
-      setActionError(fieldError(error))
+      if (accountAtRequest === latestAccountRef.current && requestScope === scope.current.generation) {
+        saveErrors.capture(error)
+        setActionError(fieldError(error))
+      }
     } finally {
-      setBusy(false)
+      inFlightWriteAccountsRef.current.delete(accountAtRequest)
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const stop = async () => {
-    if (!selectedAccountId) return
+    if (!selectedAccountId || !isCurrentAccountLoaded || busy || actionLockRef.current || inFlightWriteAccountsRef.current.has(selectedAccountId)) return
     const accountAtRequest = selectedAccountId
+    const requestScope = scope.current.generation
+    const lockToken = {}
+    actionLockRef.current = lockToken
+    inFlightWriteAccountsRef.current.add(accountAtRequest)
+    setBusyKind('stop')
     setBusy(true)
     setActionError('')
     try {
       const response = await api.actionScores.stopRules(accountAtRequest)
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setConfirmAction(null)
       notifyToast('公開中のルールを止めました。過去の点数と履歴は残ります。')
     } catch (error) {
-      setActionError(fieldError(error))
+      if (accountAtRequest === latestAccountRef.current && requestScope === scope.current.generation) {
+        setActionError(fieldError(error))
+      }
     } finally {
-      setBusy(false)
+      inFlightWriteAccountsRef.current.delete(accountAtRequest)
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const runTest = async () => {
-    if (!selectedAccountId || !bundle) return
+    if (!selectedAccountId || !bundle || busy || actionLockRef.current) return
     const accountAtRequest = selectedAccountId
+    const requestScope = scope.current.generation
     const [eventType, source] = testEvent.split('|')
     // 空欄・空白だけは必須エラーにし、0として送らない。
     const checked = validateTestScore(testScore, bundle.bands)
@@ -439,6 +506,9 @@ export default function ActionScoreRulesPage() {
       return
     }
     const runId = ++testRunRef.current
+    const lockToken = {}
+    actionLockRef.current = lockToken
+    setBusyKind('test')
     setBusy(true)
     setTestError('')
     setTestScoreError('')
@@ -451,12 +521,13 @@ export default function ActionScoreRulesPage() {
         eventType,
         source: source || null,
       })
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       // 待っている間に点数・行動が変わったら、古い応答は捨てる。
       if (testRunRef.current !== runId) return
       if (!response.success) throw new Error(response.error)
       setTestResult(response.data)
     } catch (error) {
+      if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation) return
       // 点数の範囲ミスは欄の下で上限とともに説明し、窓の中に留める。
       // 窓の外の帯へ出すと通信障害に見えて直し方が分からない。
       if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
@@ -465,7 +536,11 @@ export default function ActionScoreRulesPage() {
         setTestError(fieldError(error))
       }
     } finally {
-      setBusy(false)
+      if (actionLockRef.current === lockToken) actionLockRef.current = null
+      if (requestScope === scope.current.generation && actionLockRef.current === null) {
+        setBusyKind(null)
+        setBusy(false)
+      }
     }
   }
 
@@ -478,12 +553,15 @@ export default function ActionScoreRulesPage() {
   }, [configuration])
   const RuleName = canEdit ? 'button' : 'span'
 
+  const dirty = Boolean(canEdit && activeBundle && savedBundleSnapshot !== null && JSON.stringify(activeBundle) !== savedBundleSnapshot)
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage title="スコアのルール"
+      dirty={dirty}
       busy={busy}
-      readOnly={configuration !== null && !canEdit}
+      readOnly={activeConfiguration !== null && !canEdit}
       actions={<Button onClick={() => setTestOpen(true)}>1人で試す</Button>}
-      preview={bundle && configuration ? <>
+      preview={activeBundle && activeConfiguration ? <>
             <Notice tone="warn">
               <p className="text-xs font-semibold">マイルとの違い</p>
               <div className="mt-3 grid gap-3">
@@ -507,31 +585,31 @@ export default function ActionScoreRulesPage() {
             </Card>
 </> : null}
       hidePreviewWhenNarrow
-      status={bundle && configuration ? <p className="text-xs text-ink-faint">{versionLabel}。公開後に起きたことから新しい点数が付きます。</p> : null}
-      footerActions={bundle && configuration && canEdit ? <>          {configuration.currentPublishedVersionId ? <Button onClick={() => { if (selectedAccountId && loadedScope.current === scope.current.generation && canEditRef.current) setConfirmAction({ kind: 'stop', accountId: selectedAccountId, generation: scope.current.generation }) }} disabled={busy}>公開中のルールを停止</Button> : null}
-          <Button onClick={() => void saveDraft()} disabled={busy}>下書きを保存する</Button>
-          <Button variant="primary" onClick={() => void preparePublish()} disabled={busy || bundle.rules.every((rule) => !rule.enabled)}>スコアのルールを公開</Button></> : null}
+      status={activeBundle && activeConfiguration ? <p className="text-xs text-ink-faint">{versionLabel}。公開後に起きたことから新しい点数が付きます。</p> : null}
+      footerActions={activeBundle && activeConfiguration && canEdit ? <>          {activeConfiguration.currentPublishedVersionId ? <Button key={`stop:${selectedAccountId}`} onClick={() => { if (selectedAccountId && isCurrentAccountLoaded && canEditRef.current) setConfirmAction({ kind: 'stop', accountId: selectedAccountId, generation: scope.current.generation }) }} disabled={busy}>公開中のルールを停止</Button> : null}
+          <Button key={`draft:${selectedAccountId}`} onClick={() => saveDraft('draft')} disabled={busy} busy={busyKind === 'draft'} busyLabel="保存しています…" widthReserve="idle">下書きを保存する</Button>
+          <Button key={`publish:${selectedAccountId}`} variant="primary" onClick={() => preparePublish()} disabled={busy || activeBundle.rules.every((rule) => !rule.enabled)} busy={busyKind === 'prepare-publish'} busyLabel="保存しています…" widthReserve="idle">スコアのルールを公開</Button></> : null}
     >
       {!selectedAccountId && !accountLoading ? (
         <ListState kind="empty" title="LINEアカウントを選択してください" description="スコアのルールは、共通トップバーで選んだLINEアカウントごとに保存します。" />
-      ) : loading || accountLoading ? (
+      ) : loading || accountLoading || (!isCurrentAccountLoaded && !forbidden && !loadError) ? (
         <ListState kind="loading" title="スコアのルールを読み込んでいます" description="下書きと公開中の版を確認しています。" />
       ) : forbidden ? (
         <ListState kind="forbidden" />
       ) : loadError ? (
-        <ListState kind="error" title="スコアのルールを表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => void load()} />
-      ) : bundle && configuration ? <>
+        <ListState kind="error" title="スコアのルールを表示できませんでした" description="再読み込みしても直らない場合はエラー報告へ。" onRetry={() => load()} />
+      ) : activeBundle && activeConfiguration ? <>
 
             <Card spacing="normal">
               <div className="mb-3">
                 <p className="text-sm font-semibold text-ink">点をつける・引くこと</p>
                 <p className="mt-1 text-xs text-ink-faint">上から順にあてはめます。同じことが2回起きたら、2回ぶん動きます。</p>
               </div>
-              {bundle.rules.length === 0 ? (
+              {activeBundle.rules.length === 0 ? (
                 <ListState kind="empty" title="スコアのルールがありません" description="公開するには、動かすルールを1件以上追加してください。" action={canEdit ? <Button onClick={addRule}>できごとを足す</Button> : undefined} />
               ) : (
                 <div className="grid gap-2">
-                  {bundle.rules.map((rule, index) => (
+                  {activeBundle.rules.map((rule, index) => (
                     /*
                      * 狭い幅では表示名の省略や頻度・編集・削除の密集を防ぐため、
                      * 390px前後では名称を1段目の全幅にし、点数・頻度・削除を2段目へ下げる。
@@ -577,9 +655,9 @@ export default function ActionScoreRulesPage() {
               <p className="text-sm font-semibold text-ink">帯の分けかた</p>
               <p className="mt-1 text-xs text-ink-faint">この分けかたで、配信の相手を選べます。</p>
               <div className="mt-4 grid max-w-2xl grid-cols-3 gap-3">
-                <Field label="高い（以上）" htmlFor="score-high"><SaveErrorField names={["highMin","bands.highMin","bands.high_min"]}><TextInput id="score-high" type="number" value={bundle.bands.highMin} readOnly={!canEdit} onChange={(event) => updateBands({ highMin: Number(event.target.value) })} /></SaveErrorField></Field>
-                <Field label="ふつう（以上）" htmlFor="score-normal"><SaveErrorField names={["normalMin","bands.normalMin","bands.normal_min"]}><TextInput id="score-normal" type="number" value={bundle.bands.normalMin} readOnly={!canEdit} onChange={(event) => updateBands({ normalMin: Number(event.target.value) })} /></SaveErrorField></Field>
-                <Field label="点の上限" htmlFor="score-max"><SaveErrorField names={["max","bands.max"]}><TextInput id="score-max" type="number" value={bundle.bands.max} readOnly={!canEdit} onChange={(event) => updateBands({ max: Number(event.target.value) })} /></SaveErrorField></Field>
+                <Field label="高い（以上）" htmlFor="score-high"><SaveErrorField names={["highMin","bands.highMin","bands.high_min"]}><TextInput id="score-high" type="number" value={activeBundle.bands.highMin} readOnly={!canEdit} onChange={(event) => updateBands({ highMin: Number(event.target.value) })} /></SaveErrorField></Field>
+                <Field label="ふつう（以上）" htmlFor="score-normal"><SaveErrorField names={["normalMin","bands.normalMin","bands.normal_min"]}><TextInput id="score-normal" type="number" value={activeBundle.bands.normalMin} readOnly={!canEdit} onChange={(event) => updateBands({ normalMin: Number(event.target.value) })} /></SaveErrorField></Field>
+                <Field label="点の上限" htmlFor="score-max"><SaveErrorField names={["max","bands.max"]}><TextInput id="score-max" type="number" value={activeBundle.bands.max} readOnly={!canEdit} onChange={(event) => updateBands({ max: Number(event.target.value) })} /></SaveErrorField></Field>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {<PermissionGatedButton allowed={canEdit} onClick={() => void previewBands()} disabled={bandPreviewBusy} busy={bandPreviewBusy} busyLabel="数えています">この分けかただと何人入るか見る</PermissionGatedButton>}
@@ -601,13 +679,13 @@ export default function ActionScoreRulesPage() {
         */}
       </> : null}
 
-      <Dialog
+      <Dialog contentLayout="form"
         open={testOpen}
         title="1人でスコアのルールを試す"
         description="友だちの点数や履歴は変えません。"
         error={testError || undefined}
         onCancel={() => { if (!busy) { setTestOpen(false); setTestError(''); setTestScoreError('') } }}
-        footer={<DialogActions><Button variant="primary" onClick={() => void runTest()} disabled={busy}>この条件をテスト</Button></DialogActions>}
+        footer={<DialogActions><Button variant="primary" onClick={() => runTest()} disabled={busy} busy={busyKind === 'test'} busyLabel="確認しています…" widthReserve="idle">この条件をテスト</Button></DialogActions>}
       >
         <div className="grid gap-3">
           <Field label="テスト前の点数" htmlFor="test-score" note={`${bundle?.bands.min ?? 0}〜${bundle?.bands.max ?? 100}の整数で入力`} error={testScoreError || undefined}><SaveErrorField names={["testScore","test_score"]}><TextInput id="test-score" type="number" value={testScore} invalid={Boolean(testScoreError)} onChange={(event) => { setTestScore(event.target.value); setTestScoreError(''); setTestResult(null); testRunRef.current += 1 }} /></SaveErrorField></Field>
@@ -624,7 +702,7 @@ export default function ActionScoreRulesPage() {
       {bundle && editRuleIndex !== null && editDraft ? (() => {
         const rule = editDraft
         return (
-          <Dialog
+          <Dialog contentLayout="form"
             open
             title="できごとの設定を直す"
             description="「設定を反映」を押すまで、一覧の内容は変わりません。閉じただけでは入力は残りません。"
@@ -660,11 +738,11 @@ export default function ActionScoreRulesPage() {
         title="この版を公開しますか"
         description="公開後の行動から、新しいルールで点数が変わります。過去の履歴は書き換えません。公開した版自体も編集できません。"
         confirmLabel="この版を公開"
-        busy={busy}
+        busy={busyKind === 'publish'}
         error={actionError}
         onCancel={() => !busy && setConfirmAction(null)}
         onConfirm={() => {
-          if (alive.current && canEditRef.current && confirmAction?.kind === 'publish' && confirmAction.generation === scope.current.generation) void publish(confirmAction.draftVersionId)
+          if (alive.current && canEditRef.current && confirmAction?.kind === 'publish' && confirmAction.generation === scope.current.generation) return publish(confirmAction.draftVersionId)
         }}
       >{confirmAction ? <OperationTargetSummary accounts={[{ id: confirmAction.accountId }]} /> : null}</ConfirmDialog>
       <ConfirmDialog
@@ -673,10 +751,10 @@ export default function ActionScoreRulesPage() {
         description="これ以降の行動では点数を変えません。現在の点数と過去の履歴はそのまま残ります。"
         confirmLabel="公開中のルールを停止"
         destructive
-        busy={busy}
+        busy={busyKind === 'stop'}
         error={actionError}
         onCancel={() => !busy && setConfirmAction(null)}
-        onConfirm={() => { if (alive.current && canEditRef.current && confirmAction?.kind === 'stop' && confirmAction.generation === scope.current.generation) void stop() }}
+        onConfirm={() => { if (alive.current && canEditRef.current && confirmAction?.kind === 'stop' && confirmAction.generation === scope.current.generation) return stop() }}
       >{confirmAction ? <OperationTargetSummary accounts={[{ id: confirmAction.accountId }]} /> : null}</ConfirmDialog>
       <ConfirmDialog
         open={deleteRuleIndex !== null}

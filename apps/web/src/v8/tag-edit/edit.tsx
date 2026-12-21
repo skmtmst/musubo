@@ -234,7 +234,7 @@ export default function TagEditV8() {
     return <SaveErrorScope errors={saveErrors}><TargetMissing kind="not-found" title="このタグは見つかりません" description="削除されたか、別の LINE アカウントのものです。一覧から選び直してください。" accountName={selectedAccount?.name} backHref="/tags" backLabel="タグ一覧へ戻る" /></SaveErrorScope>
   }
   if (!tag || !definition) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="タグを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="タグを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => load()} /></SaveErrorScope>
   }
   // アーカイブ済みのタグは通常の編集画面を出さない。
   if (tag.status === 'archived') {
@@ -254,7 +254,7 @@ export default function TagEditV8() {
         readOnly={!canEdit}
         conflict={conflictValues !== null}
         compareBusy={compareBusy}
-        onCompare={() => void openCompare()}
+        onCompare={() => openCompare()}
         onReloadLatest={() => void reloadAfterConflict()}
         retroactiveReference={retroactiveReference}
         initialActions={(definition.automation?.actions ?? []).map((action) => linkedActionFromDefinition(action, tag.linkedActions?.find((saved) => saved.id === action.id)))}

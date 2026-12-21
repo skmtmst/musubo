@@ -1,3 +1,4 @@
+import { countInterpolationTemplateCharacters } from '@line-crm/shared'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { TapExtras } from '@line-crm/shared'
 /*
@@ -16,7 +17,7 @@ export const TEXT_MAX_WITH_IMAGE = 60
 export const TEXT_MAX_WITHOUT_IMAGE = 120
 
 /** ボタン1つの「押したら」。6つ（lib/tap-actions.ts）と、店だけの「動きを実行する」（action）。 */
-export type ChoiceKind = 'uri' | 'message' | 'form' | 'booking' | 'booking_history' | 'visit_stamp' | 'action'
+export type ChoiceKind = 'uri' | 'message' | 'form' | 'booking' | 'booking_history' | 'visit_stamp' | 'coupon' | 'action'
 
 /*
  * LINE のテンプレートのボタン（message アクション）で送れる文の長さ。
@@ -142,9 +143,10 @@ export function carouselChoiceProblems(panels: Panel[], liffId: string | null): 
     p.actions.forEach((a, ai) => {
       if (!a.label.trim()) return
       const where = `カード${ci + 1}のボタン${ai + 1}`
+      if (countInterpolationTemplateCharacters(a.label.trim()) > 20) problems.push(`${where}の文字は20文字までです`)
       if (a.kind === 'message') {
         if (!a.text.trim()) problems.push(`${where}の送る文を入力してください`)
-        else if ([...a.text.trim()].length > MESSAGE_TEXT_MAX) problems.push(`${where}の送る文は${MESSAGE_TEXT_MAX}文字までです`)
+        else if (countInterpolationTemplateCharacters(a.text.trim()) > MESSAGE_TEXT_MAX) problems.push(`${where}の送る文は${MESSAGE_TEXT_MAX}文字までです`)
       }
       if (a.kind === 'form' && !a.formId) problems.push(`${where}の回答フォームを選んでください`)
       if (needsLiff(a.kind) && !liffId) problems.push(`${where}：このアカウントに LIFF が登録されていないため、「${tapActionDef(a.kind)?.label}」は開けません`)

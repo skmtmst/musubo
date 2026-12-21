@@ -45,6 +45,10 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePa
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
 vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
 
+vi.mock('@/components/auto-replies/inline-action-list', async original => ({
+  ...await original<typeof import('@/components/auto-replies/inline-action-list')>(),
+  useActionOptions: () => ({ tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], notificationRules: [] }),
+}))
 import QuestionNewV8 from './question-new'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -213,12 +217,16 @@ it('20文字を超す既存のボタン名は消さずその欄へ案内し、�
   expect(templatesApi.create.mock.calls[0][0].question.choices[1].label).toBe('あ'.repeat(20))
 })
 
-it('必須不足は主保存を押せない形と理由にし、欄の検証入口を残す', () => {
+/* 押せる保存（案 A）：必須不足でも押せ、押すまでは下の帯に行を増やさず、押しても送らない。 */
+it('必須不足でも主保存は押せ、押すまでは下の帯に行を増やさず、押しても送らずに「保存できません」を出す', () => {
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
-  expect(screen.getByText('テンプレート名を入力してください。')).toBeTruthy()
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
   fireEvent.click(save);expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。テンプレート名・質問文を入れてください。')
+  expect(screen.getByLabelText('テンプレート名').getAttribute('aria-invalid')).toBe('true')
 })
 
 
@@ -331,4 +339,43 @@ it('質問のスマホプレビューでは質問文とボタンの差し込み�
   expect(preview.textContent).toContain('見本 花子で予約する')
   expect(preview.textContent).not.toContain('{{name}}')
   expect(preview.textContent).not.toContain('{{date}}')
+})
+
+it('選択肢に複数の共通アクションを設定して保存する', async () => {
+  templatesApi.create.mockResolvedValue({ success: true, data: { id: 'saved', publishedVersion: 0, draftRevision: 1 } })
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '複数の処理' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: 'どちらですか？' } })
+    fireEvent.click(screen.getByRole('button', { name: /選択肢 1 の押されたら/ }))
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '選択後の挙動' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '動きを実行する' })) })
+  for (const text of ['最初の案内', '次の案内']) {
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '行うことを足す' })[0]) })
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'テキスト送信' })) })
+    await act(async () => { fireEvent.change(screen.getByPlaceholderText('送信する本文'), { target: { value: text } }) })
+  }
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '決める', exact: true })) })
+  expect(screen.getByText('押したあとに行うこと 2件')).toBeTruthy()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(templatesApi.create).toHaveBeenCalled()
+  const payload = templatesApi.create.mock.calls[0][0]
+  expect(payload.question.choices[0]).toMatchObject({ behavior: 'action', actions: [
+    { actionType: 'send_message', config: { content: '最初の案内' }, onFailure: 'continue' },
+    { actionType: 'send_message', config: { content: '次の案内' }, onFailure: 'continue' },
+  ] })
+  expect(payload.question.choices[1].actions).toBeUndefined()
+})
+
+it('空欄の下書き保存は保存せず欄を示し、入力後は古い不足の案内を残さない', async () => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')).toBeTruthy()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '質問' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '続けますか？' } })
+  })
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
 })

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /*
  * タグ一覧（I1E7Bt）を描いて押す。
  * 取れていない値を「手動」や0で埋めない・整理候補と未使用はサーバーの理由だけで数える・
@@ -67,14 +68,14 @@ afterEach(() => {
 
 async function chooseQuick(name: string) {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ })) })
-  await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name, exact: true })) })
+  await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: `追加条件：${name}`, exact: true })) })
 }
 
 describe('タグ一覧の値', () => {
   it('保管から戻す窓に対象を出し、切替後の古い確認を断る', async () => {
     const items = [tag({ id: 'archived', name: '保管済みタグ', status: 'archived' }), ITEMS[0]!]
     const view = render(<TagsList accountId="account-a" fixture={{ items, groups: GROUPS }} />)
-    fireEvent.click(screen.getByRole('button', { name: /保管/ }))
+    await chooseFavoriteFilter('保管')
     fireEvent.click(await screen.findByRole('button', { name: 'タグ「保管済みタグ」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '保管から戻す' }))
     const dialog = await screen.findByRole('dialog')
@@ -92,7 +93,7 @@ describe('タグ一覧の値', () => {
     const items = [tag({ id: 'archived', name: '保管済みタグ', status: 'archived' }), ITEMS[0]!]
     net.restore.mockResolvedValue({ success: false, error: 'test' })
     render(<TagsList accountId="account-a" fixture={{ items, groups: GROUPS }} />)
-    fireEvent.click(screen.getByRole('button', { name: /保管/ }))
+    await chooseFavoriteFilter('保管')
     fireEvent.click(await screen.findByRole('button', { name: 'タグ「保管済みタグ」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '保管から戻す' }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '保管から戻す' }))

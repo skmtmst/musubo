@@ -13,6 +13,8 @@ let db: SqliteD1;
 
 beforeEach(() => {
   db = createTestD1();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active)
+    VALUES ('reader-a', 'reader-a', 'reader-a-key', 'owner', 'all', 1)`).run();
   db.raw.prepare(`INSERT INTO support_email_threads
     (id, customer_email, customer_name, subject, normalized_subject, status, last_message_at, last_incoming_at, created_at, updated_at)
     VALUES ('t1', 'customer@example.test', '顧客', '件名', '件名', 'unread', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`)

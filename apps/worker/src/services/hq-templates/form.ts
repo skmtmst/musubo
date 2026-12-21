@@ -6,6 +6,7 @@ import { DEFAULT_TENANT_ID, collectInputs, layoutToFields, normalizeLayout, vali
 import { unsupportedHqTemplateAdapter, requireHqTemplateAuthority, type HqTemplateAdapter, type HqTemplateAdapterContext, type HqTemplateAdapterInput, type HqTemplateAuthority, type HqTemplateReference, type HqTemplateSnapshotToken, type HqTemplateStoreAtomicCommitPlan } from './contract.js';
 import { type HqTemplateStatement } from '@line-crm/db';
 import { bindScenarioGraphRevision, loadScenarioReferenceGraph, scenarioGraphSnapshotToken, ScenarioGraphError } from './scenario-graph.js';
+import { HqFormFieldReferenceError, parseHqFormFieldReferenceId, planHqFormFriendFields } from './form-friend-fields.js';
 /** 共通実行側が依存を接続するまで、未接続の呼出は安全側で拒む。 */
 export const formHqTemplateAdapter = unsupportedHqTemplateAdapter('form');
 export class FormTemplateError extends Error {
@@ -92,8 +93,21 @@ function validatePortableUrl(value: unknown): void {
         || [path, query, hash].some(part => referencePath.test(part) || referenceFragment.test(part) || liff.test(part)))
         throw new FormTemplateError('UNSUPPORTED_REFERENCE');
 }
+function readFieldReferenceId(value: unknown): string {
+    try { return parseHqFormFieldReferenceId(value); }
+    catch (error) {
+        if (error instanceof HqFormFieldReferenceError) throw new FormTemplateError(error.code);
+        throw error;
+    }
+}
+function withFieldErrors<T>(promise: Promise<T>): Promise<T> {
+    return promise.catch(error => {
+        if (error instanceof HqFormFieldReferenceError) throw new FormTemplateError(error.code);
+        throw error;
+    });
+}
 /** 実行契約が分かる参照だけを変換し、未知のアカウント間依存は拒む。 */
-function visitLayout(value: unknown, resolve: (kind: 'tag' | 'scenario', id: string) => string): unknown {
+function visitLayout(value: unknown, resolve: (kind: 'tag' | 'scenario' | 'friend_field', id: string) => string): unknown {
     if (Array.isArray(value))
         return value.map(v => visitLayout(v, resolve));
     if (!value || typeof value !== 'object')
@@ -103,9 +117,17 @@ function visitLayout(value: unknown, resolve: (kind: 'tag' | 'scenario', id: str
         if (['url', 'linkUrl', 'thanksUrl', 'mediaUrl'].includes(key)) validatePortableUrl(item);
         if (key === 'mediaUrl' && typeof item === 'string' && /\/(?:images\/(?:media|form-uploads)|api\/media|media)\//i.test(item))
             throw new FormTemplateError('UNSUPPORTED_REFERENCE');
-        if (['friendFieldId', 'friendFieldIds', 'choiceFriendFieldId', 'fieldId', 'templateId', 'reminderId', 'backgroundImageUrl'].includes(key) && item != null && item !== '' && !(Array.isArray(item) && !item.length))
+        if (['templateId', 'reminderId', 'backgroundImageUrl'].includes(key) && item != null && item !== '' && !(Array.isArray(item) && !item.length))
             throw new FormTemplateError('UNSUPPORTED_REFERENCE');
-        if ((key === 'tagId' || key === 'scenarioId') && item != null && item !== '')
+        if (key === 'friendFieldIds') {
+            if (item == null) result[key] = item;
+            else if (!Array.isArray(item)) throw new FormTemplateError('INVALID_DEFINITION');
+            else result[key] = item.map(raw => resolve('friend_field', readFieldReferenceId(raw)));
+        }
+        else if (['friendFieldId', 'choiceFriendFieldId', 'fieldId'].includes(key)) {
+            result[key] = item == null || item === '' ? item : resolve('friend_field', readFieldReferenceId(item));
+        }
+        else if ((key === 'tagId' || key === 'scenarioId') && item != null && item !== '')
             result[key] = resolve(key === 'tagId' ? 'tag' : 'scenario', text(item, 160));
         else if (key === 'tagIds') {
             if (!Array.isArray(item))
@@ -138,7 +160,7 @@ export function parseFormTemplateDefinition(input: HqTemplateAdapterInput): Form
     if (form.layout != null && !layout)
         throw new FormTemplateError('INVALID_DEFINITION');
     if (layout) {
-        visitLayout(layout, (_kind, id) => id);
+        visitLayout(layout, (kind, id) => kind === 'friend_field' ? `field_ref:${id}` : id);
         if (validateFormDefinition(layout)) throw new FormTemplateError('INVALID_DEFINITION');
     }
     let fields: Record<string, unknown>[];
@@ -149,7 +171,7 @@ export function parseFormTemplateDefinition(input: HqTemplateAdapterInput): Form
             throw new FormTemplateError('INVALID_DEFINITION');
         fields = form.fields.map(value => {
             const field = object(value);
-            if (Object.keys(field).some(k => !['name', 'label', 'type', 'required', 'options', 'placeholder', 'description'].includes(k)))
+            if (Object.keys(field).some(k => !['name', 'label', 'type', 'required', 'options', 'placeholder', 'description', 'friendFieldId'].includes(k)))
                 throw new FormTemplateError('UNSUPPORTED_REFERENCE');
             if (!['text', 'textarea', 'radio', 'checkbox', 'select', 'file', 'date', 'prefecture'].includes(String(field.type)))
                 throw new FormTemplateError('INVALID_DEFINITION');
@@ -167,6 +189,8 @@ export function parseFormTemplateDefinition(input: HqTemplateAdapterInput): Form
             for (const key of ['placeholder', 'description'])
                 if (field[key] !== undefined)
                     result[key] = optionalText(field[key]);
+            if (field.friendFieldId !== undefined && field.friendFieldId !== null && field.friendFieldId !== '')
+                result.friendFieldId = `field_ref:${readFieldReferenceId(field.friendFieldId)}`;
             return result;
         });
     }
@@ -176,9 +200,26 @@ export function parseFormTemplateDefinition(input: HqTemplateAdapterInput): Form
         throw new FormTemplateError('INVALID_DEFINITION');
     return { schemaVersion: 1, form: { name: text(form.name), description: optionalText(form.description), fields, layout, on_submit_tag_id: optionalText(form.on_submit_tag_id, 160), on_submit_scenario_id: optionalText(form.on_submit_scenario_id, 160), save_to_metadata: form.save_to_metadata !== false } };
 }
+export function hqFormFriendFieldIds(def: FormTemplateDefinition): string[] {
+    const ids = new Set<string>();
+    visitLayout(def.form.layout, (kind, id) => {
+        if (kind === 'friend_field') ids.add(id);
+        return id;
+    });
+    if (!def.form.layout) {
+        for (const field of def.form.fields) {
+            if (field.friendFieldId != null && field.friendFieldId !== '') ids.add(readFieldReferenceId(field.friendFieldId));
+        }
+    }
+    return [...ids].sort();
+}
 function references(def: FormTemplateDefinition): FormReference[] {
     const refs = new Map<string, FormReference>();
-    const add = (kind: 'tag' | 'scenario', id: string) => { refs.set(referenceKey(kind, id), { kind, sourceId: id }); return id; };
+    const add = (kind: 'tag' | 'scenario' | 'friend_field', id: string) => {
+        if (kind === 'friend_field') return `field_ref:${id}`;
+        refs.set(referenceKey(kind, id), { kind, sourceId: id });
+        return id;
+    };
     if (def.form.on_submit_tag_id)
         add('tag', def.form.on_submit_tag_id);
     if (def.form.on_submit_scenario_id)
@@ -197,7 +238,9 @@ const SNAPSHOT_SQL = `SELECT json_object(
  'seatStores',json((SELECT json_group_array(json_object('id',s.id,'accountId',s.line_account_id,'status',s.status,'updated',s.updated_at)) FROM rt_stores s JOIN line_accounts a ON a.id=s.line_account_id JOIN rt_organizations o ON o.id=s.organization_id WHERE COALESCE(o.tenant_id,'${DEFAULT_TENANT_ID}')=COALESCE(a.tenant_id,'${DEFAULT_TENANT_ID}') AND o.status!='archived' AND a.tenant_id=(SELECT tenant_id FROM line_accounts WHERE id=?) AND a.is_active=1 AND a.archived_at IS NULL ORDER BY s.id)),
  'seatCourses',json((SELECT json_group_array(json_object('id',m.id,'storeId',m.store_id,'name',m.name,'status',m.status,'updated',m.updated_at)) FROM rt_menu_items m JOIN rt_stores s ON s.id=m.store_id JOIN line_accounts a ON a.id=s.line_account_id JOIN rt_organizations o ON o.id=s.organization_id WHERE COALESCE(o.tenant_id,'${DEFAULT_TENANT_ID}')=COALESCE(a.tenant_id,'${DEFAULT_TENANT_ID}') AND o.status!='archived' AND m.kind='course' AND a.tenant_id=(SELECT tenant_id FROM line_accounts WHERE id=?) AND a.is_active=1 AND a.archived_at IS NULL ORDER BY m.id)),
  'storeVars',json((SELECT json_group_array(json_object('key',var_key,'type',type,'status',status,'archived',archived_at,'version',version,'updated',updated_at,'from',valid_from,'until',valid_until,'expiry',expiry_behavior)) FROM (SELECT * FROM common_vars WHERE line_account_id=? AND var_key IN (SELECT value FROM json_each(?)) ORDER BY id))),
- 'templates',json((SELECT json_group_array(json_object('id',id,'name',name,'updated_at',updated_at,'draft_revision',draft_revision,'published_version',published_version)) FROM (SELECT * FROM templates WHERE line_account_id=? ORDER BY id)))
+ 'templates',json((SELECT json_group_array(json_object('id',id,'name',name,'updated_at',updated_at,'draft_revision',draft_revision,'published_version',published_version)) FROM (SELECT * FROM templates WHERE line_account_id=? ORDER BY id))),
+ 'friendFields',json((SELECT json_group_array(json_object('id',f.id,'name',f.name,'field_key',f.field_key,'type',COALESCE(f.type_v8,f.type_v6,f.type),'options_json',f.options_json,'default_value',f.default_value,'source',f.source,'ec_field_path',f.ec_field_path,'ec_is_master',f.ec_is_master,'is_personal',f.is_personal,'is_starred',f.is_starred,'display_order',f.display_order,'folder_id',f.folder_id,'status',f.status,'version',f.version,'updated_at',f.updated_at,'line_account_id',f.line_account_id)) FROM (SELECT f.*,s.line_account_id FROM friend_fields f JOIN friend_field_scopes s ON s.field_id=f.id WHERE COALESCE(s.tenant_id,'${DEFAULT_TENANT_ID}')=COALESCE((SELECT tenant_id FROM line_accounts WHERE id=?),'${DEFAULT_TENANT_ID}') AND (s.line_account_id=? OR s.line_account_id IS NULL) ORDER BY f.id,s.line_account_id) f)),
+ 'friendFieldFolders',json((SELECT json_group_array(json_object('id',id,'name',name,'parent_id',parent_id,'color',color,'updated_at',updated_at)) FROM (SELECT * FROM folders WHERE kind='friend_field' AND account_id=? ORDER BY id)))
 ) AS snapshot`;
 function mapBookingLayout(value:FormLayout|null,state:FormSnapshot,accountId:string):FormLayout|null {
     if(!value) return null;
@@ -236,7 +279,7 @@ function storeReferenceKeys(layout?: FormLayout | null): string[] {
         ? Object.values(reference.fields).map(source => source!.varKey) : []))];
 }
 function formSnapshotBindings(accountId: string, layout?: FormLayout | null): string[] {
-    return [...Array(9).fill(accountId), JSON.stringify(storeReferenceKeys(layout)), accountId];
+    return [...Array(9).fill(accountId), JSON.stringify(storeReferenceKeys(layout)), accountId, accountId, accountId, accountId];
 }
 export async function formTemplateSnapshot(db: D1Database, accountId: string, layout?: FormLayout | null): Promise<string> {
     const result = await db.prepare(SNAPSHOT_SQL).bind(...formSnapshotBindings(accountId, layout)).first<{
@@ -283,6 +326,7 @@ export async function inspectFormTemplate(db: D1Database, authority: HqTemplateA
     authorize(authority, { tenantId: authority.tenantId, targetAccountId: accountId }, state);
     mapBookingLayout(def.form.layout,state,accountId);
     await verifyStoreReferences(db, accountId, def.form.layout);
+    await withFieldErrors(planHqFormFriendFields({ db, authority, accountId, state, definitionIds: hqFormFriendFieldIds(def), allocateCommit: false }));
     const found = target(state, def.form.name);
     const allowedModes = !found ? ['create'] as const : found.status === 'archived' || found.owners.length !== 1 ? ['alias'] as const : ['overwrite', 'alias'] as const;
     return { snapshot, snapshotToken: await formTemplateSnapshotToken(snapshot), sourceId: 'form', itemKind: 'form', name: def.form.name, targetId: found?.id ?? null, expectedRevision: found ? String(found.content_revision) : null, duplicate: Boolean(found), allowedModes, references: references(def) };
@@ -380,6 +424,7 @@ export function createFormHqTemplateAdapter(deps: FormTemplateDependencies): HqT
             if (await formTemplateSnapshotToken(snapshot) !== context.snapshotToken)
                 throw new FormTemplateError('VERSION_CONFLICT');
             await verifyStoreReferences(deps.db, context.targetAccountId, def.form.layout);
+            await withFieldErrors(planHqFormFriendFields({ db: deps.db, authority: deps.authority, accountId: context.targetAccountId, state, definitionIds: hqFormFriendFieldIds(def), allocateCommit: false }));
             for (const ref of references(def)) {
                 const mapped = await deps.resolveReference(ref, context);
                 text(mapped?.targetId, 160);
@@ -415,19 +460,29 @@ export function createFormHqTemplateAdapter(deps: FormTemplateDependencies): HqT
                     throw new FormTemplateError('SELECTION_REQUIRED');
                 name = `${name} (${i})`;
             }
+            const fieldPlan = await withFieldErrors(planHqFormFriendFields({ db: deps.db, authority: deps.authority, accountId: context.targetAccountId, state, definitionIds: hqFormFriendFieldIds(def!), allocateCommit: true }));
             const ids: Record<string, string> = { form: id };
             for (const [key, value] of resolved)
                 ids[key] = value.targetId;
-            const map = (kind: 'tag' | 'scenario', source: string) => { const value = ids[referenceKey(kind, source)]; if (!value)
-                throw new FormTemplateError('REFERENCE_UNAVAILABLE'); return value; };
+            const map = (kind: 'tag' | 'scenario' | 'friend_field', source: string) => {
+                if (kind === 'friend_field') {
+                    const targetFieldId = fieldPlan.targetIds.get(source);
+                    if (!targetFieldId) throw new FormTemplateError('REFERENCE_UNAVAILABLE');
+                    return targetFieldId;
+                }
+                const value = ids[referenceKey(kind, source)];
+                if (!value) throw new FormTemplateError('REFERENCE_UNAVAILABLE');
+                return value;
+            };
             const layout = mapBookingLayout(def!.form.layout ? visitLayout(def!.form.layout, map) as FormLayout : null,state,context.targetAccountId);
-            const fields = layout ? layoutToFields(layout) : def!.form.fields;
+            const fields = layout ? layoutToFields(layout) : def!.form.fields.map(field => field.friendFieldId ? { ...field, friendFieldId: map('friend_field', readFieldReferenceId(field.friendFieldId)) } : field);
             const tagId = def!.form.on_submit_tag_id ? map('tag', def!.form.on_submit_tag_id) : null;
             const scenarioId = def!.form.on_submit_scenario_id ? map('scenario', def!.form.on_submit_scenario_id) : null;
             const statements: HqTemplateStatement[] = [guard(`(${SNAPSHOT_SQL})=?`, [...formSnapshotBindings(context.targetAccountId, def!.form.layout), snapshot!])];
             statements.push(guard(`EXISTS(SELECT 1 FROM line_accounts WHERE id=? AND tenant_id=? AND is_active=1 AND archived_at IS NULL)`, [context.targetAccountId, deps.authority.tenantId]));
             for (const value of resolved.values())
                 statements.push(...value.dbCommit ?? []);
+            statements.push(...fieldPlan.dbCommit);
             for (const ref of references(def!)) {
                 const table = ref.kind === 'tag' ? 'tags' : 'scenarios';
                 statements.push(guard(`EXISTS(SELECT 1 FROM ${table} WHERE id=? AND line_account_id=?${ref.kind === 'tag' ? " AND status='active'" : ''})`, [ids[referenceKey(ref.kind, ref.sourceId)], context.targetAccountId]));

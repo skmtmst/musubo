@@ -1,6 +1,5 @@
 'use client'
 import { formatDay, formatListDateTime } from '@/lib/format'
-import { formatYen } from '@line-crm/shared';
 
 import ReservationBoard from '@/components/shared/reservation-board'
 import { BookingSourceLegend, BookingStatus } from '@/components/shared/booking-presentation'
@@ -82,6 +81,7 @@ import DetailPanel from '@/components/shared/detail-panel'
 import ContextMenu from '@/components/shared/context-menu'
 
 import BookingDetailV8 from './booking-detail'
+import { bookedRequestPriceLabel } from './detail/detail-model'
 
 import { BookingChargesSection } from '@/v8/booking-payments/public/booking-charges/index'
 
@@ -226,7 +226,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
           detailHref={`/booking/bookings/detail?id=${encodeURIComponent(detail.id)}`}
         />
       ))}
-      {selectedAccountId && canOperate ? <SeriesHost params={new URLSearchParams(urlParams.toString())} accountId={selectedAccountId} menus={menus} staffList={staffList} basePath="/booking/bookings" /> : null}
+      {selectedAccountId && canOperate ? <SeriesHost params={new URLSearchParams(urlParams.toString())} accountId={selectedAccountId} menus={menus} staffList={staffList} basePath="/booking/bookings" onCreated={() => { void load(); setCalendarSeq((n) => n + 1); setSummarySeq((n) => n + 1) }} /> : null}
       <ConfirmDialog
         open={decideTarget !== null && decideTarget.accountId === selectedAccountId}
         designNode={decideTarget?.action === 'cancel' ? 'iJdAi' : undefined}
@@ -266,11 +266,11 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
             // それ以外は画面の文のまま。
             description={isForbiddenOrRateLimited(loadError) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'}
             error={calendarStatus === 'error' ? calendarLoad.error : loadError ?? undefined}
-            onRetry={() => { setError(''); setCalendarSeq((n) => n + 1); void load() }}
+            onRetry={() => { setError(''); setCalendarSeq((n) => n + 1); return load() }}
           />
         ) : (
-          <ReservationBoard breaks={view === 'day' ? staffBreaks : undefined} timeDirection={view === 'day' ? 'vertical' : undefined} printContext={`${selectedAccount?.name??selectedAccountId??'予約管理'} ／ ${sourceFilterText(sourceFilter)}`} kind="people" dates={Array.from({length:view==='week'?7:1},(_,i)=>moveDay(calendarFrom,i))}
-            toolbar={<><Button size="compact" onClick={()=>setCalendarAnchor(moveDay(calendarAnchor,view==='week'?-7:-1))}>‹</Button><strong>{Number(calendarFrom.slice(5,7))}月{Number(calendarFrom.slice(8))}日{view==='week'?`〜${Number(calendarTo.slice(5,7))}月${Number(calendarTo.slice(8))}日`:null}</strong><Button size="compact" onClick={()=>setCalendarAnchor(moveDay(calendarAnchor,view==='week'?7:1))}>›</Button><Button size="compact" onClick={()=>setCalendarAnchor(jstDay(new Date().toISOString()))}>今日</Button></>}
+          <ReservationBoard singleRowToolbar breaks={view === 'day' ? staffBreaks : undefined} timeDirection={view === 'day' ? 'vertical' : undefined} printContext={`${selectedAccount?.name??selectedAccountId??'予約管理'} ／ ${sourceFilterText(sourceFilter)}`} kind="people" dates={Array.from({length:view==='week'?7:1},(_,i)=>moveDay(calendarFrom,i))}
+            toolbar={<><Button size="compact" onClick={()=>setCalendarAnchor(moveDay(calendarAnchor,view==='week'?-7:-1))}>‹</Button><strong>{Number(calendarFrom.slice(5,7))}月{Number(calendarFrom.slice(8))}日{view==='week'?`〜${Number(calendarTo.slice(5,7))}月${Number(calendarTo.slice(8))}日`:null}</strong><Button size="compact" onClick={()=>setCalendarAnchor(moveDay(calendarAnchor,view==='week'?7:1))}>›</Button><Button size="compact" onClick={()=>setCalendarAnchor(jstDay(new Date().toISOString()))}>本日へ戻る</Button></>}
             title={`${calendarFrom}〜${calendarTo}の予約`} loadPrintEntries={selectedAccountId?()=>allBoardPages('people',selectedAccountId,new Date(calendarFrom+'T00:00:00+09:00').toISOString(),new Date(moveDay(calendarTo,1)+'T00:00:00+09:00').toISOString()):undefined}
             notice={calendarStatus==='loading'?<ListState kind="loading"/>:availability.status==='error'?<Notice tone="danger">空き枠を読み込めませんでした。予約の記録だけを表示しています。<Button onClick={()=>setSummarySeq(n=>n+1)}>もう一度読み込む</Button></Notice>:availability.status==='loading'?<p className="text-body">空き枠を読み込んでいます</p>:availability.status==='unconfigured'?<Notice tone="warn" action={<Button href="/booking/menus">設定する</Button>}>担当者か予約メニューが未設定です。予約設定で登録すると空き枠が出ます。</Notice>:null}
             slots={availability.status==='ready'?availability.slots.filter(s=>s.remaining>0&&['available','limited'].includes(s.state)).map(s=>({resourceId:staffList.find(t=>t.display_name===s.staffName)?.id??'',startsAt:s.startUtc??`${s.date}T${s.start}:00+09:00`,href:`/booking/bookings/new?${new URLSearchParams({date:s.date,time:s.start,staff:s.staffName,menu:s.menuId})}`})):[]} entries={(calendarStatus==='ready'?calendarItems:[]).map(r=>peopleBoardEntry({...r,customer_name:r.friend_name,lock_version:(r as unknown as {lock_version:number}).lock_version,line_account_id:selectedAccountId}))}
@@ -461,7 +461,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                 // それ以外は画面の文のまま。
                 description={isForbiddenOrRateLimited(loadError) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'}
                 error={loadError ?? undefined}
-                onRetry={() => void load()}
+                onRetry={() => load()}
               />
             </div>
           ) : shown.length === 0 ? (
@@ -493,7 +493,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                       <Th style={{ width: '17%' }}>{words.menu}</Th>
                       <Th style={{ width: '10%' }} className="cq-hide-below-830">{words.staff}</Th>
                       <Th style={{ width: '9%' }}>予約経路</Th>
-                      <Th style={{ width: '9%' }} align="right">料金</Th>
+                      <Th style={{ width: 120 }} align="right">料金</Th>
                       <Th style={{ width: '11%' }}>状態</Th>
                       <Th style={{ width: 64 }} align="right">操作</Th>
                     </TableHeadRow>
@@ -529,8 +529,8 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
                         <Td className="cq-hide-below-830"><span className={ledgerStyles.cellText} title={b.staff_name ?? undefined}>{b.staff_name}</span></Td>
                         {/* R88: 受付経路は source で分ける。担当者の代理入力をLINEにしない。 */}
                         <Td>{isLineBooking(b) ? 'LINE' : sourceLabel(b)}</Td>
-                        <Td align="right" className="tabular-nums">
-                          {formatYen(b.price_at_booking)}
+                        <Td align="right" className="tabular-nums whitespace-nowrap">
+                          {bookedRequestPriceLabel(b)}
                         </Td>
                         <StatusCell primary={<BookingStatus state={reservationBookingState({status:b.status,holdExpiresAt:null})}>{statusLabel[b.status] ?? b.status}</BookingStatus>} />
                         <ActionCell>
@@ -655,7 +655,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
               </DetailRow>
               <DetailRow label={words.staff}>{activeBooking.staff_name}</DetailRow>
               <DetailRow label="料金">
-                <span className="tabular-nums">{formatYen(activeBooking.price_at_booking)}</span>
+                <span className="tabular-nums">{bookedRequestPriceLabel(activeBooking)}</span>
               </DetailRow>
               <DetailRow label="予約経路">{isLineBooking(activeBooking) ? 'LINE' : '電話・店頭'}</DetailRow>
               <DetailRow label="状態">{statusLabel[activeBooking.status] ?? activeBooking.status}</DetailRow>

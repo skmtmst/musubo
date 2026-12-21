@@ -254,7 +254,7 @@
 .slotFoot { order: 1; }
 
 @media (min-width: 1024px) {
-  /* 広い画面は絵（F1 tIRy5）のとおり枠の話を題のすぐ下に置く。題の大きさは sns-board.css 側。 */
+  /* 広い画面は枠の話を題のすぐ下に置く。題の大きさは設定画面の共通基準を使う。 */
   .slotFoot { order: 0; }
   .count { line-height: var(--tpl-e1-sns-count-lh-wide); }
   .conn { padding: var(--tpl-e1-sns-conn-pad-wide); }

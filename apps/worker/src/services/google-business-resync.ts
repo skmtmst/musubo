@@ -11,6 +11,7 @@ import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
  * - 取り込みの書き込み経路は手動syncと同じ関数（upsertReviewsForEnv / applyGooglePostsSync）を
  *   使い、二重実装しない。
  * - 機能「restaurant_test」がオフのアカウントは gate で止める（google-sheets と同じ作法）。
+ * - 口コミ・投稿の取り込みは全業種共通。業種や飲食店パックでは止めない。
  * - ログは種別名（error.kind / error.name）だけ。応答本文・トークンは出さない。
  */
 import type { Env } from '../worker-env.js';
@@ -29,7 +30,6 @@ import {
 import { applyGooglePostsSync } from '../routes/restaurant-google-posts.js';
 import { getProfile } from './google-business-profile.js';
 import { syncGoogleOpeningWeek } from './restaurant-google-hours-source.js';
-import { tenantHasFeaturePack } from './tenant-features.js';
 
 const HOURLY_STALE_MS = 55 * 60 * 1000;
 const METRICS_BACKFILL_DAYS = 180;
@@ -179,7 +179,6 @@ export async function processGoogleBusinessHourlyResync(
       continue;
     }
     const syncRestaurantContent = (dueReviews || duePosts)
-      && await tenantHasFeaturePack(env.DB, connection.tenant_id, 'restaurant')
       && await gate.canRun(env.DB, connection.store_line_account_id, 'restaurant_test', 'google business resync');
     if (!dueProfile && !syncRestaurantContent) {
       skipped += 1;

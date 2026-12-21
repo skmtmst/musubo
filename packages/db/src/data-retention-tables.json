@@ -38,6 +38,60 @@
   "_556_folders_backup_webinars": {
     "category": "global"
   },
+  "account_email_attachment_parts": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "attachment_id",
+      "parent": "account_email_attachments",
+      "parentColumn": "id"
+    }
+  },
+  "account_email_attachments": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "message_id",
+      "parent": "account_email_messages",
+      "parentColumn": "id"
+    }
+  },
+  "account_email_connections": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "account_id",
+      "parent": "line_accounts",
+      "parentColumn": "id"
+    }
+  },
+  "account_email_messages": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "thread_id",
+      "parent": "account_email_threads",
+      "parentColumn": "id"
+    }
+  },
+  "account_email_reads": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "thread_id",
+      "parent": "account_email_threads",
+      "parentColumn": "id"
+    }
+  },
+  "account_email_threads": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "connection_id",
+      "parent": "account_email_connections",
+      "parentColumn": "id"
+    }
+  },
   "account_handover_decisions": {
     "category": "purge",
     "scope": {
@@ -487,6 +541,15 @@
       "parentColumn": "id"
     }
   },
+  "auth_trusted_logins": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "staff_id",
+      "parent": "staff_members",
+      "parentColumn": "id"
+    }
+  },
   "auth_email_tokens": {
     "category": "global"
   },
@@ -857,6 +920,7 @@
   },
   "booking_payments": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "lineAccount",
       "column": "line_account_id"
@@ -1764,6 +1828,52 @@
       "column": "integration_id",
       "parent": "google_sheets_integrations",
       "parentColumn": "id"
+    }
+  },
+  "hq_media": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_cleanup_alerts": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "hq_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_cleanup_checks": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "job_id",
+      "parent": "hq_media_cleanup_jobs",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_cleanup_jobs": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_deliveries": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "hq_media_groups": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
     }
   },
   "hq_support_messages": {
@@ -3011,6 +3121,18 @@
       "parentColumn": "id"
     }
   },
+  "restaurant_booking_ack_operations": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "line_account_id" }
+  },
+  "restaurant_booking_ack_operation_items": {
+    "category": "purge",
+    "scope": { "by": "parent", "column": "operation_id", "parent": "restaurant_booking_ack_operations", "parentColumn": "id" }
+  },
+  "restaurant_booking_acknowledgements": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "line_account_id" }
+  },
   "rt_approval_requests": {
     "category": "retain",
     "scope": {
@@ -3142,6 +3264,15 @@
       "parentColumn": "id"
     }
   },
+  "rt_held_reservation_emails": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
   "rt_inbound_emails": {
     "category": "purge",
     "scope": {
@@ -3216,6 +3347,15 @@
   },
   "rt_media": {
     "category": "global"
+  },
+  "rt_media_verifications": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
   },
   "rt_memberships": {
     "category": "purge",
@@ -3604,6 +3744,7 @@
   },
   "stripe_events": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "parent",
       "column": "friend_id",
@@ -4003,6 +4144,13 @@
       "column": "line_account_id"
     }
   },
+  "coupon_receipts": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "coupon_redemptions": {
     "category": "purge",
     "scope": {
@@ -4061,6 +4209,15 @@
     }
   },
   "rt_store_media_links": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
+  "rt_store_media_email_settings": {
     "category": "purge",
     "scope": {
       "by": "parent",
@@ -4167,6 +4324,27 @@
     }
   },
   "instagram_connections": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "instagram_inbox_reads": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "instagram_sender_profiles": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "instagram_outbound_messages": {
     "category": "purge",
     "scope": {
       "by": "lineAccount",
@@ -4657,6 +4835,7 @@
   },
   "booking_payment_events": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "lineAccount",
       "column": "line_account_id"
@@ -4664,6 +4843,7 @@
   },
   "booking_payment_event_replays": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "parent",
       "column": "event_id",
@@ -4846,6 +5026,7 @@
   },
   "booking_charges": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "lineAccount",
       "column": "line_account_id"
@@ -4853,6 +5034,7 @@
   },
   "booking_cancellation_events": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "parent",
       "column": "charge_id",
@@ -4979,6 +5161,7 @@
   },
   "booking_payment_refunds": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "lineAccount",
       "column": "line_account_id"
@@ -4986,6 +5169,7 @@
   },
   "booking_payment_booking_links": {
     "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
     "scope": {
       "by": "lineAccount",
       "column": "line_account_id"
@@ -5205,5 +5389,60 @@
   "registration_applications": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "staff_passkey_challenges": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
   "staff_passkeys": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
-  "onboarding_guide_progress": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}}
+  "onboarding_guide_progress": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "_807_backup_folders": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "account_id"
+    }
+  },
+  "_807_backup_folder_memberships": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "folder_id",
+      "parent": "_807_backup_folders",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_storage_quotas": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_storage_reservations": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_publications": {
+    "category": "purge",
+    "scope": {
+      "by": "tenant",
+      "column": "tenant_id"
+    }
+  },
+  "hq_media_readonly_copies": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "media_id",
+      "parent": "media",
+      "parentColumn": "id"
+    }
+  },
+  "hq_media_trash": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "hq_media_id",
+      "parent": "hq_media",
+      "parentColumn": "id"
+    }
+  }
 }

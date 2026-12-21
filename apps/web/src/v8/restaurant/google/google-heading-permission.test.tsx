@@ -92,11 +92,12 @@ it.each(['owner', null])('データ取得後も、許可された人と未知の
   expect(document.querySelector('[data-template-region="notice"]')).toBeNull()
 })
 
-it('営業時間は専用の識別を保ち、口コミの注意書きと権限の帯を重ねない', async () => {
+it('Googleビジネスの営業時間タブは他のタブと同じ枠（左メニューの幅・上の帯）のまま、口コミの注意書きと権限の帯を重ねない', async () => {
   fixture.tab = 'hours'; identity('viewer'); render(<GoogleV8 />)
   await act(async () => { resolve({ ...data(), connection: { status: 'connected', locationName: 'locations/example' } } as GoogleConnectionData) })
   expect(await screen.findByText('営業時間の見本')).toBeTruthy()
-  expect(document.querySelector('[data-google-hours-page]')).toBeTruthy()
+  expect(document.querySelector('[data-google-hours-page]')).toBeNull()
+  expect(document.querySelector('[data-google-tab="hours"]')).toBeTruthy()
   expect(document.querySelector('[data-design-node="tYbl8"]')).toBeTruthy()
   expect(screen.queryByText(/Google への返信は/)).toBeNull()
   expect(notices()).toHaveLength(0)

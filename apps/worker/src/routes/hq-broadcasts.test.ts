@@ -465,3 +465,19 @@ it('統括の一覧と詳細で送達不明の配信を送信済みや失敗に�
  const detailBody=await detailRes.json() as HqRunResponse;
  expect(detailBody.data.targets[0]).toMatchObject({status:'needs_confirmation',unknownCount:1});
 });
+
+describe('統括のテスト配信でも情報欄の所属と旧定義を保つ',()=>{
+ it.each(['tenant_shared','legacy'] as const)('%s の値は受取人の店で差し込む',async kind=>{
+  f.raw.exec(`INSERT INTO account_settings(line_account_id,key,value) VALUES('shop','test_recipients','["friend"]');
+    INSERT INTO friend_fields(id,name,field_key,type,default_value) VALUES('scope-value','見本の共通欄','scope_value','text','見本の共通値')`);
+  if(kind==='tenant_shared') f.raw.prepare("INSERT INTO friend_field_scopes(field_id,tenant_id,line_account_id,created_at) VALUES(?,?,NULL,datetime('now'))").run('scope-value',tenant);
+  const r=await made({messageContent:'ご案内：{{field.scope_value}}'});
+  vi.mocked(fetch).mockClear();
+  const sent=await call(`/api/hq/broadcasts/${r.id}/test-send`,'POST',{accountId:'shop'});
+  expect(sent.status,await sent.clone().text()).toBe(200);
+  expect(await sent.json()).toMatchObject({data:{sent:1,failed:0}});
+  const pushes=vi.mocked(fetch).mock.calls.filter(([u])=>String(u).endsWith('/message/push'));
+  expect(pushes).toHaveLength(1);
+  expect(JSON.parse(String(pushes[0][1]?.body)).messages[0].text).toContain('ご案内：見本の共通値');
+ });
+});

@@ -78,8 +78,8 @@ const parseDomains = (text: string) => text.split(/[\s,]+/).map((d) => d.trim())
 
 export default function SiteScriptV8() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('サイトスクリプト')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageTitle('Webサイト計測タグ')
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const role = useStaffRole()
   const readonly = !canManageRole(role)
   const { selectedAccountId } = useAccount()
@@ -406,7 +406,7 @@ export default function SiteScriptV8() {
   )
 
   return (
-    <SaveErrorScope errors={saveErrors}><DetailPage boardId="XjOte" title="サイトスクリプト" help="ホームページに1行貼ると、サイトを見た人と LINE の友だちを結びつけ、成果も数えられます。"
+    <SaveErrorScope errors={saveErrors}><DetailPage boardId="XjOte" title="Webサイト計測タグ" help="ホームページに1行貼ると、サイトを見た人と LINE の友だちを結びつけ、成果も数えられます。"
       contentPadding="var(--tpl-detail-head-pad-bottom) var(--tpl-head-pad-side)"
       actions={<Button onClick={() => setHelpOpen(true)}><CircleHelp size={16} aria-hidden="true" />貼りかたが分からないときは</Button>}>
       <div className={styles.body}>
@@ -421,7 +421,7 @@ export default function SiteScriptV8() {
             kind="error"
             title="サイトの計測を読み込めませんでした"
             description={`${lastSeen ? `最後に受け取ったのは ${lastSeen} です。` : ''}タグが外れていないか、サイトの公開先が変わっていないかを確かめてください。`}
-            onRetry={() => void load()}
+            onRetry={() => load()}
           />
         ) : <>
           <Card variant="panel" contentPadding="var(--polish-space-card)" gap="var(--polish-space-field)" aria-labelledby="ss-sites">
@@ -499,7 +499,7 @@ export default function SiteScriptV8() {
                       <p className={styles.faint}>コードを貼ったあと、サイトを開くと数分で表示されます。</p>
                     </>
                   )}
-                  <span><Button onClick={() => void load()} disabled={loading} busy={loading} busyLabel="処理中…"><RefreshCw size={16} aria-hidden="true" />いま届いているか確かめる</Button></span>
+                  <span><Button onClick={() => load()} disabled={loading} busy={loading} busyLabel="確認しています…" widthReserve="idle"><RefreshCw size={16} aria-hidden="true" />いま届いているか確かめる</Button></span>
                 </div>
                 {pagesFailed ? (
                   <Notice
@@ -509,10 +509,11 @@ export default function SiteScriptV8() {
                       <Button
                         variant="text"
                         size="inline"
-                        onClick={() => void reloadPages()}
+                        onClick={() => reloadPages()}
                         disabled={pagesLoading || loading}
                         busy={pagesLoading}
                         busyLabel="読み込んでいます"
+                        widthReserve="idle"
                       >
                         ページ表示を読み直す
                       </Button>
@@ -556,7 +557,7 @@ export default function SiteScriptV8() {
                   <Link href="/conversions" className={styles.goLink}>→ コンバージョン</Link>
                   <Link href="/analytics" className={styles.goLink}>→ 分析</Link>
                   <Link href="/friends" className={styles.goLink}>→ 友だち</Link>
-                  <Link href="/inflow-links" className={styles.goLink}>→ 流入と計測</Link>
+                  <Link href="/inflow-links" className={styles.goLink}>→ 友だち追加URL</Link>
                 </nav>
               </Card>
             </div>

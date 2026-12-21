@@ -146,3 +146,5 @@ html:root [data-list-state='empty'] .iconWrap svg:global(.lucide) {
   stroke-width: var(--polish-icon-stroke);
   color: inherit;
 }
+
+.compactError { container-type: inline-size; min-width: 0; width: 100%; }

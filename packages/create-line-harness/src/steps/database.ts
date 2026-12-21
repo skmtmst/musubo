@@ -10,6 +10,18 @@ interface DatabaseResult {
   databaseName: string;
 }
 
+export interface DatabaseProgress extends DatabaseResult {
+  stage: 'created' | 'initializing' | 'recording' | 'verifying' | 'ready';
+  operation?: string;
+}
+
+export class ExistingDatabaseError extends Error {
+  constructor(public readonly databaseId: string, public readonly databaseName: string) {
+    super('既存D1にはsetupのSQLを再実行しません。適用履歴・バックアップと承認済みの復旧手順を確認してください。');
+    this.name = 'ExistingDatabaseError';
+  }
+}
+
 interface BootstrapMeta {
   includedMigrations: string[];
   migrationCount: number;
@@ -58,7 +70,7 @@ async function runD1WithRetry(
       return await wrangler(args);
     } catch (err) {
       lastErr = err;
-      if (args[0] === 'd1' && args[1] === 'execute' && args.includes('--file') || !isTransientD1Error(err) || attempt === D1_RETRY_ATTEMPTS) {
+      if (args[0] === 'd1' && args[1] === 'execute' || !isTransientD1Error(err) || attempt === D1_RETRY_ATTEMPTS) {
         throw err;
       }
       p.log.warn(
@@ -113,6 +125,7 @@ function loadBootstrapMeta(repoDir: string): BootstrapMeta | null {
 export async function createDatabase(
   repoDir: string,
   databaseName: string,
+  onProgress?: (progress: DatabaseProgress) => void | Promise<void>,
 ): Promise<DatabaseResult> {
   const s = p.spinner();
 
@@ -164,8 +177,14 @@ export async function createDatabase(
   }
 
   if (!createdNow) {
-    throw new Error("既存D1にはsetupのSQLを再実行しません。適用履歴・バックアップを確認し、チェックサムbaselineを準備してupdateを使用してください。");
+    throw new ExistingDatabaseError(databaseId, databaseName);
   }
+
+  const report = async (stage: DatabaseProgress['stage'], operation?: string) => {
+    await onProgress?.({ databaseId, databaseName, stage, ...(operation ? { operation } : {}) });
+  };
+  // 作成の記録が保存できなければ、DBの中身には一切手を付けない。
+  await report('created');
 
   const bootstrapFile = join(repoDir, "packages/db/bootstrap.sql");
   const migrationsDir = join(repoDir, "packages/db/migrations");
@@ -189,6 +208,7 @@ export async function createDatabase(
         ? "テーブル作成中（bootstrap）..."
         : `テーブル作成中（bootstrap + ${pendingMigrations.length} migrations）...`;
     s.start(label);
+    await report('initializing', 'bootstrap');
     try {
       await runD1WithRetry(
         [
@@ -207,9 +227,11 @@ export async function createDatabase(
       s.stop("bootstrap 適用に失敗");
       throw err;
     }
+    await report('recording', 'bootstrap');
     await recordMigrations(databaseName, bootstrapMeta.includedMigrations, migrationsDir, true);
 
     for (const file of pendingMigrations) {
+      await report('initializing', file);
       try {
         await runD1WithRetry(
           [
@@ -226,12 +248,14 @@ export async function createDatabase(
         s.stop(`migration 失敗: ${file}`);
         throw err;
       }
+      await report('recording', file);
       await recordMigrations(databaseName, [file], migrationsDir);
     }
   } else {
     throw new Error("新規導入には検証済みbootstrap.sqlと完全なbootstrap-meta.jsonが必要です。過去SQLの推測再実行は行いません。");
   }
 
+  await report('verifying');
   try {
     await verifyLatestSchema(databaseName);
   } catch (err) {
@@ -239,9 +263,11 @@ export async function createDatabase(
     throw err;
   }
 
+  await report('recording', 'complete');
   await runD1WithRetry(["d1", "execute", databaseName, "--remote", "--command",
     "UPDATE _musubo_migration_history SET state='ready',updated_at=datetime('now') WHERE name='__lock__'"], "全適用の完了記録");
   s.stop("テーブル作成完了");
+  await report('ready');
 
   return { databaseId, databaseName };
 }

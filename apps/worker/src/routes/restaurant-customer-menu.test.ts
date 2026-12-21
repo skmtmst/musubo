@@ -171,3 +171,61 @@ describe('お客さま用の料理メニュー', () => {
     expect(bucket.get).not.toHaveBeenCalled();
   });
 });
+
+describe('席予約で選ぶコースの公開写真', () => {
+  async function courses() {
+    const response = await request('/api/liff/restaurant/courses?storeId=main&liffId=liff-one', true);
+    expect(response.status).toBe(200);
+    return (await response.json() as { data: Array<{ id: string; photoUrl: string | null }> }).data;
+  }
+
+  it('同じ店舗のコースに署名付き表紙を返し、画像取得でも公開状態を再確認する', async () => {
+    const data = await courses();
+    expect(data.map(course => course.id)).toEqual(['course']);
+    const photo = new URL(data[0]!.photoUrl!);
+    expect(photo.origin).toBe('https://fixture.example');
+    expect(photo.pathname).toBe('/api/liff/restaurant/menu/photos/main/course/p2');
+    expect(photo.searchParams.has('signature')).toBe(true);
+    expect((await request(photo.href)).status).toBe(200);
+    sql.raw.exec("UPDATE rt_menu_items SET status='draft' WHERE id='course'");
+    expect((await request(photo.href)).status).toBe(404);
+  });
+
+  it.each([
+    ["UPDATE rt_menu_items SET image_media_id=NULL,photo_gallery_json='[]' WHERE id='course'"],
+    ["UPDATE media SET r2_key='form-uploads/private.jpg' WHERE id='p2'"],
+    ["UPDATE media SET line_account_id='line-two' WHERE id='p2'"],
+    ["UPDATE media SET archived_at='2026-12-11' WHERE id='p2'"],
+    ["UPDATE media SET mime_type='image/svg+xml' WHERE id='p2'"],
+  ])('写真なし・非公開・他アカウント・削除済み・非対応画像を返さない: %s', async sqlText => {
+    sql.raw.exec(sqlText);
+    expect((await courses())[0]?.photoUrl).toBeNull();
+  });
+
+  it('検査で止まった写真は返さず、発行済みURLでも読めない', async () => {
+    const url = (await courses())[0]!.photoUrl!;
+    checks.media.mockResolvedValue({ allowed: false });
+    expect((await courses())[0]?.photoUrl).toBeNull();
+    expect((await request(url)).status).toBe(404);
+  });
+
+  it('写真の準備に失敗してもコース一覧は写真なしで返す', async () => {
+    checks.media.mockRejectedValueOnce(new Error('image preparation unavailable'));
+    expect((await courses())[0]).toMatchObject({ id: 'course', photoUrl: null });
+  });
+
+  it('ギャラリーの先頭が別アカウントなら次の写真で埋めない', async () => {
+    sql.raw.exec(`UPDATE rt_menu_items SET photo_gallery_json='[{"mediaId":"p-foreign","x":50,"y":50},{"mediaId":"p1","x":50,"y":50}]' WHERE id='course'`);
+    expect((await courses())[0]?.photoUrl).toBeNull();
+  });
+
+  it('ウェビナーの素材は予約コースの写真に使わない', async () => {
+    sql.raw.exec("INSERT INTO webinars(id,title,slug,video_prefix,created_at,updated_at) VALUES('w1','限定配信','w1','media/second.jpg','2026-12-11','2026-12-11')");
+    expect((await courses())[0]?.photoUrl).toBeNull();
+  });
+
+  it('写真を削除したら以前の表紙や次の写真で埋めず、予約は写真なしで選べる', async () => {
+    sql.raw.exec("UPDATE rt_menu_items SET photo_gallery_json='[]' WHERE id='course'");
+    expect((await courses())[0]?.photoUrl).toBeNull();
+  });
+});

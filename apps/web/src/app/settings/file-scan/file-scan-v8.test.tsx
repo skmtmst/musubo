@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /**
  * 板 ：札（しまったファイル・確かめ中・戻した）に実データの件数を出し、
@@ -85,9 +87,9 @@ describe('PfA4o 状態の札', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /しまったファイル/ })).toBeTruthy()
     })
-    expect(screen.getByRole('button', { name: /しまったファイル/ }).textContent).toContain('2')
-    expect(screen.getByRole('button', { name: /確かめ中/ }).textContent).toContain('0')
-    expect(screen.getByRole('button', { name: /戻した/ })).toBeTruthy()
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /しまったファイル/ }).textContent).toContain('2')
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /確かめ中/ }).textContent).toContain('0')
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /戻した/ })).toBeTruthy()
     expect(screen.getByText('invoice.pdf')).toBeTruthy()
     // 決まり2: いつも同じ説明は帯にせず、題の横の「？」へ入れる。
     expect(screen.queryByText(/確かめ終わるまで、上げたファイルは配信・公開・審査に出せません/)).toBeNull()
@@ -101,7 +103,7 @@ describe('PfA4o 状態の札', () => {
     expect(screen.getByRole('textbox', { name: /提供元/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '設定を閉じる' }))
 
-    fireEvent.click(screen.getByRole('button', { name: /戻した/ }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /戻した/ }))
     await waitFor(() => {
       expect(mocks.list).toHaveBeenCalledWith('acc-1', expect.objectContaining({ status: 'released' }))
     })

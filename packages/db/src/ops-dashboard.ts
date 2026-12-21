@@ -1,4 +1,5 @@
 import { lineTokenExpiry, lineObservationTime } from '@line-crm/shared';
+import { bannerLineAccountCountSql } from './banner-generation-usage.js';
 /**
  * 運営ダッシュボード（★37-2）の集計。
  *
@@ -143,6 +144,8 @@ export interface TenantUsageRow {
   plan_status: string;
   messages: number;
   banner_units: number;
+  /** バナー上限に数えるLINEアカウント数（今の時点）。 */
+  banner_line_accounts: number;
   media_bytes: number;
 }
 
@@ -157,6 +160,7 @@ export async function dashboardUsage(
                    WHERE la.tenant_id = t.id AND ml.direction = 'outgoing' AND ml.created_at >= ? AND ml.created_at < ?) AS messages,
                 (SELECT COALESCE(SUM(CASE WHEN reason = 'refund' THEN -units ELSE units END), 0) FROM banner_usage_ledger bl
                    WHERE bl.tenant_id = t.id AND bl.created_at >= ? AND bl.created_at < ?) AS banner_units,
+                ${bannerLineAccountCountSql('t.id')} AS banner_line_accounts,
                 (SELECT COALESCE(SUM(m.size_bytes), 0) FROM media m JOIN line_accounts la ON la.id = m.line_account_id
                    WHERE la.tenant_id = t.id) AS media_bytes
               FROM tenants t

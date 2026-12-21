@@ -1,4 +1,5 @@
-import { describe, expect, test, beforeEach, vi } from 'vitest';
+import { createTestD1 } from '../test-utils/d1-sqlite.js';
+import { describe, expect, test, beforeEach, afterAll, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 
@@ -52,7 +53,9 @@ function setupApp(db: D1Database, role: 'owner' | 'admin' | 'staff') {
   return app;
 }
 
-const db = {} as D1Database;
+const store = createTestD1();
+const db = store.db;
+afterAll(() => store.raw.close());
 
 const publishedVersion = {
   id: 'version-1',

@@ -85,18 +85,18 @@ export default function CommonActionEditor({
 
 export function commonActionChoices(resources: CommonActionResources): ActionChoice<CommonActionStep>[] {
   const choices: ActionChoice<CommonActionStep>[] = ACTION_OPTIONS.map(option => {
-    const target = option.value === 'add_tag' || option.value === 'remove_tag' ? { items: resources.tags, key: 'tagId', label: 'タグ' }
-      : ['start_scenario', 'stop_scenario', 'resume_scenario'].includes(option.value) ? { items: resources.scenarios, key: 'scenarioId', label: 'シナリオ' }
-      : option.value === 'send_webhook' ? { items: resources.webhooks, key: 'webhookId', label: '送信先' }
-      : option.value === 'switch_rich_menu' ? { items: resources.richMenus, key: 'richMenuPageId', label: 'リッチメニュー' }
-      : option.value === 'common_action' ? { items: resources.commonActions, key: 'commonActionId', label: '共通アクション' } : null
+    const target = option.value === 'add_tag' || option.value === 'remove_tag' ? { items: resources.tags, key: 'tagId', label: 'タグ', kind: 'tag' as EntityKind }
+      : ['start_scenario', 'stop_scenario', 'resume_scenario'].includes(option.value) ? { items: resources.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind }
+      : option.value === 'send_webhook' ? { items: resources.webhooks, key: 'webhookId', label: '送信先', kind: 'webhook' as EntityKind }
+      : option.value === 'switch_rich_menu' ? { items: resources.richMenus, key: 'richMenuPageId', label: 'リッチメニュー', kind: 'rich_menu' as EntityKind }
+      : option.value === 'common_action' ? { items: resources.commonActions, key: 'commonActionId', label: '共通アクション', kind: 'common_action' as EntityKind } : null
     return { id: option.value, label: option.label, make: () => newCommonActionStep(option.value), picker: target ? {
-      title: `${target.label}を選ぶ`, items: target.items, apply: (step, ids) => ({ ...step, params: { ...step.params, [target.key]: ids[0] } }),
+      title: `${target.label}を選ぶ`, kind: target.kind, items: target.items, apply: (step, ids) => ({ ...step, params: { ...step.params, [target.key]: ids[0] } }),
     } : undefined }
   })
   choices.splice(choices.findIndex(choice => choice.id === 'send_message') + 1, 0, {
     id: 'send_template', label: 'テンプレートを送る', make: () => newCommonActionStep('send_message'),
-    picker: { title: 'テンプレートを選ぶ', items: resources.templates, apply: (step, ids) => ({ ...step, params: { templateId: ids[0] } }) },
+    picker: { title: 'テンプレートを選ぶ', kind: 'template', items: resources.templates, apply: (step, ids) => ({ ...step, params: { templateId: ids[0] } }) },
   })
   return choices
 }

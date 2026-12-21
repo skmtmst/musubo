@@ -3,7 +3,7 @@ import { ClosureOverlapStep,type OverlapRow } from '@/components/shared/booking-
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
-import Dialog from '@/components/shared/dialog'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
 import Drawer from '@/components/shared/drawer'
 import FilterChip from '@/components/shared/filter-chip'
 import { Field } from '@/components/shared/form-controls'
@@ -176,14 +176,17 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   }
   useEffect(() => { if (open) setIds(choices[0] ? [choices[0].id] : []) }, [open, target]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Dialog open={open} designWidth={step === 2 ? 540 : 480} titleHelp={<HelpTip label="休みを入れるの説明">臨時休業・貸切・急な休みを入れます。入れた時間は予約を受け付けません。</HelpTip>} busy={busy || checking} error={error || previewError} confirmLabel="休みを入れる" confirmIcon={<CalendarX2 size={16} aria-hidden="true" />} busyLabel="入れています" onCancel={() => (step === 2 ? setStep(1) : onClose())} cancelLabel={step === 2 ? '戻る' : 'キャンセル'} footerAlign="center"
+    <Dialog open={open} designWidth={step === 2 ? 540 : 960} contentLayout="form" titleHelp={<HelpTip label="休みを入れるの説明">臨時休業・貸切・急な休みを入れます。入れた時間は予約を受け付けません。</HelpTip>} busy={busy || checking} error={error || previewError} confirmLabel="休みを入れる" confirmIcon={<CalendarX2 size={16} aria-hidden="true" />} busyLabel="入れています" onCancel={() => (step === 2 ? setStep(1) : onClose())} cancelLabel={step === 2 ? '戻る' : 'キャンセル'} footerAlign="center"
       title={step === 2 ? `重なる予約が ${formatNumber(overlap.length)}件あります` : '休みを入れる'} description={step === 2 ? `${day} を休みにします` : undefined}
       confirmDisabled={target !== 'store' && ids.length === 0} confirmDisabledReason="対象を選んでください" dirty={false}
       onConfirm={() => void confirmClosure()}
       steps={overlap.length ? <Steps label="休みを入れる手順" currentKey={String(step)} steps={[{ key: '1', label: '日と時間', state: step > 1 ? 'done' : 'todo' }, { key: '2', label: '重なる予約', state: 'todo' }]} /> : undefined} stepKey={step}
       footerLead={overlap.length ? <span className={styles.cellMuted}>手順 {step} / 2</span> : undefined}>
-      <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store} />
-      {step === 2 ? <ClosureOverlapStep rows={overlap} mediaNote={mediaNote} /> : <div className={styles.dialogBody}>
+      {step === 2 ? <>
+        <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store} />
+        <ClosureOverlapStep rows={overlap} mediaNote={mediaNote} />
+      </> : <DialogColumns summary={<div className={styles.dialogBody}>
+        <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store} />
         <Field label="日付" optional={false}><DateField value={day} onChange={setDay} displayFormat="full" /></Field>
         <Field label="時間帯" optional={false}>
           <div className={styles.dialogInline}>
@@ -191,21 +194,25 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
             {allDay === 'time' ? <><TimeFieldV8 aria-label="始まり" value={from} onChange={setFrom} minuteStep={30} /><span aria-hidden="true">〜</span><TimeFieldV8 aria-label="終わり" value={to} onChange={setTo} minuteStep={30} allowEndOfDay /></> : null}
           </div>
         </Field>
-        <Field label="対象" optional={false}>
-          <SegmentedControl aria-label="対象" appearance="choices" value={target} onChange={setTarget} options={[{ value: 'store', label: '店全体' }, { value: 'staff', label: '担当者' }, ...(seatNoun === '卓' ? [{ value: 'seat' as const, label: '卓' }] : [])]} />
-          {choices.length ? (
-            <div className={styles.chipRow}>
-              {choices.map((c) => <FilterChip key={c.id} selected={ids.includes(c.id)} onChange={(on: boolean) => setIds((now) => (on ? [...now, c.id] : now.filter((x) => x !== c.id)))}>{c.name}</FilterChip>)}
-            </div>
-          ) : null}
-        </Field>
-        <Field label="理由（お客さまには出ません）" optional={false}>
-          <Select size="full" aria-label="理由" value={reason} onChange={(v: string) => setReason(v)} options={['貸切', '臨時休業', '急な休み', '研修', 'そのほか'].map((v) => ({ value: v, label: v }))} />
-        </Field>
-        {affectedNote ? <Notice tone="info" icon={<Info size={16} aria-hidden="true" />}>
-          {affectedNote}
-        </Notice> : null}
-      </div>}
+
+      </div>}>
+        <div className={styles.dialogBody}>
+          <Field label="対象" optional={false}>
+            <SegmentedControl aria-label="対象" appearance="choices" value={target} onChange={setTarget} options={[{ value: 'store', label: '店全体' }, { value: 'staff', label: '担当者' }, ...(seatNoun === '卓' ? [{ value: 'seat' as const, label: '卓' }] : [])]} />
+            {choices.length ? (
+              <div className={styles.chipRow}>
+                {choices.map((c) => <FilterChip key={c.id} selected={ids.includes(c.id)} onChange={(on: boolean) => setIds((now) => (on ? [...now, c.id] : now.filter((x) => x !== c.id)))}>{c.name}</FilterChip>)}
+              </div>
+            ) : null}
+          </Field>
+          <Field label="理由（お客さまには出ません）" optional={false}>
+            <Select size="full" aria-label="理由" value={reason} onChange={(v: string) => setReason(v)} options={['貸切', '臨時休業', '急な休み', '研修', 'そのほか'].map((v) => ({ value: v, label: v }))} />
+          </Field>
+          {affectedNote ? <Notice tone="info" icon={<Info size={16} aria-hidden="true" />}>
+            {affectedNote}
+          </Notice> : null}
+        </div>
+      </DialogColumns>}
     </Dialog>
   )
 }

@@ -13,19 +13,19 @@ afterEach(() => {
 describe('StyleChoiceVideo の業種切り替え時の状態分離', () => {
   it('ある業種の動画読み込みが失敗しても、別の業種へ切り替えたら見本に固まらず新しい動画を試す', () => {
     setTestReducedMotion(true)
-    const view = render(<StyleChoiceVideo style="restaurant" fallback={<p>静的な見本</p>} />)
+    const view = render(<StyleChoiceVideo style="restaurant" />)
     const firstVideo = view.container.querySelector('video')!
     expect(firstVideo.getAttribute('src')).toContain('restaurant.mp4')
 
     fireEvent.error(firstVideo)
-    expect(screen.getByText('静的な見本')).toBeTruthy()
+    expect(screen.getByText('動画を読み込めませんでした')).toBeTruthy()
     expect(view.container.querySelector('video')).toBeNull()
 
-    view.rerender(<StyleChoiceVideo style="salon" fallback={<p>静的な見本</p>} />)
+    view.rerender(<StyleChoiceVideo style="salon" />)
     const secondVideo = view.container.querySelector('video')
     expect(secondVideo).not.toBeNull()
     expect(secondVideo?.getAttribute('src')).toContain('salon.mp4')
-    expect(screen.queryByText('静的な見本')).toBeNull()
+    expect(screen.queryByText('動画を読み込めませんでした')).toBeNull()
   })
 
   it('前の業種で自動再生が拒まれた状態を、切り替えた別の業種へ持ち越さない', async () => {
@@ -40,10 +40,10 @@ describe('StyleChoiceVideo の業種切り替え時の状態分離', () => {
       return Promise.resolve()
     })
 
-    const view = render(<StyleChoiceVideo style="restaurant" fallback={<p>静的な見本</p>} />)
+    const view = render(<StyleChoiceVideo style="restaurant" />)
     await screen.findByRole('button', { name: '動画を再生' })
 
-    view.rerender(<StyleChoiceVideo style="salon" fallback={<p>静的な見本</p>} />)
+    view.rerender(<StyleChoiceVideo style="salon" />)
     await waitFor(() => expect(salonPlayed).toBe(true))
     expect(screen.queryByRole('button', { name: '動画を再生' })).toBeNull()
   })
@@ -68,11 +68,11 @@ describe('StyleChoiceVideo の業種切り替え時の状態分離', () => {
       return Promise.resolve()
     })
 
-    const view = render(<StyleChoiceVideo style="restaurant" fallback={<p>静的な見本</p>} />)
+    const view = render(<StyleChoiceVideo style="restaurant" />)
     const playButton = await screen.findByRole('button', { name: '動画を再生' })
 
     fireEvent.click(playButton)
-    view.rerender(<StyleChoiceVideo style="salon" fallback={<p>静的な見本</p>} />)
+    view.rerender(<StyleChoiceVideo style="salon" />)
     await waitFor(() => expect(salonPlayed).toBe(true))
 
     await act(async () => {

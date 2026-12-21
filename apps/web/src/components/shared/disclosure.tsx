@@ -20,6 +20,7 @@ export function DisclosureToggle({ open, controls, onToggle, subject }: { open: 
  */
 export default function Disclosure({
   title,
+  description,
   hint,
   defaultOpen = false,
   size = 'standard',
@@ -33,6 +34,8 @@ export default function Disclosure({
   children,
 }: {
   title: ReactNode
+  /** 見出しの下に添える短い説明文。 */
+  description?: ReactNode
   /** 閉じている時に右へ出す要約。開くと消える。 */
   hint?: ReactNode
   defaultOpen?: boolean
@@ -61,7 +64,14 @@ export default function Disclosure({
       className={[styles.root, size === 'compact' ? styles.compact : '', className].filter(Boolean).join(' ')}
     >
       <summary className={styles.summary} data-selected={selected || undefined}>
-        <span className={styles.title}>{title}</span>
+        {description ? (
+          <span className={styles.titleBlock}>
+            <span className={styles.title}>{title}</span>
+            <span className={styles.description}>{description}</span>
+          </span>
+        ) : (
+          <span className={styles.title}>{title}</span>
+        )}
         {hint ? <span className={styles.hint}>{hint}</span> : null}
         <ChevronDown aria-hidden="true" className={styles.chevron} />
       </summary>
@@ -91,6 +101,7 @@ export function DisclosureItem({
   tone,
   empty = false,
   help,
+  badge,
   action,
   open,
   onOpenChange,
@@ -99,6 +110,8 @@ export function DisclosureItem({
   children,
 }: {
   title: string
+  /** 見出しのすぐ右の札（件数の札など）。開いていても閉じていても出す。 */
+  badge?: ReactNode
   /** 閉じている時に見出しの下へ出す要約。開くと消える。 */
   summary?: string | null
   /** 要約の前の色の点。注意が要る中身があるときだけ渡す。 */
@@ -129,6 +142,7 @@ export function DisclosureItem({
               {title}
             </button>
           </Heading>
+          {badge ? <span className={styles.itemBadge} data-center-row-part="badge">{badge}</span> : null}
           {help ? <span className={styles.itemHelp} data-center-row-part="help">{help}</span> : null}
           {action && !open ? <span className={styles.itemAction} data-disclosure-action="head" data-center-row-part="action">{action}</span> : null}
           <ChevronDown aria-hidden="true" className={styles.itemChevron} data-center-row-part="icon" />

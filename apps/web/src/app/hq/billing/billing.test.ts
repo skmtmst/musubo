@@ -24,7 +24,7 @@ const plans: BillingPlanView[] = [
   { key: 'standard', name: 'スタンダード', monthlyYen: 29800, yearlyYen: 303000 },
   { key: 'pro', name: 'プロ', monthlyYen: 59800, yearlyYen: 609000 },
 ].map((p) => ({ ...p, key: p.key as BillingPlanView['key'], description: '', cta: 'checkout', priceFromStripe: false, yearlyPriceFromStripe: false,
-  monthlyImages: 50, maxStaff: 3, features: [], recommended: p.key === 'standard', available: true, yearlyAvailable: true, current: false }))
+  maxStaff: 3, features: [], recommended: p.key === 'standard', available: true, yearlyAvailable: true, current: false }))
 const summary: BillingSummary = {
   state: 'trialing', planKey: null, planInterval: null, planName: null, planStatus: 'trialing',
   trialEndsAt: null, trialEndsLabel: '10/12', trialDaysLeft: 25, trialMonthlyImages: 20,

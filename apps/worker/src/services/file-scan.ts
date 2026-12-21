@@ -584,11 +584,11 @@ export async function checkMediaGate(
   const subjectId = subjectKind === 'upload_session' ? session!.id : subjectKind === 'media_version' ? version!.id : media.id;
   let scanFilename = session?.filename ?? media.filename;
   if (!session) {
-    const current = version && !media.r2Key.startsWith('banner/')
+    const current = version && !(media.r2Key.startsWith('banner/') || media.r2Key.startsWith('private/hq-media/'))
       ? await db.prepare('SELECT r2_key FROM media WHERE id = ?').bind(media.id).first<{ r2_key: string }>()
       : null;
     // 元の名前がない過去ファイルの形式を、後からの代替ファイル名で決めない。現在のアップロード検査は緩めない。
-    if (media.r2Key.startsWith('banner/') || (version && current?.r2_key !== media.r2Key)) {
+    if ((media.r2Key.startsWith('banner/') || media.r2Key.startsWith('private/hq-media/')) || (version && current?.r2_key !== media.r2Key)) {
       const basename = media.r2Key.slice(media.r2Key.lastIndexOf('/') + 1);
       const spec = ALLOWED_MIME[media.mimeType];
       scanFilename = spec?.ext.includes(extensionOf(basename)) ? basename : spec ? `stored.${spec.ext[0]}` : scanFilename;
@@ -653,13 +653,22 @@ export async function checkKeyGate(
   };
 }
 
-export async function claimDueFileScans(db: ScanDb, nowIso: string, limit = 20): Promise<FileScanRow[]> {
-  const rows = await db.prepare(
-    `SELECT * FROM media_file_scans
-      WHERE status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= ?)
-      ORDER BY next_retry_at ASC NULLS FIRST, created_at ASC
-      LIMIT ?`,
-  ).bind(nowIso, limit).all<FileScanRow>();
+export async function claimDueFileScans(
+  db: ScanDb,
+  nowIso: string,
+  limit = 20,
+  options?: { excludePhoto?: boolean },
+): Promise<FileScanRow[]> {
+  const sql = options?.excludePhoto
+    ? `SELECT * FROM media_file_scans
+        WHERE status = 'pending' AND subject_kind <> 'photo' AND (next_retry_at IS NULL OR next_retry_at <= ?)
+        ORDER BY next_retry_at ASC NULLS FIRST, created_at ASC
+        LIMIT ?`
+    : `SELECT * FROM media_file_scans
+        WHERE status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= ?)
+        ORDER BY next_retry_at ASC NULLS FIRST, created_at ASC
+        LIMIT ?`;
+  const rows = await db.prepare(sql).bind(nowIso, limit).all<FileScanRow>();
   return rows.results ?? [];
 }
 
