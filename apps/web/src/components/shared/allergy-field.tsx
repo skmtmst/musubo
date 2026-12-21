@@ -14,8 +14,8 @@ import { TextField } from './text-field'
 import styles from './customer-info-panel.module.css'
 
 /** 旧文字値も外せる。窓の取消では確定した値を変えない。 */
-export default function AllergyField({ accountId = null, value, options = [...DEFAULT_ALLERGY_OPTIONS], readOnly = false, showEmptyValue = true, onChange }: {
-  accountId?: string | null; value: string | null; options?: string[]; readOnly?: boolean; showEmptyValue?: boolean; onChange: (value: string) => void
+export default function AllergyField({ accountId = null, value, options = [...DEFAULT_ALLERGY_OPTIONS], readOnly = false, showEmptyValue = true, allowNone = false, onChange }: {
+  accountId?: string | null; value: string | null; options?: string[]; readOnly?: boolean; showEmptyValue?: boolean; allowNone?: boolean; onChange: (value: string) => void
 }) {
   const role = useStaffRole()
   const scope = useRef(accountId)
@@ -38,11 +38,11 @@ export default function AllergyField({ accountId = null, value, options = [...DE
     return () => { active = false }
   }, [accountId, readOnly])
   const selected = allergyValues(value)
-  const choices = [...new Set(['なし', ...canonicalAllergyOptions(accountOptions ?? options), ...selected, ...added])]
+  const choices = [...new Set([...(allowNone?['なし']:[]), ...canonicalAllergyOptions(accountOptions ?? options), ...selected.filter(name=>allowNone||normalizeAllergen(name)!=='なし'), ...added])]
   async function addOption() {
     const name = normalizeAllergen(other, accountOptions ?? options)
     if (!name || loading) return
-    if (name === 'なし') { setAdded(current => [...current, name]); setOther(''); return }
+    if (name === 'なし') { if(allowNone) setAdded(current => [...current, name]); setOther(''); return }
     if (!canAdministerRole(role)) { setAdded(current => [...current, name]); setOther(''); return }
     if (!accountId || version === null || !accountOptions) { setError('候補を読み込めませんでした。画面を開き直してください。'); return }
     if (accountOptions.includes(name)) { setOther(''); return }
@@ -77,6 +77,6 @@ export default function AllergyField({ accountId = null, value, options = [...DE
     {!readOnly ? <Button className={styles.allergyAdd} onClick={() => { setAdded([]); setOther(''); setOpen(true) }}><span>選んで足す</span><ChevronDown size={16} aria-hidden="true" /></Button> : null}
     {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name: name === 'なし' ? 'なし（確認済み）' : name }))} initialIds={selected} maxSelected={32}
       listFooter={<><div className={styles.other}><TextField aria-label="そのほか（自由に書く）" placeholder="例：キウイ" maxLength={100} value={other} onChange={event => setOther(event.target.value)} /><Button disabled={!other.trim() || loading} onClick={() => void addOption()}>{canAdministerRole(role) ? '候補に足す' : 'この項目にだけ足す'}</Button>{!canAdministerRole(role) ? <HelpTip label="候補への追加について">管理者以外が追加したものは、この項目だけに保存され、共通の候補には入りません。</HelpTip> : null}</div>{canAdministerRole(role) ? <p className={styles.allergyNote}>追加した候補は、友だち情報や回答フォームにもすぐに表示されます。</p> : null}{error ? <p className={styles.allergyError} role="alert">{error}</p> : null}</>}
-      onCancel={() => setOpen(false)} onConfirm={values => { onChange(JSON.stringify(values.includes('なし') && !selected.includes('なし') ? ['なし'] : classifyAllergy(values).state === 'none' ? ['なし'] : classifyAllergy(values).values)); setOpen(false) }} /> : null}
+      onCancel={() => setOpen(false)} onConfirm={values => { onChange(JSON.stringify(!allowNone ? canonicalAllergyOptions(values) : values.includes('なし') && !selected.includes('なし') ? ['なし'] : classifyAllergy(values).state === 'none' ? ['なし'] : classifyAllergy(values).values)); setOpen(false) }} /> : null}
   </div>
 }

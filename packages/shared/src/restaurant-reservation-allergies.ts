@@ -1,4 +1,4 @@
-import { normalizeAllergen } from './allergy-state.js';
+import { normalizeAllergen, allergenOverlap } from './allergy-state.js';
 export type RestaurantReservationAllergy =
   | { kind: 'option'; value: string }
   | { kind: 'other'; value: string };
@@ -17,7 +17,7 @@ export function validateRestaurantReservationAllergies(raw: unknown, options: re
     const key = JSON.stringify([kind, clean]);
     if (seen.has(key)) return { ok: false };
     seen.add(key);
-    values.push({ kind, value: clean });
+    if (!values.some(item=>item.value===clean || allergenOverlap([item.value],[clean]).length>0)) values.push({ kind, value: clean });
   }
   return { ok: true, values };
 }

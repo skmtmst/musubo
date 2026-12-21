@@ -22,7 +22,7 @@ function allergyProjection(row: { allergies_json?: unknown; allergy_note?: unkno
 
 export function reservationAllergyProjection(row:{allergies_json?:unknown;allergy_note?:unknown;dining_snapshot_json?:unknown}) {
  const projected=allergyProjection(row),dining=diningSnapshot(row.dining_snapshot_json);
- const value=projected.allergies??projected.allergy_note??dining?.allergy;
+ const value=projected.allergies?.length?projected.allergies:classifyAllergy(projected.allergy_note).state!=='unset'?projected.allergy_note:dining?.allergyValues??dining?.allergy;
  return {...projected,allergyState:classifyAllergy(value).state,allergenOverlap:allergenOverlap(value,dining?.courseAllergens)};
 }
 export async function reservationDiningDetails(db:D1Database,id:string){

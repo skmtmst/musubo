@@ -8,7 +8,8 @@ function text(value:string){return value.normalize('NFKC').trim().replace(/^そ�
 function kana(value:string){return value.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));}
 export function normalizeAllergen(value:string, options:readonly string[]=[]):string {
  const clean=text(value), normalized=/^(なし|無し)$/.test(clean)?'なし':aliases[kana(clean)]??clean;
- const existing=options.find(option=>kana(normalizeAllergen(option)).toLowerCase()===kana(normalized).toLowerCase());
+ if (normalized === 'なし') return 'なし';
+ const existing=options.find(option=>normalizeAllergen(option)!=='なし' && kana(normalizeAllergen(option)).toLowerCase()===kana(normalized).toLowerCase());
  return existing === undefined ? normalized : normalizeAllergen(existing);
 }
 function key(value:string){return kana(normalizeAllergen(value)).toLowerCase();}
@@ -18,8 +19,8 @@ function valuesOf(raw:unknown):string[]{
 }
 export type AllergyState={state:'unset'|'none'|'present';values:string[]};
 export function classifyAllergy(raw:unknown):AllergyState {
- const values=[...new Map(valuesOf(raw).map(value=>normalizeAllergen(value)).filter(Boolean).map(v=>[key(v),v])).values()];
- const actual=values.filter(v=>v!=='なし');
+ const values=valuesOf(raw).map(value=>normalizeAllergen(value)).filter(Boolean);
+ const actual=[...new Map(values.filter(v=>v!=='なし').map(v=>[key(v),v])).values()];
  return actual.length?{state:'present',values:actual}:{state:values.length?'none':'unset',values:[]};
 }
 /** 空の一致結果は「安全」の意味ではなく、登録された単語同士の照合結果。 */

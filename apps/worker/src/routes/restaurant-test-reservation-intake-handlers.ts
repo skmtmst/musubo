@@ -419,7 +419,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const capacity = changesSlot && reservationSlotActive(next.status) ? await restaurantSeatCapacity(db,current.store_id,next.starts_at,next.ends_at,current.id) : null;
   if(capacity && !capacity.select({startsAt:next.starts_at,endsAt:next.ends_at,guestCount:next.guest_count,tableId:next.table_id}))return c.json({success:false,code:'availability_conflict',error:'未配席の予約を含め、人数が入る空き卓がありません'},409);
   const refreshDining = ['allergies','allergyNote','courseId','guestCount'].some(has);
-  const dining = refreshedDiningSnapshot(current.dining_snapshot_json, next);
+  const dining = refreshedDiningSnapshot(current.dining_snapshot_json, next, has('allergies') || has('allergyNote'));
   const update = db.prepare(`UPDATE rt_reservations SET
     confirmation_revision = confirmation_revision + 1, customer_anonymized = CASE WHEN customer_name = '削除済みのお客さま' THEN 1 ELSE customer_anonymized END, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
     table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : has('allergyNote') ? ', allergies_json = NULL' : ''}${refreshDining ? ", dining_snapshot_json = json_set(?, '$.courseAllergens', json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]')))" : ''}, customer_version=customer_version+1, updated_at = datetime('now')

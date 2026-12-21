@@ -107,4 +107,37 @@ describe('予約の食事情報の現在値と履歴',()=>{
    testDb.raw.exec("UPDATE rt_reservations SET status='cancelled' WHERE id='past'");expect(await history()).toMatchObject({data:{visitCount:0}});
  });
 
+ function friend(){testDb.raw.exec(`INSERT OR IGNORE INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token) VALUES('account-2','見本','review','fake','fake');
+ INSERT INTO friends(id,line_user_id,line_account_id) VALUES('friend-review','Ureview','account-2');
+ INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('friend-review','fixed-allergy','["えび"]');`)}
+ const createFriend=async(allergies?:unknown)=>{
+  const response=await app().request('/api/restaurant-test/reservations/manual?account_id=account-1',{method:'POST',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({storeId:'store-ginza',customerName:'見本',lineUid:'Ureview',guestCount:2,startsAt:'2027-10-03T09:00:00Z',courseId:'course-a',...(allergies===undefined?{}:{allergies})})},env);
+  expect(response.status).toBe(201);return await response.json() as {data:{id:string;allergyState:string;allergenOverlap:string[];dining:{allergy:string}}};
+ };
+ it.each([{courseId:'course-b'},{guestCount:3},{startsAt:'2027-10-04T09:00:00Z'}])('友だちから来た現在の注意は未編集なら保持する: %j',async change=>{
+  seed();friend();const created=await createFriend();expect(created.data.allergenOverlap).toEqual(['えび']);
+  const response=await patch(created.data.id,change);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({data:{allergyState:'present',dining:{allergy:'えび'}}});
+  const raw=testDb.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(created.data.id) as {dining_snapshot_json:string};expect((JSON.parse(raw.dining_snapshot_json).original??JSON.parse(raw.dining_snapshot_json)).allergy).toBe('["えび"]');
+ });
+ it('作成時の空配列は友だちの注意を使い、明示なしと明示解除は区別する',async()=>{
+  seed();friend();const created=await createFriend([]);expect(created.data).toMatchObject({allergyState:'present',allergenOverlap:['えび'],dining:{allergy:'えび'}});
+  expect(await (await patch(created.data.id,{allergies:[{kind:'option',value:'なし'}]})).json()).toMatchObject({data:{allergyState:'none',allergenOverlap:[]}});
+  expect(await (await patch(created.data.id,{allergies:[]})).json()).toMatchObject({data:{allergyState:'unset',allergenOverlap:[],dining:{allergy:null}}});
+ });
+ it('席のみの開始だけの移動は元の60分を保つ',async()=>{
+  seed();testDb.raw.exec("UPDATE rt_reservations SET ends_at='2027-10-01T10:00:00Z' WHERE id='dining'");expect((await patch('dining',{startsAt:'2027-10-04T09:00:00Z'})).status).toBe(200);
+  const saved=testDb.raw.prepare("SELECT ends_at FROM rt_reservations WHERE id='dining'").get() as {ends_at:string};expect(Date.parse(saved.ends_at)).toBe(Date.parse('2027-10-04T10:00:00Z'));
+ });
+ it('メニューの作成・変更で明示なしを食材として保存しない',async()=>{
+  seed();const response=await app().request('/api/restaurant-test/menu?account_id=account-1',{method:'POST',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({storeId:'store-ginza',kind:'a_la_carte',name:'見本',price:0,allergens:['無し','ナシ','なし']})},env);
+  expect(response.status).toBe(201);const {data}=await response.json() as {data:{id:string}};
+  const read=()=>JSON.parse((testDb.raw.prepare('SELECT allergens_json FROM rt_menu_items WHERE id=?').get(data.id) as {allergens_json:string}).allergens_json);
+  expect(read()).toEqual(['ナシ']);const updated=await app().request(`/api/restaurant-test/menus/${data.id}?account_id=account-1`,{method:'PATCH',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({allergens:['なし','海老','エビ']})},env);expect(updated.status).toBe(200);expect(read()).toEqual(['えび']);
+ });
+
+ it('友だちの複数の注意は表示用の文字列へまとめても重なりを失わない',async()=>{
+  seed();friend();testDb.raw.exec(`UPDATE friend_field_values SET value='["海老","卵"]' WHERE friend_id='friend-review'; UPDATE rt_menu_items SET allergens_json='["えび","卵"]' WHERE id='course-a'`);
+  const created=await createFriend([]);expect(created.data.allergenOverlap).toEqual(['えび','卵']);
+ });
+
 });

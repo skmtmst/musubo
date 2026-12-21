@@ -4,7 +4,7 @@ import { allergyValues } from './fixed-friend-fields.js';
 import { maskPhone } from './phone.js';
 /** 共通盤。保存先・状態・版は種類ごとの既存契約を保つ。 */
 export type ReservationAxis = 'resource' | 'floor' | 'list' | 'month';
-export type DiningSnapshot = { allergy: string | null; anniversary: string | null; seatPreference: string | null; courseId: string | null; courseAllergens?: string[]; capturedAt: string; currentCapturedAt?:string; guestCount?:number; original?:DiningSnapshot };
+export type DiningSnapshot = { allergy: string | null; allergyValues?:string[]; anniversary: string | null; seatPreference: string | null; courseId: string | null; courseAllergens?: string[]; capturedAt: string; currentCapturedAt?:string; guestCount?:number; original?:DiningSnapshot };
 export interface ReservationBoardEntry {
  id: string; kind: 'people' | 'seats'; version: number; scopeId: string;
  startsAt: string; endsAt: string; status: string; customerName: string;
@@ -35,13 +35,13 @@ export function reservationInstant(value:unknown):string {
 }
 export function diningSnapshot(value:unknown):DiningSnapshot|null {
  if(typeof value!=='string')return null;
- try {const snapshot = JSON.parse(value) as DiningSnapshot; return { ...snapshot, allergy: allergyValues(snapshot.allergy).join('・') || null };}catch{return null;}
+ try {const snapshot = JSON.parse(value) as DiningSnapshot; return { ...snapshot, allergy: allergyValues(snapshot.allergy).join('・') || null, allergyValues:allergyValues(snapshot.allergy) };}catch{return null;}
 }
 export function seatBoardEntry(r:Record<string,unknown>):ReservationBoardEntry {
  let links:string[]=[];try{links=JSON.parse(String(r.table_ids_json??'[]'));}catch{/* old rows */}
  let allergies: RestaurantReservationAllergy[] | null = null; try { const parsed: unknown = JSON.parse(String(r.allergies_json ?? 'null')); if (Array.isArray(parsed) && parsed.every(item => item && typeof item === 'object' && (item.kind === 'option' || item.kind === 'other') && typeof item.value === 'string')) allergies = parsed; } catch { /* 旧予約 */ }
  const dining=diningSnapshot(r.dining_snapshot_json);
- const allergyValue=allergies??r.allergy_note??dining?.allergy;
+ const allergyValue=allergies?.length?allergies:classifyAllergy(r.allergy_note).state!=='unset'?r.allergy_note:dining?.allergyValues??dining?.allergy;
  const entryPoint=typeof r.entry_point==='string'&&r.entry_point?r.entry_point:typeof r.entryPoint==='string'&&r.entryPoint?r.entryPoint:null;
  return {id:String(r.id),kind:'seats',version:Number(r.customer_version??1),scopeId:String(r.store_id),
  startsAt:reservationInstant(r.starts_at),endsAt:reservationInstant(r.ends_at),status:String(r.status),customerName:String(r.customer_name),

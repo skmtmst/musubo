@@ -1,3 +1,4 @@
+import { canonicalAllergyOptions } from '@line-crm/shared';
 import {accountCustomerLook} from '../services/customer-look.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
@@ -494,7 +495,7 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
     WHERE menu_id = ? AND store_id = ? AND status = 'approved' LIMIT 1`)
     .bind(c.req.param('id'), current.store_id).first<{ id: string; approval_id: string }>() : null;
   const writes = [db.prepare(`UPDATE rt_menu_items SET confirmation_revision = confirmation_revision + 1, kind = ?, name = ?, duration_minutes = ?, allergens_json = ?, service_periods_json = ?, status = ?, description = CASE WHEN ? THEN ? ELSE description END, image_media_id = CASE WHEN ? THEN ? ELSE image_media_id END, photo_gallery_json = CASE WHEN ? THEN ? ELSE photo_gallery_json END, updated_at = datetime('now') WHERE id = ? AND store_id = ? AND (? IS NULL OR confirmation_revision = ?)` )
-    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(body.allergens), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
+    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(canonicalAllergyOptions(body.allergens)), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
   if (body.expectedVersion !== undefined) writes.push(db.prepare("SELECT json(CASE WHEN changes() = 1 THEN '{}' ELSE 'menu_confirmation_conflict' END)"));
   if (approvalId) {
     const requester = c.get('staff')?.id || '管理者';
