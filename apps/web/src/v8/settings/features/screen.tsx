@@ -10,6 +10,7 @@ import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { ReorderDialog } from './reorder-dialog'
 import AiFeatures from './ai-features'
+import PushSettings from '../push/settings'
 import SetupPrecheckAnswersCard from './setup-precheck-answers'
 export { ReorderDialog } from './reorder-dialog'
 import ListState from '@/components/shared/list-state'
@@ -519,6 +520,8 @@ export default function FeatureSettingsScreen() {
 
           {accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant' && accountStyle.data.styleSelected === true
             ? <SetupPrecheckAnswersCard key={`precheck-${selectedAccountId}`} accountId={selectedAccountId} canManage={canManage} lockedReason={permissionReason} /> : null}
+
+          <PushSettings />
 
           <AiFeatures key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={permissionReason} />
 

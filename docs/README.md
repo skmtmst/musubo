@@ -1,3 +1,5 @@
+- [通知の受け取り方の動き](../apps/web/src/v8/settings/push/BEHAVIOR.md)
+- [端末へのお知らせの設定を追加](release-log/unreleased/0000-kenta-c19-push-1221.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
 - [お客さまの画面の見本を全体表示する変更履歴](release-log/unreleased/527-kenta-customer-look-phone-fit.md)
