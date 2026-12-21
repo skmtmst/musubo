@@ -2,7 +2,11 @@ import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { ClamdClient } from './clamd-client.js';
 import type { DefinitionChecker, DefinitionFreshnessResult } from './definitions.js';
-import { verifyImageIntegrity } from './image-check.js';
+import {
+  DEFAULT_IMAGE_CHECK_TIMEOUT_MS,
+  verifyImageIntegrityAsync,
+  type ImageIntegrityResult,
+} from './image-check.js';
 import { createJsonLogger, type SafeLogger } from './logger.js';
 import type { DefinitionSyncStatusProvider } from './reloader.js';
 
@@ -16,6 +20,8 @@ export interface ScannerServerOptions {
   syncStatus?: DefinitionSyncStatusProvider;
   maxBytes?: number;
   scanTimeoutMs?: number;
+  imageCheckTimeoutMs?: number;
+  imageIntegrityChecker?: (bytes: Uint8Array, mimeType: string | null) => Promise<ImageIntegrityResult>;
   logger?: SafeLogger;
   now?: () => number;
 }
@@ -189,6 +195,12 @@ async function verifyLoadedDefinitions(
 export function createScannerServer(options: ScannerServerOptions): Server {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_SCAN_BYTES;
   const scanTimeoutMs = options.scanTimeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
+  const imageCheckTimeoutMs =
+    options.imageCheckTimeoutMs ?? Math.min(scanTimeoutMs, DEFAULT_IMAGE_CHECK_TIMEOUT_MS);
+  const checkImageIntegrity =
+    options.imageIntegrityChecker
+    ?? ((bytes: Uint8Array, mimeType: string | null) =>
+      verifyImageIntegrityAsync(bytes, mimeType, { timeoutMs: imageCheckTimeoutMs }));
   const logger = options.logger ?? createJsonLogger();
   const now = options.now ?? (() => Date.now());
 
@@ -434,9 +446,14 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         return;
       }
 
-      const integrity = verifyImageIntegrity(payload, effectiveMime);
+      const integrity = await checkImageIntegrity(payload, effectiveMime);
       if (!integrity.ok) {
-        const status = integrity.reason === 'unsupported_image_format' ? 415 : 422;
+        const status =
+          integrity.reason === 'unsupported_image_format'
+            ? 415
+            : integrity.reason === 'image_limits_exceeded'
+              ? 413
+              : 422;
         logger.log({
           severity: 'WARNING',
           event: 'scan_rejected',

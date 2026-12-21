@@ -6,18 +6,28 @@ import type { DefinitionChecker, DefinitionFreshnessResult } from './definitions
 import { createJsonLogger } from './logger.js';
 import type { DefinitionSyncState } from './reloader.js';
 import { createScannerServer } from './server.js';
+import { verifyImageIntegrityAsync } from './image-check.js';
 import {
   makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
   makeCorruptedVp8HeaderWebp,
   makeCorruptedVp8lWebp,
+  makeDuplicateSimpleSymbolVp8lWebp,
   makeEicarBytes,
+  makeExcessiveHuffmanGroupsVp8lWebp,
+  makeExcessiveTreeNodesVp8lWebp,
   makeHeaderOnlyGif,
   makeHeaderOnlyHeic,
   makeHeaderOnlyWebp,
+  makeMultiFramePixelBombWebp,
+  makeOversizedDimensionVp8lWebp,
+  makeReversedMetaSymbolsVp8lWebp,
   makeSyntheticGif,
   makeSyntheticJpeg,
+  makeSyntheticLossy16x16Webp,
+  makeSyntheticLossyCompressedAlphWebp,
+  makeSyntheticLossyRawAlphWebp,
   makeSyntheticLossyVp8Webp,
   makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
@@ -104,6 +114,12 @@ describe('スキャナー HTTP サーバー', () => {
       { bytes: makeSyntheticGif(), mime: 'image/gif', name: 'sample.gif' },
       { bytes: makeSyntheticWebp(), mime: 'image/webp', name: 'sample.webp' },
       { bytes: makeSyntheticMultiPixelWebp(), mime: 'image/webp', name: 'multi.webp' },
+      { bytes: makeDuplicateSimpleSymbolVp8lWebp(), mime: 'image/webp', name: 'dup-simple.webp' },
+      { bytes: makeReversedMetaSymbolsVp8lWebp(), mime: 'image/webp', name: 'rev-meta.webp' },
+      { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp', name: 'lossy-4x3.webp' },
+      { bytes: makeSyntheticLossy16x16Webp(), mime: 'image/webp', name: 'lossy-16x16.webp' },
+      { bytes: makeSyntheticLossyRawAlphWebp(), mime: 'image/webp', name: 'lossy-alph-raw.webp' },
+      { bytes: makeSyntheticLossyCompressedAlphWebp(), mime: 'image/webp', name: 'lossy-alph-vp8l.webp' },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',
@@ -253,14 +269,13 @@ describe('スキャナー HTTP サーバー', () => {
     }
   });
 
-  test('完全検証できない HEIC および非可逆 VP8 WebP は 415 で拒否し clean にしない', async () => {
+  test('構造検証に対応しない HEIC は 415 で拒否し clean にしない', async () => {
     const { baseUrl } = await bootTestServer({
       clamdResult: () => ({ status: 'clean' }),
     });
 
     for (const unsupported of [
       { bytes: makeHeaderOnlyHeic(), mime: 'image/heic', name: 'header-only.heic' },
-      { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp', name: 'lossy-vp8.webp' },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',
@@ -276,6 +291,89 @@ describe('スキャナー HTTP サーバー', () => {
       expect(res.status).toBe(415);
       expect(await res.json()).toEqual({ error: 'unsupported_image_format' });
     }
+  });
+
+  test('過大寸法・多フレーム累積画素・過剰ハフマン符号表の細工 WebP は 413 で短時間に拒否し、隔離ワーカー停滞時もイベントループを塞がず中断する', async () => {
+    const { baseUrl } = await bootTestServer({
+      clamdResult: () => ({ status: 'clean' }),
+    });
+
+    const started = performance.now();
+    for (const [idx, crafted] of [
+      makeOversizedDimensionVp8lWebp(),
+      makeMultiFramePixelBombWebp(4096, 4096, 16),
+      makeExcessiveHuffmanGroupsVp8lWebp(1024),
+      makeExcessiveTreeNodesVp8lWebp(160),
+    ].entries()) {
+      const res = await fetch(`${baseUrl}/scan`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${TEST_TOKEN}`,
+          'content-type': 'image/webp',
+          'x-file-scan-mime': 'image/webp',
+          'x-file-scan-filename': `crafted-${idx}.webp`,
+          'x-file-scan-size': String(crafted.byteLength),
+        },
+        body: Buffer.from(crafted),
+      });
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: 'image_limits_exceeded' });
+    }
+    expect(performance.now() - started).toBeLessThan(1_000);
+
+    // 隔離ワーカーが同期ブロック中でも healthz は即座に 200 を返し、期限超過した scan は強制中断で 413 になる
+    const timeoutServer = createScannerServer({
+      bearerToken: TEST_TOKEN,
+      clamd: {
+        ping: async () => true,
+        version: async () => ({
+          ok: true,
+          engineVersion: '1.4.6',
+          dailyVersion: 27500,
+          issuedAtMs: Date.now() - 600_000,
+        }),
+        reload: async () => true,
+        probeCanary: async (bundleId) => bundleId === DEFAULT_BUNDLE_ID,
+        scanBuffer: async () => ({ status: 'clean' }),
+      },
+      definitions: {
+        check: async () => ({
+          fresh: true,
+          issuedAtMs: Date.now() - 600_000,
+          ageSeconds: 600,
+          mainVersion: 63,
+          dailyVersion: 27500,
+          bytecodeVersion: 339,
+          bundleId: DEFAULT_BUNDLE_ID,
+        }),
+      },
+      imageIntegrityChecker: (bytes, mime) =>
+        verifyImageIntegrityAsync(bytes, mime, { timeoutMs: 80, _simulateWorkerBlockMs: 5_000 }),
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(timeoutServer);
+    await new Promise<void>((resolve) => timeoutServer.listen(0, '127.0.0.1', resolve));
+    const { port } = timeoutServer.address() as AddressInfo;
+    const png = makeSyntheticPng();
+
+    const t0 = performance.now();
+    const scanPromise = fetch(`http://127.0.0.1:${port}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-filename': 'slow.png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    const healthRes = await fetch(`http://127.0.0.1:${port}/healthz`);
+    expect(healthRes.status).toBe(200);
+    const scanRes = await scanPromise;
+    expect(scanRes.status).toBe(413);
+    expect(await scanRes.json()).toEqual({ error: 'image_limits_exceeded' });
+    expect(performance.now() - t0).toBeLessThan(1_000);
   });
 
   test('daily 版が一致しても main・bytecode を含む一式（canary）が一致しない間は 503 にする', async () => {

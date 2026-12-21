@@ -10,12 +10,16 @@ import {
   makeCorruptedJpeg,
   makeCorruptedVp8HeaderWebp,
   makeCorruptedVp8lWebp,
+  makeDuplicateSimpleSymbolVp8lWebp,
   makeEicarBytes,
   makeHeaderOnlyGif,
   makeHeaderOnlyHeic,
   makeHeaderOnlyWebp,
+  makeOversizedDimensionVp8lWebp,
+  makeReversedMetaSymbolsVp8lWebp,
   makeSyntheticGif,
   makeSyntheticJpeg,
+  makeSyntheticLossyCompressedAlphWebp,
   makeSyntheticLossyVp8Webp,
   makeSyntheticMultiPixelGif,
   makeSyntheticMultiPixelWebp,
@@ -216,6 +220,10 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       { bytes: makeSyntheticMultiPixelGif(), mime: 'image/gif' },
       { bytes: makeSyntheticWebp(), mime: 'image/webp' },
       { bytes: makeSyntheticMultiPixelWebp(), mime: 'image/webp' },
+      { bytes: makeDuplicateSimpleSymbolVp8lWebp(), mime: 'image/webp' },
+      { bytes: makeReversedMetaSymbolsVp8lWebp(), mime: 'image/webp' },
+      { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp' },
+      { bytes: makeSyntheticLossyCompressedAlphWebp(), mime: 'image/webp' },
     ]) {
       const res = await postScan(sample.bytes, { mime: sample.mime, query: sample.query });
       expect(res.status).toBe(200);
@@ -248,14 +256,13 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       expect(res.json).toEqual({ error: 'corrupted_image' });
     }
 
-    for (const unsupported of [
-      { bytes: makeHeaderOnlyHeic(), mime: 'image/heic' },
-      { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp' },
-    ]) {
-      const res = await postScan(unsupported.bytes, { mime: unsupported.mime });
-      expect(res.status).toBe(415);
-      expect(res.json).toEqual({ error: 'unsupported_image_format' });
-    }
+    const heic = await postScan(makeHeaderOnlyHeic(), { mime: 'image/heic' });
+    expect(heic.status).toBe(415);
+    expect(heic.json).toEqual({ error: 'unsupported_image_format' });
+
+    const oversizedWebp = await postScan(makeOversizedDimensionVp8lWebp(), { mime: 'image/webp' });
+    expect(oversizedWebp.status).toBe(413);
+    expect(oversizedWebp.json).toEqual({ error: 'image_limits_exceeded' });
   });
 
   test('認証なし・誤り・サイズ不一致・HTTP 上限超えを拒否する', async () => {
