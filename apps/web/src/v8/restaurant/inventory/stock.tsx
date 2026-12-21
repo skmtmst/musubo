@@ -421,8 +421,9 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   }
 
   const occupiedIds = selected ? occupiedOf(selected.row) : new Set<string>()
-  const freeTables = activeTables.filter((item) => !occupiedIds.has(item.id))
-  const bestTable = freeTables.slice().sort((a, b) => b.max_capacity - a.max_capacity)[0] ?? null
+  const closedIds = useMemo(() => new Set(selected?.row.closedTableIds ?? []), [selected])
+  const freeTables = activeTables.filter((item) => !occupiedIds.has(item.id) && !closedIds.has(item.id))
+  const freeTableSeats = freeTables.reduce((sum, item) => sum + item.max_capacity, 0)
   const tableGroups = groupTablesByFloor(tables, floors)
   /* 閉じる先は、メール転送で今も予約が届いている媒体（受付を各媒体の管理画面で閉じるもの）。 */
   const closingChannels = channels.filter((channel) => channel.receiveMethod === 'email_forward' && channel.status === 'receiving')
@@ -461,22 +462,32 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
             ) : tableGroups.map(group => <section key={group.id} className={styles.tableGroup}>{group.name?<h3>{group.name}</h3>:null}<ul className={styles.tablesGrid}>
               {group.tables.map((item) => {
                 const occupied = occupiedIds.has(item.id)
+                const closed = closedIds.has(item.id)
                 return (
                   <li key={item.id}>
-                    <SeatTile presentation="occupancy" code={item.code} capacity={`${item.max_capacity}名`} stopped={!item.is_active} occupied={Boolean(item.is_active) && occupied}
-                      aria-label={`${item.code} ${item.max_capacity}名${!item.is_active ? '（停止中）' : occupied ? '（埋まっている）' : '（空き）'}`} />
+                    <SeatTile presentation="occupancy" code={item.code} capacity={`${item.max_capacity}名`} stopped={!item.is_active || closed} occupied={Boolean(item.is_active) && !closed && occupied}
+                      aria-label={`${item.code} ${item.max_capacity}名${!item.is_active ? '（停止中）' : closed ? '（休業・貸切）' : occupied ? '（埋まっている）' : '（空き）'}`} />
                   </li>
                 )
               })}
             </ul></section>)}
             {selected ? (
               <div className={styles.freeInfo}>
-                {bestTable ? (
+                {freeTables.length === 0 ? (
+                  <p className={styles.freeTitle}>空きの卓がありません</p>
+                ) : freeTables.length === 1 ? (
                   <>
-                    <p className={styles.freeTitle}>{`空き：${bestTable.code}（${bestTable.label} ${bestTable.max_capacity}名）`}</p>
-                    <p className={styles.freeSub}>{`${selected.time} に空いている卓の定員は ${bestTable.max_capacity}名です`}</p>
+                    <p className={styles.freeTitle}>{`空き：${freeTables[0].code}（${freeTables[0].label && freeTables[0].label !== freeTables[0].code ? `${freeTables[0].label} ` : ''}${freeTables[0].max_capacity}名）`}</p>
+                    <p className={styles.freeSub}>{`${selected.time} に空いている卓の定員は ${freeTables[0].max_capacity}名です`}</p>
                   </>
-                ) : <p className={styles.freeTitle}>空きの卓がありません</p>}
+                ) : (
+                  <>
+                    <p className={styles.freeTitle}>{`空き：${freeTables.length}卓・計${freeTableSeats}名`}</p>
+                    <p className={styles.freeSub}>{selected.free < freeTableSeats
+                      ? `${selected.time} に空いている卓の定員は 計${freeTableSeats}名（未配席を除くと残り ${selected.free}名）です`
+                      : `${selected.time} に空いている卓の定員は 計${freeTableSeats}名です`}</p>
+                  </>
+                )}
               </div>
             ) : null}
 
