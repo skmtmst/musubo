@@ -1,3 +1,4 @@
+import { normalizeApiFailure } from '../middleware/api-contract.js';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Env } from '../worker-env.js';
@@ -114,4 +115,16 @@ test('イベント編集後も待ち一覧の日時と名称は申込時のsnaps
   expect(await (await request('me?tab=upcoming')).json()).toMatchObject({ items: [{
     id: 'w', event_name: '申込時の体験会', slot_starts_at: '2099-07-01T00:00:00.000Z', queue_position: 1,
   }] });
+});
+
+test('券なしの承諾は用意後の再試行を案内し、席と回答期限を保持する',async()=>{
+ fixture.raw.exec(`UPDATE event_waitlist SET party_size=1;
+ INSERT INTO booking_pass_plans(id,line_account_id,kind,name,price,count,valid_days,event_target_scope_json,allow_without_pass,status,created_by,created_at,idempotency_key,request_json)
+ VALUES('p','a','ticket','券',0,1,30,'[]',0,'on_sale','operator','2026-01-01','pass','{}');`);
+ const response=await request(`waitlist/${token}/accept`,'POST');
+ expect(response.status).toBe(400);
+ const body=await response.json();
+ expect(body).toMatchObject({success:false,code:'pass_required',message:'回数券・月謝を用意してからもう一度承諾してください',retryable:true});
+ expect(normalizeApiFailure(body,400,'test-request')).toMatchObject({retryable:true,error:{code:'pass_required',message:'回数券・月謝を用意してからもう一度承諾してください'}});
+ expect(fixture.raw.prepare('SELECT status,offer_expires_at FROM event_waitlist').get()).toEqual({status:'offered',offer_expires_at:'2099-05-31T23:00:00.000Z'});
 });

@@ -26,7 +26,8 @@ export async function eventEntitlementUse(db: D1Database, account: string, booki
   return db.prepare(`INSERT INTO event_booking_entitlement_uses
     (event_booking_id,event_booking_id_history,line_account_id,event_id,slot_id,starts_at,entitlement_id,period_start,period_end,operation_key,created_at,updated_at)
     SELECT b.id,b.id,b.line_account_id,b.event_id,b.slot_id,s.starts_at,?,?,?,'event-use:'||b.id,?,?
-    FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id WHERE b.id=? AND b.line_account_id=?`)
+    FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id WHERE b.id=? AND b.line_account_id=?
+      AND NOT EXISTS(SELECT 1 FROM event_booking_entitlement_uses u WHERE u.operation_key='event-use:'||b.id)`)
     .bind(id, period.periodStart, period.periodEnd, new Date().toISOString(), new Date().toISOString(), booking, account);
 }
 

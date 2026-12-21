@@ -1032,7 +1032,10 @@ export async function createOfferVersion(
  * 時刻として比べる(文字列の形に依存しないため。affiliate-attribution 参照)。
  */
 export function jstMonthRange(at?: string): { start: string; end: string } {
-  const base = at ? new Date(at) : new Date();
+  const time = at?.replace(' ', 'T');
+  const zoned = time && !/(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(time)
+    ? time + (time.length === 10 ? 'T00:00:00+09:00' : '+09:00') : time;
+  const base = zoned ? new Date(zoned) : new Date();
   const jst = japanCalendar(base);
   const year = jst.getUTCFullYear();
   const month = jst.getUTCMonth();

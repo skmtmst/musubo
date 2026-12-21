@@ -468,6 +468,7 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
     break;
   }
   if (bookingChanges === 0) {
+    await assertEventPassRequirement(c.env.DB,account_id,event.id,body.entitlement_id);
     const liveSlot = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1')
       .bind(slot.id).first();
     if (!liveSlot) return finalize(409, { error: 'slot_inactive' });

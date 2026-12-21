@@ -1,4 +1,4 @@
-import { expireWaitlistWithoutPass } from './event-waitlist-pass.js';
+import { expireWaitlistWithoutPass, holdWaitlistWithoutPass } from './event-waitlist-pass.js';
 import { eventEntitlementUse, eventPassRequirementSql, waitlistEntitlement } from './event-entitlements.js';
 import { logger } from '@line-crm/shared/server';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
@@ -103,6 +103,7 @@ export type EventWaitlistAcceptanceResult =
   | { kind: 'not_found' }
   | { kind: 'expired' }
   | { kind: 'unavailable' }
+  | { kind: 'pass_required' }
   | {
       kind: 'accepted';
       newlyConverted: boolean;
@@ -554,6 +555,14 @@ export async function acceptEventWaitlistOffer(
   db: D1Database,
   params: { token: string; callerLineUserId: string; now?: Date },
 ): Promise<EventWaitlistAcceptanceResult> {
+  return acceptEventWaitlistOfferAttempt(db,params,0);
+}
+
+async function acceptEventWaitlistOfferAttempt(
+  db: D1Database,
+  params: { token: string; callerLineUserId: string; now?: Date },
+  attempt: number,
+): Promise<EventWaitlistAcceptanceResult> {
   if (params.token.length < 32 || params.token.length > 256) return { kind: 'not_found' };
   const tokenHash = await sha256(params.token);
   const now = params.now ?? new Date();
@@ -618,8 +627,16 @@ export async function acceptEventWaitlistOffer(
   const entitlement = offer.status === 'converted' ? {required:false,id:null}
     : await waitlistEntitlement(db,offer.line_account_id,offer.friend_id,offer.event_id,offer.current_starts_at);
   if (entitlement.required && (!entitlement.id || offer.party_size !== 1)) {
-    await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
-    return {kind:'unavailable'};
+    // 別端末が最後の券で確定した場合は、その予約を返す。
+    const committed = await db.prepare("SELECT 1 FROM event_waitlist WHERE id=? AND status='converted'")
+      .bind(offer.id).first();
+    if (committed) return acceptEventWaitlistOfferAttempt(db,params,attempt);
+    if (offer.party_size !== 1) {
+      await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+      return {kind:'unavailable'};
+    }
+    await holdWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+    return {kind:'pass_required'};
   }
   const notificationPlan=await prepareEventNotification(db,{accountId:offer.line_account_id,
     operationId:`event-waitlist-accept:${bookingId}`,to:offer.line_user_id,kind:'received_confirmed',
@@ -720,10 +737,9 @@ export async function acceptEventWaitlistOffer(
     ...(entitlement.id ? [await eventEntitlementUse(db,offer.line_account_id,bookingId,entitlement.id,offer.current_starts_at)] : []),
     notificationPlan,...reminderPlans,
   ]).catch(async error => {
-    // 最後の1回を通常予約と取り合った場合もbatch全体を戻し、次の候補へ。
+    // 券の競合はbatch全体が戻る。別の有効券を取り直す。
     if (!(error instanceof Error) || !error.message.includes('entitlement_unavailable')) throw error;
-    await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
-    return [];
+    return null;
   });
 
   const converted = await db
@@ -737,13 +753,19 @@ export async function acceptEventWaitlistOffer(
     .first<{ found: number }>();
   if (!converted) {
     const latest = await waitlistEntitlement(db,offer.line_account_id,offer.friend_id,offer.event_id,offer.current_starts_at);
-    if (latest.required && !latest.id) await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+    if (attempt < 1 && (results === null || latest.required)) return acceptEventWaitlistOfferAttempt(db,params,attempt+1);
+    if (latest.required && offer.party_size !== 1) {
+      await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+    } else if (latest.required) {
+      await holdWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+      return {kind:'pass_required'};
+    }
     return { kind: 'unavailable' };
   }
 
   return {
     kind: 'accepted',
-    newlyConverted: (results[2]?.meta?.changes ?? 0) > 0,
+    newlyConverted: (results?.[2]?.meta?.changes ?? 0) > 0,
     bookingId,
     lineAccountId: offer.line_account_id,
     friendId: offer.friend_id,

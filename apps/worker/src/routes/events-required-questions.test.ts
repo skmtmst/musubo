@@ -100,12 +100,13 @@ describe('イベント申込の必須質問・選択肢検証と欄ごとのエ�
     });
   }
 
-  it('申込直前に券必須へ変わったらINSERTで予約と通知を止める', async () => {
+  it.each([false,true])('申込直前に券必須へ変わったら予約・通知・待ち登録を止める: 満席=%s', async full => {
     const original = testDb.db.batch.bind(testDb.db);
     let switched=false;
     vi.spyOn(testDb.db,'batch').mockImplementation(async statements => {
       if (!switched) {
         switched=true;
+        if(full)testDb.raw.exec("UPDATE events SET waitlist_enabled=1; UPDATE event_slots SET classroom_capacity=0");
         testDb.raw.exec(`INSERT INTO booking_pass_plans(id,line_account_id,kind,name,price,count,valid_days,event_target_scope_json,allow_without_pass,status,created_by,created_at,idempotency_key,request_json)
           VALUES('race-pass','acc-a','ticket','券',0,1,30,'[]',0,'on_sale','operator','2026-01-01','race-pass','{}');`);
       }
@@ -113,9 +114,11 @@ describe('イベント申込の必須質問・選択肢検証と欄ごとのエ�
     });
     const res=await postLiffBooking('ev-opt',{slot_id:'slot-opt'},'race-pass');
     expect(switched).toBe(true);
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({error:{code:'pass_required'}});
     expect(testDb.raw.prepare('SELECT * FROM event_bookings').all()).toHaveLength(0);
     expect(testDb.raw.prepare('SELECT * FROM event_booking_reminders').all()).toHaveLength(0);
+    expect(testDb.raw.prepare('SELECT * FROM event_waitlist').all()).toHaveLength(0);
   });
 
   it.each([

@@ -6,6 +6,7 @@ import {
   createOfferVersion,
   getCurrentOfferVersion,
   getOfferCapStatus,
+  jstMonthRange,
   listOfferVersions,
   OFFER_ATTRIBUTION_WINDOW_DEFAULT,
 } from '../src/affiliate-offers.js';
@@ -403,4 +404,8 @@ test.each(['2026-09-01 00:00:00','2026-08-31 23:59:59','2026-09-01T00:00:00+09:0
   sqlite.prepare('UPDATE conversion_events SET created_at=?').run(created);
   const status = await getOfferCapStatus(db, 'offer-1', { affiliateId: 'aff-1', at: NOW });
   expect(status.monthlyUsed).toBe(created.startsWith('2026-08') ? 0 : 1);
+});
+
+test.each(['2026-09-30 23:59:59','2026-09-30T23:59:59','2026-09-30T23:59:59+09:00','2026-09-30T14:59:59Z'])('集計基準日時の旧JSTも日本時間として読む: %s',at=>{
+ expect(jstMonthRange(at).start).toBe('2026-09-01T00:00:00+09:00');
 });

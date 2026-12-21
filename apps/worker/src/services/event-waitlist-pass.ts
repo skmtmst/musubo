@@ -14,3 +14,11 @@ export async function expireWaitlistWithoutPass(db:D1Database,offer:WaitlistOffe
         .bind(crypto.randomUUID(),`waitlist:${offer.id}:pass-unavailable`,nowIso,nowIso,nowIso,offer.id,tokenHash),
     ]);
 }
+
+/** 券を用意して再承諾できるよう、期限を変えず承諾前へ戻す。 */
+export async function holdWaitlistWithoutPass(db:D1Database,offer:WaitlistOfferAcceptanceRow,nowIso:string,tokenHash:string,bookingId:string) {
+ await db.prepare(`UPDATE event_waitlist SET status='offered',version=version+1,updated_at=?
+   WHERE id=? AND status='accepted' AND offer_token_hash=?
+     AND NOT EXISTS(SELECT 1 FROM event_bookings WHERE id=?)`)
+   .bind(nowIso,offer.id,tokenHash,bookingId).run();
+}

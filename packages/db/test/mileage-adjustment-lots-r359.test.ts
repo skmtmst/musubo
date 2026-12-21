@@ -441,3 +441,22 @@ it('高額減額の消費印だけ失敗しても承認済みを返し見回り�
   expect(usableLotsTotal()).toBe(5000);
   expect(sqlite.prepare("SELECT COUNT(*) n FROM mileage_adjustment_approval_events WHERE action='approved'").get()).toEqual({n:1});
 });
+
+it('取り直しに不足が残る間は見回り対象から消さない',async()=>{
+ await grant(100);
+ const good=db; let first=true;
+ db={...good,batch:async(statements:D1PreparedStatement[])=>{
+   if(first){first=false;const result=await good.batch(statements.slice(0,1));return [...result,...statements.slice(1).map(()=>({meta:{changes:0}}))];}
+   return statements.map(()=>({meta:{changes:0}}));
+ }} as D1Database;
+ const result=await adjust(-60,{idempotencyKey:'unfinished-shortfall'});
+ expect(JSON.parse(result.entry.metadata!).lotRepairPending).toBe(true);
+ db=good; await recoverAdjustmentLots(db); await recoverAdjustmentLots(db);
+ expect(await balance()).toBe(40); expect(usableLotsTotal()).toBe(40);
+});
+
+it('ロット表のない最小DBでは見回りを実行しない',async()=>{
+ const minimal=new Database(':memory:');
+ try { await expect(recoverAdjustmentLots(asD1(minimal))).resolves.toBeUndefined(); }
+ finally { minimal.close(); }
+});
