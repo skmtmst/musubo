@@ -265,8 +265,9 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     return scoped
   }, [data.reservations, store, view, day, todayRows])
 
-  const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean) => {
-    const ok = await mutate(action, success, { onCommitted, rethrow })
+  /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形。12/21 健太の2回目の点検 R1）。 */
+  const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean, background = false) => {
+    const ok = await mutate(action, success, { onCommitted, rethrow, refreshInBackground: background })
     if (ok) setMonthRevision(revision => revision + 1)
     /* 失敗時は取り直す（競合 409 の古い表示で残さない）。 */
     if (!ok) void reload()
@@ -314,7 +315,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const attendanceWorking = useRef(false)
   useEffect(() => { attendanceActive.current = true; return () => { attendanceActive.current = false } }, [])
   /* 来店・退店の答え（新しい状態と版）を、読み直しを待たずに表と詳細へ反映する。 */
-  const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount: number }) => {
+  const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount?: number }) => {
     const saved = result.data
     if (!saved || typeof saved.customer_version !== 'number') return false
     const patch: Partial<RestaurantReservation> = {
@@ -322,13 +323,13 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       customer_version: saved.customer_version,
       departed_at: saved.departed_at ?? null,
       arrived_at: saved.arrived_at ?? null,
-      ...(checkout ? { checkout_amount: checkout.checkoutAmount } : {}),
+      ...(checkout ? { checkout_amount: checkout.checkoutAmount ?? null } : {}),
     }
     setTodayRows((rows) => rows?.map((row) => (row.id === id ? { ...row, ...patch } : row)) ?? rows)
     patchReservation?.(id, patch)
     return true
   }
-  const attendance = async (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount:number;requestId:string}) => {
+  const attendance = async (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount?:number;requestId:string}) => {
     const current = () => attendanceActive.current && attendanceScope.current === scope
     const location = attendanceLocation.current
     const closed = () => attendanceActive.current && attendanceLocation.current.token === location.token && attendanceLocation.current.key === locationKey && attendanceLocation.current.detailId === closedDetailId
@@ -360,7 +361,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       return current() ? (failure ?? (ok ? { savedButUnread, stampNotice: [success, stampNotice].filter(Boolean).join(' ') } : undefined)) : undefined
     } finally { attendanceWorking.current = false }
   }
-  const rowAttendance = async (id: string, action: 'visited' | 'depart', checkout?: { checkoutAmount: number; requestId: string }) => {
+  const rowAttendance = async (id: string, action: 'visited' | 'depart', checkout?: { checkoutAmount?: number; requestId: string }) => {
     const row = rows.find((r) => r.id === id) ?? data.reservations.find((r) => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !row || attendanceScope.current !== scope) return
     if (action === 'depart' && !checkout) { setRowCheckout({ row, scope }); return }
@@ -583,7 +584,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
             const result = await restaurantTestApi.updateReservation(accountId, opened.id, patch)
             if (!current()) throw new QuietError()
             return result
-          }, '予約を変更しました。', { rethrow: (error) => !current() || isReservationInputError(error) })
+          }, '予約を変更しました。', { rethrow: (error) => !current() || isReservationInputError(error), refreshInBackground: true })
           if (!current()) return { saved: false }
           if (saved) setOpenId('')
           else void reload()
@@ -601,7 +602,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         onClose={() => setCancelId('')}
         onConfirm={(id) => {
           if (!cancelTarget || cancelTarget.id !== id || cancelTarget.generation !== cancelScope.current.generation || cancelTarget.accountId !== cancelScope.current.accountId || cancelTarget.storeId !== cancelScope.current.storeId) return
-          return save(() => restaurantTestApi.updateReservation(accountId, id, { status: 'cancelled', expectedVersion: (rows.find(r=>r.id===id)?.customer_version ?? 1) }), cancelling && cancelling.hold_expires_at && cancelling.status === 'pending' ? '押さえを解除しました。' : '予約を取り消しました。').then((ok) => { if (ok) setCancelId('') })
+          return save(() => restaurantTestApi.updateReservation(accountId, id, { status: 'cancelled', expectedVersion: (rows.find(r=>r.id===id)?.customer_version ?? 1) }), cancelling && cancelling.hold_expires_at && cancelling.status === 'pending' ? '押さえを解除しました。' : '予約を取り消しました。', undefined, undefined, true).then((ok) => { if (ok) setCancelId('') })
         }}
       />
       <ReservationCreateDialog

@@ -69,7 +69,7 @@ export function BookingNowLine({ time, direction = 'vertical', labelPosition = '
   return <div className={styles.now} data-booking-now data-direction={direction} data-label-position={labelPosition} style={style} aria-label={`今 ${time}`}><span>{time}</span></div>
 }
 
-const compactBookingLabels: Partial<Record<BookingState, string>> = { active: '進行中', completed: '終了', pending: '要対応', attention: '重なり' }
+const compactBookingLabels: Partial<Record<BookingState, string>> = { active: '進行中', completed: '終了', cancelled: '取消', pending: '要対応', attention: '重なり' }
 
 /** 予約の箱の共通内容。名前と時刻を1段、メニューを2段目に置く。 */
 export function BookingCardContent({ name, time, menu, state = 'confirmed', source, statusLabel, attention = false, children }: { name: string; time: string; menu: string; state?: BookingState; source?: string; sourceNote?: string | null; statusLabel?: string; attention?: boolean; children?: ReactNode }) {

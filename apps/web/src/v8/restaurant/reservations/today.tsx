@@ -245,7 +245,8 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
   const next = useMemo(() => {
     const nowMs = isToday ? now : Date.parse(dayRange(day).from)
     const sorted = (list: RestaurantReservation[]) => list
-      .filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item) && new Date(item.starts_at).getTime() >= nowMs)
+      // これから来る予約だけ。来店中・退店済み・終了は「次の予約」に出さない（12/21 健太の点検 G10）。
+      .filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item) && !hasArrivedOrLeft(item) && new Date(item.starts_at).getTime() >= nowMs)
       .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
     return sorted(bookings)[0] ?? sorted(later.filter((item) => source === 'all' || reservationSourceKey(item) === source))[0] ?? null
   }, [bookings, later, isToday, day, source, now])
@@ -327,7 +328,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
 
-      </>} trailingToolbar={<span className={styles.sourcePicker}>
+      </>} trailingToolbar={<><span className={styles.sourcePicker}>
           <SaveErrorField names={["source"]}><Select
             aria-label="予約元"
             size="full"
@@ -335,7 +336,9 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
+            </span>
+          {/* 幅が狭いと「今日の確認」が盤の下へ回る。そこへ移るボタン（12/21 健太の点検 G9）。 */}
+          <Button size="compact" variant="secondary" className={styles.sideJump} onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認</Button></>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
           onSlot={newLock ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
@@ -456,7 +459,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
                 <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>
                 {allergies.length > 0 ? <p className={`${styles.sideText} ${styles.sideAlert}`}>{`・アレルギー ${formatNumber(allergies.length)} 件（${allergies.map((item) => (item.allergy_note ?? '').replace(/・/g, '')).join('・')}）`}</p> : null}
-                {peak >= 0 ? <p className={styles.sideText}>{freeAtPeak.length === 0 ? `・${slotLabel(peak)} に空いている卓はありません` : `・${slotLabel(peak)} に空いているのは ${freeAtPeak.map((table) => `${table.code}（${table.max_capacity}名）`).join('・')}${freeAtPeak.length === 1 ? 'だけ' : ''}`}</p> : null}
+                {peak >= 0 ? <p className={styles.sideText}>{freeAtPeak.length === 0 ? `・${slotLabel(peak)} に空いている卓はありません` : freeTablesLine(slotLabel(peak), freeAtPeak)}</p> : null}
               </DisclosureItem>
               <DisclosureItem title={`${dayShort(day)}の内訳`} summary={breakdown} empty={!countedBookings.length && !holds.length} open={sideOpen('breakdown')} onOpenChange={value => setSideOpen('breakdown', value)}><p className={styles.sideText}>{breakdown}</p></DisclosureItem>
               <DisclosureItem title="つながる先" summary="関連する画面を開く" open={sideOpen('links')} onOpenChange={value => setSideOpen('links', value)}>
@@ -471,4 +474,17 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
       </div>
     </>
   )
+}
+
+/** 来店中・退店済み・終了の予約。 */
+function hasArrivedOrLeft(item: RestaurantReservation) {
+  return Boolean(item.arrived_at || item.departed_at) || ['visited', 'seated', 'completed', 'done'].includes(item.status)
+}
+
+/** 空いている卓の1行。多いときは数と先頭の6卓だけにして、ほかは数で書く（12/21 健太の点検 G10：全卓の羅列で読めない）。 */
+function freeTablesLine(time: string, free: { code: string; max_capacity: number }[]) {
+  const shown = free.slice(0, 6).map((table) => `${table.code}（${table.max_capacity}名）`).join('・')
+  if (free.length === 1) return `・${time} に空いているのは ${shown}だけ`
+  if (free.length <= 6) return `・${time} に空いているのは ${shown}`
+  return `・${time} に空いている卓は ${free.length}卓（${shown} ほか${free.length - 6}卓）`
 }
