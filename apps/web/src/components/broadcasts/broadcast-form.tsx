@@ -645,6 +645,7 @@ export default function BroadcastForm({
             usageCount: template.usageCount,
             updatedAt: template.updatedAt,
             accountId: template.accountId,
+            senderId: template.senderId,
           })))
       }
       if (!appliedInitialTemplate.current) {
