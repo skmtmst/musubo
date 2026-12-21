@@ -192,7 +192,43 @@ describe('V8 メッセージを作る・編集', () => {
     await mount('example=template-example-booking')
     expect((screen.getByLabelText('テンプレート名') as HTMLInputElement).value).toBe('予約の受付')
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('ご予約を受け付けました。')
+    await new Promise(resolve => setTimeout(resolve, 2200))
     expect(templatesApi.create).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '見本を入れる前に戻す' })) })
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('')
+    expect((screen.getByLabelText('テンプレート名') as HTMLInputElement).value).toBe('')
+  })
+
+  it('見本は手動で下書き保存でき、公開や送信をしない', async () => {
+    loadExamples.mockResolvedValue([{ id: 'style-sample:salon:care', name: '施術後のお手入れ', body: '保湿のご案内です。' }])
+    templatesApi.create.mockResolvedValue({ success: true, data: { id: 'sample-draft' } })
+    await mount('example=style-sample%3Asalon%3Acare')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await flush()
+    expect(templatesApi.create).toHaveBeenCalledWith(expect.objectContaining({ name: '施術後のお手入れ', messageType: 'text', messageContent: '保湿のご案内です。', accountId: 'account-a' }))
+    expect(templatesApi.publish).not.toHaveBeenCalled()
+  })
+
+  it('見本の読み込み中に入力した本文を上書きしない', async () => {
+    let finish!: (value: Array<{ id: string; name: string; body: string }>) => void
+    loadExamples.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    await mount('example=delayed')
+    type(screen.getByLabelText('本文'), '手で書いた本文')
+    await act(async () => finish([{ id: 'delayed', name: '遅い見本', body: '見本の本文' }]))
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('手で書いた本文')
+    expect(screen.queryByRole('button', { name: '見本を入れる前に戻す' })).toBeNull()
+  })
+
+  it('店舗を変えたら前の店舗の見本を残さない', async () => {
+    loadExamples.mockResolvedValueOnce([{ id: 'salon', name: '施術のお礼', body: 'サロンの本文' }]).mockResolvedValue([])
+    await mount('example=salon')
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('サロンの本文')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('')
+    expect(templatesApi.create).not.toHaveBeenCalled()
+    expect(loadExamples).toHaveBeenLastCalledWith('account-b')
   })
 
   it('見本が見つからないときは白紙のまま、理由を出す', async () => {

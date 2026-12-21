@@ -5,6 +5,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { notifySaved, notifyToast } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
+import { lockReason } from '@/components/shared/permission-lock'
 import { useEffect, useRef, useState } from 'react'
 import Link from '@/components/shared/list-navigation'
 import TextLink from '@/components/shared/text-link'
@@ -92,6 +93,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     return host?.initialMessage ? { ...fresh, draft: { ...fresh.draft, ...host.initialMessage } } : fresh
   }
   const [editorState, setEditor] = useState<TemplateEditorState>(initialState)
+  const [beforeExample, setBeforeExample] = useState<{ scope: string; draft: TemplateDraft } | null>(null)
+  const samplePending = beforeExample?.scope === scopeKey
   const [clean, setClean] = useState(() => snapshot(initialState().draft))
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; status: 'loading' | 'ready' | 'error' } | null>(null)
@@ -128,10 +131,16 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     setClean(snapshot(editor.draft))
     setConflict(null)
     setAutoCreated(null)
+    setBeforeExample(null)
   }
   const [draftAccount, setDraftAccount] = useState(selectedAccountId)
   if (draftAccount !== selectedAccountId) {
     setDraftAccount(selectedAccountId)
+    if (beforeExample) {
+      editor = { ...editor, draft: beforeExample.draft }
+      setEditor(editor)
+      setBeforeExample(null)
+    }
     if (!id && !host && !autoCreated && editor.draft.folderId) {
       editor = { ...editor, draft: { ...editor.draft, folderId: null } }
       setEditor(editor)
@@ -140,6 +149,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const { name, folderId, messageType, messageContent } = editor.draft
   /* H-18原文の再読込対策：入力が変わるたび呼ぶ側へ一時下書きを渡す。保存と同じ形。 */
   const draftSnapshot = snapshot(editor.draft)
+  const latestDraft = useRef(editor.draft)
+  latestDraft.current = editor.draft
   useEffect(() => {
     if (!host?.onDraftChange) return
     host.onDraftChange({ kind: 'message', name: editor.draft.name, messageType: editor.draft.messageType, messageContent: editor.draft.messageContent })
@@ -264,11 +275,13 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const [exampleNote, setExampleNote] = useState('')
   const exampleApplied = useRef<string | null>(null)
   useEffect(() => {
-    if (id || !example || exampleApplied.current === example) return
-    exampleApplied.current = example
+    const sampleKey = JSON.stringify([example, selectedAccountId])
+    if (host || id || !example || !selectedAccountId || !canMutate || exampleApplied.current === sampleKey) return
+    exampleApplied.current = sampleKey
     let cancelled = false
     let settled = false
-    loadTemplateExamples()
+    const initialDraft = snapshot(editor.draft)
+    loadTemplateExamples(selectedAccountId)
       .finally(() => { settled = true })
       .then((items) => {
         if (cancelled) return
@@ -277,6 +290,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           setExampleNote('見本が見つかりませんでした。白紙から作れます。')
           return
         }
+        if (!canMutateRef.current) return
+        if (snapshot(latestDraft.current) !== initialDraft) {
+          setExampleNote('入力を続けているため、見本を入れませんでした。')
+          return
+        }
+        setBeforeExample({ scope: scopeKey, draft: { ...latestDraft.current } })
         setEditor((prev) => (prev.requestedId === null
           ? { ...prev, draft: { ...prev.draft, name: found.name, messageType: 'text', messageContent: found.body } }
           : prev))
@@ -288,7 +307,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
       // 読み終わる前に片付けた（開いた直後の二度目の実行）なら、もう一度読めるように戻す。
       if (!settled) exampleApplied.current = null
     }
-  }, [id, example])
+  }, [id, example, selectedAccountId, canMutate, host])
 
   /* 差し込みはカーソルの位置へ入れる（今の画面と同じ）。 */
   const contentRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
@@ -344,6 +363,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         setAutoCreated(created)
       }
       setClean(snapshot(sent))
+      if (!silent) setBeforeExample(null)
       setConflict(null)
       return res.id
     } finally {
@@ -356,7 +376,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const autosave = useDraftAutosave({
     fingerprint: snapshot(editor.draft),
     dirty,
-    active: canMutate && !host,
+    active: canMutate && !host && !samplePending,
     enabled: !loading && !conflict && validateTemplateSave({ ...saveBinding, ...editor.draft }) === null,
     paused: leaveTarget !== null || saving || publishing,
     save: async () => (await saveNow({ silent: true })) !== null,
@@ -632,6 +652,11 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             {messageType === 'flex' || messageType === 'image' ? <Notice tone="warn" message={LEGACY_MESSAGE_NOTICE} /> : null}
             {error || loadFailed ? <Notice tone="danger" >{loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : error}</Notice> : null}
             {exampleNote && !id ? <p role="status" className={styles.error}>{exampleNote}</p> : null}
+            {samplePending ? <Notice tone="info" action={<Button variant="secondary" lockedReason={lockReason(canMutate)} onClick={() => {
+              if (!canMutate || !beforeExample || beforeExample.scope !== scopeKey) return
+              setEditor(previous => ({ ...previous, draft: beforeExample.draft }))
+              setBeforeExample(null)
+            }}>見本を入れる前に戻す</Button>}>見本を入れました。保存するまで変更は保存されません。</Notice> : null}
             <ValidationSummary problems={fields.listProblems()} onFocusFirst={fields.focusFirst} minProblems={2} />
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="名前とフォルダ" meta="一覧に出る名前です。友だちには見えません。" />
