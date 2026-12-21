@@ -2200,4 +2200,4 @@
 
 - [振替と回数の返却の保護](release-log/unreleased/624-kenta-money-makeup-guard-1221.md) — 反映履歴、確認 2026-12-21。
 
-- [振替の手動操作の試験対応](release-log/unreleased/0000-kenta-money-c10.md) — 反映履歴、確認 2026-12-22。
+- [振替の手動操作の試験対応](release-log/unreleased/641-kenta-money-c10.md) — 反映履歴、確認 2026-12-22。
