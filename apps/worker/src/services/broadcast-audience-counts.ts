@@ -28,4 +28,3 @@ export async function broadcastAudienceCounts(db: D1Database, broadcast: Broadca
   const recipients=limited?.recipientCount??counts.recipients;
   return {...counts,recipients,...(limited?{deliveryLimit:{candidateCount:limited.candidateCount,recipientCount:recipients,random:true}}:{})};
 }
-
