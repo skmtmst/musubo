@@ -600,6 +600,7 @@
 - [共通情報が使えないときのテスト送信の案内](release-log/unreleased/627-kenta-common-var-test-failure.md) — 反映履歴、確認 2026-12-21。
 
 - [統括の一斉配信の停止と再送の競合](release-log/unreleased/50-kenta-hq-stop-claims.md) — 統括の一斉配信の停止と再送の競合の履歴。確認 2026-11-13。
+- [一斉配信の過ぎた予約日時を保存しない](release-log/unreleased/59-kenta-broadcast-past-time.md) — 過ぎた日時で即送られる抜け道の修正履歴。確認 2026-11-14。
 - [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/439-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
 
 - [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。
