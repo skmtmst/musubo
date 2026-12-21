@@ -707,7 +707,8 @@
     "814_booking_menu_folder_index.sql",
     "815_hq_media_boundaries.sql",
     "816_hq_media_cleanup.sql",
-    "820_booking_entitlement_deletion_guard.sql"
+    "820_booking_entitlement_deletion_guard.sql",
+    "821_booking_makeup_entitlement_guard.sql"
   ],
-  "migrationCount": 708
+  "migrationCount": 709
 }
