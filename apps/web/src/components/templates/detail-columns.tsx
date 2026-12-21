@@ -7,7 +7,9 @@ import styles from './page-templates.module.css'
 import detailStyles from '@/components/shared/detail-content.module.css'
 
 /** 詳細の本文と補助欄。狭い板では補助欄を畳み、操作は開いて使う。 */
-export function DetailColumns({ children, aside, preview, asideLabel, expanded, onExpandedChange, presentation, variant, toggleLabel, showToggle = true, asideLayout }: {
+export function DetailColumns({ children, aside, preview, asideLabel, expanded, onExpandedChange, presentation, variant, toggleLabel, showToggle = true, asideLayout, collapsedActions }: {
+  /** 補助欄を開かずに使う、狭幅でも残す操作。 */
+  collapsedActions?: ReactNode
   asideLayout?: 'detail'
   variant?: 'restaurant-inventory' | 'restaurant-tables' | 'restaurant-ledger' | 'analysis-history' | 'style-dashboard' | 'style-roster' | 'followup-editor'
   children: ReactNode
@@ -47,6 +49,7 @@ export function DetailColumns({ children, aside, preview, asideLabel, expanded, 
   return <div className={styles.detailColumns} data-detail-columns={variant} data-presentation={presentation} data-has-aside={hasAside || undefined}>
     {hasAside && showToggle ? <div ref={toggleRef} className={styles.detailColumnToggle}>
       <Button aria-expanded={expanded} aria-controls={asideId} onClick={toggle}>{toggleLabel ?? asideLabel}</Button>
+      {collapsedActions}
     </div> : null}
     <div className={styles.detailColumnMain}>{children}</div>
     {hasAside ? <aside ref={asideRef} id={asideId} className={`${styles.detailColumnAside} ${detailStyles.surface}`} aria-label={asideLabel} data-expanded={expanded || undefined} data-detail-layout={asideLayout}><PreviewFirst preview={preview}>{aside}</PreviewFirst></aside> : null}
