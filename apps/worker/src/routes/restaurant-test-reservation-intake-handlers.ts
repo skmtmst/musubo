@@ -1,3 +1,4 @@
+import { completeReservationDuration } from '../services/restaurant-reservation-duration.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
@@ -121,6 +122,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  await completeReservationDuration(dbFor(c.env, storeId), storeId, body);
   const checked = validateInboundReservation({ ...body, externalId: `manual-${crypto.randomUUID()}` });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
   if (body.source === 'phone') {
@@ -218,8 +220,8 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
   const startsAt = new Date().toISOString();
-  const checked = validateInboundReservation({ ...body, customerName: body.customerName || '予約なしの来店',
-    startsAt, endsAt: new Date(Date.now() + DEFAULT_STAY_MINUTES * 60000).toISOString(), status: 'visited', externalId: `walk-in-${crypto.randomUUID()}` });
+  await completeReservationDuration(dbFor(c.env, storeId), storeId, Object.assign(body, { startsAt }));
+  const checked = validateInboundReservation({ ...body, customerName: body.customerName || '予約なしの来店', startsAt, status: 'visited', externalId: `walk-in-${crypto.randomUUID()}` });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["customerName"]);
   await expireRestaurantHolds(dbFor(c.env, storeId), undefined, storeId);
   const lockKey = `reservation:${storeId}`;
@@ -294,6 +296,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const body: Record<string, unknown> = (await c.req.json().catch(() => null)) || {};
   if (!Number.isInteger(body.expectedVersion) || Number(body.expectedVersion)<1) return inputError(c,{success:false,error:'予約の版を指定してください'},400,['expectedVersion']);
   if (body.expectedVersion!==current.customer_version) return c.json({success:false,error:'ほかの人が変更しました。最新を読み込んでください',code:'version_conflict',data:{version:current.customer_version}},409);
+  await completeReservationDuration(dbFor(c.env, current.store_id), current.store_id, body, current);
   const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
   const next = {

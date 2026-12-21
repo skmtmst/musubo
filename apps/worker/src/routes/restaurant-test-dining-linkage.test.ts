@@ -86,8 +86,15 @@ describe('予約の食事情報の現在値と履歴',()=>{
    expect(await response.json()).toMatchObject({data:{allergenOverlap:['えび'],allergyState:'present'}});
    response=await patch('dining',{allergyNote:'無し'});
    expect(await response.json()).toMatchObject({data:{allergenOverlap:[],allergyState:'none',allergies:null}});
-   response=await app().request('/api/restaurant-test/reservations/manual?account_id=account-1',{method:'POST',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({storeId:'store-ginza',customerName:'見本',guestCount:2,startsAt:'2027-10-02T09:00:00Z',endsAt:'2027-10-02T10:30:00Z',courseId:'course-a',allergies:[{kind:'other',value:'ｴﾋﾞ'}]})},env);
+   response=await app().request('/api/restaurant-test/reservations/manual?account_id=account-1',{method:'POST',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({storeId:'store-ginza',customerName:'見本',guestCount:2,startsAt:'2027-10-02T09:00:00Z',courseId:'course-a',allergies:[{kind:'other',value:'ｴﾋﾞ'}]})},env);
    expect(response.status).toBe(201);const created=await response.json() as {data:{id:string}};expect(created).toMatchObject({data:{allergenOverlap:['えび']}});const saved=testDb.raw.prepare('SELECT starts_at,ends_at FROM rt_reservations WHERE id=?').get(created.data.id) as {starts_at:string;ends_at:string};expect((Date.parse(saved.ends_at)-Date.parse(saved.starts_at))/60000).toBe(90);
+ });
+ it('終了時刻の省略だけコース時間を使い、明示値を尊重する',async()=>{
+   seed();expect((await patch('dining',{courseId:'course-a'})).status).toBe(200);
+   const end=()=> (testDb.raw.prepare("SELECT ends_at FROM rt_reservations WHERE id='dining'").get() as {ends_at:string}).ends_at;
+   expect(Date.parse(end())).toBe(Date.parse('2027-10-01T10:30:00Z'));
+   await patch('dining',{courseId:'course-b'});expect(Date.parse(end())).toBe(Date.parse('2027-10-01T11:00:00Z'));
+   await patch('dining',{courseId:'course-a',startsAt:'2027-10-01T09:00:00Z',endsAt:'2027-10-01T10:00:00Z'});expect(Date.parse(end())).toBe(Date.parse('2027-10-01T10:00:00Z'));
  });
  it('これまでの来店から今回を除外し、取消も数えない',async()=>{
    seed(); testDb.raw.exec("UPDATE rt_reservations SET customer_phone='09000000000',status='visited' WHERE id='dining'");
