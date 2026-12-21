@@ -1,4 +1,5 @@
 import type { Broadcast } from '@line-crm/db';
+import { legacyCorrectionContent } from './broadcast-correction-content.js';
 import { GapError } from './gap-common.js';
 import { parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 export const CORRECTION_TEXT = '先ほどのメッセージに誤りがありました。正しくは次のとおりです。〈ここに正しい内容〉';
@@ -24,7 +25,7 @@ export async function createCorrection(db: D1Database, original: Broadcast, key:
         parts.unshift({ id: crypto.randomUUID(), messageType: 'text', messageContent: CORRECTION_TEXT });
     if (parts.length > 5)
         throw new GapError('correction_message_limit', 409);
-    const legacyContent = original.message_bubbles_json ? null : original.message_type === 'text' ? { text: original.message_content } : original.message_type === 'flex' ? { flexJson: original.message_content } : original.message_type === 'carousel' ? { columnsJson: original.message_content } : JSON.parse(original.message_content);
+    const legacyContent = original.message_bubbles_json?null:legacyCorrectionContent(original.message_type,original.message_content);
     const bubbles = original.message_bubbles_json ? JSON.parse(original.message_bubbles_json) : [{ id: 'original', type: original.message_type, content: legacyContent }];
     const bubbleText = bubbles.findIndex((b: {
         type: string;
@@ -44,7 +45,7 @@ export async function createCorrection(db: D1Database, original: Broadcast, key:
  VALUES(?,?,?,?,?,?,'draft',?,?,?,?,?,?,'message',?,?,?,?)`).bind(id, `訂正：${original.title}`, parts[0].messageType, parts[0].messageContent, JSON.stringify(bubbles), 'segment', original.line_account_id, original.id, sender ? original.sender_id : null, sender ? original.sender_snapshot_json : null, original.track_links, original.measure_opens ?? 1, at, JSON.stringify({ operator: 'AND', rules: [{ type: 'is_following', value: true }] }), original.alt_text??null,contentOptions),
             db.prepare('INSERT INTO broadcast_corrections(broadcast_id,original_id,account_id,request_key,created_by,created_at) VALUES(?,?,?,?,?,?)').bind(id, original.id, original.line_account_id, key, staffId, at),
             db.prepare(`INSERT INTO broadcast_correction_recipients(broadcast_id,friend_id)
- SELECT ?,friend_id FROM messages_log WHERE broadcast_id=? AND direction='outgoing' AND line_account_id=?
+ SELECT ?,friend_id FROM messages_log WHERE broadcast_id=? AND direction='outgoing' AND COALESCE(delivery_type,'')!='test' AND line_account_id=?
  UNION SELECT ?,friend_id FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent' AND line_account_id=?
  UNION SELECT ?,id FROM friends WHERE ?='all' AND line_account_id=? AND is_following=1`).bind(id, original.id, original.line_account_id, id, original.id, original.line_account_id, id, original.target_type, original.line_account_id),
         ]);
@@ -62,17 +63,4 @@ export async function createCorrection(db: D1Database, original: Broadcast, key:
     }
     return { broadcastId: id, replayed: false };
 }
-/** Prepare only the saved successful recipients. Never re-evaluate the old tag/segment. */
-export async function prepareCorrectionRecipients(db: D1Database, b: Broadcast) {
-    const count = await db.prepare('SELECT count(*) n FROM broadcast_correction_recipients WHERE broadcast_id=?').bind(b.id).first<{
-        n: number;
-    }>();
-    if (!count?.n)
-        throw new GapError('correction_recipients_missing', 409);
-    await db.batch([
-        db.prepare(`INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state)
- SELECT ?,friend_id,?,?,'claimed' FROM broadcast_correction_recipients WHERE broadcast_id=?
- ON CONFLICT(broadcast_id,friend_id) DO NOTHING`).bind(b.id, b.line_account_id, b.send_attempt_no ?? 1, b.id),
-        db.prepare("UPDATE broadcasts SET status='sending',batch_offset=0,total_count=? WHERE id=?").bind(count.n, b.id),
-    ]);
-}
+export { prepareCorrectionRecipients } from './broadcast-correction-delivery.js';

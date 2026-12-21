@@ -16,6 +16,8 @@ vi.hoisted(() => {
 })
 
 const templatesApi = vi.hoisted(() => ({ get: vi.fn(), create: vi.fn(), update: vi.fn(), publish: vi.fn(), delete: vi.fn() }))
+const listSenders = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api/helpers/gap1', () => ({ lineSenderApi: { list: listSenders } }))
 const assetsCreate = vi.hoisted(() => vi.fn())
 const assetsPublish = vi.hoisted(() => vi.fn())
 const assetsList = vi.hoisted(() => vi.fn())
@@ -113,6 +115,8 @@ beforeEach(() => {
   role.value = verifiedStaffRole('owner')
   account.id = 'account-a'
   narrow.value = false
+  listSenders.mockReset()
+  listSenders.mockResolvedValue({ success: true, data: [] })
   push.mockReset()
   for (const fn of Object.values(templatesApi)) fn.mockReset()
   assetsCreate.mockReset()
@@ -134,6 +138,20 @@ afterEach(() => {
 })
 
 describe('V8 メッセージを作る・編集', () => {
+  it('無効になった送り手も控えとプレビューを保ち、本文の保存で送り手を消さない', async () => {
+    templatesApi.get.mockResolvedValue(detail({ senderId: 'inactive', sender: { name: '担当の佐藤', iconUrl: 'https://example.test/sato.png' } }))
+    templatesApi.update.mockResolvedValue({ success: true, data: { id: 'template-1', publishedVersion: 3, draftRevision: 3 } })
+    await mount('id=template-1')
+    expect(screen.getByText(/この送り手は現在使えません/)).toBeTruthy()
+    expect(screen.getByLabelText('お客さまに表示する送り手').textContent).toBe('担当の佐藤')
+    expect(host.querySelector('img[src="https://example.test/sato.png"]')).toBeTruthy()
+    expect(screen.queryByText('スタッフ名・アイコンの差し替えはしません。')).toBeNull()
+    type(screen.getByLabelText('本文'), '本文だけ更新')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await flush()
+    expect(templatesApi.update).toHaveBeenCalledWith('template-1', expect.objectContaining({ senderId: 'inactive', messageContent: '本文だけ更新' }))
+  })
+
   it('利用中のメッセージの公開確認に対象と環境を出す', async () => {
     templatesApi.get.mockResolvedValue(detail({ usedBy: { autoReplies: [], automations: [], scenarioSteps: [{ stepId: 's', scenarioId: 'scenario', scenarioName: 'ご案内', stepOrder: 1 }], reminderSteps: [], richMenuAreas: [], trackedLinks: [] } }))
     templatesApi.update.mockResolvedValue({ success: true, data: { id: 'template-1', publishedVersion: 3, draftRevision: 3 } })

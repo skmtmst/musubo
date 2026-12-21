@@ -391,12 +391,13 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
         {accountName:account.name,liffId,vars:commonVars,deliveredAt:testSendAt});
       const rendered = renderMessageParts(parts, context);
       assertMessagePartsResolved(rendered);
-      await lineClient.pushMessage(friend.line_user_id, withBroadcastSender(buildMessages(rendered),await effectiveBroadcastSender(c.env.DB,broadcast)));
+      const sender=await effectiveBroadcastSender(c.env.DB,broadcast);
+      await lineClient.pushMessage(friend.line_user_id,withBroadcastSender(buildMessages(rendered),sender));
       sent++;
       await c.env.DB.batch(rendered.map((part) => c.env.DB.prepare(
-        `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, delivery_type, source, created_at)
-           VALUES (?, ?, 'outgoing', ?, ?, NULL, 'test', 'broadcast', ?)`
-      ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, now)));
+        `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, delivery_type, source, created_at, line_account_id, sender_id, sender_snapshot_json)
+           VALUES (?, ?, 'outgoing', ?, ?, NULL, 'test', 'broadcast', ?, ?, ?, ?)`
+      ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, now,accountId,sender?broadcast.sender_id:null,sender?JSON.stringify(sender):null)));
     } catch (err) {
       logger.error("broadcasts.broadcasts_id_test_send_post_failed");
       failed++;

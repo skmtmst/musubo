@@ -300,7 +300,7 @@ export default function BroadcastDetail({
       href: duplicateHref, onSelect: () => router.push(duplicateHref),
     },
   ]
-  if(isSent&&!broadcast.hqRunId&&!impersonating)menuItems.push({id:'correction',label:correctionBusy?'下書きを作っています…':'訂正を送る',disabled:correctionBusy,onSelect:()=>{void makeCorrection()}})
+  if(isSent&&broadcast.lineAccountId&&broadcast.targetType!=='multi-account-dedup'&&!broadcast.hqRunId&&!broadcast.testMode&&broadcast.executionMode!=='simulation'&&!impersonating)menuItems.push({id:'correction',label:correctionBusy?'下書きを作っています…':'訂正を送る',disabled:correctionBusy,onSelect:()=>{void makeCorrection()}})
   if (isScheduled) {
     menuItems.push({
       id: 'cancel-reservation',
@@ -428,6 +428,7 @@ export default function BroadcastDetail({
               }
             />
             <Row label="送り方" value={broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
+            <Row label="送り手" value={broadcast.sender?.name??'アカウントの名前'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
             <Row

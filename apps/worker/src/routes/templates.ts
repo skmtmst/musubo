@@ -1,3 +1,5 @@
+import { storedTemplateSender,templateSenderResponse } from '../services/template-sender.js';
+import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { selectedBroadcastSender } from '../services/broadcast-sender.js';
 import { GapError } from '../services/gap-common.js';
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
@@ -596,7 +598,7 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
     });
     // 作成の返しも更新と同じ形にする。将来使うときにハマらないため。
     // 作った直後は未公開(版0・公開日時なし・下書きあり)。
-    return c.json({ success: true, data: { id: item.id, name: item.name, category: item.category, messageType: item.message_type, messageContent: item.message_content, messageBubbles: item.message_bubbles_json ? JSON.parse(item.message_bubbles_json) : null, question: questionValue(item.question_json), questionStatus: item.question_status, folderId: item.folder_id ?? null, hasDraft: true, publishedVersion: 0, publishedAt: null, draftRevision: 1, createdAt: item.created_at, updatedAt: item.updated_at } }, 201);
+    return c.json({ success: true, data: { ...templateSenderResponse(item), id: item.id, name: item.name, category: item.category, messageType: item.message_type, messageContent: item.message_content, messageBubbles: item.message_bubbles_json ? JSON.parse(item.message_bubbles_json) : null, question: questionValue(item.question_json), questionStatus: item.question_status, folderId: item.folder_id ?? null, hasDraft: true, publishedVersion: 0, publishedAt: null, draftRevision: 1, createdAt: item.created_at, updatedAt: item.updated_at } }, 201);
   } catch (err) {
     if(err instanceof GapError)return c.json({success:false,error:err.code},err.status);
     if (err instanceof MediaReferenceAccountError) {
@@ -728,7 +730,10 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
     }
     let savedDraft;
     if (hasContentEdit) {
-      const selectedSender=body.senderId===undefined?{}:await selectedBroadcastSender(c,existing.line_account_id,body.senderId);
+      const storedSender=storedTemplateSender(existing);
+      const keepsSender=body.senderId===undefined||(body.senderId||null)===storedSender.sender_id;
+      if(keepsSender&&!await mayUseBroadcastSender(c,storedSender))return c.json({success:false,error:'sender_forbidden'},403);
+      const selectedSender=keepsSender?{}:await selectedBroadcastSender(c,existing.line_account_id,body.senderId);
       savedDraft = await saveTemplateDraft(c.env.DB, id, {
         ...selectedSender,
         ...metadataUpdates,
@@ -759,6 +764,7 @@ templates.put('/api/templates/:id', requireDeliveryAccess('templates'), inputJso
         name: updated.name,
         category: updated.category,
         messageType: draftMessageTypeOf(updated),
+        ...templateSenderResponse(updated),
         messageContent: draftMessageContentOf(updated),
         question: questionValue(draftQuestionJsonOf(updated)),
         questionStatus: draftQuestionStatusOf(updated),
@@ -875,6 +881,7 @@ templates.post('/api/templates/:id/publish', requireDeliveryAccess('templates'),
     return c.json({
       success: true,
       data: {
+        ...templateSenderResponse(row,false),
         id: row.id,
         accountId: row.line_account_id,
         messageType: row.message_type,
@@ -918,6 +925,7 @@ templates.get('/api/templates/:id/versions', async (c) => {
     return c.json({
       success: true,
       data: versions.map((v) => ({
+        senderId:v.sender_id??null,sender:v.sender_snapshot_json?JSON.parse(v.sender_snapshot_json):null,
         versionNumber: v.version_number,
         status: v.status,
         messageType: v.message_type,

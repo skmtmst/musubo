@@ -4,6 +4,8 @@ import type { SegmentCondition } from '../../segment-condition'
 /** Broadcast type from API (now camelCase after worker serialization) */
 export type ApiBroadcast = Omit<Broadcast, 'targetType'> & {
   targetType: BroadcastTargetType;
+  testMode?:boolean;
+  executionMode?:'live'|'simulation';
   hqRunId?: string | null;
   correctionCount?: number;
   correctionOfBroadcastId?: string | null;

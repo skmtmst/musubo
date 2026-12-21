@@ -1,3 +1,4 @@
+import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
 import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';
@@ -104,6 +105,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     return inputError(c, { success: false, error: '送る相手を選んでください' }, 400, ["targetTagId"]);
   }
   const limitedDelivery = storedDeliveryLimit(existing);
+  let approvedCorrectionCount: number | undefined;
   let approvedLimitCount: number | undefined;
   let confirmedOptions: string | undefined;
   if (limitedDelivery && await simulationContext(c.env.DB, id)) return c.json({success:false,error:'人数に上限を付ける配信は、シミュレーションと併用できません。'},409);
@@ -148,6 +150,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
           threshold: approvalGate.threshold,
         }, approvalGate.status as 409, []);
     }
+    if(existing.correction_of_broadcast_id)approvedCorrectionCount=approvalGate.gate.recipientCount;
     const abResponse=await maybeStartAb(c,id,sendBody);if(abResponse)return abResponse;
     if(sendBody?.expectedVersion!==undefined && existing.line_account_id) {
       if(sendBody.scheduledAt!==undefined && (typeof sendBody.scheduledAt!=='string'||!Number.isFinite(Date.parse(sendBody.scheduledAt))||Date.parse(sendBody.scheduledAt)<=Date.now()))return c.json({success:false,error:'invalid_scheduled_at'},400);
@@ -209,6 +212,15 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       success: false,
       error: `Unsupported broadcast variables: ${unsupported.map((v) => `{{${v}}}`).join(', ')}`,
     }, 400, ["messageContent"]);
+  }
+
+  if(existing.correction_of_broadcast_id){
+    if(!['draft','scheduled'].includes(existing.status))return c.json({success:false,error:'Broadcast is already sent or sending'},409);
+    try{
+      const total=await prepareCorrectionRecipients(c.env.DB,existing,approvedCorrectionCount);
+      kickQueueProcessing(c,'correction');
+      return c.json({success:true,data:{id,status:'sending',totalCount:total},queued:true},202);
+    }catch(error){if(error instanceof GapError)return inputError(c,{success:false,error:error.code},error.status,error.code==='correction_missing_name'?['name']:[]);throw error;}
   }
 
   /*

@@ -15,11 +15,12 @@ import { lineSenderApi } from '@/lib/api/helpers/gap1'
 import styles from './sender-select.module.css'
 import Notice from './notice'
 
-export default function SenderSelect({ accountId, value, onChange, disabled, preservedSender, onResolved, layout = 'composer' }: {
+export default function SenderSelect({ accountId, value, onChange, disabled, preservedSender, onResolved, unavailableNote, layout = 'composer' }: {
   accountId: string | null
   /** 選んだ送り手の ID。空は「店の名前（送り手なし）」。 */
   value: string
   onChange: (senderId: string) => void
+  unavailableNote?:string
   layout?: 'composer' | 'field'
   preservedSender?: {id:string;name:string;iconUrl?:string} | null
   onResolved?: (sender:{name:string;iconUrl?:string}|null)=>void
@@ -56,6 +57,6 @@ export default function SenderSelect({ accountId, value, onChange, disabled, pre
         ...(preservedSender&&!senders.some(row=>row.id===preservedSender.id)?[{value:preservedSender.id,label:`${preservedSender.name}（保存した送り手）`}]:[]),
         ...senders.map((sender) => ({ value: sender.id, label: preservedSender?.id===sender.id?`${preservedSender.name}（保存した送り手）`:sender.visibility === 'owner_only' ? `${sender.name}（自分の送り手）` : sender.name })),
       ]}
-    /> : null}<p className={styles.name}>お客さまに表示する名前：<output aria-label="お客さまに表示する送り手">{name}</output></p>{failed ? <Notice tone="warn" message={preservedSender?"送り手の一覧を読み込めませんでした。保存した送り手で送ります。":"送り手を読み込めませんでした。店の名前で送信します。"} /> : null}</div>
+    /> : null}<p className={styles.name}>お客さまに表示する名前：<output aria-label="お客さまに表示する送り手">{name}</output></p>{!failed&&unavailableNote&&preservedSender?.id===value&&!senders.some(sender=>sender.id===value)?<Notice tone="warn" message={unavailableNote}/>:null}{failed ? <Notice tone="warn" message={preservedSender?"送り手の一覧を読み込めませんでした。保存した送り手で送ります。":"送り手を読み込めませんでした。店の名前で送信します。"} /> : null}</div>
   )
 }

@@ -32,7 +32,7 @@ export async function effectiveBroadcastSender(db: D1Database, b: Pick<Broadcast
 export function withBroadcastSender(messages: Message[], sender: SenderSnapshot | null): Message[] {
     return sender ? messages.map(message => ({ ...message, sender })) : messages;
 }
-export async function mayUseBroadcastSender(c: Context<Env>, b: Broadcast): Promise<boolean> {
+export async function mayUseBroadcastSender(c: Context<Env>, b: Pick<Broadcast,'sender_id'|'line_account_id'>): Promise<boolean> {
     if (!b.sender_id)
         return true;
     const row = await c.env.DB.prepare('SELECT visibility,owner_staff_id FROM line_senders WHERE id=? AND account_id=?').bind(b.sender_id, b.line_account_id).first<{

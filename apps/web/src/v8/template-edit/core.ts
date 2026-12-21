@@ -84,6 +84,8 @@ export function templateSaveGuard(binding: TemplateAccountBinding): string | nul
 
 export interface TemplateDraft {
   senderId?: string | null;
+  sender?:{name:string;iconUrl?:string}|null;
+  senderSnapshotId?:string|null;
   name: string
   category: string
   folderId: string | null
@@ -215,6 +217,7 @@ export function newTemplateEditorState(templateId: string | null, visual: boolea
 export function draftFromDetail(data: TemplateDetailData): TemplateDraft {
   return {
     senderId:data.senderId,
+    ...(data.sender?{sender:data.sender,senderSnapshotId:data.senderId}:{}),
     name: data.name,
     category: data.category ?? '',
     folderId: data.folderId ?? null,

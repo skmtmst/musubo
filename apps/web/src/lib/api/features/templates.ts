@@ -16,7 +16,7 @@ export const templatesMethods = {
         name: string;
         category: string;
         messageType: string;
-        senderId?: string | null;
+        senderId?: string | null; sender?: {name:string;iconUrl?:string}|null;
         messageContent: string;
         messageBubbles?: BroadcastBubble[] | null;
         /** R194: 管理一覧の抜粋・検索が読む最新の下書き本文。公開版だけのときは null。 */
@@ -78,7 +78,7 @@ export const templatesMethods = {
           name: string;
           category: string;
           messageType: string;
-          senderId?: string | null;
+          senderId?: string | null; sender?: {name:string;iconUrl?:string}|null;
         messageContent: string;
         messageBubbles?: BroadcastBubble[] | null;
           folderId: string | null;
@@ -109,7 +109,7 @@ export const templatesMethods = {
         name: string;
         category: string;
         messageType: string;
-        senderId?: string | null;
+        senderId?: string | null; sender?: {name:string;iconUrl?:string}|null;
         messageContent: string;
         messageBubbles?: BroadcastBubble[] | null;
         question: TemplateQuestion | null;
@@ -155,7 +155,7 @@ export const templatesMethods = {
         id: string;
         accountId: string | null;
         messageType: string;
-        senderId?: string | null;
+        senderId?: string | null; sender?: {name:string;iconUrl?:string}|null;
         messageContent: string;
         messageBubbles?: BroadcastBubble[] | null;
         publishedVersion: number;
@@ -191,7 +191,7 @@ export const templatesMethods = {
       /** 置き場。省略・null は未分類。 */
       folderId?: string | null
     }) =>
-      fetchApi<ApiResponse<{ id: string; name: string; category: string; messageType: string; messageContent: string;
+      fetchApi<ApiResponse<{ senderId?:string|null;sender?:{name:string;iconUrl?:string}|null; id: string; name: string; category: string; messageType: string; messageContent: string;
         messageBubbles?: BroadcastBubble[] | null; publishedVersion: number; draftRevision: number; folderId: string | null; createdAt: string; updatedAt: string }>>(
         '/api/templates',
         { method: 'POST', body: JSON.stringify(data) },
@@ -212,7 +212,7 @@ export const templatesMethods = {
         folderId?: string | null
       },
     ) =>
-      fetchApi<ApiResponse<{ id: string; name: string; category: string; messageType: string; messageContent: string;
+      fetchApi<ApiResponse<{ senderId?:string|null;sender?:{name:string;iconUrl?:string}|null; id: string; name: string; category: string; messageType: string; messageContent: string;
         messageBubbles?: BroadcastBubble[] | null; publishedVersion: number; draftRevision: number; folderId: string | null; createdAt: string; updatedAt: string }>>(
         `/api/templates/${id}`,
         { method: 'PUT', body: JSON.stringify(data) },
@@ -242,7 +242,7 @@ export const templatesMethods = {
         versionNumber: number;
         status: 'in_use' | 'reserved' | 'past';
         messageType: string;
-        senderId?: string | null;
+        senderId?: string | null; sender?: {name:string;iconUrl?:string}|null;
         messageContent: string;
         messageBubbles?: BroadcastBubble[] | null;
         carouselActions: unknown | null;

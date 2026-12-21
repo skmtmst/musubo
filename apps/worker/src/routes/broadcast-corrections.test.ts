@@ -68,3 +68,7 @@ test('模擬配信を訂正経由で実送信の下書きへ変換しない',asy
  d.raw.exec(`INSERT INTO broadcast_execution_contexts(broadcast_id,account_id,purpose,created_via,created_by,request_key,request_fingerprint) VALUES('original','a','notice','manual','o','simulation','simulation')`);
  expect((await create()).status).toBe(409);expect(d.raw.prepare('SELECT count(*) n FROM broadcast_corrections').get()).toEqual({n:0});
 });
+test('旧形式の画像URLを安全に引き継ぎ、テスト記録を訂正宛先へ追加しない',async()=>{
+ d.raw.exec("UPDATE broadcasts SET message_type='image',message_content='https://example.test/image.png' WHERE id='original';INSERT INTO messages_log(id,friend_id,direction,message_type,content,source,line_account_id,broadcast_id,delivery_type) VALUES('test','failed','outgoing','text','試験','broadcast','a','original','test')");
+ const res=await create();expect(res.status).toBe(201);const id=(await res.json() as any).data.broadcastId;const draft=d.raw.prepare('SELECT message_bubbles_json FROM broadcasts WHERE id=?').get(id) as {message_bubbles_json:string};expect(JSON.parse(draft.message_bubbles_json)[1].content).toEqual({originalContentUrl:'https://example.test/image.png',previewImageUrl:'https://example.test/image.png'});expect(d.raw.prepare('SELECT friend_id FROM broadcast_correction_recipients WHERE broadcast_id=?').all(id)).toEqual([{friend_id:'sent'}]);
+});
