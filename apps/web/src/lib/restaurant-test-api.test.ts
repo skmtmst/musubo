@@ -28,3 +28,9 @@ it.each([undefined, '', '   ', 'reservation/a'])('空き卓照会は空の除外
   expect(query.get('excludeReservationId')).toBe(excludeReservationId?.trim() || null);
   expect(query.get('guestCount')).toBe('2');
 });
+
+it('過去の来店照会へ今回の予約の除外IDを渡す',async()=>{
+ await restaurantTestApi.customerHistory('account','store',{phone:'09000000000',excludeReservationId:'reservation/a'});
+ const query=new URL(transport.request.mock.calls[0][0],'http://test').searchParams;
+ expect(query.get('excludeReservationId')).toBe('reservation/a');expect(query.get('storeId')).toBe('store');
+});

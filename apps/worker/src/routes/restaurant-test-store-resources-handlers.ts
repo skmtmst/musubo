@@ -679,8 +679,8 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   const phone = normalizePhone(c.req.query('phone') ?? '');
   if ((!lineUid && !phone) || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
   const db = dbFor(c.env, storeId);
-  const where = `r.store_id = ? AND r.status IN ('visited', 'seated') AND ${lineUid ? 'r.line_uid = ?' : `${customerPhoneSql} = ?`}`;
-  const args = [storeId, lineUid || phone];
+  const where = `r.store_id = ? AND r.id <> ? AND r.status IN ('visited', 'seated') AND ${lineUid ? 'r.line_uid = ?' : `${customerPhoneSql} = ?`}`;
+  const args = [storeId, c.req.query('excludeReservationId') || '', lineUid || phone];
   const count = await db.prepare(`SELECT COUNT(*) AS total FROM rt_reservations r WHERE ${where}`).bind(...args).first<{ total: number }>();
   const rows = await db.prepare(`SELECT r.id, r.starts_at, r.guest_count, r.allergy_note, r.allergies_json, t.label AS table_label, m.name AS course_name
     FROM rt_reservations r LEFT JOIN rt_tables t ON t.id = r.table_id LEFT JOIN rt_menu_items m ON m.id = r.course_id

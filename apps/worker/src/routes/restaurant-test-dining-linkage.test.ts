@@ -89,5 +89,15 @@ describe('予約の食事情報の現在値と履歴',()=>{
    response=await app().request('/api/restaurant-test/reservations/manual?account_id=account-1',{method:'POST',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({storeId:'store-ginza',customerName:'見本',guestCount:2,startsAt:'2027-10-02T09:00:00Z',endsAt:'2027-10-02T10:30:00Z',courseId:'course-a',allergies:[{kind:'other',value:'ｴﾋﾞ'}]})},env);
    expect(response.status).toBe(201);const created=await response.json() as {data:{id:string}};expect(created).toMatchObject({data:{allergenOverlap:['えび']}});const saved=testDb.raw.prepare('SELECT starts_at,ends_at FROM rt_reservations WHERE id=?').get(created.data.id) as {starts_at:string;ends_at:string};expect((Date.parse(saved.ends_at)-Date.parse(saved.starts_at))/60000).toBe(90);
  });
+ it('これまでの来店から今回を除外し、取消も数えない',async()=>{
+   seed(); testDb.raw.exec("UPDATE rt_reservations SET customer_phone='09000000000',status='visited' WHERE id='dining'");
+   const history=async()=>{const response=await app().request('/api/restaurant-test/customers/history?account_id=account-1&storeId=store-ginza&phone=09000000000&excludeReservationId=dining',{headers:{Authorization:'Bearer owner-key'}},env);return response.json()};
+   expect(await history()).toMatchObject({data:{visitCount:0,visits:[]}});
+   for(const status of ['visited','seated','confirmed','cancelled']){testDb.raw.prepare("UPDATE rt_reservations SET status=?,departed_at=NULL WHERE id='dining'").run(status);expect(await history()).toMatchObject({data:{visitCount:0}});}
+   testDb.raw.exec("INSERT INTO rt_seat_visit_marks(id,reservation_id,store_id,kind,marked_at) VALUES('arrived','dining','store-ginza','visited','2027-10-01T09:00:00Z'); UPDATE rt_reservations SET status='visited',departed_at='2027-10-01T11:00:00Z' WHERE id='dining'");expect(await history()).toMatchObject({data:{visitCount:0}});
+   testDb.raw.exec("INSERT INTO rt_reservations(id,store_id,source,customer_name,customer_phone,guest_count,starts_at,ends_at,status) VALUES('past','store-ginza','phone','見本','09000000000',2,'2027-09-01T09:00:00Z','2027-09-01T11:00:00Z','visited')");
+   expect(await history()).toMatchObject({data:{visitCount:1}});
+   testDb.raw.exec("UPDATE rt_reservations SET status='cancelled' WHERE id='past'");expect(await history()).toMatchObject({data:{visitCount:0}});
+ });
 
 });
