@@ -1,8 +1,11 @@
 import { runOperation } from './operations.js';
 import type { StripeTestEnv } from './transport.js';
-export { readOperation, retrieveOperation } from './operations.js';
+export { readOperation, retrieveOperation, runOperation } from './operations.js';
 export { requireStripeTest } from './transport.js';
-export type { Operation,ProviderResult } from './types.js';
+export { operationDto } from './types.js';
+export { scheduleStripeTestCharges } from './schedule.js';
+export { applyStripeTestEvent, drainStripeTestReceipts, connectTestRefundEnvelope } from './webhooks.js';
+export type { Kind,Operation,ProviderResult } from './types.js';
 export interface StripeTestAction {
  db:D1Database; env:StripeTestEnv; account:string; targetId:string; key:string;
  input:Record<string,unknown>; actor:{id:string;name:string};

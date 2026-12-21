@@ -1,10 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { gapAccount,gapBody,gapKey,gapWrite,GapError } from '../services/gap-common.js';
-import { requireStripeTest } from '../features/booking/stripe-test/transport.js';
-import { readOperation, retrieveOperation, runOperation } from '../features/booking/stripe-test/operations.js';
-import { operationDto, type Kind } from '../features/booking/stripe-test/types.js';
-import { scheduleStripeTestCharges } from '../features/booking/stripe-test/schedule.js';
+import { requireStripeTest, readOperation, retrieveOperation, runOperation, operationDto, type Kind, scheduleStripeTestCharges } from '../features/booking/stripe-test/index.js';
 export const bookingStripeTest=new Hono<Env>();
 bookingStripeTest.onError((e,c)=>c.json({success:false,error:e instanceof GapError?e.code:'stripe_test_unavailable'},e instanceof GapError?e.status:503));
 bookingStripeTest.use('/api/booking/admin/stripe-test/*',async(c,next)=>{

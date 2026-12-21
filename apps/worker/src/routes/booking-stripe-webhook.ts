@@ -1,4 +1,4 @@
-import { applyStripeTestEvent, drainStripeTestReceipts, connectTestRefundEnvelope } from '../features/booking/stripe-test/webhooks.js';
+import { applyStripeTestEvent, drainStripeTestReceipts, connectTestRefundEnvelope } from '../features/booking/stripe-test/index.js';
 import { logger } from '@line-crm/shared/server';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
