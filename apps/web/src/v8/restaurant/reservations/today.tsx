@@ -252,7 +252,8 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
   const nextOtherDay = next ? !sameDay(new Date(next.starts_at), day) : false
 
   const pending = countedBookings.filter((item) => item.status === 'pending')
-  const allergies = bookings.filter((item) => item.allergy_note).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  // 「なし」と書いた予約はアレルギーありに数えない（詳細の窓と同じ見分け方）。
+  const allergies = bookings.filter((item) => { const note = item.allergy_note?.trim(); return Boolean(note && note !== 'なし' && note !== '無し') }).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
   const tableById = new Map(tables.map((table) => [table.id, table]))
 
   /* 選んだ日の、これからの混む時間に空いている卓。 */
