@@ -113,6 +113,32 @@ async function inventoryMatchesReservations() {
   return rows;
 }
 
+it('期限切れの仮押さえと同時刻の隔離メールを手で取り込んでも、在庫は正本と同じ人数になる', async () => {
+  testDb.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES
+    ('account-1','統括','import-1','synthetic','synthetic'),('account-2','見本店','import-2','synthetic','synthetic'),('account-3','別店','import-3','synthetic','synthetic');
+    INSERT INTO rt_media(id,code,name,parser_key) VALUES('import-media','hotpepper','見本媒体','hotpepper');
+    INSERT INTO rt_inbound_emails(id,message_id,store_id,media_id,status,quarantine_reason)
+      VALUES('import-email','import-message','store-ginza','import-media','quarantined','kind_unknown');
+    INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,hold_expires_at)
+      VALUES('expired-import-hold','store-ginza','manual','期限切れの仮押さえ',3,'${from}','${to}','pending',datetime('now','-10 minutes'));`);
+  for (let n=0;n<3;n++) testDb.raw.prepare(`INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,slot_minutes)
+    VALUES(?,'store-ginza',?,10,30)`).run('import-slot-'+n,new Date(Date.parse(from)+n*1800000).toISOString());
+  if(process.env.RESTAURANT_SPEED_D1) {const local=await localRestaurantD1(testDb);runtime=local.runtime;testDb.db=local.db;env.DB=local.db;}
+  const path='/api/restaurant-test/inbound-emails/import-email/manual-import?account_id=account-1';
+  const input={customerName:'取り込む予約',guestCount:2,startsAt:from,endsAt:to};
+  const first=await requestAs(path,'owner-key','POST',input);
+  expect(first.status,await first.clone().text()).toBe(201);
+  const actual=await testDb.db.prepare(`SELECT id,reserved_count,guest_count FROM rt_inventory_occupancy
+    WHERE id LIKE 'import-slot-%' ORDER BY id`).all();
+  expect(actual.results).toEqual([0,1,2].map(n=>({id:'import-slot-'+n,reserved_count:2,guest_count:2})));
+  expect(await testDb.db.prepare("SELECT status FROM rt_reservations WHERE id='expired-import-hold'").first()).toEqual({status:'pending'});
+  const repeated=await requestAs(path,'owner-key','POST',input);
+  expect(repeated.status).toBe(200);
+  expect(await repeated.json()).toMatchObject({data:{duplicate:true}});
+  expect((await testDb.db.prepare(`SELECT reserved_count FROM rt_inventory_slots WHERE id LIKE 'import-slot-%'`).all()).results)
+    .toEqual([{reserved_count:2},{reserved_count:2},{reserved_count:2}]);
+},60000);
+
 it('保存直後に在庫と予約を読めて、作成・配席・人数・日時・来店・取消は無関係の未来枠を更新しない', async () => {
   testDb.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES
     ('account-1','統括','speed-1','synthetic','synthetic'),('account-2','見本店','speed-2','synthetic','synthetic'),('account-3','別店','speed-3','synthetic','synthetic');
