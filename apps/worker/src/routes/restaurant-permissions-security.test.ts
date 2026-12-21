@@ -316,6 +316,75 @@ describe('閲覧者および予約閲覧のみの担当者へ返す個人情報�
     expect(styleText).not.toContain('08022223333');
   });
 
+  it('閲覧専用者の電話予約でも生電話番号を返さずに来店回数を数え、特定できないマスク電話は偽の0回にしない', async () => {
+    grant([], ['/restaurant-test/reservations']);
+    fixture.raw.exec(`
+      UPDATE staff_members SET access_level='read_only' WHERE id='permissions-staff';
+      UPDATE rt_reservations SET source='phone', line_uid=NULL, status='visited', customer_phone='０９０－１２３４－５６７８' WHERE id='r';
+    `);
+
+    // 1. 既存画面が送るマスク済み電話（店舗内で一意）では正しい来店回数1回を返し、生番号・内部メモは含めない
+    const maskedUnique = await request('customers/history?account_id=a&storeId=store&phone=090-****-5678');
+    expect(maskedUnique.status).toBe(200);
+    const maskedUniqueText = await maskedUnique.text();
+    expect(maskedUniqueText).not.toContain('09012345678');
+    expect(maskedUniqueText).not.toContain('０９０');
+    expect(maskedUniqueText).not.toContain('常連・窓側希望の内部メモ');
+    expect(JSON.parse(maskedUniqueText)).toMatchObject({
+      success: true,
+      data: { visitCount: 1, visits: [expect.objectContaining({ id: 'r' })] },
+    });
+
+    // 2. 同じマスク形（090-****-5678）になる別番号の客が同一店舗に複数いる場合、マスク電話単独では偽の0回にせず未取得(visitCount:null)を返す
+    fixture.raw.exec(`
+      INSERT INTO rt_reservations(id,store_id,source,customer_name,customer_phone,guest_count,starts_at,ends_at,status)
+      VALUES('r-same-mask','store','phone','別客','09099995678',2,'2026-11-02T03:00:00Z','2026-11-02T04:00:00Z','confirmed');
+    `);
+    const maskedAmbiguous = await request('customers/history?account_id=a&storeId=store&phone=090-****-5678');
+    expect(maskedAmbiguous.status).toBe(200);
+    expect(await maskedAmbiguous.json()).toEqual({
+      success: true,
+      data: { visitCount: null, visits: [], unavailable: true },
+    });
+
+    // 3. 担当店舗を確認した reservationId 指定なら、同じマスク形の別人がいても対象予約本人の正確な来店回数（1回 / 0回）を電話番号非露出で返せる
+    const byResVisited = await request('customers/history?account_id=a&storeId=store&reservationId=r');
+    expect(byResVisited.status).toBe(200);
+    const byResVisitedText = await byResVisited.text();
+    expect(byResVisitedText).not.toContain('09012345678');
+    expect(JSON.parse(byResVisitedText)).toMatchObject({
+      success: true,
+      data: { visitCount: 1, visits: [expect.objectContaining({ id: 'r' })] },
+    });
+
+    const byResFirstTimer = await request('customers/history?account_id=a&storeId=store&reservationId=r-same-mask');
+    expect(byResFirstTimer.status).toBe(200);
+    expect(await byResFirstTimer.json()).toEqual({
+      success: true,
+      data: { visitCount: 0, visits: [] },
+    });
+
+    // 4. 該当番号が存在しないマスク照会や不正マスク文字列（****）も偽の0回にしない
+    for (const unknownMask of ['090-****-1111', '****']) {
+      const res = await request(`customers/history?account_id=a&storeId=store&phone=${encodeURIComponent(unknownMask)}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        success: true,
+        data: { visitCount: null, visits: [], unavailable: true },
+      });
+    }
+
+    // 5. 他店舗の予約IDを自店舗指定に混ぜても404で拒否し、担当外店舗への照会も拒否する
+    fixture.raw.exec(`
+      UPDATE staff_members SET account_scope='accounts' WHERE id='permissions-staff';
+      INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('permissions-staff','a',datetime('now'));
+      INSERT INTO rt_reservations(id,store_id,source,customer_name,customer_phone,guest_count,starts_at,ends_at,status)
+      VALUES('r-other-store','foreign-store','phone','他店客','09055556666',2,'2026-11-02T03:00:00Z','2026-11-02T04:00:00Z','visited');
+    `);
+    expect((await request('customers/history?account_id=a&storeId=store&reservationId=r-other-store')).status).toBe(404);
+    expect((await request('customers/history?account_id=a&storeId=foreign-store&reservationId=r-other-store')).status).toBe(400);
+  });
+
   it('予約editを持つ担当者には電話番号全文と内部メモ・会計額を返す', async () => {
     grant(['/restaurant-test/reservations']);
     const snapRes = await request('snapshot?account_id=a');
