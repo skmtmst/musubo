@@ -1,3 +1,4 @@
+import { STRIPE_TEST_BASELINE } from './openapi-coverage-stripe-test-baseline.js';
 import { ACCOUNT_EMAIL_BASELINE } from './openapi-coverage-account-email-baseline.js';
 import { AUTHENTICATION_BASELINE } from './openapi-coverage-authentication-baseline.js';
 import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
@@ -14,6 +15,7 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
   ...ACCOUNT_EMAIL_BASELINE,
+  ...STRIPE_TEST_BASELINE,
   'GET /api/interpolation/candidates',
   'GET /api/instagram/inbox',
   'GET /api/instagram/inbox-status',
@@ -329,7 +331,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/booking/admin/payments/export',
   'GET /api/booking/admin/staff/today-counts',
   'POST /api/booking/admin/payments/{id}/send-link',
-  'GET /api/booking/admin/stripe-review',
   'GET /api/booking/admin/payment-events',
   'POST /api/booking/admin/payment-events/{id}/replay',
   'GET /api/events/admin/events/{id}/payment',
@@ -879,7 +880,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/booking/admin/waitlist/{id}/convert',
   'POST /api/booking/payments/start',
   'POST /api/booking/payments/webhook/{provider}',
-  'POST /api/booking/stripe-test/webhook',
   'POST /api/booking/payments/{id}/refund',
   'GET /api/booking/payments/{id}/refunds',
   'POST /api/booking/payments/{id}/booking',

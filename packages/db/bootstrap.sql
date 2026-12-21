@@ -1693,7 +1693,7 @@ CREATE TABLE booking_charges (
  kind TEXT NOT NULL CHECK(kind IN('cancellation_fee','no_show_fee')),amount INTEGER NOT NULL CHECK(amount>=0),
  policy_snapshot_json TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN('pending','processing','succeeded','failed','unknown','waived','refunded')),
  reason TEXT,actor_staff_id TEXT,stripe_payment_intent_id TEXT,idempotency_key TEXT,version INTEGER NOT NULL DEFAULT 1,
- test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),created_at TEXT NOT NULL,updated_at TEXT NOT NULL, confirmed_at TEXT, scheduled_at TEXT, notice_due_at TEXT, notice_status TEXT NOT NULL DEFAULT 'not_requested' CHECK(notice_status IN('not_requested','held')), source_operation_id TEXT REFERENCES booking_stripe_test_operations(id),
  UNIQUE(booking_id,kind),UNIQUE(line_account_id,idempotency_key)
 );
 
@@ -2081,7 +2081,7 @@ CREATE TABLE booking_payment_methods (
  id TEXT PRIMARY KEY, friend_id TEXT NOT NULL REFERENCES friends(id),line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
  setup_id TEXT NOT NULL UNIQUE, stripe_customer_id TEXT, stripe_payment_method_id TEXT,card_brand TEXT,card_last4 TEXT,
  test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','ready','detached')),
- idempotency_key TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(line_account_id,friend_id,idempotency_key)
+ idempotency_key TEXT NOT NULL,created_at TEXT NOT NULL, connected_account TEXT,UNIQUE(line_account_id,friend_id,idempotency_key)
 );
 
 CREATE TABLE booking_payment_refunds (
@@ -2096,7 +2096,7 @@ CREATE TABLE booking_payment_refunds (
   actor_label TEXT NOT NULL,
   notify_line INTEGER NOT NULL DEFAULT 0 CHECK(notify_line IN (0,1)),
   notification_status TEXT NOT NULL CHECK(notification_status IN ('not_requested','simulated','unavailable')),
-  created_at TEXT NOT NULL CHECK(julianday(created_at) IS NOT NULL),
+  created_at TEXT NOT NULL CHECK(julianday(created_at) IS NOT NULL), provider_refund_id TEXT, connected_account TEXT,
   UNIQUE(payment_id,idempotency_key)
 );
 
@@ -2204,6 +2204,49 @@ CREATE TABLE booking_stripe_connect_states (
   status TEXT NOT NULL CHECK(status IN ('pending','exchanging','disconnecting','finished','failed')),
   expires_at TEXT NOT NULL CHECK(julianday(expires_at) IS NOT NULL),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE booking_stripe_test_notices (
+ charge_id TEXT NOT NULL REFERENCES booking_charges(id),
+ kind TEXT NOT NULL CHECK(kind='charge_notice'),
+ policy_version TEXT NOT NULL,
+ due_at TEXT NOT NULL,
+ dry_run INTEGER NOT NULL DEFAULT 1 CHECK(dry_run=1),
+ sent INTEGER NOT NULL DEFAULT 0 CHECK(sent=0),
+ PRIMARY KEY(charge_id,kind,policy_version)
+);
+
+CREATE TABLE booking_stripe_test_operations (
+ id TEXT PRIMARY KEY,
+ line_account_id TEXT NOT NULL,
+ tenant_id TEXT NOT NULL,
+ friend_id TEXT NOT NULL,
+ connected_account TEXT NOT NULL,
+ connection_identity TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN('customer','setup','checkout','charge','refund')),
+ target_id TEXT NOT NULL,
+ economic_key TEXT NOT NULL,
+ request_key TEXT NOT NULL,
+ request_json TEXT NOT NULL CHECK(json_valid(request_json)),
+ amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount>=0),
+ currency TEXT NOT NULL DEFAULT 'jpy' CHECK(currency='jpy'),
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','processing','requires_action','succeeded','failed','unknown','expired','canceled')),
+ review_required INTEGER NOT NULL DEFAULT 0 CHECK(review_required IN(0,1)),
+ provider_object_id TEXT,
+ provider_payment_id TEXT,
+ checkout_url TEXT,
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(line_account_id,kind,target_id),
+ UNIQUE(line_account_id,request_key),
+ UNIQUE(line_account_id,economic_key),
+ UNIQUE(connected_account,provider_object_id)
+);
+
+CREATE TABLE booking_stripe_test_settings (
+ line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+ auto_charge INTEGER NOT NULL DEFAULT 0 CHECK(auto_charge IN(0,1))
 );
 
 CREATE TABLE booking_sync_notice_outbox (
@@ -10558,6 +10601,8 @@ CREATE INDEX idx_booking_audit_logs_booking
 CREATE INDEX idx_booking_business_hours_setting_weekday
   ON booking_business_hours(booking_settings_id, weekday, start_time);
 
+CREATE INDEX idx_booking_charges_schedule ON booking_charges(status,scheduled_at);
+
 CREATE INDEX idx_booking_customers_account_name
   ON booking_customers(line_account_id, display_name);
 
@@ -10600,6 +10645,8 @@ CREATE INDEX idx_booking_payments_booking
 CREATE INDEX idx_booking_payments_status_hold
   ON booking_payments(line_account_id, status, hold_until);
 
+CREATE UNIQUE INDEX idx_booking_refunds_provider ON booking_payment_refunds(connected_account,provider_refund_id) WHERE provider_refund_id IS NOT NULL;
+
 CREATE INDEX idx_booking_reminders_v298_status_scheduled
   ON booking_reminders(status, scheduled_at);
 
@@ -10608,6 +10655,8 @@ CREATE INDEX idx_booking_resource_consumptions_resource
 
 CREATE INDEX idx_booking_resources_account_active
   ON booking_resources(line_account_id, is_active, id);
+
+CREATE INDEX idx_booking_stripe_test_person ON booking_stripe_test_operations(line_account_id,friend_id,status);
 
 CREATE INDEX idx_booking_visit_marks_account
   ON booking_visit_marks(line_account_id, marked_at DESC);
@@ -12976,6 +13025,34 @@ CREATE TRIGGER booking_staff_photo_usage_delete AFTER DELETE ON staff BEGIN DELE
 CREATE TRIGGER booking_staff_photo_usage_insert AFTER INSERT ON staff BEGIN DELETE FROM media_usages WHERE ref_kind = 'booking_staff' AND ref_id = NEW.id; INSERT INTO media_usages(media_id,ref_kind,ref_id) SELECT NEW.photo_media_id, 'booking_staff', NEW.id WHERE NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL; END;
 
 CREATE TRIGGER booking_staff_photo_usage_update AFTER UPDATE ON staff BEGIN DELETE FROM media_usages WHERE ref_kind = 'booking_staff' AND ref_id = NEW.id; INSERT INTO media_usages(media_id,ref_kind,ref_id) SELECT NEW.photo_media_id, 'booking_staff', NEW.id WHERE NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL; END;
+
+CREATE TRIGGER booking_stripe_test_charge_balance_guard BEFORE UPDATE OF status ON booking_charges
+WHEN NEW.status IN('processing','succeeded') AND EXISTS(
+ SELECT 1 FROM booking_charges other WHERE other.booking_id=NEW.booking_id AND other.line_account_id=NEW.line_account_id
+ AND other.id<>NEW.id AND other.status IN('processing','unknown','succeeded','refunded')
+ AND (NEW.source_operation_id IS NOT NULL OR other.source_operation_id IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'stripe_test_booking_charge_conflict'); END;
+
+CREATE TRIGGER booking_stripe_test_charge_confirmed AFTER INSERT ON booking_charges
+BEGIN UPDATE booking_charges SET confirmed_at=NEW.created_at WHERE id=NEW.id; END;
+
+CREATE TRIGGER booking_stripe_test_charge_reconfirmed AFTER UPDATE OF status ON booking_charges
+WHEN NEW.status='pending' AND OLD.status='waived'
+BEGIN UPDATE booking_charges SET confirmed_at=NEW.updated_at,scheduled_at=NULL,notice_due_at=NULL,notice_status='not_requested' WHERE id=NEW.id; END;
+
+CREATE TRIGGER booking_stripe_test_customer_deleted BEFORE DELETE ON friends
+BEGIN
+ UPDATE workflow_steps SET status='canceled',input_json='{"redacted":true}',result_json='{"redacted":true}',error_code='customer_deleted',
+  customer_redaction_requested_at=COALESCE(customer_redaction_requested_at,CAST(strftime('%s','now') AS INTEGER)*1000)
+ WHERE process_kind='booking_stripe_test' AND subject_id IN(SELECT id FROM booking_stripe_test_operations WHERE friend_id=OLD.id AND line_account_id=OLD.line_account_id); UPDATE booking_stripe_test_operations SET friend_id='deleted',request_json='{"redacted":true}',checkout_url=NULL,
+  status=CASE WHEN status IN('pending','processing','requires_action') THEN 'unknown' ELSE status END
+ WHERE friend_id=OLD.id AND line_account_id=OLD.line_account_id; END;
+
+CREATE TRIGGER booking_stripe_test_refund_guard BEFORE UPDATE OF status ON booking_charges
+WHEN OLD.source_operation_id IS NOT NULL AND NEW.status='refunded' AND OLD.status<>'refunded'
+ AND NOT EXISTS(SELECT 1 FROM booking_stripe_test_operations o WHERE o.line_account_id=OLD.line_account_id
+  AND o.kind='refund' AND o.target_id=OLD.id AND o.status='succeeded')
+BEGIN SELECT RAISE(ABORT,'stripe_test_refund_requires_verified_operation'); END;
 
 CREATE TRIGGER booking_sync_notice_booking_delete AFTER DELETE ON bookings BEGIN INSERT INTO booking_sync_notice_queue(line_account_id) VALUES(OLD.line_account_id) ON CONFLICT(line_account_id) DO UPDATE SET generation=generation+1,updated_at=datetime('now'); END;
 

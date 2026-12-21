@@ -26,7 +26,7 @@ export async function applyBookingStripeReceipt(db: D1Database, account: string,
   const binding = JSON.parse(bound.input_json!) as BookingStripeBinding;
   if (binding.connectAccount !== event.account || binding.objectId !== event.object.id || binding.objectKind !== event.object.kind
     || (event.object.kind === 'checkout.session' && event.object.checkoutMode !== (binding.purpose === 'payment_method' ? 'setup' : 'payment'))
-    || binding.customerId !== event.object.customer || (binding.purpose !== 'payment_method' && (binding.amount !== event.object.amount || binding.currency !== event.object.currency))
+    || (binding.purpose==='payment_refund' ? binding.paymentIntentId!==event.object.paymentIntent || (event.object.customer!==null&&binding.customerId!==event.object.customer) : binding.customerId !== event.object.customer) || (binding.purpose !== 'payment_method' && (binding.amount !== event.object.amount || binding.currency !== event.object.currency))
     || (receipt.input.retentionAccountId !== null && receipt.input.retentionAccountId !== binding.accountId)) return review('stripe_binding_mismatch');
   // 後からの再接続先へ付け替えない。元の店・本人・tenantが残ることもbatchで再検査する。
   const guard = db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM line_accounts a JOIN tenants t ON t.id=a.tenant_id JOIN friends f ON f.line_account_id=a.id
