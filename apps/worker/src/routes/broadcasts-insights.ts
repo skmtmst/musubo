@@ -1,4 +1,5 @@
 import { commonVarTestError } from '../services/common-var-test-error.js';
+import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -273,6 +274,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   if (!await canAccessBroadcast(c.env.DB, c.get('staff'), broadcast)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(!await mayUseBroadcastSender(c,broadcast))return c.json({success:false,error:'sender_forbidden'},403);
   if (broadcast.status !== 'draft' && broadcast.status !== 'scheduled') {
     return inputError(c, { success: false, error: 'Only draft or scheduled broadcasts can be test-sent' }, 400, []);
   }
@@ -387,12 +389,13 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
         {accountName:account.name,liffId,vars:commonVars,deliveredAt:testSendAt});
       const rendered = renderMessageParts(parts, context);
       assertMessagePartsResolved(rendered);
-      await lineClient.pushMessage(friend.line_user_id, buildMessages(rendered));
+      const sender=await effectiveBroadcastSender(c.env.DB,broadcast);
+      await lineClient.pushMessage(friend.line_user_id,withBroadcastSender(buildMessages(rendered),sender));
       sent++;
       await c.env.DB.batch(rendered.map((part) => c.env.DB.prepare(
-        `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, delivery_type, source, created_at)
-           VALUES (?, ?, 'outgoing', ?, ?, NULL, 'test', 'broadcast', ?)`
-      ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, now)));
+        `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, delivery_type, source, created_at, line_account_id, sender_id, sender_snapshot_json)
+           VALUES (?, ?, 'outgoing', ?, ?, NULL, 'test', 'broadcast', ?, ?, ?, ?)`
+      ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, now,accountId,sender?broadcast.sender_id:null,sender?JSON.stringify(sender):null)));
     } catch (err) {
       logger.error("broadcasts.broadcasts_id_test_send_post_failed");
       failed++;

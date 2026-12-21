@@ -63,6 +63,11 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const correctionState = vi.hoisted(() => ({ value: false }))
+vi.mock('./use-broadcast-identity', async importOriginal => {
+  const actual = await importOriginal<typeof import('./use-broadcast-identity')>()
+  return { ...actual, useBroadcastIdentity: (accountId: string | null) => ({ ...actual.useBroadcastIdentity(accountId), ...(correctionState.value ? { correctionDraft: { id: 'correction', correctionOfBroadcastId: 'original' } } : {}) }) }
+})
 import BroadcastForm from './broadcast-form'
 import type { BroadcastStepKey } from './broadcast-steps'
 import { PageChromeProvider } from '@/components/shell/page-chrome'
@@ -374,4 +379,19 @@ it('送信設定からメッセージへ直接戻れる', async () => {
     expect(onStepChange).toHaveBeenCalledWith('message')
     expect(createApi).not.toHaveBeenCalled()
   } finally { unmount() }
+})
+
+it('訂正の前後移動では固定済みの配信対象の段を飛ばす', async () => {
+  correctionState.value = true
+  try {
+    await renderForm('message', { visualQaAugustCampaign: true })
+    try {
+      expect(container.querySelector('nav[aria-label="配信作成の進み"] button[aria-label="配信対象に戻る"]')).toBeNull()
+      expect([...container.querySelectorAll('button')].some(b => b.textContent?.includes('B 案を追加'))).toBe(false)
+      await click(button('基本設定へ戻る'))
+      expect(onStepChange).toHaveBeenLastCalledWith('basic')
+    } finally { unmount() }
+    await renderForm('basic', { visualQaAugustCampaign: true })
+    try { await click(button('メッセージ設定へ')); expect(onStepChange).toHaveBeenLastCalledWith('message') } finally { unmount() }
+  } finally { correctionState.value = false }
 })

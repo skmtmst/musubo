@@ -1,4 +1,7 @@
 'use client'
+import { broadcastPreflightRequest } from './broadcast-preflight-request'
+import { useBroadcastIdentity } from './use-broadcast-identity'
+import SenderSelect from '@/components/shared/sender-select'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
@@ -158,6 +161,7 @@ export default function BroadcastForm({
     },
   })
   useEffect(() => { saveConflict.clear(); setDraftReloadId(null) }, [selectedAccountId, saveConflict.clear])
+  const {senderId,setSenderId,senderInfo,setSenderInfo,correctionDraft,restoreIdentity}=useBroadcastIdentity(selectedAccountId)
   const [title, setTitle] = useState(visualQaAugustCampaign ? '8月キャンペーンのお知らせ' : '')
   const [internalMemo, setInternalMemo] = useState('')
   const [deliveryMethod, setDeliveryMethod] = useState<'new' | 'template' | 'duplicate'>('new')
@@ -436,6 +440,7 @@ export default function BroadcastForm({
         setDraftError('この下書きは別のLINEアカウントで作られています。アカウントを切り替えて開き直してください。')
         return
       }
+      restoreIdentity(draft)
       setTitle(draft.title)
       setInternalMemo(draft.internalMemo ?? '')
       setTrackLinks(draft.trackLinks)
@@ -494,6 +499,7 @@ export default function BroadcastForm({
         }
       }
 
+      if(draft.correctionOfBroadcastId){setTargetMode('advanced');setCondition(draft.segmentConditions??null);setConditionDraft(draft.segmentConditions??null)}
       // 予約日時。保存値はUTC、入力は一覧と同じ日本時間（EVENT-05と同じ決めごと）。
       if (draft.scheduledAt) {
         const jst = japanCalendar(new Date(draft.scheduledAt))
@@ -639,6 +645,7 @@ export default function BroadcastForm({
             usageCount: template.usageCount,
             updatedAt: template.updatedAt,
             accountId: template.accountId,
+            senderId: template.senderId,
           })))
       }
       if (!appliedInitialTemplate.current) {
@@ -655,6 +662,7 @@ export default function BroadcastForm({
             : null
         if (bubble) {
           placeTemplateBubble(bubble)
+          setSenderId(template?.senderId??'')
           setTitle(template?.name ?? contentTemplate?.name ?? '')
           setShowTemplatePicker(false)
         }
@@ -719,6 +727,7 @@ export default function BroadcastForm({
    * 送信の経路が別（キューに載せずにその場で送る）で、少人数のときに速い。
    */
   const targetPayload = useCallback(() => {
+    if(correctionDraft)return {targetType:'segment' as const,targetTagId:null,segmentConditions:correctionDraft.segmentConditions??{operator:'AND' as const,rules:[{type:'is_following' as const,value:true}]}}
     if (!audience) return { targetType: 'tag' as const, targetTagId: '', segmentConditions: undefined }
     if (targetMode === 'tag' && tagId && !excludeTagId) {
       return { targetType: 'tag' as const, targetTagId: tagId, segmentConditions: undefined }
@@ -728,7 +737,7 @@ export default function BroadcastForm({
       targetTagId: null,
       segmentConditions: audience,
     }
-  }, [audience, tagId, targetMode, excludeTagId])
+  }, [audience, tagId, targetMode, excludeTagId,correctionDraft])
   /*
    * 宛先か本文が変わったら、少し待ってから自動で確かめる。
    *
@@ -783,7 +792,7 @@ export default function BroadcastForm({
   }
   const placeTemplateBubble = (bubble: BroadcastBubble) => placeBroadcastTemplate(bubble, { index: composerTemplateIndex, bubbles, setBubbles, updateBubble, setError })
   const moveBubble = (index: number, direction: -1 | 1) => setBubbles((items) => { const next = [...items]; const [item] = next.splice(index, 1); next.splice(index + direction, 0, item); return next })
-  const applyTemplate = (template: BroadcastTemplateOption) => applyBroadcastTemplate({ placeTemplateBubble, saveErrors, selectedAccountId, selectedAccountIdRef, setComposerBusy, setShowTemplatePicker, setTemplateApplyError, templateApplyLock }, template)
+  const applyTemplate = (template: BroadcastTemplateOption) => { return applyBroadcastTemplate({ onApplied:setSenderId, placeTemplateBubble, saveErrors, selectedAccountId, selectedAccountIdRef, setComposerBusy, setShowTemplatePicker, setTemplateApplyError, templateApplyLock }, template) }
 
   /*
    * 複製で引き継ぐのは題名と本文だけ。宛先・予約日時・配信元アカウントは
@@ -858,23 +867,7 @@ export default function BroadcastForm({
    * 応答と一緒に残すので、宛先・本文・日時が変わったあとに古い確認を
    * そのまま使い回さない（IDEA-06「条件変更で古い確認が解除される」）。
    */
-  const preflightRequestBody = () => {
-    const first = bubbles[0]
-    const content = first?.type === 'text' ? String(first.content.text ?? '') : ''
-    const target = targetPayload()
-    return {
-      targetType: target.targetType,
-      targetTagId: target.targetTagId,
-      // 条件を渡さないと、絞り込みを無視した人数（＝全員）が返る。
-      segmentConditions: target.segmentConditions ?? null,
-      lineAccountId: selectedAccountId || null,
-      messageContent: content,
-      scheduledAt: scheduledAtIso(),
-      messageCount: bubbles.length,
-      deliveryLimit,
-      stealthSpreadMinutes: broadcastSpreadMinutes(effectiveSpreadMinutes),
-    }
-  }
+  const preflightRequestBody = () => broadcastPreflightRequest({bubbles,target:targetPayload(),accountId:selectedAccountId,scheduledAt:scheduledAtIso(),deliveryLimit,spreadMinutes:effectiveSpreadMinutes,broadcastId:correctionDraft?.id})
 
   /**
    * 配信前チェック。
@@ -933,13 +926,14 @@ export default function BroadcastForm({
   const currentPreflightKey = JSON.stringify(preflightRequestBody())
   const preflight = preflightResult !== null && preflightKey === currentPreflightKey ? preflightResult : null
   const {
-    audienceCount, audienceDisplayCount, confirmAudienceLabel, exclusionNote,
+    audienceCount, audienceDisplayCount, confirmAudienceLabel:baseConfirmAudienceLabel, exclusionNote,
     quota, quotaInsufficient, quotaNote, evaluatedAtLabel, concurrentBroadcasts,
     scheduledLabel, sendWhenLabel,
   } = broadcastPreflightSummary({
     preflight, targetMode, tags, tagId, scenarios, scenariosStatus, audience,
     excludeTagId, sendMode, scheduledDate, scheduledTime, spreadMinutes: effectiveSpreadMinutes,
   })
+  const confirmAudienceLabel=correctionDraft?'訂正を送る相手（作成時に固定）':baseConfirmAudienceLabel
   const stepProblems = () => broadcastStepProblems({
     ...stepCheckInput(),
     lengthProblem: lengthNotice.tone === 'error' ? lengthNotice.description : null,
@@ -950,7 +944,7 @@ export default function BroadcastForm({
   const sendInputProblem = useRef<string | null>(null)
   sendInputProblem.current = liveStepProblems.audience?.message ?? liveStepProblems.schedule?.message ?? null
 
-  const draftPayload = (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number) => buildBroadcastDraft({ afterActionVersionId, bubbles, currentStep, folderId, internalMemo, measureOpens, messageButtons, deliveryLimit, selectedAccountId, sendChoice, spreadStartMode, spreadMinutes: effectiveSpreadMinutes, scheduledDate, scheduledTime, targetMode, targetPayload, title, trackLinks }, scheduledAt, saveAsDraft, confirmedCount)
+  const draftPayload = (scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number) => ({ senderId:senderId||null, ...buildBroadcastDraft({ afterActionVersionId, bubbles, currentStep, folderId, internalMemo, measureOpens, messageButtons, deliveryLimit, selectedAccountId, sendChoice, spreadStartMode, spreadMinutes: effectiveSpreadMinutes, scheduledDate, scheduledTime, targetMode, targetPayload, title, trackLinks }, scheduledAt, saveAsDraft, confirmedCount) })
 
   /**
    * テスト後の修正も同じ下書きへ上書きし、予約時に別レコードを作らない。
@@ -1103,6 +1097,8 @@ export default function BroadcastForm({
   })
   const stepOrder: BroadcastStepKey[] = ['basic', 'audience', 'message', 'schedule', 'confirm']
   const currentStepIndex = currentStep ? stepOrder.indexOf(currentStep) : -1
+  const previousStepIndex = correctionDraft && currentStep === 'message' ? 0 : currentStepIndex - 1
+  const nextStepIndex = correctionDraft && currentStep === 'basic' ? 2 : Math.min(currentStepIndex + 1, stepOrder.length - 1)
   /*
    * 設計 C：いまいる所（URL の ?step=）と入力済みを分ける。
    * 以前は居場所より前の段を全部 done にしていたので、「次へ」で進んでも
@@ -1115,11 +1111,11 @@ export default function BroadcastForm({
         const needsFix = !filled && stepOrder.indexOf(step.key) < currentStepIndex
         return {
           ...step,
-          anchor: stepOrder.indexOf(step.key) > currentStepIndex ? undefined : step.anchor,
+          anchor: correctionDraft&&step.key==='audience'||stepOrder.indexOf(step.key)>currentStepIndex?undefined:step.anchor,
           label: ({ basic: '基本設定', audience: '配信対象', message: 'メッセージを作成', schedule: '送信設定', confirm: '最終確認' })[step.key],
           state: (needsFix ? 'attention' : filled && stepOrder.indexOf(step.key) < currentStepIndex ? 'done' : 'todo') as 'done' | 'todo' | 'attention',
           // 段ごとの画面にいるときは、済み・要修正の段を押すとその段へ移る。
-          onSelect: stepOrder.indexOf(step.key) < currentStepIndex && onStepChange ? () => goToStep(step.key) : undefined,
+          onSelect: !(correctionDraft&&step.key==='audience')&&stepOrder.indexOf(step.key) < currentStepIndex && onStepChange ? () => goToStep(step.key) : undefined,
         }
       })
     : progressSteps
@@ -1165,10 +1161,11 @@ export default function BroadcastForm({
     },
     notice: templateSaveError ? <Notice tone="danger">{templateSaveError}</Notice> : undefined,
   } : undefined
-  const saveComposerTemplate = () => saveBroadcastTemplate({ bubbles, composerBusy, saveErrors, selectedAccount, selectedAccountId, selectedAccountIdRef, setComposerBusy, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, templateSaveCreatedId, templateSaveIndex, templateSaveName })
+  const saveComposerTemplate = () => saveBroadcastTemplate({ senderId,bubbles, composerBusy, saveErrors, selectedAccount, selectedAccountId, selectedAccountIdRef, setComposerBusy, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, templateSaveCreatedId, templateSaveIndex, templateSaveName })
   const messageVisited = useBroadcastStepVisited(currentStep === null || currentStep === 'message' || showTemplatePicker || inlineComposer !== null)
   const shows = (step: BroadcastStepKey) => currentStep === null || currentStep === step
-  const goToStep = (step: BroadcastStepKey) => onStepChange?.(step)
+  const goToStep = (step: BroadcastStepKey) => onStepChange?.(correctionDraft && step === 'audience' ? 'message' : step)
+  useEffect(() => { if(correctionDraft && currentStep === 'audience') onStepChange?.('message') },[correctionDraft,currentStep,onStepChange])
   /*
    * R580: 保存を押した段で理由を示し、直す欄がある段へ移動できるようにする。
    *
@@ -1382,9 +1379,11 @@ export default function BroadcastForm({
           </section>
         ) : null}
         <BroadcastBasicStep {...{ canCreateFolder, createFolder, deliveryMethod, duplicateRecent, folderId, folders, goToStep, internalMemo, recentBroadcasts, recentState, retryRecent, setComposerTemplateIndex, setComposerTemplateKind, setDeliveryMethod, setFolderId, setInternalMemo, setShowTemplatePicker, setTitle, shows, title }} />
-        <BroadcastAudienceStep {...{ audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }} />
+        {correctionDraft ? <Notice tone="info" message="訂正は元の配信の宛先に送ります。送信済みの内容は変わりません。" /> : null}
+        {!correctionDraft&&<BroadcastAudienceStep {...{ audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }} />}
         <div className={shows('message') ? 'contents' : 'hidden'}>{messageVisited && <>
-        <BroadcastMessageStep {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
+        <SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
+        <BroadcastMessageStep correction={!!correctionDraft} {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
         {showTemplatePicker && (
           <EntityPickerDialog key={selectedAccountId ?? ''} title="テンプレートを選ぶ" searchPlaceholder="テンプレート名・本文で探す"
             folders={[...templateFolders, ...(assetFolderData.folders ?? []).map(folder => ({ ...folder, id: `asset-folder:${folder.id}` }))]} foldersFailed={assetFolderData.failed} busy={composerBusy} error={templateApplyError}
@@ -1448,17 +1447,17 @@ export default function BroadcastForm({
     </div>
     <BroadcastLengthNotice visible={shows('message')} notice={lengthNotice} />
       </StepContent>
-      <BroadcastPreviewRail reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }} />
+      <BroadcastPreviewRail senderName={senderInfo?.name} senderIconUrl={senderInfo?.iconUrl} reviewKey={visualQaAugustCampaign ? 'visual-example' : JSON.stringify([senderId,bubbles, ab.hasB, ab.b, messageButtons, selectedAccountId, scheduledDate, scheduledTime, sendMode, effectiveSpreadMinutes])} {...{ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }} />
     </CreateColumns>
 
-    <StickyBar className={styles.footer} status={currentStep && footerReason ? <span id="broadcast-footer-reason" role="note">{footerReason}</span> : undefined} leadAction={currentStepIndex > 0 ? <Button type="button" disabled={saving || composerBusy} onClick={() => goToStep(stepOrder[currentStepIndex - 1])}><ArrowLeft size={16} aria-hidden />{currentStep === 'schedule' ? 'メッセージ' : progressSteps[currentStepIndex - 1].label}へ戻る</Button> : null} actions={(
+    <StickyBar className={styles.footer} status={currentStep && footerReason ? <span id="broadcast-footer-reason" role="note">{footerReason}</span> : undefined} leadAction={currentStepIndex > 0 ? <Button type="button" disabled={saving || composerBusy} onClick={() => goToStep(stepOrder[previousStepIndex])}><ArrowLeft size={16} aria-hidden />{currentStep === 'schedule' ? 'メッセージ' : progressSteps[previousStepIndex].label}へ戻る</Button> : null} actions={(
       <>
       {currentStep ? (
         <>
           <Button variant="secondary" type="button" disabled={saving || composerBusy} onClick={() => saveDraftNow()} busy={saving}>{currentStep === 'message' && <Save size={16} aria-hidden />}{'下書きを保存する'}</Button>
           {currentStep !== 'confirm' ? (
-            <Button variant="primary" disabled={composerBusy || nextBlockReason !== null} aria-describedby={nextBlockReason ? 'broadcast-footer-reason' : undefined} onClick={() => { if (nextBlockReason === null) goToStep(stepOrder[Math.min(currentStepIndex + 1, stepOrder.length - 1)]) }}>
-              {currentStep === 'basic' ? '対象設定へ'
+            <Button variant="primary" disabled={composerBusy || nextBlockReason !== null} aria-describedby={nextBlockReason ? 'broadcast-footer-reason' : undefined} onClick={() => { if (nextBlockReason === null) goToStep(stepOrder[nextStepIndex]) }}>
+              {currentStep === 'basic' ? (correctionDraft ? 'メッセージ設定へ' : '対象設定へ')
                 : currentStep === 'audience' ? 'メッセージ設定へ'
                   : currentStep === 'message' ? '送信設定へ'
                     : '配信前チェックへ'}<ArrowRight size={16} aria-hidden />

@@ -13,10 +13,10 @@ import BroadcastTextBubble from './broadcast-text-bubble'
 
 
 /** LINE の見え方の吹き出し1つ。統括の一括配信（v8/hq-broadcasts）も使う。 */
-export function BubblePreview({ bubble, buttons = [], accountName, composer = false, time, tokenNames }: { time?: string; bubble: BroadcastBubble; buttons?: BroadcastMessageButton[]; accountName?: string; composer?: boolean; tokenNames?: InsertTokenNames }) {
+export function BubblePreview({ bubble, buttons = [], senderIconUrl, accountName, composer = false, time, tokenNames }: { senderIconUrl?:string; time?: string; bubble: BroadcastBubble; buttons?: BroadcastMessageButton[]; accountName?: string; composer?: boolean; tokenNames?: InsertTokenNames }) {
   const text = String(bubble.content.text ?? '')
   const imageUrl = String(bubble.content.previewImageUrl ?? bubble.content.imageUrl ?? '')
-  if (bubble.type === 'text') return <BroadcastTextBubble text={text} buttons={buttons} accountName={accountName} time={time} tokenNames={tokenNames} />
+  if (bubble.type === 'text') return <BroadcastTextBubble senderIconUrl={senderIconUrl} text={text} buttons={buttons} accountName={accountName} time={time} tokenNames={tokenNames} />
   if (bubble.type === 'sticker') {
     const st = (bubble.content.state as MessageKindState | undefined)?.sticker
     return st?.packageId && st?.stickerId

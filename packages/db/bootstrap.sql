@@ -2418,6 +2418,22 @@ CREATE TABLE broadcast_asset_versions (
   UNIQUE (asset_id, version_number)
 );
 
+CREATE TABLE broadcast_correction_recipients (
+ broadcast_id TEXT NOT NULL REFERENCES broadcast_corrections(broadcast_id) ON DELETE CASCADE,
+ friend_id TEXT NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+ PRIMARY KEY(broadcast_id,friend_id)
+);
+
+CREATE TABLE broadcast_corrections (
+ broadcast_id TEXT PRIMARY KEY REFERENCES broadcasts(id) ON DELETE CASCADE,
+ original_id TEXT NOT NULL REFERENCES broadcasts(id),
+ account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ request_key TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(account_id,request_key)
+);
+
 CREATE TABLE broadcast_execution_contexts (
  broadcast_id TEXT PRIMARY KEY REFERENCES broadcasts(id) ON DELETE CASCADE,account_id TEXT NOT NULL REFERENCES line_accounts(id),
  purpose TEXT NOT NULL CHECK(purpose IN('transaction','notice','marketing')),execution_mode TEXT NOT NULL DEFAULT 'simulation' CHECK(execution_mode='simulation'),
@@ -2554,7 +2570,7 @@ CREATE TABLE "broadcasts" (
   CHECK (message_options_json IS NULL OR json_valid(message_options_json)), after_action_version_id TEXT
   REFERENCES common_action_versions(id) ON DELETE RESTRICT, lock_version INTEGER NOT NULL DEFAULT 1
   CHECK (lock_version > 0), stopped_at TEXT, stopped_by TEXT, send_attempt_no INTEGER NOT NULL DEFAULT 1, common_var_snapshot TEXT
-  CHECK (common_var_snapshot IS NULL OR json_valid(common_var_snapshot)), common_var_snapshot_at TEXT, approval_status TEXT NOT NULL DEFAULT 'none', approval_requested_by_staff_id TEXT, approval_requested_at TEXT, approval_approver_staff_id TEXT, approval_note TEXT, approval_decided_by_staff_id TEXT, approval_decided_at TEXT, approval_reject_reason TEXT, approval_confirmed_count INTEGER, hq_run_id TEXT REFERENCES hq_broadcast_runs(id));
+  CHECK (common_var_snapshot IS NULL OR json_valid(common_var_snapshot)), common_var_snapshot_at TEXT, approval_status TEXT NOT NULL DEFAULT 'none', approval_requested_by_staff_id TEXT, approval_requested_at TEXT, approval_approver_staff_id TEXT, approval_note TEXT, approval_decided_by_staff_id TEXT, approval_decided_at TEXT, approval_reject_reason TEXT, approval_confirmed_count INTEGER, hq_run_id TEXT REFERENCES hq_broadcast_runs(id), correction_of_broadcast_id TEXT REFERENCES broadcasts(id), sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)));
 
 CREATE TABLE calendar_bookings (
   id             TEXT PRIMARY KEY,
@@ -9409,7 +9425,7 @@ CREATE TABLE template_versions (
   effective_from TEXT,
   created_by_staff_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')), message_bubbles_json TEXT
-  CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), hq_template_version_id TEXT,
+  CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), hq_template_version_id TEXT, sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)),
   UNIQUE (template_id, version_number)
 );
 
@@ -9435,7 +9451,7 @@ CREATE TABLE "templates" (
   CHECK (draft_question_json IS NULL OR json_valid(draft_question_json)), draft_question_status TEXT
   CHECK (draft_question_status IS NULL OR draft_question_status IN ('draft', 'published')), publish_idempotency_key TEXT, draft_revision INTEGER NOT NULL DEFAULT 0, message_bubbles_json TEXT
   CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), draft_message_bubbles_json TEXT
-  CHECK(draft_message_bubbles_json IS NULL OR (json_valid(draft_message_bubbles_json) AND json_type(draft_message_bubbles_json)='array' AND json_array_length(draft_message_bubbles_json) BETWEEN 1 AND 5)), deleted_at TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1);
+  CHECK(draft_message_bubbles_json IS NULL OR (json_valid(draft_message_bubbles_json) AND json_type(draft_message_bubbles_json)='array' AND json_array_length(draft_message_bubbles_json) BETWEEN 1 AND 5)), deleted_at TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1, sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)), draft_sender_id TEXT REFERENCES line_senders(id), draft_sender_snapshot_json TEXT CHECK(draft_sender_snapshot_json IS NULL OR json_valid(draft_sender_snapshot_json)));
 
 CREATE TABLE tenant_data_purge_audit (
   id TEXT PRIMARY KEY,
@@ -10653,6 +10669,10 @@ CREATE INDEX idx_broadcast_asset_folders_account
 
 CREATE INDEX idx_broadcast_asset_versions_asset
   ON broadcast_asset_versions(asset_id, version_number DESC);
+
+CREATE INDEX idx_broadcast_correction_original ON broadcasts(correction_of_broadcast_id) WHERE correction_of_broadcast_id IS NOT NULL;
+
+CREATE INDEX idx_broadcast_correction_recipients_friend ON broadcast_correction_recipients(friend_id);
 
 CREATE INDEX idx_broadcast_insights_broadcast_id ON broadcast_insights(broadcast_id);
 

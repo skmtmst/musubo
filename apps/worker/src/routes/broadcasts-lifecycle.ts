@@ -1,3 +1,5 @@
+import { selectedBroadcastSender,mayUseBroadcastSender } from '../services/broadcast-sender.js';
+import { GapError } from '../services/gap-common.js';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { storedDeliveryLimit, deliveryLimitFromOptions, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { logger } from '@line-crm/shared/server';
@@ -38,6 +40,7 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   }
 
   const body = await c.req.json<{
+    senderId?: string | null;
     title?: string;
     messageType?: BroadcastMessageType;
     messageContent?: string;
@@ -62,6 +65,9 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     confirmedRecipientCount?: unknown;
   }>();
 
+  const keepsSender=body.senderId===undefined||(body.senderId||null)===(existing.sender_id??null);
+  if(keepsSender&&!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
+  if((body.targetType??existing.target_type)==='multi-account-dedup'&&(body.senderId===undefined?existing.sender_id:body.senderId))return c.json({success:false,error:'sender_requires_single_account'},400);
   const existingRaw = existing as unknown as Record<string, unknown>;
   const resultingTargetType = body.targetType ?? existing.target_type;
   const requestedAccountIds = resultingTargetType === 'multi-account-dedup'
@@ -213,6 +219,7 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   }
 
   const snapshotSemanticsChanged = (
+    (body.senderId!==undefined&&(body.senderId||null)!==(existing.sender_id??null)) ||
     (body.messageType !== undefined && body.messageType !== existing.message_type)
     || (body.messageContent !== undefined && body.messageContent !== existing.message_content)
     || (body.messageBubbles !== undefined
@@ -340,7 +347,13 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     }
   }
 
+  let selectedSender;
+  if(body.senderId!==undefined && (body.senderId||null)!==(existing.sender_id??null)){
+    try{selectedSender=await selectedBroadcastSender(c,body.lineAccountId??existing.line_account_id,body.senderId);}catch(e){if(e instanceof GapError)return c.json({success:false,error:e.code},e.status);throw e;}
+  }
+  if(existing.correction_of_broadcast_id && (body.targetType!==undefined&&body.targetType!==existing.target_type || body.targetTagId || body.segmentConditions && !sameJsonMeaning(existing.segment_conditions,body.segmentConditions) || body.lineAccountId&&body.lineAccountId!==existing.line_account_id || body.messageOptions&&deliveryLimitFromOptions(body.messageOptions))) return c.json({success:false,error:'correction_audience_is_fixed'},409);
   const updates: Parameters<typeof updateBroadcast>[2] = {
+    ...(selectedSender?{sender_id:selectedSender.senderId,sender_snapshot_json:selectedSender.senderSnapshotJson}:{}),
     title: body.title,
     message_type: body.messageType,
     message_content: body.messageContent,
@@ -632,6 +645,7 @@ export const post__api_broadcasts_id_resume_4 = async (c: Context<Env, "/api/bro
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   const rawExisting = existing as unknown as Record<string, unknown>;
   if (existing.status !== 'sending' || !rawExisting.stopped_at) {
     return c.json({
@@ -686,6 +700,7 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
         code: 'BROADCAST_NOT_RETRYABLE',
       }, 409);
     }
+    if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
     const rawExisting = existing as unknown as Record<string, unknown>;
     const stopped = !!rawExisting.stopped_at;
     if (!(existing.status === 'sent' || (existing.status === 'sending' && stopped))) {

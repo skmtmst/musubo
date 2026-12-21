@@ -1040,6 +1040,24 @@
       "column": "line_account_id"
     }
   },
+  "broadcast_corrections": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "broadcast_id",
+      "parent": "broadcasts",
+      "parentColumn": "id"
+    }
+  },
+  "broadcast_correction_recipients": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "broadcast_id",
+      "parent": "broadcast_corrections",
+      "parentColumn": "broadcast_id"
+    }
+  },
   "broadcast_send_claims": {
     "category": "purge",
     "scope": {

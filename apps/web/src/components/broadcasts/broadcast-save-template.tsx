@@ -14,6 +14,7 @@ import { bubblesError } from './broadcast-form-model'
 
 
 type SaveBroadcastTemplateContext = {
+  senderId?: string | null;
   bubbles: BroadcastBubble[]
   composerBusy: boolean
   saveErrors: ReturnType<typeof useSaveFormErrors>
@@ -29,7 +30,7 @@ type SaveBroadcastTemplateContext = {
   templateSaveName: string
 }
 
-export async function saveBroadcastTemplate({ bubbles, composerBusy, saveErrors, selectedAccount, selectedAccountId, selectedAccountIdRef, setComposerBusy, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, templateSaveCreatedId, templateSaveIndex, templateSaveName }: SaveBroadcastTemplateContext) {
+export async function saveBroadcastTemplate({ senderId,bubbles, composerBusy, saveErrors, selectedAccount, selectedAccountId, selectedAccountIdRef, setComposerBusy, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, templateSaveCreatedId, templateSaveIndex, templateSaveName }: SaveBroadcastTemplateContext) {
     if (templateSaveIndex === null || !selectedAccountId || composerBusy) return
     if (!templateSaveName.trim()) { setTemplateSaveError('テンプレート名を入力してください。'); return }
     const bubble = bubbles[templateSaveIndex]
@@ -44,7 +45,7 @@ export async function saveBroadcastTemplate({ bubbles, composerBusy, saveErrors,
         if (!saved.ok) { if (saved.createdId) setTemplateSaveCreatedId(saved.createdId); throw new Error(saved.error) }
         setTemplateSaveIndex(null); notifyToast('テンプレートに保存しました'); return
       }
-      const result = isContentTemplateType(bubble.type) ? await api.broadcastMessageAssets.create({ lineAccountId: selectedAccountId, name: templateSaveName.trim(), kind: bubble.type as BroadcastMessageAsset['kind'], payload: bubble.content }) : await api.templates.create({ accountId: selectedAccountId, name: templateSaveName.trim(), category: 'general', messageType: legacy.messageType, messageContent: legacy.messageContent })
+      const result = isContentTemplateType(bubble.type) ? await api.broadcastMessageAssets.create({ lineAccountId: selectedAccountId, name: templateSaveName.trim(), kind: bubble.type as BroadcastMessageAsset['kind'], payload: bubble.content }) : await api.templates.create({ senderId:senderId||null, accountId: selectedAccountId, name: templateSaveName.trim(), category: 'general', messageType: legacy.messageType, messageContent: legacy.messageContent })
       if (selectedAccountIdRef.current !== selectedAccountId) return
       if (!result.success) throw new Error(result.error)
       setTemplateSaveIndex(null); notifyToast('テンプレートに保存しました')

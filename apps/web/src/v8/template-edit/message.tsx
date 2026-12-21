@@ -1,4 +1,5 @@
 'use client'
+import SenderSelect from '@/components/shared/sender-select'
 import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -181,6 +182,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   /* 統括の入口では店のアカウントに結びつけない（差し込み候補・フォルダは店のものを使わない）。 */
   const hqInterpolation = useHqInterpolation()
   const editorAccountId = host ? null : resolveEditorAccountId(binding)
+  const [senderInfo,setSenderInfo]=useState<{name:string;iconUrl?:string}|null>(null)
+  useEffect(()=>setSenderInfo(null),[editorAccountId,id])
   const foldersReady = Boolean(host) || (folderState?.account === editorAccountId && folderState.status === 'ready')
   const saveGuard = host ? null : templateSaveGuard(binding)
   const loadFailed = editor.status === 'failed'
@@ -558,7 +561,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const tokenNames = referenceTokenNames(references)
   const urls = extractMessageUrls(messageContent)
   const flexError = messageType === 'flex' ? validateFlexContent('flex', messageContent) : null
-  const sendName = accountName(editorAccountId) ?? undefined
+  const selectedSender=editor.draft.senderId?(senderInfo??(editor.draft.senderSnapshotId===editor.draft.senderId?editor.draft.sender:null)):null
+  const sendName = selectedSender?.name??accountName(editorAccountId)??undefined
   const busy = saving || publishing || Boolean(host?.busy)
   const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
   const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
@@ -581,10 +585,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         ) : !messageContent.trim() ? (
           <p className={styles.hint}>カードの内容を入力すると、ここに表示されます。</p>
         ) : (
-          <FlexPreview content={messageContent} tokenNames={tokenNames} />
+          <LinePreviewMessage bare accountName={sendName ?? '公式アカウント'} avatar={selectedSender?.iconUrl?<img src={selectedSender.iconUrl} alt="" width={32} height={32}/>: (sendName ?? '公').slice(0, 1)} time="10:00">
+            <FlexPreview content={messageContent} tokenNames={tokenNames} />
+          </LinePreviewMessage>
         )
       ) : (
-        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={(sendName ?? '公').slice(0, 1)} time="10:00" tokenNames={tokenNames}>
+        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={selectedSender?.iconUrl?<img src={selectedSender.iconUrl} alt="" width={32} height={32}/>: (sendName ?? '公').slice(0, 1)} time="10:00" tokenNames={tokenNames}>
           {preview.content || '（本文がまだありません）'}
         </LinePreviewMessage>
       )}
@@ -612,7 +618,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         </>}
         side={(
           <>
-            <SenderCard emptyUsage={id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length === 0 ? 'この変更が使われる場所（0か所）。このテンプレートはまだどこからも呼ばれていません。' : undefined} />
+            <SenderCard sender={selectedSender} emptyUsage={id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length === 0 ? 'この変更が使われる場所（0か所）。このテンプレートはまだどこからも呼ばれていません。' : undefined} />
             {id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length > 0 ? <UsageCard usedBy={editor.usedBy} published={(editor.publishedVersion ?? 0) >= 1} /> : null}
           </>
         )}
@@ -655,6 +661,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           <>
             {host?.notice}
             {messageType === 'flex' || messageType === 'image' ? <Notice tone="warn" message={LEGACY_MESSAGE_NOTICE} /> : null}
+            {!host&&canMutate ? <SenderSelect layout="field" accountId={editorAccountId} value={editor.draft.senderId??''} onResolved={setSenderInfo} preservedSender={editor.draft.senderId&&editor.draft.senderSnapshotId===editor.draft.senderId&&editor.draft.sender?{id:editor.draft.senderId,...editor.draft.sender}:null} unavailableNote="この送り手は現在使えません。保存した控えは残ります。新しい配信で使う前に送り手を選び直してください。" onChange={senderId=>setEditor(prev=>({...prev,draft:{...prev.draft,senderId}}))} /> : null}
             {error || loadFailed ? <Notice tone="danger" >{loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : error}</Notice> : null}
             {exampleNote && !id ? <p role="status" className={styles.error}>{exampleNote}</p> : null}
             {samplePending ? <Notice tone="info" action={<Button variant="secondary" lockedReason={lockReason(canMutate)} onClick={() => {
@@ -813,11 +820,11 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   )
 }
 
-function SenderCard({ emptyUsage }: { emptyUsage?: string }) {
+function SenderCard({ emptyUsage,sender }: { emptyUsage?: string;sender?:{name:string;iconUrl?:string}|null }) {
   return (
     <Card variant="aside" gap="normal">
       <CardHeader size="stacked" title="送るときの名前" />
-      <p className={styles.sideText} title={emptyUsage}>公式のアイコンと表示名で送ります。担当者の名前では送れません。</p>
+      <p className={styles.sideText} title={emptyUsage}>{sender?`${sender.name}の名前とアイコンで送ります。配信で送り手を変更できます。`:'公式のアイコンと表示名で送ります。配信で送り手を選ぶこともできます。'}</p>
     </Card>
   )
 }
