@@ -160,7 +160,7 @@ export function useAutomationSave({
   }
 
   const save = async (activate: boolean, force = false) => {
-    // N-357: 連打で下書きが2つできないよう、描き直しより先に鍵をかける。
+    // 連打で下書きが二重作成されないよう、再描画より先に同期ロックをかける。
     if (saveRunningRef.current) return
     if (saving || blockedReason) return
     /* 比べてから保存：競合の版を承知の上で上書きする。 */
@@ -192,9 +192,8 @@ export function useAutomationSave({
     const fingerprint = canonicalJson(payload)
     const formAtSave = captureFormSnapshot()
     /*
-     * R491: すでに公開済みの内容をそのまま「つくって動かす」と、
-     * 同じ稼働ルールが2件になる。変えていないなら一覧へ案内し、
-     * 変えた後なら新しいルールとして作る（明示的な作り直し）。
+     * すでに公開済みの内容をそのまま再度公開すると稼働ルールが重複するため、
+     * 未変更なら一覧へ案内し、変更後であれば新しいルールとして作成する。
      */
     if (saveOutcome === 'published' && publishedRuleId && savedFingerprint === fingerprint) {
       setError('この内容はすでに公開済みです。一覧で確認してください。')
@@ -203,13 +202,13 @@ export function useAutomationSave({
       router.push(`/automations?highlight=${publishedRuleId}`)
       return
     }
-    // R491: 公開待ちの応答を要求の世代で照合するための番号。
+    // 公開待ちの応答を要求の世代で照合するための番号。
     const saveTicket = (saveTicketRef.current[accountId ?? ''] ?? 0) + 1
     if (accountId) saveTicketRef.current[accountId] = saveTicket
-    // R490: 公開の POST まで進んだか。再試行の案内と照合に使う。
+    // 公開の POST まで進んだか。再試行の案内と照合に使う。
     let publishAttempted = false
     let publishDraftId: string | null = null
-    // R490: 照合は catch からも触るので、try の外で持つ。
+    // 照合は catch からも参照するため try の外で保持する。
     let draft: StoredDraft | null = null
     try {
       if (!accountId) throw new Error('LINE公式アカウントを選んでください')
@@ -242,20 +241,14 @@ export function useAutomationSave({
       })
       if (!res.success) throw new Error(res.error)
       /*
-       * 保存すると中身が変わるので、版の札も新しくなる。取り直してから
-       * 見込み人数と公開へ渡す。古い札のままだと Worker に弾かれる（それが正しい）。
-       *
-       * R489: 公開するのは「自分の保存が作った版」だけ。保存と読み直しの
-       * 間に別の人が保存すると、読み直しが返すのはその人の版になる。
-       * 版の札には中身の指紋が入っているので、札が違う＝中身が違う。
-       * そのまま使うと自分が確認していない内容を公開してしまうため、
-       * 409 と同じ扱いで止めて、双方の入力を残して案内する。
+       * 保存すると中身が変わるため版IDも新しくなる。再取得してから見込み人数と公開へ渡す。
+       * 公開するのは自分の保存が作った版のみとし、保存と再取得の間に他者が保存して
+       * 版IDが変わっていた場合は確認していない内容の公開を防ぐため 409 と同様に停止する。
        */
       const saved = await api.automations.getDraft(draft.id, accountId)
       if (!saved.success) throw new Error(saved.error)
       /*
-       * R489・: 承知の上書き（force）でなければ、ほかの人の保存と
-       * 重なったら帯で知らせる。自分の入力は残す。
+       * 明示的な上書き（force）でない限り、他者の保存と競合した場合は帯で知らせて入力を保持する。
        */
       if (!forcedVersion && saved.data.draftVersionId !== res.data.draftVersionId) {
         if (await recordConflict(draft.id, accountId)) return false
@@ -280,7 +273,7 @@ export function useAutomationSave({
         savedFingerprint: fingerprint,
         saveOutcome: 'saved',
         publishedDefinitionId: null,
-        // 保存し直したら前の1人テストの結果は古い内容のもの。残さない。
+        // 再保存したら前の1人テスト結果は古い内容のものになるためクリアする。
         testRun: null,
       }
       bindAccountDraft(accountId, draft)
@@ -311,8 +304,7 @@ export function useAutomationSave({
         return selectedAccountRef.current === accountId ? true : undefined
       }
       /*
-       * R483: 新規作成の下書きは状態が draft のはず。読み取り後の停止・再開を
-       * 読んだ時点の状態で上書きしないよう、見た状態を条件に入れる。
+       * 新規作成の下書きは draft 状態であることを前提とし、読み取り後の状態変化を上書きしないよう期待状態を指定する。
        */
       publishAttempted = true
       publishDraftId = draft.id
@@ -327,9 +319,8 @@ export function useAutomationSave({
         router.push(`/automations?highlight=${draft.id}`)
       } else {
         /*
-         * R491: 別の店を見ている間に公開が済んだ。控えを「公開済み」にして、
-         * 戻ったときに未公開の下書きと受け取って作り直さないようにする。
-         * 古い番号の応答（世代が違う）は何も書かない。
+         * 別の店を見ている間に公開が完了した場合、控えを「公開済み」にして
+         * 戻った際に未公開下書きとして作り直さないようにする（古い世代の応答は無視する）。
          */
         if (saveTicketRef.current[accountId] === saveTicket) {
           const stashed = formStashRef.current[accountId]
@@ -362,16 +353,14 @@ export function useAutomationSave({
           return false
         }
       }
-      // 下書き自体が無くなっていたら控えを捨て、次は作り直す（N-357）。
+      // 下書き自体が無くなっていたら控えを破棄し、次回保存時に新規作成する。
       if (
         caught instanceof ApiError &&
         (caught.status === 404 || caught.status === 409 || caught.code === 'not_found' || caught.code === 'version_conflict')
       ) {
         /*
-         * R490: 動かし始める操作で下書きが404/409のときは、公開済みか先に
-         * 照合する。公開の応答が失われたあとの再試行では、更新の404が
-         * 公開済みの合図になる。公開済みなら作り直さず元のルールへ案内し、
-         * 稼働ルールを2件にしない。
+         * 公開操作で下書きが404/409のときは、応答紛失後の再試行で既に公開済みになっている
+         * 可能性があるため先に照合し、公開済みなら重複作成せず元ルールへ案内する。
          */
         if (activate && draft && accountId) {
           const reconciled = await reconcilePublishedDraft(accountId, draft.id)
@@ -432,8 +421,8 @@ export function useAutomationSave({
       if (selectedAccountRef.current === accountId) {
         setSaveOutcome('failed')
         /*
-         * R490: 公開の POST まで進んだ後の通信切れは、成功か失敗か分からない。
-         * 同じ操作を繰り返す前に一覧で公開済みか確かめるよう案内する。
+         * 公開の POST 実行後の通信断は成否が確定できないため、
+         * 再操作の前に一覧で公開済みか確認するよう案内する。
          */
         if (activate && publishAttempted && publishDraftId
           && !(caught instanceof ApiError && (caught.status === 404 || caught.status === 409))) {

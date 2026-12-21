@@ -23,8 +23,6 @@
 .group { display: flex; flex-direction: column; gap: var(--tpl-fdt-group-gap); min-width: 0; }
 .groupHead { display: flex; align-items: flex-start; gap: var(--tpl-fdt-group-gap); }
 .groupTitle { flex: 1 1 0; margin: 0; font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); font-weight: 500; color: var(--color-ink-faint); }
-.groupLink { flex-shrink: 0; min-height: 0; height: auto; padding: 0; border: 0; background: none; font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); font-weight: 500; color: var(--color-action); white-space: nowrap; cursor: pointer; }
-.groupLink:hover { text-decoration: underline; }
 .kv { display: flex; align-items: flex-start; gap: var(--tpl-fdt-group-gap); margin: 0; font-size: var(--tpl-fdt-text-size); line-height: var(--tpl-fdt-text-lh); min-width: 0; }
 .kv > dt { flex: 1 1 0; color: var(--color-ink-secondary); white-space: nowrap; }
 .kv > dd { margin: 0; color: var(--color-ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -54,8 +52,6 @@
 .recent { gap: var(--tpl-fdt-recent-gap); }
 .secHead { display: flex; align-items: center; gap: var(--tpl-fdt-row-text-gap); }
 .secTitle { flex: 1 1 0; margin: 0; font-size: var(--tpl-fdt-sec-size); line-height: var(--tpl-fdt-sec-lh); font-weight: 600; color: var(--color-ink); white-space: nowrap; }
-.secLink { display: inline-flex; align-items: center; gap: var(--tpl-fdt-link-gap); font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); font-weight: 500; color: var(--color-action); white-space: nowrap; text-decoration: none; }
-.secLink:hover { text-decoration: underline; }
 .secNote { font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); color: var(--color-ink-faint); }
 
 
@@ -90,8 +86,6 @@ a.recentTitle:hover { text-decoration: underline; }
 .cellMain { min-width: 0; font-size: var(--tpl-fdt-text-size); line-height: var(--tpl-fdt-text-lh); color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cellClip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statusChip { display: inline-block; margin-right: var(--tpl-fdt-row-text-gap); padding: var(--tpl-fdt-tag-pad); border-radius: var(--radius-pill); background: var(--color-shell); font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); color: var(--color-ink-faint); }
-.srcLink { color: var(--color-action); font-weight: 500; text-decoration: none; white-space: nowrap; }
-.srcLink:hover { text-decoration: underline; }
 .centered { display: flex; flex-direction: column; align-items: center; gap: var(--tpl-fdt-group-gap); }
 .paneNote { margin: 0; font-size: var(--tpl-fdt-small-size); line-height: var(--tpl-fdt-small-lh); color: var(--color-ink-faint); text-align: center; }
 .skeletonRow { height: var(--tpl-fdt-hist-row-h); box-shadow: var(--shadow-row-line); background: linear-gradient(90deg, var(--color-surface-pearl), var(--color-canvas), var(--color-surface-pearl)); }
@@ -106,8 +100,6 @@ a.recentTitle:hover { text-decoration: underline; }
 .infoGroupHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-12); }
 .infoGroupNote { font-size: var(--tpl-fdt-small-size); font-weight: var(--font-weight-ui); color: var(--color-ink-faint); white-space: nowrap; }
 .fieldLabelText { flex-shrink: 0; white-space: nowrap; }
-.manageLink { display: inline-flex; align-items: center; gap: var(--space-2); flex-shrink: 0; white-space: nowrap; font-size: var(--tpl-fdt-small-size); font-weight: 500; color: var(--color-action); }
-.manageLink:hover { text-decoration: underline; }
 .fieldSource { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-ui); color: var(--color-ink-faint); }
 .field { display: flex; flex-direction: column; gap: var(--tpl-fdt-field-gap); min-width: 0; padding-left: 0; }
 .field[data-changed] { border-left: var(--tpl-fdt-changed-line) solid var(--color-accent-deep); padding-left: var(--tpl-fdt-group-gap); }

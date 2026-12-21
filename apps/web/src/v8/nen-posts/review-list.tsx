@@ -8,7 +8,6 @@ import Dialog from '@/components/shared/dialog'
 import { emptyValue } from '@/components/shared/empty-value'
 import { Field,FieldError } from '@/components/shared/form-controls'
 import HelpTip from '@/components/shared/help-tip'
-import IconButton from '@/components/shared/icon-button'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -31,6 +30,11 @@ import { formatPhotoReceivedAt } from './time'
 import { withHonorific } from '@line-crm/shared'
 import { ToggleField } from '@/components/shared/toggle'
 
+export type PhotoReviewBusy = {
+  id: string
+  kind: 'approve' | 'reject' | 'prepare-publish' | 'confirm-publish' | 'notify'
+} | null
+
 export type ReviewListV8Props = {
   accountId: string
   status: PhotoStatus
@@ -39,7 +43,7 @@ export type ReviewListV8Props = {
   loadError: string
   loadForbidden: boolean
   canEdit: boolean
-  reviewing: string | null
+  reviewing: PhotoReviewBusy
   notice: string
   searchInput: string
   searchQuery: string
@@ -53,7 +57,7 @@ export type ReviewListV8Props = {
   totalPendingCount?: number
   allPhotosLoading: boolean
   allPhotosError: string
-  onRetryAllPhotos: () => void
+  onRetryAllPhotos: () => unknown
   onSelectAllPending: () => void
   selectedPhotosAreLowRisk: boolean
   bulkReviewing: boolean
@@ -61,14 +65,14 @@ export type ReviewListV8Props = {
   onSearchQuery: (next: string) => void
   onToggleSelect: (id: string) => void
   onClearSelection: () => void
-  onApprove: (id: string) => void
+  onApprove: (id: string) => unknown
   onReject: (id: string) => void
-  onRetryNotification: (id: string) => void
+  onRetryNotification: (id: string) => unknown
   onOpenDetail: () => void
-  onPublish: (id: string) => void
+  onPublish: (id: string) => unknown
   onOpenPublications: () => void
-  onLoadMore: () => void
-  onRetryLoad: () => void
+  onLoadMore: () => unknown
+  onRetryLoad: () => unknown
   onBulkApprove: () => void
   onBulkReturn: () => void
 }
@@ -184,7 +188,7 @@ export function ReviewListV8(props: ReviewListV8Props) {
       ) : leftColumn}
 
       {status === 'pending' && canEdit ? (
-        <BulkBar count={props.selectedPendingCount} total={props.totalPendingCount} onSelectAll={props.onSelectAllPending} onClear={props.onClearSelection} unit="枚" hint={props.allPhotosLoading ? '全ページの写真を確認しています…' : props.allPhotosError ? <><span role="alert">{props.allPhotosError}</span><Button size="compact" onClick={props.onRetryAllPhotos}>もう一度読み込む</Button></> : '審査待ちの写真だけをまとめて処理します'}>
+        <BulkBar filtered={Boolean(props.searchQuery.trim())} count={props.selectedPendingCount} total={props.totalPendingCount} onSelectAll={props.onSelectAllPending} onClear={props.onClearSelection} unit="枚" hint={props.allPhotosLoading ? '全ページの写真を確認しています…' : props.allPhotosError ? <><span role="alert">{props.allPhotosError}</span><Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => props.onRetryAllPhotos()}>もう一度読み込む</Button></> : '審査待ちの写真だけをまとめて処理します'}>
             <Button variant="secondary" disabled={props.bulkReviewing} onClick={props.onBulkReturn}>
               まとめて見送り
             </Button>
@@ -198,7 +202,6 @@ export function ReviewListV8(props: ReviewListV8Props) {
             >
               <Check size={16} aria-hidden="true" />まとめて採用
             </Button>
-            <IconButton aria-label="選ぶのをやめる" title="選ぶのをやめる" onClick={props.onClearSelection}><X size={16} aria-hidden="true" /></IconButton>
         </BulkBar>
       ) : null}
     </PageContent>
@@ -210,7 +213,8 @@ export function PhotoCardV8({ photo, status, ...props }: { photo: Record<string,
   const name = photoPetDisplayName(photo.pet_name, { callName: photo.pet_call_name, gender: photo.pet_gender })
   const selected = props.selectedPhotoIds.includes(photoId)
   const imageSrc = safePhotoSrc(photo.image_url)
-  const busy = props.reviewing === photoId
+  const busy = props.reviewing?.id === photoId
+  const reviewingKind = busy ? props.reviewing?.kind : null
   const consented = Boolean(text(photo.publication_consent_at)) && !text(photo.publication_withdrawn_at)
   const notificationFailed = text(photo.review_notification_status) === 'failed'
   const adopted = status === 'adopted'
@@ -259,7 +263,7 @@ export function PhotoCardV8({ photo, status, ...props }: { photo: Record<string,
         props.canEdit ? (
           <CardActionRow>
             <Button variant="secondary" disabled={busy} aria-label={`${name}の写真を見送る`} onClick={() => props.onReject(photoId)}><X size={16} aria-hidden="true" />見送る</Button>
-            <Button variant="primary" fullWidth disabled={busy} aria-label={`${name}の写真を採用する`} onClick={() => props.onApprove(photoId)} busy={busy} busyLabel="処理中…"><Check size={16} aria-hidden="true" />採用する</Button>
+            <Button variant="primary" fullWidth disabled={busy} aria-label={`${name}の写真を採用する`} onClick={() => props.onApprove(photoId)} busy={reviewingKind === 'approve'} busyLabel="処理中…" widthReserve="idle"><Check size={16} aria-hidden="true" />採用する</Button>
           </CardActionRow>
         ) : (
           /* 閲覧のみには押せないボタンを置かない。場所だけ空けて、並びをそろえる。 */
@@ -269,20 +273,20 @@ export function PhotoCardV8({ photo, status, ...props }: { photo: Record<string,
       {adopted && props.canEdit && (consented || notificationFailed) ? (
         <div className={styles.cardActionSingle}>
           {consented ? (
-            <Button variant="secondary" disabled={busy} onClick={() => props.onPublish(photoId)}><Globe size={16} aria-hidden="true" />公式サイトに出す</Button>
+            <Button variant="secondary" disabled={busy} busy={reviewingKind === 'prepare-publish'} busyLabel="確認中…" widthReserve="idle" onClick={() => props.onPublish(photoId)}><Globe size={16} aria-hidden="true" />公式サイトに出す</Button>
           ) : (
-            <Button variant="secondary" disabled={busy} onClick={() => props.onRetryNotification(photoId)} busy={busy} busyLabel="再送中…"><Send size={16} aria-hidden="true" />LINE通知を再送</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => props.onRetryNotification(photoId)} busy={reviewingKind === 'notify'} busyLabel="再送中…" widthReserve="idle"><Send size={16} aria-hidden="true" />LINE通知を再送</Button>
           )}
         </div>
       ) : null}
       {adopted && props.canEdit && consented && notificationFailed ? (
         <div className={styles.cardActionSingle}>
-          <Button variant="secondary" disabled={busy} onClick={() => props.onRetryNotification(photoId)} busy={busy} busyLabel="再送中…"><Send size={16} aria-hidden="true" />LINE通知を再送</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => props.onRetryNotification(photoId)} busy={reviewingKind === 'notify'} busyLabel="再送中…" widthReserve="idle"><Send size={16} aria-hidden="true" />LINE通知を再送</Button>
         </div>
       ) : null}
       {status !== 'adopted' && props.canEdit && notificationFailed ? (
         <div className={styles.cardActionSingle}>
-          <Button variant="secondary" disabled={busy} onClick={() => props.onRetryNotification(photoId)} busy={busy} busyLabel="再送中…"><Send size={16} aria-hidden="true" />LINE通知を再送</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => props.onRetryNotification(photoId)} busy={reviewingKind === 'notify'} busyLabel="再送中…" widthReserve="idle"><Send size={16} aria-hidden="true" />LINE通知を再送</Button>
         </div>
       ) : null}
     </Card></li>

@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import StatusBadge from '@/components/shared/status-badge'
@@ -29,7 +31,7 @@ import { csvCell } from '@/lib/presentation'
 import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ManagedFolderPanel, { managedFolderNavRows, useManagedFolders, folderDotFor } from '@/components/shared/managed-folder-panel'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { FolderDotName } from '@/components/shared/folder-dot'
@@ -55,7 +57,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 /*
  * ★V8 マイル「使い道」（板 、状態は見本帳 ）。
  *
- * app/mileage/v8-rewards-tab.tsx から動きを写し、見た目を一覧の型で組み直した。
+ * 一覧ページの共通テンプレート（ListPage）で構成している。
  * 表は「使い道・必要なマイル・交換すると渡るもの・今月交換された・状態・
  * 操作（中身を見る・…）」。止める／出すは行の「…」。頭の CSV は見えている
  * 表の中身を出す。要対応の交換（届かなかった分のやり直し）は表の下に残す。
@@ -83,7 +85,7 @@ const KIND_FOLDER: Record<MileageRewardKind, 'クーポン' | 'タグ・メッ�
 
 /*
  * 使い道の種類で分けた見え方（保存しない）。作ったフォルダではないので、左のフォルダの列ではなく
- * 上の絞り込み（「種類」の選ぶ欄）に置く（ 2026-10-09）。
+ * 上の絞り込み（「種類」の選ぶ欄）に置く。
  */
 const FOLDERS = ['すべて', 'クーポン', 'タグ・メッセージ', 'シナリオ', '先行・ランク', '未分類'] as const
 type Folder = (typeof FOLDERS)[number]
@@ -566,7 +568,7 @@ export default function RewardsTab() {
         presentation="band"
         title="いちばん人気"
         icon={<Star size={16} aria-hidden="true" />}
-        /* 大きい数字の場所には今月の交換の件数、名前は下の段（：数の場所に名前を入れない）。 */
+        /* 大きい数字の場所には今月の交換件数を出し、名称は下の段に置く（数の場所に名称を入れない）。 */
         value={ready && popularName && popularCount != null ? popularCount : null}
         unit="件"
         detail={ready ? (popularCount == null ? '交換の回数は未取得' : popularCount === 0 ? 'まだ交換されていません' : popularName ? `今月いちばん：${popularName}` : '使い道の名前は未取得') : emptyValue('unknown')}
@@ -609,22 +611,15 @@ export default function RewardsTab() {
     onChanged: async () => { await load(); await reloadFolders() },
   })
 
-  const chips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={publishedOnly ? 'published' : draftOnly ? 'draft' : 'all'}
-      onChange={(next) => {
+  const chips = favoriteFilterChoices({ id: 'status', label: "状態で絞り込む", defaultValue: "all", value: publishedOnly ? 'published' : draftOnly ? 'draft' : 'all', onChange: (next) => {
         setPage(1)
         setPublishedOnly(next === 'published')
         setDraftOnly(next === 'draft')
-      }}
-      options={[
+      }, options: [
         { value: 'all', label: 'すべて' },
         { value: 'published', label: '出している', count: publishedCount },
         { value: 'draft', label: '下書き', count: draftCount },
-      ]}
-    />
-  )
+      ] })
 
   const toolbar = (
     <MileageToolbar
@@ -641,12 +636,12 @@ export default function RewardsTab() {
           if (!value) { setSearch(''); setPage(1) }
         },
       }}
-      chips={chips}
+      chips={undefined}
       narrowLead={createButton(false)}
       trailing={<>
-        <SavedSelect
+        <SavedSelect groups={[chips]} defaultValue="default"
           value={preset}
-          options={PRESETS}
+          options={PRESETS.filter(option => option.value !== 'draft')}
           onChange={(value) => {
             setPage(1)
             setPreset(value)
@@ -780,7 +775,7 @@ export default function RewardsTab() {
           description={redemptionsLoad === 'forbidden'
             ? permissionDeniedMessage('store')
             : '要対応の交換を読み込めませんでした。'}
-          onRetry={redemptionsLoad === 'error' ? () => void loadFailed(redemptionsPage) : undefined}
+          onRetry={redemptionsLoad === 'error' ? () => loadFailed(redemptionsPage) : undefined}
         />
       ) : (
         <DataTable columnLayout={MILEAGE_TABLE_LAYOUT}>
@@ -854,7 +849,7 @@ export default function RewardsTab() {
   ) : status === 'forbidden' ? (
     <StateCard title="使い道を見る権限がありません" description={permissionDeniedMessage('store')} />
   ) : status === 'error' ? (
-    <StateCard tone="error" title="使い道を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void load()} />} />
+    <StateCard tone="error" title="使い道を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => load()} />} />
   ) : visible.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
     <EmptyList
@@ -863,6 +858,7 @@ export default function RewardsTab() {
       description="たまったマイルと交換できる特典を出します。"
       create={{ label: '最初の使い道を作る', href: '/mileage/rewards/edit' }}
       canCreate={!readonly}
+      lockedReason={balanceSource === 'ec' ? 'マイルは EC で管理しています。' : undefined}
       filtered={rewards.length > 0}
       onClearFilters={resetAll}
       filteredDescription="名前の検索や絞り込みを外すと、すべて出ます"
@@ -873,10 +869,9 @@ export default function RewardsTab() {
     </>
   )
 
-  const pager = ready && visible.length > 0 && pageCount > 1 ? (
+  const pager = ready ? (
     <ListPagePagination>
-      <span className={styles.pagerCount}>{`${formatNumber(shown.length)} 件中 ${(page - 1) * pageSize + 1}〜${Math.min(page * pageSize, shown.length)} 件`}</span>
-      <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+      <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total: shown.length, first: shown.length ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, shown.length) }} />
     </ListPagePagination>
   ) : undefined
 

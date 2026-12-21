@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -62,7 +59,8 @@ describe('監視画面の読込失敗と移行権限', () => {
     fireEvent.click(screen.getByRole('button', { name: '友だちを移行する' }))
     await pickEntity('移行先アカウント', '移行先 (b)')
     fireEvent.click(screen.getByRole('button', { name: '移行を開始' }))
-    expect(await screen.findByText('この操作の権限がありません。オーナーか管理者に頼んでください。')).toBeTruthy()
+    expect(await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')).toBeTruthy()
+    expect(screen.queryByText(/オーナーか管理者に頼んでください/)).toBeNull()
     expect(calls.migrate).toHaveBeenCalledWith('a', { toAccountId: 'b' })
     expect(screen.getByRole('heading', { name: '友だち移行: 移行元' })).toBeTruthy()
     expect((screen.getByRole('button', { name: '移行を開始' }) as HTMLButtonElement).disabled).toBe(false)
@@ -72,10 +70,21 @@ describe('監視画面の読込失敗と移行権限', () => {
     expect(calls.migrations).toHaveBeenCalledTimes(2)
   })
 
-  it('失敗を一律の古い文に戻さない', () => {
-    const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'page.tsx'), 'utf8')
-    expect(PAGE).not.toContain('アカウント情報の取得に失敗しました。もう一度読み込んでください。')
-    expect(PAGE).not.toContain('アカウント情報の読み込みに失敗しました。もう一度お試しください。')
-    expect(PAGE).not.toContain('移行リクエストに失敗しました。通信を確かめて、もう一度お試しください。')
+  it('アカウント読込失敗と移行失敗で一律の古い失敗文を出さない', async () => {
+    calls.accounts.mockRejectedValueOnce(new Error('offline'))
+    const failLoad = render(createElement(HealthPage))
+    await screen.findByRole('button', { name: 'もう一度読み込む' })
+    expect(failLoad.container.textContent).not.toContain('アカウント情報の取得に失敗しました。もう一度読み込んでください。')
+    expect(failLoad.container.textContent).not.toContain('アカウント情報の読み込みに失敗しました。もう一度お試しください。')
+    failLoad.unmount()
+
+    calls.migrate.mockRejectedValueOnce(new Error('network'))
+    const failMigrate = render(createElement(HealthPage))
+    fireEvent.click(await screen.findByRole('button', { name: /移行元/ }))
+    fireEvent.click(screen.getByRole('button', { name: '友だちを移行する' }))
+    await pickEntity('移行先アカウント', '移行先 (b)')
+    fireEvent.click(screen.getByRole('button', { name: '移行を開始' }))
+    await waitFor(() => expect(calls.migrate).toHaveBeenCalledTimes(1))
+    expect(failMigrate.container.textContent).not.toContain('移行リクエストに失敗しました。通信を確かめて、もう一度お試しください。')
   })
 })

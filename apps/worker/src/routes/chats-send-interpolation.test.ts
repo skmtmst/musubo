@@ -10,6 +10,7 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
+import { emptyLayout } from '@line-crm/shared';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
@@ -245,6 +246,73 @@ describe('手動送信の差し込み(N-026)', () => {
     expect(outbox()).toHaveLength(0);
   });
 
+  test('プレビューは有効な共通情報を埋め、存在しない情報を消さず未解決として返す', async () => {
+    const content = '{{name}}さん\n{{var.hours}} / {{var.deleted_key}}';
+    const res = await postPreview({ content });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { content: '利用者1さん\n9-18時 / {{var.deleted_key}}', unresolved: ['var.deleted_key'] } });
+    expect(sqlite.raw.prepare('SELECT COUNT(*) AS n FROM common_var_resolution_failures').get()).toEqual({ n: 0 });
+    expect(outbox()).toHaveLength(0); expect(pushMessage).not.toHaveBeenCalled();
+    const sent = await postSend({ content, revision: 0 }, KEY5);
+    expect(sent.status).toBe(400); expect(pushMessage).not.toHaveBeenCalled();
+  });
+
+  test('期限切れの共通情報もプレビューで消さず、代替値があればその値を表示する', async () => {
+    sqlite.raw.exec("UPDATE common_vars SET valid_until='2000-01-01T00:00:00.000Z' WHERE var_key='hours'");
+    const first = await postPreview({ content: '{{var.hours}}' });
+    expect(await first.json()).toMatchObject({ data: { content: '{{var.hours}}', unresolved: ['var.hours'] } });
+    sqlite.raw.exec("UPDATE common_vars SET expiry_behavior='fallback',fallback_value='休業' WHERE var_key='hours'");
+    const second = await postPreview({ content: '{{var.hours}}' });
+    expect(await second.json()).toMatchObject({ data: { content: '休業', unresolved: [] } });
+    expect(sqlite.raw.prepare('SELECT COUNT(*) AS n FROM common_var_resolution_failures').get()).toEqual({ n: 0 });
+  });
+
+  test('複数段階の解決失敗があっても有効な共通情報は表示する', async () => {
+    sqlite.raw.exec(`
+      INSERT INTO common_vars(id,line_account_id,name,var_key,value) VALUES('cv-business','acc-1','営業時間','business_hours','古い営業時間');
+      INSERT INTO rt_organizations(id,account_id,name,status) VALUES('org','acc-1','店舗','active');
+      INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','店舗','S','acc-1');
+      INSERT INTO rt_google_connections(id,store_id,line_account_id,location_name,status)
+        VALUES('connection','store','acc-1','accounts/1/locations/2','connected');
+    `);
+    const res = await postPreview({ content: '{{var.deleted_key}} / {{var.business_hours}} / {{var.hours}}' });
+    expect(await res.json()).toMatchObject({ data: {
+      content: '{{var.deleted_key}} / {{var.business_hours}} / 9-18時',
+      unresolved: ['var.deleted_key', 'var.business_hours'],
+    } });
+  });
+
+  test('旧い店の電話番号の差し込みは未登録なら未解決として返す', async () => {
+    const res = await postPreview({ content: 'お電話は{{店の電話番号}}' });
+    expect(await res.json()).toMatchObject({ data: {
+      content: 'お電話は{{var.store_phone}}', unresolved: ['var.store_phone'],
+    } });
+  });
+
+  test('Flex のプレビューでも有効な共通情報だけを埋める', async () => {
+    const content = JSON.stringify({ text: '{{ var.hours }} / {{var.deleted_key}}' });
+    const res = await postPreview({ content, messageType: 'flex' });
+    expect(await res.json()).toMatchObject({ data: {
+      content: JSON.stringify({ text: '9-18時 / {{var.deleted_key}}' }),
+      unresolved: ['var.deleted_key'],
+    } });
+  });
+
+  test('共通情報のプレビューは友だちのアカウントだけを使う', async () => {
+    sqlite.raw.exec(`
+      INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,is_active,tenant_id)
+        VALUES('acc-2','channel-acc-2','別のアカウント','token','secret',1,'tenant-1');
+      INSERT INTO friends(id,line_user_id,display_name,line_account_id)
+        VALUES('fr-2','U-3','利用者2','acc-2');
+      INSERT INTO common_vars(id,line_account_id,name,var_key,value)
+        VALUES('cv-hours-2','acc-2','営業時間','hours','別の営業時間');
+    `);
+    const first = await postPreview({ content: '{{var.hours}}' }, 'fr-1');
+    const second = await postPreview({ content: '{{var.hours}}' }, 'fr-2');
+    expect(await first.json()).toMatchObject({ data: { content: '9-18時', unresolved: [] } });
+    expect(await second.json()).toMatchObject({ data: { content: '別の営業時間', unresolved: [] } });
+  });
+
   test('差し込みの無い本文はプレビューでそのまま返る', async () => {
     const res = await postPreview({ content: 'そのままの文' });
     expect(res.status).toBe(200);
@@ -338,4 +406,99 @@ test('飲食の予約を優先し、取消・過去・別人を除く。飲食�
   expect(fallback).toContain('04:00');
   expect(fallback).toContain('相談');
   expect(fallback).toContain('2099-01-01');
+});
+
+test('個別相談の日時とMeet URLを同じ相談から返信の見本へ入れる',async()=>{
+  sqlite.raw.exec(`INSERT INTO meet_consultations(id,external_event_id,friend_id,title,starts_at,ends_at,meet_url,status) VALUES
+    ('sample-meet','sample-event','fr-1','見本の相談','2099-02-01T09:00:00Z','2099-02-01T10:00:00Z','https://meet.google.com/sample-only','confirmed')`);
+  const res=await postPreview({content:'{{var.reservation_datetime}} {{var.meet_url}}'});
+  expect(res.status).toBe(200);
+  const body=await res.json() as {data:{content:string;unresolved:string[]}};
+  expect(body.data.content).toContain('2099-02-01');
+  expect(body.data.content).toContain('https://meet.google.com/sample-only');
+  expect(body.data.unresolved).toEqual([]);
+});
+
+
+test('同名の共通情報と予約情報を別の記法で保ち、社内の担当名を出さない',async()=>{
+  sqlite.raw.exec(`INSERT INTO staff(id,line_account_id,name,display_name) VALUES('sample-staff','acc-1','社内専用名','見本の公開担当');
+    INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('sample-menu','acc-1','見本の相談',60,0);
+    INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES('sample-booking','acc-1','fr-1','sample-staff','sample-menu','2099-01-01T09:00:00Z','2099-01-01T10:00:00Z','2099-01-01T10:00:00Z','confirmed',0,'2026-01-01');
+    INSERT INTO common_vars(id,line_account_id,name,var_key,value) VALUES('sample-office','acc-1','見本の窓口','staff_name','見本の窓口担当')`);
+  const res=await postPreview({content:'{{var.staff_name}}／{{reservation.staff_name}}'});
+  expect(res.status).toBe(200);
+  expect((await res.json() as {data:{content:string}}).data.content).toBe('見本の窓口担当／見本の公開担当');
+});
+
+
+describe('フォーム回答の1対1保存・見本・実送信',()=>{
+  const token='{{answer:sample-form:sample-block}}';
+  beforeEach(()=>{
+    const layout=emptyLayout();layout.header=[{id:'sample-block',kind:'input',type:'textarea',name:'sample_answer',label:'見本の質問'}];
+    sqlite.raw.prepare('INSERT INTO forms(id,name,layout) VALUES(?,?,?)').run('sample-form','見本のフォーム',JSON.stringify(layout));
+    sqlite.raw.exec("INSERT INTO form_accounts(form_id,line_account_id) VALUES('sample-form','acc-1')");
+    sqlite.raw.prepare(`INSERT INTO form_submissions(id,form_id,friend_id,form_version_id,is_test,data,created_at) VALUES('sample-submission','sample-form','fr-1','form-version-v1-sample-form',0,?,'2026-12-12T10:00:00')`).run(JSON.stringify({sample_answer:'見本の答え {{var.literal}}'}));
+  });
+  test('回答を見本と実送信で同じ値にし、値の札は再展開しない',async()=>{
+    const preview=await postPreview({content:token});
+    expect(preview.status).toBe(200);
+    const body=await preview.json() as {data:{content:string;unresolved:string[]}};
+    expect(body.data).toMatchObject({content:'見本の答え {{var.literal}}',unresolved:[]});
+    const sent=await postSend({content:token,revision:0},KEY1);
+    expect(sent.status).toBe(200);
+    expect((pushMessage.mock.calls[0] as [string,Array<{text:string}>])[1][0].text).toBe(body.data.content);
+  });
+  test('送信予約は安定IDの原文を保存し、再編集でも保つ',async()=>{
+    const created=await postSchedule({content:token,scheduledAt:new Date(Date.now()+3600000).toISOString()},KEY1);
+    expect(created.status).toBe(200);
+    const body=await created.json() as {data:{id:string}};
+    expect(scheduledRows()[0].content).toBe(token);
+    const edited=await patchScheduled(body.data.id,{content:`回答：${token}`});
+    expect(edited.status).toBe(200);
+    expect(scheduledRows()[0].content).toBe(`回答：${token}`);
+    sqlite.raw.prepare(`INSERT INTO form_submissions(id,form_id,friend_id,form_version_id,is_test,data,created_at) VALUES('sample-later','sample-form','fr-1','form-version-v1-sample-form',0,?,'2099-12-12T10:00:00')`).run(JSON.stringify({sample_answer:'送信時の最新の答え'}));
+    const {processDueScheduledChatSends}=await import('../services/scheduled-chat-sends.js');
+    const now=new Date(Date.now()+7200000).toISOString();
+    const dispatch=await processDueScheduledChatSends({DB:sqlite.db,LINE_CHANNEL_ACCESS_TOKEN:'unused'},{now});
+    expect(dispatch.sent).toBe(1);
+    expect((pushMessage.mock.calls[0] as [string,Array<{text:string}>])[1][0].text).toBe('回答：送信時の最新の答え');
+    await processDueScheduledChatSends({DB:sqlite.db,LINE_CHANNEL_ACCESS_TOKEN:'unused'},{now});
+    expect(pushMessage).toHaveBeenCalledTimes(1);
+  });
+  test('未回答は理由付きで拒否し、LINEも送信履歴も増やさない',async()=>{
+    sqlite.raw.exec("DELETE FROM form_submissions WHERE id='sample-submission'");
+    const result=await postSend({content:token,revision:0},KEY1);
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({data:{failures:[{token:'answer:sample-form:sample-block'}]}});
+    expect(pushMessage).not.toHaveBeenCalled();expect(outbox()).toEqual([]);
+  });
+});
+
+test.each(['{{var.hours}} {{var.INVALID}}','{{field.pet_name}} {{field.INVALID}}'])('不正な札を有効な札と混ぜても送らない: %s',async content=>{
+  expect((await postSend({content,revision:0},KEY1)).status).toBe(400);
+  expect(pushMessage).not.toHaveBeenCalled();expect(outbox()).toEqual([]);
+});
+test('複数の未解決札を示し、有効な名前を見本へ反映する',async()=>{
+  const content='{{name}} {{answer:sample-missing:sample-block}} {{var.missing}} {{unknown}}';
+  const response=await postPreview({content});
+  const body=await response.json() as {data:{content:string;unresolved:string[]}};
+  expect(body.data.content).toContain('利用者1');
+  expect(body.data.unresolved).toEqual(expect.arrayContaining(['answer:sample-missing:sample-block','var.missing','unknown']));
+});
+test('空の必須店舗URLを解決済みにせず送らない',async()=>{
+  sqlite.raw.exec("INSERT INTO common_vars(id,line_account_id,name,var_key,value) VALUES('sample-empty-url','acc-1','見本の予約URL','reservation_url','')");
+  expect((await postSend({content:'{{var.hours}} {{var.reservation_url}}',revision:0},KEY1)).status).toBe(400);
+  expect(pushMessage).not.toHaveBeenCalled();
+});
+test('予約の保存は札1文字で数え、禁止propertyは保存前に拒否する',async()=>{
+  const content='あ'.repeat(4999)+'{{answer:sample-form:sample-block}}';
+  expect((await postSchedule({content,scheduledAt:new Date(Date.now()+3600000).toISOString()},KEY1)).status).toBe(200);
+  const row=scheduledRows()[0];
+  expect((await patchScheduled(row.id as string,{content})).status).toBe(200);
+  const bad=JSON.stringify({type:'bubble',body:{type:'button',action:{type:'postback',label:'見本',data:'{{answer:sample-form:sample-block}}'}}});
+  expect((await postSchedule({messageType:'flex',content:bad,scheduledAt:new Date(Date.now()+3600000).toISOString()},KEY2)).status).toBe(400);
+  sqlite.raw.prepare("UPDATE scheduled_chat_sends SET message_type='flex',content=? WHERE id=?").run(JSON.stringify({type:'bubble',body:{type:'text',text:'見本'}}),row.id);
+  expect((await patchScheduled(row.id as string,{content:bad})).status).toBe(400);
+  expect(scheduledRows()).toHaveLength(1);
 });

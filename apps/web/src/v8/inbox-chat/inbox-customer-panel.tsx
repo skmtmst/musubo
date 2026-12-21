@@ -1,11 +1,10 @@
 'use client'
 import { createPortal } from 'react-dom'
-import Button from '@/components/shared/button';
+import CloseButton from '@/components/shared/close-button';
 import { InboxEmailHeading, InboxInfoBackdrop } from '@/components/shared/inbox-content';
 import { InboxSummaryPane } from '@/components/templates/inbox-page';
-import { X } from 'lucide-react';
-import Link from 'next/link';
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import TextLink from '@/components/shared/text-link';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { EmailInboxItem } from './inbox-model';
 
 type Props = {
@@ -20,6 +19,14 @@ type Props = {
 }
 
 export default function InboxCustomerPanel({ lineContent, showFriendInfo, selectedChatId, selectedThreadId, wideInfoPanel, setShowFriendInfo, customerPanelRef, emailItems }: Props) {
+  const [desktopOverlay, setDesktopOverlay] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    const sync = () => setDesktopOverlay(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
   const slotRef = useRef<HTMLDivElement>(null)
   const [host] = useState(() => {
     if (typeof document === 'undefined') return null
@@ -46,12 +53,12 @@ export default function InboxCustomerPanel({ lineContent, showFriendInfo, select
               押しても閉じる。モバイルヘッダー(z-50)より上に置く。
               1536px 以上では右列として常設するので暗幕は CSS で消す。
             */}
-      <InboxInfoBackdrop wide={wideInfoPanel} onMouseDown={() => setShowFriendInfo(false)} />
+      <InboxInfoBackdrop wide={wideInfoPanel || desktopOverlay} onMouseDown={() => setShowFriendInfo(false)} />
       <InboxSummaryPane wide={wideInfoPanel}
         ref={customerPanelRef}
         data-inbox-v4="customer-panel"
-        role={wideInfoPanel ? undefined : 'dialog'}
-        aria-modal={wideInfoPanel ? undefined : true}
+        role={wideInfoPanel ? undefined : desktopOverlay ? 'region' : 'dialog'}
+        aria-modal={wideInfoPanel || desktopOverlay ? undefined : true}
         aria-label="顧客情報"
         tabIndex={-1}>
         {/*
@@ -65,22 +72,17 @@ export default function InboxCustomerPanel({ lineContent, showFriendInfo, select
               頭が隠れるので、×を板の右上に残す。
             */}
         {wideInfoPanel ? null : (
-          <Button
-            variant="secondary"
-            className="absolute top-3 right-3 z-10 h-8 w-8 items-center justify-center text-ink-faint whitespace-normal"
-            type="button"
+          <CloseButton
+            size="compact"
+            className="absolute top-3 right-3 z-10"
             onClick={() => setShowFriendInfo(false)}
             aria-label="顧客情報を閉じる"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </Button>
+          />
         )}
         {selectedThreadId ? (
           /*
-            メールの相手は友だちに結びついていない。
-            以前は「紐づいていません」の1行だけで、なぜなのか・
-            どうすればよいのかが分からなかった。誰との話かと、
-            いま何ができるかを出す。
+            メールの相手は友だちに結びついていないため、「紐づいていません」だけでは
+            状況と次の行動が分からない。誰とのやり取りかと、いまできる操作を表示する。
           */
           (() => {
             const mail = emailItems.find((e) => e.threadId === selectedThreadId)
@@ -121,9 +123,9 @@ export default function InboxCustomerPanel({ lineContent, showFriendInfo, select
                     <p className="text-ink-faint mt-2 text-xs leading-relaxed">
                       このメールアドレスは、まだLINEの友だちと結びついていません。
                     </p>
-                    <Link href="/friends" className="text-action mt-2 inline-flex text-xs font-semibold hover:underline">
+                    <TextLink href="/friends" className="mt-2">
                       友だち一覧で確認する
-                    </Link>
+                    </TextLink>
                   </section>
 
                 </div>

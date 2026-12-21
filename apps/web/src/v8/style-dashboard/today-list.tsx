@@ -25,9 +25,9 @@ const COLUMNS: Record<IndustryStyle, Column[]> = {
     { key: 'name', label: '名前' },
     { key: 'peopleSeat', label: '人数・卓', width: 'var(--tpl-sd-col-people-seat)' },
     { key: 'course', label: 'コース', width: 'var(--tpl-sd-col-course)' },
-    { key: 'pay', label: '支払', width: 'var(--tpl-sd-col-pay-short)' },
+    { key: 'pay', label: '支払', width: 'var(--tpl-sd-col-state)' },
     { key: 'state', label: '状態', width: 'var(--tpl-sd-col-restaurant-state)' },
-    { key: 'action', label: '来店', width: 'var(--tpl-sd-col-action)' },
+    { key: 'action', label: '来店', width: 'var(--tpl-sd-col-action-wide)' },
   ],
   salon: [
     { key: 'time', label: '時刻', width: 'var(--tpl-sd-col-time)' },
@@ -60,7 +60,14 @@ function fillTone(row: StyleRow): 'full' | 'ok' {
   return row.booked !== undefined && row.capacity !== undefined && row.booked >= row.capacity ? 'full' : 'ok'
 }
 
-export function TodayList({ style, rows, note, canWrite, busyId, selectedId, menuFor, onVisit, onUndo, onSelect, onNoShow, onApprove, onResult, empty, columnsOverride }: {
+function vacancyLabel(vacancy: StyleRow['vacancy']): string | undefined {
+  if (vacancy === '×') return '空きなし'
+  if (vacancy === '△') return '残りわずか'
+  if (vacancy === '○') return '空きあり'
+  return undefined
+}
+
+export function TodayList({ style, rows, note, canWrite, busyId, selectedId, menuFor, onVisit, onUndo, onDepart, onSelect, onNoShow, onApprove, onResult, empty, columnsOverride }: {
   style: IndustryStyle
   rows: StyleRow[]
   note: string
@@ -69,6 +76,7 @@ export function TodayList({ style, rows, note, canWrite, busyId, selectedId, men
   selectedId?: string | null
   menuFor: (row: StyleRow) => ActionMenuItem[]
   onVisit: (row: StyleRow) => void
+  onDepart?: (row: StyleRow) => void
   onUndo: (row: StyleRow) => void
   onSelect?: (row: StyleRow) => void
   onNoShow?: (row: StyleRow) => void
@@ -91,11 +99,11 @@ export function TodayList({ style, rows, note, canWrite, busyId, selectedId, men
       case 'staff': return <TruncatedText className={styles.cellText} value={row.staff ?? '—'} />
       case 'course': return <><span className={styles.cellStrong}><TruncatedText value={row.course ?? '—'} /></span>{row.courseNote ? <span className={styles.cellSub}>{row.courseNote}</span> : null}</>
       case 'meet': return <StatusOrDash badge={row.meet} />
-      case 'pay': return <StatusOrDash badge={row.pay} />
+      case 'pay': return style==='restaurant'&&row.pay?<TruncatedText value={row.pay.label}/>:<StatusOrDash badge={row.pay} />
       case 'state': return <StatusOrDash badge={row.state} />
       case 'fill': return row.capacity === undefined ? <span className={styles.cellText}>{row.remaining !== undefined ? `残り ${row.remaining}` : '—'}</span> : <span className={styles.fill}><span className={styles.cellStrong}>{row.booked ?? 0}／{row.capacity ?? 0}</span><span className={styles.fillTrack}><span className={styles.fillBar} data-tone={fillTone(row)} style={{ inlineSize: `${Math.min(100, Math.round(((row.booked ?? 0) / Math.max(1, row.capacity ?? 1)) * 100))}%` }} /></span></span>
       case 'waiting': return <span className={styles.cellText}>{row.waiting ?? '—'}</span>
-      case 'vacancy': return <span className={styles.cellText} aria-label={row.vacancy === '×' ? '空きなし' : row.vacancy === '△' ? '残りわずか' : '空きあり'}>{row.vacancy ?? '—'}</span>
+      case 'vacancy': return <span className={styles.cellText} aria-label={vacancyLabel(row.vacancy)}>{row.vacancy ?? '—'}</span>
       case 'action': return actionCell(row)
       default: return null
     }
@@ -111,9 +119,11 @@ export function TodayList({ style, rows, note, canWrite, busyId, selectedId, men
     )
     if (row.action === 'approve') return <Button size="compact" disabled={busyId === row.id} onClick={() => onApprove?.(row)} aria-label={`${withHonorific(row.name)}の予約を承認する`}><Check size={16} aria-hidden="true" />承認する</Button>
     if (row.action === 'result') return <Button size="compact" disabled={busyId === row.id} onClick={() => onResult?.(row)} aria-label={`${withHonorific(row.name)}の結果を付ける`}><ClipboardCheck size={16} aria-hidden="true" />結果を付ける</Button>
+    if (row.action === 'depart') return <span className={styles.actionPair}><Button size="compact" busy={busyId===row.id} onClick={()=>onDepart?.(row)} aria-label={`${withHonorific(row.name)}を退店にする`}>退店</Button><Button size="inline" variant="text" disabled={busyId===row.id} onClick={()=>onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</Button></span>
     if (row.action === 'undo') return <button type="button" className={styles.textAction} disabled={busyId === row.id} onClick={() => onUndo(row)} aria-label={`${withHonorific(row.name)}の来店の印を取り消す`}>取り消す</button>
-    if (row.action === 'meet') return <Button size="compact" href={row.actionHref} external={Boolean(row.actionHref)}><Video size={16} aria-hidden="true" />Meet に入る</Button>
-    if (row.action === 'place') return <Button size="compact" href={row.actionHref} external={Boolean(row.actionHref)}><MapPin size={16} aria-hidden="true" />場所を開く</Button>
+    const actionHref = row.actionHref?.trim()
+    if (row.action === 'meet') return actionHref ? <Button size="compact" href={actionHref} external><Video size={16} aria-hidden="true" />Meet に入る</Button> : null
+    if (row.action === 'place') return actionHref ? <Button size="compact" href={actionHref} external><MapPin size={16} aria-hidden="true" />場所を開く</Button> : null
     return null
   }
   if (rows.length === 0) return <>{empty ?? <ListState kind="empty" title="この日の予約はまだありません" />}</>

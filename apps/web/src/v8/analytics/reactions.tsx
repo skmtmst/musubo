@@ -10,14 +10,17 @@ import { ValueBarChart } from '@/components/shared/charts'
  * 呼ぶ口・数の出し方・CSV は今の画面（ReactionsOverviewTab）と同じ。
  */
 import { useMemo, useState } from 'react'
-import { CircleHelp, Download, MousePointerClick, Send, Users } from 'lucide-react'
+import { CircleHelp, MousePointerClick, Send, Users } from 'lucide-react'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { api, type AnalyticsMetric, type AnalyticsReactionsOverview } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { RangePickerV8, dataRangeCaption, shortDateTime } from './common'
-import { METRIC_STATE_TEXT, downloadCsv, metricText, rangeFor, shownValue, useOverview, useRegisterExport, CsvExportButton } from './parts'
+import { METRIC_STATE_TEXT, downloadCsv, metricText, rangeFor, shownValue, useOverview, useRegisterExport } from './parts'
+import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import styles from './analytics.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { useReportPeriod } from '@/components/shared/period-picker'
@@ -25,12 +28,19 @@ import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 
 /** 表の数。集計待ち・取得できない数は 0 にせず「—」と理由（title）。 */
+function metricStateLabel(state: string): string {
+  return Object.prototype.hasOwnProperty.call(METRIC_STATE_TEXT, state)
+    ? METRIC_STATE_TEXT[state as keyof typeof METRIC_STATE_TEXT]
+    : '未取得'
+}
+
 export function MetricText({ metric, percent, currency }: { metric: AnalyticsMetric<number | string>; percent?: boolean; currency?: boolean }) {
   const shown = metric.state === 'available' || metric.state === 'partial'
   return <span className={shown && metric.value !== null ? undefined : styles.faint} title={metric.reason ?? undefined}>{shown ? metricText(metric, { percent, currency }) : emptyValue('unknown')}</span>
 }
 
 export default function ReactionsV8({ accountId }: { accountId: string }) {
+  const staffRole = useStaffRole()
   const { days, setDays, range, customRange, setRange } = useReportPeriod()
   const state = useOverview<AnalyticsReactionsOverview>(
     () => api.analytics.reactionsOverview(accountId, range),
@@ -59,12 +69,12 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   }
   const exportDisabled = !overview || overview.campaigns.length === 0
   const exportReason = state.loading ? '集計結果を読み込んでいます。' : state.error || 'この期間に書き出せる配信はありません。'
-  useRegisterExport(exportCampaigns, exportDisabled, exportReason)
+  useRegisterExport(exportCampaigns, exportDisabled, exportReason, Boolean(state.error))
 
   if (!state.data || !overview) {
     return <div className={styles.body}>
-      <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </div>
   }
   const delivered = shownValue(overview.metrics.delivered)
@@ -78,17 +88,13 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   return <>
     <ListPageStats><KpiBand className={styles.band}>
       <KpiCard presentation="band" title="配信" icon={<Send size={16} aria-hidden="true" />} value={overview.campaigns.length} unit="件" detail={`一斉配信 ${broadcastShown}・シナリオ ${scenarioShown}`} />
-      <KpiCard presentation="band" title="届いた人" icon={<Users size={16} aria-hidden="true" />} value={delivered} unit="人" detail={delivered === null ? (METRIC_STATE_TEXT[overview.metrics.delivered.state] || '未取得') : `対象 ${formatNumber(targets)} 人のうち`} />
+      <KpiCard presentation="band" title="届いた人" icon={<Users size={16} aria-hidden="true" />} value={delivered} unit="人" detail={delivered === null ? (metricStateLabel(overview.metrics.delivered.state)) : `対象 ${formatNumber(targets)} 人のうち`} />
       <KpiCard presentation="band" title="押された割合" icon={<MousePointerClick size={16} aria-hidden="true" />} value={clickRate} unit="%" detail="LINEクリック ÷ 届いた人" />
-      <KpiCard presentation="band" title="取得できない配信" icon={<CircleHelp size={16} aria-hidden="true" />} value={shownValue(unavailable)} unit="件" detail={shownValue(unavailable) === null ? (METRIC_STATE_TEXT[unavailable.state] || '未取得') : '20人未満で数が出ない'} />
+      <KpiCard presentation="band" title="取得できない配信" icon={<CircleHelp size={16} aria-hidden="true" />} value={shownValue(unavailable)} unit="件" detail={shownValue(unavailable) === null ? (metricStateLabel(unavailable.state)) : '20人未満で数が出ない'} />
     </KpiBand></ListPageStats>
     <div className={styles.body} data-gap="tab">
-      <div className={styles.toolbar}>
-        <RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} />
-        <span className={styles.caption} title={`データ締切 ${state.data.dataCutoffAt}`}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</span>
-        <span className={styles.spacer} />
-        <CsvExportButton variant="secondary" onClick={exportCampaigns} disabled={exportDisabled} disabledReason={exportReason}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
-      </div>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
+      <p className={styles.caption} title={`データ締切 ${state.data.dataCutoffAt}`}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</p>
       <p className={styles.caption}>配信ごとの開かれ方・押され方です。20人未満など取得できない数は、0ではなく「—」と理由で示します。{truncationNote ? ` ${truncationNote}までを表示しています。それより古い配信は一覧にも CSV にも入りません。` : ''}</p>
       <div className={styles.table} role="table" aria-label="配信ごとの反応">
         <div className={styles.thead} role="row">

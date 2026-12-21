@@ -20,21 +20,24 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 /**
  * 保存した対象条件の数（設計 `sqFXf` のKPI3枚）。
  *
- * まだ繋がっていないので、数の代わりに理由を出す。文言は画面共通の
- * 「未接続」の書き方にそろえる。
+ * どれもまだ取れないので、数の代わりに「—」と理由を出す。理由は運用者の言葉で、
+ * 何が出せないかと、いま代わりにどこで確かめられるかを書く（`source` は足りない口の印で、画面には出さない）。
  */
 const PRESET_KPIS = [
   {
     label: 'いま当てはまる人数',
     source: '保存した条件ごとに人数を数える口',
+    note: 'この窓では数えていません。条件を読み込むと、この画面の「この条件で送る人数」で確かめられます。',
   },
   {
     label: 'この条件を使っている配信',
     source: '条件の使い先を返す口',
+    note: 'どの配信で使っているかは、この窓では確認できません。',
   },
   {
     label: '最後に使った日',
     source: '条件を使った記録',
+    note: '最後に使った日は、この窓では確認できません。',
   },
 ] as const
 
@@ -211,7 +214,7 @@ export default function SegmentPresetControls({
           title={accountMissing ? '先にLINEアカウントを選んでください' : undefined}
           className="min-h-0 px-3 py-1 text-xs"
         >
-          保存した条件から選ぶ
+          保存した条件から選択する
         </Button>
       </div>
 
@@ -238,14 +241,14 @@ export default function SegmentPresetControls({
         <div className="space-y-4" data-design-node="sqFXf">
           <label className="block">
             <span className="text-ink block text-sm font-bold">条件の名前</span>
-            <SaveErrorField names={["name"]}><SharedTextField
+            <span className="mt-2 block"><SaveErrorField names={["name"]}><SharedTextField
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={80}
-              placeholder="例：この30日で反応した友だち"
-              className="border-hairline rounded-control mt-2 w-full border bg-canvas px-3 py-2 text-sm text-ink"
+              placeholder="例：過去30日で反応した友だち"
+              textSize="body"
               autoFocus
-            /></SaveErrorField>
+            /></SaveErrorField></span>
           </label>
           <SaveErrorField names={["isShared","is_shared"]}><Checkbox
             checked={isShared}
@@ -276,7 +279,7 @@ export default function SegmentPresetControls({
               <div key={kpi.label} className="bg-canvas p-3">
                 <dt className="text-ink-faint text-xs">{kpi.label}</dt>
                 <dd className="text-ink-faint mt-1 text-lg font-bold tabular-nums">{NOT_AVAILABLE}</dd>
-                <dd className="mt-0.5"><NotConnected source={kpi.source} /></dd>
+                <dd className="mt-0.5"><NotConnected source={kpi.source} text={kpi.note} /></dd>
               </div>
             ))}
           </dl>

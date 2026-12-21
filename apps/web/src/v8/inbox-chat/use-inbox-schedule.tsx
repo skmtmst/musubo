@@ -10,6 +10,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PendingAttachment } from './inbox-model';
 import { MESSAGE_MAX_LENGTH, draftKeyOf, jstDatetimeLocalToIso } from './inbox-model';
 import { describeSendFailure } from './send-failure';
+import type { InsertTokenNames } from '@/components/shared/insert-tokens';
+
+const NO_TOKEN_NAMES: InsertTokenNames = {}
 
 type Options = {
   detailAccountRef: RefObject<string | null>
@@ -31,16 +34,17 @@ type Options = {
   quotedMessage: ChatDetailMessage | null
   sendKeysRef: RefObject<IdempotencyKeyStore>
   setQuotedMessage: Dispatch<SetStateAction<ChatDetailMessage | null>>
+  /** 失敗文の差し込みの名前（返信欄と同じ名前で言う）。 */
+  tokenNames?: InsertTokenNames
 }
 
-export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChatIdRef, selectedChatId, messageContent, pendingImage, pendingAttachment, setError, selectedAccountId, dropSentDraft, pendingImageRef, setPendingImage, setPendingImageMeta, attachDraftsRef, putAttachment, setMessageContent, quotedMessage, sendKeysRef, setQuotedMessage }: Options) {
+export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChatIdRef, selectedChatId, messageContent, pendingImage, pendingAttachment, setError, selectedAccountId, dropSentDraft, pendingImageRef, setPendingImage, setPendingImageMeta, attachDraftsRef, putAttachment, setMessageContent, quotedMessage, sendKeysRef, setQuotedMessage, tokenNames = NO_TOKEN_NAMES }: Options) {
 
-  // N-025: 送信予約。JSTの datetime-local 値をそのまま口へ渡し、
-  // 保存はサーバー側でUTCへ正規化される。
+  // 送信予約一覧。JSTの datetime-local 値をそのままAPIへ渡し、保存はサーバー側でUTCへ正規化される。
   const [scheduledSends, setScheduledSends] = useState<ScheduledChatSend[]>([])
 
   // 予約一覧の取得失敗は「予約なし」と分けて持つ。0件のまま黙ると、
-  // 消えたわけではない予約を送り忘れる(#962 F07)。
+  // 残っている予約の存在に気づけなくなるため。
   const [scheduledSendsFailed, setScheduledSendsFailed] = useState(false)
 
   const [scheduleInput, setScheduleInput] = useState('')
@@ -50,10 +54,10 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
   const [scheduling, setScheduling] = useState(false)
 
   // 予約送信の多重実行ロック。state の scheduling は描画を待つため、
-  // 同じ tick の二度押しを止めるには ref が要る(sendLockRef と同じ型・#965)。
+  // 同じ tick の二度押しを止めるには ref が要る(sendLockRef と同じ仕組み)。
   const scheduleLockRef = useRef(false)
 
-  // N-025: 会話を開いた/変えたとき、その会話の送信予約を読む。
+  // 会話を開いた/変えたとき、その会話の送信予約を読む。
   // 予約はfriend単位なので会話IDはそのまま使える。失敗しても画面は止めない。
   const loadScheduledSends = useCallback(async (chatId: string) => {
     // 取得の起点となったアカウントを固定する。切替後に届いた応答は捨てる。
@@ -70,14 +74,13 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
       }
     } catch {
       if (selectedChatIdRef.current !== chatId || detailAccountRef.current !== requestedAccountId) return
-      // 失敗を「予約なし」にしない。一覧は空に戻さず、失敗だけを知らせる(#962)。
+      // 失敗を「予約なし」にせず、一覧は空に戻さず失敗だけを知らせる。
       setScheduledSendsFailed(true)
     }
   }, [detailAccountRef, selectedChatIdRef])
 
   useEffect(() => {
-    // 会話を切り替えたら前の会話の予約を残さない。応答が遅れても
-    // その間に前の会話の行が見える事故を防ぐ(#962 F07)。
+    // 会話を切り替えたら前の会話の予約を残さず、応答待ちの間に別会話の行が見えるのを防ぐ。
     setScheduledSends([])
     setScheduledSendsFailed(false)
     if (selectedChatId) {
@@ -86,8 +89,7 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
   }, [selectedChatId, loadScheduledSends])
 
   /**
-   * N-025: 本文を予約送信する。画像つきは予約口がまだ持たないため止める。
-   * 成功したら入力と引用をクリアし、予約一覧を読み直す。
+   * 入力中の本文・添付を予約送信する。成功したら入力と引用をクリアし、予約一覧を再取得する。
    */
   const handleScheduleSend = async () => {
     if (!selectedChatId || scheduling || scheduleLockRef.current) return
@@ -162,7 +164,7 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
       let completed = 0
       for (const item of items) {
         /*
-         * 同じ送信版には同じ操作キーを使い回す(#965)。通信中の二度押しや
+         * 同じ送信版には同じ操作キーを使い回す。通信中の二度押しや
          * 失敗後の再試行で毎回新しいキーを生やすと、処理待ちの予約行が
          * 二重に登録される。成功した版は消して、次の予約を別操作にする。
          */
@@ -177,7 +179,7 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
         const res = await api.chats.schedule(schedulingChatId, {
           content: item.content,
           ...(item.messageType ? { messageType: item.messageType } : {}),
-          // 入力欄は日本時間の約束(INBOX-21)。オフセットを付けて送り、
+          // 入力欄は日本時間の約束。オフセットを付けて送り、
           // サーバー側の時間帯に左右されない同じ瞬間を保存する。
           scheduledAt,
           quotedMessageId: quotedMessage?.id,
@@ -190,7 +192,7 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
           break
         }
         sendKeysRef.current.clear(signature)
-        // 予約した版だけを消す。切替先の下書きや開いたパネルは触らない(#962 F06)。
+        // 予約した版だけをクリアし、切替先の下書きや開いたパネルは触らない。
         item.done()
         completed += 1
       }
@@ -205,7 +207,7 @@ export function useInboxSchedule({ getFriendName, detailAccountRef, selectedChat
       // 別の会話・アカウントへ切り替えたあとの古い失敗は、
       // 新しい画面へ出さない(A02-04)。
       if (detailAccountRef.current === schedulingAccountId && selectedChatIdRef.current === schedulingChatId) {
-        setError(describeSendFailure(scheduleError))
+        setError(describeSendFailure(scheduleError, new Date(), tokenNames))
       }
     } finally {
       setScheduling(false)

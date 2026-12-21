@@ -1,9 +1,12 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { firstReminderStepMessage, reminderTriggerLabel } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import Button from '@/components/shared/button'
 import { emptyValue } from '@/components/shared/empty-value'
 import ListState from '@/components/shared/list-state'
@@ -53,7 +56,8 @@ export function ScheduleStageV8({
   busy: boolean
   onCancel: () => void
 }) {
-  const { selectedAccount } = useAccount()
+  const { selectedAccount, selectedAccountId } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const [range, setRange] = useState<'7d' | '30d' | 'conflict'>('7d')
   const items = preview?.items ?? []
   const now = Date.now()
@@ -65,13 +69,40 @@ export function ScheduleStageV8({
   const rangeCount = range === '7d' ? preview?.summary.next7Days ?? null : range === '30d' ? preview?.summary.next30Days ?? null : preview ? preview.summary.duplicateCount : null
   const nextItem = items.find((item) => item.state === 'scheduled') ?? null
   const messagesHref = `/reminders/edit?id=${encodeURIComponent(reminderId)}`
+  const canProceed = !busy && settings.steps.length > 0
+  const handleCancel = () => {
+    if (busy) return
+    return onCancel()
+  }
+  const handleSaveDraft = () => {
+    if (busy) return
+    return onSaveDraft()
+  }
+  const handleNext = () => {
+    if (!canProceed) return
+    return onNext()
+  }
+  const handleRetryPreview = onRetryPreview
+    ? () => {
+        if (busy) return
+        return onRetryPreview()
+      }
+    : undefined
 
   return (
     <CreatePage
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
+          <PreviewFirst preview={<><PhoneV8
+            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
+            chip={nextItem ? formatMd(nextItem.scheduledAt)
+              : previewFailed ? '配信予定を読み込めませんでした'
+                : preview ? '送信予定はまだありません' : '配信予定を確認しています'}
+            empty={!nextItem}
+            hasSampledBody={Boolean(nextItem && firstReminderStepMessage(settings, nextItem.stableStepId).trim())}
+            message={nextItem ? fillPreviewSample(firstReminderStepMessage(settings, nextItem.stableStepId) || '本文はまだありません', tokenNames).text : undefined}
+          /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
               { key: '対象者', value: preview ? countLabel(preview.summary.audience, '人') : emptyValue('unknown') },
@@ -79,27 +110,19 @@ export function ScheduleStageV8({
               { key: '状態', value: '下書き' },
             ]}
           />
-          <PhoneV8
-            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-            chip={nextItem ? formatMd(nextItem.scheduledAt)
-              : previewFailed ? '配信予定を読み込めませんでした'
-                : preview ? '送信予定はまだありません' : '配信予定を確認しています'}
-            empty={!nextItem}
-            hasSampledBody={Boolean(nextItem && firstReminderStepMessage(settings, nextItem.stableStepId).trim())}
-            message={nextItem ? fillPreviewSample(firstReminderStepMessage(settings, nextItem.stableStepId) || '本文はまだありません').text : undefined}
-          />
+          </PreviewFirst>
         </>
       )}
       footerActions={(
         <WizardFooterV8
-          onCancel={onCancel}
+          onCancel={handleCancel}
           cancelDisabled={busy}
-          onDraft={onSaveDraft}
+          onDraft={handleSaveDraft}
           draftBusy={busy}
           nextLabel="次へ：確認"
           nextIcon={<ArrowRight size={16} aria-hidden="true" />}
-          onNext={onNext}
-          nextDisabled={busy || settings.steps.length === 0}
+          onNext={handleNext}
+          nextDisabled={!canProceed}
         />
       )} dirty={false}
     >
@@ -128,7 +151,22 @@ export function ScheduleStageV8({
         {settings.steps.length === 0 ? (
           <ListState kind="empty" title="送る通知がまだありません" description="通知の中身（手順3）で本文を作成してから、配信予定を確認してください。" action={<Button href={messagesHref}>通知の中身へ</Button>} />
         ) : previewFailed ? (
-          <ListState kind="error" title="配信予定を確認できませんでした" description="通信または権限を確認して、もう一度お試しください。" onRetry={onRetryPreview} />
+          handleRetryPreview ? (
+            <ListState
+              kind="error"
+              title="配信予定を確認できませんでした"
+              description="通信または権限を確認して、もう一度お試しください。"
+              onRetry={handleRetryPreview}
+              retrying={busy}
+            />
+          ) : (
+            <ListState
+              kind="error"
+              title="配信予定を確認できませんでした"
+              description="通信または権限を確認し、ページを読み直してください。"
+              action={<Button href={messagesHref}>通知の中身へ</Button>}
+            />
+          )
         ) : !preview ? (
           <ListState kind="loading" title="配信予定を確認しています" />
         ) : rows.length === 0 ? (

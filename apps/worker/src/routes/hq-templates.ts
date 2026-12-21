@@ -1,3 +1,4 @@
+import { HqMediaMessageUrlError } from '../services/hq-media-message-url.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { searchHqResources } from '../services/hq-templates/resource-search.js';
 import { listDistributionTargets } from '../services/hq-templates/distribution-display.js';
@@ -7,7 +8,7 @@ import { importHqTags } from '../services/hq-templates/tag-import.js';
 import { previewRichMenu } from '../services/hq-templates/rich-menu-preview.js';
 import { messageTemplateSearchIds, listTemplateViews, saveTemplateView, archiveTemplateView } from '../services/hq-templates/saved-views.js';
 import { markListStats } from '../services/hq-templates/mark-list-stats.js';
-import { folderInputError, inputError, inputJsonBoundary } from '../lib/input-errors.js';
+import { folderInputError, folderNameConflict, inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { swapHqFolderOrder, HqFolderError } from '@line-crm/db';
 import { HQ_TEMPLATE_TYPES, getStaffById, getHqTemplate, type HqTemplateType } from '@line-crm/db';
 import { isFriendAttributeType, preflightFriendAttribute, distributeFriendAttribute, friendAttributeResult } from '../services/hq-templates/friend-attribute-distribution.js';
@@ -75,9 +76,11 @@ async function body(c: { req: { text(): Promise<string> } }): Promise<Record<str
   return value as Record<string, unknown>;
 }
 hqTemplates.onError((error, c) => {
+  if(error instanceof HqMediaMessageUrlError)return c.json({success:false,error:error.message},422);
   if (error instanceof UnexpectedRouteError) throw error;
   if (!(error instanceof HqTemplateError)) throw new UnexpectedRouteError(c, { success: false, code: 'UNAVAILABLE', error: '処理結果を確認できません。再確認してください' });
   const code = error.code;
+  if (code === 'FOLDER_NAME_CONFLICT') return folderNameConflict(c);
   return inputError(c, { success: false, code, ...((error.status === 400 || error.status === 422) ? { fields: error.fields } : {}), error: reasons[code] ?? (error.status < 500 ? '入力内容を確認してください' : '処理結果を確認できません。再確認してください') }, error.status);
 });
 // 単独で route を登録しても保護されるよう、入口内にも境界を置く。
@@ -87,6 +90,7 @@ hqTemplates.use('/api/hq/templates/*', requireRole('owner', 'admin'), async (c, 
     if (error instanceof UnexpectedRouteError) throw error;
     if (!(error instanceof HqTemplateError)) throw new UnexpectedRouteError(c, { success: false, code: 'UNAVAILABLE', error: '処理結果を確認できません。しばらくしてから再確認してください' });
     const code = error.code;
+    if (code === 'FOLDER_NAME_CONFLICT') return folderNameConflict(c);
     return inputError(c, { success: false, ...((error.status === 400 || error.status === 422) ? { fields: error.fields } : {}), error: reasons[code] ?? (error.status < 500 ? '入力内容を確認してください' : '処理結果を確認できません。しばらくしてから再確認してください'), code }, error.status);
   }
 });
@@ -227,12 +231,12 @@ hqTemplates.post('/api/hq/templates', inputJsonBoundary(), async c => {
   const auth = await authority(c), input = await body(c), headerKey = c.req.header('Idempotency-Key');
   if (headerKey !== undefined && input.requestId !== undefined && headerKey !== input.requestId) throw new HqTemplateError('INVALID_REQUEST_ID');
   input.requestId = templateCreationRequestId(headerKey ?? input.requestId);
-  const data = await saveTemplate(dbFor(c.env), auth, input);
+  const data = await saveTemplate(dbFor(c.env), auth, input,undefined,{bucket:c.env.IMAGES,publicBaseUrl:c.env.WORKER_URL||new URL(c.req.url).origin});
   c.set('auditRecorded', true);
   return c.json({ success: true, data }, 201);
 });
 hqTemplates.patch('/api/hq/templates/:id', inputJsonBoundary(), async c => {
-  const data = await saveTemplate(dbFor(c.env), await authority(c), await body(c), c.req.param('id'));
+  const data = await saveTemplate(dbFor(c.env), await authority(c), await body(c), c.req.param('id'),{bucket:c.env.IMAGES,publicBaseUrl:c.env.WORKER_URL||new URL(c.req.url).origin});
   c.set('auditRecorded', true); return c.json({ success: true, data });
 });
 hqTemplates.delete('/api/hq/templates/:id', async c => {

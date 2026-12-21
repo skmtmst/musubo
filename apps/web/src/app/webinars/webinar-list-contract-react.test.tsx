@@ -62,8 +62,8 @@ async function start() {
   return view
 }
 async function choose(selectLabel: string, optionLabel: string) {
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: selectLabel })) })
-  const option = screen.getAllByRole('option').find((element) => element.textContent?.trim() === optionLabel)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: selectLabel === 'よく使う絞り込み' ? /^よく使う絞り込み/ : selectLabel })) })
+  const option = screen.getAllByRole(selectLabel === 'よく使う絞り込み' ? 'menuitem' : 'option').find((element) => element.textContent?.trim() === optionLabel || (selectLabel === 'よく使う絞り込み' && element.textContent?.startsWith(optionLabel.replace('のみ', ''))))
   if (!option) throw new Error(`option not found: ${optionLabel}`)
   await act(async () => { fireEvent.click(option.querySelector('button') ?? option) })
 }
@@ -112,8 +112,8 @@ describe('並び・件数・よく使う絞り込みは口へ渡す', () => {
   it('公開中のみ・下書きのみは、取った頁を絞り直さず状態を口へ渡す', async () => {
     await start()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み' })) })
-    expect(screen.getAllByRole('option').map(option => option.textContent?.trim())).toEqual(['よく使う絞り込み', '公開中のみ', '下書きのみ', 'アーカイブ済み'])
-    await act(async () => { fireEvent.click(screen.getAllByRole('option')[1].querySelector('button') ?? screen.getAllByRole('option')[1]) })
+    expect(screen.getAllByRole('menuitem').map(option => option.textContent?.trim())).toEqual(['すべて', '公開中5', '下書き5', 'アーカイブ済み'])
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /^公開中/ })) })
     await waitFor(() => expect(lastPageCall()).toEqual(['account-1', expect.objectContaining({ status: 'active' })]))
     expect(await screen.findByRole('link', { name: '「入門ウェビナー」の詳細を見る' })).toBeTruthy()
     await choose('よく使う絞り込み', '下書きのみ')
@@ -153,7 +153,7 @@ describe('フォルダ', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' })) })
     const dialog = screen.getByRole('dialog')
     fireEvent.change(dialog.querySelector('[data-folder-name-color] input')!, { target: { value: '  商品説明 ' } })
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /追加する/ })) })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'フォルダを追加' })) })
     expect(mocks.createFolder).toHaveBeenCalledWith('account-1', { name: '商品説明', color: FOLDER_SELECT_COLORS[0].value })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(mocks.folders.mock.calls.length).toBeGreaterThan(reads)
@@ -163,7 +163,7 @@ describe('フォルダ', () => {
     await start()
     await act(async () => { fireEvent.click(folderRow('セミナー')) })
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'フォルダ「セミナー」の操作' })[0]) })
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /名前を変える/ })) })
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /名前を変更する/ })) })
     const dialog = screen.getByRole('dialog')
     fireEvent.change(dialog.querySelector('[data-folder-name-color] input')!, { target: { value: '説明会' } })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /保存する/ })) })
@@ -294,8 +294,8 @@ describe('頁と読めなかったとき', () => {
   it('頁の器で来なかった返事は空の一覧にせず、読めなかったと出す', async () => {
     mocks.list.mockImplementation(async (_account: string, params: WebinarListParams) => params.limit === 1 ? response([], 5) : { data: { items: null, total: 0 } })
     const view = render(<WebinarList />)
-    await screen.findByRole('button', { name: 'もう一度読み込む' })
-    expect(view.container.querySelector('[data-list-state="error"]')).not.toBeNull()
+    await waitFor(() => expect(view.container.querySelector('[data-list-state="error"]')).not.toBeNull())
+    expect(within(view.container.querySelector('[data-list-state="error"]') as HTMLElement).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
     expect(view.container.querySelector('[data-empty-list]')).toBeNull()
     expect(screen.queryByRole('navigation', { name: 'ウェビナー一覧のページ送り' })).toBeNull()
   })

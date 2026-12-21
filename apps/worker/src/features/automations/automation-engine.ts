@@ -80,7 +80,9 @@ export interface AutomationEngineOptions {
 export { AutomationActionError } from './automation-action-error.js';
 
 /** 再試行は配送 outbox が管理するため、ポーリングでアクションの再試行予算を使わない。 */
-export class AutomationActionDeferred extends Error {}
+export class AutomationActionDeferred extends Error {
+  constructor(public readonly code = 'webhook_delivery_pending') { super(code); }
+}
 
 export class AutomationRunRetryError extends Error {
   constructor(
@@ -356,7 +358,7 @@ async function claimStep(
   const result = await db.prepare(
     `UPDATE automation_run_steps
         SET status = 'running',
-            attempt_number = CASE WHEN status = 'queued' OR error_code = 'webhook_delivery_pending'
+            attempt_number = CASE WHEN status = 'queued' OR error_code IN ('webhook_delivery_pending', 'operator_mail_pending')
               THEN attempt_number ELSE attempt_number + 1 END,
             started_at = COALESCE(started_at, ?), retry_at = NULL, lease_expires_at = ?
       WHERE id = ? AND (
@@ -662,8 +664,8 @@ export async function processAutomationRun(
         const retryAt = addMinutes(now, 5);
         await db.batch([
           db.prepare(`UPDATE automation_run_steps SET status = 'waiting',
-            error_code = 'webhook_delivery_pending', error_message = NULL, retry_at = ?, lease_expires_at = NULL
-            WHERE id = ? AND status = 'running'`).bind(retryAt, step.id),
+            error_code = ?, error_message = NULL, retry_at = ?, lease_expires_at = NULL
+            WHERE id = ? AND status = 'running'`).bind(error.code, retryAt, step.id),
           db.prepare(`UPDATE automation_runs SET status = 'waiting', resume_at = ?, lease_expires_at = NULL
             WHERE id = ? AND status = 'running'`).bind(retryAt, run.id),
         ]);

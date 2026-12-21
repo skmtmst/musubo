@@ -73,11 +73,11 @@ export default function EventQuestionsEditor({
                 onChange={(e) => setAt(index, { label: e.target.value })}
                 maxLength={100}
                 placeholder={`質問${index + 1}（例：アレルギーはありますか）`}
-                className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                textSize="body"
               /></SaveErrorField>
             </div>
             <Button
-              variant="danger"
+              variant="text" textTone="danger"
               size="field"
               onClick={() => onChange(questions.filter((_, i) => i !== index))}
             >
@@ -113,7 +113,7 @@ export default function EventQuestionsEditor({
                   <label htmlFor={`eq-opt-${q.id}-${oi}`} className="sr-only">
                     選択肢{oi + 1}
                   </label>
-                  <SaveErrorField names={["opt","at"]}><SharedTextField
+                  <div className="min-w-0 flex-1"><SaveErrorField names={["opt","at"]}><SharedTextField
                     id={`eq-opt-${q.id}-${oi}`}
                     value={opt}
                     onChange={(e) =>
@@ -123,8 +123,8 @@ export default function EventQuestionsEditor({
                     }
                     maxLength={100}
                     placeholder={`選択肢${oi + 1}`}
-                    className="border-hairline rounded-control flex-1 border px-3 py-1.5 text-sm"
-                  /></SaveErrorField>
+                    textSize="body"
+                  /></SaveErrorField></div>
                   <CloseButton aria-label={`選択肢${oi + 1}を削除`} onClick={() =>
                       setAt(index, { options: (q.options ?? []).filter((_, i) => i !== oi) })
                     } />

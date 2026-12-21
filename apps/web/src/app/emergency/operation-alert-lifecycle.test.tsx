@@ -95,9 +95,9 @@ describe('運用異常の受領・通知再開UI', () => {
       onRetry={vi.fn()}
     />)
 
-    fireEvent.click(screen.getByRole('button', { name: '受領する' }))
-    fireEvent.change(screen.getByLabelText('受領メモ。「受領を記録する」で記録します。'), { target: { value: 'Webhook設定を確認中' } })
-    fireEvent.click(screen.getByRole('button', { name: '受領を記録する' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認済みにする' }))
+    fireEvent.change(screen.getByLabelText('確認した内容のメモ。「確認済みを記録する」で記録します。'), { target: { value: 'Webhook設定を確認中' } })
+    fireEvent.click(screen.getByRole('button', { name: '確認済みを記録する' }))
 
     expect(onAcknowledge).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'alert-1', version: 1 }),
@@ -123,7 +123,7 @@ describe('運用異常の受領・通知再開UI', () => {
     expect(onRetry).toHaveBeenCalledWith(failedAlert)
   })
 
-  it('取得失敗を異常なしへ倒さず、受領済みは再受領できない', () => {
+  it('取得失敗を異常なしへ倒さず、確認済みは再受領できない', () => {
     const { rerender } = render(<OperationAlertsPanel canManage
       alerts={[]}
       failed
@@ -131,7 +131,7 @@ describe('運用異常の受領・通知再開UI', () => {
       onAcknowledge={vi.fn()}
       onRetry={vi.fn()}
     />)
-    expect(screen.getByText(/異常の受領・通知記録を読み込めませんでした/)).toBeTruthy()
+    expect(screen.getByText(/異常の確認・通知記録を読み込めませんでした/)).toBeTruthy()
     expect(screen.queryByText(/異常の記録はありません/)).toBeNull()
 
     rerender(<OperationAlertsPanel canManage
@@ -141,8 +141,8 @@ describe('運用異常の受領・通知再開UI', () => {
       onAcknowledge={vi.fn()}
       onRetry={vi.fn()}
     />)
-    expect(screen.getByText('受領済み')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '受領する' })).toBeNull()
+    expect(screen.getByText('確認済み')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '確認済みにする' })).toBeNull()
   })
 
   it('解消済みでも通知失敗を表示して再送できる', () => {
@@ -252,7 +252,7 @@ describe('運用異常の受領・通知再開UI', () => {
     fireEvent.click(screen.getByRole('button', { name: '通知をやり直す' }))
     await waitFor(() => expect(retry).toHaveBeenCalledWith('account-1'))
     expect(await screen.findByText(/1 件の通知または通知先を再確認しました/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '受領する' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '確認済みにする' })).toBeNull()
   })
 
   it('閲覧のみなら異常を読めても受領と通知再送の操作は出さない', () => {
@@ -260,7 +260,7 @@ describe('運用異常の受領・通知再開UI', () => {
       notification: { queued: 0, sending: 0, sent: 0, failed: 1, unconfigured: 0, total: 1 },
     })]} failed={false} busyId={null} onAcknowledge={vi.fn()} onRetry={vi.fn()} />)
     expect(screen.getByTitle(/1 件の通知が送れませんでした/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '受領する' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '確認済みにする' })).toBeNull()
     expect(screen.queryByRole('button', { name: '通知をやり直す' })).toBeNull()
   })
 

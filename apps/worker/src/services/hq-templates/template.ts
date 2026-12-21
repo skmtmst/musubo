@@ -1,3 +1,4 @@
+import { parseHqInterpolationMappings } from '@line-crm/shared';
 import type {MessageTemplateSourceMediaBinding} from './message-media-binding.js';
 export type {MessageTemplateSourceMediaBinding} from './message-media-binding.js';
 import type { MessageTemplateTargetSnapshot } from './message-target-snapshot.js';
@@ -70,6 +71,7 @@ export type MessageTemplatePreflightItem = Readonly<{
 export interface MessageTemplateAdapterDependencies {
   /** 初期投入は、実体の保存と同じトランザクションで未公開にする。 */
   initialDraft?: boolean;
+  mapInterpolationDefinition?: (definition: MessageTemplateDefinition, context: HqTemplateAdapterContext) => Promise<MessageTemplateDefinition>;
   stageSourceObject?: (media: MessageTemplateMediaDefinition, binding: MessageTemplateSourceMediaBinding) => Promise<HqMediaStreamSource>;
   /** 実行時のカード参照は、事前確認のスナップショットと照合する。 */
   cardTargets?: Readonly<Record<string, string>>;
@@ -274,7 +276,7 @@ export function parseMessageTemplateDefinition(value: unknown): MessageTemplateD
   let asset: MessageTemplateDefinition['asset'];
   if (root.asset !== undefined) {
     const value=object(root.asset),payload=object(value.payload);
-    if (!isBroadcastAssetKind(value.kind) || validateAssetPayload(value.kind,payload)) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
+    if (!isBroadcastAssetKind(value.kind) || validateAssetPayload(value.kind,payload,{template:true})) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
     if (card) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
     // 店の保存と同じ共有型・検査を使い、配布先でIDを取り直す。
     if(value.kind==='research' && payload.questions===undefined) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
@@ -309,6 +311,7 @@ export function parseMessageTemplateDefinition(value: unknown): MessageTemplateD
     ...(asset?{asset}:{}),
     ...(card?{card}:{}),
     schemaVersion: 1,
+    ...(root.interpolationMappings===undefined?{}:{interpolationMappings:parseHqInterpolationMappings(root.interpolationMappings)}),
     template: {
       id: requiredText(template.id, 100),
       name: requiredText(template.name, 255),
@@ -623,7 +626,7 @@ export async function planMessageTemplateDistribution(input: {
   dependencies: MessageTemplateAdapterDependencies;
 }): Promise<HqTemplateStoreAtomicCommitPlan> {
   const { context, source, snapshot, idMap, dependencies } = input;
-  const { definition } = source;
+  let { definition } = source;
   assertAuthorizedSource(source, context.tenantId, source.version.templateVersionId);
   if (snapshot.tenantId !== context.tenantId
     || snapshot.targetAccountId !== context.targetAccountId
@@ -775,6 +778,7 @@ export async function planMessageTemplateDistribution(input: {
   const rootResolution = requireResolution(rootItem, context.resolutions);
   const targetTemplateId = idMap[rootItem.sourceId]!;
   const rootName = resolved[0]?.aliasName ?? definition.template.name;
+  if(dependencies.mapInterpolationDefinition)definition=await dependencies.mapInterpolationDefinition(definition,context);
   let template = definition.template;
   if (definition.card) {
     for (const button of definition.card.buttons) if ((isLiffActionKind(button.action) || button.action === 'scenario') && !dependencies.cardTargets?.[`${button.action}:${button.value}`]) throw new TemplateHqTemplateError('REFERENCE_UNAVAILABLE', 422);
@@ -841,6 +845,8 @@ export async function planMessageTemplateDistribution(input: {
       dbCommit.push(conflictGuard('SELECT 1 FROM broadcast_message_assets WHERE id=? AND line_account_id=? AND updated_at=?', [targetTemplateId,context.targetAccountId,rootItem.expectedRevision]));
       dbCommit.push({sql:`UPDATE broadcast_message_assets SET kind=?,name=?,payload_json=?,published_version=published_version+1,published_at=?,draft_payload_json=NULL,draft_revision=0,updated_at=? WHERE id=? AND line_account_id=? AND updated_at=?`,bindings:[asset.kind,rootName,json,now,now,targetTemplateId,context.targetAccountId,rootItem.expectedRevision]});
     } else dbCommit.push({sql:`INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,published_at,draft_revision,created_at,updated_at) VALUES (?,?,?,?,?,1,?,0,?,?)`,bindings:[targetTemplateId,context.targetAccountId,asset.kind,rootName,json,now,now,now]});
+    // 統括のクーポン一覧で配った先の数を数えるため、店でできた（上書きした）クーポンを配布の記録に残す。
+    if (asset.kind === 'coupon') dbCommit.push({sql:'UPDATE hq_template_distribution_results SET target_asset_id=? WHERE preflight_id=? AND tenant_id=? AND target_account_id=?',bindings:[targetTemplateId,context.preflightId,context.tenantId,context.targetAccountId]});
     if (!dependencies.initialDraft) dbCommit.push({sql:`INSERT INTO broadcast_asset_versions(id,asset_id,version_number,payload_json,created_at) SELECT ?,id,published_version,payload_json,? FROM broadcast_message_assets WHERE id=? AND line_account_id=?`,bindings:[crypto.randomUUID(),now,targetTemplateId,context.targetAccountId]});
     if(asset.kind==='rich_message') for(const m of referencedMedia(definition)) dbCommit.push({sql:'INSERT OR IGNORE INTO imagemap_images(id,line_account_id,r2_key,created_at) VALUES (?,?,?,?)',bindings:[crypto.randomUUID(),context.targetAccountId,replacements.get(m.r2Key)!,now]});
   }

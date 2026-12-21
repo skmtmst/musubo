@@ -29,8 +29,10 @@ const net = vi.hoisted(() => ({
 }))
 
 vi.mock('next/link', () => ({
-  default: ({ children, href, className }: { children?: React.ReactNode; href: string; className?: string }) =>
-    React.createElement('a', { href, className }, children),
+  default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) => {
+    delete props.prefetch
+    return React.createElement('a', { ...props, href }, children)
+  },
 }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), usePathname: () => '/analytics',
   useSearchParams: () => new URLSearchParams(fixture.params),
@@ -393,7 +395,7 @@ describe('友だちの増減は、集計できていない値を0と書かない
         throw new Error(`未設定: ${path}`)
       }
       await render('friends')
-      expect(host.querySelector('[aria-labelledby="friends-daily-title"]')?.textContent).toContain('日ごとの増減（この30日）')
+      expect(host.querySelector('[aria-labelledby="friends-daily-title"]')?.textContent).toContain('日ごとの増減（過去30日）')
       // 2026-09-09 は水曜。日本より遅い地域でも火曜にずれない。
       expect(host.querySelector('button[aria-label="9月9日（水） 増えた5人・減った2人"]')).not.toBeNull()
       expect(host.textContent).toContain('一斉配信「秋の案内」')
@@ -480,6 +482,8 @@ describe('経路と成果は、未取得を0にせず実測と分ける', () => 
     ]))
     const consoleLink = Array.from(host.querySelectorAll('a')).find((item) => item.textContent?.includes('Search Console を見る'))
     expect(consoleLink?.getAttribute('href')).toBe('https://search.google.com/search-console?resource_id=example')
+    expect(consoleLink?.title).toBe('Search Console を見る')
+    expect(consoleLink?.dataset.truncate).toBe('true')
   })
 })
 
@@ -500,7 +504,7 @@ describe('配信の反応は、シナリオの送信通数を人数と分ける'
     expect(host.querySelector('[role="columnheader"][title^="一斉配信で届いた人数です。シナリオは届いた人数が取れないため「—」です"]')).not.toBeNull()
     expect(host.querySelector('#reactions-hours-title')?.textContent).toBe('押された時間帯ごとの回数')
 
-    await click(button('CSVで書き出す', host.querySelector('[aria-label="配信ごとの反応"]')?.parentElement ?? host))
+    await click(button('CSVで書き出す', host.querySelector('[data-page-heading-actions]') ?? host))
     const lines = (await csv()).replace(/^﻿/, '').split('\n')
     expect(lines[0]).toContain('"送信通数"')
     expect(lines.find((line) => line.includes('入会のステップ'))).toMatch(/"シナリオ","[^"]*","30","","42",/)
@@ -635,7 +639,7 @@ describe('定期レポートの行', () => {
     const row = Array.from(host.querySelectorAll('[aria-label="定期レポート"] tbody tr')).find((item) => item.textContent?.includes('週次まとめ'))
     expect(row?.textContent).toContain('有効')
     await click(host.querySelector('button[aria-label="定期レポート「週次まとめ」の操作"]') as HTMLButtonElement)
-    const edit = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent?.trim() === '内容を変える')
+    const edit = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent?.trim() === '内容を変更する')
     await click(edit as HTMLElement)
     expect(push).toHaveBeenCalledWith(expect.stringContaining('/analytics/reports/new?id=report-1'))
   })
@@ -688,14 +692,19 @@ describe('ファネルの集計状態', () => {
     expect(host.textContent).toContain('まだ途中の人は完了した人に含めません')
   })
 
-  it('閲覧のみの人には対象者づくりの操作を置かず、誰ができるかを書く', async () => {
+  it('閲覧のみの人には対象者づくりを理由付きで表示し、操作は送らない', async () => {
     fixture.role = 'viewer'
     net.handler = funnelHandler({ success: true, data: funnelRun() })
     await render('funnel')
 
     expect(host.textContent).toContain('この段で止まった人 2 人')
-    expect(Array.from(host.querySelectorAll('button')).some((item) => item.textContent?.includes('対象者を開く'))).toBe(false)
-    expect(host.textContent).toContain('対象者づくりは統括・管理者が行えます。')
+    for (const label of ['対象者を開く', 'この対象者へ配信を作る']) {
+      const control = button(label)
+      expect(control.disabled || control.getAttribute('aria-disabled') === 'true').toBe(true)
+      await click(control)
+    }
+    expect(host.textContent).toContain('閲覧のみのため変更できません')
+    expect(net.calls.some(call => call.path.includes('/audiences?'))).toBe(false)
   })
 
   it('結果の定義版といまの定義版がずれていたら、旧版の結果だと断る', async () => {

@@ -2,39 +2,21 @@ import type { Automation } from '@line-crm/shared';
 import { AUTOMATION_DRAFT_ACTION_OPTIONS, AUTOMATION_DRAFT_TRIGGER_OPTIONS } from '@line-crm/shared';
 
 /*
- * 「だれに」の条件は、一斉配信・シナリオと同じ共通部品で作る。
- * 以前この画面だけが「軸 + 自由入力」の独自形で、計算側（worker の
- * SegmentCondition）と違う形で保存されていた（AUTOMATION-04）。
- * 入力の形を正本へ揃えるため、`ConditionBuilder` をそのまま使う。
+ * 「だれに」の条件は一斉配信・シナリオと同じ共通部品 `ConditionBuilder` を使い、
+ * Worker の SegmentCondition と同じ保存形式に統一する。
  */
 
-// 下書きの作成・保存は `/automations` の権限キーが門（#942 N-351）。
-// owner/admin は常に通り、権限キーを持つスタッフも通す。表示の判定は
-// 共通アクションと同じフック1本に寄せる（サーバの認可が正本）。
+// 下書きの作成・保存は `/automations` の権限キーで判定する。
+// owner/admin は常に許可し、権限キーを持つスタッフも許可する（最終認可はサーバー側）。
 
 /**
- * ルールを作る。Pencil ★管理画面 `Rv8Jv`（25-1-A つくる）。
- *
- * **画面名を本文に置かない。** 共通トップバーへ `usePageTitle` で渡す
- * （`docs/管理画面-common-rules.md` §1-1）。以前はトップバー・パンくず・本文の
- * h1 で「ルールを作る」が三重に出ていた。説明文（サブタイトル）も本文には
- * 置かず、右カラムの固有カードへ移した（§1-1、`side-cards.tsx`）。
- *
- * **保存は下部追従バーにしか置かない**（§1-6）。
+ * ルール作成画面の選択肢定義。
+ * タイトル重複を避けるため画面名は `usePageTitle` でトップバーへ渡し、保存は下部固定バーに置く。
  */
 
 /**
- * 画面に出すきっかけ（#942 N-355: 共有の正本から全部描画する）。
- *
- * **実際に動くものだけを並べる。** 下書きunion
- * (`apps/worker/src/services/automation-drafts.ts` の
- * `AutomationDraftTriggerType`)と一致し、全部実行門で動く
- * (`apps/worker/src/services/automation-triggers.ts`)。
- * 管理画面は「実装されていない選択肢を表示しない」と決めている
- * （`docs/管理画面-requirements/管理画面-25-automation-requirements-draft.md` §4-2・§11）。
- * 以前は設計の6種だけで、残り4種は下書き編集でしか作れなかった。
- * 共有の正本（`AUTOMATION_DRAFT_TRIGGER_OPTIONS`）が全部持つので、
- * ここはそのまま描き、説明文だけこの画面で足す。
+ * 画面に出すきっかけ一覧。共有の正本 `AUTOMATION_DRAFT_TRIGGER_OPTIONS` と一致する
+ * 実行可能な種別のみを描画し、補足説明文だけ画面側で付与する。
  */
 export const EVENT_NOTES: Record<string, string> = {
   friend_add: '友だち追加のとき。ブロック解除では動きません。',
@@ -57,8 +39,8 @@ export const EVENTS: ReadonlyArray<{ value: Automation['eventType']; label: stri
   }))
 
 /**
- * #975 U061: きっかけを「人の動き」と「決めた時刻」に分け、
- * よく使う3件だけを最初に出す。残りは検索または「すべてを見る」で届く。
+ * きっかけを「人の動き」と「決めた時刻」に分け、
+ * よく使う3件だけを最初に出す。残りは検索または「すべてを見る」で開ける。
  */
 /* 並びは共有の正本 `AUTOMATION_DRAFT_TRIGGER_OPTIONS` と同じ順を保つ。 */
 export const TRIGGER_EVENT_GROUPS: ReadonlyArray<{ id: string; label: string; values: readonly string[] }> = [
@@ -73,11 +55,8 @@ export const REPRESENTATIVE_TRIGGER_EVENTS: readonly string[] = ['friend_add', '
 export const KEYWORD_EVENTS: ReadonlyArray<string> = ['message_received']
 
 /**
- * 画面に出す「すること」(#734: 共有の正本から描画する)。
- *
- * 下書きunionの3処理と一致させる。`remove_tag` `send_webhook`
- * `switch_rich_menu` など実行側の残りは、下書きの口が受け付けない
- * (`action_unsupported`)ので出さない。
+ * 画面に出す「すること」一覧（共有の正本から描画する）。
+ * 下書きAPIが受け付ける処理種別と一致させ、未対応種別は選択肢に出さない。
  */
 export const ACTIONS: ReadonlyArray<{ value: string; label: string }> = [...AUTOMATION_DRAFT_ACTION_OPTIONS]
 

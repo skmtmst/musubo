@@ -1,7 +1,16 @@
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
+import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { BROADCAST_DEFINITION_GUARD_SQL, broadcastDefinitionGuardArgs } from '../features/broadcasts/index.js';
+import {
+  BROADCAST_DEFINITION_GUARD_SQL,
+  BroadcastCommonVarResolutionError,
+  broadcastDefinitionGuardArgs,
+  isCommonVarGuardError,
+  reservationCommonVarPin,
+  reservationPinConflictErrorBody,
+  reservationPinErrorBody,
+} from '../features/broadcasts/index.js';
 import { logger } from '@line-crm/shared/server';
 import { simulationContext, scheduleSimulation, processBroadcastSimulation, simulationPreview } from '../features/broadcasts/broadcast-simulation/index.js';
 import { maybeStartAb, maybeReplayAbStart } from './broadcast-ab.js';
@@ -16,7 +25,7 @@ import { getBroadcastById, deleteBroadcast } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { getSendPermissionForAccount } from '../services/send-entitlements.js';
 import { processBroadcastSend, processQueuedBroadcasts, guardScheduledBroadcastQuota } from '../features/broadcasts/broadcast/index.js';
-import { parseBroadcastMessageParts, unsupportedMessageVariables } from '../features/broadcasts/broadcast-message-set/index.js';
+import { parseBroadcastMessageParts, unsupportedMessageVariables, combinedMessageContent, hasRecipientVariablesInParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import { computeDedupBroadcastPreview } from '../services/dedup-broadcast.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import { getLineAccountById } from '@line-crm/db';
@@ -24,12 +33,20 @@ import { isOperationCapabilityStopped } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
 
+import { hasStaffPermission } from '../middleware/role-guard.js';
 import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
-import { hasRecipientVariables } from '../services/render-message.js';
+import { listInterpolations } from '@line-crm/shared';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { dispatchOperatorEvent } from '../services/operator-notification-dispatch.js';
 import { canAccessBroadcast, broadcastDeleteConflictMessage, broadcastWriteBoundary, broadcastAccountIds, rejectIfAudienceUnusable, serializeBroadcast, checkSendableAfterActionVersion, recordLifecycle, kickQueueProcessing } from './broadcasts-definition.js';
 import type { Context } from 'hono';
+
+function deliveryParts(broadcast:{message_type:string;message_content:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}) {
+  return parseBroadcastMessageParts({messageType:broadcast.message_type,messageContent:broadcast.message_content,messageBubblesJson:broadcast.message_bubbles_json,messageOptionsJson:broadcast.message_options_json,altText:broadcast.alt_text});
+}
+function deliveryUsesName(broadcast:Parameters<typeof deliveryParts>[0]):boolean {
+  return listInterpolations(combinedMessageContent(deliveryParts(broadcast))).includes('name');
+}
 
 export const delete__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/:id">) => {
   const id = c.req.param('id');
@@ -41,11 +58,18 @@ export const delete__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcas
   if (existing.status !== 'draft' && existing.status !== 'scheduled') {
     return c.json({ success: false, error: broadcastDeleteConflictMessage(existing.status) }, 409);
   }
-  const deleted = await deleteBroadcast(c.env.DB, id);
+  const canDeleteScheduled = hasStaffPermission(c, BROADCAST_DEFINITION_PUBLISH_KEY);
+  if (existing.status === 'scheduled' && !canDeleteScheduled) {
+    return c.json({ success: false, error: '予約した配信を取り消す権限がありません' }, 403);
+  }
+  const deleted = await deleteBroadcast(c.env.DB, id, { draftOnly: !canDeleteScheduled });
   if (!deleted) {
     const current = await getBroadcastById(c.env.DB, id);
     if (!current || !await canAccessBroadcast(c.env.DB, c.get('staff'), current)) {
       return fail(c, 404, 'BROADCAST_NOT_FOUND');
+    }
+    if (current.status === 'scheduled' && !canDeleteScheduled) {
+      return c.json({ success: false, error: '予約した配信を取り消す権限がありません' }, 403);
     }
     return c.json({ success: false, error: broadcastDeleteConflictMessage(current.status) }, 409);
   }
@@ -102,7 +126,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       if (sendBody?.expectedVersion !== (existing.lock_version ?? 1) || sendBody.confirmedRecipientCount !== plan!.recipientCount) return c.json({success:false,code:'SEND_PREVIEW_CHANGED',error:'上限人数と送る相手をもう一度確かめてください。'},409);
       approvedLimitCount = plan!.recipientCount;
       const parts = parseBroadcastMessageParts({messageType:existing.message_type,messageContent:existing.message_content,messageBubblesJson:existing.message_bubbles_json,messageOptionsJson:existing.message_options_json,altText:existing.alt_text});
-      if (parts.some(part => hasRecipientVariables(part.messageContent))) {
+      if (listInterpolations(combinedMessageContent(parts)).includes('name')) {
         try { await assertLimitedAudienceNames(c.env.DB, plan!.query); }
         catch (error) { if (error instanceof LimitedBroadcastError) return inputError(c,{success:false,error:error.message},400,['name']); throw error; }
       }
@@ -128,7 +152,26 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       const shifted=await broadcastQuietHoursShift(c.env.DB,existing.line_account_id,at),scheduled=shifted??(sendBody.scheduledAt as string|undefined);
       if(scheduled){
         const scheduledOptions=approvedLimitCount===undefined?existing.message_options_json:optionsWithDeliveryConfirmation(existing,approvedLimitCount,(existing.lock_version??1)+1);
-        const result=await c.env.DB.prepare("UPDATE broadcasts SET status='scheduled',scheduled_at=?,message_options_json=?,lock_version=lock_version+1 WHERE id=? AND status='draft' AND lock_version=? AND COALESCE(approval_status,'none')=?").bind(scheduled,scheduledOptions,id,sendBody.expectedVersion,broadcastDefinitionGuardArgs(existing)[1]).run();
+        // 共通情報の版は予約したときに固定する。送り始めた試行の固定が残っていれば、それを使い続ける。
+        const canRepin = !existing.common_var_snapshot || isReservationPinnedSnapshot(existing.common_var_snapshot);
+        let pin: Awaited<ReturnType<typeof reservationCommonVarPin>> = null;
+        if(canRepin){
+          try { pin=await reservationCommonVarPin(c.env.DB,{...existing,message_options_json:scheduledOptions??null},scheduled); }
+          catch(pinError){ if(pinError instanceof BroadcastCommonVarResolutionError)return c.json(reservationPinErrorBody(pinError),409); throw pinError; }
+        }
+        const pinSql = pin
+          ? ',common_var_snapshot=?,common_var_snapshot_at=?'
+          : canRepin
+            ? ',common_var_snapshot=NULL,common_var_snapshot_at=NULL'
+            : '';
+        const schedule=c.env.DB.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,message_options_json=?,lock_version=lock_version+1${pinSql} WHERE id=? AND status='draft' AND lock_version=? AND COALESCE(approval_status,'none')=?`).bind(scheduled,scheduledOptions,...(pin?[pin.snapshot,pin.executionAt]:[]),id,sendBody.expectedVersion,broadcastDefinitionGuardArgs(existing)[1]);
+        let result: D1Result;
+        try {
+          result=pin?(await c.env.DB.batch([pin.guard,schedule]))[1]:await schedule.run();
+        } catch(scheduleError) {
+          if(pin&&isCommonVarGuardError(scheduleError))return c.json(reservationPinConflictErrorBody(),409);
+          throw scheduleError;
+        }
         if(!result.meta.changes)return c.json({success:false,error:'version_conflict'},409);
         return c.json({success:true,data:{scheduled:true,scheduledAt:scheduled,quietHoursShiftTo:shifted}});
       }
@@ -216,7 +259,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       .first<{ total: number; missing_name: number | null }>();
 
     // 名前を差し込む本文は、名前の無い人がいると差し込めない。送る前に止める。
-    if (hasRecipientVariables(existing.message_content) && Number(audience?.missing_name ?? 0) > 0) {
+    if (deliveryUsesName(existing) && Number(audience?.missing_name ?? 0) > 0) {
       return inputError(c, {
         success: false,
         error: `Cannot personalize broadcast: ${audience!.missing_name} recipient(s) have no display name`,
@@ -226,7 +269,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     const total = Number(audience?.total ?? 0);
     const lockResult = await c.env.DB.prepare(
       `UPDATE broadcasts
-            SET status = 'sending', batch_offset = 0, total_count = ?
+            SET status = 'sending', batch_offset = 0, total_count = ?, ${RELEASE_RESERVATION_PIN_SQL}
           WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`,
     ).bind(total, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (!lockResult.meta.changes) {
@@ -255,7 +298,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   }
 
   // broadcast/multicast は本文を共有するため、受信者別の変数があれば少人数でも個別 push のキューへ進め、Worker の制限内で送る。
-  if (hasRecipientVariables(existing.message_content)
+  if (hasRecipientVariablesInParts(deliveryParts(existing))
     && existing.target_type !== 'multi-account-dedup' && !limitedDelivery) {
     const rawExisting = existing as unknown as Record<string, unknown>;
     const accountId = rawExisting.line_account_id as string | null;
@@ -285,7 +328,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     ).bind(...binds).first<{ total: number; missing_name: number | null }>();
     const total = Number(audience?.total ?? 0);
     const missingName = Number(audience?.missing_name ?? 0);
-    if (missingName > 0) {
+    if (deliveryUsesName(existing) && missingName > 0) {
       return inputError(c, {
         success: false,
         error: `Cannot personalize broadcast: ${missingName} recipient(s) have no display name`,
@@ -300,7 +343,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       : { operator: 'AND', rules: [{ type: 'is_following', value: true }] };
     const lockResult = await c.env.DB.prepare(
       `UPDATE broadcasts
-            SET status = 'sending', batch_offset = 0, total_count = ?, segment_conditions = ?
+            SET status = 'sending', batch_offset = 0, total_count = ?, segment_conditions = ?, ${RELEASE_RESERVATION_PIN_SQL}
           WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`,
     ).bind(total, JSON.stringify(conditions), id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (!lockResult.meta.changes) {
@@ -354,7 +397,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
         missingDisplayNames += a.recipients.filter((r) => !r.displayName?.trim()).length;
       }
     }
-    if (hasRecipientVariables(existing.message_content) && missingDisplayNames > 0) {
+    if (deliveryUsesName(existing) && missingDisplayNames > 0) {
       return inputError(c, {
         success: false,
         error: `Cannot personalize broadcast: ${missingDisplayNames} recipient(s) have no display name`,
@@ -362,7 +405,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     }
 
     const lockResult = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', batch_offset = 0, total_count = ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', batch_offset = 0, total_count = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(projectedTotal, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (!lockResult.meta.changes) {
       return c.json({ success: false, error: 'Broadcast is already sent or sending' }, 409);
@@ -408,7 +451,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       // Atomic lock: status='draft'|'scheduled' のときだけ status='sending' に遷移
       const tagMarker = JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: existing.target_tag_id }] });
       const lockResult = await c.env.DB.prepare(
-        `UPDATE broadcasts SET status = 'sending', batch_offset = 0, segment_conditions = ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
+        `UPDATE broadcasts SET status = 'sending', batch_offset = 0, segment_conditions = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
       ).bind(tagMarker, id, ...broadcastDefinitionGuardArgs(existing)).run();
       if (!lockResult.meta.changes) {
         return c.json({ success: false, error: 'Broadcast is already sent or sending' }, 409);
@@ -472,13 +515,13 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // 一意に確定する (rollback 時の status 復元に使用)。
   let claimedStatus: 'draft' | 'scheduled' | null = null;
   const draftClaim = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', message_options_json = ? WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (draftClaim.meta.changes) {
     claimedStatus = 'draft';
   } else {
     const schedClaim = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', message_options_json = ? WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (schedClaim.meta.changes) {
       claimedStatus = 'scheduled';
@@ -492,12 +535,27 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // processBroadcastSend は内部の try/catch で multicast 失敗を 'draft' に戻すが、
   // 冒頭 (updateBroadcastStatus / getBroadcastById / autoTrackContent / buildMessage) で
   // 失敗した場合は内部 catch の対象外。lock を外側で必ず rollback する。
+  // ただし停止や別更新が先に入った場合は上書きせず、現在の状態を優先する。
+  const claimedLockVersion = existing.lock_version ?? 1;
   try {
     await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount});
   } catch (err) {
-    await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = ? WHERE id = ? AND status = 'sending'`
-    ).bind(claimedStatus, id).run();
+    if (claimedStatus === 'scheduled') {
+      await c.env.DB.prepare(
+        `UPDATE broadcasts
+            SET status = 'scheduled', common_var_snapshot = ?, common_var_snapshot_at = ?
+          WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND scheduled_at IS NOT NULL AND lock_version = ?`,
+      ).bind(existing.common_var_snapshot ?? null, existing.common_var_snapshot_at ?? null, id, claimedLockVersion).run();
+    } else {
+      const clearUnstartedPin = !existing.common_var_snapshot || isReservationPinnedSnapshot(existing.common_var_snapshot) ? 1 : 0;
+      await c.env.DB.prepare(
+        `UPDATE broadcasts
+            SET status = 'draft',
+                common_var_snapshot = CASE WHEN ? THEN NULL ELSE common_var_snapshot END,
+                common_var_snapshot_at = CASE WHEN ? THEN NULL ELSE common_var_snapshot_at END
+          WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version = ?`,
+      ).bind(clearUnstartedPin, clearUnstartedPin, id, claimedLockVersion).run();
+    }
     throw err;
   }
 
@@ -603,7 +661,7 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
     }, 400, ["messageContent"]);
   }
 
-  if (segmentParts.some((part) => hasRecipientVariables(part.messageContent))) {
+  if (listInterpolations(combinedMessageContent(segmentParts)).includes('name')) {
     const { buildPublicSegmentQuery } = await import('../services/segment-query.js');
     const { sql, bindings } = buildPublicSegmentQuery(body.conditions);
     const accountId = (existing as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -626,7 +684,7 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
 
   // Atomic lock: status='draft'|'scheduled' のときだけ status='sending' に遷移
   const lockResult = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', batch_offset = 0, target_type = 'segment', segment_conditions = ?, approval_status = CASE WHEN ? THEN 'none' ELSE approval_status END, lock_version = lock_version + ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', batch_offset = 0, target_type = 'segment', segment_conditions = ?, ${RELEASE_RESERVATION_PIN_SQL}, approval_status = CASE WHEN ? THEN 'none' ELSE approval_status END, lock_version = lock_version + ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(JSON.stringify(body.conditions), segmentAudienceChanged ? 1 : 0, segmentAudienceChanged ? 1 : 0, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (!lockResult.meta.changes) {
     return c.json({ success: false, error: 'Broadcast is already sent or sending' }, 409);

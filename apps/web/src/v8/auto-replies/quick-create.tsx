@@ -1,4 +1,5 @@
 'use client'
+import { notifySaved } from '@/components/shared/toast'
 import { useEffect, useRef, useState } from 'react'
 import { HelpCircle, ListOrdered, Send, X } from 'lucide-react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
@@ -8,6 +9,8 @@ import type { AutoReplyConflict, AutoReplyDraftInput } from '@line-crm/shared'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { requiredText } from '@/lib/form-requirement'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 import { isImeComposing } from '@/components/shared/ime'
 import styles from './quick-create.module.css'
 import { Field } from '@/components/shared/form-controls'
@@ -25,13 +28,9 @@ import { SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { canEditAutoReplyNow } from './write-access'
 
 /*
- * ★V8 自動応答 かんたんに作る（板 、小窓 560）。
- *
- * 言葉（どれか1つを含む）と返す文だけ聞いて、その場で有効にする。
- * 重なりは作った下書きで確かめ、あるときは相手の名前を帯に出してから
- * 有効にする（確かめた分だけ承認する）。並び替えは詳しく作るで行う。
- * 見た目は絵どおりに組み直した（2026-10-07）：× は題の行に重ねる、キャンセル・保存は窓の真ん中、
- * 言葉は札（緑の地・青の字）、重なりは琥珀の帯。インラインの style は使わない。
+ * 自動応答のかんたん作成ダイアログ（幅 560px）。
+ * 言葉（どれか1つを含む）と返す文だけ入力してその場で有効化する。
+ * 重なりがある場合は確認帯を表示し、承認された分だけ有効にする（並び替えは詳細作成画面で行う）。
  */
 
 /* 1欄ぶんの確かめ。文は「何をすれば直るか」を1文で書く。 */
@@ -106,10 +105,24 @@ export default function QuickCreateV8({
   useEffect(() => { acknowledgedRef.current = [] }, [accountId])
 
   const saving = phase === 'saving'
-  const keywordProblem = validateKeywords(keywords.length || !draft.trim() ? keywords : [draft.trim()])
+  const trimmedDraft = draft.trim()
+  const cleanKeywords = keywords.map((word) => word.trim()).filter(Boolean)
+  const effectiveWords = trimmedDraft && !cleanKeywords.includes(trimmedDraft) ? [...cleanKeywords, trimmedDraft] : cleanKeywords
+  const keywordProblem = validateKeywords(effectiveWords)
   const replyProblem = validateReply(reply)
-  const missingReason = !accountId ? '上のバーでLINE公式アカウントを選んでください'
-    : keywordProblem && replyProblem ? '反応する言葉と返す文を入れてください。' : keywordProblem ?? replyProblem
+  const accountMissingReason = !accountId ? '上のバーでLINE公式アカウントを選んでください' : null
+  const missingReason = !inputsDisabled && accountId
+    ? missingInputsReason([
+        { label: '反応する言葉', value: effectiveWords.length > 0 },
+        { label: '返す文', value: reply },
+      ])
+    : null
+  const rejectMissingInputs = () => {
+    setSaveError('')
+    setKeywordError(keywordProblem ?? '')
+    setReplyError(replyProblem ?? '')
+    focusFieldById(keywordProblem ? 'quick-create-keyword' : 'quick-create-reply')
+  }
   const guard = useUnsavedGuard({ dirty: keywords.length > 0 || draft !== '' || reply !== '', busy: saving, onDiscard: onClose })
 
   const addKeyword = (value: string) => {
@@ -250,6 +263,7 @@ export default function QuickCreateV8({
       completed = true
       publishKeyRef.current = crypto.randomUUID()
       guard.disarm()
+      notifySaved('自動応答を有効にしました。')
       onCreated()
       onClose()
     } catch (cause) {
@@ -276,7 +290,7 @@ export default function QuickCreateV8({
       busy={saving}
       error={saveError || undefined}
       onCancel={onClose}
-      footer={(<DialogActions note={!saving && !inputsDisabled ? missingReason : undefined} align="center" leadingAction={<Button {...(!inputsDisabled ? { href: '/auto-replies/edit' } : { type: 'button', disabled: true })} variant="text" lockedReason={lockedReason}>
+      footer={(<DialogActions note={!saving && !inputsDisabled ? accountMissingReason ?? undefined : undefined} align="center" leadingAction={<Button {...(!inputsDisabled ? { href: '/auto-replies/edit' } : { type: 'button', disabled: true })} variant="text" lockedReason={lockedReason}>
             <ListOrdered size={16} aria-hidden="true" />
             詳しく作るへ
           </Button>}>
@@ -288,9 +302,10 @@ export default function QuickCreateV8({
           <Button
             type="button"
             variant="primary"
-            disabled={saving || inputsDisabled || Boolean(missingReason)}
-            aria-description={!saving && !inputsDisabled ? missingReason ?? undefined : undefined}
+            disabled={saving || inputsDisabled || Boolean(accountMissingReason)}
+            aria-description={!saving && !inputsDisabled ? accountMissingReason ?? undefined : undefined}
             lockedReason={lockedReason}
+            missingInput={{ reason: missingReason, onPress: rejectMissingInputs }}
             busy={saving}
             busyLabel={phase === 'confirming' ? '有効にしています…' : '保存しています…'}
             onClick={() => save()}
@@ -309,7 +324,7 @@ export default function QuickCreateV8({
         {accountChanged ? <Notice tone="warn">アカウントが切り替わりました。いったん閉じて作り直してください。</Notice> : null}
         <div className={styles.field}>
           <p className={styles.label} id="quick-create-keywords-label">この言葉が来たら（どれか1つを含む）</p>
-          <InputFieldFrame className={styles.chipBox} role="group" aria-labelledby="quick-create-keywords-label">
+          <InputFieldFrame className={styles.chipBox} role="group" aria-labelledby="quick-create-keywords-label" data-invalid={keywordError ? 'true' : undefined}>
             {keywords.map((keyword) => (
               <span key={keyword} className={styles.chip}>
                 {keyword}
@@ -326,9 +341,17 @@ export default function QuickCreateV8({
               </span>
             ))}
             <SaveErrorField names={["draft","keyword"]}><SharedTextField
+              id="quick-create-keyword"
               value={draft}
               disabled={saving || inputsDisabled}
-              onChange={(event) => { if (canEditNow() && !saveLock.current) setDraft(event.target.value) }}
+              aria-invalid={keywordError ? true : undefined}
+              aria-describedby={keywordError ? 'quick-create-keyword-error' : undefined}
+              onChange={(event) => {
+                if (!canEditNow() || saveLock.current) return
+                const next = event.target.value
+                setDraft(next)
+                if (keywordError && (keywords.length > 0 || next.trim())) setKeywordError('')
+              }}
               onBlur={blurKeywords}
               onKeyDown={(event) => {
                 if (!canEditNow() || saveLock.current) return
@@ -350,12 +373,13 @@ export default function QuickCreateV8({
               className={styles.chipInput}
             /></SaveErrorField>
           </InputFieldFrame>
-          {keywordError ? <p className={styles.fieldError} role="alert">{keywordError}</p> : null}
+          {keywordError ? <p id="quick-create-keyword-error" className={styles.fieldError} role="alert">{keywordError}</p> : null}
         </div>
         <div className={styles.field}><Field label="返す文" htmlFor="quick-create-reply" requirement={replyRequirement}><SaveErrorField names={["reply"]}><SharedTextArea
             id="quick-create-reply"
             value={reply}
             disabled={saving || inputsDisabled}
+            invalid={Boolean(replyError)}
             onChange={(event) => {
               if (!canEditNow() || saveLock.current) return
               const next = event.target.value
@@ -364,10 +388,14 @@ export default function QuickCreateV8({
             }}
             onBlur={blurReply}
             placeholder="例：営業時間は10:00〜19:00です"
-            className={styles.textarea}
+            borderless
+            padding="compact"
+            textSize="caption"
+            lineHeight="field"
             aria-invalid={replyError ? true : undefined}
+            aria-describedby={replyError ? 'quick-create-reply-error' : undefined}
           /></SaveErrorField>
-{replyError ? <p className={styles.fieldError} role="alert">{replyError}</p> : null}</Field></div>
+{replyError ? <p id="quick-create-reply-error" className={styles.fieldError} role="alert">{replyError}</p> : null}</Field></div>
         {overlaps.length > 0 ? (
             <Notice tone="warn" role="status" icon={<HelpCircle size={16} aria-hidden="true" />}>
               <span>{`「${overlapNames(overlaps)}」と重なります。こちらが先に動きます（並びは詳しく作るで変えられる）`}</span>

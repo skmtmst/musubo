@@ -1,4 +1,4 @@
-> 文書：外部連携（V8）の動き｜区分：今の説明｜最終確認：2026-11-01（日本時間）
+> 文書：外部連携（V8）の動き｜区分：今の説明｜最終確認：2026-12-12（日本時間）
 
 # 外部連携（V8）の動き
 
@@ -29,7 +29,7 @@ API 接続のタブ（`ralAc`）も `src/v8/webhooks/api-tokens.tsx`（今まで
 - やり取り：`api.webhooks.interactions.list（periodDays・direction・status・search・page・limit）/ retry / retryFailed`
 - Google Sheets：`api.webhooks.googleSheets.connection / runs / connectStart / setTarget / sync / disconnect`
 - フォルダの箱：`api.folders.list('webhook', accountId)`・列は共通の `ManagedFolderPanel`（kind=`webhook`。追加・「…」の名前・色・並べ替え・消す）
-- 帯の数：送り先の一覧・受け取り口の一覧・やり取りの集計（この30日・`limit: 1`）を1回ずつ読む（どのタブも同じ）
+- 帯の数：送り先の一覧・受け取り口の一覧・やり取りの集計（過去30日・`limit: 1`）を1回ずつ読む（どのタブも同じ）
 
 ## 権限（今と同じ R32）
 - 作る・直す・止める・合言葉・削除は統括だけ。試しに送る・失敗のやり直し・届物の結び付けは管理者も。
@@ -78,3 +78,5 @@ API 接続のタブ（`ralAc`）も `src/v8/webhooks/api-tokens.tsx`（今まで
 - 合言葉の作り直し、削除・復元はオーナーだけ。合言葉を含む更新は、管理者が名前と一緒に要求しても全体を403で拒否し、部分保存しない。
 - APIの鍵とAI接続の発行・入れ替えは従来どおりオーナーだけ。使えない操作は共通の灰色と理由で示し、読み取りは維持する。APIや機能の権限キー、Googleの接続の許可は広げない。
 - 保持した操作と本人確認後の再試行でも、本人・代理モード・選択アカウントを実行の直前に確認する。権限のない要求で入力を保存せず、再試行を自動再開しない。
+
+- Google Sheetsは上段に書き出し設定と補足、下段全幅に同期の記録を置く。狭い幅の補足は「気をつけること」から開く。接続・解除・同期・失敗時の再読込と表示条件は変えない。

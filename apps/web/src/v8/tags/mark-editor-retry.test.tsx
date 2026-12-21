@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * 監査 WEB090：対応マークの編集で、初めの読み込みに失敗してやり直したら、
+ * 対応マークの編集で、初めの読み込みに失敗して再試行したとき、
  * 入力欄に保存済みの名前を入れる（初期値「要確認」のまま保存させない）。
  */
 import React from 'react'
@@ -40,7 +40,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 import MarkEditor from './mark-editor'
 afterEach(cleanup)
 
-test('初めの読み込みに失敗してやり直したら、保存済みの名前が入る', async () => {
+test('初めの読み込みに失敗して再試行したら、保存済みの名前が入る', async () => {
   net.list
     .mockRejectedValueOnce(new Error('down'))
     .mockResolvedValue({ success: true, data: [{ id: 'mk1', name: '至急', color: '#d33', displayOrder: 0, isDefault: false }] })

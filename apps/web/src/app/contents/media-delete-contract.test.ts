@@ -1,39 +1,76 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { readFileSync as readImplementation } from 'node:fs'
-import ts from 'typescript'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'page.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  del: vi.fn(),
+  toast: vi.fn(),
+}))
 
-/*
- * メディアの削除確認（設計 `YfTfJ` 15-1-C ／ 契約 #610）とまとめて削除（#550）の動きは、
- * src/v8/contents/list-delete.test.tsx が画面を描いて押し、API への要求と画面の変化で守る。
- * ここには禁止の見張りと、画面から確かめられない M3 の文の組み立てだけを残す。
- */
-describe('メディアの削除確認（禁止の見張り）', () => {
-  it('ブラウザ標準の確認窓で消させない', () => {
-    expect(PAGE).not.toContain('confirm(`')
-  })
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      media: { ...actual.api.media, delete: fx.del },
+    },
+  }
+})
+vi.mock('@/components/shared/toast', () => ({ notifyToast: fx.toast, notifySaved: fx.toast }))
+
+import { deleteMediaSelection } from '@/v8/contents/list-bulk-delete'
+
+beforeEach(() => {
+  fx.del.mockReset()
+  fx.toast.mockReset()
 })
 
-/** まとめて削除（点検 #498 の M3／票 #550）。 */
-describe('まとめて削除の結果', () => {
-  const source = readImplementation(join(dirname(fileURLToPath(import.meta.url)), '../../v8/contents/list-bulk-delete.tsx'), 'utf8')
-  const tree = ts.createSourceFile('list-bulk-delete.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-  const declaration = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'deleteMediaSelection')
-  if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.body) throw new Error('deleteMediaSelection が見つかりません')
-  const bulkDelete = declaration.body.getText(tree)
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
-  /*
-   * 一部失敗の文は、画面ではすぐ後の一覧の読み直しが消してしまい、描いても見えない
-   * （2026-10-26 に見つけた不具合。直すまで文字の確かめを残す）。
-   */
-  it('まとめて削除の結果は成功数と失敗した名前を1つの文にまとめる', () => {
-    // 件ごとに上書きすると最後の1件しか残らない。
-    expect(bulkDelete).toContain('summarizeBulkDeleteResult(deleted, failedNames)')
-    expect(bulkDelete).toContain('failedNames.push(name)')
-    expect(bulkDelete).not.toContain("setError('削除に失敗しました。通信を確かめて、もう一度お試しください。')")
+describe('まとめて削除の結果まとめと確認方式', () => {
+  it('一部失敗時に成功数と失敗したファイル名を1つの文へまとめ、ブラウザconfirmを呼ばない', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm')
+    fx.del
+      .mockResolvedValueOnce({ success: true })
+      .mockRejectedValueOnce(new Error('409 in use'))
+
+    const setError = vi.fn()
+    const setBulkBusy = vi.fn()
+    const setBulkConfirm = vi.fn()
+    const setBulkProgress = vi.fn()
+    const setSelected = vi.fn()
+    const load = vi.fn().mockResolvedValue(undefined)
+    const loadKpis = vi.fn().mockResolvedValue(undefined)
+
+    await deleteMediaSelection(
+      {
+        items: [
+          { id: 'm-1', filename: 'ok-photo.png' },
+          { id: 'm-2', filename: 'used-banner.png' },
+        ] as never,
+        selectionItems: [],
+        latestAccountRef: { current: 'acc-1' },
+        selectedAccountId: 'acc-1',
+        saveErrors: { capture: vi.fn() } as never,
+        setBulkBusy,
+        setBulkConfirm,
+        setBulkProgress,
+        setError,
+        setSelected,
+        load,
+        loadKpis,
+        isCurrent: () => true,
+      },
+      ['m-1', 'm-2'],
+    )
+
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(fx.del).toHaveBeenCalledTimes(2)
+    const lastError = setError.mock.calls.at(-1)?.[0] as string
+    expect(lastError).toContain('1')
+    expect(lastError).toContain('used-banner.png')
+    expect(lastError).not.toBe('削除に失敗しました。通信を確かめて、もう一度お試しください。')
   })
 })

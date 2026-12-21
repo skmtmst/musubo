@@ -11,7 +11,7 @@ import { api, ApiError } from '@/lib/api'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
 import type { DeliveryMode, MessageType, ScenarioStep } from '@line-crm/shared'
-import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useAccount } from '@/contexts/account-context'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { captureScenarioWriteAccess } from '@/v8/scenarios'
@@ -63,6 +63,8 @@ export function useScenarioStepActions({
 }) {
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const mounted = useRef(true)
+  const movingStepRef = useRef(false)
+  const [movingStep, setMovingStep] = useState(false)
   const scope = useRef({ id, accountId: selectedAccountId, scenarioAccountId: scenario?.lineAccountId, accountLoading })
   if (scope.current.id !== id || scope.current.accountId !== selectedAccountId
     || scope.current.scenarioAccountId !== scenario?.lineAccountId || scope.current.accountLoading !== accountLoading) {
@@ -91,6 +93,8 @@ export function useScenarioStepActions({
     setStepSaving(false)
     setDuplicatingStepId(null)
     setDeletingStepId(null)
+    movingStepRef.current = false
+    setMovingStep(false)
   }, [renderedScope, setStepSaving, setDuplicatingStepId, setDeletingStepId])
 
   const openAddStep = () => {
@@ -170,7 +174,7 @@ export function useScenarioStepActions({
       afterSend: step.afterSend ?? 'continue',
       inputMode: step.templateId ? 'template' : 'direct',
       targetCondition: (step.targetCondition as SegmentCondition | null) ?? null,
-      /* R246: 開くときに鍵を振る。削除・追加の追跡に使う。 */
+      /* 開くときに鍵を振る。削除・追加の追跡に使う。 */
       question: step.question ? withChoiceKeys(step.question as ScenarioQuestion) : null,
       isDraft: step.isDraft === true,
     })
@@ -195,7 +199,7 @@ export function useScenarioStepActions({
   }
 
   /*
-   * R246: 選択肢別アクションの紐づけを、位置ではなく選択肢の鍵で付け替える。
+   * 選択肢別アクションの紐づけを、位置ではなく選択肢の鍵で付け替える。
    * 口に choiceIndex の書き換えが無いため、移動は「消して作り直し」で行う
    * （中身・条件・繰り返しは引き継ぐ）。失敗時は文を返し、呼び出し側が
    * 画面を閉じずに知らせる。成功・対象なしは null。
@@ -275,7 +279,7 @@ export function useScenarioStepActions({
           payloadMessageContent = tpl.messageContent || ' '
         }
       }
-      /* R246: 保存直前にも鍵を振る。削除・追加の追跡に使う。 */
+      /* 保存直前にも鍵を振る。削除・追加の追跡に使う。 */
       const keyedQuestion = stepForm.question ? withChoiceKeys(stepForm.question) : null
       const payload = {
         stepOrder: stepForm.stepOrder,
@@ -286,7 +290,7 @@ export function useScenarioStepActions({
         onReachTagId: stepForm.onReachTagId,
         afterSend: stepForm.afterSend,
         // null を渡すと「絞り込みなし」に戻る。undefined だと据え置きになるので、
-        // 外したつもりが残るのを防ぐために必ず値を送る。
+        // 解除したつもりが残るのを防ぐために必ず値を送る。
         targetCondition: stepForm.targetCondition,
         question: keyedQuestion,
         isDraft: stepForm.isDraft,
@@ -300,7 +304,7 @@ export function useScenarioStepActions({
           return
         }
         /*
-         * R246: 質問と動作の更新を一緒に確定する。選択肢の削除・追加で
+         * 質問と動作の更新を一緒に確定する。選択肢の削除・追加で
          * 位置がずれても、残る選択肢の動作を保持し、消えた選択肢の動作
          * だけを消す。新しい選択肢は行が無い（0件から始める）。
          */
@@ -348,7 +352,7 @@ export function useScenarioStepActions({
       if (!checkWrite()) return
       const fieldFailure = saveErrors.capture(error)
       /*
-       * R235: 入力の不備（400番台）と通信・サーバーの失敗を分ける。
+       * 入力の不備（400番台）と通信・サーバーの失敗を分ける。
        * 時刻の空などの入力エラーまで「通信を確かめて」と出すと、
        * 直せるものを直せず再試行を繰り返すことになる。
        */
@@ -451,21 +455,30 @@ export function useScenarioStepActions({
   }
 
   const handleMoveStep = async (stepId: string, direction: 'up' | 'down') => {
-    if (!scenario || !checkWrite(setError)) return
+    if (movingStepRef.current || !scenario || !checkWrite(setError)) return
     const sorted = [...scenario.steps].sort((a, b) => a.stepOrder - b.stepOrder)
     const idx = sorted.findIndex((s) => s.id === stepId)
     const swap = direction === 'up' ? idx - 1 : idx + 1
     if (idx < 0 || swap < 0 || swap >= sorted.length) return
     const a = sorted[idx]
     const b = sorted[swap]
+    movingStepRef.current = true
+    setMovingStep(true)
+    setError('')
     try {
       if (!checkWrite(setError)) return
-      await api.scenarios.reorderSteps(id, [
+      const res = await api.scenarios.reorderSteps(id, [
         { stepId: a.id, stepOrder: b.stepOrder },
         { stepId: b.id, stepOrder: a.stepOrder },
       ])
       if (!checkWrite(setError)) return
-      loadScenario(true)
+      if (!res.success) {
+        setError(res.error || '並び替えに失敗しました。通信を確かめて、もう一度お試しください。')
+        await loadScenario(true)
+        return
+      }
+      await loadScenario(true)
+      if (!currentScope()) return
       // 到達率バッジは stepOrder ベースでマッチングするので、並び替え後は stats も再取得
       reloadStats()
     } catch (saveFailure) {
@@ -475,6 +488,12 @@ export function useScenarioStepActions({
       { if (!fieldFailure)
 
       setError('並び替えに失敗しました。通信を確かめて、もう一度お試しください。') }
+      await loadScenario(true)
+    } finally {
+      if (currentScope()) {
+        movingStepRef.current = false
+        setMovingStep(false)
+      }
     }
   }
 
@@ -482,8 +501,8 @@ export function useScenarioStepActions({
    * 通の編集フォームの右の柱（「配信の流れ」「設定サマリー」）へ渡す
    * 日・時間・分。方式ごとの持ち方（relative の合計分 / elapsed の
    * 日・時間・分）を previewOffsets 1か所でそろえる。分だけ渡し忘れると、
-   * 設定内容は「1分後」なのにプレビューが「すぐに」のまま残る（#616 SC-02b）。
+   * 設定内容は「1分後」なのにプレビューが「すぐに」のまま残るのを防ぐ。
    */
 
-  return { saveErrors, handleSaveStep, closeStepForm, openInsertStep, openEditStep, handleMoveStep, handleDuplicateStep, openAddStep, openAddTemplateStep, openAddQuestionStep, handleDeleteStep }
+  return { saveErrors, movingStep, handleSaveStep, closeStepForm, openInsertStep, openEditStep, handleMoveStep, handleDuplicateStep, openAddStep, openAddTemplateStep, openAddQuestionStep, handleDeleteStep }
 }

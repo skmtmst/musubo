@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -74,23 +75,33 @@ export default function NewReminderV8() {
   /*
    * 最後に保存した版。続けて保存するときは、この版の上に基本設定を重ね、
    * 版IDと版時刻を送る。別の画面で先に保存されていたら 409 で止まり、
-   * 「違いを比べる／最新を読み込んで続ける」を出す（動きの点検 16 番）。
-   * 以前は保存の直前に最新を読み直して重ねていたので、相手の基本設定を黙って上書きしていた。
+   * 「違いを比べる／最新を読み込んで続ける」を出す。
+   * 保存直前に最新を自動取得して重ねると他者の変更を黙って上書きしてしまうため、この版を基準にする。
    */
   const [savedDraft, setSavedDraft] = useState<ReminderDraftVersion | null>(null)
+  const accountScope = useRef({ accountId: selectedAccountId, generation: 0 })
+  if (accountScope.current.accountId !== selectedAccountId) {
+    accountScope.current = { accountId: selectedAccountId, generation: accountScope.current.generation + 1 }
+  }
+  const prevAccountRef = useRef(selectedAccountId)
   const saveConflict = useSaveConflict<ReminderDraftSettings>({
     fetchLatest: async () => {
       if (!savedId) return null
+      const scope = accountScope.current
       const response = await api.reminders.getDraft(savedId)
+      if (accountScope.current.accountId !== scope.accountId || accountScope.current.generation !== scope.generation) return null
       if (!response.success || response.data.reminderId !== savedId) return null
       return response.data.settings
     },
     // 「最新を読み込んで続ける」。入力中の基本設定は最新の版で置き換わる。
     reload: async () => {
       if (!savedId) return
+      const scope = accountScope.current
+      const sameAccount = () => accountScope.current.accountId === scope.accountId && accountScope.current.generation === scope.generation
       setError('')
       try {
         const response = await api.reminders.getDraft(savedId)
+        if (!sameAccount()) return
         if (!response.success) throw new Error(response.error)
         setSavedDraft(response.data)
         setValue(basicsFromDraft(response.data.settings))
@@ -98,6 +109,7 @@ export default function NewReminderV8() {
         saveConflict.clear()
         notifyToast('最新の内容を読み込みました')
       } catch (saveFailure) {
+        if (!sameAccount()) return
         const fieldFailure = saveErrors.capture(saveFailure)
 
         { if (!fieldFailure) setError('最新の内容を読み込めませんでした。もう一度お試しください。') }
@@ -128,6 +140,20 @@ export default function NewReminderV8() {
   const savedDraftRef = useRef(savedDraft)
   savedDraftRef.current = savedDraft
 
+  useEffect(() => {
+    if (prevAccountRef.current === selectedAccountId) return
+    prevAccountRef.current = selectedAccountId
+    savedIdRef.current = null
+    savedDraftRef.current = null
+    setSavedId(null)
+    setSavedDraft(null)
+    setSavedFingerprint(null)
+    setSaving('idle')
+    setError('')
+    saveConflict.clear()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAccountId])
+
   const appliedTemplate = reminderTemplatesV8.find((template) => template.id === appliedTemplateId) ?? null
 
   function requestTemplate(template: ReminderTemplateV8) {
@@ -152,7 +178,7 @@ export default function NewReminderV8() {
     setPendingFieldMatch(template.triggerType === 'friend_field' ? template.fieldNameMatch ?? null : null)
   }
 
-  // 起点カードを手で選び直したら、ひな形の適用を外す。
+  // 起点カードを手で変更したら、ひな形の適用を解除する。
   function handleChange(next: BasicsValue) {
     if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplateId(null)
     if (next.triggerType !== 'friend_field') setPendingFieldMatch(null)
@@ -173,6 +199,16 @@ export default function NewReminderV8() {
     (value.triggerType === 'friend_field' && fieldsState !== 'ready') ||
     (value.triggerType === 'event' && eventsState !== 'ready')
 
+  const saveMissingInput = { reason: accountLoading || !selectedAccountId ? null : missingInputsReason([
+    { label: 'リマインダ名', value: value.name },
+    { label: '基準日に使う友だち情報欄', value: value.triggerType !== 'friend_field' || Boolean(value.triggerFieldId) },
+    { label: '基準日にするイベント', value: value.triggerType !== 'event' || Boolean(value.triggerEventId) },
+   ]), onPress: () => {
+    setError('')
+    saveErrors.apply({ name: !value.name.trim() ? 'リマインダ名を入力してください' : null,
+      triggerFieldId: value.triggerType === 'friend_field' && !value.triggerFieldId ? '基準日に使う友だち情報欄を選んでください' : null,
+      triggerEventId: value.triggerType === 'event' && !value.triggerEventId ? '基準日にするイベントを選んでください' : null })
+  } }
   function validate(): string | null {
     if (accountLoading || !selectedAccountId) return 'LINEアカウントを選んでください'
     if (!value.name.trim()) return 'リマインダ名を入力してください'
@@ -196,12 +232,16 @@ export default function NewReminderV8() {
       }
       return null
     }
+    const requestAccountId = selectedAccountId!
+    const requestGeneration = accountScope.current.generation
+    const stillSameAccount = () => accountScope.current.accountId === requestAccountId && accountScope.current.generation === requestGeneration
     if (!silent) {
       setSaving('saving')
       setError('')
       saveConflict.clear()
     }
     while (saveInFlight.current) await saveInFlight.current.catch(() => undefined)
+    if (!stillSameAccount()) return null
     const savedId = savedIdRef.current
     const savedDraft = savedDraftRef.current
     const sentFingerprint = fingerprint
@@ -215,11 +255,13 @@ export default function NewReminderV8() {
           if (!current.success) throw new Error(current.error)
           return current.data
         })()
+        if (!stillSameAccount()) return null
         const res = await api.reminders.saveDraft(
           savedId,
           basicsToDraft(base.settings, value),
           { expectedVersionId: base.versionId, expectedUpdatedAt: base.updatedAt },
         )
+        if (!stillSameAccount()) return null
         if (!res.success) throw new Error(res.error)
         savedDraftRef.current = res.data
         setSavedDraft(res.data)
@@ -245,7 +287,7 @@ export default function NewReminderV8() {
       const settings: ReminderDraftSettings = {
         name: value.name.trim(),
         description: value.description.trim() || null,
-        lineAccountId: selectedAccountId!,
+        lineAccountId: requestAccountId,
         folderId: value.folderId || null,
         triggerType: value.triggerType,
         deliveryMode: 'time',
@@ -261,6 +303,7 @@ export default function NewReminderV8() {
         steps: firstStep ? [firstStep] : [],
       }
       const res = await api.reminders.createDraft(settings)
+      if (!stillSameAccount()) return null
       if (!res.success) throw new Error(res.error)
       savedIdRef.current = res.data.reminderId
       savedDraftRef.current = res.data
@@ -271,6 +314,7 @@ export default function NewReminderV8() {
       if (!silent) notifyToast('下書きを保存しました')
       return res.data.reminderId
     } catch (caught) {
+      if (!stillSameAccount()) return null
       const fieldFailure = saveErrors.capture(caught)
 
       if (!silent) setSaving('failed')
@@ -340,6 +384,8 @@ export default function NewReminderV8() {
         onCancel={() => router.push('/reminders')}
         cancelDisabled={saving === 'saving'}
         onDraft={() => void save().then((id) => { if (id) autosave.markSaved() })}
+        draftMissingInput={saveMissingInput}
+        nextMissingInput={saveMissingInput}
         draftBusy={saving === 'saving'}
         nextLabel="次へ：対象者と止める条件"
         nextIcon={<ArrowRight size={16} aria-hidden="true" />}
@@ -353,12 +399,12 @@ export default function NewReminderV8() {
           designNode="k32cn"
           title={saveConflictTitle(saveConflict.conflict.updatedAt, 'リマインダ', value.name)}
           compareBusy={saveConflict.compareBusy}
-          onCompare={() => void saveConflict.compare()}
+          onCompare={() => saveConflict.compare()}
           onReload={() => void saveConflict.reloadLatest()}
         />
       ) : error ? <Notice tone="danger" message={error} /> : null}
 
-          <ReminderBasicsFormV8
+          <ReminderBasicsFormV8 autoSelectBookingFolder
             fieldError={fieldError}
             value={value}
             onChange={handleChange}

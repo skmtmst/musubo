@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import TextLink from '@/components/shared/text-link'
 import { isForbiddenOrRateLimited,permissionDeniedMessage } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -35,6 +37,7 @@ import { canViewFeature } from '@/lib/staff-capability'
 import { useStaffRole } from '@/lib/staff-role'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { CalendarPlus,Plus,Smartphone,Trash2,UserX } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 import { bookingChannelsApi } from '@/v8/booking-menus/public/lib-booking-channels/index'
@@ -156,7 +159,7 @@ type DayRow =
 function exceptionBadge(item: BookingException): string {
   if (item.kind === 'closed') return '休み'
   const first = item.intervals[0]
-  return first ? `${first.start}〜${first.end}` : '時間を変える'
+  return first ? `${first.start}〜${first.end}` : '時間を変更する'
 }
 
 /* ───────────── 入口 ───────────── */
@@ -168,16 +171,17 @@ function exceptionBadge(item: BookingException): string {
  */
 export default function StaffShiftsV8({ staffId }: { staffId: string }) {
   const role = useServerStaffRole()
+  const inFlightWritesRef = useRef(new Set<string>())
   // 本人は左メニューの「自分の勤務」から来るので、上の帯の画面名もそれにそろえる。
   /*
-   * 管理者がほかの人の勤務を開いたときは、上の帯のパンくずの「予約設定」で担当スタッフへ戻る
-   * （板の頭の「← 担当スタッフへ」は 2026-10-08 に無くした）。題は板の題と同じ「勤務とシフト」。
+   * 管理者がほかの人の勤務を開いたときは、上の帯のパンくず「予約設定」で担当スタッフ一覧へ戻る。
+   * 見出しは「勤務とシフト」にそろえる。
    */
   usePageTitle(role === 'staff' ? '自分の勤務' : staffId ? '勤務とシフト' : '予約設定')
   usePageCrumbs(role !== null && role !== 'staff' && staffId ? [{ label: '予約設定', href: '/booking/menus?tab=staff' }] : null)
   if (role === null) return <PageState node={staffId ? 'd5fmnM' : 'wvGke'} self={false} title="読み込み中" desc="勤務とシフトを読み込んでいます。" />
   const isSelf = role === 'staff'
-  if (staffId) return <StaffShiftsDetail staffId={staffId} isSelf={isSelf} />
+  if (staffId) return <StaffShiftsDetail staffId={staffId} isSelf={isSelf} inFlightWritesRef={inFlightWritesRef} />
   if (isSelf) return <OwnShiftEntry />
   return <StoreHoursRedirect />
 }
@@ -224,7 +228,7 @@ function PageState({ node, self, title, desc, icon, actions, head }: {
 
 /**
  * 本人が staff_id なしで来たとき、ひも付く予約スタッフを /staff/me で探して本人の勤務へ送る。
- * ひも付けが無ければ板  の案内。R579：2経路とも通信失敗なら「無い」と言わず再試行の口。
+ * ひも付けが無ければ案内を出し、2経路とも通信失敗なら「無い」と断定せず再試行ボタンを出す。
  */
 function OwnShiftEntry() {
   const role = useStaffRole()
@@ -313,7 +317,7 @@ function OwnShiftEntry() {
 
 /* ───────────── 勤務とシフト（・） ───────────── */
 
-function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boolean }) {
+function StaffShiftsDetail({ staffId, isSelf, inFlightWritesRef }: { staffId: string; isSelf: boolean; inFlightWritesRef: React.RefObject<Set<string>> }) {
   const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
@@ -321,7 +325,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [staffList, setStaffList] = useState<BookingStaff[]>([])
   const [staffMissing, setStaffMissing] = useState(false)
   const [ownStaffId, setOwnStaffId] = useState<string | null>(null)
-  // N-411 本人勤務：変える権限が無い人は入力を止め、押せないボタンは置かない。
+  // 本人勤務の編集権限が無い人は入力を止め、押せないボタンは置かず隠す。
   const canEdit = usePermissionAccess('booking.staff.own')
   // 「この日だけの休み」は例外日の口（booking.settings 権限）。権限が無い人には選ばせない。
   const canEditExceptions = usePermissionAccess('booking.settings')
@@ -351,7 +355,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [ruleError, setRuleError] = useState<string | null>(null)
   /*
    * 保存で落ちた時刻の欄。囲みの理由の文に加えて、その行の時刻の欄を赤くし、終わりの欄へ移る。
-   * 欄は aria-label（「月曜の終わり」など）で見分ける。直したら消える。
+   * 欄は aria-label（「月曜の終わり」など）で識別し、入力を訂正すると解除する。
    */
   const [badTimes, setBadTimes] = useState<string[]>([])
   const markBadTimes = (labels: string[]) => {
@@ -366,6 +370,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [savingRules, setSavingRules] = useState(false)
   const [rulesSavedAt, setRulesSavedAt] = useState<string | null>(null)
   const [breakGroups, setBreakGroups] = useState<BreakGroup[]>([])
+  const [savedBreakSnapshot, setSavedBreakSnapshot] = useState('[]')
   const [breaksVersion, setBreaksVersion] = useState('')
   const [breakError, setBreakError] = useState<string | null>(null)
   const conflictContext = JSON.stringify([selectedAccountId, staffId])
@@ -383,6 +388,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [breaksSavedAt, setBreaksSavedAt] = useState<string | null>(null)
   const [openDaysFor, setOpenDaysFor] = useState<string | null>(null)
   const [dateRows, setDateRows] = useState<Array<{ key: string; id: string | null; date: string; start: string; end: string }>>([])
+  const snapshotDateRows = (rows: Array<{ id: string | null; date: string; start: string; end: string }>) =>
+    JSON.stringify(rows.map(({ id, date, start, end }) => ({ id, date, start, end })))
+  const [savedDateRowsSnapshot, setSavedDateRowsSnapshot] = useState('[]')
   const [breakDatesVersion, setBreakDatesVersion] = useState('')
   const [shiftError, setShiftError] = useState<string | null>(null)
   const [savingShift, setSavingShift] = useState(false)
@@ -410,6 +418,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [dayAddBusy, setDayAddBusy] = useState(false)
   const [editingDayRow, setEditingDayRow] = useState<string | null>(null)
   const requestRef = useRef(0)
+  const [loadedScopeKey, setLoadedScopeKey] = useState('')
+  const scopeKey = `${selectedAccountId ?? ''}:${staffId}`
+  const isScopeReady = loadedScopeKey === scopeKey && loadStatus === 'ready'
 
   const staff = useMemo(() => staffList.find((item) => item.id === staffId) ?? null, [staffList, staffId])
 
@@ -460,11 +471,14 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   const load = useCallback(async () => {
     const requestId = ++requestRef.current
-    setDisconnecting(false)
+    const targetScopeKey = `${selectedAccountId ?? ''}:${staffId}`
+    setDisconnecting(false); setSavingCalendar(false)
     setSavingRules(false); setSavingBreaks(false); setSavingShift(false)
+    setPreviewLoading(false); setDayAddBusy(false); setDeleting(false); setGenerating(false)
     setConfirmDisconnect(false)
     if (!selectedAccountId) {
       setStaffList([])
+      setLoadedScopeKey(targetScopeKey)
       setLoadStatus('ready')
       return
     }
@@ -493,6 +507,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         setStaffList(staffRes.staff)
         if (isSelf && staffRes.staff.length > 0) setOwnStaffId(staffRes.staff[0].id)
         setStaffMissing(true)
+        setLoadedScopeKey(targetScopeKey)
         setLoadStatus('ready')
         return
       }
@@ -522,11 +537,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       if (requestId !== requestRef.current) return
       applyRules(rulesRes.rules)
       setRulesSavedAt(null)
-      setBreakGroups(groupBreaks(breaksRes.breaks))
+      const initialBreaks = groupBreaks(breaksRes.breaks)
+      setBreakGroups(initialBreaks)
+      setSavedBreakSnapshot(JSON.stringify(initialBreaks.map(({ weekdays, start, end }) => ({ weekdays, start, end }))))
       setBreaksVersion(breaksRes.version)
       setBreaksSavedAt(null)
       setBreakError(null)
-      setDateRows(breakDatesRes.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time })))
+      const initialDateRows = breakDatesRes.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time }))
+      setDateRows(initialDateRows)
+      setSavedDateRowsSnapshot(snapshotDateRows(initialDateRows))
       setBreakDatesVersion(breakDatesRes.version)
       applyShifts(shiftsRes.shifts)
       setGeneratedCount(null)
@@ -541,6 +560,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setServiceConfigured(calendarRes.service_account.configured)
       setCalendarInput('')
       setCalendarFormError(null)
+      setLoadedScopeKey(targetScopeKey)
       setLoadStatus('ready')
       if (activeMenu) await loadAvailability(selectedAccountId, activeMenu.id, zone, requestId)
       else setSlots([])
@@ -550,10 +570,12 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
       if (error instanceof ApiError && error.status === 404) {
         setStaffMissing(true)
+        setLoadedScopeKey(targetScopeKey)
         setLoadStatus('ready');
 
         return
       }
+      setLoadedScopeKey(targetScopeKey)
       setLoadStatus('error')
     }
   }, [selectedAccountId, staffId, isSelf, loadAvailability, saveErrors])
@@ -599,7 +621,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   async function saveRules() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:rules`
+    if (!selectedAccountId || !isScopeReady || savingRules || inFlightWritesRef.current.has(lockKey)) return
     const payload: Array<{ weekday: number; start_time: string; end_time: string }> = []
     for (const day of STAFF_DAYS) {
       const row = draft[day.weekday] ?? EMPTY_RULE_DRAFT
@@ -611,6 +634,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       }
       payload.push({ weekday: day.weekday, start_time: row.start, end_time: row.end })
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingRules(true)
     setRuleError(null)
     try {
@@ -626,10 +650,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setRuleError(staffErrorMessage(error, '保存')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setSavingRules(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingRules(false)
     }
   }
 
@@ -647,7 +669,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   async function saveBreaks() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:breaks`
+    if (!selectedAccountId || !isScopeReady || savingBreaks || inFlightWritesRef.current.has(lockKey)) return
     for (const group of breakGroups) {
       if (group.weekdays.length === 0) {
         setBreakError('休憩の曜日を1つ以上選んでください。入力はそのまま残しています。')
@@ -670,6 +693,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         seen.add(k)
       }
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingBreaks(true)
     setBreakError(null)
     try {
@@ -686,7 +710,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         }))),
       )
       if (saveGeneration !== requestRef.current) return
-      setBreakGroups(groupBreaks(result.breaks))
+      const savedBreaks = groupBreaks(result.breaks)
+      setBreakGroups(savedBreaks)
+      setSavedBreakSnapshot(JSON.stringify(savedBreaks.map(({ weekdays, start, end }) => ({ weekdays, start, end }))))
       setBreaksVersion(result.version)
       setBreaksSavedAt(new Date().toISOString())
       setOpenDaysFor(null)
@@ -699,8 +725,8 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setBreakError(staffErrorMessage(error, '保存')) }
     } finally {
-      if (saveGeneration !== requestRef.current) return
-      setSavingBreaks(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingBreaks(false)
     }
   }
 
@@ -715,7 +741,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       if (weekly) {
         const latest = await bookingApi.getBreaks(selectedAccountId, staffId)
         if (generation !== requestRef.current) return
-        setBreakGroups(groupBreaks(latest.breaks))
+        const latestBreaks = groupBreaks(latest.breaks)
+        setBreakGroups(latestBreaks)
+        setSavedBreakSnapshot(JSON.stringify(latestBreaks.map(({ weekdays, start, end }) => ({ weekdays, start, end }))))
         setBreaksVersion(latest.version)
         setOpenDaysFor(null)
         breakSaveConflict.clear()
@@ -723,7 +751,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       } else {
         const latest = await bookingApi.getBreakDates(selectedAccountId, staffId)
         if (generation !== requestRef.current) return
-        setDateRows(latest.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time })))
+        const reloadedDateRows = latest.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time }))
+        setDateRows(reloadedDateRows)
+        setSavedDateRowsSnapshot(snapshotDateRows(reloadedDateRows))
         setBreakDatesVersion(latest.version)
         setEditingDayRow(null)
         dateSaveConflict.clear()
@@ -750,13 +780,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   /** この日だけの休憩は、足す・消すの時点で版付きの全体置き換えを送る（下書きを持たない）。 */
   async function saveBreakDates(nextRows: Array<{ key: string; id: string | null; date: string; start: string; end: string }>) {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return false
+    const lockKey = `${scopeKey}:break-dates`
+    if (!selectedAccountId || !isScopeReady || inFlightWritesRef.current.has(lockKey)) return false
     for (const row of nextRows) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !validRange(row.start, row.end)) {
         setShiftError(`${shortDay(row.date)}の日時を正しく入れてください。入力はそのまま残しています。`)
         return false
       }
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingShift(true)
     setShiftError(null)
     try {
@@ -767,7 +799,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         nextRows.map((row) => ({ ...(row.id ? { id: row.id } : {}), work_date: row.date, start_time: row.start, end_time: row.end })),
       )
       if (saveGeneration !== requestRef.current) return false
-      setDateRows(result.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time })))
+      const savedDateRows = result.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time }))
+      setDateRows(savedDateRows)
+      setSavedDateRowsSnapshot(snapshotDateRows(savedDateRows))
       setBreakDatesVersion(result.version)
       dateSaveConflict.clear()
       if (menuId) await loadAvailability(selectedAccountId, menuId, timeZone, saveGeneration)
@@ -781,6 +815,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setShiftError(staffErrorMessage(error, '保存')) }
       return false
     } finally {
+      inFlightWritesRef.current.delete(lockKey)
       if (saveGeneration !== requestRef.current) return false
       setSavingShift(false)
     }
@@ -792,13 +827,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
 
   async function saveShiftRow(shift: BookingShift) {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:shift:${shift.id}`
+    if (!selectedAccountId || !isScopeReady || savingShift || inFlightWritesRef.current.has(lockKey)) return
     const row = shiftRows[shift.id] ?? { start: shift.start_time, end: shift.end_time }
     if (!validRange(row.start, row.end)) {
       setShiftError(`${shortDay(shift.work_date)}の時間を正しく入れてください（終わりは始まりより後にします）。入力はそのまま残しています。`)
       markBadTimes([`${shortDay(shift.work_date)}の始まり`, `${shortDay(shift.work_date)}の終わり`])
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingShift(true)
     setShiftError(null)
     try {
@@ -814,17 +851,16 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setShiftError(staffErrorMessage(error, '保存')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setSavingShift(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingShift(false)
     }
   }
 
   /** 「この日を足す」の確定。種別ごとに今までの口へ送る。 */
   async function addDayEntry() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:day-add`
+    if (!selectedAccountId || !isScopeReady || dayAddBusy || inFlightWritesRef.current.has(lockKey)) return
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dayAddDate)) {
       setShiftError('日付をカレンダーから選んでください。入力はそのまま残しています。')
       return
@@ -834,6 +870,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       markBadTimes(['この日の始まり', 'この日の終わり'])
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setDayAddBusy(true)
     setShiftError(null)
     try {
@@ -871,16 +908,17 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setShiftError(staffErrorMessage(error, '追加')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setDayAddBusy(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setDayAddBusy(false)
     }
   }
 
   async function removeDayEntry() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId || !removeTarget || removeTargetContext !== removeContext) return
+    if (!selectedAccountId || !isScopeReady || !removeTarget || removeTargetContext !== removeContext || deleting) return
+    const lockKey = `${scopeKey}:remove:${removeTarget.kind}:${removeTarget.kind === 'break' ? removeTarget.item.key : removeTarget.item.id}`
+    if (inFlightWritesRef.current.has(lockKey)) return
+    inFlightWritesRef.current.add(lockKey)
     setDeleting(true)
     try {
       if (removeTarget.kind === 'shift') {
@@ -904,16 +942,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setShiftError(staffErrorMessage(error, '削除')) }
       return false
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setDeleting(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setDeleting(false)
     }
   }
 
   async function generateFromRules() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:generate`
+    if (!selectedAccountId || !isScopeReady || generating || inFlightWritesRef.current.has(lockKey)) return
     const weeks = Number.parseInt(genWeeks, 10)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(genFrom) || !Number.isInteger(weeks) || weeks < 1 || weeks > 12) {
       setGenError('開始日と週の数（1〜12）を正しく入れてください。')
@@ -929,10 +966,11 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setGenError('いつもの勤務時間が空なので作れません。先に曜日ごとの時間を保存してください。')
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setGenerating(true)
     setGenError(null)
     try {
-      // すでにある日は残す（上書きしない）ので、直したシフトが消えない。
+      // すでにある日は残す（上書きしない）ため、個別調整済みのシフトを失わない。
       const result = await bookingApi.generateShifts(selectedAccountId, staffId, { from_date: genFrom, weeks, weekly_template: template })
       if (saveGeneration !== requestRef.current) return
       setGeneratedCount(result.inserted)
@@ -944,51 +982,52 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       { if (!fieldFailure)
       setGenError(staffErrorMessage(error, '作成')) }
     } finally {
-      if (saveGeneration !== requestRef.current)
-
- return
-      setGenerating(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setGenerating(false)
     }
   }
 
   async function connectCalendar() {
-    if (!selectedAccountId) return
+    const saveGeneration = requestRef.current
+    const lockKey = `${scopeKey}:calendar`
+    if (!selectedAccountId || !isScopeReady || savingCalendar || inFlightWritesRef.current.has(lockKey)) return
     const trimmed = (calendarInput || calendarId || '').trim()
     if (!trimmed) {
       setCalendarFormError('カレンダーのIDを入れてください。')
       return
     }
+    inFlightWritesRef.current.add(lockKey)
     setSavingCalendar(true)
     setCalendarFormError(null)
     try {
       const result = await bookingApi.putGoogleCalendar(selectedAccountId, staffId, trimmed)
+      if (saveGeneration !== requestRef.current) return
       setCalendarId(result.calendar_id)
       setCalendarVerifiedAt(result.last_verified_at)
       setCalendarError(null)
       setCalendarInput('')
-      if (menuId) await loadAvailability(selectedAccountId, menuId, timeZone, requestRef.current)
+      if (menuId) await loadAvailability(selectedAccountId, menuId, timeZone, saveGeneration)
     } catch (error) {
+      if (saveGeneration !== requestRef.current) return
       const fieldFailure = saveErrors.capture(error);
-
       if (error instanceof ApiError && error.status === 503) {
-        { if (!fieldFailure)
-        setCalendarFormError('Googleの接続設定がまだなのでつなげません。管理者に連絡してください。入力はそのまま残しています。') }
+        if (!fieldFailure) setCalendarFormError('Googleの接続設定がまだなのでつなげません。管理者に連絡してください。入力はそのまま残しています。')
       } else if (error instanceof ApiError && error.status === 422) {
-        { if (!fieldFailure)
-        setCalendarFormError('そのカレンダーに届きませんでした。IDを確かめてください。入力はそのまま残しています。')
-      }
-      } else {
-        { if (!fieldFailure)
-        setCalendarFormError(staffErrorMessage(error, '保存')) }
+        if (!fieldFailure) setCalendarFormError('そのカレンダーに届きませんでした。IDを確かめてください。入力はそのまま残しています。')
+      } else if (!fieldFailure) {
+        setCalendarFormError(staffErrorMessage(error, '保存'))
       }
     } finally {
-      setSavingCalendar(false)
+      inFlightWritesRef.current.delete(lockKey)
+      if (saveGeneration === requestRef.current) setSavingCalendar(false)
     }
   }
 
   async function disconnectCalendar() {
     const saveGeneration = requestRef.current
-    if (!selectedAccountId) return
+    const lockKey = `${scopeKey}:calendar`
+    if (!selectedAccountId || !isScopeReady || disconnecting || inFlightWritesRef.current.has(lockKey)) return
+    inFlightWritesRef.current.add(lockKey)
     setDisconnecting(true)
     try {
       await bookingApi.deleteGoogleCalendar(selectedAccountId, staffId)
@@ -1007,6 +1046,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       setCalendarFormError(staffErrorMessage(error, '削除')) }
       return false
     } finally {
+      inFlightWritesRef.current.delete(lockKey)
       if (saveGeneration === requestRef.current) setDisconnecting(false)
     }
   }
@@ -1096,19 +1136,14 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   }
 
   const staffLabel = (item: BookingStaff) => `${item.name}${item.role ? `（${item.role}）` : ''}`
-  // 閲覧のみ：時刻を選ぶ部品は置かず、いまの時刻を文字で見せる（2026-10-06 オーナー決定）。
+  // 閲覧のみ：時刻入力部品は置かず現在の時刻をテキストで表示する。
   const timeBox = (label: string, value: string, onChange: (v: string) => void) => (canEdit
     ? <SaveErrorField names={["value","badTimes","bad_times"]}><TimeField aria-label={label} value={value} invalid={badTimes.includes(label)} onChange={(v) => { if (badTimes.includes(label)) setBadTimes([]); onChange(v) }} className={styles.time} /></SaveErrorField>
     : <span aria-label={label} className={`${styles.time} ${styles.timeText}`}>{value || emptyValue('unknown')}</span>
   )
 
   const previewContent = <>
-          {previewUrl ? (
-            <div className={layout.sideActions}>
-              <Button href={previewUrl} external className={styles.sideButton}><Smartphone className={styles.btnIcon} aria-hidden="true" />お客さまに見える画面を確かめる</Button>
-            </div>
-          ) : null}
-          <p className={layout.sideTitle} title={`お客さまの予約画面（${isSelf ? 'あなた' : `${staff.display_name}さん`}を指名したとき）`}>
+          <PreviewFirst preview={<><p className={layout.sideTitle} title={`お客さまの予約画面（${isSelf ? 'あなた' : `${staff.display_name}さん`}を指名したとき）`}>
             お客さまの予約画面（{isSelf ? 'あなた' : `${staff.display_name}さん`}を指名したとき）
           </p>
           <>
@@ -1121,7 +1156,12 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
               status={previewLoading ? 'loading' : previewError ? 'error' : 'ready'}
               onRetry={selectedAccountId && menuId ? () => { void loadAvailability(selectedAccountId, menuId, timeZone, requestRef.current) } : undefined}
             />
-          </>
+          </></>}>{previewUrl ? (
+            <div className={layout.sideActions}>
+              <Button href={previewUrl} external className={styles.sideButton}><Smartphone className={styles.btnIcon} aria-hidden="true" />お客さまに見える画面を確かめる</Button>
+            </div>
+          ) : null}
+
           {previewUrl ? null : <p className={layout.cardNote}>このアカウントには予約画面のURLがまだありません</p>}
           {!hasActiveMenu ? <p className={layout.cardNote}>公開中のメニューがないため、枠は出ません。</p> : null}
           <p className={layout.cardNote}>日ごとのシフトがある日はそちらが優先、ない日はいつもの勤務時間どおりです。外の予定は枠を閉じます。</p>
@@ -1132,11 +1172,26 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                 <span data-mark={item.mark}>{item.mark}</span>
               </span>
             ))}
-          </div>
+          </div></PreviewFirst>
 </>
 
+  const rulesDirty = STAFF_DAYS.some(({ weekday }) => {
+    const saved = rules[weekday]
+    const current = draft[weekday] ?? EMPTY_RULE_DRAFT
+    return saved ? (!current.active || current.start !== saved.start || current.end !== saved.end) : current.active
+  })
+  const breaksDirty = JSON.stringify(breakGroups.map(({ weekdays, start, end }) => ({ weekdays, start, end }))) !== savedBreakSnapshot
+  const dateRowsDirty = snapshotDateRows(dateRows) !== savedDateRowsSnapshot
+  const shiftsDirty = shifts.some((shift) => {
+    const row = shiftRows[shift.id]
+    return Boolean(row && (row.start !== shift.start_time || row.end !== shift.end_time))
+  }) || dateRowsDirty || (dayAddOpen && Boolean(dayAddDate || dayAddMemo.trim()))
+  const calendarDirty = calendarInput.trim() !== '' && calendarInput.trim() !== (calendarId ?? '')
+  const dirty = canEdit && loadStatus === 'ready' && (rulesDirty || breaksDirty || shiftsDirty || calendarDirty)
+  const anyBusy = savingRules || savingBreaks || savingShift || savingCalendar
+
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage boardId={node} dirty={false} footerActions={null}
+    <SaveErrorScope errors={saveErrors}><CreatePage boardId={node} dirty={dirty} busy={anyBusy} saveLocation="sections" saveGuide={canEdit} footerActions={null}
         title={isSelf ? '自分の勤務' : '勤務とシフト'}
         help={isSelf ? 'あなたの出勤・休憩・この日だけのシフトと、Google カレンダーのつながりを決めます。ほかの人の勤務は管理者だけが開けます。' : '担当スタッフの出勤・休憩・この日だけのシフトと、Google カレンダーのつながりを決めます。'}
         preview={previewContent}
@@ -1153,7 +1208,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                     aria-label="担当者を切り替える"
                     size="full"
                     value={staffId}
-                    onChange={(value) => router.push(`/booking/staff/shifts?staff_id=${value}`)}
+                    onChange={(value) => requestUnsavedAction(() => router.push(`/booking/staff/shifts?staff_id=${value}`))}
                     options={staffList.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: staffLabel(item) }))}
                   /></SaveErrorField>
                 </span>
@@ -1166,7 +1221,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       </Notice>}
 
           {/* 閲覧のみのときは選ぶ部品・押す口を置かず、いまの値を文字で見せる（API も 403 で断る。2026-10-06 オーナー決定）。 */}
-          <fieldset className={styles.fieldset}>
+          <fieldset disabled={!isScopeReady} className={styles.fieldset}>
             {/* いつもの勤務時間 */}
             <Card variant="form" gap="normal" aria-labelledby="bks-week" data-design="Week"><fieldset disabled={savingRules} className={styles.fieldset}>
               <CardHeader size="stacked" titleId="bks-week" title="いつもの勤務時間" action={canEdit ? <Button onClick={() => void saveRules()} disabled={savingRules} busy={savingRules} widthReserve="idle">保存する</Button> : undefined} />
@@ -1207,7 +1262,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                     {canEdit ? <>
                     <Button variant="text" size="compact" textTone="ink"
                       aria-expanded={openDaysFor === group.key}
-                      aria-label={`休憩の曜日（${weekdaySetLabel(group.weekdays)}）を選ぶ`}
+                      aria-label={`休憩の曜日（${weekdaySetLabel(group.weekdays)}）を選択する`}
                       title="押すと曜日を選べます"
                       onClick={() => setOpenDaysFor((current) => (current === group.key ? null : group.key))}
                     >
@@ -1249,7 +1304,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                 </div>
               ) : null}
               {breaksSavedAt ? <p className={styles.savedNote} role="status">保存しました。</p> : null}
-              {breakSaveConflict.conflict && canEdit ? <Notice tone="warn" role="alert" message="ほかの人の変更と重なりました。入力は残しています。最新を読み込むと、編集中の休憩を最新の内容に置き換えます。" action={<Button onClick={() => void breakSaveConflict.reloadLatest()} disabled={savingBreaks}>最新を読み込んで続ける</Button>} /> : null}
+              {breakSaveConflict.conflict && canEdit ? <Notice tone="warn" role="alert" message="ほかの人の変更と重なりました。入力は残しています。最新を読み込むと、編集中の休憩を最新の内容に置き換えます。" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => breakSaveConflict.reloadLatest()} disabled={savingBreaks}>最新を読み込んで続ける</Button>} /> : null}
               {breakError ? <p className={layout.fieldError} role="alert">{breakError}</p> : null}
             </fieldset></Card>
 
@@ -1345,7 +1400,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                   <Button onClick={() => setDayAddOpen((open) => !open)} aria-expanded={dayAddOpen}><Plus className={styles.btnIcon} aria-hidden="true" />この日を足す</Button>
                 </div>
               ) : null}
-              {dateSaveConflict.conflict && canEdit ? <Notice tone="warn" role="alert" message="ほかの人の変更と重なりました。入力は残しています。最新を読み込むと、編集中の日付付き休憩を最新の内容に置き換えます。" action={<Button onClick={() => void dateSaveConflict.reloadLatest()} disabled={savingShift}>最新を読み込んで続ける</Button>} /> : null}
+              {dateSaveConflict.conflict && canEdit ? <Notice tone="warn" role="alert" message="ほかの人の変更と重なりました。入力は残しています。最新を読み込むと、編集中の日付付き休憩を最新の内容に置き換えます。" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => dateSaveConflict.reloadLatest()} disabled={savingShift}>最新を読み込んで続ける</Button>} /> : null}
               {shiftError ? <p className={layout.fieldError} role="alert">{shiftError}</p> : null}
             </fieldset></Card>
 

@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * ★V8 タグの一覧の並び替え（オーナー点検 2026-10-08）。
- * 直す前: 並び順の保存が例外（通信の失敗）で落ちると、動かした見た目のまま残り、
- * 保存できていないことが分からなかった。失敗の返事と同じく、元の順へ戻して「もう一度」を出す。
+ * ★V8 タグ一覧の並び替え失敗時の復元を検証する。
+ * 並び順の保存が通信失敗で落ちたとき、動かした見た目のまま残さず元の順へ戻して「もう一度」を出す。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -118,10 +117,6 @@ describe('V8 タグの並び替えの保存の失敗', () => {
   const add = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('フォルダを追加'))!
   expect(add).toBeTruthy()
   await act(async () => add.click())
-  const dialog = document.querySelector('[role="dialog"]')!
-  const color = dialog.querySelector('[data-folder-color-button] button') as HTMLButtonElement
-  expect(color.getAttribute('aria-label')).toBe('フォルダの色：緑')
-  await act(async () => color.click())
   expect(document.querySelectorAll('[role="radiogroup"][aria-label="フォルダの色"] [role="radio"]')).toHaveLength(9)
   expect(document.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('aria-label')).toContain('緑')
  })

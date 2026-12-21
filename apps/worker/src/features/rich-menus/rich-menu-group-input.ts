@@ -7,7 +7,18 @@ import {
 
 
 import { resolveTrackedLinkBaseUrl } from '../../lib/link-base-url.js';
-import type { AreaInput, GroupInput } from '../../lib/rich-menu-publisher.js';
+import { RichMenuValidationError, type AreaInput, type GroupInput } from '../../lib/rich-menu-publisher.js';
+
+/** ボタンの先の回答フォームがまだ使えない。画面はその名前と開く先を出す。 */
+export class RichMenuFormNotReadyError extends RichMenuValidationError {
+  constructor(readonly formId: string, readonly formName: string | null, readonly reason: 'unpublished' | 'placeholder') {
+    const page = formName ? `ボタンの先のページ「${formName}」` : 'ボタンの先のページ'
+    super(reason === 'unpublished'
+      ? `${page}がまだ公開されていません。中身を入れて公開してから、もう一度公開してください。`
+      : `${page}が見本の文のままです。お店の内容に変えて公開し直してから、もう一度公開してください。`);
+    this.name = 'RichMenuFormNotReadyError';
+  }
+}
 
 /** 保存済みの予約・手動スナップショットと同じ camelCase の内容を保つ。 */
 export type RichMenuSnapshotArea = Omit<AreaInput, 'bounds' | 'trackedLinkUrl'> & {
@@ -87,11 +98,14 @@ export async function assembleRichMenuGroupInput(
 ): Promise<GroupInput> {
   // すべての公開経路で、他アカウント・非公開・停止中のフォームへ誘導しない。
   const formIds = new Set((snapshot.pages??[]).flatMap(page=>page.areas??[]).map(area=>area.formId??(area.intent==='form'&&typeof area.actionData?.formId==='string'?area.actionData.formId:null)).filter((id):id is string=>!!id));
+  // 画面に出すフォーム名は、このメニューと同じアカウントのものに限る。
+  const formName=async(id:string)=>(await db.prepare(`SELECT f.name FROM forms f JOIN form_accounts a ON a.form_id=f.id
+    JOIN rich_menu_groups g ON g.account_id=a.line_account_id WHERE f.id=? AND g.id=?`).bind(id,options.fallbackGroupId).first<{name:string|null}>())?.name?.trim()||null;
   for(const id of formIds) {
     const available=await db.prepare(`SELECT 1 FROM forms f JOIN form_accounts a ON a.form_id=f.id
       JOIN rich_menu_groups g ON g.account_id=a.line_account_id WHERE f.id=? AND g.id=?
       AND f.status='active' AND f.is_active=1 AND f.current_published_version_id IS NOT NULL`).bind(id,options.fallbackGroupId).first();
-    if(!available)throw new Error('リンク先のフォームを確認して公開してください。');
+    if(!available)throw new RichMenuFormNotReadyError(id,await formName(id),'unpublished');
     const document=await db.prepare(`SELECT v.layout FROM style_starter_items i JOIN forms f ON f.id=i.target_id JOIN form_versions v ON v.id=f.current_published_version_id AND v.form_id=f.id JOIN rich_menu_groups g ON g.account_id=i.line_account_id
       WHERE f.id=? AND g.id=? AND i.kind='form' AND i.item_key GLOB 'initial-*'
       AND (i.item_key LIKE '%-menu' OR i.item_key LIKE '%-access' OR i.item_key LIKE '%-about' OR i.item_key LIKE '%-news' OR i.item_key LIKE '%-guide' OR i.item_key LIKE '%-products')`).bind(id,options.fallbackGroupId).first<{layout:string|null}>();
@@ -101,7 +115,7 @@ export async function assembleRichMenuGroupInput(
       const blocks=[...(layout.header??[]),...(layout.sections??[]).flatMap(section=>section.blocks)] as Array<{kind:string;text?:string;url?:string;mediaUrl?:string;label?:string}>;
       const meaningful=blocks.some(block=>block.kind!=='input'&&(typeof block.text==='string'&&!!block.text.trim()||typeof block.url==='string'&&!!block.url.trim()||block.kind==='image'&&typeof block.mediaUrl==='string'&&!!block.mediaUrl.trim()));
       if(!meaningful||blocks.some(block=>typeof block.text==='string'&&placeholders.has(block.text.trim())))
-        throw new Error('ご案内ページの見本をお店の内容に変えてください。');
+        throw new RichMenuFormNotReadyError(id,await formName(id),'placeholder');
     }
   }
   const ids = new Set<string>();

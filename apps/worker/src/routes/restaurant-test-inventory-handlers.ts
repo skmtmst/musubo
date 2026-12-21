@@ -3,9 +3,12 @@ import { parseReservationFilter } from './restaurant-reservation-filter.js';
 import { restaurantRotation } from '../services/restaurant-rotation.js';
 import { validRestaurantFloor, saveRestaurantFloor } from '../services/restaurant-floor.js';
 import { seatBoardEntry } from '@line-crm/shared';
-import { inputError } from '../lib/input-errors.js';
+import { inputError, validatedInputBody } from '../lib/input-errors.js';
 import { publicClosure, closurePreview, openSeatTables, type ClosureRow } from '../services/restaurant-closures.js';
 import { safeRestaurantHttpsUrl, restaurantReservationEmbed } from '../services/restaurant-media-links.js';
+import { isReservationEmailMedia } from '../services/restaurant-media-email-import.js';
+import { saveStoreMediaEmailImportSetting, type HeldEmailResumeAction } from '../services/restaurant-media-email-resume.js';
+import { auditLog } from '../lib/audit-log.js';
 import { getRestaurantInventoryRules, getRestaurantInventoryRuleState, saveRestaurantInventoryRules, validateRestaurantInventoryRules, listRestaurantCloseTasks } from '@line-crm/db';
 
 import type { Env } from '../worker-env.js';
@@ -13,10 +16,12 @@ import type { Env } from '../worker-env.js';
 import { dbFor } from '../services/db-router.js';
 import { restaurantTableCapacity, validateRestaurantOpeningHours } from '../services/restaurant-inventory.js';
 import { connectedGoogleProfile, googleOpeningDay } from '../services/restaurant-google-hours-source.js';
+import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, adjustInventoryReservedCount, releaseLock } from './restaurant-test-definition.js';
 import type { Context } from 'hono';
+import { readScopedInventoryDay } from './restaurant-test-inventory-allocation.js';
 
 export const post__api_restaurant_test_inventory_generate_1 = async (c: Context<Env, "/api/restaurant-test/inventory/generate">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
@@ -33,9 +38,10 @@ export const post__api_restaurant_test_inventory_generate_1 = async (c: Context<
   const allocation = [body.otaCapacity, body.lineCapacity, body.walkInCapacity,body.sameDayCapacity??0];
   if (allocation.some(n => !Number.isSafeInteger(n) || Number(n)<0) || allocation.reduce<number>((sum,n)=>sum+Number(n),0)>total) return inputError(c, { success: false, error: '稼働中の卓の席数以内で配分してください' }, 400, ["otaCapacity","lineCapacity","walkInCapacity","sameDayCapacity","storeId"]);
   const hours = validateRestaurantOpeningHours(JSON.parse(setting.hours_json))!;
-  const googleConnection = await db.prepare('SELECT status FROM rt_google_connections WHERE store_id=?')
-    .bind(body.storeId).first<{ status: string }>();
-  const googleProfile = googleConnection ? await connectedGoogleProfile(db, body.storeId) : null;
+  // 接続の有無の判定と写しの読み取りで**同じ1件**を見る。接続が2件あるとき、
+  // 店舗の接続を store_id だけで引くとどちらが返るか決まらない（773で互換索引が外れる）。
+  const googleConnection = await primaryGoogleConnection(db, body.storeId);
+  const googleProfile = googleConnection ? await connectedGoogleProfile(db, body.storeId, googleConnection.id) : null;
   if (googleConnection && !googleProfile) return c.json({ success: false, error: 'Googleビジネスの接続と営業時間を確認してください' }, 409);
   const weekday = new Date(body.date!).getUTCDay();
   const mins = (time: string) => Number(time.slice(0,2))*60+Number(time.slice(3));
@@ -73,11 +79,14 @@ export const get__api_restaurant_test_login_members_2 = async (c: Context<Env, "
   const organization=await organizationFor(c);
   if(!organization) return c.json({success:false,error:'組織が見つかりません'},404);
   // ログイン用の鍵や秘密値は射影しない。
+  const scopedAccountId=c.get('restaurantScopedAccountId')??null;
   const rows=await dbFor(c.env).prepare(`SELECT sm.id,sm.name,sm.role,sm.access_level AS accessLevel,sm.is_active AS isActive,
     sm.account_scope AS accountScope,sm.policy_version AS policyVersion,
-    (SELECT json_group_array(line_account_id) FROM staff_account_scopes WHERE staff_id=sm.id) AS accountIdsJson
-    FROM staff_members sm WHERE COALESCE(sm.tenant_id,?)=? ORDER BY sm.name`)
-    .bind(DEFAULT_TENANT_ID,organization.tenant_id??DEFAULT_TENANT_ID).all<{id:string;name:string;role:string;accessLevel:string;isActive:number;accountScope:string;policyVersion:number;accountIdsJson:string}>();
+    (SELECT json_group_array(line_account_id) FROM staff_account_scopes WHERE staff_id=sm.id AND (? IS NULL OR line_account_id=?)) AS accountIdsJson
+    FROM staff_members sm WHERE COALESCE(sm.tenant_id,?)=? AND (? IS NULL OR sm.account_scope='all' OR EXISTS(
+      SELECT 1 FROM staff_account_scopes WHERE staff_id=sm.id AND line_account_id=?)) ORDER BY sm.name`)
+    .bind(scopedAccountId,scopedAccountId,DEFAULT_TENANT_ID,organization.tenant_id??DEFAULT_TENANT_ID,scopedAccountId,scopedAccountId)
+    .all<{id:string;name:string;role:string;accessLevel:string;isActive:number;accountScope:string;policyVersion:number;accountIdsJson:string}>();
   return c.json({success:true,data:rows.results.map(({accountIdsJson,...row})=>({...row,accountIds:JSON.parse(accountIdsJson)}))});
 };
 
@@ -89,6 +98,7 @@ export const put__api_restaurant_test_memberships_id_login_3 = async (c: Context
   const member=await db.prepare(`SELECT id,store_id,role FROM rt_memberships WHERE id=? AND organization_id=? AND (? IS NULL OR store_id=?)`)
     .bind(c.req.param('id'),organization.id,organization.scopedStoreId,organization.scopedStoreId).first<{id:string;store_id:string|null;role:string}>();
   if(!member) return c.json({success:false,error:'所属ユーザーが見つかりません'},404);
+  if(c.get('restaurantScopedAccountId')&&member.store_id!==organization.scopedStoreId) return c.json({success:false,error:'所属ユーザーが見つかりません'},404);
   if(member.role==='super_admin' && c.get('staff')!.role!=='owner') return c.json({success:false,error:'オーナーとの連携はオーナーだけが変更できます'},403);
   if(member.store_id && !await storeBelongsTo(c,organization.id,member.store_id)) return c.json({success:false,error:'所属ユーザーが見つかりません'},404);
   const body=await c.req.json<{staffId?:string|null}>().catch(()=>null);
@@ -126,6 +136,15 @@ export const get__api_restaurant_test_inventory_rules_4 = async (c: Context<Env,
  if(date===undefined)return c.json({success:true,data});
  const store=await db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>();
  const state=await getRestaurantInventoryRuleState(db,storeId,restaurantCivilTime(date,0,store!.timezone),restaurantCivilTime(date,1440,store!.timezone));
+ if(data.stopLine){
+   const {data:slots}=await readScopedInventoryDay(db,storeId,date);
+   const stopped=slots.filter(slot=>slot.id.startsWith('operating:')&&slot.auto_line_original!==null).map(slot=>({
+     slotId:slot.id,startsAt:slot.starts_at,lineOriginal:slot.auto_line_original,sameDayOriginal:null,
+     remainingSeats:slot.total_capacity-slot.occupied_seats-slot.unassigned_guests,threshold:data.threshold,
+   }));
+   state.stoppedTotal+=stopped.length;
+   state.stopped=[...state.stopped,...stopped].sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt)).slice(0,100);
+ }
  return c.json({success:true,data,state});
 };
 
@@ -196,10 +215,78 @@ export const post__api_restaurant_test_media_10 = async (c: Context<Env, "/api/r
 export const get__api_restaurant_test_media_links_11 = async (c: Context<Env, "/api/restaurant-test/media-links">) => {
   const org=await organizationFor(c),storeId=c.req.query('storeId')||'';
   if(!org||!await storeBelongsTo(c,org.id,storeId))return c.json({success:false,code:'restaurant_store_mismatch',error:'店舗を確認してください'},400);
-  const data=await dbFor(c.env,storeId).prepare(`SELECT m.code,m.name,m.accepts_reservations AS acceptsReservations,
+  const rows=await dbFor(c.env,storeId).prepare(`SELECT m.code,m.name,m.is_active,m.accepts_reservations,
     l.page_url AS pageUrl,l.login_url AS loginUrl,COALESCE(l.close_on_booking,0) AS closeOnBooking,COALESCE(l.version,0) AS version
-    FROM rt_media m LEFT JOIN rt_store_media_links l ON l.media_id=m.id AND l.store_id=? ORDER BY m.name`).bind(storeId).all();
-  return c.json({success:true,data:data.results});
+    FROM rt_media m LEFT JOIN rt_store_media_links l ON l.media_id=m.id AND l.store_id=? ORDER BY m.name`).bind(storeId)
+    .all<{code:string;name:string;is_active:number;accepts_reservations:number;pageUrl:string|null;loginUrl:string|null;closeOnBooking:number;version:number}>();
+  return c.json({success:true,data:rows.results.map(({is_active,accepts_reservations,...row})=>({
+    ...row,
+    acceptsReservations:accepts_reservations,
+    emailImportSupported:isReservationEmailMedia({code:row.code,is_active,accepts_reservations})?1:0,
+  }))});
+};
+
+export const put__api_restaurant_test_media_email_import_code_12b = async (c: Context<Env, "/api/restaurant-test/media-email-import/:code">) => {
+  const b = (validatedInputBody(c) ?? await c.req.json().catch(() => null)) as { storeId?: unknown; enabled?: unknown; expectedVersion?: unknown; heldAction?: unknown } | null;
+  const code = c.req.param('code');
+  const requestedAction = b?.enabled === true ? 'restaurant.media_email_import.resume' : 'restaurant.media_email_import.stop';
+  const staff = c.get('staff');
+  if (staff?.readOnly) {
+    auditLog(c, requestedAction, { id: `${String(b?.storeId ?? '')}:${code}`, kind: 'rt_store_media_email' }, { result: 'denied' });
+    return c.json({ success: false, error: '閲覧専用のため変更できません' }, 403);
+  }
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const org = await organizationFor(c);
+  const storeId = typeof b?.storeId === 'string' ? b.storeId : '';
+  if (!b || !org || !storeId || (org.scopedStoreId && org.scopedStoreId !== storeId) || !await storeBelongsTo(c, org.id, storeId)) {
+    auditLog(c, requestedAction, { id: `${storeId}:${code}`, kind: 'rt_store_media_email' }, { result: 'denied' });
+    return inputError(c, { success: false, code: 'restaurant_store_mismatch', error: '店舗を確認してください' }, 400, ['storeId']);
+  }
+  if (typeof b.enabled !== 'boolean' || typeof b.expectedVersion !== 'number' || !Number.isSafeInteger(b.expectedVersion) || b.expectedVersion < 0) {
+    return inputError(c, { success: false, error: '取込設定と版を確認してください' }, 400, ['enabled', 'expectedVersion']);
+  }
+  const heldAction = b.heldAction === 'import' || b.heldAction === 'archive' ? (b.heldAction as HeldEmailResumeAction) : undefined;
+  if (b.enabled && !heldAction) {
+    return inputError(c, { success: false, error: '保留中のメールの扱いを選んでください' }, 400, ['heldAction']);
+  }
+
+  const saved = await saveStoreMediaEmailImportSetting({
+    env: c.env,
+    storeId,
+    mediaCode: code,
+    enabled: b.enabled,
+    expectedVersion: b.expectedVersion,
+    heldAction,
+    actorId: staff?.id ?? 'admin',
+  });
+
+  if (!saved.ok) {
+    auditLog(c, requestedAction, { id: `${storeId}:${code}`, kind: 'rt_store_media_email' }, { result: 'failed' });
+    if (saved.status === 400) {
+      return inputError(c, { success: false, error: saved.error }, 400, ['code']);
+    }
+    return c.json({ success: false, code: saved.code, error: saved.error }, saved.status);
+  }
+
+  auditLog(
+    c,
+    requestedAction,
+    { id: `${storeId}:${code}`, kind: 'rt_store_media_email' },
+    {
+      result: 'success',
+      after: {
+        storeId,
+        mediaCode: code,
+        enabled: saved.data.emailImportEnabled,
+        version: saved.data.emailImportVersion,
+        heldAction: heldAction ?? null,
+        importedCount: saved.data.importedCount,
+        archivedCount: saved.data.archivedCount,
+        failedHeldCount: saved.data.failedHeldCount,
+      },
+    },
+  );
+  return c.json({ success: true, data: saved.data });
 };
 
 export const put__api_restaurant_test_media_links_code_12 = async (c: Context<Env, "/api/restaurant-test/media-links/:code">) => {
@@ -259,7 +346,9 @@ export const get__api_restaurant_test_availability_16 = async (c: Context<Env, "
  const org=await organizationFor(c),storeId=c.req.query('storeId')||org?.scopedStoreId||'',startsAt=c.req.query('startsAt')||'',endsAt=c.req.query('endsAt')||'',guestCount=Number(c.req.query('guestCount'));
  if(!org||!await storeBelongsTo(c,org.id,storeId))return c.json({success:false,error:'店舗が正しくありません'},404);
  if(!Number.isFinite(Date.parse(startsAt))||!Number.isFinite(Date.parse(endsAt))||Date.parse(endsAt)<=Date.parse(startsAt)||!Number.isSafeInteger(guestCount)||guestCount<1||guestCount>100)return c.json({success:false,error:'日時と人数を確認してください'},400);
- return c.json({success:true,data:{storeId,startsAt,endsAt,guestCount,tables:await openSeatTables(dbFor(c.env,storeId),storeId,startsAt,endsAt,guestCount)}});
+ const excludeId=c.req.query('excludeReservationId')||'';
+ if(excludeId&&!await dbFor(c.env,storeId).prepare('SELECT id FROM rt_reservations WHERE id=? AND store_id=?').bind(excludeId,storeId).first())return c.json({success:false,error:'予約がありません'},404);
+ return c.json({success:true,data:{storeId,startsAt,endsAt,guestCount,tables:await openSeatTables(dbFor(c.env,storeId),storeId,startsAt,endsAt,guestCount,false,excludeId)}});
 };
 
 export const get__api_restaurant_test_closures_id_contact_status_17 = async (c: Context<Env, "/api/restaurant-test/closures/:id/contact-status">) => {
@@ -278,7 +367,7 @@ export const get__api_restaurant_test_board_18 = async (c: Context<Env, "/api/re
  const filter=parseReservationFilter(c,org.id,org.scopedStoreId);if(!filter.ok)return c.json({success:false,error:filter.error},400);
  if(storeId){filter.where+=' AND r.store_id=?';filter.params.push(storeId)}
  const db=dbFor(c.env);
- const rows=await db.prepare(`SELECT r.*, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at,t.label table_label,m.name course_name,
+ const rows=await db.prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at,t.label table_label,m.name course_name,
  (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) table_ids_json
  FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN rt_tables t ON t.id=r.table_id LEFT JOIN rt_menu_items m ON m.id=r.course_id
  WHERE ${filter.where} ORDER BY r.starts_at,r.id LIMIT ? OFFSET ?`).bind(...filter.params,filter.limit,filter.offset).all<Record<string,unknown>>();

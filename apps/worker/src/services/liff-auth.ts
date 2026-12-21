@@ -1,4 +1,4 @@
-import { tracedFetch as fetch } from '@line-crm/shared/server';
+import { verifyLineIdToken } from './line-id-token-verify.js';
 import { getLineAccountLoginChannels } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 
@@ -49,16 +49,8 @@ export async function verifyCallerLineIdentity(
     && (expectedLineAccountId !== null || environmentBelongsToDefault) ? audience : null;
   const channelId = account?.login_channel_id ?? environmentChannel;
   if (!channelId || (audience && audience !== channelId)) return null;
-  const res = await fetch('https://api.line.me/oauth2/v2.1/verify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
-    signal: AbortSignal.timeout(5_000),
-  });
-  if (res.ok) {
-    const verified = (await res.json()) as { sub?: string };
-    if (verified.sub) return { lineUserId: verified.sub, lineAccountId: account?.id ?? null };
-  }
+  const verified = await verifyLineIdToken(idToken, channelId, { timeoutMs: 5_000 });
+  if (verified) return { lineUserId: verified.sub, lineAccountId: account?.id ?? null };
   return null;
 }
 

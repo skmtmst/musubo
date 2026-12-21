@@ -1,8 +1,5 @@
 /*
- * 案件の報酬は整数だけ（小数を日本語で送る前に止める）。
- * 以前は旧い写し（app/affiliate-offers/new-offer-v8.tsx）の文字を見ていた
- * （app/affiliates/new/affiliate-create-behavior.test.ts）。今の入口
- * （app/affiliate-offers/new/page.tsx → src/v8/affiliate-offer-new/create.tsx）の判定を直接通す。
+ * 案件の報酬は整数のみ受け付け、小数や負の数は送信前に日本語エラーで止める。
  */
 import { describe, expect, it } from 'vitest'
 import { rewardIntegerError } from './create'

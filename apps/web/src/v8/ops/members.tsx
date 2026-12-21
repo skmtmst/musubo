@@ -1,5 +1,8 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import { ListToolbarEnd } from '@/components/shared/list-toolbar'
+
 import { requiredText } from '@/lib/form-requirement'
 const inviteEmailRequirement = requiredText('招待する人のメールアドレスを入れてください')
 import { useUrlTab } from '@/lib/use-url-tab'
@@ -18,6 +21,7 @@ import { TextField } from '@/components/shared/text-field'
 import { OPS_READONLY_LOCK_REASON } from './use-ops-read-only'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import { PageFrame } from '@/components/templates/page-frame'
+import { OpsHead } from './shell'
 import parts from './parts.module.css'
 import styles from './members.module.css'
 import { formatDate as polishFormatDate, formatDateTime } from '@/lib/format'
@@ -28,7 +32,6 @@ import { GridTable, GridHeadRow, GridRow, GridCell, GridNameCell } from '@/compo
 import TruncatedText from '@/components/shared/truncated-text'
 import { RowActions } from '@/components/shared/row-actions'
 import { SelfSecurity } from '@/v8/settings/staff'
-import SegmentedControl from '@/components/shared/segmented'
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
@@ -58,6 +61,7 @@ function memberRowItems(m: OpsMember, access: 'unknown' | 'readonly' | 'writer',
 export default function OpsMembersV8() {
   const [members, setMembers] = useState<OpsMember[]>([])
   const [loaded, setLoaded] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [tab] = useUrlTab(['members', 'info'] as const, 'members')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'active' | 'suspended' | 'all'>('active')
@@ -66,6 +70,8 @@ export default function OpsMembersV8() {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [listFailed, setListFailed] = useState(false)
+  const [meFailed, setMeFailed] = useState(false)
+  const [meLoading, setMeLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [me, setMe] = useState<string | null>(null)
   const [access, setAccess] = useState<'unknown' | 'readonly' | 'writer'>('unknown')
@@ -73,21 +79,86 @@ export default function OpsMembersV8() {
   const unknown = access === 'unknown'
   const [pending, setPending] = useState<PendingAction | null>(null)
   const pendingRef = useRef<PendingAction | null>(null)
-  useEffect(() => () => { pendingRef.current = null }, [])
+  const loadSeqRef = useRef(0)
+  const loadInFlightRef = useRef<number | null>(null)
+  const meSeqRef = useRef(0)
+  const meInFlightRef = useRef<number | null>(null)
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+      pendingRef.current = null
+      loadSeqRef.current += 1
+      loadInFlightRef.current = null
+      meSeqRef.current += 1
+      meInFlightRef.current = null
+    }
+  }, [])
   const [notice, setNotice] = useState('')
   const [resendingId, setResendingId] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { force?: boolean }) => {
+    if (!options?.force && loadInFlightRef.current !== null) return
+    const seq = ++loadSeqRef.current
+    const meSeq = ++meSeqRef.current
+    loadInFlightRef.current = seq
+    meInFlightRef.current = meSeq
+    setLoading(true)
+    setMeLoading(true)
     setError('')
     setListFailed(false)
-    const [res, meRes] = await Promise.all([opsCall(api.ops.members()), opsCall(api.ops.me())])
-    setLoaded(true)
-    if (meRes.success) { setMe(meRes.data.id); setAccess(meRes.data.readOnly ? 'readonly' : 'writer') }
-    if (!res.success) { setError(res.error || '読み込めませんでした'); setListFailed(true); return }
-    setMembers(res.data)
+    setMeFailed(false)
+    try {
+      const [res, meRes] = await Promise.all([opsCall(api.ops.members()), opsCall(api.ops.me())])
+      if (!aliveRef.current || seq !== loadSeqRef.current) return
+      setLoaded(true)
+      if (meSeq === meSeqRef.current) {
+        if (meRes.success && meRes.data) {
+          setMe(meRes.data.id)
+          setAccess(meRes.data.readOnly ? 'readonly' : 'writer')
+          setMeFailed(false)
+        } else {
+          setMeFailed(true)
+        }
+      }
+      if (!res.success || !Array.isArray(res.data)) {
+        setError((!res.success && res.error) || '読み込めませんでした')
+        setListFailed(true)
+        return
+      }
+      setMembers(res.data)
+    } finally {
+      if (loadInFlightRef.current === seq) loadInFlightRef.current = null
+      if (meInFlightRef.current === meSeq) meInFlightRef.current = null
+      if (aliveRef.current && seq === loadSeqRef.current) setLoading(false)
+      if (aliveRef.current && meSeq === meSeqRef.current) setMeLoading(false)
+    }
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  const reloadMe = useCallback(async () => {
+    if (meInFlightRef.current !== null) return
+    const meSeq = ++meSeqRef.current
+    meInFlightRef.current = meSeq
+    setMeLoading(true)
+    setMeFailed(false)
+    try {
+      const meRes = await opsCall(api.ops.me())
+      if (!aliveRef.current || meSeq !== meSeqRef.current) return
+      if (meRes.success && meRes.data) {
+        setMe(meRes.data.id)
+        setAccess(meRes.data.readOnly ? 'readonly' : 'writer')
+        setMeFailed(false)
+      } else {
+        setMeFailed(true)
+      }
+    } finally {
+      if (meInFlightRef.current === meSeq) meInFlightRef.current = null
+      if (aliveRef.current && meSeq === meSeqRef.current) setMeLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { void load({ force: true }) }, [load])
 
   const [inviteError, setInviteError] = useState<string | null>(null)
   const invite = async () => {
@@ -105,7 +176,7 @@ export default function OpsMembersV8() {
       : `${email.trim()} に招待メールを送りました。相手が二段階認証の登録を終えると運営メンバーになります`)
     setEmail('')
     setInviteOpen(false)
-    void load()
+    void load({ force: true })
   }
 
   const resend = async (member: OpsMember) => {
@@ -116,7 +187,7 @@ export default function OpsMembersV8() {
     setResendingId(null)
     if (!res.success) { setError(res.error || '送り直せませんでした'); return }
     setNotice(`${member.email ?? member.name} に招待メールを送り直しました`)
-    void load()
+    void load({ force: true })
   }
 
   const applyPending = async () => {
@@ -128,9 +199,10 @@ export default function OpsMembersV8() {
     setBusy(false)
     if (!res.success) { pendingRef.current = pending; setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
     setPending(null)
-    void load()
+    void load({ force: true })
   }
 
+  const countsReady = loaded && !loading && !listFailed
   const active = members.filter(member => member.isActive).length
   const suspended = members.length - active
   const filtered = members.filter(member => `${member.name} ${member.email ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) && (filter === 'all' || (filter === 'active' ? member.isActive : !member.isActive)))
@@ -139,30 +211,49 @@ export default function OpsMembersV8() {
 
   return (
     <PageFrame kind="list" boardId="FvbHW" standalone skeleton>
-      <h1 className={styles.srOnly}>メンバー管理</h1>
+      <OpsHead title="メンバー管理" />
       <div className={styles.layout}>
         <div className={styles.main}>
           {tab === 'info' ? <div className={parts.stack}><NoticeLineAccountCard /></div> : <>
             <ListToolbarFrame singleRow><ListToolbarRow>
               <SearchField aria-label="名前・メールで探す" placeholder="名前・メールで探す" value={query} onChange={value => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
-              <SegmentedControl aria-label="利用状態で絞り込む" fit="content" value={filter} onChange={value => { setFilter(value); setPage(1) }} options={[{ value: 'active', label: '有効', count: active }, { value: 'suspended', label: '止めた', count: suspended }, { value: 'all', label: 'すべて' }]} />
+              <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "members-state", label: "利用状態で絞り込む", defaultValue: "all", value: filter, options: [{ value: 'active', label: '有効', count: countsReady ? active : undefined }, { value: 'suspended', label: '止めた', count: countsReady ? suspended : undefined }, { value: 'all', label: 'すべて' }], onChange: value => { setFilter(value); setPage(1) } })]} /></ListToolbarEnd>
               <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => setInviteOpen(true)}><UserPlus aria-hidden="true" />招待する</Button>
             </ListToolbarRow></ListToolbarFrame>
             {notice ? <p role="status" className={parts.status}>{notice}</p> : null}
+            {loaded && !loading && !listFailed && meFailed && access === 'unknown' ? (
+              <Notice
+                tone="warn"
+                className={parts.alertNoticePlacement}
+                message="操作権限を確認できませんでした。一覧の確認は続けられますが、招待や停止の前に権限を読み直してください。"
+                action={
+                  <Button
+                    variant="text"
+                    size="inline"
+                    onClick={() => void reloadMe()}
+                    disabled={meLoading}
+                    busy={meLoading}
+                    busyLabel="確認しています"
+                  >
+                    権限を読み直す
+                  </Button>
+                }
+              />
+            ) : null}
             {error && !listFailed ? <Notice tone="danger" className={parts.alertNoticePlacement}>{error}</Notice> : null}
-            {!loaded ? <ListState permissionScope="hq" kind="loading" title="運営メンバーを読み込んでいます" />
-              : listFailed ? <ListState permissionScope="hq" kind="error" title="運営メンバーを読み込めませんでした" description={error} onRetry={() => void load()} />
+            {!loaded || (loading && members.length === 0) ? <ListState permissionScope="hq" kind="loading" title="運営メンバーを読み込んでいます" />
+              : listFailed ? <ListState permissionScope="hq" kind="error" title="運営メンバーを読み込めませんでした" description={error} onRetry={() => load()} />
               : <section className={styles.listCard}>
-                <h2 className={styles.listTitle}>運営メンバー</h2><p className={styles.listCount}>{members.length}人</p>
+                <h2 className={styles.listTitle}>運営メンバー</h2><p className={styles.listCount}>{/* 絞り込み中は、下の「n人中」と同じ数を先に出し、全体の数は括弧で添える。 */}{filtered.length === members.length ? `${members.length}人` : `${filtered.length}人（全${members.length}人）`}</p>
                 {members.length === 0 ? <ListState permissionScope="hq" kind="empty" title="運営メンバーがいません" /> :
-                <GridTable label="運営メンバー" framed={false} design={{ columns: 'minmax(0, 1fr) minmax(0, 1fr) var(--tpl-rt-col-130) var(--tpl-op-mem-state-w) var(--tpl-op-mem-login-w) var(--tpl-op-mem-ops-w)', gap: 'var(--polish-space-card)', rowPadding: '0 var(--tpl-list-inset)', fontSize: 'var(--polish-text-body)' }}>
+                <GridTable label="運営メンバー" framed={false} columnSizing="content" design={{ columns: 'minmax(0, 1fr) minmax(0, 1fr) var(--tpl-rt-col-130) var(--tpl-op-mem-state-w) var(--tpl-op-mem-login-w) var(--tpl-op-mem-ops-w)', gap: 'var(--polish-space-card)', rowPadding: '0 var(--tpl-list-inset)', fontSize: 'var(--polish-text-body)' }}>
                   <GridHeadRow>
                     <GridCell role="columnheader">名前</GridCell>
                     <GridCell role="columnheader">メールアドレス</GridCell>
                     <GridCell role="columnheader">二段階認証</GridCell>
                     <GridCell role="columnheader">状態</GridCell>
                     <GridCell role="columnheader">最終ログイン</GridCell>
-                    <GridCell role="columnheader">操作</GridCell>
+                    <GridCell role="columnheader" actionHeader>操作</GridCell>
                   </GridHeadRow>
                   {visible.map((m) => {
                     const self = m.staffId === me
@@ -189,7 +280,7 @@ export default function OpsMembersV8() {
         </div>
         {tab === 'members' ? <aside className={styles.securityAside}><SelfSecurity loginPath="/ops/login" /></aside> : null}
       </div>
-      <Dialog open={inviteOpen} title="運営メンバーを招待" confirmLabel="招待メールを送る" busy={busy} error={error} onConfirm={() => void invite()} onCancel={() => { if (!busy) setInviteOpen(false) }}>
+      <Dialog contentLayout="form" open={inviteOpen} title="運営メンバーを招待" headerIcon={<UserPlus aria-hidden="true" />} confirmLabel="招待メールを送る" busy={busy} error={error} onConfirm={() => void invite()} onCancel={() => { if (!busy) setInviteOpen(false) }}>
         <Field label="招待する人のメールアドレス" requirement={inviteEmailRequirement} error={inviteError}>
           <SaveErrorField names={["email"]}><TextField type="email" value={email} onChange={event => { setEmail(event.target.value); setInviteError(null) }} placeholder="招待する人のメールアドレス" aria-label="招待する人のメールアドレス" autoComplete="off" disabled={busy || access !== 'writer'} /></SaveErrorField>
         </Field>

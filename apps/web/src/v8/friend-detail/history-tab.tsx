@@ -1,9 +1,10 @@
 'use client'
 
-import SegmentedControl from '@/components/shared/segmented'
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
+
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { Fragment } from 'react';
-import Link from '@/components/shared/list-navigation'
 import { CalendarDays, ClipboardList, MailOpen, MessageCircle, Send, ShoppingBag, Tag as TagIcon, Workflow } from 'lucide-react';
 import Button from '@/components/shared/button'
 import { formatTime } from '@/lib/format';
@@ -65,7 +66,7 @@ export default function HistoryTab({ friend, friendId, data }: { friend: FriendD
   return (
     <div className={styles.pane}>
       <div className={styles.tools}>
-        <SegmentedControl aria-label="履歴の種類" value={filter} onChange={setFilter} options={FILTERS} />
+        <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "history-tab-state", label: "履歴の種類", defaultValue: "all", value: filter, options: FILTERS, onChange: setFilter })]} />
         {historyStatus === 'ready' ? (
           <span className={styles.count}>{complete ? `${formatNumber(rows.length)} 件` : `${formatNumber(rows.length)} 件を表示中`}</span>
         ) : null}
@@ -105,8 +106,8 @@ export default function HistoryTab({ friend, friendId, data }: { friend: FriendD
                     <span role="cell">
                       {source ? (
                         source.external
-                          ? <TextLink external className={styles.srcLink} href={source.href}  >{source.label}</TextLink>
-                          : <Link className={styles.srcLink} href={source.href}>{source.label} ↗</Link>
+                          ? <TextLink external href={source.href}>{source.label}</TextLink>
+                          : <TextLink href={source.href}>{source.label}</TextLink>
                       ) : null}
                     </span>
                   </div>

@@ -1,5 +1,7 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
 import Card, { CardHeader } from '@/components/shared/card'
 import StatusBadge from '@/components/shared/status-badge'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -30,15 +32,17 @@ function channelMenu(key: string): ActionMenuItem[] {
   ]
 }
 export function formatReadAt(value: string | null) { return formatDate(value, { style: 'list' }) }
+const disconnected = (status: string) => status === 'not_connected' || status === 'disconnected'
+const reconnectable = (status: string) => disconnected(status) || status === 'expired'
 export function StaffStatusChip({ status }: { status: BookingChannelStaff['status'] }) {
   if (status === 'connected') return <StatusBadge tone="success">つながっている</StatusBadge>
   if (status === 'expired') return <StatusBadge tone="danger">期限切れ</StatusBadge>
-  return <StatusBadge tone="neutral">つないでいない</StatusBadge>
+  return <StatusBadge tone="neutral">{disconnected(status) ? 'つないでいない' : '状態を確認できません'}</StatusBadge>
 }
 function ChannelStatusChip({ channel }: { channel: BookingChannel }) {
   if (channel.status === 'active') return <StatusBadge tone="success">使っている</StatusBadge>
   if (channel.status === 'confirm') return <StatusBadge tone="warning">確認中</StatusBadge>
-  return <StatusBadge tone="neutral">まだ届いていない</StatusBadge>
+  return <StatusBadge tone="neutral">{channel.status === 'preparing' ? 'まだ届いていない' : '状態を確認できません'}</StatusBadge>
 }
 function OneLine({ text, tone }: { text: string; tone?: 'name' | 'sub' }) {
   return <span className={tone === 'name' ? `${ch.oneLine} ${ch.name}` : tone === 'sub' ? `${ch.oneLine} ${ch.sub}` : ch.oneLine}><TruncatedText value={text} /></span>
@@ -70,10 +74,10 @@ export default function ChannelsTables({ data, canEdit, roles, calendars, onDeta
             subjectName={person.displayName}
             detail={person.status === 'connected'
               ? { label: '予定を見る', onClick: () => onDetail(person) }
-              : { label: person.status === 'not_connected' ? 'つなぐ' : 'つなぎ直す', onClick: () => connect(person), disabled: !canEdit, lockedReason: editLock }}
+              : { label: disconnected(person.status) ? 'つなぐ' : 'つなぎ直す', onClick: () => connect(person), disabled: !canEdit || !reconnectable(person.status), lockedReason: !reconnectable(person.status) ? '接続状態を確認してから操作してください' : editLock }}
             menuItems={[person.status === 'connected'
               ? { id: 'calendar', label: '予定を見る', onSelect: () => onDetail(person) }
-              : { id: 'connect', label: person.status === 'not_connected' ? 'つなぐ' : 'つなぎ直す', onSelect: () => connect(person), disabled: !canEdit, lockedReason: editLock }]}
+              : { id: 'connect', label: disconnected(person.status) ? 'つなぐ' : 'つなぎ直す', onSelect: () => connect(person), disabled: !canEdit || !reconnectable(person.status), lockedReason: !reconnectable(person.status) ? '接続状態を確認してから操作してください' : editLock }]}
           /></ActionCell>
         </Tr>)}</tbody>
       </DataTable>
@@ -84,7 +88,7 @@ export default function ChannelsTables({ data, canEdit, roles, calendars, onDeta
       <DataTable aria-label="予約経路" columnSizing="content" columnLayout={TABLE_LAYOUT}>
         <thead><TableHeadRow data-table-layout="columns"><Th grow truncate>予約経路</Th><Th collapseAt="narrow" truncate>受け取り方</Th><Th truncate>状態</Th><Th align="right" truncate>今日の予約</Th><Th collapseAt="narrow" truncate>最後に届いた</Th><Th showActionLabel>操作</Th></TableHeadRow></thead>
         <tbody>{data.channels.filter(channel => channel.key !== 'google_reserve').map(channel => {
-          const label = CHANNEL_LABEL[channel.key] ?? { name: channel.key, sub: '', how: '' }
+          const label = knownValue(CHANNEL_LABEL, channel.key, { name: channel.key, sub: '', how: '' })
           return <Tr key={channel.key} data-table-layout="columns">
             <Td grow title={`受け取り方：${label.how || emptyValue('unknown')}`}><span className={ch.nameCell}><OneLine text={label.name} tone="name" />{label.sub ? <OneLine text={label.sub} tone="sub" /> : null}</span></Td>
             <Td collapseAt="narrow"><TruncatedText value={label.how || emptyValue('unknown')} /></Td>

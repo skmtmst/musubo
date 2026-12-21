@@ -12,9 +12,14 @@ vi.hoisted(() => {
 const api = vi.hoisted(() => ({
   createReservation: vi.fn(), postSeatVisitMark: vi.fn(), reservationsDay: vi.fn(), openingHours: vi.fn(), customerSearch: vi.fn(),
 }))
+const floorApi = vi.hoisted(() => ({ floors: vi.fn(async () => ({ data: [] })) }))
+vi.mock('@/lib/api/helpers/reservation-board', () => ({ reservationBoardApi: floorApi }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: api }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'staff' }))
+vi.mock('@/lib/api', async (original) => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({ success: true, data: { version: 1, options: ['卵', '乳'] } })) } } } })
 
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
+import { api as commonApi } from '@/lib/api'
 import { reservation, tables } from '../booking-kit/test-data'
 import PhoneReservationDrawer from './phone-drawer'
 import WalkInDialog, { nextFreeAt } from './walk-in-dialog'
@@ -22,6 +27,15 @@ import { freeTables, openTimes, toYmd } from './slots'
 import { WALK_IN_NOTE, isWalkIn, seatWalkIn } from './walk-in'
 
 const T = tables as unknown as RestaurantTable[]
+
+it.each(['phone', 'walk-in'])('%s は選択中ではなく店舗のアカウントの候補を読む', async kind => {
+  const read = vi.mocked(commonApi.accountSettings.getAllergyOptions)
+  read.mockClear()
+  if (kind === 'phone') render(<PhoneReservationDrawer staffRole="owner" open accountId="account-a" allergyAccountId="account-b" storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  else render(<WalkInDialog staffRole="owner" open accountId="account-a" allergyAccountId="account-b" storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  await waitFor(() => expect(read).toHaveBeenCalledWith('account-b'))
+  expect(read).not.toHaveBeenCalledWith('account-a')
+})
 const today = (hour: number, minute = 0) => new Date(`${toYmd(new Date())}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+09:00`)
 
 beforeEach(() => {
@@ -49,7 +63,7 @@ describe('空いている時刻・卓の決まり', () => {
     expect(freeTables(T, 2, start, gone, today(12).getTime()).map((t) => t.code)).toEqual(['T1', 'T2', 'T3', 'T4'])
   })
 
-  it('開ける時間が読めないときは予約時刻を出さない', () => {
+  it('営業時間が読めないときは予約時刻を出さない', () => {
     const day = toYmd(new Date())
     expect(openTimes(day, null, today(18, 10))).toEqual([])
     expect(openTimes('2099-01-01', null, today(18))).toEqual([])
@@ -82,14 +96,38 @@ describe('ウォークイン（E-3）', () => {
     expect(await seatWalkIn('acc', { storeId: 's', guestCount: 2, tableId: 't1' })).toEqual({ id: 'new-1', seated: false })
   })
 
+  it('ウォークインで選んだアレルギーを保存する', async () => {
+    render(<WalkInDialog staffRole="owner" open accountId="acc" allergyAccountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={vi.fn()} />)
+    const field = screen.getByRole('combobox', { name:'アレルギー' }) as HTMLInputElement
+    await waitFor(() => expect(field.disabled).toBe(false))
+    fireEvent.focus(field)
+    fireEvent.click(screen.getByRole('option', { name:'乳' }))
+    await waitFor(() => expect((screen.getByRole('button', { name:/入店にする/ }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name:/入店にする/ }))
+    await waitFor(() => expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({ allergies:[{kind:'option',value:'乳'}] })))
+  })
+
+  it('ウォークインでアレルギーを選んで閉じると破棄を確認する', async () => {
+    const onClose = vi.fn()
+    render(<WalkInDialog staffRole="owner" open accountId="acc" allergyAccountId="acc" storeId="store-1" tables={T} onClose={onClose} onSaved={vi.fn()} />)
+    const field = screen.getByRole('combobox', { name:'アレルギー' }) as HTMLInputElement
+    await waitFor(() => expect(field.disabled).toBe(false))
+    fireEvent.focus(field)
+    fireEvent.click(screen.getByRole('option', { name:'乳' }))
+    fireEvent.click(screen.getByRole('button', { name:'キャンセル' }))
+    expect(await screen.findByText('入力を破棄しますか？')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('人数の −/＋ で座れる卓を絞り直し、［入店にする］の2手で入る', async () => {
     const onSaved = vi.fn()
-    render(<WalkInDialog open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
+    render(<WalkInDialog staffRole="owner" open accountId="acc" allergyAccountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
     await screen.findByText('T1')
     expect(document.querySelector('[data-design-node="nNujj"]')).not.toBeNull()
     for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }))
     await waitFor(() => expect(screen.queryByText('T1')).toBeNull())
     expect(screen.getByText('個室A')).not.toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /個室A/ }))
     fireEvent.click(screen.getByRole('button', { name: /入店にする/ }))
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ seated: true }))
     expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({ guestCount: 6, tableId: 'pa' }))
@@ -101,7 +139,7 @@ describe('電話予約（E-2）', () => {
     const onSaved = vi.fn()
     render(<PhoneReservationDrawer staffRole="owner" storeName="人工店舗" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
     await waitFor(() => expect(api.openingHours).toHaveBeenCalledWith('acc', 'store-1', '2026-10-10'))
-    const changeTable = screen.getByRole('button', { name: '変える' }) as HTMLButtonElement
+    const changeTable = screen.getByRole('button', { name: '変更する' }) as HTMLButtonElement
     expect(changeTable.disabled).toBe(true)
     expect(changeTable.title).toBe('空いている時刻を選ぶと卓を変えられます')
     fireEvent.change(screen.getByRole('textbox', { name: '電話番号' }), { target: { value: '090-0000-5678' } })
@@ -109,7 +147,7 @@ describe('電話予約（E-2）', () => {
     expect((screen.getByRole('textbox', { name: 'お名前' }) as HTMLInputElement).value).toBe('見本 183')
     fireEvent.click(screen.getByText(/明日/))
     fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
-    expect((screen.getByRole('button', { name: '変える' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: '変更する' }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.getByRole('switch', { name: 'LINE で確認を送る' })).not.toBeNull()
     fireEvent.click(screen.getByRole('switch', { name: 'LINE で確認を送る' }))
     fireEvent.click(screen.getByRole('button', { name: /予約を入れる/ }))
@@ -117,6 +155,21 @@ describe('電話予約（E-2）', () => {
     expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({
       source: 'phone', customerName: '見本 183', customerPhone: '09000005678', lineUid: 'U-1', guestCount: 2, tableId: 't1', notifyLine: true,
     }))
+  })
+
+  it('アレルギーを選んだ予約を保存する', async () => {
+    render(<PhoneReservationDrawer staffRole="owner" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '田中' } })
+    fireEvent.click(screen.getByText(/明日/))
+    fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+    const box = screen.getByRole('combobox', { name: 'アレルギー' }) as HTMLInputElement
+    await waitFor(() => expect(box.disabled).toBe(false))
+    fireEvent.focus(box)
+    fireEvent.click(screen.getByRole('option', { name: '卵' }))
+    const submit = screen.getByRole('button', { name: /予約を入れる/ }) as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({ allergies: [{ kind: 'option', value: '卵' }] })))
   })
 
   it('お名前も時刻も無い間は保存を止め、欄を離れた時の2つの理由も保つ', async () => {
@@ -196,4 +249,104 @@ it.each([{accountId:'other',storeId:'store-1'},{accountId:'acc',storeId:'other'}
  view.rerender(<PhoneReservationDrawer staffRole="owner" storeName="人工店舗" {...props} {...next}/>);expect(toggle().getAttribute('aria-checked')).toBe('false')
  view.rerender(<PhoneReservationDrawer staffRole="owner" storeName="人工店舗" {...props}/>);expect(toggle().getAttribute('aria-checked')).toBe('false')
  expect(api.createReservation).not.toHaveBeenCalled()
+})
+
+it('電話予約は中央の窓で開き、入力中のキャンセルで破棄を確認する', async () => {
+  const onClose = vi.fn()
+  render(<PhoneReservationDrawer staffRole="owner" open accountId="acc" storeId="store-1" tables={T} onClose={onClose} onSaved={vi.fn()} />)
+  expect(await screen.findByRole('dialog', { name: '電話予約を入れる' })).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '見本 太郎' } })
+  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  expect(await screen.findByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(onClose).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+  expect(screen.getByRole('textbox', { name: 'お名前' })).toHaveProperty('value', '見本 太郎')
+})
+
+it('電話予約も階のタブで卓を選び、選んだ卓を保存する', async () => {
+  floorApi.floors.mockResolvedValueOnce({ data: [{ id: 'one', name: '1階' }, { id: 'terrace', name: 'テラス' }] } as never)
+  const scopedTables = T.map((table, index) => ({ ...table, floor_id: index === 1 ? 'terrace' : 'one' }))
+  const onSaved = vi.fn()
+  render(<PhoneReservationDrawer staffRole="owner" open accountId="acc" storeId="store-1" tables={scopedTables} onClose={() => {}} onSaved={onSaved} />)
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '見本 太郎' } })
+  fireEvent.click(screen.getByText(/明日/))
+  fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+  fireEvent.click(screen.getByRole('button', { name: '変更する' }))
+  fireEvent.click(await screen.findByRole('tab', { name: /テラス/ }))
+  expect((screen.getByRole('button', { name: /予約を入れる/ }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('radio', { name: /T2/ }))
+  expect(screen.getByRole('tab', { name: /テラス/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '決める' }))
+  expect(screen.queryByRole('tablist', { name: '階・エリア' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /予約を入れる/ }))
+  await waitFor(() => expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({ tableId: 't2', guestCount: 2 })))
+  expect(onSaved).toHaveBeenCalled()
+})
+
+it('選んだ階の卓が人数に合わなくなっても別の階の卓を勝手に選ばない', async () => {
+  floorApi.floors.mockResolvedValueOnce({ data: [{ id: 'one', name: '1階' }, { id: 'terrace', name: 'テラス' }] } as never)
+  const scoped = T.map((table, index) => ({ ...table, floor_id: index === 1 ? 'terrace' : 'one' }))
+  render(<PhoneReservationDrawer staffRole="owner" open accountId="acc" storeId="store-1" tables={scoped} onClose={() => {}} onSaved={vi.fn()} />)
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '見本 太郎' } })
+  fireEvent.click(screen.getByText(/明日/))
+  fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+  fireEvent.click(screen.getByRole('button', { name: '変更する' }))
+  fireEvent.click(await screen.findByRole('tab', { name: /テラス/ }))
+  fireEvent.click(screen.getByRole('radio', { name: /T2/ }))
+  fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }))
+  expect((screen.getByRole('button', { name: /予約を入れる/ }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByRole('radio', { checked: true })).toBeNull()
+  expect(api.createReservation).not.toHaveBeenCalled()
+})
+
+it('保存中に続けて押されても電話予約を二重に作らない', async () => {
+  let finish!: (value: unknown) => void
+  api.createReservation.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  render(<PhoneReservationDrawer staffRole="owner" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={vi.fn()} />)
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '見本 太郎' } })
+  fireEvent.click(screen.getByText(/明日/))
+  fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+  const submit = screen.getByRole('button', { name: /予約を入れる/ })
+  fireEvent.click(submit); fireEvent.click(submit)
+  expect(api.createReservation).toHaveBeenCalledTimes(1)
+  finish({ success: true, data: { id: 'new', lineNotice: { sent: true } } })
+  await waitFor(() => expect(api.createReservation).toHaveBeenCalledTimes(1))
+})
+
+it('閲覧のみでは予約ボタンに権限が必要な理由を付けて保存しない', async () => {
+  render(<PhoneReservationDrawer staffRole="viewer" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={vi.fn()} />)
+  const submit = await screen.findByRole('button', { name: /予約を入れる/ })
+  expect(submit.getAttribute('aria-disabled')).toBe('true')
+  expect(submit.hasAttribute('data-permission-locked')).toBe(true)
+  fireEvent.click(submit)
+  expect(api.createReservation).not.toHaveBeenCalled()
+})
+
+it('来店登録もアレルギーの保存エラーを選択欄につなぎ、選び直せる', async () => {
+  api.createReservation.mockRejectedValueOnce({ status: 422, message: '入力を確認してください', fields: { allergies: '候補を選び直してください。' } })
+  render(<WalkInDialog staffRole="owner" open accountId="acc" allergyAccountId={null} storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  const submit = screen.getByRole('button', { name: '入店にする' })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  fireEvent.click(submit)
+  const reason = await screen.findByText('候補を選び直してください。')
+  const box = screen.getByRole('combobox', { name: 'アレルギー' })
+  expect(box.getAttribute('aria-invalid')).toBe('true')
+  expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(reason.id)
+  fireEvent.focus(box); fireEvent.click(screen.getByRole('option', { name: '卵', exact: true }))
+  expect(screen.queryByText('候補を選び直してください。')).toBeNull()
+  fireEvent.click(submit)
+  await waitFor(() => expect(api.createReservation).toHaveBeenCalledTimes(2))
+  expect(api.createReservation.mock.calls[1][1].allergies).toEqual([{ kind: 'option', value: '卵' }])
+})
+
+it('LINE未連携の来店登録で予約固有のその他を予約へ保存する', async () => {
+  render(<WalkInDialog staffRole="owner" open accountId="acc" allergyAccountId={null} storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  const box = screen.getByRole('combobox', { name: 'アレルギー' })
+  fireEvent.focus(box); fireEvent.change(box, { target: { value: 'キウイ' } })
+  fireEvent.click(screen.getByRole('button', { name: '「その他：キウイ」として追加' }))
+  const submit = screen.getByRole('button', { name: '入店にする' })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  fireEvent.click(submit)
+  await waitFor(() => expect(api.createReservation).toHaveBeenCalledOnce())
+  expect(api.createReservation.mock.calls[0][1].allergies).toEqual([{ kind: 'other', value: 'キウイ' }])
 })

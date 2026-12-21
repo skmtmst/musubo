@@ -12,18 +12,24 @@ async function openFriends(page) {
 }
 test('未対応の選択を絞り込み要求と表示で確認し、外すと戻る', async ({ page }) => {
   await openFriends(page)
-  const state = page.getByRole('group', { name: 'すばやく絞り込む' }).getByRole('button', { name: '状態', exact: true })
-  await expect(state).toHaveText('状態：すべて')
+  const state = page.getByRole('button', { name: /^よく使う絞り込み/ })
+  const menu = page.getByRole('menu', { name: 'よく使う絞り込み', exact: true })
+  await expect(state).toHaveAttribute('aria-expanded', 'false')
+  await expect(state).not.toHaveAttribute('data-filter-active', 'true')
   const filtered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/friends' && new URL(request.url()).searchParams.get('handled') === 'unhandled')
   await state.click()
-  await page.getByRole('option', { name: '未対応', exact: true }).getByRole('button').click()
+  await menu.getByRole('menuitem', { name: '未対応', exact: true }).click()
   await filtered
-  await expect(state).toHaveText('状態：未対応')
+  await expect(menu).toBeHidden()
+  await expect(state).toHaveAttribute('data-filter-active', 'true')
+  await expect(state).toHaveAccessibleName('よく使う絞り込み：未対応')
   const all = page.waitForRequest(request => new URL(request.url()).pathname === '/api/friends' && !new URL(request.url()).searchParams.has('handled'))
   await state.click()
-  await page.getByRole('option', { name: 'すべて', exact: true }).getByRole('button').click()
+  await menu.getByRole('menuitem', { name: '未対応', exact: true }).click()
   await all
-  await expect(state).toHaveText('状態：すべて')
+  await expect(menu).toBeHidden()
+  await expect(state).not.toHaveAttribute('data-filter-active', 'true')
+  await expect(state).toHaveAccessibleName('よく使う絞り込み')
 })
 test('保存した検索のAPI候補を選び、画面から離れず適用する', async ({ page }) => {
   await page.route('**/api/friends/saved-views*', route => route.fulfill({ json: { success: true, data: {
@@ -64,3 +70,27 @@ test('表示項目は確定前に変わらず、保存と再読み込みで維�
   await page.getByRole('dialog', { name: '表示項目を編集', exact: true }).getByRole('button', { name: '保存する', exact: true }).click()
   await expect(column).toBeVisible()
 })
+
+for (const width of [1024, 1152, 1440]) {
+  test(`友だち追加の条件欄が横にはみ出さない ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1080 })
+    await page.addInitScript(() => {
+      sessionStorage.setItem('lh_auth_selection_cleared', '1')
+      localStorage.setItem('lh_selected_account', 'visual-qa-account')
+    })
+    await page.goto(`${BASE}/friend-add-settings?view=new&step=routes`)
+    if (width <= 1280) {
+      await page.getByRole('button', { name: /対象をしぼる/ }).click()
+      const dialog = page.getByRole('dialog', { name: '対象をしぼる' })
+      await expect(dialog.getByRole('button', { name: '友だち条件：選ぶ' })).toBeVisible()
+      const size = await dialog.evaluate((element) => {
+        const content = element.querySelector('[class*="dialog_content"]')
+        return { scroll: content.scrollWidth, client: content.clientWidth }
+      })
+      expect(size.scroll).toBeLessThanOrEqual(size.client)
+    } else {
+      await expect(page.getByRole('button', { name: '友だち条件：選ぶ' })).toBeVisible()
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  })
+}

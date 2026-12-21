@@ -79,13 +79,19 @@ function UrlRow({ label, hint, url }: { label: string; hint: string; url: string
         <span className="text-nano text-ink-faint">{hint}</span>
       </div>
       <div className="flex min-w-0 items-stretch gap-1">
-        <SharedTextField
+        <div className="min-w-0 flex-1"><SharedTextField
           readOnly
           value={url}
           placeholder="—"
           onFocus={(e) => e.currentTarget.select()}
-          className="min-w-0 flex-1 truncate rounded-mini border border-hairline bg-surface-pearl px-2 py-1.5 font-mono text-xs text-ink-secondary"
-        />
+          bordered
+          padding="xs"
+          radius="mini"
+          textSize="caption"
+          lineHeight="tight"
+          monospace
+          tone="secondary"
+        /></div>
         <Button variant="secondary" className="shrink-0 rounded-mini px-2 text-xs font-medium hover:bg-surface-pearl h-auto whitespace-normal" type="button" onClick={onCopy} disabled={!url}>
           {copied ? '✓' : 'コピー'}
         </Button>

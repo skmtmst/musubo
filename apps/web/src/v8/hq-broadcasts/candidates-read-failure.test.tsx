@@ -45,7 +45,7 @@ vi.mock('@/v8/template-edit/rich', () => ({
 }))
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
-  return { ...actual, api: { ...actual.api, lineAccounts: { list: accounts }, lineAccountFolders: { list: folders }, tags: { list: tagList }, broadcastMessageAssets: { list: assets, upload }, scenarios: { list: scenarioList }, segmentPresets: { list: presetList } } }
+  return { ...actual, api: { ...actual.api, tagGroups: { ...actual.api.tagGroups, list: async () => ({ success: true, data: [] }) }, folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) }, lineAccounts: { list: accounts }, lineAccountFolders: { list: folders }, tags: { list: tagList }, broadcastMessageAssets: { list: assets, upload }, scenarios: { list: scenarioList }, segmentPresets: { list: presetList } } }
 })
 vi.mock('@/lib/staff-role', () => ({ useTenantWideAccess: () => role.value === 'owner' || role.value === 'admin', useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -88,10 +88,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers() })
 
 async function selectAccounts(...names: string[]) {
-  fireEvent.click(await screen.findByRole('button', { name: /^送るアカウント：(選ぶ|変える)$/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^送るアカウント：(選択する|変更する)$/ }))
   const dialog = await screen.findByRole('dialog', { name: '送るアカウントを選ぶ' })
   for (const name of names) fireEvent.click(within(dialog).getByRole('checkbox', { name, exact: true }))
-  fireEvent.click(within(dialog).getByRole('button', { name: `選ぶ（${names.length}件）` }))
+  fireEvent.click(within(dialog).getByRole('button', { name: `選択する（${names.length}件）` }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 
@@ -142,6 +142,6 @@ it('HQ carousel choices use the shared picker without an unused background reque
  render(<HqBroadcastCreate/>);fireEvent.change(screen.getByLabelText('配信名'),{target:{value:'人工配信'}})
  fireEvent.click(screen.getByRole('button',{name:'対象設定へ'}));await selectAccounts('銀座店')
  fireEvent.click(screen.getByRole('button',{name:'メッセージ設定へ'}));fireEvent.click(screen.getByRole('tab',{name:'カルーセル',exact:true}))
- await waitFor(()=>expect(screen.getAllByRole('button',{name:'テンプレートから選ぶ'}).length).toBeGreaterThan(0))
+ await waitFor(()=>expect(screen.getAllByRole('button',{name:'テンプレートから選択する'}).length).toBeGreaterThan(0))
  expect(tpl.listByKind).not.toHaveBeenCalled()
 })

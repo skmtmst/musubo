@@ -1,5 +1,6 @@
-import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 // @vitest-environment happy-dom
+import { openFavoriteFilters } from '@/test-utils/favorite-filters'
+import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * ★V8 外部連携（src/v8/webhooks）の動きの試験。BEHAVIOR.md の主な動きを守る。
@@ -364,8 +365,8 @@ describe('外部連携 V8', () => {
 
   it('やり取りの記録：札に件数、中身は「・」の前を1行目・後ろと経緯を2行目に出す', async () => {
     await render(<WebhooksInteractionsV8 />)
-    expect(within(host).getByRole('tab', { name: /^すべて\s*2,?146$/ })).toBeTruthy()
-    expect(within(host).getByRole('tab', { name: /^失敗\s*2$/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /^すべて\s*2,?146$/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /^失敗\s*2$/ })).toBeTruthy()
     const row = host.querySelector('tr[data-row-id="wi-1"]')
     expect(row?.textContent).toContain('予約が入った')
     expect(row?.textContent).toContain('Masato S.・3回やり直して失敗')
@@ -559,7 +560,7 @@ it('管理者は実際の受け取り口の中で、受信後の行動を追加�
   await act(async () => fireEvent.click(within(document.body).getByRole('menuitem', { name: /タグを付ける/ })))
   const picker = within(document.body).getByRole('dialog', { name: 'タグを付ける対象を選ぶ' })
   await act(async () => fireEvent.click(within(picker).getByRole('radio', { name: '申し込み済み' })))
-  await act(async () => fireEvent.click(within(picker).getByRole('button', { name: '選ぶ', exact: true })))
+  await act(async () => fireEvent.click(within(picker).getByRole('button', { name: '選択する', exact: true })))
   await act(async () => fireEvent.click(within(host).getByRole('button', { name: '行うことを保存する' })))
   await waitFor(() => expect(posted.filter(call => call.url.includes('/config'))).toHaveLength(1))
   expect(posted.find(call => call.url.includes('/config'))?.body).toMatchObject({ expectedVersion: 1,
@@ -654,7 +655,7 @@ it('受け取り口を切り替える前に名前と行うことの両方を確�
   await act(async () => { add.click() })
   await act(async () => { within(document.body).getByRole('menuitem', { name: /タグを付ける/ }).click() })
   const picker = within(document.body).getByRole('dialog', { name: 'タグを付ける対象を選ぶ' })
-  await act(async () => { within(picker).getByRole('radio', { name: '新しいタグ' }).click(); within(picker).getByRole('button', { name: '選ぶ' }).click() })
+  await act(async () => { within(picker).getByRole('radio', { name: '新しいタグ' }).click(); within(picker).getByRole('button', { name: '選択する' }).click() })
   await act(async () => { within(host).getByText('二つ目の窓口').click() })
   const dialog = within(document.body).getByRole('dialog', { name: '保存していない変更があります' })
   expect(dialog.textContent).toContain('受け取り口の変更')

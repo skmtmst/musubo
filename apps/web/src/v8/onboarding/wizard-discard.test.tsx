@@ -68,7 +68,7 @@ describe('はじめの質問の保存と破棄', () => {
 
   it('最初のスタイル選択だけ変えた場合も、共通の確認で破棄できる', async () => {
     render(<Subject />)
-    pickStyle('ec')
+    pickStyle('restaurant')
     fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
     fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
     await screen.findByText('閉じました')
@@ -76,7 +76,7 @@ describe('はじめの質問の保存と破棄', () => {
     expect(calls.closed).toHaveBeenCalledExactlyOnceWith(false)
   })
 
-  it.each(['salon', 'ec'] as const)('標準から%sへ進めても、破棄したら保存・有効化せず元の状態で開き直せる', async style => {
+  it.each(['restaurant'] as const)('標準から%sへ進めても、破棄したら保存・有効化せず元の状態で開き直せる', async style => {
     const state = structuredClone(initialState)
     const before = structuredClone(state)
     const view = render(<Subject state={state} />)
@@ -96,7 +96,7 @@ describe('はじめの質問の保存と破棄', () => {
 
   it.each(['escape', 'backdrop'] as const)('%sから破棄しても保存はしない', async method => {
     render(<Subject />)
-    await chooseStyle('salon')
+    await chooseStyle('restaurant')
     requestClose(method)
     fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
     await screen.findByText('閉じました')
@@ -106,23 +106,23 @@ describe('はじめの質問の保存と破棄', () => {
 
   it('編集を続けると選択・手順を保ち、保存も終了もしない', async () => {
     render(<Subject />)
-    await chooseStyle('ec')
+    await chooseStyle('restaurant')
     requestClose('close')
     fireEvent.click(await screen.findByRole('button', { name: '編集を続ける' }))
     expect(screen.getByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'スタイルを選び直す' }))
-    expect(chosenStyle('ec')).not.toBeNull()
+    expect(chosenStyle('restaurant')).not.toBeNull()
     expect(calls.save).not.toHaveBeenCalled()
     expect(calls.closed).not.toHaveBeenCalled()
   })
 
   it('途中保存して閉じると表示中の版を付けて一度だけ保存する', async () => {
     render(<Subject />)
-    await chooseStyle('salon')
+    await chooseStyle('restaurant')
     fireEvent.click(screen.getByRole('radio',{name:/シンプルなメニュー/}))
     fireEvent.click(screen.getByRole('button', { name: '途中保存して閉じる' }))
     await screen.findByText('閉じました')
-    expect(calls.save).toHaveBeenCalledExactlyOnceWith('test-store', expect.objectContaining({ expectedVersion: 7, style: 'salon', answers: { image: { mode: 'configured', value: 'simple' } } }))
+    expect(calls.save).toHaveBeenCalledExactlyOnceWith('test-store', expect.objectContaining({ expectedVersion: 7, style: 'restaurant', answers: { image: { mode: 'configured', value: 'simple' } } }))
     expect(calls.updated).toHaveBeenCalledExactlyOnceWith('test-store')
     expect(calls.activate).not.toHaveBeenCalled()
     expect(calls.closed).toHaveBeenCalledExactlyOnceWith(true)
@@ -131,14 +131,14 @@ describe('はじめの質問の保存と破棄', () => {
   it.each([409, 503])('途中保存が%sなら入力を残し、保存した扱いで閉じない', async status => {
     calls.save.mockRejectedValueOnce(new ApiError(status))
     render(<Subject />)
-    await chooseStyle('salon')
+    await chooseStyle('restaurant')
     fireEvent.click(screen.getByRole('button', { name: '途中保存して閉じる' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBeTruthy())
     expect(screen.getByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toBeTruthy()
     expect(calls.closed).not.toHaveBeenCalled()
     expect(calls.updated).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'スタイルを選び直す' }))
-    expect(chosenStyle('salon')).not.toBeNull()
+    expect(chosenStyle('restaurant')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '次へ' }))
     requestClose('close')
     fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
@@ -151,7 +151,7 @@ describe('はじめの質問の保存と破棄', () => {
     let complete!: (value: unknown) => void
     calls.save.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
     render(<Subject />)
-    await chooseStyle('salon')
+    await chooseStyle('restaurant')
     const saveButton = screen.getByRole('button', { name: '途中保存して閉じる' })
     fireEvent.click(saveButton)
     fireEvent.click(saveButton)

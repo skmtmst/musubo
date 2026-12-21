@@ -1,8 +1,16 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+
+import ActionMenu from '@/components/shared/action-menu'
+
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { FolderCreateError } from '@/components/shared/folder-select'
 import { FileText, Plus } from 'lucide-react'
 import BroadcastAssetManager, { type BroadcastAssetListLayout } from '@/components/broadcasts/broadcast-asset-manager'
@@ -12,7 +20,10 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import EmptyList from '@/components/shared/empty-list'
-import SegmentedControl from '@/components/shared/segmented'
+import PageSizeSelect from '@/components/shared/page-size-select'
+
+import KpiBand from '@/components/shared/kpi-band'
+import KpiCard from '@/components/shared/kpi-card'
 import FolderPanel, { FOLDER_RAIL_WIDTH, type FolderPanelRow } from '@/components/shared/folder-panel'
 import ListState from '@/components/shared/list-state'
 import ListToolbar from '@/components/shared/list-toolbar'
@@ -20,41 +31,91 @@ import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge from '@/components/shared/status-badge'
-import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
+import { DataTable, NameCell, RowNameLink, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
 import TruncatedText from '@/components/shared/truncated-text'
 import { ListPage } from '@/components/templates'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
-import { formatDateTime } from '@/lib/format'
-import { KIND_CARDS } from './list-model'
+import { formatNumber, formatDateTime } from '@/lib/format'
+import { KIND_CARDS, excerptOf, type Template } from './list-model'
+import { useListNavigationRouter } from '@/components/shared/list-navigation'
 
+export type AssetTableProps = {
+  items: BroadcastMessageAsset[]; label: string; canMutate: boolean; lockedReason?: string
+  onEdit: BroadcastAssetListLayout['onEdit']; onDelete: BroadcastAssetListLayout['onDelete']
+  reload: BroadcastAssetListLayout['reload']
+}
+type NativeCarousels = {
+  items: Template[]
+  loading: boolean
+  error: unknown
+  folders: AssetFolder[]
+  folderError: string
+  reload: () => Promise<void>
+  reloadFolders: () => Promise<void>
+  onDelete: (item: Template) => void
+  overlays: ReactNode
+}
+type CarouselListItem = BroadcastMessageAsset & { nativeTemplate?: Template }
 type Props = {
+  nativeCarousels?: NativeCarousels
   kind: BroadcastAssetKind
   accountId: string
-  tabs: ReactNode
+  tabs?: ReactNode
+  /** 独立した一覧（クーポン）で使う題・説明・空の文・表。渡さなければテンプレートのタブの形。 */
+  page?: { title: string; help: string; emptyDescription: string; renderTable: (props: AssetTableProps) => ReactNode }
   canMutate: boolean
   lockedReason?: string
   onChanged: () => void
   onScopeGuardChange?: (guard: ((action: () => void) => void) | null) => void
+  query: string
+  setQuery: (value: string) => void
 }
 type AssetFolder = { id: string; name: string }
 
 export default function AssetTemplatesList(props: Props) {
   return <BroadcastAssetManager kind={props.kind} onChanged={props.onChanged} onScopeGuardChange={props.onScopeGuardChange}
-    renderLayout={state => <AssetListLayout {...props} {...state} />} />
+    renderLayout={state => <CarouselAssetLayout {...props} state={state} />} />
 }
 
-function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items, loadState,
-  reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+/** 同じIDが2つの保存先にあっても、一覧・操作・フォルダを取り違えない。 */
+function CarouselAssetLayout({ state, ...props }: Props & { state: BroadcastAssetListLayout }) {
+  const router = useListNavigationRouter()
+  const native = props.kind === 'card_message' ? props.nativeCarousels : undefined
+  const nativeItems: CarouselListItem[] = native?.items.map(item => ({
+    id: `template:${item.id}`, kind: 'card_message', name: item.name,
+    lineAccountId: item.accountId ?? null, folderId: item.folderId ? `template:${item.folderId}` : null,
+    payload: { description: excerptOf(item) }, hasDraft: item.hasDraft,
+    status: item.publishedAt ? (item.hasDraft ? 'published_with_draft' : 'published') : 'draft',
+    createdAt: item.createdAt, updatedAt: item.updatedAt, nativeTemplate: item,
+  })) ?? []
+  const merged = [...state.items, ...nativeItems].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
+  const findNative = (item: BroadcastMessageAsset) => (item as CarouselListItem).nativeTemplate
+  const reload = async () => { await Promise.all([state.reload(), native?.reload()]) }
+  return <AssetListLayout {...props} {...state} items={merged}
+    loadState={native?.error ? 'error' : native?.loading ? 'loading' : state.loadState}
+    loadErrorCause={native?.error ?? state.loadErrorCause} reload={reload}
+    onEdit={item => { const target = findNative(item); if (target) router.push(`/templates/carousel?id=${encodeURIComponent(target.id)}`); else state.onEdit(item) }}
+    onDelete={item => { const target = findNative(item); if (target) native?.onDelete(target); else state.onDelete(item) }}
+    deleteDialog={<>{state.deleteDialog}{native?.overlays}</>} />
+}
+
+function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageConfig, canMutate, lockedReason, query, setQuery, items, loadState,
+  loadErrorCause, reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+  const staffRole = useStaffRole()
   const saveErrors = useSaveFormErrors()
   const [folders, setFolders] = useState<AssetFolder[]>([])
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const [folderError, setFolderError] = useState('')
+  const [folderLoading, setFolderLoading] = useState(false)
   const [folderRetry, setFolderRetry] = useState(0)
   const [folderId, setFolderId] = useState('all')
-  const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  useEffect(() => { setPage(1) }, [query])
   const [folderOpen, setFolderOpen] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [folderBusy, setFolderBusy] = useState(false)
@@ -79,27 +140,37 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
     let current = true
     setFolders([])
     setFolderError('')
+    setFolderLoading(true)
     void api.broadcastMessageAssets.folders.list(accountId).then(result => {
       if (!current) return
       if (!result.success) throw new Error('folders unavailable')
       setFolders(result.data)
     }).catch(() => { if (current) setFolderError('フォルダを読み込めませんでした。') })
+      .finally(() => { if (current) setFolderLoading(false) })
     return () => { current = false }
   }, [accountId, folderRetry])
   const ready = loadState === 'ready'
-  const count = (id: string) => !ready ? null : items.filter(item => id === 'all'
-    || (id === 'unfiled' ? !item.folderId : item.folderId === id)).length
+  const statusesKnown = items.every(item => ['published', 'published_with_draft', 'draft'].includes(item.status ?? ''))
+  const visibleFolders = [...folders, ...(kind === 'card_message' ? nativeCarousels?.folders.map(folder => ({ ...folder, id: `template:${folder.id}` })) ?? [] : [])]
+  const folderGroups = new Map<string, { id: string; name: string; ids: Set<string> }>()
+  for (const folder of visibleFolders) {
+    const id = `folder:${folder.name}`
+    const group = folderGroups.get(id) ?? { id, name: folder.name, ids: new Set<string>() }
+    group.ids.add(folder.id); folderGroups.set(id, group)
+  }
+  const inFolder = (item: BroadcastMessageAsset, id: string) => id === 'all'
+    || (id === 'unfiled' ? !item.folderId : folderGroups.get(id)?.ids.has(item.folderId ?? '') === true)
+  const count = (id: string) => !ready ? null : items.filter(item => inFolder(item, id)).length
   const rows: FolderPanelRow[] = [
     { id: 'all', kind: 'all', label: 'すべて', count: count('all') },
-    ...folders.map(folder => ({ ...folder, label: folder.name, count: count(folder.id), kind: 'folder' as const })),
+    ...[...folderGroups.values()].map(folder => ({ id: folder.id, label: folder.name, count: count(folder.id), kind: 'folder' as const })),
     { id: 'unfiled', kind: 'unfiled', label: '未分類', count: count('unfiled') },
   ]
-  const filtered = items.filter(item => (folderId === 'all'
-    || (folderId === 'unfiled' ? !item.folderId : item.folderId === folderId))
-    && (status === 'all' || item.status === status)
+  const filtered = items.filter(item => inFolder(item, folderId)
+    && (status === 'all' || item.status === status || (status === 'published' && item.status === 'published_with_draft'))
     && `${item.name} ${assetDescription(item)}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-  const create = <Button variant="primary" {...(canMutate ? { href: meta.href } : { disabled: true })}
-    lockedReason={lockedReason}><Plus size={16} aria-hidden="true" />{meta.title}を作る</Button>
+  const create = canMutate ? <Button variant="primary" {...(canMutate ? { href: meta.href } : { disabled: true })}
+    lockedReason={lockedReason}><Plus size={16} aria-hidden="true" />{meta.title}を作る</Button> : undefined
   const selectFolder = (id: string) => { setFolderId(id); setPage(1) }
   const addFolder = async () => {
     if (!canMutate || folderBusy || !folderName.trim()) return
@@ -121,23 +192,53 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
     finally { setFolderBusy(false) }
   }
   const clear = () => { setQuery(''); setStatus('all'); setFolderId('all'); setPage(1) }
-  return <SaveErrorScope errors={saveErrors}><ListPage title="テンプレート" heightMode="content" skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
-    help="配信などで使う、メッセージのひな形です。" tabs={tabs}
+  const filterChoices = [{ id: 'all', label: 'すべて', active: status === 'all', run: () => { setStatus('all'); setPage(1) } },
+    { id: 'published', label: '公開中', active: status === 'published', run: () => { setStatus('published'); setPage(1) } },
+    { id: 'draft', label: '下書き', active: status === 'draft', run: () => { setStatus('draft'); setPage(1) } }]
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? activeFilterLabels[0] : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="公開の状態" items={[
+        ...filterChoices.map(item => ({ id: item.id, label: item.label,
+          icon: item.active ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); setStatus('all'); setPage(1) },
+        }] : []),
+      ]} />
+  </>
+  const tableProps: AssetTableProps = { items: filtered.slice((page - 1) * pageSize, page * pageSize), label: meta.title, canMutate, lockedReason, onEdit, onDelete, reload }
+  return <SaveErrorScope errors={saveErrors}><ListPage title={pageConfig?.title ?? 'テンプレート'} heightMode="content" headingSize={pageConfig ? undefined : 'regular'} createPlacement={pageConfig ? undefined : 'narrow-heading'} skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
+    help={pageConfig?.help ?? '配信などで使う、メッセージのひな形です。'} tabs={tabs}
+    stats={!pageConfig ? <KpiBand>
+      <KpiCard presentation="band" title="テンプレート" icon={<FileText size={16} aria-hidden="true" />} value={ready ? items.length : null} unit={ready ? '件' : ''} detail="このタブのテンプレート" loading={loadState === 'loading'} />
+      <KpiCard presentation="band" title="公開中" icon={<FileText size={16} aria-hidden="true" />} value={ready && statusesKnown ? items.filter(item => item.status === 'published' || item.status === 'published_with_draft').length : null} unit={ready && statusesKnown ? '件' : ''} detail="このタブのテンプレート" loading={loadState === 'loading'} />
+      <KpiCard presentation="band" title="下書き" icon={<FileText size={16} aria-hidden="true" />} value={ready && statusesKnown ? items.filter(item => item.status === 'draft').length : null} unit={ready && statusesKnown ? '件' : ''} detail="このタブのテンプレート" loading={loadState === 'loading'} />
+    </KpiBand> : undefined}
     folderNav={{ rows, activeId: folderId, onSelect: selectFolder, createAction: create }}
     folders={<FolderPanel rows={rows} activeId={folderId} onSelect={selectFolder} createAction={create}
       onAddFolder={() => { if (canMutate) setFolderOpen(true) }}
       addFolderDisabled={!canMutate} addFolderLockedReason={lockedReason}>
-      {folderError ? <Notice tone="danger">{folderError}
-        <Button onClick={() => setFolderRetry(value => value + 1)}>再読み込み</Button></Notice> : null}
+      {folderError || nativeCarousels?.folderError ? <Notice tone="danger">{folderError || nativeCarousels?.folderError}
+        <Button busy={folderLoading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => { if (!folderLoading) setFolderRetry(value => value + 1); void nativeCarousels?.reloadFolders() }}>再読み込み</Button></Notice> : null}
     </FolderPanel>}
-    toolbar={<ListToolbar search={{ value: query, onChange: value => { setQuery(value); setPage(1) },
-      placeholder: `${meta.title}を探す` }} filters={
-      <SegmentedControl aria-label="公開の状態" value={status}
-        onChange={value => { setStatus(value); setPage(1) }}
-        options={[{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }]} />
-    } />}
-    pagination={ready ? <Pagination page={page} pageCount={Math.ceil(filtered.length / 20)} correctOutOfRange
-      range={{ total: filtered.length, first: (page - 1) * 20 + 1, last: Math.min(page * 20, filtered.length) }}
+    toolbar={pageConfig ? <ListToolbar search={{ value: query, onChange: value => { setQuery(value); setPage(1) }, placeholder: `${meta.title}を探す` }}
+      favoriteFilters={{ groups: [favoriteFilterChoices({ id: "asset-list-state", label: "公開の状態", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }], onChange: value => { setStatus(value); setPage(1) } })] }} />
+      : <ListToolbar singleRow search={{ value: query, onChange: value => { setQuery(value); setPage(1) },
+      placeholder: `${meta.title}を探す` }} trailing={<>{savedBox}<PageSizeSelect label={null} value={pageSize}
+        onChange={value => { setPageSize(value); setPage(1) }} /></>} />}
+
+    pagination={ready ? <Pagination page={page} pageCount={Math.ceil(filtered.length / pageSize)} correctOutOfRange
+      range={{ total: filtered.length, first: (page - 1) * pageSize + 1, last: Math.min(page * pageSize, filtered.length) }}
       onPageChange={setPage} /> : undefined}
     overlays={<>{deleteDialog}<Dialog open={folderOpen} title="フォルダを追加する"
       onCancel={() => { if (!folderBusy) closeFolder() }} onConfirm={() => void addFolder()}
@@ -148,44 +249,47 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={folderOpen && guard.leaveTarget !== null} subject="フォルダ名" onConfirm={discardAndLeave} onCancel={guard.cancelLeave} busy={folderBusy} /></OverlayDepthContext.Provider></>}>
     {editor}
     {loadState !== 'ready' ? <ListState kind={loadState === 'error' ? 'error' : 'loading'}
+      error={loadState === 'error' ? loadErrorCause : undefined}
+      forbiddenDescription={loadState === 'error' ? forbiddenMessageForRole(staffRole, 'store', { error: loadErrorCause }) : undefined}
       title={loadState === 'error' ? `${meta.title}を読み込めませんでした` : undefined}
-      action={loadState === 'error' ? <Button onClick={() => void reload()}>再読み込み</Button> : undefined} />
+      onRetry={loadState === 'error' ? () => reload() : undefined} />
       : filtered.length === 0 ? <EmptyList icon={<FileText />} title={`まだ${meta.title}がありません`}
-        description="配信などで使う内容を登録できます。" filtered={items.length > 0 || Boolean(query) || status !== 'all'}
+        description={pageConfig?.emptyDescription ?? '配信などで使う内容を登録できます。'} filtered={items.length > 0 || Boolean(query) || status !== 'all'}
         onClearFilters={clear} canCreate={canMutate} lockedReason={lockedReason ?? null}
         create={{ label: `最初の${meta.title}を作る`, href: meta.href }} />
-        : <AssetTable items={filtered.slice((page - 1) * 20, page * 20)} label={meta.title}
-          canMutate={canMutate} lockedReason={lockedReason} onEdit={onEdit} onDelete={onDelete} />}
+        : pageConfig ? pageConfig.renderTable(tableProps) : <AssetTable {...tableProps} />}
   </ListPage></SaveErrorScope>
 }
 
 function assetDescription(item: BroadcastMessageAsset): string {
+  if (!item.payload || typeof item.payload !== 'object' || Array.isArray(item.payload)) return '内容を確認できません'
   return typeof item.payload.description === 'string' ? item.payload.description
     : typeof item.payload.altText === 'string' ? item.payload.altText : '—'
 }
 
-function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete }: {
-  items: BroadcastMessageAsset[]; label: string; canMutate: boolean; lockedReason?: string
-  onEdit: BroadcastAssetListLayout['onEdit']; onDelete: BroadcastAssetListLayout['onDelete']
-}) {
+function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete }: AssetTableProps) {
   return <DataTable aria-label={`${label}一覧`} columnWeights={[4, 4, 2, 3, 1]}>
     <thead><TableHeadRow><Th>{label}</Th><Th>内容</Th><Th>公開</Th><Th>更新</Th>
       <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>
-    <tbody>{items.map(item => <Tr key={item.id}>
-      <Td><TruncatedText value={item.name} /></Td>
-      <Td><TruncatedText value={assetDescription(item)} /></Td>
-      <Td>{item.status ? <StatusBadge tone={item.status === 'published' ? 'success' : 'neutral'}>
-        {item.status === 'published' ? (item.hasDraft ? '未公開の変更' : '公開中') : '下書き'}
+    <tbody>{items.map(item => {
+      const native = (item as CarouselListItem).nativeTemplate
+      return <Tr key={item.id}>
+      {native ? <NameCell name={<RowNameLink href={`/templates/${canMutate ? 'carousel' : 'detail'}?id=${encodeURIComponent(native.id)}`}
+        title={native.name} onClick={event => event.stopPropagation()}><TruncatedText value={native.name} /></RowNameLink>}
+        description={assetDescription(item)} /> : <Td><TruncatedText value={item.name} /></Td>}
+      <Td><TruncatedText value={native ? '横にめくるカード' : assetDescription(item)} /></Td>
+      <Td>{item.status ? <StatusBadge tone={item.status === 'published' || item.status === 'published_with_draft' ? 'success' : 'neutral'}>
+        {item.status === 'published_with_draft' ? '未公開の変更' : item.status === 'published' ? (item.hasDraft ? '未公開の変更' : '公開中') : item.status === 'draft' ? '下書き' : '状態を確認できません'}
       </StatusBadge> : '—'}</Td>
       <Td><TruncatedText value={formatDateTime(item.updatedAt)} /></Td>
-      <Td columnKind="menu"><RowMenu label={`${item.name}の操作`} items={[
-        { id: 'use', label: '一斉配信で使う', href: `/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`,
+      <Td columnKind="menu">{canMutate ? <RowMenu label={`${item.name}の操作`} items={[
+        { id: 'use', label: '一斉配信で使う', href: (item as CarouselListItem).nativeTemplate ? `/broadcasts/new?templateId=${encodeURIComponent((item as CarouselListItem).nativeTemplate!.id)}` : `/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`,
           disabled: !canMutate, lockedReason },
         { id: 'edit', label: '編集', disabled: !canMutate, lockedReason,
           onSelect: () => { if (canMutate) onEdit(item) } },
         { id: 'delete', label: '削除する', tone: 'danger', disabled: !canMutate, lockedReason,
           onSelect: () => { if (canMutate) onDelete(item) } },
-      ]} /></Td>
-    </Tr>)}</tbody>
+      ]} /> : null}</Td>
+    </Tr>})}</tbody>
   </DataTable>
 }

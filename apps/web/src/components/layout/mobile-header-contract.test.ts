@@ -1,56 +1,67 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { PageChromeProvider } from '@/components/shell/page-chrome'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const SRC = join(HERE, '..', '..')
-const SIDEBAR = readFileSync(join(HERE, 'sidebar.tsx'), 'utf8')
-const SIDEBAR_CSS = readFileSync(join(HERE, 'sidebar.module.css'), 'utf8')
-const APP_SHELL_CSS = readFileSync(join(SRC, 'components', 'app-shell.module.css'), 'utf8')
-const TOP_BAR = readFileSync(join(SRC, 'components', 'shell', 'app-top-bar.tsx'), 'utf8')
-const GLOBALS = readFileSync(join(SRC, 'app', 'globals.css'), 'utf8')
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+vi.mock('next/navigation', () => ({ useRouter: () => stableRouter, usePathname: () => '/settings', useSearchParams: () => new URLSearchParams() }))
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+const failedAccount = {
+  accounts: [],
+  selectedAccountId: null,
+  selectedAccount: null,
+  loading: false,
+  error: 'network',
+  refreshAccounts: vi.fn(),
+  selectAccount: vi.fn(),
+}
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => failedAccount }))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => verifiedStaffRole('owner'),
+  useStaffIdentity: () => ({ id: 's-1', name: '管理者', role: 'owner', email: 'a@example.com' }),
+}))
+vi.mock('@/components/auth-guard', () => ({ useOnboardingAccess: () => ({ showSetup: false, href: '/getting-started' }) }))
+vi.mock('@/lib/use-manual-href', () => ({ useManualHref: () => null }))
 
-/*
- * #975 U037/U038: 1280px 未満では固定のハンバーガーヘッダーが
- * PC用の上部バー（画面名・アカウント切替）に重なり、画面名が
- * 読めなかった。さらに本文の上余白がヘッダー高さと別管理で、
- * 二重の空白ができていた。
- *
- * 直し方: 現在地をモバイルヘッダーへ統合し、1280px 未満では上部バーを
- * 畳む。ヘッダー高さと本文のオフセットは --mobile-header-height 1つで
- * 管理する。共通部品（components/shared/）はこの案件の所有外なので、
- * 畳む指定はシェル側の scoped style で行う。
- */
-describe('モバイル固定ヘッダーと現在地（#975 U037/U038）', () => {
-  it('モバイルヘッダーが現在地（画面名）を持つ', () => {
-    expect(SIDEBAR).toContain('usePageChrome')
-    expect(SIDEBAR).toContain('defaultTitleForPath')
-    expect(SIDEBAR).toContain('styles.mobileTitle')
-    // 長いタイトルは省略し、全文は title で読める。
+import AppTopBar from '@/components/shell/app-top-bar'
+
+const SIDEBAR_CSS = readFileSync(join(__dirname, 'sidebar.module.css'), 'utf8')
+const APP_SHELL_CSS = readFileSync(join(__dirname, '..', 'app-shell.module.css'), 'utf8')
+const GLOBALS = readFileSync(join(__dirname, '..', '..', 'app', 'globals.css'), 'utf8')
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('モバイル固定ヘッダーと上部バーの折りたたみ契約', () => {
+  it('アカウント一覧の失敗帯はPC用上部バーの折りたたみ枠の外に描画される', () => {
+    const { container } = render(
+      React.createElement(PageChromeProvider, null, React.createElement(AppTopBar)),
+    )
+    const wrap = container.querySelector('.v8-topbar-wrap')
+    expect(wrap).not.toBeNull()
+    expect(wrap?.className).toContain('hidden')
+    expect(wrap?.className).toContain('xl:block')
+    const alert = screen.getByRole('alert')
+    expect(wrap?.contains(alert)).toBe(false)
+  })
+
+  it('ヘッダー高さ・本文オフセット・省略表示のCSSトークンを統一管理する', () => {
+    // レスポンシブメディアクエリと省略スタイルは happy-dom で実測できないため CSS を確認する。
     expect(SIDEBAR_CSS).toContain('text-overflow: ellipsis')
-  })
-
-  it('1280px 未満では上部バーを畳み、2本のヘッダーを同時に占有させない', () => {
-    // TopBar を無印の div で包んで畳む。部品側の display（CSS Module）に
-    // utilities の hidden が負けないよう、TopBar 自身には乗せない。
-    // v8-topbar-wrap は ★V8 で 1024px から帯を出すための印（globals.css）。
-    expect(TOP_BAR).toContain('className="hidden xl:block v8-topbar-wrap"')
-    expect(APP_SHELL_CSS).toContain('@media (max-width: 1279.98px)')
-  })
-
-  it('ヘッダー高さと本文のオフセットは1つのトークンで管理する', () => {
-    expect(GLOBALS).toContain('--mobile-header-height')
     expect(SIDEBAR_CSS).toContain('height: var(--mobile-header-height)')
+    expect(APP_SHELL_CSS).toContain('@media (max-width: 1279.98px)')
     expect(APP_SHELL_CSS).toContain('padding-top: var(--mobile-header-height)')
-    // 旧来の固定値の二重計上（72px ベタ書き + content の上余白）は残さない。
     expect(APP_SHELL_CSS).not.toContain('padding-top: 72px')
-  })
-
-  it('モバイルでもアカウント一覧の失敗帯は畳まない', () => {
-    // 畳むのは TopBar 本体だけ。失敗帯は畳む枠（`hidden xl:block`）の外に出す。
-    expect(TOP_BAR).toContain('accountsLoadFailed')
-    expect(TOP_BAR.indexOf('hidden xl:block')).toBeLessThan(TOP_BAR.indexOf('{accountsLoadFailed ?'))
-    expect(TOP_BAR.indexOf('</div>')).toBeLessThan(TOP_BAR.indexOf('{accountsLoadFailed ?'))
+    expect(GLOBALS).toContain('--mobile-header-height')
   })
 })

@@ -486,13 +486,13 @@ export async function listCommonActionResources(
     commonActionRows,
   ] = await Promise.all([
     db.prepare(
-      `SELECT id, name FROM tags WHERE line_account_id = ? ORDER BY name ASC`,
+      `SELECT id, name, folder_id AS groupId FROM tags WHERE line_account_id = ? ORDER BY name ASC`,
     ).bind(input.lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM scenarios WHERE line_account_id = ? AND is_active = 1 ORDER BY name ASC`,
+      `SELECT id, name, folder_id AS folderId FROM scenarios WHERE line_account_id = ? AND is_active = 1 ORDER BY name ASC`,
     ).bind(input.lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM templates
+      `SELECT id, name, folder_id AS folderId FROM templates
         WHERE line_account_id = ? AND published_version > 0
         ORDER BY name ASC`,
     ).bind(input.lineAccountId).all<{ id: string; name: string }>(),
@@ -506,7 +506,7 @@ export async function listCommonActionResources(
         ORDER BY sm.display_order ASC, sm.name ASC`,
     ).bind(input.lineAccountId, input.lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM reminders
+      `SELECT id, name, folder_id AS folderId FROM reminders
         WHERE line_account_id = ? AND deleted_at IS NULL
           AND lifecycle_status <> 'stopped'
         ORDER BY display_order ASC, name ASC`,
@@ -517,11 +517,11 @@ export async function listCommonActionResources(
         ORDER BY name ASC`,
     ).bind(input.lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM outgoing_webhooks
+      `SELECT id, name, folder_id AS folderId FROM outgoing_webhooks
         WHERE line_account_id = ? AND is_active = 1 AND deleted_at IS NULL ORDER BY name ASC`,
     ).bind(input.lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT p.id, g.name || ' / ' || p.name AS name
+      `SELECT p.id, g.name || ' / ' || p.name AS name, g.folder_id AS folderId
          FROM rich_menu_pages p
          JOIN rich_menu_groups g ON g.id = p.group_id
         WHERE g.account_id = ? AND g.status = 'published'
@@ -529,7 +529,7 @@ export async function listCommonActionResources(
         ORDER BY g.name ASC, p.order_index ASC`,
     ).bind(input.lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT ca.id, ca.name, cav.version_number AS version,
+      `SELECT ca.id, ca.name, ca.folder_id AS folderId, cav.version_number AS version,
               ca.current_published_version_id
          FROM common_actions ca
          JOIN common_action_versions cav
@@ -546,7 +546,7 @@ export async function listCommonActionResources(
       id: string;
       name: string;
       version: number;
-      current_published_version_id: string;
+      current_published_version_id: string; folderId: string | null;
     }>(),
   ]);
   const objectSchema = (
@@ -589,7 +589,7 @@ export async function listCommonActionResources(
       id: row.id,
       name: row.name,
       version: row.version,
-      currentPublishedVersionId: row.current_published_version_id,
+      currentPublishedVersionId: row.current_published_version_id, folderId: row.folderId,
     })),
   };
 }

@@ -286,6 +286,22 @@ export async function getRichMenuDeleteImpact(
   };
 }
 
+/** JSON 化より前の見本は URL / テキストをそのまま保存していた。読取時だけ現在の形へそろえる。 */
+function readAreaActionData(area: RichMenuArea): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(area.action_data);
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  } catch {
+    // JSON 化前の見本は下で既知の形式に戻す。
+  }
+  // 数字だけの文章も旧形式になり得る。その他の操作は推測して実行可能にしない。
+  if (area.action_type === 'uri') return { uri: area.action_data };
+  if (area.action_type === 'message') return { text: area.action_data };
+  return {};
+}
+
 export async function getRichMenuGroupWithPages(
   db: D1Database,
   id: string,
@@ -315,7 +331,7 @@ export async function getRichMenuGroupWithPages(
     const list = areasByPage.get(a.page_id) ?? [];
     list.push({
       ...a,
-      actionData: JSON.parse(a.action_data),
+      actionData: readAreaActionData(a),
       tagIds: parseRichMenuTagIds(a.tag_ids),
     });
     areasByPage.set(a.page_id, list);

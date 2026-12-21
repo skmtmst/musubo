@@ -69,6 +69,59 @@ export const nenDeliveryPaths = {
       responses: { '200': { description: 'Delivery detail' }, '404': { description: 'Not found in account scope' } },
     },
   },
+  '/api/nen-campaigns/columns/{id}': {
+    put: {
+      tags: ['NEN delivery'],
+      summary: '下書きコラムを編集',
+      description: '未配信の下書き（delivery_status=draft）だけを更新します。expectedUpdatedAt で版を照合し、古い更新は 409 で拒否します。',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'lineAccountId', in: 'query', required: true, schema: { type: 'string' } },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['title', 'articleUrl', 'expectedUpdatedAt'],
+              properties: {
+                title: { type: 'string' },
+                category: { type: ['string', 'null'] },
+                excerpt: { type: 'string' },
+                articleUrl: { type: 'string', format: 'uri' },
+                imageUrl: { type: ['string', 'null'], format: 'uri' },
+                publishedAt: { type: ['string', 'null'], format: 'date-time' },
+                expectedUpdatedAt: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        '200': { description: '更新後のコラム情報' },
+        '400': { description: '入力不正（expectedUpdatedAt 欠落を含む）' },
+        '403': { description: '配信権限またはアカウント権限なし' },
+        '404': { description: '対象コラムが見つからない' },
+        '409': { description: '下書き以外・版競合・URL重複' },
+      },
+    },
+    delete: {
+      tags: ['NEN delivery'],
+      summary: '未配信の下書きコラムを削除',
+      description: '未配信の下書き（delivery_status=draft）かつ配信ジョブ・閲覧記録の無いコラムだけを削除します。',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'lineAccountId', in: 'query', required: true, schema: { type: 'string' } },
+      ],
+      responses: {
+        '200': { description: '削除したコラムの ID' },
+        '403': { description: '配信権限またはアカウント権限なし' },
+        '404': { description: '対象コラムが見つからない' },
+        '409': { description: '配信予約済み・送信済み・記録ありのため削除不可' },
+      },
+    },
+  },
   '/api/nen-campaigns/columns/{id}/send-preview': {
     get: {
       tags: ['NEN delivery'],
@@ -91,7 +144,7 @@ export const nenDeliveryPaths = {
         accountId: { type: 'string' }, scheduledAt: { type: 'string', format: 'date-time' },
         recipientCount: { type: 'integer', minimum: 0 }, confirmationToken: { type: 'string', pattern: '^[a-f0-9]{64}$' },
       } } } } },
-      responses: { '200': { description: '予約した人数' }, '400': { description: '入力が不正' }, '403': { description: '配信権限なし' }, '409': { description: '確認後に内容または対象が変化' } },
+      responses: { '200': { description: '予約した人数' }, '400': { description: '入力が不正' }, '403': { description: '配信権限なし' }, '404': { description: '対象コラムが見つからない' }, '409': { description: '確認後に内容または対象が変化' } },
     },
   },
   '/api/nen-campaigns/columns/import': {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * V8 統括の請求（src/v8/hq/billing.tsx・板 ）の動きの試験（2026-10-08 オーナー）。
+ * 統括の請求画面（src/v8/hq/billing.tsx）の動作検証。
  * いま契約しているプランに「利用中」と押せない［いまのプラン］、ほかのカードに［このプランに変える］。
  * 課金の対象外でも API がプランを返せばそれを「利用中」にする。変えるボタンはオーナーだけ。
  * 押すと確認の窓を出し、確定は今ある口（支払いの管理＝Stripe の画面／運営へのお問い合わせ）へ渡す。
@@ -49,7 +49,7 @@ import HqBillingV8 from './billing'
 
 const plan = (key: BillingPlanView['key'], name: string, current = false): BillingPlanView => ({
   key, name, description: `${name}の説明`, cta: 'checkout', monthlyYen: 9800, yearlyYen: 99000,
-  priceFromStripe: true, yearlyPriceFromStripe: true, monthlyImages: 50, maxStaff: 3, features: ['LINE公式アカウント 1'],
+  priceFromStripe: true, yearlyPriceFromStripe: true, maxStaff: 3, features: ['LINE公式アカウント 1'],
   recommended: key === 'standard', available: true, yearlyAvailable: true, current,
 })
 
@@ -152,7 +152,7 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     expect(buttonsIn(current)).toEqual([{ text: 'いまのプラン', disabled: true }])
     for (const name of ['ライト', 'プロ']) {
       expect(card(name).textContent).not.toContain('利用中')
-      expect(buttonsIn(card(name))).toEqual([{ text: 'このプランに変える', disabled: false }])
+      expect(buttonsIn(card(name))).toEqual([{ text: 'このプランに変更する', disabled: false }])
     }
     expect(document.body.textContent).toContain('いまのプラン：スタンダード（月払い ¥9,800）・次回の更新日 11/1（日）')
   })
@@ -178,7 +178,7 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     }))
     expect(card('スタンダード').textContent).toContain('利用中')
     expect(buttonsIn(card('スタンダード'))).toEqual([{ text: 'いまのプラン', disabled: true }])
-    expect(buttonsIn(card('ライト'))).toEqual([{ text: 'このプランに変える', disabled: false }])
+    expect(buttonsIn(card('ライト'))).toEqual([{ text: 'このプランに変更する', disabled: false }])
     expect(document.body.textContent).toContain('いまのプラン：スタンダード（課金の対象外）')
     await act(async () => { card('ライト').querySelector('button')!.click() })
     await flush()
@@ -206,6 +206,27 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     expect(card('スタンダード').textContent).toContain('利用中')
     expect(buttonsIn(card('ライト'))).toEqual([])
     expect(buttonsIn(card('プロ'))).toEqual([])
-    expect(buttonByText('このプランに変える')).toBeUndefined()
+    expect(buttonByText('このプランに変更する')).toBeUndefined()
   })
+})
+
+it.each(['owner', 'admin'])('新料金は%sでも同じ支払い管理とLINE追加を出す', async who => {
+  await render(baseSummary({ newPricing: {
+    status:'trialing', billingInterval:'month', activeLines:[{id:'line-1', name:'見本LINE'}],
+    trialLastFreeDate:'2026-12-08', firstChargeDate:'2026-12-09', quoteId:null,
+    estimatedPrice:null, contractedCore:null,
+  }}), who)
+  expect(document.querySelector('a[href="/hq/billing/line-addition"]')).not.toBeNull()
+  expect(buttonByText('カード情報を確認・変更 →')?.disabled).toBe(false)
+  expect(buttonByText('このプランにする')).toBeUndefined()
+  expect(checkout).not.toHaveBeenCalled()
+})
+it.each(['owner', 'admin'])('旧料金の未契約では%sの役割どおり申込を出し分ける', async who => {
+  await render(baseSummary({state:'trial_expired', planKey:null, plans:[plan('light','ライト')]}), who)
+  const button = buttonByText('このプランにする')
+  if (who === 'admin') { expect(button).toBeUndefined(); return }
+  expect(button?.disabled).toBe(false)
+  checkout.mockResolvedValue({success:false, error:'試験の申込を中止'})
+  await act(async () => button!.click())
+  expect(checkout).toHaveBeenCalledWith('light','month')
 })

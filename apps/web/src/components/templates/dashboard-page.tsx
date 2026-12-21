@@ -48,6 +48,16 @@ export function DashboardPage({ boardId, standalone, layout, grouping = 'lines',
   </PageFrame>
 }
 
+/** 案内、期間の操作、数の帯を共通の順序で並べる。 */
+export function DashboardTop({ intro, controls, children }: { intro?: ReactNode; controls?: ReactNode; children: ReactNode }) {
+  return <>{intro}{controls}{children}</>
+}
+
+/** 期間操作に添える見出しの補足。 */
+export function DashboardSubtitle({ children }: { children: ReactNode }) {
+  return <p className={styles.subtitle}>{children}</p>
+}
+
 /** 段の中身。cards のときだけ共通のカードに入れ、中の右の列の段は二重のカードにしない。 */
 function GroupCell({ children }: { children: ReactNode }) {
   const { grouping } = useContext(GroupingContext)
@@ -63,13 +73,50 @@ function GroupCell({ children }: { children: ReactNode }) {
  * 'column' は上の数の帯の1マス分（帯と同じ等分の格子に載せ、縦の線を帯の線と一直線にする）。
  * asideColumns：'column' のときの帯のマスの数（省くと --tpl-dash-cols）。
  */
-export function DashboardRow({ children, aside, asideRef, variant, asideSize, asideColumns }: { children: ReactNode; aside?: ReactNode; asideRef?: Ref<HTMLElement>; variant?: 'trend' | 'inbox' | 'link' | 'restaurant'; asideSize?: 'wide' | 'column' | 'restaurant'; asideColumns?: number }) {
+export function DashboardRow({
+  children,
+  sections,
+  aside,
+  asideRef,
+  variant,
+  asideSize,
+  asideColumns,
+}: {
+  children?: ReactNode
+  /** 左の本文に複数の段を縦に積む口。右の列と高さを連動させず、それぞれの自然な高さで並べる。 */
+  sections?: ReactNode[]
+  aside?: ReactNode
+  asideRef?: Ref<HTMLElement>
+  variant?: 'trend' | 'inbox' | 'link' | 'restaurant'
+  asideSize?: 'wide' | 'column' | 'restaurant'
+  asideColumns?: number
+}) {
   const { grouping } = useContext(GroupingContext)
   const gridStyle = asideSize === 'column' && asideColumns ? { '--tpl-dash-cols': asideColumns } as CSSProperties : undefined
-  return <div className={styles.dashboardRow} data-template-region="row" data-row={variant} data-grouping={grouping === 'cards' ? grouping : undefined} data-aside-size={aside ? asideSize : undefined} style={gridStyle}>
-    <GroupCell>{children}</GroupCell>
-    {aside ? <aside ref={asideRef} className={styles.dashboardAside} data-template-region="aside" data-aside-size={asideSize}>{aside}</aside> : null}
-  </div>
+  return (
+    <div
+      className={styles.dashboardRow}
+      data-template-region="row"
+      data-row={variant}
+      data-main-stack={sections ? '' : undefined}
+      data-grouping={grouping === 'cards' ? grouping : undefined}
+      data-aside-size={aside ? asideSize : undefined}
+      style={gridStyle}
+    >
+      {sections ? (
+        <div className={styles.dashboardMainStack} data-template-region="main-stack">
+          {sections.map((section, index) => (
+            <GroupCell key={isValidElement(section) && section.key !== null ? `child:${section.key}` : `index:${index}`}>
+              {section}
+            </GroupCell>
+          ))}
+        </div>
+      ) : (
+        <GroupCell>{children}</GroupCell>
+      )}
+      {aside ? <aside ref={asideRef} className={styles.dashboardAside} data-template-region="aside" data-aside-size={asideSize}>{aside}</aside> : null}
+    </div>
+  )
 }
 export function DashboardColumns({ children, layout, cardHeight }: { children: ReactNode[]; layout?: 'overview' | 'cards'; cardHeight?: 'natural' | 'equal' }) {
   const { grouping } = useContext(GroupingContext)

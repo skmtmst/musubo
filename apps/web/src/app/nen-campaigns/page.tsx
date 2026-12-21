@@ -16,6 +16,7 @@ import {
   type NenCampaignSetting,
   type NenColumn,
   type NenColumnMetrics,
+  type NenColumnUpdateInput,
   type NenDeliveryDetail,
   type NenDeliveryList,
   type NenFlowMetrics,
@@ -56,6 +57,9 @@ export default function NenCampaignsPage() {
   const [loadedAccountScope, setLoadedAccountScope] = useState<number | null>(null)
   const selectedAccountIdRef = useRef(selectedAccountId)
   selectedAccountIdRef.current = selectedAccountId
+  const [sendTarget, setSendTarget] = useState<{accountId:string;generation:number;count:number}|null>(null)
+  const [sendingNow, setSendingNow] = useState(false)
+  const sendLock = useRef(false)
   const [tab, setTab] = useState<NenTab>('auto')
   const [settings, setSettings] = useState<NenCampaignSetting[]>([])
   const [columns, setColumns] = useState<NenColumn[]>([])
@@ -364,7 +368,36 @@ export default function NenCampaignsPage() {
    * キーは複製元ごとに持ち回り、成功したら捨てる（次の複製は別の試行）。
    */
   const [duplicatingColumnId, setDuplicatingColumnId] = useState<string | null>(null)
+  const [updatingColumnId, setUpdatingColumnId] = useState<string | null>(null)
+  const [deletingColumnId, setDeletingColumnId] = useState<string | null>(null)
   const duplicateKeysRef = useRef<Record<string, string>>({})
+  const updateColumn = async (column: NenColumn, input: NenColumnUpdateInput) => {
+    if (!selectedAccountId) return
+    setUpdatingColumnId(column.id); setNotice(null)
+    try {
+      const result = await api.nenCampaigns.updateColumn(selectedAccountId, column.id, input)
+      if (!result.success) throw new Error('update_failed')
+      setColumns((current) => current.map((item) => item.id === column.id ? result.data : item))
+      if (selectedColumnId === column.id) setIntroDraft(result.data.introText)
+      setNotice({ tone: 'success', text: `「${result.data.title}」を保存しました。` })
+    } finally { setUpdatingColumnId(null) }
+  }
+  const deleteColumn = async (column: NenColumn) => {
+    if (!selectedAccountId || deletingColumnId) return false
+    setDeletingColumnId(column.id); setNotice(null)
+    try {
+      const result = await api.nenCampaigns.deleteColumn(selectedAccountId, column.id)
+      if (!result.success) throw new Error('delete_failed')
+      setColumns((current) => current.filter((item) => item.id !== column.id))
+      setColumnsTotal((current) => current == null ? null : Math.max(0, current - 1))
+      if (selectedColumnId === column.id) setSelectedColumnId(null)
+      setNotice({ tone: 'success', text: `「${column.title}」を削除しました。` })
+      return true
+    } catch (caught) {
+      setNotice({ tone: 'error', text: describeApiFailure(caught, 'コラムの削除', { forbidden: 'コラムを削除する権限がありません。権限を確認してください。' }) })
+      return false
+    } finally { setDeletingColumnId(null) }
+  }
   const duplicateColumn = async (column: NenColumn) => {
     if (!selectedAccountId || duplicatingColumnId) return
     setDuplicatingColumnId(column.id)
@@ -387,21 +420,32 @@ export default function NenCampaignsPage() {
     try { await api.nenCampaigns.testColumn(column.id, selectedAccountId, testFriendId); setNotice({ tone: 'success', text: `「${column.title}」をテスト送信しました。LINEを確認してください。` }) }
     catch (caught) { setNotice({ tone: 'error', text: testSendFailureText(caught, 'コラムをテスト送信できませんでした。') }) } finally { setTesting(null) }
   }
-  const sendPendingNow = async () => {
-    if (!selectedAccountId) return
-    /*
-      送る件数は一覧の窓付き集計(summary.pending)ではなく、口と同じ決めごとの
-      overview.jobs.pending(未来ぶん)を使う(点検 #512 の中2)。窓が違う数を
-      送ると、変わっていないのに409で失敗する。
-    */
+  const prepareSendPendingNow = async () => {
+    if (!selectedAccountId || sendLock.current) return
+    const scope = accountScope.current
+    sendLock.current = true
+    setSendingNow(true)
     try {
-      const overviewRes = await api.nenCampaigns.overview(selectedAccountId)
-      if (!overviewRes.success) throw new Error()
-      const result = await api.nenCampaigns.sendPendingNow(selectedAccountId, overviewRes.data.jobs.pending)
+      const response = await api.nenCampaigns.overview(selectedAccountId)
+      if (scope !== accountScope.current) return
+      if (!response.success) throw new Error()
+      setSendTarget({accountId:selectedAccountId,generation:scope.generation,count:response.data.jobs.pending})
+    } catch { setNotice({ tone:'error', text:'待っている配信の件数を確認できませんでした。もう一度お試しください。' }) }
+    finally { sendLock.current = false; setSendingNow(false) }
+  }
+  const sendPendingNow = async () => {
+    if (!sendTarget || sendTarget.accountId !== selectedAccountId || sendTarget.generation !== accountScope.current.generation || sendLock.current) return
+    const target = sendTarget
+    sendLock.current = true
+    setSendingNow(true)
+    try {
+      const result = await api.nenCampaigns.sendPendingNow(target.accountId, target.count)
+      if (target.generation !== accountScope.current.generation) return
       if (!result.success) throw new Error()
+      setSendTarget(null)
       setNotice({ tone: 'success', text: `${result.data.queued}件を今すぐ送る待ち行列へ移しました。` }); await loadTab('history')
-    }
-    catch { setNotice({ tone: 'error', text: '待っている配信の件数が変わりました。読み直して確認してください。' }) }
+    } catch { setNotice({ tone: 'error', text: '待っている配信の件数が変わりました。読み直して確認してください。' }); setSendTarget(null) }
+    finally { sendLock.current = false; setSendingNow(false) }
   }
   const saveCoupon = async () => {
     if (!selectedAccountId || savingCoupon) return
@@ -435,22 +479,32 @@ export default function NenCampaignsPage() {
   // 検索語はサーバー側の履歴全体へ効く。ページ送り・状態チップの切替でも消えないよう
   // ここに保持し、新しい検索(q を明示)が来たときだけ差し替える。
   const [historyQuery, setHistoryQuery] = useState('')
-  const changeDeliveryView = async (status?: string, cursor?: string, q?: string) => {
+  const changeDeliveryView = async (status?: string, cursor?: string, q?: string, requestedLimit?: number) => {
     if (!selectedAccountId) return
     const effectiveQuery = q === undefined ? historyQuery : q
     try {
-      const result = await api.nenCampaigns.deliveries(selectedAccountId, { limit: 20, status, q: effectiveQuery || undefined, cursor })
+      const result = await api.nenCampaigns.deliveries(selectedAccountId, { limit: requestedLimit ?? deliveryList?.pagination.limit ?? 20, status, q: effectiveQuery || undefined, cursor })
       if (!result.success) throw new Error()
       setDeliveryList(result.data); setDeliveryDetail(null); setHistoryQuery(effectiveQuery)
     } catch { setNotice({ tone: 'error', text: '送った履歴を更新できませんでした。' }) }
   }
-  const retryDelivery = async (id: string, expectedVersion: number, reason: string) => {
-    if (!selectedAccountId || !reason.trim()) { setNotice({ tone: 'error', text: '再送する理由を入力してください。' }); return }
+  const retryingDeliveryLock = useRef(false)
+  const retryDelivery = async (id: string, expectedVersion: number, reason: string): Promise<boolean> => {
+    if (retryingDeliveryLock.current) return false
+    if (!selectedAccountId || !reason.trim()) { setNotice({ tone: 'error', text: '再送する理由を入力してください。' }); return false }
+    retryingDeliveryLock.current = true
+    setNotice(null)
     try {
       const result = await api.nenCampaigns.retryDelivery(id, { lineAccountId: selectedAccountId, expectedVersion, reason: reason.trim() })
       if (!result.success) throw new Error()
       setNotice({ tone: 'success', text: '配信を再送待ちへ戻しました。' }); setDeliveryDetail(null); await loadTab('history')
-    } catch { setNotice({ tone: 'error', text: '配信を再送待ちへ戻せませんでした。状態を更新して確認してください。' }) }
+      return true
+    } catch {
+      setNotice({ tone: 'error', text: '配信を再送待ちへ戻せませんでした。状態を更新して確認してください。' })
+      return false
+    } finally {
+      retryingDeliveryLock.current = false
+    }
   }
   const changeTab = (next: NenTab) => {
     setTab(next)
@@ -473,7 +527,7 @@ export default function NenCampaignsPage() {
       <Button type="button" disabled={importing || !selectedAccountId} onClick={() => void importColumns()} busy={importing} busyLabel="取り込んでいます…">ECのコラムを取り込む</Button>
     </span>
   )
-    : tab === 'history' ? <Button type="button" disabled={!deliveryList?.summary.pending} onClick={() => void sendPendingNow()}>待っているものを今すぐ送る</Button>
+    : tab === 'history' ? <Button type="button" disabled={sendingNow || !deliveryList?.summary.pending} onClick={() => void prepareSendPendingNow()}>待っているものを今すぐ送る</Button>
       : null
 
   /*
@@ -482,6 +536,14 @@ export default function NenCampaignsPage() {
    */
   const leaveDialogs = (
     <>
+      <ConfirmDialog
+        open={Boolean(sendTarget && sendTarget.accountId === selectedAccountId && sendTarget.generation === accountScope.current.generation)}
+        title="待っている配信を今すぐ送りますか？"
+        description={`待っている ${sendTarget?.count ?? 0}件のLINEを今すぐ送ります。送信後は取り消せません。`}
+        confirmLabel="今すぐ送る" busy={sendingNow}
+        onConfirm={() => { void sendPendingNow() }}
+        onCancel={() => { if (!sendingNow) setSendTarget(null) }}
+      />
       <UnsavedLeaveDialog
         open={leaveTarget !== null}
         subject="入力した紹介文"
@@ -526,9 +588,12 @@ export default function NenCampaignsPage() {
         introDraft={introDraft} onIntroChange={setIntroDraft} onSaveIntro={(column) => void saveColumnMessage(column)} savingColumnId={savingColumnId}
         onPreviewColumn={(column) => api.nenCampaigns.previewColumnDelivery(selectedAccountId!, column.id).then(result => { if (!result.success) throw new Error(result.error); return result.data })}
         onDeliverColumn={(column, scheduledAt, confirmation) => deliverColumn(column, scheduledAt, confirmation)}
-        onDuplicateColumn={(column) => void duplicateColumn(column)} duplicatingColumnId={duplicatingColumnId} onTestColumn={(column) => void testColumn(column)}
-        onShowDelivery={(id) => void showDelivery(id)} onRetryDelivery={(id, version, reason) => void retryDelivery(id, version, reason)}
-        onChangeDeliveryView={(status, cursor, q) => void changeDeliveryView(status, cursor, q)}
+        onDuplicateColumn={(column) => void duplicateColumn(column)} duplicatingColumnId={duplicatingColumnId}
+        onUpdateColumn={updateColumn} updatingColumnId={updatingColumnId}
+        onDeleteColumn={deleteColumn} deletingColumnId={deletingColumnId}
+        onTestColumn={(column) => void testColumn(column)}
+        onShowDelivery={(id) => void showDelivery(id)} onRetryDelivery={(id, version, reason) => retryDelivery(id, version, reason)}
+        onChangeDeliveryView={(status, cursor, q, pageSize) => void changeDeliveryView(status, cursor, q, pageSize)}
       />
       {leaveDialogs}
     </>

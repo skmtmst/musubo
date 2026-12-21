@@ -1,6 +1,7 @@
+import { knownValue } from '@/lib/known-value'
 import type { BookingSlotBlockReason } from '@/lib/api'
 
-/** IDEA-28: 予約できない理由コードを運用者向けの文へ。予定の件名や相手など詳細は API から返らない。 */
+/** 予約できない理由コードを運用者向けの文言へ変換する。予定の件名や相手など詳細は API から返らない。 */
 const SLOT_REASON_LABELS: Record<BookingSlotBlockReason, string> = {
   menu_inactive: 'このメニューは受付を止めているか、削除されています',
   staff_not_offered: 'このメニューを担当できるスタッフがいません',
@@ -23,12 +24,12 @@ const SLOT_REASON_LABELS: Record<BookingSlotBlockReason, string> = {
 }
 
 /*
- * R314: 刻みの理由だけ、判定に実際に使った幅を添える。応答に無いときは
- * 幅を書かない文言にする（古い決めつけの「30分」は出さない）。
+ * 刻み不適合の理由だけは判定に実際に使った幅を添える。応答に無いときは
+ * 幅を決めつけず幅抜きの文言にする。
  */
 export function slotReasonLabel(reason: BookingSlotBlockReason, slotGranularityMinutes?: number): string {
   if (reason === 'not_on_grid' && slotGranularityMinutes != null) {
     return `開始時刻が受付の刻み（${slotGranularityMinutes}分）に合っていません`
   }
-  return SLOT_REASON_LABELS[reason] ?? 'この日時は受け付けられません'
+  return knownValue(SLOT_REASON_LABELS, reason, 'この日時は受け付けられません')
 }

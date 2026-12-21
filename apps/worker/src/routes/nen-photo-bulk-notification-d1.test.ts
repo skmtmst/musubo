@@ -112,7 +112,7 @@ function harness(database: D1Database) {
       id: 'staff-a', name: '担当者', role: 'staff', readOnly: false,
       permissionKeys: ['photo.submission.view', 'photo.submission.review', 'photo.submission.bulk_review'],
     });
-    c.env = { DB: database, IMAGES: { get: vi.fn() }, WORKER_PUBLIC_URL: 'https://worker.test' };
+    c.env = { DB: database, IMAGES: { get: vi.fn() }, WORKER_PUBLIC_URL: 'https://worker.test', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);

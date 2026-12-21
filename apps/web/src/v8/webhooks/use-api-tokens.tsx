@@ -1,6 +1,7 @@
 'use client'
 
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { type ContextMenuItem } from '@/components/shared/context-menu'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -23,6 +24,8 @@ type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden' | 'disabled'
 export function useApiTokens() {
 
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole()
+  const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   usePageTitle('外部連携')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const ownership = useWebhookWriteAccess(true)
@@ -35,11 +38,13 @@ export function useApiTokens() {
   const selectedAccountIdRef = useRef(selectedAccountId)
   selectedAccountIdRef.current = selectedAccountId
   const loadGenerationRef = useRef(0)
+  const loadInFlightRef = useRef(false)
 
   const [tokenList, setTokenList] = useState<{ generation: number; rows: IntegrationApiTokenInfo[] }>({ generation, rows: [] })
   const tokens = tokenList.generation === generation ? tokenList.rows : []
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [loadError, setLoadError] = useState('')
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   const { error: actionError, setError: setActionError } = useActionError(selectedAccountId ?? '')
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
@@ -77,16 +82,20 @@ export function useApiTokens() {
     },
   }]
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlightRef.current) return
     const requestGeneration = ++loadGenerationRef.current
     const requestAccountId = selectedAccountId
     if (!requestAccountId) {
+      loadInFlightRef.current = false
       setTokenList({ generation, rows: [] })
       setStatus('ready')
       return
     }
+    loadInFlightRef.current = true
     setStatus('loading')
     setLoadError('')
+    setLoadErrorCause(null)
     try {
       const res = await api.webhooks.apiTokens.list(requestAccountId)
       if (loadGenerationRef.current !== requestGeneration || accountScope.current.generation !== generation || selectedAccountIdRef.current !== requestAccountId) return
@@ -114,23 +123,32 @@ export function useApiTokens() {
         setStatus('forbidden')
         return
       }
+      setLoadErrorCause(caught)
       setStatus('error')
       { if (!fieldFailure)
-      setLoadError(describeApiFailure(caught, '読み込み'))
+      setLoadError(describeApiFailureForRole(caught, '読み込み', staffRoleRef.current, 'store'))
     }
+  } finally {
+    if (loadGenerationRef.current === requestGeneration) loadInFlightRef.current = false
   }
   }, [selectedAccountId, generation, saveErrors])
 
   useEffect(() => {
+    loadInFlightRef.current = false
     void load()
   }, [load])
 
-  // アカウントを替えたら、前のアカウントの鍵は見せない。
+  // アカウントを替えたら、前のアカウントの鍵や作成中の状態を残さない。
   useEffect(() => {
     setIssued(null)
     setCopied(false)
     setStepUp(null)
     setMutating(false)
+    setCreating(false)
+    setCreateOpen(false)
+    setCreateError('')
+    setDialogError('')
+    setMenuId(null)
   }, [selectedAccountId])
 
   const toggleScope = (scope: string) => {
@@ -148,13 +166,14 @@ export function useApiTokens() {
   }
 
   const handleCreate = async (stepUpToken?: string) => {
+    if (accountScope.current.generation !== generation) return
     if (!canManageWebhooksNow(true)) { setCreateError(ownership.reason ?? '担当者の確認が終わるまでお待ちください。'); return }
     const canContinue = captureWebhookWriteAccess(true)
     setCreateError('')
     setNameError('')
     setScopesError('')
     const requestAccountId = selectedAccountId
-    if (!requestAccountId || selectedAccountIdRef.current !== requestAccountId) return
+    if (!requestAccountId || accountScope.current.generation !== generation || selectedAccountIdRef.current !== requestAccountId) return
     const trimmed = name.trim()
     if (!trimmed) {
       setNameError('名前を入力してください')
@@ -169,7 +188,7 @@ export function useApiTokens() {
     setCreating(true)
     try {
       const res = await api.webhooks.apiTokens.create(requestAccountId, { name: trimmed, scopes }, stepUpToken)
-      if (selectedAccountIdRef.current !== requestAccountId) return
+      if (accountScope.current.generation !== generation || selectedAccountIdRef.current !== requestAccountId) return
       if (!res.success) {
         setCreateError(res.error)
         return
@@ -180,20 +199,18 @@ export function useApiTokens() {
       setName('')
       await load()
     } catch (caught) {
+      if (accountScope.current.generation !== generation || selectedAccountIdRef.current !== requestAccountId) return
       const fieldFailure = saveErrors.capture(caught);
 
       if (!stepUpToken && isStepUpRequired(caught)) {
-        setStepUp({ purpose: 'webhook.api_token', action: 'API接続の鍵を発行する', retry: async (token) => { if (canContinue() && selectedAccountIdRef.current === requestAccountId) return handleCreate(token); setCreateError('権限やLINEアカウントが変わったため中止しました。') } });
+        setStepUp({ purpose: 'webhook.api_token', action: 'API接続の鍵を発行する', retry: async (token) => { if (accountScope.current.generation !== generation) return; if (canContinue() && selectedAccountIdRef.current === requestAccountId) return handleCreate(token); setCreateError('権限やLINEアカウントが変わったため中止しました。') } });
 
         return
       }
-      if (selectedAccountIdRef.current !== requestAccountId) return
       { if (!fieldFailure)
-      setCreateError(describeApiFailure(caught, '発行', {
-        scope: 'store',
-      })) }
+      setCreateError(describeApiFailureForRole(caught, '発行', staffRoleRef.current, 'owner')) }
     } finally {
-      if (selectedAccountIdRef.current === requestAccountId) setCreating(false)
+      if (accountScope.current.generation === generation && selectedAccountIdRef.current === requestAccountId) setCreating(false)
     }
   }
 
@@ -239,9 +256,7 @@ export function useApiTokens() {
         return
       }
       { if (!fieldFailure)
-      setDialogError(describeApiFailure(caught, '入れ替え', {
-        scope: 'store',
-      })) }
+      setDialogError(describeApiFailureForRole(caught, '入れ替え', staffRoleRef.current, 'owner')) }
     } finally {
       if (accountScope.current.generation === generation && selectedAccountIdRef.current === requestAccountId) setMutating(false)
     }
@@ -279,14 +294,12 @@ export function useApiTokens() {
       }
       if (selectedAccountIdRef.current !== requestAccountId) return
       { if (!fieldFailure)
-      setDialogError(describeApiFailure(caught, '停止', {
-        scope: 'store',
-      })) }
+      setDialogError(describeApiFailureForRole(caught, '停止', staffRoleRef.current, 'owner')) }
     } finally {
       if (accountScope.current.generation === generation && selectedAccountIdRef.current === requestAccountId) setMutating(false)
     }
   }
 
 
-  return { saveErrors, ownership, canManage, overview, tokens, status, loadError, actionError, createOpen, setCreateOpen, name, setName, nameError, scopesError, scopes, creating, createError, issued, setIssued, rotateTarget, setRotateTarget, revokeTarget, setRevokeTarget, targetAccountId: selectedAccountId, mutating, dialogError, setDialogError, stepUp, setStepUp, menuId, setMenuId, setCtxId, ctxToken, revokeMenuItemsFor, load, toggleScope, openCreate, handleCreate, handleRotate, handleRevoke }
+  return { saveErrors, ownership, canManage, overview, tokens, status, loadError, loadErrorCause, actionError, createOpen, setCreateOpen, name, setName, nameError, scopesError, scopes, creating, createError, issued, setIssued, rotateTarget, setRotateTarget, revokeTarget, setRevokeTarget, targetAccountId: selectedAccountId, mutating, dialogError, setDialogError, stepUp, setStepUp, menuId, setMenuId, setCtxId, ctxToken, revokeMenuItemsFor, load, toggleScope, openCreate, handleCreate, handleRotate, handleRevoke }
 }

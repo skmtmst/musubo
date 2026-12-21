@@ -403,7 +403,7 @@ export const operatorNotificationsPaths = {
   '/api/line-notifications/send-counts': {
     get: {
       tags: ['Customer notifications'],
-      summary: '顧客通知の送信件数（今日・この30日）',
+      summary: '顧客通知の送信件数（今日・過去30日）',
       description: '共通送信台帳の受け付け済みをJSTの今日・今日を含む30日で数える。ECの取り込み件数でもLINE集計の全期間合計でもない。試し送りは除く。',
       parameters: [
         { name: 'lineAccountId', in: 'query', required: true, schema: { type: 'string' } },

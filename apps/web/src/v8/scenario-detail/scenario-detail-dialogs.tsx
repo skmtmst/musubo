@@ -14,7 +14,8 @@ import { emptyValue } from '@/components/shared/empty-value'
 import FolderSelect, { folderById, folderCreator } from '@/components/shared/folder-select'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveErrorReveal, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import VersionCompare from '@/components/shared/version-compare'
 import type { ScenarioSimulation } from '@/lib/api'
@@ -24,20 +25,20 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import type { UnsavedLeaveTarget } from '@/lib/use-unsaved-guard'
 import type { DeliveryMode, Folder, ScenarioStep, ScenarioTriggerType } from '@line-crm/shared'
 import { Copy } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
+import { useCallback, useEffect, type Dispatch, type SetStateAction } from 'react'
 import { formatScheduleLabel, messageTypeOptions, ScenarioStats, ScenarioWithSteps, StepFormState, TemplateOpt } from './detail-model'
 import styles from './detail.module.css'
 import type { StartCheckItem } from './start-checklist'
 
 export function ScenarioDetailDialogs({
   renameOpen, saving, scenario, setEditForm,
-  setRenameOpen, handleSaveScenario, editForm, folderState,
+  setRenameOpen, handleSaveScenario, editForm, folderState, onReloadFolders,
   folders, canEdit, setFolders, editFolderMissing,
   compareOpen, setCompareOpen, acceptLatestAndContinue, latestSummary,
   currentSummary, leaveTarget, confirmLeave, cancelLeave,
   startOpen, startBusy, startError, preflightLoading,
   preflightFailed, handleStart, startConfirmed, setStartOpen,
-  setStartError, startAccountLabel, triggerHeadline, simulation,
+  setStartError, startAccountLabel, readScopeAccountLabel, triggerHeadline, simulation,
   sortedSteps, startCompleteSummary, setSimRetry, startChecks,
   setStartConfirmed, stopOpen, stopBusy, stopError,
   setStopOpen, setStopError, stats, stopConfirmationCount, deleteConfirmationCount, handleStop,
@@ -63,6 +64,7 @@ export function ScenarioDetailDialogs({
   handleSaveScenario: () => Promise<void>
   editForm: { name: string; description: string; triggerType: ScenarioTriggerType; isActive: boolean; allowConcurrent: boolean; folderId: string; }
   folderState: "error" | "loading" | "ready"
+  onReloadFolders?: () => void
   folders: Folder[]
   canEdit: boolean
   setFolders: Dispatch<SetStateAction<Folder[]>>
@@ -85,6 +87,7 @@ export function ScenarioDetailDialogs({
   setStartOpen: Dispatch<SetStateAction<boolean>>
   setStartError: Dispatch<SetStateAction<string>>
   startAccountLabel: string
+  readScopeAccountLabel?: string
   triggerHeadline: string
   simulation: ScenarioSimulation | null
   sortedSteps: ScenarioStep[]
@@ -153,7 +156,11 @@ export function ScenarioDetailDialogs({
   actionTarget: { hook: "step_sent" | "scenario_completed" | "choice_selected"; stepId: string | null; choiceIndex: number | null; title: string; } | null
   reloadActionCounts: () => void
 }) {
-  return (<>
+  const inputErrors = useSaveFormErrors()
+  const revealName = useCallback(() => setRenameOpen(true), [setRenameOpen])
+  useSaveErrorReveal(['name'], revealName)
+  useEffect(() => { inputErrors.reset() }, [renameOpen, duplicateOpen, inputErrors])
+  return (<SaveErrorScope errors={inputErrors}><>
       {/* 名前・説明・置き場を変える鉛筆の小窓。 */}
       <Dialog
         open={renameOpen}
@@ -193,7 +200,7 @@ export function ScenarioDetailDialogs({
             >
               閉じる
             </Button>
-            <Button variant="primary" onClick={() => void handleSaveScenario()} disabled={!editForm.name.trim() || saving} busy={saving}>
+            <Button variant="primary" onClick={() => void handleSaveScenario()} disabled={saving || !canEdit} missingInput={{ reason: missingInputsReason([{ label: 'シナリオ名', value: editForm.name }]), onPress: () => { inputErrors.apply({ name: 'シナリオ名を入力してください。' }) } }} busy={saving}>
               この内容で保存する
             </Button>
           </DialogActions>
@@ -228,7 +235,22 @@ export function ScenarioDetailDialogs({
                 : undefined}
             /></SaveErrorField>
             {folderState === 'error' && (
-              <p className="text-status-danger text-xs">フォルダ一覧を読み込めませんでした。</p>
+              <Notice
+                tone="danger"
+                action={onReloadFolders ? (
+                  <Button
+                    variant="text"
+                    size="inline"
+                    data-notice-inline-action
+                    type="button"
+                    onClick={onReloadFolders}
+                  >
+                    もう一度読み込む
+                  </Button>
+                ) : undefined}
+              >
+                フォルダ一覧を読み込めませんでした。
+              </Notice>
             )}
             {editFolderMissing && (
               <p className="text-warning text-xs">
@@ -282,6 +304,10 @@ export function ScenarioDetailDialogs({
           setStartError('')
         }}
       >
+        {scenario.lineAccountId === null ? <Notice tone="info" statusWord={false}>
+          <p className="text-body">全店共通で動きます</p>
+          <p className="text-body">{readScopeAccountLabel ? `試算と記録の表示：${readScopeAccountLabel}` : '店を選ぶと試算と記録が出ます'}</p>
+        </Notice> : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <p className="text-ink-faint text-xs">シナリオ</p>
@@ -292,7 +318,7 @@ export function ScenarioDetailDialogs({
             <p className="text-ink text-sm font-semibold">{startAccountLabel}</p>
           </div>
           <div>
-            <p className="text-ink-faint text-xs">開始対象</p>
+            <p className="text-ink-faint text-xs">{scenario.lineAccountId === null ? '表示中の店の試算' : '開始対象'}</p>
             <p className="text-ink text-sm font-semibold">
               きっかけ：{triggerHeadline}
               {simulation
@@ -449,7 +475,8 @@ export function ScenarioDetailDialogs({
             <Button
               variant="primary"
               onClick={() => void handleDuplicate(duplicateName)}
-              disabled={duplicating || !duplicateName.trim()}
+              disabled={duplicating || !canEdit}
+              missingInput={{ reason: missingInputsReason([{ label: '新しい名前', value: duplicateName }]), onPress: () => { inputErrors.apply({ duplicateName: '新しい名前を入力してください。' }) } }}
               busy={duplicating}
               busyLabel="複製中…"
             >
@@ -540,7 +567,8 @@ export function ScenarioDetailDialogs({
           value={(scenario.audienceCondition as SegmentCondition | null) ?? null}
           onSave={async (next) => {
             const res = await api.scenarios.update(id, { audienceCondition: next } as never)
-            if (res.success) await loadScenario(true)
+            if (!res.success) throw new Error(res.error || '条件を保存できませんでした。')
+            await loadScenario(true)
           }}
           onClose={() => setAudienceOpen(false)}
         />
@@ -557,7 +585,7 @@ export function ScenarioDetailDialogs({
               onCompleteMode: mode,
               onCompleteScenarioId: target,
             } as never)
-            if (!res.success) return res.error
+            if (!res.success) return res.error || '設定を保存できませんでした。'
             await loadScenario(true)
             return null
           }}
@@ -638,5 +666,5 @@ export function ScenarioDetailDialogs({
         />
       )}
 
-</>)
+</></SaveErrorScope>)
 }

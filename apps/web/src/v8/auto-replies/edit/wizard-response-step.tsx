@@ -2,13 +2,15 @@
 
 import { useActionOptions } from '@/components/auto-replies/inline-action-list';
 import InlineActionRowsV8 from '@/components/auto-replies/inline-action-rows-v8';
+import Button from '@/components/shared/button';
 import Card,{ CardHeader } from '@/components/shared/card';
+import Notice from '@/components/shared/notice';
 import Toggle from '@/components/shared/toggle';
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import { Field,FieldError } from '@/components/shared/form-controls';
 import ImageUploader from '@/components/shared/image-uploader';
-import InsertTextField from '@/components/shared/insert-text-field';
-import MessageInsertRow,{ MessageBody } from '@/components/shared/message-insert-row';
+import InterpolationInput from '@/components/shared/interpolation-input';
+import { MessageBody } from '@/components/shared/message-insert-row';
 import NumberInput from '@/components/shared/number-field';
 import RadioCard,{ RadioCardGroup } from '@/components/shared/radio-card';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
@@ -24,7 +26,6 @@ PenLine
 } from 'lucide-react';
 import { useInsertReferences } from '@/lib/use-insert-token-names'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
-import AutoReplyInsertChips from './insert-chips';
 import { REPLY_DELAY_OPTIONS,ResponseMode,WizardForm } from './wizard-model';
 import styles from '../../../app/auto-replies/edit/wizard-v8.module.css';
 
@@ -38,10 +39,12 @@ type WizardResponseStepContext = {
   matchedAccountId: string | null
   patch: (part: Partial<WizardForm>) => void
   templates: { id: string; name: string; messageType: string; messageContent: string; folderId?: string | null; updatedAt?: string; }[]
+  templateState?: 'loading' | 'ready' | 'error' | 'retrying'
+  loadTemplates?: () => Promise<void>
 }
 
-export function WizardResponseStep({ disabled = false, lockedReason, actionOptions, fieldError, form, imageContent, matchedAccountId, patch, templates }: WizardResponseStepContext) {
-  const { references, state: referenceState } = useInsertReferences(matchedAccountId)
+export function WizardResponseStep({ disabled = false, lockedReason, actionOptions, fieldError, form, imageContent, matchedAccountId, patch, templates, templateState = 'ready', loadTemplates }: WizardResponseStepContext) {
+  const { references } = useInsertReferences(matchedAccountId)
   const tokenNames = referenceTokenNames(references)
   return (<>
               <Card variant="form" gap="normal" className={styles.cardContent}>
@@ -70,23 +73,22 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                 </div>
 
                 {form.mode === 'inline-text' && (
-                  <MessageBody>
-                    <SaveErrorField names={["responseContent","form.responseContent","response_content","form.response_content"]}><InsertTextField tokenNames={tokenNames} disabled={disabled}
-                      id="wiz-content"
-                      aria-invalid={!!fieldError('wiz-content') || undefined}
-                      aria-describedby={fieldError('wiz-content') ? 'wiz-content-error' : undefined}
-                      aria-label="返す文"
-                      editorSize="message"
-                      value={form.responseContent}
-                      onValueChange={(next) => patch({ responseContent: next })}
-                      placeholder="例：予約の変更を承りました。担当者が確認次第ご連絡します。"
-                      maxLength={5000}
-                    /></SaveErrorField>
-                    <MessageInsertRow count={`${formatNumber(form.responseContent.length)} / 5,000`}>
-                      <AutoReplyInsertChips references={references} referenceState={referenceState} disabled={disabled} lockedReason={lockedReason} accountId={matchedAccountId} onInsert={(token) => patch({ responseContent: form.responseContent + token })} />
-                    </MessageInsertRow>
+                  <div className={styles.field}>
+                    <MessageBody>
+                      <SaveErrorField names={["responseContent","form.responseContent","response_content","form.response_content"]}><InterpolationInput accountId={matchedAccountId} surface="auto_reply" count={`${formatNumber(form.responseContent.length)} / 5,000`} lockedReason={lockedReason} tokenNames={tokenNames} disabled={disabled}
+                        id="wiz-content"
+                        aria-invalid={!!fieldError('wiz-content') || undefined}
+                        aria-describedby={fieldError('wiz-content') ? 'wiz-content-error' : undefined}
+                        aria-label="返す文"
+                        editorSize="message"
+                        value={form.responseContent}
+                        onValueChange={(next) => patch({ responseContent: next })}
+                        placeholder="例：予約の変更を承りました。担当者が確認次第ご連絡します。"
+                        maxLength={5000}
+                      /></SaveErrorField>
+                    </MessageBody>
                     {fieldError('wiz-content') ? <FieldError id="wiz-content-error">{fieldError('wiz-content')}</FieldError> : null}
-                  </MessageBody>
+                  </div>
                 )}
 
                 {form.mode === 'template' && (
@@ -105,6 +107,27 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                       onChange={(v) => patch({ templateId: v || null })}
                     /></SaveErrorField>
                     {fieldError('wiz-template') ? <FieldError id="wiz-template-error">{fieldError('wiz-template')}</FieldError> : null}
+                    {templateState === 'error' || templateState === 'retrying' ? (
+                      <Notice
+                        tone="warn"
+                        message="テンプレートを読み込めませんでした。入力中の内容はそのまま残ります。"
+                        action={
+                          loadTemplates ? (
+                            <Button
+                              variant="text"
+                              size="inline"
+                              widthReserve="idle"
+                              onClick={() => loadTemplates()}
+                              disabled={templateState === 'retrying'}
+                              busy={templateState === 'retrying'}
+                              busyLabel="読み込んでいます"
+                            >
+                              テンプレートを読み直す
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    ) : null}
                     <p className={styles.hint}>テンプレートの管理は「ひな形を管理」からできます。</p>
                   </div>
                 )}
@@ -183,6 +206,7 @@ export function WizardResponseStep({ disabled = false, lockedReason, actionOptio
                     {form.cooldownOn ? (
                         <SaveErrorField names={["cooldownMinutes","form.cooldownMinutes","cooldown_minutes","form.cooldown_minutes"]}><NumberInput disabled={disabled}
                           id="wiz-cooldown"
+                          invalid={!!fieldError('wiz-cooldown')}
                           aria-invalid={!!fieldError('wiz-cooldown') || undefined}
                           aria-describedby={fieldError('wiz-cooldown') ? 'wiz-cooldown-error' : undefined}
                           type="number"

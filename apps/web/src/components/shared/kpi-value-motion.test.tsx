@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import KpiCard, { type KpiCardProps } from './kpi-card'
-import { KpiValueMotionProvider } from './kpi-value-motion'
+import { KpiRollingValue, KpiValueMotionProvider } from './kpi-value-motion'
 
 let media: MediaQueryList
 const props: KpiCardProps = { title: '友だち', value: 1234, unit: '人', detail: null }
@@ -274,4 +274,130 @@ it('動きが始めで止まっても、終わりが届かなくても、見え�
   expect(rollOf(container)).toBeNull()
   expect(numberOf(container)?.closest('[data-kpi-rolling]')).toBeNull()
   expect(numberOf(container)?.textContent).toBe('2,013')
+})
+
+// A65: 装飾の途中にも偽の桁や上下2つの数字を出さない。
+it.each(['0', '1 / 1', '1,234', '-12.4', '9.8 → 9.2'])('回転用の表示も本当の値%sを1つだけ持つ', text => {
+  const { container } = render(<KpiValueMotionProvider scope="a"><KpiRollingValue text={text} identity="metric" loading={false} /></KpiValueMotionProvider>)
+  expect(numberOf(container)?.textContent).toBe(text)
+  paint()
+  const overlay = rollOf(container)!
+  expect(overlay).not.toBeNull()
+  expect(overlay.textContent).toBe(text)
+  expect([...overlay.querySelectorAll('span')].filter(el => el.children.length === 0).map(el => el.textContent).join('')).toBe(text)
+  finish(container)
+  expect(numberOf(container)?.textContent).toBe(text)
+})
+
+it('数値が未到着の間や同じ読み込み要素が続く間は矩形の計測を繰り返さない', async () => {
+  const rects = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  const page = (busy: boolean, value: number | null, extra = 0) => (
+    <div>
+      <aside data-extra={extra}>メニュー</aside>
+      <main>
+        <section aria-busy={busy || undefined} data-step={extra}>一覧</section>
+        {view('account-a:today', { loading: value === null, value })}
+      </main>
+    </div>
+  )
+  const { container, rerender } = render(page(true, null, 0))
+  expect(rects).not.toHaveBeenCalled()
+  await act(async () => { rerender(page(true, null, 1)); await Promise.resolve() })
+  expect(rects).not.toHaveBeenCalled()
+  await act(async () => { rerender(page(true, 1234, 2)); await Promise.resolve() })
+  const afterNumeric = rects.mock.calls.length
+  expect(afterNumeric).toBeGreaterThan(0)
+  await act(async () => { rerender(page(true, 1234, 3)); await Promise.resolve() })
+  expect(rects).toHaveBeenCalledTimes(afterNumeric)
+  await act(async () => { rerender(page(false, 1234, 4)); await Promise.resolve() })
+  paint()
+  expect(rollOf(container)).not.toBeNull()
+})
+
+it.each(['self-style', 'ancestor-class', 'resize'] as const)('aria-busy要素がCSS（%s）で非表示になったときキャッシュを失効させて初回の回転を始める', async (mode) => {
+  let busyHidden = false
+  const resizeCallbacks: ResizeObserverCallback[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: ResizeObserverCallback) { resizeCallbacks.push(cb) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    if (this.hasAttribute('aria-busy') && busyHidden) return [] as unknown as DOMRectList
+    return [{}] as unknown as DOMRectList
+  })
+  const page = (hidden: boolean) => (
+    <main>
+      <div className={mode === 'ancestor-class' && hidden ? 'sr-hidden-wrap' : undefined}>
+        <section aria-busy="true" style={mode === 'self-style' ? { display: hidden ? 'none' : 'block' } : undefined}>見本 読み込み</section>
+      </div>
+      <div>
+        <KpiValueMotionProvider scope="review:today">
+          <KpiCard {...props} value={hidden ? 1235 : 1234} />
+        </KpiValueMotionProvider>
+        {hidden ? <span>見本 完了</span> : null}
+      </div>
+    </main>
+  )
+  try {
+    const { container, rerender } = render(page(false))
+    paint()
+    expect(rollOf(container)).toBeNull()
+
+    busyHidden = true
+    if (mode === 'resize') {
+      await act(async () => {
+        resizeCallbacks.forEach((cb) => cb([], {} as ResizeObserver))
+        rerender(page(true))
+        await Promise.resolve()
+      })
+    } else {
+      await act(async () => {
+        rerender(page(true))
+        await Promise.resolve()
+      })
+    }
+    paint()
+    expect(numberOf(container)?.textContent).toBe('1,235')
+    expect(rollOf(container)).not.toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+
+it('表示中の読み込み要素はサイズ通知だけで監視を張り直さず、非表示になったら演出を始める', () => {
+  let busyHidden = false
+  const observers: { callback: ResizeObserverCallback; observe: ReturnType<typeof vi.fn>; unobserve: ReturnType<typeof vi.fn> }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    observe = vi.fn()
+    unobserve = vi.fn()
+    disconnect = vi.fn()
+    constructor(public callback: ResizeObserverCallback) { observers.push(this) }
+  })
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    return this.hasAttribute('aria-busy') && busyHidden ? [] as unknown as DOMRectList : [{}] as unknown as DOMRectList
+  })
+  try {
+    const { container } = render(<main><section aria-busy="true">読み込み</section>{view()}</main>)
+    const busy = container.querySelector('[aria-busy="true"]')!
+    const watcher = observers.find(observer => observer.observe.mock.calls.some(([target]) => target === busy))!
+    expect(watcher).toBeDefined()
+    paint()
+    expect(numberOf(container)?.textContent).toBe('1,234')
+    expect(rollOf(container)).toBeNull()
+    for (let i = 0; i < 3; i++) act(() => { watcher.callback([], watcher as unknown as ResizeObserver) })
+    expect(watcher.observe).toHaveBeenCalledOnce()
+    expect(watcher.unobserve).not.toHaveBeenCalled()
+    expect(rollOf(container)).toBeNull()
+    busyHidden = true
+    act(() => { watcher.callback([], watcher as unknown as ResizeObserver) })
+    paint()
+    expect(watcher.unobserve).toHaveBeenCalledOnce()
+    expect(numberOf(container)?.textContent).toBe('1,234')
+    expect(rollOf(container)).not.toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

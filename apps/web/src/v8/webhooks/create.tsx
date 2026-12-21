@@ -1,8 +1,10 @@
 'use client'
 
+import DestinationFields from './destination-fields'
+
 import { createPageErrorMessage, createPageReturnHref } from '@/components/shared/create-page'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { ChevronDown, ChevronUp, Inbox, RefreshCw, Send } from 'lucide-react'
@@ -134,6 +136,10 @@ function WebhooksCreateV8Inner() {
   const router = useRouter()
   const { selectedAccountId } = useAccount()
   const accountRef = useRef(selectedAccountId)
+  const accountScope = useRef({ accountId: selectedAccountId, generation: 0 })
+  if (accountScope.current.accountId !== selectedAccountId) {
+    accountScope.current = { accountId: selectedAccountId, generation: accountScope.current.generation + 1 }
+  }
   /* WEB232：作れたが止められなかった送り先（下書きのつもりで、いまは動いている）。 */
   const createdActiveRef = useRef<{ id: string; accountId: string } | null>(null)
   accountRef.current = selectedAccountId
@@ -157,7 +163,11 @@ function WebhooksCreateV8Inner() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const { gate, prompt: stepUpPrompt, cancel: cancelStepUp } = useStepUpGate()
 
-  useEffect(() => { cancelStepUp() }, [selectedAccountId, cancelStepUp])
+  useEffect(() => {
+    cancelStepUp()
+    setSaving(false)
+    setError(null)
+  }, [selectedAccountId, cancelStepUp])
 
   const initialSecretRef = useRef(secret)
   const dirty = Boolean(
@@ -182,7 +192,7 @@ function WebhooksCreateV8Inner() {
     return errors
   }
 
-  /* 欄から離れたときの確かめ。触った欄だけその場で教え、直したらその場で消す。 */
+  /* 欄から離れたときの確かめ。触った欄だけその場で教え、修正したらその場で消す。 */
   const blurField = (key: 'name' | 'url' | 'secret', value?: string) => {
     const current = value ?? (key === 'name' ? name : key === 'url' ? url : secret)
     const message = key === 'name' ? validateName(current) : key === 'url' ? validateUrl(current) : validateSecret(current)
@@ -208,7 +218,9 @@ function WebhooksCreateV8Inner() {
     }
     const canContinue = captureWebhookWriteAccess()
     const accountId = selectedAccountId
-    if (!accountId || accountRef.current !== accountId) {
+    const requestGeneration = accountScope.current.generation
+    const stillSameScope = () => accountRef.current === accountId && accountScope.current.generation === requestGeneration
+    if (!accountId || !stillSameScope()) {
       setError('上のバーでLINE公式アカウントを選んでください')
       return
     }
@@ -239,10 +251,12 @@ function WebhooksCreateV8Inner() {
     if (next === 'draft' && pendingStop && pendingStop.accountId === accountId) {
       try {
         const stop = await api.webhooks.outgoing.update(pendingStop.id, accountId, { isActive: false })
+        if (!stillSameScope()) return
         if (!stop.success) throw new Error(stop.error)
         createdActiveRef.current = null
         router.push(createPageReturnHref('/webhooks', pendingStop.id))
       } catch (saveFailure) {
+        if (!stillSameScope()) return
         const fieldFailure = saveErrors.capture(saveFailure)
 
         { if (!fieldFailure)
@@ -269,13 +283,14 @@ function WebhooksCreateV8Inner() {
         maxRetries: Number(maxRetries) || 0,
       }
       const create = (stepUpToken?: string) => {
-        if (!canContinue() || accountRef.current !== accountId) throw new Error('権限やLINEアカウントが変わったため中止しました。')
+        if (!canContinue() || !stillSameScope()) throw new Error('権限やLINEアカウントが変わったため中止しました。')
         return api.webhooks.outgoing.create(payload, stepUpToken)
       }
       let res
       try {
         res = await create()
       } catch (caught) {
+        if (!stillSameScope()) return
         saveErrors.capture(caught);
 
         if (!isStepUpRequired(caught)) {
@@ -283,10 +298,11 @@ function WebhooksCreateV8Inner() {
           throw caught
         }
         const token = await gate('webhook.secret', 'Webhookを登録する')
+        if (!stillSameScope()) return
         if (!token) throw caught
-        if (accountRef.current !== accountId) throw new Error('LINEアカウントが切り替わりました。登録せずに止めました。もう一度やり直してください。')
         res = await create(token)
       }
+      if (!stillSameScope()) return
       if (!res.success) throw new Error(res.error)
       if (next === 'draft' && res.data.isActive !== false) {
         // 停止状態を返さない古い API では、作成後に停止を確認する。
@@ -294,10 +310,12 @@ function WebhooksCreateV8Inner() {
         createdActiveRef.current = { id: res.data.id, accountId }
         let stopped = false
         try {
-          if (!canContinue() || accountRef.current !== accountId) throw new Error('権限やLINEアカウントが変わったため中止しました。')
+          if (!canContinue() || !stillSameScope()) throw new Error('権限やLINEアカウントが変わったため中止しました。')
           const stop = await api.webhooks.outgoing.update(res.data.id, accountId, { isActive: false })
+          if (!stillSameScope()) return
           stopped = stop.success
         } catch (saveFailure) {
+          if (!stillSameScope()) return
           saveErrors.capture(saveFailure)
           stopped = false
         }
@@ -306,8 +324,10 @@ function WebhooksCreateV8Inner() {
         }
         createdActiveRef.current = null
       }
+      if (!stillSameScope()) return
       router.push(createPageReturnHref('/webhooks', res.data.id))
     } catch (cause) {
+      if (!stillSameScope()) return
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
@@ -406,42 +426,22 @@ function WebhooksCreateV8Inner() {
         </RadioCardGroup></SaveErrorField>
         {direction === 'incoming' ? (
           <p className={styles.cardNote}>
-            受け取り口はこの画面では作れません。<Link href="/webhooks?tab=incoming" className={styles.inlineLink}>「こちらで受け取る」から作ってください</Link>。
+            受け取り口はこの画面では作れません。<TextLink inline href="/webhooks?tab=incoming">「こちらで受け取る」から作ってください</TextLink>。
           </p>
         ) : null}
       </Card>
 
       <Card variant="form" aria-labelledby="wh-new-dest">
         <CardHeader size="stacked" titleId="wh-new-dest" title="どこへ送りますか" />
-        <Field requirement={nameRequirement} label="名前" htmlFor="wh-new-name" error={fieldErrors.name}>
-          <SaveErrorField names={["name"]}><TextField
-            id="wh-new-name"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value)
-              if (fieldErrors.name && validateName(event.target.value) === null) blurField('name', event.target.value)
-            }}
-            onBlur={() => blurField('name')}
-            placeholder="顧客台帳（CRM）"
-            aria-invalid={fieldErrors.name ? true : undefined}
-            required
-          /></SaveErrorField>
-        </Field>
-        <Field requirement={urlRequirement} label="送り先の URL" htmlFor="wh-new-url" error={fieldErrors.url}>
-          <SaveErrorField names={["url"]}><TextField
-            id="wh-new-url"
-            type="url"
-            value={url}
-            onChange={(event) => {
-              setUrl(event.target.value)
-              if (fieldErrors.url && validateUrl(event.target.value) === null) blurField('url', event.target.value)
-            }}
-            onBlur={() => blurField('url')}
-            placeholder="https://crm.example.com/line/hook"
-            aria-invalid={fieldErrors.url ? true : undefined}
-            required
-          /></SaveErrorField>
-        </Field>
+        <DestinationFields nameError={fieldErrors.name} urlError={fieldErrors.url}
+          name={{ id: 'wh-new-name', value: name, required: true, placeholder: '顧客台帳（CRM）', onChange: event => {
+            setName(event.target.value)
+            if (fieldErrors.name && validateName(event.target.value) === null) blurField('name', event.target.value)
+          }, onBlur: () => blurField('name'), 'aria-invalid': fieldErrors.name ? true : undefined }}
+          url={{ id: 'wh-new-url', value: url, required: true, placeholder: 'https://crm.example.com/line/hook', onChange: event => {
+            setUrl(event.target.value)
+            if (fieldErrors.url && validateUrl(event.target.value) === null) blurField('url', event.target.value)
+          }, onBlur: () => blurField('url'), 'aria-invalid': fieldErrors.url ? true : undefined }} />
         <div className={styles.secretRow}>
           <div className={styles.grow}>
             <Field required label="秘密の鍵" htmlFor="wh-new-secret" error={fieldErrors.secret}>

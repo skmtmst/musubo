@@ -1,27 +1,28 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { ListPageStats } from '@/components/templates/list-page'
 import TruncatedText from '@/components/shared/truncated-text'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Link2, MousePointerClick, Unlink, Users } from 'lucide-react'
+import { Link2, MousePointerClick, Unlink, Users } from 'lucide-react'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
-import Button from '@/components/shared/button'
+import ListPagination from '@/components/shared/list-pagination'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import SearchField from '@/components/shared/search-field'
-import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd, ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
+import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd } from '@/components/shared/list-toolbar'
 import Select from '@/components/shared/select'
 import { api, type AnalyticsMetric, type AnalyticsUrlClicksOverview } from '@/lib/api'
 import { RangePickerV8, StatePill } from './common'
 import { MetricText } from './reactions'
-import { downloadCsv, formatAnalyticsDateTime, periodCaption, rangeFor, reportPeriodLabel, shownValue, useOverview, useRegisterExport, CsvExportButton } from './parts'
+import { downloadCsv, formatAnalyticsDateTime, periodCaption, rangeFor, reportPeriodLabel, shownValue, useOverview, useRegisterExport } from './parts'
 import styles from './analytics.module.css'
 import { useReportPeriod } from '@/components/shared/period-picker'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
-import { formatNumber } from '@/lib/format'
 
 /*
  * ★V8 分析「URLクリック」（Pencil ）。
@@ -73,19 +74,19 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
   ])
   const exportDisabled = !state.data || visibleLinks.length === 0
   const exportReason = state.loading ? '集計結果を読み込んでいます。' : (state.error ? '集計結果を取得できず、CSVを書き出せません。' : '') || (query.trim() || status !== 'all' ? '条件に合うURLがありません。' : 'この期間に書き出せるURLはありません。')
-  useRegisterExport(exportRows, exportDisabled, exportReason)
+  useRegisterExport(exportRows, exportDisabled, exportReason, Boolean(state.error))
 
   const toolbar = <ListToolbarFrame><ListToolbarRow>
+    <RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} />
     <ListToolbarSearchSlot><SearchField id="url-click-search" aria-label="URL・配信名・リンク名で探す" value={query} onChange={(value) => { setQuery(value); setPage(0) }} onClear={() => { setQuery(''); setPage(0) }} placeholder="URL・配信名・リンク名で探す" loading={state.loading} /></ListToolbarSearchSlot>
-    <SaveErrorField names={["status"]}><Select id="url-state" aria-label="URLの状態" label="状態" value={status} options={[{ value: 'all', label: 'すべての状態' }, { value: 'active', label: '計測中' }, { value: 'stopped', label: '停止中' }]} onChange={(value) => { setStatus(value); setPage(0) }} /></SaveErrorField>
-    <RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} />
-    <ListToolbarEnd>
-    <CsvExportButton variant="secondary" onClick={exportRows} disabled={exportDisabled} disabledReason={exportReason}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
+
+    <ListToolbarEnd><SaveErrorField names={["status"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "url-clicks-state", label: "URLの状態", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべての状態' }, { value: 'active', label: '計測中' }, { value: 'stopped', label: '停止中' }], onChange: (value) => { setStatus(value); setPage(0) } })]} /></SaveErrorField>
+
     </ListToolbarEnd>
   </ListToolbarRow></ListToolbarFrame>
 
   if (!state.data) {
-    return <div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}</div>
+    return <div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.errorCause ? undefined : state.error || undefined} error={state.errorCause ?? undefined} onRetry={state.retry} />}</div>
   }
   const overview = state.data.data
   const clicks = metricSum(links.map((item) => item.clicks))
@@ -133,11 +134,9 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
           })}
       </div>
       {links.length > 10 ? <div className={styles.pager}>
-        <span>{`${formatNumber(links.length)} 件中 ${links.length ? currentPage * pageSize + 1 : 0}〜${Math.min((currentPage + 1) * pageSize, links.length)} 件（取得した範囲）`}</span>
-        <span className={styles.spacer} />
         <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="表示件数" value={String(pageSize)} options={[10, 20, 50].map((value) => ({ value: String(value), label: `${value} 件` }))} onChange={(value) => { setPageSize(Number(value)); setPage(0) }} /></SaveErrorField>
-        <Button variant="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>前へ</Button>
-        <Button variant="secondary" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>次へ</Button>
+        <span className={styles.spacer} />
+        <ListPagination total={links.length} page={currentPage + 1} pageSize={pageSize} unit="件" onPageChange={(next) => setPage(next - 1)} />
       </div> : null}
       <p className={styles.noteBox} title={`${periodCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}。${overview.clickRateDefinition}`}>数えているのは、こちらで作った中継URLだけです。直接貼ったURLは数えられません。同じURLを同じ人が何度押しても「押した人」は1人と数えます。</p>
     </div>

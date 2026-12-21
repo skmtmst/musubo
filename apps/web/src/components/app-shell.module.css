@@ -193,6 +193,20 @@
     overflow: visible;
     white-space: normal;
     text-overflow: clip;
+    /* 手順の名を全文で出し、名に入れた区切りの位置でだけ折る。 */
+    word-break: keep-all;
+  }
+  /* 事前確認の題は区切り（wbr）入りで title 属性が付かないため、ほかの題と同じ28pxにし、区切りでだけ折る。 */
+  :root :global(#main-content).onboardingMain:has(:global([data-precheck-page])) :global(h1) {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    font-size: 28px;
+    word-break: keep-all;
+  }
+  /* アカウント追加（2件目から）の事前確認は案内の外枠を使わないので、題の折り方だけ同じにする。 */
+  :root :global(#main-content):not(.onboardingMain):has(:global([data-precheck-page])) :global(h1) {
+    word-break: keep-all;
   }
 }
 
@@ -322,26 +336,7 @@
   }
 }
 
-/* 明示した画面の高さだけ、外枠とお知らせを除いた残りを親から受け取る。
-   対象条件は templates/page-templates.module.css の親収容・保存帯の規則と対で保つ。 */
-@media (min-width: 1024px) {
-  :root .main[id='main-content']:has(> .content[data-design-shell] > :global([data-page-template][data-standalone][data-has-footer][data-frame-height='viewport']:not([data-page-template='settings'], [data-page-template='create']))) {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-  }
-
-  :root .main[id='main-content']:has(> .content[data-design-shell] > :global([data-page-template][data-standalone][data-has-footer][data-frame-height='viewport']:not([data-page-template='settings'], [data-page-template='create']))) > .securityNotice {
-    flex-shrink: 0;
-  }
-
-  :root .main[id='main-content'] > .content[data-design-shell]:has(> :global([data-page-template][data-standalone][data-has-footer][data-frame-height='viewport']:not([data-page-template='settings'], [data-page-template='create']))) {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-  }
-}
+/* 保存帯付きの板も main 全体で自然に送り、操作帯はページ末尾に置く。 */
 
 @media(min-width:1024px){
  :root .main:has([data-google-hours-page]){margin:0;border:0;border-radius:0;background:var(--color-shell);box-shadow:none;}

@@ -14,6 +14,7 @@ import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
+import { notifySaved } from '@/components/shared/toast'
 import { isSaveConflict, SaveConflictBand } from '@/components/shared/save-conflict'
 import Notice from '@/components/shared/notice'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -50,6 +51,7 @@ function monitorView(monitor: SecurityAlertsResponse['data']['monitor'], now: nu
   if (monitor.status === 'failed') return { tone: 'danger', label: '見張りが失敗しています', late: true }
   if (monitor.status === 'unknown' || Number.isNaN(completed)) return { tone: 'neutral', label: 'まだ確認できていません', late: true }
   if (monitor.status === 'stale' || late) return { tone: 'warning', label: '見張りが止まっているかもしれません', late: true }
+  if (monitor.status !== 'running') return { tone: 'neutral', label: '見張りの状態を確認できません', late: true }
   return { tone: 'success', label: '見張りは動いています', late: false }
 }
 
@@ -123,8 +125,10 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
     setBusyId(pending.alert.id); setActionError(''); setActionConflict(false)
     try {
       const call = pending.action === 'acknowledge' ? securityMonitorApi.acknowledge : securityMonitorApi.resolve
-      await call(pending.alert.id, pending.alert.version, accountId)
+      const response = await call(pending.alert.id, pending.alert.version, accountId)
       if (!active.current) return
+      if (!response.success) throw new Error('update failed')
+      notifySaved(pending.action === 'acknowledge' ? '異常を確かめたことを記録しました。' : '異常を解決済みにしました。')
       setPending(null)
       invalidate()
       void load(true)
@@ -144,7 +148,7 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
     } finally { mutation.current = false; if (active.current) setBusyId(null) }
   }
 
-  if (error) return <ListState kind="error" error={error} onRetry={() => void load()} />
+  if (error) return <ListState kind="error" error={error} onRetry={() => load()} />
   if (!data) return <ListState kind="loading" />
 
   const view = monitorView(data.monitor, now)
@@ -159,14 +163,14 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
 
       {view.late ? (
         <Notice tone="danger" role="alert">
-          {data.monitor.status === 'failed' ? '見張りの処理が失敗しています。最新の異常を確認できていない可能性があります。' : '見張りの最後の完了が15分以上前か、まだ確認できていません。見張りそのものが止まっている可能性があります。'}この間は、異常があっても一覧に出ません。時間をおいても直らないときは、運営へ連絡してください。
+          {data.monitor.status === 'failed' ? '見張りの処理が失敗しています。最新の異常を確認できていない可能性があります。' : !['running', 'stale', 'unknown'].includes(data.monitor.status) ? '見張りの状態を確認できません。見張りそのものが止まっている可能性があります。' : '見張りの最後の完了が15分以上前か、まだ確認できていません。見張りそのものが止まっている可能性があります。'}この間は、異常があっても一覧に出ません。時間をおいても直らないときは、運営へ連絡してください。
         </Notice>
       ) : null}
       {!data.configurationValid ? (
         <Notice tone="warn">基準の設定が正しくないため、初期の基準で見張っています。設定を確かめてください。</Notice>
       ) : null}
       {actionError ? actionConflict
-        ? <SaveConflictBand title={actionError} description="一覧を最新の記録へ読み直しました。対象の状態を確かめてから操作してください。" onReload={() => void load(true)} />
+        ? <SaveConflictBand title={actionError} description="一覧を最新の記録へ読み直しました。対象の状態を確かめてから操作してください。" onReload={() => load(true)} />
         : <Notice tone="danger" role="alert">{actionError}</Notice> : null}
 
       <section aria-labelledby="security-alerts-heading" className={styles.listSection}>
@@ -184,22 +188,24 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
                 <GridCell role="columnheader"><TruncatedText value="最後に検知（日本時間）" /></GridCell>
                 <GridCell role="columnheader">通知</GridCell>
                 <GridCell role="columnheader">状態</GridCell>
-                <GridCell role="columnheader">{canOperate ? '操作' : ''}</GridCell>
+                <GridCell role="columnheader" actionHeader={canOperate}>{canOperate ? '操作' : ''}</GridCell>
               </GridHeadRow>
             </div>
             <div role="rowgroup">
-              {data.items.filter((item): item is SecurityAlert & { status: 'open' | 'acknowledged' } => item.status !== 'resolved').map((item) => (
-                <GridRow key={item.id}>
+              {data.items.filter((item): item is SecurityAlert & { status: 'open' | 'acknowledged' } => item.status !== 'resolved').map((item) => {
+                const knownStatus = Object.prototype.hasOwnProperty.call(STATUS, item.status) ? STATUS[item.status] : null
+                const notification = Object.prototype.hasOwnProperty.call(NOTIFICATION_LABEL, item.notification) ? NOTIFICATION_LABEL[item.notification] : '通知不明'
+                return <GridRow key={item.id}>
                   <GridCell role="cell" className={styles.stack}>
                     <span className={styles.main} title={item.summary}><TruncatedText value={item.summary} /></span>
                     <span className={styles.sub}>初回：{formatOperationDate(item.firstDetectedAt)}</span>
                   </GridCell>
                   <GridCell role="cell" className={styles.num}>{formatNumber(item.count)}<span className={styles.sub}>基準 {formatNumber(item.threshold)}</span></GridCell>
                   <GridCell role="cell"><TruncatedText value={formatOperationDate(item.lastDetectedAt)} /></GridCell>
-                  <GridCell role="cell"><TruncatedText value={NOTIFICATION_LABEL[item.notification]} /></GridCell>
-                  <GridCell role="cell"><StatusBadge tone={STATUS[item.status].tone}>{STATUS[item.status].label}</StatusBadge></GridCell>
+                  <GridCell role="cell"><TruncatedText value={notification} /></GridCell>
+                  <GridCell role="cell"><StatusBadge tone={knownStatus?.tone ?? 'neutral'}>{knownStatus?.label ?? '状態不明'}</StatusBadge></GridCell>
                   <GridCell role="cell" className={styles.actions}>
-                    {canOperate ? <>
+                    {canOperate && knownStatus ? <>
                       <RowActions subjectName={item.summary} menuItems={[
                         ...(item.status === 'open' ? [{ id: 'acknowledge', label: '確かめた', disabled: busyId !== null, onSelect: () => { setActionError(''); setActionConflict(false); setPending({ alert: item, action: 'acknowledge' }) } }] : []),
                         { id: 'resolve', label: '解決した', disabled: busyId !== null, onSelect: () => { setActionError(''); setActionConflict(false); setPending({ alert: item, action: 'resolve' }) } },
@@ -207,7 +213,7 @@ function SecurityMonitorContent({ accountId, canOperate }: { accountId: string; 
                     </> : null}
                   </GridCell>
                 </GridRow>
-              ))}
+              })}
             </div>
           </GridTable>
         )}

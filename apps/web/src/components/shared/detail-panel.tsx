@@ -6,7 +6,8 @@ import { flushListUrlState, notifyListLocation, useListLocation, useOnAccountSwi
 
 import { createPortal } from 'react-dom'
 import React, { useCallback, useEffect, useId, useRef, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
+import CloseButton from './close-button'
 import styles from './detail-panel.module.css'
 import detailStyles from './detail-content.module.css'
 import DetailActions, { hasDetailActions, type DetailActionsProps } from './detail-actions'
@@ -16,6 +17,8 @@ import { isImeComposing } from './ime'
 export type DetailPanelProps = {
   open: boolean
   title: string
+  /** 名前を本文で繰り返さず、見出しで編集するときの内容。 */
+  titleContent?: ReactNode
   description?: string
   /** 本文の段を共通の16px間隔で積む。 */
   contentSpacing?: 'sections'
@@ -66,6 +69,7 @@ function fromOtherSurface(target: Element | null, panel: HTMLElement | null, key
 export default function DetailPanel({
   open,
   title,
+  titleContent,
   description,
   contentSpacing,
   onClose,
@@ -135,7 +139,7 @@ export default function DetailPanel({
     >
       <header className={styles.header}>
         <div className={styles.heading}>
-          <h2 id={titleId} title={title} className={`${styles.title} ${detailStyles.title}`}>{title}</h2>
+          <h2 id={titleId} title={title} className={`${styles.title} ${detailStyles.title}`}>{titleContent ?? title}</h2>
           {actions !== undefined || status !== undefined ? (status || description ? <div className={detailStyles.summary}>{status}{description ? <span id={descriptionId} className={detailStyles.summaryText} title={description}>{description}</span> : null}</div> : null) : description ? <p id={descriptionId} className={styles.description}>{description}</p> : null}
         </div>
         <div className={styles.nav} role="group" aria-label="行の移動">
@@ -145,12 +149,10 @@ export default function DetailPanel({
           <button type="button" className={styles.navButton} onClick={onNext} disabled={!onNext || !hasNext || busy} aria-label="次の行">
             <ChevronDown aria-hidden="true" size={16} />
           </button>
-          <button type="button" className={styles.navButton} onClick={onClose} disabled={busy} aria-label="閉じる">
-            <X aria-hidden="true" size={16} />
-          </button>
+          <CloseButton size="row" onClick={onClose} disabled={busy} />
         </div>
       </header>
-      <div className={styles.body} data-content-spacing={contentSpacing}>{children}</div>
+      <div data-phone-preview-boundary className={styles.body} data-content-spacing={contentSpacing}>{children}</div>
       {hasDetailActions(actions) ? <footer className={styles.actionFooter}><DetailActions {...actions} /></footer> : actions ? null : footer ? <footer className={styles.footer}>{footer}</footer> : null}
     </aside>
   )

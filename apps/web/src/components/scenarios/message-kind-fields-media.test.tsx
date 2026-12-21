@@ -51,13 +51,13 @@ it('音声：長さを読めなかったときだけ手で入れる欄を出す'
   expect(screen.getByText('長さ（秒）', { exact: false })).toBeTruthy()
 })
 
-it('統括（アカウント無し）はファイルを受け取らず、URL で入れる', () => {
+it('アカウントが無いあいだはファイルを受け取らず、URL を手で入れる口も出さない', () => {
   render(<Host kind="audio" accountId={null} />)
   expect(screen.queryByText(/ドラッグ＆ドロップ/)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'URL で入れる' }))
-  fireEvent.change(screen.getByRole('textbox', { name: '音声のURL' }), { target: { value: 'https://cdn.test/a.m4a' } })
-  expect(last?.audio.originalContentUrl).toBe('https://cdn.test/a.m4a')
-  expect(screen.getByText('長さ（秒）', { exact: false })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'URL で入れる' })).toBeNull()
+  expect(screen.queryByRole('textbox', { name: '音声のURL' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '登録メディアから選択する' })).toBeNull()
+  expect(upload).not.toHaveBeenCalled()
 })
 
 it('動画：動画の枠とプレビュー画像の小さい枠を並べる', async () => {

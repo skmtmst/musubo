@@ -141,7 +141,7 @@ describe('ログインユーザー操作の表示と実処理 (#834)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ほかの人と同じにする' }))
     fireEvent.click(screen.getByRole('button', { name: 'コピー元のログインユーザー' }))
     fireEvent.click(screen.getByRole('radio', { name: 'コピー元さん（閲覧のみ）' }))
-    fireEvent.click(screen.getByRole('button', { name: '選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '選択する' }))
 
     expect(fixture.updateStaff).not.toHaveBeenCalled()
     // 画面の中の知らせ（role=status）。置き場所の知らせの入れ物も role=status なので、全部の中から文で見る
@@ -320,4 +320,18 @@ describe('ログインユーザー操作の表示と実処理 (#834)', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(screen.getByRole('status', { name: '知らせ' }).textContent).toContain('対象者のすべてのログインを終了したため、新しい権限で使うにはもう一度ログインが必要です。'))
   })
+})
+
+it('飲食店の予約を選んで保存しても設定・分析・予約メニューの権限を取り違えない', async () => {
+  await mount()
+  fireEvent.click(within(rowFor('対象者')).getByRole('button', { name: /の中身を見る$/ }))
+  fireEvent.click(screen.getByRole('button', { name: '飲食店の予約：変えられる（確認・取消できる）' }))
+  fireEvent.click(screen.getByRole('button', { name: /見せる範囲を保存/ }))
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(fixture.updateStaff).toHaveBeenCalledTimes(1))
+  const payload = fixture.updateStaff.mock.calls[0][1]
+  expect(payload.permissionScope.restaurant_reservations).toBe('edit')
+  expect(payload.permissionScope.settings).toBe('none')
+  expect(payload.permissionScope.analytics).toBe('view')
+  expect(payload.permissionScope.booking_menus).toBe('view')
 })

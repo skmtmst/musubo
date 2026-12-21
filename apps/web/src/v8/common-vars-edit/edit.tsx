@@ -1,15 +1,22 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
+
+import { PreviewFirst } from '@/components/templates/preview-first'
+
+import { knownValue } from '@/lib/known-value'
 
 import { ImpactRows,readOnlyDate,ReadOnlyValue } from './edit-impact'
 import { loadCommonVar } from './edit-load'
 import { b244Requirements,formatHourMinute,historyStamp,jstNowLocalInput,utcToJstLocalInput } from './edit-model'
-import { saveCommonVar } from './edit-save'
+import { saveCommonVar, validateCommonVarFields } from './edit-save'
 import { renderScheduleCard } from './edit-schedule-card'
 import { renderValueFields } from './edit-value-fields'
 export { historyStamp } from './edit-model'
 export { changeText,scheduleStamp } from './edit-text'
 
-import { changeText,scheduleStamp } from './edit-text'
+import { booleanValueText,changeText,scheduleStamp } from './edit-text'
 
 
 import { SaveConflictBand } from '@/components/shared/save-conflict'
@@ -45,7 +52,7 @@ import { usePageCrumbs,usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { api,ApiError,type CommonVarDetail } from '@/lib/api'
-import { COMMON_VAR_STATE_LABELS,commonVarValueError,VAR_TYPE_LABELS } from '@/lib/common-vars'
+import { COMMON_VAR_STATE_LABELS,COMMON_VAR_VALUE_REQUIRED,commonVarValueError,isSecretLikeVarValue,VAR_TYPE_LABELS } from '@/lib/common-vars'
 import { csvFileName } from '@/lib/csv-file-name'
 import { formatNumber } from '@/lib/format'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -53,7 +60,7 @@ import { focusFieldById } from '@/lib/use-form-errors'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import styles from './edit.module.css'
-import { blockingErrors,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
+import { blockingErrors,changingVisibleCount,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,reservationFixedCount,reservedText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 function EditCommonVarV8Inner() {
@@ -74,7 +81,7 @@ function EditCommonVarV8Inner() {
 
   /*
    * 保存・削除・状態切替の口は `requireRole('owner', 'admin')` で閉じている。
-   * staff には閲覧のみの帯を出し、保存などの押し口は置かない（2026-10-06 オーナー決定）。
+   * staff には閲覧のみの帯を出し、保存などの編集操作は置かず隠す。
    */
   const canWrite = useFeatureAccess('commonVars')
 
@@ -259,7 +266,13 @@ function EditCommonVarV8Inner() {
     }
   }
 
-  const save = () => saveCommonVar({ changeReason, expiryBehavior, fallbackValue, folderId, item, latestAccountRef, load, memo, name, refreshBaseline, saveErrors, saving, selectedAccountId, setChangeReason, setCompareOpen, setConflict, setError, setFallbackFieldError, setNameFieldError, setPeriodFieldError, setReasonFieldError, setSaved, setSaving, setValueFieldError, validFrom, validUntil, value })
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: '共通情報名', value: name }, { label: '中身', value: !COMMON_VAR_VALUE_REQUIRED.has(item?.type ?? '') || Boolean(value) },
+    { label: '代替値', value: expiryBehavior !== 'fallback' || Boolean(fallbackValue) },
+    { label: '変える理由', value: changeReason },
+  ]), onPress: () => { validateCommonVarFields(saveContext) } }
+  const saveContext = { changeReason, expiryBehavior, fallbackValue, folderId, item, latestAccountRef, load, memo, name, refreshBaseline, saveErrors, saving, selectedAccountId, setChangeReason, setCompareOpen, setConflict, setError, setFallbackFieldError, setNameFieldError, setPeriodFieldError, setReasonFieldError, setSaved, setSaving, setValueFieldError, validFrom, validUntil, value }
+  const save = () => saveCommonVar(saveContext)
 
   /** 最新を読み込んで続ける。打ち込んだ内容は捨て、いまの版から直し直す。 */
   const adoptLatest = () => {
@@ -387,6 +400,12 @@ function EditCommonVarV8Inner() {
       setScheduleFieldError(scheduleValueError)
       return
     }
+    if (isSecretLikeVarValue(draft.value)) {
+      const secretMessage = '鍵やトークンのような秘密の値は共通情報に保存できません'
+      setError(secretMessage)
+      setScheduleFieldError(secretMessage)
+      return
+    }
     setError('')
     setAddingSchedule(true)
     try {
@@ -414,8 +433,13 @@ function EditCommonVarV8Inner() {
     }
   }
 
+  const removingScheduleIdsRef = useRef(new Set<string>())
+  const [removingScheduleIds, setRemovingScheduleIds] = useState<string[]>([])
+
   const removeSchedule = async (scheduleId: string) => {
-    if (!item || !selectedAccountId) return
+    if (!item || !selectedAccountId || removingScheduleIdsRef.current.has(scheduleId)) return
+    removingScheduleIdsRef.current.add(scheduleId)
+    setRemovingScheduleIds((current) => (current.includes(scheduleId) ? current : [...current, scheduleId]))
     setError('')
     try {
       await api.commonVars.deleteSchedule(item.id, scheduleId, selectedAccountId)
@@ -426,6 +450,9 @@ function EditCommonVarV8Inner() {
       { if (!fieldFailure)
 
       setError('予約の削除に失敗しました。通信を確かめて、もう一度お試しください。') }
+    } finally {
+      removingScheduleIdsRef.current.delete(scheduleId)
+      setRemovingScheduleIds((current) => current.filter((id) => id !== scheduleId))
     }
   }
 
@@ -536,23 +563,23 @@ function EditCommonVarV8Inner() {
   }
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><ChooseCommonVarTarget accountId={selectedAccountId}
         onSelect={targetId => router.push(`/contents/vars/edit?id=${encodeURIComponent(targetId)}`)} /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (!accountLoading && !selectedAccountId) {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><ListState
         kind="empty"
         title="LINEアカウントを選んでください"
         description="選ぶと共通情報を編集できます。"
         action={<Button href="/contents/vars">共通情報一覧へ戻る</Button>}
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (!loading && loadFailure === 'missing') {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><TargetMissing
         kind="not-found"
         title="この共通情報は見つかりません"
@@ -560,17 +587,17 @@ function EditCommonVarV8Inner() {
         backHref="/contents/vars"
         backLabel="共通情報一覧へ戻る"
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (!loading && loadFailure === 'error') {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><TargetMissing
         kind="error"
         title="共通情報を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
 
   const usageTotal = item?.usagePage
@@ -578,8 +605,8 @@ function EditCommonVarV8Inner() {
     : impactState === 'ready' && impact
       ? impact.total
       : null
-  const stateLabel = item ? (COMMON_VAR_STATE_LABELS[item.state ?? item.status ?? 'active'] ?? '使用中') : ''
-  const typeLabel = item ? (VAR_TYPE_LABELS[item.type] ?? item.type) : ''
+  const stateLabel = item ? (knownValue(COMMON_VAR_STATE_LABELS, item.state ?? item.status ?? 'active', '状態を確認できません')) : ''
+  const typeLabel = item ? (knownValue(VAR_TYPE_LABELS, item.type, item.type)) : ''
   const stopped = (item?.status ?? 'active') === 'stopped'
   const isDraft = (item?.status ?? 'active') === 'draft'
 
@@ -610,7 +637,7 @@ function EditCommonVarV8Inner() {
 
   const fieldsGroup = renderValueFields({ canWrite, expiryBehavior, fallbackFieldError, fallbackValue, folderId, folders, foldersError, item, loadFolders, memo, name, nameFieldError, periodFieldError, selectedAccountId, setExpiryBehavior, setFallbackValue, setFolderId, setFolders, setMemo, setName, setNameFieldError, setPeriodFieldError, setSaved, setValidFrom, setValidUntil, validFrom, validUntil })
 
-  const scheduleCard = renderScheduleCard({ canWrite, item, loadSchedules, removeSchedule, schedules, schedulesError, selectedAccountId, setClearSchedulesError, setClearSchedulesOpen: () => { if (!selectedAccountId || !item) return; clearWindow.current = {}; setClearSchedulesNeedsReview(false); setClearScope({ accountId: selectedAccountId, itemId: item.id, scheduleIds: schedules.map(schedule => schedule.id), window: clearWindow.current }); setClearSchedulesOpen(true) }, setDraft, value })
+  const scheduleCard = renderScheduleCard({ canWrite, item, loadSchedules, removeSchedule, removingScheduleIds, schedules, schedulesError, selectedAccountId, setClearSchedulesError, setClearSchedulesOpen: () => { if (!selectedAccountId || !item) return; clearWindow.current = {}; setClearSchedulesNeedsReview(false); setClearScope({ accountId: selectedAccountId, itemId: item.id, scheduleIds: schedules.map(schedule => schedule.id), window: clearWindow.current }); setClearSchedulesOpen(true) }, setDraft, value })
 
   const historyCard = item ? (
     <section className={styles.sideCard} aria-labelledby="cv-edit-history-heading">
@@ -653,17 +680,17 @@ function EditCommonVarV8Inner() {
     ) : conflict ? (
       /* 競合のとき：決めた日と見え方を上に。名前・期間・メモ・履歴は下へ回す（消さない）。 */
       <>
-        {scheduleCard}
-        {previewTalk}
+        <PreviewFirst preview={<>{previewTalk}</>}>{scheduleCard}
+
         {fieldsGroup}
-        {historyCard}
+        {historyCard}</PreviewFirst>
       </>
     ) : (
       <>
-        {fieldsGroup}
+        <PreviewFirst preview={<><div className={styles.phoneWrap}>{previewTalk}</div></>}>{fieldsGroup}
         {scheduleCard}
         {historyCard}
-        <div className={styles.phoneWrap}>{previewTalk}</div>
+        </PreviewFirst>
       </>
     )
   ) : undefined
@@ -734,13 +761,13 @@ function EditCommonVarV8Inner() {
               <Button
                 type="button"
                 variant="primary" widthReserve="dynamic" icon={<Check size={16} aria-hidden="true" />}
-                disabled={saving || blocked.length > 0}
+                disabled={saving || blocked.length > 0} missingInput={saveMissingInput}
                 onClick={() => void save()}
                 busy={saving}
                 busyLabel="保存中…"
               >
-                {impactState === 'ready' && impact && usageTotal !== null
-                  ? `${formatNumber(usageTotal)}か所に反映して保存`
+                {impactState === 'ready' && impact && impact.unscopedFormTotal === 0
+                  ? `${formatNumber(changingVisibleCount(impact))}か所に反映して保存`
                   : '保存する'}
               </Button>
             )
@@ -769,7 +796,7 @@ function EditCommonVarV8Inner() {
               <div className={styles.field}><Field label="いまの中身" htmlFor="cv-current"><SaveErrorField names={["value","item.value"]}><SharedTextField
                   id="cv-current"
                   type="text"
-                  value={item.value || '（空）'}
+                  value={item.type === 'boolean' ? booleanValueText(item.value) : item.value || '（空）'}
                   readOnly
                   aria-readonly="true"
                   className={styles.fieldInput}
@@ -777,9 +804,9 @@ function EditCommonVarV8Inner() {
               <span className={styles.valueArrow} aria-hidden="true"><ArrowRight size={20} /></span>
               <div className={styles.field}><Field label="新しい中身" htmlFor="cv-value">{!canWrite && (item.type === 'boolean' || (item.type as string) === 'date' || (item.type as string) === 'datetime') ? (
                   // 閲覧のみ：選ぶ部品は置かず、中身を文字で見せる。
-                  <ReadOnlyValue id="cv-value" label="新しい中身" value={item.type === 'boolean' ? value : readOnlyDate(value)} />
+                  <ReadOnlyValue id="cv-value" label="新しい中身" value={item.type === 'boolean' ? booleanValueText(value) : readOnlyDate(value)} />
                 ) : item.type === 'boolean' ? (
-                  <SaveErrorField names={["value","saved"]}><Select size="full" aria-label="新しい中身" id="cv-value" value={value} onChange={(next) => { setSaved(false); setValue(next) }} options={[{ value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+                  <SaveErrorField names={["value","saved"]}><Select size="full" aria-label="新しい中身" id="cv-value" value={value} onChange={(next) => { setSaved(false); setValue(next) }} options={[{ value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
                 ) : (item.type as string) === 'long_text' ? (
                   <SaveErrorField names={["value","saved"]}><SharedTextArea id="cv-value" value={value} onChange={(e) => { setSaved(false); setValue(e.target.value) }} className={styles.fieldArea} rows={2} readOnly={!canWrite} aria-invalid={valueFieldError ? true : undefined} /></SaveErrorField>
                 ) : (item.type as string) === 'date' ? (
@@ -803,6 +830,7 @@ function EditCommonVarV8Inner() {
             {valueFieldError ? <p className={styles.fieldError} role="alert">{valueFieldError}</p> : null}
             <div className={styles.field}><Field label="変える理由（記録に残ります）" htmlFor="cv-change-reason" requirement={b244Requirements.changeReason}><SaveErrorField names={["changeReason","saved","change_reason"]}><SharedTextField
                 id="cv-change-reason"
+                invalid={Boolean(reasonFieldError)}
                 type="text"
                 value={changeReason}
                 onChange={(e) => { setSaved(false); setReasonFieldError(''); setChangeReason(e.target.value) }}
@@ -820,7 +848,7 @@ function EditCommonVarV8Inner() {
               <h2 id="cv-edit-impact-heading" className={styles.cardTitle}>変える前に影響を見る</h2>
               <p className={styles.cardNote} title={impact ? [reflectionScopeText(impact), reflectionTimingText(impact), historicalText(impact), ...('canSave' in impact ? [impactBreakdown(impact), `予約中・配信中：${urgentImpactCount(impact) ?? NOT_AVAILABLE}か所`, `文字数超過：${overLimitCount(impact)}か所`] : [])].filter(Boolean).join('\n') : undefined}>
                 {impactState === 'ready' && impact
-                  ? `${formatNumber(impact.total)}か所。次に送る・動くときから新しい値が入ります。すでに届いた文は変わりません`
+                  ? `${changingVisibleCount(impact) > 0 ? `${formatNumber(changingVisibleCount(impact))}か所に次に送る・動くときから新しい値が入ります。` : '確認できた使用先に変わる場所はありません。'}${reservationFixedCount(impact) > 0 ? reservedText(reservationFixedCount(impact)) : ''}送信開始時に固定した配信と届いた文は変わりません${impact.unscopedFormTotal > 0 ? '。所属を確認できない使用先があります' : ''}`
                   : '次に送る・動くときから新しい値が入ります。すでに届いた文は変わりません'}
               </p>
             </div>
@@ -869,7 +897,7 @@ function EditCommonVarV8Inner() {
             </Button>
             <Button
               type="button"
-              variant="primary"
+              variant={statusAction === 'stop' ? 'danger' : 'primary'}
               onClick={() => void applyStatus()}
               disabled={statusBusy}
               busy={statusBusy}
@@ -980,7 +1008,7 @@ function EditCommonVarV8Inner() {
                 /></SaveErrorField></Field></div>
             </div>
             <div className={styles.field}><Field label="更新後の値" htmlFor="sc-value">{item?.type === 'boolean' ? (
-                <SaveErrorField names={["value","draft.value"]}><Select size="full" aria-label="更新後の値" id="sc-value" value={draft.value} onChange={(v) => setDraft({ ...draft, value: v })} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+                <SaveErrorField names={["value","draft.value"]}><Select size="full" aria-label="更新後の値" id="sc-value" value={draft.value} onChange={(v) => setDraft({ ...draft, value: v })} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
               ) : (item?.type as string) === 'date' ? (
                 <SaveErrorField names={["value","draft.value"]}><DateField id="sc-value" value={draft.value} onChange={(v) => setDraft({ ...draft, value: v })} /></SaveErrorField>
               ) : (item?.type as string) === 'datetime' ? (
@@ -1074,7 +1102,7 @@ function EditCommonVarV8Inner() {
 
 export default function EditCommonVarV8() {
   return (
-    <Suspense fallback={<ListState kind="loading" title="共通情報を読み込んでいます" />}>
+    <Suspense fallback={<PageLoadFrame title="共通情報を編集"><ListState kind="loading" title="共通情報を読み込んでいます" /></PageLoadFrame>}>
       <EditCommonVarV8Inner />
     </Suspense>
   )

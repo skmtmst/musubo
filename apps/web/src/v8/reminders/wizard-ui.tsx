@@ -126,7 +126,7 @@ export function WizardHeadV8({
   )
 }
 
-/** 右欄の「設定内容」。共通部品 CreateSummaryCard に載せる（#1487）。 */
+/** 右欄の「設定内容」。共通部品 CreateSummaryCard に載せる。 */
 export function SummaryCardV8({
   title = '設定内容',
   rows,
@@ -195,6 +195,8 @@ export function WizardFooterV8({
   onNext,
   nextDisabled = false,
   nextBusy = false,
+  draftMissingInput,
+  nextMissingInput,
 }: {
   embedded?: boolean
   onCancel: () => void
@@ -209,18 +211,38 @@ export function WizardFooterV8({
   onNext: () => void
   nextDisabled?: boolean
   nextBusy?: boolean
+  draftMissingInput?: { reason?: string | null; onPress: () => void }
+  nextMissingInput?: { reason?: string | null; onPress: () => void }
 }) {
+  const anyBusy = draftBusy || nextBusy
+  const cancelOff = cancelDisabled || anyBusy
+  const draftOff = draftBusy || nextBusy
+  const nextOff = nextDisabled || anyBusy
+  const handleCancel = () => {
+    if (cancelOff) return
+    return onCancel()
+  }
+  const handleDraft = onDraft
+    ? () => {
+        if (draftOff) return
+        return onDraft()
+      }
+    : undefined
+  const handleNext = () => {
+    if (nextOff) return
+    return onNext()
+  }
   const actions = (
         <>
-          <Button type="button" onClick={onCancel} disabled={cancelDisabled}>
+          <Button type="button" onClick={handleCancel} disabled={cancelOff}>
             キャンセル
           </Button>
-          {onDraft ? (
+          {handleDraft ? (
             <Button
               type="button"
               variant="secondary"
-              onClick={onDraft}
-              disabled={draftBusy}
+              onClick={handleDraft}
+              disabled={draftOff} missingInput={draftMissingInput}
               busy={draftBusy}
               busyLabel="保存中…"
             >
@@ -230,8 +252,8 @@ export function WizardFooterV8({
           <Button
             type="button"
             variant="primary"
-            onClick={onNext}
-            disabled={nextDisabled || nextBusy}
+            onClick={handleNext}
+            disabled={nextOff} missingInput={nextMissingInput}
             busy={nextBusy}
             busyLabel="処理中…"
           >

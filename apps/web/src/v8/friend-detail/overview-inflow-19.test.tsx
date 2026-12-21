@@ -13,12 +13,12 @@ vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAcco
 
 import OverviewTab from './overview-tab'
 
-function view(firstTrackedLinkName: string | null, mileage?: { available: number | null; balanceSource: 'ec'; ecRank: string }) {
+function view(firstTrackedLinkName: string | null, mileage?: { available: number | null; balanceSource: 'ec'; ecRank: string }, bookingReminder = false) {
   const friend = { id: 'f1', displayName: 'f1', tags: [], formSubmissions: [], firstTrackedLinkName } as unknown as FriendDetail
   const data = {
     loadFriend: vi.fn(), loadFields: vi.fn(), fieldsStatus: 'ready', hiddenPersonalCount: 0,
     historyStatus: 'ready', historyItems: [], mileageStatus: 'ready', mileage, richMenuStatus: 'ready',
-    upcoming: [], upcomingStatus: 'ready', mileageInsights: null, mileageConnections: [],
+    upcoming: bookingReminder ? { nextAutoDelivery: {kind:'booking_reminder', id:'booking-qa', name:'予約のお知らせ：カット', scheduledAt:'2999-01-10T00:00:00Z'} } : [], upcomingStatus: 'ready', mileageInsights: null, mileageConnections: [],
   } as unknown as FriendDetailState
   const perms: FriendDetailPermissions = { manage: true, editSupport: true, saveFields: true, canEditField: () => true, viewOnly: false }
   return <OverviewTab friend={friend} friendId="f1" data={data} perms={perms} fields={[]} values={{}} realName="f1" onEditSupport={vi.fn()} onEnrollScenario={vi.fn()} scenarioNotice="" />
@@ -46,4 +46,9 @@ describe('19 流入元が追えなければ「—」', () => {
     const row = screen.getByText('流入元').closest('div')
     expect(row?.textContent).toContain('広告A')
   })
+})
+
+it('予約のお知らせを配信予定に出し、その予約の詳細を開く', () => {
+  render(view(null,undefined,true))
+  expect(screen.getByRole('link',{name:/予約のお知らせ：カット/}).getAttribute('href')).toBe('/booking/bookings/detail?id=booking-qa')
 })

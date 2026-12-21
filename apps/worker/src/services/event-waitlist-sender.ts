@@ -1,5 +1,6 @@
 
 export type EventWaitlistOfferSender = (offer: {
+  partySize?: number;
   waitlistId: string;
   retryKey?: string;
   lineAccountId: string;

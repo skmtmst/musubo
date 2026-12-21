@@ -1,5 +1,7 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { daysUntilClose } from './payment-dates'
@@ -35,16 +37,15 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 成果とアフィリエイト「支払い」（板 、期間を締めるの確かめは ）。
- *
- * app/affiliates/v8-payment-tab.tsx から動きを写し、見た目を一覧の型（ListPage）で組み直した。
- * 決まりは今と同じ：
- * - 締めは日本時間の暦月で固定する
- * - 締め済みの台帳があれば settlementCurrent で再開する
- * - アカウント切替の遅い応答は世代番号で捨てる
- * - 明細発行・銀行用CSVは合言葉（冪等キー）つき、CSV 書き出しは本人確認を通してから
- * - 0円で外れた成果・持ち越し・取消の差し引きは案内に出す
+ * 成果とアフィリエイト「支払い」タブ。
+ * - 締め期間は日本時間の暦月で固定する
+ * - 締め済み台帳がある場合は settlementCurrent で続きから再開する
+ * - アカウント切替時の遅い応答は世代番号で破棄する
+ * - 明細発行・銀行用CSVは冪等キー付きで実行し、CSV書き出しは本人確認後に許可する
+ * - 0円除外・持ち越し・取消差し引きの明細を案内帯に表示する
  */
+
+type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
 
@@ -71,7 +72,8 @@ export default function PaymentTab() {
   const [closeOpen, setCloseOpen] = useState(false)
   const [closed, setClosed] = useState<AffiliateAccountSettlementResult | null>(null)
   const [resumed, setResumed] = useState<AffiliateSettlementResume | null>(null)
-  const [batch, setBatch] = useState<AffiliatePayoutBatch | null>(null)
+  const [batch, setBatch] = useState<PayoutResumeBatch | null>(null)
+  const [preparedBatch, setPreparedBatch] = useState<PayoutResumeBatch | null>(null)
   const [operationError, setOperationError] = useState('')
   const [operationBusy, setOperationBusy] = useState(false)
   const [payoutKey, setPayoutKey] = useState('')
@@ -90,13 +92,14 @@ export default function PaymentTab() {
     setClosed(null)
     setResumed(null)
     setBatch(null)
+    setPreparedBatch(null)
     setPayoutKey('')
     setOperationError('')
     try {
       const [settlement, summaries, current] = await Promise.all([
         api.affiliates.settlementPreview(accountId, period),
         api.affiliates.paymentSummaries(accountId),
-        api.affiliates.settlementCurrent(accountId, period),
+        readonly ? Promise.resolve({ success: true as const, data: null }) : api.affiliates.settlementCurrent(accountId, period),
       ])
       if (seq !== loadSeq.current) return
       if(!summaries.success || !Array.isArray(summaries.data) || !current.success)throw new Error('payment data unavailable')
@@ -105,6 +108,7 @@ export default function PaymentTab() {
       setPreview(settlement.data)
       const found = current?.success && current.data && typeof current.data === 'object' && 'settlementId' in current.data ? current.data : null
       setResumed(found)
+      setPreparedBatch(found?.batch ?? null)
       if (found) {
         setClosed({
           kind: 'created',
@@ -124,7 +128,7 @@ export default function PaymentTab() {
       { if (!fieldFailure)
       setLoadState('error') }
     }
-  }, [accountId, period, saveErrors])
+  }, [accountId, period, readonly, saveErrors])
 
   useEffect(() => { void load() }, [load])
 
@@ -186,6 +190,11 @@ export default function PaymentTab() {
 
   const preparePayout = async () => {
     if (!closed || !accountId || operationBusy) return
+    if (preparedBatch) {
+      if (preparedBatch.state !== 'created') return
+      setBatch(preparedBatch)
+      return
+    }
     const key = payoutKey || crypto.randomUUID()
     setPayoutKey(key)
     setOperationBusy(true)
@@ -194,6 +203,7 @@ export default function PaymentTab() {
       const response = await api.affiliates.createPayoutBatch({ lineAccountId: accountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
       if (!response.success) throw new Error(response.error)
       setBatch(response.data)
+      setPreparedBatch(response.data)
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
 
@@ -332,16 +342,14 @@ export default function PaymentTab() {
     </>
   )
 
-  const chips = (
-    <SegmentedControl<PaymentFilter> aria-label="振込先で絞り込む" fit="content" value={filter} onClear={() => { setSaved(''); setFilter('all'); setPage(1) }} onChange={(value) => { setSaved(''); setFilter(value); setPage(1) }} options={[
+  const chips = favoriteFilterChoices<PaymentFilter>({ id: 'status', label: "振込先で絞り込む", defaultValue: "all", value: filter, onChange: (value) => { setSaved(''); setFilter(value); setPage(1) }, onClear: () => { setSaved(''); setFilter('all'); setPage(1) }, options: [
       { value: 'all', label: '今回払う人', count: ready ? rows.length : undefined },
       { value: 'bank_missing', label: '振込先が足りない', count: ready ? missingBanks.length : undefined },
-    ]} />
-  )
+    ] })
 
   const trailing = (
     <>
-      <SavedSelect value={saved} options={SAVED_VIEWS} onChange={(value) => { setSaved(value); if (value) { setFilter(value as PaymentFilter); setPage(1) } }} />
+      <SavedSelect groups={[chips]} value={saved} options={SAVED_VIEWS.filter(option => option.value === 'bank_ok')} onChange={(value) => { setSaved(value); if (value) { setFilter(value as PaymentFilter); setPage(1) } }} />
       <PerPageSelect value={pageSize} onChange={(value) => { setPageSize(value); setPage(1) }} />
     </>
   )
@@ -351,7 +359,7 @@ export default function PaymentTab() {
       narrow={narrow}
       notices={notices}
       search={{ placeholder: '名前・振込先で探す', value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-      chips={chips}
+      chips={undefined}
       trailing={trailing}
     />
   )
@@ -409,7 +417,7 @@ export default function PaymentTab() {
                   </span>
                 </Td>
                 <ActionCell className={styles.colPayOps}>
-                  {/* 行の右端は「…」1つ（B-253・絵 aINnz）。明細はその中から開く。 */}
+                  {/* 行の右端は「…」メニューに統一し、明細確認はその中から開く。 */}
                   <RowMenu
                     label={`${item.affiliateName}の支払いの操作`}
                     items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) }]}
@@ -447,10 +455,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy || Boolean(resumed?.batch)}
-        title={!closed ? '期間を締めると書き出せます' : resumed?.batch ? '銀行用CSVの準備は作成済みです' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
+        title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> 銀行用 CSV…
+        <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
@@ -482,7 +490,7 @@ export default function PaymentTab() {
             notifyToast('締めの記録を追記しました。')
           }}
         />
-        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={download} />
+        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
         <AffiliatePaymentConfirmDialog
           target={confirmTarget}
           accountId={accountId}

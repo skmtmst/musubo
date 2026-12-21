@@ -159,9 +159,9 @@ export function historyRows(entries: VisitStampEntry[], name: (id: string) => st
     .sort((a, b) => b.at.localeCompare(a.at))
 }
 
-const KIND_LABEL: Record<string, string> = {
+const KIND_LABEL: Record<string, string> = Object.assign(Object.create(null), {
   visit: '来店', manual: '店で手入力', paper: '紙のカードから移行', redeem: '特典を使った', restore: '取り消しを戻した', expire: '期限切れ',
-}
+})
 
 /** 手入力の理由。紙のカードからのものは台帳で「紙」として残す（source: paper）。 */
 export const MANUAL_REASONS = [
@@ -203,7 +203,7 @@ export function settingsIssue(name: string, s: VisitStampSettings): { field: Sta
   const ranges = settingsRangeIssues(s)
   if (ranges.receiptBonus) return { field: 'receiptBonus', message: ranges.receiptBonus }
   if (ranges.intervalHours) return { field: 'intervalHours', message: ranges.intervalHours }
-  if (s.completion === 'next_card' && !s.nextCardId) return { field: 'nextCardId', message: '次のカードを選んでください。' }
+  if (s.completion === 'next_card' && !s.nextCardId && !s.tier) return { field: 'nextCardId', message: '次のカードを選んでください。' }
   if (!s.rewards.length) return { field: 'rewards', message: '特典を1つ以上足してください。' }
   if (s.rewards.some((r) => !r.name.trim() || !Number.isInteger(r.stamps) || r.stamps < 1)) return { field: 'rewards', message: '特典の名前と個数を確かめてください。' }
   if (s.mode === 'amount' && (!Number.isInteger(s.amountUnit) || s.amountUnit < 1)) return { field: 'amountUnit', message: '何円ごとに 1個 かを入れてください。' }

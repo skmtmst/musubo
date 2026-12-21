@@ -1,33 +1,67 @@
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React, { act } from 'react'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { broadcastSaveProblem, broadcastStepPassed, broadcastStepProblems } from './broadcast-step-gate'
 import { TITLE_MAX } from './broadcast-form-model'
 
-/**
- * 作成画面の5段（設計 `LMiL2`）の判定と、段の禁止の見張り。
- *
- * 帯を描くこと・いまいる段・段の飛び先の節・「n / 60文字」・予約の注意書きは
- * broadcast-form-steps-react.test.tsx が、帯の済みと保存の検査が同じ結果を読むことは
- * broadcast-form-step-gate-react.test.tsx が、段の定義の順と呼び名は broadcast-steps.test.ts が見る。
- */
+const mocks = vi.hoisted(() => ({
+  preflight: vi.fn(),
+  create: vi.fn(async () => ({ success: true, data: { id: 'draft', version: 1 } })),
+  update: vi.fn(),
+}))
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const FORM = readUiSource(join(HERE, 'broadcast-form.tsx'), 'utf8')
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  const empty = async () => ({ success: true, data: [] })
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      broadcasts: {
+        ...actual.api.broadcasts,
+        create: mocks.create,
+        update: mocks.update,
+        get: vi.fn(),
+        list: empty,
+        preflight: mocks.preflight,
+        approval: { config: async () => ({ success: true, data: { threshold: 1000, singleOperator: false } }), request: vi.fn(), candidates: empty },
+      },
+      folders: { list: empty },
+      scenarios: { list: empty },
+      commonVars: { list: empty },
+      friendFields: { list: empty },
+      broadcastMessageAssets: { list: empty },
+      templates: { list: empty },
+      commonActions: { resources: async () => ({ success: true, data: { commonActions: [] } }) },
+      accountSettings: { getTestRecipients: async () => ({ success: true, data: [] }) },
+    },
+  }
+})
+vi.mock('next/link', () => ({
+  default: ({ children, href }: { children: React.ReactNode; href: string }) => React.createElement('a', { href }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/broadcasts/new',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }),
+}))
 
-/**
- * JSX のコメントを落とす。
- *
- * 「この語を出さない」を見るときにコメントごと数えると、**なぜ出さないかを
- * 書いた注記そのものに引っかかる**。画面に出る文だけを見る。
- */
-function withoutComments(source: string): string {
-  return source.replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-}
+import BroadcastForm from './broadcast-form'
 
-describe('作成画面の5段の帯（設計 LMiL2）', () => {
+beforeEach(() => {
+  mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 37, hiddenExcluded: 0, warnings: [] } })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('作成画面の5段の帯', () => {
   it('送信設定は「今すぐ」か、日付と時刻がそろって初めて済みになる', () => {
     const base = { title: '配信', titleMax: TITLE_MAX, audienceProblem: '', bubbleProblem: '', buttonProblem: '', lengthProblem: null, scheduledTime: '10:00', now: 0, quotaInsufficient: false, stepped: true }
     expect(broadcastStepPassed(broadcastStepProblems({ ...base, sendMode: 'now', scheduledDate: '', scheduledAt: null }), 'schedule')).toBe(true)
@@ -36,8 +70,7 @@ describe('作成画面の5段の帯（設計 LMiL2）', () => {
   })
 })
 
-describe('配信名の字数（設計 zZ9fA）', () => {
-  /** 数えるだけで止めないと、上限を超えたまま保存できてしまう。 */
+describe('配信名の字数', () => {
   it('上限を超えたら保存の検査で止める', () => {
     const base = { titleMax: TITLE_MAX, audienceProblem: '', bubbleProblem: '', buttonProblem: '', lengthProblem: null, sendMode: 'now' as const, scheduledDate: '', scheduledTime: '10:00', scheduledAt: null, now: 0, quotaInsufficient: false, stepped: true }
     expect(broadcastSaveProblem(broadcastStepProblems({ ...base, title: 'あ'.repeat(TITLE_MAX + 1) }))).toBe(`配信名は${TITLE_MAX}文字までにしてください`)
@@ -45,12 +78,27 @@ describe('配信名の字数（設計 zZ9fA）', () => {
   })
 })
 
-describe('予約の注意書き（設計 Bw0zt）', () => {
-  it('予約の注意書きで、この画面で読めない送信枠を約束しない', () => {
-    const start = FORM.indexOf("{sendMode === 'scheduled' && (")
-    expect(start).toBeGreaterThan(-1)
-    const scheduled = withoutComments(FORM.slice(start, FORM.indexOf('htmlFor="bc-spread"', start)))
-    // 送信枠を読む口がこの画面には無い。出せない数を約束しない。
-    expect(scheduled).not.toContain('送信枠')
+describe('予約の注意書き', () => {
+  it('予約の注意書きは送信直前の再集計を案内し、この画面で読めない送信枠を約束しない', async () => {
+    const { container } = render(
+      React.createElement(BroadcastForm, {
+        initialScheduledDate: '2099-10-05',
+        initialScheduledTime: '10:00',
+        currentStep: 'schedule',
+        tags: [],
+        onSuccess: () => {},
+        onCancel: () => {},
+      }),
+    )
+    await act(async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve()
+    })
+
+    const section = container.querySelector('#broadcast-step-schedule') as HTMLElement
+    expect(section).not.toBeNull()
+    const notices = Array.from(section.querySelectorAll('[data-design-part="notice"]'))
+    const scheduledNotice = notices.find((el) => el.textContent?.includes('もう一度対象を数え直してから送ります'))
+    expect(scheduledNotice).toBeTruthy()
+    expect(scheduledNotice!.textContent).not.toContain('送信枠')
   })
 })

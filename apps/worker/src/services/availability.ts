@@ -1,5 +1,10 @@
+import { computeSlots, type Interval, type BusyInterval } from './availability-slot-intervals.js';
+export { computeSlots } from './availability-slot-intervals.js';
+export type { Interval, BusyInterval, ComputeSlotsInput } from './availability-slot-intervals.js';
+import type { BookingDayUnavailableReason } from '@line-crm/shared';
+import { unavailableDayReason } from './availability-day-reason.js';
 import { logger } from '@line-crm/shared/server';
-import {toMin,fromMin,overlaps,intInRange,isHhmm} from './availability-time-values.js';
+import {toMin,fromMin,overlaps,intInRange,isHhmm,eachDate} from './availability-time-values.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 // computeSlots は区間だけを受ける純粋関数とし、勤務・埋まりの取得や締切・仮担当者の条件は getAvailability で接続する。
 
@@ -9,10 +14,6 @@ import { getStaffGoogleBusy } from '../features/booking/booking-calendar-sync/in
 import type { GoogleServiceAccountCredentials } from './google-service-account.js';
 import { storeSeatsForSlot, type StoreCapacityWindow } from '../features/booking/booking-store-capacity/index.js';
 import { accountOpeningHours, openingDay, openingCapacitySegments, type AccountOpeningHours } from './account-opening-hours.js';
-
-import { computeSlots, type Interval, type BusyInterval } from './availability-slots.js';
-export { computeSlots } from './availability-slots.js';
-export type { Interval, BusyInterval, ComputeSlotsInput } from './availability-slots.js';
 
 /** 重なる稼働区間をまとめる。例外日が複数ある日の union 用。 */
 function mergeIntervals(intervals: Interval[]): Interval[] {
@@ -161,18 +162,9 @@ export async function getAccountTimeZone(
   return normalizeTimeZone(row?.timezone ?? FALLBACK_TIME_ZONE);
 }
 
-function eachDate(from: string, to: string): string[] {
-  const out: string[] = [];
-  const cur = new Date(`${from}T00:00:00Z`);
-  const end = new Date(`${to}T00:00:00Z`);
-  while (cur <= end) {
-    out.push(cur.toISOString().slice(0, 10));
-    cur.setUTCDate(cur.getUTCDate() + 1);
-  }
-  return out;
-}
-
 export interface GetAvailabilityParams {
+  /** LIFFのキャンセル待ち表示用。確定直前の照合では指定しない。 */
+  includeFullSlots?: boolean;
   additionalDurationMinutes?:number;
   /** 組予約の後続者だけに使う、先頭の開始枠からの経過時間。 */
   internalSlotOffsetsMinutes?: readonly number[];
@@ -1202,6 +1194,7 @@ export async function getAvailability(
         staff_id: staff.id,
         display_name: staff.display_name,
         slots: [],
+        unavailable_dates: Object.fromEntries(eachDate(params.from, params.to).map(date => [date, 'unavailable' as const])),
       })),
       closed_dates: [],
     };
@@ -1216,17 +1209,24 @@ export async function getAvailability(
   const closedSets: Array<Set<string>> = [];
   for (const s of d.staffRows) {
     const slots: AvailabilityByStaff['slots'] = [];
+    const unavailable_dates: Record<string, BookingDayUnavailableReason> = {};
     const syncState = d.calendarSync.find((state) => state.staff_id === s.id);
     if (syncState?.configured && !syncState.ok) {
-      by_staff.push({ staff_id: s.id, display_name: s.display_name, slots });
+      for (const date of eachDate(params.from, params.to)) unavailable_dates[date] = 'unavailable';
+      by_staff.push({ staff_id: s.id, display_name: s.display_name, slots, unavailable_dates });
       continue;
     }
     const closed = new Set<string>();
     for (const date of eachDate(params.from, params.to)) {
-      if (d.windowLastDate && date > d.windowLastDate) continue;
+      if (d.windowLastDate && date > d.windowLastDate) {
+        unavailable_dates[date] = 'booking_window';
+        continue;
+      }
       const day = computeDayWorking(d, s.id, date);
       if (day.block !== null || day.working.length === 0) {
         closed.add(date);
+        unavailable_dates[date] = day.block === 'invalid_exception' ? 'unavailable'
+          : day.block ? 'exception_closed' : 'regular_closed';
         continue;
       }
       const workingList = day.working;
@@ -1236,7 +1236,8 @@ export async function getAvailability(
         : [0];
       const daySlots = offsets.flatMap(startOffsetMinutes => computeSlots({
         working: workingList,
-        busy: dayBookings,
+        // 満席の候補も列挙し、下で実際の占有・締切を照合する。
+        busy: params.includeFullSlots ? [] : dayBookings,
         menu: d.menuForCalc,
         granularityMinutes: d.slotGranularity,
         startOffsetMinutes,
@@ -1244,7 +1245,13 @@ export async function getAvailability(
       }));
       for (const slot of daySlots) {
         const verdict = evaluateSlot(d, date, slot, dayBookings, busyMs);
-        if (!verdict.emitted) continue;
+        const waitlistReasons: SlotBlockReason[] = ['other_booking', 'capacity_full', 'google_busy', 'store_full', 'resource_shortage'];
+        const fullForWaitlist = params.includeFullSlots
+          && !verdict.bookable && verdict.reasons.length > 0
+          && verdict.reasons.every(reason => waitlistReasons.includes(reason))
+          && verdict.startMs > params.now.getTime() + 60 * 60_000;
+        if (!verdict.emitted && !fullForWaitlist) continue;
+        if (params.includeFullSlots && !verdict.bookable && !fullForWaitlist) continue;
         slots.push({
           date,
           start: slot.start,
@@ -1257,9 +1264,16 @@ export async function getAvailability(
           state: verdict.state,
         });
       }
+      // 理由の判定は埋まりを引く前の全候補で行う。既存の枠の列挙は変えない。
+      if (!slots.some(slot => slot.date === date && slot.remaining > 0)) {
+        const candidates = computeSlots({ working: workingList, busy: [], menu: d.menuForCalc,
+          granularityMinutes: d.slotGranularity, capacity: staffCapacity });
+        unavailable_dates[date] = unavailableDayReason(candidates.map(slot =>
+          evaluateSlot(d, date, slot, dayBookings, busyMs).reasons));
+      }
     }
     closedSets.push(closed);
-    by_staff.push({ staff_id: s.id, display_name: s.display_name, slots });
+    by_staff.push({ staff_id: s.id, display_name: s.display_name, slots, unavailable_dates });
   }
   const closed_dates = [...(closedSets[0] ?? [])]
     .filter((date) => closedSets.every((set) => set.has(date)))

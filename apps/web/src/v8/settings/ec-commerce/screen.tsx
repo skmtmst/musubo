@@ -1,6 +1,8 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { formatYen } from '@line-crm/shared';
-import { ACTION_STATUS, FAILURE_KIND_LABEL } from './execution-status'
+import { ACTION_STATUS, actionStatusInfo, failureKindLabel } from './execution-status'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { notifySaved } from '@/components/shared/toast'
 import { ListToolbarSort } from '@/components/shared/list-toolbar'
@@ -12,7 +14,7 @@ import { ecEventLabel, type ApiResponse } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
-import SegmentedControl from '@/components/shared/segmented'
+
 import HelpTip from '@/components/shared/help-tip'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -75,7 +77,7 @@ const ACTION_LABEL: Record<string, string> = {
   'ec.customer.profile_updated': '会員情報を更新',
 }
 
-/* R166: LINE へ何も送らない処理が成功したときは、送ったように見せない。 */
+/* LINE へ何も送らない処理が成功したときは、送ったように見せない。 */
 const NON_SENDING_STATUS_LABEL: Record<string, string> = {
   'ec.customer.profile_updated': '更新完了',
   'ec.order.cancelled': '反映完了',
@@ -83,8 +85,8 @@ const NON_SENDING_STATUS_LABEL: Record<string, string> = {
 }
 
 function actionStatusLabel(action: { status: EcActionExecutionStatus; eventType: string }): string {
-  if (action.status === 'succeeded') return NON_SENDING_STATUS_LABEL[action.eventType] ?? ACTION_STATUS.succeeded.label
-  return ACTION_STATUS[action.status].label
+  if (action.status === 'succeeded') return Object.prototype.hasOwnProperty.call(NON_SENDING_STATUS_LABEL, action.eventType) ? NON_SENDING_STATUS_LABEL[action.eventType] : ACTION_STATUS.succeeded.label
+  return actionStatusInfo(action.status).label
 }
 
 function actionDone(action: EcActionExecution): string {
@@ -96,7 +98,7 @@ function actionDone(action: EcActionExecution): string {
       ? `${action.errorMessage ?? '通知は送りませんでした'}。発送後の案内は予約しました`
       : action.errorMessage ?? '何もしていません'
   }
-  return ACTION_LABEL[action.eventType] ?? `未対応の出来事（${action.eventType}）`
+  return Object.prototype.hasOwnProperty.call(ACTION_LABEL, action.eventType) ? ACTION_LABEL[action.eventType] : `未対応の出来事（${action.eventType}）`
 }
 
 /** 一覧の日時（年なし・例 9/30 10:12、日本時間）。壊れた値は「—」。 */
@@ -119,7 +121,7 @@ type OverviewWithLatency = EcCommerceOverview & { averageDeliverySeconds: number
 type ImportAction = EcActionExecution & { eventLabel: string; order: EcOrder | null }
 type ImportList = Omit<EcActionExecutionList, 'items'> & { items: ImportAction[] }
 type ImportRecords = { items: ImportAction[]; summary: EcActionExecutionList['summary'] | null; total: number }
-/* 取得した値は「どのLINEアカウントで取ったか」と一体で持つ（#685）。 */
+/* 取得した値は「どのLINEアカウントで取ったか」と一体で持つ。 */
 type AccountBound<T> = { accountId: string | null; state: LoadState; data: T }
 
 const EMPTY_RECORDS: ImportRecords = { items: [], summary: null, total: 0 }
@@ -256,7 +258,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
   }, [query, setPage])
 
   const pageCount = Math.max(1, Math.ceil(actionTotal / ACTION_PAGE_SIZE))
-  /* R599: 一覧が取れていない間は、一覧由来の状態別件数を出さない（未取得を 0 に見せない）。 */
+  /* 一覧が取れていない間は、一覧由来の状態別件数を出さない（未取得を 0 に見せない）。 */
   const listedSummary = listState === 'ready' || listState === 'empty' ? actionSummary : null
   const processingCount = listedSummary ? listedSummary.pending + listedSummary.processing : undefined
   const failedCount = listedSummary ? listedSummary.retryable_failed + listedSummary.permanent_failed : undefined
@@ -337,7 +339,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           {overviewState === 'forbidden'
             ? permissionDeniedMessage('store')
             : '集計だけを読み込めませんでした。一覧は取得できた範囲で表示しています。'}
-          {overviewState === 'error' ? <Button variant="text" onClick={() => loadOverview(false)} busyLabel="処理中…">集計をもう一度読む</Button> : null}
+          {overviewState === 'error' ? <Button variant="text" onClick={() => loadOverview(false)} busyLabel="読み込んでいます…" widthReserve="idle">集計をもう一度読む</Button> : null}
         </p>
       ) : null}
       {notice ? <Notice tone={notice.tone === "success" ? "success" : "danger"} role={notice.tone === 'success' ? 'status' : 'alert'}>
@@ -352,12 +354,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           onChange={setQuery}
           className={styles.search}
         />
-        <SegmentedControl<ActionTab>
-          aria-label="取り込みの状態で絞り込む"
-          value={status}
-          onChange={(next) => { setPage(1); setStatus(next) }}
-          options={chips.map((chip) => ({ value: chip.value, label: chip.label, count: chip.count }))}
-        />
+        <FavoriteFiltersMenu groups={[favoriteFilterChoices<ActionTab>({ id: "screen-state", label: "取り込みの状態で絞り込む", defaultValue: "all", value: status, options: chips.map((chip) => ({ value: chip.value, label: chip.label, count: chip.count })), onChange: (next) => { setPage(1); setStatus(next) } })]} />
         <span className={styles.spacer} />
         <span className={styles.sortBox}>
           <SaveErrorField names={["sort"]}><ListToolbarSort
@@ -391,7 +388,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
           action={listState === 'empty' && accountId && recordsNarrowing
             ? <Button type="button" variant="secondary" onClick={clearRecordFilters}>条件を外す</Button>
             : undefined}
-          onRetry={listState === 'error' ? () => void loadRecords(false) : undefined}
+          onRetry={listState === 'error' ? () => loadRecords(false) : undefined}
         />
       ) : (
         <DataTable density="records" columns="var(--tpl-ecc-record-columns)" label="取り込みの記録">
@@ -414,7 +411,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
                 : order?.totalAmount === null || order?.totalAmount === undefined
                   ? null
                   : `${formatYen(order.totalAmount)}`
-              const statusInfo = ACTION_STATUS[action.status]
+              const statusInfo = actionStatusInfo(action.status)
               const linked = Boolean(action.friendId ?? order?.friendId)
               const label = action.eventLabel || ecEventLabel(action.eventType, action.eventType)
               return (
@@ -434,7 +431,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
                   <Td><span className={styles.stack}>
                     <StatusBadge tone={statusInfo.tone} size="compact">{actionStatusLabel(action)}</StatusBadge>
                     {action.failureKind && action.status !== 'succeeded'
-                      ? <span className={styles.sub}>{FAILURE_KIND_LABEL[action.failureKind]}</span>
+                      ? <span className={styles.sub}>{failureKindLabel(action.failureKind)}</span>
                       : null}
                   </span></Td>
                   <Td><span className={styles.menuBox}>
@@ -521,6 +518,7 @@ export default function EcCommerceScreen({
   const { selectedAccountId } = useAccount()
   const staffRole = useStaffRole()
   const canEdit = canManageRole(staffRole)
+  const inFlightAutoLineWritesRef = useRef(new Set<string>())
   const actions = <Button href="/ec-commerce?tab=connector" variant="secondary"><Plug className={styles.btnIcon} aria-hidden="true" />つなぎ先の設定</Button>
   return (
     <SbSettingsScreen
@@ -534,7 +532,7 @@ export default function EcCommerceScreen({
       <EcTabsV8 accountId={selectedAccountId} active={tab} />
       {tab === 'events' ? <EventsPanel accountId={selectedAccountId} canEdit={canEdit} /> : null}
       {tab === 'subscriptions' ? <EcSubscriptions accountId={selectedAccountId} canEdit={canEdit} /> : null}
-      {tab === 'auto-line' ? <EcAutoLine accountId={selectedAccountId} canEdit={canEdit} /> : null}
+      {tab === 'auto-line' ? <EcAutoLine accountId={selectedAccountId} canEdit={canEdit} inFlightRuleWrites={inFlightAutoLineWritesRef.current} /> : null}
       {tab === 'connector' ? (renderConnector ? renderConnector(selectedAccountId, canEdit) : <EcConnector accountId={selectedAccountId} canEdit={canEdit} />) : null}
     </SbSettingsScreen>
   )

@@ -6,7 +6,7 @@ import { sqlIdSet } from './id-queries.js';
  * The table stores arbitrary key/value pairs keyed by (line_account_id, key).
  * Each setting is a JSON-encoded string so the column type never changes.
  */
-import { featureCatalogEntry, type FeatureId } from '@line-crm/shared';
+import { featureCatalogEntry, featureIsRequired, type FeatureId } from '@line-crm/shared';
 
 
 // SQL だけを組み立てる関数は D1 の型に触れないよう別ファイルへ置く。
@@ -159,6 +159,8 @@ export async function isAccountFeatureEnabled(
   accountId: string,
   featureId: string,
 ): Promise<boolean> {
+  // 消せない機能は保存値を見ずにオン（worker の resolveFeatureAvailability と同じ扱い）。
+  if (featureIsRequired(featureId)) return true;
   const bundle = await getVersionedAccountSetting<{ features?: Record<string, unknown> }>(
     db,
     accountId,

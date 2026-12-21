@@ -33,6 +33,7 @@ const m = vi.hoisted(() => {
     id: 'A',
     get: vi.fn(),
     update: vi.fn(),
+    availability: vi.fn(),
     retryCalendar: vi.fn(),
     retryNotification: vi.fn(),
   }
@@ -57,7 +58,7 @@ vi.mock('@/lib/api', async () => ({
     decideRequest: vi.fn(async () => ({ status: 'confirmed' })),
     listMenus: vi.fn(async () => ({ menus: [] })),
     listMenuStaff: vi.fn(async () => ({ staff: [] })),
-    getAvailability: vi.fn(async () => ({ by_staff: [] })),
+    getAvailability: m.availability,
     updateBooking: m.update,
     retryCalendarSync: m.retryCalendar,
     retryNotification: m.retryNotification,
@@ -108,6 +109,7 @@ const flush = () => act(async () => { await Promise.resolve() })
 
 afterEach(cleanup)
 beforeEach(() => {
+  m.availability.mockResolvedValue({ by_staff: [] })
   vi.clearAllMocks()
   m.account = 'A'
   m.id = 'A'
@@ -139,7 +141,7 @@ describe('R318: 競合後の再試行は触った欄だけ送る', () => {
 
     render(<Page />)
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: '内容を変える' }))
+    fireEvent.click(screen.getByRole('button', { name: '内容を変更する' }))
     await flush()
     expect((screen.getByLabelText('料金（円・税込）') as HTMLInputElement).value).toBe('1000')
 
@@ -234,7 +236,7 @@ describe('R322: 別の予約へ移動後は前の保存で今の表示を消さ�
     await flush()
     expect(screen.getByText('Aメニュー')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '内容を変える' }))
+    fireEvent.click(screen.getByRole('button', { name: '内容を変更する' }))
     await flush()
     fireEvent.change(screen.getByLabelText('店内メモ（お客様には見えません）'), {
       target: { value: 'Aの新しいメモ' },
@@ -316,7 +318,7 @@ describe('R320/R321: 申し送りの入口と履歴の件数', () => {
    it('WEB298：編集したメモがある間は離脱を防ぐ', async () => {
      m.get.mockResolvedValue({ booking: booking('A') })
      render(<Page />); await flush()
-     fireEvent.click(screen.getByRole('button', { name: '内容を変える' })); await flush()
+     fireEvent.click(screen.getByRole('button', { name: '内容を変更する' })); await flush()
      fireEvent.change(screen.getByLabelText('店内メモ（お客様には見えません）'), { target: { value: '未保存のメモ' } })
      const event = new Event('beforeunload', { cancelable: true })
      window.dispatchEvent(event)
@@ -327,7 +329,7 @@ describe('R320/R321: 申し送りの入口と履歴の件数', () => {
      m.get.mockImplementation(async (_account: string, id: string) => ({ booking: booking(id) }))
      m.update.mockImplementationOnce(() => new Promise((_resolve, failure) => { reject = failure }))
      const view = render(<Page />); await flush()
-     fireEvent.click(screen.getByRole('button', { name: '内容を変える' })); await flush()
+     fireEvent.click(screen.getByRole('button', { name: '内容を変更する' })); await flush()
      fireEvent.change(screen.getByLabelText('店内メモ（お客様には見えません）'), { target: { value: '修正' } })
      fireEvent.click(screen.getByRole('button', { name: 'この内容にする' })); await flush()
      m.id = 'B'; view.rerender(<Page />); await flush()
@@ -340,10 +342,44 @@ describe('R320/R321: 申し送りの入口と履歴の件数', () => {
      m.get.mockResolvedValue({ booking: booking('A') })
      m.update.mockImplementationOnce(() => new Promise(() => {}))
      render(<Page />); await flush()
-     fireEvent.click(screen.getByRole('button', { name: '内容を変える' })); await flush()
+     fireEvent.click(screen.getByRole('button', { name: '内容を変更する' })); await flush()
      const note = screen.getByLabelText('店内メモ（お客様には見えません）') as HTMLTextAreaElement
      fireEvent.change(note, { target: { value: '保存するメモ' } })
      fireEvent.click(screen.getByRole('button', { name: 'この内容にする' })); await flush()
      expect(note.matches(':disabled')).toBe(true)
    })
  })
+
+
+describe('店の時間帯と予約日時の差分保存', () => {
+  it('メモだけ保存するときは同じ表示時刻の別枠があっても開始時刻を送らない', async () => {
+    const original = booking('A', { startsAt: '2026-09-20T01:00:00Z', timeZone: 'America/New_York' })
+    m.get.mockResolvedValue({ booking: original })
+    m.availability.mockResolvedValue({ by_staff: [{ staff_id: 'staff', slots: [
+      { date: '2026-09-19', start: '21:00', end: '22:00', timeZone: 'America/New_York', startUtc: '2026-09-20T01:00:00Z' },
+      { date: '2026-09-20', start: '10:00', end: '11:00', timeZone: 'America/New_York', startUtc: '2026-09-20T14:00:00Z' },
+    ] }] })
+    m.update.mockResolvedValue({ change_notification: 'not_applicable', reminders_created: 0 })
+    render(<Page />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '内容を変更する' })); await flush()
+    fireEvent.change(screen.getByLabelText('店内メモ（お客様には見えません）'), { target: { value: '見本のメモ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'この内容にする' })); await flush()
+    expect(m.update).toHaveBeenCalled()
+    expect(m.update.mock.calls[0][2]).not.toHaveProperty('starts_at')
+  })
+  it('店の現地日時を表示し、選択した空き枠の絶対時刻で保存する', async () => {
+    m.get.mockResolvedValue({ booking: booking('A', { startsAt: '2026-09-20T01:00:00Z', timeZone: 'America/New_York' }) })
+    m.availability.mockResolvedValue({ by_staff: [{ staff_id: 'staff', slots: [
+      { date: '2026-09-19', start: '21:00', end: '22:00', timeZone: 'America/New_York', startUtc: '2026-09-20T01:00:00Z' },
+      { date: '2026-09-19', start: '22:00', end: '23:00', timeZone: 'America/New_York', startUtc: '2026-09-20T02:00:00Z' },
+    ] }] })
+    m.update.mockResolvedValue({ change_notification: 'not_applicable', reminders_created: 0 })
+    render(<Page />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '内容を変更する' })); await flush()
+    expect(screen.getByRole('button', { name: '時間' }).textContent).toContain('21:00')
+    fireEvent.click(screen.getByRole('button', { name: '時間' }))
+    fireEvent.click(await screen.findByRole('button', { name: /22:00〜23:00/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'この内容にする' })); await flush()
+    expect(m.update.mock.calls[0][2].starts_at).toBe('2026-09-20T02:00:00.000Z')
+  })
+})

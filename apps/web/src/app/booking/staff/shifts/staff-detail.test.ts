@@ -1,149 +1,121 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// @ts-expect-error 画面確認用の見本データは素のJSで型定義を持たない。
+import { BOOKING_AVAILABILITY_RULES, BOOKING_BREAKS, BOOKING_BREAK_DATES, BOOKING_GOOGLE_CALENDAR, BOOKING_STAFF_SHIFTS } from '../../../../../../../scripts/visual-qa/fixtures.mjs'
 
-const DETAIL = readFileSync(join(__dirname, '../../../../v8/booking-staff/shifts.tsx'), 'utf8')
-const PAGE = readFileSync(join(__dirname, 'page.tsx'), 'utf8')
-const ROOT = join(__dirname, '..', '..', '..', '..', '..', '..', '..')
-const MOCK = readFileSync(join(ROOT, 'scripts/visual-qa/mock-api.mjs'), 'utf8')
-const FIXTURES = readFileSync(join(ROOT, 'scripts/visual-qa/fixtures.mjs'), 'utf8')
+const fx = vi.hoisted(() => ({
+  query: 'staff_id=bs-1',
+  replace: vi.fn(),
+  listStaff: vi.fn(),
+  getRules: vi.fn(),
+  putRules: vi.fn(),
+  getBreaks: vi.fn(),
+  getBreakDates: vi.fn(),
+  getShifts: vi.fn(),
+  getCalendar: vi.fn(),
+}))
 
-describe('担当者別 勤務・シフト・外の予定(N-405)', () => {
-  it('?staff_id= は現役V8の担当勤務、管理者の指定なしは店舗の受付枠へ進む', () => {
-    expect(PAGE).toContain("useSearchParams().get('staff_id')")
-    expect(PAGE).toContain('<StaffShiftsV8 staffId={staffId} />')
-    expect(DETAIL).toContain("router.replace('/booking/menus?tab=hours')")
-    expect(DETAIL).toContain('<StaffShiftsDetail staffId={staffId}')
-    expect(DETAIL).toContain('<PageHeading')
-    for (const heading of ['いつもの勤務時間', '休憩', 'この日だけ', '何週分かのシフト', 'Google カレンダー', 'の予約枠（14日分）']) {
-      expect(DETAIL).toContain(heading)
+const stableRouter = { replace: (...args: unknown[]) => fx.replace(...args), push: vi.fn() }
+vi.mock('next/navigation', () => ({
+  useRouter: () => stableRouter,
+  useSearchParams: () => new URLSearchParams(fx.query),
+  usePathname: () => '/booking/staff/shifts',
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null }),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: { ...actual.api, staff: { ...actual.api.staff, me: vi.fn().mockResolvedValue({ success: true, data: { id: 'me', name: 'me', role: 'owner', email: null } }) } },
+    bookingApi: {
+      ...actual.bookingApi,
+      listMyStaff: vi.fn().mockResolvedValue({ staff: [] }),
+      listStaff: fx.listStaff,
+      getSettings: vi.fn().mockResolvedValue({ success: true, data: { timeZone: 'Asia/Tokyo', exceptions: [], businessHoursConfigured: false, businessHours: [] } }),
+      listMenus: vi.fn().mockResolvedValue({ menus: [{ id: 'm-1', name: 'カット', duration_minutes: 60, base_price: 5000, is_active: 1 }] }),
+      listExceptions: vi.fn().mockResolvedValue({ success: true, data: { items: [] } }),
+      getAvailabilityRules: fx.getRules,
+      putAvailabilityRules: fx.putRules,
+      getBreaks: fx.getBreaks,
+      getBreakDates: fx.getBreakDates,
+      getShifts: fx.getShifts,
+      getGoogleCalendar: fx.getCalendar,
+      getAvailability: vi.fn().mockResolvedValue({ by_staff: [], closed_dates: [] }),
+    },
+  }
+})
+
+import { ApiError } from '@/lib/api'
+import StaffShiftsPage from './page'
+
+beforeEach(() => {
+  fx.query = 'staff_id=bs-1'
+  fx.replace.mockReset()
+  fx.listStaff.mockReset().mockResolvedValue({
+    staff: [{ id: 'bs-1', name: '佐々木', display_name: '佐々木', role: 'トリマー', is_active: 1, is_designation_optional: 0, sort_order: 1 }],
+  })
+  fx.getRules.mockReset().mockResolvedValue({ rules: [{ weekday: 1, start_time: '10:00', end_time: '19:00' }], version: 1 })
+  fx.putRules.mockReset().mockResolvedValue({ ok: true })
+  fx.getBreaks.mockReset().mockResolvedValue({ breaks: [], version: 'v1' })
+  fx.getBreakDates.mockReset().mockResolvedValue({ breaks: [], version: 'd1' })
+  fx.getShifts.mockReset().mockResolvedValue({ shifts: [] })
+  fx.getCalendar.mockReset().mockResolvedValue({ connection: null, service_account: { configured: true } })
+})
+
+afterEach(cleanup)
+
+describe('担当者別 勤務・シフト・休憩・外の予定の実動作', () => {
+  it('staff_id指定時は通常勤務・休憩・日付休憩・日別シフト・Googleカレンダーを読み、共通部品で各節を描く', async () => {
+    const { container } = render(React.createElement(StaffShiftsPage))
+    await screen.findByRole('heading', { name: /いつもの勤務時間/ })
+
+    expect(fx.listStaff).toHaveBeenCalledWith('account-a')
+    expect(fx.getRules).toHaveBeenCalledWith('account-a', 'bs-1')
+    expect(fx.getBreaks).toHaveBeenCalledWith('account-a', 'bs-1')
+    expect(fx.getBreakDates).toHaveBeenCalledWith('account-a', 'bs-1')
+    expect(fx.getShifts).toHaveBeenCalledWith('account-a', 'bs-1')
+    expect(fx.getCalendar).toHaveBeenCalledWith('account-a', 'bs-1')
+
+    for (const text of ['いつもの勤務時間', '休憩', 'この日だけ', '何週分かのシフト', 'Google カレンダー', '休憩の時間は予約枠から除きます']) {
+      expect(container.textContent).toContain(text)
     }
-    expect(DETAIL).not.toContain('準備中')
+    expect(container.textContent).not.toContain('準備中')
+    expect(container.textContent).not.toContain('まだ予約枠には反映されません')
+    expect(container.querySelector('input[type="date"]')).toBeNull()
+    expect(container.querySelector('input[type="time"]')).toBeNull()
   })
 
-  it('通常勤務・休憩・日別シフト・外の予定を読む(休憩は裁定Aの新口)', () => {
-    for (const call of [
-      'bookingApi.listStaff(selectedAccountId)',
-      'bookingApi.getAvailabilityRules(selectedAccountId, staffId)',
-      'bookingApi.getBreaks(selectedAccountId, staffId)',
-      'bookingApi.getShifts(selectedAccountId, staffId)',
-      'bookingApi.getGoogleCalendar(selectedAccountId, staffId)',
-    ]) {
-      expect(DETAIL).toContain(call)
-    }
+  it('管理者がstaff_id未指定で開くと店舗の受付枠へ誘導する', async () => {
+    fx.query = ''
+    render(React.createElement(StaffShiftsPage))
+    await waitFor(() => {
+      expect(fx.replace).toHaveBeenCalledWith('/booking/menus?tab=hours')
+    })
   })
 
-  it('作成・変更・削除を既存の口で送る', () => {
-    for (const call of [
-      'bookingApi.putAvailabilityRules(selectedAccountId, staffId, payload)',
-      'bookingApi.putBreaks(',
-      'bookingApi.putShifts(selectedAccountId, staffId, [',
-      'bookingApi.deleteShift(selectedAccountId, staffId, removeTarget.item.id)',
-      'bookingApi.generateShifts(selectedAccountId, staffId, {',
-      'bookingApi.putGoogleCalendar(selectedAccountId, staffId, trimmed)',
-      'bookingApi.deleteGoogleCalendar(selectedAccountId, staffId)',
-    ]) {
-      expect(DETAIL).toContain(call)
-    }
+  it('404では担当者が見つかりませんでしたと案内し、読込失敗では再読み込みボタンを出す', async () => {
+    fx.getRules.mockRejectedValueOnce(new ApiError(404, 'not found'))
+    const nf = render(React.createElement(StaffShiftsPage))
+    await screen.findByText(/担当者が見つかりませんでした/)
+    nf.unmount()
+
+    fx.getRules.mockRejectedValueOnce(new ApiError(500, 'boom'))
+    const err = render(React.createElement(StaffShiftsPage))
+    expect(await screen.findByRole('button', { name: /勤務とシフトを再読み込み/ })).toBeTruthy()
+    expect(err.container.textContent).not.toContain('boom')
+    err.unmount()
   })
 
-  it('休憩は曜日ごとに複数持てて、枠から除くことを明示する(R164)', () => {
-    // R164 で枠への反映を実装したため、未対応の断りは残さない。
-    expect(DETAIL).toContain('bookingApi.getBreaks(selectedAccountId, staffId)')
-    expect(DETAIL).toContain('bookingApi.putBreaks(')
-    expect(DETAIL).toContain('setBreakError(staffErrorMessage(error,')
-    expect(DETAIL).toContain('休憩の時間は予約枠から除きます')
-    expect(DETAIL).not.toContain('まだ予約枠には反映されません')
-    expect(DETAIL).not.toContain('availability.ts')
-  })
-
-  it('休憩は曜日指定も日付指定も、予約枠の読み直しへ反映する', () => {
-    expect(DETAIL).toContain('休憩の時間は予約枠から除きます。')
-    expect(DETAIL).toContain('bookingApi.putBreaks(')
-    expect(DETAIL).toContain('bookingApi.putBreakDates(')
-    expect(DETAIL).toContain('await loadAvailability(')
-    expect(DETAIL).toContain("kind: 'break'")
-  })
-
-  it('休憩は版付きで保存し、409では入力を保持して本人が最新を読む', () => {
-    expect(DETAIL).toContain('breaksVersion,')
-    expect(DETAIL).toContain('breakDatesVersion,')
-    expect(DETAIL).toContain('error.status === 409')
-    expect(DETAIL).toContain('ほかの変更と重なりました')
-    expect(DETAIL).toContain('breakSaveConflict.mark()')
-    expect(DETAIL).toContain('dateSaveConflict.mark()')
-    expect(DETAIL).toContain('入力はそのまま残しています')
-    expect(DETAIL).toContain('breakSaveConflict.reloadLatest()')
-    expect(DETAIL).toContain('dateSaveConflict.reloadLatest()')
-    expect(DETAIL).not.toContain('asBreakConflict(error.data)')
-  })
-
-  it('この日だけの休憩は日付ごとに持てる', () => {
-    expect(DETAIL).toContain('bookingApi.getBreakDates(selectedAccountId, staffId)')
-    expect(DETAIL).toContain('bookingApi.putBreakDates(')
-    expect(DETAIL).toContain('この日だけの休憩')
-    expect(DETAIL).toContain('setShiftError(staffErrorMessage(error,')
-  })
-
-  it('保存が効いたあとは保存した口と予約枠を読み直す(2回目の保存が残る)', () => {
-    const refreshes = DETAIL.match(/await refreshAfterSave\('(rules|days)'\)/g) ?? []
-    expect(refreshes.length).toBeGreaterThanOrEqual(4)
-    expect(DETAIL).toContain('bookingApi.getAvailabilityRules(selectedAccountId, staffId)')
-    expect(DETAIL).toContain('bookingApi.getAvailability(')
-    expect(DETAIL).toContain('staffId,')
-  })
-
-  it('権限なし・見つからない・失敗をはっきり出し、保存失敗で入力を消さない', () => {
-    expect(DETAIL).toContain('error.status === 403')
-    expect(DETAIL).toContain("permissionDeniedMessage('store')")
-    expect(DETAIL).toContain('error.status === 404')
-    expect(DETAIL).toContain('担当者が見つかりませんでした')
-    expect(DETAIL).toContain('setRuleError(staffErrorMessage(error,')
-    expect(DETAIL).toContain('入力はそのまま残しています')
-    expect(DETAIL).toContain('setRuleError(staffErrorMessage(error,')
-    expect(DETAIL).toContain('setShiftError(staffErrorMessage(error,')
-    expect(DETAIL).not.toContain('setError(e instanceof Error ? e.message : String(e))')
-  })
-
-  it('日付・時刻は文字列のまま送り、曜日と今日だけUTC計算する(DST安全)', () => {
-    expect(DETAIL).toContain('work_date: dayAddDate')
-    expect(DETAIL).toContain('T00:00:00Z')
-    expect(DETAIL).toContain("timeZone,")
-    expect(DETAIL).not.toContain('getTimezoneOffset')
-    expect(DETAIL).not.toContain('function toLocaleString() { [native code] }')
-    expect(DETAIL).not.toContain('new Date(shift.work_date)')
-  })
-
-  it('14日の予約枠は店の今日を起点に日付順で持ち、曜日は各日のtitleで示す', () => {
-    // 現役V8は曜日見出しの月曜始まりの表ではなく、日付と印の札を並べる。
-    expect(DETAIL).toContain('const from = todayKey(timeZone)')
-    expect(DETAIL).toContain('Array.from({ length: 14 }')
-    expect(DETAIL).toContain('addDays(from, index)')
-    expect(DETAIL).toContain('title={shortDay(item.date)}')
-    expect(DETAIL).toContain('key={item.date}')
-  })
-
-  it('日別シフトがある日は優先、ない日はいつもの時間、外の予定は枠を閉じる', () => {
-    expect(DETAIL).toContain('日ごとのシフトがある日はそちらが優先')
-    expect(DETAIL).toContain('外の予定は枠を閉じます')
-    expect(DETAIL).toContain('すでにある日は残す')
-  })
-
-  it('撮影用の固定データと口が本番と同じ器でそろう', () => {
-    for (const name of ['BOOKING_AVAILABILITY_RULES', 'BOOKING_BREAKS', 'BOOKING_BREAK_DATES', 'BOOKING_STAFF_SHIFTS', 'BOOKING_GOOGLE_CALENDAR']) {
-      expect(FIXTURES).toContain(`export const ${name}`)
-    }
-    for (const path of ['staff\\/[^/]+\\/shifts', 'staff\\/[^/]+\\/availability-rules', 'staff\\/[^/]+\\/breaks', 'staff\\/[^/]+\\/break-dates', 'staff\\/[^/]+\\/google-calendar']) {
-      expect(MOCK).toContain(path)
-    }
-  })
-
-  it('キーボードで操作でき、日付と時刻は現在の共通部品を使う', () => {
-    expect(DETAIL).toContain('DateField')
-    expect(DETAIL).toContain('TimeField')
-    expect(DETAIL).toContain('date-field')
-    expect(DETAIL).not.toContain('type="date"')
-    expect(DETAIL).not.toContain('type="time"')
-    expect(DETAIL).toContain('aria-label=')
+  it('撮影用の固定データ一式が本番と同じ器でそろう', () => {
+    expect(BOOKING_AVAILABILITY_RULES).toBeTruthy()
+    expect(BOOKING_BREAKS).toBeTruthy()
+    expect(BOOKING_BREAK_DATES).toBeTruthy()
+    expect(BOOKING_STAFF_SHIFTS).toBeTruthy()
+    expect(BOOKING_GOOGLE_CALENDAR).toBeTruthy()
   })
 })

@@ -1,7 +1,10 @@
 'use client'
 
 import { FolderDotName, type FolderDotFolder } from './folder-dot'
+import { usePermissionLockTip, permissionLockControlClass } from './permission-lock-tip'
 import Avatar from './avatar'
+import Checkbox from './checkbox'
+import { ListFolderContext } from './list-folder-context'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { recordTableColumns } from './record-table-columns'
 import { useTableActionWidth } from './use-table-action-width'
@@ -23,6 +26,11 @@ import presentationStyles from './table-presentation.module.css'
 import PageLink, { RowNavigation, useListNavigationHref } from './list-navigation'
 import { isRowControl } from './destination-policy'
 const CreatedRowHighlight = createContext('')
+
+function hasHeaderSelection(nodes: ReactNode): boolean {
+  return React.Children.toArray(nodes).some(node => React.isValidElement<{ children?: ReactNode; type?: string }>(node)
+    && (node.type === Checkbox || node.type === 'input' && node.props.type === 'checkbox' || hasHeaderSelection(node.props.children)))
+}
 
 /** Pencil V5/管理画面の `tPTMp` を正本にした表見出しセル。 */
 export function Th({
@@ -50,11 +58,11 @@ export function Th({
   ]
     .filter(Boolean)
     .join(' ')
+  const hasFolders = useContext(ListFolderContext)
   const hasHelp = help !== undefined && help !== null
   const actionHeading = children === '操作' && !showActionLabel
   const heading = helpLabel ?? (typeof children === 'string' ? children : 'この項目')
-  return (
-    <th className={classes} data-align={align} data-column-kind={columnKind} scope={scope} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} style={inset || weight ? { ...(inset ? { paddingInlineStart: inset } : {}), ...(weight ? { '--cell-weight': weight } : {}) } as CSSProperties : undefined} data-cell-weight={weight} {...cellProps}>
+  const content = <>
       {actionHeading ? <span className="sr-only">操作</span> : truncate ? typeof children === 'string' ? <TruncatedText className={styles.truncated} value={children} /> : <span className={styles.truncated}>{children}</span> : children}
       {hasHelp ? (
         <HelpTip label={`${heading}の説明`}>
@@ -62,6 +70,10 @@ export function Th({
           {helpHref ? <a href={helpHref}>くわしく</a> : null}
         </HelpTip>
       ) : null}
+  </>
+  return (
+    <th className={classes} data-align={align} data-column-kind={columnKind} scope={scope} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} style={inset || weight ? { ...(inset ? { paddingInlineStart: inset } : {}), ...(weight ? { '--cell-weight': weight } : {}) } as CSSProperties : undefined} data-cell-weight={weight} {...cellProps}>
+      {hasHeaderSelection(children) ? <span className={styles.headingContent} data-has-folders={hasFolders || undefined}>{content}</span> : content}
     </th>
   )
 }
@@ -110,11 +122,28 @@ export function DataTable({
   grid,
   columnSizing,
   columnWeights,
+  mobileMinWidth,
+  contentWidth,
 }: {
   children: ReactNode
   className?: string
   /** 列の幅の割合（1,2.2,…）。均等割りにせず、条件のような長い列に幅を取る。列の数と同じだけ渡す。 */
   columnWeights?: readonly number[]
+  /** 狭い画面で列を保つ必要がある一覧だけ、表内を横に送る。 */
+  mobileMinWidth?: string
+  /**
+   * 中身の幅＋上限で収める表の口。横いっぱいに引き伸ばして列の間を空けず、
+   * 全部の列を並べて比べる表（scrollAllColumns）だけ上限を超えたときに表の中を横に送る。
+   */
+  contentWidth?:
+    | boolean
+    | {
+        maxWidth?: string
+        leadMinWidth?: string
+        leadMaxWidth?: string
+        columnWidth?: string
+        scrollAllColumns?: boolean
+      }
   'data-design'?: string
   /** 時間×卓と予約一覧の寸法、飲食店のカード内の密度、アカウントのカード内の表。指定した表だけに適用する。 */
   cellPresentation?: 'friends'
@@ -155,8 +184,14 @@ export function DataTable({
   const tableDensity = density === 'compact' || density === 'records' ? density : undefined
   columns ??= tableDensity && !grid && !columnLayout ? recordTableColumns(children) : undefined
   const rowDensity = tableDensity ? undefined : density
+  const contentWidthSpec = typeof contentWidth === 'object' ? contentWidth : contentWidth ? {} : undefined
   return (
-    <CreatedRowHighlight.Provider value={urlState.highlight || createdId}><div ref={actionWidthRef} data-shared-part="list-table" data-column-sizing={columnSizing} data-cell-presentation={cellPresentation} className={[shell.frame, cellPresentation === 'friends' && cellPresentations.friendList, presentation && (presentationStyles as Record<string, string>)[presentation], className].filter(Boolean).join(' ')} data-density={rowDensity} data-table-density={tableDensity} data-table-presentation={presentation} data-column-layout={columnLayout ? '' : undefined} data-collapse-scope={columnLayout?.collapseScope} data-grid-table={grid ? '' : undefined} style={columns || columnLayout ? ({
+    <CreatedRowHighlight.Provider value={urlState.highlight || createdId}><div ref={actionWidthRef} data-shared-part="list-table" data-content-width={contentWidthSpec ? '' : undefined} data-scroll-x={contentWidthSpec?.scrollAllColumns ? '' : undefined} data-compare-columns={contentWidthSpec?.columnWidth ? '' : undefined} data-mobile-scroll={mobileMinWidth ? "" : undefined} data-column-sizing={columnSizing} data-cell-presentation={cellPresentation} className={[shell.frame, cellPresentation === 'friends' && cellPresentations.friendList, presentation && (presentationStyles as Record<string, string>)[presentation], className].filter(Boolean).join(' ')} data-density={rowDensity} data-table-density={tableDensity} data-table-presentation={presentation} data-column-layout={columnLayout ? '' : undefined} data-collapse-scope={columnLayout?.collapseScope} data-grid-table={grid ? '' : undefined} style={columns || columnLayout || mobileMinWidth || contentWidthSpec ? ({
+      ...(mobileMinWidth ? { '--table-mobile-min-width': mobileMinWidth } : {}),
+      ...(contentWidthSpec?.maxWidth ? { '--table-max-width': contentWidthSpec.maxWidth } : {}),
+      ...(contentWidthSpec?.leadMinWidth ? { '--table-lead-min-width': contentWidthSpec.leadMinWidth } : {}),
+      ...(contentWidthSpec?.leadMaxWidth ? { '--table-lead-max-width': contentWidthSpec.leadMaxWidth } : {}),
+      ...(contentWidthSpec?.columnWidth ? { '--table-compare-column-width': contentWidthSpec.columnWidth } : {}),
       ...(columns ? { '--table-columns': columns } : {}),
       ...(columnLayout ? {
         '--table-head-height': columnLayout.headHeight, '--table-row-height': columnLayout.rowHeight,
@@ -253,8 +288,9 @@ export function RowNameLink({ onOpen, onClick, ...props }: React.ComponentProps<
 }
 
 /** 名前から既存の詳細を開く操作。行き先の切り替え方は画面が保つ。 */
-export function RowNameButton({ className, selected, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean }) {
-  return <button type="button" aria-pressed={selected} data-part="row-name" {...props} className={[styles.rowNameLink, className].filter(Boolean).join(' ')} />
+export function RowNameButton({ className, selected, lockedReason, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean; lockedReason?: string }) {
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, props['aria-describedby'])
+  return <><button type="button" aria-pressed={selected} data-part="row-name" {...props} ref={lock.ref} {...lock.handlers} className={[styles.rowNameLink, lockedReason && permissionLockControlClass, className].filter(Boolean).join(' ')} />{lock.node}</>
 }
 
 export type TdProps = Omit<TdHTMLAttributes<HTMLTableCellElement>, 'align' | 'children' | 'className'> & {
@@ -279,7 +315,7 @@ export function Td({ children, align = 'left', className, collapseAt, grow, pres
     align === 'center' && styles.center,
     className,
   ].filter(Boolean).join(' ')
-  return <td className={classes} data-align={align} data-column-kind={columnKind} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} data-cell-weight={weight} style={weight ? { ...style, '--cell-weight': weight } as CSSProperties : style} {...cellProps}>{children}</td>
+  return <td className={classes} data-align={align} data-column-kind={columnKind} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} data-cell-interactive={cellProps.onClick ? '' : undefined} data-cell-weight={weight} style={weight ? { ...style, '--cell-weight': weight } as CSSProperties : style} {...cellProps}>{children}</td>
 }
 
 /** 日時の本文セル。数字の桁と補足色は共通部品が持つ。 */

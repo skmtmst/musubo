@@ -122,6 +122,8 @@ export default function QrDialog({
   const routesError = Boolean(routesErrorProp || (routesProp===undefined && fetchedError) || lookupState==='error')
   const routesPending = routesProp !== undefined ? (routesPendingProp ?? false) : fetchedRoutes === null
   const [routeId, setRouteId] = useState(initialRouteId)
+  const [syncedInitialRouteId, setSyncedInitialRouteId] = useState(initialRouteId)
+  const routeSelectionPending = open && initialRouteId !== syncedInitialRouteId
   /*
    * 一覧に無いIDを指定されたときだけ取り直す。止めた経路は一覧から
    * 外れるため、「見つからない」と「止めている」を分けるための1回。
@@ -147,6 +149,7 @@ export default function QrDialog({
   useEffect(() => {
     if (open) {
       setRouteId(initialRouteId)
+      setSyncedInitialRouteId(initialRouteId)
       setPdfState('idle')
     }
   }, [open, initialRouteId])
@@ -204,7 +207,7 @@ export default function QrDialog({
   const routeStopped = route != null && !route.isActive
   const routeMissing = routeId !== '' && !route && !routesPending && !routesError && lookupState!=='loading'
   const link = resource?.url ?? (route && route.isActive ? `${base}/r/${route.refCode}` : baseLink)
-  const blocked = resource ? Boolean(resource.stopped) : routesError || Boolean(routeId && !route) || routeStopped
+  const blocked = resource ? Boolean(resource.stopped) : routeSelectionPending || routesError || Boolean(routeId && !route) || routeStopped
 
   useEffect(() => {
     let cancelled = false
@@ -379,7 +382,7 @@ export default function QrDialog({
                   この経路は停止しています。QRコードは表示しません。
                   {stoppedDetail ? <><br />{stoppedDetail}</> : null}
                 </p>
-              ) : routesError || lookupState==='loading' ? null : routeMissing ? (
+              ) : routeSelectionPending || routesError || lookupState==='loading' ? null : routeMissing ? (
                 <p className="text-ink-faint max-w-[220px] px-4 text-center text-xs leading-relaxed">
                   選んだ経路はこのアカウントでは見つかりません。<br />経路を選び直してください。
                 </p>
@@ -486,14 +489,16 @@ export default function QrDialog({
                 URL と重なり、狭い幅では右側が切れていた。狭い幅では下へ。
               */}
               <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                <SaveErrorField names={["link"]}><SharedTextArea
+                <div className="min-w-0 flex-1"><SaveErrorField names={["link"]}><SharedTextArea
                   id="qr-link"
                   readOnly
                   rows={3}
                   value={blocked ? '' : link}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="border-hairline bg-canvas-sunken text-ink-secondary rounded-control min-w-0 flex-1 resize-none border px-3 py-2 font-mono text-xs leading-relaxed focus:outline-none"
-                /></SaveErrorField>
+                  textSize="caption"
+                  monospace
+                  tone="secondary"
+                /></SaveErrorField></div>
                 <Button
                   variant="secondary"
                   type="button"

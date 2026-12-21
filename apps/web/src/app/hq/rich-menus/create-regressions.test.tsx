@@ -14,6 +14,15 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/hq/rich-menus', useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {} }))
+// 画像の読み込みと描き直し（canvas）はブラウザ頼みなので、決まった大きさの画像として扱う。
+vi.mock('@/v8/rich-menus/new/image-crop-encode', () => ({
+  ImageCropError: class extends Error { reason = '' },
+  loadSourceImage: vi.fn(async () => ({ naturalWidth: 2500, naturalHeight: 1686 })),
+  renderCroppedImage: vi.fn(async (_img: unknown, _rect: unknown, _dims: unknown, source: { name: string; type: string }) => ({
+    file: new File(['cropped'], source.name, { type: source.type }),
+    softened: false,
+  })),
+}))
 
 let host: RichMenuCreateHost
 beforeEach(() => {
@@ -129,6 +138,9 @@ describe('統括リッチメニューのオーナー指摘の回帰', () => {
     for (const [index, letter] of ['A', 'B', 'C'].entries()) {
       expect((screen.getByLabelText(`タブ${index + 1}の名前（トーク画面のタブに出ます）`) as HTMLInputElement).value).toBe(`タブ ${letter}`)
       fireEvent.change(screen.getByLabelText(`タブ${index + 1}の画像を追加（ファイル）`), { target: { files: [new File(['png'], `${letter}.png`, { type: 'image/png' })] } })
+      // 入れた画像は、使う範囲を選んでから枠に入る。
+      fireEvent.click(await screen.findByRole('button', { name: 'この範囲で使う' }))
+      await waitFor(() => expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull())
     }
     click('次へ：ボタンの動き')
     await screen.findByText('画像の上で面を選ぶ')
@@ -246,10 +258,10 @@ describe('統括リッチメニューのオーナー指摘の回帰', () => {
   })
   it('切り替えの行き先が無い面は保存せず、その面を選んで理由を出し、一覧に赤い丸を付ける', async () => {
     await start('2つ')
-    selectArea('A'); pickIntent('メニューを切り替える')
+    selectArea('A'); pickIntent('リッチメニューを切り替える')
     selectArea('B')
     click('下書きを保存')
-    await waitFor(() => expect(screen.getByText('「メニューを切り替える」面の行き先ページが決まっていません。切り替え先を選んでください。')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('「リッチメニューを切り替える」面の行き先ページが決まっていません。切り替え先を選んでください。')).toBeTruthy())
     expect(screen.getByRole('heading', { name: /面 A「/ })).toBeTruthy()
     expect(screen.getByRole('img', { name: /直す欄が1か所/ })).toBeTruthy()
     expect(host.onSave).not.toHaveBeenCalled()

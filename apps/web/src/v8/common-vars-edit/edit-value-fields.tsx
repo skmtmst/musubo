@@ -13,6 +13,7 @@ import type { Folder } from '@line-crm/shared'
 import type { Dispatch,SetStateAction } from 'react'
 import styles from './edit.module.css'
 
+import { booleanValueText } from './edit-text'
 import { readOnlyDate,ReadOnlyValue } from './edit-impact'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 type RenderValueFieldsContext = {
@@ -80,7 +81,11 @@ export function renderValueFields({ canWrite, expiryBehavior, fallbackFieldError
             /></SaveErrorField>
           ) : (
             // 閲覧のみ：選ぶ部品は置かず、選んでいるフォルダを文字で見せる。
-            <ReadOnlyValue id="cv-folder" label="フォルダ" value={`フォルダ：${folders.find((folder) => folder.id === folderId)?.name ?? '未分類'}`} />
+            <ReadOnlyValue
+              id="cv-folder"
+              label="フォルダ"
+              value={`フォルダ：${foldersError ? '確認できません' : folderId ? (folders.find((folder) => folder.id === folderId)?.name ?? '確認できません') : '未分類'}`}
+            />
           )}
           {foldersError ? (
             <div className={styles.inlineError} data-folders-state="error">
@@ -120,18 +125,26 @@ export function renderValueFields({ canWrite, expiryBehavior, fallbackFieldError
               options={[{ value: 'stop', label: '期間外の動き：配信を止める' }, { value: 'fallback', label: '期間外の動き：代わりの値を出す' }]}
             /></SaveErrorField>
           ) : (
-            <ReadOnlyValue id="cv-expiry-behavior" label="期間外の動き" value={expiryBehavior === 'fallback' ? '期間外の動き：代わりの値を出す' : '期間外の動き：配信を止める'} />
+            <ReadOnlyValue
+              id="cv-expiry-behavior"
+              label="期間外の動き"
+              value={expiryBehavior === 'fallback'
+                ? '期間外の動き：代わりの値を出す'
+                : expiryBehavior === 'stop'
+                  ? '期間外の動き：配信を止める'
+                  : '期間外の動き：確認できません'}
+            />
           )}
           {expiryBehavior === 'fallback' && (
             <div className={styles.field}><Field label="代わりの値" htmlFor="cv-fallback-value">{!canWrite && (item.type === 'boolean' || (item.type as string) === 'date' || (item.type as string) === 'datetime') ? (
-                <ReadOnlyValue id="cv-fallback-value" label="代わりの値" value={(item.type as string) === 'boolean' ? (fallbackValue || '未選択') : readOnlyDate(fallbackValue)} />
+                <ReadOnlyValue id="cv-fallback-value" label="代わりの値" value={(item.type as string) === 'boolean' ? booleanValueText(fallbackValue) : readOnlyDate(fallbackValue)} />
               ) : item.type === 'boolean' ? (
                 <SaveErrorField names={["fallbackValue","saved","fallback_value"]}><Select
                   aria-label="代わりの値"
                   id="cv-fallback-value"
                   value={fallbackValue}
                   onChange={(next) => { setSaved(false); setFallbackValue(next) }}
-                  options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]}
+                  options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]}
                 /></SaveErrorField>
               ) : (item.type as string) === 'date' ? (
                 <SaveErrorField names={["fallbackValue","saved","fallback_value"]}><DateField id="cv-fallback-value" value={fallbackValue} onChange={(v) => { setSaved(false); setFallbackValue(v) }} /></SaveErrorField>
@@ -146,9 +159,11 @@ export function renderValueFields({ canWrite, expiryBehavior, fallbackFieldError
                   placeholder="お問い合わせください"
                   className={styles.fieldInput}
                   readOnly={!canWrite}
+                  aria-invalid={fallbackFieldError ? true : undefined}
+                  aria-describedby={fallbackFieldError ? 'cv-fallback-error' : undefined}
                 /></SaveErrorField>
               )}
-{fallbackFieldError ? <p className={styles.fieldError} role="alert">{fallbackFieldError}</p> : null}</Field></div>
+{fallbackFieldError ? <p id="cv-fallback-error" className={styles.fieldError} role="alert">{fallbackFieldError}</p> : null}</Field></div>
           )}
         </div>
       </section>

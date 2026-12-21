@@ -6,7 +6,7 @@ import { PageHeading } from '@/components/templates/page-frame'
 import authStyles from '@/components/templates/auth-page.module.css'
 import { CONTACT_URL, LEGAL_LINKS } from '@/lib/auth-email'
 import MusuboLogo from '@/components/shared/musubo-logo'
-import { Check, Clock3 } from 'lucide-react'
+import { Check, Clock3, KeyRound, ShieldCheck } from 'lucide-react'
 import applicationStyles from './application-auth.module.css'
 
 /**
@@ -39,19 +39,19 @@ export default function AuthCard({
   variant?: 'totp'
   titleId?: string
   authLayout?: 'admin' | 'ops'
-  /** ログインの何段目か（「2 / 2」）。カードの頭の右に出す。 */
+  /** ログイン用のカード配置を選ぶ。 */
   step?: { current: number; total: number }
   /** 中身が広いカード（二段階認証の設定）。 */
   wide?: boolean
   /** 申込承認フロー v01 のカード。既存のログイン画面には適用しない。 */
-  applicationFlow?: 'form' | 'sent' | 'setup' | 'pending' | 'recovery'
+  applicationFlow?: 'form' | 'sent' | 'setup' | 'pending' | 'recovery' | 'login' | 'passkey' | 'code' | 'plain' | 'enroll'
 }) {
   // ログイン前の画面もタブの題を「<見出し> | musubo」にする。
   useDocumentTitle(title)
   // V8 login confirmation/enrollment inherits its existing card tokens.
   if (variant === 'totp') return <main className={authStyles.page} data-auth-layout={authLayout}>
     <section className={authStyles.card} aria-label={title} data-auth-layout={authLayout} data-auth-width={wide ? 'wide' : undefined} data-design-node={cardNode}>
-    <AuthCardHead step={step} />
+    <AuthCardHead />
     {/* 題 20/600 と説明 1 行を 1 組の見出しとして渡す。 */}
     <PageHeading
       title={title}
@@ -82,20 +82,23 @@ export default function AuthCard({
 
   if (applicationFlow) return <main data-design-node={node} className={applicationStyles.page} data-flow={applicationFlow}>
     <section data-design-node={cardNode} className={applicationStyles.card} data-flow={applicationFlow} aria-label={title}>
-      <MusuboLogo />
+      {/* 認証前の頭は公式ロゴだけ（会社名・段数は出さない）。 */}
+      <div className={applicationStyles.brand} data-auth-head=""><MusuboLogo /></div>
       {applicationFlow === 'sent' ? <div className={applicationStyles.stateIcon} data-tone="success"><Check aria-hidden="true" /></div> : null}
       {applicationFlow === 'pending' ? <div className={applicationStyles.stateIcon} data-tone="warning"><Clock3 aria-hidden="true" /></div> : null}
-      <header className={applicationStyles.heading}><h1>{title}</h1><p>{description}</p></header>
+      {applicationFlow === 'passkey' ? <div className={applicationStyles.stateIcon} data-tone="success"><KeyRound aria-hidden="true" /></div> : null}
+      {applicationFlow === 'code' || applicationFlow === 'enroll' ? <div className={applicationStyles.stateIcon} data-tone="success"><ShieldCheck aria-hidden="true" /></div> : null}
+      <header className={applicationStyles.heading}><h1 id={titleId}>{title}</h1>{description ? <p>{description}</p> : null}</header>
       <div className={applicationStyles.body}>{children}</div>
     </section>
-    {applicationFlow === 'form' ? <div className={applicationStyles.legal}>{legal}</div> : <footer className={applicationStyles.simpleFooter}><span>musubo</span><a href={CONTACT_URL} target="_blank" rel="noreferrer">お問い合わせ</a></footer>}
+    {applicationFlow === 'form' || applicationFlow === 'login' ? <div className={applicationStyles.legal}>{legal}</div> : <footer className={applicationStyles.simpleFooter}><span>musubo</span><a href={CONTACT_URL} target="_blank" rel="noreferrer">お問い合わせ</a></footer>}
   </main>
 
   // ログインの 1 段目：二段階認証（2 段目）と同じ地・同じ幅・同じカード（枠の線なしで影だけ）。
   if (step) return (
     <main data-design-node={node} className={authStyles.page} data-auth-layout="admin" data-auth-foot="">
       <section data-design-node={cardNode} className={authStyles.card} aria-label={title} data-auth-layout="admin">
-        <AuthCardHead step={step} />
+        <AuthCardHead />
         <PageHeading title={title} titleAs="h1" titleId={titleId} inset="none" subtitle={description} subtitleSize="body" />
         {children}
       </section>
@@ -121,11 +124,10 @@ export default function AuthCard({
   )
 }
 
-/** 認証のカードでは店舗名を出さず、公式ロゴと手順だけを表示する。 */
-function AuthCardHead({ step }: { step?: { current: number; total: number } }) {
+/** 認証のカードには公式ロゴを表示する。 */
+function AuthCardHead() {
   return <div className={authStyles.head} data-auth-head="">
     <MusuboLogo />
-    {step ? <span className={authStyles.headStep}><span className="sr-only">ログインの手順 </span>{step.current} / {step.total}</span> : null}
   </div>
 }
 

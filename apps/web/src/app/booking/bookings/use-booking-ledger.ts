@@ -111,6 +111,8 @@ export function useBookingLedger() {
   // N-398: 担当者・予約経路の絞り込み。一覧の取得とCSV書出しの両方に渡す。
   const [staffFilter, setStaffFilter] = useState<string>('all')
   const [sourceFilter, setSourceFilter] = useState<string>('all')
+  // 一覧とCSVが同じ予約元を使う。その他は店頭・スタッフ入力・取り込みの合算。
+  const apiSourceFilter = sourceFilter === 'line' ? 'liff' : sourceFilter === 'phone' ? 'phone' : sourceFilter === 'other' ? 'other' : undefined
   const [staffList, setStaffList] = useState<BookingStaff[]>([])
   const [staffBreaks, setStaffBreaks] = useState<Record<string, Array<{ weekday: number; start_time: string; end_time: string }>>>({})
   /* 盤の「担当者」の絞り込み。一覧の絞り込み（staffFilter）とは別に、盤の列だけを絞る。 */
@@ -290,7 +292,7 @@ export function useBookingLedger() {
         query: query.trim() || undefined,
         menuName: menuFilter === 'all' ? undefined : menuFilter,
         staffId: staffFilter === 'all' ? undefined : staffFilter,
-        // 予約元は今読んでいる予約へ画面側で当てる（LINE・電話・その他の3つにまとめる）。
+        source: apiSourceFilter,
         ...rangeFilterParams(),
       })
       if (requestId !== listRequestRef.current || listAccountRef.current !== requestedAccountId) return
@@ -303,7 +305,7 @@ export function useBookingLedger() {
     } finally {
       if (requestId === listRequestRef.current && listAccountRef.current === requestedAccountId) setLoading(false)
     }
-  }, [menuFilter, page, query, rangeFilterParams, selectedAccountId, sourceFilter, staffFilter, tab])
+  }, [apiSourceFilter, menuFilter, page, query, rangeFilterParams, selectedAccountId, staffFilter, tab])
 
   useEffect(() => {
     load()
@@ -359,7 +361,7 @@ export function useBookingLedger() {
       query: query.trim() || undefined,
       menuName: menuFilter === 'all' ? undefined : menuFilter,
       staffId: staffFilter === 'all' ? undefined : staffFilter,
-      source: sourceFilter === 'line' ? 'liff' : sourceFilter === 'phone' ? 'phone' : undefined,
+      source: apiSourceFilter,
       ...rangeFilterParams(),
     })
       .catch(() => setError('CSVを書き出せませんでした。通信を確認して、もう一度お試しください。'))
@@ -601,13 +603,13 @@ export function useBookingLedger() {
     rate: summary.monthTotal > 0 ? Math.round((summary.monthCancelled / summary.monthTotal) * 100) : null,
   }
   const menuCounts = new Map(summary.byMenu.map((item) => [item.name, item.total]))
-  // 予約元はサーバの総数ではなく、いま読んでいる予約に当てる。件数もその範囲で数える。
+  // 一覧はAPIで絞った総数とページを使う。日・週の盤は取得済みの全ページから絞る。
   const sourceScoped = sourceFilter !== 'all'
-  const shown = sourceScoped ? items.filter((row) => matchesLedgerSource(row, sourceFilter)) : items
+  const shown = items
   const visibleCalendarItems = sourceScoped ? calendarItems.filter((row) => matchesLedgerSource(row, sourceFilter)) : calendarItems
-  const visibleTotal = sourceScoped ? shown.length : total
+  const visibleTotal = total
   const pageCount = Math.max(1, Math.ceil(visibleTotal / PAGE_SIZE))
-  const current = sourceScoped ? 1 : Math.min(page, pageCount)
+  const current = Math.min(page, pageCount)
 
   /*
    * 「まだ予約が無い」と「絞り込みで0件」は言い分ける（#635）。

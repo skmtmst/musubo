@@ -1,5 +1,4 @@
-import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
-import { jstDate as japanDate } from '@/lib/jst-datetime'
+import { formatYen } from '@line-crm/shared'
 import { type BookingAdminDetail, type BookingAuditLog, type BookingNotificationPolicy, type BookingOperationResult } from '@/lib/api'
 
 import { formatDateTime, formatTime } from '@/lib/format'
@@ -132,25 +131,59 @@ export function decideDescription(
   }
 }
 
-export function jpDateTime(iso: string): string {
-  return formatDateTime(iso)
+export function jpDateTime(iso: string, timeZone = 'Asia/Tokyo'): string {
+  return formatDateTime(iso, '—', undefined, timeZone)
 }
 
-export function jpTime(iso: string): string {
-  return formatTime(iso)
+export function jpTime(iso: string, timeZone = 'Asia/Tokyo'): string {
+  return formatTime(iso, '—', timeZone)
 }
 
 export function jpStamp(iso: string): string {
   return formatDateTime(iso)
 }
 
-export function jstDate(iso: string): string {
-  return japanDate(new Date(iso))
+/** 予約の店の暦を使い、端末の時間帯には依存しない。 */
+function localParts(iso: string, timeZone: string) {
+  return Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(part => [part.type, part.value]))
+}
+export function jstDate(iso: string, timeZone = 'Asia/Tokyo'): string {
+  const parts = localParts(iso, timeZone)
+  return `${parts.year}-${parts.month}-${parts.day}`
+}
+export function jstHHMM(iso: string, timeZone = 'Asia/Tokyo'): string {
+  const parts = localParts(iso, timeZone)
+  return `${parts.hour}:${parts.minute}`
 }
 
-export function jstHHMM(iso: string): string {
-  const jst = japanCalendar(new Date(iso))
-  return jst.toISOString().slice(11, 16)
+/**
+ * 予約の料金を言葉で出すときの言葉。料金の形が「お問い合わせ」「無料」のメニューは金額 0 で
+ * 記録されるので、金額だけを見ると「¥0」と出て、決まった料金や無料と取り違えやすい。
+ * 予約した時の写しの料金の形を見て言葉にする。金額が 0 でない（予約のあとで料金を入れた）ときや、
+ * 料金の形が分からないときは null を返し、呼び出し側が金額を出す。
+ */
+export function bookedPriceWord(price: number, priceMode: string | null | undefined): 'お問い合わせ' | '無料' | null {
+  if (price !== 0) return null
+  if (priceMode === 'inquiry') return 'お問い合わせ'
+  if (priceMode === 'free') return '無料'
+  return null
+}
+
+/** 料金の表示は詳細・小窓・一覧で共通にする。数値の計算や保存には使わない。 */
+export function bookedPriceLabel(price: number, priceMode: string | null | undefined, taxIncluded = false): string {
+  return bookedPriceWord(price, priceMode) ?? `${formatYen(price)}${taxIncluded ? '（税込）' : ''}`
+}
+
+/** 一覧に含まれる予約時の写しを読む。現在のメニューや名前から料金種別を推測しない。 */
+export function bookedRequestPriceLabel(booking: { price_at_booking: number; menu_snapshot_json?: string | null }): string {
+  let mode: string | null = null
+  try {
+    const snapshot: unknown = booking.menu_snapshot_json ? JSON.parse(booking.menu_snapshot_json) : null
+    if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && 'price_mode' in snapshot && typeof snapshot.price_mode === 'string') {
+      mode = snapshot.price_mode
+    }
+  } catch { /* 写しの無い古い予約と同じ金額表示を保つ。 */ }
+  return bookedPriceLabel(booking.price_at_booking, mode)
 }
 
 /** 予約番号。id は UUID なので、そのままだと読み上げられない。 */
@@ -216,8 +249,8 @@ export function snapshotEditBase(detail: BookingAdminDetail) {
   return {
     menuId: detail.menuId,
     staffId: detail.staffId,
-    date: jstDate(detail.startsAt),
-    time: jstHHMM(detail.startsAt),
+    date: jstDate(detail.startsAt, detail.timeZone),
+    time: jstHHMM(detail.startsAt, detail.timeZone),
     startsAt: detail.startsAt,
     price: detail.price,
     customerNote: detail.customerNote ?? '',

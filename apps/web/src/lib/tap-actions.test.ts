@@ -16,9 +16,11 @@ describe('押したらの決まり（YPzmo）', () => {
   test.each(['menu_id=m1', 'menu=m1', 'menu_id=m1&menu=old'])('保存済みの予約メニューを読み戻す: %s', (query) => {
     expect(tapActionFromUri(`https://liff.line.me/L-1/?page=salon-book&${query}`)).toEqual({ kind: 'booking', refId: 'm1' })
   })
-  test('選べるのは絵の順の6つ', () => {
-    expect(TAP_ACTION_DEFS.map((def) => def.label)).toEqual(['URLを開く', 'テキストを送る', '予約', '回答フォーム', '予約履歴', '来店スタンプ'])
-    expect(TAP_ACTION_DEFS.filter((def) => def.needsLiff).map((def) => def.kind)).toEqual(['booking', 'form', 'booking_history', 'visit_stamp'])
+  test('選べるのは絵の順の7つ（来店スタンプの次にクーポン）', () => {
+    expect(TAP_ACTION_DEFS.map((def) => def.label)).toEqual(['URLを開く', 'テキストを送る', '予約', '回答フォーム', '予約履歴', '来店スタンプ', 'クーポン'])
+    expect(TAP_ACTION_DEFS.filter((def) => def.needsLiff).map((def) => def.kind)).toEqual(['booking', 'form', 'booking_history', 'visit_stamp', 'coupon'])
+    expect(tapActionLiffUrl('L-1', 'coupon')).toBe('https://liff.line.me/L-1/?page=coupons')
+    expect(tapActionFromUri('https://liff.line.me/L-1/?page=coupons')).toEqual({ kind: 'coupon', refId: '' })
   })
 
   test('動き→LIFF の URL と、URL→動きが行って戻る', () => {

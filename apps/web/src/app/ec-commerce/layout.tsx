@@ -1,23 +1,9 @@
 'use client'
 
-import { useEffect, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
-import { useAccount } from '@/contexts/account-context'
-import { useAccountStyle } from '@/hooks/use-account-style'
-import ListState from '@/components/shared/list-state'
+import type { ReactNode } from 'react'
+import StyleGate, { EC_COMMERCE_ROUTE } from '@/components/shared/style-gate'
 
-/** メニューを経由せずURLを開いた場合も、選択中のEC用途以外には画面を出さない。 */
+/** メニューを経由せずURLを開いた場合も、EC を選び終えた店以外には画面を出さず、共通の案内を出す。 */
 export default function EcCommerceLayout({ children }: { children: ReactNode }) {
-  const router = useRouter()
-  const { selectedAccountId } = useAccount()
-  const profile = useAccountStyle(selectedAccountId)
-  const isEc = profile.status === 'ready' && profile.data?.style === 'ec' && profile.data.styleSelected === true
-
-  useEffect(() => {
-    if (profile.status === 'ready' && !isEc) router.replace('/settings')
-  }, [isEc, profile.status, router])
-
-  if (!selectedAccountId || profile.status === 'loading' || profile.status === 'idle') return <ListState kind="loading" />
-  if (profile.status === 'error') return <ListState kind="error" title="使い方を確認できませんでした" onRetry={profile.reload} />
-  return isEc ? children : null
+  return <StyleGate route={EC_COMMERCE_ROUTE}>{children}</StyleGate>
 }

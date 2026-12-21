@@ -511,6 +511,7 @@ export function emptyCommonVarUsageImpact(): CommonVarUsageImpact {
     blockingTotal: 0,
     historicalTotal: 0,
     sendingFixedTotal: 0,
+    reservationFixedTotal: 0,
     unscopedFormTotal: 0,
     byKind: Object.fromEntries(
       Object.keys(COMMON_VAR_USAGE_KIND_LABELS).map((kind) => [kind, 0]),

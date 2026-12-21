@@ -1,3 +1,4 @@
+import { seedAdminStorage } from './seed-admin-storage.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -43,7 +44,7 @@ for (const width of [1152, 1440]) for (const delay of [0, 600]) {
       // 実際に配る共通の読み込み文へ故障を入れる。配信ファイルは書き換えない。
       await route.fulfill({ response, body: (await response.text()).replaceAll('読み込んでいます', '権限を確認しています') })
     })
-    await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
+    await page.addInitScript(seedAdminStorage, PARITY_INIT)
     await page.addInitScript(observePermissionFrames)
     const answer = async (method, path) => {
       const url = new URL(path, base)
@@ -144,7 +145,17 @@ for (const width of [1152, 1440]) for (const delay of [0, 600]) {
           assert.equal(await control.count(), 1, `タブの指定 ${owner} ${item.label}`)
           if (!await control.isVisible()) continue
           const label = await control.textContent()
+          const before = page.url()
           await observe(`タブ ${owner} ${label}`, () => control.click())
+          const preparing = page.locator('[role="dialog"]:has([data-shared-part="preparing-dialog"]):visible')
+          if (await preparing.count()) await observe(`案内を閉じる ${owner} ${label}`, () => preparing.getByRole('button', { name: '閉じる', exact: true }).click())
+          if (new URL(page.url()).pathname !== new URL(before).pathname) {
+            const declaredLink = item.href && page.url() === new URL(item.href, before).href
+            const connectionSettings = new URL(before).pathname === '/chats' && ['Instagram', 'メール'].includes(label.trim()) && new URL(page.url()).pathname === '/settings/sns'
+            assert.ok(declaredLink || connectionSettings, `予期しないタブの画面移動: ${before} ${label} → ${page.url()}`)
+            await observe(`タブから戻る ${owner} ${label}`, () => declaredLink ? page.goto(before, { waitUntil: 'domcontentloaded' }) : page.goBack(), before)
+            assert.equal(page.url(), before, '戻った後も元の画面と絞り込みを保つ')
+          }
         }
       }
       for (const path of routes) {
@@ -173,7 +184,14 @@ for (const width of [1152, 1440]) for (const delay of [0, 600]) {
         await tabs(`スタイル ${style}`)
         // EC専用の入口はECを選び済みのときだけ現れる。その条件で元の切り替えも見張る。
         if (style === 'ec') for (const path of ['/templates', '/settings/customer-look', '/ec-commerce']) {
-          const link = page.locator(`a[href="${path}"]:visible`).first()
+          // 白い板が狭いと設定の目次は畳まれる。実際の入口から開いて移動する。
+          if (path === '/ec-commerce') {
+            const toggle = page.getByRole('button', { name: '設定内の移動', exact: true })
+            if (await toggle.isVisible()) await toggle.click()
+          }
+          const link = path === '/ec-commerce'
+            ? page.getByRole('navigation', { name: '設定の中のメニュー', exact: true }).locator(`a[href="${path}"]`).first()
+            : page.locator(`a[href="${path}"]:visible`).first()
           await link.waitFor()
           await observe(`EC 画面間 ${path}`, () => link.click(), path)
         }

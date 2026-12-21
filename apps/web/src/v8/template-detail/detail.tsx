@@ -1,12 +1,12 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChevronDown, CircleAlert, Copy, GitCompare, List, Pencil, RotateCcw, Send, Upload } from 'lucide-react';
-import Link from '@/components/shared/list-navigation'
-
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { validateFlexContent } from '@line-crm/shared';
 import { api, ApiError } from '@/lib/api';
@@ -16,6 +16,8 @@ import { CreatePage } from '@/components/templates/create-page';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import Button from '@/components/shared/button'
+import DetailActions from '@/components/shared/detail-actions'
+import ListDateTime from '@/components/shared/list-date-time'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { TemplateDeleteDialog } from '@/v8/templates/public/delete-dialog/index'
@@ -23,8 +25,9 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import DialogUsageTable from '@/components/shared/dialog-usage-table'
 import LinePreview, { LinePreviewFlex as FlexPreviewComponent, LinePreviewMessage } from '@/components/shared/line-preview';
 import { InsertText } from '@/components/shared/insert-text-field';
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../../components/templates/template-preview-model'
 import TargetMissing from '@/components/shared/target-missing'
+import Disclosure from '@/components/shared/disclosure'
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { buildUsageRows, insertionNames, isTemplateDetailData, lineChanges, messageTypeText, publishRowState, shortStamp, templateDeleteDescription, type TemplateDetailData, type TemplateVersionItem, type UsageRow } from './model';
 import styles from './detail.module.css'
 import { formatNumber as polishFormatNumber } from '@/lib/format';
@@ -40,7 +43,7 @@ import Notice from '@/components/shared/notice'
 import { ListEmptyMessage } from '@/components/shared/list-state'
 
 /*
- * ★V8 テンプレートの詳細（一から書いた画面・2026-10-07）。
+ * ★V8 テンプレートの詳細。
  * Pencil：詳細（未公開の変更あり）、削除できない窓 、公開の確かめ 、
  * 使っていないときの削除の確認 。
  *
@@ -78,6 +81,8 @@ export default function TemplateDetailV8() {
   const [error, setError] = useState('')
   const [missing, setMissing] = useState(false)
   const [folderName, setFolderName] = useState<string | null>(null)
+  const [folderStatus, setFolderStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [folderAttempt, setFolderAttempt] = useState(0)
   const [monthlySends, setMonthlySends] = useState<number | null | undefined>(undefined)
 
   const [showAllUsages, setShowAllUsages] = useState(false)
@@ -109,8 +114,9 @@ export default function TemplateDetailV8() {
   const [duplicateError, setDuplicateError] = useState('')
   const usageRef = useRef<HTMLDivElement>(null)
 
-  /* N-144：編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
+  /* 編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
   const canMutate = useFeatureAccess('templates')
+  const canBroadcast = useFeatureAccess('broadcasts')
   const canMutateRef = useRef(canMutate); canMutateRef.current = canMutate
   usePageTitle(template?.name ?? null)
 
@@ -120,8 +126,8 @@ export default function TemplateDetailV8() {
     try {
       const res = await api.templates.versions(id)
       if (!mounted.current || renderedScope !== scope.current) return
-      if (res.success) setVersions(res.data)
-      else setVersionsError('版の履歴を読み込めませんでした。もう一度お試しください。')
+      if (res.success && Array.isArray(res.data)) setVersions(res.data)
+      else { setVersions(null); setVersionsError('版の履歴を読み込めませんでした。もう一度お試しください。') }
     } catch (saveFailure) {
       if (!mounted.current || renderedScope !== scope.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
@@ -148,8 +154,7 @@ export default function TemplateDetailV8() {
       const detail = await api.templates.get(id)
       if (!current()) return
       if (detail.success && isTemplateDetailData(detail.data)) { loadedScope.current = renderedScope; setTemplate(detail.data) }
-      else if (!detail.success) setError('テンプレートを読み込めませんでした。もう一度お試しください。')
-      else setMissing(true)
+      else setError('テンプレートを読み込めませんでした。もう一度お試しください。')
     } catch (caught) {
       if (!current()) return
       const fieldFailure = saveErrors.capture(caught);
@@ -173,14 +178,18 @@ export default function TemplateDetailV8() {
 
   /* フォルダ名と今月送った数は詳細口に無いので、持っている口で拾う。 */
   useEffect(() => {
-    if (!selectedAccountId) return
+    setFolderName(null)
+    if (!selectedAccountId) { setFolderStatus('loading'); return }
     let cancelled = false
+    setFolderStatus('loading')
     api.folders.list('template', selectedAccountId).then((res) => {
-      if (cancelled || !res.success) return
+      if (cancelled) return
+      if (!res.success) { setFolderStatus('error'); return }
       setFolderName(res.data.find((folder) => folder.id === template?.folderId)?.name ?? null)
-    }).catch(() => {})
+      setFolderStatus('ready')
+    }).catch(() => { if (!cancelled) setFolderStatus('error') })
     return () => { cancelled = true }
-  }, [selectedAccountId, template?.folderId])
+  }, [selectedAccountId, template?.folderId, folderAttempt])
 
   useEffect(() => {
     if (!selectedAccountId || !template) return
@@ -302,6 +311,9 @@ export default function TemplateDetailV8() {
         category: template.category,
         messageType: inUseVersion.messageType ?? template.messageType,
         messageContent: inUseVersion.messageContent,
+        messageBubbles: inUseVersion.messageBubbles ?? null,
+        question: inUseVersion.question ?? null,
+        questionStatus: 'draft',
         folderId: template.folderId ?? null,
         ...(inUseVersion.carouselActions !== undefined ? { carouselActions: inUseVersion.carouselActions } : {}),
         ...(inUseVersion.carouselTapLimitMode === 'none' || inUseVersion.carouselTapLimitMode === 'once' ? { carouselTapLimitMode: inUseVersion.carouselTapLimitMode } : {}),
@@ -339,7 +351,7 @@ export default function TemplateDetailV8() {
     return <SaveErrorScope errors={saveErrors}><TargetMissing kind="not-found" title="このテンプレートは見つかりません" description="削除されたか、別の LINE アカウントのものです。一覧から選び直してください。" backHref="/templates" backLabel="テンプレートの一覧へ戻る" /></SaveErrorScope>
   }
   if (error || (!loading && !template)) {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="テンプレートを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void reload()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="テンプレートを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => reload()} /></SaveErrorScope>
   }
 
   const backLink = <></>
@@ -354,8 +366,9 @@ export default function TemplateDetailV8() {
 
   const editHref = template.question
     ? `/templates/questions/new?id=${encodeURIComponent(id)}`
+    : template.messageType === 'carousel' ? `/templates/carousel?id=${encodeURIComponent(id)}`
     : `/templates/edit?id=${encodeURIComponent(id)}${template.messageType === 'imagemap' && /"video"\s*:/.test(draftContent) ? '&kind=rich_video' : ''}`
-  const folderLabel = folderName ?? (template.folderId ? template.category : '未分類')
+  const folderLabel = !template.folderId ? '未分類' : folderStatus === 'loading' ? '読み込み中…' : folderStatus === 'error' ? 'フォルダを確認できません' : folderName ?? template.category
   const insertions = insertionNames(draftContent)
   const visibleUsages = showAllUsages ? usageRows : usageRows.slice(0, USAGE_VISIBLE)
   const compareBefore = compareTarget === 'draft' ? inUseVersion?.messageContent ?? null : (versions ?? []).find((v) => v.versionNumber === compareTarget)?.messageContent ?? null
@@ -392,18 +405,25 @@ export default function TemplateDetailV8() {
         ? `変わるところ（版${inUseVersion?.versionNumber ?? emptyValue('unknown')} → 下書き）`
         : `比べる（版${compareTarget} → いま使っている版${inUseVersion?.versionNumber ?? ''}）`}
       before={compareBefore}
-      after={compareAfter}
+      after={compareAfter} messageType={template.messageType} beforeType={compareTarget === 'draft' ? inUseVersion?.messageType : versions?.find(version => version.versionNumber === compareTarget)?.messageType} afterType={compareTarget === 'draft' ? template.messageType : inUseVersion?.messageType}
     />
   ) : null
 
   const side = (
     <div className={styles.side}>
-      {canMutate ? (
+      <PreviewFirst preview={<>{flexError ? (
+        <Notice tone="danger" heading={<> {flexError} </>} >このままでは公開できません。
+            {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
+      ) : (
+        <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
+          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} tokenNames={tokenNames} /> : (
+            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00" tokenNames={tokenNames}>
+              {draftContent || '（本文がまだありません）'}
+            </LinePreviewMessage>
+          )}
+        </LinePreview>
+      )}</>}>{canMutate ? (
         <div className={styles.sideActions}>
-          <Button href={`/broadcasts/new?templatePicker=1&templateId=${encodeURIComponent(id)}`} variant="secondary">
-            <Send size={16} aria-hidden="true" />
-            一斉配信で使う
-          </Button>
           {inUseVersion ? (
             <Button variant="secondary" onClick={() => void duplicate()} busy={duplicating} busyLabel="複製しています…">
               <Copy size={16} aria-hidden="true" />
@@ -418,23 +438,12 @@ export default function TemplateDetailV8() {
         <CardHeader size="content" title="このテンプレートについて" />
         <dl className={styles.aboutList}>
           <div className={styles.aboutRow}><dt>種類</dt><dd>{messageTypeText(template.messageType)}</dd></div>
-          <div className={styles.aboutRow}><dt>フォルダ</dt><dd>{folderLabel}</dd></div>
+          <div className={styles.aboutRow}><dt>フォルダ</dt><dd>{folderLabel}{template.folderId && folderStatus === 'error' ? <Button type="button" variant="secondary" onClick={() => setFolderAttempt(value => value + 1)}>フォルダを読み直す</Button> : null}</dd></div>
           <div className={styles.aboutRow}><dt>今月送った数</dt><dd>{monthlySends === undefined ? '読み込み中…' : monthlySends === null ? '—' : `${polishFormatNumber(monthlySends)} 通`}</dd></div>
           <div className={styles.aboutRow}><dt>差し込み</dt><dd title={insertions.join('・')}>{insertions.length > 0 ? insertions.join('・') : 'なし'}</dd></div>
         </dl>
       </Card>
-      {flexError ? (
-        <Notice tone="danger" heading={<> {flexError} </>} >このままでは公開できません。
-            {canMutate ? <Link href={editHref} className={styles.inlineLink}>再編集で直してください。</Link> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
-      ) : (
-        <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
-          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (
-            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00">
-              {buildTemplatePreview(draftContent, EMPTY_TEMPLATE_REFERENCES).content}
-            </LinePreviewMessage>
-          )}
-        </LinePreview>
-      )}
+      </PreviewFirst>
     </div>
   )
 
@@ -456,8 +465,11 @@ export default function TemplateDetailV8() {
         {compareTarget === 'draft' ? compareBox : null}
 
         <Card variant="form" aria-label="本文">
-          <CardHeader size="content" title={template.hasDraft ? '本文（下書き）' : '本文'} meta="緑の印は差し込み。受け取る人ごとに変わります。" action={canMutate ? <Button href={editHref} variant="secondary" icon={<Pencil aria-hidden="true" />}>編集する</Button> : undefined} />
-          <div className={styles.bodyBox}>{template.messageType === 'text' ? <InsertText tokenNames={tokenNames} value={draftContent} /> : draftContent}</div>
+          <CardHeader size="content" title={template.hasDraft ? '本文（下書き）' : '本文'} meta="緑の印は差し込み。受け取る人ごとに変わります。" action={canMutate ? <DetailActions primaryAllowed={canBroadcast}
+            secondary={<Button href={editHref} variant="secondary" icon={<Pencil aria-hidden="true" />}>編集する</Button>}
+            primary={<Button href={`/broadcasts/new?templatePicker=1&templateId=${encodeURIComponent(id)}`} lockedReason={template.publishedVersion === 0 ? "公開してから一斉配信で使えます。" : undefined} variant={template.hasDraft ? "secondary" : "primary"} icon={<Send aria-hidden="true" />}>{template.hasDraft && template.publishedVersion > 0 ? "公開済みの版を一斉配信で使う" : "一斉配信で使う"}</Button>}
+          /> : undefined} />
+          <div className={styles.bodyBox}>{template.messageType === 'text' ? <InsertText tokenNames={tokenNames} value={draftContent} /> : contentExcerpt(template.messageType, draftContent, 200)}</div>
         </Card>
 
         <div ref={usageRef}><Card variant="form" aria-label="使っている所">
@@ -481,7 +493,7 @@ export default function TemplateDetailV8() {
           {versions === null && !versionsError ? <DetailLoading /> : versionsError ? (
             <div className={styles.versionError}>
               <p className={styles.errorText}>{versionsError}</p>
-              <Button variant="secondary" onClick={() => loadVersions()} busyLabel="処理中…">もう一度読み込む</Button>
+              <Button variant="secondary" onClick={() => loadVersions()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
             </div>
           ) : (
             <>
@@ -490,7 +502,7 @@ export default function TemplateDetailV8() {
                   <span className={styles.versionNum}>版{nextVersionNumber}</span>
                   <div className={styles.versionText}>
                     <p className={styles.versionLabel}>下書き（まだ公開していない）</p>
-                    <p className={styles.versionMeta}>{shortStamp(template.updatedAt)}</p>
+                    <p className={styles.versionMeta}><ListDateTime value={template.updatedAt} /></p>
                   </div>
                   {inUseVersion ? (
                     <div className={styles.versionActions}>
@@ -507,7 +519,7 @@ export default function TemplateDetailV8() {
                       {version.status === 'in_use' ? 'いま使っている版'
                         : version.status === 'reserved' ? `予約した版（${version.effectiveFrom ? `${shortStamp(version.effectiveFrom)}から使う` : '予約中'}）` : '前の版'}
                     </p>
-                    <p className={styles.versionMeta}>{`${version.creatorName ?? '作成者不明'}・${shortStamp(version.createdAt)}`}</p>
+                    <p className={styles.versionMeta}>{version.creatorName ?? '作成者不明'}・<ListDateTime value={version.createdAt} /></p>
                   </div>
                   {version.status !== 'in_use' ? (
                     <div className={styles.versionActions}>
@@ -567,7 +579,7 @@ export default function TemplateDetailV8() {
             </div>
           ) : null}
           {inUseVersion ? (
-            <ChangeBox title={`変わるところ（版${inUseVersion.versionNumber} → 版${nextVersionNumber}）`} before={inUseVersion.messageContent} after={draftContent} />
+            <ChangeBox title={`変わるところ（版${inUseVersion.versionNumber} → 版${nextVersionNumber}）`} before={inUseVersion.messageContent} after={draftContent} messageType={template.messageType} beforeType={inUseVersion.messageType} />
           ) : null}
         </div>
       </Dialog>
@@ -629,12 +641,14 @@ export default function TemplateDetailV8() {
 }
 
 /** 版の差（－ 消えた行・＋ 増えた行）。同じなら「違いはありません」。 */
-export function ChangeBox({ title, before, after }: { title: string; before: string; after: string }) {
+export function ChangeBox({ title, before, after, messageType, beforeType = messageType, afterType = messageType }: { title: string; before: string; after: string; messageType?: string; beforeType?: string; afterType?: string }) {
   const changes = lineChanges(before, after)
+  const hasFlex = beforeType === 'flex' || afterType === 'flex'
   return (
     <div className={styles.changeBox}>
       <p className={styles.changeTitle}>{title}</p>
-      {changes.length === 0 ? <p className={styles.changeSame}>違いはありません</p> : changes.map((change, index) => (
+      {hasFlex && changes.length > 0 ? <><p className="text-caption">変更前：{contentExcerpt(beforeType ?? 'text', before, 200) || '未設定'}</p><p className="text-caption">変更後：{contentExcerpt(afterType ?? 'text', after, 200) || '未設定'}</p><p className="text-caption">カードの設定が変わります。詳しい変更はJSONで確認できます。</p></> : null}
+      {hasFlex && changes.length > 0 ? <Disclosure title="JSONで変更の詳細を見る" appearance="inset" size="compact">{changes.map((change, index) => <p key={index} className={change.kind === 'removed' ? styles.changeRemoved : styles.changeAdded}>{change.kind === 'removed' ? '－ ' : '＋ '}{change.text}</p>)}</Disclosure> : changes.length === 0 ? <p className={styles.changeSame}>違いはありません</p> : changes.map((change, index) => (
         <p key={`${change.kind}-${index}`} className={change.kind === 'removed' ? styles.changeRemoved : styles.changeAdded}>
           {change.kind === 'removed' ? '－ ' : '＋ '}{change.text}
         </p>

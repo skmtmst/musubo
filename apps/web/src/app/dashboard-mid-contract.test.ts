@@ -1,51 +1,107 @@
-import { readUiSource } from '../../scripts/test-ui-source.mjs'
-const fs = { readFileSync: readUiSource }
-import path from 'node:path'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { dashboardNotificationDestination } from '@/components/dashboard/notification-summary'
 
-import { describe, expect, it } from 'vitest'
+const fx = vi.hoisted(() => ({
+  entryRoutesList: vi.fn(),
+  shipments: vi.fn(),
+  listRequests: vi.fn(),
+}))
 
-const PAGE = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8')
-const QR = fs.readFileSync(path.join(process.cwd(), 'src/components/dashboard/qr-dialog.tsx'), 'utf8')
-const SHIPMENT = fs.readFileSync(path.join(process.cwd(), 'src/components/dashboard/shipment-panel.tsx'), 'utf8')
-const NOTIFY = fs.readFileSync(path.join(process.cwd(), 'src/components/dashboard/notification-summary.ts'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, loading: false }),
+}))
+vi.mock('@/lib/qr-image', () => ({
+  qrToDataURL: vi.fn().mockResolvedValue('data:image/png;base64,'),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    bookingApi: {
+      ...actual.bookingApi,
+      listRequests: fx.listRequests,
+    },
+    api: {
+      ...actual.api,
+      entryRoutes: { ...actual.api.entryRoutes, list: fx.entryRoutesList },
+      ecCommerce: { ...actual.api.ecCommerce, shipments: fx.shipments },
+    },
+  }
+})
 
-/** 注釈を落とす。「なぜ直したか」の文が字面に当たるのを避ける。 */
-function code(src: string): string {
-  return src
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '')
-}
+import QrDialog from '@/components/dashboard/qr-dialog'
+import ShipmentPanel from '@/components/dashboard/shipment-panel'
+import DashboardPage from '@/v8/dashboard/dashboard'
 
-describe('ダッシュボード点検・中の契約(#491)', () => {
-  it('中2:予約の明細は今日以降100件に区切り、器違いで落ちない', () => {
-    expect(PAGE).toContain("bookingApi.listRequests(selectedAccountId, 'all', { from: todayStartIso, limit: 100 })")
-    expect(PAGE).toContain('Array.isArray(result.requests) ? result.requests : null')
+beforeEach(() => {
+  fx.entryRoutesList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.shipments.mockReset().mockRejectedValue(new Error('INTERNAL_SQL_ERR'))
+  fx.listRequests.mockReset().mockResolvedValue({
+    requests: [{ id: 'req-bad', requestedDate: 'invalid-date', status: 'pending', customerName: '顧客' }],
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('ダッシュボードのQR・出荷予定・通知遷移・予約明細の振る舞い', () => {
+  it('QRダイアログはroutesを親から受け取れば追加でentryRoutes.listを呼ばない', () => {
+    render(
+      React.createElement(QrDialog, {
+        open: true,
+        onClose: vi.fn(),
+        accountName: '本店',
+        routes: [{ id: 'r1', name: '店頭QR', code: 'shop', url: 'https://example.com/r/shop' } as never],
+      }),
+    )
+    expect(fx.entryRoutesList).not.toHaveBeenCalled()
   })
 
-  it('中3:追加URL一覧は外で1回取り、QRダイアログへ渡す', () => {
-    // DASH-09: null は取得中。アカウント切替直後に前の経路を残さない。
-    expect(PAGE).toContain('routes={routes ?? []}')
-    expect(QR).toContain('const routes = routesProp ?? fetchedRoutes')
-    expect(QR).toContain('if (!open || routesProp || resource) return')
-    expect(QR.match(/api\.entryRoutes\.list\(\)/g)).toHaveLength(1)
+  it('出荷予定の取得失敗時は内部エラーを出さず定型文と再読込ボタンを出し、押すと再取得する', async () => {
+    const { container } = render(React.createElement(ShipmentPanel, { accountId: 'account-a' }))
+    await waitFor(() => {
+      expect(container.textContent).toContain('出荷予定を読み込めませんでした。')
+    })
+    expect(container.textContent).not.toContain('INTERNAL_SQL_ERR')
+    expect(container.textContent).not.toContain('取得できません')
+
+    const retryBtn = screen.getByRole('button', { name: 'もう一度読み込む' })
+    fireEvent.click(retryBtn)
+    await waitFor(() => expect(fx.shipments).toHaveBeenCalledTimes(2))
   })
 
-  it('中4:壊れた日付で画面を落とさず、今日の数に入れない', () => {
-    expect(code(PAGE)).toContain("if (Number.isNaN(date.getTime())) return ''")
+  it('未知の通知種別でも/updatesへ遷移先を返し、nullにしない', () => {
+    expect(
+      dashboardNotificationDestination({
+        id: 'n1', eventType: 'unknown_future_kind', title: 'お知らせ', body: '', createdAt: '2026-12-01T00:00:00Z', read: false,
+      } as never),
+    ).toBe('/updates')
   })
 
-  it('中5:出荷予定の失敗は決まった文と読み直しを出す', () => {
-    // N-008: 「取得できませんでした」は禁止文言。共通の読み直し文に揃える。
-    expect(code(SHIPMENT)).toContain("setError('通信状況を確認して、もう一度お試しください')")
-    expect(SHIPMENT).toContain('もう一度読み込む')
-    expect(SHIPMENT).toContain('setAttempt((count) => count + 1)')
-    expect(code(SHIPMENT)).not.toContain('e.message')
-  })
+  it('ダッシュボードは予約明細を今日以降100件で取得し、壊れた日付でも画面を落とさない', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: false, error: 'none' }), { status: 404 }))
+    render(React.createElement(DashboardPage))
 
-  it('中7:知らない種類の通知も行き先があり、押して何も起きない tap にしない', () => {
-    expect(code(NOTIFY)).toContain("return '/updates'")
-    expect(code(NOTIFY)).not.toContain('return null')
-    expect(PAGE).toContain('dashboardNotificationDestination')
+    await waitFor(() => {
+      expect(fx.listRequests).toHaveBeenCalledWith(
+        'account-a',
+        'all',
+        expect.objectContaining({ limit: 100, from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) }),
+      )
+    })
+    expect(document.body.textContent).not.toContain('Invalid Date')
   })
 })

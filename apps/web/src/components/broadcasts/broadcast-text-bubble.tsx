@@ -7,27 +7,24 @@
  * テーマ指定にかかわらず、現役のLINEの吹き出しを描く。
  */
 import type { BroadcastMessageButton } from '@/lib/api'
-import { LinePreviewMessage } from '@/components/shared/line-preview'
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../templates/template-preview-model'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
+import { LinePreviewMessage, LinePreviewButtons } from '@/components/shared/line-preview'
 
-export default function BroadcastTextBubble({ text, buttons, accountName, time = '' }: {
+export default function BroadcastTextBubble({ text, buttons, accountName, time = '', tokenNames }: {
   text: string
   buttons: BroadcastMessageButton[]
   accountName?: string
   time?: string
+  tokenNames?: InsertTokenNames
 }) {
 
   const name = accountName || '公式アカウント'
   return (
     <div>
-      <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time={time}>
-        {buildTemplatePreview(text, EMPTY_TEMPLATE_REFERENCES).content || 'テキストを入力すると表示されます'}
+      <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time={time} tokenNames={tokenNames}>
+        {text.trim() ? text : 'テキストを入力すると表示されます'}
       </LinePreviewMessage>
-      {buttons.map((button) => (
-        <div key={`${button.label}-${button.value}`} className="bg-accent-deep text-on-accent mt-1 ml-10 truncate rounded-control px-3 py-2 text-center text-xs font-medium" title={button.value}>
-          {button.label || 'ボタン'}
-        </div>
-      ))}
+      <LinePreviewButtons buttons={buttons} tokenNames={tokenNames} />
     </div>
   )
 }

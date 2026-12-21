@@ -22,8 +22,12 @@ import {
   linkedAccountSlots,
   prorateMonthlyIncrement,
   type InstagramConnectionStatus,
+  type SnsConnectionPorts,
+  type SnsGoogleConnectionPort,
+  type SnsSlotBilling as SharedSnsSlotBilling,
 } from '@line-crm/shared'
-import type { GoogleConnectionData } from '@/lib/restaurant-google-api'
+import type { GoogleConnection, GoogleConnectionData } from '@/lib/restaurant-google-api'
+import type { InstagramConnectionList } from '@/lib/api/features/settings'
 import { GOOGLE_CONNECTION_STATUS } from '@/lib/status-labels'
 
 /** 連携できる先。主連携は Google ビジネスの接続にだけ設ける（要件 §4-3）。 */
@@ -51,6 +55,16 @@ export type SnsConnectionView = {
   primary: boolean
   /** 解除のときに送る版。無い接続は null。 */
   version: number | null
+  /**
+   * API へ操作先として送る接続の id。画面には出さない。
+   * `id` は行の見分け（key・処理中の印）用で、API が受け取る id とは別物。
+   */
+  connectionId?: string | null
+  /**
+   * Google で選んだ店舗（ロケーション）の目印。行の末尾に営業時間の画面への行き先を出すかどうかに使う。
+   * 店舗を選び終えていない接続と Instagram の行では空。
+   */
+  locationName?: string | null
 }
 
 /** 1サービスぶんの接続。契約枠は両サービス共通なので `SnsSlotsView` が持つ。 */
@@ -69,19 +83,52 @@ export type SnsSlotsView = {
   instagram: SnsServiceSlots
 }
 
-/** 請求の段。日付と残り日数はサーバーの値だけを使い、利用者の時計から作らない。 */
-export type SnsSlotBilling =
-  | { kind: 'trialing' }
-  | { kind: 'paid'; monthlyDaysRemaining: number; monthlyDaysInPeriod: number }
+/**
+ * 請求の段。日付と残り日数はサーバーの値だけを使い、利用者の時計から作らない。
+ * 形の正本は `@line-crm/shared` の `SnsSlotBilling`（`GET /api/settings/sns/connections` が返す段）。
+ * ここでは別に定義せず、同じ型を指すだけにして形がずれないようにする。
+ */
+export type SnsSlotBilling = SharedSnsSlotBilling
 
 /**
- * 契約枠の既定。
- * 契約枠は HQ が持ち、LINEアカウントごとに1つの数（両サービス共通）で返る形になる（要件 §4-1）。
- * その欄を返す API はまだ無い（要件 §6 の「API型」は別の担当）ので、
- * 返るまでは基本料金に入っている各1個ぶんだけを契約枠として数える。
+ * 契約枠が取れないときの既定。
+ * 契約枠は HQ が持ち、LINEアカウントごとに1つの数（両サービス共通）で返る（要件 §4-1）。
+ * ふだんは `GET /api/settings/sns/connections` の `contracted` を使う。
+ * その口が返らない LINEアカウント（契約枠の記録が無い＝404）では、
+ * 基本料金に入っている各1個ぶんだけを契約枠として数える。
  * 少なく見せて料金の確認を飛ばすことがない側へ寄せた既定。
  */
 export const SNS_DEFAULT_CONTRACTED = 1
+
+/**
+ * `GET /api/settings/sns/connections` の返事が、この画面が読める形かどうかを確かめる。
+ *
+ * サーバーや疑似APIは、知らない道でも `success: true` のまま別の形の中身を返すことがある。
+ * 形を見ずに受け取ると主連携を探すところで画面全体が止まるので、
+ * 必要な項目がそろっていないときは「取れなかった」のと同じ扱いにして、
+ * 既定（契約枠1・請求の段なし）へ戻す。
+ */
+export function asConnectionPorts(data: unknown, accountId?: string): SnsConnectionPorts | null {
+  if (!data || typeof data !== 'object') return null
+  const ports = data as Partial<SnsConnectionPorts>
+  if (typeof ports.lineAccountId !== 'string' || (accountId && ports.lineAccountId !== accountId)) return null
+  if (!Number.isSafeInteger(ports.contracted) || ports.contracted! < 1
+    || !Number.isSafeInteger(ports.primaryVersion) || ports.primaryVersion! < 0) return null
+  if (ports.billing !== null && ports.billing?.kind !== 'trialing') {
+    const billing = ports.billing
+    if (billing?.kind !== 'paid' || !Number.isSafeInteger(billing.monthlyDaysRemaining)
+      || !Number.isSafeInteger(billing.monthlyDaysInPeriod) || billing.monthlyDaysInPeriod < 1
+      || billing.monthlyDaysRemaining < 0 || billing.monthlyDaysRemaining > billing.monthlyDaysInPeriod) return null
+  }
+  if (!Array.isArray(ports.googleConnections)) return null
+  const connectionsReadable = ports.googleConnections.every((connection) => {
+    if (!connection || typeof connection !== 'object') return false
+    const port = connection as Partial<SnsGoogleConnectionPort>
+    return typeof port.id === 'string' && typeof port.isPrimary === 'boolean'
+  })
+  if (!connectionsReadable) return null
+  return data as SnsConnectionPorts
+}
 
 /* ------------------------------------------------------------------ 枠の数え方 */
 
@@ -249,60 +296,112 @@ function googleState(status: string | null | undefined): SnsConnectionState {
   return 'error'
 }
 
+/** Google の接続1件を画面の1行へ直す。 */
+function googleRow(
+  connection: GoogleConnection,
+  storeName: string | undefined,
+  primary: boolean,
+  formatLastSynced: (iso: string) => string,
+): SnsConnectionView {
+  const meta: string[] = []
+  if (connection.googleAccountEmail) meta.push(connection.googleAccountEmail)
+  if (connection.lastSyncedAt) meta.push(`最後に取り込んだ日時 ${formatLastSynced(connection.lastSyncedAt)}`)
+  return {
+    id: connection.id ?? connection.locationName ?? 'google',
+    service: 'googleBusiness',
+    name: connection.locationTitle ?? storeName ?? '接続先',
+    meta,
+    state: googleState(connection.status),
+    primary,
+    version: connection.confirmationRevision ?? null,
+    connectionId: connection.id ?? null,
+    locationName: connection.locationName ?? null,
+  }
+}
+
 /**
  * Google の返事を接続の配列へ直す。
- * いまの API は接続が1件ぶんの形なので、繋がっているときだけ1件の配列にする。
- * 主連携は API が持つようになるまで、先頭の接続を正本として扱う（要件 §4-3 の既定）。
+ * `list` は接続一覧の口の返事で、接続が何件あってもそのぶんの行を作る。
+ * 一覧を読めていないときは、1件ぶんの `data` から繋がっている1件だけを作る。
+ * 主連携の指定を取得できた場合はその接続だけに札を付け、取得できない場合はサーバーの一覧の先頭を正本とする。
+ * 一覧の並びはサーバーが主連携→並び順で返すので、ここでは並べ替えない。
  */
 export function googleSlots(
   data: GoogleConnectionData | null,
   formatLastSynced: (iso: string) => string,
+  list?: GoogleConnection[] | null,
+  primaryConnectionId?: string | null,
 ): SnsServiceSlots {
-  const connection = data?.connection ?? null
-  const status = connection?.status ?? null
-  const connections: SnsConnectionView[] = []
-
-  if (connection && status !== 'disconnected') {
-    const meta: string[] = []
-    if (connection.googleAccountEmail) meta.push(connection.googleAccountEmail)
-    if (connection.lastSyncedAt) meta.push(`最後に取り込んだ日時 ${formatLastSynced(connection.lastSyncedAt)}`)
-    connections.push({
-      id: connection.id ?? connection.locationName ?? 'google',
+  const storeName = data?.store.name
+  if (list && list.length > 0) {
+    return {
       service: 'googleBusiness',
-      name: connection.locationTitle ?? data?.store.name ?? '接続先',
-      meta,
-      state: googleState(status),
-      primary: true,
-      version: connection.confirmationRevision ?? null,
-    })
+      connections: list
+        .filter((connection) => connection.status !== 'disconnected')
+        .map((connection, index) => googleRow(connection, storeName, primaryConnectionId == null ? index === 0 : connection.id === primaryConnectionId, formatLastSynced)),
+    }
+  }
+
+  const connection = data?.connection ?? null
+  const connections: SnsConnectionView[] = []
+  if (connection && connection.status !== 'disconnected') {
+    connections.push(googleRow(connection, storeName, primaryConnectionId == null || connection.id === primaryConnectionId, formatLastSynced))
   }
 
   return { service: 'googleBusiness', connections }
 }
 
+/** Instagram の接続1件を画面の1行へ直す。期限切れかどうかは行ごとに持つ。 */
+function instagramRow(
+  connection: {
+    id?: string | null
+    instagramId: string
+    pageName: string
+    username: string | null
+    version: number
+    syncedAt: string | null
+  },
+  expired: boolean,
+  formatConnected: (iso: string) => string,
+): SnsConnectionView {
+  const meta = ['ビジネスアカウント']
+  if (connection.syncedAt) meta.push(`接続した日 ${formatConnected(connection.syncedAt)}`)
+  return {
+    id: connection.instagramId,
+    service: 'instagram',
+    name: connection.username ? `@${connection.username}` : connection.pageName,
+    meta,
+    state: expired ? 'expired' : 'connected',
+    primary: false,
+    version: connection.version,
+    connectionId: connection.id ?? null,
+  }
+}
+
 /**
  * Instagram の返事を接続の配列へ直す。
+ * `list` は接続一覧の口の返事で、接続が何件あってもそのぶんの行を作る。
+ * 一覧を読めていないときは、1件ぶんの `status` から繋がっている1件だけを作る。
  * Instagram には主連携を設けないので `primary` は常に false（要件 §4-3）。
  */
 export function instagramSlots(
   status: InstagramConnectionStatus | null,
   formatConnected: (iso: string) => string,
+  list?: InstagramConnectionList | null,
 ): SnsServiceSlots {
+  if (list && list.connections.length > 0) {
+    return {
+      service: 'instagram',
+      connections: list.connections.map((connection) =>
+        instagramRow(connection, connection.state === 'expired', formatConnected),
+      ),
+    }
+  }
+
   const connection = status?.connection ?? null
   const connections: SnsConnectionView[] = []
-
   if (connection && (status?.state === 'connected' || status?.state === 'expired')) {
-    const meta = ['ビジネスアカウント']
-    if (connection.syncedAt) meta.push(`接続した日 ${formatConnected(connection.syncedAt)}`)
-    connections.push({
-      id: connection.instagramId,
-      service: 'instagram',
-      name: connection.username ? `@${connection.username}` : connection.pageName,
-      meta,
-      state: status.state === 'expired' ? 'expired' : 'connected',
-      primary: false,
-      version: connection.version,
-    })
+    connections.push(instagramRow(connection, status.state === 'expired', formatConnected))
   }
 
   return { service: 'instagram', connections }

@@ -43,6 +43,8 @@ export async function duplicateAutoReply({ duplicateFeedback, duplicateKeysRef, 
         activeFrom: source.activeFrom,
         activeUntil: source.activeUntil,
         cooldownMinutes: source.cooldownMinutes,
+        replyDelaySeconds: source.replyDelaySeconds ?? null,
+        unmatchedAction: source.unmatchedAction ?? null,
         skipWhenOperatorActive: source.skipWhenOperatorActive,
         priority: nextPriority,
         messageKinds: source.messageKinds,
@@ -61,6 +63,10 @@ export async function duplicateAutoReply({ duplicateFeedback, duplicateKeysRef, 
       }, duplicateKeysRef.current.get(operationId)!)
       if (!result.success) {
         setDuplicateError('複製できませんでした。状態を読み直してからお試しください。')
+        return
+      }
+      if (typeof result.data?.id !== 'string' || !result.data.id.trim()) {
+        setDuplicateError('複製できたか確認できません。一覧を読み直してください。')
         return
       }
 

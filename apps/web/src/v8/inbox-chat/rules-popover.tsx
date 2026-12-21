@@ -1,12 +1,11 @@
 'use client'
 
 /*
- * ★V8 受信箱の頭の「対応ルール」（ XqSvX の題の行・settings-2 の印）。
+ * 受信箱ヘッダの「対応ルール」ポップオーバー。
  *
- * 前は押すとタグの「対応マーク」のページへ移っていた。受信箱で会話を
- * 見ている途中に別のページへ飛ぶのはおかしい（オーナー指摘）ので、その場で
- * 小窓を開き、対応マークと「いつ自動で変わるか」を見せる。直すのは小窓の下の
- * 「対応マークの設定を開く」から（そこだけがページを移る）。
+ * 会話確認を中断させないよう別ページへ遷移せず、その場で小窓を開いて
+ * 対応マークと自動切替ルールを表示する。編集したいときだけ小窓の下の
+ * 「対応マークの設定を開く」から設定画面へ遷移する。
  */
 import TextLink from '@/components/shared/text-link'
 import { useEffect, useRef, useState } from 'react'
@@ -34,6 +33,7 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
   const [marks, setMarks] = useState<SupportMarkListItem[]>([])
   const [retry, setRetry] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const inFlightRoutingSavesRef = useRef(new Set<string>())
 
   useEffect(() => {
     if (!open || !accountId) return
@@ -68,8 +68,8 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
       <MenuPortal open={open} align="end" getAnchor={() => wrapRef.current} onClose={() => setOpen(false)}>
         <section role="dialog" aria-label="対応ルール" className={styles.pop}>
           <div>
-            <p className={styles.popTitle}>対応ルール</p>
-            <p className={styles.popNote}>対応マークと、自動で付くときの決まりです。</p>
+            <p className={styles.popTitle}>対応マークのルール</p>
+            <p className={styles.popNote}>友だちの対応マークが自動で付くときの決まりです。会話の対応状況とは別です。</p>
           </div>
           {!accountId ? (
             <p className={styles.popNote}>LINEアカウントを選ぶと表示されます。</p>
@@ -93,11 +93,11 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
               ))}
             </ul>
           )}
-          <TextLink inline href="/tags?tab=marks">対応マークの設定を開く</TextLink>
+          <TextLink inline tone="menu" href="/tags?tab=marks">対応マークの設定を開く</TextLink>
           {canManage && accountId ? <button type="button" className={styles.popLink} onClick={() => { setOpen(false); setRoutingOpen(true) }}>割り当てと返事の期限</button> : null}
         </section>
       </MenuPortal>
-      {canManage && accountId ? <RoutingDrawer accountId={accountId} open={routingOpen} onClose={() => setRoutingOpen(false)} onSaved={() => onRoutingSaved?.()} /> : null}
+      {canManage && accountId ? <RoutingDrawer accountId={accountId} open={routingOpen} inFlightSaves={inFlightRoutingSavesRef.current} onClose={() => setRoutingOpen(false)} onSaved={() => onRoutingSaved?.()} /> : null}
     </div>
   )
 }

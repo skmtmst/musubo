@@ -21,7 +21,7 @@ export default function Button({
   ref,
   ...rest
 }: {
-  variant?: 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-select' | 'restaurant-date' | 'restaurant-primary' | 'restaurant-control' | 'restaurant-time' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
+  variant?: 'card-action' | 'card-danger' | 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
   selected?: boolean;
   unavailable?: boolean;
   waitlisted?: boolean;
@@ -39,12 +39,15 @@ export default function Button({
   const tone = variant in aliases ? aliases[variant as keyof typeof aliases] : variant as Exclude<typeof variant, keyof typeof aliases>;
   const base = 'liff-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50';
   const action = 'flex w-full items-center justify-center gap-2 rounded-(--liff-radius) px-4 font-bold';
+  const cardAction = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-(--liff-radius) border border-liff-line-strong px-3 text-sm font-semibold whitespace-nowrap';
   const choice = selected
     ? 'bg-liff-soft outline-2 -outline-offset-1 outline-liff-primary'
     : unavailable
       ? 'bg-liff-off-bg outline-1 -outline-offset-1 outline-liff-line'
       : 'bg-canvas outline-1 -outline-offset-1 outline-liff-line';
   const tones = {
+    'card-action': `${cardAction} text-ink`,
+    'card-danger': cardAction,
     counter: 'liff-hit inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-(--liff-radius-stamp-control) border border-liff-line-strong bg-canvas text-liff-sub shadow-(--liff-control-shadow)',
     'compact-secondary': `${action} min-h-9 border border-liff-line-strong bg-canvas text-[13px] leading-5 font-semibold text-ink shadow-(--liff-control-shadow)`,
     'stamp-primary': 'flex min-h-12 w-full items-center justify-center gap-2 rounded-(--liff-radius-stamp-control) border border-liff-primary bg-liff-primary px-4 text-[13px] leading-5 font-semibold text-(--liff-on-primary) shadow-(--liff-card-shadow)',
@@ -53,11 +56,17 @@ export default function Button({
     'inline-action': 'liff-hit inline-flex min-h-7 shrink-0 items-center justify-center gap-1 rounded-lg border border-liff-line-strong bg-canvas px-3 text-[11px] leading-[17px] font-semibold whitespace-nowrap text-ink',
     'inline-danger': 'liff-hit inline-flex min-h-7 shrink-0 items-center justify-center gap-1 rounded-lg border border-danger bg-canvas px-3 text-[11px] leading-[17px] font-semibold whitespace-nowrap text-danger',
     'notify-text': 'liff-hit inline-flex min-h-9 items-center justify-center gap-2 rounded-(--liff-radius) px-3 text-xs whitespace-nowrap text-liff-primary border border-liff-line-strong bg-canvas',
-    'restaurant-date': 'liff-hit text-[15px] leading-[23px] font-bold text-ink',
-    'restaurant-select': 'liff-hit flex min-h-9 w-full items-center justify-between rounded-(--liff-radius) bg-canvas px-3 text-[13px] leading-5 font-medium text-ink outline-1 -outline-offset-1 outline-liff-line-strong shadow-(--liff-control-shadow)',
-    'restaurant-primary': `${action} min-h-9 text-[13px] leading-5 font-semibold bg-liff-primary text-(--liff-on-primary) shadow-(--liff-card-shadow)`,
+    /** 飲食の日付ボタン（枠付き・端末のカレンダーを開く）。左右の矢印と同じ高さ。 */
+    'restaurant-date': 'liff-hit inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-(--liff-radius) bg-canvas px-3 text-[15px] leading-[23px] font-bold whitespace-nowrap text-ink outline-1 -outline-offset-1 outline-liff-line-strong',
+    /** 飲食の日付の左右（1日ずつ）。押せない時は薄くする。 */
+    'restaurant-arrow': 'liff-hit inline-flex size-11 shrink-0 items-center justify-center rounded-(--liff-radius) bg-canvas text-ink outline-1 -outline-offset-1 outline-liff-line-strong disabled:opacity-100 disabled:bg-liff-off-bg disabled:text-liff-off-ink disabled:outline-liff-line',
+    /** 飲食の7日の帯の日。選んだ日は主の緑で塗る。休み・満席の日は押せない。押せる範囲は見た目の枠と同じ（隣と重ねない）。 */
+    'restaurant-day': `liff-num flex min-h-11 min-w-0 flex-col items-center justify-center rounded-(--liff-radius) py-1 disabled:opacity-100 ${selected ? 'bg-liff-primary text-(--liff-on-primary)' : 'bg-canvas text-ink outline-1 -outline-offset-1 outline-liff-line-strong disabled:bg-liff-off-bg disabled:text-liff-off-ink disabled:outline-liff-line'}`,
     'restaurant-control': 'liff-hit inline-flex min-h-9 items-center justify-center gap-2 rounded-(--liff-radius) px-4 text-[13px] leading-5 font-semibold bg-canvas text-ink outline-1 -outline-offset-1 outline-liff-line-strong shadow-(--liff-control-shadow)',
-    'restaurant-time': `liff-hit inline-flex min-h-9 items-center rounded-full px-3 text-xs leading-[18px] shadow-(--liff-control-shadow) outline-1 -outline-offset-1 ${selected ? 'bg-liff-soft text-liff-primary font-semibold outline-liff-primary' : 'bg-canvas text-ink font-medium outline-liff-line-strong'} disabled:text-liff-off-ink`,
+    /** 飲食の時刻の札。並びの列幅いっぱい・押せる高さ44で全部同じ大きさ。選んだ札は主の緑で塗る。 */
+    'restaurant-time': `liff-hit liff-num flex min-h-11 w-full items-center justify-center rounded-(--liff-radius) px-1 text-[15px] disabled:opacity-100 ${selected ? 'bg-liff-primary font-semibold text-(--liff-on-primary)' : 'bg-canvas font-medium text-ink outline-1 -outline-offset-1 outline-liff-line-strong disabled:bg-liff-off-bg disabled:text-liff-off-ink disabled:outline-liff-line'}`,
+    /** 飲食のコースのカード。選んだ枠は内側に描き、選んでも外形を変えない。一覧の行の高さいっぱいに広げる。 */
+    'course-option': `liff-hit flex h-full w-full items-center gap-3 rounded-(--liff-radius-lg) p-2.5 text-left text-ink ${selected ? 'bg-liff-soft outline-2 -outline-offset-2 outline-liff-primary' : 'bg-canvas outline-1 -outline-offset-1 outline-liff-line-strong'}`,
     /** オン・オフの切り替え（B4 続けて予約）。つまみは子の span。 */
     /** 文の中・札の右の小さな緑の操作（「変える」「もう一度」）。 */
     /** 中身を自分で組む行（丸の選択肢など）。見た目は付けず、押せる範囲と手応えだけ。 */
@@ -66,11 +75,13 @@ export default function Button({
     danger: `${action} min-h-12 bg-danger text-[15px] text-white focus-visible:outline-danger active:opacity-90`,
     secondary: `${action} min-h-11 border border-liff-line-strong bg-canvas text-sm font-semibold text-ink active:bg-liff-off-bg`,
     text: 'liff-hit inline-flex min-h-9 items-center justify-center gap-1 px-2 text-xs text-liff-sub',
+    'text-action': 'liff-hit inline-flex min-h-11 items-center justify-center gap-1 px-5 text-sm font-bold text-liff-primary',
     icon: 'liff-hit inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink disabled:text-liff-off-ink',
     arrow: 'liff-hit flex h-10 w-[18px] shrink-0 items-center justify-center text-ink disabled:text-liff-off-ink',
     notify: 'liff-hit flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-liff-primary shadow outline-1 -outline-offset-1 outline-liff-line-strong',
     chip: `liff-hit inline-flex shrink-0 items-center justify-center rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${selected ? 'border border-liff-primary bg-liff-soft text-liff-primary' : 'border border-transparent bg-liff-chip text-liff-sub'}`,
     tab: `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-xs ${selected ? 'bg-canvas font-bold text-ink' : 'font-semibold text-liff-sub'}`,
+    'panels-tab': `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-sm ${selected ? 'bg-canvas font-bold text-ink shadow-(--liff-control-shadow)' : 'font-semibold text-liff-sub'}`,
     option: `liff-hit flex w-full items-center gap-3 rounded-(--liff-radius-lg) p-3.5 text-left text-sm text-ink ${choice} ${selected || unavailable ? '' : 'shadow-(--liff-card-shadow)'}`,
     optionRow: `liff-hit flex min-h-11 w-full items-center justify-between gap-3 rounded-(--liff-radius) border px-4 py-2.5 text-left disabled:cursor-not-allowed ${unavailable ? 'border-hairline bg-liff-off-bg' : selected && waitlisted ? 'border-liff-wait-ink bg-liff-wait-bg' : selected ? 'border-liff-primary bg-liff-soft' : 'border-hairline bg-canvas'}`,
     day: `liff-hit flex min-w-0 flex-col items-center gap-0.5 rounded-(--liff-radius) py-2 disabled:opacity-100 ${choice}`,
@@ -88,7 +99,7 @@ export default function Button({
     link: 'liff-hit inline-flex min-h-5 items-center gap-1 text-[13px] font-bold whitespace-nowrap text-info-link',
     nightSend: 'liff-hit flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-liff-primary text-white',
   };
-  const skin = tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
+  const skin = tone === 'card-action' || tone === 'card-danger' ? `${styles.skin} ${styles.cardAction}${tone === 'card-danger' ? ` ${styles.cardDanger}` : ''}` : tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
   const content = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
   if (href !== undefined) {
     return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} style={rest.style}>{content}</a>;

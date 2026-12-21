@@ -1,40 +1,44 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { jstDate } from '@/lib/jst-datetime';
 import { Inbox, Download, RotateCw } from 'lucide-react';
 
 import { formatNumber } from '@/lib/format';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
-import { PageFrame, PageHeading } from '@/components/templates/page-frame';
-import { PageExplanationProvider, PageExplanationToggle, PageExplanationBody } from '@/components/shared/page-explanation';
+import { ListPage, ListPageSection, ListPagePagination } from '@/components/templates/list-page';
 import Button from '@/components/shared/button'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
-import SegmentedControl from '@/components/shared/segmented'
+
 import StatusBadge from '@/components/shared/status-badge'
-import SearchField from '@/components/shared/search-field'
 import { ActionCell, DataTable, TableHeadRow, Th, Tr, Td, RowNameLink } from '@/components/shared/table';
 import { loadFailureCopy, isForbidden } from '@/components/shared/api-error-message';
 import { FriendsTabs } from '../shared/head';
 import { FRIENDS_TAB_NOTES } from '../shared/nav';
 import { csvExportLine } from '../list/csv-export';
 import { CANDIDATE_PAGE_SIZE, useDuplicatesData } from './use-duplicates-data';
-import { CONFIDENCE_WORD, STATUS_FILTERS, STATUS_WORD, confidenceTone, slashDateTime, statusTone } from './words';
+import { candidateStatusWord, confidenceWord, STATUS_FILTERS, confidenceTone, slashDateTime, statusTone } from './words';
 import styles from './list.module.css'
 import { csvFileName } from '@/lib/csv-file-name';
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value';
-import Card from '@/components/shared/card'
+import ListToolbar from '@/components/shared/list-toolbar'
 
 /*
  * ★V8 重複検出（Pencil 、1152 は 、状態の見本帳は ）。/friends?tab=duplicates。
  *
  * データの口は今と同じ（/api/duplicates/stats・/api/identity-candidates・再検出）。
  * 見せ方：頭（← 友だちへ・タブ・表示中をCSVで書き出す）→ 案内の帯 → 数4つ →
- * 探す・状態の札・見直した時刻・もう一度見直す → 重複の候補（比べて決める）→ アカウントごとの重なり。
+ * 探す・状態の札・最終検出時刻・もう一度見直す → 重複の候補（比べて決める）→ アカウントごとの重なり。
  */
+
+function validNonNegInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
 
 export default function DuplicatesListV8() {
   usePageTitle('友だち')
@@ -42,20 +46,24 @@ export default function DuplicatesListV8() {
   /* 1152 の板は探す欄が狭いので、案内の文を短くする（メールでも探せるのは同じ）。 */
   const narrow = useNarrowViewport()
 
-  const pageCount = Math.max(1, Math.ceil(d.candidateTotal / CANDIDATE_PAGE_SIZE))
+  const pageCount = validNonNegInt(d.candidateTotal) && d.candidateTotal > 0
+    ? Math.max(1, Math.ceil(d.candidateTotal / CANDIDATE_PAGE_SIZE))
+    : 1
   const filtering = !d.unfilteredCandidates
   const counts = d.statusCounts
-  const deliveryCount = !isForbidden(d.statsFailure) && typeof d.data?.overlappingDeliveryCount === 'number' ? d.data.overlappingDeliveryCount : null
+  const deliveryCount = !isForbidden(d.statsFailure) && validNonNegInt(d.data?.overlappingDeliveryCount)
+    ? d.data.overlappingDeliveryCount
+    : null
 
   const exportVisible = () => {
     const header = ['候補A', '候補B', '確からしさ', '一致した根拠', 'アカウント', '状態', '最終更新']
     const rows = d.candidates.map((candidate) => [
       candidate.left.label,
       candidate.right.label,
-      CONFIDENCE_WORD[candidate.confidence.label] ?? candidate.confidence.label,
+      confidenceWord(candidate.confidence.label),
       candidate.evidenceSummary.join('・'),
       [candidate.left.lineAccountName, candidate.right.lineAccountName].filter(Boolean).join(' ／ '),
-      STATUS_WORD[candidate.status] ?? candidate.status,
+      candidateStatusWord(candidate.status),
       slashDateTime(candidate.reviewedAt ?? candidate.detectedAt),
     ])
     const csv = [header, ...rows].map((row) => csvExportLine(row)).join('\n')
@@ -101,23 +109,18 @@ export default function DuplicatesListV8() {
   const statsCopy = d.statsFailure ? loadFailureCopy(d.statsFailure, '集計') : null
 
   return (
-    <PageExplanationProvider pageKey="friends:duplicates"><PageFrame kind="list" boardId="hn6Y8">
-      <PageHeading
-        title="友だち"
-        help="同じ人が別のアカウント・別の友だちとして登録されていないかを見ます"
-        explanationToggle={<PageExplanationToggle />}
-        tabs={<FriendsTabs current="duplicates" line={false} action={(
-          <Button type="button" variant="secondary" onClick={exportVisible} disabled={d.candidates.length === 0}>
-            <Download size={16} aria-hidden="true" />
-            表示中をCSVで書き出す
-          </Button>
-        )} />}
-      />
-      <div className={styles.body}>
-        {/* 決まり2: 結び付け方の説明は帯にせず、題の横の「？」へ入れる。 */}
-        <PageExplanationBody inset="notice">{FRIENDS_TAB_NOTES.duplicates}自動では結び付けません。確定済みID・連携UID・メール／電話の一致は強い根拠、名前やプロフィール画像だけの一致は参考です。結び付けても元の友だちと履歴は残ります。</PageExplanationBody>
-
-        <KpiBand gridClassName="grid grid-cols-4">
+    <ListPage
+      layout="friends"
+      tableInset heightMode="content" skeleton boardId="hn6Y8" headingSize="compact"
+      title="友だち"
+      help="同じ人が別のアカウント・別の友だちとして登録されていないかを見ます"
+      explanation={<>{FRIENDS_TAB_NOTES.duplicates}自動では結び付けません。確定済みID・連携UID・メール／電話の一致は強い根拠、名前やプロフィール画像だけの一致は参考です。結び付けても元の友だちと履歴は残ります。</>} explanationKey="friends:duplicates"
+      actionsPresentation="buttons"
+      actions={<Button type="button" variant="secondary" onClick={exportVisible} disabled={d.candidates.length === 0} disabledReason={d.candidates.length === 0 ? '書き出す候補がありません' : undefined}>
+        <Download size={16} aria-hidden="true" />表示中をCSVで書き出す
+      </Button>}
+      tabs={<FriendsTabs current="duplicates" />}
+      stats={<KpiBand gridClassName="grid grid-cols-4">
           {kpis.map((kpi) => (
             <KpiCard
               key={kpi.key}
@@ -133,8 +136,8 @@ export default function DuplicatesListV8() {
               help={kpi.help}
             />
           ))}
-        </KpiBand>
-
+        </KpiBand>}
+      toolbar={<>
         {statsCopy && (!d.data || isForbidden(d.statsFailure)) ? (
           <p className={styles.notice} role="status">
             {`${statsCopy.title}。${statsCopy.description}候補一覧は取得済みの内容を表示しています。`}
@@ -147,27 +150,18 @@ export default function DuplicatesListV8() {
           </p>
         ) : null}
 
-        <div className={styles.tools}>
-          <div className={styles.search}>
-            <SearchField aria-label="名前・メール・電話で探す" value={d.query} onChange={d.setQuery} onClear={() => d.setQuery('')} placeholder={narrow ? '名前・電話で探す' : '名前・メール・電話で探す'} />
-          </div>
-          <SegmentedControl
-            aria-label="状態で絞り込む"
-            value={d.status}
-            onChange={(next) => d.setStatus(next)}
-            options={STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label }))}
-          />
-          <span className={styles.spacer} />
-          {d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
+        <ListToolbar layout="stacked"
+          search={{ label: '名前・メール・電話で探す', value: d.query, onChange: d.setQuery, placeholder: narrow ? '名前・電話で探す' : '名前・メール・電話で探す', width: 220 }}
+          favoriteFilters={{ groups: [favoriteFilterChoices({ id: "list-state", label: "状態で絞り込む", defaultValue: "", value: d.status, options: STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label })), onChange: (next) => d.setStatus(next) })] }}
+          trailing={<>{d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
           <Button type="button" variant="secondary" onClick={() => void d.detect()} disabled={d.refreshing} busy={d.refreshing} busyLabel="見直し中…">
             <RotateCw size={16} aria-hidden="true" />
             もう一度見直す
-          </Button>
-        </div>
-
-        <Card variant="records" padding="roomy" aria-labelledby="dup-candidates-title">
-          <h3 id="dup-candidates-title" className={styles.panelTitle}>重複の候補</h3>
-          <DataTable className={styles.table}>
+          </Button></>}
+        />
+      </>}
+    >
+      <DataTable className={styles.table} aria-label="重複の候補">
             <colgroup>
               <col />
               <col className={styles.colConfidence} />
@@ -189,7 +183,7 @@ export default function DuplicatesListV8() {
             <tbody>
               {d.candidateError ? (
                 <tr><td colSpan={6} className={styles.stateCell}>
-                  <ListState kind="error" title="重複の候補を読み込めませんでした" description="数の帯は「—」のまま、探す・絞り込みはそのまま使えます。" onRetry={() => void d.loadCandidates()} />
+                  <ListState kind="error" title="重複の候補を読み込めませんでした" description="数の帯は「—」のまま、探す・絞り込みはそのまま使えます。" onRetry={() => d.loadCandidates()} />
                 </td></tr>
               ) : d.candidatesLoading && d.candidates.length === 0 ? (
                 <tr><td colSpan={6} className={styles.stateCell}><ListState kind="loading" title="読み込んでいます" /></td></tr>
@@ -220,14 +214,14 @@ export default function DuplicatesListV8() {
                     </Td>
                     <Td>
                       <span className={confidenceTone(candidate.confidence.label) === 'ok' ? `${styles.pill} ${styles.pillOk}` : `${styles.pill} ${styles.pillMuted}`}>
-                        {CONFIDENCE_WORD[candidate.confidence.label] ?? candidate.confidence.label}
+                        {confidenceWord(candidate.confidence.label)}
                       </span>
                     </Td>
                     <Td className={styles.td}><span className={styles.cellText} title={evidence}>{evidence}</span></Td>
                     <Td className={styles.td}><span className={styles.cellText} title={accounts}>{accounts}</span></Td>
                     <Td className={styles.td}>
                       <StatusBadge tone={statusTone(candidate.status) === 'ok' ? 'success' : statusTone(candidate.status) === 'warn' ? 'warning' : 'neutral'} title={`最終更新 ${slashDateTime(candidate.reviewedAt ?? candidate.detectedAt)}`}>
-                        {STATUS_WORD[candidate.status] ?? candidate.status}
+                        {candidateStatusWord(candidate.status)}
                       </StatusBadge>
                     </Td>
                     <ActionCell>
@@ -238,16 +232,14 @@ export default function DuplicatesListV8() {
               })}
             </tbody>
           </DataTable>
-          {d.candidateTotal > 0 && !d.candidateError ? (
-            <div className={styles.pager}>
+      {d.candidateTotal > 0 && !d.candidateError ? (
+            <ListPagePagination>
               <span className={styles.pagerCount}>{`${formatNumber(d.candidateTotal)}組`}</span>
               <Pagination page={d.page} pageCount={pageCount} onPageChange={d.setPage} disabled={d.candidatesLoading} ariaLabel="重複候補のページ" />
-            </div>
+            </ListPagePagination>
           ) : null}
-        </Card>
-
-        {d.data ? (
-          <Card variant="records" padding="roomy" aria-labelledby="dup-accounts-title">
+      {d.data ? (
+          <ListPageSection inset="parent" aria-labelledby="dup-accounts-title">
             <div className={styles.panelHead}>
               <h3 id="dup-accounts-title" className={styles.panelTitle}>アカウントごとの重なり</h3>
               <p className={styles.panelSub}>同じIDの登録を数えたものです。上の確認対象の候補の組数とは別の集計です。</p>
@@ -272,24 +264,25 @@ export default function DuplicatesListV8() {
                 </thead>
                 <tbody>
                   {d.data.perAccount.map((row) => {
-                    const rate = Math.round(row.dupRate * 100)
+                    const validRate = typeof row.dupRate === 'number' && Number.isFinite(row.dupRate) && row.dupRate >= 0
+                    const rate = validRate ? Math.round(row.dupRate * 100) : null
                     return (
                       <Tr key={row.accountId} className={styles.rowCompact}>
                         <Td><span className={styles.cellText} title={row.accountName}>{row.accountName}</span></Td>
-                        <Td>{formatNumber(row.friends)}</Td>
-                        <Td>{formatNumber(row.dups)}</Td>
-                        <Td><span className={rate >= 10 ? styles.rateHigh : undefined}>{`${rate}%`}</span></Td>
+                        <Td>{validNonNegInt(row.friends) ? formatNumber(row.friends) : emptyValue('unknown')}</Td>
+                        <Td>{validNonNegInt(row.dups) ? formatNumber(row.dups) : emptyValue('unknown')}</Td>
+                        <Td><span className={rate !== null && rate >= 10 ? styles.rateHigh : undefined}>{rate !== null ? `${rate}%` : emptyValue('unknown')}</span></Td>
                       </Tr>
                     )
                   })}
                 </tbody>
               </DataTable>
             )}
-          </Card>
+          </ListPageSection>
         ) : null}
 
-        {d.data && d.data.perAccount.length >= 2 && d.data.pairwiseOverlap ? (
-          <Card variant="records" padding="roomy" aria-labelledby="dup-matrix-title">
+        {d.data && d.data.perAccount.length >= 2 && Array.isArray(d.data.pairwiseOverlap) ? (
+          <ListPageSection inset="parent" aria-labelledby="dup-matrix-title">
             <div className={styles.panelHead}>
               <h3 id="dup-matrix-title" className={styles.panelTitle}>アカウント間 重複マトリクス</h3>
               <p className={styles.panelSub}>同じ人が両方にいる数</p>
@@ -307,16 +300,15 @@ export default function DuplicatesListV8() {
                     <Td><span className={styles.cellText} title={row.accountName}>{row.accountName}</span></Td>
                     {d.data!.perAccount.map((col) => {
                       if (row.accountId === col.accountId) return <Td key={col.accountId}><EmptyCell /></Td>
-                      const pair = d.data!.pairwiseOverlap!.find((p) => p.fromAccountId === row.accountId && p.toAccountId === col.accountId)
-                      return <Td key={col.accountId}>{formatNumber(pair?.overlap ?? 0)}</Td>
+                      const pair = d.data!.pairwiseOverlap!.find((p) => p && p.fromAccountId === row.accountId && p.toAccountId === col.accountId)
+                      return <Td key={col.accountId}>{pair === undefined ? formatNumber(0) : validNonNegInt(pair.overlap) ? formatNumber(pair.overlap) : emptyValue('unknown')}</Td>
                     })}
                   </Tr>
                 ))}
               </tbody>
             </DataTable>
-          </Card>
+          </ListPageSection>
         ) : null}
-      </div>
-    </PageFrame></PageExplanationProvider>
+    </ListPage>
   )
 }

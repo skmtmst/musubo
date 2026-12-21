@@ -1,10 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { describeApiFailure } from '@/components/shared/api-error-message'
+import { specificForbiddenDetail } from '@/components/shared/role-forbidden-message'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Dialog from '@/components/shared/dialog'
+import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import { formatDateTime } from '@/lib/format'
@@ -27,26 +30,49 @@ export default function RichMenuSchedules({ groupId, canOperate, restoreMenus }:
   const [open, setOpen] = useState(false)
   const [schedules, setSchedules] = useState<Schedule[] | null>(null)
   const [error, setError] = useState('')
+  const [errorRetryable, setErrorRetryable] = useState(true)
   const [notice, setNotice] = useState('')
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const cancelling = useRef(false)
+  const loadInFlight = useRef(false)
   const generation = useRef(0)
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
     const request = ++generation.current
+    loadInFlight.current = true
     try {
       const res = await api.richMenuGroups.listSchedules(groupId)
       if (request !== generation.current) return
       if (!res.success || !Array.isArray(res.data)) throw new Error('schedule response')
       setSchedules(res.data)
       setError('')
-    } catch {
+      setErrorRetryable(true)
+    } catch (e) {
       if (request !== generation.current) return
-      setError('公開予約の一覧を読み込めませんでした。時間をおいて、もう一度お試しください。')
+      if (e instanceof ApiError && e.status === 403) {
+        setError(specificForbiddenDetail(e) || '公開予約の一覧を見る権限がありません。')
+        setErrorRetryable(false)
+      } else if (e instanceof ApiError && e.status === 429) {
+        setError(describeApiFailure(e, '公開予約の一覧の読み込み'))
+        setErrorRetryable(true)
+      } else {
+        setError('公開予約の一覧を読み込めませんでした。時間をおいて、もう一度お試しください。')
+        setErrorRetryable(true)
+      }
+    } finally {
+      if (request === generation.current) loadInFlight.current = false
     }
   }, [groupId])
   useEffect(() => {
-    if (open) void load()
-    return () => { generation.current += 1 }
+    if (open) {
+      loadInFlight.current = false
+      setSchedules(null)
+      setError('')
+      setErrorRetryable(true)
+      setNotice('')
+      void load()
+    }
+    return () => { generation.current += 1; loadInFlight.current = false }
   }, [open, load])
 
   async function cancelSchedule(id: string) {
@@ -83,17 +109,17 @@ export default function RichMenuSchedules({ groupId, canOperate, restoreMenus }:
     <Dialog open={open} title="公開予約の一覧" size="large" cancelLabel="閉じる" onCancel={() => { if (!cancelling.current) setOpen(false) }}>
       <div className={styles.stack}>
         {notice ? <Notice tone={notice === '予約を取り消しました。' ? 'success' : 'warn'} message={notice} /> : null}
-        {error ? <Notice tone="danger" message={error} action={<Button type="button" variant="text" size="inline" onClick={() => void load()}>再試行</Button>} />
-          : schedules === null ? <p className={styles.cardNote} role="status">読み込み中…</p>
-            : schedules.length === 0 ? <p className={styles.cardNote}>まだ公開予約はありません。日時を決めて予約するとここに出ます。</p>
+        {error ? <Notice tone="danger" message={error} action={errorRetryable ? <Button type="button" variant="text" size="inline" onClick={() => { setError(''); setSchedules(null); return load({ userInitiated: true }) }}>再試行</Button> : undefined} />
+          : schedules === null ? <ListState kind="loading" title="公開予約の一覧を読み込んでいます" />
+            : schedules.length === 0 ? <ListEmptyMessage>まだ公開予約はありません。日時を決めて予約するとここに出ます。</ListEmptyMessage>
               : <DataTable label="公開予約の一覧">
                 <thead><TableHeadRow><Th>開始・終了</Th><Th>状態・戻し先</Th><Th>操作</Th></TableHeadRow></thead>
                 <tbody>{schedules.map(item => <Tr key={item.id}>
                   <Td>{formatDateTime(item.startsAt)}{item.mode === 'period' && item.endsAt ? ` 〜 ${formatDateTime(item.endsAt)}` : ''}</Td>
-                  <Td><p title={item.status === 'failed' ? item.lastErrorCode?.slice(0, 40) : undefined}>{STATUS[item.status] ?? '状態を確認しています'}</p>
+                  <Td><p className="text-body" title={item.status === 'failed' ? item.lastErrorCode?.slice(0, 40) : undefined}>{Object.prototype.hasOwnProperty.call(STATUS, item.status) ? STATUS[item.status] : '状態を確認しています'}</p>
                     {restoreText(item) ? <p className={styles.cardNote}>{restoreText(item)}</p> : null}
                     {item.nextRetryAt ? <p className={styles.cardNote}>次回 {formatDateTime(item.nextRetryAt)}</p> : null}</Td>
-                  <Td>{item.status === 'scheduled' ? <PermissionGatedButton allowed={canOperate} type="button" size="compact" disabled={cancellingId !== null} busy={cancellingId === item.id} busyLabel="取消中…" onClick={() => void cancelSchedule(item.id)}>予約を取り消す</PermissionGatedButton> : null}</Td>
+                  <Td>{item.status === 'scheduled' ? <PermissionGatedButton allowed={canOperate} type="button" size="compact" disabled={cancellingId !== null} busy={cancellingId === item.id} busyLabel="取消中…" onClick={() => cancelSchedule(item.id)}>予約を取り消す</PermissionGatedButton> : null}</Td>
                 </Tr>)}</tbody>
               </DataTable>}
       </div>

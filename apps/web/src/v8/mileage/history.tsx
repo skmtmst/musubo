@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { viewName, isGranted, PRESETS, monthStart, daysAgo } from './history-model'
 import { validateHistoryPeriod } from './history-period'
@@ -21,7 +23,7 @@ import {
 import { csvCell } from '@/lib/presentation'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { mileagePaginationTotal } from './display'
@@ -52,8 +54,12 @@ export default function HistoryTab() {
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const requestRef = useRef(0)
+  const periodRequestRef = useRef(0)
+  const periodInFlightRef = useRef<number | null>(null)
   const [result, setResult] = useState<MileageAdminHistory | null>(null)
   const [periodResult, setPeriodResult] = useState<MileageAdminHistory | null>(null)
+  const [periodLoading, setPeriodLoading] = useState(true)
+  const [periodSummaryError, setPeriodSummaryError] = useState(false)
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
   const [exportError, setExportError] = useState('')
   const [pendingAction, setPendingAction] = useState<{ kind: 'confirm' | 'void'; item: MileageAdminHistoryItem; accountId: string; generation: number } | null>(null)
@@ -105,17 +111,21 @@ export default function HistoryTab() {
 
   const load = useCallback(async () => {
     const request = ++requestRef.current
+    const periodRequest = ++periodRequestRef.current
+    periodInFlightRef.current = null
     const requestScope = scope.current.generation
     setLoading(true)
     setError(false)
+    setPeriodLoading(true)
+    setPeriodSummaryError(false)
     setExportError('')
     setInputRejected(null)
     if (!selectedAccountId) {
-      setResult(null); setPeriodResult(null); setLoadedAccountId(null); setLoading(false)
+      setResult(null); setPeriodResult(null); setLoadedAccountId(null); setLoading(false); setPeriodLoading(false)
       return
     }
     if (validateHistoryPeriod(from, to)) {
-      setResult(null); setPeriodResult(null); setLoading(false)
+      setResult(null); setPeriodResult(null); setLoading(false); setPeriodLoading(false)
       return
     }
     try {
@@ -136,19 +146,53 @@ export default function HistoryTab() {
       if (spentOnly) {
         response.data.items = response.data.items.filter((item) => !isGranted(item))
       }
-      setPeriodResult(period?.success ? period.data : null)
+      const periodData = period?.success && Array.isArray(period.data?.summary?.byType) ? period.data : null
+      if (periodRequest === periodRequestRef.current) {
+        setPeriodResult(periodData)
+        setPeriodSummaryError(periodData === null)
+      }
       setResult(response.data)
       setLoadedAccountId(selectedAccountId)
       loadedScope.current = requestScope
     } catch (caught) {
       if (request !== requestRef.current || requestScope !== scope.current.generation) return
-      setResult(null); setPeriodResult(null)
+      setResult(null); setPeriodResult(null); setPeriodSummaryError(false)
       if (caught instanceof ApiError && caught.status === 400) setInputRejected('入力した条件を確認してください。開始日は終了日より前の日付を入力してください。')
       else setError(true)
     } finally {
       if (request === requestRef.current && requestScope === scope.current.generation) setLoading(false)
+      if (periodRequest === periodRequestRef.current && requestScope === scope.current.generation) setPeriodLoading(false)
     }
   }, [entryTypeFilter, from, modeFilter, page, pageSize, search, selectedAccountId, spentOnly, to, customStatus])
+
+  const reloadPeriodSummary = useCallback(async () => {
+    if (!selectedAccountId || periodInFlightRef.current !== null) return
+    const periodRequest = ++periodRequestRef.current
+    const requestScope = scope.current.generation
+    periodInFlightRef.current = periodRequest
+    setPeriodLoading(true)
+    setPeriodSummaryError(false)
+    try {
+      const period = await api.mileage.history({
+        accountId: selectedAccountId,
+        from: daysAgo(29),
+        to: daysAgo(0),
+        limit: 1,
+        offset: 0,
+      })
+      if (periodRequest !== periodRequestRef.current || requestScope !== scope.current.generation) return
+      const periodData = period?.success && Array.isArray(period.data?.summary?.byType) ? period.data : null
+      setPeriodResult(periodData)
+      setPeriodSummaryError(periodData === null)
+    } catch {
+      if (periodRequest !== periodRequestRef.current || requestScope !== scope.current.generation) return
+      setPeriodResult(null)
+      setPeriodSummaryError(true)
+    } finally {
+      if (periodInFlightRef.current === periodRequest) periodInFlightRef.current = null
+      if (periodRequest === periodRequestRef.current && requestScope === scope.current.generation) setPeriodLoading(false)
+    }
+  }, [selectedAccountId])
 
   useEffect(() => {
     if (accountLoading) return
@@ -246,36 +290,54 @@ export default function HistoryTab() {
     setPage(1)
   }
 
-  const ready = !loading && !error && periodResult !== null
+  const ready = !loading && !error && !periodLoading && !periodSummaryError && periodResult !== null
 
   const stats = <HistoryStats title="直近30日の動き"
-    ready={ready} total={mileagePaginationTotal(periodResult)} grantedCount={grantedCount}
+    ready={ready} loading={loading || periodLoading} failed={error} summaryFailed={!loading && !error && periodSummaryError}
+    total={mileagePaginationTotal(periodResult)} grantedCount={grantedCount}
     spendCount={countOf('spend')} reversalCount={reversalCount}
     manualCount={result?.summary.manualCount} pendingCount={result?.summary.pendingCount}
     grantAmount={amountOf('grant')} spendAmount={amountOf('spend')} />
 
-  const chips = (
-    <SegmentedControl
-      aria-label="種類で絞り込む"
-      value={grantedOnly ? 'granted' : spentOnly ? 'spent' : 'all'}
-      onChange={(next) => {
+  const chips = favoriteFilterChoices({ id: 'status', label: "種類で絞り込む", defaultValue: "all", value: grantedOnly ? 'granted' : spentOnly ? 'spent' : 'all', onChange: (next) => {
         setPreset('all')
         setPage(1)
         setGrantedOnly(next === 'granted')
         setSpentOnly(next === 'spent')
-      }}
-      options={[
+      }, options: [
         { value: 'all', label: 'すべて' },
         { value: 'granted', label: '付けた' },
         { value: 'spent', label: '使った・取り消し' },
-      ]}
-    />
-  )
+      ] })
 
   const toolbar = (
     <MileageToolbar
       narrow={narrow}
-      notices={<>{ecSource ? <Notice tone="info">これはmusubo側の履歴です。現在の残高とランクはECと同期しています。</Notice> : null}<ToolbarNotices error={exportError} /></>}
+      notices={<>
+        {ecSource ? <Notice tone="info">これはmusubo側の履歴です。現在の残高とランクはECと同期しています。</Notice> : null}
+        {!loading && !error && periodSummaryError ? (
+          <div className={styles.fullRow}>
+            <Notice
+              tone="warn"
+              message="直近30日の集計を読み込めませんでした。履歴の一覧はそのまま確認できます。"
+              action={
+                <Button
+                  variant="text"
+                  size="inline"
+                  onClick={() => reloadPeriodSummary()}
+                  disabled={periodLoading}
+                  busy={periodLoading}
+                  busyLabel="読み込んでいます"
+                  widthReserve="idle"
+                >
+                  集計を読み直す
+                </Button>
+              }
+            />
+          </div>
+        ) : null}
+        <ToolbarNotices error={exportError} />
+      </>}
       search={{
         placeholder: '友だち・できごとで探す',
         value: searchInput,
@@ -284,9 +346,9 @@ export default function HistoryTab() {
           if (!value) { setSearch(''); setPage(1) }
         },
       }}
-      chips={chips}
+      chips={undefined}
       trailing={<>
-        <SavedSelect value={presetValue} options={PRESETS} onChange={applyPreset} />
+        <SavedSelect groups={[chips]} defaultValue="all" value={presetValue} options={PRESETS.filter(option => !['granted', 'spent'].includes(option.value))} onChange={applyPreset} />
         <PerPageSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next) }} />
       </>}
     />
@@ -301,7 +363,7 @@ export default function HistoryTab() {
   ) : (periodError ?? inputRejected) ? (
     <StateCard title="日付の条件を確認してください" description={periodError ?? inputRejected ?? undefined} />
   ) : error ? (
-    <StateCard tone="error" title="マイルの履歴を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void load()} />} />
+    <StateCard tone="error" title="マイルの履歴を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => load()} />} />
   ) : items.length === 0 ? (
 
     spentOnly && pageCount > 1 ? (
@@ -314,7 +376,7 @@ export default function HistoryTab() {
   ) : table
 
 
-  const footer = !loading && !error && total !== null && (items.length > 0 || (spentOnly && pageCount > 1)) ? (
+  const footer = !loading && !error && !periodError && !inputRejected && total !== null ? (
     <div className={styles.pagerStack}>
       <HistoryPager {...{ spentOnly, total, page, pageSize, items, pageCount, loading, setPage }} />
       {/* 行の操作の案内はページ送りの下の1行（絵 oRbJi の「下の段」）。 */}
@@ -375,7 +437,9 @@ export default function HistoryTab() {
         >
           {pendingAction ? <OperationTargetSummary accounts={[{ id: pendingAction.accountId }]} /> : null}
           <Field label="理由" required><SaveErrorField names={["pendingReason","pending_reason"]}><SharedTextArea
-              className={styles.textarea}
+              padding="inline"
+              textSize="caption"
+              lineHeight="relaxed"
               value={pendingReason}
               onChange={(event) => setPendingReason(event.target.value)}
               placeholder={pendingAction?.kind === 'confirm' ? '例：入金を確認しました' : '例：予約がキャンセルされました'}

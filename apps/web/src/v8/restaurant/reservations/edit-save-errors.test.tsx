@@ -8,11 +8,19 @@ const fixture = vi.hoisted(() => ({
   snapshot: vi.fn(), reservationsDay: vi.fn(), updateReservation: vi.fn(), createReservation: vi.fn(), holdReservation: vi.fn(),
   floors: vi.fn(), importReservation: vi.fn(), openingHours: vi.fn(), customerSearch: vi.fn(), customerHistory: vi.fn(),
 }))
+const stores = vi.hoisted(() => ({ select: null as ((id: string) => void) | null }))
+vi.mock('@/components/shared/entity-select', async importOriginal => {
+  const original = await importOriginal<typeof import('@/components/shared/entity-select')>()
+  const react = await import('react')
+  return { ...original, default: (props: React.ComponentProps<typeof original.default>) => { if (props['aria-label'] === '店舗') stores.select = props.onChange as (id: string) => void; return react.createElement(original.default, props) } }
+})
 const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
 
 vi.mock('@/lib/api/helpers/reservation-board',async importOriginal=>{const original=await importOriginal<typeof import('@/lib/api/helpers/reservation-board')>();return {...original,reservationBoardApi:{...original.reservationBoardApi,floors:fixture.floors}}})
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {}, prefetch() {} }), usePathname: () => '/restaurant-test/reservations', useSearchParams: () => new URLSearchParams() }))
+vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ data: { style: 'restaurant' }, stale: false }) }))
 vi.mock('@/contexts/account-context', async importOriginal => ({ ...await importOriginal<typeof import('@/contexts/account-context')>(), useAccount: () => ({ selectedAccountId: 'account-1', accounts: [] }) }))
+vi.mock('@/lib/api', async (original) => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({ success: true, data: { version: 1, options: ['卵', '乳'] } })) } } } })
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
 vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 
@@ -20,10 +28,11 @@ import ReservationsPage from './reservations'
 import { useStaffIdentity } from '@/lib/staff-role'
 // 実アプリの外枠と同じく、編集窓を閉じても本人確認の購読を維持する。
 function TestPage() { useStaffIdentity(); return <ReservationsPage /> }
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
-import { at, reservation, snapshotOf } from '../booking-kit/test-data'
+import { at, reservation, snapshotOf, store } from '../booking-kit/test-data'
 
 /* 今日：佐藤（LINE・T1）・山田（食べログ・承認待ち・T3・乳）・押さえ（T4）。 */
 const reservationsToday = () => [
@@ -37,6 +46,7 @@ let today: ReturnType<typeof reservationsToday>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({ success:true, data:{options:['卵','乳'],version:1} })
   today = reservationsToday()
   role.value = verifiedStaffRole('owner')
   fixture.floors.mockResolvedValue({success:true,data:[]})
@@ -122,7 +132,7 @@ it.each([
 })
 it.each([
   ['customerName', 'お客様名'], ['customerPhone', '電話番号'], ['guestCount', '人数'],
-  ['startsAt', '開始日時'], ['endsAt', '終了日時'], ['tableId', '卓'], ['courseId', 'コース'],
+  ['startsAt', '開始日時'], ['endsAt', '終了日時'], ['tableId', '卓'], ['courseId', 'コース'], ['allergies', 'アレルギー'],
 ] as const)('APIが明示した%sの理由を対応する欄だけに出す', async (key, label) => {
   const fieldReason = 'この欄の入力を確認してください。'
   const { dialog, input } = await rejectEdit(new ApiError(422, '入力を確認してください', undefined, undefined, undefined, undefined, { [key]: fieldReason }))
@@ -157,7 +167,7 @@ it.each(['同じ版', '別の版'] as const)('今日の自動更新が%sでも�
     fixture.updateReservation.mockRejectedValueOnce(new ApiError(409, reason, 'availability_conflict'))
     render(<TestPage />)
     fireEvent.click(await screen.findByRole('button', { name: /^見本 114 2名/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '内容を変える' }))
+    fireEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
     const dialog = screen.getByRole('dialog')
     const input = within(dialog).getByLabelText('人数') as HTMLInputElement
     fireEvent.change(input, { target: { value: '9' } })
@@ -208,7 +218,7 @@ it('今日の一覧から予約が消えても編集内容を保ち保存を止�
   try {
     render(<TestPage />)
     fireEvent.click(await screen.findByRole('button', { name: /^見本 114 2名/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '内容を変える' }))
+    fireEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
     const dialog = screen.getByRole('dialog')
     const input = within(dialog).getByLabelText('人数') as HTMLInputElement
     fireEvent.change(input, { target: { value: '9' } })
@@ -225,7 +235,7 @@ it('今日の一覧から予約が消えても編集内容を保ち保存を止�
 it('今日の見方で版競合後に日別と全体が更新されても入力を残す', async () => {
   render(<TestPage />)
   fireEvent.click(await screen.findByRole('button', { name: /^見本 114 2名/ }))
-  fireEvent.click(await screen.findByRole('button', { name: '内容を変える' }))
+  fireEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
   const dialog = screen.getByRole('dialog')
   const input = within(dialog).getByLabelText('人数') as HTMLInputElement
   fireEvent.change(input, { target: { value: '9' } })
@@ -255,7 +265,7 @@ it('今日以外の予約を詳細リンクから開いても編集できる', a
   window.history.replaceState({}, '', '?id=r4')
   try {
     render(<TestPage />)
-    fireEvent.click(await screen.findByRole('button', { name: '内容を変える' }))
+    fireEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
     const dialog = screen.getByRole('dialog')
     expect((within(dialog).getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false)
     expect(within(dialog).queryByText(/別の操作で予約が変更されたか/)).toBeNull()
@@ -273,4 +283,152 @@ it('画面に失敗を表示した後の入力エラーでは古い知らせを�
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '保存する' })); await Promise.resolve() })
   await waitFor(() => expect(within(dialog).getByText(/人数を確認してください/)).toBeTruthy())
   expect(outsideNotices()).toHaveLength(0)
+})
+
+it.each(['store-account',null])('予約編集の候補は店舗のLINE紐付け%sに従う',async linkedAccount=>{
+  fixture.snapshot.mockResolvedValue({success:true,data:snapshotOf({stores:[{...store,line_account_id:linkedAccount}],reservations:today,reservationTotal:3})})
+  await openEdit()
+  if(linkedAccount)await waitFor(()=>expect(api.accountSettings.getAllergyOptions).toHaveBeenCalledWith(linkedAccount))
+  else expect(api.accountSettings.getAllergyOptions).not.toHaveBeenCalled()
+  expect(api.accountSettings.getAllergyOptions).not.toHaveBeenCalledWith('account-1')
+})
+
+it.each([400, 422])('台帳から枠を押さえた入力失敗%sは欄に出し、再読込せず選択とメモを残す', async status => {
+  fixture.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '23:00' }] })) } })
+  fixture.holdReservation.mockRejectedValueOnce(new ApiError(status, '入力を確認してください', undefined, undefined, undefined, undefined, { allergies: 'アレルギーを確認してください', note: 'メモを確認してください' }))
+  render(<TestPage />)
+  await screen.findByText('見本 141')
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '枠を押さえる' }))
+  fireEvent.click(await screen.findByRole('button', { name: '17:00', exact: true }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'アレルギー' }))
+  fireEvent.click(await screen.findByRole('option', { name: '卵', exact: true }))
+  fireEvent.change(screen.getByLabelText('特記事項（記念日など）'), { target: { value: '調味料を確認' } })
+  const readsBefore = fixture.snapshot.mock.calls.length
+  const submit = screen.getByRole('button', { name: '枠を押さえる', exact: true })
+  await waitFor(() => expect((submit as HTMLButtonElement).disabled && submit.getAttribute('aria-description')).toBe(false))
+  fireEvent.click(submit)
+  await screen.findByText('アレルギーを確認してください')
+  expect(screen.getByRole('combobox', { name: 'アレルギー' }).getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('特記事項（記念日など）').getAttribute('aria-invalid')).toBe('true')
+  expect((screen.getByLabelText('特記事項（記念日など）') as HTMLInputElement).value).toBe('調味料を確認')
+  expect(screen.getByRole('button', { name: '「卵」を外す' })).toBeTruthy()
+  expect(fixture.snapshot).toHaveBeenCalledTimes(readsBefore)
+  expect(fixture.holdReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ allergies: [{ kind: 'option', value: '卵' }], note: '調味料を確認' }))
+  expect(fixture.holdReservation.mock.calls.at(-1)?.[1]).not.toHaveProperty('allergyNote')
+})
+
+it.each(['availability_conflict', 'table_conflict'])('電話予約の空き卓競合%sは電話画面に理由を出し入力を残す', async code => {
+  fixture.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '23:00' }] })) } })
+  fixture.createReservation.mockRejectedValueOnce(new ApiError(409, reason, code))
+  render(<TestPage />)
+  await screen.findByText('見本 141')
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '枠を押さえる' }))
+  fireEvent.click(screen.getByRole('radio', { name: /お客さまの予約/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE 未連携の電話番号' }))
+  fireEvent.change(screen.getByLabelText('お名前'), { target: { value: '見本 予約' } })
+  fireEvent.click(await screen.findByRole('button', { name: '17:00', exact: true }))
+  const readsBefore = fixture.snapshot.mock.calls.length
+  const submit = screen.getByRole('button', { name: '台帳に入れる' })
+  await waitFor(() => expect((submit as HTMLButtonElement).disabled && submit.getAttribute('aria-description')).toBe(false))
+  fireEvent.click(submit)
+  await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledTimes(1))
+  expect((await screen.findByText(reason, { exact: false })).closest('[data-design-part=notice]')).toBeTruthy()
+  expect(screen.getByDisplayValue('見本 予約')).toBeTruthy()
+  expect(fixture.createReservation).toHaveBeenCalledTimes(1)
+  expect(fixture.snapshot).toHaveBeenCalledTimes(readsBefore)
+  expect(document.querySelectorAll('[data-design-part=notice]')).toHaveLength(1)
+})
+
+it('電話予約のAPI入力エラーは親で握りつぶさず、アレルギーとメモの欄へ渡す', async () => {
+  fixture.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '23:00' }] })) } })
+  fixture.createReservation.mockRejectedValueOnce(new ApiError(422, '入力を確認してください', undefined, undefined, undefined, undefined, { allergies: '候補を選び直してください。', note: 'メモを短くしてください。' }))
+  render(<TestPage />)
+  await screen.findByText('見本 141')
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '枠を押さえる' }))
+  fireEvent.click(screen.getByRole('radio', { name: /お客さまの予約/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE 未連携の電話番号' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '模擬のお客さま' } })
+  fireEvent.change(screen.getByRole('textbox', { name: '特記事項（記念日など）' }), { target: { value: '記念日' } })
+  fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+  const submit = screen.getByRole('button', { name: '台帳に入れる' })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  const reads = fixture.snapshot.mock.calls.length
+  fireEvent.click(submit)
+  expect(await screen.findByText('候補を選び直してください。')).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: 'アレルギー' }).getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByRole('textbox', { name: '特記事項（記念日など）' }).getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByRole('textbox', { name: '特記事項（記念日など）' })).toHaveProperty('value', '記念日')
+  expect(screen.getByRole('textbox', { name: 'お名前' })).toHaveProperty('value', '模擬のお客さま')
+  expect(fixture.snapshot).toHaveBeenCalledTimes(reads)
+})
+
+it.each(['switch', 'switch-back', 'unmount'] as const)('電話保存中の%s後は古い422を表示せず新しい店舗を読み直さない', async mode => {
+  let reject!: (error: unknown) => void
+  fixture.createReservation.mockReturnValueOnce(new Promise((_resolve, no) => { reject = no }))
+  fixture.snapshot.mockResolvedValue({ success: true, data: snapshotOf({ stores: [store, { ...store, id: 'store-2', name: '別の店' }], reservations: today }) })
+  fixture.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '23:00' }] })) } })
+  const view = render(<TestPage />)
+  await screen.findByText('見本 141')
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '枠を押さえる' }))
+  fireEvent.click(screen.getByRole('radio', { name: /お客さまの予約/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE 未連携の電話番号' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '模擬のお客さま' } })
+  fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+  const submit = screen.getByRole('button', { name: '台帳に入れる' })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  fireEvent.click(submit)
+  await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledOnce())
+  if (mode === 'unmount') view.unmount()
+  else {
+    await act(async () => { stores.select!('store-2') })
+    if (mode === 'switch-back') await act(async () => { stores.select!('store-1') })
+  }
+  const reads = fixture.snapshot.mock.calls.length
+  await act(async () => { reject(new ApiError(422, '古い店舗の入力エラー', undefined, undefined, undefined, undefined, { allergies: '古い候補のエラー', note: '古いメモのエラー' })) })
+  expect(screen.queryByText(/古い.*エラー/)).toBeNull()
+  expect(document.querySelector('[aria-invalid="true"]')).toBeNull()
+  expect(fixture.snapshot).toHaveBeenCalledTimes(reads)
+})
+
+it('未連携店舗でスタッフが予約固有のその他を保存し、台帳から開き直しても札として再表示する', async () => {
+  role.value = verifiedStaffRole('staff')
+  const identity = readStaffIdentity()!
+  rememberStaffIdentity({ ...identity, permissionKeys: ['/', '/restaurant-test/reservations'] })
+  const unlinked = { ...store, line_account_id: null, line_account_name: null }
+  fixture.snapshot.mockImplementation(async () => ({ success: true, data: snapshotOf({ stores: [unlinked], reservations: JSON.parse(JSON.stringify(today)), reservationTotal: today.length }) }))
+  fixture.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '23:00' }] })) } })
+  fixture.createReservation.mockImplementation(async (_account, body) => {
+    today.push(reservation('saved-other', { customer_name: body.customerName, source: 'phone', starts_at: body.startsAt, ends_at: body.endsAt, allergies: JSON.parse(JSON.stringify(body.allergies)), allergy_note: '卵、その他：キウイ', customer_version: 1 }))
+    return { success: true, data: { id: 'saved-other', tableId: 't2', lineNotice: { sent: false, reason: null } } }
+  })
+  render(<TestPage />)
+  await screen.findByText('見本 141')
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '枠を押さえる' }))
+  fireEvent.click(screen.getByRole('radio', { name: /お客さまの予約/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE 未連携の電話番号' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '見本 再表示' } })
+  fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+  const box = screen.getByRole('combobox', { name: 'アレルギー' })
+  fireEvent.focus(box)
+  fireEvent.click(screen.getByRole('option', { name: '卵', exact: true }))
+  fireEvent.change(box, { target: { value: 'キウイ' } })
+  fireEvent.click(screen.getByRole('button', { name: '「その他：キウイ」として追加' }))
+  const save = screen.getByRole('button', { name: '台帳に入れる' })
+  await waitFor(() => expect(save).toHaveProperty('disabled', false))
+  fireEvent.click(save)
+  await screen.findByRole('button', { name: '予約台帳のその他操作' })
+  expect(fixture.createReservation.mock.calls[0][1].allergies).toEqual([{ kind: 'option', value: '卵' }, { kind: 'other', value: 'キウイ' }])
+  fireEvent.click(screen.getByRole('button', { name: '一覧', exact: true }))
+  const row = (await screen.findByRole('button', { name: '見本 再表示', exact: true })).closest('tr')!
+  fireEvent.click(within(row).getByRole('button', { name: '見本 再表示のその他操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '変更', exact: true }))
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByRole('button', { name: '「その他：キウイ」を外す' })).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: '「卵」を外す' })).toBeTruthy()
+  expect(within(dialog).getAllByRole('button', { name: /キウイ.*外す/ })).toHaveLength(1)
 })

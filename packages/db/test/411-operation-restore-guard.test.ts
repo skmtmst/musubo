@@ -9,7 +9,7 @@ import {
   restoreOperationIncident,
   stopOperationCapabilities,
 } from '../src/operations.js';
-import { inspectIncidentRestoreDrift } from '../src/operation-restore-guard.js';
+import { holdExpiredBroadcasts, inspectIncidentRestoreDrift } from '../src/operation-restore-guard.js';
 import { asD1 } from './d1-test-helper.js';
 
 let sqlite: Database.Database;
@@ -251,5 +251,43 @@ describe('N-451 停止時snapshotと復旧前検査', () => {
     });
     expect(conflict.status).toBe('conflict');
     expect((await getOperationControlSet(db, 'account-1')).states.broadcast_dispatch).toBe('stopped');
+  });
+
+  it('期限切れ予約を下書きへ戻すとき、予約の固定だけを消して開始済みの固定は残す', async () => {
+    addBroadcast('b-pinned');
+    addBroadcast('b-started');
+    const pinnedSnapshot = JSON.stringify({
+      executionAt: '2026-09-16T03:00:00.000Z',
+      fixedAt: 'reservation',
+      accounts: { 'account-1': { values: { shop: '予約時' }, entries: [] } },
+    });
+    const startedSnapshot = JSON.stringify({
+      executionAt: '2026-09-16T03:00:00.000Z',
+      accounts: { 'account-1': { values: { shop: '開始時' }, entries: [] } },
+    });
+    sqlite.prepare(`
+      UPDATE broadcasts SET common_var_snapshot = ?, common_var_snapshot_at = '2026-09-16T03:00:00.000Z'
+       WHERE id = 'b-pinned'
+    `).run(pinnedSnapshot);
+    sqlite.prepare(`
+      UPDATE broadcasts SET common_var_snapshot = ?, common_var_snapshot_at = '2026-09-16T03:00:00.000Z'
+       WHERE id = 'b-started'
+    `).run(startedSnapshot);
+
+    const held = await holdExpiredBroadcasts(db, ['b-pinned', 'b-started'], 'owner-1', '2026-09-16T04:00:00.000Z');
+    expect(held).toEqual(['b-pinned', 'b-started']);
+
+    expect(sqlite.prepare(`SELECT status, scheduled_at, common_var_snapshot, common_var_snapshot_at FROM broadcasts WHERE id = 'b-pinned'`).get()).toEqual({
+      status: 'draft',
+      scheduled_at: null,
+      common_var_snapshot: null,
+      common_var_snapshot_at: null,
+    });
+    expect(sqlite.prepare(`SELECT status, scheduled_at, common_var_snapshot, common_var_snapshot_at FROM broadcasts WHERE id = 'b-started'`).get()).toEqual({
+      status: 'draft',
+      scheduled_at: null,
+      common_var_snapshot: startedSnapshot,
+      common_var_snapshot_at: '2026-09-16T03:00:00.000Z',
+    });
   });
 });

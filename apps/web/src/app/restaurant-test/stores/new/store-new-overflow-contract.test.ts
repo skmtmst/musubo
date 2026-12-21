@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
+// CSSのflex縮小・折り返し・枠内スクロール指定はDOM単体描画では実寸計測できないため、CSS規則の文字確認を維持する。
 const CSS = readFileSync(new URL('../../../../v8/restaurant/store-new/store-new.module.css', import.meta.url), 'utf8')
 const TERMS_CSS = readFileSync(new URL('../../../../v8/restaurant/store-new/terms-body.module.css', import.meta.url), 'utf8')
 function block(name: string) { return CSS.match(new RegExp('\\.' + name + ' \\{([^}]+)\\}'))?.[1] ?? '' }

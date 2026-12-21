@@ -1,3 +1,6 @@
+import { saveHqMediaDelivery } from '../services/hq-media-delivery.js';
+import { uploadHqMedia } from '../services/hq-media-upload.js';
+import { HqMediaStorageError } from '../services/hq-media-storage.js';
 import { buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { checkMediaGate } from '../services/file-scan.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
@@ -6,7 +9,8 @@ import {GapError,gapAccount,gapWrite} from '../services/gap-common.js';
 import {requireAccountAi} from '../services/account-ai-features.js';
 import { folderInputError, inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { hqBannerFolders } from './hq-banner-folders.js';
-import { processBannerGeneration, BannerJobFailure } from '../services/banner-jobs.js';
+import { processBannerGeneration, startBannerGeneration, BannerJobFailure } from '../services/banner-jobs.js';
+import { qaEnvironment, qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { bannerGenerationOperationId, bannerGenerationRequestMatches } from '../services/banner-generation-retry.js';
 import { Hono, type Context } from 'hono';
 import {
@@ -15,9 +19,7 @@ import {
   bannerReferencesFromRow,
   createBannerGeneration,
   createBannerImage,
-  createBannerImageDelivery,
   createBannerProject,
-  createMedia,
   getBannerGeneration,
   getBannerImage,
   getBannerImageDelivery,
@@ -40,7 +42,6 @@ import {
   type BannerGeneration,
   type BannerImageWithDetail,
   type BannerProject,
-  type Media,
 } from '@line-crm/db';
 import { toJstString } from '@line-crm/db';
 
@@ -49,7 +50,8 @@ import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { resolveTenantEntitlements } from '../services/billing-plans.js';
+import { resolveTenantEntitlements, type ImageLimitBasis } from '../services/billing-plans.js';
+import { resolveBannerMonthlyLimit } from '../services/banner-monthly-limit.js';
 import {
   BANNER_MAX_COUNT,
   BANNER_PRESETS,
@@ -81,11 +83,10 @@ export const hqBanners = new Hono<Env>();
 
 /**
  * 利用上限は「枚数」だけで数える。クレジットや品質の選択は運用者に見せない。
- * 月の上限は当面この環境変数で、料金プラン導入後はプランの値に置き換える。
- * 1日の上限は月の 1/5、一度に作れるのは 4 枚まで、短時間に失敗が続いたら自動で一時停止する。
+ * 月の上限は契約中ならLINEアカウント数に比例し、運営用の統括だけ環境変数で決める。
+ * 1日の上限は無い。一度に作れるのは 4 枚まで、短時間に失敗が続いたら自動で一時停止する。
  */
 const DEFAULT_MONTHLY_IMAGES = 150;
-const DAILY_DIVISOR = 5;
 const AUTO_PAUSE_FAILURES = 3;
 const AUTO_PAUSE_WINDOW_MS = 15 * 60 * 1000;
 const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
@@ -125,7 +126,7 @@ function workerUrl(c: Context<Env>): string {
 
 /**
  * 課金対象外（運営）の統括の月間上限。`BANNER_MONTHLY_IMAGES` で上書きできる。
- * 契約中・トライアル中の統括はプランの値を使う（`resolveEntitlements`）。
+ * 契約中・トライアル中の統括の上限は `resolveBannerMonthlyLimit` が決める。
  */
 function exemptMonthlyImages(c: Context<Env>): number {
   const raw = Number(c.env.BANNER_MONTHLY_IMAGES ?? '');
@@ -138,8 +139,10 @@ async function tenantEntitlements(c: Context<Env>, tenantId: string) {
 }
 
 type UsageSnapshot = {
-  month: { used: number; limit: number; remaining: number };
-  today: { used: number; limit: number; remaining: number };
+  /** basis は上限の決め方。accountCount は上限に数えたLINEアカウント数（アカウント数で決まらないときは null）。 */
+  month: { used: number; limit: number; remaining: number; basis: ImageLimitBasis; accountCount: number | null };
+  /** 今日作った枚数。1日の上限は無いので数だけを返す。 */
+  today: { used: number };
   paused: boolean;
   pausedReason: string | null;
   /** 課金の状態で止まっているとき（トライアル終了・解約）。理由は blockedReason。 */
@@ -155,12 +158,12 @@ async function usageSnapshot(c: Context<Env>, tenantId: string): Promise<UsageSn
     countRecentFailedBannerGenerations(c.env.DB, tenantId, toJstString(new Date(Date.now() - AUTO_PAUSE_WINDOW_MS))),
     tenantEntitlements(c, tenantId),
   ]);
-  const monthLimit = entitlements.monthlyImages;
-  const dayLimit = Math.max(1, Math.ceil(monthLimit / DAILY_DIVISOR));
+  const monthly = await resolveBannerMonthlyLimit(c.env.DB, tenantId, entitlements);
+  const monthLimit = monthly.limit;
   const paused = recentFailures >= AUTO_PAUSE_FAILURES;
   return {
-    month: { used: usedMonth, limit: monthLimit, remaining: Math.max(monthLimit - usedMonth, 0) },
-    today: { used: usedToday, limit: dayLimit, remaining: Math.max(dayLimit - usedToday, 0) },
+    month: { used: usedMonth, limit: monthLimit, remaining: Math.max(monthLimit - usedMonth, 0), basis: monthly.basis, accountCount: monthly.accountCount },
+    today: { used: usedToday },
     paused,
     blocked: !entitlements.canGenerate,
     blockedReason: entitlements.blockedReason,
@@ -175,9 +178,6 @@ function refusal(usage: UsageSnapshot, needed: number): string | null {
   if (usage.paused) return usage.pausedReason;
   if (needed > usage.month.remaining) {
     return `今月の生成上限（${usage.month.limit}枚）に達します（残り ${usage.month.remaining}枚、必要 ${needed}枚）。枚数を減らすか、来月までお待ちください`;
-  }
-  if (needed > usage.today.remaining) {
-    return `今日の生成上限（1日 ${usage.today.limit}枚）に達します（残り ${usage.today.remaining}枚、必要 ${needed}枚）。明日以降にお試しください`;
   }
   return null;
 }
@@ -403,6 +403,9 @@ hqBanners.post('/api/hq/banners/projects/:id/generations', inputJsonBoundary(), 
     if (project.archived_at) {
       return c.json({ success: false, error: 'アーカイブ済みのプロジェクトでは生成できません。復元してからお試しください' }, 409);
     }
+    if (qaOutboundStopped(c.env)) {
+      return c.json({ success: false, error: '検証環境で画像生成を一時停止しています' }, 503);
+    }
     if (!c.env.OPENAI_API_KEY) {
       return c.json({ success: false, error: '画像生成の接続設定がまだありません。運営にお問い合わせください' }, 503);
     }
@@ -466,12 +469,14 @@ hqBanners.post('/api/hq/banners/projects/:id/generations', inputJsonBoundary(), 
       cropGravity: crop,
       references: v.references,
       createdBy: c.get('staff')?.id ?? null,
+      scheduleInStaging: qaEnvironment(c.env),
     });
     // 同時要求は主キーを共有し、最初に確定した選択を正本として保つ。
     if (operationId && (generation.ai_account_id!==c.req.query('account_id') || !bannerGenerationRequestMatches(generation, v) || (generation.crop_gravity ?? 'center')!==crop)) {
       return c.json({ success: false, code: 'idempotency_conflict', error: '同じ操作キーで生成条件が変わっています' }, 409);
     }
     await touchBannerProject(c.env.DB, project.id);
+    await startBannerGeneration(c.env, generation);
     return c.json({ success: true, data: serializeGeneration(generation) }, 201);
   } catch (err) {
     throw err;
@@ -500,6 +505,7 @@ hqBanners.post('/api/hq/banners/generations/:id/run',inputJsonBoundary(), async(
   let imageId:string|null;
   try{imageId=await processBannerGeneration(c.env,id,tenantId);}
   catch(error){
+    if (error instanceof HqMediaStorageError) return c.json({success:false,code:error.code,error:error.message},409);
     const latest=await getBannerGeneration(c.env.DB,id,tenantId);
     const status=error instanceof BannerJobFailure?error.status:502;
     return inputError(c, {success:false,error:error instanceof BannerJobFailure?error.message:'画像の保存に失敗しました。もう一度お試しください',
@@ -640,41 +646,18 @@ hqBanners.post('/api/hq/banners/projects/:id/uploads', inputJsonBoundary({}, { m
       return inputError(c, { success: false, error: 'ファイルの実際の形式が、選択された形式と一致しません' }, 400, ["mimeType"]);
     }
 
-    const r2Key = `banner/${crypto.randomUUID()}.${spec.ext}`;
-    await c.env.IMAGES.put(r2Key, bytes, {
-      httpMetadata: { contentType: mimeType },
-      customMetadata: { originalFilename: filename, source: 'banner-upload' },
-    });
-    let media: Media;
-    try {
-      media = await createMedia(c.env.DB, {
-        lineAccountId: null,
-        kind: 'image',
-        filename,
-        mimeType,
-        sizeBytes: bytes.byteLength,
-        r2Key,
-        width: typeof body?.width === 'number' ? body.width : null,
-        height: typeof body?.height === 'number' ? body.height : null,
-        uploadedBy: c.get('staff')?.id ?? null,
-      });
-    } catch (error) {
-      await c.env.IMAGES.delete(r2Key).catch(() => undefined);
-      throw error;
-    }
-    const image = await createBannerImage(c.env.DB, {
-      tenantId,
-      projectId: project.id,
-      generationId: null,
-      mediaId: media.id,
-      sequence: Number(project.image_count ?? 0) + 1,
-      source: 'upload',
-      createdBy: c.get('staff')?.id ?? null,
+    const { imageId } = await uploadHqMedia(c.env.DB, c.env.IMAGES, {
+      tenantId, filename, mimeType, bytes,
+      width: typeof body?.width === 'number' ? body.width : null,
+      height: typeof body?.height === 'number' ? body.height : null,
+      actorId: c.get('staff')?.id ?? null,
+      banner: { projectId: project.id, sequence: Number(project.image_count ?? 0) + 1 },
     });
     await touchBannerProject(c.env.DB, project.id);
-    const detail = await getBannerImageWithDetail(c.env.DB, image.id, tenantId);
+    const detail = await getBannerImageWithDetail(c.env.DB, imageId, tenantId);
     return c.json({ success: true, data: serializeImage(detail!, workerUrl(c)) }, 201);
   } catch (err) {
+    if (err instanceof HqMediaStorageError) return c.json({ success: false, code: err.code, error: err.message }, 409);
     throw err;
   }
 });
@@ -725,36 +708,11 @@ hqBanners.post('/api/hq/banners/images/:id/deliver', inputJsonBoundary(), async 
         return c.json({ success: false, error: '画像の実体が見つかりません。もう一度生成してください' }, 409);
       }
       const bytes = new Uint8Array(await source.arrayBuffer());
-      const ext = image.media.r2_key.split('.').pop() || 'jpg';
-      const r2Key = `media/${crypto.randomUUID()}.${ext}`;
-      await c.env.IMAGES.put(r2Key, bytes, {
-        httpMetadata: { contentType: image.media.mime_type },
-        customMetadata: { originalFilename: image.media.filename, source: 'banner-delivery', bannerImageId: image.id },
-      });
-      let media: Media;
-      try {
-        media = await createMedia(c.env.DB, {
-          lineAccountId,
-          kind: 'image',
-          filename: image.media.filename,
-          mimeType: image.media.mime_type,
-          sizeBytes: bytes.byteLength,
-          r2Key,
-          width: image.media.width,
-          height: image.media.height,
-          uploadedBy: staff?.id ?? null,
-        });
-      } catch (error) {
-        await c.env.IMAGES.delete(r2Key).catch(() => undefined);
-        throw error;
-      }
-      await createBannerImageDelivery(c.env.DB, {
-        bannerImageId: image.id,
-        lineAccountId,
-        mediaId: media.id,
-        deliveredBy: staff?.id ?? null,
-      });
-      results.push({ lineAccountId, mediaId: media.id, alreadyDelivered: false });
+      results.push(await saveHqMediaDelivery(c.env.DB, c.env.IMAGES, {
+        tenantId, hqMediaId: `hqm-${image.media.id}`, bannerImageId: image.id, accountId: lineAccountId, bytes,
+        filename: image.media.filename, mimeType: image.media.mime_type,
+        width: image.media.width, height: image.media.height, actorId: staff!.id,
+      }));
     }
     const detail = await getBannerImageWithDetail(c.env.DB, image.id, tenantId);
     return c.json({

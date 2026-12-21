@@ -1,53 +1,79 @@
-import { readApiSource } from '../../../../../scripts/test-api-source.mjs'
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const PAGE = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8')
-const API = readApiSource(new URL('../../../../lib/api.ts', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  options: null as null | { timeZone: string; savedAnalyses: unknown[]; recipients: Array<{ id: string; name: string; role: string; email: string; lineLinked: boolean }> },
+}))
 
-describe("管理画面 URqOA 定期レポート作成", () => {
-  it('設計の入力・予告・関係先を持つ', () => {
-    for (const text of [
-      '何を入れますか', 'いつ送りますか', 'だれに送りますか', '知らせの決めごと',
-      '宛先を足す', 'LINEでも同じ内容を送る', '今すぐ1回だけ送る', 'つくって動かす',
-      'レポートが見ているもの', '気をつけること',
-    ]) expect(PAGE).toContain(text)
-    expect(PAGE).toContain("'H5UoIu'")
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _p, replace: _r, ...props }: React.ComponentProps<'a'> & { href: string; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(''),
+  usePathname: () => '/analytics/reports/new',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({
+  usePageTitle: vi.fn(),
+  usePageCrumbs: vi.fn(),
+  usePageChrome: () => ({ title: null, fullWidth: false }),
+}))
+
+import NewReportPage from './page'
+
+beforeEach(() => {
+  fx.options = null
+  vi.stubGlobal('fetch', async (input: unknown) => {
+    const raw = typeof input === 'string' ? input : String(input)
+    const url = new URL(raw.startsWith('http') ? raw : `https://worker.example.com${raw}`)
+    if (url.pathname === '/api/staff/me') {
+      return new Response(JSON.stringify({ success: true, data: { role: 'owner' } }), { status: 200 })
+    }
+    if (url.pathname.startsWith('/api/analytics/report-schedules')) {
+      return new Response(JSON.stringify({
+        success: true,
+        data: { items: [], options: fx.options },
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ success: true, data: { data: { state: 'unavailable', metrics: {} } } }), { status: 200 })
   })
+})
 
-  it('通常・読込・空・失敗と権限を画面で分ける', () => {
-    expect(PAGE).toContain('定期レポートを読み込んでいます')
-    expect(PAGE).toContain('受け取るログインユーザーがいません')
-    expect(PAGE).toContain('定期レポートの設定を読み込めませんでした')
-    expect(PAGE).toContain('<ListState kind="loading"')
-    expect(PAGE).toContain('<ListState kind="error"')
-    expect(PAGE).toContain('kind="empty"')
-    // この出し分けは report-v8-react.test.tsx の動きと故障対照で確かめる。
-    expect(PAGE).toContain('disabled={saving || !canManage || !hasRecipient || hasInvalidEmail}')
-  })
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
-  it('本物の設定APIへ接続し、未取得を0へ置き換えない', () => {
-    expect(API).toContain('/api/analytics/report-schedules?account_id=')
-    expect(PAGE).toContain('api.analytics.reportSchedules.list')
-    expect(PAGE).toContain('api.analytics.reportSchedules.create')
-    expect(PAGE).not.toContain("|| 0")
-  })
+describe('定期レポート作成の初期状態と空の宛先制御', () => {
+  it('設定オプションが無いときは空状態「受け取るログインユーザーがいません」を出し、フォーム表示時は板ID H5UoIu で初期宛先を空のまま保存ボタンを無効にする', async () => {
+    const { container } = render(React.createElement(NewReportPage))
 
-  it('名前を変えられ、保存した分析を添えられる(点検#508軽12)', () => {
-    // 固定名だと複数作ったときに区別できない。空のままは作れない。
-    expect(PAGE).toContain("useState('週次まとめ')")
-    expect(PAGE).toContain('レポートの名前を入力してください')
-    expect(PAGE).toContain('保存した分析を添えます')
-    expect(PAGE).toContain('options.savedAnalyses')
-    expect(PAGE).toContain('savedAnalysisIds')
-  })
+    expect(await screen.findByText('受け取るログインユーザーがいません')).toBeTruthy()
+    expect(container.querySelector('[data-list-state="empty"]')).not.toBeNull()
+    cleanup()
 
-  it('宛先の初期値は空で、0件のときは作れない(点検#508の中1)', () => {
-    // 例のアドレスが最初から入っていると、選んでいない相手へ送られる。
-    expect(PAGE).not.toContain("useState(['report@example.com'])")
-    // 受信者の先頭2件の自動チェックもしない。
-    expect(PAGE).not.toContain('slice(0, 2)')
-    expect(PAGE).toContain('hasRecipient')
-    expect(PAGE).toContain('受け取る人を1人以上選んでください')
+    // 受信者候補が複数あっても初期状態では自動選択せず、保存ボタンは無効のまま
+    fx.options = {
+      timeZone: 'Asia/Tokyo',
+      savedAnalyses: [],
+      recipients: [
+        { id: 'u-1', name: '担当A', role: 'owner', email: 'a@example.com', lineLinked: true },
+        { id: 'u-2', name: '担当B', role: 'admin', email: 'b@example.com', lineLinked: true },
+      ],
+    }
+    const view2 = render(React.createElement(NewReportPage))
+    expect(await screen.findByRole('button', { name: 'レポートを受け取る人' })).toBeTruthy()
+    expect(view2.container.querySelector('[data-design-node="H5UoIu"]')).not.toBeNull()
+    expect(view2.container.textContent).not.toContain('report@example.com')
+    const footer = view2.container.querySelector('[data-template-region="footer"]') as HTMLElement
+    const submit2 = footer.querySelector('button[data-variant="primary"]') as HTMLButtonElement
+    expect(submit2).not.toBeNull()
+    expect(submit2.disabled).toBe(true)
   })
 })

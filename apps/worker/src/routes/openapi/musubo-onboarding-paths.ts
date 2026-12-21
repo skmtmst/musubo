@@ -1,6 +1,7 @@
 // 新料金の利用開始と個別見積もり。各操作は認証済みの統括または運営に限定する。
 const applicationId = { name: 'applicationId', in: 'path', required: true, schema: { type: 'string' } };
 const id = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+const tenantId = { name: 'tenantId', in: 'path', required: true, schema: { type: 'string' } };
 const lineId = { name: 'lineId', in: 'path', required: true, schema: { type: 'string' } };
 const jsonBody = { required: true, content: { 'application/json': { schema: { type: 'object' } } } };
 
@@ -11,8 +12,15 @@ export const musuboOnboardingPaths = {
       responses: { '200': { description: '終了手続きの状態' }, '400': { description: '終了方法が不正' }, '409': { description: '終了状態が変化' } } },
   },
   '/api/hq/billing/musubo/line-addition': {
-    get: { tags: ['Musubo billing'], summary: '次のLINE追加料金または保留中の決済を取得', responses: { '200': { description: '追加料金または決済状態' }, '409': { description: '追加不可' } } },
-    post: { tags: ['Musubo billing'], summary: '確認済み料金でLINE追加の支払いを開始または再試行', requestBody: jsonBody, responses: { '200': { description: '追加の決済状態' }, '400': { description: '料金への同意なし' }, '409': { description: '料金または決済状態が変化' } } },
+    get: { tags: ['Musubo billing'], summary: '次のLINE追加料金または指定した追加の決済状態を取得',
+      parameters: [
+        { name: 'additionId', in: 'query', schema: { type: 'string' }, description: '対象の追加ID。accountIdと同時には指定しない。' },
+        { name: 'accountId', in: 'query', schema: { type: 'string' }, description: '対象のLINEアカウントID。additionIdと同時には指定しない。' },
+      ],
+      responses: { '200': { description: '追加料金または決済状態' }, '400': { description: '追加の指定が不正' }, '404': { description: '対象の追加を確認できない' }, '409': { description: '追加不可' } } },
+    post: { tags: ['Musubo billing'], summary: '確認済み料金でLINE追加を申し込むか、支払い済みの追加を有効化',
+      description: 'actionがreconcileの場合はadditionIdまたはaccountIdで対象を指定し、請求せず、確認できた既存の支払いを有効化に反映する。それ以外は追加料金への同意と本人確認を必要とする。',
+      requestBody: jsonBody, responses: { '200': { description: '追加の決済状態' }, '400': { description: '追加の指定が不正、または料金への同意なし' }, '404': { description: '対象の追加を確認できない' }, '409': { description: '料金または決済状態が変化' } } },
   },
   '/api/hq/billing/musubo/line-removal/{lineId}': {
     get: { tags: ['Musubo billing'], summary: '対象LINEの終了日と料金を取得', parameters: [lineId], responses: { '200': { description: '終了条件と状態' }, '409': { description: '対象のLINEを確認できない' } } },
@@ -50,6 +58,10 @@ export const musuboOnboardingPaths = {
   },
   '/api/ops/pricing-conditions/{id}': {
     put: { tags: ['Musubo operations'], summary: '利用条件の次版を保存', parameters: [id], requestBody: jsonBody, responses: { '200': { description: '更新した条件' }, '404': { description: '条件なし' }, '409': { description: '競合' } } },
+  },
+  '/api/ops/tenants/{tenantId}/musubo-pricing-switch': {
+    get: { tags: ['Musubo operations'], summary: '今ある統括を新料金へ移す前の下見', parameters: [tenantId], responses: { '200': { description: '移す内容の下見' }, '400': { description: '支払いの周期が不正' }, '403': { description: '運営権限なし' }, '404': { description: '統括なし' }, '409': { description: '移せない状態' } } },
+    post: { tags: ['Musubo operations'], summary: '下見の内容どおりに今ある統括を新料金へ移す', parameters: [tenantId], requestBody: jsonBody, responses: { '201': { description: '移した内容' }, '400': { description: '下見の内容が不正' }, '403': { description: '運営権限なし' }, '404': { description: '統括なし' }, '409': { description: '下見から状態が変化' } } },
   },
   '/api/ops/applications/{applicationId}/quotes': {
     get: { tags: ['Musubo operations'], summary: '申込の個別見積もり一覧', parameters: [applicationId], responses: { '200': { description: '見積もり一覧' }, '404': { description: '申込なし' } } },

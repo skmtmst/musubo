@@ -14,13 +14,16 @@ function normalized(r: Row): StyleBooking {
     name: String(r.name ?? ''),
     startsAt: String(r.startsAt),
     endsAt: String(r.endsAt),
-    requestedAt: String(r.requestedAt),
+    // rt_reservations.created_at の SQLite 既定値は UTC（タイムゾーン表記なし）。
+    requestedAt: r.kind === 'restaurant' && typeof r.requestedAt === 'string' && !/(?:Z|[+-]\d\d:\d\d)$/.test(r.requestedAt)
+      ? r.requestedAt.replace(' ', 'T')+'Z' : String(r.requestedAt),
     status: String(r.status),
     staffId: (r.staffId ?? null) as string | null,
     menuId: (r.menuId ?? null) as string | null,
     menuName: (r.menuName ?? null) as string | null,
     storeId: (r.storeId ?? null) as string | null,
     slotId: (r.slotId ?? null) as string | null,
+    checkoutAmount: r.checkoutAmount == null ? null : Number(r.checkoutAmount),
     departedAt: (r.departedAt ?? null) as string | null,
     partySize: Number(r.partySize ?? 1),
     price: Number(r.price ?? 0),
@@ -49,10 +52,10 @@ async function industryRows(
   let sql: string;
   if (style === 'restaurant')
     sql = `SELECT r.id,r.customer_version version,r.updated_at updatedAt,'restaurant' kind,f.id friendId,COALESCE(f.id,'phone:'||r.customer_phone,'reservation:'||r.id) personKey,
-    r.customer_name name,r.starts_at startsAt,r.ends_at endsAt,r.created_at requestedAt,r.status,r.staff_id staffId,r.course_id menuId,m.name menuName,r.store_id storeId,COALESCE(r.table_id,(SELECT l.table_id FROM rt_reservation_table_links l WHERE l.reservation_id=r.id LIMIT 1)) slotId,r.departed_at departedAt,
-    r.guest_count partySize,0 price,r.status IN('visited','seated') visited,r.hold_expires_at IS NOT NULL held,r.source,NULL cancelledAt,
+    r.customer_name name,r.starts_at startsAt,r.ends_at endsAt,r.created_at requestedAt,r.status,r.staff_id staffId,r.course_id menuId,m.name menuName,r.store_id storeId,COALESCE(r.table_id,(SELECT l.table_id FROM rt_reservation_table_links l WHERE l.reservation_id=r.id LIMIT 1)) slotId,r.departed_at departedAt,(SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) checkoutAmount,
+    r.guest_count partySize,0 price,r.status IN('visited','seated') visited,r.hold_expires_at IS NOT NULL held,r.source,r.entry_point entryPoint,NULL cancelledAt,
     (SELECT response FROM rt_reservation_confirmations WHERE reservation_id=r.id ORDER BY requested_at DESC LIMIT 1) confirmedResponse
-    FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id LEFT JOIN friends f ON f.line_user_id=r.line_uid AND f.line_account_id=s.line_account_id
+    FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id LEFT JOIN friends f ON f.line_platform_user_id=r.line_uid AND f.line_account_id=s.line_account_id
     WHERE s.line_account_id=?`;
   else if (style === 'lesson')
     sql = `SELECT b.id,b.updated_at updatedAt,'event' kind,b.friend_id friendId,b.friend_id personKey,f.display_name name,s.starts_at startsAt,s.ends_at endsAt,
@@ -70,24 +73,24 @@ async function industryRows(
     b.source,b.entry_point entryPoint,f.ref_code refCode,b.designation,b.cancelled_at cancelledAt
     FROM bookings b LEFT JOIN menus m ON m.id=b.menu_id AND m.line_account_id=b.line_account_id LEFT JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
     LEFT JOIN booking_customers c ON c.id=b.booking_customer_id AND c.line_account_id=b.line_account_id WHERE b.line_account_id=?`;
-  const rows = (await db.prepare(sql).bind(account).all<Row>()).results.map(
-    normalized,
-  );
-  if (style === 'consult') {
-    const meet = (
-      await db
-        .prepare(
-          `SELECT m.id,m.confirmation_revision version,m.updated_at updatedAt,'meet' kind,m.friend_id friendId,m.friend_id personKey,f.display_name name,m.starts_at startsAt,m.ends_at endsAt,
+  // 予約と面談は互いに依存しないので、相談の業種では同時に読む。
+  const [main, meetRows] = await Promise.all([
+    db.prepare(sql).bind(account).all<Row>(),
+    style === 'consult'
+      ? db
+          .prepare(
+            `SELECT m.id,m.confirmation_revision version,m.updated_at updatedAt,'meet' kind,m.friend_id friendId,m.friend_id personKey,f.display_name name,m.starts_at startsAt,m.ends_at endsAt,
       m.created_at requestedAt,CASE WHEN m.attendance='no_show' THEN 'no_show' WHEN m.status='confirmed' THEN 'confirmed' ELSE m.status END status,
       m.staff_id staffId,(m.status='completed' OR m.attendance IN('visited','late')) visited,m.attendance,'online' meetingMode,m.meet_url meetingUrl,m.consultation_outcome outcome,f.ref_code refCode
       FROM meet_consultations m JOIN friends f ON f.id=m.friend_id WHERE f.line_account_id=?
       AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.id=m.booking_id AND b.line_account_id=f.line_account_id)`,
-        )
-        .bind(account)
-        .all<Row>()
-    ).results.map(normalized);
-    rows.push(...meet);
-  }
+          )
+          .bind(account)
+          .all<Row>()
+      : null,
+  ]);
+  const rows = main.results.map(normalized);
+  if (meetRows) rows.push(...meetRows.results.map(normalized));
   return rows.sort(
     (a, b) =>
       instant(a.startsAt) - instant(b.startsAt) || a.id.localeCompare(b.id),

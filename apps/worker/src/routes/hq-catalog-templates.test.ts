@@ -196,7 +196,7 @@ test('HQT-22: 既存の成功した配布だけ出所を復元する',()=>{
    INSERT INTO hq_template_versions VALUES('v','hq','t'); INSERT INTO mileage_rewards VALUES('r','a'),('unrelated','a');
    INSERT INTO hq_template_preflight_resolutions VALUES('p','t','hq','v','a','mileage_reward','r'),('failed','t','hq','v','a','mileage_reward','unrelated');
    INSERT INTO hq_template_distribution_results VALUES('p','t','succeeded','2026-01-01'),('failed','t','failed','2026-01-02');`);
-  legacy.exec(readFileSync(new URL('../../../../packages/db/migrations/782_hq_reward_origin.sql',import.meta.url),'utf8'));
+  legacy.exec(readFileSync(new URL('../../../../packages/db/migrations/822_hq_reward_origin.sql',import.meta.url),'utf8'));
   expect(legacy.prepare('SELECT id,hq_template_id,hq_template_version_id FROM mileage_rewards ORDER BY id').all()).toEqual([
    {id:'r',hq_template_id:'hq',hq_template_version_id:'v'}, {id:'unrelated',hq_template_id:null,hq_template_version_id:null}]);
  } finally {legacy.close();}

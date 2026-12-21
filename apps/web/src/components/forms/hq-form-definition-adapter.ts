@@ -22,9 +22,17 @@ export function hqFormDefinitionToEditor(definition: FormDefinition): HqFormEdit
   }
 }
 
+export const HQ_FORM_FIELD_REF_PATTERN = /^field_ref:([A-Za-z0-9_-]{1,128})$/
+
+export function isHqFormFieldReference(value: unknown): value is string {
+  return typeof value === 'string' && HQ_FORM_FIELD_REF_PATTERN.test(value.trim())
+}
+
 export function hqFormEditorToDefinition(value: HqFormEditorValue): FormDefinition {
   const layout = normalizeLayout(value.layout)
   if (!layout) throw new Error('フォームのレイアウトが壊れています。')
+  const referenceError = hqFormPortableReferenceError({ ...value, layout })
+  if (referenceError) throw new Error(referenceError)
   return {
     schemaVersion: 1,
     form: {
@@ -52,9 +60,12 @@ export function hqFormEditorToDefinition(value: HqFormEditorValue): FormDefiniti
  * editor gives the operator a useful error before a preflight is created.
  */
 export function hqFormPortableReferenceError(value: HqFormEditorValue): string | null {
-  const unsupportedKeys = new Set([
-    'friendFieldId', 'friendFieldIds', 'choiceFriendFieldId', 'fieldId',
+  const unsupportedMessage = '店舗固有の友だち情報・テンプレート・リマインダ・画像はひな形へ保存できません。配布先で設定してください。'
+  const alwaysUnsupportedKeys = new Set([
     'templateId', 'reminderId', 'backgroundImageUrl',
+  ])
+  const singleFieldReferenceKeys = new Set([
+    'friendFieldId', 'choiceFriendFieldId', 'fieldId',
   ])
   const visit = (item: unknown): string | null => {
     if (Array.isArray(item)) {
@@ -63,8 +74,14 @@ export function hqFormPortableReferenceError(value: HqFormEditorValue): string |
     }
     if (!item || typeof item !== 'object') return null
     for (const [key, child] of Object.entries(item as Record<string, unknown>)) {
-      if (unsupportedKeys.has(key) && child != null && child !== '' && !(Array.isArray(child) && child.length === 0)) {
-        return '店舗固有の友だち情報・テンプレート・リマインダ・画像はひな形へ保存できません。配布先で設定してください。'
+      if (alwaysUnsupportedKeys.has(key) && child != null && child !== '' && !(Array.isArray(child) && child.length === 0)) {
+        return unsupportedMessage
+      }
+      if (key === 'friendFieldIds' && child != null && !(Array.isArray(child) && child.length === 0)) {
+        if (!Array.isArray(child) || child.some((entry) => !isHqFormFieldReference(entry))) return unsupportedMessage
+      }
+      if (singleFieldReferenceKeys.has(key) && child != null && child !== '') {
+        if (!isHqFormFieldReference(child)) return unsupportedMessage
       }
       const error = visit(child)
       if (error) return error

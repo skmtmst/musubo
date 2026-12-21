@@ -279,3 +279,64 @@ it('最終解除後の未解決fontsと遅延frameは寸法を再設定しない
     else Reflect.deleteProperty(document, 'fonts')
   }
 })
+
+function observeLeadAndActionSlots() {
+  const frames: FrameRequestCallback[] = []
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { frames.push(cb); return frames.length })
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-card-lead') || this.hasAttribute('data-card-actions')) {
+      const natural = Number(this.firstElementChild?.getAttribute('data-natural-height') ?? 0)
+      const height = Math.max(natural, parseFloat(this.style.minHeight) || 0)
+      return { top: 0, width: 200, height } as DOMRect
+    }
+    const lead = [...this.children].find(child => child.hasAttribute('data-card-lead')) as HTMLElement | undefined
+    const action = [...this.children].find(child => child.hasAttribute('data-card-actions')) as HTMLElement | undefined
+    const slotHeightOf = (slot: HTMLElement | undefined) => !slot ? 0 : Math.max(
+      Number(slot.firstElementChild?.getAttribute('data-natural-height') ?? 0),
+      parseFloat(slot.style.minHeight) || 0,
+    )
+    const height = Math.max(180 + slotHeightOf(lead) + slotHeightOf(action), parseFloat(this.style.minHeight) || 0)
+    return { top: Number(this.dataset.row ?? 0) * 320, width: 200, height } as DOMRect
+  })
+  return { frames, flush: () => frames.splice(0).forEach(cb => cb(0)) }
+}
+
+it('明示equalの同じ行では状態の行が無いカードとあるカードの先頭領域をそろえ、見本の上端を一致させる', async () => {
+  const { frames, flush } = observeLeadAndActionSlots()
+  const content = (withBadge: boolean) => <div data-card-height="equal" style={{ display: 'grid' }}>
+    <Card lead={<div data-natural-height="56">見出しと時期だけ</div>}><div>見本A</div></Card>
+    <Card lead={<div data-natural-height={withBadge ? '91' : '56'}>{withBadge ? '見出しと時期と状態' : '見出しと時期'}</div>}><div>見本B</div></Card>
+  </div>
+  const { container, rerender, unmount } = render(content(true))
+  flush()
+  const leads = [...container.querySelectorAll<HTMLElement>('[data-card-lead]')]
+  expect(leads.map(lead => lead.style.minHeight)).toEqual(['91px', '91px'])
+  rerender(content(false))
+  await waitFor(() => expect(frames.length).toBeGreaterThan(0))
+  flush()
+  expect(leads.map(lead => lead.style.minHeight)).toEqual(['56px', '56px'])
+  unmount()
+  expect(leads.map(lead => lead.style.minHeight)).toEqual(['', ''])
+})
+
+it.each(['unmarked', 'natural', 'vertical', 'single', 'missing', 'separate-rows'] as const)('先頭領域の対象外（%s）に寸法を足さない', mode => {
+  const { flush } = observeLeadAndActionSlots()
+  const { container } = render(<div data-card-height={mode === 'unmarked' ? undefined : mode === 'natural' ? 'natural' : 'equal'} style={{ display: mode === 'vertical' ? 'flex' : 'grid', flexDirection: 'column' }}>
+    <Card lead={<div data-natural-height="56">見出し</div>}>見本</Card>
+    {mode !== 'single' ? <Card data-row={mode === 'separate-rows' ? 1 : 0} lead={mode === 'missing' ? undefined : <div data-natural-height="91">見出しと状態</div>}>見本</Card> : null}
+  </div>)
+  flush()
+  expect([...container.querySelectorAll<HTMLElement>('[data-card-lead]')].map(slot => slot.style.minHeight)).toEqual(mode === 'single' || mode === 'missing' ? [''] : ['', ''])
+})
+
+it('先頭領域と下端操作を併用したカードでも先頭と下端の両方を同じ行でそろえる', () => {
+  const { flush } = observeLeadAndActionSlots()
+  const { container } = render(<div data-card-height="equal" style={{ display: 'grid' }}>
+    <Card lead={<div data-natural-height="56">見出し</div>} actions={<div data-natural-height="36">操作</div>}>見本</Card>
+    <Card lead={<div data-natural-height="91">見出しと状態</div>} actions={<div data-natural-height="64">操作と理由</div>}>見本</Card>
+  </div>)
+  flush()
+  expect([...container.querySelectorAll<HTMLElement>('[data-card-lead]')].map(slot => slot.style.minHeight)).toEqual(['91px', '91px'])
+  expect([...container.querySelectorAll<HTMLElement>('[data-card-actions]')].map(slot => slot.style.minHeight)).toEqual(['64px', '64px'])
+})

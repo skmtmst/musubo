@@ -85,7 +85,7 @@ export function serializeMedia(m: Media, base: string) {
     sizeBytes: m.size_bytes,
     width: m.width,
     height: m.height,
-    url: m.public_url ?? `${base}/images/${m.r2_key}`,
+    url: m.r2_key.startsWith('private/hq-media/') ? `${base}/api/hq/media/hqm-${m.id}/content` : m.public_url ?? `${base}/images/${m.r2_key}`,
   };
 }
 
