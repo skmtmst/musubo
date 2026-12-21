@@ -589,6 +589,7 @@
 
 ## 反映履歴
 
+- [手渡し景品の交換と取消](release-log/unreleased/128-kenta-c25-handgift.md) — 反映履歴、確認 2026-11-20。
 - [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/439-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
 
 - [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。

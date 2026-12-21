@@ -93,6 +93,7 @@ export function purgeTablesChildFirst(): string[] {
     automation_runs: ['automation_versions'],
     friend_scores: ['action_score_rule_versions'],
     mileage_redemptions: ['mileage_reward_versions'],
+    mileage_handgifts: ['mileage_redemptions'],
     mileage_reward_codes: ['mileage_reward_versions'],
     automation_run_steps: ['common_action_versions'],
     common_action_bindings: ['common_action_versions'],

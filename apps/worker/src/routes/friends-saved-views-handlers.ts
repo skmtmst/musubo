@@ -24,6 +24,8 @@ export const delete__api_friends_id_data_1 = async (c: Context<Env, "/api/friend
     try { await cleanupDeliveryOrphans(c.env.DB); } catch { logger.error('delivery_orphan_cleanup.failed'); }
     return c.json({ success: true, data });
   } catch (error) {
+    if (error instanceof DeletionFailure && error.code === 'mileage_redemption_open') return c.json({ success: false, code: error.code, error: '処理中のマイル交換を完了してから、もう一度削除してください。' }, 409);
+    if (error instanceof DeletionFailure && error.code === 'shared_identity_mileage') return c.json({ success: false, code: error.code, error: '他の友だちとマイルを共有しているため削除できません。管理者に確認してください。' }, 409);
     if (error instanceof DeletionFailure && error.code === 'deletion_waitlist_active') return c.json({ success: false, code: error.code, error: 'キャンセル待ちを取り消してから、もう一度削除してください。' }, 409);
     if (error instanceof DeletionFailure && error.code === 'deletion_identity_conflict') return c.json({ success: false, code: error.code, error: '関連する予約の本人情報を確認できません。管理者に確認してください。' }, 409);
     if (error instanceof DeletionFailure && error.code === 'deletion_schema_approval_required') return c.json({ success: false, code: error.code, error: '支払・監査の記録を残すため、データ構造の変更承認が必要です。オーナーか管理者に頼んでください。' }, 409);
