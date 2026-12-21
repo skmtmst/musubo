@@ -27,7 +27,7 @@ import { restaurantTableCapacity, validateRestaurantOpeningHours } from '../serv
 import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../services/restaurant-google-hours-source.js';
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
-import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, adjustInventoryReservedCount, releaseLock } from './restaurant-test-definition.js';
+import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
 import type { Context } from 'hono';
 
 function duplicateTableCode(c: Context<Env>) {
@@ -645,7 +645,6 @@ export const post__api_restaurant_test_reservations_holds_23 = async (c: Context
       (id, store_id, source, customer_name, guest_count, starts_at, ends_at, table_id, status, note, hold_expires_at${allergyResult?.ok ? ', allergy_note, allergies_json' : ''})
       VALUES (?, ?, 'manual', '押さえ', ?, ?, ?, ?, 'pending', ?, ?${allergyResult?.ok ? ', ?, ?' : ''})`)
       .bind(id, body.storeId, body.guestCount, body.startsAt, body.endsAt, tableId, body.note?.trim() || null, holdExpiresAt, ...(allergyResult?.ok ? [restaurantReservationAllergyLabels(allergyResult.values).join('、') || null, JSON.stringify(allergyResult.values)] : []))]);
-    await adjustInventoryReservedCount(db, body.storeId, body.startsAt, body.guestCount);
     return c.json({ success: true, data: { id, tableId, holdExpiresAt } }, 201);
   } finally { await releaseLock(db, key, owner); }
 };

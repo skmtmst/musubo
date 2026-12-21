@@ -286,49 +286,6 @@ async function overlappingReservationExists(
   return Boolean(row);
 }
 
-export type ReservationSlotState = { starts_at: string; guest_count: number; status: string };
-
-export /** 予約の新旧状態に合わせて時間帯在庫の予約済数を動かす。 */
-async function applyReservationInventoryChange(
-  db: D1Database,
-  storeId: string,
-  old: ReservationSlotState | null,
-  next: ReservationSlotState | null,
-): Promise<void> {
-  const wasActive = old ? reservationSlotActive(old.status) : false;
-  const isActive = next ? reservationSlotActive(next.status) : false;
-  if (!old && next && isActive) {
-    await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-    return;
-  }
-  if (!old || !next) return;
-  if (wasActive && !isActive) {
-    await adjustInventoryReservedCount(db, storeId, old.starts_at, -old.guest_count);
-  } else if (!wasActive && isActive) {
-    await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-  } else if (wasActive && isActive) {
-    if (old.starts_at === next.starts_at) {
-      await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count - old.guest_count);
-    } else {
-      await adjustInventoryReservedCount(db, storeId, old.starts_at, -old.guest_count);
-      await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-    }
-  }
-}
-
-export /** 時間帯在庫の予約済数を人数分だけ動かす。枠が無ければ何もしない。 */
-async function adjustInventoryReservedCount(
-  db: D1Database,
-  storeId: string,
-  startsAt: string,
-  guestDelta: number,
-): Promise<void> {
-  // 予約そのものを正本にし、取消・枠をまたぐ滞在・再送で二重加算しない。
-  await db.prepare(`UPDATE rt_inventory_slots SET reserved_count = COALESCE((SELECT SUM(r.guest_count)
-    FROM rt_reservations r WHERE r.store_id = rt_inventory_slots.store_id AND r.status NOT IN ('cancelled', 'no_show') AND r.departed_at IS NULL
-      AND datetime(r.starts_at) < datetime(rt_inventory_slots.starts_at, '+' || rt_inventory_slots.slot_minutes || ' minutes')
-      AND datetime(r.ends_at) > datetime(rt_inventory_slots.starts_at)), 0) WHERE store_id = ?`).bind(storeId).run();
-}
 
 /**
  * 席の空き待ちの登録の共通処理。
