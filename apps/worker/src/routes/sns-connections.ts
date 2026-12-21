@@ -18,7 +18,6 @@ snsConnections.get('/api/settings/sns/connections', requireRole('owner', 'admin'
   }
   const tenantId = c.get('staff').tenantId ?? DEFAULT_TENANT_ID;
   const data = await readSnsConnectionPorts(c.env, { tenantId, lineAccountId });
-  if (!data) return fail(c, 404, 'このLINEアカウントの契約枠が見つかりません');
   c.header('Cache-Control', 'no-store');
   return c.json({ success: true, data });
 });

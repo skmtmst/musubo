@@ -254,7 +254,7 @@
 .side {
   display: flex;
   flex-direction: column;
-  gap: var(--tpl-section-gap);
+  gap: var(--polish-space-row);
   width: 100%;
 }
 .sideHead {
@@ -335,6 +335,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--tpl-body-gap);
+}
+.testAction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-fa-ed-field-gap);
+}
+.testAction > [role='status'] {
+  text-align: left;
 }
 
 /* 窓の中身。 */

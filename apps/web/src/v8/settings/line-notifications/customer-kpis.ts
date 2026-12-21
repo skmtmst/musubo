@@ -25,7 +25,7 @@ export function customerNotificationKpis(input: {
   failed: number | null
   quota: LineNotificationQuota | null
   /**
-   * R611: 一覧の取得に失敗したときは、上部の件数・送信枠も「取得中」の
+   * 一覧の取得に失敗したときは、上部の件数・送信枠も「取得中」の
    * ままにしない。値は null（「—」表示）のまま、注記だけ失敗の言葉へ変える。
    */
   loadFailed?: boolean

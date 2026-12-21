@@ -133,7 +133,8 @@ describe('作成時のフォルダ', () => {
     fixture.foldersList.mockResolvedValue({ success: true, data: [{ id: 'folder-1', name: '予約', color: null }] })
     render(<NewReminderPage />)
     await waitFor(() => expect([...((screen.getByLabelText('フォルダ') as HTMLSelectElement).options)].some(o => o.value === 'folder-1')).toBe(true))
-    expect(fixture.foldersList).toHaveBeenCalledWith('reminder')
+    // 候補は選択中のアカウントに限定して取得する。
+    expect(fixture.foldersList).toHaveBeenCalledWith('reminder', 'account-1')
     expect(screen.queryByText('フォルダ分けは準備中です')).toBeNull()
     expect((screen.getByLabelText('フォルダ') as HTMLSelectElement).disabled).toBe(false)
     fireEvent.change(screen.getByLabelText('フォルダ'), { target: { value: 'folder-1' } })

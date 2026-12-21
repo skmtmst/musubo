@@ -63,7 +63,7 @@
 .head,
 .row {
   display: grid;
-  /* 名前は 160 で守り、メールアドレスだけ伸び縮み（はみ出しは …＋title）。絵 （2026-10-08） */
+  /* 氏名列は 160 で確保し、メールアドレス列だけを伸縮させる（はみ出しは …＋title）。 */
   grid-template-columns: var(--tpl-hq-col-name) minmax(0, 1fr) var(--tpl-hq-col-role) var(--tpl-hq-col-scope) var(--tpl-hq-col-state) var(--tpl-hq-col-login) var(--tpl-hq-col-action);
   align-items: center;
   column-gap: var(--tpl-hq-col-gap);

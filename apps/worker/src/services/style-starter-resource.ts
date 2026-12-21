@@ -6,6 +6,7 @@ import type { PlannedInitialForms } from './style-initial-buttons.js';
 import { publishedVersionStatement } from '@line-crm/db';
 import { reminderReplacement } from './style-starter-reminder.js';
 import { styleMenuButtons } from './style-menu-buttons.js';
+import { keepExistingCouponLinks, newStyleMenuButtons } from './style-new-menu-buttons.js';
 import { profile } from './style-profile.js';
 import type { AccountStyle, SetupAnswer } from '@line-crm/shared';
 import type { StarterItem } from './style-starter-definition.js';
@@ -224,7 +225,9 @@ export async function overwriteResource(
     const p = await profile(db, account);
     const accountStyle = style ?? p?.style ?? 'standard';
     const answers = answersOverride ?? JSON.parse(p?.answers_json ?? '{}') as Record<string, SetupAnswer>;
-    const buttons = await styleMenuButtons(db, account, accountStyle, item, answers, plannedForms);
+    const buttons = item.initialMenu
+      ? await keepExistingCouponLinks(db, account, id, await styleMenuButtons(db, account, accountStyle, item, answers, plannedForms))
+      : await newStyleMenuButtons(db, account, accountStyle, item, answers, plannedForms);
     for (const [i, button] of buttons.entries()) {
       const bounds=button.bounds??{x:(i%3)*833,y:Math.floor(i/3)*843,width:833,height:843};
       statements.push(db.prepare(`INSERT INTO rich_menu_areas(id,page_id,bounds_x,bounds_y,bounds_width,bounds_height,action_type,action_data,intent,label,form_id)

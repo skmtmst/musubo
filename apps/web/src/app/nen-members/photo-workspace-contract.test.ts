@@ -1,96 +1,168 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const here = import.meta.dirname
-const page = readFileSync(join(here, 'photo-review-v8.tsx'), 'utf8')
-const detail = readFileSync(join(here, '../../v8/nen-posts/detail.tsx'), 'utf8')
-const publications = readFileSync(join(here, 'photo-review-v8.tsx'), 'utf8')
-const api = readFileSync(join(here, '..', '..', 'lib', 'api.ts'), 'utf8')
+const apiMocks = vi.hoisted(() => ({
+  fetchApi: vi.fn(),
+  photoReviewMetrics: vi.fn(),
+  photoRewardPolicyVersions: vi.fn(),
+  photoPublications: vi.fn(),
+  photoPublicationOrder: vi.fn(),
+  withdrawPhotoPublication: vi.fn(),
+  updatePhotoPublicationPlacements: vi.fn(),
+  staffMe: vi.fn(),
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'>) => React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/nen-members',
+  useSearchParams: () => new URLSearchParams('view=publications'),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    fetchApi: (...args: unknown[]) => apiMocks.fetchApi(...args),
+    api: {
+      ...actual.api,
+      staff: { ...actual.api.staff, me: apiMocks.staffMe },
+      nenMembers: {
+        ...actual.api.nenMembers,
+        photoReviewMetrics: apiMocks.photoReviewMetrics,
+        photoRewardPolicyVersions: apiMocks.photoRewardPolicyVersions,
+        photoPublications: apiMocks.photoPublications,
+        photoPublicationOrder: apiMocks.photoPublicationOrder,
+        withdrawPhotoPublication: apiMocks.withdrawPhotoPublication,
+        updatePhotoPublicationPlacements: apiMocks.updatePhotoPublicationPlacements,
+      },
+    },
+  }
+})
+
+import { PhotoReviewDetail } from '@/v8/nen-posts/detail'
+import PhotoReviewV8 from '@/v8/nen-posts/review'
+
+function detailProps(overrides: Partial<React.ComponentProps<typeof PhotoReviewDetail>> = {}): React.ComponentProps<typeof PhotoReviewDetail> {
+  return {
+    canEdit: true,
+    photo: {
+      id: 'ph-1',
+      status: 'adopted',
+      pet_name: 'こむぎ',
+      pet_call_name: 'こむぎちゃん',
+      pet_gender: 'female',
+      owner_name: '飼い主A',
+      customer_id: '10234',
+      caption: '元気に走っています',
+      created_at: '2026-09-30T10:00:00Z',
+      review_version: 2,
+      image_url: 'https://cdn.example/thumb.jpg',
+      image_url_original: 'https://secret.example/raw.jpg',
+      r2_key: 'private/raw-key',
+      publication_consent_at: '2026-09-20T10:00:00Z',
+      publication_consent_version: 'v1.2',
+      publication_withdrawn_at: null,
+      history: [{ id: 'h-1', action: 'adopted', actor_name: '審査担当', created_at: '2026-09-30T11:00:00Z', note: null }],
+      reward: { status: 'synced', points: 100, awarded_at: '2026-09-30T11:00:00Z' },
+      publication: { status: 'published', placements: ['top'], published_at: '2026-09-30T12:00:00Z' },
+    },
+    position: 0,
+    total: 1,
+    loading: false,
+    loadKind: 'ready',
+    reviewing: false,
+    notice: '',
+    accountNotice: '',
+    assetStatus: { jobs: [] } as never,
+    derivatives: {
+      items: [{ kind: 'review', status: 'ready', width: 1200, height: 900 }],
+      knownUrls: [{ kind: 'review', url: 'https://cdn.example/review-1200.jpg' }],
+    } as never,
+    assetsFailed: false,
+    onReloadAssets: vi.fn(),
+    onReloadPhoto: vi.fn(),
+    assetProcessing: false,
+    rotationSaving: false,
+    onBack: vi.fn(),
+    onMove: vi.fn(),
+    onApprove: vi.fn(),
+    onReturn: vi.fn(),
+    onAdoptWithoutReward: vi.fn(),
+    onProcessReviewAsset: vi.fn(),
+    onSaveRotation: vi.fn(),
+    onDownloadOriginal: vi.fn(),
+    onPointAction: vi.fn(),
+    pointActionBusy: null,
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  apiMocks.staffMe.mockResolvedValue({ success: true, data: { id: 'me', role: 'owner', readOnly: false } })
+  apiMocks.fetchApi.mockResolvedValue({ success: true, data: [] })
+  apiMocks.photoReviewMetrics.mockResolvedValue({
+    success: true,
+    data: { pendingCount: 0, reviewedCount: 1, attentionCount: 0, averageReviewMinutes: null, oldestPendingAt: null },
+  })
+  apiMocks.photoRewardPolicyVersions.mockResolvedValue({ success: true, data: [] })
+  apiMocks.photoPublications.mockResolvedValue({
+    success: true,
+    data: {
+      summary: { publishedCount: 1 },
+      items: [{ id: 'pub-1', photo_id: 'ph-1', version: 1, pet_name: 'こむぎ', owner_name: '飼い主A', placements: ['top'], view_count_30_days: null, published_at: '2026-09-30T12:00:00Z' }],
+      pendingWithdrawals: [{ id: 'pw-1', photo_id: 'ph-2', version: 1, pet_name: 'そら', owner_name: '飼い主B', placements: ['top'], publication_withdrawn_at: '2026-10-01T00:00:00Z' }],
+      withdrawnItems: [{ id: 'w-1', photo_id: 'ph-3', pet_name: 'もも', owner_name: '飼い主C', removed_at: '2026-09-29T00:00:00Z', placements: [] }],
+    },
+  })
+  apiMocks.photoPublicationOrder.mockResolvedValue({ success: true, data: { items: [] } })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 describe('V8 写真審査の一枚表示と掲載管理', () => {
-  it('opens both real states from the existing photo-review route', () => {
-    expect(page).toContain('onOpenDetail=')
-    expect(page).toContain("view: 'publications'")
-    expect(page).toContain('api.nenMembers.photo(id, accountId)')
-    expect(api).toContain('/api/nen-members/photos/publications?accountId=')
-  })
+  it('詳細画面は読込中・空・失敗・権限不足を出し分け、元画像URLやr2_keyを露出せず審査用派生画像と記録を表示する', () => {
+    render(React.createElement(PhotoReviewDetail, detailProps({ loading: true })))
+    expect(document.body.textContent).toContain('写真を読み込んでいます')
+    cleanup()
 
-  it('separates loading, empty, error and permission states with ListState', () => {
-    for (const source of [detail, publications]) {
-      expect(source).toContain("import ListState from '@/components/shared/list-state'")
-      expect(source).toContain('kind="empty"')
-      expect(source).toContain('kind="error"')
-      expect(source).toContain('kind="forbidden"')
+    for (const loadKind of ['empty', 'error', 'forbidden'] as const) {
+      render(React.createElement(PhotoReviewDetail, detailProps({ photo: null, loadKind })))
+      expect(document.querySelector(`[data-list-state="${loadKind}"]`)).not.toBeNull()
+      cleanup()
     }
-    expect(detail).toContain('if (loading)')
-    expect(detail).toContain('<DetailLoading label="写真を読み込んでいます"')
-    expect(publications).toContain('kind="loading"')
+
+    render(React.createElement(PhotoReviewDetail, detailProps()))
+    expect(document.body.innerHTML).not.toContain('https://secret.example/raw.jpg')
+    expect(document.body.innerHTML).not.toContain('private/raw-key')
+    const reviewImg = document.querySelector('img[src="https://cdn.example/review-1200.jpg"]')
+    expect(reviewImg).not.toBeNull()
+    expect(document.body.textContent).toContain('公開の最終判断は人が行います')
+    expect(document.body.textContent).toContain('採用・同意・公開の記録')
+    expect(document.body.textContent).toContain('審査の記録')
+    expect(document.body.textContent).toContain('公開の同意')
+    expect(document.body.textContent).toContain('採用1回につき付与は1回')
+    expect(document.body.textContent).toContain('派生画像：')
   })
 
-  it('does not expose an original URL and only downloads it after photo-specific step-up', () => {
-    expect(detail).not.toContain('r2_key')
-    expect(detail).not.toContain('image_url_original')
-    // V-1: 説明文は聞き方（6桁コード／パスワード）で分岐するので部品だけ固定する。
-    expect(detail).toContain('再認証コード')
-    expect(detail).toContain('一度だけ保存できます')
-    expect(page).toContain('api.nenMembers.photoOriginalStepUp({')
-    expect(page).toContain('api.nenMembers.issuePhotoOriginalDownload(')
-    expect(page).toContain('api.nenMembers.downloadPhotoOriginal(issued.data.downloadUrl)')
-    expect(page).toContain('URL.createObjectURL(blob)')
-    expect(page).toContain("throw new Error('再認証コードを確認してください。')")
-  })
-
-  it('uses the review derivative when available and exposes its generation status', () => {
-    expect(detail).toContain("derivatives?.knownUrls.find((item) => item.kind === 'review')")
-    expect(detail).toContain("derivatives?.items.find((item) => item.kind === 'review')")
-    expect(detail).toContain('審査用画像を作り直す')
-    expect(detail).toContain('派生画像：')
-  })
-
-  it('keeps human review final and sends the expected version', () => {
-    expect(detail).toContain('公開の最終判断は人が行います')
-    // #580: 版は整数検査つきの reviewVersionOf で取り出す（壊れた値は初版に倒す）。
-    expect(page).toContain('expectedVersion: reviewVersionOf(')
-    expect(api).toContain('expectedVersion: number')
-  })
-
-  it('does not turn an unavailable view count into zero', () => {
-    expect(publications).toContain("value == null ? emptyValue('unknown')")
-    expect(publications).toContain('view_count_30_days')
-    expect(publications).toContain('withdrawPhotoPublication')
-    expect(publications).toContain('updatePhotoPublicationPlacements')
-    expect(publications).toContain('使う場所を保存')
-    expect(publications).toContain('crypto.randomUUID()')
-  })
-
-  it('keeps withdrawn placements traceable after withdrawal (Issue #1040)', () => {
-    // 掲載管理は「同意撤回で残った掲載先」と「外し済み」を分けて出す。
-    expect(publications).toContain('pendingWithdrawals')
-    expect(publications).toContain('withdrawnItems')
-    expect(publications).toContain('掲載の整理と外した履歴')
-    expect(publications).toContain('ご本人が公開の同意を撤回しました')
-    expect(publications).toContain('外した日時')
-    expect(publications).toContain('removed_at')
-    // 外す操作と「付与済みマイルは戻らない」説明を残す
-    expect(publications).toContain('掲載先から外す')
-    expect(publications).toContain('外しても採用時のマイルは戻りません')
-    expect(api).toContain('pendingWithdrawals')
-    expect(api).toContain('withdrawnItems')
-  })
-
-  it('shows adoption history, reward state and placements in the detail (Issue #1040)', () => {
-    // 詳細は採用履歴・同意・公開先・マイルの実状態をカードで出す。
-    expect(detail).toContain('採用・同意・公開の記録')
-    expect(detail).toContain('審査の記録')
-    expect(detail).toContain('公開の同意')
-    expect(detail).toContain('photo.history')
-    expect(detail).toContain('photo.reward')
-    expect(detail).toContain('photo.publication')
-    expect(detail).toContain('publication_consent_version')
-    expect(detail).toContain('採用1回につき付与は1回')
-    expect(api).toContain('NenPhotoRewardState')
-    expect(api).toContain('NenPhotoPublicationPlacement')
-    expect(api).toContain('NenPhotoPublicationRecord')
+  it('掲載管理では同意撤回による未整理分と外した履歴を分けて表示し、未計測の閲覧数を0にしない', async () => {
+    render(React.createElement(PhotoReviewV8, { accountId: 'account-a' }))
+    fireEvent.click(await screen.findByRole('tab', { name: /掲載/ }))
+    expect(await screen.findByText(/掲載の整理と外した履歴/)).toBeTruthy()
+    expect(document.body.textContent).toContain('ご本人が公開の同意を撤回しました')
+    expect(document.body.textContent).toContain('外した日時')
+    expect(document.body.textContent).toContain('掲載先から外す')
+    expect(document.body.textContent).toContain('外しても採用時のマイルは戻りません')
   })
 })

@@ -106,17 +106,9 @@ describe('M032 公開・テスト送信の失敗は生文を出さない', () =>
     render(<NewOperatorNotificationPage />)
     await waitFor(() => expect(screen.getByText('花子')).toBeTruthy())
 
+    // C05：確かめの窓は出さず、押したらそのまま公開する。
     fireEvent.click(screen.getByRole('button', { name: /運用者へのお知らせを公開/ }))
-    // 板 「このお知らせを公開しますか？」を見てから送る。
-    const confirm = await screen.findByText('このお知らせを公開しますか？')
-    expect(confirm).toBeTruthy()
-    const dialog = document.body.querySelector('[data-design-node="sDXNy"]')
-    expect(dialog, '公開前の確認の窓が出ない').not.toBeNull()
-    for (const row of ['お知らせ', '宛先', 'LINE が届く人', '戻って直す', '管理画面のお知らせだけで届きます']) {
-      expect(dialog?.textContent ?? '', `「${row}」がない`).toContain(row)
-    }
-    const send = screen.getByRole('button', { name: /公開して.*に LINE で送る/ })
-    fireEvent.click(send)
+    expect(document.body.querySelector('[data-design-node="sDXNy"]')).toBeNull()
     await waitFor(() => expect(screen.getByText(/権限がありません/)).toBeTruthy())
     expect(screen.queryByText(/API error/)).toBeNull()
   })

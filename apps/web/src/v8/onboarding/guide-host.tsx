@@ -13,9 +13,11 @@ import { GUIDE_ENGINE_EVENT, readGuideEngineState } from './guide-engine'
 import { GuideOverlay } from './guide-overlay'
 import { GuideSetupComplete } from './guide-last-step'
 import { GuideFirstMessage } from './guide-first-message'
+import { GuideBookingTrial } from './guide-booking-trial'
 import { GuideMenuPicker } from './guide-menu-picker'
+import { GuidePrecheck } from './guide-precheck'
 import { GuidePublishMenu } from './guide-publish-menu'
-import { guideProcedure } from './guide-script'
+import { BOOKING_SITES_SAVED_SIGNAL, guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
 import { GuideSharedProvider, type SharedGuide } from './guide-shared'
 import { useGuideSignal } from './guide-signal'
 import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
@@ -29,7 +31,7 @@ import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
 
   進み具合は全画面で共有する。
 
-  札（開店準備 N/M）と途中からの再開はどの画面でも出すので、進み具合はどの画面でも持つ。
+  札（開店準備 N/M）と途中からの再開はどの画面でも出すので、進み具合はどの画面でも持つ（札そのものは統括の画面では出さない。setup-chip）。
   ただし、ガイドの中身を出す画面（ダッシュボード・はじめの設定・LINEアカウントの一覧）と、
   案内中・最初の1通を待っている間だけは毎回読み直す。それ以外の画面では、同じタブで
   少し前に読んだ値を使い回して開いた時の読み込みを省く。保存した時・タブへ戻った時・店を切り替えた時は今までどおり読み直す。
@@ -112,21 +114,44 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const targetAccountId = setupEligible ? accountId : null
   const style = useAccountStyle(targetAccountId)
   const entryReady = useSyncExternalStore(subscribeLineAccountEntry, () => isLineAccountEntryReady(targetAccountId), () => false)
+  const setupScopeKey = setupEligible && targetAccountId && staffId ? JSON.stringify([targetAccountId, staffId]) : null
+  const verifiedSetupScope = useRef<string | null>(null)
+  const verifiedGuideScope = useRef<string | null>(null)
+  const [resumedScope, setResumedScope] = useState<string | null>(null)
+  if (!setupScopeKey || verifiedSetupScope.current !== setupScopeKey) {
+    verifiedSetupScope.current = null
+  }
+  if (!setupScopeKey || verifiedGuideScope.current !== setupScopeKey) {
+    verifiedGuideScope.current = null
+  }
+  useEffect(() => { setResumedScope(null) }, [setupScopeKey])
   const accountsScope = setupEligible && pathname === '/accounts' && accountId && staffId && canManageRole(role)
     ? JSON.stringify([accountId, staffId]) : null
   const accountsGuideReady = useAccountsGuideEntry(targetAccountId, accountsScope, checkingAccount)
-  const canOpenGuide = setupEligible && (accountsGuideReady || (entryReady && !isAccountIndependentRoute(pathname)))
-  const independentScope = setupEligible && rememberedReady && pathname !== '/accounts' && isAccountIndependentRoute(pathname) && accountId && staffId
+  const alreadyVerifiedSetup = Boolean(setupScopeKey && verifiedSetupScope.current === setupScopeKey)
+  const independentScope = setupEligible && rememberedReady && !alreadyVerifiedSetup && pathname !== '/accounts' && isAccountIndependentRoute(pathname) && accountId && staffId
     ? JSON.stringify([accountId, staffId]) : null
   const independentReady = useAccountsGuideEntry(targetAccountId, independentScope, true)
-  const canLoadSetup = setupEligible && (entryReady || accountsGuideReady || independentReady)
+  if (setupScopeKey && (entryReady || accountsGuideReady || independentReady)) {
+    verifiedSetupScope.current = setupScopeKey
+  }
+  if (setupScopeKey && (entryReady || accountsGuideReady)) {
+    verifiedGuideScope.current = setupScopeKey
+  }
+  const verifiedSetup = Boolean(setupScopeKey && verifiedSetupScope.current === setupScopeKey)
+  const resumedVerifiedGuide = Boolean(setupScopeKey && verifiedSetup && resumedScope === setupScopeKey)
+  const verifiedGuide = Boolean(setupScopeKey && (verifiedGuideScope.current === setupScopeKey || resumedVerifiedGuide))
+  const canLoadSetup = setupEligible && (entryReady || accountsGuideReady || independentReady || verifiedSetup)
+  const canOpenGuide = setupEligible && (accountsGuideReady || verifiedGuide || (entryReady && !isAccountIndependentRoute(pathname)))
   const search = useSearchParams()
   const query = search.toString()
   const qrOpen = search.has('qr')
   const requestedStep = pathname === '/' ? search.get('guide') : null
-  const entryStep = requestedStep === 'richMenu' || requestedStep === 'firstMessage' ? requestedStep : null
+  const entryStep = requestedStep === 'richMenu' || requestedStep === 'firstMessage' || requestedStep === 'precheck' ? requestedStep : null
   const watchers = useRef(new Set<symbol>())
   const [sharedWatch, setSharedWatch] = useState(false)
+  const [menuChosenFor, setMenuChosenFor] = useState<string | null>(null)
+  const [publishedFor, setPublishedFor] = useState<string | null>(null)
   const setWatch = useCallback((id: symbol, enabled: boolean) => { if (enabled) watchers.current.add(id); else watchers.current.delete(id); setSharedWatch(watchers.current.size > 0) }, [])
   const cacheScope = JSON.stringify([staffId, role])
   const needsFreshSetup = isGuideDetailScreen(pathname) || active || watchFirstMessage || sharedWatch || entryStep !== null
@@ -159,21 +184,28 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const setupActions = useRef(first)
   setupActions.current = first
   const refresh = useMemo(() => refreshState ? { state: refreshState, retry: () => { setupActions.current.markStale(); setupActions.current.refresh() } } : null, [refreshState])
+  const resumeGuide = useCallback(() => {
+    if (setupScopeKey) setResumedScope(setupScopeKey)
+    setupActions.current.guide.resume()
+  }, [setupScopeKey])
+  const sharedGuide = useMemo(() => ({ ...guide, resume: resumeGuide }), [guide, resumeGuide])
+  const currentStyle = style.data?.style ?? retained.current.style
   /* 読まない人には進み具合を貸さない（画面側が自分で持つ形に戻る）。 */
   const shared = useMemo<SharedGuide>(() => ({
-    guide, summary, dismissed, refresh,
+    guide: sharedGuide, summary, style: currentStyle, dismissed, refresh,
     ...(setupEligible ? { setup: { accountId, run: first.runState, progress: first.styleProgress, setWatch } } : {}),
-  }), [guide, summary, dismissed, refresh, setupEligible, first.runState, first.styleProgress, accountId, setWatch])
+  }), [sharedGuide, summary, currentStyle, dismissed, refresh, setupEligible, first.runState, first.styleProgress, accountId, setWatch])
 
   const index = summary?.steps.findIndex(step => step.key === guide.stepKey) ?? -1
   const step = index >= 0 ? summary?.steps[index] ?? null : null
   /** 9項目の済みは実データ計測の値のまま渡す（ガイドで済みにしない）。 */
   const segments = useMemo(() => summary?.steps.map(item => item.done) ?? [], [summary])
 
-  const currentStyle = style.data?.style ?? retained.current.style
   const scripted = currentStyle === 'restaurant'
   const firstMessageWindow = opensFirstMessageWindow(currentStyle)
-  const procedure = scripted ? guideProcedure(guide.stepKey, guide.procedureIndex) : null
+  /* 営業時間を手で入れる店（A04）は、段の行き先が予約枠・在庫の「営業時間」。手順はその1つだけ。 */
+  const manualHours = scripted && step?.key === 'hours' && Boolean(step.href?.startsWith('/restaurant-test/inventory'))
+  const procedure = !scripted ? null : manualHours ? MANUAL_HOURS_PROCEDURE : guideProcedure(guide.stepKey, guide.procedureIndex)
   const next = summary?.steps.slice(index + 1).find(item => !item.done && item.href)
   const advance = guide.advanceProcedure
   const pause = guide.pause
@@ -209,9 +241,14 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   /** この手順の対象がある画面。手順の指定が無ければ段の行き先。 */
   const firstMessageStep = firstMessageWindow && step?.key === 'firstMessage'
   const menuPickerStep = scripted && step?.key === 'richMenu'
-  const targetHref = firstMessageStep || menuPickerStep ? '/' : procedureHref ?? stepHref
-  const needsPublishReview = scripted && step?.key === 'scenario' && step.done &&
-    guide.procedureIndex === 2 && guide.phase === 'active'
+  /** ②事前確認はダッシュボードの上の窓で答える（A01）。 */
+  const precheckStep = scripted && step?.key === 'precheck'
+  const targetHref = firstMessageStep || menuPickerStep || precheckStep ? '/' : procedureHref ?? stepHref
+  /* 型を選んで下書きができたら、そのまま公開を案内する（A02）。保存の直後は、数え直しを待たずに切り替える。 */
+  const menuChosen = menuChosenFor === accountId
+  const menuDraft = first.progress?.richMenuDraft === true
+  const publishedHere = publishedFor === accountId
+  const needsPublishReview = scripted && step?.key === 'richMenu' && (step.done || menuChosen || menuDraft || publishedHere) && guide.phase === 'active'
   const inPublishReview = needsPublishReview && pathname.startsWith('/rich-menus')
   const onTargetScreen = inPublishReview || !targetHref || matchesGuideLocation(pathname, search, targetHref)
   const place = `${accountId}:${guide.stepKey}:${guide.procedureIndex}`
@@ -239,25 +276,37 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   useGuideSignal(
     (procedure?.trigger === 'event' || procedure?.trigger === 'valid') && procedureSignal !== 'followup.confirm' ? procedureSignal ?? null : null,
     canOpenGuide && guide.phase === 'active',
-    () => { if (procedureSignal !== 'reception.save' && procedureSignal !== 'menu.save' && procedureSignal !== 'followup.save') advance() },
+    () => {
+      /* 手で入れる営業時間は保存が最後の手順。Google 用の残りの手順を飛ばして次の段へ進む。 */
+      if (manualHours) advance(true)
+      else if (procedureSignal !== 'reception.save' && procedureSignal !== 'menu.save' && procedureSignal !== 'followup.save') advance()
+    },
     procedureSignal === 'followup.start' ? accountId ?? undefined : undefined,
   )
   const refreshNow = useSetupMutationRefresh(accountId, first.refresh, pathname, first.markStale)
   useGuideSignal('followup.confirm', Boolean(canOpenGuide && accountId && followupCanConfirm && guide.phase === 'active'),
     () => advance(false, 4), accountId ?? undefined)
   useGuideSignal('accounts.connection', accountsGuideReady && Boolean(accountId), refreshNow, accountId ?? undefined)
+  /* A06：［完了して次へ］の印を保存できたら実測を読み直す（済みになると次の段へ移る）。 */
+  useGuideSignal(BOOKING_SITES_SAVED_SIGNAL, Boolean(canOpenGuide && accountId && guide.stepKey === 'bookingSites' && guide.phase === 'active'), refreshNow, accountId ?? undefined)
+  /* A06：取り込みアドレスを発行済みの店は、手順1（発行）をとばして手順2から案内する。 */
+  const bookingSitesIssued = scripted && guide.phase === 'active' && guide.stepKey === 'bookingSites' && guide.procedureIndex === 1
+    && first.progress?.bookingSitesAddress === true
+  useEffect(() => { if (bookingSitesIssued) advance() }, [bookingSitesIssued, advance])
   useGuideSignal('reception.menuPublished', Boolean(accountId && inPublishReview), advance, accountId ?? undefined)
-  const alreadyPublished = first.progress?.bookingExposure?.publicReservationMenu === true
+  /* 公開している店には確認の窓を出さない。型を選んだ直後と、この窓で公開した直後は窓を残す。 */
+  const alreadyPublished = step?.done === true && !menuChosen && !publishedHere
   const skipPublishPrompt = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && alreadyPublished
   useEffect(() => { if (skipPublishPrompt) advance() }, [skipPublishPrompt, advance])
   const offerPublishing = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && !alreadyPublished
   const reviewingTables = guide.stepKey === 'attributes' && guide.procedureIndex === 3
   const reviewingHours = guide.stepKey === 'hours'
   const showComplete = canOpenGuide && scripted && !guide.loading && guide.phase !== 'done' && Boolean(summary?.total && summary.done === summary.total) &&
-    (first.arrived || guide.phase === 'active' || guide.phase === 'paused') && !offerPublishing && !skipPublishPrompt && !reviewingTables && !reviewingHours && !menuPickerStep
+    (first.arrived || guide.phase === 'active' || guide.phase === 'paused') && !offerPublishing && !skipPublishPrompt && !reviewingTables && !reviewingHours && !menuPickerStep && !precheckStep
   const showReceive = canOpenGuide && firstMessageStep && accountId && !step.done && guide.phase === 'active' && pathname === '/' && !qrOpen
-  const showMenuPicker = canOpenGuide && menuPickerStep && guide.phase === 'active' && pathname === '/' &&
+  const showMenuPicker = canOpenGuide && menuPickerStep && !needsPublishReview && guide.phase === 'active' && pathname === '/' &&
     accountId && style.data?.styleSelected && !style.stale
+  const showPrecheck = canOpenGuide && precheckStep && guide.phase === 'active' && pathname === '/' && accountId
   useEffect(() => {
     if (canOpenGuide && firstMessageStep && guide.phase === 'active' && pathname === '/' && qrOpen && !entryStep) {
       const next = new URLSearchParams(query)
@@ -270,7 +319,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     <GuideSharedProvider value={shared}>
       {children}
       <GuideOverlay
-        active={canOpenGuide && guide.phase === 'active' && (onTargetScreen || leavingGuideScreen) && !offerPublishing && !skipPublishPrompt && !showReceive && !showComplete && !showMenuPicker}
+        active={canOpenGuide && guide.phase === 'active' && (onTargetScreen || leavingGuideScreen) && !offerPublishing && !skipPublishPrompt && !showReceive && !showComplete && !showMenuPicker && !showPrecheck}
         stepKey={guide.stepKey}
         stepLabel={step?.label ?? null}
         stepOrder={index >= 0 ? index + 1 : null}
@@ -278,17 +327,23 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         onTargetScreen={!leavingGuideScreen}
         showOverlay={onTargetScreen}
         scripted={scripted}
+        guideTitle={currentStyle === 'standard' ? 'はじめの設定ガイド' : '開店準備ガイド'}
         showProcedure={!inPublishReview}
+        procedureOverride={manualHours ? MANUAL_HOURS_PROCEDURE : null}
         nextLabel={next?.label}
         segments={segments}
         onAdvanceProcedure={advance}
         onPause={pause}
       />
+      {showPrecheck ? <GuidePrecheck key={accountId} accountId={accountId} onClose={pause}
+        onSaved={() => { refreshNow(); advance() }} /> : null}
       {showMenuPicker && summary && style.data ? <GuideMenuPicker key={accountId} accountId={accountId}
-        version={style.data.version} step={index + 1} total={summary.total} onLater={advance} onClose={pause} onSaved={advance}
+        version={style.data.version} step={index + 1} total={summary.total} onLater={advance} onClose={pause} onSaved={() => { setMenuChosenFor(accountId); refreshNow() }}
         onCreate={() => { pause(); router.push('/rich-menus/new') }} onReload={style.reload} /> : null}
-      {showReceive && summary ? <GuideFirstMessage key={JSON.stringify([accountId, staffId])}
-        accountId={accountId} accountName={account?.selectedAccount?.name}
+      {showReceive && summary && currentStyle === 'restaurant' ? <GuideBookingTrial key={JSON.stringify([accountId, staffId])}
+        accountId={accountId} step={index + 1} total={summary.total} onDone={first.refresh} onLater={pause} /> : null}
+      {showReceive && summary && currentStyle !== 'restaurant' ? <GuideFirstMessage key={JSON.stringify([accountId, staffId])}
+        accountId={accountId} accountName={account?.selectedAccount?.name} style={currentStyle}
         step={index + 1} total={summary.total} onReceived={first.refresh} onLater={pause} /> : null}
       {showComplete ? <GuideSetupComplete key={accountId} exposure={first.progress?.bookingExposure}
         onAcknowledge={async () => {
@@ -297,7 +352,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
           return saved === true
         }} onNavigate={href => router.push(href)} /> : null}
       {offerPublishing && accountId ? <GuidePublishMenu key={accountId} accountId={accountId}
-        onLater={advance} onReview={href => router.push(href)} /> : null}
+        onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}
     </GuideSharedProvider>
   )
 }

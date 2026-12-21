@@ -13,9 +13,7 @@ import { CreateSummaryCard } from '@/components/templates/create-parts'
 import styles from './edit.module.css'
 
 /*
- * ★V8 リマインダの作る・確かめる・詳細で使う小さな部品（src/v8 の決まりで、
- * 古い v8/reminders/wizard-v8-ui.tsx を写して書き直した）。
- * 板： /  /  /  /  /  / 。
+ * ★V8 リマインダの作成・確認・詳細で使う共通の小部品。
  */
 
 /** V8 の作る手順。URL 段（stage）と手順番号の対応はここだけで持つ。 */
@@ -134,6 +132,8 @@ export function WizardFooterV8({
   onNext,
   nextDisabled = false,
   nextBusy = false,
+  draftMissingInput,
+  nextMissingInput,
 }: {
   onCancel: () => void
   cancelDisabled?: boolean
@@ -145,6 +145,8 @@ export function WizardFooterV8({
   onNext: () => void
   nextDisabled?: boolean
   nextBusy?: boolean
+  draftMissingInput?: { reason?: string | null; onPress: () => void }
+  nextMissingInput?: { reason?: string | null; onPress: () => void }
 }) {
   const anyBusy = draftBusy || nextBusy
   const cancelOff = cancelDisabled || anyBusy
@@ -170,11 +172,11 @@ export function WizardFooterV8({
         キャンセル
       </Button>
       {handleDraft ? (
-        <Button type="button" variant="secondary" onClick={handleDraft} disabled={draftOff} busy={draftBusy} busyLabel="保存中…">
+        <Button type="button" variant="secondary" onClick={handleDraft} disabled={draftOff} missingInput={draftMissingInput} busy={draftBusy} busyLabel="保存中…">
           {draftLabel}
         </Button>
       ) : null}
-      <Button type="button" variant="primary" onClick={handleNext} disabled={nextOff} busy={nextBusy} busyLabel="処理中…">
+      <Button type="button" variant="primary" onClick={handleNext} disabled={nextOff} missingInput={nextMissingInput} busy={nextBusy} busyLabel="処理中…">
         {nextLabel}
         {nextIcon}
       </Button>

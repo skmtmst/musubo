@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 import type { RestaurantInventoryRuleState } from '@line-crm/shared'
 import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import SectionHeader from '@/components/shared/section-header'
@@ -39,7 +40,7 @@ export function RulesState({ state, error, onRetry, timezone }: {
           <Td>{formatAt(entry.createdAt, timezone)}</Td><Td>{slotTimeLabel(entry.startsAt, timezone)}</Td>
           <Td><StatusBadge tone={tone}>{label}</StatusBadge></Td>
           <Td>{diff || '—'}</Td>
-          <Td>{CAUSES[entry.cause] ?? '—'}</Td>
+          <Td>{knownValue(CAUSES, entry.cause, '理由を確認できません')}</Td>
         </Tr>
       })}</tbody>
     </DataTable>}

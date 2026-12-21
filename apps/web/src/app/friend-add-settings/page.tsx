@@ -1,19 +1,20 @@
 'use client'
 
-import { Suspense } from 'react'
+import { Suspense, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import ListState from '@/components/shared/list-state'
 import FriendAddListV8 from '@/v8/friend-add/list'
 import FriendAddEditorV8 from '@/v8/friend-add/editor'
 
-function FriendAddSettingsInner() {
+function FriendAddSettingsInner({ inFlightTargets }: { inFlightTargets: Set<string> }) {
   const params = useSearchParams()
   const view = params.get('view')
-  if (view === 'new') return <FriendAddEditorV8 />
-  if (view === 'edit') return <FriendAddEditorV8 ruleId={params.get('id') ?? undefined} />
+  if (view === 'new') return <FriendAddEditorV8 inFlightTargets={inFlightTargets} />
+  if (view === 'edit') return <FriendAddEditorV8 ruleId={params.get('id') ?? undefined} inFlightTargets={inFlightTargets} />
   return <FriendAddListV8 />
 }
 
 export default function FriendAddSettingsPage() {
-  return <Suspense fallback={<ListState kind="loading" />}><FriendAddSettingsInner /></Suspense>
+  const inFlightTargetsRef = useRef(new Set<string>())
+  return <Suspense fallback={<ListState kind="loading" />}><FriendAddSettingsInner inFlightTargets={inFlightTargetsRef.current} /></Suspense>
 }

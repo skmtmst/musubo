@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { StageFrame } from './edit-model'
 
@@ -20,6 +21,7 @@ reminderTemplatesV8,
 type BasicsValue,
 type ReminderTemplateV8
 } from './basics-form'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import styles from './edit.module.css'
 import { SummaryCardV8,WizardFooterV8 } from './ui'
 
@@ -64,6 +66,10 @@ export function BasicsStageV8({
     setEventsState(state)
   }, [])
 
+  const missingFields = useSaveFormErrors()
+  // 編集中の下書きは基準日の未選択を許す。保存に必須の名前だけを案Aで案内する。
+  const saveMissingInput = { reason: missingInputsReason([{ label: 'リマインダ名', value: value.name }]),
+    onPress: () => { missingFields.apply({ name: !value.name.trim() ? 'リマインダ名を入力してください' : null }) } }
   const appliedTemplate = reminderTemplatesV8.find((template) => template.id === appliedTemplateId) ?? null
 
   function requestTemplate(template: ReminderTemplateV8) {
@@ -101,7 +107,7 @@ export function BasicsStageV8({
     (value.triggerType === 'event' && eventsState !== 'ready')
 
   return (
-    <CreatePage
+    <SaveErrorScope errors={missingFields}><CreatePage
       {...frame} previewLabel="設定内容を見る" previewTitle="設定内容"
       preview={(
         <>
@@ -122,10 +128,12 @@ export function BasicsStageV8({
           cancelDisabled={busy}
           onDraft={() => { if (!busy) onSaveDraft(value) }}
           draftBusy={busy}
+          draftMissingInput={saveMissingInput}
+          nextMissingInput={saveMissingInput}
           nextLabel="次へ：対象者と止める条件"
           nextIcon={<ArrowRight size={16} aria-hidden="true" />}
           onNext={() => { if (!candidatesPending && !busy && value.name.trim()) onSave(value) }}
-          nextDisabled={candidatesPending || busy || !value.name.trim()}
+          nextDisabled={candidatesPending || busy}
         />
       )} dirty={false}
     >
@@ -153,6 +161,6 @@ export function BasicsStageV8({
         }}
         onCancel={() => { if (!busy) setPendingTemplate(null) }}
       />
-    </CreatePage>
+    </CreatePage></SaveErrorScope>
   )
 }

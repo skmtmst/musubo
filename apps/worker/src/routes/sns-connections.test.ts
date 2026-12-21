@@ -92,7 +92,8 @@ describe('SNS connection ports', () => {
   it('returns no contract for legacy accounts without inventing a trial or expanding their quota', async () => {
     fixture.raw.prepare('DELETE FROM musubo_line_usage WHERE line_account_id=?').run(ACCOUNT);
     const response = await request(`/api/settings/sns/connections?lineAccountId=${ACCOUNT}`);
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: null });
   });
 
   it('returns the contracted slots, trial state, counts, and the first Google connection as primary', async () => {

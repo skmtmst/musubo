@@ -36,7 +36,7 @@ export function useMergedUsers() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [debouncedQ, setDebouncedQ] = useState('')
   // フィルタ変更 / ページ移動で複数リクエストが in-flight になり、
-  // 古い応答が後着で UI を上書きする事故を防ぐ。
+  // 古い応答が後着で UI を上書きする競合を防ぐ。
   const requestSeqRef = useRef(0)
   const mountedRef = useRef(true)
   const exportingRef = useRef(false)
@@ -135,9 +135,8 @@ export function useMergedUsers() {
   }, [load])
 
   /*
-   * FRIEND-09/10: CSV は「表示中の条件」に合う全件を対象にする。
-   * 以前は表示中ページの50行だけを出していたため、UID条件を掛けた画面と
-   * 書き出しの対象がずれていた。1回の応答上限（200件）で順に取り、
+   * CSV は表示中ページの50行だけにせず「表示中の条件」に合う全件を対象にする
+   * （UID条件を掛けた画面と書き出し対象がずれないようにするため）。1回の応答上限（200件）で順に取り、
    * 件数と同じだけ集まるまで続ける。
    * セル整形は共通の csvCell（先頭 = + - @ への ' 付け + 引用符の二重化）。
    */

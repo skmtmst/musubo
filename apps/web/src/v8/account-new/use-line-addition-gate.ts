@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { api } from '@/lib/api'
+import { ApiError } from '@/lib/api/transport/errors'
+import { readLineAdditionBlock } from '@/lib/musubo-line-addition-block'
 import type { MusuboLineAdditionState } from '@/lib/api/features/musubo-line-addition'
 
 /*
@@ -32,11 +34,16 @@ export function useLineAdditionGate(enabled: boolean): LineAdditionGate {
     let active = true
     void Promise.resolve().then(() => api.musuboLineAddition.get()).then((answer) => {
       if (!active) return
-      if (needsLineAdditionConfirmation(answer as AdditionAnswer)) {
-        setGate('redirecting')
-        router.replace(LINE_ADDITION_PATH)
-      }
-    }).catch(() => { /* 1個目・古い契約・読めないときは、今までどおり登録を開く。 */ })
+      if (!needsLineAdditionConfirmation(answer as AdditionAnswer)) return
+      setGate('redirecting')
+      router.replace(LINE_ADDITION_PATH)
+    }).catch(async caught => {
+      if (!(caught instanceof ApiError) || caught.status !== 409) return
+      const reason = await readLineAdditionBlock()
+      if (!active || !reason) return
+      setGate('redirecting')
+      router.replace(LINE_ADDITION_PATH)
+    })
     return () => { active = false }
   }, [enabled, router])
   return gate

@@ -1,10 +1,12 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
- * ★V8 一斉配信を予約したあと（絵の再撮 ）。2026-10-06 一から書き直し。
+ * 一斉配信の予約完了画面。
  *
  * 白い板いっぱいに 板の頭（← 一覧へ・題＋札・1行の説明）→
- * 左（「できた」の箱：5行の内容・Slack の帯・真ん中のボタン → 送る前に確かめること）と
+ * 左（「できた」の箱：5行の内容・進み具合の確認案内・真ん中のボタン → 送る前に確かめること）と
  * 右の欄（次にできること → メッセージのスマホ）。
  * 予約の読み込み・取消・複製・テスト送信の中身は入口（app/broadcasts/reserved/page.tsx）が持つ。
  */
@@ -19,7 +21,8 @@ import TruncatedText from '@/components/shared/truncated-text'
 import type { ApiBroadcast } from '@/lib/api'
 import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { formatNumber } from '@/lib/format'
-import BroadcastPhone from './phone'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { broadcastOperationAccounts, CancelReservationDialog } from './detail'
 import { formatBroadcastDateTime, formatShortDateTime } from './display'
 import styles from './reserved.module.css'
@@ -40,8 +43,7 @@ export interface ReservedProps {
   /** 承認待ちのときの承認者名（「承認：名前」）。取れなければ null。 */
   approverName: string | null
   accountName: string
-  notificationText: string
-  /** 閲覧のみ：変える操作は置かずに隠す（2026-10-06 オーナー決定）。 */
+  /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   testSend: () => void
   duplicate: () => void
@@ -66,7 +68,6 @@ export default function Reserved({
   audienceLabel,
   approverName,
   accountName,
-  notificationText,
   canEdit,
   testSend,
   duplicate,
@@ -84,6 +85,10 @@ export default function Reserved({
   cancelled,
 }: ReservedProps) {
   const scheduledLabel = broadcast.scheduledAt ? formatBroadcastDateTime(broadcast.scheduledAt) : '日時未設定'
+  const needsTokenNames = Boolean(broadcast.messageContent?.includes('{{'))
+    || Boolean(broadcast.messageBubbles?.some((b) => JSON.stringify(b?.content ?? '').includes('{{')))
+    || Boolean(broadcast.messageOptions?.buttons?.some((b) => b?.label?.includes('{{')))
+  const tokenNames = useInsertTokenNames(needsTokenNames ? (broadcast.lineAccountId ?? broadcast.accountIds?.[0] ?? null) : null)
   const audienceCount = estimate?.audienceCount ?? null
   const bubbleCount = broadcast.messageBubbles?.length ?? (broadcast.messageContent ? 1 : 0)
   const approverLabel = broadcast.approvalStatus === 'approved'
@@ -98,7 +103,20 @@ export default function Reserved({
   const shortTime = formatShortDateTime(broadcast.scheduledAt)
 
   const summary = <div className={styles.aside}>
-    {canEdit ? <>
+    <PreviewFirst preview={<><SectionHeader title="メッセージ" />
+    <MessagePhonePreview
+      messageType={broadcast.messageType}
+      messageContent={broadcast.messageContent}
+      messageBubbles={broadcast.messageBubbles}
+      buttons={broadcast.messageOptions?.buttons}
+      accountName={accountName.trim() || 'musubo'}
+      caption={shortTime ? `${shortTime} に届きます` : null}
+      time={shortTime ? shortTime.slice(shortTime.indexOf('）') + 1) : emptyValue('unknown')}
+      compact={false}
+      title={null}
+      emptyText="テキストを入力すると表示されます"
+      tokenNames={tokenNames}
+    /></>}>{canEdit ? <>
       <SectionHeader title="次にできること" />
       <div className={styles.nextActions}>
         <Button fullWidth onClick={testSend} disabled={actionBusy !== null} title={actionBusy === 'duplicate' ? '複製が終わるまでお待ちください' : undefined} busy={actionBusy === 'test'} busyLabel="テスト送信中…">
@@ -111,10 +129,7 @@ export default function Reserved({
       </div>
       {actionError ? <Notice tone="danger" message={actionError} onClose={clearActionError} /> : null}
     </> : null}
-    <SectionHeader title="メッセージ" />
-    <BroadcastPhone broadcast={broadcast} accountName={accountName}
-      chip={shortTime ? `${shortTime} に届きます` : undefined}
-      time={shortTime ? shortTime.slice(shortTime.indexOf('）') + 1) : emptyValue('unknown')} />
+    </PreviewFirst>
   </div>
   const rows = [
     { label: '管理名', value: broadcast.title },
@@ -132,7 +147,7 @@ export default function Reserved({
       summary={summary} summaryLabel="次にできることとメッセージ"
       summaryPreview={{ label: '次の操作とメッセージを見る', title: '次にできることとメッセージ' }}>
       <CreateSummaryCard variant="completion" completionIcon={<CalendarCheck />} title="一斉配信を予約しました" description="送る前にもう一度、対象の人数を数え直します" rows={rows}>
-        <Notice tone="info" message={notificationText || '配信の開始・完了・エラーは、Slack の同じスレッドへ知らせます。'} />
+        <Notice tone="info" message={'配信の進み具合は「予約の内容を見る」から確認できます。'} />
         <div className={styles.doneButtons}><Button variant="primary" href={`/broadcasts/detail?id=${encodeURIComponent(broadcast.id)}`}><Eye aria-hidden="true" />予約の内容を見る</Button></div>
       </CreateSummaryCard>
       <Notice tone="warn" heading="送る前に確かめること">{warnings.map((message,index) => <span key={index}>{`・${message}`}{index < warnings.length - 1 ? <br /> : null}</span>)}</Notice>

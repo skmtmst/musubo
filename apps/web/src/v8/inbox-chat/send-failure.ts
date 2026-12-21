@@ -30,7 +30,7 @@ function describeWaitUntil(nextRetryAt: string | null | undefined, now: Date): s
 /**
  * 個別送信の失敗を、運用者が次に取る行動へ言い換える。
  *
- * Workerの構造化code（N-023契約）で 409・429・通信障害・再試行不能を
+ * Workerの構造化codeで 409・429・通信障害・再試行不能を
  * 区別し、429系は安全な待機時間まで添える。文言は機械codeから作り、
  * 例外本文や内部文言は画面へ出さない。
  */
@@ -64,8 +64,8 @@ export function describeSendFailure(error: unknown, now: Date = new Date(), name
       : 'LINEの送信制限に達しています。少し待ってからもう一度送信してください。'
   }
 
-  // N-026: 差し込みが残ったままだと送信口が止める。LINEの拒否ではなく
-  // 本文側の問題なので、直す差し込みを札の名前で伝える（生の {{…}} は出さない）。
+  // 未解決の差し込みが残ったままだと送信APIが止める。LINEの拒否ではなく
+  // 本文側の問題なので、修正対象の差し込みを札の名前で伝える（生の {{…}} は出さない）。
   if (error.code === 'UNRESOLVED_TEMPLATE_VARIABLES') {
     return unresolvedSendFailureText((error.data as { variables?: string[] } | undefined)?.variables ?? [], names)
   }

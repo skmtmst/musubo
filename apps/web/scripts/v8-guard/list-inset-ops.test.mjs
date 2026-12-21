@@ -1,0 +1,117 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { connectGuardBrowser } from './browser-session.mjs'
+import { openPage } from './browser-env.mjs'
+import { mockFetch } from './mock-local.mjs'
+import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboard-mock.mjs'
+import scanEdgeInset from './edge-inset-browser.mjs'
+import scanLayoutDefects from './layout-defects-browser.mjs'
+import { scanLayoutOverflow } from './layout-overflow.mjs'
+
+const routes = ['/tags', '/scenarios', '/broadcasts', '/reminders', '/auto-replies', '/form-submissions', '/contents', '/contents/vars', '/templates', '/rich-menus', '/webhooks', '/restaurant-test/reservations/waitlist']
+const baseUrl = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
+const output = process.env.LIST_INSET_EVIDENCE
+
+function toolbarGeometry() {
+  const visible = el => el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden'
+  const toolbar = [...document.querySelectorAll('[data-template-region="toolbar"]')].find(visible)
+  if (!toolbar) throw new Error('一覧の道具の段がありません')
+  const frame = toolbar.closest('[data-page-template]')
+  const body = toolbar.closest('[data-list-folders]')
+  const table = body.querySelector('table')
+  if (!table) {
+    const cards = body.querySelector('[data-card-columns]')
+    if (!cards || !cards.children.length) throw new Error('見本の表かカードがありません')
+    const c = cards.getBoundingClientRect(), t = toolbar.getBoundingClientRect(), b = frame.getBoundingClientRect()
+    return { left: t.left - b.left, right: b.right - t.right, tableLeft: c.left + parseFloat(getComputedStyle(cards).paddingLeft), tableRight: c.right - parseFloat(getComputedStyle(cards).paddingRight), toolsLeft: t.left, toolsRight: t.right, content: 'cards' }
+  }
+  const first = table.tHead?.rows[0]?.cells[0] || table.rows[0].cells[0]
+  const last = table.tHead?.rows[0]?.cells[table.tHead.rows[0].cells.length - 1] || table.rows[0].cells[table.rows[0].cells.length - 1]
+  const b = frame.getBoundingClientRect(), t = toolbar.getBoundingClientRect()
+  const f = first.getBoundingClientRect(), l = last.getBoundingClientRect()
+  const css = getComputedStyle(toolbar)
+  const tableBox = table.getBoundingClientRect()
+  const insetTable = body.hasAttribute('data-table-inset')
+  return { left: t.left - b.left, right: b.right - t.right,
+    tableLeft: insetTable ? tableBox.left : f.left + parseFloat(getComputedStyle(first).paddingLeft),
+    tableRight: insetTable ? tableBox.right : l.right - parseFloat(getComputedStyle(last).paddingRight),
+    toolsLeft: t.left + parseFloat(css.paddingLeft), toolsRight: t.right - parseFloat(css.paddingRight),
+    hasFolders: body.getAttribute('data-list-folders') === 'true' }
+}
+
+function kpiGeometry() {
+  return [...document.querySelectorAll('[data-kpi-strip] > [data-design-version]')].map(card => {
+    const value = card.querySelector('[data-kpi-fit] p')
+    const delta = card.querySelector('[data-kpi-delta-slot]')
+    if (!value || !delta) return null
+    const v = value.getBoundingClientRect(), d = delta.getBoundingClientRect(), c = card.getBoundingClientRect()
+    const number = value.querySelector('[data-kpi-number], [data-kpi-value]')?.getBoundingClientRect()
+    return { valueRight: Math.max(v.right, number?.right || 0), deltaLeft: d.left, deltaRight: d.right, cardRight: c.right, valueTop: v.top, valueBottom: v.bottom, deltaTop: d.top, deltaBottom: d.bottom, fontSize: parseFloat(getComputedStyle(value.querySelector('[data-kpi-number], [data-kpi-value]')).fontSize) }
+  }).filter(Boolean)
+}
+function checkKpis(rows) {
+  assert.ok(rows.length, '前月比を表示するマスがある')
+  for (const row of rows) {
+    if (row.deltaTop < row.valueBottom && row.deltaBottom > row.valueTop) assert.ok(row.valueRight <= row.deltaLeft + 1, `数字と札の重なり: ${JSON.stringify(row)}`)
+    assert.ok(row.fontSize >= 22, `売上の数字を小さくしすぎない: ${row.fontSize}`)
+    assert.ok(row.deltaRight <= row.cardRight + 1, `札が隣のマスに出る: ${JSON.stringify(row)}`)
+  }
+}
+async function save(page, name, data) {
+  if (!output) return
+  mkdirSync(output, { recursive: true })
+  writeFileSync(join(output, `${name}.json`), JSON.stringify(data, null, 2) + '\n')
+  await page.screenshot({ path: join(output, `${name}.png`), fullPage: true })
+}
+
+for (const width of [1152, 1440]) for (const route of routes) test(`一覧の道具の外枠を内側に収め、表の中身とそろえる ${width} ${route}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: route.startsWith('/restaurant-test') ? 'restaurant' : 'standard' })
+    page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+    const geometry = await page.evaluate(toolbarGeometry)
+    assert.ok(geometry.left >= 23 && geometry.right >= 23, JSON.stringify(geometry))
+    assert.ok(Math.abs(geometry.toolsLeft - geometry.tableLeft) <= 1, JSON.stringify(geometry))
+    assert.ok(Math.abs(geometry.toolsRight - geometry.tableRight) <= 1, JSON.stringify(geometry))
+    assert.deepEqual((await page.evaluate(scanEdgeInset)).filter(f => f.text === 'toolbar'), [])
+    const overflow = await page.evaluate(scanLayoutOverflow)
+    const overlaps = (await page.evaluate(scanLayoutDefects)).filter(f => f.kind === 'overlap')
+    const name = route.replaceAll('/', '-').replace(/^-/, '') + '-' + width
+    await save(page, name, { route, width, geometry, overflow, overlaps })
+    assert.equal(overflow.pageX, false)
+    assert.deepEqual(overflow.outOfMain, [])
+    assert.deepEqual(overlaps, [])
+    // 元の「paddingだけ24・外枠は端まで」の故障を戻すと、同じ実測器が拒否する。
+    const fault = await page.addStyleTag({ content: '[data-template-region="toolbar"]{margin-inline:0!important;padding-inline:24px!important}' })
+    assert.ok((await page.evaluate(scanEdgeInset)).some(f => f.text === 'toolbar'), '旧構造を検出する')
+    await save(page, name + '-fault', { geometry: await page.evaluate(toolbarGeometry) })
+    await fault.evaluate(el => el.remove())
+    assert.deepEqual((await page.evaluate(scanEdgeInset)).filter(f => f.text === 'toolbar'), [])
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+for (const width of [1152, 1440, 1920]) test(`/ops の数と前月比が重ならず数字の読みやすさを保つ ${width}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    page = await openPage(browser, { baseUrl, route: '/ops/dashboard', width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+    const geometry = await page.evaluate(kpiGeometry)
+    const overflow = await page.evaluate(scanLayoutOverflow)
+    const overlaps = (await page.evaluate(scanLayoutDefects)).filter(f => f.kind === 'overlap')
+    await save(page, `ops-${width}`, { geometry, overflow, overlaps })
+    checkKpis(geometry)
+    assert.equal(overflow.pageX, false)
+    assert.deepEqual(overflow.outOfMain, [])
+    assert.deepEqual(overlaps, [])
+    // cell指定のマスに札の幅を差し引かない以前の構造を再現する。
+    const fault = await page.addStyleTag({ content: '[data-kpi-strip] > [data-kpi-presentation="cell"] [data-kpi-fit]{flex-wrap:nowrap!important}[data-kpi-strip] > [data-kpi-presentation="cell"] [data-kpi-fit] > p{container-type:normal!important;min-width:auto!important;flex:1!important}' })
+    const broken = await page.evaluate(kpiGeometry)
+    await save(page, `ops-${width}-fault`, { geometry: broken })
+    if (width === 1152) assert.throws(() => checkKpis(broken), '以前の1152幅での重なりを検出する')
+    await fault.evaluate(el => el.remove())
+    checkKpis(await page.evaluate(kpiGeometry))
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})

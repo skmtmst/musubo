@@ -1,4 +1,4 @@
-import { lineTokenExpiry, lineWebhookSilence, DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { lineTokenExpiry, DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { type LineAccountConnectionIssue, type LineAccountListStats } from './line-accounts-types.js';
 
 
@@ -218,16 +218,14 @@ export async function getLineAccountListStats(
     }>();
 
   return Object.fromEntries(result.results.map((row) => {
-    const silent = lineWebhookSilence({ lastReceivedAt: row.last_webhook_received_at, createdAt: row.created_at, exempt: Boolean(row.webhook_silence_exempt) });
     const issues = parseConnectionIssues(row.connection_issues);
-    if (silent) issues.push({ kind: 'webhook_silence', result: 'failed', expectedUrl: null, registeredUrl: null, webhookActive: null, httpStatus: null });
     return [row.line_account_id, {
       friendCount: Number(row.friend_count),
       activeScenarios: Number(row.active_scenarios),
       messagesThisMonth: Number(row.messages_this_month),
       staffCount: Number(row.staff_count),
       connection: {
-        status: silent ? 'warn' : row.connection_status,
+        status: row.connection_status,
         isActive: Boolean(row.account_active), archivedAt: row.account_archived_at,
         checkedAt: row.connection_checked_at,
         tokenExpired: lineTokenExpiry(row.token_expires_at).status === 'expired',

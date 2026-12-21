@@ -1,79 +1,90 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(here, 'top-bar.tsx'), 'utf8')
-const css = readFileSync(join(here, 'top-bar.module.css'), 'utf8')
-const appTopBar = readFileSync(join(here, '..', 'shell', 'app-top-bar.tsx'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 
-describe("管理画面共通トップバー", () => {
+import TopBar from './top-bar'
+
+const source = readFileSync(join(__dirname, 'top-bar.tsx'), 'utf8')
+const css = readFileSync(join(__dirname, 'top-bar.module.css'), 'utf8')
+const appTopBar = readFileSync(join(__dirname, '..', 'shell', 'app-top-bar.tsx'), 'utf8')
+
+afterEach(cleanup)
+
+describe('管理画面共通トップバー', () => {
   it('押せる要素のキーボードフォーカスを消さない', () => {
     expect(css).toContain(':focus-visible')
     expect(css).not.toMatch(/outline:\s*(?:0|none)/)
   })
 
-  it('統括の画面にもLINEアカウント切替を出す（殻合わせ・絵 V8-B/JKjsE）', () => {
-    // 殻合わせ前は統括で札を隠していた（showAccountSwitcher={!isHq}）。
-    // 絵どおり統括もふだんの画面も同じ殻にするため、常に付ける。
-    expect(source).toContain('showAccountSwitcher = true')
-    expect(source).toContain('showAccountSwitcher ? <>')
-    expect(appTopBar).toContain('showAccountSwitcher')
+  it('既定でLINEアカウント切替・パンくずホーム・役割と名前を描画し、統括用ホーム先も切り替えられる', () => {
+    const { container } = render(
+      React.createElement(TopBar, {
+        title: 'ダッシュボード',
+        v8Chrome: true,
+        accounts: [{ id: 'acc-1', label: '本店' }],
+        selectedAccountId: 'acc-1',
+        onAccountChange: vi.fn(),
+        roleLabel: 'オーナー',
+        userName: '山田太郎',
+        onLogout: vi.fn(),
+      }),
+    )
+    expect(container.querySelector('a[href="/"]')).not.toBeNull()
+    expect(container.textContent).toContain('ホーム')
+    expect(container.textContent).toContain('LINEアカウント')
+    expect(container.textContent).toContain('本店')
+    expect(container.textContent).toContain('オーナー')
+    expect(container.textContent).toContain('山田太郎')
+    expect(container.textContent).not.toContain('前の見た目に戻す')
+    cleanup()
+
+    const hqView = render(
+      React.createElement(TopBar, {
+        title: '統括ホーム',
+        v8Chrome: true,
+        homeHref: '/hq',
+        accounts: [{ id: 'acc-1', label: '本店' }],
+        selectedAccountId: 'acc-1',
+        onAccountChange: vi.fn(),
+        roleLabel: '統括管理者',
+        userName: '本部担当',
+        onLogout: vi.fn(),
+      }),
+    )
+    expect(hqView.container.querySelector('a[href="/hq"]')).not.toBeNull()
+    expect(hqView.container.textContent).toContain('本店')
     expect(appTopBar).not.toContain('showAccountSwitcher={!isHq}')
   })
 
-  it('V8 の 1152 の帯：札は潰さない・パンくずと自分の名前が縮む', () => {
+  it('V8の1152幅レイアウト・縦並び・切替札寸法のCSS規則を保つ', () => {
     expect(css).toMatch(/:root \.accountPill \{[^}]*flex-shrink:\s*0/s)
     expect(css).toMatch(/:root \.crumbCurrent/s)
     expect(css).toMatch(/min-width:\s*0/)
-    // 札の縮みを止める指定は共通の器で持つ。
     expect(css).not.toMatch(/^\.accountPill \{[^}]*flex-shrink/m)
-  })
-})
-
-/*
- * V8 殻合わせ。統括もふだんの画面も同じ帯：
- * ホーム › 画面名・切替札（役割＋名前）・鈴・名前と役割・ログアウト。
- * 役割と名前の配置は共通の帯で持つ。
- */
-describe('V8 の帯は絵どおり（殻合わせ）', () => {
-  it('パンくずの手前はホーム（格子印＋リンク。統括の画面は統括のホームへ）', () => {
-    expect(source).toContain("homeHref = '/'")
-    expect(appTopBar).toContain("homeHref={hqShell ? '/hq' : '/'}")
-    expect(source).toContain('ホーム')
-    expect(source).toContain('crumbHome')
-    expect(source).toContain('HomeGridIcon')
-  })
-
-  it("切替の札に役割と名前を縦に添える", () => {
-    expect(source).toContain('pillText')
-    expect(source).toContain('pillRole')
     expect(css).toMatch(/:root \.pillText \{[^}]*flex-direction:\s*column/s)
     expect(css).toMatch(/:root \.pillText \{[^}]*display:\s*flex/s)
-  })
-
-  it('自分の名前と役割は現在のV8の縦の並びに固定する', () => {
-    expect(source).toContain('identityText')
     expect(css).toMatch(/:root \.identityText \{[^}]*flex-direction:\s*column/s)
     expect(css).toMatch(/:root \.identityText \{[^}]*display:\s*flex/s)
-  })
-
-  it('パンくずは「ホーム › 画面名」1回だけ（先頭のホームは重ねない）', () => {
-    expect(source).not.toContain('crumbs == null && current')
-  })
-
-  it('切替の札は箱の中に小さい字＋名前（外の見出しは畳む）', () => {
-    expect(source).toContain('>LINEアカウント<')
     expect(css).toMatch(/:root \.accountField > span:first-child \{[^}]*display:\s*none/s)
     expect(css).toMatch(/:root \.accountPill \{[^}]*height:\s*36px/s)
   })
 
-  it('『前の見た目に戻す』は帯に無い（オーナー指示で廃止）', () => {
+  it('禁止されたテーマ切戻しや二重ホーム表記を残さない', () => {
+    expect(source).not.toContain('crumbs == null && current')
     expect(source).not.toContain('前の見た目に戻す')
     expect(source).not.toContain('onRevertTheme')
     expect(css).not.toContain('.revert')
     expect(appTopBar).not.toContain('onRevertTheme')
     expect(appTopBar).not.toContain("applyAdminTheme('v7')")
+    void screen
   })
 })

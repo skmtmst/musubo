@@ -26,12 +26,10 @@ export const WEEKDAY_SHORT: ReadonlyArray<string> = ['日', '月', '火', '水',
 export const FRIEND_SELECT_LIMIT = 100
 
 /**
- * 画面の曜日の持ち方を、保存で送る形へ直す（R21）。
+ * 画面の曜日入力を保存用配列（0〜6の昇順整数）へ正規化する。
  *
- * **空の要素を数字にしない。** 以前は `String(...).split(',').map(Number)` で
- * `"1,3,"` を `[1,3,0]`（`Number("") === 0`）へ変え、日曜にも動く下書きを
- * 保存できていた。空文字は数値化の前に捨て、0〜6の整数だけを小さい順に
- * 並べる。古い控えの文字列（`"1,3"`）も同じ結果になる。
+ * 空文字は数値化（Number("") === 0 で日曜扱いになるのを防ぐ）の前に除外し、
+ * 0〜6の整数だけを小さい順に並べる。
  */
 export const normalizeWeekdays = (value: unknown): number[] => {
   const items: unknown[] = Array.isArray(value)

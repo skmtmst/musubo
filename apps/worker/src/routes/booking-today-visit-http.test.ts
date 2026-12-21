@@ -1,3 +1,4 @@
+import * as closeReminders from './booking/close-reminders.js';
 /**
  * booking-plus 6: 今日の予約を1画面で。
  *
@@ -99,6 +100,36 @@ beforeEach(async () => {
 });
 
 describe('今日の予約', () => {
+  test('W01-01: 印の保存失敗では予約・通知・監査を巻き戻す', async () => {
+    seedBooking('b-fail', '2026-11-25T01:00:00.000Z', 'confirmed');
+    sqlite.exec("CREATE TRIGGER fail_mark BEFORE INSERT ON booking_visit_marks BEGIN SELECT RAISE(ABORT,'injected'); END");
+    const { app, env } = makeApp(db, bookingRoute);
+    const res = await app.request('/api/booking/admin/bookings/b-fail/visit?account_id=account-a', {
+      method:'POST',headers:JSON_HEADERS,body:JSON.stringify({kind:'visited'}),
+    },env);
+    expect(res.status).toBe(500);
+    expect(sqlite.prepare("SELECT status,lock_version FROM bookings WHERE id='b-fail'").get()).toEqual({status:'confirmed',lock_version:0});
+    expect(sqlite.prepare("SELECT count(*) n FROM booking_audit_logs").get()).toEqual({n:0});
+  });
+
+  test('W01-01: 遅れるの後に来店しても印のIDは重複せず保存IDを返す', async () => {
+    seedBooking('b-chain', '2026-11-25T01:00:00.000Z', 'confirmed');
+    const { app, env } = makeApp(db, bookingRoute);
+    const mark = (body: unknown) => app.request('/api/booking/admin/bookings/b-chain/visit?account_id=account-a', {
+      method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body),
+    }, env);
+    const late = await mark({kind:'late',late_minutes:5});
+    expect(late.status).toBe(200);
+    const visited = await mark({kind:'visited'});
+    expect(visited.status).toBe(200);
+    const a = await late.json() as {visit_mark:{id:string}};
+    const b = await visited.json() as {visit_mark:{id:string}};
+    expect(a.visit_mark.id).not.toBe(b.visit_mark.id);
+    expect(sqlite.prepare('SELECT id FROM booking_visit_marks ORDER BY kind').all()).toEqual([
+      {id:a.visit_mark.id},{id:b.visit_mark.id},
+    ]);
+  });
+
   test('その日の予約が時刻順に返る（翌日の分は入らない）', async () => {
     seedBooking('booking-1', '2026-11-10T01:00:00.000Z', 'confirmed');
     seedBooking('booking-2', '2026-11-10T00:00:00.000Z', 'confirmed');
@@ -263,4 +294,15 @@ describe('今日の予約', () => {
 
 test.each(['date=2026-02-30','date=2026-03-01&from=2026-02-30','date=2026-03-01&to=2026-02-30'])('API-02 rejects %s before booking lookup',async query=>{
  const {app,env}=makeApp(db,bookingRoute);expect((await app.request(`/api/booking/admin/today?account_id=account-a&${query}`,{},env)).status).toBe(400);
+});
+
+test('REV-W01: 送信中で来店を巻き戻したら成立しなかった監査も残さない',async()=>{
+ seedBooking('booking-rev','2026-11-10T00:00:00.000Z','confirmed');
+ const {app,env}=makeApp(db,bookingRoute);
+ const close=vi.spyOn(closeReminders,'closeBookingTriggeredReminders').mockRejectedValueOnce(new Error('REMINDER_SEND_IN_FLIGHT'));
+ try{
+  const res=await app.request('/api/booking/admin/bookings/booking-rev/visit?account_id=account-a',{method:'POST',headers:JSON_HEADERS,body:JSON.stringify({kind:'visited'})},env);
+  expect(res.status).toBe(409);
+  expect(sqlite.prepare("SELECT count(*) n FROM booking_audit_logs WHERE booking_id='booking-rev' AND action='visit_marked'").get()).toEqual({n:0});
+ }finally{close.mockRestore();}
 });

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { responseApiError } from '@/lib/api'
@@ -11,7 +13,7 @@ import { jstDateOffset } from '@/lib/jst-datetime'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowDown, ArrowUp, Bookmark, CircleDot, Clock3, Coins, Download, Gift, ListOrdered, Plus, Wallet } from 'lucide-react'
+import { ArrowDown, ArrowUp, Coins, Download, Gift, ListOrdered, Plus, Wallet } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context'
 import { adminSessionHeaders } from '@/lib/admin-session'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -23,7 +25,7 @@ import EmptyList from '@/components/shared/empty-list'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog from '@/components/shared/dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
 import IconButton from '@/components/shared/icon-button'
 import KpiBand from '@/components/shared/kpi-band'
@@ -51,8 +53,7 @@ import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
  * ★V8 マイル「たまる決めごと」（板 ・1152 ・閲覧のみ 、
  * 状態は見本帳 ）。
  *
- * app/mileage/v8-earning-rules-tab.tsx から動きを写し、見た目を一覧の型
- * （ListPage）で組み直した。データの口・操作は今と同じ（編集・テスト・
+ * 一覧ページの共通テンプレート（ListPage）で構成している。データの口・操作は既存と同じ（編集・テスト・
  * 止める／再開・公開・複製・削除・並び順の保存・CSV）。
  *
  * フォルダの列に割り当てる API は無いので、きっかけの種類で分けた
@@ -109,7 +110,7 @@ function folderOf(rule: MileageEarningRuleV6): Exclude<FolderKey, 'all'> {
 
 /*
  * きっかけの分け方（購入・配信の反応・紹介・そのほか）。決めごとの種類から決まる固定の分け方で、
- * 作ったフォルダではないので、左のフォルダの列ではなく上の絞り込みに置く（ 2026-10-09）。
+ * ユーザーが作るフォルダではないので、左のフォルダ列ではなく上の絞り込みに置く。
  */
 const FOLDERS: Array<{ key: FolderKey; label: string }> = [
   { key: 'all', label: 'きっかけ：すべて' },
@@ -490,6 +491,7 @@ export default function EarningRulesTab() {
     setActionError('')
     setMenuNotice('')
     try {
+      if (!rule.conditions) throw new Error('獲得条件を読み込めませんでした。一覧を読み直してください。')
       const name = `${rule.draft.name} のコピー`
       const created = await api.mileage.createRule({
         name,
@@ -498,7 +500,7 @@ export default function EarningRulesTab() {
         amount: rule.draft.amount,
         initialStatus: rule.draft.initialStatus,
         lineAccountId: selectedAccountId,
-        conditions: {},
+        conditions: rule.conditions,
         validFrom: rule.draft.validFrom,
         validUntil: rule.draft.validUntil,
         isActive: false,
@@ -648,56 +650,31 @@ export default function EarningRulesTab() {
     />
   )
 
-  const filterChips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={activeOnly}
-        icon={<CircleDot size={16} aria-hidden="true" />}
-        onChange={(selected) => resetPage(() => {
-          setActiveOnly(selected)
-          if (selected) setStoppedOnly(false)
-        })}
-      >
-        {`動いている ${formatMileageNumber(activeRules.length)}`}
-      </FilterChip>
-      <FilterChip
-        selected={pendingOnly}
-        icon={<Clock3 size={16} aria-hidden="true" />}
-        onChange={(selected) => resetPage(() => setPendingOnly(selected))}
-      >
-        {`確定待ちあり ${formatMileageNumber(pendingRules.length)}`}
-      </FilterChip>
-      {orderDirty && !readonly ? (
-        <Button onClick={() => void saveOrder()} disabled={savingOrder} busy={savingOrder} busyLabel="保存しています">
-          並び順を保存する
-        </Button>
-      ) : null}
-    </div>
-  )
+  const filterChips = orderDirty && !readonly ? (
+    <Button onClick={() => void saveOrder()} disabled={savingOrder} busy={savingOrder} busyLabel="保存しています">並び順を保存する</Button>
+  ) : null
 
-  const savedBox = (
-    <ListToolbarOptional compact label="保存した絞り込み">
-
-      <SaveErrorField names={["presetValue","page","preset_value"]}><Select size="content"
-        icon={<Bookmark size={16} aria-hidden="true" />}
-        aria-label="よく使う絞り込み"
-        value={presetValue}
-        options={[
-          ...PRESETS.map((p) => ({ value: p.value, label: p.label })),
-          ...(presetValue === 'custom' ? [{ value: 'custom', label: 'いまの絞り込み' }] : []),
-        ]}
-        onChange={(value) => {
-          const preset = PRESETS.find((p) => p.value === value)
-          if (!preset) return
-          setPage(1)
-          setActiveOnly(preset.active)
-          setPendingOnly(preset.pending)
-          setStoppedOnly(preset.stopped)
-          setSort(preset.sort)
-        }}
-      /></SaveErrorField>
-    </ListToolbarOptional>
-  )
+  const applyPreset = (value: string) => {
+    const preset = PRESETS.find(p => p.value === value)
+    if (!preset) return
+    setPage(1)
+    setActiveOnly(preset.active)
+    setPendingOnly(preset.pending)
+    setStoppedOnly(preset.stopped)
+    setSort(preset.sort)
+  }
+  const savedBox = <FavoriteFiltersMenu groups={[
+    { id: 'status', heading: '状態', items: [
+      { id: 'active', label: '動いている', count: activeRules.length, selected: activeOnly, onSelect: () => resetPage(() => { setActiveOnly(!activeOnly); if (!activeOnly) setStoppedOnly(false) }) },
+      { id: 'pending', label: '確定待ちあり', count: pendingRules.length, selected: pendingOnly, onSelect: () => resetPage(() => setPendingOnly(!pendingOnly)) },
+      { id: 'stopped', label: '止めているのみ', selected: stoppedOnly, onSelect: () => applyPreset('stopped') },
+    ] },
+    // 状態の適用件数は上の項目で数え、並びを含む保存条件はチェックだけ示す。
+    ((group) => ({ ...group, active: false, items: group.items.map(item => ({ ...item, isDefault: true })) }))(favoriteFilterChoices({
+      id: 'preset', label: '保存した条件と並び', value: presetValue, defaultValue: 'default', onChange: applyPreset,
+      options: PRESETS.map(p => ({ value: p.value, label: p.value === 'default' ? '保存した条件を外す' : p.label })),
+    })),
+  ]} />
 
   const perPageBox = (
     <div data-per-page-select>
@@ -896,7 +873,7 @@ export default function EarningRulesTab() {
     <ListState kind="error"
       title="たまる決めごとを読み込めませんでした"
       description="数の帯は「—」にしています。道具はそのまま使えます。"
-      onRetry={() => void load()}
+      onRetry={() => load()}
     />
   ) : visible.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
@@ -928,7 +905,7 @@ export default function EarningRulesTab() {
       help={readonly ? '行の「…」から この決めごとの履歴を見る。' : '行の「…」から 編集・止める・複製・この決めごとの履歴を見る。'}
       explanation="決めごとを変えると、変えたあとの行動から新しい数で付きます。前に付いたマイルは変わりません。"
       actions={
-        <Button onClick={() => void exportCsv()} disabled={exporting || rules.length === 0}>
+        <Button onClick={() => exportCsv()} disabled={exporting || rules.length === 0} busy={exporting} busyLabel="書き出しています…" widthReserve="idle">
           <Download size={16} aria-hidden="true" /> CSVで書き出す
         </Button>
       }
@@ -944,13 +921,13 @@ export default function EarningRulesTab() {
           onCancel={() => setViewTarget(null)}
         >
           {viewTarget ? <>
-            <p>{viewTarget.publishedVersion == null
+            <p className="text-body">{viewTarget.publishedVersion == null
               ? `${viewTarget.draft.name}・${ruleEventLabel(viewTarget.draft.eventType, EVENT_LABELS)}・${formatMileageNumber(viewTarget.draft.amount)}マイル`
               : `${viewTarget.published.name}・${ruleEventLabel(viewTarget.published.eventType, EVENT_LABELS)}・${formatMileageNumber(viewTarget.published.amount)}マイル`}</p>
-            <p>{viewTarget.publishedVersion == null
+            <p className="text-body">{viewTarget.publishedVersion == null
               ? `下書き 第${viewTarget.draftVersion}版・${formatMileageDate(viewTarget.draftUpdatedAt)} に保存・まだ公開版はありません`
               : `公開中の第${viewTarget.publishedVersion}版・${formatMileageDate(viewTarget.published.updatedAt)} に反映`}</p>
-            <p>{viewTarget.draft.targetConditions
+            <p className="text-body">{viewTarget.draft.targetConditions
               ? `利用対象：条件 ${viewTarget.draft.targetConditions.rules.length + (viewTarget.draft.targetConditions.groups?.reduce((sum, group) => sum + group.rules.length, 0) ?? 0)}件・下書き 第${viewTarget.draftVersion}版`
               : `利用対象：すべての友だち・下書き 第${viewTarget.draftVersion}版`}</p>
           </> : null}

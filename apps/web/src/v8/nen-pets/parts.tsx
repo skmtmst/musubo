@@ -29,9 +29,9 @@ export const EMPTY_QUERY: PetsQuery = { q: '', species: '', product: '', weight:
 export const NEUTERED_LABEL: Readonly<Record<'yes' | 'no' | 'unknown', string>> = Object.assign(Object.create(null), { yes: '済み', no: 'していない', unknown: 'わからない' })
 
 /*
- * #999 DEEP-25: CSV の1マス整形は共通の csvCell（先頭の = + - @ に ' を足す）。
- * #999 DEEP-24: 種類は共通の動物種別ラベル。「その他」を犬へ変換しない。
- * 列と並びは今の画面（管理画面）と同じ。
+ * CSV の1マス整形は共通の csvCell（先頭の = + - @ に ' を足す）。
+ * 種類は共通の動物種別ラベルを使い、「その他」を犬へ変換しない。
+ * 列と並びは既存の管理画面と同じ。
  */
 export function petsToCsv(items: NenPetRow[]): string {
   const header = ['ペット名', '呼び名', '性別', '種類', '品種', '誕生日', '年齢', '体重(kg)', '避妊去勢', '運動量', '主食', '1日の目安(g)', '1日の必要カロリー(kcal)', '然の鹿肉の目安(g)', '体重の更新日', '飼い主', 'EC会員ID']
@@ -58,7 +58,7 @@ function isValidCalendarMonthDay(year: number, month: number, day: number): bool
   return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day
 }
 
-/** 誕生日の入力。空＝未登録（null）、「2020-03-15」か月日だけ「03-15」。ほかは 'invalid'。 */
+/** 誕生日の入力。空＝未登録（null）、年月日「YYYY-MM-DD」か月日だけ「MM-DD」。ほかは 'invalid'。 */
 export function normalizeBirthdayInput(value: string): string | null | 'invalid' {
   const trimmed = value.trim()
   if (!trimmed) return null
@@ -87,7 +87,7 @@ export function rangeText(total: number, page: number, size: number): string {
 /**
  * 今日の目安の2行目。鹿肉の目安があれば「約560kcal・鹿肉 12g」、
  * 無ければ成長の段階（子犬・子猫・シニア）だけ添える。主食が未設定なら「主食が未設定」。
- * #999 DEEP-24: 犬・猫以外は計算しない（犬の式で出した数値を見せない）。
+ * 犬・猫以外は計算しない（犬の式で出した数値を誤って見せない）。
  */
 export function feedingLines(pet: NenPetRow): { main: string; sub: string } {
   const f = pet.feeding

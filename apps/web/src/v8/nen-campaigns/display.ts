@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 /*
  * NEN配信 V8 の表示の言葉と日付。
  *
@@ -42,8 +43,9 @@ const fixedTimingByCampaign: Record<string, string> = {
 
 /** 配信の起点（発送後と誕生日で言い分ける）。日数・時刻は設定値から作る。 */
 export function formatCampaignTiming(setting: Pick<NenCampaignSetting, 'campaignKey' | 'delayDays' | 'deliveryTime'>): string {
-  const known = fixedTimingByCampaign[setting.campaignKey]
+  const known = knownValue(fixedTimingByCampaign, setting.campaignKey, '')
   if (known) return known
+  if (!['arrival_check', 'review_request', 'cross_sell'].includes(setting.campaignKey)) return '配信日時を確認できません'
   if (!Number.isFinite(setting.delayDays) || setting.delayDays < 0) return '配信日時を確認できません'
   const days = Math.trunc(setting.delayDays)
   const time = typeof setting.deliveryTime === 'string' ? setting.deliveryTime.trim() : ''
@@ -61,7 +63,7 @@ const audienceByCampaign: Record<string, string> = {
 
 /** 「対象」列。だれに届く配信かを運用の言葉で。 */
 export function formatCampaignAudience(setting: Pick<NenCampaignSetting, 'campaignKey' | 'category'>): string {
-  return audienceByCampaign[setting.campaignKey] ?? (setting.category === 'birthday' ? 'ペットを登録した会員' : '注文した会員')
+  return knownValue(audienceByCampaign, setting.campaignKey, '配信対象を確認できません')
 }
 
 export const statusLabel: Record<string, string> = {
@@ -99,7 +101,7 @@ export function deliveryTriggerLabel(campaignKey: string): string {
     order_confirmed: '注文が確定', shipping_confirmed: '発送を登録', arrival_check: '発送後の到着確認',
     review_request: '発送後の口コミ依頼', cross_sell: '発送後のご案内', column: 'コラムの予約', birthday_coupon: 'ペットの誕生日',
   }
-  return labels[campaignKey] ?? '配信の決めごと'
+  return knownValue(labels, campaignKey, '配信の決めごと')
 }
 
 export function num(value: number | null | undefined): string {

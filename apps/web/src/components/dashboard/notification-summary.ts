@@ -1,6 +1,7 @@
 import type { NotificationCenterData, NotificationCenterItem } from '@line-crm/shared'
 import type { NotificationFilter, NotificationItem } from '@/components/shared/notification-panel'
 import { formatDateTime } from '@/lib/format'
+import { OPS_STATUS_PATH, opsStatusVisible } from '@/lib/ops-status-access'
 
 export type DashboardNotificationFilter = 'all' | 'error' | 'update'
 
@@ -51,7 +52,8 @@ export function dashboardNotificationItems(
 export function dashboardNotificationDestination(
   item: NotificationCenterItem,
 ): string {
-  if (item.eventType.startsWith('account_health_')) return '/emergency'
+  // 接続の異常の知らせ。運用状態は運営が代理で入っている時だけ開く。店の人はお知らせ一覧へ（下の既定）。
+  if (item.eventType.startsWith('account_health_') && opsStatusVisible()) return OPS_STATUS_PATH
   // 二者承認の通知は配信の詳細へ（承認・差し戻しをその場でできる）。
   if (item.eventType.startsWith('broadcast.approval')) {
     const broadcastId = item.metadata && typeof item.metadata.broadcastId === 'string'

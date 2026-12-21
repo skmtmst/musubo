@@ -15,7 +15,8 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { DataTable,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import { TextField } from '@/components/shared/text-field'
 import TextLink from '@/components/shared/text-link'
-import { ListPage } from '@/components/templates'
+import { DetailColumns, ListPage, ListPageSection } from '@/components/templates'
+import { useState } from 'react'
 import { LayoutTemplate,RefreshCw,Sheet } from 'lucide-react'
 import { runKindLabel,runStatusLabel } from './sheets-runs'
 import styles from './sheets.module.css'
@@ -31,6 +32,7 @@ import { shortDateTime } from './words'
 export { groupRuns,syncResultProblem } from './sheets-runs'
 
 export default function WebhooksSheetsV8() {
+  const [careExpanded, setCareExpanded] = useState(false)
   const { saveErrors, selectedAccountId, selectedAccount, accounts, isOwner, overview, connection, canManage, oauthConfigured, status, actionError, saveNotice, disconnectNotice, runsError, runsLoading, busy, showTargetForm, setShowTargetForm, targetInput, setTargetInput, disconnectFor, setDisconnectFor, loadRuns, load, handleConnect, handleSaveTarget, handleSync, handleDisconnect, callbackNotice, connStatus, staleRunningRun, effectivelyRunning, groups, lastSyncText } = useSheets()
   /* ===== 左：書き出しのカード ===== */
   let mainCard
@@ -137,6 +139,7 @@ export default function WebhooksSheetsV8() {
   }
 
   let body
+  let runsCard = null
   if (!selectedAccountId) {
     body = <AccountRequiredState hasAccounts={accounts.length > 0} />
   } else if (status === 'loading') {
@@ -159,7 +162,7 @@ export default function WebhooksSheetsV8() {
         kind="error"
         title="連携の状態を読み込めませんでした"
         description="連携の内容は変わっていません。上で選んでいるLINEアカウントが合っているか確かめてください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else {
@@ -172,7 +175,12 @@ export default function WebhooksSheetsV8() {
           </div>
           {mainCard}
         </Card>
-        {connStatus !== 'disconnected' ? (
+      </>
+    )
+  }
+
+  if (selectedAccountId && status === 'ready') {
+    runsCard = (connStatus !== 'disconnected' ? (
           <Card spacing="integration" aria-labelledby="wh-sheets-runs">
             <div className={styles.cardHead}>
               <h2 className={styles.cardTitle} id="wh-sheets-runs">同期の記録</h2>
@@ -180,7 +188,7 @@ export default function WebhooksSheetsV8() {
             {runsError ? (
               <div className={styles.buttonRow}>
                 <span className={styles.cardNote}>{runsError}表示中の記録は、最後に読み込めた時点のものです。</span>
-                <Button onClick={() => selectedAccountId && void loadRuns(selectedAccountId)} busy={runsLoading} busyLabel="読み込んでいます…">記録を読み直す</Button>
+                <Button widthReserve="idle" onClick={() => (selectedAccountId ? loadRuns(selectedAccountId) : undefined)} busy={runsLoading} busyLabel="読み込んでいます…">記録を読み直す</Button>
               </div>
             ) : null}
             {groups.length === 0 && !runsError ? (
@@ -213,9 +221,7 @@ export default function WebhooksSheetsV8() {
               </>
             ) : null}
           </Card>
-        ) : null}
-      </>
-    )
+        ) : null)
   }
 
   return (
@@ -247,22 +253,19 @@ export default function WebhooksSheetsV8() {
           onConfirm={() => handleDisconnect()}
           onCancel={() => { if (busy !== 'disconnect') setDisconnectFor(null) }}
         >
-          <p>このLINEアカウントの連携設定・同期の記録・Google側の許可を消します。</p>
+          <p className="text-body">このLINEアカウントの連携設定・同期の記録・Google側の許可を消します。</p>
           <OperationTargetSummary accounts={[{ id: disconnectFor?.id ?? '', name: disconnectFor?.label === disconnectFor?.id ? undefined : disconnectFor?.label }]} />
         </Dialog>
       )}
     >
-      <div className={styles.body}>
-        <div className={styles.mainCol}>
-          {callbackNotice ? <Notice tone={callbackNotice.tone}>{callbackNotice.text}</Notice> : null}
-          {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
-          {disconnectNotice ? <Notice tone="warn">{disconnectNotice}</Notice> : null}
-          {saveNotice ? (
-            <Notice tone="warn" action={<Button onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>}>{saveNotice}</Notice>
-          ) : null}
-          {body}
-        </div>
-        <Card spacing="integration" className={styles.sideCard} aria-labelledby="wh-sheets-care">
+      <ListPageSection>
+        <DetailColumns
+          presentation="card"
+          asideLabel="気をつけること"
+          expanded={careExpanded}
+          onExpandedChange={setCareExpanded}
+          aside={(
+        <Card spacing="integration" aria-labelledby="wh-sheets-care">
           <div className={styles.cardHead}>
             <h2 className={styles.cardTitle} id="wh-sheets-care">気をつけること</h2>
           </div>
@@ -271,7 +274,18 @@ export default function WebhooksSheetsV8() {
             ・解除しても、書き出したスプレッドシートは消えません
           </p>
         </Card>
-      </div>
+          )}
+        >
+          {callbackNotice ? <Notice tone={callbackNotice.tone}>{callbackNotice.text}</Notice> : null}
+          {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
+          {disconnectNotice ? <Notice tone="warn">{disconnectNotice}</Notice> : null}
+          {saveNotice ? (
+            <Notice tone="warn" action={<Button onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>}>{saveNotice}</Notice>
+          ) : null}
+          {body}
+        </DetailColumns>
+        {runsCard}
+      </ListPageSection>
     </ListPage></SaveErrorScope>
   )
 }

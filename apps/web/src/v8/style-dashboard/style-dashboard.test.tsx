@@ -25,9 +25,18 @@ describe('業種ダッシュボード（XBkC2）', () => {
     expect(tabFromParam('なにか')).toBe('main')
     expect(viewFromParam('salon', 'floor')).toBe('board')
     expect(viewFromParam('restaurant', 'floor')).toBe('floor')
-    expect(viewFromParam('restaurant', null)).toBe('list')
+    expect(viewFromParam('restaurant', 'list')).toBe('list')
+    expect(viewFromParam('restaurant', null)).toBe('board')
+    expect(viewFromParam('restaurant', 'なにか')).toBe('board')
     expect(rangeFromParam('month')).toBe('month')
     expect(rangeFromParam('year')).toBe('today')
+  })
+
+  it('表示の指定も端末に覚えた表示も無いときの初期は、飲食・サロンは盤、面談・教室は一覧', () => {
+    expect(STYLE_CONFIG.restaurant.defaultView).toBe('board')
+    expect(STYLE_CONFIG.salon.defaultView).toBe('board')
+    expect(STYLE_CONFIG.consult.defaultView).toBe('list')
+    expect(STYLE_CONFIG.lesson.defaultView).toBe('list')
   })
 
   it('閲覧のみの行の「…」は「詳細を開く」だけ（押せない操作を置かない）', () => {
@@ -46,10 +55,10 @@ describe('業種ダッシュボード（XBkC2）', () => {
     expect(items.at(-1)?.tone).toBe('danger')
   })
 
-  it('飲食の口が無いときの行：来店できる予約は［来店］、来店済みは［取り消す］', () => {
+  it('飲食の口が無いときの行：来店できる予約は［来店］、来店中は［退店］', () => {
     const base = { id: 'x', store_id: 's', store_name: '店', source: 'line', external_id: null, customer_name: '佐藤', customer_phone: null, line_uid: null, guest_count: 2, starts_at: '2026-10-15T09:00:00.000Z', ends_at: '2026-10-15T10:30:00.000Z', table_id: null, table_label: 'T3', course_id: null, course_name: null, status: 'confirmed', allergy_note: null, note: null, sync_direction: 'inbound_only' } as RestaurantReservation
     expect(restaurantRow(base)).toMatchObject({ reservationId: 'x', seat: 'T3', course: '席のみ', action: 'visit' })
-    expect(restaurantRow({ ...base, status: 'visited' }).action).toBe('undo')
+    expect(restaurantRow({ ...base, status: 'visited' }).action).toBe('depart')
   })
 
   it('口の数：率は %、取れない数は「—」と理由（0 にしない）、無断率は下がると緑', () => {

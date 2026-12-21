@@ -32,10 +32,10 @@ export default function LineAccountEntryGate({ accountId, allowHandover = false,
   }, [accountId, allowHandover, status])
 
   if (status === 'dashboard') return <>{children}</>
-  if (!accountId || status === 'unavailable') return <TargetMissing kind="not-found" title="登録を再開できませんでした"
+  if (!accountId || status === 'unavailable') return <TargetMissing pageHeading={allowHandover} kind="not-found" title="登録を再開できませんでした"
     description="アカウントの状態が変わったため、LINEアカウントの一覧で確認してください。"
     backHref="/hq" backLabel="アカウント一覧へ" />
-  if (status === 'error') return <PagePending stage="handover" failed errorTitle="登録の状態を確認できませんでした"
+  if (status === 'error') return <PagePending title={allowHandover ? 'LINEアカウントを登録' : undefined} stage="handover" failed errorTitle="登録の状態を確認できませんでした"
     onRetry={() => { setStatus('pending'); setRetry(value => value + 1) }} />
-  return <PagePending stage="handover" loadingTitle="登録の状態を確認しています" />
+  return <PagePending title={allowHandover ? 'LINEアカウントを登録' : undefined} stage="handover" loadingTitle="登録の状態を確認しています" />
 }

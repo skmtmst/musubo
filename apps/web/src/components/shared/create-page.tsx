@@ -80,6 +80,7 @@ export interface CreatePageProps {
   aside?: ReactNode
   /** 保存ボタンの文言。設計は画面ごとに「メニューを追加」などと書き分けている */
   saveLabel?: string
+  dirty?: boolean
   children: ReactNode
 }
 
@@ -95,6 +96,7 @@ export default function CreatePage({
   fields,
   aside,
   saveLabel,
+  dirty,
   children,
 }: CreatePageProps) {
   const saveErrors = useSaveFormErrors()
@@ -177,6 +179,7 @@ export default function CreatePage({
     <CreateTemplate
       title={title}
       help={help}
+      dirty={dirty}
       busy={saving}
       preview={aside}
       hidePreviewWhenNarrow

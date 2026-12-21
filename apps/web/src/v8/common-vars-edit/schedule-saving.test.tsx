@@ -121,3 +121,38 @@ it('予定の開始日が空なら登録せず、開始日の欄に理由を出�
   expect(screen.getByText('開始日を入れてください')).toBeTruthy()
   expect(document.activeElement).toBe(document.getElementById('sc-date'))
 })
+
+it('行の予定削除ボタンを連続で押しても1回しか削除要求を送らない', async () => {
+  let resolveDelete!: (value: unknown) => void
+  scheduleState.rows = [
+    { id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null },
+    { id: 's2', effectiveFrom: '2026-11-11T09:00:00+09:00', value: '12時', appliedAt: null },
+  ]
+  scheduleState.remove.mockImplementationOnce(() => new Promise((resolve) => { resolveDelete = resolve }))
+  render(<Editor />)
+  const [removeButton] = await screen.findAllByRole('button', { name: /からの予定を消す/ })
+  fireEvent.click(removeButton)
+  fireEvent.click(removeButton)
+  expect(scheduleState.remove).toHaveBeenCalledTimes(1)
+  expect(removeButton.hasAttribute('disabled')).toBe(true)
+  await act(async () => { resolveDelete({ success: true }) })
+})
+
+it('決めた日に変える値に秘密らしい文字列を入れるとAPIを呼ばず理由を表示する', async () => {
+  add.mockReset()
+  render(<Editor />)
+  fireEvent.click(await screen.findByRole('button', { name: '予定を足す' }))
+  const valueInput = screen.getByLabelText(/更新後の値/)
+  fireEvent.change(valueInput, { target: { value: ['sk', 'live', '1234567890abcdefghijklmnop'].join('_') } })
+  fireEvent.click(screen.getByRole('button', { name: '登録する' }))
+  await act(async () => {})
+  expect(add).not.toHaveBeenCalled()
+  expect(screen.getAllByText('鍵やトークンのような秘密の値は共通情報に保存できません').length).toBeGreaterThan(0)
+})
+
+it('予約登録APIが422で秘密値を拒否したときも専用の理由を表示する', async () => {
+  const { ApiError } = await import('@/lib/api')
+  const { scheduleErrorText } = await import('./impact')
+  const err = new ApiError(422, '鍵やトークンのような秘密の値は共通情報に保存できません', 'secret_value_not_allowed')
+  expect(scheduleErrorText(err)).toBe('鍵やトークンのような秘密の値は共通情報に保存できません')
+})

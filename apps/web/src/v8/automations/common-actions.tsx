@@ -1,7 +1,9 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import StatusBadge from '@/components/shared/status-badge'
 
@@ -11,15 +13,7 @@ import { moveCommonActionToFolder } from '@/lib/move-to-folder'
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import {
-  Activity,
-  Bookmark,
-  Download,
-  Link2,
-  ListChecks,
-  Plus,
-  TriangleAlert,
-} from 'lucide-react'
+import { Activity, Download, Link2, ListChecks, Plus, TriangleAlert } from 'lucide-react';
 import type { Folder } from '@line-crm/shared'
 import { api, type CommonActionSummary } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -29,7 +23,7 @@ import { ListPage, ListPagePagination } from '@/components/templates'
 import ListToolbar from '@/components/shared/list-toolbar'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
-import Select from '@/components/shared/select'
+
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { type FolderPanelRow } from '@/components/shared/folder-panel'
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
@@ -55,15 +49,11 @@ import {
 import styles from './common-actions.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { emptyValue } from '@/components/shared/empty-value'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+
 
 /*
- * ★V8 オートメーションの共通アクション（Pencil ）。
- *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （共通アクションの既存API）と同じ（一覧・検索・状態の絞り込み・複製・保管・CSV）。
- * 違いは見せ方だけ——型（ListPage）に、タブ・数の帯・左のフォルダの列（上に「共通アクションを作る」）・
- * 案内の帯・道具の段・表（列の並び）を渡す。行の右端は「中身を見る」と「…」。
+ * オートメーション「共通アクション」一覧画面。
+ * ListPage を使い、一覧・検索・状態絞り込み・複製・保管・CSV書き出しを提供する。
  */
 
 type Filter = 'all' | 'published' | 'draft' | 'old_version' | 'unused' | 'archived'
@@ -263,36 +253,22 @@ export default function CommonActionsV8() {
   const createButton = <PermissionGatedButton allowed={canEdit} variant="primary" href="/common-actions/new" className="v8-folder-create w-full"><Plus size={16} aria-hidden="true" />共通アクションを作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
-  const filterChips = (
-    <SegmentedControl<Filter> aria-label="状態で絞り込む" fit="content" value={filter} onClear={() => setFilter('all')} onChange={setFilter} options={[
+  const filterChips = favoriteFilterChoices<Filter>({ id: "filterChips", label: "状態で絞り込む", defaultValue: "all", value: filter, options: [
       { value: 'all', label: 'すべて' },
       { value: 'published', label: '公開中', count: ready ? summary?.published : undefined },
       { value: 'draft', label: '下書き', count: ready ? summary?.draft : undefined },
       { value: 'old_version', label: '古い版あり', count: ready ? summary?.oldVersion : undefined },
       { value: 'unused', label: '呼ばれていない', count: ready ? summary?.unused : undefined },
       { value: 'archived', label: '保管したもの', count: ready ? summary?.archived : undefined },
-    ]} />
-  )
-  const savedBox = (
-      <SaveErrorField names={["filter","status"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={filter === 'old_version' || filter === 'unused' ? filter : ''}
-        onChange={(value) => setFilter((value || 'all') as Filter)}
-        options={[
-          { value: '', label: 'よく使う絞り込み' },
-          { value: 'old_version', label: '古い版のまま使われている' },
-          { value: 'unused', label: 'どこからも呼ばれていない' },
-        ]}
-      /></SaveErrorField>
-  )
+    ], onChange: setFilter, onClear: () => setFilter('all') })
   const toolbar = (
     <>
 
       {actionError ? <div className={styles.noticeRow}><Notice tone="danger">{actionError}</Notice></div> : null}
       <ListToolbar
         search={{ placeholder: '共通アクションを探す', label: '共通アクションを検索', width: 240, value: query, onChange: setQuery }}
-        filters={filterChips}
-        trailing={<>{savedBox}<PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} /></>}
+        favoriteFilters={{ groups: [filterChips] }}
+        trailing={<><PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} /></>}
       />
     </>
   )
@@ -309,7 +285,7 @@ export default function CommonActionsV8() {
         kind="error"
         title="共通アクションを読み込めませんでした"
         description="登録した内容は消えていません。通信を確かめて、もう一度お試しください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else if (items.length === 0) {
@@ -407,7 +383,7 @@ export default function CommonActionsV8() {
         {viewerOnly ? <ViewerBand /> : null}
         <AutomationBand label="共通アクションの数の帯" cells={cells} />
       </>}
-      folders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void loadFolders()}/>:<>
+      folders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:<>
         {createButton}
         {/* 共通のフォルダの列（種類 common_action）。一覧の口がフォルダで絞れるまでは件数を出さず、未分類に全部を数える。 */}
         <ManagedFolderPanel

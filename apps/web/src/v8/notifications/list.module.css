@@ -137,10 +137,6 @@
 
 .go {
   flex-shrink: 0;
-  color: var(--color-action);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: var(--tpl-nt-go-lh);
   white-space: nowrap;
 }
 

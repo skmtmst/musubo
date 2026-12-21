@@ -114,6 +114,24 @@ describe('予約経路の連携：部分失敗時の表示と再読み込み', (
     expect(screen.getByRole('button', { name: /発行し直す（旧は/ })).toBeTruthy()
   })
 
+  it('発行したら、読み直しを待たずに新しいアドレスを出す', async () => {
+    calls.addresses.mockResolvedValueOnce({ data: [] })
+    calls.addresses.mockResolvedValue({ data: [] })
+    calls.issue.mockResolvedValue({ success: true, data: { id: 'i1', storeId: 's', localPart: 'new', address: 'new@intake.example.test', graceDays: 90 } })
+    calls.fetch.mockImplementation(async (url: string) =>
+      url.includes('inbound-emails') ? { data: [], total: 0 } : { data: [SAMPLE_CHANNEL] },
+    )
+    render(<ChannelsBoard accountId="a" storeId="s" storeName="本店" date="2026-10-20" canEdit />)
+    expect(await screen.findByText('食べログ')).toBeTruthy()
+    expect((screen.getByLabelText('取り込みアドレス') as HTMLInputElement).value).toBe('まだ発行されていません')
+    fireEvent.click(screen.getByRole('button', { name: '発行する' }))
+    await waitFor(() => {
+      expect((screen.getByLabelText('取り込みアドレス') as HTMLInputElement).value).toBe('new@intake.example.test')
+    })
+    await waitFor(() => expect(calls.addresses).toHaveBeenCalledTimes(2))
+    expect((screen.getByLabelText('取り込みアドレス') as HTMLInputElement).value).toBe('new@intake.example.test')
+  })
+
   it('予約経路本体の読み込み失敗時に再読み込みボタンを連打しても重複リクエストを送らない', async () => {
     let resolveRetry: ((value: { data: RestaurantChannel[] }) => void) | null = null
     let channelsCallCount = 0

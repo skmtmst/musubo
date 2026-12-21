@@ -10,8 +10,6 @@ import { expectPermissionLocked, expectLockedFolderMenu } from '@/test-utils/per
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { join as sourceJoin } from 'node:path'
-import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -195,14 +193,26 @@ describe('R527 フォルダの列の出し分け', () => {
   })
 })
 
-/*
- * 権限の出し分けは上の実マウントが本命（フォルダの列・作るボタン・行の操作・順番）。
- * ここには手元の保存値で決める形へ戻さない禁止の見張りだけを残す。
- */
-const PAGE = readFileSync(sourceJoin(__dirname, '../../v8/auto-replies/list.tsx'), 'utf8')
-
-describe('R527 一覧の出し分け契約', () => {
-  it('変更の可否を手元の保存値で決めない', () => {
-    expect(PAGE).not.toContain("localStorage.getItem('lh_staff_role')")
+describe('一覧の出し分け契約', () => {
+  it('localStorage の役割偽装を信用せず、サーバ権限が閲覧者なら作成ボタンをロック状態のままとする', async () => {
+    const store = new Map<string, string>([['lh_staff_role', 'owner']])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+      removeItem: (k: string) => { store.delete(k) },
+    })
+    try {
+      verifiedStaffRole('staff')
+      staffMe.mockImplementation(async () => ({ success: true, data: { role: 'staff' } }))
+      await act(async () => { root.render(<AutoRepliesPage />) })
+      await flush()
+      const createButtons = [...host.querySelectorAll('button')].filter((el) => /ルールを作る|かんたんに作る/.test(el.textContent ?? ''))
+      expect(createButtons.length).toBeGreaterThan(0)
+      for (const btn of createButtons) {
+        expect(btn.getAttribute('aria-disabled') === 'true' || btn.disabled).toBe(true)
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

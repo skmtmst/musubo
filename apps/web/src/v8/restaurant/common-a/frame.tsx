@@ -5,8 +5,9 @@ import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
 import { notifySaved } from '@/components/shared/toast'
-import { type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from '@/contexts/account-context'
+import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import {
   restaurantTestApi,
   type ReservationQuery,
@@ -153,7 +154,7 @@ export default function RestaurantFrame({
   banner?: boolean
   /** 題の下の1行。選んでいる店舗から作る。 */
   subtitle?: (store: RestaurantStore | null) => ReactNode
-  /** 店舗を選ぶ欄の右の操作。読み込み前は null を受け取る。 */
+  /** 店舗を選ぶ欄の右の操作。読み込み完了までは null を受け取る。 */
   actions?: (ctx: RestaurantContext | null) => ReactNode
   readOnly?: ComponentProps<typeof PageHeading>['readOnlyBand']
   readOnlyNeed?: ComponentProps<typeof PageHeading>['readOnlyNeed']
@@ -187,7 +188,10 @@ export default function RestaurantFrame({
   }, [selectedAccountId, query, allStores])
   useEffect(() => { void load() }, [load])
 
+  const mutating = useRef(false)
   const mutate = useCallback(async (action: () => Promise<unknown>, success: string) => {
+    if (mutating.current) return false
+    mutating.current = true
     setBusy(true)
     try {
       await action()
@@ -198,6 +202,7 @@ export default function RestaurantFrame({
       setNotice({ tone: 'error', text: describeApiFailure(error, '保存') })
       return false
     } finally {
+      mutating.current = false
       setBusy(false)
     }
   }, [load])
@@ -215,7 +220,7 @@ export default function RestaurantFrame({
       valuePrefix="店舗"
       width={STORE_PICKER_WIDTH}
       value={selectedStoreId}
-      onChange={next=>requestUnsavedAction(()=>setSelectedStoreId(next))}
+      onChange={next=>requestUnsavedAction(()=>{ if (next !== selectedStoreId) clearApiReadCache(); setSelectedStoreId(next) })}
       options={[
         ...(allStores ? [{ value: '', label: '店舗：すべての店舗' }] : []),
         ...snapshot.stores.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: `店舗：${item.name}` })),
@@ -225,7 +230,7 @@ export default function RestaurantFrame({
     <SaveErrorField names={["selectedStoreId","selected_store_id"]}><StoreFilterTabs
 
       value={selectedStoreId}
-      onChange={next=>requestUnsavedAction(()=>setSelectedStoreId(next))}
+      onChange={next=>requestUnsavedAction(()=>{ if (next !== selectedStoreId) clearApiReadCache(); setSelectedStoreId(next) })}
       options={[
         ...(allStores ? [{ value: '', label: '店舗：すべての店舗' }] : []),
         ...snapshot.stores.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: `店舗：${item.name}` })),
@@ -258,7 +263,7 @@ export default function RestaurantFrame({
       {loading ? (
         <div className={styles.stateBox}><ListState kind="loading" /></div>
       ) : loadError !== null && !snapshot?.organization ? (
-        <ListState kind="error" error={loadError} onRetry={() => void load()} />
+        <ListState kind="error" error={loadError} onRetry={() => load()} />
       ) : !snapshot?.organization ? (
         <div className={styles.stateBox}>
           <ListState kind="empty" title="店舗が登録されていません" description="統括から店舗を登録してください。" />

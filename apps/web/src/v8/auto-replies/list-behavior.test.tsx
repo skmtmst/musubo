@@ -331,7 +331,9 @@ describe('数を 0 に見せない', () => {
       { ...ruleA, id: 'used', name: '当たるルール', hits: { period: 4, total: 9 } },
     ] }))
     renderList(); await flush()
-    fireEvent.click(host.querySelector('button[title="今月1度も当たっていないルール"]') as HTMLButtonElement)
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('menuitem', { name: '今月0回' }))
     await flush()
     expect(host.textContent).toContain('当たらないルール')
     expect(host.textContent).not.toContain('数えられないルール')
@@ -497,4 +499,19 @@ it('一括停止の途中でアカウントを行き来したら残りを送ら�
   await act(async () => finish({ success: true, data: null }))
   await flush()
   expect(net.stop).toHaveBeenCalledTimes(1)
+})
+
+it('行を押して開いた右の欄に実物のスマホ枠で返信内容を見本の差し込み付きで出す', async () => {
+  net.list.mockResolvedValue({
+    success: true,
+    data: [{ ...ruleA, responseContent: '{{name}}さま、営業時間は {{var.shop_hours}} です。' }],
+  })
+  renderList(); await flush()
+  const row = host.querySelector('tr[data-row-id="ar-1"]')!
+  fireEvent.click(row)
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog.querySelector('[data-line-preview-part="device-frame"]')).toBeTruthy()
+  const talk = dialog.querySelector('[data-line-preview-part="talk"]')?.textContent ?? ''
+  expect(talk).toContain('見本 花子さま、営業時間は 11:00〜20:00 です。')
+  expect(talk).not.toContain('{{name}}')
 })

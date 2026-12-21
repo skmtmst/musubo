@@ -9,8 +9,9 @@
  * 編集 ）は dialogs.tsx。データの口は今の画面（app/accounts/detail）と同じ。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useAccount } from '@/contexts/account-context';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArchiveRestore, ArrowLeftRight, Pause, Pencil, Play, QrCode } from 'lucide-react';
 import type { LineAccount } from '@line-crm/shared';
 import { api, ApiError } from '@/lib/api';
@@ -34,6 +35,7 @@ import { emptyValue } from '@/components/shared/empty-value';
 import { DetailLoading } from '@/components/templates/detail-page';
 import ReadOnlyNotice from '@/components/shared/read-only-notice';
 import { Row, ActionValue } from "./detail-gap-parts"
+import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
 type Skipped = Array<{ id: string; kind: string; title: string | null; skippedAt: string }>
 
 const CAN_DO = ['・友だち追加URLとQRはここに出ます', '・人ごとの既定のアカウントはここで決めます', '・接続の異常や停止は、ここで見張ります'].join('\n')
@@ -42,10 +44,15 @@ const LINKS = [
   { href: '/', label: 'ダッシュボード' },
   { href: '/friends', label: '友だち' },
   { href: '/staff', label: 'ログインユーザー' },
-  { href: '/emergency', label: '運用状態' },
+  // 運用状態は、運営が代理で入っている時だけ出す。
+  { href: OPS_STATUS_PATH, label: '運用状態' },
 ] as const
 
 export default function AccountDetailV8() {
+  const router = useRouter()
+  const [qrPending, startQrTransition] = useTransition()
+  const { setSelectedAccountId } = useAccount()
+  const opsStatusShown = useOpsStatusVisible()
   const archiveReasonId = useId()
   const search = useSearchParams()
   const id = search?.get('id') ?? ''
@@ -58,13 +65,13 @@ export default function AccountDetailV8() {
   const [account, setAccount] = useState<AccountDetailView | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [missing, setMissing] = useState(false)
-  // 親の名前用の一覧は補助。取れなくても詳細は出し、その欄だけ取り直せる（R521）。
+  // 親アカウント名の一覧取得は補助情報のため、失敗しても詳細本体は表示し、該当欄だけ再取得できるようにする。
   const [all, setAll] = useState<LineAccount[]>([])
   const [allState, setAllState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [recipients, setRecipients] = useState<string[] | null | 'error'>(null)
   const [skipped, setSkipped] = useState<Skipped | null | 'error'>(null)
 
-  const [stopTarget, setStopTarget] = useState<LineAccount | null>(null)
+  const [stopTarget, setStopTarget] = useState<AccountDetailView | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<LineAccount | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<LineAccount | null>(null)
   const [editing, setEditing] = useState(false)
@@ -72,12 +79,13 @@ export default function AccountDetailV8() {
   const [recipientsOpen, setRecipientsOpen] = useState(false)
 
   /*
-   * 読込の世代（WEB132）。同じ画面のまま ?id= が A→B と変わったとき、A の遅い応答で B の画面・
+   * 読込の世代管理。同じ画面のまま ?id= が A→B と変わったとき、A の遅い応答で B の画面・
    * 「送らなかった」一覧・テスト送信先を上書きしない。最後に出した要求の応答だけを使う。
    */
   const loadSeq = useRef(0)
   const recipientsSeq = useRef(0)
   const allSeq = useRef(0)
+  const inFlightAccountOpsRef = useRef(new Set<string>())
 
   const loadAll = useCallback(async () => {
     const seq = ++allSeq.current
@@ -139,7 +147,7 @@ export default function AccountDetailV8() {
   }, [id])
 
   /*
-   * 見るアカウントが変わったら、前のアカウントの表示と開いていた窓を捨てる（WEB132）。
+   * 見るアカウントが変わったら、前のアカウントの表示と開いていた窓を破棄する。
    * A で開いた差し替え・編集・止めるの窓を B の画面に残さない。
    */
   const shownId = useRef(id)
@@ -223,7 +231,7 @@ export default function AccountDetailV8() {
         kind="error"
         title="アカウントを読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />,
     )
   }
@@ -286,17 +294,17 @@ export default function AccountDetailV8() {
                 {parentValue ?? (
                   <span className={styles.inline}>
                     読み込めませんでした
-                    <Button type="button" variant="text" presentation="account-inline" onClick={() => loadAll()} busyLabel="処理中…">もう一度読み込む</Button>
+                    <Button type="button" variant="text" presentation="account-inline" onClick={() => loadAll()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
                   </span>
                 )}
               </Row>
-              <Row label="タイムゾーン">{account.timezone ?? 'Asia/Tokyo'}</Row>
+              <Row label="時刻の基準">{!account.timezone || account.timezone === 'Asia/Tokyo' ? '日本時間（東京）' : account.timezone}</Row>
               <Row label="テスト送信先">
                 <ActionValue value={recipientValue} action={canManage ? <Button type="button" variant="text" presentation="account-inline" onClick={() => setRecipientsOpen(true)}>変更する</Button> : <Button type="button" variant="text" presentation="account-inline" lockedReason={manageLockReason} disabled={!manageLockReason}>変更する</Button>} />
               </Row>
               {/* 登録の内容は1枚のカードにまとめる（つづきで割らない）。 */}
               <Row label="友だち数"><span title={capacityDetails(account)}>{friendsLine(account)}</span></Row>
-              <Row label="状態"><span className={styles.end}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></span></Row>
+              <Row label="状態"><StatusBadge tone={state.tone}>{state.label}</StatusBadge></Row>
               <Row label="国・地域">{account.country ?? emptyValue('unconfigured')}</Row>
               <Row label="役割メモ"><TruncatedText value={account.role ?? emptyValue('unconfigured')} /></Row>
             </Card>
@@ -316,14 +324,11 @@ export default function AccountDetailV8() {
                   action={canManage ? <Button type="button" onClick={() => setCredentials('login')}>差し替える</Button> : <Button type="button" lockedReason={manageLockReason} disabled={!manageLockReason}>差し替える</Button>}
                 />
               </Row>
-              <div className={styles.wide}>
-                <span className={styles.wideLabel}>チャネルアクセストークン</span>
-                <span className={styles.wideValue}>
-                  {account.channelAccessTokenConfigured
-                    ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
-                    : '未登録'}
-                </span>
-              </div>
+              <Row label="チャネルアクセストークン">
+                {account.channelAccessTokenConfigured
+                  ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
+                  : '未登録'}
+              </Row>
               <Row label="Webhookの利用" id="acd-webhook">
                 <span className={styles.inline}>
                   <StatusBadge tone={use.tone}>{use.label}</StatusBadge>
@@ -380,7 +385,7 @@ export default function AccountDetailV8() {
             <Card variant="aside" aria-labelledby="acd-cando">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-cando" title="このアカウントでできること" />
               <p className={styles.bullets}>{CAN_DO}</p>
-              <Button href="/?qr=base" className={styles.fit}><QrCode size={16} aria-hidden="true" />友だち追加URLとQRを見る</Button>
+              {!account.archivedAt && <Button type="button" busy={qrPending} busyLabel="移動中…" widthReserve="idle" onClick={() => startQrTransition(() => { setSelectedAccountId(account.id); router.push('/?qr=base') })} className={styles.fit}><QrCode size={16} aria-hidden="true" />友だち追加URLとQRを見る</Button>}
             </Card>
             <Card variant="aside" aria-labelledby="acd-careful">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-careful" title="気をつけること" />
@@ -389,11 +394,13 @@ export default function AccountDetailV8() {
             <Card variant="aside" aria-labelledby="acd-links">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-links" title="つながる先" />
               <p className={styles.links}>
-                {LINKS.map((link, index) => (
+                {LINKS.filter((link) => link.href !== OPS_STATUS_PATH || opsStatusShown).map((link, index) => (
                   <span key={link.href}>{index > 0 ? '　' : ''}<TextLink href={link.href}>{link.label}</TextLink></span>
                 ))}
               </p>
             </Card>
+            <Card variant="aside" aria-labelledby="acd-danger">
+              <CardHeader size="stacked" headingLevel={3} titleId="acd-danger" title="危険な操作" />
             <div className={styles.actions}>
               {account.archivedAt ? (
                 <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setRestoreTarget(account) }}>
@@ -403,24 +410,25 @@ export default function AccountDetailV8() {
                 <>
                   <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setStopTarget(account) }}>
                     {account.isActive ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
-                    {account.isActive ? '送受信を止める' : '送受信を再開する'}
+                    {account.isActive ? '影響を確認する' : '送受信を再開する'}
                   </Button>
-                  <Button type="button" variant="danger" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
+                  <Button type="button" variant="danger-outline" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
                     アーカイブする
                   </Button>
                   {blocked ? <p id={archiveReasonId} className={styles.note}>{blocked}</p> : null}
                 </>
               )}
             </div>
+            </Card>
           </aside>
         </div>
       </SettingsPage>
 
-      <StopDialog account={stopTarget} onClose={() => setStopTarget(null)} onDone={load} />
-      <ArchiveDialog account={archiveTarget} onClose={() => setArchiveTarget(null)} onDone={load} />
-      <RestoreDialog account={restoreTarget} onClose={() => setRestoreTarget(null)} onDone={load} />
-      <EditDialog account={editing ? account : null} canEditTimezone={role === 'owner'} onClose={() => setEditing(false)} onSaved={() => void load()} />
-      <CredentialsDialog account={credentials ? account : null} kind={credentials ?? 'messaging'} onClose={() => setCredentials(null)} onSaved={() => void load()} />
+      <StopDialog account={stopTarget} inFlightOps={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setStopTarget(null) }} onDone={() => { if (shownId.current === account.id) return load() }} />
+      <ArchiveDialog account={archiveTarget} inFlightOps={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setArchiveTarget(null) }} onDone={() => { if (shownId.current === account.id) return load() }} />
+      <RestoreDialog account={restoreTarget} inFlightOps={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setRestoreTarget(null) }} onDone={() => { if (shownId.current === account.id) return load() }} />
+      <EditDialog account={editing ? account : null} canEditTimezone={role === 'owner'} inFlightSaves={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setEditing(false) }} onSaved={() => { if (shownId.current === account.id) void load() }} />
+      <CredentialsDialog account={credentials ? account : null} kind={credentials ?? 'messaging'} inFlightSaves={inFlightAccountOpsRef.current} onClose={() => { if (shownId.current === account.id) setCredentials(null) }} onSaved={() => { if (shownId.current === account.id) void load() }} />
       <TestRecipientsDialog accountId={account.id} open={recipientsOpen} onClose={() => { setRecipientsOpen(false); void loadRecipients() }} />
     </div>
   )

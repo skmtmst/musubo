@@ -119,7 +119,7 @@ function confirmChannels(form: Form, preview: OpsAudiencePreview | null, preview
 function loadDescription(err: unknown): string | undefined {
   if (isForbiddenOrRateLimited(err)) return undefined
   if (err instanceof TypeError) return '通信できませんでした。ネットワークを確認してもう一度お試しください'
-  return describeApiFailure(err, '読み込み', { scope: 'hq' })
+  return describeApiFailure(err, '読み込み', { scope: 'ops' })
 }
 
 export default function OpsAnnouncementEditV8() {
@@ -136,7 +136,14 @@ export default function OpsAnnouncementEditV8() {
   if (routeContext.current.key !== routeKey) routeContext.current = { key: routeKey, generation: routeContext.current.generation + 1 }
   const sendContext = useRef<{ generation: number; form: string; id: string | null } | null>(null)
   const deleteContext = useRef<{ generation: number; id: string } | null>(null)
-  useEffect(() => { setConfirmSend(false); setDeleting(false) }, [routeKey])
+  useEffect(() => {
+    setConfirmSend(false)
+    setDeleting(false)
+    sourceInFlight.current = null
+    submitInFlight.current = null
+    setSubmitKind(null)
+    setBusy(false)
+  }, [routeKey])
 
   const [source, setSource] = useState<OpsAnnouncement | null>(null)
   const [sourceLoaded, setSourceLoaded] = useState(false)
@@ -147,6 +154,10 @@ export default function OpsAnnouncementEditV8() {
   const [tenants, setTenants] = useState<OpsTenantRow[]>([])
   const [tenantsState, setTenantsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const tenantsReq = useRef(0)
+  const sourceInFlight = useRef<object | null>(null)
+  const tenantsInFlight = useRef<object | null>(null)
+  const submitInFlight = useRef<object | null>(null)
+  const inFlightTargetsRef = useRef(new Set<string>())
   const [form, setForm] = useState<Form>(EMPTY)
   const [editingId, setEditingId] = useState<string | null>(null)
   // 作る欄の再実行キー。二重押し・通信再送でも1件だけ作る。
@@ -156,6 +167,7 @@ export default function OpsAnnouncementEditV8() {
   const [preview, setPreview] = useState<OpsAudiencePreview | null>(null)
   const [previewError, setPreviewError] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [submitKind, setSubmitKind] = useState<'draft' | 'send' | 'delete' | null>(null)
   const [formError, setFormError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmSend, setConfirmSend] = useState(false)
@@ -165,10 +177,13 @@ export default function OpsAnnouncementEditV8() {
   const readOnly = access !== 'writer'
   const unknown = access === 'unknown'
 
-  const loadSource = useCallback(async () => {
+  const loadSource = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && sourceInFlight.current) return
     const wanted = editId ?? copyId
     const generation = routeContext.current.generation
-    if (!wanted) { setSource(null); setEditingId(null); setEditingUpdatedAt(null); setForm(EMPTY); setBaseline(EMPTY); setNotice(''); setSourceMissing(false); setSourceError(null); setLoadedRouteKey(routeKey); setSourceLoaded(true); return }
+    if (!wanted) { sourceInFlight.current = null; setSource(null); setEditingId(null); setEditingUpdatedAt(null); setForm(EMPTY); setBaseline(EMPTY); setNotice(''); setSourceMissing(false); setSourceError(null); setLoadedRouteKey(routeKey); setSourceLoaded(true); return }
+    const lockToken = {}
+    sourceInFlight.current = lockToken
     setSourceError(null)
     setSourceMissing(false)
     setSourceLoaded(false)
@@ -207,7 +222,10 @@ export default function OpsAnnouncementEditV8() {
       { if (!fieldFailure)
       setSourceError(caught) }
     } finally {
-      if (!switched && routeContext.current.generation === generation) { setLoadedRouteKey(routeKey); setSourceLoaded(true) }
+      if (sourceInFlight.current === lockToken) sourceInFlight.current = null
+      if (routeContext.current.generation === generation) {
+        if (!switched) { setLoadedRouteKey(routeKey); setSourceLoaded(true) }
+      }
     }
   }, [editId, copyId, routeKey, saveErrors])
 
@@ -219,16 +237,23 @@ export default function OpsAnnouncementEditV8() {
     void opsCall(api.ops.announcements.list()).then((res) => { if (res.success) setLineConfigured(res.noticeLineConfigured) })
   }, [editId, copyId])
 
-  const loadTenants = useCallback(async () => {
+  const loadTenants = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && tenantsInFlight.current) return
     const seq = ++tenantsReq.current
+    const lockToken = {}
+    tenantsInFlight.current = lockToken
     setTenantsState('loading')
-    const res = await opsCall(api.ops.tenants())
-    if (tenantsReq.current !== seq) return
-    if (res.success) {
-      setTenants(res.data.filter((t) => t.status !== 'archived'))
-      setTenantsState('ready')
-    } else {
-      setTenantsState('error')
+    try {
+      const res = await opsCall(api.ops.tenants())
+      if (tenantsReq.current !== seq) return
+      if (res.success) {
+        setTenants(res.data.filter((t) => t.status !== 'archived'))
+        setTenantsState('ready')
+      } else {
+        setTenantsState('error')
+      }
+    } finally {
+      if (tenantsInFlight.current === lockToken) tenantsInFlight.current = null
     }
   }, [])
 
@@ -297,16 +322,25 @@ export default function OpsAnnouncementEditV8() {
   })
 
   const submit = async (mode: OpsAnnouncementInput['mode']) => {
-    if (readOnly) return
+    if (readOnly || submitInFlight.current) return
+    if (loadedRouteKey !== routeKey || (editId === null ? editingId !== null : editingId !== editId)) return
+    const targetKey = editingId ? `edit:${editingId}` : `create:${routeKey}`
+    if (inFlightTargetsRef.current.has(targetKey)) return
     if (mode !== 'draft' && (!sendContext.current || sendContext.current.generation !== routeContext.current.generation || sendContext.current.form !== JSON.stringify(form) || sendContext.current.id !== editingId || (editId !== null && editId !== editingId))) return
     if (fields.submit().length > 0) { setFormError(''); setConfirmSend(false); return }
     if (validation) { setFormError(validation); setConfirmSend(false); return }
+    const generation = routeContext.current.generation
+    const lockToken = {}
+    submitInFlight.current = lockToken
+    inFlightTargetsRef.current.add(targetKey)
+    setSubmitKind(mode === 'draft' ? 'draft' : 'send')
     setBusy(true)
     setFormError('')
     try {
       const res = editingId
         ? await api.ops.announcements.update(editingId, input(mode), editingUpdatedAt ?? undefined)
         : await api.ops.announcements.create(input(mode), createKey)
+      if (routeContext.current.generation !== generation) return
       if (!res.success) { setFormError('保存できませんでした。時間をおいて、もう一度お試しください。'); return }
       setConfirmSend(false)
       notifySaved(mode === 'draft' ? '下書きとして保存しました' : mode === 'schedule' ? `${formatDateTime(res.data.publishAt)} に配信を予約しました` : `送りました（${formatNumber(res.data.recipientsTotal)}人。LINE ${res.data.lineSent}・メール ${res.data.mailSent}）`)
@@ -319,6 +353,7 @@ export default function OpsAnnouncementEditV8() {
         router.push(createPageReturnHref('/ops/announcements', res.data.id))
       }
     } catch (error) {
+      if (routeContext.current.generation !== generation) return
       const fieldFailure = saveErrors.capture(error);
 
       if (error instanceof ApiError && error.status === 409) {
@@ -342,7 +377,7 @@ export default function OpsAnnouncementEditV8() {
         // 下書きは通っている場合がある（送信の準備の失敗）。版を読み直し、次が自分の保存と競合しないようにする。
         if (editingId) {
           void opsCall(api.ops.announcements.list()).then((res) => {
-            if (!res.success) return
+            if (!res.success || routeContext.current.generation !== generation) return
             const latest = res.data.find((row) => row.id === editingId)
             if (latest) { setSource(latest); setEditingUpdatedAt(latest.updatedAt) }
           })
@@ -352,18 +387,39 @@ export default function OpsAnnouncementEditV8() {
       { if (!fieldFailure)
       setFormError(error instanceof ApiError ? opsErrorMessage(error) : '保存できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
-      setBusy(false)
+      inFlightTargetsRef.current.delete(targetKey)
+      if (submitInFlight.current === lockToken) submitInFlight.current = null
+      if (routeContext.current.generation === generation && submitInFlight.current === null) {
+        setSubmitKind(null)
+        setBusy(false)
+      }
     }
   }
 
   const remove = async () => {
-    if (readOnly || !editingId || !deleteContext.current || deleteContext.current.generation !== routeContext.current.generation || deleteContext.current.id !== editingId || editId !== editingId) return
+    if (readOnly || submitInFlight.current || loadedRouteKey !== routeKey || !editingId || !deleteContext.current || deleteContext.current.generation !== routeContext.current.generation || deleteContext.current.id !== editingId || editId !== editingId) return
+    const targetKey = `edit:${editingId}`
+    if (inFlightTargetsRef.current.has(targetKey)) return
+    const generation = routeContext.current.generation
+    const lockToken = {}
+    submitInFlight.current = lockToken
+    inFlightTargetsRef.current.add(targetKey)
+    setSubmitKind('delete')
     setBusy(true)
-    const res = await opsCall(api.ops.announcements.remove(editingId))
-    setBusy(false)
-    if (!res.success) { setFormError(res.error || '消せませんでした'); return }
-    setDeleting(false)
-    router.push('/ops/announcements')
+    try {
+      const res = await opsCall(api.ops.announcements.remove(editingId))
+      if (routeContext.current.generation !== generation) return
+      if (!res.success) { setFormError(res.error || '消せませんでした'); return }
+      setDeleting(false)
+      router.push('/ops/announcements')
+    } finally {
+      inFlightTargetsRef.current.delete(targetKey)
+      if (submitInFlight.current === lockToken) submitInFlight.current = null
+      if (routeContext.current.generation === generation && submitInFlight.current === null) {
+        setSubmitKind(null)
+        setBusy(false)
+      }
+    }
   }
 
   const scheduled = form.publishAt.trim().length > 0
@@ -371,10 +427,10 @@ export default function OpsAnnouncementEditV8() {
   const deletable = editingId !== null && (source?.status === 'draft' || source?.status === 'scheduled')
   const lock = access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined
 
-  if (!sourceLoaded || loadedRouteKey !== routeKey) return <ListState permissionScope="hq" kind="loading" title="読み込んでいます" />
+  if (!sourceLoaded || loadedRouteKey !== routeKey) return <ListState permissionScope="ops" kind="loading" title="読み込んでいます" />
   if (sourceMissing) {
     return (
-      <ListState permissionScope="hq" kind="error"
+      <ListState permissionScope="ops" kind="error"
         title="お知らせが見つかりませんでした"
         description="一覧から選び直してください。"
         action={<Button href="/ops/announcements">一覧へ戻る</Button>} />
@@ -382,15 +438,15 @@ export default function OpsAnnouncementEditV8() {
   }
   if (sourceError) {
     return (
-      <ListState permissionScope="hq" kind="error"
+      <ListState permissionScope="ops" kind="error"
         title="お知らせを表示できませんでした"
         description={loadDescription(sourceError)}
         error={sourceError ?? undefined}
-        onRetry={() => void loadSource()} />
+        onRetry={() => loadSource({ userInitiated: true })} />
     )
   }
 
-  if ((editId || copyId) && source?.id !== (editId ?? copyId)) return <ListState permissionScope="hq" kind="loading" title="読み込んでいます" />
+  if ((editId || copyId) && source?.id !== (editId ?? copyId)) return <ListState permissionScope="ops" kind="loading" title="読み込んでいます" />
 
   return (
     <SaveErrorScope errors={saveErrors}>
@@ -403,7 +459,7 @@ export default function OpsAnnouncementEditV8() {
         busy={busy}
         footerActions={<>
           <Button href="/ops/announcements">キャンセル</Button>
-          <Button variant="secondary" lockedReason={lock} disabled={busy || unknown} busy={Boolean(busy)} busyLabel="処理中…" onClick={() => void submit('draft')}>下書きを保存する</Button>
+          <Button variant="secondary" lockedReason={lock} disabled={busy || unknown} busy={submitKind === 'draft'} busyLabel="保存しています…" widthReserve="idle" onClick={() => submit('draft')}>下書きを保存する</Button>
           <Button variant="primary" lockedReason={lock} disabled={busy || unknown} onClick={() => { setFormError(''); if (fields.submit().length === 0) { sendContext.current = { generation: routeContext.current.generation, form: JSON.stringify(form), id: editingId }; setConfirmSend(true) } }}>
             <Send aria-hidden="true" />{scheduled ? '配信を予約する' : '今すぐ送る'}
           </Button>
@@ -443,7 +499,7 @@ export default function OpsAnnouncementEditV8() {
             {form.audienceKind === 'tenants' ? (
               <div className={`${styles.chips} ${styles.tenantChips}`}>
                 {tenantsState === 'error'
-                  ? <Notice tone="danger">契約先を読み込めませんでした。<Button size="compact" onClick={() => void loadTenants()}>もう一度読み込む</Button></Notice>
+                  ? <Notice tone="danger">契約先を読み込めませんでした。<Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadTenants({ userInitiated: true })}>もう一度読み込む</Button></Notice>
                   : tenantsState === 'ready' && tenants.length === 0
                     ? <span className={parts.note}>選べる契約先がありません。</span>
                     : tenantsState !== 'ready'
@@ -485,7 +541,7 @@ export default function OpsAnnouncementEditV8() {
         cancelLabel="戻って直す"
         confirmLabel={scheduled ? `${shortPublishAt(form.publishAt)} に送る` : '今すぐ送る'}
         confirmIcon={<Send size={16} aria-hidden="true" />}
-        busy={busy}
+        busy={submitKind === 'send'}
         error={formError || undefined}
         designNode="TJUUl"
         onConfirm={() => submit(scheduled ? 'schedule' : 'send')}
@@ -511,7 +567,7 @@ export default function OpsAnnouncementEditV8() {
         description="下書き・予約を消します。配信済みのものは消せません。"
         confirmLabel="削除する"
         destructive
-        busy={busy}
+        busy={submitKind === 'delete'}
         error={formError}
         onConfirm={() => remove()}
         onCancel={() => { if (!busy) setDeleting(false) }}

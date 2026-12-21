@@ -1,6 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { PreviewFirst } from '@/components/templates/preview-first'
+
+import { useRef, type ReactNode } from 'react'
 import { Smartphone } from 'lucide-react'
 import Button from '@/components/shared/button'
 import { Tabs } from '@/components/shared/tabs'
@@ -38,6 +40,8 @@ function safePreviewHref(raw: unknown): string | null {
 }
 
 export default function MenuSettingsPage({ accountId, tabNode, canEditMenus, menus, menusStatus, menusError, settings, reloadCore, previewUrl, phone, setPhoneOpen, requestTab, menuFormState }: MenuPageProps) {
+  const inFlightMenuRevertsRef = useRef(new Set<string>())
+  const inFlightMenuOpsRef = useRef(new Set<string>())
   const safePreviewUrl = safePreviewHref(previewUrl)
   const customerLink = safePreviewUrl ? <Button href={safePreviewUrl} external>
     <Smartphone aria-hidden="true" />お客さまに見える画面を確かめる
@@ -58,15 +62,17 @@ export default function MenuSettingsPage({ accountId, tabNode, canEditMenus, men
       {customerLink}
     </>}
     preview={<>
-      {customerLink}
-      <CreateSummaryCard title="お客さまの予約画面" rows={[]}>{phone}</CreateSummaryCard>
-      {!safePreviewUrl ? <CreatePreviewNote>このアカウントには予約画面のURLがまだありません</CreatePreviewNote> : null}
+      <PreviewFirst preview={<><CreateSummaryCard title="お客さまの予約画面" rows={[]}>{phone}</CreateSummaryCard></>}>{customerLink}
+
+      {!safePreviewUrl ? <CreatePreviewNote>このアカウントには予約画面のURLがまだありません</CreatePreviewNote> : null}</PreviewFirst>
     </>}
   >
     {accountId ? <MenusTabV8
       accountId={accountId} menus={menus} status={menusStatus} error={menusError}
       menuCount={settings?.menuCount} canEdit={canEditMenus} onReload={reloadCore}
       onOpenStaff={() => requestTab('staff')}
+      inFlightReverts={inFlightMenuRevertsRef.current}
+      inFlightMenuOps={inFlightMenuOpsRef.current}
     /> : <StateCard icon={<AccountIcon />} title="LINEアカウントを選んでください"
       description="共通メニューで、予約設定を開くLINEアカウントを選んでください。" />}
   </CreatePage>

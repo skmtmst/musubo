@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 /*
- * 監査 WEB062/063/064：予約メニューを作る・直す。
- * - 062：作れたあと担当の保存だけ失敗したら、やり直しは担当だけ（メニューを「直す」へ進めない・公開を戻さない）
- * - 063：直すときに設備を全部外したら、外した保存も送る
- * - 064：開いただけで「直しかけ」にしない（受付の日数・時間の欄）
+ * 予約メニュー作成・編集の続き処理と未保存判定の検証。
+ * - メニュー作成後に担当保存だけ失敗したら、再試行では担当だけを送る（メニュー更新や公開取り消しをしない）
+ * - 編集時に設備をすべて解除したら、空の設備一覧も保存する
+ * - 画面を開いただけでは未保存状態にしない（受付の日数・時間の欄）
  */
 import React from 'react'
+import { ApiError } from '@/lib/api'
 import { pickEntities } from '@/components/shared/entity-picker-test-helpers'
 import buttonStyles from '@/components/shared/button.module.css'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -13,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const nav = vi.hoisted(() => ({ menu: null as string | null, push: vi.fn(), crumbs: [] as unknown[] }))
 const net = vi.hoisted(() => ({
-  createMenu: vi.fn(), updateMenu: vi.fn(), putStaffMenus: vi.fn(), saveMenuResources: vi.fn(),
+  createMenu: vi.fn(), updateMenu: vi.fn(), putStaffMenus: vi.fn(), saveMenuResources: vi.fn(), folders: vi.fn(),
   menus: [] as unknown[],
   matrix: [] as unknown[],
   paymentMode: 'online' as string,
@@ -33,7 +34,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ...actual,
-    api: { ...actual.api, tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) } },
+    api: { ...actual.api, folders: { list: net.folders }, tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) } },
     bookingApi: {
       ...actual.bookingApi,
       listMenus: async () => ({ menus: net.menus }),
@@ -75,14 +76,15 @@ beforeEach(() => {
   nav.menu = null
   net.menus = []
   net.matrix = []
-  for (const fn of [net.createMenu, net.updateMenu, net.putStaffMenus, net.saveMenuResources, nav.push]) fn.mockReset()
+  for (const fn of [net.createMenu, net.updateMenu, net.putStaffMenus, net.saveMenuResources, net.folders, nav.push]) fn.mockReset()
+  net.folders.mockResolvedValue({ success: true, data: [{ id: 'regular', name: '定番', color: '#2563eb' }, { id: 'special', name: '特別', color: '#16a34a' }] })
 })
 afterEach(cleanup)
 
 const settle = async () => { for (let i = 0; i < 8; i += 1) await act(async () => { await Promise.resolve() }) }
 
-describe('予約メニューを作る・直す（WEB062/063/064）', () => {
-  it('062：作れたあと担当だけ失敗したら、やり直しは担当だけ（直す・公開の取り消しをしない）', async () => {
+describe('予約メニューの作成・編集の続き処理と未保存判定', () => {
+  it('メニュー作成後に担当だけ失敗したら、やり直しは担当だけを送る（更新や公開取り消しをしない）', async () => {
     net.createMenu.mockImplementation(async () => { net.menus = [menu({ id: 'new-1', version: 1 })]; return { id: 'new-1' } })
     net.putStaffMenus.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ ok: true })
     render(<MenuFormV8 />)
@@ -102,7 +104,7 @@ describe('予約メニューを作る・直す（WEB062/063/064）', () => {
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/booking/menus?highlight=new-1'))
   })
 
-  it('063：直すときに設備を全部外したら、空の設備を保存する', async () => {
+  it('編集時に設備をすべて解除したら、空の設備一覧を保存する', async () => {
     nav.menu = 'm1'
     net.menus = [menu({ assigned_resources: [{ resourceId: 'r1', quantity: 1 }] })]
     net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]
@@ -116,7 +118,7 @@ describe('予約メニューを作る・直す（WEB062/063/064）', () => {
     expect(net.saveMenuResources).toHaveBeenCalledWith('a', 'm1', expect.objectContaining({ resources: [] }))
   })
 
-  it('064：開いただけでは「直しかけ」にしない（ページを離れるときに止めない）', async () => {
+  it('開いただけでは未保存状態にしない（ページ離脱を止めない）', async () => {
     nav.menu = 'm1'
     net.menus = [menu()]
     net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]
@@ -209,4 +211,101 @@ it('メニュー固有ルールの操作と支払いは共通の部品で、選�
   expect((screen.getByRole('radio', { name: /お店で払う/ }) as HTMLInputElement).checked).toBe(true)
   expect(screen.getByRole('radio', { name: /先払い/ })).toBeTruthy()
   expect(screen.getByRole('radio', { name: /デポジット/ })).toBeTruthy()
+})
+
+vi.mock('@/lib/api/helpers/gap1', async original => {
+ const actual=await original<typeof import('@/lib/api/helpers/gap1')>()
+ return {...actual,bookingCalendarApi:{...actual.bookingCalendarApi,getMenuUrl:async()=>({data:{url:null,version:1}})}}
+})
+it('不正な会議URLがあるとメニュー本体も保存せず直し方を示す',async()=>{
+ render(<MenuFormV8/>)
+ await settle()
+ fireEvent.change(screen.getByLabelText(/メニュー名/),{target:{value:'オンライン相談'}})
+ fireEvent.click(screen.getByRole('radio',{name:/^オンライン/}))
+ fireEvent.change(screen.getByLabelText('メニューの固定の URL'),{target:{value:'http://zoom.us/j/test'}})
+ await act(async()=>{screen.getByRole('button',{name:/公開/}).click()})
+ expect(net.createMenu).not.toHaveBeenCalled()
+ expect(nav.push).not.toHaveBeenCalled()
+ expect(screen.getAllByText(/https:\/\/ で始まる URL/).length).toBeGreaterThan(0)
+})
+
+it('見せる相手だけを変更して離脱しようとしたときも未保存確認を出す', async () => {
+  const { verifiedStaffRole } = await import('@/test-utils/verified-staff-role')
+  const { forgetStaffIdentity } = await import('@/lib/staff-identity-state')
+  verifiedStaffRole('owner')
+  try {
+    nav.menu = 'm1'
+    net.menus = [menu({ id: 'm1', audience_mode: 'all', audience_tag_ids_json: null })]
+    render(<MenuFormV8 />)
+    await settle()
+    fireEvent.click(screen.getByRole('radio', { name: 'タグが付いた人だけに見せる' }))
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+    expect(screen.getByText('保存していない変更があります')).toBeTruthy()
+    expect(nav.push).not.toHaveBeenCalled()
+  } finally {
+    forgetStaffIdentity()
+  }
+})
+
+async function openFolderForm(folderId: string | null) {
+  net.paymentMode = 'onsite'
+  nav.menu = 'm1'
+  net.menus = [menu({ folder_id: folderId })]
+  net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]
+  net.updateMenu.mockImplementation(async (_account, _id, _version, body) => {
+    net.menus = [menu({ ...body, folder_id: body.folder_id, version: 4 })]
+    return { version: 4 }
+  })
+  net.putStaffMenus.mockResolvedValue({ ok: true })
+  net.saveMenuResources.mockResolvedValue({ success: true, data: { version: 4 } })
+  render(<MenuFormV8 />)
+  await settle()
+  await waitFor(() => expect(screen.getByRole('button', { name: '予約メニューのフォルダ' }).hasAttribute('disabled')).toBe(false))
+}
+async function chooseFolder(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: '予約メニューのフォルダ' }))
+  fireEvent.click(within(await screen.findByRole('option', { name, exact: true })).getByRole('button'))
+  await settle()
+}
+function leavesUnsaved() {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+describe('予約メニューフォームのフォルダ保存', () => {
+  it('フォルダだけの変更を未保存とし、元へ選び直すと解除する', async () => {
+    await openFolderForm('regular')
+    expect(leavesUnsaved()).toBe(false)
+    await chooseFolder('特別')
+    expect(leavesUnsaved()).toBe(true)
+    await chooseFolder('定番')
+    expect(leavesUnsaved()).toBe(false)
+    expect(net.updateMenu).not.toHaveBeenCalled()
+    expect(net.folders).toHaveBeenCalledWith('booking_menu', 'a')
+  })
+  it.each([['特別', 'special'], ['未分類', null]])('選んだ%sをfolder_idへ保存する', async (label, expected) => {
+    await openFolderForm('regular')
+    await chooseFolder(label!)
+    expect(leavesUnsaved()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /変更を保存する/ }))
+    await waitFor(() => expect(net.updateMenu).toHaveBeenCalledWith('a', 'm1', 3, expect.objectContaining({ folder_id: expected })))
+    await waitFor(() => expect(leavesUnsaved()).toBe(false))
+    expect(screen.getByRole('button', { name: '予約メニューのフォルダ' }).textContent).toContain(label!)
+  })
+  it('folder_invalidをフォルダ欄へ表示し、選んだ値と未保存状態を残す', async () => {
+    await openFolderForm('regular')
+    await chooseFolder('特別')
+    const message = '同じLINE公式アカウントのフォルダを選び直してください'
+    net.updateMenu.mockRejectedValueOnce(Object.assign(new ApiError(400, 'folder_invalid'), { fields: { folder_id: message } }))
+    fireEvent.click(screen.getByRole('button', { name: /変更を保存する/ }))
+    const field = screen.getByRole('button', { name: '予約メニューのフォルダ' })
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'))
+    const reason = (field.getAttribute('aria-describedby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ')
+    expect(reason).toContain(message)
+    expect(field.textContent).toContain('特別')
+    expect(screen.queryByText('folder_invalid')).toBeNull()
+    expect(nav.push).not.toHaveBeenCalled()
+    expect(leavesUnsaved()).toBe(true)
+  })
 })

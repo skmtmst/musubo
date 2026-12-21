@@ -66,9 +66,10 @@ describe('外枠の門', () => {
     expect(chain(page)).toEqual(['feature-disabled', 'store-selection', 'root-landing', 'view-permission', 'hq-access', 'auth'])
     expect(view.container.querySelector('[data-top-bar]')).not.toBeNull()
     expect(view.container.querySelector('[data-sidebar]')).not.toBeNull()
+    expect(view.getAllByRole('main', { name: '管理画面の内容' })).toHaveLength(1)
   })
 
-  it.each(['/hq/onboarding/pricing', '/hq/onboarding/card', '/hq/onboarding/quotes'])('%s では接続前の左メニューを表示しない', (pathname) => {
+  it.each(['/hq/onboarding/pricing', '/hq/onboarding/card', '/hq/onboarding/quotes', '/hq/onboarding/line'])('%s では接続前の左メニューを表示しない', (pathname) => {
     fixture.pathname = pathname
     const view = render(<AppShell><p data-page="">本文</p></AppShell>)
     expect(view.container.querySelector('[data-sidebar]')).toBeNull()

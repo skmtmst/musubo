@@ -26,6 +26,12 @@ describe('slaBadgeOf', () => {
     expect(slaBadgeOf({ slaState: 'overdue', slaDueAt: at(-20) }, now)).toEqual({ tone: 'danger', text: '20 分過ぎ' })
     expect(slaBadgeOf({ slaState: 'overdue', slaDueAt: at(-60) }, now)).toEqual({ tone: 'danger', text: '1 時間過ぎ' })
   })
+  it.each(['overdue', 'soon', 'outside_hours'] as const)('対応済みは%sでも期限の札を出さない', (slaState) => {
+    expect(slaBadgeOf({ status: 'resolved', slaState, slaDueAt: at(-1) }, now)).toBeNull()
+  })
+  it.each(['unread', 'in_progress', 'on_hold'] as const)('未完了の%sは期限超過の札を保つ', (status) => {
+    expect(slaBadgeOf({ status, slaState: 'overdue', slaDueAt: at(-1) }, now)).toEqual({ tone: 'danger', text: '1 分過ぎ' })
+  })
   it('営業時間の外は灰', () => {
     expect(slaBadgeOf({ slaState: 'outside_hours', slaDueAt: at(300) }, now)).toEqual({ tone: 'neutral', text: '営業時間外' })
   })

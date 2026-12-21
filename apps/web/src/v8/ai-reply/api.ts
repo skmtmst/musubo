@@ -1,7 +1,6 @@
 /*
- * G2 AI の要約・返信案と Q&A の自動応答（要件 G2 §3 の口）。
- * 口は Codex の Worker が作る途中のため、画面側にだけ置く（lib/api* は Codex の持ち物）。
- * 形は要件 §3「データと API の形（案）」どおり。Worker ができたら lib へ移す。
+ * AI の要約・返信案と Q&A の自動応答の画面側 API ラッパー。
+ * 共通 API クライアントへ統合されるまでの間、画面固有の型変換とエンドポイント定義をここにまとめる。
  */
 import { fetchApi, type StepUpPurpose } from '@/lib/api'
 import { aiDraftApi as gap2 } from '@/lib/api/helpers/gap2'
@@ -73,7 +72,7 @@ export interface AiAnswerLogPage { items: AiAnswerLog[]; total: number; summary:
 
 export interface AiTestResult { qaTitle: string | null; handoffReason: string | null }
 
-/** 本人確認の目的。lib/api の StepUpPurpose に Codex が足すまで、画面側で名前だけ決める。 */
+/** 本人確認の目的キー。共通型 StepUpPurpose に追加されるまで画面側で定数として保持する。 */
 export const AI_SETTINGS_STEP_UP = 'ai.settings' as StepUpPurpose
 
 /*

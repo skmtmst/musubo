@@ -1,12 +1,15 @@
 /** 直接文字を持つ要素を実寸で調べる。許可判定は呼び出し側で行う。 */
-export function scanInheritedFont() {
+export function scanInheritedFont(options = {}) {
   const probe = document.createElement('i')
   probe.style.fontSize = 'var(--text-body)'
   document.body.append(probe)
   const base = parseFloat(getComputedStyle(probe).fontSize)
   probe.remove()
   if (!Number.isFinite(base)) throw new Error('--text-body を測れません')
-  return [...document.querySelectorAll('main p,main span,main li,main div')].flatMap((element) => {
+  const selector = options?.includeDialogs
+    ? 'main p,main span,main li,main div,[role="dialog"] p,[role="dialog"] span,[role="dialog"] li,[role="dialog"] div'
+    : 'main p,main span,main li,main div'
+  return [...document.querySelectorAll(selector)].flatMap((element) => {
     if (element.closest('h1,h2,h3,h4,h5,h6,button,[role="button"],[role="heading"],[aria-hidden="true"],[hidden],.sr-only')) return []
     const rect = element.getBoundingClientRect(), style = getComputedStyle(element)
     if (!rect.width || !rect.height || style.visibility === 'hidden' || parseFloat(style.fontSize) <= base) return []

@@ -10,6 +10,7 @@ import Notice from '@/components/shared/notice'
 import { TextInput } from '@/components/shared/form-controls'
 import { EmailChipField } from '@/components/shared/email-chip-field'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
+import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import TruncatedText from '@/components/shared/truncated-text'
 
 import NotificationSwitch from '@/components/ui/notification-switch'
@@ -33,20 +34,20 @@ const PERMISSION_GROUPS = [
   { label: '基本', items: [['/', 'ダッシュボード'], ['/chats', '受信箱'], ['/friends', '友だち'], ['/tags', 'タグ']] },
   { label: '配信', items: [['/scenarios', 'シナリオ配信'], ['/broadcasts', '一斉配信'], ['/reminders', 'リマインダ'], ['/auto-replies', '自動応答'], ['/friend-add-settings', '友だち追加時の配信'], ['/webinars', 'ウェビナー']] },
   { label: 'コンテンツ', items: [['/templates', 'テンプレート'], ['/rich-menus', 'リッチメニュー'], ['/form-submissions', '回答フォーム'], ['/contents/vars', '共通情報'], ['/contents', '登録メディア一覧']] },
-  { label: '成果と分析', items: [['/conversions', '成果とアフィリエイト'], [CONVERSION_APPROVAL_EDIT_KEY, '成果を承認・却下する'], ['/mileage', 'マイル'], ['/inflow-links', '流入と計測'], ['/analytics', '分析']] },
+  { label: '成果と分析', items: [['/conversions', '成果とアフィリエイト'], [CONVERSION_APPROVAL_EDIT_KEY, '成果を承認・却下する'], ['/mileage', 'マイル'], ['/inflow-links', '友だち追加URL'], ['/analytics', '分析']] },
   { label: '自動化・予約', items: [['/automations', 'オートメーション'], ['/webhooks', '外部連携'], ['/booking/bookings', '予約管理'], ['/booking/menus', '予約設定'], ['/events', 'イベント予約']] },
 ] as const
 
 const NOTIFICATIONS = [
   ['operations', '運用状態のエラー', '異常を検知したとき'],
   ['emergency', '緊急停止・復旧', '停止または復旧したとき'],
-  ['security', 'ログイン・権限変更', 'ログインや権限が変わったとき'],
-  ['updates', 'システム更新', '更新が完了したとき'],
+  ['security', 'ログイン・権限変更', 'いつもと違う端末でのログイン・権限の変更'],
 ] as const
 
 const INITIAL_NOTIFICATIONS: Record<string, Channel> = {
-  operations: { email: true, line: true }, emergency: { email: true, line: true },
-  security: { email: true, line: false }, updates: { email: false, line: true },
+  // A1（12/12）：ログインユーザーへの通知はメールだけ。LINE は店のメッセージ枠を使うので送らない。
+  operations: { email: true, line: false }, emergency: { email: true, line: false },
+  security: { email: true, line: false },
 }
 
 export default function NewStaffPage() {
@@ -64,7 +65,7 @@ export default function NewStaffPage() {
   fields.define('name', '名前', () => (name.trim() ? null : '名前を入力してください'))
   fields.define('email', 'メールアドレス', () => {
     if (!email.trim()) return 'メールアドレスを入力してください'
-    // #581: サーバー・編集窓と同じ1行正規表現で先に形式を見る。
+    // サーバー・編集窓と同じ1行正規表現で先に形式を見る。
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return '正しいメールアドレスを入力してください'
     if (email.trim().length > 254) return 'メールアドレスは254文字以内で入力してください'
     return null
@@ -121,15 +122,19 @@ export default function NewStaffPage() {
       <div className="space-y-4">{PERMISSION_GROUPS.map((group) => <div key={group.label}><p className="mb-2 text-xs font-semibold text-ink-faint">{group.label}</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{group.items.map(([key, label]) => <Checkbox key={key} checked={permissionKeys.includes(key)} onCheckedChange={() => togglePermission(key)}>{label}</Checkbox>)}</div></div>)}</div>
     </FormSection>}
 
-    <FormSection step={role === 'staff' ? 4 : 3} label="通知先" note="通知の種類ごとに、メールとLINEへの送信を切り替えます。">
-      <Card frame="inset" className="divide-hairline overflow-hidden divide-y">{NOTIFICATIONS.map(([key, label, note]) => <div key={key} className="grid grid-cols-[1fr_auto_auto] items-center gap-5 px-4 py-3"><div><p className="text-sm font-medium text-ink">{label}</p><p className="text-xs text-ink-faint">{note}</p></div><div className="flex items-center gap-2 text-xs text-ink-secondary"><span>メール</span><NotificationSwitch checked={notifications[key].email} onChange={() => toggleChannel(key, 'email')} label={`${label}をメールで通知`} /></div><div className="flex items-center gap-2 text-xs text-ink-secondary"><span>LINE</span><NotificationSwitch checked={notifications[key].line} onChange={() => toggleChannel(key, 'line')} label={`${label}をLINEで通知`} /></div></div>)}</Card>
+    <FormSection step={role === 'staff' ? 4 : 3} label="メール通知" note="オンにした通知をメールで受け取ります。">
+      <Card frame="inset" className="divide-hairline overflow-hidden divide-y">{NOTIFICATIONS.map(([key, label, note]) => <div key={key} className="grid grid-cols-[1fr_auto] items-center gap-5 px-4 py-3"><div><p className="text-sm font-medium text-ink">{label}</p><p className="text-xs text-ink-faint">{note}</p></div><NotificationSwitch checked={notifications[key].email} onChange={() => toggleChannel(key, 'email')} label={`${label}をメールで通知`} /></div>)}</Card>
     </FormSection>
     <FormSection step={role === 'staff' ? 5 : 4} label="送信前の確認" note="招待メールの宛先と担当範囲を確認してください。">
       <DetailContent>
-        <DetailField label="名前"><TruncatedText value={name.trim() || '未入力'} /></DetailField>
-        <DetailField label="招待先メールアドレス"><TruncatedText value={email.trim() || '未入力'} /></DetailField>
-        <DetailField label="担当する店舗"><TruncatedText value={selectedAccount?.name || '店舗を選択してください'} /></DetailField>
-        <DetailField label="役割">{ROLES.find(item => item.value === role)?.label}</DetailField>
+        <SettingsFormRow layout="columns" keepColumns>
+          <div><DetailField label="名前"><TruncatedText value={name.trim() || '未入力'} /></DetailField></div>
+          <div><DetailField label="招待先メールアドレス"><TruncatedText value={email.trim() || '未入力'} /></DetailField></div>
+        </SettingsFormRow>
+        <SettingsFormRow layout="columns" keepColumns>
+          <div><DetailField label="担当する店舗"><TruncatedText value={selectedAccount?.name || '店舗を選択してください'} /></DetailField></div>
+          <div><DetailField label="役割">{ROLES.find(item => item.value === role)?.label}</DetailField></div>
+        </SettingsFormRow>
         {role === 'staff' ? <DetailField label="操作できる機能"><TruncatedText value={PERMISSION_GROUPS.flatMap(group => group.items.filter(([key]) => permissionKeys.includes(key)).map(([, label]) => label)).join('・') || '未選択'} /></DetailField> : null}
       </DetailContent>
     </FormSection>

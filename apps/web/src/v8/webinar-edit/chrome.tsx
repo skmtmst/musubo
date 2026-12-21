@@ -58,7 +58,7 @@ export function DetailHead({
 }
 
 /**
- * 作る手順の帯。型の共通部品 Steps（Fa8ED）へ渡すだけ。済みの段は押して戻れる（まだの段は押せない・2026-10-08 オーナー）。
+ * 作る手順の帯。型の共通部品 Steps（Fa8ED）へ渡すだけ。済みの段は押して戻れ、未到達の段は押せない。
  */
 export function WizardSteps({
   current,

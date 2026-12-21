@@ -90,16 +90,19 @@ for (const width of [1152,1440,1920]) test(`MFA input and centered auth buttons 
   await openPrimaryAuthenticatedChallenge(page, '/login/two-factor', 'fixture-challenge', 'password')
   await expect(page.getByRole('textbox')).toHaveCount(6)
   const authLayout = await page.getByRole('group', { name: '認証コード（6桁）' }).evaluate(input => {
-    const card = input.closest('section[data-auth-layout="admin"]')
+    // 管理画面の二段階認証は申込と同じカード：ロゴと題は真ん中、6マスはカードの中。
+    const card = input.closest('section[data-flow="code"]')
     const heading = card.querySelector('h1').getBoundingClientRect()
     const box = card.getBoundingClientRect()
     const head = card.querySelector('[data-auth-head]').getBoundingClientRect()
     const slots = input.getBoundingClientRect()
     const boxes = [...input.querySelectorAll('input')].map(el => el.getBoundingClientRect())
-    return { titleInset: heading.x - slots.x, headInset: head.x - slots.x, titleGap: slots.top - heading.bottom, headAbove: heading.top - head.bottom, inputRight: slots.right, cardRight: box.right, oneRow: boxes.every(b => Math.abs(b.top - boxes[0].top) < 1), groupGap: boxes[3].left - boxes[2].right, innerGap: boxes[1].left - boxes[0].right }
+    const middle = rect => rect.x + rect.width / 2
+    return { titleCenter: middle(heading) - middle(box), headCenter: middle(head) - middle(box), titleGap: slots.top - heading.bottom, headAbove: heading.top - head.bottom, inputLeft: slots.left, cardLeft: box.left, inputRight: slots.right, cardRight: box.right, oneRow: boxes.every(b => Math.abs(b.top - boxes[0].top) < 1), groupGap: boxes[3].left - boxes[2].right, innerGap: boxes[1].left - boxes[0].right }
   })
-  expect(Math.abs(authLayout.titleInset)).toBeLessThanOrEqual(1)
-  expect(Math.abs(authLayout.headInset)).toBeLessThanOrEqual(1)
+  expect(Math.abs(authLayout.titleCenter)).toBeLessThanOrEqual(1)
+  expect(Math.abs(authLayout.headCenter)).toBeLessThanOrEqual(1)
+  expect(authLayout.inputLeft).toBeGreaterThan(authLayout.cardLeft)
   expect(authLayout.titleGap).toBeGreaterThan(0)
   expect(authLayout.titleGap).toBeLessThanOrEqual(48)
   expect(authLayout.headAbove).toBeGreaterThanOrEqual(16)
@@ -265,7 +268,7 @@ for (const style of STYLE_CHOICE_ORDER) test(`${style} removes retired setup rou
 
 test('the old restaurant menu step is handed to the current opening guide', async ({ page }) => {
   await useIndustryFixture(page, 'restaurant')
-  const handedToGuide = page.waitForURL(/\/\?guide=richMenu$/, { waitUntil: 'commit' })
+  const handedToGuide = page.waitForURL(/\/\?guide=precheck$/, { waitUntil: 'commit' })
   await page.goto('/?setup=1')
   await handedToGuide
   await expect(page.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toHaveCount(0)
@@ -296,10 +299,14 @@ test('a verified LINE registration saves style and reaches the actual completion
   await styleChoiceButtons(dialog).first().click()
   await dialog.getByRole('button', { name: 'このスタイルにする', exact: true }).click()
   await dialog.getByRole('button', { name: '次へ', exact: true }).click()
-  await expect(page.getByText('LINEアカウントの登録が完了しました', { exact: true })).toBeAttached()
+  const completion = page.getByRole('region', { name: '登録完了', exact: true })
+  const accountHeading = completion.getByRole('heading', { name: '検証用 LINEを登録しました', exact: true })
+  await expect(accountHeading).toBeVisible()
+  await expect(completion.getByText('@fixture・使い方：飲食店', { exact: true })).toBeVisible()
   await expect(page.getByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toHaveCount(0)
   await page.reload()
-  await expect(page.getByText('LINEアカウントの登録が完了しました', { exact: true })).toBeAttached()
+  await expect(accountHeading).toBeVisible()
+  await expect(completion.getByText('@fixture・使い方：飲食店', { exact: true })).toBeVisible()
   await expect(dialog).toHaveCount(0)
   expect(writes).toEqual([expect.objectContaining({ style: 'restaurant' })])
 })
@@ -447,22 +454,32 @@ for (const [savedStyle, style] of [['standard', 'restaurant'], ['restaurant', 's
 test('二段階認証の説明と戻るリンクの文字をそろえる', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: { success: true, data: { available: true } } }))
   await page.goto('/login')
-  for (const scope of ['admin', 'ops']) {
-    const path = scope === 'ops' ? '/login/two-factor?next=ops' : '/login/two-factor'
-    await openPrimaryAuthenticatedChallenge(page, path, 'fixture-challenge', 'password')
-    const notice = page.getByText('✓ このアカウントにパスキーが登録されています')
-    const description = page.getByText('端末の顔・指紋・画面ロックで本人確認します。')
-    const hint = page.getByText('端末の確認画面が開きます')
-    const back = page.getByRole('link', { name: '別のアカウントで入る' })
-    await expect(notice).toBeVisible()
-    const fontSize = el => getComputedStyle(el).fontSize
-    expect(await notice.evaluate(fontSize)).toBe(await description.evaluate(fontSize))
-    const hintSize = await hint.evaluate(fontSize)
-    expect(await back.locator('span').evaluate(fontSize)).toBe(hintSize)
-    await expect(page.locator('[data-auth-head]')).not.toContainText('2 / 2')
-    await page.getByRole('button', { name: '認証アプリで確認' }).click()
-    await expect(page.getByRole('group', { name: '認証コード（6桁）' })).toBeVisible()
-    if (scope === 'admin') expect(await back.locator('span').evaluate(fontSize)).toBe(hintSize)
-    await expect(page.locator('[data-auth-head]')).not.toContainText('2 / 2')
-  }
+  // 管理画面：申込と同じカード。説明は1行だけ、ボタン2つと戻るリンク。
+  await openPrimaryAuthenticatedChallenge(page, '/login/two-factor', 'fixture-challenge', 'password')
+  await expect(page.getByRole('heading', { name: 'パスキーで本人確認', exact: true })).toBeVisible()
+  await expect(page.getByText('パスワードを確かめました。', { exact: true })).toBeVisible()
+  await expect(page.getByText('✓ このアカウントにパスキーが登録されています')).toHaveCount(0)
+  await expect(page.getByText('端末の確認画面が開きます')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'パスキーで認証する' })).toBeVisible()
+  const adminBack = page.getByRole('link', { name: '別のアカウントで入る' })
+  await expect(adminBack).toHaveAttribute('href', '/login')
+  await expect(page.locator('[data-auth-head]')).not.toContainText('2 / 2')
+  await page.getByRole('button', { name: '認証アプリで確認' }).click()
+  await expect(page.getByRole('group', { name: '認証コード（6桁）' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '認証アプリで本人確認', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'パスキーを使う' })).toBeVisible()
+  // 運営：今の作りのまま。
+  await openPrimaryAuthenticatedChallenge(page, '/login/two-factor?next=ops', 'fixture-challenge', 'password')
+  const notice = page.getByText('✓ このアカウントにパスキーが登録されています')
+  const description = page.getByText('端末の顔・指紋・画面ロックで本人確認します。')
+  const hint = page.getByText('端末の確認画面が開きます')
+  const back = page.getByRole('link', { name: '別のアカウントで入る' })
+  await expect(notice).toBeVisible()
+  const fontSize = el => getComputedStyle(el).fontSize
+  expect(await notice.evaluate(fontSize)).toBe(await description.evaluate(fontSize))
+  expect(await back.locator('span').evaluate(fontSize)).toBe(await hint.evaluate(fontSize))
+  await expect(page.locator('[data-auth-head]')).not.toContainText('2 / 2')
+  await page.getByRole('button', { name: '認証アプリで確認' }).click()
+  await expect(page.getByRole('group', { name: '認証コード（6桁）' })).toBeVisible()
+  await expect(page.locator('[data-auth-head]')).not.toContainText('2 / 2')
 })

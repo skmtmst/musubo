@@ -36,8 +36,8 @@ type RenderButtonsStepContext = {
   setActivePageId: Dispatch<SetStateAction<string | null>>
   setSelectedAreaId: Dispatch<SetStateAction<string | null>>
   size: "large" | "compact"
-  tags: { id: string; name: string; }[]
-  templates: { id: string; name: string; }[]
+  tags: { id: string; name: string; groupId?: string | null }[]
+  templates: { id: string; name: string; folderId?: string | null; messageType?: string | null; updatedAt?: string | null }[]
   trackedLinks: { id: string; name: string; }[]
   updateArea: (pageId: string, areaId: string, patch: Partial<Area>) => void
 }
@@ -114,7 +114,8 @@ export function renderButtonsStep({ activePage, addArea, areaActionSummary, dele
             showAreaList={false}
             showTools
             showZoom={false}
-            maxWidth={320}
+            maxWidth={338}
+            maxHeight={228}
             areas={activePage.areas}
             size={group?.size ?? size}
             imageUrl={pageImageUrl}
@@ -144,11 +145,6 @@ export function renderButtonsStep({ activePage, addArea, areaActionSummary, dele
                 allowedIntents={host ? [...HQ_RICH_MENU_INTENTS] : NEW_MENU_INTENTS_WITH_SWITCH}
                 error={fields.error(`area-${activeArea.id}`)}
               /></SaveErrorScope>
-              <div>
-                <Button type="button" variant="text" onClick={() => deleteExistingArea(activeArea.id)}>
-                  この面を消す
-                </Button>
-              </div>
             </Card>
             </div>
           ) : (

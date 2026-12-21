@@ -50,7 +50,7 @@ export function ApprovalRequestFields({
   return (
     <div className={bare ? 'text-xs leading-5' : 'bg-warning-bg rounded-control mt-3 p-3 text-xs leading-5'}>
       {bare ? null : (
-        <p className="text-warning font-semibold">
+        <p className="text-xs text-warning font-semibold">
           {formatThreshold(threshold)}以上なので、もう1人の承認が要ります。承認されるまで送られません。
         </p>
       )}

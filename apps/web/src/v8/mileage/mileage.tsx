@@ -4,7 +4,7 @@
  * ★V8 マイルの入口（/mileage）。?tab= で5つのタブを切り替える。
  * 受け付ける指定は今の画面と同じ（BEHAVIOR.md「受け付ける URL と指定」）。
  */
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import ListState from '@/components/shared/list-state'
@@ -25,6 +25,9 @@ import RanksTab from './ranks'
 function MileageInner() {
   usePageTitle('マイル')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
+  const inFlightApprovalsRef = useRef(new Set<string>())
+  const inFlightScoreAdjustsRef = useRef(new Set<string>())
+  const inFlightScoreRuleOpsRef = useRef(new Set<string>())
   const searchParams = useSearchParams()
   const rawTab = searchParams.get('tab')
   const tab: MileageTabKey = MILEAGE_TABS.some((item) => item.key === rawTab)
@@ -38,7 +41,7 @@ function MileageInner() {
 
   /*
    * タブの名の横の件数。開いていないタブの数も出す。
-   * 開いているタブが読み直したら、そのタブの数で上書きする。
+   * 開いているタブが再取得したときは、そのタブの数で上書きする。
    */
   const [source, setSource] = useState<{ account: string; value: 'ec' | 'musubo' | 'error' } | null>(null)
   const [sourceRetry, setSourceRetry] = useState(0)
@@ -88,11 +91,11 @@ function MileageInner() {
         : currentSource === 'error' ? <MileageFrame><ListState kind="error" title="残高の設定元を読み込めませんでした" onRetry={() => setSourceRetry((value) => value + 1)} /></MileageFrame>
         : currentSource === null ? <MileageFrame><ListState kind="loading" title="残高の設定元を確認しています" /></MileageFrame>
         : tab === 'earning-rules' ? <EarningRulesTab key={tab} /> : <RewardsTab key={tab} /> : null}
-      {tab === 'balances' ? <BalancesTab key={tab} /> : null}
+      {tab === 'balances' ? <BalancesTab key={tab} inFlightApprovals={inFlightApprovalsRef.current} /> : null}
       {tab === 'history' ? !accountLoading && !selectedAccountId ? <MileageFrame><ListState kind="empty" title="LINEアカウントを選択してください" /></MileageFrame> : currentSource === 'ec' || currentSource === 'musubo' ? <HistoryTab key={tab} />
         : currentSource === 'error' ? <MileageFrame><ListState kind="error" title="残高の設定元を読み込めませんでした" onRetry={() => setSourceRetry((value) => value + 1)} /></MileageFrame>
         : <MileageFrame><ListState kind="loading" title="残高の設定元を確認しています" /></MileageFrame> : null}
-      {tab === 'score' ? <ScoreTab key={tab} /> : null}
+      {tab === 'score' ? <ScoreTab key={tab} inFlightAdjusts={inFlightScoreAdjustsRef.current} inFlightRuleOps={inFlightScoreRuleOpsRef.current} /> : null}
       {tab === 'ranks' ? !accountLoading && !selectedAccountId ? <MileageFrame><ListState kind="empty" title="LINEアカウントを選択してください" /></MileageFrame> : source?.account !== selectedAccountId ? <MileageFrame><ListState kind="loading" title="会員ランクを確認しています" /></MileageFrame>
         : source.value === 'ec' ? <MileageFrame><ListState kind="empty" title="会員ランクはECと同期" description="会員ランクの設定はECと同期しています。" action={<Button href="/nen/members?tab=ranks">ランク設定を見る</Button>} /></MileageFrame>
         : source.value === 'error' ? <MileageFrame><ListState kind="error" title="会員ランクの設定元を読み込めませんでした" onRetry={() => setSourceRetry((value) => value + 1)} /></MileageFrame>

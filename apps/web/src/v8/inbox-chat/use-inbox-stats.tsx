@@ -1,6 +1,6 @@
 'use client'
 import { api, fetchApi, type InboxStats } from '@/lib/api';
-import { UNANSWERED_REFRESH_EVENT } from '@/lib/events';
+import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events';
 import { invalidateApiReads } from '@/lib/api/transport/read-cache';
 import { withRequestTimeout } from '@/lib/request-timeout';
 import { useEffect, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ type Options = {
   debouncedNameQuery: string
   assigneeFilter: string
   unreadOnly: boolean
-  channel: "email" | "all" | "line"
+  channel: "email" | "all" | "line" | "instagram"
 }
 
 export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, channel }: Options) {
@@ -50,8 +50,10 @@ export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQu
       }, 120)
     }
     window.addEventListener(UNANSWERED_REFRESH_EVENT, refresh)
+    window.addEventListener(INBOX_READ_REFRESH_EVENT, refresh)
     return () => {
       window.removeEventListener(UNANSWERED_REFRESH_EVENT, refresh)
+      window.removeEventListener(INBOX_READ_REFRESH_EVENT, refresh)
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [])
@@ -121,7 +123,7 @@ export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQu
   useEffect(() => {
     const requestId = ++quickCountsRequestRef.current
     const key = quickCountsKey
-    // #625: 応答なしの要求は時間切れの失敗にする。件数は「—」へ戻り、0化しない。
+    // 応答なしの要求は時間切れの失敗にする。件数は「—」へ戻り、0化しない。
     void withRequestTimeout(api.chats.quickCounts({
       status: statusFilter === 'all' ? undefined : statusFilter,
       operatorId: assigneeFilter === 'all' ? undefined : assigneeFilter,
@@ -183,12 +185,9 @@ export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQu
   const statusCountsNow = statusCounts?.key === statusCountsKey ? statusCounts.counts : null
 
   /*
-   * INBOX-09: 札の件数は一覧と同じ条件（アカウント・検索・担当・経路・
-   * 未読）をサーバーで数えたものだけを出す。以前は「すべて」に画面へ
-   * 読み込んだ行数（最大200件）を出し、「要返信」にはフィルタを
-   * 通さない別集計を出していたため、押した結果と件数が一致しなかった。
-   * 条件に対応した応答が届くまでは `—` を出し、部分件数を全件数の
-   * ように見せない。
+   * 札の件数は一覧と同じ条件（アカウント・検索・担当・経路・未読）をサーバーで数えた値だけを使う。
+   * 画面に読み込んだ部分行数や別条件の集計を混ぜると押した結果と件数が一致しなくなるため、
+   * 条件に対応した応答が届くまでは `—` を出す。
    */
   const quickCountsNow = quickCounts?.key === quickCountsKey ? quickCounts.counts : null
   return { operators, assigneeUnread, assigneeUnreadStatus, statusCountsNow, quickCountsNow }

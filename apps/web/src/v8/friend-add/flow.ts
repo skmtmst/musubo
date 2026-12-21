@@ -44,7 +44,7 @@ export function friendAddFlowSteps(input: {
 }): FriendAddFlowStep[] {
   const { definition } = input
   const actions = Array.isArray(definition.actions) ? definition.actions : []
-  // 再追加で「何も配信しない」は最初の案内を届けない（R261）。
+  // 再追加で「何も配信しない」は最初の案内を届けない。
   // 案内後のアクション（タグ付けやシナリオ開始）は実行される。
   const deliversNothing = input.friendKind === 'returning' && definition.returningMode === 'none'
 
@@ -92,7 +92,7 @@ export function friendAddFlowSteps(input: {
   const nextParts: string[] = []
   if (deliversNothing) {
     // 実行側と同じ区別：最初の案内は届けないが、案内後のアクションとして
-    // 設定したシナリオ開始は動く。動かないと断定すると下の文と矛盾する（R261）。
+    // 設定したシナリオ開始は動くため、動かないと断定しない。
     nextParts.push('「何も配信しない」の設定のため、最初の案内は届きません。')
   } else if (definition.scenarioId) {
     nextParts.push(input.scenarioName
@@ -117,8 +117,7 @@ export function friendAddFlowSteps(input: {
 export type FriendAddTimeWindow = { start: string; end: string }
 
 /**
- * 時間帯の1件だけを更新する。先頭以外の時間帯は保持する（FRIENDADD-05）。
- * 以前は先頭だけを表示し、配列全体を1件で置き換えて2件目以降を消していた。
+ * 時間帯の1件だけを更新する。複数の時間帯が消えないよう対象 index 以外をそのまま保持する。
  */
 export function updateTimeWindow(
   windows: FriendAddTimeWindow[] | undefined,
@@ -171,8 +170,7 @@ export function friendAddReaddLines(input: {
     const mode = input.definition.returningMode ?? 'other'
     if (mode === 'none') {
       // 実行側と同じ区別：最初の案内は届けないが、案内後のアクション
-      // （シナリオ開始を含む）は実行される。「シナリオを動かさない」と
-      // 書くと、開始するよう設定した文と矛盾する（R261）。
+      // （シナリオ開始を含む）は実行されるため「シナリオを動かさない」とは書かない。
       lines.push('再追加では最初の案内は届きません。')
       lines.push(actions.length > 0
         ? '設定したアクションは実行されます。'

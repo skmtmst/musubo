@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BookingMenu } from '@/lib/api'
 
@@ -26,19 +26,21 @@ it('担当がいない公開中のメニューは黄の札で理由を言い、�
   const noStaff = rowOf('歯みがき教室')
   expect(noStaff.textContent).not.toContain('担当なし')
   expect(noStaff.textContent).toContain('—')
-  const chip = noStaff.querySelector('[data-status-pill]') as HTMLElement
+  const chip = within(noStaff).getByText('担当がいないため停止中').closest('[data-tone]') as HTMLElement
   expect(chip.textContent).toBe('担当がいないため停止中')
   expect(chip.dataset.tone).toBe('caution')
   fireEvent.click(chip.closest('button')!)
   expect(onOpenStaff).toHaveBeenCalledTimes(1)
-  expect(rowOf('カット').querySelector('[data-status-pill]')?.textContent).toBe('公開中')
-  expect(rowOf('お休み中').querySelector('[data-status-pill]')?.textContent).toBe('停止中')
+  expect(within(rowOf('カット')).getByText('公開中').textContent).toBe('公開中')
+  expect(within(rowOf('お休み中')).getByText('停止中').textContent).toBe('停止中')
 })
 
-it('閲覧のみでは予約メニューの作成入口を両方止める', () => {
-  render(<MenusTabV8 accountId="a" status="ready" error={null} menuCount={0} canEdit={false} onReload={() => {}} onOpenStaff={() => {}} menus={[]} />)
-  for (const name of ['予約メニューを作る', '最初の予約メニューを作る']) {
-    const b = screen.getByRole('button', { name }) as HTMLButtonElement
+it('閲覧のみではフォルダ列・折り畳み欄・空の一覧の作成入口を止める', () => {
+  const { container } = render(<MenusTabV8 accountId="a" status="ready" error={null} menuCount={0} canEdit={false} onReload={() => {}} onOpenStaff={() => {}} menus={[]} />)
+  const regions = [...container.querySelectorAll<HTMLElement>('[data-template-region="folders"], [data-toolbar-leading]')]
+  expect(regions).toHaveLength(2)
+  const controls = [...regions.map(region => within(region).getByRole('button', { name: '予約メニューを作る' })), screen.getByRole('button', { name: '最初の予約メニューを作る' })]
+  for (const b of controls as HTMLButtonElement[]) {
     expect(b.disabled || b.getAttribute('aria-disabled') === 'true').toBe(true)
     expect(b.getAttribute('href')).toBeNull()
   }

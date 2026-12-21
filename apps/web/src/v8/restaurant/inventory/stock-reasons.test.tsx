@@ -18,7 +18,7 @@ vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => state.role, canManageRo
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: api }))
 vi.mock('@/lib/api', async (load) => ({ ...(await load<typeof import('@/lib/api')>()), fetchApi: vi.fn(async () => ({ success: true, data: [] })) }))
 
-const missingHours = '開ける時間を設定して保存してください。'
+const missingHours = '営業時間を設定して保存してください。'
 const noTables = '有効な卓がありません。座席・卓管理で卓を有効にしてください。'
 const week = () => Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] }))
 const hours = (version = 0) => ({ data: { storeId: 'store-1', hours: version ? week() : null, version } })
@@ -42,12 +42,32 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.resetAllMocks(); verifiedStaffRole(null) })
 
 describe('在庫を直すための案内', () => {
-  it('未保存の時間を取得できた時だけ理由と開ける時間への入口を出し、書き込まない', async () => {
+  it.each(['営業時間を再読み込み', 'もう一度読み込む'])('%sで営業時間と在庫と基本配分を一緒に復旧する', async action => {
+    api.openingHours.mockResolvedValueOnce({ data: { storeId: 'store-1', hours: null, hoursStatus: 'unavailable', googleStatus: 'connected', version: 1 } })
+    api.inventoryDay.mockResolvedValueOnce({ data: [], allocation: { ...allocationState, hoursStatus: 'unavailable' } })
+    render(draw())
+    await screen.findByText('この日の時間帯を読み込めませんでした')
+    await screen.findByText('Googleビジネスの営業時間を確認できません。接続と営業時間を確認して、再読み込みしてください。')
+    expect(changeStandard().disabled).toBe(true)
+    api.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: week().map(d => ({ ...d, periods: [{ opensAt: '17:00', closesAt: '22:00' }] })), hoursStatus: 'available', googleStatus: 'connected', version: 2 } })
+    api.inventoryDay.mockResolvedValue({ data: [], allocation: allocationState })
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    await waitFor(() => {
+      expect(screen.queryByText('この日の時間帯を読み込めませんでした')).toBeNull()
+      expect(screen.queryByText('Googleビジネスの営業時間を確認できません。接続と営業時間を確認して、再読み込みしてください。')).toBeNull()
+      expect(changeStandard().disabled).toBe(false)
+    })
+    expect(api.openingHours).toHaveBeenCalledTimes(2)
+    expect(api.inventoryDay).toHaveBeenCalledTimes(2)
+    expect(api.saveOpeningHours).not.toHaveBeenCalled()
+  })
+
+  it('未保存の時間を取得できた時だけ理由と営業時間への入口を出し、書き込まない', async () => {
     render(draw())
     await screen.findByText(missingHours)
     expect(screen.getAllByText(missingHours)).toHaveLength(1)
     expect(changeStandard().disabled).toBe(true)
-    expect(screen.getByRole('link', { name: '開ける時間を設定する' }).getAttribute('href')).toBe('#rs-hours-title')
+    expect(screen.getByRole('link', { name: '営業時間を設定する' }).getAttribute('href')).toBe('#rs-hours-title')
     fireEvent.click(changeStandard())
     expect(api.generateInventory).not.toHaveBeenCalled()
     expect(api.openingHours).toHaveBeenCalledTimes(1)
@@ -59,10 +79,28 @@ describe('在庫を直すための案内', () => {
     fireEvent.click(screen.getByRole('switch', { name: '月曜日に予約を受ける' }))
     expect(screen.getAllByText(missingHours)).toHaveLength(1)
     expect(changeStandard().disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: /開ける時間を保存/ }))
+    fireEvent.click(screen.getByRole('button', { name: /営業時間を保存/ }))
     await waitFor(() => expect(screen.queryByText(missingHours)).toBeNull())
     expect(api.saveOpeningHours).toHaveBeenCalledWith('account-1', expect.objectContaining({ storeId: 'store-1', expectedVersion: 0 }))
     await waitFor(() => expect(changeStandard().disabled).toBe(false))
+  })
+
+  it('営業時間のカード：題は「営業時間」、足すボタンは時間帯と同じ行。保存できたら、はじめにやることへ合図を出す（A04）', async () => {
+    const signals: string[] = []
+    const listen = (event: Event) => { signals.push((event as CustomEvent<{ anchor?: string }>).detail?.anchor ?? '') }
+    window.addEventListener('lh:v8:guide-signal', listen)
+    try {
+      render(draw())
+      await screen.findByText(missingHours)
+      const card = document.querySelector('[data-guide-anchor="hours.manual"]') as HTMLElement
+      expect(card.querySelector('#rs-hours-title')?.textContent).toBe('営業時間')
+      fireEvent.click(screen.getByRole('switch', { name: '月曜日に予約を受ける' }))
+      const add = screen.getByRole('button', { name: '＋ 時間帯を足す' })
+      expect(add.parentElement?.contains(screen.getByRole('button', { name: '月曜日の1つ目の時間帯を外す' }))).toBe(true)
+      expect(signals).not.toContain('hours.manual')
+      fireEvent.click(screen.getByRole('button', { name: /営業時間を保存/ }))
+      await waitFor(() => expect(signals).toContain('hours.manual'))
+    } finally { window.removeEventListener('lh:v8:guide-signal', listen) }
   })
 
   it('選択日が休みでも共通配分を変更できる', async () => {
@@ -85,7 +123,7 @@ describe('在庫を直すための案内', () => {
     expect(screen.queryByText(missingHours)).toBeNull()
     if (mode === 'failed') {
       await act(async () => request.reject(new Error('fixture failure')))
-      await screen.findByText('開ける時間を読み込めませんでした。再読込してください。')
+      await screen.findByText('営業時間を読み込めませんでした。再読込してください。')
       expect(screen.queryByText(missingHours)).toBeNull()
     }
   })
@@ -119,11 +157,19 @@ describe('在庫を直すための案内', () => {
     expect(screen.queryByText(missingHours)).toBeNull()
   })
 
-  it('要求した店と異なる成功応答を未保存と断定しない', async () => {
-    api.openingHours.mockResolvedValue({ data: { ...hours().data, storeId: 'other-store' } })
+  it('別店舗の成功応答を未保存と断定せず、表示せずに読み直して復旧する', async () => {
+    api.openingHours.mockResolvedValueOnce({ data: { ...hours().data, storeId: 'other-store' } }).mockResolvedValueOnce(hours(1))
     render(draw())
-    await screen.findByRole('switch', { name: '月曜日に予約を受ける' })
+    await screen.findByText('営業時間を読み込めませんでした。再読込してください。')
     expect(screen.queryByText(missingHours)).toBeNull()
+    expect(screen.queryByRole('switch', { name: '月曜日に予約を受ける' })).toBeNull()
+    expect(api.saveOpeningHours).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '営業時間を再読み込み' }))
+    await screen.findByRole('switch', { name: '月曜日に予約を受ける' })
+    expect(screen.queryByText('営業時間を読み込めませんでした。再読込してください。')).toBeNull()
+    expect(screen.queryByText(missingHours)).toBeNull()
+    expect(api.openingHours).toHaveBeenCalledTimes(2)
+    expect(api.saveOpeningHours).not.toHaveBeenCalled()
   })
 
   it('営業時間が未設定なら在庫を読み取れても配分の編集を案内しない', async () => {

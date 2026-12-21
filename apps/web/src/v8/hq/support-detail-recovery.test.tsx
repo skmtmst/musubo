@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
   detail: vi.fn(),
+  followUp: vi.fn(),
   list: vi.fn(),
   context: vi.fn(),
   tenant: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       hqSupport: {
         ...actual.api.hqSupport,
         detail: (...args: unknown[]) => fixture.detail(...args),
+        followUp: (...args: unknown[]) => fixture.followUp(...args),
         list: (...args: unknown[]) => fixture.list(...args),
         context: (...args: unknown[]) => fixture.context(...args),
       },
@@ -176,4 +178,22 @@ describe('統括お問い合わせ詳細の失敗表示と再試行', () => {
     await screen.findByText('確認をお願いします。')
     expect(fixture.detail).toHaveBeenCalledTimes(2)
   })
+})
+
+it('本文不足では押して欄を示し、送信成功後に空欄のエラーを残さない', async () => {
+  fixture.followUp.mockResolvedValue({ success: true, data: {} })
+  render(<HqSupportDetailV8 />)
+  const input = await screen.findByRole('textbox', { name: '続きを送る' })
+  const send = screen.getByRole('button', { name: '送る' }) as HTMLButtonElement
+  expect(send.disabled).toBe(false)
+  fireEvent.click(send)
+  expect(fixture.followUp).not.toHaveBeenCalled()
+  await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'))
+  expect(screen.getByText('保存できません。本文を入力してください')).toBeTruthy()
+  fireEvent.change(input, { target: { value: '追加のご相談です。' } })
+  fireEvent.click(send)
+  await waitFor(() => expect(fixture.followUp).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''))
+  expect(input.getAttribute('aria-invalid')).not.toBe('true')
+  expect(screen.queryByText('本文を入力してください')).toBeNull()
 })

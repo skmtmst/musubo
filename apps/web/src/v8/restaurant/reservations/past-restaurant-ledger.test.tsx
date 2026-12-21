@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -16,7 +17,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, replace() {},
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [{ id: 'account-1' }], loading: false }) }))
 vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', data: { style: style.value, styleSelected: true }, stale: false, error: null, reload: vi.fn() }) }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(),
   useStaffIdentity: () => ({ id: 'staff-1' }), useStaffRole: () => 'owner', canManageRole: (r: string | null) => r === 'owner' || r === 'admin',
   useStaffIdentityLoad: () => ({ identity: { accountScope: 'all' }, failed: false, retry: vi.fn() }),
 }))
@@ -32,6 +33,7 @@ const rows = () => [
 ]
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
   verifiedStaffRole('owner')
@@ -56,11 +58,14 @@ it('飲食店→標準の店：前の予約は見られ、新しい予約の入�
   page()
   await screen.findByText('見本 114')
   expect(screen.getByText(/飲食店だったころの予約を確かめるために開いています/)).toBeTruthy()
-  for (const name of [/枠を押さえる/, /電話の予約を入れる/]) {
-    const button = screen.getByRole('button', { name })
-    expect(locked(button), String(name)).toBe(true)
-    fireEvent.click(button)
-  }
+  const createBtn = screen.getByRole('button', { name: '予約を入れる' })
+  expect(locked(createBtn)).toBe(true)
+  fireEvent.click(createBtn)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  const holdItem = screen.getByRole('menuitem', { name: '枠を押さえる' })
+  expect(locked(holdItem)).toBe(true)
+  fireEvent.click(holdItem)
   expect(screen.queryByText('何を入れますか', { selector: 'h2' })).toBeNull()
   expect(screen.queryAllByRole('button', { name: /に予約を入れる$/ })).toHaveLength(0)
   expect(fixture.createReservation).not.toHaveBeenCalled()
@@ -72,7 +77,8 @@ it('飲食店→標準の店：一覧の手動予約は押せず、既存の予�
   await screen.findByText('見本 114')
   fireEvent.click(screen.getByRole('button', { name: '一覧' }))
   const row = (await screen.findByRole('button', { name: '見本 114' })).closest('tr')!
-  expect(locked(screen.getByRole('button', { name: '手動で予約を作る' }))).toBe(true)
+  expect(screen.queryByRole('button', { name: '手動で予約を作る' })).toBeNull()
+  expect(locked(screen.getByRole('button', { name: '予約を入れる' }))).toBe(true)
   fireEvent.click(within(row).getByRole('button', { name: '見本 114のその他操作' }))
   const change = screen.getByRole('menuitem', { name: '変更', exact: true })
   expect(change.getAttribute('aria-disabled')).not.toBe('true')
@@ -88,10 +94,12 @@ it('いまの飲食店は、新しい予約の入口も空き枠もそのまま�
   page()
   await screen.findByText('見本 114')
   expect(screen.queryByText(/飲食店だったころ/)).toBeNull()
-  for (const name of [/枠を押さえる/, /電話の予約を入れる/]) expect(locked(screen.getByRole('button', { name })), String(name)).toBe(false)
+  expect(locked(screen.getByRole('button', { name: '予約を入れる' }))).toBe(false)
   expect(screen.queryAllByRole('button', { name: /に予約を入れる$/ }).length).toBeGreaterThan(0)
-  fireEvent.click(screen.getByRole('button', { name: /電話の予約を入れる/ }))
-  expect(await screen.findByText('何を入れますか', { selector: 'h2' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '予約台帳のその他操作' }))
+  expect(locked(screen.getByRole('menuitem', { name: '枠を押さえる' }))).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(await screen.findByRole('dialog', { name: '予約を入れる' })).toBeTruthy()
 })
 
 it('飲食店→標準の店：一覧の［受信データを試す］は灰色で押せず、取り込みの窓も開かず送られない', async () => {

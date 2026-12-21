@@ -80,6 +80,8 @@ export const settingsMethods = {
     getCustomerLook: (accountId: string) => fetchApi<{success: boolean; data: {version: number; look: import('@line-crm/shared').CustomerLook}; error?: string}>(`/api/account-settings/customer-look?accountId=${encodeURIComponent(accountId)}`),
     getAllergyOptions: (accountId: string) => fetchApi<{ success: boolean; data: {version: number; options: string[]}; error?: string }>(`/api/account-settings/allergy-options?accountId=${encodeURIComponent(accountId)}`),
     saveAllergyOptions: (accountId: string, options: string[], expectedVersion: number) => fetchApi<{success: boolean; data?: {version: number}; error?: string}>('/api/account-settings/allergy-options', { method: 'PUT', body: JSON.stringify({accountId, options, expectedVersion}) }),
+    getSetupPrecheck: (accountId: string) => fetchApi<{ success: boolean; data: { version: number; answers: import('@line-crm/shared').SetupPrecheckAnswers | null }; error?: string }>(`/api/account-settings/setup-precheck?accountId=${encodeURIComponent(accountId)}`),
+    saveSetupPrecheck: (accountId: string, answers: import('@line-crm/shared').SetupPrecheckAnswers, expectedVersion: number) => fetchApi<{ success: boolean; data?: { version: number; answers: import('@line-crm/shared').SetupPrecheckAnswers }; error?: string }>('/api/account-settings/setup-precheck', { method: 'PUT', body: JSON.stringify({ accountId, answers, expectedVersion }) }),
     getTestRecipients: (accountId: string) =>
       fetchApi<{ success: boolean; confirmationRevision: number; data: Array<{ id: string; displayName: string; pictureUrl: string | null }> }>(`/api/account-settings/test-recipients?accountId=${accountId}`),
     getTestRecipientLoginUsers: (accountId: string) =>
@@ -132,11 +134,11 @@ export const settingsMethods = {
   },
   /**
    * 設定 › SNS 連携の口（契約枠・主連携・請求の段）。形は `apps/worker/src/routes/sns-connections.ts`。
-   * 契約枠の記録が無い LINEアカウントでは 404 が返る。画面はその場合だけ今までの既定値へ戻す。
+   * 契約枠の記録が無い LINEアカウントでは data が null。
    */
   snsConnections: {
     get: (accountId: string) =>
-      fetchApi<ApiResponse<import('@line-crm/shared').SnsConnectionPorts>>(
+      fetchApi<ApiResponse<import('@line-crm/shared').SnsConnectionPorts | null>>(
         `/api/settings/sns/connections?${new URLSearchParams({ lineAccountId: accountId })}`,
       ),
     /** 主連携を切り替える。版が合わなければ 409（画面は読み直す）。 */
@@ -147,6 +149,24 @@ export const settingsMethods = {
       ),
   },
   instagram: {
+    inbox: (accountId: string, cursor?: string, query?: string) => {
+      const extra: Record<string, string> = {}
+      if (cursor) extra.cursor = cursor
+      if (query) extra.q = query
+      return fetchApi<ApiResponse<import('@line-crm/shared').InstagramInboxPage>>(
+        `/api/instagram/inbox?${instagramParams(accountId, null, Object.keys(extra).length ? extra : undefined)}`,
+      )
+    },
+    inboxStatus: (accountId: string) =>
+      fetchApi<ApiResponse<{ state: import('@line-crm/shared').InstagramReplyState }>>(`/api/instagram/inbox-status?${instagramParams(accountId)}`),
+    conversation: (accountId: string, senderId: string, instagramId: string) =>
+      fetchApi<ApiResponse<import('@line-crm/shared').InstagramConversationDetail>>(`/api/instagram/conversations/${encodeURIComponent(senderId)}?${instagramParams(accountId, null, { instagramId })}`),
+    markConversationRead: (accountId: string, senderId: string, instagramId: string) =>
+      fetchApi(`/api/instagram/conversations/${encodeURIComponent(senderId)}/read?${instagramParams(accountId, null, { instagramId })}`, { method: 'POST' }),
+    resolveReply: (accountId: string, senderId: string, instagramId: string, key: string, outcome: 'sent' | 'not_sent', reason?: string) =>
+      fetchApi<ApiResponse<{ outcome?: 'sent' | 'not_sent'; message?: string }>>(`/api/instagram/conversations/${encodeURIComponent(senderId)}/resolve?${instagramParams(accountId, null, { instagramId })}`, { method: 'POST', body: JSON.stringify({ key, outcome, reason }) }),
+    sendReply: (accountId: string, messageId: string, text: string, key: string) =>
+      fetchApi<ApiResponse<import('@line-crm/shared').InstagramReplyResult>>(`/api/instagram/messages/${encodeURIComponent(messageId)}/reply?${instagramParams(accountId)}`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ text }) }),
     // connectionId は操作する接続そのものの id。省略すると既定の1件が相手になるため、
     // 接続が2つ以上あるときは画面で選んだ行の id を必ず渡す。
     connection: (accountId:string,connectionId?:string|null)=>fetchApi<ApiResponse<import('@line-crm/shared').InstagramConnectionStatus>>(`/api/instagram/connection?${instagramParams(accountId,connectionId)}`),

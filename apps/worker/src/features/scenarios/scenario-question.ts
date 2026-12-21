@@ -1,3 +1,4 @@
+import type { QuestionChoiceAction } from '@line-crm/shared'
 /*
  * 質問メッセージ（シナリオの分岐）。
  *
@@ -13,7 +14,7 @@
  * 読める）。LINE の postback data は300文字までなので、本文は入れずに参照
  * だけ載せる。
  */
-import { hasTapExtras, tapExtrasError, type TapExtras } from '@line-crm/shared'
+import { hasTapExtras, tapExtrasError, questionActionsError, type TapExtras } from '@line-crm/shared'
 
 import type { Message } from '@line-crm/line-sdk'
 
@@ -26,6 +27,7 @@ export type ChoiceBehavior =
   | 'mail'
   | 'form'
   | 'scenario'
+  | 'action'
 
 export interface QuestionChoiceScenarioOp {
   op: 'start' | 'stop'
@@ -56,6 +58,7 @@ export interface ScenarioQuestionChoice {
   scoreChange?: number | null
   addTagIds?: string[]
   removeTagIds?: string[]
+  actions?: QuestionChoiceAction[]
   field?: { fieldId: string; value: string }
 }
 
@@ -82,6 +85,7 @@ export function parseQuestion(raw: string | null | undefined): ScenarioQuestion 
     if (typeof parsed.text !== 'string' || parsed.text.trim() === '') return null
     if (!Array.isArray(parsed.choices) || parsed.choices.length === 0) return null
     if (parsed.choices.some(choice => choice && tapExtrasError({ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }))) return null
+    if (parsed.choices.some(choice => choice && questionActionsError(choice.actions))) return null
     return {
       ...parsed,
       tapMode: parsed.tapMode === 'multiple' ? 'multiple' : 'single',
@@ -89,6 +93,12 @@ export function parseQuestion(raw: string | null | undefined): ScenarioQuestion 
   } catch {
     return null
   }
+}
+
+/** 初回の質問で実際に送る本文だけを解決する。選択後の返信は押した時点で読む。 */
+export function questionInterpolationContent(raw:string|null|undefined):string {
+  const question=parseQuestion(raw);
+  return question ? `${question.intro??''}\n${question.text}` : '';
 }
 
 /**

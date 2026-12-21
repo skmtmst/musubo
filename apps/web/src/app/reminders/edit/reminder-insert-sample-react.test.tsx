@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -30,7 +32,7 @@ vi.mock('@/lib/use-feature-visibility', () => ({
 }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api,
+  return { ...actual, api: { ...actual.api, interpolation: { candidates: async (request: InterpolationCandidatesRequest) => interpolationFixture(request) },
     reminders: { ...actual.api.reminders,
       previewDraft: vi.fn(async () => ({ success: true, data: null })),
       validateDraft: vi.fn(async () => ({ success: true, data: { valid: true, checks: [], audience: { matched: 5, excluded: 1 } } })),
@@ -104,7 +106,8 @@ describe('通知ステップの差し込みボタンと見本', () => {
   it('差し込みは押せるボタンで表示だけの札を出さない', async () => {
     const { container } = render(<ReminderEditV8 stage="messages" reminderId="r-1" />)
     await waitFor(() => expect(container.querySelector('[role="textbox"][contenteditable]')).toBeTruthy())
-    const nameButton = screen.getByRole('button', { name: '名前' })
+    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    const nameButton = await screen.findByRole('button', { name: '名前を差し込む' })
     expect(nameButton.tagName).toBe('BUTTON')
     // 表示だけの札 (Pill) は差し込み欄に出さない。
     expect(screen.queryByText('回答フォーム')).toBeNull()
@@ -121,7 +124,8 @@ describe('通知ステップの差し込みボタンと見本', () => {
     range.collapse(false)
     window.getSelection()!.removeAllRanges()
     window.getSelection()!.addRange(range)
-    fireEvent.click(screen.getByRole('button', { name: '名前' }))
+    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await waitFor(() => expect(area.value).toContain('{{name}}さん、こんにちは{{name}}'))
     // 保存する本文は差し込みのまま、現在のLINEプレビューで見本値を確認する。
     expect(area.value).toBe('{{name}}さん、こんにちは{{name}}')

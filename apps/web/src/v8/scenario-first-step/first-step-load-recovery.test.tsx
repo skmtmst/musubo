@@ -126,12 +126,26 @@ describe('ScenarioFirstStepV8 読み込み失敗の分類と再読み込み復�
     })
   })
 
-  it('403 応答では通信エラーに丸めず権限の案内を表示する', async () => {
+  it('403 応答では通信エラーに丸めず権限の案内を表示する（owner には自分への依頼を出さない）', async () => {
     mocks.scenario.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
 
     render(<ScenarioFirstStepV8 />)
 
     expect(await screen.findByText('この画面を見る権限がありません')).toBeTruthy()
-    expect(screen.getByText('この操作の権限がありません。オーナーか管理者に頼んでください。')).toBeTruthy()
+    expect(screen.getByText('この操作の権限がありません。権限や対象範囲を確認してください。')).toBeTruthy()
+    expect(screen.queryByText(/オーナーか管理者に頼んでください/)).toBeNull()
+  })
+
+  it.each([
+    ['admin', 'この操作の権限がありません。オーナーに頼んでください。'],
+    ['staff', 'この操作の権限がありません。オーナーか管理者に頼んでください。'],
+  ] as const)('403 応答は %s に役割に合った頼む先を表示する', async (role, expected) => {
+    verifiedStaffRole(role)
+    mocks.scenario.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
+
+    render(<ScenarioFirstStepV8 />)
+
+    expect(await screen.findByText('この画面を見る権限がありません')).toBeTruthy()
+    expect(screen.getByText(expected)).toBeTruthy()
   })
 })

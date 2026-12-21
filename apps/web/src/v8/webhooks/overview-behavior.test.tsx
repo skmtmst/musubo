@@ -196,13 +196,14 @@ describe('削除は共通の確認窓を通し、対象アカウントで削除�
       expect(confirmButton('削除する').disabled).toBe(false)
     })
 
-    it(`${side}：権限が無くて断られたら、統括に頼む言葉を出す`, async () => {
+    it(`${side}：権限が無くて断られたら、役割に合った言葉を出す`, async () => {
       route = (_url, method) => method === 'DELETE' ? json({ success: false, error: 'forbidden' }, 403) : undefined
       await render(side === 'outgoing' ? outgoingScreen() : <WebhooksIncomingV8 />)
       if (side === 'outgoing') await askDeleteOutgoing()
       else await askDeleteIncoming()
       await act(async () => { confirmButton('削除する').click() })
-      expect(dialog()?.textContent).toContain('オーナー')
+      expect(dialog()?.textContent).toContain('権限や対象範囲を確認してください')
+      expect(dialog()?.textContent).not.toContain('オーナーか管理者に頼んでください')
       expect(dialog()?.textContent).not.toContain('状態を読み直してから')
     })
   }
@@ -417,7 +418,8 @@ describe('権限と失敗の言葉', () => {
     })
     await act(async () => { confirmButton('作る').click() })
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1)
-    expect(dialog()?.textContent).toContain('オーナー')
+    expect(dialog()?.textContent).toContain('権限や対象範囲を確認してください')
+    expect(dialog()?.textContent).not.toContain('オーナーか管理者に頼んでください')
     expect(dialog()?.textContent).not.toContain('通信を確かめて')
   })
 
@@ -450,7 +452,8 @@ describe('権限と失敗の言葉', () => {
     await act(async () => { confirmButton('自動生成').click() })
     await act(async () => { confirmButton('保存する').click() })
     expect(writes()).toHaveLength(1)
-    expect(dialog()?.textContent).toContain('オーナー')
+    expect(dialog()?.textContent).toContain('権限や対象範囲を確認してください')
+    expect(dialog()?.textContent).not.toContain('オーナーか管理者に頼んでください')
     expect(dialog()?.textContent).not.toContain('通信を確かめて')
   })
 })

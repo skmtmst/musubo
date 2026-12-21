@@ -162,9 +162,11 @@ html:root .rowNameLink {
 html:root .headRow[data-table-layout='columns'] { padding-inline: var(--tpl-list-inset); }
 
 html:root button.rowNameLink { padding: 0; border: 0; background: none; font: inherit; color: var(--color-ink); font-weight: 700; text-align: left; cursor: pointer; }
-html:root button.rowNameLink:hover { text-decoration: underline; }
+html:root button.rowNameLink:not([data-permission-locked]):hover { text-decoration: underline; }
 /* 選んでいる行の色は行（Tr selected）が持つ。名前のボタンに選ぶ札（aria-pressed）の緑の枠を重ねない。 */
 html:root button.rowNameLink.rowNameLink[aria-pressed='true'] { background: none; border: 0; box-shadow: none; color: var(--color-ink); }
+/* 選択済みの行でも、権限ロックの色と押せないカーソルを優先する。 */
+html:root button.rowNameLink.rowNameLink[data-permission-locked] { color: var(--color-ink-faint); cursor: not-allowed; }
 
 html:root .person { display: flex; align-items: center; gap: var(--space-8); min-width: 0; width: 100%; flex-wrap: nowrap; }
 html:root .personName { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -173,3 +175,10 @@ html:root .personName { flex: 1; min-width: 0; overflow: hidden; white-space: no
 :root .headRow { border-top: 0; border-bottom: 1px solid var(--color-divider); background: var(--color-canvas); }
 :root .headRow .cell { font-size: var(--polish-text-support); font-weight: var(--polish-control-weight); }
 :root .name, html:root button.rowNameLink { font-weight: var(--polish-value-weight); }
+
+/* 見出し内の選択操作と列名は、本文の選択操作と同じ間隔を持つ。 */
+.headingContent { display: inline-flex; align-items: center; gap: var(--space-8); max-width: 100%; min-width: 0; vertical-align: middle; }
+
+.truncated { min-width: 0; }
+
+.headingContent[data-has-folders] { gap: calc(var(--space-8) * 3); }

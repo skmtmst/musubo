@@ -83,9 +83,8 @@ describe('ResumeFollowerHandover ガード', () => {
     })
 
     expect(screen.queryByText(/最終更新：0秒前/)).toBeNull()
-    expect(screen.getByText('進み具合を確認できません')).toBeTruthy()
-    expect(screen.getByText('進み具合を確認できません。状態を再確認してください。')).toBeTruthy()
-    expect(screen.getByText('要確認')).toBeTruthy()
+    expect(screen.getByText('止まっています')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '状態を再確認' })).toBeTruthy()
     expect(screen.queryByText(/function toString/)).toBeNull()
   })
 })

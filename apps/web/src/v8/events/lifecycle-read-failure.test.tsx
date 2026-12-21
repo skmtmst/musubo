@@ -16,7 +16,7 @@ it('予約枠を読めない間は公開中と誤認せず、枠だけ読み直�
   expect(screen.queryByText('公開中')).toBeNull()
   expect(screen.queryByRole('button', { name: '一時停止する' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '予約枠を読み直す' }))
-  expect(await screen.findByText('終了')).toBeTruthy()
+  expect(await screen.findByText('日時未登録')).toBeTruthy()
   expect(calls.slots).toHaveBeenCalledTimes(2)
   expect(calls.get).toHaveBeenCalledTimes(1)
   expect(calls.update).not.toHaveBeenCalled()
@@ -24,7 +24,7 @@ it('予約枠を読めない間は公開中と誤認せず、枠だけ読み直�
 it('切替前の遅い失敗は新しいイベントに出ない', async () => {
   let rejectOld!: (reason: Error) => void
   calls.slots.mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject }))
-    .mockResolvedValueOnce({ items: [{ is_active: 1, starts_at: '2099-01-01T00:00:00Z' }] })
+    .mockResolvedValueOnce({ items: [{ is_active: 1, starts_at: '2099-01-01T00:00:00Z', ends_at: '2099-01-01T02:00:00Z' }] })
   const view = render(<LifecycleSection key="a" accountId="a" eventId="e" onChanged={vi.fn()} />)
   view.rerender(<LifecycleSection key="b" accountId="b" eventId="e" onChanged={vi.fn()} />)
   expect(await screen.findByText('公開中')).toBeTruthy()

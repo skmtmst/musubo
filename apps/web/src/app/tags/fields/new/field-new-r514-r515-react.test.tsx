@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'admin', canManageRole: () => true }))
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -64,12 +64,10 @@ describe('R514 既存項目の取得失敗を隠さず、読み直すまで保�
     expect(fixture.fieldsCreate).not.toHaveBeenCalled()
 
     fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
-    fireEvent.change(screen.getByPlaceholderText('pet_name'), { target: { value: 'trial_name' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     await waitFor(() => expect(createButton().disabled).toBe(false))
     expect((screen.getByPlaceholderText('例：愛犬のお名前') as HTMLInputElement).value).toBe('試す名前')
-    expect((screen.getByPlaceholderText('pet_name') as HTMLInputElement).value).toBe('trial_name')
     expect(fixture.fieldsCreate).not.toHaveBeenCalled()
 
     fireEvent.click(createButton())
@@ -94,7 +92,6 @@ describe('R515 応答消失後の再試行は同じ要求キーで送る', () =>
     render(<NewFriendFieldPage />)
     await waitFor(() => expect(createButton().disabled).toBe(false))
     fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
-    fireEvent.change(screen.getByPlaceholderText('pet_name'), { target: { value: 'trial_name' } })
 
     fixture.fieldsCreate.mockRejectedValueOnce(new Error('response lost'))
     fireEvent.click(createButton())
@@ -136,7 +133,6 @@ it('フォルダ名が未保存のとき、情報欄の保存前に確認する'
   render(<React.StrictMode><NewFriendFieldPage /></React.StrictMode>)
   await waitFor(() => expect(createButton().disabled).toBe(false))
   fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
-  fireEvent.change(screen.getByPlaceholderText('pet_name'), { target: { value: 'trial_name' } })
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
@@ -146,7 +142,7 @@ it('フォルダ名が未保存のとき、情報欄の保存前に確認する'
   expect(fixture.fieldsCreate).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを破棄して保存' }))
   await waitFor(() => expect(fixture.fieldsCreate).toHaveBeenCalledTimes(1))
-  expect(fixture.fieldsCreate.mock.calls[0][1]).toMatchObject({ name: '試す名前', fieldKey: 'trial_name' })
+  expect(fixture.fieldsCreate.mock.calls[0][1]).toMatchObject({ name: '試す名前', fieldKey: '' })
 })
 
 it('情報欄とフォルダの両方が未保存でもキャンセル確認は1枚で、編集継続なら両方残る', async () => {
@@ -173,13 +169,16 @@ it('フォルダ作成中は情報欄の保存を止め、理由を表示する'
   render(<NewFriendFieldPage />)
   await waitFor(() => expect(createButton().disabled).toBe(false))
   fireEvent.change(screen.getByPlaceholderText('例：愛犬のお名前'), { target: { value: '試す名前' } })
-  fireEvent.change(screen.getByPlaceholderText('pet_name'), { target: { value: 'trial_name' } })
   fireEvent.click(screen.getByRole('button', { name: '友だち情報欄のフォルダ' }))
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
   fireEvent.click(screen.getByRole('button', { name: '作って選択する' }))
-  expect(createButton().disabled).toBe(true)
-  expect(screen.getByText('フォルダを作成中です。完了するまでお待ちください。')).toBeTruthy()
+  const button = createButton()
+  expect(button.disabled).toBe(true)
+  expect(button.getAttribute('aria-description')).toBe('フォルダを作成中です。完了するまでお待ちください。')
+  expect(button.title).toBe('フォルダを作成中です。完了するまでお待ちください。')
+  expect(screen.queryByText('フォルダを作成中です。完了するまでお待ちください。')).toBeNull()
+  expect(within(document.querySelector('[data-shared-part="sticky-bar"]') as HTMLElement).queryByRole('status')).toBeNull()
   expect(fixture.fieldsCreate).not.toHaveBeenCalled()
 })
 

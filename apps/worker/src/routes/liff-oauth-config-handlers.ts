@@ -4,6 +4,7 @@ import { verifyNavigationProof } from '../lib/navigation-proof.js';
 import { failureMessage } from '../lib/failure-messages.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { accountCustomerStyle } from '../services/customer-style.js';
+import { restaurantBookingEntry } from '../services/restaurant-booking-entry.js';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
 import { patchFriendMetadata } from '../features/friends/friend-metadata/index.js';
 import { fail } from '../lib/fail.js';
@@ -555,11 +556,13 @@ export const get__api_liff_config_3 = async (c: Context<Env, "/api/liff/config">
       // non-blocking
     }
 
+    const customerStyle = account ? await accountCustomerStyle(c.env.DB, account.id) : null;
     c.header('Cache-Control', 'no-store');
     return c.json({
       success: true,
       data: {
-        style: account ? await accountCustomerStyle(c.env.DB, account.id) : null,
+        style: customerStyle,
+        restaurantBookingUrl: customerStyle === 'restaurant' && account ? await restaurantBookingEntry(c.env.DB, account.id, liffId) : null,
         botBasicId,
         accountName,
         accountId,

@@ -1,4 +1,4 @@
-// N-204 (#796): 一覧の容量案内は口の state で文言と行動案を変える。
+// 一覧の容量案内は API の state で文言と行動案を切り替える。
 // 80%未満は何も足さない。80%以上は整理の案内、上限到達は保存不可の案内。
 // 件数・KPIは quota の値だけを使い、画面内で推定しない。
 import { ProgressBar } from '@/components/shared/progress'

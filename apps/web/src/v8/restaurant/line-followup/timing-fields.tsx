@@ -68,7 +68,7 @@ function DaysField({offsetDays,anniversary,onChange}:{offsetDays:number;annivers
   draft=null
  }
  const displayed=draft!==null?draft:Number.isFinite(offsetDays)?(offsetDays===0?0:-offsetDays):''
- return <NumberField aria-label={anniversary?'記念日の何日前':'予約の何日前'} unit="日前" min={anniversary?1:0} max={365} value={displayed} onChange={e=>{
+ return <NumberField aria-label={anniversary?'誕生日の何日前':'予約の何日前'} unit="日前" min={anniversary?1:0} max={365} value={displayed} onChange={e=>{
   const parsed=parseFiniteNumber(e.target.value,e.target.valueAsNumber)
   if(parsed===null){setState(prev=>({...prev,draft:''}));return}
   const next=parsed===0?0:-parsed
@@ -83,7 +83,7 @@ export function FollowupTimingFields({trigger,value,onChange}:{trigger:Restauran
  return <Field label="いつ送るか" required error={followupTimingError(trigger,value)}>
   <RadioGroup label="送る時期" className={styles.stack}>
    {before?<>
-    <Radio name="followup-timing" checked={value.mode==='time'} onChange={()=>onChange({mode:'time',offsetDays:anniversary?-7:-1,sendAtTime:anniversary?'10:00':'18:00'})}>{anniversary?'記念日の何日前・時刻':'予約の前日など、日と時刻を決める'}</Radio>
+    <Radio name="followup-timing" checked={value.mode==='time'} onChange={()=>onChange({mode:'time',offsetDays:anniversary?-7:-1,sendAtTime:anniversary?'10:00':'18:00'})}>{anniversary?'誕生日の何日前・時刻':'予約の前日など、日と時刻を決める'}</Radio>
     {!anniversary&&<Radio name="followup-timing" checked={value.mode==='countdown'} onChange={()=>onChange({mode:'countdown',offsetMinutes:-120})}>予約の何時間前に送る</Radio>}
    </>:<>
     <SaveErrorField names={value.mode==='countdown'&&value.offsetMinutes===0?['timing']:[]}><Radio name="followup-timing" checked={value.mode==='countdown'&&value.offsetMinutes===0} onChange={()=>onChange({mode:'countdown',offsetMinutes:0})}>すぐに送る</Radio></SaveErrorField>

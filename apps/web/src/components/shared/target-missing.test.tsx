@@ -77,14 +77,14 @@ describe('開き先がない（TargetMissing）', () => {
     ).not.toContain('role="alert"')
   })
 
-  it('赤・ピンク・緑の塗りを使わない', () => {
+  it('赤・ピンク・緑の塗りを使わず副ボタンで描画する', () => {
     const css = read('target-missing.module.css')
     expect(css).not.toMatch(/text-danger|danger-bg|status-danger/)
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,6}/)
     const tsx = read('target-missing.tsx')
-    // 主ボタン（緑の塗り）は使わない。副ボタンだけ。
     expect(tsx).not.toMatch(/variant="primary"/)
-    expect(tsx).toContain('variant="secondary"')
+    const html = renderToStaticMarkup(<TargetMissing kind="error" title="t" description="d" onRetry={() => {}} />)
+    expect(html).toContain('secondary')
   })
 
   /** 「選ばれていません」を一覧の空や知らせで手書きすると、形が画面ごとに割れる。上のアカウントを選んでいない時は別の案内なので対象外。 */

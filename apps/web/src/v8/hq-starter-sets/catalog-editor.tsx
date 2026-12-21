@@ -4,7 +4,7 @@ import { STARTER_CATALOG_KINDS, type AccountStyle, type StarterCatalogOption, ty
 import Button from '@/components/shared/button'
 import CategoryPanel from '@/components/shared/category-panel'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import { EntityPickerField } from '@/components/shared/entity-picker'
+import { EntityPickerField, type EntityPickerItem } from '@/components/shared/entity-picker'
 import { GridTable, GridHeadRow, GridRow, GridCell } from '@/components/shared/grid-table'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -92,12 +92,12 @@ export default function CatalogStarterSets() {
         onClick={()=>void requestSave()}>変更を保存</Button></>}>
     <PageContent>
       <div className={styles.compactNav}><EntityPickerField label="スタイルを切り替える" noun="スタイル" items={rows.map(row=>({id:row.id,name:row.label}))} value={active} onChange={id=>switchStyle(id as AccountStyle)} disabled={busy||share.busy}/></div>
-      {error ? <Notice tone="danger" action={!loaded ? <Button onClick={()=>void load().then(list=>populate(list,active)).catch(caught=>setError(describeApiFailure(caught,'読み込み',{scope:'hq'})))}>もう一度試す</Button> : undefined}>{error}</Notice> : null}
+      {error ? <Notice tone="danger" action={!loaded ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={()=>load().then(list=>populate(list,active)).catch(caught=>setError(describeApiFailure(caught,'読み込み',{scope:'hq'})))}>もう一度試す</Button> : undefined}>{error}</Notice> : null}
       {!loaded ? error ? null : <ListState kind="loading" /> : <>
         <div className={styles.head}><h2 className={styles.title}>{styleLabel(active)}の初期セット</h2>
           <StatusBadge tone="neutral">{catalogMode ? 'カタログから選択' : '従来の初期セット'}</StatusBadge>
           <Button lockedReason={lock} disabled={busy || dirty || !current || role===null} disabledReason={canEdit && dirty ? '変更を保存してから配ってください。' : undefined} onClick={()=>share.setDraft({target:'style',accounts:[],editedAction:'notify'})}>使っているアカウントへ配る</Button>
-          {!catalogMode ? <Button onClick={()=>void viewCurrent()}>現在の中身を見る</Button> : null}</div>
+          {!catalogMode ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={()=>viewCurrent()}>現在の中身を見る</Button> : null}</div>
         <SaveErrorField names={['autoInsert']}><ToggleField checked={auto} disabled={busy || role===null} lockedReason={lock} onChange={value=>{setAuto(value);setDirty(true)}}
           description="新しいアカウントでこのスタイルを選んだときに入ります。">新しいアカウントへ自動で入れる</ToggleField></SaveErrorField>
         <GridTable label="最初に入れる物" design={{columns:'minmax(170px, 1fr) minmax(0, 1.7fr)',gap:'var(--space-16)',rowPadding:'var(--space-8) var(--space-16)',rowHeight:'auto',fontSize:'var(--text-body)'}}>
@@ -105,7 +105,7 @@ export default function CatalogStarterSets() {
           {STARTER_CATALOG_KINDS.map(spec => {
             const choices = options.filter(option=>option.kind===spec.kind)
             const values = selected.filter(row=>row.kind===spec.kind).map(row=>row.versionId)
-            const items = choices.map(option=>({id:option.versionId,name:spec.multiple?`${option.name}（版${option.version}）`:option.name,meta:spec.multiple?undefined:`版${option.version}`}))
+            const items: EntityPickerItem[] = choices.map(option=>({id:option.versionId,folderId:option.folderId,name:spec.multiple?`${option.name}（版${option.version}）`:option.name,meta:spec.multiple?undefined:`版${option.version}`}))
             for (const id of values) if (!items.some(item=>item.id===id)) items.push({id,name:'選択済みの見本を読み込めません',meta:'選び直してください'})
             const update = (ids:string[]) => {
               if(!canEdit || busy)return
@@ -113,7 +113,7 @@ export default function CatalogStarterSets() {
               setSelected(old=>[...old.filter(row=>row.kind!==spec.kind),...Array.from(new Map(next.map(row=>[row.templateId,row])).values()).map(({kind,templateId,versionId})=>({kind,templateId,versionId}))]);setDirty(true)
             }
             const fieldNames=selected.flatMap((row,index)=>row.kind===spec.kind?['kind','templateId','versionId'].map(key=>`definition.selections.${index}.${key}`):[])
-            const picker=<EntityPickerField label={`${spec.label}を選ぶ`} title={`統括の${spec.label}を選ぶ`} noun={spec.label}
+            const picker=<EntityPickerField kind="hq_template" folderAccountId={null} label={`${spec.label}を選ぶ`} title={`統括の${spec.label}を選ぶ`} noun={spec.label}
                 placeholder={choices.length ? '未設定' : 'まだありません'} items={items} disabled={busy || role===null} lockedReason={lock} canChangeNow={()=>canEdit&&!busy}
                 state={choices.length ? undefined : <ListState kind="empty" title="まだありません" description="統括のカタログに登録されると、ここから選べます。" emptyPreset="readonly" />}
                 {...(spec.multiple ? {multiple:true as const,value:values,onChange:update,allowEmpty:true} : {value:values[0] ?? null,onChange:(id:string)=>update(id?[id]:[]),clearable:true})} />

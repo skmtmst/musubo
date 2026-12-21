@@ -18,13 +18,10 @@ type Options = {
 export function useInboxSearch({ chatDetail, messagesHasMore, selectedChatIdRef, detailAccountRef, setChatDetail, setMessagesHasMore, setError }: Options) {
 
   /*
-   * 会話の中を探す（V8.pen  段13・枠 、2026-10-07 オーナー採用）。V8 の画面だけ。
-   * 🔍 か ⌘F で頭の下に帯を出し、当たった吹き出しへ移る。
-   * 当たりがまだ読み込んでいない昔の吹き出しなら、いま読んでいる最古の1件から
-   * その当たりまでを会話詳細の口で続けて読み足してから移る。読んだ分は新しい方から
-   * 途切れずにつながったまま（定期の取り直し・下に付ける・窓分けの目印をそのまま使える）。
-   * 位置の口（messagesAt）の around は、送った人・引用・シナリオ名を持たない形で、
-   * 間が空いた並びになるので使わない（BEHAVIOR.md）。
+   * 会話内検索フック。🔍 か ⌘F でヘッダ下に検索帯を出し、該当の吹き出しへ移動する。
+   * 該当がまだ読み込んでいない古い吹き出しなら、現在読み込み済みの最古の1件から
+   * その該当まで会話詳細APIで連続取得してから移動する（messagesAt の around は
+   * 送信者・引用・シナリオ名を持たず並びが途切れるため使わない）。
    */
   const chatSearch = useChatSearch((chatDetail?.friendId ?? null))
 

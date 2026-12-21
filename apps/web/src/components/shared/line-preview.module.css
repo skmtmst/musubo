@@ -40,11 +40,12 @@
   gap: 6px;
   margin: 0 0 10px;
   color: var(--color-ink);
+  font-size: var(--tpl-section-title-size);
 }
 
 /* v8 のスマホに内の題は置かない（cfVyj・ どおり）。題は外が担う。 */
 
-/* 器 330×690・黒・縁 2px・内側 10・角丸 52・下への影。 */
+/* 器 330×410・黒・縁 2px・内側 10・角丸 52・下への影。 */
 .phone {
   display: flex;
   flex-direction: column;
@@ -139,12 +140,17 @@
   overflow-y: auto;
 }
 
+[data-phone-preview-sizing="card"] .talk > :not(.emptyNote) {
+  flex-shrink: 0;
+}
+
 /* 日付の札。届く日時など caption はこの位置に出す。 */
 .dateChip {
   display: flex;
   flex-shrink: 0;
   justify-content: center;
   margin: 0;
+  font-size: 10px;
 }
 
 .dateChip > span {
@@ -258,7 +264,6 @@
 :root .phoneRoot { width: 100%; }
 :root .phoneTitle { justify-content: flex-start; font-size: var(--tpl-preview-title-size); font-weight: 600; line-height: var(--tpl-preview-title-lh); }
 :root .phone { margin-inline: auto; }
-:root .phoneRoot[data-fit] .phone { max-width: 100%; }
 
 /*
  * ★V8 cfVyj（2026-10-08 描き直し・OVCot）：テキストの吹き出しは本物の LINE と同じく文字に合わせて伸び縮み。
@@ -294,3 +299,6 @@
 
 /* LINE の見え方の中の緑は LINE の明るい緑のまま（管理画面の緑は深い緑）。 */
 :root .phoneRoot { --color-accent: var(--color-line-green); --color-accent-hover: var(--color-line-green-hover); }
+
+/* 幅が足りないときは器だけを潰さず、共通部品で中身ごと縮める。 */
+.phoneRoot { inline-size: 100%; min-inline-size: 0; }

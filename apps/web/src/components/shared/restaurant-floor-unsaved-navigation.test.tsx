@@ -72,7 +72,7 @@ describe('座席図の未保存確認と左メニューの移動',()=>{
   expect(leaveDialog()).toBeNull()
 
   await secondReply({data:[{...floor,version:8,tables:[table,{...table,id:'t2',x:150}]}]})
-  expect(await screen.findByRole('button',{name:'T2'})).toBeTruthy()
+  expect(await screen.findByRole('button',{name:'T2・2人卓'})).toBeTruthy()
   expect(saveState()).toBe('保存済み')
   fireEvent.click(link)
   expect(nav.follow).toHaveBeenCalledTimes(3)
@@ -99,7 +99,7 @@ describe('座席図の未保存確認と左メニューの移動',()=>{
 
  it('配置を変えたときは、読み直しの間も変更を残し、左メニューで確認を出す',async()=>{
   const {link,showTables}=renderWithLeftMenu()
-  const moved=await screen.findByRole('button',{name:'T1'})
+  const moved=await screen.findByRole('button',{name:'T1・2人卓'})
   fireEvent.keyDown(moved,{key:'ArrowRight'})
   expect(saveState()).toBe('未保存の変更があります')
 
@@ -109,7 +109,7 @@ describe('座席図の未保存確認と左メニューの移動',()=>{
   fireEvent.click(link)
   expect(nav.follow).not.toHaveBeenCalled()
   await reply({data:[{...floor,version:8,tables:[table,{...table,id:'t2',x:150}]}]})
-  expect(await screen.findByRole('button',{name:'T2'})).toBeTruthy()
+  expect(await screen.findByRole('button',{name:'T2・2人卓'})).toBeTruthy()
   expect(moved.getAttribute('transform')).toContain('translate(60 50)')
   expect(saveState()).toBe('未保存の変更があります')
 

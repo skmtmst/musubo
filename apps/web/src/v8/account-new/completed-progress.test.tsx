@@ -26,20 +26,20 @@ afterEach(cleanup)
 it('処理が終わっても競合があれば、全員を反映できたとは表示しない', () => {
   show('completed')
   expect(document.body.textContent).not.toContain('対象20人を確認・反映しました')
-  expect(screen.getByText('引き継いだ友だち').parentElement!.textContent).toContain('13 人')
+  expect(screen.getByText('13 / 20 人')).toBeTruthy()
   expect(screen.getByText('7件は取り込めず、確認が必要です。')).toBeTruthy()
 })
 
 it('処理終了後の未反映は、処理中の残り人数と表示しない', () => {
   show('completed')
   expect(document.body.textContent).not.toMatch(/残り\s*7\s*人/)
-  expect(screen.getByText('13 / 20人 · 65% · 未反映7件')).toBeTruthy()
+  expect(screen.getByText('要確認')).toBeTruthy()
   expect(screen.getByText('7件は取り込めず、確認が必要です。')).toBeTruthy()
 })
 
-it('進行中なら、取得済みの人数と残り人数の説明を保つ', () => {
+it('進行中なら、取得済みの人数と対象人数を保つ', () => {
   show('hydrating_profiles')
-  expect(screen.getByText('20人のうち13人を引き継ぎました。残り7人を処理中です。')).toBeTruthy()
+  expect(screen.getByText('13 / 20 人')).toBeTruthy()
   const bar = screen.getByRole('progressbar', { name: '友だちの引き継ぎ進捗' })
   expect(bar.getAttribute('aria-valuenow')).toBe('13')
   expect(bar.getAttribute('aria-valuemax')).toBe('20')

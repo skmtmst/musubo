@@ -99,7 +99,7 @@ export async function mediaToFile(item: MediaItem, accountId: string): Promise<F
 }
 
 
-/** 公開前の下書きはページに実IDがない。切替ボタンの行き先は orderIndex で持つ（N-161）。 */
+/** 公開前の下書きはページに実IDがない。切替ボタンの行き先は orderIndex で持つ。 */
 export function areaDraftsWithSwitchTargets(areas: Area[]) {
   return areas.map((area) => {
     if (area.actionType !== 'richmenuswitch') return projectAreaForDraft(area)

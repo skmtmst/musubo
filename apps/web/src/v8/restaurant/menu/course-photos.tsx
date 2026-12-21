@@ -2,15 +2,17 @@
 
 import { useRef, useState } from 'react'
 import { RESTAURANT_COURSE_PHOTO_LIMIT, type RestaurantCoursePhoto } from '@line-crm/shared'
-import { Plus } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
+import MediaSlot from '@/components/shared/media-slot'
+import { uploadToMediaLibrary } from '@/components/shared/media-library-upload'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import { TextField } from '@/components/shared/text-field'
 import { api } from '@/lib/api'
-import CoursePhotoPicker from './course-photo-picker'
+import CoursePhotoPicker, { coursePhotoScanReason } from './course-photo-picker'
 import styles from './course-photos.module.css'
 
 type Props = {
@@ -26,6 +28,30 @@ export default function CoursePhotos({ accountId, photos, disabled, error, onCha
   const [adjustingState, setAdjustingState] = useState<{ accountId: string | null; photo: RestaurantCoursePhoto } | null>(null)
   const [unavailableState, setUnavailableState] = useState<{ accountId: string | null; ids: string[] }>({ accountId, ids: [] })
   const dragging = useRef<number | null>(null)
+  /** 枠へ落とした写真の取り込み。アカウントが替わったら、前の取り込みの結果は使わない。 */
+  const [dropState, setDropState] = useState<{ accountId: string | null; busy: boolean; error: string }>({ accountId, busy: false, error: '' })
+  const drop = dropState.accountId === accountId ? dropState : { accountId, busy: false, error: '' }
+  const latest = useRef({ accountId, photos, disabled, onChange })
+  latest.current = { accountId, photos, disabled, onChange }
+  const full = photos.length >= RESTAURANT_COURSE_PHOTO_LIMIT
+  const addDropped = async (file: File) => {
+    if (!accountId || disabled || full || drop.busy) return
+    const account = accountId
+    setDropState({ accountId: account, busy: true, error: '' })
+    let error = ''
+    try {
+      const { item } = await uploadToMediaLibrary(file, account, 'image')
+      error = await coursePhotoScanReason(item.id, account) ?? ''
+      const now = latest.current
+      if (now.accountId !== account) return
+      if (!error && !now.disabled && !now.photos.some(photo => photo.mediaId === item.id)) {
+        now.onChange([...now.photos, { mediaId: item.id, x: 50, y: 50 }].slice(0, RESTAURANT_COURSE_PHOTO_LIMIT))
+      }
+    } catch (caught) {
+      error = describeApiFailure(caught, '写真の登録') || '写真を登録できませんでした。もう一度お試しください。'
+    }
+    setDropState(current => current.accountId === account ? { accountId: account, busy: false, error } : current)
+  }
   const picking = Boolean(accountId) && !disabled && pickingAccountId === accountId
   const unavailable = unavailableState.accountId === accountId ? unavailableState.ids : []
   const adjusting = !disabled && adjustingState && adjustingState.accountId === accountId && photos.some(photo => photo.mediaId === adjustingState.photo.mediaId)
@@ -61,6 +87,13 @@ export default function CoursePhotos({ accountId, photos, disabled, error, onCha
 
   return <Card variant="form" gap="tight" aria-label="写真">
     <div className={styles.heading}><strong>写真</strong><span>最大5枚・正方形で表示</span></div>
+    <div className={styles.row}>
+    <div className={styles.slot}>
+      <MediaSlot kind="image" size="compact" title="写真を追加" accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024}
+        disabled={disabled || !accountId || full} busy={drop.busy} error={drop.error || undefined}
+        onFile={file => { void addDropped(file) }} onMediaPick={() => setPickingAccountId(accountId)} dropsToLibrary />
+      <p className={styles.note}>{`${photos.length} / ${RESTAURANT_COURSE_PHOTO_LIMIT}枚`}</p>
+    </div>
     <ul className={styles.photos} aria-label="コースの写真">
       {photos.map((photo, position) => (
         <li key={photo.mediaId} className={position === 0 ? `${styles.tile} ${styles.cover}` : styles.tile}
@@ -80,13 +113,8 @@ export default function CoursePhotos({ accountId, photos, disabled, error, onCha
           </Button>
         </li>
       ))}
-      {photos.length < RESTAURANT_COURSE_PHOTO_LIMIT ? <li className={styles.tile}>
-        <Button variant="text" size="thumbnail" aria-label="写真を追加" disabled={disabled || !accountId}
-          onClick={() => setPickingAccountId(accountId)}>
-          <span className={styles.addLabel}><Plus size={16} aria-hidden="true" />追加</span>
-        </Button>
-      </li> : null}
     </ul>
+    </div>
     <p className={styles.note}>ドラッグで並べ替え（先頭が表紙）。写真をタップすると表示範囲を調整できます。元の写真はそのまま残ります。</p>
     {error ? <Notice tone="danger">{error}</Notice> : null}
     {photos.some(photo => unavailable.includes(photo.mediaId)) ?

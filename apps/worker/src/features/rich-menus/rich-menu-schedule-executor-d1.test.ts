@@ -597,6 +597,51 @@ describe('executor 段階公開（実D1 + fake LINE）', () => {
     expect(scheduleRow(sqlite, 'take-1').status).toBe('completed')
   })
 
+  test('同じグループの期間予約：復元用defaultだけを残し、終了時に戻せる', async () => {
+    line.menus.set('line-old', { name: 'old default' })
+    line.menus.set('line-old-second', { name: 'old second page' })
+    line.defaultId = 'line-old'
+    insertGroup(sqlite, {
+      id: 'menu-1', status: 'published', isDefault: true,
+      pages: [{ id: 'p1', lineId: 'line-old' }, { id: 'p2', order: 1, lineId: 'line-old-second' }],
+    })
+    insertSchedule(sqlite, {
+      id: 'same-group', mode: 'period', ends_at: '2026-09-10T02:00:00.000Z',
+      definition_snapshot: snapshotFor('menu-1', ['p1', 'p2'], true),
+    })
+
+    const published = await processDueRichMenuSchedules(db, depsFor(sqlite, db, line, unlinked) as never, { now: T0, clock: clock.now })
+    expect(published).toMatchObject({ succeeded: 1 })
+    expect(line.defaultId).not.toBe('line-old')
+    expect(line.menus.has('line-old')).toBe(true)
+    expect(line.menus.has('line-old-second')).toBe(false)
+
+    clock.advance(2 * 60 * 60_000)
+    const restored = await processDueRichMenuSchedules(db, depsFor(sqlite, db, line, unlinked) as never, { now: clock.now(), clock: clock.now })
+    expect(restored).toMatchObject({ restored: 1, failed: 0 })
+    expect(line.defaultId).toBe('line-old')
+    expect(scheduleRow(sqlite, 'same-group').status).toBe('completed')
+  })
+
+  test.each([
+    { mode: 'scheduled', restoreGroupId: null },
+    { mode: 'period', restoreGroupId: 'restore-1' },
+  ])('固定defaultへ戻さない公開は旧メニューを片付ける：$mode/$restoreGroupId', async ({ mode, restoreGroupId }) => {
+    line.menus.set('line-old', { name: 'old default' })
+    line.defaultId = 'line-old'
+    insertGroup(sqlite, { id: 'menu-1', status: 'published', isDefault: true, pages: [{ id: 'p1', lineId: 'line-old' }] })
+    if (restoreGroupId) insertGroup(sqlite, { id: restoreGroupId, status: 'published', pages: [{ id: 'r1' }] })
+    insertSchedule(sqlite, {
+      id: 'cleanup', mode, restore_group_id: restoreGroupId,
+      ends_at: mode === 'period' ? '2026-09-10T02:00:00.000Z' : null,
+      definition_snapshot: snapshotFor('menu-1', ['p1'], true),
+    })
+
+    const published = await processDueRichMenuSchedules(db, depsFor(sqlite, db, line, unlinked) as never, { now: T0, clock: clock.now })
+    expect(published).toMatchObject({ succeeded: 1 })
+    expect(line.menus.has('line-old')).toBe(false)
+  })
+
   test('期間終了：外部で変わったdefaultでも固定値へ戻す', async () => {
     line.menus.set('line-old', { name: 'old' })
     line.defaultId = 'line-old'

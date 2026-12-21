@@ -20,6 +20,6 @@ describe('restaurant/line-followup/config の非有限・不正時期ガード',
 
     expect(timingError('anniversary_before', Number.NaN)).toBe('時期は525600分（365日）以内で入れてください')
     expect(timingError('anniversary_before', Number.POSITIVE_INFINITY)).toBe('時期は525600分（365日）以内で入れてください')
-    expect(timingError('anniversary_before', -60)).toBe('記念日は日単位で入れてください')
+    expect(timingError('anniversary_before', -60)).toBe('誕生日は日単位で入れてください')
   })
 })

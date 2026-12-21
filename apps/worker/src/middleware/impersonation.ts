@@ -68,9 +68,9 @@ export async function resolveImpersonation(
 // ---------------------------------------------------------------------------
 
 /** 新しい管理経路も保護されるよう、URL でなく項目の種類から分類する。 */
-const NAME_KEYS = new Set(['ownername', 'personname', 'displayname', 'systemdisplayname', 'realname', 'friendname', 'fullname', 'customername', 'staffname', 'recipientname', 'firstname', 'lastname', 'bankaccountholder', 'furigana', 'kana']);
-const CONTACT_KEYS = new Set(['pictureurl', 'phone', 'phonenumber', 'email', 'emailaddress', 'address', 'postalcode', 'zipcode', 'birthdate', 'birthday', 'dateofbirth', 'lineuserid', 'allergies', 'allergy', 'accountnumber', 'bankaccountnumber', 'filename', 'r2key', 'downloadurl', 'contenturl', 'originalurl', 'attachmenturl', 'customeremail', 'customerphone', 'recipientemail', 'recipientphone', 'contactemail', 'contactphone', 'phonee164', 'addressline1', 'addressline2', 'city', 'prefecture', 'bankcode', 'branchcode', 'accountlast4', 'url', 'uri', 'imageurl', 'avatarurl', 'thumbnailurl', 'originalcontenturl', 'previewimageurl']);
-const TEXT_KEYS = new Set(['alttext', 'subject', 'caption', 'snippet', 'usercomment', 'friendcomment', 'notificationtext', 'reason', 'text', 'content', 'message', 'body', 'lastmessage', 'preview', 'customernote', 'internalnote', 'note', 'memo', 'description']);
+const NAME_KEYS = new Set(['sendername', 'ownername', 'personname', 'displayname', 'systemdisplayname', 'realname', 'friendname', 'fullname', 'customername', 'staffname', 'recipientname', 'firstname', 'lastname', 'bankaccountholder', 'furigana', 'kana']);
+const CONTACT_KEYS = new Set(['customeridentifier', 'senderemail', 'mailbox', 'forwardingconfirmation', 'pictureurl', 'phone', 'phonenumber', 'email', 'emailaddress', 'address', 'postalcode', 'zipcode', 'birthdate', 'birthday', 'dateofbirth', 'lineuserid', 'allergies', 'allergy', 'accountnumber', 'bankaccountnumber', 'filename', 'r2key', 'downloadurl', 'contenturl', 'originalurl', 'attachmenturl', 'customeremail', 'customerphone', 'recipientemail', 'recipientphone', 'contactemail', 'contactphone', 'phonee164', 'addressline1', 'addressline2', 'city', 'prefecture', 'bankcode', 'branchcode', 'accountlast4', 'url', 'uri', 'imageurl', 'avatarurl', 'thumbnailurl', 'originalcontenturl', 'previewimageurl']);
+const TEXT_KEYS = new Set(['bodytext', 'alttext', 'subject', 'caption', 'snippet', 'usercomment', 'friendcomment', 'notificationtext', 'reason', 'text', 'content', 'message', 'body', 'lastmessage', 'preview', 'customernote', 'internalnote', 'note', 'memo', 'description']);
 // 任意の回答や metadata は、入れ子のキーだけでは安全に分類できない。
 const OPAQUE_KEYS = new Set(['metadata', 'metadatajson', 'answers', 'answer', 'fieldvalues', 'customfields', 'formdata', 'profile', 'payload']);
 function fieldKey(key: string): string { return key.replace(/[_-]/g, '').toLowerCase(); }
@@ -187,6 +187,7 @@ export const piiMaskMiddleware: MiddlewareHandler<Env> = async (c, next) => {
 // ---------------------------------------------------------------------------
 
 const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
+  ['POST', /^\/api\/instagram\/(?:messages\/[^/]+\/reply|conversations\/[^/]+\/resolve)$/],
   ['POST', /^\/api\/chats\/[^/]+\/(?:send|send-combined|messages|schedule)$/],
   ['POST', /^\/api\/(?:hq\/)?broadcasts\/[^/]+\/(?:send|correction)$/],
   ['POST', /^\/v2\/bot\/message\//],

@@ -59,9 +59,40 @@ describe('InboxEmptyGuide', () => {
   })
 
   test('開ける会話が読み込み済みに無い時は行き先を出さない', () => {
-    render(<InboxEmptyGuide {...base} chats={[]} unread={1} overdue={0} />)
+    render(<InboxEmptyGuide {...base} chats={[{ ...base.chats[0], status: 'resolved' }]} unread={1} overdue={0} />)
     expect(screen.getByText('未対応 1 件・期限超過 0 件')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
+  })
+
+  test('期限なしの一覧でLINEだけに続きがある時は「さらに読み込む」を案内する', () => {
+    render(<InboxEmptyGuide {...base} slaEnabled={false} unread={3} overdue={1} hasMoreChats />)
+    const text = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
+    expect(text).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます。さらに古い未返信は左の一覧で「さらに読み込む」から確認できます。')
+    expect(text).not.toContain('メールの続きを読み込む')
+    expect(screen.getByRole('button', { name: 'いちばん古い会話を開く' })).not.toBeNull()
+  })
+
+  test('期限なしの一覧でメールだけに続きがある時は「メールの続きを読み込む」を案内する', () => {
+    const view = render(<InboxEmptyGuide {...base} slaEnabled={false} unread={3} overdue={1} hasMoreEmails />)
+    const withTarget = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
+    expect(withTarget).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます。さらに古い未返信は左の一覧で「メールの続きを読み込む」から確認できます。')
+    expect(withTarget).not.toContain('「さらに読み込む」')
+
+    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[{ ...base.chats[0], status: 'resolved' }]} unread={3} overdue={0} hasMoreEmails />)
+    const withoutTarget = screen.getByText(/読み込み済みの会話に未返信がありません/).textContent ?? ''
+    expect(withoutTarget).toContain('左の一覧で「メールの続きを読み込む」を押して確認してください。')
+    expect(withoutTarget).not.toContain('「さらに読み込む」')
+    expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
+  })
+
+  test('期限なしの一覧でLINEとメールの両方に続きがある時は両方のボタン名を案内する', () => {
+    const view = render(<InboxEmptyGuide {...base} slaEnabled={false} unread={3} overdue={1} hasMoreChats hasMoreEmails />)
+    const withTarget = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
+    expect(withTarget).toContain('左の一覧で「さらに読み込む」や「メールの続きを読み込む」から確認できます。')
+
+    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[{ ...base.chats[0], status: 'resolved' }]} unread={3} overdue={0} hasMoreChats hasMoreEmails />)
+    const withoutTarget = screen.getByText(/読み込み済みの会話に未返信がありません/).textContent ?? ''
+    expect(withoutTarget).toContain('左の一覧で「さらに読み込む」や「メールの続きを読み込む」を押して確認してください。')
   })
 })
 
@@ -94,7 +125,7 @@ describe('InboxChannelSetupGuide', () => {
   test('メール未設定も同じく案内と主ボタンを出し、閲覧のみは押せない表示にする', () => {
     const onOpenSettings = vi.fn()
     const view = render(<InboxChannelSetupGuide channel="email" staffRole="admin" onOpenSettings={onOpenSettings} />)
-    expect(screen.getByText('メールを設定すると、問い合わせメールをここで読んで返せます')).toBeTruthy()
+    expect(screen.getByText('メールを設定すると、店の問い合わせメールをここで読めます')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'メールを設定する' }))
     expect(onOpenSettings).toHaveBeenCalledWith('/settings/sns')
 
@@ -115,4 +146,13 @@ describe('InboxChannelSetupGuide', () => {
     fireEvent.click(button)
     expect(onOpenSettings).not.toHaveBeenCalled()
   })
+})
+
+
+test('左の一覧が空なら、件数が残っていても共通の空表示にする', () => {
+  render(<InboxEmptyGuide {...base} chats={[]} unread={99} overdue={88} />)
+  expect(screen.getByText('会話を選ぶと、ここに表示されます')).toBeTruthy()
+  expect(screen.queryByText('対応が必要な会話があります')).toBeNull()
+  expect(screen.queryByText(/99|88/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
 })

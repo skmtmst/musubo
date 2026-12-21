@@ -31,7 +31,7 @@ export const INCOMING_SAMPLES = [
 ] as const
 
 /*
- * 送る側の見本（いつ・何を送るか）。R150: event は送り先が実際に購読できる種類
+ * 送る側の見本（いつ・何を送るか）。event は送り先が実際に購読できる種類
  * （packages/db KNOWN_OUTGOING_EVENT_TYPES）。作られない出来事を見本に書くと
  * 「すべての出来事を送る」設定が意図せず作られる。
  */

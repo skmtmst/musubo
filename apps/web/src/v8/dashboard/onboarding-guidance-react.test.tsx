@@ -117,8 +117,6 @@ it('使い方の確認中も基本の案内は使え、本文は並行して読�
 })
 
 it.each([
-  ['lh:v8:first-steps-folded:A', true],
-  ['lh:v8:first-steps-dismissed:A', true],
   ['lh:v8:first-steps-folded:A', false],
   ['lh:v8:first-steps-dismissed:A', false],
 ] as const)('保存済みの畳む状態（%s・基本完了%s）でも頭の1行と進みを残す', async (key, complete) => {
@@ -126,8 +124,8 @@ it.each([
   net.progress.mockResolvedValue(basic(complete))
   render(<DashboardV8 />)
   const basicProgress = await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
-  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）ので、基本は5段＋営業時間の6段になる。 */
-  expect(basicProgress.getAttribute('aria-valuenow')).toBe(complete ? '5' : '4')
+  /* 済みの「使う機能」は一覧から外れ、標準は営業時間を含めないので基本5段になる。 */
+  expect(basicProgress.getAttribute('aria-valuenow')).toBe('4')
   expect(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }).getAttribute('aria-expanded')).toBe('false')
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
   await pendingSetup()
@@ -137,10 +135,11 @@ it.each([
 })
 
 it('カードの進みは基本の段の1つだけにし、選んだ機能の設定と入口は置かない', async () => {
-  net.progress.mockResolvedValue(basic(true))
+  net.progress.mockResolvedValue(basic(false))
   render(<DashboardV8 />)
   await pendingSetup()
-  expect(within(guide()).getByText('5 / 6 済み')).toBeTruthy()
+  expect(within(guide()).getByText('4 / 5 済み')).toBeTruthy()
+  expect(within(guide()).queryByText('営業時間を決める')).toBeNull()
   expect(within(guide()).getAllByRole('progressbar')).toHaveLength(1)
   expect(within(guide()).queryByRole('progressbar', { name: '使い方の設定の進み' })).toBeNull()
   expect(guide().textContent).not.toMatch(/質問 \d|済み \d+件/)
@@ -158,11 +157,25 @@ it('カードの見出しの行に今のスタイルと、ダッシュボード�
   expect(net.style).toHaveBeenCalledTimes(1)
 })
 
-it('開店準備のポップアップにも同じスタイルの入口を出す', async () => {
+it('標準の初回ポップアップははじめの設定として表示し、スタイルの入口を置く', async () => {
   window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
   render(<DashboardV8 />)
-  const popup = await screen.findByRole('dialog', { name: '開店準備を始めましょう' })
+  const popup = await screen.findByRole('dialog', { name: 'はじめの設定を始めましょう' })
+  expect(popup.textContent).not.toContain('開店準備')
+  expect(popup.textContent).not.toContain('LINEで予約を受け付けられるようになります')
+  expect(popup.textContent).not.toContain('営業時間を決める')
+  expect(popup.textContent).toContain('LINEで配信やお問い合わせ対応を始められるようになります')
+  expect(popup.textContent).toContain('右上の「はじめの設定 4/5」からいつでも再開できます')
   expect((await within(popup).findByRole('link', { name: 'スタイルを変更する' })).getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
+})
+
+it('ECの初回ポップアップは開店準備の言葉と6項目を保つ', async () => {
+  window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
+  net.style.mockResolvedValue(ok({ ...style().data, style: 'ec' }))
+  render(<DashboardV8 usageStyle="ec" />)
+  const popup = await screen.findByRole('dialog', { name: '開店準備を始めましょう' })
+  expect(popup.textContent).toContain('営業時間を決める')
+  expect(popup.textContent).toContain('右上の「開店準備 1/6」からいつでも再開できます')
 })
 
 it('基本GETだけ失敗しても独立した再試行を残す', async () => {
@@ -224,11 +237,11 @@ it('両GETが失敗したときは各再試行が対応する取得だけをや�
 })
 
 it('基本の段の進みだけを示し、畳む・開くで一覧だけが切り替わる', async () => {
-  net.progress.mockResolvedValue(basic(true))
+  net.progress.mockResolvedValue(basic(false))
   render(<DashboardV8 />)
   await pendingSetup()
   expect(screen.getAllByRole('progressbar')).toHaveLength(1)
-  expect(within(guide()).getByText('5 / 6 済み')).toBeTruthy()
+  expect(within(guide()).getByText('4 / 5 済み')).toBeTruthy()
   fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを畳む', exact: true }))
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
   fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }))

@@ -110,4 +110,18 @@ describe('来店スタンプQRの連打防止と初回読み込み再試行', ()
     resolveMore({ data: makeQr({ id: 'qr-next', status: 'active' }) })
     await waitFor(() => expect(screen.queryByRole('button', { name: '続けて出す' })).toBeNull())
   })
+
+  it('店頭QRの再読み込みボタンを連続で押しても1回しか取得しない', async () => {
+    let resolveRetry!: (value: { data: VisitStampQr }) => void
+    api.storefrontQr
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockImplementationOnce(() => new Promise<{ data: VisitStampQr }>((resolve) => { resolveRetry = resolve }))
+    render(<StorefrontQr card={card} accountId="acc-1" shop="本店" canManage />)
+    const retry = await screen.findByRole('button', { name: 'もう一度読み込む' })
+    fireEvent.click(retry)
+    fireEvent.click(retry)
+    expect(api.storefrontQr).toHaveBeenCalledTimes(2)
+    resolveRetry({ data: makeQr({ id: 'qr-active', url: 'https://example.test/storefront' }) })
+    expect(await screen.findByRole('button', { name: '保存・印刷' })).toBeTruthy()
+  })
 })

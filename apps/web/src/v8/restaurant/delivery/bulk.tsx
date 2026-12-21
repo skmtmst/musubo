@@ -15,12 +15,14 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
  * サービスから返った文はそのまま出さない（日本語の案内と品名だけを出す）。
  */
 
+
+import { useEffect, useState } from 'react'
 import { Ban, Pause, RotateCcw } from 'lucide-react'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Checkbox from '@/components/shared/checkbox'
-import FilterChip from '@/components/shared/filter-chip'
+
 import ListState from '@/components/shared/list-state'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
@@ -65,7 +67,7 @@ const STOP_BODY_GAP = 10
 const STOP_FOOT_GAP = 14
 
 const SOLD_OUT_COLUMN_COUNT = 6
-/** 閲覧のみの人には「選択」と「切替」を出さないので2つ少ない（★V8 2026-10-06）。 */
+/** 閲覧のみ権限では「選択」と「切替」の列を出さないため2つ少ない。 */
 const SOLD_OUT_COLUMN_COUNT_VIEW_ONLY = SOLD_OUT_COLUMN_COUNT - 2
 
 /* ── D-5 `h7OeT` 品切れ一括設定 ───────────────────────────────── */
@@ -97,10 +99,10 @@ export interface SoldOutBoardProps {
   onToggle: (id: string, checked: boolean) => void
   onToggleAll: (checked: boolean) => void
   /** 行の切替。`soldOut` が送りたい次の状態。 */
-  onToggleOne: (id: string, soldOut: boolean) => void
+  onToggleOne: (id: string, soldOut: boolean) => void | Promise<unknown>
   /** `true` で品切れ・`false` で販売再開。 */
-  onSubmit: (soldOut: boolean) => void
-  onRetry: () => void
+  onSubmit: (soldOut: boolean) => void | Promise<unknown>
+  onRetry: () => void | Promise<unknown>
   onPage: (page: number) => void
   onPerPage: (perPage: number) => void
 }
@@ -144,16 +146,20 @@ export default function SoldOutBoard({
   // 権限の有無は帯ごと出す・出さないで分ける。ここは「選んでいないので押せない」だけ。
   const canSubmit = checkedCount > 0 && !busy
 
+  const [bulkAction, setBulkAction] = useState<'out' | 'resume' | null>(null)
+  useEffect(() => { if (!busy) setBulkAction(null) }, [busy])
+  const runBulk = (soldOut: boolean) => {
+    setBulkAction(soldOut ? 'out' : 'resume')
+    return onSubmit(soldOut)
+  }
   return (
     <>
       {/* 探す欄と「品切れ中のみ」は道具の段に置く（板の頭の右には置かない）。 */}
       <ListToolbar
         search={{ placeholder: '商品名で探す', label: '商品名で探す', value: query, onChange: onQueryChange }}
-        filters={(
-          <FilterChip selected={soldOutOnly} disabled={loading && items.length === 0} count={soldOutCount} onChange={onSoldOutOnlyChange}>
-            品切れ中のみ
-          </FilterChip>
-        )}
+        favoriteFilters={{ groups: [{ id: 'stock', heading: '在庫', items: [
+          { id: 'sold-out', label: '品切れ中のみ', count: soldOutCount, selected: soldOutOnly, disabled: loading && items.length === 0, onSelect: () => onSoldOutOnlyChange(!soldOutOnly) },
+        ] }] }}
         trailing={<PageSizeSelect value={perPage} onChange={onPerPage} />}
       />
       {loading && items.length === 0 && !error ? (
@@ -246,10 +252,10 @@ export default function SoldOutBoard({
 
           {canManage ? (
             <BulkBar count={checkedCount} unit="品" onClear={() => { if (busy) return; onToggleAll(false) }}>
-              <Button variant="danger-outline" disabled={!canSubmit} busy={busy} busyLabel="送信中…" onClick={() => { if (!canSubmit) return; onSubmit(true) }}>
+              <Button variant="danger-outline" disabled={!canSubmit} busy={busy && bulkAction !== 'resume'} busyLabel="送信中…" widthReserve="idle" onClick={() => (canSubmit ? runBulk(true) : undefined)}>
                 <Ban size={16} aria-hidden="true" />選んだ商品を品切れにする
               </Button>
-              <Button variant="secondary" disabled={!canSubmit} onClick={() => { if (!canSubmit) return; onSubmit(false) }}>
+              <Button variant="secondary" disabled={!canSubmit} busy={busy && bulkAction === 'resume'} busyLabel="送信中…" widthReserve="idle" onClick={() => (canSubmit ? runBulk(false) : undefined)}>
                 <RotateCcw size={16} aria-hidden="true" />販売を再開する
               </Button>
             </BulkBar>

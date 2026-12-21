@@ -37,8 +37,8 @@ export class LineHarness {
   readonly broadcastText: (text: string, options?: BroadcastSendOptions) => Promise<Broadcast>
   readonly broadcastToTag: (tagId: string, messageType: MessageType, content: string, options?: BroadcastSendOptions) => Promise<Broadcast>
   readonly broadcastToSegment: (messageType: MessageType, content: string, conditions: SegmentCondition, options?: BroadcastSendOptions) => Promise<Broadcast>
-  readonly sendTextToFriend: (friendId: string, text: string) => Promise<{ messageId: string }>
-  readonly sendFlexToFriend: (friendId: string, flexJson: string) => Promise<{ messageId: string }>
+  readonly sendTextToFriend: (friendId: string, text: string, options?: { idempotencyKey?: string }) => Promise<{ messageId: string }>
+  readonly sendFlexToFriend: (friendId: string, flexJson: string, options?: { idempotencyKey?: string }) => Promise<{ messageId: string }>
 
   constructor(config: LineHarnessConfig) {
     this.apiUrl = config.apiUrl.replace(/\/$/, '')
@@ -51,15 +51,15 @@ export class LineHarness {
     })
 
     this.friends = new FriendsResource(http, this.defaultAccountId)
-    this.tags = new TagsResource(http)
+    this.tags = new TagsResource(http, this.defaultAccountId)
     this.scenarios = new ScenariosResource(http, this.defaultAccountId)
     this.broadcasts = new BroadcastsResource(http, this.defaultAccountId)
-    this.richMenus = new RichMenusResource(http)
-    this.trackedLinks = new TrackedLinksResource(http)
-    this.forms = new FormsResource(http, config.lineAccountId)
-    this.adPlatforms = new AdPlatformsResource(http)
-    this.staff = new StaffResource(http)
-    this.images = new ImagesResource(http)
+    this.richMenus = new RichMenusResource(http, this.defaultAccountId)
+    this.trackedLinks = new TrackedLinksResource(http, this.defaultAccountId)
+    this.forms = new FormsResource(http, this.defaultAccountId)
+    this.adPlatforms = new AdPlatformsResource(http, this.defaultAccountId)
+    this.staff = new StaffResource(http, this.defaultAccountId)
+    this.images = new ImagesResource(http, this.defaultAccountId)
     this.autoReplies = new AutoRepliesResource(http, this.defaultAccountId)
     this.conversations = new ConversationsResource(http, this.defaultAccountId)
     this.workflows = new Workflows(this.friends, this.scenarios, this.broadcasts)

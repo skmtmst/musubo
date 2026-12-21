@@ -1,4 +1,5 @@
 import { LinePreviewFlex, LinePreviewButtons, LinePreviewMessage } from '@/components/shared/line-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { MapPin } from 'lucide-react'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
 
@@ -24,6 +25,7 @@ export default function BroadcastMessagePreview({
   accountName = '公式アカウント',
   avatar,
   time = '',
+  tokenNames,
 }: {
   bubbles?: BroadcastBubble[] | null
   messageType: string
@@ -34,6 +36,7 @@ export default function BroadcastMessagePreview({
   accountName?: string
   avatar?: React.ReactNode
   time?: string
+  tokenNames?: InsertTokenNames
 }) {
   const saved = (bubbles ?? []).filter(isPreviewBubble)
   const items: Array<{ key: string; type: string; text: string; location: LocationView | null }> =
@@ -56,11 +59,11 @@ export default function BroadcastMessagePreview({
           )}
           {item.type === 'text' ? (
             <p className="whitespace-pre-wrap rounded-card rounded-tl-mini bg-canvas px-3 py-2 text-sm leading-6 text-ink shadow-card">
-              {fillPreviewSample(item.text || 'テキストを入力すると表示されます').text}
+              {fillPreviewSample(item.text || 'テキストを入力すると表示されます', tokenNames).text}
             </p>
-          ) : item.type === 'flex' ? <LinePreviewFlex content={item.text} /> : item.location ? (
+          ) : item.type === 'flex' ? <LinePreviewFlex content={item.text} tokenNames={tokenNames} /> : item.location ? (
             <div className="rounded-card bg-canvas p-3 text-sm shadow-card">
-              <p className="flex items-center gap-1 font-bold text-ink">
+              <p className="text-sm flex items-center gap-1 font-bold text-ink">
                 <MapPin size={16} aria-hidden />
                 {item.location.title}
               </p>
@@ -79,7 +82,7 @@ export default function BroadcastMessagePreview({
           </LinePreviewMessage>
         </div>
       ))}
-      <LinePreviewButtons buttons={buttons ?? []} time={time} />
+      <LinePreviewButtons buttons={buttons ?? []} time={time} tokenNames={tokenNames} />
     </div>
   )
 }

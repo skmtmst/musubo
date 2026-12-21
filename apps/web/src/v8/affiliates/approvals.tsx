@@ -1,4 +1,6 @@
 'use client'
+
+import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -13,8 +15,7 @@ import Checkbox from '@/components/shared/checkbox'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog from '@/components/shared/dialog'
-import SegmentedControl from '@/components/shared/segmented'
-import FilterChip from '@/components/shared/filter-chip'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -55,13 +56,9 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 成果とアフィリエイト「成果承認」（板 、まとめて操作は ）。
- *
- * app/affiliates/v8-approvals-tab.tsx から動きを写し、見た目を一覧の型（ListPage）で
- * 組み直した。データの口・操作は今と同じ（承認の全件読み・続きの読み込み・認める・
- * 却下・まとめて判断・付帯動作のやり直し・成果の詳細と成果の付け方・CSV）。
- * 行の右端は「認める」と「…」（認める・認めない・付帯動作をやり直す・詳細を見る）。
- * 左のチェックで選ぶと下から一括バー →「操作を選ぶ」→ 確かめる → 結果。
+ * 成果とアフィリエイト「成果承認」タブ。
+ * 承認待ち・承認済み・却下済みの読み込み、個別・一括の承認／却下、
+ * 付帯動作の再実行、成果の詳細・成果の付け方表示、CSV書き出しを提供する。
  */
 
 type ApprovalStatus = 'pending' | 'approved' | 'rejected'
@@ -109,7 +106,6 @@ export default function ApprovalsTab() {
   const [actioning, setActioning] = useState<string | null>(null)
   const [query, setQuery] = useListUrlValue('q', '')
   const [flaggedOnly, setFlaggedOnly] = useListUrlValue('flaggedOnly', false)
-  const [saved, setSaved] = useState('')
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -128,7 +124,7 @@ export default function ApprovalsTab() {
     return () => { mounted.current = false }
   }, [])
 
-  /* 承認・却下の後は fresh：操作より前に始まった読み込み（件数用など）を使い回さない（WEB003）。 */
+  /* 承認・却下の直後は fresh を指定し、操作より先に走っていた読み込み結果を使い回さない。 */
   const loadItems = useCallback(async (options: { fresh?: boolean; preserveSelection?: boolean } = {}) => {
     if (accountScope.current.id !== accountId) return
     const scope = accountScope.current
@@ -192,8 +188,10 @@ export default function ApprovalsTab() {
     }
   }, [accountId, items, loadingMore, truncatedStatuses])
 
+  const actioningLock = useRef(false)
   const decideOne = useCallback(async (eventId: string, expectedStatus: ApprovalStatus, action: BulkOutcome) => {
-    if (actioning) return
+    if (actioningLock.current || actioning) return
+    actioningLock.current = true
     setActioning(eventId)
     setActionError(null)
     try {
@@ -210,8 +208,10 @@ export default function ApprovalsTab() {
       }
     } catch (e) {
       setActionError(describeApiFailure(e, '承認・却下'))
+    } finally {
+      actioningLock.current = false
+      setActioning(null)
     }
-    setActioning(null)
   }, [actioning, loadItems])
 
   const nameOf = useCallback((eventId: string) => {
@@ -394,37 +394,19 @@ export default function ApprovalsTab() {
     </KpiBand>
   )
 
-  const chips = (
-    <div className={styles.chipGroup}>
-      {affiliateFilter ? (
-        <FilterChip selected onChange={() => resetPage(() => setAffiliateFilter(null))} title="紹介者の絞りを外して、すべての成果に戻ります">
-          {`紹介者：${affiliateFilterName ?? '名前を確認できません'}`}
-        </FilterChip>
-      ) : null}
-      <SegmentedControl
-        aria-label="状態で絞り込む"
-        value={flaggedOnly ? 'flagged' : status}
-        onChange={(next) => {
-          if (next === 'pending' || next === 'rejected' || next === 'approved') pickStatus(next)
-          else if (next === 'flagged') pickStatus('pending', true)
-        }}
-        options={[
-          { value: 'pending', label: '承認待ち', count: ready ? formatNumber(counts.pending) : undefined },
-          { value: 'rejected', label: '認めなかった', count: ready ? formatNumber(counts.rejected) : undefined },
-          { value: 'approved', label: '認めた', count: ready ? formatNumber(counts.approved) : undefined },
-          { value: 'flagged', label: '確認したほうがよい', count: ready ? formatNumber(flaggedCount) : undefined },
-        ]}
-      />
-    </div>
-  )
+  const chips: FavoriteFilterGroup = { id: 'affiliate', heading: '紹介者', items: affiliateFilter ? [
+    { id: affiliateFilter, label: `紹介者：${affiliateFilterName ?? '名前を確認できません'}`, selected: true,
+      title: '紹介者の絞りを外して、すべての成果に戻ります', onSelect: () => resetPage(() => setAffiliateFilter(null)) },
+  ] : [] }
 
   const trailing = (
     <>
-      <SavedSelect
-        value={saved}
-        options={SAVED_VIEWS}
+      <SavedSelect groups={[chips]} defaultValue="pending"
+        value={flaggedOnly ? 'flagged' : status}
+        options={SAVED_VIEWS.filter((option) => option.value).map((option) => ({
+          ...option, count: ready ? option.value === 'flagged' ? flaggedCount : counts[option.value as ApprovalStatus] : undefined,
+        }))}
         onChange={(value) => {
-          setSaved(value)
           if (value === 'flagged') pickStatus('pending', true)
           else if (value === 'approved' || value === 'rejected' || value === 'pending') pickStatus(value)
         }}
@@ -441,10 +423,11 @@ export default function ApprovalsTab() {
 
   const toolbar = (
     <AffiliateToolbar
+      singleRow
       narrow={narrow}
       notices={notices}
       search={{ placeholder: '名前・注文番号で探す', value: query, onChange: (value) => resetPage(() => setQuery(value)) }}
-      chips={chips}
+      chips={undefined}
       trailing={trailing}
     />
   )
@@ -529,7 +512,7 @@ export default function ApprovalsTab() {
                 <Td className={styles.colApOps}>
                   <span className={styles.rowActions}>
                     {pending && !readonly ? (
-                      <Button type="button" disabled={actioning !== null} onClick={() => { void decideOne(item.eventId, item.approvalStatus, 'approved') }}>認める</Button>
+                      <Button type="button" disabled={actioning !== null} busy={actioning === item.eventId} busyLabel="処理しています…" onClick={() => decideOne(item.eventId, item.approvalStatus, 'approved')}>認める</Button>
                     ) : null}
                     <RowMenu
                       label={`${personName(item.friendName)}の成果の操作`}
@@ -559,7 +542,6 @@ export default function ApprovalsTab() {
     setFlaggedOnly(false)
     setStatus('pending')
     setAffiliateFilter(null)
-    setSaved('')
     setPage(1)
     clearSelections()
   }
@@ -604,7 +586,7 @@ export default function ApprovalsTab() {
           </div>
         </div>
       ) : null}
-      <BulkBar count={canSelect ? selected.size : 0} onClear={clearSelections} total={shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).length} onSelectAll={() => setSelected(new Set(shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).map(item => item.eventId)))} hint="対象を確認してから操作を選んでください">
+      <BulkBar filtered={Boolean(query.trim() || flaggedOnly || affiliateFilter)} count={canSelect ? selected.size : 0} onClear={clearSelections} total={shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).length} onSelectAll={() => setSelected(new Set(shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).map(item => item.eventId)))} hint="対象を確認してから操作を選んでください">
         <Button type="button" onClick={openBulkWizard}><ListChecks size={16} aria-hidden="true" /> 操作を選択する</Button>
       </BulkBar>
     </>

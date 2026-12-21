@@ -1,5 +1,21 @@
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
 export const bookingSelfPaths = {
+  '/api/liff/booking/me/{id}/reminders': {
+    get: {
+      tags: ['Booking'], summary: '本人の予約のリマインド予定を読む',
+      description: 'LIFF IDから店舗を解決し、LINE本人とその店舗の友だち・予約の所有を照合。確定済みで通知可能な予約の未送信予定日時だけを返す。private, no-store。',
+      security: [{ liffIdToken: [] }],
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'liffId', in: 'query', required: true, schema: { type: 'string' } },
+      ],
+      responses: {
+        '200': { description: 'timeZone と reminders（各要素にscheduled_at）' },
+        '401': { description: 'LINE本人確認なし' },
+        '404': { description: '店舗・友だち・本人の予約が見つからない' },
+      },
+    },
+  },
   '/api/booking/admin/monthly-contracts': {
     get: {
       tags: ['Booking'], summary: '本人別の月謝契約と直近12か月の請求状態を読む',

@@ -7,10 +7,10 @@ import Step2Connect from './step2-connect'
 afterEach(cleanup)
 
 it('プロバイダーは自動判定したと見せず、利用者に確認を依頼する', () => {
-  render(<Step2Connect sub={2} badge="Step 2 / 4" values={{channelId:'',channelSecret:'',providerId:'',loginChannelId:'',loginChannelSecret:''}} fieldErrors={{}} touchedFields={{}} acks={{}} onUpdate={vi.fn()} onTouchField={vi.fn()} onValidateField={vi.fn()} onToggleAck={vi.fn()} onBackTo={vi.fn()} />)
-  const instruction = 'Messaging APIチャネルのプロバイダーIDを入力します。'
+  render(<Step2Connect sub={2} usesOtherTool={false} values={{channelId:'',channelSecret:'',providerId:'',loginChannelId:'',loginChannelSecret:''}} fieldErrors={{}} touchedFields={{}} acks={{}} onUpdate={vi.fn()} onValidateField={vi.fn()} onToggleAck={vi.fn()} onBackTo={vi.fn()} />)
+  const instruction = '「プロバイダーID」をコピーして、下に貼り付ける'
   expect(screen.getByText(instruction)).toBeTruthy()
-  expect(screen.getByLabelText(instruction)).toBeTruthy()
+  expect(screen.getByRole('textbox', { name: 'プロバイダーID' })).toBeTruthy()
   expect(screen.queryByText('Messaging APIとLINEログインを同じプロバイダーにつなぎます。')).toBeNull()
-  expect(screen.getByText('Step 1と同じプロバイダーを選んでください')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'LINE Developersを開く' }).getAttribute('href')).toBe('https://developers.line.biz/console/')
 })

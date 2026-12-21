@@ -76,7 +76,13 @@ export default function SegmentedControl<T extends string>({
 
   const thumbRef = useRef(thumb)
   const queueMeasure = useRef<() => void>(() => {})
+  const skipNextPropMeasure = useRef(false)
   const optionKeys = JSON.stringify(options.map(option => option.value))
+  const hasRichLabel = options.some(option => option.label !== null && typeof option.label === 'object')
+  const optionContentKey = hasRichLabel
+    ? null
+    : JSON.stringify(options.map(option => [option.value, option.label, option.count ?? null, Boolean(option.disabled)]))
+  const optionDependency = hasRichLabel ? options : optionContentKey
 
   // Observe option geometry as well as the root: labels/counts can change at fixed root width.
   useLayoutEffect(() => {
@@ -94,10 +100,11 @@ export default function SegmentedControl<T extends string>({
     }
     const update = () => { if (active) scheduleMeasurement(key, read) }
     queueMeasure.current = update
+    skipNextPropMeasure.current = true
     update()
     const stopObserving = observeElementResize([rootRef.current, ...itemRefs.current].filter((node): node is HTMLDivElement | HTMLButtonElement => node !== null), update)
     const fonts = document.fonts
-    void fonts?.ready.then(update)
+    if (fonts && fonts.status !== 'loaded') void fonts.ready.then(update)
     fonts?.addEventListener?.('loadingdone', update)
     return () => {
       active = false
@@ -109,7 +116,13 @@ export default function SegmentedControl<T extends string>({
   }, [selectedIndex, optionKeys, appearance])
 
   // New labels/counts or presentation changes queue a read, without rebuilding observers.
-  useLayoutEffect(() => { queueMeasure.current() }, [options, selectedIndex, appearance, size, className, disabled, equalWidth, fit, bad])
+  useLayoutEffect(() => {
+    if (skipNextPropMeasure.current) {
+      skipNextPropMeasure.current = false
+      return
+    }
+    queueMeasure.current()
+  }, [optionDependency, selectedIndex, appearance, size, className, disabled, equalWidth, fit, bad])
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (disabled || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return

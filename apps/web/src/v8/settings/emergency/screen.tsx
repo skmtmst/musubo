@@ -4,8 +4,8 @@
  * ★V8 運用状態（Pencil：健全性チェック ・更新履歴 ・緊急コントロール ）。
  *
  * 外側（型・中のメニュー）とタブ、健全性チェックはここで描く。更新履歴と緊急コントロールは
- * 今の部品を入口（app/emergency/page.tsx）から差し込む。動き（手動確認の連打止め N-458・
- * アカウント一覧の失敗を黙らせない #518）は今の画面と同じ。動きの一覧は同じ場所の BEHAVIOR.md。
+ * 既存の部品を入口（app/emergency/page.tsx）から差し込む。動き（手動確認の連打止め・
+ * アカウント一覧の失敗を黙らせない扱い）は既存画面と揃える。動きの一覧は同じ場所の BEHAVIOR.md。
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -29,6 +29,7 @@ import HistoryDetails, { type HistoryDetail } from './history-details'
 import Notice from '@/components/shared/notice'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { SecurityMonitorPanel } from './security-monitor'
+import { PaymentNoticeReviewCard, paymentReviewAccess } from './payment-notice-review'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import type { EmergencyControlAccess } from '@/v8/emergency'
 
@@ -74,7 +75,7 @@ export default function EmergencyScreen({
   const canReviewSecurity = canManage && session !== null && !session.impersonation
   const [, setSeverity] = useState<OperationSeverity>('unknown')
   const [manualRunRequest, setManualRunRequest] = useState(0)
-  /* 手動確認の連打・同時実行を止める（N-458）。終わったら外す。 */
+  /* 手動確認の連打・同時実行を止める。終わったら解除する。 */
   const [manualBusy, setManualBusy] = useState(false)
   const manualRunLock = useRef(false)
   const requestManualRun = useCallback(() => {
@@ -93,7 +94,7 @@ export default function EmergencyScreen({
   const [accountsError, setAccountsError] = useState('')
   const accountsSeqRef = useRef(0)
   const accountsLoadingRef = useRef(false)
-  /* 対象アカウント欄の元。失敗しても黙らせない（#518 9）。 */
+  /* 対象アカウント欄の取得。失敗しても黙らせずに理由を見せる。 */
   const loadAccounts = useCallback(() => {
     if (accountsLoadingRef.current) return
     const seq = ++accountsSeqRef.current
@@ -138,7 +139,7 @@ export default function EmergencyScreen({
       </Button>
     : tab === 'control'
       // 止める操作は赤（中の［選んだものを止める］と同じ・絵 ）。
-      ? <Button variant="danger" type="button" icon={<OctagonPause size={16} />} disabled={controlAccess.stopDisabled} lockedReason={controlAccess.lockedReason} onClick={() => controlRef.current?.openStop()}>緊急停止する</Button>
+      ? <Button variant="secondary" type="button" icon={<OctagonPause size={16} />} disabled={controlAccess.stopDisabled} lockedReason={controlAccess.lockedReason} onClick={() => controlRef.current?.openStop()}>緊急停止の影響を確認</Button>
       : tab === 'history' ? <RowActions subjectName="履歴" menuItems={[
         { id: 'incidents', label: '止めた・戻した記録を見る', onSelect: () => setHistoryDetail('incidents') },
         { id: 'updates', label: '更新内容を見る', onSelect: () => setHistoryDetail('updates') },
@@ -172,6 +173,7 @@ export default function EmergencyScreen({
           onManualRunSettled={settleManualRun}
           accountCount={accountsFailed ? null : accounts.length}
           canManage={canManage}
+          afterChecks={<PaymentNoticeReviewCard accountId={selectedAccountId} access={paymentReviewAccess(identity)} refreshRequest={manualRunRequest} />}
         />
       ) : null}
       {tab === 'control' ? renderControl?.(accounts, controlRef, setControlAccess) : null}

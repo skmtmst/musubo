@@ -189,7 +189,7 @@ function WeightChart30d({ logs, generatedAt }: { logs: Logs; generatedAt: string
   const label = known.length >= 2 ? `${known[0]}kg → ${known[known.length - 1]}kg` : known.length === 1 ? `${known[0]}kg` : '記録なし'
   const top = Math.max(5, Math.ceil(Math.max(0, ...known) / 5) * 5)
   const points = days.flatMap((day, index) => day.value == null ? [] : [{ x: index, value: day.value, label: md(day.key) }])
-  // 軸の名前は4日ごと＋最後の日。最後の日に近すぎる名前は重なるので出さない（絵の 9/1・9/5 … 9/25・9/30）。
+  // 軸のラベルは4日ごと＋最後の日。最後の日に近すぎるラベルは重なるので出さない（9/1・9/5 … 9/25・9/30）。
   const axisLabels = days.flatMap((day, index) => (index % 4 === 0 && days.length - 1 - index >= 3) || index === days.length - 1 ? [{ x: index, label: md(day.key) }] : [])
   return <TrendLineChart label={`体重の推移（30日）：${label}`} unit="kg" maxX={days.length - 1} maxY={top} points={points} axisLabels={axisLabels} />
 }
@@ -203,7 +203,7 @@ export function SummarySheet({ summary }: { summary: NenHealthSummaryData }) {
   useEffect(() => { setMounted(true) }, [])
   if (!mounted) return null
   const s = summary.summary
-  // #999 DEEP-24: 「その他」を犬へ変換して印刷しない（共通の動物種別ラベル）。
+  // 「その他」を犬へ変換して印刷しないよう、共通の動物種別ラベルを使う。
   const kind = petAnimalTypeLabel(summary.pet.animalType)
   return createPortal(
     <div data-print-sheet="" className={styles.printSheet} aria-hidden="true">

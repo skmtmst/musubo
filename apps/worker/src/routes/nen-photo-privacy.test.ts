@@ -25,6 +25,7 @@ function harness() {
   const app = new Hono<any>();
   app.use('*', async (c, next) => {
     c.env = {
+      NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true',
       DB: {
         prepare(query: string) {
           const entry = { query, bindings: [] as unknown[] };

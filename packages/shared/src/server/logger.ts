@@ -15,7 +15,7 @@ const billingWebhookReasons = new Set([
   'stripe', 'internal',
 ]);
 type BillingWebhookMetrics = { eventType: string; stage: string; reason: string };
-type Metrics = { failedCount?: number; status?: number; durationMs?: number; scheduledJob?: ScheduledJobCode; failureKind?: ScheduledFailureKind; upstreamCode?: number; upstreamSubcode?: number; billingWebhook?: BillingWebhookMetrics };
+type Metrics = { count?: number; failedCount?: number; status?: number; durationMs?: number; scheduledJob?: ScheduledJobCode; failureKind?: ScheduledFailureKind; upstreamCode?: number; upstreamSubcode?: number; billingWebhook?: BillingWebhookMetrics };
 
 type Level = 'log' | 'info' | 'warn' | 'error' | 'debug';
 /** 固定イベント名・数値・許可済み分類だけ。例外、URL、本文、任意の文字列をログへ流さない。 */
@@ -27,6 +27,7 @@ function write(level: Level, code: string, metrics: Metrics = {}): void {
     ...(metrics.scheduledJob && scheduledJobs.has(metrics.scheduledJob) ? {scheduledJob: metrics.scheduledJob} : {}),
     ...(metrics.failureKind && failureKinds.has(metrics.failureKind) ? {failureKind: metrics.failureKind} : {}),
     requestId: context?.requestId ?? null, invocationId: context?.invocationId ?? null, source: context?.source ?? 'background',
+    ...(Number.isInteger(metrics.count) && metrics.count! >= 0 ? { count: metrics.count } : {}),
     ...(Number.isInteger(metrics.failedCount) && metrics.failedCount! >= 0 ? { failedCount: metrics.failedCount } : {}),
     ...(Number.isInteger(metrics.status) && metrics.status! >= 100 && metrics.status! <= 599 ? { status: metrics.status } : {}),
     ...(Number.isInteger(metrics.upstreamCode) && metrics.upstreamCode! >= 0 && metrics.upstreamCode! <= 999999999 ? { upstreamCode: metrics.upstreamCode } : {}),

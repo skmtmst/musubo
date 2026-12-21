@@ -34,7 +34,6 @@ const RESTAURANT_FEATURES: Record<string, string> = {
   inventory: '予約枠・在庫',
   menu: 'メニュー管理',
   delivery: 'デリバリー受注',
-  google: '飲食店のGoogleビジネス',
   'line-followup': 'LINE来店フォロー',
   approvals: 'メニューの承認',
   'close-tasks': '他のサイトの枠を閉じる知らせ',
@@ -68,6 +67,8 @@ export function styleRouteForPath(path: string): StyleRoute | null {
   if (underPath(path, '/settings/delivery')) return DELIVERY_SETTINGS_ROUTE
   if (underPath(path, '/ec-commerce')) return EC_COMMERCE_ROUTE
   const restaurant = /^\/restaurant-test\/([^/]+)/.exec(path)
+  // Googleビジネスは全業種で使う（12/20 Masato承認）。業種では止めない。
+  if (restaurant && restaurant[1] === 'google') return null
   if (restaurant && !RESTAURANT_SKIP_SEGMENTS.has(restaurant[1])) {
     return {
       styles: ['restaurant'],
