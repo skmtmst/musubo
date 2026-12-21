@@ -474,3 +474,10 @@ it.each(['account', 'permission'])('%s の往復で古い一括オフの確認�
   await act(async () => { await held() })
   expect(currentGroup.textContent).toBe(before)
 })
+
+it.each(['unselected', 'failed'])('通知設定は店が%sでも開く入口がある', async mode => {
+ if(mode==='unselected')fixture.account=''
+ else {const original=globalThis.fetch;vi.spyOn(globalThis,'fetch').mockImplementation(async(input,init)=>String(input).includes('/api/settings/features')?response({success:false,error:'読込失敗'},503):original(input,init))}
+ await act(async()=>{root.render(<FeatureSettingsScreen/>)});await flush()
+ expect(within(host).getByRole('button',{name:'通知の受け取り方'})).toBeTruthy()
+})

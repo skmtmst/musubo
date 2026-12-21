@@ -4,6 +4,8 @@
 - [店の業種に合うテンプレートの見本](release-log/unreleased/620-kenta-template-samples-1221.md)
 - [マイルの閲覧専用操作の修正履歴](release-log/unreleased/600-kenta-mileage-viewer-save.md)
 - [店の比較の店の組絞り込みの修正履歴](release-log/unreleased/607-kenta-c18-store-pool-1221.md)
+- [通知の受け取り方の動き](../apps/web/src/v8/settings/push/BEHAVIOR.md)
+- [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)

@@ -10,6 +10,7 @@ import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { ReorderDialog } from './reorder-dialog'
 import AiFeatures from './ai-features'
+import PushSettings from '../push/settings'
 import SetupPrecheckAnswersCard from './setup-precheck-answers'
 export { ReorderDialog } from './reorder-dialog'
 import ListState from '@/components/shared/list-state'
@@ -430,6 +431,7 @@ export default function FeatureSettingsScreen() {
       ) : undefined}
 
     >
+      <PushSettings />
       {!selectedAccountId ? (
         <p className={styles.stateBox}>先に上部でLINEアカウントを選んでください。</p>
       ) : loading ? (
