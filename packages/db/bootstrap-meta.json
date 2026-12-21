@@ -708,7 +708,8 @@
     "815_hq_media_boundaries.sql",
     "816_hq_media_cleanup.sql",
     "820_booking_entitlement_deletion_guard.sql",
-    "821_booking_makeup_entitlement_guard.sql"
+    "821_booking_makeup_entitlement_guard.sql",
+    "828_booking_makeup_manual_operations.sql"
   ],
-  "migrationCount": 709
+  "migrationCount": 710
 }

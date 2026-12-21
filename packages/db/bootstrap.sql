@@ -1798,6 +1798,37 @@ CREATE TABLE booking_makeup_credits(
  expires_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open' CHECK(status IN('open','used','expired','revoked')),used_event_booking_id TEXT REFERENCES event_bookings(id),
  reason TEXT,granted_by TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,rule_snapshot_json TEXT NOT NULL CHECK(json_valid(rule_snapshot_json)),
  use_idempotency_key TEXT,use_request_json TEXT
+, manual_test_mode INTEGER CHECK(manual_test_mode IS NULL OR manual_test_mode=1));
+
+CREATE TABLE booking_makeup_notices (
+ credit_id TEXT NOT NULL REFERENCES booking_makeup_credits(id) ON DELETE CASCADE,
+ line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ kind TEXT NOT NULL CHECK(kind='expiry'),
+ expires_at TEXT NOT NULL,
+ due_at TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'held' CHECK(status IN('held','canceled')),
+ dry_run INTEGER NOT NULL DEFAULT 1 CHECK(dry_run=1),
+ sent INTEGER NOT NULL DEFAULT 0 CHECK(sent=0),
+ PRIMARY KEY(credit_id,kind,expires_at)
+);
+
+CREATE TABLE booking_makeup_operations (
+ id TEXT PRIMARY KEY,
+ line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ credit_id TEXT REFERENCES booking_makeup_credits(id) ON DELETE SET NULL,
+ credit_id_history TEXT NOT NULL,
+ friend_id TEXT,
+ kind TEXT NOT NULL CHECK(kind IN('grant','extend','revoke')),
+ request_key TEXT NOT NULL,
+ request_json TEXT NOT NULL CHECK(json_valid(request_json)),
+ expected_version INTEGER CHECK(expected_version IS NULL OR expected_version>=1),
+ reason TEXT NOT NULL,
+ actor_id TEXT NOT NULL,
+ before_json TEXT CHECK(before_json IS NULL OR json_valid(before_json)),
+ after_json TEXT NOT NULL CHECK(json_valid(after_json)),
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),
+ created_at TEXT NOT NULL,
+ UNIQUE(line_account_id,request_key)
 );
 
 CREATE TABLE "booking_menu_resources" (
@@ -12574,6 +12605,10 @@ CREATE INDEX inbox_assignment_recent ON inbox_assignment_logs(account_id,staff_i
 
 CREATE INDEX makeup_friend_status ON booking_makeup_credits(line_account_id,friend_id,status,expires_at);
 
+CREATE INDEX makeup_notice_due ON booking_makeup_notices(status,due_at);
+
+CREATE INDEX makeup_operation_history ON booking_makeup_operations(line_account_id,credit_id_history,created_at,id);
+
 CREATE INDEX makeup_used_booking ON booking_makeup_credits(used_event_booking_id) WHERE used_event_booking_id IS NOT NULL;
 
 CREATE INDEX mcp_call_logs_connection ON mcp_call_logs(connection_id,at,id);
@@ -13747,9 +13782,38 @@ BEGIN SELECT RAISE(ABORT,'sender_limit'); END;
 CREATE TRIGGER line_sender_owner_disabled AFTER UPDATE OF is_active ON staff_members WHEN NEW.is_active=0
 BEGIN UPDATE line_senders SET status='inactive',version=version+1 WHERE owner_staff_id=NEW.id AND visibility='owner_only' AND status='active'; END;
 
-CREATE TRIGGER makeup_cancel_restore AFTER UPDATE OF status ON event_bookings WHEN NEW.status IN('cancelled','rejected','expired') AND OLD.status IN('requested','confirmed')
-BEGIN UPDATE booking_makeup_credits SET status=CASE WHEN julianday(expires_at)>julianday('now') THEN 'open' ELSE 'expired' END,used_event_booking_id=NULL,version=version+1,use_idempotency_key=NULL,use_request_json=NULL
- WHERE used_event_booking_id=NEW.id AND status='used' AND (NEW.cancelled_by IN('admin','system') OR julianday('now') <= julianday((SELECT starts_at FROM event_slots WHERE id=NEW.slot_id))-COALESCE(json_extract(rule_snapshot_json,'$.cutoffHours'),3)/24.0); END;
+CREATE TRIGGER makeup_cancel_restore AFTER UPDATE OF status ON event_bookings
+WHEN NEW.status IN('cancelled','rejected','expired') AND OLD.status IN('requested','confirmed')
+BEGIN UPDATE booking_makeup_credits SET status=CASE WHEN julianday(expires_at)>julianday('now') THEN 'open' ELSE 'expired' END,
+ used_event_booking_id=NULL,version=version+1,use_idempotency_key=NULL,use_request_json=NULL
+ WHERE used_event_booking_id=NEW.id AND status='used'
+ AND EXISTS(SELECT 1 FROM friends f WHERE f.id=booking_makeup_credits.friend_id AND f.line_account_id=booking_makeup_credits.line_account_id)
+ AND NOT EXISTS(SELECT 1 FROM operation_audit d WHERE d.friend_id=booking_makeup_credits.friend_id AND d.id='customer-delete:friend_data:'||d.friend_id AND d.target_kind='customer_deletion' AND d.action IN('deleting','retryable'))
+ AND (NEW.cancelled_by IN('admin','system') OR julianday('now')<=julianday((SELECT starts_at FROM event_slots WHERE id=NEW.slot_id))-COALESCE(json_extract(rule_snapshot_json,'$.cutoffHours'),3)/24.0); END;
+
+CREATE TRIGGER makeup_manual_credit_unlink BEFORE DELETE ON booking_makeup_credits
+BEGIN UPDATE booking_makeup_operations SET credit_id=NULL WHERE credit_id=OLD.id; DELETE FROM booking_makeup_notices WHERE credit_id=OLD.id; END;
+
+CREATE TRIGGER makeup_manual_customer_redact BEFORE DELETE ON friends
+BEGIN UPDATE booking_makeup_operations SET friend_id=NULL,reason='customer_deleted',request_json='{"redacted":true}',before_json=NULL,after_json='{"redacted":true}'
+ WHERE friend_id=OLD.id AND line_account_id=OLD.line_account_id; END;
+
+CREATE TRIGGER makeup_manual_scope_insert BEFORE INSERT ON booking_makeup_credits
+WHEN NEW.manual_test_mode=1 AND (NOT EXISTS(SELECT 1 FROM friends f JOIN events e ON e.line_account_id=f.line_account_id WHERE f.id=NEW.friend_id AND f.line_account_id=NEW.line_account_id AND e.id=NEW.source_event_id)
+ OR EXISTS(SELECT 1 FROM operation_audit d WHERE d.friend_id=NEW.friend_id AND d.id='customer-delete:friend_data:'||d.friend_id AND d.target_kind='customer_deletion' AND d.action IN('deleting','retryable')))
+BEGIN SELECT RAISE(ABORT,'makeup_scope_conflict'); END;
+
+CREATE TRIGGER makeup_manual_scope_update BEFORE UPDATE OF status,expires_at ON booking_makeup_credits
+WHEN NEW.manual_test_mode=1 AND NEW.status IN('open','used') AND (NOT EXISTS(SELECT 1 FROM friends f WHERE f.id=NEW.friend_id AND f.line_account_id=NEW.line_account_id)
+ OR EXISTS(SELECT 1 FROM operation_audit d WHERE d.friend_id=NEW.friend_id AND d.id='customer-delete:friend_data:'||d.friend_id AND d.target_kind='customer_deletion' AND d.action IN('deleting','retryable')))
+BEGIN SELECT RAISE(ABORT,'makeup_scope_conflict'); END;
+
+CREATE TRIGGER makeup_notice_insert AFTER INSERT ON booking_makeup_credits
+WHEN NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1
+BEGIN INSERT OR IGNORE INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) VALUES(NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days')); END;
+
+CREATE TRIGGER makeup_notice_update AFTER UPDATE OF status,expires_at ON booking_makeup_credits
+BEGIN UPDATE booking_makeup_notices SET status='canceled' WHERE credit_id=NEW.id AND (NEW.status<>'open' OR expires_at<>NEW.expires_at); INSERT OR IGNORE INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) SELECT NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days') WHERE NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1; END;
 
 CREATE TRIGGER meet_run_snapshot AFTER INSERT ON meet_consultation_notification_runs WHEN NEW.retry_key='' BEGIN UPDATE meet_consultation_notification_runs SET retry_key=NEW.id,booking_id=(SELECT booking_id FROM meet_consultations WHERE id=NEW.consultation_id),booking_version=(SELECT booking_version FROM meet_consultations WHERE id=NEW.consultation_id),line_account_id=(SELECT f.line_account_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),friend_id=(SELECT friend_id FROM meet_consultations WHERE id=NEW.consultation_id),recipient_id=(SELECT f.line_platform_user_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),starts_at=(SELECT starts_at FROM meet_consultations WHERE id=NEW.consultation_id),ends_at=(SELECT ends_at FROM meet_consultations WHERE id=NEW.consultation_id),meet_url=(SELECT meet_url FROM meet_consultations WHERE id=NEW.consultation_id),schedule_revision=(SELECT schedule_revision FROM meet_consultations WHERE id=NEW.consultation_id) WHERE id=NEW.id; END;
 

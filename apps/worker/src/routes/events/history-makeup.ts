@@ -1,4 +1,4 @@
-import { makeupRule } from '../../features/booking/index.js';
+import { makeupRule, makeupExpiry } from '../../features/booking/booking-makeup/rules.js';
 
 /** 欠席実行と同じ現在の設定から、履歴の案内に必要な値だけを返す。 */
 export function eventBookingMakeupView(row: Record<string, unknown>, now: number) {
@@ -13,7 +13,8 @@ export function eventBookingMakeupView(row: Record<string, unknown>, now: number
   const start = Date.parse(startsAt);
   if (!Number.isFinite(start) || start < now) return booking;
   const cutoff = new Date(start - rule.cutoffHours * 3_600_000);
-  const validUntil = new Date(start + rule.validDays * 86_400_000);
+  let validUntil: Date;
+  try { validUntil = new Date(makeupExpiry(startsAt, rule)); } catch { return booking; }
   if (!Number.isFinite(cutoff.getTime()) || !Number.isFinite(validUntil.getTime())) return booking;
   return {
     ...booking,

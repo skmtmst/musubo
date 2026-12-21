@@ -5444,5 +5444,7 @@
       "parent": "hq_media",
       "parentColumn": "id"
     }
-  }
+  },
+  "booking_makeup_operations": {"category":"retain","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "booking_makeup_notices": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}}
 }

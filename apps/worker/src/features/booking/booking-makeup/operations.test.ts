@@ -5,7 +5,7 @@ let f:ReturnType<typeof makeupFixture>;
 beforeEach(()=>{f=makeupFixture();});afterEach(()=>{f.raw.close();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
 it('手動付与を同じキーで同時に送っても券と履歴は1件',async()=>{
  const r=await Promise.all([f.call(),f.call()]);expect(r.map(v=>v.status)).toEqual([201,201]);
- const data=await Promise.all(r.map(v=>v.json()));expect(data[0].data.credit.id).toBe(data[1].data.credit.id);
+ const data=await Promise.all(r.map(async v=>await v.json() as {data:{credit:{id:string}}}));expect(data[0].data.credit.id).toBe(data[1].data.credit.id);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM booking_makeup_credits').get()).toEqual({n:1});
  expect(f.raw.prepare('SELECT COUNT(*) n FROM booking_makeup_operations').get()).toEqual({n:1});expect(fetch).not.toHaveBeenCalled();
 });
@@ -27,7 +27,7 @@ it('代理ログイン・別店舗・削除中・権限変更を拒否する',as
  f.raw.exec("DELETE FROM operation_audit;UPDATE staff_members SET is_active=0 WHERE id='o'");expect((await f.call()).status).toBe(403);
 });
 it('スタッフは付与できるが延長・取消と上限例外はできない',async()=>{
- const r=await f.call('',f.input,'staff-grant',staff);expect(r.status).toBe(201);const id=(await r.json()).data.credit.id;
+ const r=await f.call('',f.input,'staff-grant',staff);expect(r.status).toBe(201);const id=(await r.json() as {data:{credit:{id:string}}}).data.credit.id;
  for(const action of ['extend','revoke'])expect((await f.call('/'+id+'/operations',{action,expectedVersion:1,reason:'調整',expiresAt:'2030-03-01T00:00:00Z'},action,staff)).status).toBe(403);
  expect((await f.call('',{...f.input,overrideMonthlyCap:true},'override',staff)).status).toBe(403);
 });

@@ -1,13 +1,13 @@
+import {friendFence,makeupStorageConflict} from './booking-makeup/access.js';
 import {GapError} from '../../services/gap-common.js';
 import {assertChanged,clearAssertions} from './booking-series.js';
 import {enqueueEventWaitlistPromotion} from '../../services/event-waitlist.js';
 import {cancelPendingRemindersFor,computeRemindersForBooking,insertRemindersForBooking} from '../../services/event-booking-reminders.js';
 import {computeIdentityKey} from '../../lib/identity-key.js';
 import {cancelByTrigger} from '../../services/reminder-trigger.js';
-export interface MakeupRule{enabled:boolean;cutoffHours:number;validDays:number;monthlyCap:number;target:'same_kind'|'list';targetIds:string[]}
-export function makeupRule(v:unknown):MakeupRule{
- const r=v as MakeupRule;if(!r||typeof r.enabled!=='boolean'||!Number.isInteger(r.cutoffHours)||r.cutoffHours<0||r.cutoffHours>168||!Number.isInteger(r.validDays)||r.validDays<1||r.validDays>366||!Number.isInteger(r.monthlyCap)||r.monthlyCap<1||r.monthlyCap>52||!['same_kind','list'].includes(r.target)||!Array.isArray(r.targetIds)||r.targetIds.length>100||r.targetIds.some(x=>typeof x!=='string')||(r.target==='list'&&!r.targetIds.length))throw new GapError('invalid_makeup_rule');return r;
-}
+import {makeupExpiry,makeupRule} from './booking-makeup/rules.js';
+export {makeupRule} from './booking-makeup/rules.js';
+export type {MakeupRule} from './booking-makeup/rules.js';
 export async function expireMakeup(db:D1Database,now=new Date()) {await db.prepare("UPDATE booking_makeup_credits SET status='expired',version=version+1 WHERE status='open' AND julianday(expires_at)<=julianday(?)").bind(now.toISOString()).run();}
 interface AbsenceBooking {
  id:string;status:string;lock_version:number;absence_reported_at:string|null;slot_id:string;event_id:string;starts_at:string;makeup_rule_json:string;
@@ -47,7 +47,7 @@ export async function absence(db:D1Database,a:string,friend:string,id:string,act
  if(!['confirmed','requested'].includes(b.status)||Date.parse(b.starts_at)<now.getTime())throw new GapError('absence_not_available',409);
  if(!b.replacement_credit_id&&!ineligible&&grant===true&&!timely&&(!reason?.trim()||reason.length>500))throw new GapError('reason_required');
  const award=b.status==='confirmed'&&!b.replacement_credit_id&&!ineligible&&rule.enabled&&(grant===undefined?timely:grant);
- const credit=crypto.randomUUID(),expires=new Date(Date.parse(b.starts_at)+rule.validDays*86400000).toISOString();
+ const credit=crypto.randomUUID(),expires=makeupExpiry(b.starts_at,rule);
  await cancelByTrigger(db,{triggerType:'event',friendId:friend,sourceId:id,sourceEventId:id,lineAccountId:a,startsAtIso:b.starts_at,cancelReason:`absence:${id}`,failOnSendInFlight:true});
  // Keep legacy replacement provenance before 709 clears used_event_booking_id on restoration.
  // The status/version check and award share one batch so stale approval/cancellation reads cannot grant rights.
@@ -92,8 +92,8 @@ export async function useMakeup(db:D1Database,a:string,f:string,id:string,slot:s
  AND NOT EXISTS(SELECT 1 FROM event_bookings WHERE slot_id=s.id AND identity_key=? AND status IN('confirmed','requested'))
  AND NOT EXISTS(SELECT 1 FROM event_waitlist WHERE slot_id=s.id AND identity_key=? AND status IN('waiting','offered','accepted'))
  AND (e.max_bookings_per_friend IS NULL OR e.max_bookings_per_friend>(SELECT COUNT(*) FROM event_bookings WHERE event_id=e.id AND identity_key=? AND status IN('confirmed','requested')))
- AND EXISTS(SELECT 1 FROM booking_makeup_credits cr WHERE cr.id=? AND cr.status='open' AND cr.version=? AND julianday(cr.expires_at)>=julianday(s.starts_at))`).bind(booking,a,f,now,identity,id,now,slot,a,f,now,identity,identity,identity,id,c.version);
- try{await db.batch([insert,assertChanged(db),db.prepare("UPDATE booking_makeup_credits SET status='used',used_event_booking_id=?,use_idempotency_key=?,use_request_json=?,version=version+1 WHERE id=? AND version=? AND status='open'").bind(booking,key,slot,id,c.version),assertChanged(db),clearAssertions(db)]);}catch(e){const replay=await db.prepare('SELECT used_event_booking_id,use_idempotency_key FROM booking_makeup_credits WHERE id=?').bind(id).first<{used_event_booking_id:string;use_idempotency_key:string}>();if(replay?.use_idempotency_key===key)return {bookingId:replay.used_event_booking_id,replayed:true};if(/CHECK constraint|UNIQUE constraint/.test(String(e)))throw new GapError('makeup_slot_unavailable',409);throw e;}
+ AND EXISTS(SELECT 1 FROM booking_makeup_credits cr WHERE cr.id=? AND cr.status='open' AND cr.version=? AND julianday(cr.expires_at)>julianday('now') AND julianday(cr.expires_at)>=julianday(s.starts_at))`).bind(booking,a,f,now,identity,id,now,slot,a,f,now,identity,identity,identity,id,c.version);
+ try{await db.batch([friendFence(db,a,f),insert,assertChanged(db),db.prepare("UPDATE booking_makeup_credits SET status='used',used_event_booking_id=?,use_idempotency_key=?,use_request_json=?,version=version+1 WHERE id=? AND version=? AND status='open'").bind(booking,key,slot,id,c.version),assertChanged(db),clearAssertions(db)]);}catch(e){const replay=await db.prepare('SELECT used_event_booking_id,use_idempotency_key,use_request_json FROM booking_makeup_credits WHERE id=?').bind(id).first<{used_event_booking_id:string;use_idempotency_key:string;use_request_json:string}>();if(replay?.use_idempotency_key===key){if(replay.use_request_json!==slot)throw new GapError('idempotency_conflict',409);return {bookingId:replay.used_event_booking_id,replayed:true};}if(makeupStorageConflict(e)||/CHECK constraint|UNIQUE constraint/.test(String(e)))throw new GapError('makeup_slot_unavailable',409);throw e;}
  const event=await db.prepare('SELECT s.starts_at,e.reminder_day_before_enabled,e.reminder_hours_before FROM event_slots s JOIN events e ON e.id=s.event_id WHERE s.id=?').bind(slot).first<{starts_at:string;reminder_day_before_enabled:number;reminder_hours_before:number|null}>();
  if(event)await insertRemindersForBooking(db,booking,computeRemindersForBooking({starts_at_utc:event.starts_at,reminder_day_before_enabled:event.reminder_day_before_enabled===1,reminder_hours_before:event.reminder_hours_before}));
  return {bookingId:booking,replayed:false};

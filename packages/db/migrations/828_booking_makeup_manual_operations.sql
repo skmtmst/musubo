@@ -48,9 +48,19 @@ BEGIN UPDATE booking_makeup_credits SET status=CASE WHEN julianday(expires_at)>j
  WHERE used_event_booking_id=NEW.id AND status='used'
  AND EXISTS(SELECT 1 FROM friends f WHERE f.id=booking_makeup_credits.friend_id AND f.line_account_id=booking_makeup_credits.line_account_id)
  AND NOT EXISTS(SELECT 1 FROM operation_audit d WHERE d.friend_id=booking_makeup_credits.friend_id AND d.id='customer-delete:friend_data:'||d.friend_id AND d.target_kind='customer_deletion' AND d.action IN('deleting','retryable'))
- AND (NEW.cancelled_by IN('admin','system') OR julianday('now')<=julianday((SELECT starts_at FROM event_slots WHERE id=NEW.slot_id))-COALESCE(json_extract(rule_snapshot_json,'$.cutoffHours'),3)/24.0);
-END;
+ AND (NEW.cancelled_by IN('admin','system') OR julianday('now')<=julianday((SELECT starts_at FROM event_slots WHERE id=NEW.slot_id))-COALESCE(json_extract(rule_snapshot_json,'$.cutoffHours'),3)/24.0); END;
 -- Keep the operation receipt without copying deleted customer data into request/before/after snapshots.
 CREATE TRIGGER makeup_manual_customer_redact BEFORE DELETE ON friends
 BEGIN UPDATE booking_makeup_operations SET friend_id=NULL,reason='customer_deleted',request_json='{"redacted":true}',before_json=NULL,after_json='{"redacted":true}'
  WHERE friend_id=OLD.id AND line_account_id=OLD.line_account_id; END;
+
+-- Notice intents are always simulations; no transport is invoked by these records.
+CREATE TRIGGER makeup_notice_insert AFTER INSERT ON booking_makeup_credits
+WHEN NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1
+BEGIN INSERT OR IGNORE INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) VALUES(NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days')); END;
+CREATE TRIGGER makeup_notice_update AFTER UPDATE OF status,expires_at ON booking_makeup_credits
+BEGIN UPDATE booking_makeup_notices SET status='canceled' WHERE credit_id=NEW.id AND (NEW.status<>'open' OR expires_at<>NEW.expires_at); INSERT OR IGNORE INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) SELECT NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days') WHERE NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1; END;
+
+-- Keep the same cleanup even in SQLite consumers with foreign_keys disabled.
+CREATE TRIGGER makeup_manual_credit_unlink BEFORE DELETE ON booking_makeup_credits
+BEGIN UPDATE booking_makeup_operations SET credit_id=NULL WHERE credit_id=OLD.id; DELETE FROM booking_makeup_notices WHERE credit_id=OLD.id; END;
