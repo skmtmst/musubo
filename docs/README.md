@@ -2199,3 +2199,4 @@
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
 
 - [処理の途中で自動確認が誤って失敗する問題の修正履歴](release-log/unreleased/597-kenta-flaky-tests.md) — 反映履歴、確認 2026-12-20。
+- [検索欄を置く段の判定間違いの修正履歴](release-log/unreleased/596-kenta-audit-toolbar-exempt.md) — 反映履歴、確認 2026-12-20。
