@@ -707,7 +707,8 @@
     "814_booking_menu_folder_index.sql",
     "815_hq_media_boundaries.sql",
     "816_hq_media_cleanup.sql",
-    "818_broadcast_correction_senders.sql"
+    "818_broadcast_correction_senders.sql",
+    "822_hq_reward_origin.sql"
   ],
-  "migrationCount": 708
+  "migrationCount": 709
 }
