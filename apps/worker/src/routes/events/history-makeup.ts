@@ -1,4 +1,4 @@
-import { makeupRule, makeupExpiry } from '../../features/booking/booking-makeup/rules.js';
+import { makeupRule, makeupExpiry } from '../../features/booking/booking-makeup/index.js';
 
 /** 欠席実行と同じ現在の設定から、履歴の案内に必要な値だけを返す。 */
 export function eventBookingMakeupView(row: Record<string, unknown>, now: number) {

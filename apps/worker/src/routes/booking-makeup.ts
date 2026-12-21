@@ -5,9 +5,9 @@ import {GapError,gapAccount,gapBody,gapKey,gapWrite} from '../services/gap-commo
 import {absence,expireMakeup,makeupRule,makeupOptions,useMakeup} from '../features/booking/booking-makeup/index.js';
 import {resolveAccountIdFromLiff,verifyCallerLineUserId,resolveFriendId} from './booking.js';
 import {requirePermission} from '../middleware/role-guard.js';
-import {requireMakeupTest} from '../features/booking/booking-makeup/access.js';
-import {grantMakeup} from '../features/booking/booking-makeup/grant.js';
-import {operateMakeup} from '../features/booking/booking-makeup/operate.js';
+import {requireMakeupTest} from '../features/booking/booking-makeup/index.js';
+import {grantMakeup} from '../features/booking/booking-makeup/index.js';
+import {operateMakeup} from '../features/booking/booking-makeup/index.js';
 export const bookingMakeup=new Hono<Env>();
 bookingMakeup.onError((e,c)=>(c.req.path.startsWith('/api/liff/') ? liffBookingJson(c, {success:false,error:e instanceof GapError?e.code:'makeup_unavailable'}, e instanceof GapError?e.status:503) : c.json({success:false,error:e instanceof GapError?e.code:'makeup_unavailable'},e instanceof GapError?e.status:503)));
 async function self(c:Context<Env>){const a=await resolveAccountIdFromLiff(c),u=await verifyCallerLineUserId(c);if(!a||!u)throw new GapError('unauthorized',401);const f=await resolveFriendId(c,u,a);if(!f)throw new GapError('not_found',404);return {a,f};}
