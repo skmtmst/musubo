@@ -485,3 +485,15 @@ it('予約完了は連携の有無を確認できないSlack通知を約束せ�
   expect(host.textContent).toContain('配信の進み具合は「予約の内容を見る」から確認できます。')
   expect(linkText('予約の内容を見る')?.getAttribute('href')).toBe('/broadcasts/detail?id=broadcast-0')
 })
+
+it('詳細のテスト送信で共通情報の未送信理由を案内する', async () => {
+  const message = 'テスト送信していません。「営業時間」の共通情報を確認してください。'
+  const send = vi.spyOn(api.broadcasts, 'testSend').mockRejectedValueOnce(new ApiError(422, message, 'COMMON_VAR_UNRESOLVED'))
+  try {
+    await render(<BroadcastDetail {...detailProps()} />)
+    await act(async () => { buttonText('テストを送る')!.click() })
+    expect(host.textContent).toContain(message)
+    await render(<BroadcastDetail {...detailProps({broadcast:broadcast({id:'another-broadcast'})})} />)
+    expect(host.textContent).not.toContain(message)
+  } finally { send.mockRestore() }
+})

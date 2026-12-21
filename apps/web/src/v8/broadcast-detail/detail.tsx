@@ -1,4 +1,5 @@
 'use client'
+import { commonVarTestFailureMessage } from '@/lib/api/helpers/common-var-test-failure'
 import { knownValue } from '@/lib/known-value'
 
 import TextLink from '@/components/shared/text-link'
@@ -209,6 +210,7 @@ export default function BroadcastDetail({
   const cancelTicket = useRef<symbol | null>(null)
   const renderedCancelTicket = cancelTicket.current
   const [testing, setTesting] = useState(false)
+  const [testFailure, setTestFailure] = useState<{key:string;generation:number;message:string}|null>(null)
 
   const collision = useSaveConflict<ApiBroadcast>({
     contextKey: broadcast.id,
@@ -241,13 +243,18 @@ export default function BroadcastDetail({
   const sendTest = async () => {
     if (!canTestSend) return
     if (testing) return
+    const scope = broadcastScope.current
     setTesting(true)
+    setTestFailure(null)
     try {
       const res = await api.broadcasts.testSend(broadcast.id)
       if (!res.success) throw new Error(res.error)
       notifyToast(`テスト送信が完了しました（成功 ${res.sent ?? 0} 件・失敗 ${res.failed ?? 0} 件）。`)
-    } catch {
-      notifyToast('テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。', { tone: 'error' })
+    } catch (error) {
+      const message = commonVarTestFailureMessage(error)
+      if (message) {
+        if (scope.generation === broadcastScope.current.generation) setTestFailure({...scope,message})
+      } else notifyToast('テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。', { tone: 'error' })
     } finally {
       setTesting(false)
     }
@@ -350,6 +357,9 @@ export default function BroadcastDetail({
               複製して作る
             </Button>
           ) : null}</>} />
+
+      {testFailure?.key === broadcastScopeKey && testFailure.generation === broadcastScope.current.generation
+        ? <Notice tone="danger" role="alert" onClose={() => setTestFailure(null)}>{testFailure.message}</Notice> : null}
 
       {conflict ? (
         <div className={styles.conflictWrap} data-design-node="Q28Gb">

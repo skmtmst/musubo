@@ -1,5 +1,6 @@
 'use client'
 
+import { commonVarTestFailureMessage } from '@/lib/api/helpers/common-var-test-failure'
 import { cancelConflictMessage } from '@/v8/broadcast-detail/display'
 import { isSaveConflict } from '@/components/shared/save-conflict'
 
@@ -296,8 +297,8 @@ function ReservedBroadcastContent() {
       const result = await api.broadcasts.testSend(broadcast.id)
       if (!result.success) throw new Error(result.error)
       notifyToast(`テスト送信が完了しました（成功 ${result.sent ?? 0}件・失敗 ${result.failed ?? 0}件）。`)
-    } catch {
-      setActionError('テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。')
+    } catch (error) {
+      setActionError(commonVarTestFailureMessage(error) ?? 'テスト送信できませんでした。テスト送信先の設定と配信内容を確認してください。')
     } finally {
       setActionBusy(null)
     }

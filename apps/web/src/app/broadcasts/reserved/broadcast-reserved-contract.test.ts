@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api/transport/errors'
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -138,4 +139,13 @@ describe('一斉配信の予約完了画面の振る舞い', () => {
     await screen.findByRole('heading', { name: '秋のお知らせ' })
     expect(screen.queryByRole('button', { name: /予約を取り消す/ })).toBeNull()
   })
+})
+
+it('予約完了後のテストでも共通情報の不足理由を表示する', async () => {
+  const message = 'テスト送信していません。「営業時間」の共通情報を確認してください。'
+  fx.testSend.mockRejectedValueOnce(new ApiError(422, message, 'COMMON_VAR_UNRESOLVED'))
+  render(React.createElement(PageChromeProvider, null, React.createElement(ReservedPage)))
+  await screen.findByRole('heading', {name:'秋のお知らせ'})
+  fireEvent.click(screen.getByRole('button', {name:/テストを送る/}))
+  expect(await screen.findByText(message)).toBeTruthy()
 })

@@ -218,6 +218,14 @@ describe('フォームと権限',()=>{
  it('取得失敗を未保存の見本として扱わず、理由と読み直しを出す',async()=>{f.read.mockRejectedValue(new Error('通信できません'));render(<LineFollowupV8/>);await screen.findByText('通信できません');expect(screen.queryByRole('article')).toBeNull();expect(screen.getByRole('button',{name:'もう一度読み込む'})).toBeTruthy()})
 })
 describe('テストと公開・承認',()=>{
+ it('共通情報が未解決なら名前付きの案内を出し開始しない',async()=>{
+  const message='テスト送信していません。「営業時間」の共通情報を確認してください。'
+  f.test.mockRejectedValue(new ApiError(422,message,'COMMON_VAR_UNRESOLVED'))
+  await open();fireEvent.click(screen.getByRole('button',{name:'自分の LINE で試す'}))
+  expect(await screen.findByText(message)).toBeTruthy();expect(f.start).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button',{name:'この内容で送り始める'})).toBeNull()
+ })
+
  async function open(){await ready();fireEvent.click(within(card('reservation_created')).getByRole('button',{name:'試す・送り始める'}));await screen.findByRole('dialog')}
  it('試し送信と開始の確認に操作先と環境を表示する',async()=>{await open();const dialog=screen.getByRole('dialog');expect(dialog.textContent).toContain('LINEアカウント');expect(dialog.textContent).toContain('店舗');expect(dialog.textContent).toContain('環境')})
  it('本人のテスト成功後だけ、同じ指紋で公開と承認を呼ぶ',async()=>{await open();fireEvent.click(screen.getByRole('button',{name:'自分の LINE で試す'}));await screen.findByRole('button',{name:'この内容で送り始める'});expect(f.start).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'この内容で送り始める'}));await waitFor(()=>expect(f.start).toHaveBeenCalledWith('a','s','reservation_created',1,'tested-hash'))})

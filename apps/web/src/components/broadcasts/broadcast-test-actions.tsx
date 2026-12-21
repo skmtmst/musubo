@@ -4,6 +4,7 @@ import type { BroadcastStepKey } from '@/components/broadcasts/broadcast-steps'
 
 
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { commonVarTestFailureMessage } from '@/lib/api/helpers/common-var-test-failure'
 import { api,type ApiBroadcast } from '@/lib/api'
 import { notifyToast } from '@/components/shared/toast'
 import { formatTime } from '@/lib/format'
@@ -60,6 +61,13 @@ export async function testBroadcast({ isCurrent, onDraftSaved, persistDraft, rej
       return acknowledged
     } catch (saveFailure) {
       if (acknowledged) { notifyToast('送信は受け付けました。表示を読み直してください。'); return true }
+      const commonVarFailure = commonVarTestFailureMessage(saveFailure)
+      if (commonVarFailure) {
+        const view = { kind: 'error' as const, message: commonVarFailure }
+        setTestResult(view)
+        setTestHistory(history => [view, ...history])
+        return false
+      }
       const fieldFailure = saveErrors.capture(saveFailure);
       setTestRetryBlocked(attempted)
 
