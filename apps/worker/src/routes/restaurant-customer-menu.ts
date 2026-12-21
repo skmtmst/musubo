@@ -56,7 +56,7 @@ export function registerRestaurantCustomerMenuRoutes(routes: Hono<Env>) {
       height: media.height,
     });
     if (!gate.allowed) return notFound(c);
-    const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, gate.etag);
+    const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, gate.etag, {kind:'deliver',db:c.env.DB});
     if (!object) return notFound(c);
     return new Response(object.body, { headers: {
       'Content-Type': media.mime_type,

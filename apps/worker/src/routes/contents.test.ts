@@ -171,7 +171,7 @@ const del = vi.fn().mockResolvedValue(undefined);
 const head = vi.fn();
 const get = vi.fn();
 const env = {
-  DB: { prepare: () => ({ bind: () => ({ first: async () => null, all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 1 } }) }) }), batch: async () => [] } as unknown as D1Database,
+  DB: { prepare: (sql:string) => ({ bind: () => ({ first: async () => sql.startsWith('SELECT 1 FROM shop_media_trash')?{found:1}:null, all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 1 } }) }) }), batch: async () => [] } as unknown as D1Database,
   IMAGES: { put, delete: del, head, get } as unknown as R2Bucket,
   WORKER_URL: 'https://api.example.com',
   CF_ACCOUNT_ID: 'cf-account',
@@ -1027,13 +1027,13 @@ describe('メディアの削除', () => {
     expect(mocks.deleteMedia).not.toHaveBeenCalled();
   });
 
-  it('実体の削除後に、占有した操作としてDBの行を消す', async () => {
+  it('ゴミ箱へ入れる時点では実体やDBのメディア行を消さない', async () => {
     await req('/api/media/md-1?accountId=account-1', 'DELETE');
-    expect(mocks.deleteMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', expect.objectContaining({ lockId: 'file-scan-delete:media:md-1', r2Key: MEDIA.r2_key }));
-    expect(del.mock.invocationCallOrder[0]).toBeLessThan(mocks.deleteMedia.mock.invocationCallOrder[0]);
+    expect(mocks.deleteMedia).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
   });
-  it('検査ファイルの削除と競合した素材は保管庫に触れない', async () => {
-    const batch = vi.spyOn(env.DB, 'batch').mockRejectedValueOnce(new Error('malformed JSON'));
+  it('ゴミ箱への保存が競合したら409を返し保管庫に触れない', async () => {
+    const batch = vi.spyOn(env.DB, 'batch').mockRejectedValueOnce(new Error('SHOP_MEDIA_CONFLICT'));
     const res = await req('/api/media/md-1?accountId=account-1', 'DELETE'); batch.mockRestore();
     expect(res.status).toBe(409); expect(del).not.toHaveBeenCalled(); expect(mocks.deleteMedia).not.toHaveBeenCalled();
   });
@@ -1132,22 +1132,17 @@ describe('#667 N-197 編集・削除のAPIはowner/adminのみ', () => {
     expect(mocks.updateMedia).toHaveBeenCalled();
   });
 
-  it('adminの削除は通る（使われていなければ）', async () => {
-    const res = await req('/api/media/md-1?accountId=account-1', 'DELETE', undefined, 'admin');
+  it.each(['admin','owner'] as const)('%sの削除は通る（使われていなければ）', async role => {
+    const res = await req('/api/media/md-1?accountId=account-1', 'DELETE', undefined, role);
     expect(res.status).toBe(200);
-    expect(mocks.deleteMedia).toHaveBeenCalled();
+    expect(mocks.deleteMedia).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
   });
 
   it('ownerの名前変更は通る', async () => {
     const res = await req('/api/media/md-1?accountId=account-1', 'PATCH', { filename: 'b.png' }, 'owner');
     expect(res.status).toBe(200);
     expect(mocks.updateMedia).toHaveBeenCalled();
-  });
-
-  it('ownerの削除は通る（使われていなければ）', async () => {
-    const res = await req('/api/media/md-1?accountId=account-1', 'DELETE', undefined, 'owner');
-    expect(res.status).toBe(200);
-    expect(mocks.deleteMedia).toHaveBeenCalled();
   });
 
   it('ownerの影響確認は通る', async () => {
@@ -2634,10 +2629,11 @@ it('メディアは版の指定なし・古い版で保存しない', async () =
   expect(stale.status).toBe(409);
   expect(mocks.updateMedia).not.toHaveBeenCalled();
 });
-it('保管庫の削除に失敗したら記録を消さず再試行できる', async () => {
-  vi.mocked(env.IMAGES.delete).mockRejectedValueOnce(new Error('R2 unavailable'));
+it('ゴミ箱の保存に失敗したら実体を消さず再試行できる', async () => {
+  const batch=vi.spyOn(env.DB,'batch').mockRejectedValueOnce(new Error('D1 unavailable'));
   const response = await req('/api/media/md-1?accountId=account-1', 'DELETE');
   expect(response.status).toBe(503);
-  expect(await response.json()).toMatchObject({ code: 'MEDIA_STORAGE_DELETE_FAILED' });
+  expect(await response.json()).toMatchObject({ success:false });
+  expect(del).not.toHaveBeenCalled();batch.mockRestore();
   expect(mocks.deleteMedia).not.toHaveBeenCalled();
 });

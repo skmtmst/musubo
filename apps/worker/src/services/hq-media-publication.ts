@@ -56,7 +56,7 @@ export async function withHqMediaMessagePublication<T,R>(db:D1Database,tenantId:
           } else {
             const gate=await checkMediaGate(db,runtime.bucket,{id:row.media_id,lineAccountId:null,r2Key:row.r2_key,filename:row.filename,mimeType:row.mime_type,sizeBytes:row.size_bytes,width:row.width,height:row.height});
             if(!gate.allowed)throw new HqMediaMessageUrlError(`公開できません。${gate.message}`);
-            const object=await getPinnedMediaObject(runtime.bucket,row.r2_key,gate.etag);
+            const object=await getPinnedMediaObject(runtime.bucket,row.r2_key,gate.etag, {kind:'deliver',db:db});
             if(!object)throw new HqMediaMessageUrlError('公開する原本を確認できません。画像を選び直してください');
             const bytes=new Uint8Array(await object.arrayBuffer()),ext=row.mime_type==='image/png'?'png':row.mime_type==='image/webp'?'webp':row.mime_type==='video/mp4'?'mp4':'jpg';
             const {id:publicationId,key}=await publicationKey(tenantId,row.media_id,row.r2_key,ext);

@@ -26,6 +26,8 @@ export type WorkerBindings = {
      * 未設定の環境（手元・試験）では変換を飛ばして元の画像を保存する。
      */
     CF_IMAGES?: ImagesBinding;
+    SHOP_MEDIA_PURGE_ENABLED?: string;
+    SHOP_MEDIA_PURGE_D1_PLAN?: string;
     HQ_MEDIA_PURGE_ENABLED?: string;
     HQ_MEDIA_PURGE_D1_PLAN?: 'free'|'paid';
     BANNER_GENERATION_WORKFLOW?: Workflow<BannerGenerationRequest>;

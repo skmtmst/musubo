@@ -1,3 +1,4 @@
+import {getShopDeliveryObject} from './media-upload-storage.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { encryptCredential, decryptCredential } from '@line-crm/db';
@@ -668,7 +669,7 @@ export async function instagramImageUrl(
   env: Env['Bindings'],
   input: { r2Key: string; sourceUrl: string; origin: string },
 ): Promise<string> {
-  const object = await env.IMAGES.get(input.r2Key);
+  const object = await getShopDeliveryObject(env.DB,env.IMAGES,input.r2Key);
   if (!object) throw new InstagramError('instagram_image_unavailable', 422);
   const bytes = new Uint8Array(await object.arrayBuffer());
   const meta = detectImageMeta(bytes);

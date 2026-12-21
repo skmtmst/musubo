@@ -1,3 +1,5 @@
+import {registeredDeliveryStream} from './shop-media-streams.js';
+import {markShopMediaPublished} from './shop-media-publication.js';
 /** 署名するのは一時キーだけとし、公開キーへの書込は Worker に限る。 */
 export function mediaUploadKey(sessionId: string): string {
   return `private/media-uploads/${sessionId}`;
@@ -35,8 +37,16 @@ export async function copyMediaUpload(
 }
 
 /** 条件不一致の結果は metadata だけなので、読めるオブジェクトとして返さない。 */
-export async function getPinnedMediaObject(bucket: R2Bucket, key: string, etag?: string): Promise<R2ObjectBody | null> {
-  if (!etag) return bucket.get(key);
-  const object = await bucket.get(key, { onlyIf: { etagMatches: etag } });
-  return object && 'body' in object ? object : null;
+export async function getPinnedMediaObject(bucket: R2Bucket, key: string, etag: string | undefined, purpose:{kind:"internal"}|{kind:"deliver";db:D1Database}): Promise<R2ObjectBody | null> {
+  if(purpose.kind==='deliver' && key.startsWith('media/'))await markShopMediaPublished(purpose.db,key);
+  const object = await (etag?bucket.get(key,{onlyIf:{etagMatches:etag}}):bucket.get(key));
+  if(!object||!('body' in object))return null;
+  if(purpose.kind==='deliver')registeredDeliveryStream(object.body);
+  return object;
+}
+
+/** 派生画像・外部へのバイナリ送信・HTTP応答専用。検査のgetとは区別する。 */
+export async function getShopDeliveryObject(db:D1Database,bucket:R2Bucket,key:string,options?:R2GetOptions):Promise<R2ObjectBody|null>{
+ if(key.startsWith('media/'))await markShopMediaPublished(db,key);
+ const object=await (options?bucket.get(key,options):bucket.get(key));if(!object||!('body' in object))return null;registeredDeliveryStream(object.body);return object;
 }

@@ -1,3 +1,4 @@
+import {assertMediaReplacementDestination} from './reference-destinations.js';
 import { getMediaVersionKeys } from './storage-keys.js';
 import { mediaLiveContentPath, type Media, USAGE_REPLACE_PAIR_CHUNK } from './primitives.js';
 import { LOOKUP_CHUNK, isMissingTableError } from './definitions.js';
@@ -327,6 +328,7 @@ export async function retargetMediaUsageReference(
 
   const statements: D1PreparedStatement[] = mediaUpdateStatement ? [mediaUpdateStatement] : [];
   for (const [column, value] of Object.entries(row.columns)) {
+    assertMediaReplacementDestination(targetTable,column);
     const pairs: Array<[string, string]> = [];
     if (input.target.mode === 'live') {
       for (const version of versionRows) {

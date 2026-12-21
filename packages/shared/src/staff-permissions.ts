@@ -91,7 +91,7 @@ export const DELIVERY_FEATURE_POLICIES = {
   nenCampaigns: { key: '/nen-campaigns', api: ['/api/nen-campaigns'], edit: '/nen-campaigns' },
   nenMembers: { key: '/nen-members', api: ['/api/nen-members'], edit: '/nen-members' },
   webinars: { key: '/webinars', api: ['/api/webinars'], edit: '/webinars', export: 'administrator' },
-  contents: { key: '/contents', api: ['/api/contents', '/api/media', '/api/file-scans'], edit: '/contents' },
+  contents: { key: '/contents', api: ['/api/contents', '/api/media', '/api/media-cleanup', '/api/file-scans'], edit: '/contents' },
   commonVars: { key: '/contents/vars', api: ['/api/common-vars'], edit: '/contents/vars', export: 'administrator' },
   forms: { key: '/form-submissions', api: ['/api/forms'], edit: '/form-submissions', publish: 'form.definition.publish', archive: 'form.definition.archive', export: 'form.submission.export', managersOnly: ['publish', 'archive'] },
 } satisfies Record<string, { key: string; api: string[]; edit: string; test?: string; export?: string; publish?: string; archive?: string; managersOnly?: readonly StaffFeatureOperation[]; bundled?: readonly string[] }>;

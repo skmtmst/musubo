@@ -70,9 +70,11 @@ name = "musubo-banner-generation-stg"
 class_name = "BannerGenerationWorkflow"
 
 [triggers]
-crons = ["2-57/5 * * * *", "*/2 * * * *", "3-58/5 * * * *"]
+crons = ["2-57/5 * * * *", "*/2 * * * *", "3-58/5 * * * *", "4-59/5 * * * *"]
 
 [vars]
+SHOP_MEDIA_PURGE_ENABLED = "false"
+SHOP_MEDIA_PURGE_D1_PLAN = "free"
 HQ_MEDIA_PURGE_ENABLED = "false"
 HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "staging"

@@ -99,8 +99,10 @@ function setup() {
 }
 
 function contents(db: Database.Database) {
-  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[];
-  return Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]));
+  const tables = db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+  return Object.fromEntries(tables.map(({ name,sql }) => [name, /WITHOUT ROWID/i.test(sql)
+    ? db.prepare(`SELECT * FROM "${name}"`).all().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
+    : db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]));
 }
 
 function migrate(db: Database.Database) { db.transaction(() => db.exec(migration))(); }

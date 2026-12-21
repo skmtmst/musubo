@@ -14,6 +14,11 @@ export function createD1Timing(): D1Timing {
 
 const bindingIdentities = new WeakMap<D1Database, D1Database>();
 
+/** 追加の保護proxyも、DB単位のcacheには元のBindingを使う。 */
+export function registerD1BindingIdentity(wrapped: D1Database, source: D1Database): void {
+  bindingIdentities.set(wrapped, d1BindingIdentity(source));
+}
+
 /** 既存のDB別cacheの鍵だけに使う。実際のSQLは計測付きBindingで実行する。 */
 export function d1BindingIdentity(db: D1Database): D1Database {
   return bindingIdentities.get(db) ?? db;

@@ -356,7 +356,7 @@ async function serveMediaFile(
     }
     return c.json({ success: false, code: gate.code, error: gate.message }, 409);
   }
-  const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, gate.etag);
+  const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, gate.etag, {kind:'deliver',db:c.env.DB});
   if (!object) return c.json({ success: false, error: 'Not found' }, 404);
   if (opts.auditDownload) {
     auditLog(c, 'media.download', { kind: 'media', id }, { result: 'success', lineAccountId: accountId });

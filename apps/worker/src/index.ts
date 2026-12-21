@@ -1,3 +1,6 @@
+import {withShopMediaOutbound,shopMediaBindings} from './services/shop-media-outbound.js';
+import {shopMediaCleanupRetry} from './routes/shop-media-cleanup-retry.js';
+import {shopMediaConflictBoundary} from './middleware/shop-media-conflict.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
@@ -305,6 +308,11 @@ app.use('*', timingMiddleware('cors', cors({
 })));
 
 // 認証処理へ負荷を掛ける前に、不正な大量要求をレート制限で止める。
+app.use('*', shopMediaConflictBoundary);
+app.use('*', async (c, next) => {
+  c.env = shopMediaBindings(c.env);
+  return withShopMediaOutbound(c.env, next);
+});
 app.use('*', htmlSecurityMiddleware);
 app.use('*', timingMiddleware('rate', rateLimitMiddleware));
 
@@ -521,6 +529,7 @@ app.route('/', friendAddRules);
 // /api/common-vars/exports は contents の /api/common-vars/:id より先に
 // 登録しないと、静的な 'exports' が :id に取られて届かない。
 app.route('/', commonVarExports);
+app.route('/', shopMediaCleanupRetry);
 app.route('/', contents);
 app.route('/', fileScan);
 app.route('/', analytics);
@@ -1160,7 +1169,7 @@ export default {
       return;
     }
     for (const message of batch.messages) {
-      await withInvocation('queue', () => resumeInvocation(message.body?.requestId, async () => {
+      await withInvocation('queue', () => withShopMediaOutbound(env, () => resumeInvocation(message.body?.requestId, async () => {
         try {
           await processCodexMentionMessage(env, message.body);
           message.ack();
@@ -1184,7 +1193,7 @@ export default {
             message.retry({ delaySeconds: 60 });
           }
         }
-      }));
+      })));
     }
   },
   async email(
@@ -1196,6 +1205,6 @@ export default {
       message.setReject('Staging QA outbound stop is active');
       return;
     }
-    await withInvocation('email', () => routeInboundEmail(message, env));
+    await withInvocation('email', () => withShopMediaOutbound(env, () => routeInboundEmail(message,shopMediaBindings(env))));
   },
 };

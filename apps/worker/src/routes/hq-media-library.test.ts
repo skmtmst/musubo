@@ -16,7 +16,7 @@ function fakeBucket() {
       put: vi.fn(async (key: string, value: Uint8Array | ArrayBuffer) => { store.set(key, value instanceof Uint8Array ? value : new Uint8Array(value)); }),
       get: vi.fn(async (key: string) => {
         const hit = store.get(key);
-        return hit ? { arrayBuffer: async () => hit.buffer.slice(hit.byteOffset, hit.byteOffset + hit.byteLength) } : null;
+        return hit ? { body: new ReadableStream(), arrayBuffer: async () => hit.buffer.slice(hit.byteOffset, hit.byteOffset + hit.byteLength) } : null;
       }),
       delete: vi.fn(async (key: string) => { store.delete(key); }),
     } as unknown as R2Bucket,

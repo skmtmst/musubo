@@ -120,6 +120,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   feature('/api/traffic-pools', 'multi_store_hierarchy'),
   feature('/api/images', 'media'),
   feature('/api/media', 'media'),
+  feature('/api/media-cleanup', 'media'),
   feature('/api/file-scans', 'media'),
   feature('/api/common-vars', 'common_vars'),
   feature('/api/contents', 'media'),

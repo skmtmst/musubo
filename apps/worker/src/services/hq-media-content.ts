@@ -28,7 +28,7 @@ export async function hqMediaContent(c: Context<Env>, publish: boolean) {
   const gate = await checkMediaGate(c.env.DB, c.env.IMAGES, { id: row.media_id, lineAccountId: null, r2Key: row.r2_key,
     filename: row.filename, mimeType: row.mime_type, sizeBytes: row.size_bytes, width: row.width, height: row.height });
   if (!gate.allowed) return c.json({ success: false, code: gate.code, error: gate.message }, 409);
-  const object = await getPinnedMediaObject(c.env.IMAGES, row.r2_key, gate.etag);
+  const object = await getPinnedMediaObject(c.env.IMAGES, row.r2_key, gate.etag, {kind:'deliver',db:c.env.DB});
   if (!object) return c.json({ success: false, error: 'ファイルが見つかりません' }, 404);
   return new Response(object.body, { headers: { 'Content-Type': row.mime_type,
     'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });

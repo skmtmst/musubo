@@ -6,7 +6,7 @@ vi.mock('../features/media/media-metadata.js',()=>({imageDimensions:()=>({width:
 describe('イメージマップのR2画像',()=>{
  it('5種類の幅を実際に変換し、拡張子のないURLで保存する',async()=>{
   const transform=vi.fn();const put=vi.fn();const run=vi.fn();
-  const env={DB:{prepare:()=>({bind:()=>({first:async()=>({id:'m',line_account_id:'a'}),run})})},IMAGES:{get:async()=>({size:4,arrayBuffer:async()=>new Uint8Array([137,80,78,71]).buffer}),put},CF_IMAGES:{input:()=>({transform:(options:unknown)=>{transform(options);return{output:async()=>({image:()=>new Uint8Array([137,80,78,71])})};}})}} as unknown as Env['Bindings'];
+  const env={DB:{prepare:()=>({bind:()=>({first:async()=>({id:'m',line_account_id:'a'}),run})})},IMAGES:{get:async()=>({body:new ReadableStream(),size:4,arrayBuffer:async()=>new Uint8Array([137,80,78,71]).buffer}),put},CF_IMAGES:{input:()=>({transform:(options:unknown)=>{transform(options);return{output:async()=>({image:()=>new Uint8Array([137,80,78,71])})};}})}} as unknown as Env['Bindings'];
   const payload={imageUrl:'https://worker.example/images/source.png',tapAreas:[{x:0,y:0,width:100,height:100,actionType:'message',text:'予約'}]};
   const result=await prepareImagemapImages(env,payload,'a','https://worker.example');
   expect(result.baseSize).toEqual({width:1040,height:520});

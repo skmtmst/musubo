@@ -33,7 +33,8 @@ test('選んだ欄だけ・担当店だけ・非削除だけ返し、個人情�
 });
 test('2,000件・7欄を一括取得し、bindは固定数・問い合わせは1回',async()=>{
   const ids=Array.from({length:2000},(_,i)=>'perf-'+i);
-  f.raw.transaction(()=>{for(const id of ids){insertFriend(f.raw,id,{line_account_id:'a'});f.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES(?,'fixed-allergy','[\"卵\",\"乳\"]')").run(id)}})();
+  const insertValue=f.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES(?,'fixed-allergy','[\"卵\",\"乳\"]')");
+  f.raw.transaction(()=>{for(const id of ids){insertFriend(f.raw,id,{line_account_id:'a'});insertValue.run(id)}})();
   const prepare=vi.spyOn(f.db,'prepare');const started=performance.now();
   const result=await getFriendListFieldValues(f.db,{friendIds:ids,columns:['fixed:name','fixed:kana','fixed:birthday','fixed:age','fixed:email','fixed:tel','fixed:allergy'],tenantId:DEFAULT_TENANT_ID,canSeePersonal:true});
   const elapsed=performance.now()-started;

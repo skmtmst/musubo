@@ -1,3 +1,5 @@
+import {getShopDeliveryObject} from '../services/media-upload-storage.js';
+import {withShopMediaOutbound,shopMediaBindings} from '../services/shop-media-outbound.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import type { Env } from '../worker-env.js';
@@ -48,7 +50,7 @@ import { runFrequentHeavyJobs } from './frequent.js';
 import { runSixHourlyHeavyJobs } from './six-hourly.js';
 
 // 稼働中の全 LINE アカウントを対象にする。
-export async function scheduled(
+async function scheduledWork(
   event: ScheduledEvent,
   env: Env['Bindings'],
   ctx: ExecutionContext,
@@ -96,6 +98,11 @@ export async function scheduled(
     return;
   }
   const lane = scheduledLane(event.cron);
+  if(lane==='shopMediaPurge'){
+    const {runShopMediaPurgeTick}=await import('../services/shop-media-purge-tick.js');
+    await runIsolatedScheduledJobs([{name:'shop media retention',run:()=>runShopMediaPurgeTick(env)}]);
+    return;
+  }
   if(lane==='hqMediaPurge'){
     if(env.HQ_MEDIA_PURGE_ENABLED==='true')await runIsolatedScheduledJobs([{name:'HQ media retention',run:async()=>{
       const {runHqMediaPurgeTick}=await import('../services/hq-media-purge-tick.js');await runHqMediaPurgeTick(env);
@@ -599,7 +606,7 @@ export async function scheduled(
     } = await import('../lib/rich-menu-publisher.js');
     const r2Adapter = {
       async get(key: string) {
-        const obj = await env.IMAGES.get(key);
+        const obj = await getShopDeliveryObject(env.DB,env.IMAGES,key);
         if (!obj) return null;
         return { body: obj.body as ReadableStream };
       },
@@ -978,4 +985,8 @@ export async function scheduled(
   // (planned alongside the multi-provider UI work). Keeping the service file
   // (apps/worker/src/services/duplicate-detect.ts) and the existing
   // `重複:` tag rows untouched until that replacement lands.
+}
+
+export function scheduled(event:ScheduledEvent,env:Env['Bindings'],ctx:ExecutionContext):Promise<void>{
+ return withShopMediaOutbound(env,()=>scheduledWork(event,shopMediaBindings(env),ctx));
 }

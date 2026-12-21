@@ -14,6 +14,7 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
   ...ACCOUNT_EMAIL_BASELINE,
+  'POST /api/media-cleanup/{id}/retry',
   'GET /api/interpolation/candidates',
   'GET /api/instagram/inbox',
   'GET /api/instagram/inbox-status',

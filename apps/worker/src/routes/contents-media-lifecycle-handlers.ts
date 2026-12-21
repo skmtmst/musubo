@@ -1,9 +1,10 @@
+import {isShopMediaConflict} from '../middleware/shop-media-conflict.js';
+import {trashShopMedia} from '../services/shop-media-trash.js';
 import { findDirectMediaUsages } from '../features/media/index.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
-import { getMediaVersionKeys } from '@line-crm/db';
-import { getMediaById, getFolderById, updateMedia, deleteMedia, getMediaUsages, getMediaDeleteImpactSnapshot, isMissingTableError, applyMediaReplacementPlan, getMediaVersionList, getMediaLiveTarget, getMediaUsageReferenceStates, retargetMediaUsageReference, MediaUsageReferenceError, MEDIA_REF_KINDS, jstNow, getCommonVars, countCommonVars, COMMON_VARS_LIST_LIMIT, getCommonVarUsageSummaries, getCommonVarByIdIncludingArchived, getCommonVarUsageImpact, getCommonVarVersions, type CommonVar } from '@line-crm/db';
+import { getMediaById, getFolderById, updateMedia, getMediaUsages, getMediaDeleteImpactSnapshot, isMissingTableError, applyMediaReplacementPlan, getMediaVersionList, getMediaLiveTarget, getMediaUsageReferenceStates, retargetMediaUsageReference, MediaUsageReferenceError, MEDIA_REF_KINDS, jstNow, getCommonVars, countCommonVars, COMMON_VARS_LIST_LIMIT, getCommonVarUsageSummaries, getCommonVarByIdIncludingArchived, getCommonVarUsageImpact, getCommonVarVersions, type CommonVar } from '@line-crm/db';
 import { inputError } from '../lib/input-errors.js';
 import { isWebinarSource, privateImageKey, publicDeliveryContentType, publicImageKey } from '../services/image-access.js';
 import { fail } from '../lib/fail.js';
@@ -13,7 +14,6 @@ import type { Env } from '../worker-env.js';
 
 import { auditLog } from '../lib/audit-log.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { claimFileDeletion, fileDeletionGuard, mediaDeletionLockId, releaseFileDeletion } from '../services/file-deletion-lock.js';
 import { scanSingleMediaUsage } from '../features/media/media-usage-scan/index.js';
 import { checkMediaGate, getMediaGateInfo } from '../services/file-scan.js';
 import { isValidUsageExpiryDate, uploaderNameMap, serializeMedia, mediaArchiveRoute, replacementImpact, RequestBodyError, COMMON_VAR_USAGE_KIND_LABELS, serializeVar, emptyCommonVarUsageImpact, serializeCommonVarDeleteImpact } from './contents-definition.js';
@@ -42,7 +42,7 @@ export const get__media_id_content_1 = async (c: Context<Env, "/media/:id/conten
   if (!liveGate.allowed) {
     return c.json({ success: false, code: liveGate.code, error: liveGate.message }, 409);
   }
-  const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, liveGate.etag);
+  const object = await getPinnedMediaObject(c.env.IMAGES, media.r2_key, liveGate.etag, {kind:'deliver',db:c.env.DB});
   if (!object) return c.json({ success: false, error: 'Not found' }, 404);
   const etag = typeof object.etag === 'string' && object.etag ? object.etag : null;
   if (etag && c.req.header('if-none-match') === etag) {
@@ -524,26 +524,10 @@ export const delete__api_media_id_8 = async (c: Context<Env, "/api/media/:id">) 
       );
     }
 
-    // 実体の削除失敗は記録を保持して再試行できるようにする。
-    if (!c.env.IMAGES) return c.json({ success: false, code: 'MEDIA_STORAGE_UNAVAILABLE', error: '保管庫へ接続できないため削除していません' }, 503);
-    const lock = await claimFileDeletion(c.env.DB, mediaDeletionLockId(id), c.get('staff')?.id ?? 'unknown');
-    if (!lock) return c.json({ success: false, error: 'ファイルの状態が変わりました。読み直してください' }, 409);
-    try {
-      const latest = await getMediaById(c.env.DB, id, accountId);
-      if (!latest || latest.r2_key !== existing.r2_key) {
-        await releaseFileDeletion(c.env.DB, lock);
-        return c.json({ success: false, error: 'ファイルの状態が変わりました。読み直してください' }, 409);
-      }
-      const keys = await getMediaVersionKeys(c.env.DB, id);
-      await fileDeletionGuard(c.env.DB, lock).first();
-      await c.env.IMAGES.delete([...new Set([existing.r2_key, ...keys])]);
-      await deleteMedia(c.env.DB, id, accountId, { lockId: lock.id, token: lock.token, r2Key: existing.r2_key });
-    } catch {
-      await releaseFileDeletion(c.env.DB, lock).catch(() => {});
-      return c.json({ success: false, code: 'MEDIA_STORAGE_DELETE_FAILED', error: 'ファイルを削除できませんでした。記録を保持しているので、もう一度お試しください' }, 503);
-    }
+    await trashShopMedia(c.env.DB,id,accountId,c.get('staff')?.id??null);
     return c.json({ success: true, data: null });
   } catch (err) {
+    if(isShopMediaConflict(err))return c.json({success:false,code:'SHOP_MEDIA_DELETING',error:'このファイルは削除中または削除できない状態です。読み直してください。'},409);
     logger.error("contents.media_id_delete_failed");
     return c.json({ success: false, error: '削除したときの影響を確認できませんでした' }, 503);
   }

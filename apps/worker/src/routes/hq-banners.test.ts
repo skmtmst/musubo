@@ -36,7 +36,7 @@ function fakeBucket() {
       get: vi.fn(async (key: string) => {
         const hit = store.get(key);
         if (!hit) return null;
-        return { arrayBuffer: async () => hit.bytes.buffer.slice(hit.bytes.byteOffset, hit.bytes.byteOffset + hit.bytes.byteLength) };
+        return { body: new ReadableStream(), arrayBuffer: async () => hit.bytes.buffer.slice(hit.bytes.byteOffset, hit.bytes.byteOffset + hit.bytes.byteLength) };
       }),
       head: vi.fn(async (key:string) => store.has(key) ? {key,size:store.get(key)!.bytes.length} : null),
       delete: vi.fn(async (key: string) => { store.delete(key); }),

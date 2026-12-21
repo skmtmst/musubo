@@ -565,7 +565,7 @@ export const get__api_media_id_versions_versionNo_download_11 = async (c: Contex
     auditLog(c, 'media.download', { kind: 'media', id }, { result: 'denied', lineAccountId: accountId });
     return c.json({ success: false, code: versionGate.code, error: versionGate.message }, 409);
   }
-  const object = await getPinnedMediaObject(c.env.IMAGES, version.r2_key, versionGate.etag);
+  const object = await getPinnedMediaObject(c.env.IMAGES, version.r2_key, versionGate.etag, {kind:'deliver',db:c.env.DB});
   if (!object) return c.json({ success: false, error: 'Not found' }, 404);
   auditLog(c, 'media.download', { kind: 'media', id }, { result: 'success', lineAccountId: accountId });
   // どの版か分かる名前で保存する（例: a.png → a-v1.png）。

@@ -1,3 +1,4 @@
+import {getShopDeliveryObject} from '../services/media-upload-storage.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
@@ -402,7 +403,7 @@ async function handleManualPublish(
     const line = createLineClient(account.channel_access_token);
     const r2Adapter: R2Like = {
       async get(key) {
-        const obj = await c.env.IMAGES.get(key);
+        const obj = await getShopDeliveryObject(c.env.DB,c.env.IMAGES,key);
         if (!obj) return null;
         return { body: obj.body as ReadableStream };
       },
