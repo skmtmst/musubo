@@ -220,6 +220,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const currentLayoutScope = useRef(layoutScope)
   currentLayoutScope.current = layoutScope
   const [presentationRead, setPresentationRead] = useState(0)
+  const [layoutFailed, setLayoutFailed] = useState(false)
   const reloadPresentation = () => { invalidateApiReads('/api/dashboard/style', accountId); loadedLayoutScope.current = null; setPresentationRead(value => value + 1) }
   const [selectionState, setSelectionState] = useState<{ scope: string; metricIds?: string[]; metricsCustomized?: boolean } | null>(null)
   const applyPresentation = (next: { cards: StyleCard[]; version: number; metricIds?: string[]; metricsCustomized?: boolean }, reset = false) => {
@@ -232,7 +233,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   useEffect(() => {
     if (!accountId || (!viewOpen && loadedLayoutScope.current === layoutScope)) return
     let active = true
-    setLayout(null)
+    // 同じ店の表示設定を読み直す間は、前の表示を残す（窓が空になって何もできないように見えない）。
+    if (loadedLayoutScope.current !== layoutScope) setLayout(null)
+    setLayoutFailed(false)
     const read = async () => {
       try {
         const r = await styleApi.get(accountId)
@@ -241,7 +244,7 @@ export function useStyleDashboard(style: IndustryStyle) {
           setLayout(toLayout(style, r.data.cards, r.data.version, cardDefaults, r.data))
           setSelectionState({ scope: layoutScope, metricIds: r.data.metricIds, metricsCustomized: r.data.metricsCustomized })
         }
-      } catch { if (active) { setLayout(null); setSelectionState({ scope: layoutScope }) } }
+      } catch { if (active) { if (loadedLayoutScope.current !== layoutScope) { setLayout(null); setSelectionState({ scope: layoutScope }) } setLayoutFailed(true) } }
     }
     void read()
     return () => { active = false }
@@ -508,7 +511,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, rowWrite, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, rowWrite, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

@@ -13,6 +13,7 @@ import IconButton from '@/components/shared/icon-button'
 import SegmentedControl from '@/components/shared/segmented'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
+import { Skeleton } from '@/components/shared/skeleton'
 import TimeFieldV8 from '@/components/shared/time-field-v8'
 import Toggle from '@/components/shared/toggle'
 import { Steps } from '@/components/templates/steps'
@@ -28,9 +29,12 @@ import { formatNumber } from '@/lib/format'
  * 数の帯（5 つまで）と横のカードの出し入れ・上下の入れ替え・型に戻す・カードを足す。
  * 接続の異常の帯は隠せない（必ず出る）。
  */
-export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, onClose, onSave, onReset, onChangeStyle }: {
+export function ViewDrawer({ open, layout, failed = false, onRetry, industry, defaultMetrics = [], busy, onClose, onSave, onReset, onChangeStyle }: {
   open: boolean
   layout: StyleLayout | null
+  /** 表示設定を読めなかった（読み直すまで変えられない）。 */
+  failed?: boolean
+  onRetry?: () => void
   industry: IndustryStyle
   defaultMetrics?: StyleKpi[]
   busy: boolean
@@ -107,7 +111,15 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
             <div key={c.id} className={styles.drawerLocked}><Lock size={16} aria-hidden="true" /><span className={styles.drawerBaseText}><strong>{c.label}</strong><span className={styles.cellMuted}>異常・知らせがある時だけ必ず出ます（隠せません）</span></span></div>
           ))}
         </div>
-      ) : null}
+      ) : failed ? (
+        <div className={styles.drawerBody}>
+          <Notice tone="warn" action={onRetry ? <Button onClick={onRetry}>読み直す</Button> : undefined}>表示の設定を読み込めませんでした。読み直してください。</Notice>
+        </div>
+      ) : (
+        <div className={styles.drawerBody} aria-busy="true" aria-label="表示の設定を読み込んでいます">
+          {[0, 1, 2, 3, 4, 5].map((row) => <Skeleton key={row} height={40} />)}
+        </div>
+      )}
     </Drawer>
   )
 }
