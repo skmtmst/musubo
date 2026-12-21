@@ -10,6 +10,7 @@
 - [飲食店の案内文と設定の道順の修正](release-log/unreleased/631-kenta-restaurant-wording.md)
 - [予約経路の取り込み理由と必須日時の修正](release-log/unreleased/632-kenta-restaurant-channels.md)
 - [予約台帳の操作速度の改善](release-log/unreleased/634-kenta-restaurant-booking-speed.md)
+- [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)

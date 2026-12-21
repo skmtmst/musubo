@@ -3,7 +3,7 @@ import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
-import { normalizePhone, phoneProblem } from '@line-crm/shared';
+import { maskPhone, normalizePhone, phoneProblem } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { RESERVATION_FILTER_STATUSES } from './restaurant-reservation-filter.js';
 import type { SeatWaitlistEntryLike } from './restaurant-context-types.js';
@@ -22,6 +22,7 @@ import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.j
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { isRestaurantReservationSource, validateInboundReservation } from '../services/restaurant-test.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
+import { shouldRestrictRestaurantReservationPii } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
@@ -35,6 +36,9 @@ export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ id: string; store_id: string; status: string; media_id: string | null; media_code: string | null }>();
   if (!email) return c.json({ success: false, error: 'メールが見つかりません' }, 404);
+  if (!await storeBelongsTo(c, organization.id, email.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const body: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) || {};
   const start = typeof body.startsAt === 'string' ? Date.parse(body.startsAt) : NaN;
   if (!Number.isFinite(start)) return inputError(c, { success: false, error: '来店の日時を入れてください。' }, 400, ['startsAt']);
@@ -87,6 +91,12 @@ export const patch__api_restaurant_test_approvals_id_2 = async (c: Context<Env, 
     return inputError(c, { success: false, error: '差し戻しの理由を入力してください' }, 400, ["action","comment"]);
   }
   if (body.comment !== undefined && typeof body.comment !== 'string') return inputError(c, { success: false, error: 'コメントは文字列で入力してください' }, 400, ["comment"]);
+  const targetApproval = await dbFor(c.env).prepare(
+    'SELECT store_id FROM rt_approval_requests WHERE id = ? AND organization_id = ? LIMIT 1',
+  ).bind(c.req.param('id'), organization.id).first<{ store_id: string | null }>();
+  if (targetApproval?.store_id && ((organization.scopedStoreId && targetApproval.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, targetApproval.store_id))) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const staff = c.get('staff');
   const result = await dbFor(c.env).prepare(`UPDATE rt_approval_requests
     SET status = ?, review_comment = ?, reviewed_by = ?, updated_at = datetime('now')
@@ -108,6 +118,9 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   const body = await c.req.json<Record<string, unknown>>();
   if (body.notifyLine !== undefined && typeof body.notifyLine !== 'boolean') {
     return inputError(c, { success: false, error: 'notifyLine は true または false を指定してください' }, 400, ["notifyLine"]);
+  }
+  if (body.notifyLine === true && c.get('impersonation')) {
+    return c.json({ success: false, error: '代理ログイン中は顧客へのLINE通知を送信できません' }, 403);
   }
   if (body.entryPoint !== undefined && body.entryPoint !== null && body.entryPoint !== 'other') {
     return inputError(c, { success: false, error: '入口の指定が正しくありません' }, 400, ["entryPoint"]);
@@ -197,6 +210,9 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   const body = await c.req.json<Record<string, unknown>>();
   if (body.notifyLine !== undefined && typeof body.notifyLine !== 'boolean') {
     return inputError(c, { success: false, error: 'notifyLine は true または false を指定してください' }, 400, ["notifyLine"]);
+  }
+  if (body.notifyLine === true && c.get('impersonation')) {
+    return c.json({ success: false, error: '代理ログイン中は顧客へのLINE通知を送信できません' }, 403);
   }
   if (body.entryPoint !== undefined && body.entryPoint !== null && body.entryPoint !== 'other') {
     return inputError(c, { success: false, error: '入口の指定が正しくありません' }, 400, ["entryPoint"]);
@@ -507,7 +523,23 @@ export const get__api_restaurant_test_seat_waitlist_7 = async (c: Context<Env, "
     )
     .bind(...values)
     .all();
-  return c.json({ success: true, data: { waitlist: rows.results } });
+  const restrictPii = shouldRestrictRestaurantReservationPii(c);
+  const waitlist = (rows.results as Array<Record<string, unknown>>).map((row) =>
+    restrictPii
+      ? {
+          ...row,
+          customer_phone:
+            typeof row.customer_phone === 'string' && row.customer_phone.trim()
+              ? maskPhone(row.customer_phone)
+              : null,
+          identity_key:
+            typeof row.identity_key === 'string' && row.identity_key.startsWith('phone:')
+              ? `phone:${maskPhone(row.identity_key.slice('phone:'.length))}`
+              : row.identity_key,
+        }
+      : row,
+  );
+  return c.json({ success: true, data: { waitlist } });
 };
 
 export const delete__api_restaurant_test_seat_waitlist_id_8 = async (c: Context<Env, "/api/restaurant-test/seat-waitlist/:id">) => {
@@ -523,11 +555,13 @@ export const delete__api_restaurant_test_seat_waitlist_id_8 = async (c: Context<
   const entry = await dbFor(c.env).prepare(
     `SELECT w.store_id, w.starts_at, w.status, w.table_id, w.confirmation_revision FROM rt_seat_waitlist w
        JOIN rt_stores s ON s.id = w.store_id
-      WHERE w.id = ? AND s.organization_id = ?
-        AND (? IS NULL OR s.id = ?)`,
-  ).bind(id, organization.id, organization.scopedStoreId, organization.scopedStoreId)
+      WHERE w.id = ? AND s.organization_id = ?`,
+  ).bind(id, organization.id)
     .first<{ store_id: string; starts_at: string; status: string; table_id: string | null; confirmation_revision: number }>();
   if (!entry) return c.json({ success: false, error: '見つかりません' }, 404);
+  if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   if (expectedRevision !== null && entry.confirmation_revision !== expectedRevision) return c.json({ success: false, error: '状態が変わりました。読み直してください', current: entry }, 409);
   if (entry.status !== 'waiting' && entry.status !== 'invited') {
     return c.json({ success: false, error: 'すでに終わっています', current: entry }, 409);
@@ -569,11 +603,13 @@ export const post__api_restaurant_test_seat_waitlist_id_convert_9 = async (c: Co
   const entry = await dbFor(c.env).prepare(
     `SELECT w.* FROM rt_seat_waitlist w
        JOIN rt_stores s ON s.id = w.store_id
-      WHERE w.id = ? AND s.organization_id = ?
-        AND (? IS NULL OR s.id = ?)`,
-  ).bind(id, organization.id, organization.scopedStoreId, organization.scopedStoreId)
+      WHERE w.id = ? AND s.organization_id = ?`,
+  ).bind(id, organization.id)
     .first<SeatWaitlistEntryLike>();
   if (!entry) return c.json({ success: false, error: '見つかりません' }, 404);
+  if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   if (entry.status !== 'invited'||!entry.hold_expires_at||Date.parse(entry.hold_expires_at)<=Date.now()) {
     return c.json({ success: false, error: 'すでに終わっています' }, 409);
   }

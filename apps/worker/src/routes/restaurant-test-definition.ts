@@ -20,6 +20,7 @@ import { dbFor } from '../services/db-router.js';
 import { type LineTokenIssueFailure } from '../services/token-refresh.js';
 import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { sanitizeRestaurantReservationRow } from './restaurant-privacy.js';
 
 export const RESTAURANT_TERMS_DOCUMENT_KEY = 'musubo-terms';
 export const RESTAURANT_TERMS_DOCUMENT_VERSION = 'v0.1-draft';
@@ -55,6 +56,7 @@ export function authenticatedTenantId(c: Context<Env>): string {
 
 export /** 1人の認証済み担当者は1つの飲食店組織に所属する。複数所属は権限モデルが定義されるまで扱わない。 */
 async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext | null> {
+  const staffTenant = authenticatedTenantId(c);
   const scopedAccountId = c.get('restaurantScopedAccountId');
   if (scopedAccountId) {
     const ownedStore = await dbFor(c.env).prepare(`SELECT
@@ -62,35 +64,41 @@ async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext
       FROM rt_stores s JOIN rt_organizations o ON o.id = s.organization_id
       LEFT JOIN tenants t ON t.id = o.tenant_id
       WHERE s.line_account_id = ? AND COALESCE(o.tenant_id, ?) = ?
-      LIMIT 1`).bind(scopedAccountId, DEFAULT_TENANT_ID, authenticatedTenantId(c))
+      LIMIT 1`).bind(scopedAccountId, DEFAULT_TENANT_ID, staffTenant)
       .first<OrganizationRow & { scoped_store_id: string }>();
     return ownedStore ? { ...ownedStore, scopedStoreId: ownedStore.scoped_store_id } : null;
   }
+
+  const id = accountId(c);
+  if (id) {
+    // 店舗自身の LINE アカウント一致を優先し、店舗に紐付かない統括代表アカウントのときだけ組織全体を使う。
+    // ?tenant_id が併記されていても account_id の店舗スコープを優先する。
+    const found = await dbFor(c.env).prepare(`SELECT * FROM (
+        SELECT 0 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
+        FROM rt_stores s
+        JOIN rt_organizations o ON o.id = s.organization_id
+        LEFT JOIN tenants t ON t.id = o.tenant_id
+        WHERE s.line_account_id = ? AND COALESCE(o.tenant_id, ?) = ?
+        UNION ALL
+        SELECT 1 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, NULL AS scoped_store_id
+        FROM rt_organizations o
+        LEFT JOIN tenants t ON t.id = o.tenant_id
+        WHERE o.account_id = ? AND COALESCE(o.tenant_id, ?) = ?
+      ) ORDER BY priority LIMIT 1`)
+      .bind(id, DEFAULT_TENANT_ID, staffTenant, id, DEFAULT_TENANT_ID, staffTenant)
+      .first<OrganizationRow & { priority: number; scoped_store_id: string | null }>();
+    if (!found) return null;
+    const { priority, scoped_store_id, ...organization } = found;
+    return priority === 0
+      ? { ...organization, scopedStoreId: scoped_store_id }
+      : { ...organization, scopedStoreId: null };
+  }
+
   const requestedTenant = tenantId(c);
   if (requestedTenant) {
     return organizationByTenantId(c, requestedTenant);
   }
-
-  const id = accountId(c);
-  if (!id) return null;
-  // アカウントIDで直接持つ組織を先に、無ければ店舗のつながる組織を使う。2つの読み取りを1回の往復にまとめる。
-  const found = await dbFor(c.env).prepare(`SELECT * FROM (
-      SELECT 0 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, NULL AS scoped_store_id
-      FROM rt_organizations o
-      LEFT JOIN tenants t ON t.id = o.tenant_id
-      WHERE o.account_id = ?
-      UNION ALL
-      SELECT 1 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
-      FROM rt_stores s
-      JOIN rt_organizations o ON o.id = s.organization_id
-      LEFT JOIN tenants t ON t.id = o.tenant_id
-      WHERE s.line_account_id = ?
-    ) ORDER BY priority LIMIT 1`).bind(id, id).first<OrganizationRow & { priority: number; scoped_store_id: string | null }>();
-  if (!found) return null;
-  const { priority, scoped_store_id, ...organization } = found;
-  return priority === 0
-    ? { ...organization, scopedStoreId: null }
-    : { ...organization, scopedStoreId: scoped_store_id };
+  return null;
 }
 
 export /** 必要な書込時だけ実組織を作る。同時要求は統括と account_id の一意制約へ収束させ、INSERT 後の SELECT で勝者を取得する。 */
@@ -145,15 +153,21 @@ async function readSelectedRestaurantStore(
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (!tokenHash) return null;
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
-  return dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name
-    FROM admin_sessions session
-    JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
-    WHERE session.token_hash = ?
-      AND session.expires_at > ?
-      AND s.organization_id = ?
-      AND (? IS NULL OR s.line_account_id = ?)
-    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId, scopedAccountId, scopedAccountId)
-    .first<SelectedRestaurantStore>();
+  const [row, scope] = await Promise.all([
+    dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name, s.line_account_id
+      FROM admin_sessions session
+      JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
+      WHERE session.token_hash = ?
+        AND session.expires_at > ?
+        AND s.organization_id = ?
+        AND (? IS NULL OR s.line_account_id = ?)
+      LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId, scopedAccountId, scopedAccountId)
+      .first<SelectedRestaurantStore & { line_account_id: string | null }>(),
+    getVisibleLineAccountScope(dbFor(c.env), c.get('staff')),
+  ]);
+  if (!row) return null;
+  const allowed = row.line_account_id ? scope.ids.includes(row.line_account_id) : !scope.isAccountScoped;
+  return allowed ? { id: row.id, organization_id: row.organization_id, name: row.name } : null;
 }
 
 export async function organizationFor(
@@ -386,6 +400,7 @@ async function storeInOrganization(
   organizationId: string,
   storeId: string,
 ): Promise<{ id: string; timezone: string } | null> {
+  if (!await storeBelongsTo(c, organizationId, storeId)) return null;
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const row = await dbFor(c.env).prepare(
     `SELECT id, timezone FROM rt_stores WHERE id = ? AND organization_id = ? AND status != 'archived'
@@ -399,8 +414,9 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
  if(!hasOrganizationSelector(c))return requiredAccount(c);
  const org=await organizationFor(c);if(!org)return c.json({success:false,error:'飲食店テスト組織がありません'},404);
  const id=c.req.param('id');if(!id)return c.json({success:false,error:'予約が見つかりません'},404);
- const r=await dbFor(c.env).prepare(`SELECT r.store_id FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=? AND (? IS NULL OR s.id=?)`).bind(id,org.id,org.scopedStoreId,org.scopedStoreId).first<{store_id:string}>();
+ const r=await dbFor(c.env).prepare(`SELECT r.store_id FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=?`).bind(id,org.id).first<{store_id:string}>();
  if(!r)return c.json({success:false,error:'予約が見つかりません'},404);
+ if((org.scopedStoreId && r.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,r.store_id))return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
  const body=legacy==='undo_visit'?{action:'undo_visit',expectedVersion:Number(c.req.query('expectedVersion')),requestId:c.req.query('requestId')}:await c.req.json<Record<string,unknown>>();
  const input={...body,action:legacy==='visit'?body.kind:body.action} as unknown as AttendanceInput;
  try {
@@ -409,7 +425,7 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
   const mark=await dbFor(c.env,r.store_id).prepare('SELECT * FROM rt_seat_visit_marks WHERE reservation_id=? AND undone_at IS NULL ORDER BY marked_at DESC,rowid DESC LIMIT 1').bind(id).first();
   const stamped=await dbFor(c.env,r.store_id).prepare("SELECT SUM(delta) AS count FROM visit_stamp_entries WHERE visit_key=? AND kind IN('visit','reverse','restore')").bind('restaurant:'+id).first<{count:number|null}>();
   const stamp={status:stamped?.count?'recorded':'pending_or_unavailable',count:stamped?.count??0};
-  return c.json({success:true,data:{...data as object,visit_mark:mark,stamp}});
+  return c.json({success:true,data:sanitizeRestaurantReservationRow(c,{...data as Record<string,unknown>,visit_mark:mark,stamp})});
  }catch(e){if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}
 }
 
@@ -422,6 +438,9 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ store_id: string; kind: string; name: string; price: number; allergens_json: string; service_periods_json: string; status: string; description: string | null; image_media_id: string | null; duration_minutes: number | null }>();
   if (!current) return c.json({ success: false, error: 'メニューが見つかりません' }, 404);
+  if (!await storeBelongsTo(c, organization.id, current.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string; effectiveAt?: string | null; description?: string | null; imageMediaId?: string | null; photos?: unknown; durationMinutes?: number | null; expectedVersion?: number }>();
   if (body.expectedVersion !== undefined && (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1)) return inputError(c, { success: false, error: "確認した版が正しくありません" }, 400, ["expectedVersion"]);
   const kind = body.kind === undefined ? current.kind : body.kind;
