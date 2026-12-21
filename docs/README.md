@@ -1,4 +1,4 @@
-- [飲食店の試験モードの予約金管理（作業中）](release-log/unreleased/0000-kenta-money-c5.md)
+- [飲食店の試験モードの予約金管理（作業中）](release-log/unreleased/644-kenta-money-c5.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
