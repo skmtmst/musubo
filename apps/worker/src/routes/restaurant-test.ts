@@ -320,15 +320,95 @@ async function closureNotificationTargets(
   });
 }
 
-function closureNotifyBatchGuardSql(storeId: string, existingClosureId: string | null) {
-  const sql = `SELECT json_object(
-    'channels', (SELECT json_group_array(code) FROM (SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code)),
-    'acct', (SELECT line_account_id FROM rt_stores WHERE id=?),
-    'rule', COALESCE((SELECT notify FROM rt_inventory_rules WHERE store_id=?), 1),
-    'cfgVer', COALESCE((SELECT version FROM rt_close_notification_settings WHERE store_id=?), 0),
-    'openTasks', (SELECT COUNT(*) FROM rt_closure_close_tasks WHERE ? IS NOT NULL AND closure_id=? AND status<>'reopen')
-  )`;
-  return { sql, binds: [storeId, storeId, storeId, storeId, existingClosureId, existingClosureId] as unknown[] };
+function responsibleMembersSqlFragment() {
+  const sql = `(SELECT json_group_array(json_object('id', id, 'lineUid', line_uid)) FROM (
+    SELECT m.id AS id, m.line_uid AS line_uid
+    FROM rt_memberships m
+    JOIN rt_stores st ON st.organization_id = m.organization_id
+    WHERE st.id = ?
+      AND m.status = 'active'
+      AND (m.store_id IS NULL OR m.store_id = st.id)
+      AND (
+        CASE COALESCE((SELECT n.recipient_mode FROM rt_close_notification_settings n WHERE n.store_id = st.id), 'responsible')
+          WHEN 'manager' THEN m.role = 'store_manager'
+          WHEN 'selected' THEN m.id IN (
+            SELECT value FROM json_each(COALESCE((SELECT n.membership_ids_json FROM rt_close_notification_settings n WHERE n.store_id = st.id), '[]'))
+          )
+          ELSE (
+            EXISTS(
+              SELECT 1 FROM staff s JOIN staff_shifts sh ON sh.staff_id = s.id
+              WHERE s.staff_member_id = m.staff_id
+                AND s.line_account_id = st.line_account_id
+                AND s.is_active = 1
+                AND s.deleted_at IS NULL
+                AND sh.work_date = ?
+                AND sh.is_responsible = 1
+            )
+            OR (
+              m.role = 'store_manager'
+              AND NOT EXISTS(
+                SELECT 1 FROM rt_memberships dm
+                JOIN staff ds ON ds.staff_member_id = dm.staff_id
+                JOIN staff_shifts dsh ON dsh.staff_id = ds.id
+                WHERE dm.organization_id = st.organization_id
+                  AND (dm.store_id IS NULL OR dm.store_id = st.id)
+                  AND dm.status = 'active'
+                  AND ds.line_account_id = st.line_account_id
+                  AND ds.is_active = 1
+                  AND ds.deleted_at IS NULL
+                  AND dsh.work_date = ?
+                  AND dsh.is_responsible = 1
+              )
+            )
+          )
+        END
+      )
+    ORDER BY m.id
+  ))`;
+  return { sql, bindsFor: (storeId: string, date: string) => [storeId, date, date] };
+}
+
+function closureNotifyBatchGuardSql(
+  input: import('@line-crm/shared').RestaurantClosureInput,
+  existingClosureId: string | null,
+  existingClosureStartDate: string | null,
+) {
+  const resp = responsibleMembersSqlFragment();
+  const nm = Number(Boolean(input.notifyMedia));
+  const sid = input.storeId;
+  const rdate = existingClosureStartDate;
+  const sql = `SELECT CASE
+    WHEN ? = 0 AND NOT EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE ? IS NOT NULL AND closure_id = ? AND status <> 'reopen')
+    THEN '{"notifyMedia":0}'
+    ELSE json_object(
+      'notifyMedia', ?,
+      'channels', CASE WHEN ? = 1 THEN (SELECT json_group_array(code) FROM (SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code)) ELSE json('[]') END,
+      'acct', (SELECT line_account_id FROM rt_stores WHERE id=?),
+      'rule', COALESCE((SELECT notify FROM rt_inventory_rules WHERE store_id=?), 1),
+      'notifyReopen', COALESCE((SELECT notify_reopen FROM rt_close_notification_settings WHERE store_id=?), 1),
+      'recipientMode', COALESCE((SELECT recipient_mode FROM rt_close_notification_settings WHERE store_id=?), 'responsible'),
+      'membershipIds', COALESCE((SELECT membership_ids_json FROM rt_close_notification_settings WHERE store_id=?), '[]'),
+      'cfgVer', COALESCE((SELECT version FROM rt_close_notification_settings WHERE store_id=?), 0),
+      'recipients', CASE WHEN ? = 1 THEN ${resp.sql} ELSE json('[]') END,
+      'openTasks', (SELECT json_group_array(json_object('channel', channel, 'startDate', start_date, 'generation', generation)) FROM (SELECT channel, start_date, generation FROM rt_closure_close_tasks WHERE ? IS NOT NULL AND closure_id=? AND status<>'reopen' ORDER BY start_date, channel, id)),
+      'reopenRecipients', CASE WHEN ? IS NOT NULL THEN ${resp.sql} ELSE json('[]') END
+    )
+  END`;
+  const binds: unknown[] = [
+    nm, existingClosureId, existingClosureId,
+    nm,
+    nm, sid,
+    sid,
+    sid,
+    sid,
+    sid,
+    sid,
+    sid,
+    nm, ...resp.bindsFor(sid, input.startDate),
+    existingClosureId, existingClosureId,
+    rdate, ...resp.bindsFor(sid, rdate ?? input.startDate),
+  ];
+  return { sql, binds };
 }
 
 /** previewも保存も同じ検査・影響計算。版はPATCH/DELETEで必須。 */
@@ -347,7 +427,8 @@ for(const action of ['preview','create','patch'] as const) {
   const id=action==='patch'?c.req.param('id'):crypto.randomUUID();
   const excluded=action==='preview'?b.excludeId:undefined;
   if(excluded!==undefined&&(typeof excluded!=='string'||!excluded||excluded.length>160))return inputError(c, {success:false,error:'除外する記録を確認してください'}, 400, ["excludeId"]);
-  if(excluded&&!await db.prepare('SELECT id FROM rt_closures WHERE id=? AND store_id=? AND archived_at IS NULL').bind(excluded,input.storeId).first())return c.json({success:false,error:'除外する休業・貸切がありません'},404);
+  const excludedRow=excluded?await db.prepare('SELECT id,start_date FROM rt_closures WHERE id=? AND store_id=? AND archived_at IS NULL').bind(excluded,input.storeId).first<{id:string;start_date:string}>():null;
+  if(excluded&&!excludedRow)return c.json({success:false,error:'除外する休業・貸切がありません'},404);
   const current=action==='patch'?await db.prepare('SELECT * FROM rt_closures WHERE id=? AND store_id=? AND archived_at IS NULL').bind(id,input.storeId).first<ClosureRow>():null;
   if(action==='patch'&&!current)return c.json({success:false,error:'休業・貸切がありません'},404);
   if(action==='patch'&&(!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<1))return inputError(c, {success:false,error:'読み込んだ版を指定してください'}, 400, ["expectedVersion"]);
@@ -363,58 +444,56 @@ for(const action of ['preview','create','patch'] as const) {
    const preview=await closurePreview(db,input,periods,current?.id??excluded??null);
    if(preview.conflicts.length)return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:preview},409);
    if(action==='preview') {
-    const targetClosureId=current?.id??excluded??null;
+    const targetClosureId=current?.id??excludedRow?.id??null;
+    const targetClosureStartDate=current?.start_date??excludedRow?.start_date??null;
     const rows=JSON.stringify(preview.reservations.map(r=>({id:r.id,revision:r.confirmationRevision})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
     const notify=await closureNotificationTargets(db,input,targetClosureId);
-    const guardQuery=closureNotifyBatchGuardSql(input.storeId,targetClosureId);
+    const guardQuery=closureNotifyBatchGuardSql(input,targetClosureId,targetClosureStartDate);
     const notifyGuard=(await db.prepare(`${guardQuery.sql} AS guard`).bind(...guardQuery.binds).first<{guard:string}>())?.guard??'';
     return c.json({success:true,data:{...preview,confirmationSnapshot:JSON.stringify({input,periods,rows,notify,notifyGuard})}});
    }
    let expectedRows: string | undefined;
    let expectedNotifyGuard: string | undefined;
-   if(b.expectedSnapshot!==undefined){
+   if(b.expectedSnapshot===undefined){
+    if(preview.reservations.length>0)
+      return c.json({success:false,error:'confirmation_required',code:'confirmation_required',data:{count:preview.reservations.length}},409);
+   }else{
     if(typeof b.expectedSnapshot!=='string'||b.expectedSnapshot.length>90000)return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);
     let expected: { input: unknown; periods: unknown; rows: unknown; notify?: unknown; notifyGuard?: unknown };
     try{expected=JSON.parse(b.expectedSnapshot);}catch{return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);}
     const currentNotify=await closureNotificationTargets(db,input,current?.id??null);
-    if(!expected||typeof expected.rows!=='string'||typeof expected.notify!=='string'||!sameClosureConfirmedInput(expected.input,input)||JSON.stringify(expected.periods)!==JSON.stringify(periods)||expected.notify!==currentNotify)
+    if(!expected||typeof expected.rows!=='string'||typeof expected.notify!=='string'||typeof expected.notifyGuard!=='string'||!sameClosureConfirmedInput(expected.input,input)||JSON.stringify(expected.periods)!==JSON.stringify(periods)||expected.notify!==currentNotify)
       return c.json({success:false,error:'confirmation_changed',code:'confirmation_changed',data:{count:preview.reservations.length}},409);
     expectedRows=expected.rows;
-    const needsAtomicNotifyGuard=Boolean(input.notifyMedia)||(typeof expected.notifyGuard==='string'&&!expected.notify.includes('"channels":[],"reopenTargets":[]'));
-    expectedNotifyGuard=needsAtomicNotifyGuard&&typeof expected.notifyGuard==='string'?expected.notifyGuard:undefined;
+    expectedNotifyGuard=expected.notifyGuard;
    }
    const values=[input.startDate,input.endDate,Number(input.allDay),input.startTime,input.endTime,input.kind,input.memo,JSON.stringify(input.tableIds),JSON.stringify(periods),Number(input.notifyMedia)];
    try {
+    const snapshot=restaurantClosureSnapshotQuery(input,periods);
+    const buildGuardStmt=(existingId:string|null,existingStartDate:string|null)=>{
+     if(expectedRows===undefined){
+      return db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})='[]' THEN '{}' ELSE 'CLOSURE_CONFIRMATION_REQUIRED' END)`).bind(...snapshot.binds);
+     }
+     const notifyCheck=closureNotifyBatchGuardSql(input,existingId,existingStartDate);
+     return db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? AND (${notifyCheck.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows,...notifyCheck.binds,expectedNotifyGuard);
+    };
     if(action==='patch'){
      const write=db.prepare(`UPDATE rt_closures SET start_date=?,end_date=?,all_day=?,start_time=?,end_time=?,kind=?,memo=?,table_ids_json=?,periods_json=?,notify_media=?,version=version+1,updated_at=datetime('now')
      WHERE id=? AND store_id=? AND version=? AND archived_at IS NULL`).bind(...values,id,input.storeId,b.expectedVersion);
-     let saved: D1Result;
-     if(expectedRows===undefined) saved=await write.run();
-     else {
-      const snapshot=restaurantClosureSnapshotQuery(input,periods);
-      const notifyCheck=expectedNotifyGuard!==undefined?closureNotifyBatchGuardSql(input.storeId,current?.id??null):null;
-      const guardStmt=notifyCheck
-        ? db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? AND (${notifyCheck.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows,...notifyCheck.binds,expectedNotifyGuard)
-        : db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows);
-      const results=await db.batch([guardStmt,write]);
-      saved=results[1];
-     }
+     const results=await db.batch([buildGuardStmt(current?.id??null,current?.start_date??null),write]);
+     const saved=results[1];
      if(!saved.meta.changes)return c.json({success:false,error:'version_conflict'},409);
     }else {
      const write=db.prepare(`INSERT INTO rt_closures(start_date,end_date,all_day,start_time,end_time,kind,memo,table_ids_json,periods_json,notify_media,id,store_id,created_by,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(...values,id,input.storeId,c.get('staff')?.id??null,c.get('staff')?.name??null);
-     if(expectedRows===undefined) await write.run();
-     else {
-      const snapshot=restaurantClosureSnapshotQuery(input,periods);
-      const notifyCheck=expectedNotifyGuard!==undefined?closureNotifyBatchGuardSql(input.storeId,null):null;
-      const guardStmt=notifyCheck
-        ? db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? AND (${notifyCheck.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows,...notifyCheck.binds,expectedNotifyGuard)
-        : db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows);
-      await db.batch([guardStmt,write]);
-     }
+     await db.batch([buildGuardStmt(null,null),write]);
     }
    }catch(error){if(String(error).includes('closure_overlap'))return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:await closurePreview(db,input,periods,current?.id??excluded??null)},409);
-    if(expectedRows!==undefined&&String(error).includes('malformed JSON'))return c.json({success:false,error:'confirmation_changed',code:'confirmation_changed',data:{count:(await closurePreview(db,input,periods,current?.id??excluded??null)).reservations.length}},409);throw error;}
+    if(String(error).includes('malformed JSON')){
+     const failureCode=expectedRows===undefined?'confirmation_required':'confirmation_changed';
+     return c.json({success:false,error:failureCode,code:failureCode,data:{count:(await closurePreview(db,input,periods,current?.id??excluded??null)).reservations.length}},409);
+    }
+    throw error;}
    const row=(await db.prepare('SELECT * FROM rt_closures WHERE id=?').bind(id).first<ClosureRow>())!;
    return c.json({success:true,data:{closure:publicClosure(row),...await closurePreview(db,input,periods,id)}},action==='create'?201:200);
   }finally {if(action!=='preview')await releaseLock(db,key,owner);}

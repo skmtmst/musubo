@@ -93,11 +93,18 @@ describe('休業の確認', () => {
   expect((await request('/api/restaurant-test/closures?account_id=account-1',{...input,expectedSnapshot:latest.confirmationSnapshot})).status).toBe(201);
  });
 
- it('休業編集は予約の変更を409で拒み、一致と旧呼び出しを受け付ける',async()=>{
+ it('休業編集は予約の変更を409で拒み、予約がある範囲の確認省略も409（confirmation_required）で拒む',async()=>{
   seedRestaurantFixture();
   testDb.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status) VALUES('future-edit','store-ginza','manual','予約',2,'2099-01-02T04:00:00Z','2099-01-02T05:00:00Z','confirmed')").run();
   const input={storeId:'store-ginza',startDate:'2099-01-02',endDate:'2099-01-02',allDay:true,kind:'temporary_closed',tableIds:[]};
-  const created=(await (await request('/api/restaurant-test/closures?account_id=account-1',input)).json() as any).data.closure;
+  // 予約がある日に expectedSnapshot を省略した直接POSTは 409 confirmation_required で拒否する
+  const omittedCreate=await request('/api/restaurant-test/closures?account_id=account-1',input);
+  expect(omittedCreate.status).toBe(409);
+  expect((await omittedCreate.json() as any).code).toBe('confirmation_required');
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closures WHERE start_date='2099-01-02'").get()).toEqual({n:0});
+
+  const initialSnap=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data.confirmationSnapshot;
+  const created=(await (await request('/api/restaurant-test/closures?account_id=account-1',{...input,expectedSnapshot:initialSnap})).json() as any).data.closure;
   const preview=async()=> (await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...input,excludeId:created.id})).json() as any).data;
   const patch=async(body:unknown)=>app().request(`/api/restaurant-test/closures/${created.id}?account_id=account-1`,{method:'PATCH',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify(body)},env);
   const first=await preview();
@@ -106,7 +113,11 @@ describe('休業の確認', () => {
   expect(testDb.raw.prepare('SELECT version FROM rt_closures WHERE id=?').get(created.id)).toEqual({version:created.version});
   const latest=await preview();
   expect((await patch({...input,expectedVersion:created.version,expectedSnapshot:latest.confirmationSnapshot})).status).toBe(200);
-  expect((await patch({...input,expectedVersion:created.version+1})).status).toBe(200);
+  // 編集（PATCH）でも予約がある範囲で expectedSnapshot を省略すると 409 confirmation_required で拒む
+  const omittedPatch=await patch({...input,expectedVersion:created.version+1});
+  expect(omittedPatch.status).toBe(409);
+  expect((await omittedPatch.json() as any).code).toBe('confirmation_required');
+  expect(testDb.raw.prepare('SELECT version FROM rt_closures WHERE id=?').get(created.id)).toEqual({version:created.version+1});
  });
 
  it('予約を編集すると確認専用の版が進む',async()=>{
@@ -259,6 +270,95 @@ describe('休業の確認', () => {
    {channel:'media-a',status:'close'},
    {channel:'media-b',status:'close'},
   ]);
+ });
+
+ it('JS照合通過後・db.batch直前に通知先担当者のidやline_uidが並行変更された場合もSQLガードで409とし、通知タスクを1件も作らない',async()=>{
+  seedRestaurantFixture();
+  testDb.raw.exec(`
+   INSERT INTO rt_media(id,code,name,parser_key,accepts_reservations) VALUES('m-race','race-media','競合媒体','pr',1);
+   INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','m-race',1);
+   INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid,status)
+     VALUES('mgr-race','org-fixture','store-ginza','店長','store_manager','U-old','active');
+  `);
+  const input={storeId:'store-ginza',startDate:'2099-04-01',endDate:'2099-04-01',allDay:true,kind:'temporary_closed',memo:null,tableIds:[],notifyMedia:true};
+  const snap1=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+
+  // 1) POST の db.batch 実行直前に担当者の line_uid が U-old -> U-new に変わる競合
+  const realBatch=testDb.db.batch.bind(testDb.db);
+  const spy1=vi.spyOn(testDb.db,'batch').mockImplementationOnce(async(stmts)=>{
+   testDb.raw.prepare("UPDATE rt_memberships SET line_uid='U-new' WHERE id='mgr-race'").run();
+   return realBatch(stmts);
+  });
+  const raceUidRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   expectedSnapshot:snap1.confirmationSnapshot,
+  });
+  spy1.mockRestore();
+  expect(raceUidRes.status).toBe(409);
+  expect((await raceUidRes.json() as any).code).toBe('confirmation_changed');
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closures WHERE start_date='2099-04-01'").get()).toEqual({n:0});
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 2) POST の db.batch 実行直前に新しい通知対象担当者（id）が追加される競合
+  const snap2=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',input)).json() as any).data;
+  const spy2=vi.spyOn(testDb.db,'batch').mockImplementationOnce(async(stmts)=>{
+   testDb.raw.prepare("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid,status) VALUES('mgr-race-2','org-fixture','store-ginza','副店長','store_manager','U-sub','active')").run();
+   return realBatch(stmts);
+  });
+  const raceMemberRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...input,
+   expectedSnapshot:snap2.confirmationSnapshot,
+  });
+  spy2.mockRestore();
+  expect(raceMemberRes.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closures WHERE start_date='2099-04-01'").get()).toEqual({n:0});
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+
+  // 3) PATCH の db.batch 実行直前に担当者の line_uid が変わる競合も409で拒み、タスクを作らない
+  const offSnap=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...input,notifyMedia:false})).json() as any).data;
+  const createdOff=(await (await request('/api/restaurant-test/closures?account_id=account-1',{...input,notifyMedia:false,expectedSnapshot:offSnap.confirmationSnapshot})).json() as any).data.closure;
+  const patchSnap=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...input,notifyMedia:true,excludeId:createdOff.id})).json() as any).data;
+  const spy3=vi.spyOn(testDb.db,'batch').mockImplementationOnce(async(stmts)=>{
+   testDb.raw.prepare("UPDATE rt_memberships SET line_uid='U-newer' WHERE id='mgr-race'").run();
+   return realBatch(stmts);
+  });
+  const racePatchRes=await app().request(`/api/restaurant-test/closures/${createdOff.id}?account_id=account-1`,{
+   method:'PATCH',
+   headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},
+   body:JSON.stringify({...input,notifyMedia:true,expectedVersion:createdOff.version,expectedSnapshot:patchSnap.confirmationSnapshot}),
+  },env);
+  spy3.mockRestore();
+  expect(racePatchRes.status).toBe(409);
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closure_close_tasks WHERE store_id='store-ginza'").get()).toEqual({n:0});
+ });
+
+ it('expectedSnapshot省略時は予約0件なら通すが、db.batch直前に予約が入った場合は409（confirmation_required）で拒む',async()=>{
+  seedRestaurantFixture();
+  const input={storeId:'store-ginza',startDate:'2099-04-10',endDate:'2099-04-10',allDay:true,kind:'temporary_closed',tableIds:[],notifyMedia:false};
+
+  // db.batch 直前に予約が入る競合では 409 confirmation_required
+  const realBatch=testDb.db.batch.bind(testDb.db);
+  const spy=vi.spyOn(testDb.db,'batch').mockImplementationOnce(async(stmts)=>{
+   testDb.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status) VALUES('race-booking','store-ginza','manual','直前予約',2,'2099-04-10T04:00:00Z','2099-04-10T05:00:00Z','confirmed')").run();
+   return realBatch(stmts);
+  });
+  const blocked=await request('/api/restaurant-test/closures?account_id=account-1',input);
+  spy.mockRestore();
+  expect(blocked.status).toBe(409);
+  expect((await blocked.json() as any).code).toBe('confirmation_required');
+  expect(testDb.raw.prepare("SELECT COUNT(*) n FROM rt_closures WHERE start_date='2099-04-10'").get()).toEqual({n:0});
+
+  // 予約が0件の別日は expectedSnapshot 省略でも 201・200 で通る
+  const zeroDayInput={...input,startDate:'2099-04-11',endDate:'2099-04-11'};
+  const okCreate=await request('/api/restaurant-test/closures?account_id=account-1',zeroDayInput);
+  expect(okCreate.status).toBe(201);
+  const created=(await okCreate.json() as any).data.closure;
+  const okPatch=await app().request(`/api/restaurant-test/closures/${created.id}?account_id=account-1`,{
+   method:'PATCH',
+   headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},
+   body:JSON.stringify({...zeroDayInput,memo:'予約0件の変更',expectedVersion:created.version}),
+  },env);
+  expect(okPatch.status).toBe(200);
  });
 
 });
