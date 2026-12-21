@@ -49,3 +49,13 @@ test('古い版を残さず更新しページの要求は横取りしない', as
   const worker = await boot(); await emit('install', {}); await emit('activate', {})
   expect(worker.skipWaiting).toHaveBeenCalledOnce(); expect(worker.clients.claim).toHaveBeenCalledOnce(); expect(handlers.fetch).toBeUndefined()
 })
+test('受信した秘密の本文と未知のタイトルは通知に出さない', async () => {
+  await emit('push', { data: { json: () => ({ title: '架空の顧客情報', body: '試験用の秘密の本文 090-0000-0000', url: '/chats' }) } })
+  expect(show).toHaveBeenCalledWith('新しいお知らせ', expect.objectContaining({ body: '会話を開いて確認してください' }))
+  expect(JSON.stringify(show.mock.calls)).not.toContain('試験用の秘密の本文'); expect(JSON.stringify(show.mock.calls)).not.toContain('架空の顧客情報')
+})
+test.each(['', 'not a url', 'about:blank', 'https://app.example/broadcasts/new'])('会話以外のタブ%sを上書きしない', async url => {
+  const worker = await boot(); worker.clients.matchAll.mockResolvedValue([{ url, navigate, focus }])
+  await expect(emit('notificationclick', { notification: { close: vi.fn(), data: { url: '/chats?friend=f1' } } })).resolves.toBeUndefined()
+  expect(navigate).not.toHaveBeenCalled(); expect(open).toHaveBeenCalledWith('https://app.example/chats?friend=f1')
+})

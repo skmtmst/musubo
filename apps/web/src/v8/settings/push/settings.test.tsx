@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { readStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { rememberSessionSnapshot, forgetSessionSnapshot } from '@/lib/session-snapshot'
 import { ApiError } from '@/lib/api'
-const net = vi.hoisted(() => ({ get: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), savePreferences: vi.fn(), test: vi.fn(), register: vi.fn(), availability: 'ready', current: null as string | null }))
+const net = vi.hoisted(() => ({ identity: vi.fn(), get: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), savePreferences: vi.fn(), test: vi.fn(), register: vi.fn(), availability: 'ready', current: null as string | null }))
 vi.mock('@/lib/api/helpers/gap2', () => ({ operatorPushApi: net }))
-vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffIdentity: () => readStaffIdentity() }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffIdentity: () => readStaffIdentity(), loadStaffIdentity: net.identity }))
 vi.mock('./browser', () => ({ browserAvailability: () => net.availability, registerDevice: net.register, currentDevice: () => net.current, rememberDevice: (_staff: string, id: string | null) => { net.current = id }, releaseBrowserDevice: vi.fn() }))
 import PushSettings from './settings'
+import { usePushSettings } from './use-push-settings'
 const data = (configured = true) => ({ success: true, data: { configured, vapidPublicKey: null, subscriptions: [] as { id: string; user_agent_label: string; revoked_at: string | null }[], preferences: { kinds_json: '["new_inquiry","assigned_reply"]', quiet_start: '22:00', quiet_end: '08:00', quiet_allow_critical: 0, version: 2 } } })
 beforeEach(() => {
   verifiedStaffRole('owner'); rememberSessionSnapshot({ impersonation: null, unfamiliarAt: null, stepUpMethod: 'none' })
@@ -45,7 +46,7 @@ test('静かな時間と通知種類を保存し版を更新する', async () =>
   await screen.findByText('通知の受け取り方を保存しました。')
 })
 test('競合は入力を残し、最新版を読むまで再保存を止める', async () => {
-  net.savePreferences.mockRejectedValue(new ApiError(409, 'version_conflict'))
+  net.savePreferences.mockRejectedValue(new ApiError(409, '設定が変わりました', 'version_conflict'))
   await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '20:00' } }); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
   await screen.findByRole('button', { name: '最新を読み直す' }); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('20:00')
   fireEvent.click(screen.getByRole('button', { name: '保存する' })); expect(net.savePreferences).toHaveBeenCalledOnce()
@@ -86,4 +87,32 @@ test('未保存の入力を閉じる前に確認する', async () => {
   await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '21:00' } })
   fireEvent.click(screen.getAllByRole('button', { name: '閉じる' }).at(-1)!)
   await screen.findByText('入力を破棄しますか？'); fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21:00')
+})
+
+test('再描画前の同期連打も登録を一回にする', async () => {
+  let complete!: (value: {id:string;user_agent_label:string}) => void
+  net.register.mockReturnValue(new Promise(resolve => { complete = resolve }))
+  const {result} = renderHook(() => usePushSettings(true))
+  await waitFor(() => expect(result.current.status).toBe('ready'))
+  act(() => { void result.current.receive(); void result.current.receive() })
+  expect(net.register).toHaveBeenCalledOnce()
+  await act(async () => complete({id:'once',user_agent_label:'PC'}))
+})
+test.each(['read','write'] as const)('代理%sは切替でなく代理ログインの終了を案内する', async mode => {
+  rememberSessionSnapshot({impersonation:{id:'proxy',tenantId:'t',mode,piiRevealed:false,startedAt:''},unfamiliarAt:null,stepUpMethod:'none'})
+  await open(); expect(screen.getAllByText('代理ログイン中は通知の設定を変更できません。代理ログインを終了してから操作してください。').length).toBeGreaterThan(0)
+  expect(screen.queryByText(/書き込みに切り替え/)).toBeNull()
+})
+test('iPhoneの追加はmanifestがある電話の画面から行う', async () => {
+  net.availability='ios-install';await open();expect(screen.getByRole('link',{name:'電話の画面を開く'}).getAttribute('href')).toBe('/m')
+  expect(screen.getByText(/「もっと」→「通知の受け取り方」/)).toBeTruthy()
+})
+test('購読の409を設定の保存競合にしない', async () => {
+  net.register.mockRejectedValue(new ApiError(409,'端末を登録できません','subscription_unavailable'));await open()
+  fireEvent.click(screen.getByRole('button',{name:'この端末で受け取る'}));await screen.findByRole('alert');expect(screen.queryByRole('button',{name:'最新を読み直す'})).toBeNull()
+})
+test('本人を取得できなくても読み込み中で止まらず再試行できる', async () => {
+  forgetStaffIdentity();net.identity.mockRejectedValue(new Error('network'))
+  render(<PushSettings/>);fireEvent.click(screen.getByRole('button',{name:'通知の受け取り方'}))
+  await screen.findByText('本人を確認できませんでした');fireEvent.click(screen.getByRole('button',{name:/もう一度/}));await waitFor(()=>expect(net.identity).toHaveBeenCalledOnce());await screen.findByText('本人を確認できませんでした');expect(net.get).not.toHaveBeenCalled()
 })

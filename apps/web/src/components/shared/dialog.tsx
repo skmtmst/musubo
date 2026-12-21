@@ -40,6 +40,8 @@ export type DialogProps = {
   designTop?: number
   /** 指定した上位置を含めて窓を画面内に収め、本文だけをスクロールする。 */
   fitViewport?: boolean
+  /** 電話でも使う設定窓の入力文字と押せる範囲を確保する。 */
+  mobileControls?: boolean
   /** 大きな2列の窓を、PCでは左右の影を含めて画面内に収める。 */
   fitInlineShadow?: boolean
   /**
@@ -168,6 +170,7 @@ export default function Dialog({
   open,
   contentLayout,
   fitInlineShadow = false,
+  mobileControls = false,
   size = 'medium',
   designWidth,
   exactDesignWidth = false,
@@ -341,6 +344,7 @@ export default function Dialog({
       data-title-content={titleContent != null || undefined}
       data-closing={leaving || undefined}
       data-size={size}
+      data-mobile-controls={mobileControls || undefined}
       data-design-layout={designLayout}
       data-plain-close={plainCloseButton || undefined}
       data-confirm-first={confirmFirst || undefined}

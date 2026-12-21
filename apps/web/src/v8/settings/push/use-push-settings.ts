@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { operatorPushApi } from '@/lib/api/helpers/gap2'
 import { ApiError } from '@/lib/api'
 import type { FormRequirement } from '@/lib/form-requirement'
-import { useStaffIdentity, effectiveStaffRole } from '@/lib/staff-role'
+import { useStaffIdentity, effectiveStaffRole, loadStaffIdentity } from '@/lib/staff-role'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
@@ -27,10 +27,10 @@ export function usePushSettings(open: boolean) {
   const identity = useStaffIdentity(), staffId = identity?.id
   const role = effectiveStaffRole(identity)
   const session = useSyncExternalStore(subscribeSession, readPermissionSessionSnapshot, () => null)
-  const reason = session?.impersonation ? PERMISSION_LOCK_REASON.impersonation : role === 'viewer' ? PERMISSION_LOCK_REASON.viewer : undefined
+  const reason = session?.impersonation ? '代理ログイン中は通知の設定を変更できません。代理ログインを終了してから操作してください。' : role === 'viewer' ? PERMISSION_LOCK_REASON.viewer : undefined
   const canEdit = !!role && !reason && !!session
   const [state, setState] = useState<State | null>(null), [draft, setDraft] = useState<Preferences | null>(null)
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading'), [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'identity-error'>('loading'), [busy, setBusy] = useState(false)
   const [error, setError] = useState(''), [info, setInfo] = useState(''), [conflict, setConflict] = useState(false)
   const [availability, setAvailability] = useState<Availability>('unsupported'), [deviceId, setDeviceId] = useState<string | null>(null)
   const gate = useRef(false), generation = useRef(0), mounted = useRef(false)
@@ -54,8 +54,15 @@ export function usePushSettings(open: boolean) {
   }, [staffId])
   useEffect(() => {
     if (open && staffId) void load()
+    else if (open) setStatus('identity-error')
     return invalidate
   }, [open, staffId, load, invalidate])
+  const retryIdentity = async () => {
+    if (gate.current) return
+    gate.current = true; setStatus('loading')
+    try { await loadStaffIdentity() } catch { /* Keep the retry available. */ }
+    finally { gate.current = false; if (mounted.current && !readStaffIdentity()?.id) setStatus('identity-error') }
+  }
   const dirty = !!state && !!draft && JSON.stringify(draftFrom(state)) !== JSON.stringify(draft)
   const run = async (task: () => Promise<void>) => {
     if (gate.current || !allowed() || !state || status !== 'ready') return
@@ -66,7 +73,7 @@ export function usePushSettings(open: boolean) {
       if (request !== generation.current || !allowed()) return
       if (cause instanceof ApiError && cause.code === 'vapid_not_configured') {
         setState(current => current ? { ...current, configured: false } : current)
-      } else if (cause instanceof ApiError && cause.status === 409 && cause.code !== 'push_test_rate_limit') {
+      } else if (cause instanceof ApiError && cause.status === 409 && cause.code === 'version_conflict') {
         setConflict(true); setError('ほかの端末で設定が変わりました。入力は残っています。最新を読み直してから保存してください。')
       } else setError(cause instanceof ApiError && cause.code === 'push_test_rate_limit' ? '試しに送れるのは1分に1回です。少し待ってください。' : '操作できませんでした。入力は残っています。通信とブラウザの通知設定を確認し、もう一度お試しください。')
     } finally { gate.current = false; if (mounted.current) { setAvailability(browserAvailability()); setBusy(false) } }
@@ -108,5 +115,5 @@ export function usePushSettings(open: boolean) {
     setDraft({ ...draft, expectedVersion: result.data.version }); setInfo('通知の受け取り方を保存しました。')
   })
   const patch = (next: Partial<Preferences>) => { if (allowed() && !gate.current && state?.configured) setDraft(current => current ? { ...current, ...next } : current) }
-  return { state, draft, status, busy, error, info, conflict, availability, deviceId, reason, canEdit, dirty, load, receive, remove, test, save, patch }
+  return { state, draft, status, busy, error, info, conflict, availability, deviceId, reason, canEdit, dirty, load, retryIdentity, receive, remove, test, save, patch }
 }

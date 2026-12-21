@@ -35,9 +35,10 @@ self.addEventListener('notificationclick', event => {
     if (!url) return
     const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     for (const tab of tabs) {
-      if (new URL(tab.url).origin !== self.location.origin) continue
-      const target = destination(event.notification.data?.url, mobile || new URL(tab.url).pathname.startsWith('/m'))
       try {
+        const current = new URL(tab.url)
+        if (current.origin !== self.location.origin || !['/chats', '/m/chats'].includes(current.pathname)) continue
+        const target = destination(event.notification.data?.url, mobile || current.pathname.startsWith('/m'))
         const navigated = await tab.navigate(target.href)
         if (navigated) { await navigated.focus(); return }
       } catch { /* A closed tab must not lose the notification destination. */ }

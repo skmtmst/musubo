@@ -431,6 +431,7 @@ export default function FeatureSettingsScreen() {
       ) : undefined}
 
     >
+      <PushSettings />
       {!selectedAccountId ? (
         <p className={styles.stateBox}>先に上部でLINEアカウントを選んでください。</p>
       ) : loading ? (
@@ -520,8 +521,6 @@ export default function FeatureSettingsScreen() {
 
           {accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant' && accountStyle.data.styleSelected === true
             ? <SetupPrecheckAnswersCard key={`precheck-${selectedAccountId}`} accountId={selectedAccountId} canManage={canManage} lockedReason={permissionReason} /> : null}
-
-          <PushSettings />
 
           <AiFeatures key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={permissionReason} />
 

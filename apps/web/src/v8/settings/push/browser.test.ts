@@ -46,8 +46,24 @@ test('ホーム画面のiPhoneなら通知を許可できる', () => {
   expect(browserAvailability()).toBe('ready'); Object.defineProperty(navigator, 'standalone', { configurable: true, value: false })
 })
 test('既存の購読を再利用し、登録失敗でも既存端末を壊さない', async () => {
-  setup(); const existing = { toJSON: () => ({ endpoint: 'https://push.example/sub', keys: { p256dh: 'opaque', auth: 'opaque' } }), unsubscribe }
+  setup(); const existing = { options: { applicationServerKey: new Uint8Array([0]).buffer }, toJSON: () => ({ endpoint: 'https://push.example/sub', keys: { p256dh: 'opaque', auth: 'opaque' } }), unsubscribe }
   getSubscription.mockResolvedValue(existing)
-  await expect(registerDevice('opaque', vi.fn().mockRejectedValue(new Error('network')), () => true)).rejects.toThrow('network')
+  await expect(registerDevice('AA', vi.fn().mockRejectedValue(new Error('network')), () => true)).rejects.toThrow('network')
   expect(subscribe).not.toHaveBeenCalled(); expect(unsubscribe).not.toHaveBeenCalled()
+})
+test('別スタッフの既存購読が409なら解除して一度だけ取り直す', async () => {
+  setup(); getSubscription.mockResolvedValue({ options: { applicationServerKey: new Uint8Array([0]).buffer }, toJSON: () => ({ endpoint: 'https://push.example/old', keys: { p256dh: 'opaque', auth: 'opaque' } }), unsubscribe })
+  const save = vi.fn().mockRejectedValueOnce(new (await import('@/lib/api')).ApiError(409, '登録できません', 'subscription_unavailable')).mockResolvedValue({ success: true, data: { id: 'B', user_agent_label: 'PC' } })
+  await expect(registerDevice('AA', save, () => true)).resolves.toEqual({ id: 'B', user_agent_label: 'PC' }); expect(unsubscribe).toHaveBeenCalledOnce(); expect(save).toHaveBeenCalledTimes(2); expect(subscribe).toHaveBeenCalledOnce()
+})
+test('既存購読の公開鍵が違えば購読を更新してから保存する', async () => {
+  setup(); getSubscription.mockResolvedValue({ options: { applicationServerKey: new Uint8Array([1]).buffer }, toJSON: () => ({ endpoint: 'https://push.example/old', keys: { p256dh: 'opaque', auth: 'opaque' } }), unsubscribe })
+  const save = vi.fn().mockResolvedValue({ success: true, data: { id: 'new', user_agent_label: 'PC' } })
+  await registerDevice('AA', save, () => true); expect(unsubscribe).toHaveBeenCalledOnce(); expect(subscribe).toHaveBeenCalledOnce(); expect(save.mock.calls[0][0].endpoint).toBe('https://push.example/sub')
+})
+
+test('購読409の再取得は一回までで無限に登録しない', async () => {
+ setup();const save=vi.fn().mockRejectedValue(new (await import('@/lib/api')).ApiError(409,'登録できません','subscription_unavailable'))
+ await expect(registerDevice('AA',save,()=>true)).rejects.toBeInstanceOf(Error)
+ expect(save).toHaveBeenCalledTimes(2);expect(subscribe).toHaveBeenCalledTimes(2)
 })

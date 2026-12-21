@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api'
 import { operatorPushApi } from '@/lib/api/helpers/gap2'
 
 export type Availability = 'ready' | 'unsupported' | 'ios-install' | 'denied'
@@ -39,36 +40,38 @@ export async function registerDevice(publicKey: string | null, save = operatorPu
   ensureAllowed(allowed)
   const registration = await activated(await navigator.serviceWorker.register('/operator-push-sw.js', { scope: '/', updateViaCache: 'none' }))
   ensureAllowed(allowed)
-  let subscription = await registration.pushManager.getSubscription()
-  const created = !subscription
-  try {
-    if (!subscription) {
-      const base64 = publicKey.replace(/-/g, '+').replace(/_/g, '/')
-      const applicationServerKey = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')), char => char.charCodeAt(0))
-      subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
-    }
+  const base64 = publicKey.replace(/-/g, '+').replace(/_/g, '/')
+  const applicationServerKey = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')), char => char.charCodeAt(0))
+  let subscription = await registration.pushManager.getSubscription(), created = false
+  const renew = async () => {
+    if (subscription) await subscription.unsubscribe()
+    subscription = null
     ensureAllowed(allowed)
-    const data = subscription.toJSON()
-    if (!data.endpoint || !data.keys?.p256dh || !data.keys.auth) throw new Error('端末の情報を取得できませんでした。')
-    const label = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'iPhone・iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'PC のブラウザ'
-    const result = await save({ endpoint: data.endpoint, keys: { p256dh: data.keys.p256dh, auth: data.keys.auth }, label }, crypto.randomUUID())
-    if (!result.success || !result.data?.id) throw new Error('端末を登録できませんでした。')
-    return result.data
+    subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
+    created = true
+  }
+  try {
+    const previousKey = subscription?.options?.applicationServerKey
+    if (!subscription || !previousKey || new Uint8Array(previousKey).length !== applicationServerKey.length || new Uint8Array(previousKey).some((byte, index) => byte !== applicationServerKey[index])) await renew()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      ensureAllowed(allowed)
+      const data = subscription!.toJSON()
+      if (!data.endpoint || !data.keys?.p256dh || !data.keys.auth) throw new Error('端末の情報を取得できませんでした。')
+      const label = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'iPhone・iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'PC のブラウザ'
+      try {
+        const result = await save({ endpoint: data.endpoint, keys: { p256dh: data.keys.p256dh, auth: data.keys.auth }, label }, crypto.randomUUID())
+        if (!result.success || !result.data?.id) throw new Error('端末を登録できませんでした。')
+        return result.data
+      } catch (error) {
+        if (attempt !== 0 || !(error instanceof ApiError) || error.status !== 409 || error.code !== 'subscription_unavailable') throw error
+        await renew()
+      }
+    }
+    throw new Error('端末を登録できませんでした。')
   } catch (error) {
     if (created && subscription) await subscription.unsubscribe().catch(() => false)
     throw error
   }
 }
 
-const storageKey = (staffId: string) => `musubo:notification-device:${staffId}`
-export function currentDevice(staffId: string): string | null {
-  try { return localStorage.getItem(storageKey(staffId)) } catch { return null }
-}
-export function rememberDevice(staffId: string, id: string | null) {
-  try { if (id) localStorage.setItem(storageKey(staffId), id); else localStorage.removeItem(storageKey(staffId)) } catch { /* Server revocation remains authoritative. */ }
-}
-export async function releaseBrowserDevice() {
-  const registration = await navigator.serviceWorker?.getRegistration('/operator-push-sw.js')
-  const subscription = await registration?.pushManager.getSubscription()
-  await subscription?.unsubscribe()
-}
+export { currentDevice, rememberDevice, releaseBrowserDevice } from '@/lib/operator-push-device'
