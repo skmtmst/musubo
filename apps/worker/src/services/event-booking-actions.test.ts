@@ -219,3 +219,53 @@ describe('イベント申込アクションの質問検証', () => {
     expect(bookings()).toEqual([{ friend_id: 'f1', slot_id: 'early', status: 'confirmed' }])
   })
 })
+
+function requiredPass(scope: string) {
+ raw.prepare(`INSERT INTO booking_pass_plans
+  (id,line_account_id,kind,name,price,count,valid_days,created_by,created_at,idempotency_key,request_json,status,allow_without_pass,event_target_scope_json)
+  VALUES ('p1','a','ticket','券',1000,5,180,'o','2026-12-11T00:00:00Z','p1','{}','on_sale',0,?)`).run(scope)
+}
+it.each(['[]', '["e"]'])('シナリオ経由でも券必須なら予約を作らず後続へ進む: %s', async scope => {
+ requiredPass(scope)
+ vi.spyOn(console,'error').mockImplementation(() => {})
+ expect((await run({eventId:'e'})).failed).toBe(1)
+ expect(bookings()).toEqual([])
+ expect(raw.prepare('SELECT COUNT(*) n FROM event_booking_reminders').get()).toEqual({n:0})
+ followed()
+ expect((await run({eventId:'e'})).failed).toBe(1)
+ expect(bookings()).toEqual([])
+})
+it('シナリオ申込のINSERT直前に券必須へ変わっても予約を作らない', async () => {
+ const prepare = db.prepare.bind(db)
+ let changed = false
+ vi.spyOn(db,'prepare').mockImplementation(sql => {
+  if (!changed && sql.includes('INSERT OR IGNORE INTO event_bookings')) {
+   changed = true
+   requiredPass('["e"]')
+  }
+  return prepare(sql)
+ })
+ vi.spyOn(console,'error').mockImplementation(() => {})
+ expect((await run({eventId:'e'})).failed).toBe(1)
+ expect(bookings()).toEqual([])
+ followed()
+})
+
+it('質問の定義が変わる再検査中に券必須になっても予約と通知を作らない', async () => {
+ const prepare = db.prepare.bind(db)
+ let attempts = 0
+ vi.spyOn(db,'prepare').mockImplementation(sql => {
+  if (sql.includes('INSERT OR IGNORE INTO event_bookings')) {
+   attempts++
+   if (attempts === 1) raw.prepare('UPDATE events SET questions_json=? WHERE id=?').run(JSON.stringify([{id:'extra',type:'text',label:'任意',required:false}]), 'e')
+   if (attempts === 2) requiredPass('["e"]')
+  }
+  return prepare(sql)
+ })
+ vi.spyOn(console,'error').mockImplementation(() => {})
+ expect((await run({eventId:'e',slotId:'early'})).failed).toBe(1)
+ expect(attempts).toBe(2)
+ expect(bookings()).toEqual([])
+ expect(raw.prepare('SELECT COUNT(*) n FROM event_booking_reminders').get()).toEqual({n:0})
+ followed()
+})
