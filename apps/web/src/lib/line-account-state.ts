@@ -55,7 +55,7 @@ export const TOKEN_EXPIRY_SHORT: Record<NonNullable<LineAccount['tokenExpiry']>[
  * 表の LINE 接続の欄の札（共通の札。短い文字で、全文は title）。出すものが無ければ null。
  * 札の色は呼び出し側で付ける（期限切れは赤、接近は注意）。
  */
-export function tokenExpiryBadge(account: TokenAccount): { text: string; title: string } | null {
+export function tokenExpiryStatusView(account: TokenAccount): { text: string; title: string } | null {
   const notice = tokenExpiryNotice(account)
   if (!notice) return null
   const text = TOKEN_EXPIRY_SHORT[account.tokenExpiry?.status === 'expired' ? 'expired' : 'expiring']

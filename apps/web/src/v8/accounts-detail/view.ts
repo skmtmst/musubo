@@ -67,7 +67,7 @@ export function capacityDetails(account: AccountDetailView): string {
 }
 
 /** 状態の札。 */
-export function stateBadge(account: AccountDetailView): { label: string; tone: 'success' | 'warning' | 'neutral' } {
+export function accountStateView(account: AccountDetailView): { label: string; tone: 'success' | 'warning' | 'neutral' } {
   if (account.archivedAt) return { label: 'アーカイブ', tone: 'neutral' }
   return account.isActive ? { label: '動いている', tone: 'success' } : { label: '止めている', tone: 'warning' }
 }

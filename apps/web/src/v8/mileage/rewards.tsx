@@ -4,8 +4,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
-import StatusBadge from '@/components/shared/status-badge'
-import { mileageStatusTone } from './parts'
+import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 
 
 import { createAccountTracker, createMileageRewardsFetchGuards, createSingleFlightLock } from './redemption-request-guard'
@@ -94,8 +93,8 @@ function folderOf(reward: MileageRewardSummary): Exclude<Folder, 'すべて'> {
   return KIND_FOLDER[reward.rewardKind] ?? '未分類'
 }
 
-function statusPill(status: MileageRewardStatus): { text: string; tone: 'active' | 'neutral' } {
-  if (status === 'published') return { text: '出している', tone: 'active' }
+function rewardStatusView(status: MileageRewardStatus): { text: string; tone: StatusBadgeTone } {
+  if (status === 'published') return { text: '出している', tone: 'success' }
   if (status === 'draft') return { text: '下書き', tone: 'neutral' }
   if (status === 'stopped') return { text: '止めています', tone: 'neutral' }
   return { text: '片づけました', tone: 'neutral' }
@@ -523,7 +522,7 @@ export default function RewardsTab() {
         reward.benefitName ? `${KIND_LABEL[reward.rewardKind]}「${reward.benefitName}」` : KIND_LABEL[reward.rewardKind],
         benefitSub(reward) ?? '',
         `${reward.exchangedThisMonth} 件`,
-        statusPill(reward.status).text,
+        rewardStatusView(reward.status).text,
       ])
       const csv = [['使い道', '必要なマイル', '交換すると渡るもの', '残り・期限', '今月交換された', '状態'], ...rows]
         .map((row) => row.map((value) => csvCell(value)).join(','))
@@ -724,7 +723,7 @@ export default function RewardsTab() {
         </thead>
         <tbody>
           {visible.map((reward) => {
-            const pill = statusPill(reward.status)
+            const statusView = rewardStatusView(reward.status)
             const reach = reachMetrics.find((metric) => metric.rewardId === reward.id)
             const sub = benefitSub(reward)
             return (
@@ -747,7 +746,7 @@ export default function RewardsTab() {
                   <span className={styles.cellMain}>{`${formatMileageNumber(reward.exchangedThisMonth)} 件`}</span>
                 </Td>
                 <Td className={styles.colRewardState}>
-                  <StatusBadge tone={mileageStatusTone(pill.tone)}>{pill.text}</StatusBadge>
+                  <StatusBadge tone={statusView.tone}>{statusView.text}</StatusBadge>
                 </Td>
                 <Td className={styles.colRewardOps}>
                   <span className={styles.rowActions}>

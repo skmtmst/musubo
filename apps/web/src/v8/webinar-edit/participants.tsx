@@ -35,11 +35,11 @@ import { formatNumber } from '@/lib/format'
 import { DetailHead } from './chrome'
 import {
   PARTICIPANTS_PAGE_SIZE,
-  actionBadge,
   fmtJaDuration,
   fmtSec,
   joinKindLabel,
   joinNote,
+  participantActionStatusView,
   participantStateLabel,
   percent,
   shortDateTime,
@@ -217,7 +217,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
           {pageItems.map((participant) => {
             const name = participant.friendName ?? '名前未取得'
             const rate = Math.min(100, Math.round((participant.maxWatchedSeconds / Math.max(1, webinar.durationSeconds)) * 100))
-            const badge = actionBadge(participant)
+            const actionStatus = participantActionStatusView(participant)
             return (
               <Tr data-row-id={participant.friendId} key={participant.friendId} data-table-layout="columns" href={`/friends/detail?id=${encodeURIComponent(participant.friendId)}`}>
                 <Td grow><FolderDotName>
@@ -230,7 +230,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
                   <TruncatedText className={styles.sub} value={participantStateLabel(participant, webinar.durationSeconds)} />
                 </Td>
                 <Td className={styles.colAction}>
-                  <StatusBadge tone={badge.done ? 'success' : 'neutral'}>{badge.label}</StatusBadge>
+                  <StatusBadge tone={actionStatus.tone}>{actionStatus.label}</StatusBadge>
                 </Td>
                 <ActionCell className={styles.colDetail}>
                   <RowMenu label={`${name}の操作`} items={[{ id: 'open-chat', label: 'チャットを見る', href: `/chats?friend=${encodeURIComponent(participant.friendId)}` }]} />

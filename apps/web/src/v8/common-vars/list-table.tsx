@@ -1,6 +1,6 @@
 'use client'
 
-import { stateBadge, formatMonthDay } from './list-model'
+import { commonVarStateView, formatMonthDay } from './list-model'
 import { placeholderText } from './model'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -137,7 +137,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
             </thead>
             <tbody>
               {current.map((item, saveFieldIndex) => {
-                const badge = stateBadge(item)
+                const stateView = commonVarStateView(item)
                 const valueText = formatVarValue(item.type, item.value)
                 const pending = item.nextSchedule ?? null
                 const updateTitle = `最終更新 ${formatListDate(item.updatedAt)}${!pending ? ' ／ 予定なし' : ` ／ ${formatStamp(pending.effectiveFrom)} に ${formatVarValue(item.type, pending.value) || '（空）'}へ${(item.pendingScheduleCount ?? 0) > 1 ? ` ほか${(item.pendingScheduleCount ?? 1) - 1} 件` : ''}`}`
@@ -180,7 +180,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                     <Td className={styles.valueCell} title={displayValue(valueText, 'unconfigured')}>
                       {valueText || emptyValue('unconfigured')}
                     </Td>
-                    <StatusCell primary={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}>
+                    <StatusCell primary={<StatusBadge tone={stateView.tone}>{stateView.label}</StatusBadge>}>
                       {item.validUntil ? <TruncatedText value={`期限 ${formatMonthDay(item.validUntil)}`} /> : null}
                       {pending ? <TruncatedText value={`変更予定 ${formatListTimestamp(pending.effectiveFrom)}`} /> : null}
                     </StatusCell>
