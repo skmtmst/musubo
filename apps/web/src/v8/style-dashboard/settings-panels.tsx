@@ -13,7 +13,7 @@ import IconButton from '@/components/shared/icon-button'
 import SegmentedControl from '@/components/shared/segmented'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
-import { Skeleton } from '@/components/shared/skeleton'
+import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import TimeFieldV8 from '@/components/shared/time-field-v8'
 import Toggle from '@/components/shared/toggle'
 import { Steps } from '@/components/templates/steps'
@@ -62,7 +62,7 @@ export function ViewDrawer({ open, layout, failed = false, onRetry, industry, de
   const move = (index: number, step: -1 | 1) => setCards((list) => { const next = [...list]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); return next })
   const shown = cards.filter((c) => !c.locked)
   return (
-    <Drawer open={open} title="表示を変える" titleAccessory={<HelpTip label="表示を変えるの説明">ダッシュボードに出すカードを選び、上下を入れ替えます。業種の型は初期の組みです。いつでも型に戻せます。</HelpTip>} closeAppearance="box" dirty={dirty} busy={busy} onClose={onClose}
+    <Drawer open={open} heightMode="viewport" title="表示を変える" titleAccessory={<HelpTip label="表示を変えるの説明">ダッシュボードに出すカードを選び、上下を入れ替えます。業種の型は初期の組みです。いつでも型に戻せます。</HelpTip>} closeAppearance="box" dirty={dirty} busy={busy} onClose={onClose}
       footer={<div className={styles.drawerFoot}><Button onClick={onClose}>キャンセル</Button><Button variant="primary" busy={busy} busyLabel="保存しています" disabled={!dirty} onClick={() => onSave(cards, metricsDirty ? metricIds : undefined)}>保存する</Button></div>}>
       {layout ? (
         <div className={styles.drawerBody}>
@@ -116,11 +116,23 @@ export function ViewDrawer({ open, layout, failed = false, onRetry, industry, de
           <Notice tone="warn" action={onRetry ? <Button onClick={onRetry}>読み直す</Button> : undefined}>表示の設定を読み込めませんでした。読み直してください。</Notice>
         </div>
       ) : (
-        <div className={styles.drawerBody} aria-busy="true" aria-label="表示の設定を読み込んでいます">
-          {[0, 1, 2, 3, 4, 5].map((row) => <Skeleton key={row} height={40} />)}
-        </div>
+        <DelayedSkeleton loading skeleton={<ViewDrawerSkeleton />} />
       )}
     </Drawer>
+  )
+}
+
+/** 読み込み中は、読めた後と同じ並び（型・数の帯・カード）の形で待つ。 */
+function ViewDrawerSkeleton() {
+  const rows = (count: number, prefix: string) => Array.from({ length: count }, (_, index) => (
+    <div key={`${prefix}${index}`} className={styles.drawerRow} aria-hidden="true"><Skeleton width={36} height={20} /><Skeleton width={index % 2 ? 96 : 128} height={16} /></div>
+  ))
+  return (
+    <div className={styles.drawerBody} aria-busy="true" aria-label="表示の設定を読み込んでいます">
+      <div className={styles.drawerBase} aria-hidden="true"><Skeleton width={160} height={36} /></div>
+      <section className={styles.drawerSection} aria-hidden="true"><div className={styles.drawerSectionHead}><h3>数の帯</h3></div>{rows(5, 'metric')}</section>
+      <section className={styles.drawerSection} aria-hidden="true"><div className={styles.drawerSectionHead}><h3>カード</h3></div>{rows(4, 'card')}</section>
+    </div>
   )
 }
 
