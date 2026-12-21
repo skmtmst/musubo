@@ -180,3 +180,6 @@ export { parseInterpolationDefinitionReference, interpolationDefinitionToken, pa
 export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, HqInterpolationMapping } from './interpolation-definition-reference.js';
 export type { BookingDayUnavailableReason } from './booking-availability.js';
 export type { HqMediaStorageQuota, HqMediaLibraryItem } from './hq-media-library.js';
+
+export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOptions } from './allergy-state.js';
+export type { AllergyState } from './allergy-state.js';

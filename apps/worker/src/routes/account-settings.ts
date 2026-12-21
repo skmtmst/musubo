@@ -1,3 +1,4 @@
+import { canonicalAllergyOptions } from '@line-crm/shared';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { personalDataRetention } from './personal-data-retention.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -71,7 +72,7 @@ accountSettings.put('/api/account-settings/allergy-options', requireRole('owner'
   if (!Array.isArray(body.options)) return inputError(c,{success:false,error:'選択肢を確認してください'},422,['options']);
   const checked=validateAllergyValues(body.options);
   if (!checked.ok) return inputError(c,{success:false,error:checked.error},422,['options']);
-  const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:ALLERGY_OPTIONS_KEY,expectedVersion:body.expectedVersion!,data:checked.values});
+  const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:ALLERGY_OPTIONS_KEY,expectedVersion:body.expectedVersion!,data:canonicalAllergyOptions(checked.values)});
   return result.status==='conflict' ? c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が先に保存しました',data:result.current},409) : c.json({success:true,data:{version:result.setting.version,options:result.setting.data}});
 });
 

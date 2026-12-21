@@ -1,3 +1,4 @@
+import { normalizeAllergen } from './allergy-state.js';
 import { jstCalendar } from './jst-datetime.js';
 
 /** フォーム・情報欄・要点の欄が共通で使う10項目。IDは配布先に持ち込まない。 */
@@ -28,7 +29,7 @@ export function allergyValues(raw: unknown): string[] {
     catch { /* 旧文字値 */ }
   }
   const values = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
-  return [...new Set(values.filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean))];
+  return [...new Set(values.filter((value): value is string => typeof value === 'string').map(value => normalizeAllergen(value)).filter(Boolean))];
 }
 
 export function validateAllergyValues(raw: unknown): { ok: true; values: string[] } | { ok: false; error: string } {

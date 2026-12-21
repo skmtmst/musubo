@@ -33,6 +33,7 @@ export type ReservationQuery = {
   from?: string; to?: string; status?: string; search?: string; limit?: number; offset?: number
 }
 export type RestaurantReservation = {
+  allergyState?: 'unset'|'none'|'present'; allergenOverlap?: string[];
   arrived_at?:string|null; checkout_amount?: number | null;
   departed_at?:string|null;
   id: string; store_id: string; store_name: string; source: string; entry_point?: string | null; external_id: string | null;
@@ -194,7 +195,7 @@ export const restaurantTestApi = {
   completeBookingSitesStep: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { storeId: string; bookingSites: { address: boolean; confirmed: boolean } } }>(withAccount('/api/restaurant-test/setup-progress/booking-sites', accountId), { method: 'POST', body: JSON.stringify({ storeId }) }),
   issueIntakeAddress: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { id: string; storeId: string; localPart: string; address: string; graceDays: number } }>(withAccount('/api/restaurant-test/intake-addresses', accountId), { method: 'POST', body: JSON.stringify({ storeId }) }),
   decideApproval: (accountId: string, id: string, action: 'approve' | 'return', comment?: string) => fetchApi<{ success: true; data: RestaurantApprovalDecision }>(withAccount(`/api/restaurant-test/approvals/${id}`, accountId), { method: 'PATCH', body: JSON.stringify({ action, comment }) }),
-  createReservation: (accountId: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string | null; lineNotice: { sent: boolean; reason: string | null } } }>(withAccount('/api/restaurant-test/reservations/manual', accountId), { method: 'POST', body: JSON.stringify(body) }),
+  createReservation: (accountId: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string | null; allergyState?: 'unset'|'none'|'present'; allergenOverlap?: string[]; lineNotice: { sent: boolean; reason: string | null } } }>(withAccount('/api/restaurant-test/reservations/manual', accountId), { method: 'POST', body: JSON.stringify(body) }),
   updateReservation: (accountId: string, id: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi(withAccount(`/api/restaurant-test/reservations/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
   stopTable: (accountId: string, id: string, body: { storeId: string; expectedTableRevision: number; asOf: string; reservations: Array<{ id: string; expectedRevision: number; targetTableId: string | null }> }) => fetchApi(withAccount(`/api/restaurant-test/tables/${id}/stop`, accountId), { method: 'POST', body: JSON.stringify(body) }),
   attendance:(accountId:string,id:string,body:{action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show';expectedVersion:number;requestId:string;checkoutAmount?:number})=>fetchApi<{success:true;data:{stamp:{status:string;count:number};status?:string;customer_version?:number;departed_at?:string|null;arrived_at?:string|null}}>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(id)}/attendance`,accountId),{method:'POST',body:JSON.stringify(body)}),

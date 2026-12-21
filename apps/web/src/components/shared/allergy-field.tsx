@@ -4,7 +4,7 @@ import { api, ApiError } from '@/lib/api'
 import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 import HelpTip from './help-tip'
 import { ChevronDown } from 'lucide-react'
-import { allergyValues, DEFAULT_ALLERGY_OPTIONS } from '@line-crm/shared'
+import { classifyAllergy, normalizeAllergen, canonicalAllergyOptions, allergyValues, DEFAULT_ALLERGY_OPTIONS } from '@line-crm/shared'
 import { EntityMultiPickerDialog } from './entity-picker'
 import TagPill from './tag-pill'
 import TagOverflow from './tag-overflow'
@@ -38,10 +38,11 @@ export default function AllergyField({ accountId = null, value, options = [...DE
     return () => { active = false }
   }, [accountId, readOnly])
   const selected = allergyValues(value)
-  const choices = [...new Set([...(accountOptions ?? options), ...selected, ...added])]
+  const choices = [...new Set(['なし', ...canonicalAllergyOptions(accountOptions ?? options), ...selected, ...added])]
   async function addOption() {
-    const name = other.trim()
+    const name = normalizeAllergen(other, accountOptions ?? options)
     if (!name || loading) return
+    if (name === 'なし') { setAdded(current => [...current, name]); setOther(''); return }
     if (!canAdministerRole(role)) { setAdded(current => [...current, name]); setOther(''); return }
     if (!accountId || version === null || !accountOptions) { setError('候補を読み込めませんでした。画面を開き直してください。'); return }
     if (accountOptions.includes(name)) { setOther(''); return }
@@ -52,7 +53,7 @@ export default function AllergyField({ accountId = null, value, options = [...DE
       const result = await api.accountSettings.saveAllergyOptions(accountId, next, version)
       if (!result.success || !result.data) throw new Error()
       if (scope.current !== accountId) return
-      setAccountOptions(next); setVersion(result.data.version); setOther('')
+      setAccountOptions(result.data.options ?? next); setVersion(result.data.version); setOther('')
     } catch (cause) {
       if (scope.current !== accountId) return
       if (cause instanceof ApiError && cause.status === 409) {
@@ -74,8 +75,8 @@ export default function AllergyField({ accountId = null, value, options = [...DE
       : showEmptyValue ? <span className={styles.emptyValue} data-empty-value="">未設定</span> : null}
     {/* 絵 e5uuD0：札の下に全幅の「選んで足す」（押すと選ぶ窓）。 */}
     {!readOnly ? <Button className={styles.allergyAdd} onClick={() => { setAdded([]); setOther(''); setOpen(true) }}><span>選んで足す</span><ChevronDown size={16} aria-hidden="true" /></Button> : null}
-    {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name }))} initialIds={selected} maxSelected={32}
+    {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name: name === 'なし' ? 'なし（確認済み）' : name }))} initialIds={selected} maxSelected={32}
       listFooter={<><div className={styles.other}><TextField aria-label="そのほか（自由に書く）" placeholder="例：キウイ" maxLength={100} value={other} onChange={event => setOther(event.target.value)} /><Button disabled={!other.trim() || loading} onClick={() => void addOption()}>{canAdministerRole(role) ? '候補に足す' : 'この項目にだけ足す'}</Button>{!canAdministerRole(role) ? <HelpTip label="候補への追加について">管理者以外が追加したものは、この項目だけに保存され、共通の候補には入りません。</HelpTip> : null}</div>{canAdministerRole(role) ? <p className={styles.allergyNote}>追加した候補は、友だち情報や回答フォームにもすぐに表示されます。</p> : null}{error ? <p className={styles.allergyError} role="alert">{error}</p> : null}</>}
-      onCancel={() => setOpen(false)} onConfirm={values => { onChange(JSON.stringify(values)); setOpen(false) }} /> : null}
+      onCancel={() => setOpen(false)} onConfirm={values => { onChange(JSON.stringify(values.includes('なし') && !selected.includes('なし') ? ['なし'] : classifyAllergy(values).state === 'none' ? ['なし'] : classifyAllergy(values).values)); setOpen(false) }} /> : null}
   </div>
 }
