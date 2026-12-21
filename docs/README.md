@@ -2233,3 +2233,4 @@
 - [統括画像の保存途中の残りと予約容量の回収履歴](release-log/unreleased/606-kenta-hq-media-deferred.md) — 反映履歴、確認 2026-12-21。
 - [配信の訂正と送り手](release-log/unreleased/625-kenta-c15-correction-sender.md)
 - [お客さまの予約見本の読み込み表示の修正](release-log/unreleased/628-kenta-style-flicker.md)
+- [LINE来店フォローの見本・固定項目・作成待ち表示の修正](release-log/unreleased/629-kenta-line-followup-fix.md)
