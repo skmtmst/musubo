@@ -24,7 +24,7 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 import { ListPagePagination } from '@/components/templates/list-page'
 import { useAccount } from '@/contexts/account-context'
 import { allBoardPages } from '@/lib/api/helpers/reservation-board'
-import { formatListDateTime, formatListDay, formatNumber } from '@/lib/format'
+import { formatListDateTime, formatNumber } from '@/lib/format'
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
 import { StatRow } from '@/v8/restaurant/booking-kit/public/shell/index'
 import {
@@ -39,6 +39,7 @@ import {
   reservationTableSummary,
   sourceKind,
   toYmd,
+  dayTitle,
   weekRange,
   type LedgerView,
 } from './format'
@@ -378,7 +379,7 @@ export default function ListView({
       </StatRow>
       {/* R11: 5つ目は帯の下の短い1行に残す。配席は今日の盤で付ける。 */}
       <p className={styles.fifthLine}>
-        未配席 {formatNumber(unseated)} 件 {unseated > 0 ? <Button variant="text" size="inline" onClick={openFirstUnseated}>{unseatedRows[0] ? `${formatListDay(unseatedRows[0].starts_at)}の配席へ →` : '配席へ →'}</Button> : null}
+        未配席 {formatNumber(unseated)} 件 {unseated > 0 ? <Button variant="text" size="inline" onClick={openFirstUnseated}>{unseatedRows[0] ? `${dayTitle(new Date(unseatedRows[0].starts_at))}の配席へ →` : '配席へ →'}</Button> : null}
       </p>
       <ReservationBoard
         key={`${selectedAccountId}:${storeId}`}

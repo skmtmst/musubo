@@ -482,9 +482,9 @@ function hasArrivedOrLeft(item: RestaurantReservation) {
 }
 
 /** 空いている卓の1行。多いときは数と先頭の6卓だけにして、ほかは数で書く（12/21 健太の点検 G10：全卓の羅列で読めない）。 */
-function freeTablesLine(time: string, free: { code: string; max_capacity: number }[]) {
+export function freeTablesLine(time: string, free: { code: string; max_capacity: number }[]) {
   const shown = free.slice(0, 6).map((table) => `${table.code}（${table.max_capacity}名）`).join('・')
   if (free.length === 1) return `・${time} に空いているのは ${shown}だけ`
   if (free.length <= 6) return `・${time} に空いているのは ${shown}`
-  return `・${time} に空いている卓は ${free.length}卓（${shown} ほか${free.length - 6}卓）`
+  return `・${time} に空いている卓は ${free.length}卓：${free.slice(0, 6).map((table) => table.code).join('・')} ほか${free.length - 6}卓`
 }

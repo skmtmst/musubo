@@ -133,3 +133,15 @@ describe('HoursCalendarPage の無効時コールバックガード', () => {
     expect(onReview).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('HoursCalendarPage の未公開の案（12/21 健太の2回目の点検）', () => {
+  const props = { data: DATA, holidays: [], month: '2026-11', onMonth: vi.fn(), onSelect: vi.fn(), onBack: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onReview: vi.fn(), disabled: false, changed: true }
+  it('まだGoogleへ送っていない日は「未公開の案」と出す', () => {
+    render(<HoursCalendarPage {...props} workspace={{ ...WORKSPACE, draft: { ...WORKSPACE.draft, days: [{ date: '2026-12-31', closed: true, periods: [] }] } }} selected="2026-12-31" />)
+    expect(screen.getByText('未公開の案')).toBeTruthy()
+  })
+  it('使用中の特別営業時間の日には出さない', () => {
+    render(<HoursCalendarPage {...props} workspace={WORKSPACE} selected="2026-11-28" />)
+    expect(screen.queryByText('未公開の案')).toBeNull()
+  })
+})
