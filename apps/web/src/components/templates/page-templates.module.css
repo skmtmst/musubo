@@ -462,6 +462,7 @@
   .detailColumns, .detailColumns[data-detail-columns^='restaurant-'], .detailColumns[data-detail-columns='customer-look'] { grid-template-columns: minmax(0, 1fr); margin-right: 0; gap: var(--tpl-body-pad); }
   .detailColumns:is([data-presentation='card'], [data-presentation='notification']) { grid-template-columns: minmax(0, 1fr); }
   .detailColumnToggle { display: block; }
+  .detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-top: var(--polish-space-field); }
   .detailColumnAside, .detailColumns[data-presentation='notification'] .detailColumnAside { display: none; min-height: 0; padding-left: 0; border-left: 0; }
   .detailColumnAside[data-expanded] { display: block; }
   .detailColumns[data-presentation='notification'] .detailColumnAside[data-expanded] { display: flex; }

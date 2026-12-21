@@ -40,7 +40,7 @@ export function DetailColumns({ children, aside, preview, asideLabel, expanded, 
     if (frame) observer?.observe(frame)
     window.addEventListener('resize', measure)
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
-  }, [])
+  }, [hasAside, showToggle])
   const scrollFrame = useRef(0)
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), [])
   const toggle = () => {

@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fixture = vi.hoisted(() => ({
   visibility: vi.fn(),
   pathname: '/settings',
-  accountId: 'account-1',
+  accountId: 'account-1' as string | null,
   style: 'ec' as string | null,
   styleSelected: true,
   stale: false,
@@ -291,5 +291,16 @@ describe('★V8 設定の中のメニュー', () => {
     expect(isSettingsAreaPath('/friends')).toBe(false)
     expect(isSettingsAreaPath('/broadcasts')).toBe(false)
     // /accounts/new は別の外枠なのでここには来ないが、一応パスとしては内側
+  })
+  it.each([
+    { accountId: 'account-1', selected: false },
+    { accountId: null, selected: true },
+  ])('飲食店でもアカウントまたはスタイルが未選択なら専用の2項目を出さない（%j）', ({ accountId, selected }) => {
+    fixture.style = 'restaurant'
+    fixture.styleSelected = selected
+    fixture.accountId = accountId
+    const view = render(<SettingsInnerNav />)
+    expect(view.queryByRole('link', { name: '予約サイト・グルメ媒体' })).toBeNull()
+    expect(view.queryByRole('link', { name: 'デリバリー連携' })).toBeNull()
   })
 })

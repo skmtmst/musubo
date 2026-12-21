@@ -27,3 +27,10 @@ test('型の開く口の実表示が変わると、本文へ畳み状態を知�
   act(() => { fireEvent(window, new Event('resize')) })
   expect(screen.getByText('見本は並んでいます')).toBeTruthy()
 })
+
+test.each(['aside','toggle'])('補助欄または開く口が後から現れても畳み状態を測る（%s）',kind=>{
+ const view=render(<DetailColumns aside={kind==='aside'?null:<span>見本</span>} asideLabel="見本" showToggle={kind!=='toggle'} expanded={false} onExpandedChange={()=>{}}><Description/></DetailColumns>)
+ expect(screen.getByText('見本は並んでいます')).toBeTruthy()
+ view.rerender(<DetailColumns aside={<span>見本</span>} asideLabel="見本" showToggle expanded={false} onExpandedChange={()=>{}}><Description/></DetailColumns>)
+ expect(screen.getByText('見本は畳まれています')).toBeTruthy()
+})
