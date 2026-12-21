@@ -62,6 +62,19 @@ beforeEach(() => {
 afterEach(() => { sqlite.raw.close(); vi.restoreAllMocks(); });
 
 describe('private data deletion', () => {
+  it('訂正配信の宛先は削除した友だちだけ消し、他の宛先と配信記録を残す', async () => {
+    sqlite.raw.exec(`INSERT INTO broadcasts(id,title,message_type,message_content,target_type,line_account_id,status)
+      VALUES('source','元配信','text','元内容','all','a','sent'),('correction','訂正','text','訂正文','all','a','draft');
+      INSERT INTO broadcast_corrections(broadcast_id,original_id,account_id,request_key,created_by,created_at)
+      VALUES('correction','source','a','request','env-owner','now');
+      INSERT INTO broadcast_correction_recipients(broadcast_id,friend_id) VALUES('correction','u'),('correction','v');`);
+    const response = await app().request(friendUrl, { method:'DELETE', headers:headers('delete-friend-data') }, env());
+    expect(response.status).toBe(200);
+    expect(sqlite.raw.prepare('SELECT friend_id FROM broadcast_correction_recipients').all()).toEqual([{friend_id:'v'}]);
+    expect(count('broadcasts')).toBe(2);
+    expect(count('broadcast_corrections')).toBe(1);
+    expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+  });
   it('照合鍵未登録は503の固定コードで示し、削除もR2も始めない',async()=>{
     const key=workerSecretFixture.CUSTOMER_DELETION_HMAC_SECRET;
     delete workerSecretFixture.CUSTOMER_DELETION_HMAC_SECRET;
