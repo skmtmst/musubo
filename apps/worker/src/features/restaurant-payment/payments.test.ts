@@ -61,7 +61,7 @@ it('期限内取消と全額返金は別状態。二重返金をしない',async
  expect((await call('/'+p.id+'/refund',body,'refund')).status).toBe(200);expect(fetch).toHaveBeenCalledTimes(3);
 });
 it('本番・閲覧のみ・代理操作は外部送信前に拒否する',async()=>{
- for(const bindings of [{...env,DEPLOY_ENV:'production'},{...env,BOOKING_STRIPE_TEST_SECRET_KEY:'sk_live_fixture'}])expect((await gapCall(app(bindings),root+'/reservations/res/checkout?account_id=a','POST',{expectedVersion:1,policyAccepted:true})).status).toBe(503);
+ for(const bindings of [{...env,DEPLOY_ENV:'production'},{...env,BOOKING_STRIPE_TEST_SECRET_KEY:'sk_live_fixture'},{...env,RESTAURANT_TEST_ENABLED:'false'}])expect((await gapCall(app(bindings),root+'/reservations/res/checkout?account_id=a','POST',{expectedVersion:1,policyAccepted:true})).status).toBe(503);
  expect((await gapCall(app(env,{...gapOwner,readOnly:true}),root+'/reservations/res/checkout?account_id=a','POST',{})).status).toBe(403);
  expect((await gapCall(app(env,gapOwner,true),root+'/reservations/res/checkout?account_id=a','POST',{})).status).toBe(403);expect(fetch).not.toHaveBeenCalled();
 });

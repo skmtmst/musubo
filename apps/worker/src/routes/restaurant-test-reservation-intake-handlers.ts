@@ -1,3 +1,4 @@
+import { restaurantPaymentReservationConflict } from '../features/restaurant-payment/reservation-change.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
@@ -395,6 +396,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     next.cancel_reason = body.cancellationReason.trim();
   }
 
+  if(await restaurantPaymentReservationConflict(dbFor(c.env,current.store_id),current,next))return c.json({success:false,code:'restaurant_payment_operation_required',error:'この予約の状態や、終了した予約の卓・人数などは戻せません。新しい予約を作り直してください。'},409);
   const changesSlot=next.table_id!==current.table_id||next.guest_count!==current.guest_count||next.starts_at!==current.starts_at||next.ends_at!==current.ends_at||(!reservationSlotActive(current.status)&&reservationSlotActive(next.status));
   if(changesSlot && next.table_id && reservationSlotActive(next.status)) {
     const candidates=await openSeatTables(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,false,current.id);
