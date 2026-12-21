@@ -196,7 +196,7 @@ test('v8 の下では Pencil r6dJFy の新しい一覧に切り替わる', async
   expect(host.textContent).toContain('コンバージョン')
   expect(host.textContent).toContain("CSVで書き出す")
   // 数の帯は表の行の合計（52件・¥412,000）と一致する
-  expect(host.textContent).toContain('この30日の成果')
+  expect(host.textContent).toContain('過去30日の成果')
   expect(host.textContent).toContain('52')
   expect(host.textContent).toContain('¥412,000')
   // 狭い試験環境では 1152 の板の言葉「使われていない」になる

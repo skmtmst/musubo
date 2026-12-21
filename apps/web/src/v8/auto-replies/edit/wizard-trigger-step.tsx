@@ -27,7 +27,7 @@ Users,
 X
 } from 'lucide-react';
 import type { Dispatch,JSX,SetStateAction } from 'react';
-import { KIND_ICONS,MAIN_KINDS,WEEKDAY_PRESETS,WizardForm,kindOrder,weekdaySummary } from './wizard-model';
+import { KIND_ICONS,MAIN_KINDS,WEEKDAY_PRESETS,WizardForm,isKnownReceiveSource,kindOrder,weekdaySummary } from './wizard-model';
 import styles from '../../../app/auto-replies/edit/wizard-v8.module.css';
 
 type WizardTriggerStepContext = {
@@ -38,13 +38,14 @@ type WizardTriggerStepContext = {
   form: WizardForm
   moreKindsButton: JSX.Element | null
   narrow: boolean
+  onPendingKeyword?: (value: string) => void
   patch: (part: Partial<WizardForm>) => void
   setWeekdayNotice: Dispatch<SetStateAction<string>>
   showMoreKinds: boolean
   weekdayNotice: string
 }
 
-export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKeywords, fieldError, form, moreKindsButton, narrow, patch, setWeekdayNotice, showMoreKinds, weekdayNotice }: WizardTriggerStepContext) {
+export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKeywords, fieldError, form, moreKindsButton, narrow, onPendingKeyword, patch, setWeekdayNotice, showMoreKinds, weekdayNotice }: WizardTriggerStepContext) {
   return (<>
               <Card variant="form" gap="normal" className={`${styles.cardContent} ${styles.stepTrigger}`}>
                 <CardHeader size="stacked" title={<>1. どのメッセージに反応するか</>} meta={<>届いた言葉で決めます。</>} />
@@ -73,7 +74,16 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                   <>
                     <div className={`${styles.field} ${styles.kwField}`}>
                       <span className={styles.label} id="wiz-keywords-label">反応する言葉</span>
-                      <div className={styles.kwRow} role="group" aria-labelledby="wiz-keywords-label">
+                      <div
+                        className={styles.kwRow}
+                        role="group"
+                        aria-labelledby="wiz-keywords-label"
+                        onChange={(event) => {
+                          if ((event.target as HTMLElement | null)?.id === 'wiz-keywords') {
+                            onPendingKeyword?.((event.target as HTMLInputElement).value)
+                          }
+                        }}
+                      >
                         {effectiveKeywords.map((rule, index) => (
                           <span key={`${rule.keyword}-${index}`} className={styles.chip}>
                             {rule.keyword.trim()}
@@ -95,7 +105,9 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                         <SaveErrorField names={["value"]}><KeywordInput disabled={disabled} maxLength={200}
                           id="wiz-keywords" label="反応する言葉を足す" errorId="wiz-keywords-error"
                           error={fieldError('wiz-keywords')}
+                          onInput={(event) => onPendingKeyword?.((event.currentTarget as HTMLInputElement).value)}
                           onAdd={(word) => {
+                            onPendingKeyword?.('')
                             const trimmed = word.trim()
                             if (!trimmed) return
                             if (form.keywordRules.some((r) => r.keyword.trim() === trimmed)) return
@@ -175,33 +187,37 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                     {/* 1152 の板（Z2LIUx）は札の行に余地が無いので、題の行の右に置く。 */}
                     {narrow ? moreKindsButton : null}
                     {/* 受け取る場所（LINE・メール）は機能として残す。絵に場所が無いので題の行の右に小さく。 */}
-                    <span className={styles.sourceInline} role="group" aria-label="受け取る場所">
-                      受け取る場所
-                      <Checkbox disabled={disabled}
-                      checked={form.receiveSources.includes('line')}
-                      onCheckedChange={(on) =>
-                        patch({
-                          receiveSources: on
-                            ? [...new Set([...form.receiveSources, 'line' as const])]
-                            : form.receiveSources.filter((s) => s !== 'line'),
-                        })
-                      }
-                    >
-                      LINE
-                    </Checkbox>
-                    <Checkbox disabled={disabled}
-                      checked={form.receiveSources.includes('email')}
-                      onCheckedChange={(on) =>
-                        patch({
-                          receiveSources: on
-                            ? [...new Set([...form.receiveSources, 'email' as const])]
-                            : form.receiveSources.filter((s) => s !== 'email'),
-                        })
-                      }
-                    >
-                      メール
-                    </Checkbox>
-                    </span>
+                    <div className={styles.sourceField}>
+                      <Field label="受け取る場所" labelHidden error={fieldError('wiz-receive-source')} errorFrame>
+                        <span className={styles.sourceInline} role="group" aria-label="受け取る場所">
+                          受け取る場所
+                          <Checkbox id="wiz-receive-source" disabled={disabled}
+                          checked={form.receiveSources.includes('line')}
+                          onCheckedChange={(on) =>
+                            patch({
+                              receiveSources: on
+                                ? [...new Set([...form.receiveSources.filter(isKnownReceiveSource), 'line' as const])]
+                                : form.receiveSources.filter((s) => s !== 'line'),
+                            })
+                          }
+                        >
+                          LINE
+                        </Checkbox>
+                        <Checkbox disabled={disabled}
+                          checked={form.receiveSources.includes('email')}
+                          onCheckedChange={(on) =>
+                            patch({
+                              receiveSources: on
+                                ? [...new Set([...form.receiveSources.filter(isKnownReceiveSource), 'email' as const])]
+                                : form.receiveSources.filter((s) => s !== 'email'),
+                            })
+                          }
+                        >
+                          メール
+                        </Checkbox>
+                        </span>
+                      </Field>
+                    </div>
                   </div>
                   <div className={styles.kindsRow} role="group" aria-label="反応するメッセージの種類">
                     {[...MESSAGE_KIND_WORDS]
@@ -250,7 +266,7 @@ export function WizardTriggerStep({ disabled = false, lockedReason, effectiveKey
                       const label = WEEKDAY_LABELS[index]
                       const on = form.weekdays.includes(index)
                       return (
-                        <button disabled={disabled}
+                        <button id={index === 1 ? 'wiz-weekday-first' : undefined} disabled={disabled}
                           key={label}
                           type="button"
                           className={styles.weekday}

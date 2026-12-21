@@ -1,4 +1,5 @@
 'use client'
+import { useEffect, useRef, useState } from 'react'
 import { DetailContent, DetailFields, DetailInlineEdit } from '@/components/shared/detail-content'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 
@@ -30,31 +31,39 @@ import FieldsTable from './fields-table'
 
 export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
   const { accountId, canEdit, host, explanation, error, actionError, setActionError, retryOrder, setRetryOrder, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, setPageSize, pendingDelete, setPendingDelete, folders, folderDialog, setFolderDialog, deletingFolder, setDeletingFolder, folderBusy, folderError, setActiveFieldId, load, loadFolders, pageItems, activeField, activeFieldIndex, applyOrder, remove, removeFolder, kpis, folderRows, createButton, detailGuard } = model
+  const [savedNotice, setSavedNotice] = useState('')
+  useEffect(() => { setSavedNotice('') }, [accountId, activeField?.id])
+  const currentScope = useRef({ accountId, fieldId: activeField?.id })
+  currentScope.current = { accountId, fieldId: activeField?.id }
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const deleteLockedReason = usePermissionLockReason(canEdit)
   const table = <FieldsTable {...model} />
   const operationHelp = canEdit ? `行の「…」に：編集・${host ? '配る' : '移行（種類を変える）'}・削除。並べ替えはつまんで上下（キーボードは上下キー）` : '行から中身を見られます。'
   const typeNote = host ? '情報欄のひな形を各アカウントへ配れます。種類と差し込みの名前は作ったあと変えられません。別の種類は新しいひな形を作ってください。' : '項目の種類を変えると、入っている値が変わることがあります。種類を変えるときは「移行」で事前に確かめてから変えます。'
   // いつも出す注意は「この画面の説明」の帯に入れる（絵の統括の  も帯1本）。行の操作は「…」の中に見えるので帯に重ねない。
   const typeNoteAsExplanation = Boolean(explanation)
+  const kpiBand = host ? (host.kpis ?? undefined) : (
+    <KpiBand data-design="KPIs" className={styles.kpis}>
+      {kpis.map((kpi) => (
+        <KpiCard
+          key={kpi.title}
+          presentation="band"
+          title={kpi.title}
+          icon={<kpi.icon size={16} aria-hidden="true" />}
+          value={kpi.value}
+          unit={kpi.value == null ? '' : kpi.unit}
+          detail={kpi.detail}
+          help={kpi.help}
+        />
+      ))}
+    </KpiBand>
+  )
   return (
     <>
-      {host?.kpis ?? <KpiBand data-design="KPIs" className={styles.kpis}>
-        {kpis.map((kpi) => (
-          <KpiCard
-            key={kpi.title}
-            presentation="band"
-            title={kpi.title}
-            icon={<kpi.icon size={16} aria-hidden="true" />}
-            value={kpi.value}
-            unit={kpi.value == null ? '' : kpi.unit}
-            detail={kpi.detail}
-            help={kpi.help}
-          />
-        ))}
-      </KpiBand>}
-
       <ListPageBody
         skeleton
+        stats={kpiBand}
         explanation={typeNoteAsExplanation ? typeNote : explanation ? operationHelp : undefined} listHelp={explanation ? undefined : operationHelp}
         folders={<>
           <FolderPanel
@@ -68,7 +77,7 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
             <FolderPanelNote>フォルダを消しても、中の項目は未分類に残ります</FolderPanelNote>
             {folderError ? (
               <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
-                <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadFolders()}>もう一度</Button></Notice>
+                <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => loadFolders({ userInitiated: true })}>もう一度</Button></Notice>
             ) : null}
           </FolderPanel>
         </>}
@@ -95,9 +104,9 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
       >
         {actionError ? (
           <Notice tone="danger" >{actionError}{retryOrder ? (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); if (next) void applyOrder(next) }}>再試行</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); return next ? applyOrder(next) : undefined }}>再試行</Button>
             ) : (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void load() }}>状態を確認する</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button>
             )}</Notice>
         ) : null}
         <RefreshCover refreshing={model.status === 'loading' && model.loaded}>{table}</RefreshCover>
@@ -120,6 +129,7 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
     menuItems: [], primaryAllowed: canEdit, secondaryAllowed: canEdit }}
       >
 <DetailContent>
+        {savedNotice ? <Notice tone="success" role="status">{savedNotice}</Notice> : null}
         {activeField ? (
           <DetailFields>
             <div>
@@ -131,10 +141,14 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
                     maxLength={40}
                     disabled={!accountId || activeField.isInherited}
                     onSave={async (next) => {
+                      setSavedNotice('')
                       if (!accountId) throw new Error('no account')
                       const res = await api.friendFields.update(activeField.id, accountId, { name: next })
                       if (!res.success) throw new Error(res.error)
-                      void load()
+                      if (mounted.current && currentScope.current.accountId === accountId && currentScope.current.fieldId === activeField.id) {
+                        setSavedNotice('友だち情報欄の名前を保存しました。')
+                        void load()
+                      }
                     }}
                   />
               </dd>

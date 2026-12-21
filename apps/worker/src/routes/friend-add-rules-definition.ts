@@ -154,12 +154,12 @@ export async function loadOptions(db: D1Database, accountId: string) {
         ORDER BY name ASC`,
     ).bind(accountId, accountId).all<{ id: string; name: string; kind: string }>(),
     db.prepare(
-      `SELECT id, name FROM scenarios
+      `SELECT id, name, folder_id AS folderId FROM scenarios
         WHERE line_account_id = ? AND is_active = 1
         ORDER BY name ASC`,
     ).bind(accountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM tags
+      `SELECT id, name, folder_id AS groupId FROM tags
         WHERE line_account_id = ?
         ORDER BY name ASC`,
     ).bind(accountId).all<{ id: string; name: string }>(),
@@ -320,7 +320,7 @@ export async function validateReferences(
   };
   /*
    * テスト・公開前確認では「そもそも動かない設定」をここで止める。
-   * 下書き保存（allowIncomplete）は未完成を許すので対象外（R30）。
+   * 下書き保存（allowIncomplete）は未完成を許すので対象外。
    * 実行側は routeIds の中身だけで拾う（EXISTS json_each）ため、
    * 空は「全部に届く」ではなく「どこにも届かない」。
    */
@@ -452,8 +452,8 @@ export async function validateReferences(
   /*
    * 再追加で「何も配信しない」(returningMode none) ときはシナリオを使わない。
    * 要件 -09 §4-3 の正規の選択肢であり、受け皿ルール自身も scenarioId なしで
-   * 作られる (ensureFriendAddFallbackRules)。下書きの保存では未完成を許す
-   * (R30)。それ以外（テスト・公開前確認・公開）は従来どおり必須とし、
+   * 作られる (ensureFriendAddFallbackRules)。下書きの保存では未完成を許す。
+   * それ以外（テスト・公開前確認・公開）は従来どおり必須とし、
    * 公開はテスト成功が鍵のため未完成のまま公開できない。
    */
   const skipsScenario = friendKind === 'returning' && definition.returningMode === 'none';

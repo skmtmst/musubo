@@ -12,8 +12,8 @@ import { PageContent } from '@/components/templates/page-frame'
  * （型のフォルダの列）・契約の帯・周期の切り替えと「支払い方法を管理」・プラン3枚・
  * 支払い履歴の表。
  *
- * 2026-10-08 オーナー：いま契約しているプランに印（緑の枠・「利用中」・押せない［いまのプラン］）、
- * ほかのカードに［このプランに変える］（今のプランが無いときは［このプランにする］）。オーナーだけ。
+ * 契約中のプランには「利用中」と押せない［いまのプラン］を表示し、
+ * ほかのカードには［このプランに変える］（未契約時は［このプランにする］）をオーナーのみに出す。
  * 課金の対象外の統括でも、API がプラン（planKey）を返すならそのプランを「利用中」にする。
  * お金が動く操作は新しく作らない：変えるときは確認の窓から、今ある口（支払いの管理＝Stripe の画面）
  * へ渡す。課金の対象外・支払いの管理画面が無いときは、運営へのお問い合わせへ渡す。
@@ -38,7 +38,7 @@ import SegmentedControl from '@/components/shared/segmented'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { api, ApiError } from '@/lib/api'
 import { fetchHqBillingMetrics } from '@/lib/api/helpers/hq-billing'
-import { useStaffRole, canAdministerRole } from '@/lib/staff-role'
+import { useStaffRole, canAdministerRole, useTenantAdministratorAccess } from '@/lib/staff-role'
 import {
   INVOICE_STATUS_LABELS,
   billingBanner,
@@ -50,7 +50,7 @@ import {
   type BillingPlanView,
   type BillingSummary,
 } from '@/lib/hq-billing'
-import { billingFailureMessage } from './billing-failure'
+import { BILLING_CHECKOUT_FORBIDDEN, BILLING_PORTAL_FORBIDDEN, billingFailureMessage } from './billing-failure'
 import HqSettingsNavV8, { useHqSettingsFolderNav } from './settings-nav'
 import styles from './billing.module.css'
 import MusuboBilling from './musubo-billing'
@@ -103,6 +103,7 @@ function BillingInner() {
   const checkoutResult = params.get('checkout')
   /* 役割はサーバ（/api/staff/me）から読む。手元の保存値は使わない。 */
   const role = useStaffRole() ?? ''
+  const tenantWide = useTenantAdministratorAccess()
 
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [summary, setSummary] = useState<BillingSummary | null>(null)
@@ -111,9 +112,9 @@ function BillingInner() {
   const [metricsFailed, setMetricsFailed] = useState(false)
   const [metricsAttempt, setMetricsAttempt] = useState(0)
   const [invoices, setInvoices] = useState<BillingInvoice[] | null>(null)
-  /* R118: 履歴だけの取得失敗は概要と分けて持つ（失敗を `[]` に畳まない）。 */
+  /* 履歴だけの取得失敗は概要と分けて保持し、失敗を空配列 `[]` と混同しない。 */
   const [invoiceFailed, setInvoiceFailed] = useState(false)
-  /* M023：履歴の 502（決済サービス不通）も決済サービスの案内にするための目安。 */
+  /* 履歴の 502（決済サービス不通）も決済サービス障害として案内するための保持値。 */
   const [invoiceError, setInvoiceError] = useState<unknown>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -189,7 +190,7 @@ function BillingInner() {
       window.location.href = res.data.url
     } catch (caught) {
       // M023/M024：原文のまま出さず、共通の案内へ渡す（502 は決済サービスの案内）。
-      setError(billingFailureMessage(caught, '申込画面の表示', 'プランの申込はオーナーだけができます。オーナーの方に操作してもらってください。'))
+      setError(billingFailureMessage(caught, '申込画面の表示', BILLING_CHECKOUT_FORBIDDEN, { role, tenantWide, scope: 'hq' }))
       setBusy(null)
     }
   }
@@ -203,7 +204,7 @@ function BillingInner() {
       window.location.href = res.data.url
       return true
     } catch (caught) {
-      setError(billingFailureMessage(caught, '支払い方法の管理画面の表示', '支払い方法の管理はオーナーか管理者だけができます。オーナーか管理者の方に操作してもらってください。'))
+      setError(billingFailureMessage(caught, '支払い方法の管理画面の表示', BILLING_PORTAL_FORBIDDEN, { role, tenantWide, scope: 'hq' }))
       setBusy(null)
       return false
     }
@@ -348,7 +349,7 @@ function BillingInner() {
                     disabled={busy !== null}
                     className={styles.planButton}
                   >
-                    {currentKey ? 'このプランに変える' : 'このプランにする'}
+                    {currentKey ? 'このプランに変更する' : 'このプランにする'}
                   </Button>
                 ) : isOwner ? (
                   <Button

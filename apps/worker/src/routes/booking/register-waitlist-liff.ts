@@ -1,12 +1,17 @@
+import {accountCustomerLook} from '../../services/customer-look.js';
 import { liffBookingInputError, liffBookingJson } from '../liff-booking-response.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
 import { inputJsonBoundary } from '../../lib/input-errors.js';
 import { openSeatTables, closuresForRange, closureAffectsTable } from '../../services/restaurant-closures.js';
+import { restaurantSeatCapacity } from '../../services/restaurant-seat-capacity.js';
+import { planRestaurantSeats } from '../../services/restaurant-seat-plan.js';
+import { waitlistLineCapacityAvailable } from '../../services/restaurant-inventory-schedule.js';
 import { explainBookingSlot, getAccountTimeZone, tzDateStr, tzHHMM } from '../../services/availability.js';
 import { finishExpiredWaitlists, promoteBookingWaitlist } from '../../features/booking/booking-waitlist/index.js';
 import { insertSeatWaitlistEntry } from '../restaurant-test.js';
+import {SEAT_WAITLIST_ERROR_STATUS} from '../restaurant-test-definition.js';
 import { restaurantTestEnabled } from '../../lib/environment-features.js';
 import { validateInboundReservation } from '../../services/restaurant-test.js';
 import { resolveSelfBookingCaller } from './identity.js';
@@ -17,6 +22,8 @@ export function registerWaitlistLiff(booking: Hono<Env>): void {
 booking.post('/api/liff/booking/waitlist', inputJsonBoundary(), async (c) => {
   const caller = await resolveSelfBookingCaller(c);
   if (!caller.ok) return liffBookingInputError(c, { error: caller.error }, caller.status, []);
+ const {look}=await accountCustomerLook(c.env.DB,caller.accountId);
+ if(look.showFullSlots===false||look.waitlistEnabled===false)return liffBookingJson(c,{error:'waitlist_disabled'},403);
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body) return liffBookingInputError(c, { error: 'invalid_json' }, 400, []);
   const start=typeof body.starts_at==='string'?new Date(body.starts_at):new Date(NaN);
@@ -35,7 +42,7 @@ booking.post('/api/liff/booking/waitlist', inputJsonBoundary(), async (c) => {
     friendId: caller.friendId,
     bookingCustomerId: null,
   });
-  if (!result.ok) return liffBookingInputError(c, { error: result.error }, WAITLIST_ERROR_STATUS[result.error] as 400 | 404 | 409, []);
+  if (!result.ok) return liffBookingInputError(c, { error: result.error }, WAITLIST_ERROR_STATUS[result.error] as 400 | 403 | 404 | 409, []);
   return liffBookingJson(c, { id: result.id }, 201);
 });
 
@@ -96,7 +103,8 @@ booking.get('/api/liff/booking/waitlist', async (c) => {
     )
     .bind(caller.accountId, caller.friendId,c.req.query('id')??null,c.req.query('id')??null)
     .all();
-  return liffBookingJson(c, { waitlist: rows.results });
+  const {look}=await accountCustomerLook(c.env.DB,caller.accountId);
+  return liffBookingJson(c, { waitlist: rows.results, waitlistEnabled:look.showFullSlots!==false&&look.waitlistEnabled!==false });
 });
 
 booking.get('/api/liff/booking/seat-waitlist',async(c)=>{
@@ -110,6 +118,8 @@ booking.get('/api/liff/booking/seat-waitlist',async(c)=>{
 booking.post('/api/liff/booking/seat-waitlist',inputJsonBoundary({"store_id":["string"],"starts_at":["string"],"guest_count":["number"]}), async(c)=>{
  const caller=await resolveSelfBookingCaller(c);if(!caller.ok)return liffBookingInputError(c, {error:caller.error}, caller.status, []);
  if(!restaurantTestEnabled(c.env))return liffBookingJson(c, {error:'not_found'},404);
+ const {look}=await accountCustomerLook(c.env.DB,caller.accountId);
+ if(look.showFullSlots===false||look.waitlistEnabled===false)return liffBookingJson(c,{error:'waitlist_disabled'},403);
  const body=await c.req.json<{store_id?:string;starts_at?:string;guest_count?:number}>().catch(()=>null);if(!body)return liffBookingInputError(c, {error:'invalid_json'}, 400, []);
  const store=await c.env.DB.prepare(`SELECT id FROM rt_stores WHERE id=? AND line_account_id=? AND status='active'`).bind(body.store_id??'',caller.accountId).first<{id:string}>();
  if(!store)return liffBookingJson(c, {error:'not_found'},404);
@@ -127,7 +137,7 @@ booking.post('/api/liff/booking/seat-waitlist',inputJsonBoundary({"store_id":["s
  if((await openSeatTables(c.env.DB,store.id,start,end,count)).length)return liffBookingJson(c, {error:'slot_not_full'},409);
  const friend=await c.env.DB.prepare('SELECT display_name FROM friends WHERE id=? AND line_account_id=?').bind(caller.friendId,caller.accountId).first<{display_name:string|null}>();
  const result=await insertSeatWaitlistEntry(c.env.DB,{storeId:store.id,startsAt:start,endsAt:end,guestCount:count,customerName:friend?.display_name||'LINEのお客さま',customerPhone:null,lineUid:caller.lineUserId});
- return result.ok?liffBookingJson(c, {id:result.id},201):liffBookingInputError(c, {error:result.error}, result.error==='already_waiting'||result.error==='registration_closed'||result.error==='waitlist_limit'||result.error==='closure_conflict'?409:400, []);
+ return result.ok?liffBookingJson(c, {id:result.id},201):liffBookingInputError(c, {error:result.error}, SEAT_WAITLIST_ERROR_STATUS[result.error] as 400|403|409, []);
 });
 
 booking.delete('/api/liff/booking/seat-waitlist/:id',async(c)=>{
@@ -149,16 +159,32 @@ booking.post('/api/liff/booking/seat-waitlist/:id/accept',inputJsonBoundary(), a
  if(entry.status!=='invited'||Date.parse(entry.hold_expires_at)<=Date.now())return liffBookingJson(c, {error:'offer_expired'},409);
  const checked=validateInboundReservation({externalId:`waitlist:${id}`,customerName:entry.customer_name,lineUid:caller.lineUserId,guestCount:entry.guest_count,startsAt:entry.starts_at,endsAt:entry.ends_at,status:'confirmed'});
  if(!checked.ok)return liffBookingInputError(c, {error:checked.error}, 400, []);
- const table=await c.env.DB.prepare('SELECT id FROM rt_tables WHERE id=? AND store_id=? AND is_active=1 AND min_capacity<=? AND max_capacity>=?').bind(entry.table_id,entry.store_id,entry.guest_count,entry.guest_count).first();
+ const table=await c.env.DB.prepare('SELECT id FROM rt_tables WHERE id=? AND store_id=? AND is_active=1').bind(entry.table_id,entry.store_id).first();
  if(!table)return liffBookingJson(c, {error:'slot_conflict'},409);
  const closed=await closuresForRange(c.env.DB,entry.store_id,entry.starts_at,entry.ends_at);
  if(closed.some(r=>closureAffectsTable(r,entry.table_id)))return liffBookingJson(c, {error:'closure_conflict',reason:'臨時休業・貸切のため受付できません'},409);
+ const capacity = await restaurantSeatCapacity(c.env.DB, entry.store_id, entry.starts_at, entry.ends_at);
+ const slot = { startsAt: entry.starts_at, endsAt: entry.ends_at, guestCount: entry.guest_count, tableId: entry.table_id };
+ const availableState = { ...capacity.state, waiting: capacity.state.waiting.filter(offer => offer.id !== id) };
+ if (!planRestaurantSeats(availableState, slot)
+  || !await waitlistLineCapacityAvailable(c.env.DB, entry.store_id, slot, capacity.state, id)) {
+  return liffBookingJson(c, { error: 'slot_conflict' }, 409);
+ }
  const reservationId=crypto.randomUUID();
- try { await c.env.DB.batch([
+ try { await capacity.commit([
  c.env.DB.prepare(`INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,waitlist_entry_id) VALUES(?,?,'line',?,?,?,?,?,?,?,'confirmed',?)`).bind(reservationId,entry.store_id,`waitlist:${id}`,entry.customer_name,caller.lineUserId,entry.guest_count,entry.starts_at,entry.ends_at,entry.table_id,id),
  c.env.DB.prepare(`UPDATE rt_inventory_slots SET reserved_count=COALESCE((SELECT SUM(r.guest_count) FROM rt_reservations r WHERE r.store_id=rt_inventory_slots.store_id AND r.status NOT IN ('cancelled','no_show') AND julianday(r.starts_at)<julianday(rt_inventory_slots.starts_at,'+'||rt_inventory_slots.slot_minutes||' minutes') AND julianday(r.ends_at)>julianday(rt_inventory_slots.starts_at)),0) WHERE store_id=?`).bind(entry.store_id),
  ]);
- }catch(error){if(String(error).includes('closure_conflict'))return liffBookingJson(c, {error:'closure_conflict',reason:'臨時休業・貸切のため受付できません'},409);throw error;}
+ } catch (error) {
+  if (String(error).includes('closure_conflict')) return liffBookingJson(c, { error: 'closure_conflict', reason: '臨時休業・貸切のため受付できません' }, 409);
+  if (/RESTAURANT_CAPACITY_CHANGED|restaurant_table_conflict|customer_line_capacity/.test(String(error))) {
+   const converted = await c.env.DB.prepare('SELECT id,status FROM rt_reservations WHERE store_id=? AND waitlist_entry_id=? AND line_uid=?')
+    .bind(entry.store_id, id, caller.lineUserId).first<{id:string;status:string}>();
+   if (converted) return liffBookingJson(c, {reservation_id:converted.id,status:converted.status});
+   return liffBookingJson(c, { error: 'slot_conflict' }, 409);
+  }
+  throw error;
+ }
  return liffBookingJson(c, {reservation_id:reservationId,status:'confirmed'},201);
 });
 
@@ -187,10 +213,11 @@ booking.get('/api/liff/booking/last-booking', async (c) => {
          INNER JOIN staff s ON s.id = b.staff_id
          LEFT JOIN staff_menus sm ON sm.staff_id = b.staff_id AND sm.menu_id = b.menu_id
         WHERE b.line_account_id = ? AND b.friend_id = ?
-          AND b.status NOT IN ('cancelled', 'rejected', 'expired')
-        ORDER BY b.starts_at DESC LIMIT 1`,
+          AND b.status = 'completed'
+          AND julianday(b.starts_at) < julianday(?)
+        ORDER BY julianday(b.starts_at) DESC LIMIT 1`,
     )
-    .bind(caller.accountId, caller.friendId)
+    .bind(caller.accountId, caller.friendId, new Date().toISOString())
     .first<{
       id: string;
       starts_at: string;

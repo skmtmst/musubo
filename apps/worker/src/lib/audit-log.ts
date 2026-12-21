@@ -1,6 +1,6 @@
 import { logger } from '@line-crm/shared/server';
 import type { Context } from 'hono';
-import { auditDeviceFamily, maskAuditIp, recordAuditEvent } from '@line-crm/db';
+import { auditDeviceFamily, auditEventStatement, maskAuditIp, recordAuditEvent } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 /**
@@ -107,6 +107,8 @@ export type AuditAction =
   | 'nen.campaign.stop'
   | 'nen.birthday_coupon.save'
   | 'nen.column.create'
+  | 'nen.column.update'
+  | 'nen.column.delete'
   | 'nen.column.save'
   | 'nen.pet.archive'
   | 'nen.column.schedule'
@@ -179,6 +181,8 @@ export type AuditAction =
   | 'restaurant.google.change.send'
   | 'restaurant.google.hours.save'
   | 'restaurant.google.post.publish'
+  | 'restaurant.google.post.schedule'
+  | 'restaurant.google.post.unschedule'
   | 'restaurant.google.post.instagram_retry'
   | 'restaurant.google.post.remove'
   // デリバリー受注（Uber Eats・出前館・ロケットナウ）。店舗の操作は各サービスへ送るため必ず残す。
@@ -191,6 +195,9 @@ export type AuditAction =
   | 'restaurant.delivery.menu.resume'
   | 'restaurant.delivery.intake.stop'
   | 'restaurant.delivery.intake.resume'
+  | 'restaurant.media_email_import.stop'
+  | 'restaurant.media_email_import.resume'
+  | 'restaurant.media_email_import.held_expired'
   // 履歴CSVの書き出し（注文番号・金額が店舗の外へ出るため、他の出力と同じく残す）。
   | 'restaurant.delivery.history.export'
   // Uber Eats のログイン連携。店舗の代理で使えるトークンを得る操作なので必ず残す。
@@ -221,6 +228,56 @@ function commonAuditWriter(): typeof recordAuditEvent | null {
     // 一部のroute単体テストはDB packageを必要な関数だけに絞ってmockする。
     return null;
   }
+}
+
+function commonAuditStatementBuilder(): typeof auditEventStatement | null {
+  try {
+    return typeof auditEventStatement === 'function' ? auditEventStatement : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 業務更新と同じ db.batch へ原子的に組み込むための監査イベント INSERT 文を組み立てる。
+ * 成功後に markAuditRecorded(c) を呼ぶことで、ミドルウェア側の重複記録を防ぐ。
+ */
+export function buildAuditLogStatement(
+  c: Context<Env>,
+  action: AuditAction,
+  target?: { id?: string | null; kind?: string },
+  opts?: {
+    result?: 'success' | 'denied' | 'failed';
+    lineAccountId?: string | null;
+    guard?: { sql: string; params: unknown[] };
+  },
+): D1PreparedStatement | null {
+  const db = c.env?.DB;
+  const builder = commonAuditStatementBuilder();
+  if (!db || typeof db.prepare !== 'function' || !builder) return null;
+  const staff = c.get('staff');
+  const actorRole = staff?.role ?? 'unknown';
+  const lineAccountId = opts?.lineAccountId
+    ?? c.req.query('lineAccountId') ?? c.req.query('account_id') ?? null;
+  return builder(db, {
+    tenantId: staff?.tenantId,
+    lineAccountId,
+    category: 'business',
+    actorPrincipalId: staff?.id,
+    actorRole,
+    action,
+    targetKind: target?.kind ?? null,
+    targetId: target?.id ?? null,
+    result: opts?.result ?? 'success',
+    requestTraceId: c.req.header('cf-ray') ?? c.req.header('x-request-id') ?? null,
+    ipPrefix: maskAuditIp(c.req.header('cf-connecting-ip')),
+    deviceFamily: auditDeviceFamily(c.req.header('user-agent')),
+  }, opts?.guard);
+}
+
+export function markAuditRecorded(c: Context<Env>): void {
+  c.set('auditRecorded', true);
+  logger.log('audit.recorded');
 }
 
 /**
@@ -254,11 +311,16 @@ export function canonicalDenyAuditFor(
   return null;
 }
 
+/**
+ * 監査台帳へ記録をできる限り残す（waitUntil で非同期書き込み）。
+ * 書き込み自体が失敗した場合は例外を投げず、個人情報や本文を含まない固定コードのログ
+ * （`audit_log.write_failed` と依頼 ID）を残す。
+ */
 export function auditLog(
   c: Context<Env>,
   action: AuditAction,
   target?: { id?: string | null; kind?: string },
-  opts?: { result?: 'success' | 'denied' | 'failed'; lineAccountId?: string | null },
+  opts?: { result?: 'success' | 'denied' | 'failed'; lineAccountId?: string | null; after?: Record<string, unknown> | null },
 ): void {
   const staff = c.get('staff');
   // 認証前に呼ばれることはない想定だが、ログのために例外を投げたくない。
@@ -281,6 +343,7 @@ export function auditLog(
     targetKind: target?.kind ?? null,
     targetId: target?.id ?? null,
     result: opts?.result ?? 'success',
+    after: opts?.after,
     requestTraceId: c.req.header('cf-ray') ?? c.req.header('x-request-id') ?? null,
     ipPrefix: maskAuditIp(c.req.header('cf-connecting-ip')),
     deviceFamily: auditDeviceFamily(c.req.header('user-agent')),

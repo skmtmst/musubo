@@ -1,32 +1,82 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(here, '../../v8/restaurant/booking-kit/shell.tsx'), 'utf8')
+const fixture = vi.hoisted(() => ({
+  snapshot: vi.fn(),
+  accountId: 'account-1' as string | null,
+}))
 
-function errorTags() {
-  const tags = [...source.matchAll(/<ListState\b[\s\S]*?\/>/g)].map(([t]) => t)
-  return tags.filter((t) => t.includes('kind="error"'))
+const stableTableDef = { begin: () => 1, accept: () => {}, tableDefinition: undefined }
+const emptyAccounts: never[] = []
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId, accounts: emptyAccounts }) }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
+vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: { snapshot: fixture.snapshot } }))
+vi.mock('@/v8/restaurant/booking-kit/use-table-definition', () => ({
+  useTableDefinition: () => stableTableDef,
+}))
+
+import RestaurantShell from '@/v8/restaurant/booking-kit/shell'
+
+const baseSnapshot = {
+  organization: { id: 'org-1', account_id: 'account-1', tenant_id: null, tenant_name: null, name: 'テスト組織', status: 'active' },
+  stores: [{ id: 'store-1', organization_id: 'org-1', name: '銀座店', code: 'GINZA', area: null, capacity: 10, timezone: 'Asia/Tokyo', status: 'active', line_status: 'connected', google_status: 'unconfigured', line_account_id: 'account-1', line_account_name: '銀座' }],
+  memberships: [], tables: [], menuItems: [], reservations: [], reservationTotal: 0, inventory: [], approvals: [], connectors: [], reviews: [], posts: [], lineFlows: [],
 }
 
-/**
- * D024: スナップショットの取得失敗が、未登録の1枚（EmptySetup）に
- * 落ちる。理由と読み直し口だけを足し、機能自体は変えない。
- */
-describe('D024 飲食店コンソールの読み込み失敗', () => {
-  it('取得失敗の1枚に捕まえた失敗と読み直し口を渡す', () => {
-    const errors = errorTags()
-    expect(errors.length).toBeGreaterThan(0)
-    for (const tag of errors) {
-      expect(tag, '取得失敗').toContain('error={')
-      expect(tag, '取得失敗').toContain('onRetry=')
-    }
+beforeEach(() => {
+  fixture.accountId = 'account-1'
+  fixture.snapshot.mockReset()
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('飲食店コンソールの読み込み失敗と未登録の区別', () => {
+  it('取得失敗時は未登録画面に落とさず失敗表示と再読込口を出し、再読込で復旧する', async () => {
+    fixture.snapshot
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: baseSnapshot })
+
+    render(
+      React.createElement(
+        RestaurantShell,
+        {
+          boardId: 'TEST',
+          title: 'テスト画面',
+          description: '説明',
+        } as Omit<React.ComponentProps<typeof RestaurantShell>, 'children'>,
+        ((ctx) => React.createElement('div', null, `読み込み完了:${ctx.store?.name}`)) as unknown as React.ReactNode,
+      ),
+    )
+
+    const retry = await screen.findByRole('button', { name: 'もう一度読み込む' })
+    expect(screen.queryByText('店舗が登録されていません')).toBeNull()
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.getByText('読み込み完了:銀座店')).toBeTruthy())
+    expect(fixture.snapshot).toHaveBeenCalledTimes(2)
   })
 
-  it('未登録の1枚は残し、失敗時だけ別の1枚を出す', () => {
-    expect(source).toContain('EmptySetup')
-    expect(source).toContain('loadError')
+  it('未登録の組織のときは未登録の案内を出す', async () => {
+    fixture.snapshot.mockResolvedValue({ data: { ...baseSnapshot, organization: null, stores: [] } })
+
+    render(
+      React.createElement(
+        RestaurantShell,
+        {
+          boardId: 'TEST',
+          title: 'テスト画面',
+          description: '説明',
+        } as Omit<React.ComponentProps<typeof RestaurantShell>, 'children'>,
+        (() => React.createElement('div', null, '本体')) as unknown as React.ReactNode,
+      ),
+    )
+
+    expect(await screen.findByText('店舗が登録されていません')).toBeTruthy()
+    expect(screen.getByText('統括から店舗を登録してください。')).toBeTruthy()
   })
 })

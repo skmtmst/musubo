@@ -138,7 +138,7 @@ export default function FriendListRow({
             ★V7：対応状況の札と、自分で付ける対応マークを1段に並べる。以前は札・マーク・担当の3段で、
             「対応済み」の札と「●対応中」のマークが縦に並んで食い違って見えた。マークが無い時は何も出さない。
           */}
-          <p className="flex min-w-0 items-center gap-2">
+          <p className="text-micro flex min-w-0 items-center gap-2">
             <span className={`inline-flex whitespace-nowrap rounded-pill px-2 py-0.5 text-micro font-medium ${status.className}`}>{status.label}</span>
             {friend.supportMark ? (
               <span className="flex min-w-0 items-center gap-1 truncate text-micro font-semibold text-ink-secondary" title={`対応マーク：${friend.supportMark.name}`}>
@@ -181,7 +181,7 @@ export default function FriendListRow({
               <p className="truncate text-xs text-ink" title={latest.content}>
                 {latest.messageType === 'text' ? latest.content : messageTypeLabel(latest.messageType)}
               </p>
-              <p className="mt-1 flex min-w-0 items-center gap-2">
+              <p className="text-micro mt-1 flex min-w-0 items-center gap-2">
                 <span className="shrink-0 text-micro text-ink-faint">{formatDateTime(latest.createdAt)}</span>
               </p>
             </>

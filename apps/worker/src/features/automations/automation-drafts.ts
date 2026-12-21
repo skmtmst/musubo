@@ -502,7 +502,7 @@ async function validateTriggerConfig(
     }
     if (eventType === 'weekly') {
       /*
-       * R21: 曜日は0〜6の整数の配列だけを受け付ける。空の要素由来の
+       * 曜日は0〜6の整数の配列だけを受け付ける。空の要素由来の
        * 混入（"1,3," → [1,3,0]）を防ぐため、文字列・小数・範囲外・
        * 空配列・重複はすべて受け付けず選び直しを求める。
        */
@@ -530,14 +530,14 @@ export async function listAutomationDraftResources(
 ): Promise<AutomationDraftResources> {
   const [tags, scenarios, commonActions] = await Promise.all([
     db.prepare(
-      'SELECT id, name FROM tags WHERE line_account_id = ? ORDER BY name ASC',
+      'SELECT id, name, folder_id AS groupId FROM tags WHERE line_account_id = ? ORDER BY name ASC',
     ).bind(lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM scenarios
+      `SELECT id, name, folder_id AS folderId FROM scenarios
         WHERE line_account_id = ? AND is_active = 1 ORDER BY name ASC`,
     ).bind(lineAccountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM common_actions
+      `SELECT id, name, folder_id AS folderId FROM common_actions
         WHERE line_account_id = ? AND status = 'published'
           AND current_published_version_id IS NOT NULL
         ORDER BY name ASC`,

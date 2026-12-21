@@ -31,12 +31,9 @@ import Card, { CardHeader } from '@/components/shared/card'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
 /*
- * ★V8-B 案件を作る（絵の機能追加 F-23）。
- *
- * 型（CreatePage）に4つの段（どんな案件か・何を成果として数えるか・いくら払うか・成果を認めたときにすること）と、
- * 右の列（アフィリエイターの画面での見え方・気をつけること）、下の帯を渡す。
- * 聞く項目・保存の口・送る形・入力の断り方は今の画面（app/affiliate-offers/new-offer-v8.tsx）から写した。
- * 成果地点を案件につなぐ口がまだ無い（F-23）ので、保存できない理由と既存の設定への行き先を出す（BEHAVIOR.md）。
+ * 案件を作る画面。CreatePage に4つの段（どんな案件か・何を成果として数えるか・
+ * いくら払うか・成果を認めたときにすること）と右列のプレビュー・注意書きを渡す。
+ * 成果地点を案件へ紐付ける API がまだ無いため、保存できない理由と既存設定への導線を表示する。
  */
 
 const OFFER_LIST_PATH = '/conversions?tab=offers'
@@ -60,7 +57,7 @@ type Fetch = 'loading' | 'ready' | 'failed'
 export default function AffiliateOfferCreateV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('案件を作る')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上部のパンくずから戻るため、ヘッダーに個別の戻るボタンは置かない。 */
   usePageCrumbs([{ label: '成果とアフィリエイト', href: '/affiliates' }])
   const router = useRouter()
   const role = useStaffRole()

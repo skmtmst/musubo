@@ -1,4 +1,6 @@
 'use client'
+
+import { favoriteFilterActions } from '@/components/shared/favorite-filters-menu';
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -16,7 +18,8 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
-import { Tabs } from '@/components/shared/tabs'
+
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import { LogRecordJson } from '@/v8/log-record'
 import ListState from '@/components/shared/list-state'
@@ -59,11 +62,16 @@ const EMPTY: WebhookInteractionList = {
   },
 }
 
+function interactionEventWord(type: string): string {
+  const word = eventWord(type)
+  return word === type ? 'そのほかの出来事' : word
+}
+
 /** きっかけの言葉（古い点つきの種類も読む）。 */
 function triggerWord(item: WebhookInteraction): string {
   if (item.eventType === 'incoming_webhook.test') return `${item.webhookName}の受け取りを試した`
   if (item.direction === 'incoming') return `${item.webhookName}から受け取った`
-  return eventWord(item.eventType)
+  return interactionEventWord(item.eventType)
 }
 
 /*
@@ -82,6 +90,7 @@ function bodyLines(item: WebhookInteraction): { main: string; sub: string } {
 /* 返事の札。言葉は口の返事、色は記録の状態（処理中・送り直し済みを成功の緑にしない）。 */
 function replyLabel(item: WebhookInteraction): { text: string; tone: StatusBadgeTone } {
   const { tone } = interactionState(item)
+  if (!['failed', 'succeeded', 'pending', 'retried'].includes(item.status)) return { text: '状態不明', tone }
   if (item.status === 'failed') return { text: item.responseLabel, tone }
   if (item.direction === 'incoming') return { text: '受け取った', tone }
   return { text: item.responseLabel, tone }
@@ -93,6 +102,8 @@ function seconds(ms: number | null): string {
 
 /* その記録をここからやり直せるかを業務の言葉で説明する（管理画面 と同じ定義）。 */
 function retryabilityText(item: WebhookInteraction, allowed: boolean): string {
+  if (!['failed', 'succeeded', 'pending', 'retried'].includes(item.status)) return '状態を確認できません。最新の記録を確認してください。'
+  if (item.direction !== 'outgoing' && item.direction !== 'incoming') return '送受信の方向を確認できません。最新の記録を確認してください。'
   if (item.eventType === 'incoming_webhook.test') return '受け取りの試しの記録です。実際の受け取りと処理の実行はしていないため、送り直す対象ではありません。'
   if (item.status === 'succeeded') return '届いた記録なので、送り直す必要はありません。'
   if (item.status === 'pending') return 'いま処理の途中です。終わってから結果を確かめてください。'
@@ -114,7 +125,8 @@ function interactionState(item: WebhookInteraction): { label: string; tone: Stat
   if (item.status === 'failed') return { label: '失敗', tone: 'danger' }
   if (item.status === 'succeeded') return { label: '成功', tone: 'success' }
   if (item.status === 'retried') return { label: '送り直し済み', tone: 'neutral' }
-  return { label: '処理中', tone: 'warning' }
+  if (item.status === 'pending') return { label: '処理中', tone: 'warning' }
+  return { label: '状態不明', tone: 'neutral' }
 }
 
 function canRetryNow(item: WebhookInteraction, allowed: boolean): boolean {
@@ -162,10 +174,10 @@ function durationDetail(
   averageDurationMs: number | null,
   periodDays: number,
 ): string {
-  if (averageDurationMs == null) return `この${periodDays}日は未取得`
+  if (averageDurationMs == null) return `過去${periodDays}日は未取得`
   const durations = items.flatMap((item) => item.durationMs == null ? [] : [item.durationMs])
-  if (durations.length === 0) return `この${periodDays}日の送受信の処理時間`
-  return `この${periodDays}日でいちばん遅くて ${Math.round(Math.max(...durations) / 100) / 10}秒`
+  if (durations.length === 0) return `過去${periodDays}日の送受信の処理時間`
+  return `過去${periodDays}日でいちばん遅くて ${Math.round(Math.max(...durations) / 100) / 10}秒`
 }
 
 export default function WebhooksInteractionsV8() {
@@ -331,20 +343,18 @@ export default function WebhooksInteractionsV8() {
     {
       key: 'all', title: 'すべて', icon: <LayoutList size={16} aria-hidden="true" />,
       value: known ? known.total : null, unit: '回',
-      detail: known ? <span title={`この${periodDays}日で ${formatNumber(known.total > 0 ? Math.round(known.succeeded / known.total * 1000) / 10 : 0)}%成功。平均 ${seconds(known.averageDurationMs)}。${durationDetail(data.items, known.averageDurationMs, periodDays)}`}>{`この${periodDays}日`}</span> : '集計を読み込めませんでした',
+      detail: known ? <span title={`過去${periodDays}日で ${formatNumber(known.total > 0 ? Math.round(known.succeeded / known.total * 1000) / 10 : 0)}%成功。平均 ${seconds(known.averageDurationMs)}。${durationDetail(data.items, known.averageDurationMs, periodDays)}`}>{`過去${periodDays}日`}</span> : '集計を読み込めませんでした',
     },
   ]
 
   /* 絞り込みの札は文字と数だけ（意味のない印は付けない・絵 ）。 */
   const chip = (label: string, count: number, current: boolean, select: () => void) => ({ label, count: loaded ? count : undefined, current, onClick: () => { select(); setPage(1) } })
-  const chips = (
-    <Tabs size="compact" wrap label="向きと結果で絞り込む" items={[
+  const chips = favoriteFilterActions({ id: "chips", label: "向きと結果で絞り込む", items: ([
       chip('すべて', summary.total, direction === 'all' && status === 'all', () => { setDirection('all'); setStatus('all') }),
       chip('送った', summary.outgoing, direction === 'outgoing' && status === 'all', () => { setDirection('outgoing'); setStatus('all') }),
       chip('受け取った', summary.incoming, direction === 'incoming' && status === 'all', () => { setDirection('incoming'); setStatus('all') }),
       chip('失敗', summary.failed, status === 'failed', () => { setDirection('all'); setStatus('failed') }),
-    ]} />
-  )
+    ]).map((item, index) => ({ ...item, isDefault: index === 0 })) })
   /* 期間は絵に無い。消さずに、道具の段の右の空いた所へ小さく置く（件数はページ送りの段へ）。 */
   const trailing = (
     <>
@@ -353,7 +363,7 @@ export default function WebhooksInteractionsV8() {
           aria-label="期間"
           value={String(periodDays)}
           onChange={(value) => { setPeriodDays(Number(value)); setPage(1) }}
-          options={[{ value: '7', label: 'この7日' }, { value: '30', label: 'この30日' }, { value: '90', label: 'この90日' }]}
+          options={[{ value: '7', label: '過去7日' }, { value: '30', label: '過去30日' }, { value: '90', label: '過去90日' }]}
         /></SaveErrorField>
       </div>
       <SaveErrorField names={["limit"]}><PageSizeSelect value={limit} onChange={(value) => { setLimit(value); setPage(1) }} label={null} /></SaveErrorField>
@@ -402,7 +412,7 @@ export default function WebhooksInteractionsV8() {
         kind="error"
         title="やり取りの記録を表示できませんでした"
         description="記録は消えていません。通信の状態を確認して、もう一度お試しください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else if (data.items.length === 0) {
@@ -429,7 +439,7 @@ export default function WebhooksInteractionsV8() {
                 <Tr key={item.id} data-table-layout="columns" data-row-id={item.id}>
                   <Td className={styles.colWhen}>
                     <time dateTime={item.startedAt} className={styles.main}>{shortDateTime(item.startedAt)}</time>
-                    <span className={styles.sub}>{item.direction === 'outgoing' ? '送る' : '受け取る'}</span>
+                    <span className={styles.sub}>{item.direction === 'outgoing' ? '送る' : item.direction === 'incoming' ? '受け取る' : '方向不明'}</span>
                   </Td>
                   <Td grow className={styles.colName}><FolderDotName>
                     <span className={styles.main} title={`${item.webhookName}（${triggerWord(item)}）`}>{item.webhookName}</span>
@@ -480,9 +490,9 @@ export default function WebhooksInteractionsV8() {
       toolbar={<>
 
         {notice ? <div className={styles.noticeRow}><Notice tone="danger" message={notice} onClose={() => setNotice('')} /></div> : null}
-        <ListToolbar preserveFilterChips
+        <ListToolbar
           search={{ placeholder: '送り先・友だちで探す', label: '送り先・友だちで探す', width: 240, value: search, onChange: (value) => { setSearch(value); setPage(1) } }}
-          filters={chips}
+          favoriteFilters={{ groups: [chips] }}
           trailing={trailing}
         />
       </>}
@@ -562,31 +572,27 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
       open
       title="やり取りの中身"
       titleHelp={<StatusBadge tone={state.tone}>{state.label}</StatusBadge>}
-      description={`${shortDateTime(item.startedAt)}・${item.direction === 'outgoing' ? '送った' : '受け取った'}・${item.webhookName}`}
+      description={`${shortDateTime(item.startedAt)}・${item.direction === 'outgoing' ? '送った' : item.direction === 'incoming' ? '受け取った' : '方向不明'}・${item.webhookName}`}
       designNode="DA0Ag"
       designWidth={680}
       designTop={110}
       designHeaderPadding="24px 24px 0"
       busy={busy}
       onCancel={onClose}
-      footer={
-        <DialogActions leadingAction={<Button onClick={() => setTechOpen(!techOpen)}>
-            <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
-          </Button>}>
-
-
+      footer={retryable ? (
+        <DialogActions>
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
-          {retryable ? (<Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
-              <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
-            </Button>) : null}
+          <Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
+            <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
+          </Button>
         </DialogActions>
-      }
+      ) : undefined}
     >
       <div className={styles.dialogBody}>
         <LogEntryCopy canCopy={canRetry} entry={{ occurredAt: item.startedAt, target: item.webhookName, status: state.label, reason: item.failureReason ?? item.responseLabel }} />
         <dl className={styles.dialogList}>
           <div className={styles.dialogRow}><dt>きっかけ</dt><dd>{dialogTrigger(item)}</dd></div>
-          <div className={styles.dialogRow}><dt>出来事の種類</dt><dd>{item.eventType}</dd></div>
+          <div className={styles.dialogRow}><dt>出来事の種類</dt><dd>{interactionEventWord(item.eventType)}</dd></div>
           <div className={styles.dialogRow}><dt>返事</dt><dd>{item.responseLabel}{item.responseStatus !== null ? `（相手の応答番号 ${item.responseStatus}）` : ''}</dd></div>
           {item.failureReason ? <div className={styles.dialogRow}><dt>失敗した理由</dt><dd className={styles.danger}>{item.failureReason}</dd></div> : null}
           <div className={styles.dialogRow}><dt>試した回数</dt><dd>{`${item.attemptCount} 回（1分・5分・30分あけて）`}</dd></div>
@@ -594,6 +600,7 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
           <div className={styles.dialogRow}><dt>記録の番号</dt><dd>{item.id}</dd></div>
           {techOpen ? (
             <>
+              <div className={styles.dialogRow}><dt>出来事の記号</dt><dd>{item.eventType}</dd></div>
               <div className={styles.dialogRow}><dt>状態の記号</dt><dd>{item.status}</dd></div>
               <div className={styles.dialogRow}><dt>やり直し元の記録</dt><dd>{item.retryOfId ?? emptyValue('unknown')}</dd></div>
             </>
@@ -606,8 +613,11 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
             </dd>
           </div>
         </dl>
+        <DialogFormRow layout="actions" align="center"><Button onClick={() => setTechOpen(!techOpen)}>
+          <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
+        </Button></DialogFormRow>
         {techOpen ? <div className={styles.dialogJson}><LogRecordJson value={jsonRecord(item)} label="この記録" canCopy={canRetry} /></div> : null}
-        <p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p>
+        <DialogFormRow align="center"><p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p></DialogFormRow>
       </div>
     </Dialog>
   )

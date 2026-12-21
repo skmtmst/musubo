@@ -1,4 +1,12 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
+import { FieldError } from '@/components/shared/form-controls'
+
+import InterpolationInput from '@/components/shared/interpolation-input'
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { StageFrame } from './edit-model'
 
@@ -8,9 +16,10 @@ import Button from '@/components/shared/button'
 import { TimeField } from '@/components/shared/date-time-field'
 import DetailPanel from '@/components/shared/detail-panel'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
-import InsertTextField,{ type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
-import MessageInsertRow,{ MessageBody,MessageInsertButton } from '@/components/shared/message-insert-row'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { MessageBody,MessageInsertButton } from '@/components/shared/message-insert-row'
 import NumberInput from '@/components/shared/number-field'
+import Notice from '@/components/shared/notice'
 import ReorderHandle,{ useReorder } from '@/components/shared/reorder-handle'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
@@ -19,6 +28,7 @@ import { useAccount } from '@/contexts/account-context'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import {
+type CommonVar,
 type FriendField,
 type ReminderDraftSettings,
 type ReminderDraftStep
@@ -68,26 +78,56 @@ export function MessagesStageV8({
   const { selectedAccount, selectedAccountId } = useAccount()
   const [selectedStepId, setSelectedStepId] = useState<string | null>(settings.steps[0]?.stableStepId ?? null)
   const [loadedFields, setLoadedFields] = useState<{ accountId: string; items: FriendField[] } | null>(null)
+  const [loadedVars, setLoadedVars] = useState<{ accountId: string; items: CommonVar[] } | null>(null)
+  const [fieldsErrorAccount, setFieldsErrorAccount] = useState<string | null>(null)
+  const [fieldsAttempt, setFieldsAttempt] = useState(0)
   const fields = loadedFields?.accountId === selectedAccountId ? loadedFields.items : []
-  const tokenNames = referenceTokenNames({ friendFields: fields, commonVars: [] })
+  const vars = loadedVars?.accountId === selectedAccountId ? loadedVars.items : []
+  const tokenNames = referenceTokenNames({ friendFields: fields, commonVars: vars })
   const [phoneOpen, setPhoneOpen] = useState(false)
   const bodyRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
   const sampleBase = useRef<Date>(sampleBaseDate())
 
   useEffect(() => {
-    if (!selectedAccountId) return
+    if (!selectedAccountId) {
+      setLoadedFields(null)
+      setFieldsErrorAccount(null)
+      return
+    }
     const accountId = selectedAccountId
     let active = true
+    setFieldsErrorAccount(null)
     void api.friendFields.list(accountId).then((res) => {
-      if (active && res.success) setLoadedFields({ accountId, items: res.data })
-    }).catch(() => undefined)
+      if (!res.success || !Array.isArray(res.data)) throw new Error('friend_fields_unavailable')
+      if (active) setLoadedFields({ accountId, items: res.data })
+    }).catch(() => { if (active) { setLoadedFields(null); setFieldsErrorAccount(accountId) } })
     return () => { active = false }
-  }, [selectedAccountId])
+  }, [selectedAccountId, fieldsAttempt])
+
+  useEffect(() => {
+    if (!selectedAccountId || !api.commonVars?.list) {
+      setLoadedVars(null)
+      return
+    }
+    const accountId = selectedAccountId
+    let active = true
+    void api.commonVars.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).then((res) => {
+      if (active && res?.success && Array.isArray(res.data)) setLoadedVars({ accountId, items: res.data })
+    }).catch(() => {
+      if (active) setLoadedVars(null)
+    })
+    return () => { active = false }
+  }, [selectedAccountId, fieldsAttempt])
 
   const selectedIndex = settings.steps.findIndex((step) => step.stableStepId === selectedStepId)
   const selectedStep = (selectedIndex >= 0 ? settings.steps[selectedIndex] : settings.steps[0]) ?? null
-  const allStepsHaveContent = settings.steps.length > 0
-    && settings.steps.every((step) => Boolean(step.templateId || step.messageContent.trim()))
+  const [attempted, setAttempted] = useState(false)
+  const nextMissingInput = { reason: missingInputsReason(settings.steps.length ? settings.steps.map((step, i) => ({ label: `${i + 1}通目の本文`, value: Boolean(step.templateId || step.messageContent.trim()) })) : [{ label: '通知の本文', value: false }]), onPress: () => {
+    setAttempted(true)
+    const missing = settings.steps.find(step => !step.templateId && !step.messageContent.trim())
+    const id = missing?.stableStepId ?? addStep()
+    if (id) { setSelectedStepId(id); focusFieldById(`reminder-body-${id}`) }
+  } }
 
   const updateStep = (stableStepId: string, patch: Partial<ReminderDraftStep>) => {
     onChange({
@@ -97,6 +137,7 @@ export function MessagesStageV8({
   }
 
   const addStep = () => {
+    if (settings.steps.length >= MAX_STEPS) return
     const step: ReminderDraftStep = {
       stableStepId: crypto.randomUUID(),
       offsetMinutes: 0,
@@ -107,6 +148,7 @@ export function MessagesStageV8({
     }
     onChange({ ...settings, steps: [...settings.steps, step] })
     setSelectedStepId(step.stableStepId)
+    return step.stableStepId
   }
 
   const removeStep = (stableStepId: string) => {
@@ -130,29 +172,13 @@ export function MessagesStageV8({
     },
   })
 
-  /** 差し込みをカーソルの位置に入れる。 */
-  const insertToken = (token: string) => {
-    if (!selectedStep) return
-    const area = bodyRef.current
-    const value = selectedStep.messageContent
-    const start = area?.selectionStart ?? value.length
-    const end = area?.selectionEnd ?? value.length
-    const next = `${value.slice(0, start)}${token}${value.slice(end)}`.slice(0, BODY_LIMIT)
-    updateStep(selectedStep.stableStepId, { messageContent: next })
-    requestAnimationFrame(() => {
-      area?.focus()
-      const caret = Math.min(start + token.length, next.length)
-      area?.setSelectionRange(caret, caret)
-    })
-  }
-
   const phone = (
     <PhoneV8
       accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
       chip={selectedStep ? formatMd(exampleSendAt(selectedStep, settings.deliveryMode, sampleBase.current)) : '通知はまだありません'}
       empty={!selectedStep}
       hasSampledBody={Boolean(selectedStep?.messageContent.trim())}
-      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageContent).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
+      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160), tokenNames).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
     />
   )
 
@@ -185,8 +211,8 @@ export function MessagesStageV8({
           </div>
         ) : (
           <>
-            {examples}
-            {phone}
+            <PreviewFirst preview={<>{phone}</>}>{examples}
+            </PreviewFirst>
           </>
         )}
         footerActions={(
@@ -198,7 +224,8 @@ export function MessagesStageV8({
             nextLabel="次へ：配信予定"
             nextIcon={<ArrowRight size={16} aria-hidden="true" />}
             onNext={onNext}
-            nextDisabled={busy || !allStepsHaveContent}
+            nextDisabled={busy}
+            nextMissingInput={nextMissingInput}
           />
         )} dirty={false}
       >
@@ -254,8 +281,12 @@ export function MessagesStageV8({
                       onChange={(patch) => updateStep(step.stableStepId, patch)}
                     />
                     <MessageBody>
-                      <SaveErrorField names={[`shown.${index}.messageContent`,`shown.${index}.message_content`,"messageContent","step.messageContent","message_content","step.message_content"]}><InsertTextField tokenNames={tokenNames}
+                      {fieldsErrorAccount === selectedAccountId && selectedAccountId ? <><Notice tone="warn">友だち情報の差し込み候補を読み込めませんでした。本文はそのまま編集できます。</Notice><Button type="button" variant="secondary" onClick={() => setFieldsAttempt(value => value + 1)}>差し込み候補を読み直す</Button></> : null}
+                      <SaveErrorField names={[`shown.${index}.messageContent`,`shown.${index}.message_content`,"messageContent","step.messageContent","message_content","step.message_content"]}><InterpolationInput accountId={selectedAccountId} surface="reminder" disabled={busy} count={`${formatNumber(step.messageContent.length)} / ${formatNumber(BODY_LIMIT)}`} tokenNames={tokenNames}
                         ref={bodyRef}
+                        id={`reminder-body-${step.stableStepId}`}
+                        aria-invalid={attempted && !step.templateId && !step.messageContent.trim() || undefined}
+                        aria-describedby={attempted && !step.templateId && !step.messageContent.trim() ? `reminder-body-${step.stableStepId}-error` : undefined}
                         className={styles.bodyArea}
                         value={step.messageContent}
                         maxLength={BODY_LIMIT}
@@ -264,18 +295,12 @@ export function MessagesStageV8({
                         onValueChange={(next) => updateStep(step.stableStepId, { messageContent: next })}
                         extraTokens={REMINDER_TOKENS}
 /></SaveErrorField>
-                      <MessageInsertRow count={`${formatNumber(step.messageContent.length)} / ${formatNumber(BODY_LIMIT)}`} more={<>
-                        <MessageInsertButton kind="date" label="予約日時" onClick={() => insertToken('{{date}}')} />
-                        <MessageInsertButton kind="other" label="Google Meet の URL" onClick={() => insertToken('{{meet_url}}')} />
-                        </>}>
-                        <MessageInsertButton kind="name" label="名前" onClick={() => insertToken('{{name}}')} />
-                        <FieldInsert fields={fields} onInsert={insertToken} />
-                      </MessageInsertRow>
+                      {attempted && !step.templateId && !step.messageContent.trim() ? <FieldError id={`reminder-body-${step.stableStepId}-error`}>本文を入力してください。</FieldError> : null}
                     </MessageBody>
                   </>
                 ) : (
                   <button type="button" className={styles.stepPreview} onClick={() => setSelectedStepId(step.stableStepId)}>
-                    {(step.messageContent || '本文はまだありません').split('\n')[0]}…
+                    {contentExcerpt(step.messageType, step.messageContent, 120) || '本文はまだありません'}{step.messageType === 'text' ? '…' : null}
                   </button>
                 )}
               </div>
@@ -326,18 +351,21 @@ export function TimingEditor({
   base: Date
   onChange: (patch: Partial<ReminderDraftStep>) => void
 }) {
-  const dayWritten = mode === 'time' && step.offsetDays != null && step.sendAtTime != null
-  const minutes = step.offsetMinutes ?? 0
+  const dayWritten = mode === 'time' && step.offsetDays != null
+  const rawMinutes = step.offsetMinutes ?? 0
+  const minutes = Number.isFinite(rawMinutes) ? rawMinutes : 0
+  const rawDays = step.offsetDays ?? 0
+  const safeDays = Number.isFinite(rawDays) ? rawDays : 0
   const abs = Math.abs(minutes)
   const unit: TimingUnit = dayWritten ? 'day' : abs % 1440 === 0 && abs > 0 ? 'day' : abs % 60 === 0 ? 'hour' : 'min'
-  const amount = dayWritten ? Math.abs(step.offsetDays ?? 0) : unit === 'day' ? abs / 1440 : unit === 'hour' ? abs / 60 : abs
-  const after = dayWritten ? (step.offsetDays ?? 0) > 0 : minutes > 0
+  const amount = dayWritten ? Math.abs(safeDays) : unit === 'day' ? abs / 1440 : unit === 'hour' ? abs / 60 : abs
+  const after = dayWritten ? safeDays > 0 : minutes > 0
   const sign = (value: number, isAfter: boolean) => (isAfter ? value : -value)
 
   /** 数・単位・前後から、保存する形（日で書く／分で書く）を作る。 */
   const build = (n: number, u: TimingUnit, isAfter: boolean): Partial<ReminderDraftStep> => {
     if (mode === 'time' && u === 'day') {
-      return { offsetDays: sign(n, isAfter), sendAtTime: step.sendAtTime ?? '09:00', offsetMinutes: 0 }
+      return { offsetDays: sign(n, isAfter), sendAtTime: step.sendAtTime ?? (dayWritten ? null : '09:00'), offsetMinutes: 0 }
     }
     const per = u === 'day' ? 1440 : u === 'hour' ? 60 : 1
     return { offsetDays: null, sendAtTime: null, offsetMinutes: sign(n * per, isAfter) }
@@ -356,8 +384,10 @@ export function TimingEditor({
         className={styles.timingDays}
         value={String(amount)}
         onChange={(event) => {
-          const next = Number(event.target.value)
-          if (Number.isInteger(next) && next >= 0) onChange(build(next, unit, after))
+          const raw = event.target.value.trim()
+          if (raw === '') return
+          const next = Number(raw)
+          if (Number.isSafeInteger(next) && next >= 0 && (unit !== 'day' || next <= 365)) onChange(build(next, unit, after))
         }}
       /></SaveErrorField>
       <SaveErrorField names={["unit"]}><Select
@@ -386,7 +416,11 @@ export function TimingEditor({
         </>
       ) : null}
       <span className={styles.spacer} aria-hidden="true" />
-      <span className={styles.timingExample}>{`例：${formatShort(base)} の予約 → ${formatShort(example)} に届く`}</span>
+      <span className={styles.timingExample}>
+        {dayWritten && !step.sendAtTime
+          ? '例：送る時刻を入力すると届く日時が出ます'
+          : `例：${formatShort(base)} の予約 → ${formatShort(example)} に届く`}
+      </span>
     </div>
   )
 }

@@ -182,8 +182,10 @@ html:root .action[data-row-menu] {
   isolation: isolate;
   border: 0;
   border-radius: var(--polish-radius-control);
-  background: transparent;
   box-shadow: none;
+}
+html:root .action[data-row-menu]:not([data-permission-locked]) {
+  background: transparent;
 }
 /* 押せる所の大きさを保ち、通常時は線を見せない。 */
 html:root .action[data-row-menu]:not(:focus-visible) {
@@ -230,8 +232,4 @@ html:root .inlineGrip:not(:has(svg)) {
 .statusAction { display: inline-flex; flex: none; }
 .statusAction > :is(button, a) { min-width: var(--polish-row-action-width); }
 
-/* 権限の操作は焦点を保ち、入力不足と区別できる灰色にする。 */
-html:root .quickAction[data-permission-locked] { background: var(--color-canvas-sunken); color: var(--color-ink-faint); opacity: var(--polish-disabled-opacity); cursor: not-allowed; filter: none; scale: none; }
 html:root .permissionGrip { color: var(--color-ink-faint); opacity: var(--polish-disabled-opacity); cursor: not-allowed; }
-
-html:root .action[data-permission-locked] { background: var(--color-canvas-sunken); color: var(--color-ink-faint); opacity: var(--polish-disabled-opacity); cursor: not-allowed; filter: none; scale: none; }

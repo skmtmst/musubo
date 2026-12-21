@@ -20,7 +20,7 @@ import { ApiError } from '@/lib/api'
 import { restaurantTestApi,type RestaurantIntakeAddress,type RestaurantMembership,type RestaurantStore } from '@/lib/restaurant-test-api'
 import type { RestaurantLoginMember } from '@line-crm/shared'
 import { Check,MailPlus,MessageCircle,Plus,type LucideIcon } from 'lucide-react'
-import { useCallback,useEffect,useLayoutEffect,useState,type FormEvent,type ReactNode } from 'react'
+import { useCallback,useEffect,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode } from 'react'
 import { useFormInputDirty } from '@/components/shared/form-input-dirty'
 import { formatStamp, Panel, Status } from '@/v8/restaurant/common-a/public/parts/index'
 import styles from './organization.module.css'
@@ -134,8 +134,11 @@ export function StoreForm({ store, accounts, stores, busy, onSubmit, onCancel, o
   const formDirty = useFormInputDirty(true)
   const [picking, setPicking] = useState(false)
   useLayoutEffect(() => { onDirtyChange?.(formDirty.dirty || picking) }, [formDirty.dirty, picking, onDirtyChange])
+  const [submitting, setSubmitting] = useState(false)
+  useEffect(() => { if (!busy) setSubmitting(false) }, [busy])
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setSubmitting(true)
     onSubmit(new FormData(event.currentTarget))
   }
   return (
@@ -145,7 +148,7 @@ export function StoreForm({ store, accounts, stores, busy, onSubmit, onCancel, o
         <Field label="店舗コード" name="code" defaultValue={store?.code} required />
         <Field label="エリア" name="area" defaultValue={store?.area || ''} />
         <Field label="収容人数" name="capacity" type="number" defaultValue={String(store?.capacity ?? 24)} required />
-        <div className={styles.field}><span className={styles.fieldLabel}>タイムゾーン</span><span>日本時間（Asia/Tokyo）</span><SaveErrorField names={["timezone"]}><input type="hidden" name="timezone" value="Asia/Tokyo" /></SaveErrorField></div>
+        <div className={styles.field}><span className={styles.fieldLabel}>タイムゾーン</span><span className="text-body">日本時間（Asia/Tokyo）</span><SaveErrorField names={["timezone"]}><input type="hidden" name="timezone" value="Asia/Tokyo" /></SaveErrorField></div>
         {store ? (
           <SharedField label={<><span className={styles.fieldLabel}>状態</span></>}><DefaultSelect name="status" ariaLabel="状態" defaultValue={store.status} options={[{ value: 'active', label: '有効' }, { value: 'paused', label: '停止中' }, { value: 'archived', label: 'アーカイブ' }]} /></SharedField>
         ) : null}
@@ -153,59 +156,101 @@ export function StoreForm({ store, accounts, stores, busy, onSubmit, onCancel, o
       </div>
       <div className={styles.formActions}>
         <Button type="button" disabled={busy} onClick={onCancel}>キャンセル</Button>
-        <Button variant="primary" type="submit" disabled={busy}>{store ? <Check aria-hidden className={styles.buttonIcon} /> : null}{store ? '保存する' : '店舗を登録する'}</Button>
+        <Button variant="primary" type="submit" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={busy}>{store ? <Check aria-hidden className={styles.buttonIcon} /> : null}{store ? '保存する' : '店舗を登録する'}</Button>
       </div>
     </form>
   )
 }
 
+type IntakeLoadState =
+  | { scope: string; status: 'idle' }
+  | { scope: string; status: 'loading' }
+  | { scope: string; status: 'ready'; addresses: RestaurantIntakeAddress[] }
+  | { scope: string; status: 'error'; error: string }
+
 /** 予約メール取り込みアドレス（今の画面と同じ口：一覧・発行・再発行の確認・コピー）。 */
 export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: string; store: RestaurantStore | null; readOnly: boolean }) {
-  const [addresses, setAddresses] = useState<RestaurantIntakeAddress[]>([])
-  const [loading, setLoading] = useState(false)
+  const storeId = store?.id || ''
+  const scope = accountId && storeId ? `${accountId}:${storeId}` : ''
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const loadSeqRef = useRef(0)
+  const issuingRef = useRef(false)
+  const [loadState, setLoadState] = useState<IntakeLoadState>(() => ({ scope, status: scope ? 'loading' : 'idle' }))
   const [issuing, setIssuing] = useState(false)
   const [reissueOpen, setReissueOpen] = useState(false)
-  const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
-  const [copiedId, setCopiedId] = useState('')
-  const storeId = store?.id || ''
 
-  const loadAddresses = useCallback(async () => {
-    if (!accountId || !storeId) { setAddresses([]); setError(''); return }
-    setLoading(true)
-    setError('')
+  const loadAddresses = useCallback(async (preserveNotice = false) => {
+    const seq = ++loadSeqRef.current
+    const requestScope = accountId && storeId ? `${accountId}:${storeId}` : ''
+    if (!requestScope) {
+      setLoadState({ scope: '', status: 'idle' })
+      setActionError('')
+      setNotice('')
+      return
+    }
+    setLoadState({ scope: requestScope, status: 'loading' })
     setActionError('')
-    setNotice('')
+    if (!preserveNotice) setNotice('')
     try {
       const response = await restaurantTestApi.listIntakeAddresses(accountId, storeId)
-      setAddresses(response.data)
+      if (loadSeqRef.current !== seq || scopeRef.current !== requestScope) return
+      if ((response as { success?: boolean } | null)?.success === false || !Array.isArray(response?.data)) {
+        setLoadState({ scope: requestScope, status: 'error', error: '取り込みアドレスを読み込めませんでした。' })
+        return
+      }
+      setLoadState({ scope: requestScope, status: 'ready', addresses: response.data })
     } catch (caught) {
-      setAddresses([])
-      setError(intakeAddressError(caught))
-    } finally {
-      setLoading(false)
+      if (loadSeqRef.current !== seq || scopeRef.current !== requestScope) return
+      setLoadState({ scope: requestScope, status: 'error', error: intakeAddressError(caught) })
     }
   }, [accountId, storeId])
 
-  useEffect(() => { void loadAddresses() }, [loadAddresses])
+  useEffect(() => {
+    setReissueOpen(false)
+    setActionError('')
+    setNotice('')
+    issuingRef.current = false
+    setIssuing(false)
+    void loadAddresses(false)
+    return () => { loadSeqRef.current += 1 }
+  }, [loadAddresses])
+
+  const scopedState: IntakeLoadState = loadState.scope === scope ? loadState : { scope, status: scope ? 'loading' : 'idle' }
+  const loading = scopedState.status === 'loading'
+  const error = scopedState.status === 'error' ? scopedState.error : ''
+  const addresses = scopedState.status === 'ready' ? scopedState.addresses : []
 
   const issue = async () => {
-    if (!storeId || error) return
+    if (!scope || error || issuingRef.current) return false
+    const requestScope = scope
+    const hadExisting = addresses.length > 0
+    issuingRef.current = true
     setIssuing(true)
     setNotice('')
     setActionError('')
     try {
-      await restaurantTestApi.issueIntakeAddress(accountId, storeId)
+      const result = await restaurantTestApi.issueIntakeAddress(accountId, storeId)
+      if (scopeRef.current !== requestScope) return false
+      if ((result as { success?: boolean } | null)?.success === false) {
+        setActionError('取り込みアドレスを発行できませんでした。もう一度お試しください。')
+        return false
+      }
       setReissueOpen(false)
-      void loadAddresses()
-      setNotice(addresses.length > 0 ? '新しいアドレスを発行しました。旧アドレスは90日後に失効します。' : '取り込みアドレスを発行しました。')
+      setNotice(hadExisting ? '新しいアドレスを発行しました。旧アドレスは90日後に失効します。' : '取り込みアドレスを発行しました。')
+      void loadAddresses(true)
       return true
     } catch (caught) {
+      if (scopeRef.current !== requestScope) return false
       setActionError(intakeAddressError(caught))
       return false
     } finally {
-      setIssuing(false)
+      if (scopeRef.current === requestScope) {
+        issuingRef.current = false
+        setIssuing(false)
+      }
     }
   }
 
@@ -220,7 +265,7 @@ export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: 
       ) : loading ? (
         <p className={styles.muted}>取り込みアドレスを確認中…</p>
       ) : error ? (
-        <p className={styles.intakeError}>{error}</p>
+        <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadAddresses(false)}>もう一度読み込む</Button>}>{error}</Notice>
       ) : addresses.length === 0 ? (
         <Notice tone="info">{emptyValue('unconfigured')}</Notice>
       ) : (
@@ -241,7 +286,7 @@ export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: 
       )}
       {store && !error && !readOnly ? (
         <div className={styles.intakeFoot}>
-          <Button disabled={issuing || loading} onClick={() => { if (addresses.length > 0) setReissueOpen(true); else void issue() }} busy={issuing} busyLabel="発行中…">
+          <Button widthReserve="idle" disabled={issuing || loading} onClick={() => (addresses.length > 0 ? setReissueOpen(true) : issue())} busy={issuing} busyLabel="発行中…">
             <MailPlus aria-hidden className={styles.buttonIcon} />アドレスを発行
           </Button>
         </div>
@@ -262,8 +307,9 @@ export function IntakeAddressPanel({ accountId, store, readOnly }: { accountId: 
 }
 
 /** ログインとの連携（窓  の中。今の画面では表の中にあった）。 */
-export function LoginConnection({ member, logins, busy, save, onDirtyChange }: { member: RestaurantMembership; logins: RestaurantLoginMember[]; busy: boolean; save: (id: string | null) => void; onDirtyChange: (dirty: boolean) => void }) {
+export function LoginConnection({ member, logins, busy, save, onDirtyChange }: { member: RestaurantMembership; logins: RestaurantLoginMember[]; busy: boolean; save: (id: string | null) => void | Promise<unknown>; onDirtyChange: (dirty: boolean) => void }) {
   const [selected, setSelected] = useState(member.staff_id || '')
+  const [linking, setLinking] = useState(false)
   useEffect(() => setSelected(member.staff_id || ''), [member.staff_id])
   useLayoutEffect(() => { onDirtyChange(selected !== (member.staff_id || '')) }, [selected, member.staff_id, onDirtyChange])
   return (
@@ -273,7 +319,14 @@ export function LoginConnection({ member, logins, busy, save, onDirtyChange }: {
       {logins.length ? (
         <div className={styles.loginRow}>
           <SaveErrorField names={["selected"]}><EntitySelect aria-label={`${member.staff_name}のログインメンバー`} value={selected} onChange={setSelected} size="full" options={[{ value: '', label: '連携しない' }, ...logins.map((l) => ({ ...entityOptionMetadata(l), value: l.id, label: l.name }))]} /></SaveErrorField>
-          <Button disabled={busy || selected === (member.staff_id || '')} onClick={() => save(selected || null)}>ログインと連携</Button>
+          <Button busy={linking} busyLabel="連携中…" widthReserve="idle" disabled={busy || linking || selected === (member.staff_id || '')} onClick={() => {
+            const res = save(selected || null)
+            if (res && typeof (res as Promise<unknown>).finally === 'function') {
+              setLinking(true)
+              return (res as Promise<unknown>).finally(() => setLinking(false))
+            }
+            return res
+          }}>ログインと連携</Button>
         </div>
       ) : null}
     </div>
@@ -293,8 +346,11 @@ export function MemberForm({ member, stores, busy, onSubmit, onCancel, login, on
   const formDirty = useFormInputDirty(true)
   const [picking, setPicking] = useState(false)
   useLayoutEffect(() => { onDirtyChange?.(formDirty.dirty || picking) }, [formDirty.dirty, picking, onDirtyChange])
+  const [submitting, setSubmitting] = useState(false)
+  useEffect(() => { if (!busy) setSubmitting(false) }, [busy])
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setSubmitting(true)
     onSubmit(new FormData(event.currentTarget))
   }
   return (
@@ -310,7 +366,7 @@ export function MemberForm({ member, stores, busy, onSubmit, onCancel, login, on
       {login}
       <div className={`${styles.formActions} ${styles.memberActions}`}>
         <Button type="button" disabled={busy} onClick={onCancel}>キャンセル</Button>
-        <Button variant="primary" type="submit" disabled={busy}>{member ? null : <Plus aria-hidden className={styles.buttonIcon} />}{member ? '保存する' : '追加する'}</Button>
+        <Button variant="primary" type="submit" busy={busy && submitting} busyLabel="保存しています…" widthReserve="idle" disabled={busy}>{member ? null : <Plus aria-hidden className={styles.buttonIcon} />}{member ? '保存する' : '追加する'}</Button>
       </div>
     </form>
   )

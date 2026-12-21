@@ -29,28 +29,29 @@ export function downloadCsv(filename: string, rows: Array<Array<string | number 
 }
 
 /** 板の頭の「CSVで書き出す」へ、いま開いている見かたの書き出しを登録する。 */
-export type ExportAction = { onClick: () => void; disabled: boolean; disabledReason?: string }
+export type ExportAction = { onClick: () => void; disabled: boolean; disabledReason?: string; unavailable?: boolean }
 export const AnalyticsExportContextV8 = createContext<((action: ExportAction | null) => void) | null>(null)
 
-export function useRegisterExport(onClick: () => void, disabled: boolean, disabledReason?: string) {
+export function useRegisterExport(onClick: () => void, disabled: boolean, disabledReason?: string, unavailable = false) {
   const register = useContext(AnalyticsExportContextV8)
   const action = useRef(onClick)
   action.current = onClick
   useEffect(() => {
-    register?.({ onClick: () => action.current(), disabled, disabledReason })
+    register?.({ onClick: () => action.current(), disabled, disabledReason, unavailable: disabled && unavailable })
     return () => register?.(null)
-  }, [register, disabled, disabledReason])
+  }, [register, disabled, disabledReason, unavailable])
 }
 
 /** CSV と共通 Button の理由だけを同じ組に置く。可否と実行は呼び出し元が持つ。 */
-export function CsvExportButton(props: ButtonProps) {
+export function CsvExportButton({ unavailable = false, ...props }: ButtonProps & { unavailable?: boolean }) {
+  if (unavailable && props.disabled) return null
   return <span className={styles.csvAction} data-blocked={props.disabled && Boolean(props.disabledReason) || undefined}><Button {...props} /></span>
 }
 
 export const RANGES = [7, 30, 90]
 
 export function reportPeriodLabel(days: number, hasCustomRange: boolean): string {
-  return hasCustomRange ? 'この期間' : `この${days}日`
+  return hasCustomRange ? 'この期間' : `過去${days}日`
 }
 
 /** 今の画面と同じ日本時間の暦日の範囲。 */
@@ -67,11 +68,13 @@ export function useOverview<T>(load: () => Promise<OverviewResult<T>>, key: stri
   const { value: data, setValue: setData } = useListSnapshot<T | null>(key, null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [errorCause, setErrorCause] = useState<unknown>(null)
   const [reloadSeq, setReloadSeq] = useState(0)
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
+    setErrorCause(null)
     setData(null)
     void load()
       .then((result) => {
@@ -79,8 +82,11 @@ export function useOverview<T>(load: () => Promise<OverviewResult<T>>, key: stri
         if (result.success) setData(result.data)
         else setError(result.error || '分析を表示できませんでした。時間をおいて、もう一度お試しください。')
       })
-      .catch(() => {
-        if (active) setError('分析を表示できませんでした。時間をおいて、もう一度お試しください。')
+      .catch((caught: unknown) => {
+        if (active) {
+          setErrorCause(caught)
+          setError('分析を表示できませんでした。時間をおいて、もう一度お試しください。')
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -88,7 +94,7 @@ export function useOverview<T>(load: () => Promise<OverviewResult<T>>, key: stri
     return () => { active = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reloadSeq, setData])
-  return { data, loading, error, retry: () => setReloadSeq((n) => n + 1) }
+  return { data, loading, error, errorCause, retry: () => setReloadSeq((n) => n + 1) }
 }
 
 export function metricText(
@@ -108,14 +114,14 @@ export function shownValue(metric: AnalyticsMetric<number>): number | null {
   return metric.state === 'available' || metric.state === 'partial' ? metric.value : null
 }
 
-export const METRIC_STATE_TEXT: Record<AnalyticsMetricState, string> = {
+export const METRIC_STATE_TEXT: Record<AnalyticsMetricState, string> = Object.assign(Object.create(null), {
   available: '',
   partial: '一部だけ集計できています',
   pending: '集計を待っています',
   insufficient: '数が少なく出せません',
   unavailable: '未取得',
   failed: '集計を読めませんでした。もう一度お試しください',
-}
+})
 
 export type KpiCardState = { detail: string; description?: string; help?: string; onRetry?: () => void }
 

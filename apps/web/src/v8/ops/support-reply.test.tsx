@@ -113,3 +113,16 @@ test('チケット作成の窓で、契約先・件名・内容が空なら口�
   expect(document.querySelector('#sup-body-error')?.textContent).toBe('内容を入れてください')
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '契約先' }))
 })
+
+test('状態変更ボタンを連続で押しても更新要求は1回しか送らない', async () => {
+  let resolveUpdate!: (value: unknown) => void
+  net.update.mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve }))
+  render(<OpsSupportV8 />)
+  await screen.findByLabelText('返信')
+  fireEvent.click(screen.getByRole('button', { name: '状態を変更' }))
+  const resolveBtn = screen.getByRole('button', { name: '解決する' })
+  fireEvent.click(resolveBtn)
+  fireEvent.click(resolveBtn)
+  expect(net.update).toHaveBeenCalledTimes(1)
+  await act(async () => { resolveUpdate({ success: true, data: { ...ticket(1), stage: 'resolved', stageLabel: '解決' } }) })
+})

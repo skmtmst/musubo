@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversionApprovalItem } from '@/lib/api'
 import {
   confirmedDetail,
@@ -10,113 +12,108 @@ import {
   jstMonthKey,
 } from './offer-kpi'
 
-const TABS = readFileSync(new URL('../../v8/affiliates/offers.tsx', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  offersList: vi.fn(),
+  approvalsList: vi.fn(),
+  accountsList: vi.fn(),
+  tagsList: vi.fn(),
+  scenariosList: vi.fn(),
+}))
 
-/**
- * **ファイル全体を `toContain` で見ない。** 別の関数に同じ字が
- * 残っているだけで通ってしまう。ここでは `OffersTab` の中身と、
- * KPIの帯そのものを切り出して見る。
- */
-function sliceBetween(source: string, start: string, end: string): string {
-  const from = source.indexOf(start)
-  expect(from, `${start} が見つからない`).toBeGreaterThan(-1)
-  const to = source.indexOf(end, from + start.length)
-  expect(to, `${end} が見つからない`).toBeGreaterThan(from)
-  return source.slice(from, to)
-}
-
-const OFFERS_TAB = TABS
-// KPI帯と前後の間隔は親の gap-4 にそろえる（m13h。帯の中身の意図は変えない）。
-const KPI_BAND = sliceBetween(
-  OFFERS_TAB,
-  '<KpiBand>',
-  '</KpiBand>',
-)
-
-function approval(over: Partial<ConversionApprovalItem> & { eventId: string }): ConversionApprovalItem {
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(''),
+  usePathname: () => '/affiliates',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, replace: _r, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/v8/affiliates/frame', async (original) => ({
+  ...await original<typeof import('@/v8/affiliates/frame')>(),
+  useAffiliateShell: () => ({ readonly: false, narrow: false, accountId: 'acc-1', setCount: vi.fn() }),
+  AffiliateFrame: ({ children, stats, toolbar }: { children: React.ReactNode; stats?: React.ReactNode; toolbar?: React.ReactNode }) =>
+    React.createElement('div', null, stats, toolbar, children),
+}))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
   return {
-    createdAt: '2026-09-02T10:00:00.000+09:00',
-    friendId: 'f1',
-    friendName: null,
-    affiliateId: 'af1',
-    affiliateName: null,
-    offerId: null,
-    offerName: null,
-    offerRewardMiles: null,
-    conversionPointName: null,
-    value: null,
-    approvalStatus: 'approved',
-    duplicateFlag: false,
-    orderNumber: null,
-    orderStatus: null,
-    sameOrderDuplicate: false,
-    rewardAmount: null,
-    rewardEntryStatus: null,
-    ...over,
+    ...actual,
+    api: {
+      ...actual.api,
+      affiliateOffers: { ...actual.api.affiliateOffers, list: fx.offersList },
+      conversionApprovals: { ...actual.api.conversionApprovals, list: fx.approvalsList },
+      lineAccounts: { ...actual.api.lineAccounts, list: fx.accountsList },
+      tags: { ...actual.api.tags, list: fx.tagsList },
+      scenarios: { ...actual.api.scenarios, list: fx.scenariosList },
+    },
   }
+})
+
+import OffersTab from '@/v8/affiliates/offers'
+
+function item(over: Partial<ConversionApprovalItem> = {}): ConversionApprovalItem {
+  return {
+    id: 'a1',
+    conversionId: 'c1',
+    affiliateId: 'af1',
+    affiliateName: '紹介者A',
+    offerId: 'of1',
+    offerName: '初回購入',
+    friendId: 'f1',
+    friendName: '客A',
+    approvalStatus: 'approved',
+    value: 1000,
+    offerRewardMiles: 0,
+    createdAt: '2026-09-14T00:00:00.000Z',
+    ...over,
+  } as ConversionApprovalItem
 }
 
-describe('今月の年月はJSTで数える', () => {
-  it('JSTで月が変わった直後（UTCではまだ前月）でも、今月として数える', () => {
-    // 2026-09-01 00:30 JST = 2026-08-31 15:30 UTC。
-    const jstJustAfterMonthStart = Date.parse('2026-09-01T00:30:00+09:00')
-    expect(new Date(jstJustAfterMonthStart).toISOString().slice(0, 7)).toBe('2026-08')
-    expect(jstMonthKey(jstJustAfterMonthStart)).toBe('2026-09')
-  })
+beforeEach(() => {
+  fx.offersList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.approvalsList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.accountsList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.tagsList.mockReset().mockResolvedValue({ success: true, data: [] })
+  fx.scenariosList.mockReset().mockResolvedValue({ success: true, data: [] })
+})
 
-  it('JSTの月末直前は、UTCの翌月へこぼさない', () => {
-    expect(jstMonthKey(Date.parse('2026-09-30T23:30:00+09:00'))).toBe('2026-09')
-  })
+afterEach(cleanup)
 
-  it('+09:00 の時刻もZの時刻も、JSTの月へそろえる', () => {
-    expect(jstMonthKey('2026-09-01T00:30:00.000+09:00')).toBe('2026-09')
-    expect(jstMonthKey('2026-08-31T15:30:00.000Z')).toBe('2026-09')
-  })
-
-  it('読めない日時は空にする。勝手な月を作らない', () => {
+describe('案件タブの上部カード（確定した件数・報酬）', () => {
+  it('日本時間の月で区切る。月初0時の日本時間は前月に落とさない', () => {
+    expect(jstMonthKey('2026-08-31T15:00:00.000Z')).toBe('2026-09')
+    expect(jstMonthKey('2026-08-31T14:59:59.000Z')).toBe('2026-08')
+    expect(jstMonthKey('2026-09-30T14:59:59.000Z')).toBe('2026-09')
+    expect(jstMonthKey('2026-09-30T15:00:00.000Z')).toBe('2026-10')
     expect(jstMonthKey('not-a-date')).toBe('')
   })
-})
 
-describe('今月の成果は「承認が済んだ分」だけを数える', () => {
-  const now = Date.parse('2026-09-02T12:00:00+09:00')
-
-  it('承認待ち・却下は数に入れない', () => {
-    const items = [
-      approval({ eventId: 'a' }),
-      approval({ eventId: 'b', approvalStatus: 'pending' }),
-      approval({ eventId: 'c', approvalStatus: 'rejected' }),
+  it('承認された成果だけを今月で絞る。申請中・却下・先月は混ぜない', () => {
+    const now = '2026-09-20T00:00:00.000Z'
+    const rows = [
+      item({ id: 'ok', approvalStatus: 'approved', value: 1000, offerRewardMiles: 50, createdAt: '2026-09-01T00:00:00.000Z' }),
+      item({ id: 'jst-boundary', approvalStatus: 'approved', value: 500, offerRewardMiles: 20, createdAt: '2026-08-31T15:00:00.000Z' }),
+      item({ id: 'prev-month', approvalStatus: 'approved', value: 9999, createdAt: '2026-08-31T14:59:59.000Z' }),
+      item({ id: 'pending', approvalStatus: 'pending', value: 9999, createdAt: '2026-09-10T00:00:00.000Z' }),
+      item({ id: 'rejected', approvalStatus: 'rejected', value: 9999, createdAt: '2026-09-10T00:00:00.000Z' }),
     ]
-    expect(confirmedThisMonth(items, now).map((i) => i.eventId)).toEqual(['a'])
+    const matched = confirmedThisMonth(rows, now)
+    expect(matched.map((r) => r.id)).toEqual(['ok', 'jst-boundary'])
+    expect(confirmedTotals(matched)).toEqual({ count: 2, yen: 1500, miles: 70 })
   })
 
-  it('先月に起きた成果は今月に入れない', () => {
-    const items = [
-      approval({ eventId: 'a' }),
-      approval({ eventId: 'old', createdAt: '2026-08-31T23:00:00.000+09:00' }),
+  it('報酬やマイルがnullなら0として足す', () => {
+    const now = '2026-09-20T00:00:00.000Z'
+    const rows = [
+      item({ id: 'null-amounts', approvalStatus: 'approved', createdAt: '2026-09-02T00:00:00.000Z', value: null, offerRewardMiles: null }),
     ]
-    expect(confirmedThisMonth(items, now).map((i) => i.eventId)).toEqual(['a'])
+    const matched = confirmedThisMonth(rows, now)
+    expect(matched).toHaveLength(1)
+    expect(confirmedTotals(matched)).toEqual({ count: 1, yen: 0, miles: 0 })
   })
 
-  it('JSTで今月に入ったばかりの成果を落とさない', () => {
-    const items = [approval({ eventId: 'a', createdAt: '2026-09-01T00:30:00.000+09:00' })]
-    expect(confirmedThisMonth(items, Date.parse('2026-09-01T01:00:00+09:00'))).toHaveLength(1)
-  })
-
-  it('件数・円・マイルを足す。値が無い行は0として足す', () => {
-    const totals = confirmedTotals([
-      approval({ eventId: 'a', value: 500, offerRewardMiles: 10 }),
-      approval({ eventId: 'b', value: null, offerRewardMiles: null }),
-    ])
-    expect(totals).toEqual({ count: 2, yen: 500, miles: 10 })
-  })
-
-  it('1件も無ければ0。0は0のまま出す', () => {
-    expect(confirmedTotals([])).toEqual({ count: 0, yen: 0, miles: 0 })
-  })
-})
-
-describe('取れた0と、取れていないものを混ぜない', () => {
   it('読み込めていれば数を出す。0も数として出す', () => {
     expect(confirmedValue('ready', 0)).toBe(0)
     expect(confirmedUnit('ready', '件')).toBe('件')
@@ -134,35 +131,19 @@ describe('取れた0と、取れていないものを混ぜない', () => {
     expect(confirmedDetail('error', '確定した件数（承認待ちは含みません）')).toBe('読み込めませんでした')
   })
 
-  it('数が出ないときは単位を付けない。「—件」は数に見える', () => {
+  it('数が出ないときは単位を付けない', () => {
     expect(confirmedUnit('loading', '件')).toBe('')
     expect(confirmedUnit('error', '円')).toBe('')
   })
 
-})
+  it('案件一覧のKPI帯は承認取得失敗時に平均報酬を0円にせず、見出しに「1件あたりの平均報酬」を使わない', async () => {
+    fx.approvalsList.mockRejectedValue(new Error('approvals unavailable'))
+    const { container } = render(React.createElement(OffersTab))
 
-describe('現役V8の案件一覧のKPIの帯', () => {
-  it('採用済みのV8の案件数・今月の成果・平均報酬・マイルを出す', () => {
-    for (const title of ['案件', '今月の成果', '平均報酬', 'マイルあり']) {
-      expect(KPI_BAND).toContain(`title="${title}"`)
-    }
-    expect(OFFERS_TAB).toContain('offerStats')
-    expect(OFFERS_TAB).toContain('approvalState')
-  })
-
-  it('平均報酬は承認済みの成果で数え、未取得を0円にしない', () => {
-    // 見出しに「1件」を出さない（「停止・終了 1件」「動きが未設定 1件」と重なるため）。
-    expect(KPI_BAND).not.toContain('title="1件あたりの平均報酬"')
-    expect(KPI_BAND).toContain("approvalState === 'ready' && !approvalsTruncated && averageReward != null")
-  })
-
-  it('案件数は読込が済んだときだけ出し、未取得は数にしない', () => {
-    expect(KPI_BAND).toContain('value={ready ? offers.length : null}')
-  })
-
-  it('承認の取得が落ちたら error にする。黙って0のままにしない', () => {
-    expect(OFFERS_TAB).toContain("setApprovalState('error')")
-    expect(OFFERS_TAB).toContain("setApprovalState('ready')")
-    expect(OFFERS_TAB).not.toContain("new Date().toISOString().slice(0, 7)")
+    await waitFor(() => {
+      expect(container.textContent).toContain('読み込めませんでした')
+    })
+    expect(container.textContent).not.toContain('1件あたりの平均報酬')
+    expect(container.textContent).not.toContain('0円')
   })
 })

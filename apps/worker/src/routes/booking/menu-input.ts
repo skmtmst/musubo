@@ -2,6 +2,7 @@
 
 /** 受付条件として画面から送られてくる項目。 */
 export interface MenuBookingRuleBody {
+  meeting_mode?: unknown;
   concurrent_capacity?: unknown;
   booking_window_days?: unknown;
   cutoff_hours_before?: unknown;
@@ -73,6 +74,13 @@ export function readMenuBookingRules(
     out[column] = n;
     return null;
   };
+
+  if (Object.prototype.hasOwnProperty.call(b, 'meeting_mode')) {
+    if (b.meeting_mode !== 'customer_choice' && b.meeting_mode !== 'online' && b.meeting_mode !== 'in_person') {
+      return { ok: false, error: 'meeting_mode must be customer_choice, online or in_person' };
+    }
+    out.meeting_mode = b.meeting_mode;
+  }
 
   // 同時受付数だけは NOT NULL。空にはできず、最低1。
   const errors = [

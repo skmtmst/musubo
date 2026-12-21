@@ -130,6 +130,7 @@
   font-size: var(--text-micro);
   font-weight: 600;
   object-fit: cover;
+  overflow: hidden;
 }
 .stack {
   display: flex;

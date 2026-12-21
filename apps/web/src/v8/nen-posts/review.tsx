@@ -1,8 +1,8 @@
 'use client'
 
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
 import { DetailV8 } from './review-detail'
-import { RejectDialogV8,ReviewListV8 } from './review-list'
+import { RejectDialogV8, ReviewListV8, type PhotoReviewBusy } from './review-list'
 import { PHOTO_PAGE_SIZE,PhotoPageResponse,PhotoStatus,PhotoView,REVIEW_REASONS,ReviewReasonCode,boardNode,photoPagePath } from './review-model'
 
 import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
@@ -45,7 +45,9 @@ import StatusBadge from '@/components/shared/status-badge';
 import { ActionCell, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table';
 import { DetailColumns } from '@/components/templates/detail-columns';
 import { safePhotoSrc } from './src';
+import MediaThumbnail from '@/components/shared/media-thumbnail';
 import { formatPhotoReceivedAt } from './time';
+import PhotoSafetyQueue from './safety-queue';
 
 /** 確認を閉じた後やアカウント・権限が変わった後の確定を無効にする。 */
 function usePhotoConfirmWindow(accountId: string | null, canEdit: boolean) {
@@ -71,9 +73,46 @@ function isThisMonth(value: string): boolean {
 /**
  * 投稿の V8 画面。外枠（見出し・版の履歴・札・数の帯）は全部の札で同じ。
  */
-export default function PhotoReviewV8({ accountId }: { accountId: string | null }) {
+export type PhotoReviewInFlightLocks = {
+  photoWrites: Set<string>
+  pubWrites: Set<string>
+  detailWrites: Set<string>
+  safetyOps: Set<string>
+  policySaves: Set<string>
+  reviewKeys: Map<string, string>
+  retryKeys: Map<string, string>
+  detailReviewKeys: Map<string, string>
+  detailRotationKeys: Map<string, string>
+}
+
+export function createPhotoReviewInFlightLocks(): PhotoReviewInFlightLocks {
+  return {
+    photoWrites: new Set<string>(),
+    pubWrites: new Set<string>(),
+    detailWrites: new Set<string>(),
+    safetyOps: new Set<string>(),
+    policySaves: new Set<string>(),
+    reviewKeys: new Map<string, string>(),
+    retryKeys: new Map<string, string>(),
+    detailReviewKeys: new Map<string, string>(),
+    detailRotationKeys: new Map<string, string>(),
+  }
+}
+
+export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId: string | null; inFlightLocks?: PhotoReviewInFlightLocks }) {
   const saveErrors = useSaveFormErrors()
   const [photos, setPhotos] = useState<Array<Record<string, unknown>>>([])
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const localLocksRef = useRef<PhotoReviewInFlightLocks | null>(null)
+  if (!localLocksRef.current) localLocksRef.current = createPhotoReviewInFlightLocks()
+  const sharedLocks = inFlightLocks ?? localLocksRef.current
+  const inFlightPhotoWritesRef = { current: sharedLocks.photoWrites }
+  const inFlightPubWritesRef = { current: sharedLocks.pubWrites }
+  const inFlightDetailWritesRef = { current: sharedLocks.detailWrites }
+  const detailReviewKeysRef = { current: sharedLocks.detailReviewKeys }
+  const detailRotationKeysRef = { current: sharedLocks.detailRotationKeys }
+  const latestAccountRef = useRef(accountId)
+  latestAccountRef.current = accountId
   const [reviewMetrics, setReviewMetrics] = useState<PhotoReviewMetrics | null>(null)
   const [policyPoints, setPolicyPoints] = useState<number | null>(null)
   // 掲載されたときの追加マイル（版に無いときは null＝「—」）。
@@ -94,14 +133,18 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const [allPhotoRows, setAllPhotoRows] = useState<Array<Record<string, unknown>> | null>(null)
   const [allPhotosError, setAllPhotosError] = useState('')
   const [allPhotosLoading, setAllPhotosLoading] = useState(false)
-  const [reviewing, setReviewing] = useState<string | null>(null)
+  const [reviewing, setReviewing] = useState<PhotoReviewBusy>(null)
+  const reviewActionLock = useRef<object | null>(null)
   // 審査・見送りの口は owner/admin だけ。staff は見るだけ。
-  const canEdit = canManageRole(useStaffRole())
+  const staffRole = useStaffRole()
+  const canEdit = canManageRole(staffRole)
+  /** 安全確認の判断はオーナーと管理者だけ（閲覧のみは effective role で viewer になる）。null は確かめている間。 */
+  const canDecideSafety = staffRole === null ? null : canAdministerRole(staffRole)
   const [historyOpen, setHistoryOpen] = useState(false)
   const loadSequence = useRef(0)
   const accountGeneration = useRef(0)
-  const reviewKeys = useRef(new Map<string, string>())
-  const retryKeys = useRef(new Map<string, string>())
+  const reviewKeys = { current: sharedLocks.reviewKeys }
+  const retryKeys = { current: sharedLocks.retryKeys }
   const [bulkFailed, setBulkFailed] = useState<Array<{ photoId: string; petName: string; error: string }>>([])
 
 
@@ -113,6 +156,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     setAllPhotosLoading(false)
     if (!accountId) {
       setPhotos([])
+      setLoadedAccountId(null)
       setReviewMetrics(null)
       setPolicyPoints(null)
       setPublicationPoints(null)
@@ -156,6 +200,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       if (sequence !== loadSequence.current) return
       if (!response.success) throw new Error('load_failed')
       setPhotos(response.data)
+      setLoadedAccountId(accountId)
       setHasMorePhotos(response.data.length === PHOTO_PAGE_SIZE)
     } catch (error) {
       const fieldFailure = saveErrors.capture(error);
@@ -170,7 +215,10 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         setLoadError(forbidden ? permissionDeniedMessage('store') : '写真を読み込めませんでした。') }
       }
     } finally {
-      if (sequence === loadSequence.current) setLoading(false)
+      if (sequence === loadSequence.current) {
+        setLoadedAccountId(accountId)
+        setLoading(false)
+      }
     }
   }, [accountId, searchQuery, saveErrors])
 
@@ -180,11 +228,11 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     accountGeneration.current += 1
     setNotice(''); setSelectedPhotoIds([]); setHistoryOpen(false)
     setRejectingPhotoId(null); setBulkApproveOpen(false); setBulkReturnOpen(false); setBulkFailed([])
+    reviewActionLock.current = null
     setReviewing(null); setLoadingMore(false)
     const next = photoReviewEntryFrom(window.location.search)
     setEntry(next); setStatus(next.status); setView(next.view)
     setSearchInput(next.q ?? ''); setSearchQuery(next.q ?? '')
-    reviewKeys.current.clear(); retryKeys.current.clear()
     try {
       const saved = JSON.parse(window.sessionStorage.getItem(`nen-photo-review:selection:${accountId}`) ?? '[]')
       setSelectedPhotoIds(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [])
@@ -237,15 +285,17 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     }
   }, [accountId, loadingMore, hasMorePhotos, photos.length, searchQuery, saveErrors])
 
+  const currentPhotos = loadedAccountId === accountId ? photos : []
+  const effectiveLoading = loading || Boolean(accountId && loadedAccountId !== accountId)
   const counts = {
-    pending: photos.filter((photo) => text(photo.status) === 'pending').length,
-    adopted: photos.filter((photo) => text(photo.status) === 'adopted').length,
-    rejected: photos.filter((photo) => text(photo.status) === 'rejected').length,
+    pending: currentPhotos.filter((photo) => text(photo.status) === 'pending').length,
+    adopted: currentPhotos.filter((photo) => text(photo.status) === 'adopted').length,
+    rejected: currentPhotos.filter((photo) => text(photo.status) === 'rejected').length,
   }
-  const visiblePhotos = photos.filter((photo) => text(photo.status) === status)
-  const countsReady = Boolean(accountId) && !loading && !loadError
-  const adoptedThisMonth = photos.filter((photo) => text(photo.status) === 'adopted' && isThisMonth(text(photo.reviewed_at))).length
-  const rejectedThisMonth = photos.filter((photo) => text(photo.status) === 'rejected' && isThisMonth(text(photo.reviewed_at)))
+  const visiblePhotos = currentPhotos.filter((photo) => text(photo.status) === status)
+  const countsReady = Boolean(accountId) && !effectiveLoading && !loadError
+  const adoptedThisMonth = currentPhotos.filter((photo) => text(photo.status) === 'adopted' && isThisMonth(text(photo.reviewed_at))).length
+  const rejectedThisMonth = currentPhotos.filter((photo) => text(photo.status) === 'rejected' && isThisMonth(text(photo.reviewed_at)))
   const reasonCounts = (() => {
     const tally = new Map<string, number>()
     for (const photo of rejectedThisMonth) {
@@ -262,9 +312,11 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const publicationWindow = usePhotoConfirmWindow(accountId, canEdit)
   const [publicationCandidate, setPublicationCandidate] = useState<{id: string; version: number; key: string} | null>(null)
   const preparePublication = async (id: string) => {
-    if (!accountId || !canEdit || reviewing) return
+    if (!accountId || !canEdit || reviewing || reviewActionLock.current) return
     const generation = accountGeneration.current
-    setReviewing(id)
+    const lockToken = {}
+    reviewActionLock.current = lockToken
+    setReviewing({ id, kind: 'prepare-publish' })
     setNotice('')
     try {
       const detail = await api.nenMembers.photo(id, accountId)
@@ -275,12 +327,20 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     } catch (error) {
       const fieldFailure = saveErrors.capture(error);
  if (generation === accountGeneration.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載状態を読み込めませんでした。')) } }
-    finally { if (generation === accountGeneration.current) setReviewing(null) }
+    finally {
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
+    }
   }
   const confirmPublication = async () => {
-    if (!accountId || !publicationCandidate || reviewing) return
+    if (!accountId || loadedAccountId !== accountId || !publicationCandidate || reviewing || reviewActionLock.current) return
+    const lockKey = `${accountId}:publish:${publicationCandidate.id}`
+    if (inFlightPhotoWritesRef.current.has(lockKey)) return
     const generation = accountGeneration.current
-    setReviewing(publicationCandidate.id)
+    const lockToken = {}
+    reviewActionLock.current = lockToken
+    inFlightPhotoWritesRef.current.add(lockKey)
+    setReviewing({ id: publicationCandidate.id, kind: 'confirm-publish' })
     setNotice('')
     try {
       const response = await api.nenMembers.publishPhoto(publicationCandidate.id, { accountId, expectedVersion: publicationCandidate.version }, publicationCandidate.key)
@@ -292,7 +352,11 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     } catch (error) {
       const fieldFailure = saveErrors.capture(error);
  if (generation === accountGeneration.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載できませんでした。掲載状態と同意を読み直してください。')) } }
-    finally { if (generation === accountGeneration.current) setReviewing(null) }
+    finally {
+      inFlightPhotoWritesRef.current.delete(lockKey)
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
+    }
   }
   useEffect(() => { setPublicationCandidate(null) }, [accountId])
 
@@ -301,16 +365,22 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     nextStatus: 'adopted' | 'rejected',
     rejection?: { reasonCode: ReviewReasonCode; reasonNote: string; resubmitInvite: boolean; watchSubmitter: boolean },
   ) => {
-    if (!accountId || !canEdit) return
+    if (!accountId || loadedAccountId !== accountId || !canEdit || reviewing || reviewActionLock.current) return
+    const lockKey = `${accountId}:review:${id}`
+    if (inFlightPhotoWritesRef.current.has(lockKey)) return
     const generation = accountGeneration.current
-    const idempotencyKey = reviewKeys.current.get(id) ?? crypto.randomUUID()
-    reviewKeys.current.set(id, idempotencyKey)
-    setReviewing(id)
+    const keySlot = `${accountId}:${id}`
+    const idempotencyKey = reviewKeys.current.get(keySlot) ?? crypto.randomUUID()
+    reviewKeys.current.set(keySlot, idempotencyKey)
+    const lockToken = {}
+    reviewActionLock.current = lockToken
+    inFlightPhotoWritesRef.current.add(lockKey)
+    setReviewing({ id, kind: nextStatus === 'adopted' ? 'approve' : 'reject' })
     try {
       const response = await api.nenMembers.reviewPhoto(id, {
         accountId,
         status: nextStatus,
-        expectedVersion: reviewVersionOf(photos.find((photo) => text(photo.id) === id) ?? (text(rejectingPhoto?.id) === id ? rejectingPhoto : null)),
+        expectedVersion: reviewVersionOf(currentPhotos.find((photo) => text(photo.id) === id) ?? (text(rejectingPhoto?.id) === id ? rejectingPhoto : null)),
         ...(rejection
           ? {
               reasonCode: rejection.reasonCode,
@@ -320,9 +390,9 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
             }
           : {}),
       }, idempotencyKey)
-      if (generation !== accountGeneration.current) return
       if (!response.success) throw new Error(response.error)
-      reviewKeys.current.delete(id)
+      reviewKeys.current.delete(keySlot)
+      if (generation !== accountGeneration.current) return
       setNotice('')
       const notification = response.data.notificationStatus === 'sent'
         ? '投稿者へLINEで通知しました。'
@@ -330,7 +400,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       /*
        * マイルの手続きは EC 会員とつながっている採用だけで始まる。
        * つながっていない採用に「手続きを始めました」と伝えるのは、
-       * できていない約束をすることになる（#931 N-307）。
+       * できていない約束をすることになるため、未接続時は表現を分ける。
        */
       const adoptedNote = response.data.rewardSkipped === 'duplicate'
         ? '同じ写真はすでに報酬付きで採用されているため、点数は付けずに採用しました。'
@@ -356,11 +426,15 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         // WEB225：見送りの窓が開いたままなら、失敗の理由を窓の中に出す（裏の一覧にだけ出さない）。
         if (nextStatus === 'rejected') { if (!fieldFailure) setReasonError(message) }
         if (error instanceof ApiError && error.status === 409) {
-          reviewKeys.current.delete(id)
+          reviewKeys.current.delete(keySlot)
           await load()
         }
       }
-    } finally { setReviewing(null) }
+    } finally {
+      inFlightPhotoWritesRef.current.delete(lockKey)
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
+    }
   }
 
   const rejectWindow = usePhotoConfirmWindow(accountId, canEdit)
@@ -425,7 +499,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     setSelectedPhotoIds(allPhotoRows.filter(photo => text(photo.status) === 'pending').map(photo => text(photo.id)))
   }
 
-  const pendingPhotos = photos.filter((photo) => text(photo.status) === 'pending')
+  const pendingPhotos = currentPhotos.filter((photo) => text(photo.status) === 'pending')
   const selectedPendingPhotos = pendingPhotos.filter((photo) => selectedPhotoIds.includes(text(photo.id)))
   const bulkScope = useRef({ accountId, canEdit })
   if (bulkScope.current.accountId !== accountId || bulkScope.current.canEdit !== canEdit) bulkScope.current = { accountId, canEdit }
@@ -450,7 +524,10 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     decision: 'approve' | 'return',
     rejection?: { reasonCode: ReviewReasonCode; reasonNote: string },
   ) => {
-    if (!accountId || selectedPendingPhotos.length === 0 || bulkBusy.current) return
+    if (!accountId || loadedAccountId !== accountId || selectedPendingPhotos.length === 0 || bulkBusy.current) return
+    const targetKeys = selectedPendingPhotos.map((photo) => `${accountId}:review:${text(photo.id)}`)
+    if (targetKeys.some((key) => inFlightPhotoWritesRef.current.has(key))) return
+    for (const key of targetKeys) inFlightPhotoWritesRef.current.add(key)
     bulkBusy.current = true
     const generation = accountGeneration.current
     setBulkReviewing(true)
@@ -501,22 +578,31 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         if (decision === 'return') { if (!fieldFailure) setReasonError(message) }
       }
     } finally {
+      for (const key of targetKeys) inFlightPhotoWritesRef.current.delete(key)
       bulkBusy.current = false
-      setBulkReviewing(false)
+      if (generation === accountGeneration.current) setBulkReviewing(false)
     }
   }
 
+  const retryNotificationLock = useRef<object | null>(null)
   const retryNotification = async (id: string) => {
-    if (!accountId || !canEdit) return
+    if (!accountId || loadedAccountId !== accountId || !canEdit || reviewing || reviewActionLock.current || retryNotificationLock.current) return
+    const lockKey = `${accountId}:notify:${id}`
+    if (inFlightPhotoWritesRef.current.has(lockKey)) return
+    const lockToken = {}
+    retryNotificationLock.current = lockToken
+    inFlightPhotoWritesRef.current.add(lockKey)
     const generation = accountGeneration.current
-    const idempotencyKey = retryKeys.current.get(id) ?? crypto.randomUUID()
-    retryKeys.current.set(id, idempotencyKey)
-    setReviewing(id)
+    const keySlot = `${accountId}:${id}`
+    const idempotencyKey = retryKeys.current.get(keySlot) ?? crypto.randomUUID()
+    retryKeys.current.set(keySlot, idempotencyKey)
+    reviewActionLock.current = lockToken
+    setReviewing({ id, kind: 'notify' })
     try {
       const response = await api.nenMembers.retryPhotoReviewNotification(id, accountId, idempotencyKey)
-      if (generation !== accountGeneration.current) return
       if (!response.success) throw new Error(response.error)
-      retryKeys.current.delete(id)
+      retryKeys.current.delete(keySlot)
+      if (generation !== accountGeneration.current) return
       setBulkFailed((items) => items.filter((item) => item.photoId !== id))
       setNotice('審査結果を投稿者へLINEで再送しました。')
       await load()
@@ -528,7 +614,10 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         setNotice(describeApiFailure(error, '保存')) }
       }
     } finally {
-      setReviewing(null)
+      inFlightPhotoWritesRef.current.delete(lockKey)
+      if (retryNotificationLock.current === lockToken) retryNotificationLock.current = null
+      if (reviewActionLock.current === lockToken) reviewActionLock.current = null
+      if (generation === accountGeneration.current && reviewActionLock.current === null) setReviewing(null)
     }
   }
 
@@ -575,6 +664,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
               <ReadOnlyNotice role="status" data-design-node="photo-viewer-band">閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice>
             </div>
           ) : null}
+          <PhotoSafetyQueue accountId={accountId} canDecide={canDecideSafety} bandClassName={styles.viewerRow} inFlightPhotoOps={sharedLocks.safetyOps} />
           <div className={styles.stats}>
             <KpiBand data-design="KPIs" aria-label="投稿の数の帯">
               <KpiCard presentation="band" title="審査待ち" icon={<History size={16} aria-hidden="true" />}
@@ -604,7 +694,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
               reasonFieldError={reasonFieldError}
               resubmitInvite={resubmitInvite}
               watchSubmitter={watchSubmitter}
-              busy={reviewing !== null}
+              busy={reviewing?.kind === 'reject'}
               onReasonCode={(next) => { setReasonCode(next); setReasonFieldError('') }}
               onReasonNote={(next) => { setReasonNote(next); setReasonFieldError('') }}
               onResubmitInvite={setResubmitInvite}
@@ -644,19 +734,20 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
 
           <Dialog open={Boolean(publicationCandidate)} title="公式サイトに掲載しますか？"
             description="公開の同意と採用状態を確認して、公開用画像を掲載します。追加報酬は初回掲載の版で写真ごとに一度だけ手続きします。"
-            confirmLabel="公式サイトに掲載する" error={notice} busy={Boolean(reviewing)} onConfirm={() => publicationWindow.valid() ? confirmPublication() : undefined}
+            confirmLabel="公式サイトに掲載する" error={notice} busy={reviewing?.kind === 'confirm-publish'} onConfirm={() => publicationWindow.valid() ? confirmPublication() : undefined}
             onCancel={() => { if (!reviewing) { publicationWindow.close(); setPublicationCandidate(null) } }}>
             <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />
           </Dialog>
           <PhotoPolicyHistoryV8 canEdit={canEdit}
             open={historyOpen}
+            inFlightSaves={sharedLocks.policySaves}
             onClose={() => setHistoryOpen(false)}
-            onChanged={() => void load()}
+            onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
           />
         </>
       }
     >
-      {bulkFailed.length > 0 ? <section className={styles.deliveryFailures} aria-label="LINE通知を送れなかった写真"><p>LINE通知を送れなかった写真（{formatNumber(bulkFailed.length)} 枚）・通知だけ再送できます</p>{bulkFailed.map((item) => <div key={item.photoId}><span>{item.petName}</span>{canEdit ? <Button variant="secondary" disabled={reviewing !== null} onClick={() => void retryNotification(item.photoId)}>LINE通知を再送</Button> : null}</div>)}</section> : null}
+      {bulkFailed.length > 0 ? <section className={styles.deliveryFailures} aria-label="LINE通知を送れなかった写真"><p>LINE通知を送れなかった写真（{formatNumber(bulkFailed.length)} 枚）・通知だけ再送できます</p>{bulkFailed.map((item) => <div key={item.photoId}><span>{item.petName}</span>{canEdit ? <Button variant="secondary" disabled={reviewing !== null} busy={reviewing?.id === item.photoId && reviewing.kind === 'notify'} busyLabel="再送しています…" widthReserve="idle" onClick={() => retryNotification(item.photoId)}>LINE通知を再送</Button> : null}</div>)}</section> : null}
       {!accountId ? (
         <div className={styles.stateBox}>
           <ListState
@@ -671,7 +762,8 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
             accountId={accountId}
             canEdit={canEdit}
             publishedCount={publishedCount}
-            onChanged={() => void load()}
+            inFlightPubWrites={inFlightPubWritesRef.current}
+            onChanged={() => { if (latestAccountRef.current === accountId) void load() }}
           />
         </div>
       ) : view === 'detail' ? (
@@ -681,11 +773,14 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
             accountId={accountId}
             initialPhotoId={entry.photoId}
             canEdit={canEdit}
+            inFlightDetailWrites={inFlightDetailWritesRef.current}
+            reviewKeysMap={detailReviewKeysRef.current}
+            rotationKeysMap={detailRotationKeysRef.current}
             onPhotoChange={(photoId) => navigate({ view: 'detail', status, photoId, q: searchQuery || undefined })}
             onReject={(id) => { setView('list'); openRejectDialog(id) }}
             photos={visiblePhotos}
-            onBack={() => navigate({ view: 'list', status, q: searchQuery || undefined })}
-            onReload={() => void load()}
+            onBack={() => { if (latestAccountRef.current === accountId) navigate({ view: 'list', status, q: searchQuery || undefined }) }}
+            onReload={() => { if (latestAccountRef.current === accountId) void load() }}
           />
         </div>
       ) : (
@@ -693,7 +788,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
           accountId={accountId}
           status={status}
           photos={visiblePhotos}
-          loading={loading}
+          loading={effectiveLoading}
           loadError={loadError}
           loadForbidden={loadForbidden}
           canEdit={canEdit}
@@ -711,7 +806,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
           totalPendingCount={allPhotoRows?.filter(photo => text(photo.status) === 'pending').length}
           allPhotosLoading={allPhotosLoading}
           allPhotosError={allPhotosError}
-          onRetryAllPhotos={() => void readAllPhotos()}
+          onRetryAllPhotos={() => readAllPhotos()}
           onSelectAllPending={selectAllPendingPhotos}
           selectedPhotosAreLowRisk={selectedPhotosAreLowRisk}
           bulkReviewing={bulkReviewing}
@@ -719,14 +814,14 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
           onSearchQuery={(q) => { setSearchQuery(q); navigate({ view: 'list', status, q: q || undefined }); }}
           onToggleSelect={togglePhotoSelection}
           onClearSelection={() => setSelectedPhotoIds([])}
-          onApprove={(id) => void review(id, 'adopted')}
+          onApprove={(id) => review(id, 'adopted')}
           onReject={openRejectDialog}
-          onRetryNotification={(id) => void retryNotification(id)}
+          onRetryNotification={(id) => retryNotification(id)}
           onOpenDetail={() => navigate({ view: 'detail', status, photoId: text(visiblePhotos[0]?.id), q: searchQuery || undefined })}
           onOpenPublications={() => navigate({ view: 'publications', status })}
-          onPublish={(id) => void preparePublication(id)}
-          onLoadMore={() => void loadMore()}
-          onRetryLoad={() => void load()}
+          onPublish={(id) => preparePublication(id)}
+          onLoadMore={() => loadMore()}
+          onRetryLoad={() => load()}
           onBulkApprove={() => { bulkTicket.current = { kind: 'approve', scope: bulkScope.current, signature: bulkSignature }; setBulkApproveOpen(true) }}
           onBulkReturn={() => { bulkTicket.current = { kind: 'return', scope: bulkScope.current, signature: bulkSignature }; setBulkReturnOpen(true) }}
         />
@@ -752,17 +847,19 @@ function viewsText(value: unknown): string {
 /**
  * 公式サイト掲載。列：写真・ペット・どこで使っているか・
  * 過去30日に見た・公開の同意・掲載先から外す。右に出すときの決めごと。
- * 30日集計は日別の記録から表示し、記録がなければ「—」。掲載先の編集・撤回の整理・外した履歴を保つ。
+ * 30日集計は日別の記録から表示し、記録がなければ「—」。掲載先の編集・撤回の整理・解除した履歴を保つ。
  */
 function PublicationsV8({
   accountId,
   canEdit,
   publishedCount,
+  inFlightPubWrites,
   onChanged,
 }: {
   accountId: string
   canEdit: boolean
   publishedCount: number | null
+  inFlightPubWrites: Set<string>
   onChanged: () => void
 }) {
   const saveErrors = useSaveFormErrors()
@@ -783,14 +880,22 @@ function PublicationsV8({
   const [selectedPlacements, setSelectedPlacements] = useState<string[]>([])
   const generation = useRef(0)
   const loadSequence = useRef(0)
+  const publicationBusyLock = useRef<object | null>(null)
+  const inFlightPubWritesRef = { current: inFlightPubWrites }
+  const [loadedPubAccountId, setLoadedPubAccountId] = useState<string | null>(null)
   const placementChoices = [{ type: 'site', label: 'サイト' }, { type: 'column', label: 'NENコラム' }, { type: 'rich_menu', label: 'リッチメニュー' }, { type: 'form', label: '回答フォーム' }] as const
   const openPlacements = (item: PublicationItem) => {
     placementWindow.open(); setEditing(item); setNotice('')
     setSelectedPlacements((item.placements ?? []).filter((placement) => Number(placement.active ?? 1) === 1).map((placement) => text(placement.placement_type)))
   }
   const savePlacements = async () => {
-    if (!editing || !canEdit || busyId) return
+    if (!editing || loadedPubAccountId !== accountId || !canEdit || busyId || publicationBusyLock.current) return
+    const lockKey = `${accountId}:placements:${text(editing.id)}`
+    if (inFlightPubWritesRef.current.has(lockKey)) return
     const accountGeneration = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
+    inFlightPubWritesRef.current.add(lockKey)
     setBusyId(text(editing.id)); setNotice('')
     try {
       const response = await api.nenMembers.updatePhotoPublicationPlacements(text(editing.id), {
@@ -802,7 +907,11 @@ function PublicationsV8({
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure);
  if (accountGeneration === generation.current) { if (!fieldFailure) setNotice('使う場所を保存できませんでした。最新の状態を読み直してください。') } }
-    finally { if (accountGeneration === generation.current) setBusyId('') }
+    finally {
+      inFlightPubWritesRef.current.delete(lockKey)
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (accountGeneration === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
 
 
@@ -822,6 +931,7 @@ function PublicationsV8({
         setWithdrawnItems(response.data.withdrawnItems ?? [])
         setTopPhotoId(response.data.summary.topPhoto30Days ? text(response.data.summary.topPhoto30Days.id) : null)
       }
+      setLoadedPubAccountId(accountId)
       setState('ready')
     } catch (error) {
       if (sequence !== loadSequence.current) return
@@ -830,14 +940,30 @@ function PublicationsV8({
       { if (!fieldFailure)
       setState(error instanceof ApiError && error.status === 403 ? 'forbidden' : 'error')
     }
+  } finally {
+    if (sequence === loadSequence.current) setLoadedPubAccountId(accountId)
   }
   }, [accountId, saveErrors])
 
-  useEffect(() => { void load(); return () => { generation.current += 1; loadSequence.current += 1 } }, [load])
+  useEffect(() => {
+    publicationBusyLock.current = null
+    setBusyId('')
+    setEditing(null)
+    setOrderItems(null)
+    setWithdrawTarget(null)
+    setNotice('')
+    void load()
+    return () => { generation.current += 1; loadSequence.current += 1 }
+  }, [load])
 
   const withdraw = async (item: PublicationItem) => {
-    if (!canEdit || busyId) return
+    if (!canEdit || loadedPubAccountId !== accountId || busyId || publicationBusyLock.current) return
+    const lockKey = `${accountId}:withdraw:${text(item.id)}`
+    if (inFlightPubWritesRef.current.has(lockKey)) return
     const accountGeneration = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
+    inFlightPubWritesRef.current.add(lockKey)
     setBusyId(text(item.id))
     setNotice('')
     try {
@@ -853,16 +979,22 @@ function PublicationsV8({
     } catch (error) {
       const fieldFailure = saveErrors.capture(error)
 
-      { if (!fieldFailure)
+      if (accountGeneration === generation.current && !fieldFailure) {
       setNotice(error instanceof ApiError && error.status === 409
         ? '別の人が先に掲載状態を変更しました。最新の状態を読み直してください。'
         : '写真を掲載先から外せませんでした。') }
-    } finally { setBusyId('') }
+    } finally {
+      inFlightPubWritesRef.current.delete(lockKey)
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (accountGeneration === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
 
   const openOrder = async () => {
-    if (!canEdit || busyId) return
+    if (!canEdit || busyId || publicationBusyLock.current) return
     const token = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
     setBusyId('order-load')
     try {
       const response = await api.nenMembers.photoPublicationOrder(accountId)
@@ -872,7 +1004,10 @@ function PublicationsV8({
     } catch (error) {
       const fieldFailure = saveErrors.capture(error);
  if (token === generation.current) { if (!fieldFailure) setNotice(photoNoticeFor(error, '掲載順を読み込めませんでした。')) } }
-    finally { if (token === generation.current) setBusyId('') }
+    finally {
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (token === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
   const moveOrder = (index: number, delta: number) => {
     setOrderItems((current) => {
@@ -882,8 +1017,13 @@ function PublicationsV8({
     })
   }
   const saveOrder = async () => {
-    if (!orderItems || busyId) return
+    if (!orderItems || loadedPubAccountId !== accountId || busyId || publicationBusyLock.current) return
+    const lockKey = `${accountId}:order`
+    if (inFlightPubWritesRef.current.has(lockKey)) return
     const token = generation.current
+    const lockToken = {}
+    publicationBusyLock.current = lockToken
+    inFlightPubWritesRef.current.add(lockKey)
     setBusyId('order')
     setNotice('')
     try {
@@ -901,16 +1041,22 @@ function PublicationsV8({
       if (token === generation.current) { if (!fieldFailure) setNotice(error instanceof ApiError && error.status === 409
         ? '掲載の集合か版が変わりました。キャンセルして最新の全件を読み直してください。'
         : '掲載順を保存できませんでした。時間をおいて、もう一度お試しください。') }
-    } finally { if (busyId === 'order' || token === generation.current) setBusyId('') }
+    } finally {
+      inFlightPubWritesRef.current.delete(lockKey)
+      if (publicationBusyLock.current === lockToken) publicationBusyLock.current = null
+      if (token === generation.current && publicationBusyLock.current === null) setBusyId('')
+    }
   }
+
+  const effectivePubState = loadedPubAccountId !== accountId ? 'loading' : state
 
   return (
     <SaveErrorScope errors={saveErrors}><>
       <ConfirmDialog open={withdrawTarget !== null} title="この写真を掲載先から外しますか？"
         description="すべての掲載先から外します。審査と公開同意の履歴、付与済みのマイルは残ります。"
-        confirmLabel="掲載先から外す" busy={Boolean(busyId)} error={notice || undefined}
+        confirmLabel="掲載先から外す" busy={Boolean(busyId) && busyId === text(withdrawTarget?.id)} error={notice || undefined}
         onCancel={() => { if (!busyId) { withdrawWindow.close(); setWithdrawTarget(null); setNotice('') } }}
-        onConfirm={() => { if (withdrawTarget && withdrawWindow.valid()) void withdraw(withdrawTarget) }}>
+        onConfirm={() => (withdrawTarget && withdrawWindow.valid() ? withdraw(withdrawTarget) : undefined)}>
         <OperationTargetSummary accounts={[{ id: accountId }]} />
       </ConfirmDialog>
       <Dialog open={orderItems !== null} title="掲載順を変える" description="上から順に公式サイトへ表示します。全件と確認した版をまとめて保存します。"
@@ -923,12 +1069,12 @@ function PublicationsV8({
         </li>)}</ol>
       </Dialog>
       {notice && !withdrawTarget && !editing && !orderItems ? <Notice tone="danger" message={notice} /> : null}
-      {state === 'loading' ? (
+      {effectivePubState === 'loading' ? (
         <ListState kind="loading" title="公式サイト掲載中の写真を読み込んでいます" />
-      ) : state === 'forbidden' ? (
+      ) : effectivePubState === 'forbidden' ? (
         <ListState kind="forbidden" />
-      ) : state === 'error' ? (
-        <ListState kind="error" title="公式サイト掲載中の写真を読み込めませんでした" onRetry={() => void load()} />
+      ) : effectivePubState === 'error' ? (
+        <ListState kind="error" title="公式サイト掲載中の写真を読み込めませんでした" onRetry={() => load()} />
       ) : items.length === 0 && pendingWithdrawals.length === 0 && withdrawnItems.length === 0 ? (
         <ListState kind="empty" emptyPreset="readonly" title="公式サイト掲載中の写真はありません" description="同意のある写真を掲載すると、使っている場所と表示回数がここに出ます。" />
       ) : (
@@ -956,8 +1102,10 @@ function PublicationsV8({
                       <Tr key={text(item.id)} data-table-layout="columns">
                         <Td>
                           {imageSrc ? (
-                            // eslint-disable-next-line @next/next/no-img-element -- 掲載中の公開写真
-                            <img width={56} height={56} src={imageSrc} alt={`${name}の公開写真`} loading="lazy" className={styles.pubThumb} />
+                            /* 掲載中の公開写真。読み込めない時は壊れた絵を出さず、欠けた印にする。 */
+                            <span className={styles.pubThumb} data-pub-photo="">
+                              <MediaThumbnail kind="image" size="compact" src={imageSrc} alt={`${name}の公開写真`} failedLabel={`${name}の写真を読み込めません`} />
+                            </span>
                           ) : (
                             <span aria-hidden="true" className={styles.pubThumb} />
                           )}
@@ -985,7 +1133,7 @@ function PublicationsV8({
             </div>
             <p className={styles.listHint}>{`公式サイト掲載中 ${publishedCount ?? emptyValue('unknown')}枚のうち ${formatNumber(items.length)}枚を表示（使っている場所で絞る：サイト・NENコラム・リッチメニュー・回答フォーム・登録メディア）`}</p>
             <Disclosure className={styles.publicationHistory} appearance="inset" size="compact" title={`掲載の整理と外した履歴（${pendingWithdrawals.length + withdrawnItems.length}件）`}>
-              {pendingWithdrawals.map((item) => <div className={styles.publicationHistoryItem} key={text(item.id)}><strong>{text(item.pet_name) || '写真'}</strong><p>{text(item.publication_withdrawn_at) ? 'ご本人が公開の同意を撤回しました' : '公開の同意と採用状態を確認してください'}</p><p>まだ残っている掲載先：{placementLabels(item)}</p>{canEdit ? <Button variant="secondary" disabled={Boolean(busyId)} onClick={() => { setNotice(''); withdrawWindow.open(); setWithdrawTarget(item) }} busy={Boolean(busyId)} busyLabel="処理中…">掲載先から外す</Button> : null}</div>)}
+              {pendingWithdrawals.map((item) => <div className={styles.publicationHistoryItem} key={text(item.id)}><strong>{text(item.pet_name) || '写真'}</strong><p>{text(item.publication_withdrawn_at) ? 'ご本人が公開の同意を撤回しました' : '公開の同意と採用状態を確認してください'}</p><p>まだ残っている掲載先：{placementLabels(item)}</p>{canEdit ? <Button variant="secondary" disabled={Boolean(busyId)} onClick={() => { setNotice(''); withdrawWindow.open(); setWithdrawTarget(item) }}>掲載先から外す</Button> : null}</div>)}
               {withdrawnItems.map((item) => <div className={styles.publicationHistoryItem} key={text(item.id)}><strong>{text(item.pet_name) || '写真'}</strong><p>外した日時：{formatPhotoReceivedAt(item.withdrawn_at)}・{text(item.withdrawn_by_name) || '—'}</p>{(item.placements ?? []).map((placement) => <p key={text(placement.id)}>{text(placement.placement_label)}・{text(placement.removed_at) ? `${formatPhotoReceivedAt(placement.removed_at)}に外しました` : '記録あり'}</p>)}</div>)}
             </Disclosure>
           </section>

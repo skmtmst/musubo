@@ -39,26 +39,36 @@ type SaveCommonVarContext = {
   value: string
 }
 
-export async function saveCommonVar({ changeReason, expiryBehavior, fallbackValue, folderId, item, latestAccountRef, load, memo, name, refreshBaseline, saveErrors, saving, selectedAccountId, setChangeReason, setCompareOpen, setConflict, setError, setFallbackFieldError, setNameFieldError, setPeriodFieldError, setReasonFieldError, setSaved, setSaving, setValueFieldError, validFrom, validUntil, value }: SaveCommonVarContext) {
-    if (!item || saving || !selectedAccountId)
- return
-    const accountAtRequest = selectedAccountId
+type CommonVarFieldContext = Pick<SaveCommonVarContext, 'changeReason' | 'expiryBehavior' | 'fallbackValue' | 'item' | 'name' | 'setError' | 'setFallbackFieldError' | 'setNameFieldError' | 'setPeriodFieldError' | 'setReasonFieldError' | 'setValueFieldError' | 'validFrom' | 'validUntil' | 'value'>
+
+export function validateCommonVarFields({ changeReason, expiryBehavior, fallbackValue, item, name, setError, setFallbackFieldError, setNameFieldError, setPeriodFieldError, setReasonFieldError, setValueFieldError, validFrom, validUntil, value }: CommonVarFieldContext) {
+    if (!item) return false
     const nameProblem = name.trim() ? '' : '共通情報名を入力してください'
     const valueProblem = commonVarValueError(item.type, value) ?? ''
     const periodProblem = validFrom && validUntil && validFrom >= validUntil ? '有効終了は有効開始より後にしてください' : ''
     const fallbackProblem = expiryBehavior !== 'fallback' ? ''
       : !fallbackValue ? '期限切れ時に使う代替値を入力してください'
         : commonVarValueError(item.type, fallbackValue, '代替値') ?? ''
+    setReasonFieldError(b244Requirements.changeReason.check(changeReason) ?? '')
     setNameFieldError(nameProblem)
     setValueFieldError(valueProblem)
     setPeriodFieldError(periodProblem)
     setFallbackFieldError(fallbackProblem)
-    const firstProblem = nameProblem ? 'cv-name' : valueProblem ? 'cv-value' : periodProblem ? 'cv-valid-from' : fallbackProblem ? 'cv-fallback-value' : null
+    const firstProblem = nameProblem ? 'cv-name' : valueProblem ? 'cv-value' : periodProblem ? 'cv-valid-from' : fallbackProblem ? 'cv-fallback-value' : b244Requirements.changeReason.check(changeReason) ? 'cv-change-reason' : null
     if (firstProblem) {
       setError('')
       focusFieldById(firstProblem)
-      return
+      return false
     }
+    return true
+}
+
+export async function saveCommonVar(context: SaveCommonVarContext) {
+    const { changeReason, expiryBehavior, fallbackValue, folderId, item, latestAccountRef, load, memo, name, refreshBaseline, saveErrors, saving, selectedAccountId, setChangeReason, setCompareOpen, setConflict, setError, setFallbackFieldError, setReasonFieldError, setSaved, setSaving, setValueFieldError, validFrom, validUntil, value } = context
+    if (!item || saving || !selectedAccountId)
+ return
+    const accountAtRequest = selectedAccountId
+    if (!validateCommonVarFields(context)) return
     if (isSecretLikeVarValue(value)) {
       const message = '鍵やトークンのような秘密の値は共通情報に保存できません'
       if (!saveErrors.fail("value", message))
@@ -96,7 +106,7 @@ export async function saveCommonVar({ changeReason, expiryBehavior, fallbackValu
       }
       if (accountAtRequest !== latestAccountRef.current)
  return
-      if (!preview || !preview.success) {
+      if (!preview?.success || typeof preview.data?.impactProof !== 'string' || !preview.data.impactProof.trim()) {
         setError('影響を確認できませんでした。しばらく待って保存し直してください')
         return
       }

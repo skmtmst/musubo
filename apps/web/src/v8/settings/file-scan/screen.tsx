@@ -1,13 +1,20 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
+import TruncatedText from '@/components/shared/truncated-text'
+import StatusBadge from '@/components/shared/status-badge'
+import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
 import Card,{ CardHeader } from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { Field } from '@/components/shared/form-controls'
 import { GridCell,GridHeadRow,GridRow,GridTable } from '@/components/shared/grid-table'
 import ListState from '@/components/shared/list-state'
@@ -53,9 +60,11 @@ function reasonTone(item: FileScanItem): 'warn' | 'danger' | 'none' {
 }
 
 export default function FileScanScreen() {
+  const staffRole = useStaffRole()
   const {
     selectedAccountId,
     phase,
+    loadError,
     canEdit,
     items,
     total,
@@ -206,9 +215,11 @@ export default function FileScanScreen() {
         ) : phase === 'error' ? (
           <ListState
             kind="error"
-            title="ファイルの安全確認を読み込めませんでした"
-            description="通信状態を確認して、もう一度読み込んでください。"
-            onRetry={() => void load()}
+            title={isForbiddenOrRateLimited(loadError) ? undefined : 'ファイルの安全確認を読み込めませんでした'}
+            description={isForbiddenOrRateLimited(loadError) ? undefined : '通信状態を確認して、もう一度読み込んでください。'}
+            forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadError })}
+            error={loadError ?? undefined}
+            onRetry={() => load()}
           />
         ) : phase === 'forbidden' ? (
           <ListState
@@ -239,16 +250,11 @@ export default function FileScanScreen() {
 
       <ListToolbar
         search={{ value: query, onChange: changeQuery, label: 'ファイル名で探す', placeholder: 'ファイル名で探す' }}
-        filters={<SegmentedControl
-          aria-label="状態で絞り込む"
-          value={statusFilter}
-          onChange={changeStatusFilter}
-          options={STATUS_CHIPS.map((chip) => ({
+        favoriteFilters={{ groups: [favoriteFilterChoices({ id: "screen-state", label: "状態で絞り込む", defaultValue: "all", value: statusFilter, options: STATUS_CHIPS.map((chip) => ({
             value: chip.value,
             label: chip.label,
             count: chip.value === 'released' ? undefined : counts[chip.value],
-          }))}
-        />}
+          })), onChange: changeStatusFilter })] }}
       />
 
       {items.length === 0 ? (
@@ -264,11 +270,10 @@ export default function FileScanScreen() {
           />
         )
       ) : (
-        <GridTable label="しまったファイルの一覧" design={{ columns: 'minmax(0, 1fr) var(--tpl-sb-fs-col-uploader) minmax(0, 1fr) var(--tpl-sb-fs-col-action)', gap: 'var(--tpl-sb-tbl-gap)', padding: 'var(--tpl-sb-tbl-pad)', rowPadding: 'var(--tpl-sb-tbl-row-pad)', fontSize: 'var(--tpl-sb-tbl-head)', color: 'var(--color-ink)' }}>
+        <GridTable label="しまったファイルの一覧" design={{ columns: 'minmax(0, 1fr) minmax(0, 1.5fr) var(--tpl-sb-fs-col-action)', rowHeight: 'auto', gap: 'var(--tpl-sb-tbl-gap)', padding: 'var(--tpl-sb-tbl-pad)', rowPadding: 'var(--space-12) var(--tpl-list-inset)', fontSize: 'var(--tpl-sb-tbl-head)', color: 'var(--color-ink)' }}>
           <div role="rowgroup">
             <GridHeadRow>
-              <GridCell role="columnheader">ファイル</GridCell>
-              <GridCell role="columnheader">上げた人</GridCell>
+              <GridCell role="columnheader">ファイル・上げた人</GridCell>
               <GridCell role="columnheader">見つかったもの</GridCell>
               <GridCell role="columnheader"><span className={styles.srOnly}>操作</span></GridCell>
             </GridHeadRow>
@@ -276,17 +281,17 @@ export default function FileScanScreen() {
           <div role="rowgroup">
             {items.map((item) => (
               <GridRow key={item.id}>
-                <GridCell role="cell" className={`${styles.cell} ${styles.name}`} title={item.filename}>
-                  {item.filename}
-                  {item.releasedAt ? <span className={styles.released}>戻した</span> : null}
+                <GridCell role="cell" stack>
+                  <TruncatedText className={styles.name} value={item.filename} />
+                  <TruncatedText value={item.uploaderLabel ?? emptyValue('unknown')} />
+                  {item.releasedAt ? <StatusBadge tone="neutral">戻した</StatusBadge> : null}
                 </GridCell>
-                <GridCell role="cell" className={styles.cell} title={item.uploaderLabel ?? emptyValue('unknown')}>{item.uploaderLabel ?? emptyValue('unknown')}</GridCell>
                 <GridCell role="cell" className={styles.cell} data-tone={reasonTone(item)} title={item.reasonLabel ?? '確認が必要です'}>
-                  {item.reasonLabel ?? '確認が必要です'}
+                  <TruncatedText value={item.reasonLabel ?? '確認が必要です'} />
                 </GridCell>
                 <GridCell role="cell" className={styles.actions}>
                   {canEdit && item.status === 'quarantined' ? (
-                    <Button variant="text" onClick={() => openRelease(item)}>
+                    <Button variant="secondary" size="compact" onClick={() => openRelease(item)}>
                       <RotateCcw className={styles.btnIcon} aria-hidden="true" />
                       使えるように戻す
                     </Button>

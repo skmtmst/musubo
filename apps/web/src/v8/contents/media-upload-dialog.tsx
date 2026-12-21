@@ -11,15 +11,17 @@ import { api } from '@/lib/api'
 import Button from '@/components/shared/button'
 import Chip from '@/components/shared/chip'
 import { AttachmentRow } from '@/components/shared/file-drop'
-import MediaSlot, { formatBytes, formatNamesOf } from '@/components/shared/media-slot'
+import MediaSlot from '@/components/shared/media-slot'
 import Notice from '@/components/shared/notice'
 import Disclosure from '@/components/shared/disclosure'
 import Progress from '@/components/shared/progress'
 import FolderSelect, { folderById, type FolderSelectCreate } from '@/components/shared/folder-select'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
-import { MEDIA_ACCEPT, extractMediaMetadata, mediaFileLimitBytes, putMediaFile, validateMediaFile } from './media-direct-upload'
+import { MEDIA_ACCEPT, extractMediaMetadata, fileMatchesMediaKind, mediaAcceptForKind, mediaFileLimitBytes, putMediaFile, validateMediaFile } from './media-direct-upload'
 import { formatMediaSize } from './media-usage-display'
 import { formatNumber } from '@/lib/format'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import MediaPreviewOverlay from './media-preview-overlay'
@@ -55,6 +57,11 @@ const LIMITS = [
 ]
 const MAX_FILES = 10
 
+export type RegisteredPhoto = {
+  id: string
+  scanStatus: NonNullable<UploadEntry['scanStatus']>
+}
+
 export default function MediaUploadDialog({
   open,
   accountId,
@@ -63,6 +70,7 @@ export default function MediaUploadDialog({
   onCreateFolder,
   onClose,
   onComplete,
+  photoUpload,
 }: {
   open: boolean
   accountId: string | null
@@ -72,12 +80,19 @@ export default function MediaUploadDialog({
   onCreateFolder?: FolderSelectCreate
   onClose: () => void
   onComplete: () => void
+  photoUpload?: {
+    maxFiles: number
+    onRegistered: (photos: RegisteredPhoto[]) => void
+  }
 }) {
   const inputId = useId()
+  const pickerId = useId()
   const [entries, setEntries] = useState<UploadEntry[]>([])
   const [folderId, setFolderId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /* 何も選ばずに［0件を登録する］を押した時だけ、選ぶ所を赤くする（押せる保存・案 A）。 */
+  const [filesMissingShown, setFilesMissingShown] = useState(false)
   const [preview, setPreview] = useState<UploadEntry | null>(null)
   const previewUrls = useRef(new Set<string>())
   useEffect(() => () => {
@@ -116,6 +131,7 @@ export default function MediaUploadDialog({
     setBusy(false)
     setError('')
     setPreview(null)
+    setFilesMissingShown(false)
   }, [initialFolderId, open])
 
   const readyCount = useMemo(
@@ -125,6 +141,9 @@ export default function MediaUploadDialog({
   const errorCount = entries.filter((entry) => entry.state === 'error').length
   const doneCount = entries.filter((entry) => entry.state === 'done').length
   const allDone = entries.length > 0 && doneCount === entries.length
+  /* 1件も選んでいない時は押せる保存で知らせる。選んだ物が全部登録できない（形式・大きさ）時は今までどおり押せない形と理由。 */
+  const noFiles = entries.length === 0
+  const filesMissingReason = noFiles && accountId ? missingInputsReason([{ label: 'ファイル', value: '', select: true }]) : null
   const uploadPercent = entries.length === 0 ? 0 : entries.reduce((sum, entry) => {
     if (entry.state === 'done') return sum + 100
     if (entry.state === 'uploading' || entry.state === 'verifying') return sum + Math.min(99, Math.max(0, entry.progress))
@@ -137,7 +156,8 @@ export default function MediaUploadDialog({
   */
   const attempted = entries.some((entry) => entry.state === 'done' || (entry.state === 'error' && entry.retryable))
   const uploadErrorCount = entries.filter((entry) => entry.state === 'error' && entry.retryable).length
-  const selectedCountLabel = `選択したファイル（${formatNumber(entries.length)} / ${MAX_FILES}件）`
+  const maxFiles = photoUpload?.maxFiles ?? MAX_FILES
+  const selectedCountLabel = `選択したファイル（${formatNumber(entries.length)} / ${maxFiles}件）`
   const firstPhoto = entries.find((entry) => entry.previewUrl)
 
   function removeEntry(index: number) {
@@ -145,17 +165,22 @@ export default function MediaUploadDialog({
   }
 
   function stage(files: File[]) {
-    const next = files.slice(0, MAX_FILES).map((file) => {
-      const message = validateMediaFile(file)
+    if (busy) return
+    const registered = photoUpload ? entries.filter(entry => entry.state === 'done') : []
+    const remaining = maxFiles - registered.length
+    const next = files.slice(0, remaining).map((file) => {
+      const message = photoUpload && !fileMatchesMediaKind(file, 'image')
+        ? '写真の形式を確認してください'
+        : validateMediaFile(file)
       const previewUrl = !message && file.type.startsWith('image/') && typeof URL.createObjectURL === 'function'
         ? URL.createObjectURL(file)
         : undefined
       if (previewUrl) previewUrls.current.add(previewUrl)
       return { file, state: message ? 'error' : 'ready', message, retryable: false, progress: 0, previewUrl } satisfies UploadEntry
     })
-    setEntries(next)
+    setEntries([...registered, ...next])
     setPreview(null)
-    setError(files.length > MAX_FILES ? '一度に登録できるのは10件までです。先頭の10件を表示しています。' : '')
+    setError(files.length > remaining ? `一度に登録できるのは${remaining}件までです。先頭の${remaining}件を表示しています。` : '')
   }
 
   async function uploadReady() {
@@ -163,6 +188,7 @@ export default function MediaUploadDialog({
     setBusy(true)
     setError('')
     let completed = 0
+    const registeredPhotos: RegisteredPhoto[] = []
     const pending = entries
       .map((entry, index) => ({ entry, index }))
       .filter(({ entry }) => entry.state === 'ready')
@@ -208,15 +234,17 @@ export default function MediaUploadDialog({
           )))
           // 検査の状態を読む。確かめ終わるまで配信・公開には出さない。
           if (mediaId) {
+            let scanStatus: RegisteredPhoto['scanStatus'] = 'pending'
             try {
               const scan = await api.fileScan.forMedia(mediaId, accountId)
-              const status = scan.success ? scan.data.scan?.status ?? null : null
+              if (scan.success && scan.data.scan) scanStatus = scan.data.scan.status
               setEntries((current) => current.map((item, entryIndex) => (
-                entryIndex === index ? { ...item, scanStatus: status ?? 'pending' } : item
+                entryIndex === index ? { ...item, scanStatus } : item
               )))
             } catch {
               // 読めなくても登録自体は済んでいる。確かめ中として置く。
             }
+            registeredPhotos.push({ id: mediaId, scanStatus })
           }
       } catch (caught) {
         const message = describeApiFailure(caught, '登録')
@@ -226,6 +254,9 @@ export default function MediaUploadDialog({
       }
     }
     setBusy(false)
+    if (alive.current && current.current.open && current.current.accountId === accountId && registeredPhotos.length > 0) {
+      photoUpload?.onRegistered(registeredPhotos)
+    }
     if (completed > 0) onComplete()
   }
 
@@ -236,24 +267,24 @@ export default function MediaUploadDialog({
           </p>}>
 
           <>
-            {allDone && !busy ? <Button type="button" variant="primary" onClick={onClose}>完了</Button> : <Button type="button" variant="primary" onClick={() => void uploadReady()} disabled={busy || readyCount === 0 || !accountId} busy={busy} busyLabel="登録しています…">
+            {allDone && !busy ? <Button type="button" variant="primary" onClick={onClose}>完了</Button> : <Button type="button" variant="primary" onClick={() => void uploadReady()} disabled={busy || (readyCount === 0 && !noFiles) || !accountId} disabledReason={!accountId ? '上のバーでLINE公式アカウントを選んでください。' : readyCount === 0 && !noFiles ? '登録できるファイルを選んでください。' : undefined} missingInput={{ reason: filesMissingReason, onPress: () => { setFilesMissingShown(true); focusFieldById(pickerId) } }} busy={busy} busyLabel="登録しています…">
               {`${formatNumber(readyCount)}件を登録する`}
             </Button>}
           </>
         </DialogActions>)}>{}
         <div className="space-y-4 p-6">
         <MediaSlot kind="file"
+          id={pickerId}
+          invalid={filesMissingShown && noFiles}
           title="ファイルを選ぶ・ここにドラッグ"
           size="compact"
-          accept={MEDIA_ACCEPT}
+          accept={photoUpload ? mediaAcceptForKind('image') : MEDIA_ACCEPT}
           busy={busy}
+          disabled={Boolean(photoUpload && doneCount >= maxFiles)}
+          limits={(photoUpload ? LIMITS.slice(0, 1) : LIMITS).map(limit => ({ accept: limit.types, maxBytes: mediaFileLimitBytes({ type: limit.example })! }))}
           onFiles={stage}
         />
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-secondary" aria-label="ファイルのサイズ上限">
-          {LIMITS.map((limit) => <span key={limit.label}>
-            {limit.label}{limit.label === 'PDF' ? '' : ` ${formatNamesOf(limit.types)}`}：{formatBytes(mediaFileLimitBytes({ type: limit.example })!)}まで
-          </span>)}
-        </div>
+        {photoUpload ? <p className="text-caption">{maxFiles}枚まで追加できます</p> : null}
 
         {entries.length > 0 ? (
           <div>
@@ -344,11 +375,11 @@ export default function MediaUploadDialog({
                       meta={entry.state === 'done' ? `${sizeText}・入りました` : `${sizeText}・${entry.message || '登録できます'}`}
                       tone={tone}
                       thumbnail={thumbnail}
-                      onRemove={busy ? undefined : () => removeEntry(index)}
+                      onRemove={busy || (photoUpload && entry.state === 'done') ? undefined : () => removeEntry(index)}
                     />
                     {entry.previewUrl ? <Button type="button" variant="text" size="inline" textTone="accent" className="ml-12 mt-1" onClick={() => setPreview(entry)}>写真を大きく見る</Button> : null}
                     {scan ? (
-                      <p className="mt-1 flex items-center gap-2">
+                      <p className="text-caption mt-1 flex items-center gap-2">
                         <Chip tone={scan.tone}>{scan.label}</Chip>
                         {entry.scanStatus === 'pending' ? (
                           <span className="text-ink-faint text-xs">確かめ終わるまで配信・公開には出ません</span>
@@ -371,7 +402,7 @@ export default function MediaUploadDialog({
           /></SaveErrorField></Field></div>
         <Disclosure appearance="inset" size="compact" title="登録時の注意事項">
           <Notice tone="info">
-            <p>PDFはLINEで直接送れません。リンクとして使います。</p>
+            {photoUpload ? null : <p>PDFはLINEで直接送れません。リンクとして使います。</p>}
             <p>大きなファイルも管理画面を経由せず、保存先へ直接送ります。</p>
             <p>中身の形式と拡張子が違うファイルは登録できません。</p>
             <p>公開リンクが作られるため、個人情報の取り扱いに注意してください。</p>

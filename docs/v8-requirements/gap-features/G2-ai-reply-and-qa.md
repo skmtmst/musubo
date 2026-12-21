@@ -1,4 +1,4 @@
-> 文書：G2 AI の要約・返信案 → 登録 Q&A の自動応答｜区分：今の正本｜最終確認：2026-10-19（日本時間）
+> 文書：G2 AI の要約・返信案 → 登録 Q&A の自動応答｜区分：今の正本｜最終確認：2026-11-30（日本時間）
 
 # G2 AI の要約・返信案 → 登録 Q&A の自動応答
 
@@ -83,6 +83,44 @@
 
 - 「要約」「返信案」「元にした Q&A」「自動で答える」「人へ回した」「AI が使えません」。使わない：「ボット」「生成」「プロンプト」「信頼度」（「？」の中では「当たっている見込み」）。
 - 要約と会話の食い違い（l1i3v）：要約は「10:12 時点」を必ず付け、その後に受信があれば「新しいメッセージがあります［作り直す］」。
+
+### 2-8. MCP が作った一斉配信の承認（2026-11-30 設計案・実装未承認）
+
+G2 の会話 AI 見送りは維持し、MCP が作る一斉配信の下書きだけを別に扱う。AI は承認や直接送信を行えない。対象店舗で操作権限のあるオーナー・管理者（`owner` / `admin`・`access_level='full'`）が、既存の重要操作の本人確認（step-up）をして承認する。依頼から24時間固定とし、未承認のまま予約時刻を過ぎた依頼は承認できない状態にして送らず再依頼する。宛先は承認時に固定し、送信時は同意取消などによる減少だけを許す。AI 接続の停止・期限切れ後は未送信分を止める。
+
+次の2つは認めない。
+
+- **結果が分からないものを自動で送り直すこと**（送信結果が不明な宛先は自動再送しない）
+- **予約時刻を過ぎた依頼を自動で送ること**（未承認のまま予約時刻を過ぎた依頼は自動で送らず停止する）
+
+運用上の4点は既存の権限・通知・保存期限・配備ゲートと照合して次の案で確定する。
+
+1. **結果が分からないものの判断者**：承認できる人と同じ、対象店舗の有効なオーナー・管理者（`owner` / `admin`・`access_level='full'`）に限る。送信台帳の証拠を見て人が照合・判断する（根拠：`packages/db/src/broadcast-send-claims.ts`・`apps/worker/src/services/mcp-broadcast-request.ts`・`apps/worker/src/routes/broadcasts-lifecycle.ts`・`docs/v8-requirements/behavior/06-broadcast.md`）。
+2. **予約時刻を過ぎて止めたときの知らせ方と承認者限定配信**：定期処理の条件付き更新で停止（`expired`）を確定した際に管理画面通知へ1回だけ記録することを正本とし、Push は本人の設定・有効購読があるときのみ補助送信する。現行の `notifications` は店舗共有・`staff_notification_reads` は既読分離のみで、`notifyBroadcastApproval` が既存の `broadcast.approval.*`（MCP と通常配信の両方）を店舗共有で書き込んでいるため、**既存の承認通知は今すでにある露出**である。承認通知は宛先区分（`audience_scope`：`account_all`／`mcp_broadcast_approvers`〔MCP 用〕／`broadcast_approvers`〔通常配信用〕／`quarantined_unknown_approval`〔出どころ不明の隔離〕、または専用テーブル分離）を持たせて保存する。検証・本番の Worker 配備は `wrangler deploy` による100%一括切替（gradual rollout なし）のため、①新 Worker は承認系通知を共有の形では書かず、新規承認通知の環境フラグオフのまま読み口防御入りで配備（切替間の既存露出も止める場合は通知行を消さず、退避コピーと `line_account_id = NULL` 化を同一 D1 `batch` で確定して古い Worker の全読み口から隠す。切替数秒間の旧 Worker 書き込みは既存露出と同等だが、それすら止める場合は承認操作と定期処理を一時停止する保守時間の案を採る）→ ②新 Worker 100% 配備を確認後、冪等なバックフィルで `metadata.broadcastId` を `broadcast_execution_contexts`・`mcp_call_logs` と突き合わせ、MCP 由来（`created_via = 'mcp'` 等）は `mcp_broadcast_approvers`、通常配信と明示確認できた行（`broadcast_execution_contexts` が存在し `created_via = 'manual'` かつ `mcp_call_logs` なし）は `broadcast_approvers`、実行記録が無い既存行（現行の通常配信作成 `createBroadcast` は元々 `broadcast_execution_contexts` を作らない）や判別不能行はすべてどちらの宛先にも出さず隔離（人が確認）へ仕分け、切替前から動いていた古い処理が終わりきるまで（Worker 1回の処理上限＋承認系 cron `*/5 * * * *` 間隔基準）待ってから共有側残存 0 件を最終照合するとともに、新 Worker の定期処理（`apps/worker/src/cron/scheduled.ts`）で次の数回の cron のあいだ承認系の共有行を見張って同じ仕分けで回収する（復元時は通知 ID・既読 ID・既読日時・件数を全件照合）→ ③最終照合で残存 0 を確認してからフラグを有効化する。一覧・件数・既読・Web Push のすべてで取得・送信時点の現在権限を区分ごと（MCP は対象店舗で有効な `owner` / `admin`・`access_level='full'`、通常配信は `owner` / `admin` または個別権限キー `broadcast.approve` を持つ有効な `staff`、隔離・未設定は全非表示）にサーバーで再確認し、権限変更後は即座に非表示とし、ほかの担当者の一覧・件数・既読・Web Push には一切出さない。承認できる人が0人のときは **(a) に決定（2026-11-30 理人さん決定）**：送信を止め、承認者限定（`mcp_broadcast_approvers`）で1回記録して店舗に有効な承認者が戻ったあとに見られるようにし、一般のスタッフには出さない。承認期限の2時間前・期限切れの通知も同じ仕組みで重複なく行う（**設計のみ・送信機能の実装・有効化・DB（migration）の適用は未承認**。根拠：`packages/shared/src/staff-permissions.ts`・`packages/db/schema.sql`・`packages/db/src/notifications.ts`・`apps/worker/src/routes/notification-center.ts`・`apps/worker/src/routes/notifications.ts`・`apps/worker/src/routes/broadcast-approvals.ts`・`apps/worker/src/features/broadcasts/broadcast-approval.ts`・`apps/worker/src/features/broadcasts/broadcast.ts`・`apps/worker/src/cron/scheduled.ts`・`apps/worker/src/services/operator-push.ts`・`apps/worker/src/services/mcp-broadcast-request.ts`・`apps/worker/src/services/mcp-broadcast-drafts.ts`・`apps/worker/src/features/broadcasts/broadcast-simulation.ts`・`apps/worker/src/routes/broadcasts-preflight.ts`・`packages/db/src/broadcasts/index.ts`・`packages/db/migrations/725_broadcast_execution_contexts.sql`・`apps/worker/wrangler.staging.toml`・`apps/worker/wrangler.toml`・`.github/workflows/deploy-cloudflare-staging.yml`・`.github/workflows/deploy-cloudflare-production.yml`・`.github/workflows/deploy-cloudflare-worker.yml`・`scripts/deploy/production/publish.ts`・`docs/DEPLOY-GATE.md`）。
+3. **監査と宛先固定の記録の保存期間と削除時期**：監査記録は **1年（365日）残す案を今は仮の案**とし、通常の自動削除対象外（`retain`）として保持する（自動削除は専門家・運営の確認後に別途実装）。宛先固定の記録は `purge` 区分とし、通常運用中は既定365日を上限目安（未完了・結果不明ありは照合完了まで保護）、顧客個人削除／ブロック後期限切れ時（`personal-data-retention.ts`、既定365日）、統括退会・体験終了後90日（`DATA_RETENTION_DAYS = 90`）、未送信のまま期限切れ・取消・却下された分は猶予90日後に定期処理で削除する（根拠：`packages/db/src/data-retention-tables.json`・`packages/shared/src/data-retention.json`・`packages/db/src/tenant-data-retention.ts`・`apps/worker/src/services/personal-data-retention.ts`・`apps/worker/src/services/customer-data-relations.json`・`docs/security/step-up-and-retention.md`）。
+4. **環境フラグの運用手順**：実装は既定オフ（`DEPLOY_ENV` と `'true'` 一致のみ許可のフェイルクローズ）とし、検証は登録済みのテスト送信先（`test_recipients`）だけに限定する。フラグ変更は運営管理者が `apps/worker/wrangler.staging.toml` / `wrangler.toml` を PR で変更し、`scripts/security/deployment-safety.ts` と共通 GitHub Actions（検証は `codex/development` の `dry-run` → `apply`、本番は `main` で `skmtmst` 明示承認＋承認記録 URL）を経て配備・記録する（根拠：`apps/worker/src/lib/environment-features.ts`・`apps/worker/wrangler.staging.toml`・`apps/worker/wrangler.toml`・`scripts/security/deployment-safety.ts`・`docs/DEPLOY-GATE.md`）。
+
+細かな権限・通知・保存・配備手順・試験と根拠の詳細は [G9 §2-3-A](G9-mcp-connect.md) を正とする。**これは設計案の整理であり、実装・migration・検証送信・本番有効化は未承認。**
+
+#### 移行前の読み取り調査と隔離通知の戻し手順（2026-12-01 理人さん指示・実装・移行前ゲート）
+
+承認者が0人のときの方針 (a) と、出どころ不明の既存承認通知を隔離する方針は 2026-12-01 に理人さんの了承を得た。実装・移行の前に、**読み取りだけの調査**で隔離件数・影響利用者数・照合復元手順を確定する。
+
+- **検証と本番の切り分け・工程の分離（2026-12-01 理人さん決定）**：
+  - **検証 DB（`nen-line-stg`）の件数を、本番への影響の件数として扱わない。**
+  - **本番で移行する前には、本番 DB（`nen-line`）で、別に読み取りだけで件数と影響の範囲を確かめる**（読み取り専用トークン・手動起動 `workflow_dispatch`・任意入力なしの固定 SQL・オーナー／共同開発者 `skmtmst` の事前承認取得・保護された `environment: production` 実行）。
+  - 件数を数える読み取り専用の workflow は **別の PR で作る**。**「作ること（workflow PR の作成・レビュー・統合）」と「動かすこと（手動起動による実測・記録）」は別工程**とする。
+- **読み取り専用 SQL（件数のみ・個人情報なし）**：`notifications`・`broadcasts`・`broadcast_execution_contexts`・`mcp_call_logs`・`staff_notification_reads`・`staff_members`・`line_accounts`・`staff_account_scopes`・`tenants` を対象に、①区分別件数（`mcp_broadcast_approvers`・`broadcast_approvers`・`quarantined_unknown_approval` の理由別内訳と関連既読件数）、②隔離行を現在見られる担当者数（店舗ごと・役割ごと `owner`/`admin`/`staff`・`access_level`・`broadcast.approve` 有無別）を数える。SQL 全文と検証・本番それぞれの流し方は [G9 §2-3-B](G9-mcp-connect.md) に置く。
+- **照らし合わせて戻す手順**：隔離された行を人が `broadcasts`・`broadcast_approval_events`・`mcp_call_logs`・`broadcast_execution_contexts` と照合し、`mcp_broadcast_approvers` または `broadcast_approvers` へ戻すか隔離維持かを判定する。更新前の控えと D1 Time Travel ブックマークを取ったうえで、`id`・`line_account_id`・`audience_scope = 'quarantined_unknown_approval'` を条件にした `UPDATE` で戻し（行は削除せず `ON DELETE CASCADE` を発火させない、`account_all` へは戻さない）、戻し後に区分別件数・共有側 0 件・`staff_notification_reads` の全件一致（`(notification_id, staff_id, read_at)` と件数）を確認する（詳細手順は [G9 §2-3-B](G9-mcp-connect.md)）。
+- **事前調査結果（現時点：検証・本番ともに「未調査」）**：
+
+| 項目 | 検証 DB（`nen-line-stg`） | 本番 DB（`nen-line`・移行前に別調査） |
+|---|---|---|
+| 調査状態／日時（JST）／実行 run URL | 未調査 | 未調査 |
+| `mcp_broadcast_approvers` 該当件数 | 未調査 | 未調査 |
+| `broadcast_approvers` 該当件数 | 未調査 | 未調査 |
+| `quarantined_unknown_approval`（隔離）件数／関連既読件数 | 未調査 | 未調査 |
+| 隔離行を現在見られる担当者数（店別・役割別・`broadcast.approve` 有無別の内訳は G9 表 2・表 3） | 未調査 | 未調査 |
 
 ## 3. データと API の形（案・Codex）
 

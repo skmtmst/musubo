@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const fx = vi.hoisted(() => ({
   accountId: 'acc-1',
   role: 'owner' as string | null,
-  cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(),
+  cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(), pins: vi.fn(async () => ({ success: true, data: [] })), current: vi.fn(async () => ({ success: true, data: { cardId: 'c', cardName: 'c', tier: null, balance: 0, slots: null, hasWallet: false } })), revoke: vi.fn(),
   friendsList: vi.fn(), friendsGet: vi.fn(), staffList: vi.fn(), entries: vi.fn(), paperPhoto: vi.fn(),
   uploadImage: vi.fn(), replace: vi.fn(), push: vi.fn(),
 }))
@@ -33,7 +33,7 @@ vi.mock('@/lib/visit-stamps-api', () => ({
   visitStampsApi: {
     storefrontQr:vi.fn(async()=>({success:true,data:null})),
     cards: fx.cards, save: fx.save, create: fx.create, paperRequests: fx.paperRequests, reviewPaper: fx.reviewPaper,
-    wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, entries: fx.entries, paperPhoto: fx.paperPhoto,
+    wallet: fx.wallet, grant: fx.grant, reverse: fx.reverse, setPin: fx.setPin, pins: fx.pins, current: fx.current, revoke: fx.revoke, entries: fx.entries, paperPhoto: fx.paperPhoto,
   },
 }))
 vi.mock('@/lib/api', async importOriginal => ({
@@ -263,4 +263,31 @@ it('公開中でもマス数以外の変更は確認なしで保存する', asyn
   fireEvent.click(screen.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('dialog', { name: 'マスの数を変更しますか？' })).toBeNull()
+})
+
+it('会員ランクの編集は窓で開き、キャンセルしてから変更をまとめて保存できる', async () => {
+  fx.cards.mockResolvedValue({ success: true, data: [{ ...card, settings: { ...card.settings, rankMultipliers: [{ tagName: '常連', multiplier: 2 }] } }] })
+  render(<VisitStampsV8 />)
+  await screen.findByDisplayValue('然 来店スタンプカード')
+  const toggle = screen.getByRole('switch', { name: '会員ランクの倍率を使う' })
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(toggle)
+  let dialog = await screen.findByRole('dialog', { name: '会員ランクの倍率' })
+  expect(screen.getByText('② たまる決まり')).toBeTruthy()
+  expect(within(dialog).getAllByRole('button', { name: 'キャンセル' })).toHaveLength(1)
+  expect(within(dialog).getAllByRole('button', { name: '変更する' })).toHaveLength(1)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+  fireEvent.click(screen.getByRole('button', { name: '会員ランクの倍率のその他操作' }))
+  fireEvent.click(await screen.findByText('ランクと倍率を変更する'))
+  dialog = await screen.findByRole('dialog', { name: '会員ランクの倍率' })
+  fireEvent.change(within(dialog).getByLabelText('倍率'), { target: { value: '3' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: '変更する' }))
+  expect(unload()).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(fx.save).toHaveBeenCalled())
+  expect(JSON.stringify(fx.save.mock.calls)).toContain('"multiplier":3')
 })

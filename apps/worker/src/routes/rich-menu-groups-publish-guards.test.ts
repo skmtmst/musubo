@@ -211,7 +211,7 @@ const VALID_AREA = {
 // 公開中定義の直接上書きを更新口で拒否する
 // ---------------------------------------------------------------------------
 
-describe('N-158: 公開中グループへの定義上書き拒否 (PATCH)', () => {
+describe('公開中のリッチメニューは表示に関わる定義を上書きしない', () => {
   test('公開中に pages を送ると 409 で、定義は変わらない', async () => {
     insertGroup('g1', 'published');
     insertPage('g1', 'p1', 0);
@@ -291,7 +291,7 @@ describe('N-158: 公開中グループへの定義上書き拒否 (PATCH)', () =
   });
 });
 
-describe('N-158: 公開中グループへの画像差し替え拒否', () => {
+describe('公開中のリッチメニューは画像を差し替えない', () => {
   test('公開中ページへの画像アップロードは 409 で R2 にも書かない', async () => {
     insertGroup('g1', 'published');
     insertPage('g1', 'p1', 0);
@@ -329,7 +329,7 @@ describe('N-158: 公開中グループへの画像差し替え拒否', () => {
 // 到達可能な行き先が1つも無い定義の公開を拒否する
 // ---------------------------------------------------------------------------
 
-describe('N-159: 有効な行き先ゼロの公開拒否', () => {
+describe('有効な行き先がないリッチメニューは公開しない', () => {
   test('エリアが1つも無いグループは公開を拒否し、LINE を呼ばない', async () => {
     insertGroup('g1', 'draft');
     insertPage('g1', 'p1', 0, true);
@@ -425,32 +425,26 @@ describe('N-159: 有効な行き先ゼロの公開拒否', () => {
 // 読み上げラベル必須・20文字以下をサーバー側で保証する
 // ---------------------------------------------------------------------------
 
-describe('N-155: 読み上げラベルの必須化と20字上限', () => {
-  test('ラベル無しのボタンを含むグループは公開できない', async () => {
+describe('リッチメニューのボタン名は空でもよく、20文字以内にする', () => {
+  test.each([
+    ['ラベル無し', null, 'label-empty-null-0001'],
+    ['空白だけのラベル', '   ', 'label-empty-blank-0001'],
+  ])('%sのボタンでも、ほかが揃えば公開できる', async (_name, label, key) => {
     insertGroup('g1', 'draft');
     insertPage('g1', 'p1', 0, true);
-    insertArea('p1', 'a1', { label: null });
+    insertArea('p1', 'a1', { label });
+
+    const app = setupApp(db, r2);
+    const confirm = authed('/api/rich-menu-groups/g1/device-confirm', { method: 'POST' });
+    expect((await app.request(confirm.path, confirm.init)).status).toBe(200);
 
     const { path, init } = authed('/api/rich-menu-groups/g1/publish', {
-      method: 'POST', headers: { 'Idempotency-Key': 'label-boundary-20chars-0001' },
+      method: 'POST', headers: { 'Idempotency-Key': key },
     });
-    const res = await setupApp(db, r2).request(path, init);
+    const res = await app.request(path, init);
 
-    expect(res.status).toBe(400);
-    expect(lineFetch).not.toHaveBeenCalled();
-    expect(groupStatus('g1')).toBe('draft');
-  });
-
-  test('空白だけのラベルも公開できない', async () => {
-    insertGroup('g1', 'draft');
-    insertPage('g1', 'p1', 0, true);
-    insertArea('p1', 'a1', { label: '   ' });
-
-    const { path, init } = authed('/api/rich-menu-groups/g1/publish', { method: 'POST' });
-    const res = await setupApp(db, r2).request(path, init);
-
-    expect(res.status).toBe(400);
-    expect(lineFetch).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(groupStatus('g1')).toBe('published');
   });
 
   test('21文字のラベルは保存口でも公開口でも拒否する', async () => {

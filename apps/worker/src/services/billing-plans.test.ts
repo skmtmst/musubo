@@ -13,15 +13,15 @@ const now = new Date('2026-09-13T00:00:00Z');
 describe('プランと権利の判定', () => {
   it('課金対象外は何も止めず、上限は運営の既定（上書き可）', () => {
     const e = resolveEntitlements({ plan_key: null, plan_status: 'exempt', trial_ends_at: null }, { now });
-    expect(e).toMatchObject({ state: 'exempt', canSend: true, canGenerate: true, monthlyImages: 150 });
+    expect(e).toMatchObject({ state: 'exempt', canSend: true, canGenerate: true, monthlyImages: 150, imageLimitBasis: 'exempt' });
     expect(resolveEntitlements(null, { now, exemptMonthlyImages: 300 }).monthlyImages).toBe(300);
   });
 
-  it('トライアル中は全部使え、残り日数と月 20枚が出る', () => {
+  it('トライアル中は全部使え、残り日数と統括全体の月 10枚が出る', () => {
     const e = resolveEntitlements({ plan_key: null, plan_status: 'trialing', trial_ends_at: '2026-09-23T09:00:00.000' }, { now });
     expect(e.state).toBe('trialing');
     expect(e.canSend).toBe(true);
-    expect(e.monthlyImages).toBe(20);
+    expect(e).toMatchObject({ monthlyImages: 10, imageLimitBasis: 'trial' });
     expect(e.trialDaysLeft).toBe(10);
   });
 
@@ -33,9 +33,9 @@ describe('プランと権利の判定', () => {
     expect(e.blockedReason).toContain('課金プラン');
   });
 
-  it('契約中はプランの枚数。支払い遅れは止めない。解約は止める', () => {
-    expect(resolveEntitlements({ plan_key: 'standard', plan_status: 'active', trial_ends_at: null }, { now })).toMatchObject({ state: 'active', monthlyImages: 150, canSend: true });
-    expect(resolveEntitlements({ plan_key: 'light', plan_status: 'past_due', trial_ends_at: null }, { now })).toMatchObject({ state: 'past_due', monthlyImages: 50, canSend: true });
+  it('契約中はどのプランもLINEアカウント1個ぶん 30枚。支払い遅れは止めない。解約は止める', () => {
+    expect(resolveEntitlements({ plan_key: 'standard', plan_status: 'active', trial_ends_at: null }, { now })).toMatchObject({ state: 'active', monthlyImages: 30, imageLimitBasis: 'accounts', canSend: true });
+    expect(resolveEntitlements({ plan_key: 'light', plan_status: 'past_due', trial_ends_at: null }, { now })).toMatchObject({ state: 'past_due', monthlyImages: 30, imageLimitBasis: 'accounts', canSend: true });
     expect(resolveEntitlements({ plan_key: 'pro', plan_status: 'canceled', trial_ends_at: null }, { now })).toMatchObject({ state: 'canceled', canSend: false, canGenerate: false });
   });
 

@@ -2,10 +2,10 @@ import { liffErrorMessage } from '../lib/api-error.js';
 
 import { TextInput } from '../components/forms/controls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { visitStampDarkInk } from '@line-crm/shared';
+import { VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import stampStyles from './visit-stamps.module.css';
 import StampConditions from '../components/stamp-conditions.js';
-import type { VisitStampCard, VisitStampPaperRequest, VisitStampRedemption, VisitStampReward, VisitStampWallet } from '@line-crm/shared';
+import type { VisitStampCard, VisitStampRedemption, VisitStampReward, VisitStampWallet } from '@line-crm/shared';
 import { api, visitStampsApi } from '../lib/api.js';
 import { SUBMIT_FAILED_MESSAGE, logFailure } from '../lib/user-message.js';
 import LiffHeader from '../components/ui/liff-header.js';
@@ -17,19 +17,17 @@ import BottomBar from '../components/ui/bottom-bar.js';
 import Button from '../components/ui/button/index.js';
 import Badge from '../components/ui/badge.js';
 import Icon from '../components/ui/icon.js';
-import { LiffInput } from '../components/forms/controls.js'
 import { useUrlStep } from '../lib/use-url-step.js';
 
 /**
  * 来店スタンプ（お客さまの LIFF）。マイルとは別のスタンプカード。
  *  ① スタンプカード→［店員に見せる］② 特典を店員に見せる→ 店員が暗証番号を打つ → 使用済み
- *  ①［紙のカードを移す］→ ③ 紙のカードを移す→ 写真を預けて［申請する］→ お店の確認待ち
- *    確認待ちの申請があるあいだは、③ を開くと確認待ちを出す（同じ紙を二重に送らない）。却下されたら理由を ③ に出す。
+ * 紙のスタンプカードは、お店で店員に見せて手入力してもらう（LINE から写真で申請する形はやめた）。
  * お客さま本人だけでは使用済みにできない（店員の4桁の暗証番号が要る。店員は暗証番号からサーバが当てる）。使用済み・取消済みの特典はサーバが二度と使わせない。
  * 店舗は /api/liff/config の accountId、本人は LINE の ID トークン（サーバが確かめる）。
  */
 
-type View = 'card' | 'show' | 'used' | 'paper' | 'pending';
+type View = 'card' | 'show' | 'used';
 type Entry = { card: VisitStampCard; wallet: VisitStampWallet };
 
 /** 使用後にページを開き直しても、受け取った次のカードを表示する。 */
@@ -136,10 +134,6 @@ export default function VisitStamps() {
   const [picked, setPicked] = useState<string>('');
   const [redemption, setRedemption] = useState<(VisitStampRedemption & { shownAt: Date }) | null>(null);
   const [used, setUsed] = useState<{ at: Date; balance: number; staffName: string } | null>(null);
-  /* 自分の紙のカードの申請（確認待ち・承認・却下と理由）。 */
-  const [requestsFailed, setRequestsFailed] = useState(false);
-  const requestsGeneration = useRef(0);
-  const [requests, setRequests] = useState<VisitStampPaperRequest[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -150,6 +144,12 @@ export default function VisitStamps() {
       const account = config.data.accountId;
       setAccountId(account); setShopName(config.data.accountName ?? '');
       const list = await visitStampsApi.cards(account);
+      if (!Array.isArray(list?.data) || !list.data.every(item => item?.card && item.wallet &&
+        typeof item.card.id === 'string' && typeof item.card.name === 'string' &&
+        item.card.settings && Array.isArray(item.card.settings.rewards) &&
+        typeof item.wallet.balance === 'number' && Number.isFinite(item.wallet.balance))) {
+        throw new Error('Invalid stamp cards response');
+      }
       const wanted = new URLSearchParams(window.location.search).get('card');
       const found = currentStampCard(list.data, wanted);
       setEntry(found);
@@ -160,14 +160,6 @@ export default function VisitStamps() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const loadRequests = useCallback(async () => {
-    if (!accountId || !entry) return;
-    const generation = ++requestsGeneration.current;
-    setRequests(null); setRequestsFailed(false);
-    try { const response = await visitStampsApi.paperRequests(accountId, entry.card.id); if (generation === requestsGeneration.current) setRequests(response.data); }
-    catch (e) { logFailure('visit-stamps-paper-requests', e); if (generation === requestsGeneration.current) setRequestsFailed(true); }
-  }, [accountId, entry]);
-  useEffect(() => { void loadRequests(); return () => { requestsGeneration.current++; }; }, [loadRequests]);
 
   const info = useMemo(() => (entry ? cardState(entry.card, entry.wallet.balance) : null), [entry]);
   const chosen = info?.usable.find((r) => r.id === picked) ?? info?.best ?? null;
@@ -244,18 +236,6 @@ export default function VisitStamps() {
     );
   }
 
-  if (view === 'paper' || view === 'pending') {
-    if (requestsFailed || requests === null) return <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas"><LiffHeader title="紙のカードを移す" />{requestsFailed ? <LoadErrorView note="申請はなくなっていません。" onRetry={() => void loadRequests()} /> : <LoadingView />}<BottomBar appearance="stamp"><Button variant="secondary" onClick={() => setView('card')}>カードに戻る</Button></BottomBar></LiffLookScope>;
-    return (
-      <PaperCard
-        accountId={accountId}
-        cardId={card.id}
-        requests={requests}
-        onSent={() => { setView('pending'); void loadRequests(); }}
-        onBack={() => setView('card')}
-      />
-    );
-  }
 
   return (
     <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode="jQRsr">
@@ -266,6 +246,7 @@ export default function VisitStamps() {
           <div className={stampStyles.content}>
           <div className={stampStyles.title} style={card.settings.backgroundImageUrl ? { backgroundColor: card.settings.backgroundColor ?? 'var(--color-canvas)' } : undefined}>
             <h1 className="min-w-0 flex-1 truncate text-sm leading-[21px] font-semibold">{card.name}</h1>
+            {card.settings.tier ? <Badge tone="neutral">{VISIT_STAMP_TIER_LABELS[card.settings.tier]}</Badge> : null}
             <span className={`${stampStyles.balance} liff-num text-sm leading-[21px] font-bold`} style={card.settings.backgroundColor ? { color: 'inherit' } : undefined}>{`${Math.min(wallet.balance, count)} / ${count}`}</span>
           </div>
           <Slots card={card} balance={wallet.balance} />
@@ -315,7 +296,6 @@ export default function VisitStamps() {
         {info.best ? (
           <Button variant="stamp-primary" disabled={busy} onClick={() => void show()}><Icon name="gift" className="h-4 w-4" />店員に見せる</Button>
         ) : null}
-        <TextButton icon="camera" onClick={() => setView('paper')}>紙のカードを移す</TextButton>
       </BottomBar>
     </LiffLookScope>
   );
@@ -393,119 +373,4 @@ function ShowReward({ redemption, shopName, onBack, onUse }: {
       </BottomBar>
     </LiffLookScope>
   );
-}
-
-/** 申請の新しい順の先頭（確認待ちがあればそれ）。 */
-export function latestRequest(requests: VisitStampPaperRequest[] | null): VisitStampPaperRequest | null {
-  const list = [...(requests ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return list.find((r) => r.status === 'pending') ?? list[0] ?? null;
-}
-
-/** 申請日時（サーバの UTC。タイムゾーンの無い形も UTC として読む）。 */
-function requestDate(value: string): Date {
-  return new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value.replace(' ', 'T')}Z`);
-}
-
-/**
- * ③ 紙のカードを移す。写真を預け（本人だけが読める置き場）、押してある数と一緒に申請する。お店が確かめてから足す。
- * 確認待ちの申請があるあいだは、確認待ちを出す。却下された申請があれば、その理由を上に出す。
- */
-function PaperCard({ accountId, cardId, requests, onSent, onBack }: { accountId: string; cardId: string; requests: VisitStampPaperRequest[] | null; onSent: () => void; onBack: () => void }) {
-  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
-  const [stamps, setStamps] = useState(1);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [sentAt, setSentAt] = useState<Date | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
-  const latest = latestRequest(requests);
-  const pending = latest?.status === 'pending' ? latest : null;
-
-  if (sentAt || pending) {
-    const shownStamps = pending ? pending.stamps : stamps;
-    const shownAt = pending ? requestDate(pending.createdAt) : sentAt;
-    return (
-      <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode="etLd8">
-        <LiffHeader title="紙のカードを移す" />
-        <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5 pb-40">
-          <div className="flex flex-col items-center gap-2.5 px-4 pt-12 pb-6 text-center">
-            <span className="flex h-18 w-18 items-center justify-center rounded-full bg-liff-wait-bg text-ink" aria-hidden="true"><Icon name="hourglass" className="h-9 w-9" /></span>
-            <h1 className="text-2xl leading-9 font-bold text-ink">お店の確認待ち</h1>
-            <Badge tone="pending" withDot>確認待ち</Badge>
-            <p className="w-full text-sm leading-[21px] text-liff-sub">確認できたらカードに足して、LINE でお知らせします。</p>
-          </div>
-          <InfoRows rows={[['押印数', `${shownStamps} 個`], ['申請日', shownAt ? jpDateTime(shownAt) : '—'], ['写真', '1枚']]} />
-        </div>
-        <BottomBar appearance="stamp">
-          <Button variant="secondary" className="min-h-12" onClick={onBack}>カードに戻る</Button>
-        </BottomBar>
-      </LiffLookScope>
-    );
-  }
-
-  async function submit() {
-    if (!photo) { setError('紙のカードの写真を撮ってください。'); return; }
-    setBusy(true); setError('');
-    try {
-      const check = paperPhotoProblem(photo.file);
-      if (check) { setError(check); return; }
-      const uploaded = await visitStampsApi.uploadPaperPhoto(accountId, cardId, photo.file);
-      await visitStampsApi.requestPaper(accountId, cardId, { photoUrl: uploaded.data.photoUrl, stamps });
-      setSentAt(new Date());
-      onSent();
-    } catch (e) {
-      logFailure('visit-stamps-paper', e);
-      setError(reasonOf(e));
-    } finally { setBusy(false); }
-  }
-
-  return (
-    <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode="h2HKh">
-      <LiffHeader title="紙のカードを移す" />
-      <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5 pb-36">
-        <p className="text-sm leading-[21px] text-liff-sub">お手持ちの紙のスタンプカードを、LINE のカードに移せます。お店が確認してから足します。</p>
-        {latest?.status === 'rejected' ? (
-          <p role="status" className="rounded-(--liff-radius) bg-liff-note px-3 py-2.5 text-[13px] leading-5 text-ink">
-            {`前の申請（${latest.stamps}個）は、お店が確認できませんでした${latest.reason ? `：${latest.reason}` : ''}。写真を撮り直して、もう一度申請できます。`}
-          </p>
-        ) : null}
-        <div className="flex flex-col gap-2">
-          <h2 className="text-sm leading-[21px] font-semibold text-ink">① 紙のカードの写真</h2>
-          <div className="flex h-[190px] w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl bg-liff-off-bg outline outline-liff-line">
-            {photo ? <img src={photo.url} alt="撮った紙のカード" className="h-full w-full object-contain" /> : (
-              <>
-                <Icon name="image" className="h-6 w-6 text-liff-sub" />
-                <span className="text-xs leading-[18px] text-liff-sub">紙のカード（表）</span>
-              </>
-            )}
-          </div>
-          <TextInput appearance="hidden" ref={fileRef} type="file" accept="image/*" capture="environment" aria-label="紙のカードの写真"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (photo) URL.revokeObjectURL(photo.url); setPhoto({ file: f, url: URL.createObjectURL(f) }); setError(''); } e.target.value = ''; }} />
-          {/* 絵の「撮り直す」は高さ36の枠のボタン（副ボタン 44 より低い）。 */}
-          <Button variant="compact-secondary" type="button" onClick={() => fileRef.current?.click()}>
-            <Icon name="camera" className="h-4 w-4" />{photo ? '撮り直す' : '写真を撮る'}
-          </Button>
-        </div>
-        <div className="flex flex-col gap-2">
-          <h2 className="text-sm leading-[21px] font-semibold text-ink">② 押してある数</h2>
-          <div className="flex items-center gap-3">
-            <Button variant="counter" type="button" aria-label="1個へらす" disabled={stamps <= 1} onClick={() => setStamps((n) => Math.max(1, n - 1))}><Icon name="minus" className="h-4 w-4" /></Button>
-            <span className="liff-num text-xl leading-[30px] font-bold text-ink" aria-live="polite">{`${stamps} 個`}</span>
-            <Button variant="counter" type="button" aria-label="1個ふやす" disabled={stamps >= 100} onClick={() => setStamps((n) => Math.min(100, n + 1))}><Icon name="plus" className="h-4 w-4" /></Button>
-          </div>
-        </div>
-        {error ? <p role="alert" className="text-[13px] leading-5 text-danger">{error}</p> : null}
-      </div>
-      <BottomBar appearance="stamp">
-        <Button variant="stamp-primary" disabled={busy} onClick={() => void submit()}><Icon name="send" className="h-4 w-4" />申請する</Button>
-      </BottomBar>
-    </LiffLookScope>
-  );
-}
-
-/** 預ける前の確かめ（サーバと同じ境目：JPEG・PNG・WebP、5MB まで）。問題が無ければ空文字。 */
-export function paperPhotoProblem(file: Pick<File, 'type' | 'size'>): string {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return '写真は JPEG・PNG・WebP で撮ってください。';
-  if (file.size > 5 * 1024 * 1024) return '写真が大きすぎます（5MB まで）。もう一度撮ってください。';
-  return '';
 }

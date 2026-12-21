@@ -130,6 +130,14 @@ export const api = {
     receive: async (ref: string) => unwrapSuccessData<EntryRouteCouponReceived>(await post<unknown>('/api/liff/entry-route-coupon', { ref }), '/api/liff/entry-route-coupon'),
     use: async (receiptId: string, requestId: string) => unwrapSuccessData<{ message: string; replayed: boolean }>(await post<unknown>('/api/liff/entry-route-coupon/use', { receiptId, requestId }), '/api/liff/entry-route-coupon/use'),
   },
+  /** お客さまのクーポン。本人と店はサーバが LINE の ID トークンから決める。 */
+  coupons: {
+    list: () => getData<import('@line-crm/shared').CustomerCouponList>('/api/liff/coupons'),
+    count: () => getData<{ usable: number }>('/api/liff/coupons/count'),
+    detail: (id: string) => getData<import('@line-crm/shared').CustomerCoupon>(`/api/liff/coupons/${encodeURIComponent(id)}`),
+    use: async (id: string, requestId: string) => unwrapSuccessData<{ message: string; replayed: boolean; usedAt: string | null; coupon: import('@line-crm/shared').CustomerCoupon | null }>(
+      await post<unknown>(`/api/liff/coupons/${encodeURIComponent(id)}/use`, { requestId }), '/api/liff/coupons/use'),
+  },
   /** 上の帯に出す店名など。liffId から店を決める公開口 (Worker は {success,data} で返す)。 */
   liffConfig: () =>
     get<{ success: boolean; data: { botBasicId: string; accountName: string; accountId: string; style?: unknown } }>(
@@ -146,6 +154,8 @@ export const api = {
     return get<AvailabilityResponse>(`/api/liff/booking/availability?${qs}`);
   },
   /** 予約の設定を読む。読めないときは呼び側が既定（リスト・60日）に倒す。 */
+  bookingReminders: (bookingId: string) =>
+    get<{timeZone:string;reminders:Array<{scheduled_at:string}>}>(`/api/liff/booking/me/${encodeURIComponent(bookingId)}/reminders`),
   bookingSettings: () => get<LiffBookingSettings>('/api/liff/booking/settings'),
   // Worker 側で id_token を verify するので lineUserId は body に入れない。
   createRequest: (
@@ -238,7 +248,7 @@ export const api = {
   /** 満席の枠に「空いたら知らせる」を登録する。 */
   registerWaitlist: (body: { staff_id: string; menu_id: string; starts_at: string }) =>
     post<{ id: string }>('/api/liff/booking/waitlist', body),
-  bookingWaitlists:(id?:string)=>get<{waitlist:CustomerBookingWaitlist[]}>(`/api/liff/booking/waitlist${id?'?id='+encodeURIComponent(id):''}`),
+  bookingWaitlists:(id?:string)=>get<{waitlist:CustomerBookingWaitlist[];waitlistEnabled?:boolean}>(`/api/liff/booking/waitlist${id?'?id='+encodeURIComponent(id):''}`),
   seatAvailability:(query:{storeId:string;startsAt:string;endsAt:string;guestCount:number})=>get<{success:true;data:import('@line-crm/shared').RestaurantSeatAvailability}>(`/api/liff/booking/seat-availability?${new URLSearchParams({store_id:query.storeId,starts_at:query.startsAt,ends_at:query.endsAt,guest_count:String(query.guestCount)})}`),
   seatWaitlists:(id?:string)=>get<{waitlist:CustomerSeatWaitlist[]}>(`/api/liff/booking/seat-waitlist${id?'?id='+encodeURIComponent(id):''}`),
   registerSeatWaitlist:(body:RegisterSeatWaitlistInput)=>post<{id:string}>('/api/liff/booking/seat-waitlist',body),
@@ -455,7 +465,28 @@ export const visitStampsApi = {
 };
 
 /** 飲食店の席予約。既存get/postと同じくliffIdと本人のIDトークンを送る。 */
+export type RestaurantMenuPhoto = { id: string; url: string; x: number; y: number };
+export type RestaurantMenuItem = {
+  id: string;
+  kind: 'course' | 'a_la_carte';
+  name: string;
+  price: number;
+  description: string | null;
+  durationMinutes: number | null;
+  servicePeriods: string[];
+  photos: RestaurantMenuPhoto[];
+};
+export type RestaurantMenuData = {
+  storeId: string;
+  storeName: string;
+  bookingUrl: string | null;
+  items: RestaurantMenuItem[];
+};
+export type RestaurantMenuScope = { storeId: string } | { token: string };
+
 export const restaurantBookingApi = {
+  menu: (scope: RestaurantMenuScope) =>
+    getData<RestaurantMenuData>(`/api/liff/restaurant/menu?${new URLSearchParams(scope)}`),
   courses: (storeId:string)=>get<{success:true;timezone?:string;data:import('@line-crm/shared').RestaurantCustomerCourse[]}>(`/api/liff/restaurant/courses?${new URLSearchParams({storeId})}`),
   referrals: (storeId:string,date:string,guestCount:number,startsAt?:string,courseId?:string|null)=>get<{success:true;data:import('@line-crm/shared').RestaurantReferralCandidate[]}>(`/api/liff/restaurant/referrals?${new URLSearchParams({storeId,date,guestCount:String(guestCount),...(startsAt ? {startsAt}: {}),...(courseId ? {courseId}: {})})}`),
   referral: (body:{storeId:string;targetStoreId:string;date:string;startsAt:string;guestCount:number;courseId?:string|null})=>post<{success:true;data:{bookingUrl:string}}>('/api/liff/restaurant/referrals',body),

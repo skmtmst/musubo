@@ -12,7 +12,7 @@
 }
 .personName {
   max-width: 100%;
-  /* 名前は共通のボタン（高さ32）で出る。絵は名前の行 23 */
+  /* 共通ボタンの既定高さ(32)を抑え、顧客名行の高さ(23)にそろえる。 */
   height: var(--tpl-inbox-chead-name-lh);
   min-height: 0;
   padding: 0;

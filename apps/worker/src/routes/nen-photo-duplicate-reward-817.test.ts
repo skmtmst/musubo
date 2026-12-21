@@ -29,6 +29,10 @@ vi.mock('../services/file-scan.js', () => ({
   runBuiltinScanAndStore: vi.fn(),
   runScanForStoredObject: vi.fn(),
 }));
+vi.mock('../services/photo-safety-state.js', () => ({
+  photoSafetyAllowed: vi.fn(async () => true),
+  photoSafetySql: () => '1=1',
+}));
 // 投稿者へのLINE通知は外へ出さない。失敗しても審査自体は残る。
 vi.mock('../services/line-proxy-send.js', () => ({ pushViaHarnessProxy: vi.fn(async () => ({ ok: true })) }));
 vi.mock('../services/local-line-proxy.js', () => ({ dispatchLineProxyLocally: vi.fn() }));
@@ -41,7 +45,7 @@ const NOW = '2026-09-21T00:00:00.000+09:00';
 const OWNER = { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false };
 
 type TestEnv = {
-  Bindings: { DB: D1Database };
+  Bindings: { DB: D1Database; NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string };
   Variables: { staff: Record<string, unknown> };
 };
 
@@ -49,7 +53,7 @@ function app(db: D1Database, staff: Record<string, unknown> = OWNER) {
   const target = new Hono<TestEnv>();
   target.use('*', async (c, next) => {
     c.set('staff', staff);
-    c.env = { DB: db };
+    c.env = { DB: db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';import { resetLineIdTokenCacheForTest } from '../services/line-id-token-verify.js';
 import { gapApp, gapFixture } from '../test-utils/gap1.js';
 import { setNoshowFlagMode, saveNoshowSettings } from '@line-crm/db';
 import { bookingGap3 } from './booking-gap3.js';
@@ -52,8 +52,8 @@ it('本人向けの見積もりは店とメニューの実条件から選択肢�
 it('別人の前払い限定を使わず、本人がいない・他店のメニューでは条件を返さない', async () => {
   await setNoshowFlagMode(d.db, 'a', 'f2', 'manual_on');
   expect(await (await estimate()).json()).toMatchObject({ data: { payment: { allowedMethods: ['online', 'onsite'] } } });
-  user = 'Uunknown'; expect((await estimate()).status).toBe(404);
-  user = 'Uf';
+  user = 'Uunknown'; resetLineIdTokenCacheForTest(); expect((await estimate()).status).toBe(404);
+  user = 'Uf'; resetLineIdTokenCacheForTest();
   d.raw.exec("INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('other-menu','b','他店',60,8400)");
   expect((await request(`cost-estimate?menu_id=other-menu&starts_at=${start}`)).status).toBe(404);
   expect((await gapApp(d, [bookingGap3]).request(`/api/liff/booking/cost-estimate?menu_id=menu&starts_at=${start}&liffId=liff-a`)).status).toBe(401);

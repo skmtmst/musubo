@@ -1,5 +1,8 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { knownValue } from '@/lib/known-value'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailFields } from '@/components/shared/detail-content'
 import { RefreshCover } from '@/components/shared/refresh-cover'
@@ -7,14 +10,14 @@ import { useListSnapshot } from '@/lib/use-list-snapshot'
 
 import { useActionError } from '@/lib/use-action-error'
 
-import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
+import { FolderDotName } from '@/components/shared/folder-dot';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { InlineDetailHoldingContext } from '@/components/shared/use-inline-detail-guard'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state';
-import { Bookmark, Check, CircleDashed, FolderOpen, GripVertical, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
+import { CircleDashed, FolderOpen, GripVertical, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink } from '@/components/shared/table';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
@@ -28,9 +31,9 @@ import { TAG_FOLDER_COLORS, DEFAULT_TAG_FOLDER_COLOR } from './folder-colors';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FolderManagementDialog } from '@/components/shared/managed-folder-panel'
 import FolderPanel, { FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel';
-import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
+import { type ActionMenuItem } from '@/components/shared/action-menu';
 import StatusBadge from '@/components/shared/status-badge'
-import FilterChip from '@/components/shared/filter-chip'
+
 import { RowMenu } from '@/components/shared/row-actions';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -39,7 +42,9 @@ import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu';
 import { withViewTransition } from '@/components/shared/view-transition';
 import { notifyToast } from '@/components/shared/toast';
-import { japaneseDetailOf, describeApiFailure } from '@/components/shared/api-error-message';
+import { japaneseDetailOf } from '@/components/shared/api-error-message';
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
+import { useStaffRole } from '@/lib/staff-role';
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import Select from '@/components/shared/select'
@@ -83,7 +88,7 @@ const SOURCE_LABELS: Record<NonNullable<Tag['assignSource']>, string> = {
   manual: '手動',
   birthday: '誕生日のきまり',
 }
-const sourceLabel = (tag: Tag): string => (tag.assignSource ? SOURCE_LABELS[tag.assignSource] : emptyValue('unknown'))
+export const sourceLabel = (tag: Tag): string => (tag.assignSource ? knownValue(SOURCE_LABELS, tag.assignSource, '付け方を確認できません') : emptyValue('unknown'))
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 
@@ -139,10 +144,10 @@ function TagFolderDialog({
   const saveErrors = useSaveFormErrors()
 
   const [name, setName] = useState(group?.name ?? '')
-  const [color, setColor] = useState<string | null>(group ? folderDisplayColor(group) : DEFAULT_TAG_FOLDER_COLOR)
+  const [color, setColor] = useState<string | null>(group ? (group.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const dirty = name !== (group?.name ?? '') || color !== (group ? folderDisplayColor(group) : DEFAULT_TAG_FOLDER_COLOR)
+  const dirty = name !== (group?.name ?? '') || color !== (group ? (group.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
   const guard = useUnsavedGuard({ dirty: dirty || saving, busy: saving, onDiscard: onClose })
   const depth = useContext(OverlayDepthContext)
   const onHoldingChange = useContext(InlineDetailHoldingContext)
@@ -185,7 +190,7 @@ function TagFolderDialog({
       name={name} onNameChange={setName} color={color} onColorChange={setColor}
       colors={TAG_FOLDER_COLORS}
       placeholder="例：VIP" busy={saving} error={error || undefined}
-      onCancel={onClose} onConfirm={() => void save()} confirmLabel={group ? '保存する' : 'フォルダを作る'}
+      onCancel={onClose} onConfirm={() => void save()} confirmLabel={group ? '保存する' : 'フォルダを追加'}
     /><OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></SaveErrorScope>
   )
 }
@@ -206,10 +211,12 @@ export default function TagsTab({
   onCsvClose: () => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole(); const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const router = useRouter()
   const { value: items, setValue: setItems, hasValue: loaded } = useListSnapshot<Tag[]>(accountId ?? '', fixture?.items ?? [])
   const { value: groups, setValue: setGroups } = useListSnapshot<TagGroup[]>(accountId ?? '', fixture?.groups ?? [])
   const [status, setStatus] = useState<LoadStatus>(fixture ? 'ready' : 'loading')
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   // 操作の失敗（並び替え・フォルダ移動）。読み込みの失敗とは別物。
   const { error: actionError, setError: setActionError } = useActionError(accountId ?? '')
   const [stats, setStats] = useState<ListStats | null>(null)
@@ -238,7 +245,6 @@ export default function TagsTab({
   }, [quick, setView])
   const setPageSize = useCallback((next: number) => setView({ size: String(next), page: '1' }), [setView])
   const setPage = useCallback((next: number) => setView({ page: String(next) }), [setView])
-  const [quickOpen, setQuickOpen] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Tag | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<Tag | null>(null)
@@ -267,12 +273,17 @@ export default function TagsTab({
   const [activeTagId, setActiveTagId] = useDetailPanelUrl('tag')
   const openTagDetail = (id: string) => withViewTransition(() => setActiveTagId(activeTagId === id ? null : id))
   const loadRequestRef = useRef<TagListRequestKey>({ accountId, generation: 0 })
+  const loadInFlight = useRef(false)
+  const reorderInFlight = useRef(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
     if (fixture) return
+    if (userInitiated && loadInFlight.current) return
     const request = { accountId, generation: loadRequestRef.current.generation + 1 }
     loadRequestRef.current = request
+    loadInFlight.current = true
     setStatus('loading')
+    setLoadErrorCause(null)
     try {
       const [tags, folders] = await Promise.all([
         api.tags.list({ withCounts: true, accountId }),
@@ -281,14 +292,23 @@ export default function TagsTab({
       if (!isCurrentTagListRequest(loadRequestRef.current, request)) return
       // `success: false` を黙って捨てない。捨てると空の表を「0件」として見せる。
       if (!tags.success) throw new Error(tags.error)
+      if (!Array.isArray(tags.data)) throw new Error('タグの応答を確認できません')
       setItems(tags.data)
-      if (folders.success) setGroups(folders.data)
+      if (folders.success && Array.isArray(folders.data)) {
+        setGroups(folders.data)
+        setFolderError('')
+      } else {
+        setGroups([])
+        setFolderError('フォルダを読み込めませんでした。')
+      }
       setStatus('ready')
     } catch (reason) {
       if (!isCurrentTagListRequest(loadRequestRef.current, request)) return
       saveErrors.capture(reason);
-
+      setLoadErrorCause(reason)
       setStatus(reason instanceof ApiError && reason.status === 403 ? 'forbidden' : 'error')
+    } finally {
+      if (isCurrentTagListRequest(loadRequestRef.current, request)) loadInFlight.current = false
     }
   }, [fixture, accountId, saveErrors, setItems, setGroups])
   useEffect(() => { void load() }, [load])
@@ -362,6 +382,8 @@ export default function TagsTab({
 
   /* 並び替え。絞り込み中は見えている行だけを入れ替え、隠れた行の位置を保つ。失敗は元に戻す。 */
   const applyTagOrder = async (order: string[]) => {
+    if (reorderInFlight.current) return
+    reorderInFlight.current = true
     const previous = items
     /* 返事が失敗でも、通信が例外で落ちても、元の順へ戻して「もう一度」を出す。 */
     let message: string | null = null
@@ -373,6 +395,8 @@ export default function TagsTab({
 
       const detail = japaneseDetailOf(caught)
       message = `並び順を保存できませんでした。${detail ? `${detail}。` : ''} 通信を確かめて、もう一度お試しください。`
+    } finally {
+      reorderInFlight.current = false
     }
     if (message !== null) {
       setItems(previous)
@@ -428,10 +452,8 @@ export default function TagsTab({
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason)
       setItems((current) => current.map((item) => item.id === tag.id ? { ...item, groupId: previous } : item));
-
-      const message = describeApiFailure(reason, 'フォルダへの移動')
-      { if (!fieldFailure)
-      setActionError(message) }
+      const message = describeApiFailureForRole(reason, 'フォルダへの移動', staffRoleRef.current, 'store')
+      { if (!fieldFailure) setActionError(message) }
       notifyToast(message, {
         tone: 'error',
         actionLabel: 'もう一度',
@@ -464,10 +486,8 @@ export default function TagsTab({
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason)
       setGroups(previous);
-
-      const message = describeApiFailure(reason, '保存')
-      { if (!fieldFailure)
-      setFolderError(message) }
+      const message = describeApiFailureForRole(reason, '保存', staffRoleRef.current, 'store')
+      { if (!fieldFailure) setFolderError(message) }
       notifyToast(message, {
         tone: 'error',
         actionLabel: 'もう一度',
@@ -495,9 +515,7 @@ export default function TagsTab({
     } catch (reason) {
       if (renderedDeleteTicket !== deleteTicket.current || accountId !== currentAccount.current) return
       const fieldFailure = saveErrors.capture(reason)
-
-      { if (!fieldFailure)
-      setFolderError(describeApiFailure(reason, '削除')) }
+      { if (!fieldFailure) setFolderError(describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store')) }
     } finally {
       deleteLock.current = false
       setFolderBusy(false)
@@ -506,7 +524,7 @@ export default function TagsTab({
 
   /** 行の「…」。編集・複製・フォルダへ移す・保管する。 */
   const rowMenuItems = (tag: Tag): ActionMenuItem[] => {
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。この「…」は変える項目だけなので空になる。
+    // 閲覧のみ権限には押せない項目を置かない。この「…」は編集操作だけなので空になる。
     if (!canEdit) return []
     if (menuMoveFor === tag.id) {
       return [
@@ -551,7 +569,7 @@ export default function TagsTab({
       notifyToast(`「${tag.name}」を保管から戻しました`)
       await load()
     } catch (error) {
-      if (loadRequestRef.current.accountId === account) setRestoreError(describeApiFailure(error, '保管から戻す操作', { forbidden: 'この操作はオーナーか管理者に頼んでください。' }))
+      if (loadRequestRef.current.accountId === account) setRestoreError(describeApiFailureForRole(error, '保管から戻す操作', staffRoleRef.current, 'store'))
     } finally { setRestoring(false) }
   }
   useEffect(() => { restoreScopeRef.current = null; setRestoreTarget(null); setRestoreError('') }, [accountId])
@@ -627,20 +645,8 @@ export default function TagsTab({
       />
     </ListToolbarSearchSlot>
   )
-  const archiveChip = <FilterChip selected={onlyArchived} onChange={(next) => setView({ archived: next ? '1' : '', page: '1' })}>保管</FilterChip>
-  const usageSelect = (
-    <SaveErrorField names={["usageFilter","usage_filter"]}><Select
-      aria-label="使用状態で絞り込む"
-      size="content"
-      value={usageFilter}
-      onChange={setUsageFilter}
-      options={[
-        { value: 'all', label: '使用状態：すべて' },
-        { value: 'linked', label: '使用状態：連動あり' },
-        { value: 'unused', label: '使用状態：未使用' },
-      ]}
-    /></SaveErrorField>
-  )
+  const archiveChip = null
+  const usageSelect = null
   const sourceSelect = (
     <SaveErrorField names={["sourceFilter","source_filter"]}><Select
       aria-label="付け方で絞り込む"
@@ -654,34 +660,16 @@ export default function TagsTab({
     /></SaveErrorField>
   )
   /* 「よく使う絞り込み」：重ねて絞れる4つ（星以外の QUICK_FILTERS）。開いたメニューで入れ切り。 */
-  const quickItems: ActionMenuItem[] = [
-    ...QUICK_FILTERS.filter(([value]) => value !== 'starred').map(([value, label]) => ({
-      id: `quick-${value}`,
-      label,
-      icon: quick.includes(value) ? <Check size={16} aria-hidden="true" /> : <span className={styles.checkSpace} aria-hidden="true" />,
-      onSelect: () => setQuick((current) => current.includes(value) ? current.filter((key) => key !== value) : [...current, value]),
-    })),
-    ...(quick.length ? [{ id: 'quick-clear', label: 'すべて外す', dividerBefore: true, onSelect: () => setQuick([]) }] : []),
-  ]
-  const quickButton = (
-    <span className={styles.menuAnchor}>
-      <Button
-        type="button"
-        variant="secondary"
-        aria-haspopup="menu"
-        aria-expanded={quickOpen}
-        aria-label={quick.length ? `よく使う絞り込み（${quick.length} 件選択中）` : 'よく使う絞り込み'}
-        title="よく使う絞り込み"
-        data-active={quick.length > 0 || undefined}
-        className={styles.quickButton}
-        onClick={() => setQuickOpen((open) => !open)}
-      >
-        <Bookmark size={16} aria-hidden="true" />
-        {narrow ? null : <span>よく使う絞り込み</span>}
-      </Button>
-      <ActionMenu open={quickOpen} onClose={() => setQuickOpen(false)} ariaLabel="よく使う絞り込み" items={quickItems} />
-    </span>
-  )
+
+  const quickButton = <FavoriteFiltersMenu groups={[
+    favoriteFilterChoices({ id: 'usage', label: '使用状態', value: usageFilter, defaultValue: 'all', onChange: setUsageFilter,
+      options: [{ value: 'all', label: 'すべて' }, { value: 'linked', label: '連動あり' }, { value: 'unused', label: '未使用' }],
+    }),
+    { id: 'archive', heading: '保管', items: [{ id: 'archived', label: '保管', selected: onlyArchived, onSelect: () => setView({ archived: onlyArchived ? '' : '1', page: '1' }) }] },
+    { id: 'quick', heading: '追加条件', items: [...QUICK_FILTERS.filter(([value]) => value !== 'starred').map(([value, label]) => ({
+      id: value, label, ariaLabel: `追加条件：${label}`, selected: quick.includes(value), onSelect: () => setQuick(current => current.includes(value) ? current.filter(key => key !== value) : [...current, value]),
+    })), ...(quick.length ? [{ id: 'clear', label: '追加条件を外す', selected: false, onSelect: () => setQuick([]) }] : [])] },
+  ]} />
   const pageSizeSelect = (
     <PageSizeSelect value={pageSize} onChange={(value) => setPageSize(value || 20)} options={PAGE_SIZES} label={null} />
   )
@@ -692,7 +680,7 @@ export default function TagsTab({
       <FolderPanelNote>フォルダを消しても、中のタグは未分類に残ります</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void load()}>もう一度</Button></Notice>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => load({ userInitiated: true })}>もう一度</Button></Notice>
       ) : null}
     </>
   )
@@ -700,9 +688,9 @@ export default function TagsTab({
   const hasStatusColumn = liveOrder.shown.some(tag => tag.status === 'archived' || tag.cleanupReasons?.includes('duplicate_name'))
 
   const table = status === 'forbidden' ? (
-    <ListState kind="error" title="タグを見る権限がありません" description="タグを見るには権限が要ります。オーナーか管理者に追加を依頼してください。"  />
+    <ListState kind="error" title="タグを見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: loadErrorCause })} onRetry={() => load({ userInitiated: true })} />
   ) : status === 'error' ? (
-    <ListState kind="error" title="タグを読み込めませんでした" description="再読み込みしても直らない場合はエラー報告へ。" data-design-node="U0aKD" action={<><Button type="button" onClick={() => void load()} busyLabel="処理中…">もう一度読み込む</Button></>} />
+    <ListState kind="error" error={loadErrorCause} title="タグを読み込めませんでした" description={loadErrorCause instanceof ApiError && loadErrorCause.status === 429 ? undefined : '再読み込みしても直らない場合はエラー報告へ。'} data-design-node="U0aKD" onRetry={() => load({ userInitiated: true })} />
   ) : ready && visible.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
     <EmptyList
@@ -877,7 +865,7 @@ export default function TagsTab({
         </ListToolbarRow></ListToolbarFrame>}
       >
         {actionError ? (
-          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void load() }}>状態を確認する</Button></Notice>
+          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         <RefreshCover refreshing={status === 'loading' && loaded}>{table}</RefreshCover>
       </ListPageBody>

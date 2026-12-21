@@ -30,6 +30,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [display.test.ts](display.test.ts)
 - [history-table-react.test.tsx](history-table-react.test.tsx)
 - [qr-field-errors.test.tsx](qr-field-errors.test.tsx)
+- [store-card.test.ts](store-card.test.ts)（この店のカードの選び方。お客さまの画面とそろえる）
 - [visit-stamps.test.tsx](visit-stamps.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/visit-stamps`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

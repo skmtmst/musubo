@@ -1,9 +1,11 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { BadgeCheck, CreditCard, Hourglass, Pause, Plus } from 'lucide-react'
+import { BadgeCheck, Building2, CreditCard, Hourglass, Pause, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api, type OpsTenantRow, type OpsTenantSummary } from '@/lib/api'
 import { formatDate, formatDateTime, PLAN_STATUS_LABEL, planLabel, tenantDetailHref, opsCall } from '@/components/ops/ops-ui'
@@ -13,9 +15,8 @@ import Dialog from '@/components/shared/dialog'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import ListState from '@/components/shared/list-state'
-import { OpsListPage, OpsListToolbar } from './list-page'
+import { OpsListPage } from './list-page'
 import { DataTable, TableHeadRow, Th, Td, Tr, NameCell, RowNameLink, DateCell } from '@/components/shared/table'
-import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
@@ -59,7 +60,8 @@ function tenantState(row: OpsTenantRow): { label: string; tone: StatusBadgeTone 
   if (row.plan_status === 'past_due') return { label: '決済失敗', tone: 'danger' }
   if (row.plan_status === 'active') return { label: '契約中', tone: 'success' }
   if (row.plan_status === 'exempt') return { label: '課金対象外', tone: 'neutral' }
-  return { label: '請求解約', tone: 'neutral' }
+  if (row.plan_status === 'canceled') return { label: '請求解約', tone: 'neutral' }
+  return { label: '確認が必要', tone: 'neutral' }
 }
 
 /** 10/4 の形。 */
@@ -79,7 +81,6 @@ export default function OpsTenantsV8() {
   const lock = access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
-  const [newRestaurant, setNewRestaurant] = useState(false)
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState('')
 
@@ -119,7 +120,6 @@ export default function OpsTenantsV8() {
     if (createBusy) return
     setCreating(false)
     setNewName('')
-    setNewRestaurant(false)
     setCreateError('')
   }
 
@@ -128,11 +128,10 @@ export default function OpsTenantsV8() {
     if (!newName.trim()) { setCreateError('統括名を入力してください'); return }
     setCreateBusy(true)
     setCreateError('')
-    const res = await opsCall(api.ops.createTenant(newName.trim(), newRestaurant ? ['restaurant'] : []))
+    const res = await opsCall(api.ops.createTenant(newName.trim()))
     setCreateBusy(false)
     if (!res.success) { setCreateError(res.error || '作成できませんでした。時間をおいて、もう一度お試しください。'); return }
     setNewName('')
-    setNewRestaurant(false)
     setCreating(false)
     router.push(createPageReturnHref('/ops/tenants', res.data.id))
   }
@@ -152,27 +151,27 @@ export default function OpsTenantsV8() {
           <KpiCard presentation="cell" icon={<CreditCard size={16} aria-hidden="true" />} title="決済失敗" value={summary ? summary.pastDue : null} unit="社" detail={pastDue ? pastDue.name : 'Stripe で支払いが止まっている'} loading={kpiLoading} />
           <KpiCard presentation="cell" icon={<Pause size={16} aria-hidden="true" />} title="停止中" value={summary ? summary.suspended : null} unit="社" detail={suspended ? suspended.name : '運営が止めた契約先'} loading={kpiLoading} />
         </KpiBand>}
-        toolbar={<OpsListToolbar
+        toolbar={<ListToolbar singleRow
           search={{ value: q, onChange: setQ, placeholder: '統括名・メール・店舗名で探す', label: '契約先を探す' }}
-          filters={<SegmentedControl aria-label="契約の状態" fit="content" value={filter} onClear={() => setFilter('')} onChange={setFilter} options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices({ id: "tenants-state", label: "契約の状態", defaultValue: "", value: filter, options: [
             { value: '', label: 'すべて', count: loading || listLoadError ? undefined : rows.length },
             ...STATUS_FILTERS.map((f) => ({ value: f.key, label: f.label })),
-          ]} />}
+          ], onChange: setFilter })] }}
         />}
       >
         {loading && rows.length === 0 ? <ListState permissionScope="hq" kind="loading" title="契約先を読み込んでいます" />
-          : listLoadError && rows.length === 0 ? <ListState permissionScope="hq" kind="error" title="契約先を表示できませんでした" description={loadDescription(listLoadError)} error={listLoadError ?? undefined} onRetry={() => void load()} />
+          : listLoadError && rows.length === 0 ? <ListState permissionScope="hq" kind="error" title="契約先を表示できませんでした" description={loadDescription(listLoadError)} error={listLoadError ?? undefined} onRetry={() => load()} />
           : visible.length === 0 ? <ListState permissionScope="hq" kind="empty" title="該当する契約先がありません" description="検索の言葉や絞り込みを変えてください。" />
           : <DataTable aria-label="契約先" columnSizing="content" columnLayout={{ headHeight: 'var(--tpl-list-head-h)', rowHeight: 'var(--tpl-list-row-h)', gap: 'var(--space-16)', padding: '0 var(--tpl-list-inset)', collapseScope: 'page' }}>
             <thead><TableHeadRow data-table-layout="columns">
-              <Th grow>統括名</Th><Th>プラン</Th><Th>状態</Th><Th align="right" collapseAt="narrow">店舗</Th><Th align="right" collapseAt="narrow">権限者</Th><Th>利用 / 請求</Th><Th collapseAt="narrow">契約日</Th><Th>最終ログイン</Th><Th collapseAt="narrow">飲食店機能</Th>
+              <Th grow>統括名</Th><Th>プラン</Th><Th>状態</Th><Th align="right" collapseAt="narrow">店舗</Th><Th align="right" collapseAt="narrow">権限者</Th><Th>利用 / 請求</Th><Th collapseAt="narrow">契約日</Th><Th>最終ログイン</Th>
             </TableHeadRow></thead>
             <tbody>{visible.map((row) => {
               const state = tenantState(row)
               return <Tr data-table-layout="columns" key={row.id} href={tenantDetailHref(row.id)}>
                 <NameCell grow name={<RowNameLink href={tenantDetailHref(row.id)} title={row.name}><TruncatedText value={String(row.name ?? '')} /></RowNameLink>} />
                 <Td>{row.plan_status === 'trialing' && !row.plan_key ? 'トライアル' : planLabel(row.plan_key)}</Td>
-                <Td title={`利用 ${row.status === 'suspended' ? '利用停止' : row.status === 'archived' ? '解約済み' : '利用中'}・請求 ${PLAN_STATUS_LABEL[row.plan_status] ?? row.plan_status}`}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></Td>
+                <Td title={`利用 ${row.status === 'suspended' ? '利用停止' : row.status === 'archived' ? '解約済み' : '利用中'}・請求 ${(Object.prototype.hasOwnProperty.call(PLAN_STATUS_LABEL, row.plan_status) ? PLAN_STATUS_LABEL[row.plan_status] : row.plan_status)}`}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></Td>
                 <Td align="right" data-list-number collapseAt="narrow">{row.account_count}</Td>
                 <Td align="right" data-list-number collapseAt="narrow">{row.staff_count}</Td>
                 <Td><span className={styles.billing}>
@@ -181,7 +180,6 @@ export default function OpsTenantsV8() {
                 </span></Td>
                 <DateCell collapseAt="narrow"><span data-list-date-time>{formatDate(row.created_at).replace(/-/g, '/')}</span></DateCell>
                 <DateCell title={formatDateTime(row.last_login_at)}><span data-list-date-time>{monthDay(row.last_login_at)}</span></DateCell>
-                <Td collapseAt="narrow">{row.featurePacks.includes('restaurant') ? <StatusBadge dot={false}>使う</StatusBadge> : emptyValue('unknown')}</Td>
               </Tr>
             })}</tbody>
           </DataTable>}
@@ -190,7 +188,7 @@ export default function OpsTenantsV8() {
         open={creating}
         designWidth={520}
         designTop={240}
-        title="契約先を作る"
+        title="契約先を作る" headerIcon={<Building2 aria-hidden="true" />}
         confirmLabel="作る"
         cancelLabel="キャンセル"
         confirmIcon={<Plus size={16} aria-hidden="true" />}
@@ -202,12 +200,6 @@ export default function OpsTenantsV8() {
       >
         <div className={parts.dialogBody}>
           <Field label="統括名（会社名）" required><SaveErrorField names={["newName","new_name"]}><TextField value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="musubo株式会社" maxLength={100} aria-label="統括名（会社名）" /></SaveErrorField></Field>
-          <div className={styles.field}>
-            <span className={styles.smallLabel}>飲食店機能</span>
-            <div className={styles.fullSelect}>
-              <SaveErrorField names={["newRestaurant","new_restaurant"]}><Select aria-label="飲食店機能" value={newRestaurant ? 'use' : 'skip'} onChange={(value) => setNewRestaurant(value === 'use')} size="full" options={[{ value: 'skip', label: '使わない' }, { value: 'use', label: '使う' }]} /></SaveErrorField>
-            </div>
-          </div>
           <Notice tone="info">
             作ると、統括の最初の権限者へ招待を送れるようになります。プランは契約先の詳細で決めます。
           </Notice>

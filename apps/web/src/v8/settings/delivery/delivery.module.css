@@ -1,6 +1,6 @@
-/* ★V8-B デリバリー連携（DL-1 `dF4Ov`・DL-2 `OIY4Z`・DL-3 `kJLks`・DL-4 `X5d8UF`／2026-10-12 承認）。寸法は globals.css の --tpl-e1-dl-* だけを使う。板の頭は型（PageHeading）が持つ。 */
+/* ★V8-B デリバリー連携（DL-1 `dF4Ov`・DL-2 `OIY4Z`・DL-3 `kJLks`・DL-4 `X5d8UF`）。寸法は globals.css の --tpl-e1-dl-* だけを使う。板の頭は型（PageHeading）が持つ。 */
 
-.body { display: flex; flex-direction: column; gap: var(--tpl-e1-dl-gap); padding: var(--tpl-e1-dl-body-pad); }
+.body { display: flex; flex-direction: column; gap: var(--tpl-e1-dl-gap); }
 
 /* カードは1列で横幅いっぱい（上下左右20・行の間12）。
    角丸・線・影は共通の Card（appearance="outlined"）に任せる。

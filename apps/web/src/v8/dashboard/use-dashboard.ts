@@ -98,8 +98,11 @@ export function useDashboard(usageStyle?: 'standard' | 'ec') {
   const [preferenceSaving, setPreferenceSaving] = useState(false)
   const preferenceSaveInFlight = useRef(false)
   const [preferenceSaveError, setPreferenceSaveError] = useState<{ message: string; conflict: boolean } | null>(null)
-  const [inboxSummary, setInboxSummary] = useState<PendingInboxSummary | null>(null)
-  const [inboxFailed, setInboxFailed] = useState(false)
+  /* 受信の集計は「どの店の集計か」を付けて持ち、選んでいる店と違うものは出さない（切り替えた直後に前の店の件数を残さない）。 */
+  const [inboxReport, setInboxReport] = useState<{ accountId: string | null; summary: PendingInboxSummary | null; failed: boolean } | null>(null)
+  const inboxCurrent = inboxReport !== null && inboxReport.accountId === selectedAccountId
+  const inboxSummary = inboxCurrent ? inboxReport.summary : null
+  const inboxFailed = inboxCurrent ? inboxReport.failed : false
   const [shipmentSummary, setShipmentSummary] = useState<ShipmentSummary | null>(null)
   const [shipmentState, setShipmentState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [pendingPhotos, setPendingPhotos] = useState<number | null>(null)
@@ -135,16 +138,13 @@ export function useDashboard(usageStyle?: 'standard' | 'ec') {
     },
     [],
   )
-  const handleInboxSummary = useCallback((summary: PendingInboxSummary | null, ok?: boolean) => {
+  const handleInboxSummary = useCallback((summary: PendingInboxSummary | null, ok?: boolean, accountId?: string | null) => {
+    const owner = accountId ?? null
     if (ok === false) {
-      setInboxSummary(null)
-      setInboxFailed(true)
+      setInboxReport({ accountId: owner, summary: null, failed: true })
       return
     }
-    if (summary) {
-      setInboxSummary(summary)
-      setInboxFailed(false)
-    }
+    if (summary) setInboxReport({ accountId: owner, summary, failed: false })
   }, [])
 
   const loadRequestId = useRef(0)

@@ -78,7 +78,7 @@ function unchecked() {
       fingerprint: 'fp-1',
       pageCount: 1,
       maxPages: 10,
-      selfCheck: { ok: true, message: '自前の検査を通りました。' },
+      selfCheck: { ok: true, message: 'musuboで確かめました。' },
       deviceConfirmed: false,
       deviceConfirmedAt: null,
       versionNumber: null,
@@ -103,7 +103,7 @@ beforeEach(async () => {
   root = createRoot(container)
   net.validateResult = {
     success: true,
-    data: { checks: [{ key: 'line', ok: true, message: 'LINEの検査を通りました。' }] },
+    data: { checks: [{ key: 'line', ok: true, message: 'LINEに送れる形です。' }] },
   }
   net.confirmResult = { success: true, data: { confirmedAt: '2026-09-27T00:00:00', fingerprint: 'fp-1' } }
 })
@@ -117,7 +117,7 @@ afterEach(async () => {
 })
 
 describe('公開の前の確認', () => {
-  it('自前・LINE・実機の確認とページ数を出す', async () => {
+  it('自前・LINEの確認とページ数を出し、実機で見た確認は出さない', async () => {
     net.checkResult = unchecked()
     await act(async () => {
       root.render(<RichMenuCreateV8 editGroupId="g1" />)
@@ -125,26 +125,13 @@ describe('公開の前の確認', () => {
     await flush()
 
     const text = container.textContent ?? ''
-    expect(text).toContain('自前の検査')
-    expect(text).toContain('LINE の検査')
-    expect(text).toContain('スマホの LINE で見た')
+    expect(text).toContain('musuboで確かめる')
+    expect(text).toContain('LINEで確かめる')
+    expect(text).not.toContain('スマホの LINE で見た')
     expect(screen.getByTitle('ページ数: 1 / 10')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '見直す' })).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'スマホで見た' })).toBeTruthy()
-  })
-
-  it('実機で見たを押すと確認済みになる', async () => {
-    net.checkResult = unchecked()
-    await act(async () => {
-      root.render(<RichMenuCreateV8 editGroupId="g1" />)
-    })
-    await flush()
-    expect(container.textContent).toContain('管理画面の見本だけでは公開できません')
-
-    await click('スマホで見た')
-    await flush()
-    expect(net.confirmDevice).toHaveBeenCalledExactlyOnceWith('g1')
-    expect(container.textContent).toContain('スマホの実機で確認済みです')
+    expect(screen.queryByRole('button', { name: 'スマホで見た' })).toBeNull()
+    expect(net.confirmDevice).not.toHaveBeenCalled()
   })
 
   it('LINEの検査を通すと結果が出る', async () => {
@@ -157,7 +144,7 @@ describe('公開の前の確認', () => {
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1]) })
     await flush()
     expect(net.validatePublish).toHaveBeenCalledExactlyOnceWith('g1')
-    expect(container.textContent).toContain('LINEの受付に通りました。')
+    expect(container.textContent).toContain('LINEに送れる形です。')
   })
 
   it('読めないときは読み込めなかったとだけ出す', async () => {

@@ -17,7 +17,6 @@ export interface BillingPlanView {
   yearlyYen: number
   priceFromStripe: boolean
   yearlyPriceFromStripe: boolean
-  monthlyImages: number
   maxStaff: number | null
   features: string[]
   recommended: boolean

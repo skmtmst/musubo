@@ -191,13 +191,14 @@ describe('素材の引用を LINE の種別に直す', () => {
     expect(out.messageContent).not.toContain('assetId')
   })
 
-  it('クーポンは使用ボタンつきカードに直す', () => {
+  it('クーポンは「クーポンを見る」のカードに直す（押しただけでは使用済みにしない）', () => {
     const out = bubbleLegacyMessage({
       id: 'b', type: 'coupon',
       content: { assetId: 'a', assetName: '夏クーポン',startsAt:'2026-01-01T00:00',endsAt:'2027-01-01T00:00',description: '500円引き', actionUrl: 'https://example.com/c' },
     })
     expect(out.messageType).toBe('flex')
-    expect(out.messageContent).toContain('coupon_use:a')
+    expect(out.messageContent).toContain('page=coupons&couponId=a')
+    expect(out.messageContent).not.toContain('postback')
   })
 
   it('リサーチはLIFFで回答するボタンに直す', () => {

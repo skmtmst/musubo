@@ -370,7 +370,7 @@ describe('共通アクションAPI', () => {
     expect(body.data.trigger).toBe('tag.added');
     expect(body.data.actionTypes).toHaveLength(13);
     expect(body.data.actionTypes.every((item) => item.schema.type === 'object')).toBe(true);
-    expect(body.data.tags).toEqual([{ id: 'tag-1', name: '会員' }]);
+    expect(body.data.tags).toEqual([{ id: 'tag-1', name: '会員', groupId: null }]);
   });
 });
 

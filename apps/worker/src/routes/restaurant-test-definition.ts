@@ -1,3 +1,4 @@
+import {accountCustomerLook} from '../services/customer-look.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
@@ -53,6 +54,17 @@ export function authenticatedTenantId(c: Context<Env>): string {
 
 export /** 1人の認証済み担当者は1つの飲食店組織に所属する。複数所属は権限モデルが定義されるまで扱わない。 */
 async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext | null> {
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  if (scopedAccountId) {
+    const ownedStore = await dbFor(c.env).prepare(`SELECT
+      o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
+      FROM rt_stores s JOIN rt_organizations o ON o.id = s.organization_id
+      LEFT JOIN tenants t ON t.id = o.tenant_id
+      WHERE s.line_account_id = ? AND COALESCE(o.tenant_id, ?) = ?
+      LIMIT 1`).bind(scopedAccountId, DEFAULT_TENANT_ID, authenticatedTenantId(c))
+      .first<OrganizationRow & { scoped_store_id: string }>();
+    return ownedStore ? { ...ownedStore, scopedStoreId: ownedStore.scoped_store_id } : null;
+  }
   const requestedTenant = tenantId(c);
   if (requestedTenant) {
     return organizationByTenantId(c, requestedTenant);
@@ -60,25 +72,24 @@ async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext
 
   const id = accountId(c);
   if (!id) return null;
-  const organization = await dbFor(c.env).prepare(
-    `SELECT o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status
-     FROM rt_organizations o
-     LEFT JOIN tenants t ON t.id = o.tenant_id
-     WHERE o.account_id = ? LIMIT 1`,
-  ).bind(id).first<OrganizationRow>();
-  if (organization) return { ...organization, scopedStoreId: null };
-
-  const storeOrganization = await dbFor(c.env).prepare(`SELECT
-      o.id, o.account_id, o.tenant_id, t.name AS tenant_name,
-      o.name, o.status, s.id AS scoped_store_id
-    FROM rt_stores s
-    JOIN rt_organizations o ON o.id = s.organization_id
-    LEFT JOIN tenants t ON t.id = o.tenant_id
-    WHERE s.line_account_id = ?
-    LIMIT 1`).bind(id).first<OrganizationRow & { scoped_store_id: string }>();
-  return storeOrganization
-    ? { ...storeOrganization, scopedStoreId: storeOrganization.scoped_store_id }
-    : null;
+  // アカウントIDで直接持つ組織を先に、無ければ店舗のつながる組織を使う。2つの読み取りを1回の往復にまとめる。
+  const found = await dbFor(c.env).prepare(`SELECT * FROM (
+      SELECT 0 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, NULL AS scoped_store_id
+      FROM rt_organizations o
+      LEFT JOIN tenants t ON t.id = o.tenant_id
+      WHERE o.account_id = ?
+      UNION ALL
+      SELECT 1 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
+      FROM rt_stores s
+      JOIN rt_organizations o ON o.id = s.organization_id
+      LEFT JOIN tenants t ON t.id = o.tenant_id
+      WHERE s.line_account_id = ?
+    ) ORDER BY priority LIMIT 1`).bind(id, id).first<OrganizationRow & { priority: number; scoped_store_id: string | null }>();
+  if (!found) return null;
+  const { priority, scoped_store_id, ...organization } = found;
+  return priority === 0
+    ? { ...organization, scopedStoreId: null }
+    : { ...organization, scopedStoreId: scoped_store_id };
 }
 
 export /** 必要な書込時だけ実組織を作る。同時要求は統括と account_id の一意制約へ収束させ、INSERT 後の SELECT で勝者を取得する。 */
@@ -105,19 +116,42 @@ async function ensureOrganizationForAuthenticatedTenant(
   return organizationByTenantId(c, staffTenantId);
 }
 
-export async function selectedRestaurantStore(
+/** 1つの要求の中で同じ組織の選択中の店舗を何度も読まないよう、要求ごとに覚えておく。 */
+const selectedStoreReads = new WeakMap<Request, Map<string, Promise<SelectedRestaurantStore | null>>>();
+
+export function selectedRestaurantStore(
+  c: Context<Env>,
+  organizationId: string,
+): Promise<SelectedRestaurantStore | null> {
+  let reads = selectedStoreReads.get(c.req.raw);
+  if (!reads) {
+    reads = new Map();
+    selectedStoreReads.set(c.req.raw, reads);
+  }
+  const key = `${organizationId}\u0000${c.get('restaurantScopedAccountId') ?? ''}`;
+  const cached = reads.get(key);
+  if (cached) return cached;
+  const read = readSelectedRestaurantStore(c, organizationId);
+  reads.set(key, read);
+  read.catch(() => reads!.delete(key));
+  return read;
+}
+
+async function readSelectedRestaurantStore(
   c: Context<Env>,
   organizationId: string,
 ): Promise<SelectedRestaurantStore | null> {
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (!tokenHash) return null;
+  const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   return dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name
     FROM admin_sessions session
     JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
     WHERE session.token_hash = ?
       AND session.expires_at > ?
       AND s.organization_id = ?
-    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId)
+      AND (? IS NULL OR s.line_account_id = ?)
+    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId, scopedAccountId, scopedAccountId)
     .first<SelectedRestaurantStore>();
 }
 
@@ -126,19 +160,26 @@ export async function organizationFor(
   options: { ignoreSession?: boolean } = {},
 ): Promise<OrganizationContext | null> {
   const organization = await baseOrganizationFor(c);
-  if (!organization || options.ignoreSession) return organization;
+  if (!organization || options.ignoreSession || c.get('restaurantScopedAccountId')) return organization;
   const selected = await selectedRestaurantStore(c, organization.id);
   return selected ? { ...organization, scopedStoreId: selected.id } : organization;
 }
 
 export async function storeBelongsTo(c: Context<Env>, organizationId: string, storeId: string): Promise<boolean> {
-  const selected = await selectedRestaurantStore(c, organizationId);
+  // 選択中の店舗・店舗の行・見える範囲は互いに依存しないので、同時に読む（判定の順番は今までどおり）。
+  const scopeRead = getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
+  scopeRead.catch(() => undefined);
+  const [selected, row] = await Promise.all([
+    selectedRestaurantStore(c, organizationId),
+    dbFor(c.env, storeId).prepare(
+      'SELECT line_account_id FROM rt_stores WHERE id = ? AND organization_id = ? LIMIT 1',
+    ).bind(storeId, organizationId).first<{ line_account_id: string | null }>(),
+  ]);
   if (selected && selected.id !== storeId) return false;
-  const row = await dbFor(c.env, storeId).prepare(
-    'SELECT line_account_id FROM rt_stores WHERE id = ? AND organization_id = ? LIMIT 1',
-  ).bind(storeId, organizationId).first<{ line_account_id: string | null }>();
   if (!row) return false;
-  const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  if (scopedAccountId && row.line_account_id !== scopedAccountId) return false;
+  const scope = await scopeRead;
   return row.line_account_id ? scope.ids.includes(row.line_account_id) : !scope.isAccountScoped;
 }
 
@@ -161,6 +202,8 @@ export async function validateStoreLineAccount(
   c: Context<Env>,
   lineAccountId: string,
 ): Promise<boolean> {
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  if (scopedAccountId && lineAccountId !== scopedAccountId) return false;
   const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
   return canAccessLineAccount(scope.accounts, c.get('staff'), lineAccountId);
 }
@@ -171,6 +214,7 @@ export async function updateSelectedRestaurantStore(
 ): Promise<boolean> {
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (!tokenHash) return false;
+  selectedStoreReads.delete(c.req.raw);
   const result = await dbFor(c.env).prepare(`UPDATE admin_sessions
     SET selected_restaurant_store_id = ?
     WHERE token_hash = ? AND expires_at > ?`).bind(
@@ -230,7 +274,7 @@ async function overlappingReservationExists(
   const params: unknown[] = [storeId, tableId, endsAt, startsAt];
   let sql = `SELECT 1 AS ok FROM rt_reservations
     WHERE store_id = ? AND EXISTS(SELECT 1 FROM rt_reservation_table_links l WHERE l.reservation_id=rt_reservations.id AND l.table_id=?)
-      AND status NOT IN ('cancelled', 'no_show')
+      AND status NOT IN ('cancelled', 'no_show') AND departed_at IS NULL
       AND (status<>'pending' OR hold_expires_at IS NULL OR julianday(hold_expires_at)>julianday('now'))
       AND julianday(starts_at) < julianday(?) AND julianday(ends_at) > julianday(?)`;
   if (excludeId) {
@@ -305,14 +349,15 @@ export async function insertSeatWaitlistEntry(
   },
 ): Promise<
   | { ok: true; id: string }
-  | { ok: false; error: 'invalid_slot' | 'invalid_party' | 'invalid_starts_at' | 'starts_at_in_past' | 'missing_customer' | 'invalid_phone' | 'already_waiting' | 'registration_closed' | 'waitlist_limit' | 'closure_conflict' }
+  | { ok: false; error: 'waitlist_disabled' | 'invalid_slot' | 'invalid_party' | 'invalid_starts_at' | 'starts_at_in_past' | 'missing_customer' | 'invalid_phone' | 'already_waiting' | 'registration_closed' | 'waitlist_limit' | 'closure_conflict' }
 > {
   const startsAtMs = Date.parse(input.startsAt);
   if (Number.isNaN(startsAtMs)) return { ok: false, error: 'invalid_starts_at' };
   if (startsAtMs <= Date.now()) return { ok: false, error: 'starts_at_in_past' };
   if(startsAtMs<=Date.now()+60*60_000)return {ok:false,error:'registration_closed'};
   const account=await db.prepare('SELECT line_account_id FROM rt_stores WHERE id=?').bind(input.storeId).first<{line_account_id:string}>();
-  if(account)await finishExpiredWaitlists(db,account.line_account_id);
+  if(account?.line_account_id){const {look}=await accountCustomerLook(db,account.line_account_id);if(look.showFullSlots===false || look.waitlistEnabled===false)return {ok:false,error:'waitlist_disabled'};}
+  if(account?.line_account_id)await finishExpiredWaitlists(db,account.line_account_id);
   if (!Number.isInteger(input.guestCount) || input.guestCount < 1 || input.guestCount > 100) {
     return { ok: false, error: 'invalid_party' };
   }
@@ -366,6 +411,7 @@ export async function insertSeatWaitlistEntry(
 }
 
 export const SEAT_WAITLIST_ERROR_STATUS: Record<string, number> = {
+  waitlist_disabled:403,
   invalid_phone: 400,
   invalid_slot: 400,
   invalid_party: 400,
@@ -382,9 +428,11 @@ async function storeInOrganization(
   organizationId: string,
   storeId: string,
 ): Promise<{ id: string; timezone: string } | null> {
+  const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const row = await dbFor(c.env).prepare(
-    `SELECT id, timezone FROM rt_stores WHERE id = ? AND organization_id = ? AND status != 'archived'`,
-  ).bind(storeId, organizationId).first<{ id: string; timezone: string }>();
+    `SELECT id, timezone FROM rt_stores WHERE id = ? AND organization_id = ? AND status != 'archived'
+      AND (? IS NULL OR line_account_id = ?)`,
+  ).bind(storeId, organizationId, scopedAccountId, scopedAccountId).first<{ id: string; timezone: string }>();
   return row ?? null;
 }
 

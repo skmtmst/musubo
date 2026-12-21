@@ -128,16 +128,17 @@ for (const width of PC_WIDTHS) {
     await expect(page.getByText('開店準備を始めましょう')).toBeVisible()
     await page.screenshot({ path: `${OUT}/${width}-02-popup.png`, fullPage: false })
 
-    /* 「あとで」で閉じたら、帯の「開店準備 N/9」の札から開き直せる（枠02の足の注記）。 */
+    /* 「あとで」で閉じたら、上の帯の「開店準備 N/8」の札からはじめの設定へ移る。 */
     await popup.getByRole('button', { name: 'あとで', exact: true }).click()
     await expect(popup).toHaveCount(0)
-    const chip = page.locator('[data-setup-chip="open"]')
+    const chip = page.getByRole('banner').locator('[data-setup-chip="open"]')
     await expect(chip, '帯の開店準備の札が無い').toBeVisible()
     await page.screenshot({ path: `${OUT}/${width}-02-closed-chip.png`, fullPage: false })
 
     await chip.click()
-    await expect(popup, '札から開き直せない').toBeVisible()
-    await page.screenshot({ path: `${OUT}/${width}-02-reopened.png`, fullPage: false })
+    await expect(page, '札からはじめの設定へ移れない').toHaveURL(/\/getting-started\/?$/)
+    await expect(popup).toHaveCount(0)
+    await page.screenshot({ path: `${OUT}/${width}-02-getting-started.png`, fullPage: false })
   })
 
   test(`${width}px 枠14 手順別ガイド`, async ({ page }) => {
@@ -271,13 +272,11 @@ test(`${MOBILE_WIDTH}px 枠14 吹き出しは画面下部固定`, async ({ page 
     .toBeVisible({ timeout: 15000 })
   /*
     本人回答「スマホは画面下部固定の簡易表示」。
-    吹き出しは画面下部に固定し、いちばん下の帯とは重ねない（重ねると説明が読めない）。
+    吹き出しは画面下部に固定する。黒いガイド帯は出さない（A03）。
   */
   const box = await balloon.boundingBox()
-  const barBox = await page.locator('[data-guide-bar]').boundingBox()
   const viewport = page.viewportSize()
   expect(viewport.height - (box.y + box.height), '吹き出しが画面下部に固定されていない').toBeLessThanOrEqual(120)
-  expect(box.y + box.height, '吹き出しがガイド帯に重なっている').toBeLessThanOrEqual(barBox.y + 1)
-  expect(viewport.height - (barBox.y + barBox.height), 'ガイド帯が画面の最下部にない').toBeLessThanOrEqual(1)
+  await expect(page.locator('[data-guide-bar]'), '黒いガイド帯が残っている').toHaveCount(0)
   await page.screenshot({ path: `${OUT}/${MOBILE_WIDTH}-14-guide-bottom.png`, fullPage: false })
 })

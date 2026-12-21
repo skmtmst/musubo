@@ -341,7 +341,7 @@ export default function MessageKindFields({ kind, value, onChange, composer = fa
             upload={upload('video')}
             onChange={(url) => set({ originalContentUrl: url ?? '' })}
             onMediaPick={pickFrom ? () => setPicking({ kind: 'video', apply: (url) => set({ originalContentUrl: url }) }) : undefined}
-            urlEntry={{ value: v.originalContentUrl, onChange: (url) => set({ originalContentUrl: url }), label: '動画のURL', placeholder: 'https://…/movie.mp4' }}
+            dropsToLibrary={Boolean(pickFrom)}
           /></SaveErrorField>
           <SaveErrorField names={["previewImageUrl","v.previewImageUrl","preview_image_url","v.preview_image_url"]}><MediaSlot
             size="compact"
@@ -353,7 +353,7 @@ export default function MessageKindFields({ kind, value, onChange, composer = fa
             upload={upload('image')}
             onChange={(url) => set({ previewImageUrl: url ?? '' })}
             onMediaPick={pickFrom ? () => setPicking({ kind: 'image', apply: (url) => set({ previewImageUrl: url }) }) : undefined}
-            urlEntry={{ value: v.previewImageUrl, onChange: (url) => set({ previewImageUrl: url }), label: 'サムネイル画像のURL', placeholder: 'https://…/thumbnail.jpg' }}
+            dropsToLibrary={Boolean(pickFrom)}
           /></SaveErrorField>
         </div>
         <p className={hintClass}>
@@ -397,9 +397,9 @@ export default function MessageKindFields({ kind, value, onChange, composer = fa
             setAutoDuration(Boolean(ms && ms > 0))
             set(ms && ms > 0 ? { originalContentUrl: url, duration: String(ms / 1000) } : { originalContentUrl: url })
           } }) : undefined}
-          urlEntry={{ value: v.originalContentUrl, onChange: (url) => { setAutoDuration(false); set({ originalContentUrl: url }) }, label: '音声のURL', placeholder: 'https://…/voice.m4a' }}
+          dropsToLibrary={Boolean(pickFrom)}
         /></SaveErrorField>
-        <p className={hintClass}>m4a、200MBまで。URL で入れるときは https で公開されている必要があります。</p>
+        <p className={hintClass}>m4a、200MBまで。</p>
         {autoDuration && v.duration ? (
           <p className={hintClass}>
             {`長さ ${v.duration} 秒（ファイルから読みました）`}{' '}

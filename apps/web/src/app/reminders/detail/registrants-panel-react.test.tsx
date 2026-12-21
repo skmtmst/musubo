@@ -1,18 +1,17 @@
 // @vitest-environment happy-dom
 vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
-import { join as sourceJoin } from 'node:path'
 import React, { act } from 'react'
-import fs from 'node:fs'
-import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RegistrantsTab } from '@/v8/reminders/detail'
+import ReminderDetailV8Page, { RegistrantsTab } from '@/v8/reminders/detail'
 // 登録者のタブは画面の説明の帯を持つので、画面と同じく説明の器の中に置く。
 import { PageExplanationProvider } from '@/components/shared/page-explanation'
 
+const navMock = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
 const apiMock = vi.hoisted(() => ({
   get: vi.fn(),
+  runs: vi.fn(),
   list: vi.fn(),
   updateTargetDate: vi.fn(),
   cancel: vi.fn(),
@@ -20,6 +19,12 @@ const apiMock = vi.hoisted(() => ({
 }))
 
 vi.mock('next/link', () => ({ default: ({ children }: { children: unknown }) => <>{children}</> }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: navMock.push, replace: navMock.replace, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  usePathname: () => '/reminders/detail',
+  useSearchParams: () => new URLSearchParams('id=reminder-1'),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 
 /*
  * 共通の Select は listbox の部品で、その操作は部品自身の試験が持つ。
@@ -43,6 +48,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   api: { reminders: {
     get: apiMock.get,
+    runs: apiMock.runs,
     registrants: {
       list: apiMock.list,
       updateTargetDate: apiMock.updateTargetDate,
@@ -57,9 +63,6 @@ const registrant = {
   status: 'active', reminderVersionId: 'snapshot-1', sourceKind: 'manual', createdAt: '2026-09-01T00:00:00.000Z',
   updatedAt: '2026-09-01T00:00:00.000Z', cancelledAt: null, lockVersion: 4,
 }
-const detailSource = fs.readFileSync(sourceJoin(__dirname, '../../../v8/reminders/detail.tsx'), 'utf8')
-/* 完全切り替え：管理画面 の一覧 page.tsx は捨て、V8 の list-v8.tsx を見る。 */
-const listSource = fs.readFileSync(path.resolve(__dirname, '../../../v8/reminders/list.tsx'), 'utf8')
 
 let host: HTMLDivElement
 let root: Root
@@ -151,12 +154,34 @@ async function pickTargetDate(label: string, iso: string) {
 }
 
 describe('リマインダ詳細の登録者管理 (#868)', () => {
-  it('正本URLはstatic exportで再読込できるdetail?idに統一し、動的URLを作らない', () => {
-    expect(detailSource).toContain("params.set('id', reminderId)")
-    expect(detailSource).toContain('`/reminders/detail?${params.toString()}`')
-    expect(listSource).toContain('`/reminders/detail?id=${encodeURIComponent(id)}`')
-    expect(detailSource).not.toContain('`/reminders/${encodeURIComponent(reminderId)}`')
-    expect(listSource).not.toContain('`/reminders/${encodeURIComponent(')
+  it('正本URLはstatic exportで再読込できるdetail?idに統一し、動的URLを作らない', async () => {
+    apiMock.get.mockResolvedValue({ success: true, data: { id: 'reminder-1', name: '予約前のお知らせ', isActive: true, triggerType: 'booking', deliveryMode: 'time', steps: [], createdAt: '', updatedAt: '' } })
+    apiMock.runs.mockResolvedValue({
+      success: true,
+      data: {
+        reminder: { id: 'reminder-1', lineAccountId: 'account-a', name: '予約前のお知らせ', isActive: true, lifecycleStatus: 'published', stopConditions: null, hasPublishedVersion: true },
+        summary: { sent: 0, scheduled: 0, stopped: 0, errors: 0, targetCount: 0, nextScheduledAt: null },
+        steps: [],
+        items: [],
+        pagination: { total: 0, limit: 20, offset: 0 },
+      },
+    })
+    await act(async () => {
+      root.render(<ReminderDetailV8Page />)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const registrantsTab = await waitFor(() => {
+      const tab = [...host.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.includes('登録者'))
+      expect(tab).toBeTruthy()
+      return tab as HTMLElement
+    })
+    await act(async () => {
+      fireEvent.click(registrantsTab)
+      await Promise.resolve()
+    })
+    expect(navMock.replace).toHaveBeenCalledWith('/reminders/detail?id=reminder-1&tab=registrants')
+    expect(navMock.replace).not.toHaveBeenCalledWith(expect.stringMatching(/\/reminders\/reminder-1/))
   })
 
   it('直URLの登録者一覧から基準日を保存し、リマインダID・版番号を実APIへ渡す', async () => {

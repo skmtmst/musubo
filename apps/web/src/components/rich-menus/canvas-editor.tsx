@@ -3,6 +3,7 @@ import type { Area } from './area-types'
 export type { Area } from './area-types'
 
 import { intentLabelOf } from '@/components/rich-menus/area-properties'
+import { isAreaActionConfigured } from '@/components/rich-menus/action-drafts'
 import Notice from '@/components/shared/notice'
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -49,8 +50,10 @@ type Props = {
   showTools?: boolean
   /** 拡大の切り替えの帯を出す。既定は showTools と同じ。 */
   showZoom?: boolean
-  /** 画像の幅の上限（px）。渡すと、置き場の幅に合わせてこの幅まで縮める（採用案 Wmch0 は 320）。 */
+  /** 画像の幅の上限（px）。渡すと、置き場の幅に合わせてこの幅まで縮める。 */
   maxWidth?: number
+  /** 画像の高さの上限（px）。右の一覧の高さへそろえるときに渡す。 */
+  maxHeight?: number
 }
 
 function snap(value: number, others: number[]): number {
@@ -60,9 +63,9 @@ function snap(value: number, others: number[]): number {
   return value
 }
 
-/** 読み上げと一覧で使う名前。未命名なら位置から通し番号を振る。 */
+/** 読み上げと一覧で使う名前。未命名なら動きの名前、動きも未設定なら位置から通し番号を振る。 */
 export function areaDisplayName(area: Area, index: number): string {
-  return area.label?.trim() || `${index + 1}番目のボタン`
+  return area.label?.trim() || (isAreaActionConfigured(area) ? intentLabelOf(area) : `${index + 1}番目のボタン`)
 }
 
 function isOverlapping(a: Area, others: Area[]): boolean {
@@ -93,6 +96,7 @@ export function CanvasEditor({
   showTools = true,
   showZoom,
   maxWidth,
+  maxHeight,
 }: Props) {
   const canvasRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -103,14 +107,18 @@ export function CanvasEditor({
   const [limitNotice, setLimitNotice] = useState('')
 
   useEffect(() => {
-    if (appearance !== 'v8' || (showTools && maxWidth === undefined)) return
+    if (appearance !== 'v8' || (showTools && maxWidth === undefined && maxHeight === undefined)) return
     const viewport = viewportRef.current
     if (!viewport) return
     const fit = () => {
       const width = viewport.getBoundingClientRect().width
       if (width <= 0) return
-      // 採用案 Wmch0：置き場の幅いっぱい、maxWidth まで。
-      if (maxWidth !== undefined) setScale(Math.min(width, maxWidth) / dims.width)
+      // 採用案 Wmch0：置き場の幅いっぱい、maxWidth・maxHeight（右の面一覧の高さ）まで。
+      if (maxWidth !== undefined || maxHeight !== undefined) {
+        const widthScale = (maxWidth !== undefined ? Math.min(width, maxWidth) : width) / dims.width
+        const heightScale = maxHeight !== undefined ? maxHeight / dims.height : Infinity
+        setScale(Math.min(widthScale, heightScale))
+      }
       // 絵（・）：画像は左右に 22 ずつ空けて、幅は 600 まで（1152 の板で 480）。
       else setScale(Math.min(width - 44, 600) / dims.width)
     }
@@ -118,7 +126,7 @@ export function CanvasEditor({
     const observer = new ResizeObserver(fit)
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [appearance, showTools, dims.width, maxWidth])
+  }, [appearance, showTools, dims.width, dims.height, maxWidth, maxHeight])
 
   function toImageCoord(clientX: number, clientY: number) {
     // 描画前は ref がまだ無い。非null断言の代わりに原点へ倒す。

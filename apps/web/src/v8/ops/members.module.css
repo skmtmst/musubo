@@ -7,7 +7,6 @@
 .listTitle { margin: 0; font-size: var(--polish-text-section); font-weight: 700; color: var(--color-ink); }
 .listCount { margin: var(--polish-space-row) 0 var(--polish-space-card); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .listFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--polish-space-card); color: var(--color-ink-faint); font-size: var(--text-micro); }
-.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 1339.98px) { .layout { display: flex; flex-direction: column; } .securityAside { border-left: 0; border-top: 1px solid var(--color-divider); } }
 
 .invite {

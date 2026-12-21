@@ -1,10 +1,15 @@
+import {accountCustomerLook} from '../services/customer-look.js';
+import { restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
-import { restaurantReservationAnswerError } from '@line-crm/shared';
+import { ageFromBirthday, restaurantReservationAnswerError } from '@line-crm/shared';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { normalizePhone } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { identity } from './restaurant-customer-identity.js';
+import { restaurantCoursePhoto } from '../services/restaurant-customer-menu.js';
+import { registerRestaurantCustomerMenuRoutes } from './restaurant-customer-menu.js';
 import { restaurantSeatCapacity } from '../services/restaurant-seat-capacity.js';
 import { referralCandidates } from '../services/restaurant-referrals.js';
 import { collectInputs, parseLayout, normalizeBookingValue } from '@line-crm/shared';
@@ -18,6 +23,9 @@ import {
   DEFAULT_TENANT_ID,
   activeTenantLineAccountSql,
   getBookingAdminSettings,
+  getFixedFriendField,
+  jstNow,
+  validateFriendFieldValue,
 } from '@line-crm/db';
 import type { RestaurantCustomerHoldInput, RestaurantCustomerConfirmInput } from '@line-crm/shared';
 import { restaurantTestEnabled } from '../lib/environment-features.js';
@@ -51,6 +59,7 @@ restaurantCustomerBooking.use('/api/liff/restaurant/*', async (c, next) => {
   c.header('Cache-Control', 'no-store');
   await next();
 });
+registerRestaurantCustomerMenuRoutes(restaurantCustomerBooking);
 async function storeFor(
   c: Context<Env>,
   accountId: string,
@@ -104,6 +113,8 @@ restaurantCustomerBooking.get(
       undefined,
       c.req.query('courseId'),
     );
+    const {look}=await accountCustomerLook(c.env.DB,self.accountId);
+    if(result && look.showFullSlots===false){result.data.slots=result.data.slots.filter(slot=>slot.available || slot.unavailableReason && slot.unavailableReason!=='full');if(result.data.unavailableReason==='full')delete result.data.unavailableReason;}
     return result
       ? liffBookingJson(c, { success: true, data: result.data })
       : liffBookingJson(c,
@@ -127,11 +138,15 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
     body.guestCount < 1 ||
     body.guestCount > 100 ||
     typeof body.requestId !== 'string' ||
-    !/^[a-zA-Z0-9_-]{8,128}$/.test(body.requestId)
+    !/^[a-zA-Z0-9_-]{8,128}$/.test(body.requestId) ||
+    (typeof body.customerBirthday === 'string' && body.customerBirthday.trim() !== '' && ageFromBirthday(body.customerBirthday.trim()) === null)
   )
-    return liffBookingInputError(c, { success: false, error: 'invalid_hold' }, 400, ["note","customerPhone","startsAt","guestCount","requestId"]);
+    return liffBookingInputError(c, { success: false, error: 'invalid_hold' }, 400, ["note","customerPhone","customerBirthday","startsAt","guestCount","requestId"]);
   const store = await storeFor(c, self.accountId, body.storeId);
   if (!store) return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
+  if (body.allergies !== undefined && body.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+  const holdAllergies = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), store.id, body.allergies);
+  if (holdAllergies && !holdAllergies.ok) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
   const db = dbFor(c.env, store.id),
     startsAt = new Date(body.startsAt).toISOString();
   const course = await customerCourse(db, store.id, body.courseId);
@@ -147,6 +162,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
       old.note !== customerDetailValue(body.note) ||
       (body.customerName!==undefined&&old.customer_name!==customerDetailValue(body.customerName)) ||
       (body.allergyNote!==undefined&&old.allergy_note!==customerDetailValue(body.allergyNote)) ||
+      (holdAllergies?.ok && JSON.stringify(holdAllergies.values) !== old.allergies_json) ||
       (normalizePhone(old.customer_phone ?? '') || null) !== (normalizePhone(body.customerPhone ?? '') || null) ||
       old.starts_at !== startsAt ||
       old.guest_count !== body.guestCount ||
@@ -178,15 +194,15 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
     Math.min(Date.now() + result.holdMinutes * 60000, Date.parse(startsAt)),
   ).toISOString();
   if(old){
-    const [,refreshed]=await capacity.commit([db.prepare(`UPDATE rt_reservations SET confirmation_revision=confirmation_revision+1, starts_at=?,ends_at=?,table_id=?,hold_expires_at=?,customer_version=customer_version+1,updated_at=datetime('now') WHERE id=? AND customer_version=? AND status='pending' AND julianday(hold_expires_at)<=julianday('now') AND EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?)) AND EXISTS(SELECT 1 FROM rt_tables WHERE id=? AND store_id=? AND is_active=1)`).bind(startsAt,slot.endsAt,tableId,expires,old.id,old.customer_version,store.id,result.hoursVersion,body.courseId||null,body.courseId||null,store.id,course?.durationMinutes??null,assignedTable.id,store.id)]);
+    const [,,refreshed]=await capacity.commit([result.allocationGuard,db.prepare(`UPDATE rt_reservations SET confirmation_revision=confirmation_revision+1, starts_at=?,ends_at=?,table_id=?,hold_expires_at=?,customer_version=customer_version+1,updated_at=datetime('now') WHERE id=? AND customer_version=? AND status='pending' AND julianday(hold_expires_at)<=julianday('now') AND EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?)) AND EXISTS(SELECT 1 FROM rt_tables WHERE id=? AND store_id=? AND is_active=1)`).bind(startsAt,slot.endsAt,tableId,expires,old.id,old.customer_version,store.id,result.hoursVersion,body.courseId||null,body.courseId||null,store.id,course?.durationMinutes??null,assignedTable.id,store.id)]);
     if(!refreshed.meta.changes)return liffBookingJson(c, {success:false,error:'version_conflict'},409);
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
     return liffBookingJson(c, {success:true,data:customerBooking(row!)});
   }
   // 営業時間を読んだ版と同じときだけ作る。席・本人・残枠はDBトリガーでも守る。
-  await capacity.commit([db
+  await capacity.commit([result.allocationGuard,db
     .prepare(
-      `INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,hold_expires_at,customer_request_id,note,customer_phone,course_id,allergy_note) SELECT ?,?,'line',?,?,?,?,?,?,?,'pending',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?)) AND EXISTS(SELECT 1 FROM rt_tables WHERE id=? AND store_id=? AND is_active=1)`,
+      `INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,hold_expires_at,customer_request_id,note,customer_phone,course_id,allergy_note${holdAllergies?.ok ? ',allergies_json' : ''}) SELECT ?,?,'line',?,?,?,?,?,?,?,'pending',?,?,?,?,?,?${holdAllergies?.ok ? ',?' : ''} WHERE EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?)) AND EXISTS(SELECT 1 FROM rt_tables WHERE id=? AND store_id=? AND is_active=1)`,
     )
     .bind(
       id,
@@ -203,7 +219,8 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
       customerDetailValue(body.note),
       (normalizePhone(body.customerPhone ?? '') || null),
       body.courseId || null,
-      customerDetailValue(body.allergyNote),
+      holdAllergies?.ok ? restaurantReservationAllergyLabels(holdAllergies.values).join('、') || null : customerDetailValue(body.allergyNote),
+      ...(holdAllergies?.ok ? [JSON.stringify(holdAllergies.values)] : []),
       store.id,
       result.hoursVersion,
       body.courseId || null, body.courseId || null, store.id, course?.durationMinutes ?? null,
@@ -255,7 +272,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         b.expectedVersion < 1
       )
         return liffBookingInputError(c, { success: false, error: 'expected_version_required' }, 400, ["expectedVersion"]);
-      if (action === 'confirm' && !validCustomerDetails(b)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ["note","customerPhone","customerName","allergyNote"]);
+      if (action === 'confirm' && !validCustomerDetails(b)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ["note","customerPhone","customerName","customerBirthday","allergyNote"]);
+      if (action !== 'confirm' && (b.allergies !== undefined || b.customerBirthday !== undefined)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, [b.allergies !== undefined ? 'allergies' : 'customerBirthday']);
       const db = dbFor(c.env),
         row = await db
           .prepare(
@@ -265,11 +283,43 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
           .first<CustomerReservationRow>();
       if (!row) return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
       const store = (await storeFor(c, self.accountId, row.store_id))!;
+      const existingAllergies = reservationAllergyProjection(row).allergies;
+      const legacyNote = !existingAllergies ? row.allergy_note?.trim() || null : null;
+      const legacyPreserved = action === 'confirm' && !!legacyNote && b.allergies === undefined;
+      if (action === 'confirm' && b.allergies !== undefined && b.allergyNote !== undefined) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+      const requestedAllergies = action === 'confirm' && b.allergies !== undefined ? await validateReservationAllergies(dbFor(c.env), row.store_id, b.allergies, existingAllergies?.filter(item => item.kind === 'option').map(item => item.value) ?? [], row.allergies_json == null ? row.allergy_note?.trim() : undefined, existingAllergies?.filter(item => item.kind === 'other').map(item => item.value) ?? []) : null;
+      if (requestedAllergies && !requestedAllergies.ok) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+      let mergedAllergies: RestaurantReservationAllergy[] | null = existingAllergies;
+      if (requestedAllergies?.ok) {
+        const merged: RestaurantReservationAllergy[] = existingAllergies ? [...existingAllergies] : row.allergy_note?.trim() ? [{ kind:'other', value:row.allergy_note.trim() }] : [];
+        for (const item of requestedAllergies.values) if (!merged.some(existing => existing.kind === item.kind && existing.value === item.value)) merged.push(item);
+        if (merged.length > 32) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergies']);
+        mergedAllergies = merged;
+      }
+      if (legacyPreserved && b.allergyNote !== undefined) {
+        const text = customerDetailValue(b.allergyNote);
+        if (text && text !== legacyNote) mergedAllergies = [{ kind:'other', value:legacyNote! }, { kind:'other', value:text }];
+      }
+      if (action === 'confirm' && existingAllergies && b.allergyNote !== undefined) {
+        const text = customerDetailValue(b.allergyNote);
+        if (text && text !== row.allergy_note && !existingAllergies.some(item => item.value === text)) {
+          if (existingAllergies.length >= 32 || text.length > 200) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ['allergyNote']);
+          mergedAllergies = [...existingAllergies, { kind:'other', value:text }];
+        }
+      }
+      const mergedAllergyNote = mergedAllergies ? restaurantReservationAllergyLabels(mergedAllergies).join('、') || null : null;
+      if (action === 'confirm' && row.status === 'confirmed' && (requestedAllergies || mergedAllergies) && !existingAllergies) return liffBookingJson(c, { success:false, error:'request_conflict' }, 409);
+      if (action === 'confirm' && row.status === 'confirmed' && existingAllergies && JSON.stringify(mergedAllergies) !== JSON.stringify(existingAllergies)) return liffBookingJson(c, { success:false, error:'request_conflict' }, 409);
+
+      if (action === 'confirm' && typeof b.customerBirthday === 'string' && b.customerBirthday.trim() && ageFromBirthday(b.customerBirthday.trim()) === null) {
+        return liffBookingInputError(c, { success: false, error: 'invalid_reservation_answers', message: '生年月日は過去の存在する日付で入力してください' }, 400, ['customerBirthday']);
+      }
+
       if (
         (action === 'confirm' && row.status === 'confirmed') ||
         (action === 'cancel' && row.status === 'cancelled')
       ) {
-        if (action === 'confirm' && ((b.note !== undefined && customerDetailValue(b.note)!==row.note) || (b.customerPhone !== undefined && (normalizePhone(b.customerPhone ?? '') || null)!==(normalizePhone(row.customer_phone ?? '') || null)) || (b.customerName!==undefined&&customerDetailValue(b.customerName)!==row.customer_name) || (b.allergyNote!==undefined&&customerDetailValue(b.allergyNote)!==row.allergy_note))) return liffBookingJson(c, {success:false,error:'request_conflict'},409);
+        if (action === 'confirm' && ((b.note !== undefined && customerDetailValue(b.note)!==row.note) || (b.customerPhone !== undefined && (normalizePhone(b.customerPhone ?? '') || null)!==(normalizePhone(row.customer_phone ?? '') || null)) || (b.customerName!==undefined&&customerDetailValue(b.customerName)!==row.customer_name) || (b.allergyNote!==undefined && !existingAllergies && !legacyPreserved && customerDetailValue(b.allergyNote)!==row.allergy_note))) return liffBookingJson(c, {success:false,error:'request_conflict'},409);
         if(action==='confirm' && typeof b.referralId==='string') await acceptReferral(db,b.referralId,store.id,row.id,self.uid,row.customer_version).run();
         await finish(c, store);
         return liffBookingJson(c, { success: true, data: customerBooking(row) });
@@ -278,8 +328,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       const form=formSnapshot?.form;
       if(form){
         if((b.expectedFormVersion??0)!==form.version)return liffBookingJson(c,{success:false,error:'reservation_form_changed'},409);
-        const problem=restaurantReservationAnswerError(form.definition,{customerName:b.customerName===undefined?row.customer_name:b.customerName,customerPhone:b.customerPhone===undefined?row.customer_phone:b.customerPhone,allergyNote:b.allergyNote===undefined?row.allergy_note:b.allergyNote,note:b.note===undefined?row.note:b.note});
-        if(problem)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:problem},400,['customerName','customerPhone','allergyNote','note']);
+        const problem=restaurantReservationAnswerError(form.definition,{customerName:b.customerName===undefined?row.customer_name:b.customerName,customerPhone:b.customerPhone===undefined?row.customer_phone:b.customerPhone,customerBirthday:b.customerBirthday,allergyNote:mergedAllergies ? (customerDetailValue(b.allergyNote) || (mergedAllergies.length ? 'あり' : null)) : legacyPreserved ? (customerDetailValue(b.allergyNote) || 'あり') : b.allergyNote===undefined?row.allergy_note:b.allergyNote,note:b.note===undefined?row.note:b.note});
+        if(problem)return liffBookingInputError(c,{success:false,error:'invalid_reservation_answers',message:problem},400,['customerName','customerPhone','customerBirthday','allergyNote','note']);
       }
       if (row.customer_version !== b.expectedVersion)
         return liffBookingJson(c, { success: false, error: 'version_conflict' }, 409);
@@ -304,6 +354,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             settings.cancelDeadlineMinutesBefore * 60000
       )
         return liffBookingJson(c, { success: false, error: 'self_deadline_passed' }, 403);
+      let allocationGuard: D1PreparedStatement | null = null;
       let starts = row.starts_at,
         ends = row.ends_at,
         table = row.table_id,
@@ -340,6 +391,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
           return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
         ends = slot.endsAt;
         hoursVersion = available.hoursVersion;
+        allocationGuard = available.allocationGuard;
       }
       const capacity = action === 'cancel' ? null : await restaurantSeatCapacity(db, store.id, starts, ends, row.id);
       if (capacity) {
@@ -351,12 +403,14 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         const available=await customerAvailability(db,store,tzDateStr(store.timezone,new Date(starts)),count,row.id,courseId);
         if(!available?.data.slots.some(s=>s.startsAt===starts && s.available && s.endsAt===ends))return liffBookingJson(c, {success:false,error:'slot_conflict'},409);
         hoursVersion=available.hoursVersion;
+        allocationGuard=available.allocationGuard;
       }
       const next = {
         ...row,
         note: action === 'confirm' && b.note !== undefined ? customerDetailValue(b.note) : row.note,
         customer_name:action==='confirm'&&b.customerName!==undefined?customerDetailValue(b.customerName)!:row.customer_name,
-        allergy_note:action==='confirm'&&b.allergyNote!==undefined?customerDetailValue(b.allergyNote):row.allergy_note,
+        allergy_note: action==='confirm' && mergedAllergies ? mergedAllergyNote : legacyPreserved ? row.allergy_note : action==='confirm'&&b.allergyNote!==undefined?customerDetailValue(b.allergyNote):row.allergy_note,
+        allergies_json: action === 'confirm' && mergedAllergies ? JSON.stringify(mergedAllergies) : row.allergies_json,
         customer_phone: action === 'confirm' && b.customerPhone !== undefined ? (normalizePhone(b.customerPhone ?? '') || null) : row.customer_phone,
         status: action === 'cancel' ? 'cancelled' : 'confirmed',
         starts_at: starts,
@@ -368,11 +422,26 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         customer_version: row.customer_version + 1,
         hold_expires_at: null,
       };
+      const birthdayEnabled = action === 'confirm' && form?.definition.fields.find((field) => field.id === 'birthday')?.enabled !== false;
+      const rawBirthday = birthdayEnabled && typeof b.customerBirthday === 'string' ? b.customerBirthday.trim() : '';
+      let birthdayWrite: { fieldId: string; value: string } | null = null;
+      if (rawBirthday) {
+        const birthdayField = await getFixedFriendField(db, 'birthday');
+        if (!birthdayField) throw new Error('fixed_birthday_field_missing');
+        const checkedBirthday = validateFriendFieldValue(birthdayField, rawBirthday);
+        if (!checkedBirthday.ok) {
+          return liffBookingInputError(c, { success: false, error: 'invalid_reservation_answers', message: checkedBirthday.error }, 400, ['customerBirthday']);
+        }
+        if (checkedBirthday.value && self.friendId) {
+          birthdayWrite = { fieldId: birthdayField.id, value: checkedBirthday.value };
+        }
+      }
       const results = await (capacity?.commit ?? db.batch.bind(db))([
         ...(formSnapshot?[formSnapshot.guard]:[]),
+        ...(allocationGuard?[allocationGuard]:[]),
         db
           .prepare(
-            `UPDATE rt_reservations SET confirmation_revision = confirmation_revision + 1, status=?,starts_at=?,ends_at=?,table_id=?,guest_count=?,note=?,customer_phone=?,customer_name=?,allergy_note=?,course_id=?,dining_snapshot_json=json_set(CASE WHEN course_id IS NOT ? THEN json_set(COALESCE(dining_snapshot_json,'{}'),'$.courseId',?,'$.courseAllergens',json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]'))) ELSE COALESCE(dining_snapshot_json,'{}') END,'$.allergy',?),customer_version=customer_version+1,hold_expires_at=NULL,updated_at=datetime('now') WHERE id=? AND line_uid=? AND customer_version=? AND status=? AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?)) AND (?<>'confirm' OR julianday(hold_expires_at)>julianday('now')) AND (?='cancel' OR ? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?))`,
+            `UPDATE rt_reservations SET confirmation_revision = confirmation_revision + 1, status=?,starts_at=?,ends_at=?,table_id=?,guest_count=?,note=?,customer_phone=?,customer_name=?,allergy_note=?${mergedAllergies && action === 'confirm' ? ',allergies_json=?' : ''},course_id=?,dining_snapshot_json=json_set(CASE WHEN course_id IS NOT ? THEN json_set(COALESCE(dining_snapshot_json,'{}'),'$.courseId',?,'$.courseAllergens',json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]'))) ELSE COALESCE(dining_snapshot_json,'{}') END,'$.allergy',?),customer_version=customer_version+1,hold_expires_at=NULL,updated_at=datetime('now') WHERE id=? AND line_uid=? AND customer_version=? AND status=? AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?)) AND (?<>'confirm' OR julianday(hold_expires_at)>julianday('now')) AND (?='cancel' OR ? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?))`,
           )
           .bind(
             next.status,
@@ -383,6 +452,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             next.note,
             next.customer_phone,
             next.customer_name,next.allergy_note,
+            ...(mergedAllergies && action === 'confirm' ? [JSON.stringify(mergedAllergies)] : []),
             courseId, courseId, courseId, courseId, store.id,next.allergy_note,
             row.id,
             self.uid,
@@ -411,11 +481,36 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             crypto.randomUUID(),
           ),
         ...(action==='confirm' && typeof b.referralId==='string' ? [acceptReferral(db,b.referralId,store.id,row.id,self.uid,next.customer_version)] : []),
+        ...(birthdayWrite ? [
+          db.prepare(
+            `INSERT INTO friend_field_values(friend_id,field_id,value,updated_by,updated_at,source_type,source_id)
+             SELECT ?,?,?,'booking',?,NULL,NULL
+             WHERE EXISTS(SELECT 1 FROM rt_reservations WHERE id=? AND store_id=? AND line_uid=? AND customer_version=? AND status='confirmed')
+               AND EXISTS(SELECT 1 FROM friends WHERE id=? AND line_account_id=?)
+               AND NOT EXISTS(SELECT 1 FROM friend_field_values WHERE friend_id=? AND field_id=? AND TRIM(COALESCE(value,''))<>'')
+             ON CONFLICT(friend_id,field_id) DO UPDATE SET
+               value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,source_type=NULL,source_id=NULL
+             WHERE TRIM(COALESCE(friend_field_values.value,''))=''`,
+          ).bind(
+            self.friendId,
+            birthdayWrite.fieldId,
+            birthdayWrite.value,
+            jstNow(),
+            row.id,
+            store.id,
+            self.uid,
+            next.customer_version,
+            self.friendId,
+            self.accountId,
+            self.friendId,
+            birthdayWrite.fieldId,
+          ),
+        ] : []),
       ]).catch(async error=>{
         if(formSnapshot&&!await formSnapshot.isCurrent())throw new Error('RESTAURANT_FORM_CHANGED');
         throw error;
       });
-      if (!results[(form?1:0)+(capacity?1:0)]!.meta.changes)
+      if (!results[(form?1:0)+(capacity?1:0)+(allocationGuard?1:0)]!.meta.changes)
         return liffBookingJson(c, { success: false, error: 'version_conflict' }, 409);
       await finish(c, store);
       const saved=await db.prepare('SELECT *,NULL seat_type,(SELECT name FROM rt_menu_items WHERE id=rt_reservations.course_id) course_name FROM rt_reservations WHERE id=?').bind(next.id).first<CustomerReservationRow>();
@@ -428,7 +523,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/confirmations/:requestId/re
  const self=await identity(c);if(self instanceof Response)return self;
  const b=await c.req.json<{expectedVersion?:number;response?:RestaurantConfirmationResponse}>().catch(()=>null);
  if(!b||!Number.isSafeInteger(b.expectedVersion)||Number(b.expectedVersion)<1||!['going','change_requested','cancel'].includes(b.response??''))return liffBookingInputError(c,{success:false,error:'invalid_confirmation_response'},400,['expectedVersion','response']);
- const db=dbFor(c.env);const f=await db.prepare('SELECT id FROM friends WHERE line_account_id=? AND line_user_id=? AND is_following=1').bind(self.accountId,self.uid).first<{id:string}>();
+ const db=dbFor(c.env);const f=await db.prepare('SELECT id FROM friends WHERE line_account_id=? AND line_platform_user_id=? AND is_following=1').bind(self.accountId,self.uid).first<{id:string}>();
  if(!f)return liffBookingJson(c, {success:false,error:'not_found'},404);
  const result=await respondToRestaurantConfirmation(db,{requestId:c.req.param('requestId'),friendId:f.id,accountId:self.accountId,expectedVersion:b.expectedVersion!,response:b.response!});
  if(!result.ok)return liffBookingJson(c, {success:false,error:result.error},result.status);
@@ -442,7 +537,19 @@ restaurantCustomerBooking.get('/api/liff/restaurant/courses', async c => {
   const store=await storeFor(c,self.accountId,c.req.query('storeId')); if(!store)return liffBookingJson(c, {success:false,error:'not_found'},404);
   const db=dbFor(c.env,store.id);
   const rows=await db.prepare("SELECT id FROM rt_menu_items WHERE store_id=? AND kind='course' AND status='active' AND duration_minutes BETWEEN 1 AND 1440 ORDER BY price,id").bind(store.id).all<{id:string}>();
-  return liffBookingJson(c, {success:true,timezone:store.timezone,data:await Promise.all(rows.results.map(r=>customerCourse(db,store.id,r.id)))});
+  const origin = c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin;
+  const courses = await Promise.all(rows.results.map(async row => {
+    const course = await customerCourse(db, store.id, row.id);
+    if (!course) return null;
+    const photoUrl = await restaurantCoursePhoto(db, c.env.IMAGES, {
+      accountId: self.accountId, storeId: store.id, itemId: row.id, origin, secret: c.env.API_KEY,
+    }).catch(() => {
+      logger.warn('restaurant_booking.course_photo_unavailable');
+      return null;
+    });
+    return { ...course, photoUrl };
+  }));
+  return liffBookingJson(c, {success:true,timezone:store.timezone,data:courses.filter(course => course !== null)});
 });
 
 restaurantCustomerBooking.get('/api/liff/restaurant/referrals',async c=>{
@@ -477,7 +584,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const saved=await db.prepare(`SELECT s.id,s.data,v.layout,v.fields FROM form_submit_claims q
  JOIN form_submissions s ON s.id=q.submission_id JOIN friends f ON f.id=s.friend_id
  JOIN form_versions v ON v.id=s.form_version_id AND v.form_id=s.form_id
- WHERE q.form_id=s.form_id AND q.status='completed' AND q.form_id=? AND q.idempotency_key=? AND q.line_account_id=? AND q.friend_id=f.id AND f.line_user_id=? AND f.line_account_id=? AND s.is_test=0`)
+ WHERE q.form_id=s.form_id AND q.status='completed' AND q.form_id=? AND q.idempotency_key=? AND q.line_account_id=? AND q.friend_id=f.id AND f.line_platform_user_id=? AND f.line_account_id=? AND s.is_test=0`)
  .bind(b.formId,b.submissionKey,self.accountId,self.uid,self.accountId).first<{id:string;data:string;layout:string;fields:string}>();
  if(!saved)return liffBookingJson(c, {success:false,error:'saved_answer_required'},404);
  const block=collectInputs(parseLayout(saved.layout,saved.fields)).find(x=>x.id===b.blockId&&x.type==='booking');

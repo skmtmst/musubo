@@ -28,18 +28,81 @@ export async function tenantHasFeaturePack(
   }
 }
 
-/**
- * 飲食店機能（restaurant-test）が、この統括に対して実際に有効か。
- *
- * 検証環境のキルスイッチ（`RESTAURANT_TEST_ENABLED`。本番は DEPLOY_ENV でも拒否）が
- * 最上位で、そのうえで統括に `restaurant` パックが付いている場合だけ有効。
- * どちらか片方だけでは有効にならない。
- */
-export async function restaurantEffectivelyEnabledForTenant(
+/** 1つの要求の中で同じアカウントの飲食店の可否を何度も読まないよう、要求ごとに覚えておく。 */
+const restaurantModeReads = new WeakMap<Request, Map<string, Promise<'legacy' | 'account' | null>>>();
+
+/** 保存済みの飲食店スタイルは、選択したLINEアカウントの基本機能だけを有効にする。 */
+export function restaurantAccessMode(
   c: Context<Env>,
-  tenantId?: string,
-): Promise<boolean> {
-  if (!restaurantTestEnabled(c.env)) return false;
-  const id = tenantId ?? c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
-  return tenantHasFeaturePack(dbFor(c.env), id, 'restaurant');
+  accountId: string | null,
+): Promise<'legacy' | 'account' | null> {
+  const staff = c.get('staff');
+  if (!staff || !restaurantTestEnabled(c.env)) return Promise.resolve(null);
+  const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
+  let reads = restaurantModeReads.get(c.req.raw);
+  if (!reads) {
+    reads = new Map();
+    restaurantModeReads.set(c.req.raw, reads);
+  }
+  const key = `${tenantId}\u0000${accountId ?? ''}`;
+  const cached = reads.get(key);
+  if (cached) return cached;
+  const read = readRestaurantAccessMode(dbFor(c.env), tenantId, accountId);
+  reads.set(key, read);
+  read.catch(() => reads!.delete(key));
+  return read;
+}
+
+async function readRestaurantAccessMode(
+  db: D1Database,
+  tenantId: string,
+  accountId: string | null,
+): Promise<'legacy' | 'account' | null> {
+  // 統括のパックとアカウントの業種は互いに依存しないので、同時に読む（パックがあればそちらを優先）。
+  const [hasPack, configured] = await Promise.all([
+    tenantHasFeaturePack(db, tenantId, 'restaurant'),
+    accountId ? hasConfiguredRestaurantStyle(db, accountId, tenantId) : Promise.resolve(false),
+  ]);
+  if (hasPack) return 'legacy';
+  return configured ? 'account' : null;
+}
+
+async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, tenantId: string): Promise<boolean> {
+  const configured = await db.prepare(`SELECT 1 FROM line_accounts a
+    JOIN account_styles p ON p.line_account_id = a.id
+    WHERE a.id = ? AND COALESCE(a.tenant_id, ?) = ?
+      AND a.is_active = 1 AND a.archived_at IS NULL
+      AND p.style = 'restaurant' AND p.selection_mode = 'configured' AND p.selected_at IS NOT NULL`)
+    .bind(accountId, DEFAULT_TENANT_ID, tenantId).first();
+  return configured !== null;
+}
+
+export async function restaurantEffectivelyEnabledForAccount(c: Context<Env>, accountId: string): Promise<boolean> {
+  return (await restaurantAccessMode(c, accountId)) !== null;
+}
+
+/** 変更前の店が残るアカウントだけ、以前の予約を扱う口へ通す。 */
+export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string): Promise<boolean> {
+  const staff = c.get('staff');
+  if (!staff || !restaurantTestEnabled(c.env)) return false;
+  const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
+  const row = await dbFor(c.env).prepare(`SELECT 1 FROM line_accounts a
+    JOIN account_styles p ON p.line_account_id=a.id
+    JOIN rt_stores s ON s.line_account_id=a.id
+    JOIN rt_organizations o ON o.id=s.organization_id
+    WHERE a.id=? AND COALESCE(a.tenant_id,?)=? AND COALESCE(o.tenant_id,?)=?
+      AND a.is_active=1 AND a.archived_at IS NULL
+      AND NOT (p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL)
+      AND p.first_selected_at IS NOT NULL LIMIT 1`)
+    .bind(accountId, DEFAULT_TENANT_ID, tenantId, DEFAULT_TENANT_ID, tenantId).first();
+  return row !== null;
+}
+
+/** 過去の予約を確かめ、既存の予約を変更・取消・復活する口だけ。 */
+export function isPastRestaurantReservationRoute(path: string, method: string, excludeReservationId?: string): boolean {
+  const base = '/api/restaurant-test';
+  if (method === 'GET' && path === base + '/availability') return Boolean(excludeReservationId?.trim());
+  if (method === 'GET' && [base + '/stores', base + '/snapshot', base + '/reservations/day'].includes(path)) return true;
+  if (method === 'GET' && /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/.test(path)) return true;
+  return method === 'PATCH' && /^\/api\/restaurant-test\/reservations\/[^/]+$/.test(path);
 }

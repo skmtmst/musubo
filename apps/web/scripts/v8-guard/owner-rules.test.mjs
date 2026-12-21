@@ -1,6 +1,9 @@
 import './list-row-tag-first.test.mjs'
 import './insert-token-fit.test.mjs'
 import './short-text.test.mjs'
+import './pets-age-column.test.mjs'
+import './dashboard-token-expiry.test.mjs'
+import './style-entry-hit.test.mjs'
 import './coupon-preview.test.mjs'
 import './text-button-style.test.mjs'
 import './saved-search-label.test.mjs'
@@ -431,6 +434,15 @@ test('主操作の置き場所と題の副操作は、壊すと落ち、戻す�
     await page.locator('aside').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
     assert.deepEqual(await kinds(), [])
     await page.locator('[data-list-folders]').evaluate(el => { el.dataset.listFolders = 'false' })
+    assert.ok((await kinds()).includes('create-action-placement'))
+    await page.locator('[data-page-heading-actions]').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
+    assert.deepEqual(await kinds(), [])
+    await page.setContent('<main><div data-page-template="list" data-list-create-placement="narrow-heading"><header data-template-region="heading"><div data-page-heading-actions><button data-variant="primary">作る</button></div></header><div data-list-folders="true"><aside data-template-region="folders">フォルダ</aside><div data-template-region="toolbar"></div></div></div></main>')
+    assert.ok((await kinds()).includes('create-action-placement'))
+    await page.locator('aside').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
+    assert.deepEqual(await kinds(), [])
+    await page.locator('aside').evaluate(el => { el.style.display = 'none' })
+    await page.locator('[data-template-region="toolbar"]').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
     assert.ok((await kinds()).includes('create-action-placement'))
     await page.locator('[data-page-heading-actions]').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
     assert.deepEqual(await kinds(), [])

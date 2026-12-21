@@ -1,3 +1,4 @@
+import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { readRestaurantFollowupResourceManagement } from '../services/restaurant-followup-resource-management.js';
 import { logger } from '@line-crm/shared/server';
 import { publicReminder } from './reminder-display.js';
@@ -46,6 +47,18 @@ export const patch__api_reminders_reorder_1 = async (c: Context<Env, "/api/remin
     throw err;
   }
 };
+
+async function reminderAccounts(db: D1Database, rows: Array<{ line_account_id: string | null }>) {
+  const ids = [...new Set(rows.map(row => row.line_account_id).filter((id): id is string => Boolean(id)))];
+  if (!ids.length) return new Map<string, string>();
+  const result = await db.prepare(`SELECT id, name FROM line_accounts WHERE id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(ids)).all<{ id: string; name: string }>();
+  return new Map(result.results.map(row => [row.id, row.name]));
+}
+
+function reminderAccount(id: string | null, names: Map<string, string>) {
+  return id === null ? null : { id, name: names.get(id) ?? null };
+}
 
 export const get__api_reminders_2 = async (c: Context<Env, "/api/reminders">) => {
   try {
@@ -136,13 +149,14 @@ export const get__api_reminders_2 = async (c: Context<Env, "/api/reminders">) =>
         .all<ReminderListRow>();
       // REMINDER-10: 下書き版がある行は版の実値から日時・通数を組み立てる。
       const summaries = await loadReminderListSummaries(c.env.DB, result.results);
+      const accountNames = await reminderAccounts(c.env.DB, result.results);
       const management=await readRestaurantFollowupResourceManagement(c.env.DB,'reminder',result.results.map(row=>({id:row.id,lineAccountId:row.line_account_id})));
       return c.json({
         success: true,
         data: buildOffsetListResponse({
           items: result.results.map((row) => {
             const summary = summaries.get(row.id);
-            return {...publicReminder(row, summary?.stepCount, undefined, summary?.timingSummary ?? null),...(management.has(row.id)?{followupManagement:management.get(row.id)}:{})};
+            return {lineAccount: reminderAccount(row.line_account_id ?? null, accountNames), ...publicReminder(row, summary?.stepCount, undefined, summary?.timingSummary ?? null),...(management.has(row.id)?{followupManagement:management.get(row.id)}:{})};
           }),
           total: Number(totalRow?.total ?? 0),
           paging,
@@ -205,10 +219,11 @@ export const get__api_reminders_2 = async (c: Context<Env, "/api/reminders">) =>
 
     // REMINDER-10: 旧配列応答も、版を持つ行は版の実値で要約する。
     const summaries = await loadReminderListSummaries(c.env.DB, items);
+    const accountNames = await reminderAccounts(c.env.DB, items);
     const management=await readRestaurantFollowupResourceManagement(c.env.DB,'reminder',items.map(row=>({id:row.id,lineAccountId:row.line_account_id})));
     const publicItems = items.map((r) => {
       const summary = summaries.get(r.id);
-      return {...publicReminder(
+      return {lineAccount: reminderAccount(r.line_account_id ?? null, accountNames), ...publicReminder(
         r,
         summary?.stepCount ?? stepCounts.get(r.id) ?? 0,
         failedReminderIds.has(r.id),
@@ -230,7 +245,7 @@ export const post__api_reminders_drafts_3 = async (c: Context<Env, "/api/reminde
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [parsed.value.lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
     }
-    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId);
+    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
     const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
@@ -256,12 +271,14 @@ export const get__api_reminders_id_4 = async (c: Context<Env, "/api/reminders/:i
     ]);
     if (!reminder) return fail(c, 404, 'REMINDER_NOT_FOUND');
     const management=await readRestaurantFollowupResourceManagement(c.env.DB,'reminder',[{id:reminder.id,lineAccountId:reminder.line_account_id}]);
+    const accountNames = await reminderAccounts(c.env.DB, [reminder]);
     return c.json({
       success: true,
       data: {
         ...(management.has(reminder.id)?{followupManagement:management.get(reminder.id)}:{}),
         id: reminder.id,
         lineAccountId: reminder.line_account_id ?? null,
+        lineAccount: reminderAccount(reminder.line_account_id ?? null, accountNames),
         name: reminder.name,
         description: reminder.description,
         isActive: Boolean(reminder.is_active),
@@ -322,7 +339,7 @@ export const put__api_reminders_id_draft_6 = async (c: Context<Env, "/api/remind
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [parsed.value.lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
     }
-    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId);
+    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
     const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
@@ -422,7 +439,14 @@ export const post__api_reminders_id_message_preview_9 = async (c: Context<Env, "
   if(step.template_id){const template=await getTemplateById(c.env.DB,step.template_id);if(!template||template.line_account_id!==settings.lineAccountId)return c.json({success:false,error:'テンプレートが見つかりません'},404);}
   const deliveredAt=input.deliveredAt===undefined?new Date():new Date(input.deliveredAt);
   if(Number.isNaN(deliveredAt.getTime()))return inputError(c,{success:false,error:'日時を確認してください'},400,['deliveredAt']);
-  const built=await buildReminderStepMessage(c.env.DB,step,friend,deliveredAt,'test_send',{previewOnly:true});
+  let built: Awaited<ReturnType<typeof buildReminderStepMessage>>;
+  try {
+    built=await buildReminderStepMessage(c.env.DB,step,friend,deliveredAt,'test_send',{previewOnly:true});
+  } catch (error) {
+    if (!(error instanceof RecipientInterpolationError)) throw error;
+    c.header('Cache-Control','no-store');
+    return c.json({success:false,error:'差し込みに必要な情報を確認してください',code:'recipient_interpolation_unresolved',failures:error.failures},422);
+  }
   const current=await getReminderDraftVersion(c.env.DB,c.req.param('id'));
   if(current?.id!==draft.id||current.updated_at!==draft.updated_at)return c.json({success:false,error:'下書きが更新されました。読み直してください'},409);
   c.header('Cache-Control','no-store');

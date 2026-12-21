@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { fitListSearchPlaceholder } from '../../src/components/shared/search-field-size.mjs'
@@ -12,7 +13,7 @@ test('numeric support columns reserve the full note instead of the old truncatio
   const browser = await connectGuardBrowser()
   try {
     const page = await browser.newPage()
-    await page.setContent(`<style>${css('data-table')}*{box-sizing:border-box}.frame{width:400px}table{width:100%;table-layout:fixed}td,th{padding:0 8px;font:13px sans-serif}td:nth-child(2),th:nth-child(2){width:44px}td:nth-child(3),th:nth-child(3){width:60px}span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style><section data-page-template="list" data-list-skeleton="templates"><div class="frame" data-column-sizing="content"><table class="table"><thead><tr><th>名前</th><th>この30日</th><th>操作</th></tr></thead><tbody><tr><td data-cell-grow><span data-list-name>決めごとの名前</span></td><td data-list-number><span>1,900</span><span>対象外 12 回</span></td><td><button>…</button></td></tr></tbody></table></div></section>`)
+    await page.setContent(`<style>${css('data-table')}*{box-sizing:border-box}.frame{width:400px}table{width:100%;table-layout:fixed}td,th{padding:0 8px;font:13px sans-serif}td:nth-child(2),th:nth-child(2){width:44px}td:nth-child(3),th:nth-child(3){width:60px}span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}</style><section data-page-template="list" data-list-skeleton="templates"><div class="frame" data-column-sizing="content"><table class="table"><thead><tr><th>名前</th><th>過去30日</th><th>操作</th></tr></thead><tbody><tr><td data-cell-grow><span data-list-name>決めごとの名前</span></td><td data-list-number><span>1,900</span><span>対象外 12 回</span></td><td><button>…</button></td></tr></tbody></table></div></section>`)
     const before = await page.locator('[data-list-number]').evaluate(el=>el.lastElementChild.scrollWidth>el.lastElementChild.clientWidth)
     assert.equal(before,true)
     await page.locator('.frame').evaluate(fitListColumns)
@@ -277,5 +278,155 @@ test('explicit picker widths remain readable in a flex toolbar; allowing shrink 
     assert.deepEqual(await clipped(),fields.map(([label])=>label))
     const source = read('../../src/components/shared/entity-select.tsx')
     assert.match(source,/style=\{width \? \{ width, maxWidth: '100%', flexShrink: 0 \}/)
+  } finally { await browser.close() }
+})
+
+// 実画面の道具を測る。札の直置きと2段化を故障対照でも確かめる。
+import { openPage } from './browser-env.mjs'
+import { mockFetch } from './mock-local.mjs'
+import { trackPendingApiRequests, waitForNavigationContent } from './navigation-content-ready.mjs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+async function listToolbarFixture(method, path) {
+  const url = new URL(path, 'http://fixture')
+  if (method === 'GET' && url.pathname === '/api/broadcast-message-assets') {
+    const kind = url.searchParams.get('kind') || 'rich_message'
+    return { status: 200, headers: {}, body: JSON.stringify({ success: true, data: [
+      { id: 'sample-published', kind, lineAccountId: 'visual-qa-account', name: '見本 公開テンプレート', status: 'published', folderId: null, payload: { description: '見本 内容' }, updatedAt: '2026-09-29T12:00:00Z' },
+      { id: 'sample-draft', kind, lineAccountId: 'visual-qa-account', name: '見本 下書きテンプレート', status: 'draft', folderId: 'sample-folder', payload: { description: '見本 内容' }, updatedAt: '2026-09-28T12:00:00Z' },
+    ] }) }
+  }
+  if (method === 'GET' && url.pathname === '/api/broadcast-message-assets/folders') return { status: 200, headers: {}, body: JSON.stringify({ success: true, data: [{ id: 'sample-folder', name: '見本 フォルダ' }] }) }
+  return mockFetch(method, path)
+}
+const compactListRoutes = [
+  '/scenarios', '/reminders', '/auto-replies', '/templates', '/templates?tab=rich_message',
+  '/templates?tab=card_message', '/templates?tab=research', '/templates?tab=rich_video',
+  '/templates?tab=question', '/form-submissions', '/contents/vars', '/contents',
+]
+function inspectListTools() {
+  const bars = [...document.querySelectorAll('[data-list-toolbar]')].filter(bar => bar.querySelector('input[type="search"]'))
+  const bar = bars.at(-1)
+  if (!bar) return { missing: true }
+  const visible = element => { const r = element.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(element).visibility !== 'hidden' }
+  const controls = [...bar.querySelectorAll('input[type="search"], button')].filter(visible)
+    .map(element => { const r = element.getBoundingClientRect(); return { text: element.getAttribute('aria-label') || element.textContent, center: r.top + r.height / 2, right: r.right, left: r.left } })
+  const rect = bar.getBoundingClientRect()
+  const filterSegments = [...bar.querySelectorAll('[data-part="joined-segment"]')].filter(element => element.closest('[role="group"], [role="radiogroup"]')?.getAttribute('aria-label') !== '並べ方')
+  return { controls, chips: bar.querySelectorAll('[data-part="filter-chip"]').length + filterSegments.length,
+    oneRow: controls.length > 1 && Math.max(...controls.map(item => item.center)) - Math.min(...controls.map(item => item.center)) <= 4,
+    fits: controls.every(item => item.left >= rect.left - 1 && item.right <= rect.right + 1),
+  }
+}
+for (const width of [1440, 1152]) {
+  test(`一覧の道具を1行に収め、札の直置き・2段化を検出する ${width}`, async () => {
+    const browser = await connectGuardBrowser()
+    const results = []
+    const out = process.env.LIST_TOOLBAR_SHOTS
+    const baseline = process.env.LIST_TOOLBAR_BASELINE === '1'
+    if (out) mkdirSync(out, { recursive: true })
+    try {
+      for (const route of compactListRoutes) {
+        const errors = []
+        const page = await openPage(browser, { baseUrl: process.env.V8_GUARD_BASE ?? 'http://127.0.0.1:4310', route, width, stable: true, requireSuccess: true, apiFetch: listToolbarFixture, onPageError: error => errors.push(error.message) })
+        const pending = trackPendingApiRequests(page)
+        await waitForNavigationContent(page, pending)
+        await page.locator('[data-list-toolbar] input[type="search"]').waitFor()
+        const normal = await page.evaluate(inspectListTools)
+        assert.equal(normal.missing, undefined, route)
+        if (baseline) {
+          const unchanged = ['/templates', '/templates?tab=rich_video', '/templates?tab=question'].includes(route)
+          const passes = normal.chips === 0 && normal.oneRow && normal.fits
+          assert.equal(passes, unchanged, `${route}: 変更前の9か所は検出し、共通化済み3タブは合格を保つ ${JSON.stringify(normal)}`)
+          results.push({ route, width, ...normal, baselineExpectedPass: unchanged, passes })
+          await page.close()
+          continue
+        }
+        assert.equal(normal.chips, 0, `${route}: 絞り込み札を道具の段に直接置かない`)
+        assert.equal(normal.oneRow, true, `${route}: 道具の段が折り返した ${JSON.stringify(normal)}`)
+        assert.equal(normal.fits, true, `${route}: 道具がはみ出した`)
+        assert.deepEqual(errors, [], route)
+        if (out) await page.screenshot({ path: resolve(out, `${route.replace(/[^a-z0-9]/gi, '-')}-${width}.png`) })
+        const bar = page.locator('[data-list-toolbar]').filter({ has: page.locator('input[type="search"]') }).last()
+        // 実際の札と同じ印を持つボタンを混ぜると必ず検出する。
+        await bar.evaluate(element => { const chip = document.createElement('button'); chip.setAttribute('data-part', 'filter-chip'); chip.setAttribute('data-toolbar-fault', ''); chip.textContent = '故障対照'; element.append(chip) })
+        assert.ok((await page.evaluate(inspectListTools)).chips > 0, route)
+        await bar.locator('[data-toolbar-fault]').evaluate(element => { element.style.position = 'relative'; element.style.top = '100px' })
+        assert.equal((await page.evaluate(inspectListTools)).oneRow, false, `${route}: 2段の故障を見逃した`)
+        await bar.locator('[data-toolbar-fault]').evaluate(element => element.remove())
+        await expect.poll(() => page.evaluate(inspectListTools), { message: `${route}: 復元後` }).toEqual(normal)
+        const trigger = bar.getByRole('button', { name: /^よく使う絞り込み/ })
+        await trigger.click()
+        const opened = await page.evaluate(inspectListTools)
+        assert.equal(opened.oneRow, true, `${route}: メニューを開いても1行`)
+        assert.equal(opened.fits, true, `${route}: メニューを開いても道具を収める`)
+        const menu = page.getByRole('menu', { name: 'よく使う絞り込み', exact: true })
+        await menu.waitFor()
+        if (out) await page.screenshot({ path: resolve(out, `${route.replace(/[^a-z0-9]/gi, '-')}-${width}-menu.png`) })
+        const labels = await menu.getByRole('menuitem').allTextContents()
+        const longest = labels.map((label, index) => ({ label: label.trim(), index }))
+          .filter(item => item.label !== 'すべて' && item.label !== 'すべて外す' && !item.label.startsWith('並び：'))
+          .sort((a, b) => b.label.length - a.label.length)[0]
+        assert.ok(longest, route)
+        await menu.getByRole('menuitem').nth(longest.index).click()
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-list-toolbar] button')].some(button => button.getAttribute('aria-label')?.startsWith('よく使う絞り込み：')))
+        await waitForNavigationContent(page, pending)
+        const active = await page.evaluate(inspectListTools)
+        assert.equal(active.oneRow, true, `${route}: 長い絞り込み名でも1行 ${JSON.stringify(active)}`)
+        assert.equal(active.fits, true, `${route}: 適用中の道具がはみ出した`)
+        const mark = await trigger.evaluate(element => {
+          element.blur()
+          const css = getComputedStyle(element)
+          return { width: parseFloat(css.outlineWidth), style: css.outlineStyle, color: css.outlineColor }
+        })
+        assert.ok(mark.width >= 1 && mark.style !== 'none' && mark.color !== 'transparent', `${route}: 焦点を外しても適用中の印を残す ${JSON.stringify(mark)}`)
+        active.mark = mark
+        if (route === '/reminders') {
+          const note = await page.evaluate(() => {
+            const element = [...document.querySelectorAll('[data-template-region="toolbar"] p')].find(node => node.textContent?.includes('条件に一致したリマインダ'))
+            if (!element) return null
+            const region = element.closest('[data-template-region="toolbar"]')
+            const toolbar = region.querySelector('[data-shared-part="list-toolbar"]')
+            const rect = element.getBoundingClientRect(), frame = region.getBoundingClientRect(), tools = toolbar.getBoundingClientRect(), css = getComputedStyle(region)
+            return { left: rect.left, right: rect.right, top: rect.top, innerLeft: frame.left + parseFloat(css.paddingLeft), innerRight: frame.right - parseFloat(css.paddingRight), toolsBottom: tools.bottom }
+          })
+          assert.ok(note, '条件に一致した件数の行を残す')
+          assert.ok(note.left >= note.innerLeft - 1 && note.right <= note.innerRight + 1, `件数行を板の内側へ ${JSON.stringify(note)}`)
+          assert.ok(note.top >= note.toolsBottom - 1, `件数行を道具の下へ ${JSON.stringify(note)}`)
+          active.note = note
+        }
+        if (out) await page.screenshot({ path: resolve(out, `${route.replace(/[^a-z0-9]/gi, '-')}-${width}-active.png`) })
+        await trigger.click()
+        await page.getByRole('menuitem', { name: 'すべて外す', exact: true }).click()
+        await waitForNavigationContent(page, pending)
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-list-toolbar] button')].some(button => (button.getAttribute('aria-label') || button.textContent?.trim()) === 'よく使う絞り込み'))
+        await expect.poll(() => page.evaluate(inspectListTools), { message: `${route}: 条件を外して復元` }).toEqual(normal)
+        results.push({ route, width, ...normal, active, faultDetected: true })
+        await page.close()
+      }
+      if (out) writeFileSync(resolve(out, `measurements-${width}.json`), JSON.stringify(results, null, 2))
+    } finally { await browser.close() }
+  })
+}
+
+test('expanded optional controls keep their width while the readable search yields space', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    await page.setContent(`<html data-theme="v8"><style>${read('../../src/app/globals.css')}\n${css('list-toolbar')}\n*{box-sizing:border-box}button{height:36px;flex:none}</style>
+      <div class="slots" data-toolbar-layout="slots" data-toolbar-fit="single" style="width:1140px;--tpl-list-gap:8px;--tpl-toolbar-gap:8px"><div class="slotsRow" data-toolbar-row data-toolbar-tools>
+        <div class="searchSlot" data-toolbar-search style="--list-search-width:220px;--list-search-content-min:178px"><input aria-label="探す" /></div>
+        <button style="width:152px">期間</button><button style="width:168px">よく使う絞り込み</button><div style="width:231px;flex:none">表示</div>
+        <span class="slotsEnd"><details class="optional" data-toolbar-optional data-toolbar-overflow-group open style="--toolbar-optional-width:372px"><summary>ほかの操作</summary><div data-toolbar-optional-content><button style="width:108px">件数</button><button style="width:170px">受信データを試す</button><button style="width:78px">印刷</button></div></details></span>
+      </div></div></html>`)
+    const band = page.locator('.slots')
+    const fits = () => band.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1))
+    assert.equal((await band.evaluate(toolbarContentFit)).fits, true, '検索の読みやすい最小幅と全操作は入る')
+    assert.equal(await fits(), true, '操作群の中身をはみ出させず、検索だけが余地を譲る')
+    assert.ok(await page.locator('[data-toolbar-search]').evaluate(el => el.getBoundingClientRect().width >= 178), '検索の読みやすい幅を保つ')
+    await page.locator('.slotsEnd').evaluate(el => { el.style.flexShrink = '1' })
+    assert.equal(await fits(), false, '操作群だけ縮める故障を検出する')
+    await page.locator('.slotsEnd').evaluate(el => { el.style.removeProperty('flex-shrink') })
+    assert.equal(await fits(), true, '共通の幅配分へ戻すと収まる')
   } finally { await browser.close() }
 })

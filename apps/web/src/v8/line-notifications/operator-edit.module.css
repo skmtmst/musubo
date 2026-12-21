@@ -10,6 +10,12 @@
   min-width: 0;
 }
 
+/* 狭い板では設定の目次を上にたたみ、本文を全幅にする（設定のほかの画面と同じ）。 */
+@container v8-page (max-width: 1099px) {
+  .body { flex-direction: column; }
+  .body > nav { padding-inline: var(--tpl-head-pad-side); box-sizing: border-box; }
+}
+
 .content {
   display: flex;
   flex: 1 1 0;
@@ -107,78 +113,18 @@
   width: 100%;
 }
 
-.careList {
-  margin: 0;
-  padding: 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-micro);
-  line-height: var(--tpl-hb2-op-lh);
-  list-style: none;
-}
-
 .linkRow {
   display: flex;
   flex-wrap: wrap;
   gap: var(--tpl-hb2-op-link-gap);
   margin: 0;
+  font-size: var(--text-micro);
   line-height: var(--tpl-hb2-op-lh);
 }
 
 .formError {
   color: var(--color-danger);
   font-size: var(--text-label);
-}
-
-/* 公開前の確認の窓（板 ）：要約の帯（題150・値）→ 宛先の行（名前200・役割・札）→ 注記 → 線の下に右寄せのボタン。 */
-.confirmBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-wa-op-dlg-gap);
-  width: 100%;
-}
-
-.confirmSummary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-wa-op-sum-gap);
-  padding: var(--tpl-wa-op-sum-pad);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-pearl);
-  font-size: var(--text-label);
-  line-height: var(--tpl-wa-op-sum-lh);
-}
-
-.confirmLine {
-  display: flex;
-  gap: var(--tpl-wa-op-col-gap);
-  margin: 0;
-}
-
-.confirmLabel {
-  flex: 0 0 var(--tpl-wa-op-sum-label-w);
-  color: var(--color-ink-secondary);
-}
-
-.confirmValue {
-  min-width: 0;
-  font-weight: 600;
-}
-
-.confirmNote {
-  margin: 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  line-height: var(--tpl-wa-op-sum-lh);
-}
-
-.confirmActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--tpl-wa-op-col-gap);
-  padding: var(--tpl-wa-op-foot-pad);
-  border-top: 1px solid var(--color-hairline);
 }
 
 /* 保存で落ちた欄。枠を危険の色にする。 */
@@ -193,3 +139,7 @@
 
 .formError, .formErrorNoticePlacement { margin: 0; }
 .roBand { }
+
+/* 受け取るスタッフの箱：幅が足りないときは見出しの右の操作を下の行へ回し、重ならないようにする。 */
+.recipientsCard [data-design-node="t0jk8p"] { flex-wrap: wrap; row-gap: var(--space-4); }
+.recipientsCard [data-design-node="t0jk8p"] > :first-child { flex: 1 1 auto; }

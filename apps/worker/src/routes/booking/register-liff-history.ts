@@ -8,6 +8,29 @@ import type { BookingHistoryItem, BookingHistoryResponse } from '@line-crm/share
 import { resolveAccountIdFromLiff, verifyCallerLineUserId, resolveFriendId } from './identity.js';
 
 export function registerLiffHistory(booking: Hono<Env>): void {
+booking.get('/api/liff/booking/me/:id/reminders', async (c) => {
+  const accountId = await resolveAccountIdFromLiff(c);
+  if (!accountId) return liffBookingJson(c, {error:'unknown_liff'},404);
+  const caller = await verifyCallerLineUserId(c,accountId);
+  if (!caller) return liffBookingJson(c,{error:'unauthorized'},401);
+  const friendId = await resolveFriendId(c,caller,accountId);
+  if (!friendId) return liffBookingJson(c,{error:'not_found'},404);
+  const row = await c.env.DB.prepare(`SELECT b.id, COALESCE(bs.timezone,'Asia/Tokyo') AS timeZone
+    FROM bookings b LEFT JOIN booking_settings bs ON bs.line_account_id=b.line_account_id
+    WHERE b.id=? AND b.line_account_id=? AND b.friend_id=?`)
+    .bind(c.req.param('id'),accountId,friendId).first<{id:string;timeZone:string}>();
+  if (!row) return liffBookingJson(c,{error:'not_found'},404);
+  const reminders = await c.env.DB.prepare(`SELECT br.scheduled_at FROM booking_reminders br
+    JOIN bookings b ON b.id=br.booking_id JOIN friends f ON f.id=b.friend_id
+    WHERE b.id=? AND b.status='confirmed' AND br.status IN ('pending','failed')
+      AND br.retry_count<3 AND b.starts_at>? AND f.is_following=1
+      AND CASE br.kind WHEN 'day_before' THEN json_extract(b.notification_policy_snapshot,'$.day_before')
+        ELSE json_extract(b.notification_policy_snapshot,'$.hours_before') END IS NOT 0
+    ORDER BY julianday(br.scheduled_at),br.id`)
+    .bind(row.id,new Date().toISOString()).all<{scheduled_at:string}>();
+  return liffBookingJson(c,{timeZone:row.timeZone,reminders:reminders.results});
+});
+
 booking.get('/api/liff/booking/me', async (c) => {
   const accountId = await resolveAccountIdFromLiff(c);
   if (!accountId) return liffBookingJson(c, { error: 'unknown_liff' }, 404);

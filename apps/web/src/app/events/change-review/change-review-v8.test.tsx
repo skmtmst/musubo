@@ -49,7 +49,6 @@ vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/tes
 import ChangeReviewV8 from '@/v8/events/change-review'
 
 const v8css = readFileSync(join(process.cwd(), 'src/v8/events/change-review.module.css'), 'utf8')
-const v8tsx = readFileSync(join(process.cwd(), 'src/v8/events/change-review.tsx'), 'utf8')
 
 const EVENT = {
   id: 'e1',
@@ -168,12 +167,14 @@ describe('V8-B 変更の確認（hmr2P）', () => {
     expect(document.body.textContent).toContain('変えました')
   })
 
-  it('V8 の型・色直書きなし・準備中なしを守る', () => {
-    expect(v8tsx).toContain("import { CreatePage } from '@/components/templates'")
+  it('V8 の型・色直書きなし・準備中なしを守る', async () => {
+    await renderV8()
+    const frame = host.querySelector('[data-design-node="hmr2P"]')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('data-page-template')).toBe('create')
+    expect(host.textContent).not.toContain('準備中')
+    // happy-domではCSSの色直書きやbox-shadow禁止を実測できないため、CSSの禁止ルールだけ文字で確認を残す。
     expect(v8css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
-    // 影は共通のカードの影だけ（2026-10-09 オーナー採用 ）。ほかの影は直書きしない。
     expect(v8css.replace(/box-shadow:\s*(?:var\(--(?:card-shadow|shadow-row-line)\)|none)/g, '')).not.toMatch(/box-shadow\s*:/)
-    expect(v8tsx).toMatch(/(?:data-design-node|boardId)="hmr2P"/)
-    expect(v8tsx).not.toContain('準備中')
   })
 })

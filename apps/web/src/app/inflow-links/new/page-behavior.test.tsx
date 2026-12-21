@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * 流入リンクの新規作成画面を本物のReactで動かす試験（R39・R18）。
+ * 友だち追加URLの新規作成画面を本物のReactで動かす試験（R39・R18）。
  *
  * R39: ヘッダーで選んだアカウントを、作成の送りへ付けて渡す。
  * 選んでいないときは送らず、理由を出す。
@@ -127,7 +127,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe('流入リンクの新規作成(実React)', () => {
+describe('友だち追加URLの新規作成(実React)', () => {
   it('R39: 選んだアカウントを付けて作り、詳細へ進む', async () => {
     await render()
     await setValue(byId('ir-name'), '夏の投稿')

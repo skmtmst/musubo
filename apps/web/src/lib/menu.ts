@@ -33,6 +33,11 @@ export interface MenuItem {
   /** 消せない項目。機能設定では鍵付きで出し、スイッチを触れなくする。 */
   required?: boolean
   /**
+   * 消せない項目でも、担当者（staff）には画面の権限で出し分ける。
+   * 友だち追加URLは機能設定では消せないが、ユーザー管理の権限の表で人ごとに見せる・見せないを決められる。
+   */
+  staffPermissionApplies?: boolean
+  /**
    * href と違う permission key で出し分けたいときに使う（N-411）。
    * 例: 本人の勤務は href が '/booking/staff/shifts' だが鍵は 'booking.staff.own'。
    */
@@ -69,16 +74,21 @@ export const HQ_MENU_SECTIONS: MenuSection[] = [
     items: [
       /* ・（2026-10-16 司令塔）：統括の一番上に「対応が要るもの」（Kyf8U）。札は全アカウントの件数の合計。印は lucide の circle-alert。 */
       { href: '/hq/attention', label: '対応が要るもの', icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v4M12 16h.01', badge: 'hq-attention', id: 'hq-attention', note: '各アカウントの未対応のトーク・承認待ちの予約などをまとめて見ます', required: true },
+      { href: '/hq/inbox', label: '共有メール', icon: 'M4 4h16v16H4V4zm0 2l8 6 8-6', id: 'hq-inbox', permissionKey: '/chats', staffPermissionApplies: true, note: '統括の共有窓口に届いたメールを確認します', required: true },
       { href: '/hq', label: 'アカウント', icon: 'M3 21h18M5 21V7l7-4 7 4v14M9 10h2m2 0h2m-6 4h2m2 0h2m-6 4h2m2 0h2', iconV8: 'M10 12h4M10 8h4M14 21v-3a2 2 0 0 0-4 0v3M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16', id: 'hq-stores', note: '統括に属するLINE公式アカウントを管理します', required: true },
       /* 店の比較（G7-1 W4fI7A）。アカウントの下・統括で唯一の新しい左メニュー。V8 の印は lucide の chart-column。 */
       { href: '/hq/store-comparison', label: '比較・分析', icon: 'M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3', iconV8: 'M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3', id: 'hq-store-compare', note: '店ごとに友だち・予約・来店・返事の速さを並べて見ます', required: true },
       { href: '/hq/friend-attributes', label: 'タグ', icon: 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z', id: 'hq-tags', note: 'タグのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/templates', label: 'テンプレート', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', id: 'hq-templates', note: 'メッセージのひな形を作成し、アカウントへ配布します', required: true },
+      /* 統括のクーポン（Pen hq-coupon H7-1 vDlau）。店と同じくテンプレートから独立。印は店のクーポンと同じ lucide の ticket-percent。 */
+      { href: '/hq/coupons', label: 'クーポン', icon: 'M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM9 9h.01M15 9l-6 6M15 15h.01', id: 'hq-coupons', note: 'クーポンのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/rich-menus', label: 'リッチメニュー', icon: 'M4 4h6v6H4V4zm0 10h6v6H4v-6zm10-10h6v6h-6V4zm0 10h6v6h-6v-6z', id: 'hq-rich-menus', note: 'リッチメニューのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/form-submissions', label: '回答フォーム', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2', id: 'hq-forms', note: '回答フォームのひな形を作成し、アカウントへ配布します', required: true },
       { href: '/hq/banners', label: 'バナー生成', icon: 'M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm4 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm12 5l-5-5L5 21', id: 'hq-banners', note: '配信やリッチメニューに使う画像をAIで作り、アカウントへ渡します', required: true },
       /* 統括の一括配信（提案 E-9）。今ある並びを動かさないよう末尾に足す。V8 の印は lucide の send（絵 V8-B の統括の板）。 */
       { href: '/hq/broadcasts', label: '一括配信', icon: 'M12 19l9 2-9-18-9 18 9-2zm0 0v-8', iconV8: 'M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11zM21.854 2.147l-10.94 10.939', id: 'hq-broadcasts', note: '選んだアカウントに同じ内容を一度に送ります。各店に入らずに送れます', required: true },
+      /* 統括の登録メディア（Pen 1216-t01-hq-media v05）。印は店の登録メディア一覧と同じフォルダ。 */
+      { href: '/hq/media', label: '登録メディア一覧', icon: 'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z', id: 'hq-media', note: '統括で使う画像を置き、アカウントへ配ります', required: true },
     ],
   },
 ]
@@ -105,6 +115,8 @@ export const MENU_SECTIONS: MenuSection[] = [
       { href: '/reminders', label: 'リマインダ', icon: 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9' , id: 'reminders', note: '日付を起点にした事前・事後の配信', featureKey: 'reminders' },
       { href: '/auto-replies', label: '自動応答', icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z' , id: 'auto-replies', note: '受信メッセージへの自動返信', featureKey: 'auto_replies' },
       { href: '/friend-add-settings', label: '友だち追加時', icon: 'M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z' , id: 'friend-add-settings', note: '友だち追加のきっかけごとに、流すシナリオを分けます', featureKey: 'friend_add_routing' },
+      // 友だち追加URL（旧「流入と計測」）。全店でいつも出す消せない項目で、「友だち追加時」のすぐ下に置く。
+      { href: '/inflow-links', label: '友だち追加URL', icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1' , id: 'inflow', note: 'URLごとのクリックと友だち追加の計測', required: true, staffPermissionApplies: true },
       { href: '/webinars', label: 'ウェビナー', icon: 'M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z' , id: 'webinars', note: '動画セミナーの申込と視聴管理', featureKey: 'webinars' },
     ],
   },
@@ -136,6 +148,8 @@ export const MENU_SECTIONS: MenuSection[] = [
       { href: '/events', label: 'イベント予約', icon: 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2H7a2 2 0 00-2 2v2m5-7v3m4-3v3' , id: 'events', note: '日時と定員を決めた申込の受付', featureKey: 'events' },
       // 提案 E-7（オーナー 2026-10-07）: 来店スタンプは飲食店もサロンも使うので「予約」の組に置く。マイルとは別のカード。
       { href: '/visit-stamps', label: '来店スタンプ', icon: 'M5 22h14M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77zM14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13', id: 'visit-stamps', note: '来店で押すスタンプカード・特典・紙のカードの移行', featureKey: 'visit_stamps' },
+      // クーポン（クーポン独立_v01.pen）: 独立した画面。来店スタンプのすぐ下に置く。使える人はテンプレートと同じ。印は lucide の ticket-percent。
+      { href: '/coupons', label: 'クーポン', icon: 'M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM9 9h.01M15 9l-6 6M15 15h.01', id: 'coupons', note: 'クーポンを作って配り、使われた数を確かめます', featureKey: 'templates' },
       // N-411 本人勤務: 予約スタッフと紐づいたログインユーザーだけの入口。
       // owner/admin は担当スタッフ一覧から開くため出さない。
       { href: '/booking/staff/shifts', label: '自分の勤務', icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z', id: 'booking-own-shifts', note: '自分のシフト・休憩・外部カレンダー連携', featureKey: 'booking', permissionKey: 'booking.staff.own', staffOnly: true },
@@ -148,7 +162,6 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { href: '/affiliates?tab=affiliates', permissionKey: '/conversions?tab=affiliates', label: '成果とアフィリエイト', icon: 'M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7' , id: 'affiliates', note: '紹介者・案件・成果承認を管理します', featureKey: 'affiliates' },
       { href: '/mileage', label: 'マイル', icon: 'M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7' , id: 'mileage', note: '購入・紹介でたまるポイント', featureKey: 'mileage' },
-      { href: '/inflow-links', label: '流入と計測', icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1' , id: 'inflow', note: 'URLごとのクリックと友だち追加の計測', featureKey: 'inflow_tracking' },
       { href: '/affiliates?tab=points', permissionKey: '/conversions', label: 'コンバージョン', icon: 'M9 11l3 3L22 4M21 4h-7M21 4v7M5 3H4a2 2 0 00-2 2v15a2 2 0 002 2h15a2 2 0 002-2v-1' , id: 'conversions', note: '成果地点（CV）と集計レポートを管理します', featureKey: 'affiliates' },
       { href: '/analytics', label: '分析', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z' , id: 'analytics', note: '友だちの増減・配信の反応をまとめて見ます', featureKey: 'analytics' },
     ],
@@ -215,6 +228,24 @@ export const MENU_SECTIONS: MenuSection[] = [
 
 /** 区分の目印から中身を引く。 */
 export const MENU_SECTION_BY_ID = new Map(MENU_SECTIONS.map((section) => [section.id, section]))
+
+/**
+ * 飲食店以外の業種の左メニュー。Googleビジネスだけは全業種で使うので、
+ * 「メイン」のタグの下へ移して見せる（12/20 Masato承認・Pen 1220-google-sync-all-styles v01）。
+ * 項目そのもの（URL・権限・機能キー）と機能設定の一覧は変えない。
+ */
+export const GENERAL_GOOGLE_MENU_ITEM_ID = 'restaurant-google'
+export function generalMenuSections(sections: MenuSection[]): MenuSection[] {
+  const google = sections.flatMap((section) => section.items).find((item) => item.id === GENERAL_GOOGLE_MENU_ITEM_ID)
+  if (!google) return sections
+  return sections.map((section) => {
+    const items = section.items.filter((item) => item.id !== GENERAL_GOOGLE_MENU_ITEM_ID)
+    if (section.id !== 'basic') return { ...section, items }
+    const after = items.findIndex((item) => item.id === 'friend-attributes')
+    const at = after < 0 ? items.length : after + 1
+    return { ...section, items: [...items.slice(0, at), google, ...items.slice(at)] }
+  })
+}
 
 /** 飲食店の初期構成。元の項目を参照するので URL・権限・機能キーは共通のまま。 */
 export function restaurantMenuSections(sections: MenuSection[], itemOrder?: Record<string, string[]> | null): MenuSection[] {

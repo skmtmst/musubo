@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deferred } from '@/test-utils/race'
 const net = vi.hoisted(() => ({ account: 'a' as string | null, role: 'owner' as string | null, contextId: null as string | null, list: vi.fn(), context: vi.fn(), select: vi.fn(), media: vi.fn(), link: vi.fn(), channels: vi.fn(), notice: vi.fn(), save: vi.fn(), add: vi.fn(), push: vi.fn(), copy: vi.fn() }))
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: net.push, replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: net.account }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -138,7 +139,7 @@ it('店舗の切替中と切替後の全描画に旧503を残さず、新店舗�
   fireEvent.click(screen.getByRole('button', { name: '店舗', exact: true }))
   const picker = within(await screen.findByRole('dialog'))
   fireEvent.click(picker.getByRole('radio', { name: 'second', exact: true }))
-  commits.length = 0; fireEvent.click(picker.getByRole('button', { name: '選ぶ', exact: true }))
+  commits.length = 0; fireEvent.click(picker.getByRole('button', { name: '選択する', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: 'この店舗に切り替えて表示する' }))
   await areaReady()
   expect(commits.length).toBeGreaterThan(0)

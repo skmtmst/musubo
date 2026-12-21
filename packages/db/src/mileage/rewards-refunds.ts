@@ -1,3 +1,4 @@
+import { jstNow } from '../utils.js';
 import { sqlIdSet } from '../id-queries.js';
 import { type MileageRewardRedemption, type RedemptionRow } from './rewards-types.js';
 import { getMileageRedemption, mapRedemption } from './rewards-redemptions.js';
@@ -78,7 +79,7 @@ export async function completeRefundWrites(
   reason: string,
 ): Promise<void> {
   const { reward, allocations } = await loadRefundSources(db, current);
-  const now = new Date().toISOString();
+  const now = jstNow();
   const existing = await selectRefundReversal(db, current);
   if (!existing) {
     try {

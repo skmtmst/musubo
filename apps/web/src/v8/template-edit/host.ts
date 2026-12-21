@@ -1,6 +1,6 @@
 /*
- * 店のテンプレートの作る画面を、ほかの入口（統括のテンプレート）から使うときの口（2026-10-08 オーナー
- * 「統括は店の同じ機能の画面と同じ部品を使い回し、統括のときだけ配る口を足す」・・）。
+ * 店のテンプレートの作成画面を、ほかの入口（統括のテンプレート）から使い回すときの差し替え口
+ * （統括側では店の同じ部品を共有しつつ配布用の口だけを追加する）。
  *
  * 渡さないときは今までどおり店の画面（店の口で保存・公開）。渡したときは：
  *   - 保存は呼ぶ側（統括の口）がする。画面は中身を組み立てて渡すだけ
@@ -39,12 +39,14 @@ export type TemplateHostContent =
   | { kind: 'rich_video'; name: string; messageContent: string; media: MessageTemplateMediaDefinition[] }
 
 export interface TemplateEditHost {
+  /** 統括など呼ぶ側が持つ編集対象の識別子（新規は 'new'）。対象別の二重送信防止キーに使う。 */
+  targetId?: string | null
   /** G-9: テンプレートの同じ編集部品を吹き出しへ入れる引き出しで使う。 */
   composer?: { index: number; accountId: string | null; canSaveTemplate?: boolean }
   /** 見え方のスマホの上に出す名前。1つのアカウントへ送る吹き出しの引き出しは、そのアカウント名。渡さなければ「公式アカウント」。 */
   accountName?: string | null
 
-  /** @deprecated 板の頭の「← テンプレートへ」は 2026-10-08 に無くした（戻るのは上の帯のパンくずと［キャンセル］）。使わない。 */
+  /** @deprecated 板の頭に戻るリンクは置かない（戻るのは上の帯のパンくずと［キャンセル］）。使わない。 */
   backHref?: string
   /** 板の頭の説明（統括：保存して配ると…）。 */
   description: string
@@ -76,7 +78,7 @@ export interface TemplateEditHost {
   readOnly?: boolean
   /** リッチメッセージの画像を統括の置き場へ送り、LINE の5サイズを作る（API-17 の口）。 */
   uploadRichImage?: (file: File) => Promise<TemplateImagemapUpload>
-  /** カルーセルの画像はメッセージと同じ統括の口。受け取りを先に記録してからカードに入れる（R568）。 */
+  /** カルーセルの画像はメッセージと同じ統括の口。受け取りを先に記録してからカードに入れる。 */
   uploadCarouselImage?: (file: File) => Promise<MessageTemplateMediaDefinition>
   /** 統括の動画と5サイズのプレビュー画像。店のアカウントは使わない。 */
   uploadRichVideo?: (file: File) => Promise<MessageTemplateMediaDefinition>

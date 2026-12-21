@@ -98,11 +98,16 @@ async function waitForDialogText(text: string) {
   expect(dialog().textContent).toContain(text)
 }
 
-function optionButton(filename: string): HTMLButtonElement {
-  const button = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')]
-    .find((candidate) => candidate.textContent?.includes(filename))
-  if (!button) throw new Error(`候補がありません: ${filename}`)
-  return button
+/** 検索欄へ入れる。入力が落ち着いてから読みに行く。 */
+async function search(text: string) {
+  const input = dialog().querySelector<HTMLInputElement>('input[aria-label="ファイル名で探す"]')!
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => {
+    setter.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise<void>((resolve) => setTimeout(resolve, 350))
+    await settle()
+  })
 }
 
 beforeEach(() => {
@@ -125,49 +130,59 @@ afterEach(async () => {
 })
 
 describe('登録メディア選択窓（N-193 / N-205）', () => {
-  it('開くと選択中アカウントのメディアをAPIから読み、選ぶとその1件を返す', async () => {
+  it('開くと選択中アカウントのメディアをAPIから読み、選んで決めるとその1件を返す', async () => {
     fixture.listQueue.push(ok([media('m-1', 'チラシ画像.png')]))
     const { onSelect } = await renderPicker()
 
     await waitForDialogText('チラシ画像.png')
     expect(fixture.listCalls).toEqual([
-      { accountId: 'account-a', params: { kind: 'image', query: undefined, limit: 20, offset: 0 } },
+      { accountId: 'account-a', params: { kind: 'image', query: undefined, folderId: undefined, sort: 'newest', limit: 20, offset: 0 } },
     ])
+    expect(dialog().textContent).toContain('まだ選んでいません')
 
-    await act(async () => { optionButton('チラシ画像.png').click(); await settle() })
+    // チェックを付けただけでは返さない。主ボタンで決めたときに返す。
+    const box = dialog().querySelector<HTMLInputElement>('input[type="checkbox"][aria-label="チラシ画像.png"]')!
+    await act(async () => { box.click(); await settle() })
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(dialog().textContent).toContain('1つ選んでいます')
+    const confirm = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'この画像を使う')!
+    await act(async () => { confirm.click(); await settle() })
     expect(onSelect).toHaveBeenCalledTimes(1)
-    const picked = onSelect.mock.calls[0][0] as MediaItem
+    const picked = (onSelect as ReturnType<typeof vi.fn>).mock.calls[0][0] as MediaItem
     expect(picked.id).toBe('m-1')
     expect(picked.kind).toBe('image')
   })
 
-  it('51件あるとき名前検索とページ送りを併用できる', async () => {
+  it('51件あるとき名前検索と「続きを読み込む」を併用できる', async () => {
     const page1 = Array.from({ length: 20 }, (_, i) => media(`m-${i}`, `素材${String(i).padStart(2, '0')}.png`))
     const page2 = Array.from({ length: 20 }, (_, i) => media(`m-${i + 20}`, `素材${String(i + 20).padStart(2, '0')}.png`))
     fixture.listQueue.push(ok(page1, 51))
     await renderPicker()
-    await waitForDialogText('51件')
+    await waitForDialogText('51件中 1〜20件')
 
-    // ページ送り: 2ページ目は offset 20 で読む。
+    // 続き: 次の20件は offset 20 で読み、前の候補に足す。
     fixture.listQueue.push(ok(page2, 51))
-    const next = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === '次のページ')!
-    await act(async () => { next.click(); await settle() })
+    const more = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '続きを読み込む')!
+    await act(async () => { more.click(); await settle() })
     expect(fixture.listCalls.at(-1)?.params?.offset).toBe(20)
+    await waitForDialogText('51件中 1〜40件')
+    expect(dialog().textContent).toContain('素材00.png')
+    expect(dialog().textContent).toContain('素材39.png')
 
-    // そのまま名前検索すると1ページ目へ戻り、query 付きで読む。
+    // そのまま名前検索すると先頭から、query 付きで読む。
     fixture.listQueue.push(ok([media('m-hit', '夏チラシ.png')], 1))
-    const input = dialog().querySelector<HTMLInputElement>('input[aria-label="メディア名で検索"]')!
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => {
-      setter.call(input, 'チラシ')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      await settle()
-    })
-    const searchButton = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '検索')!
-    await act(async () => { searchButton.click(); await settle() })
+    await search('チラシ')
     expect(fixture.listCalls.at(-1)?.params).toMatchObject({ query: 'チラシ', offset: 0 })
     await waitForDialogText('夏チラシ.png')
-    await waitForDialogText('絞り込み中')
+    await waitForDialogText('1件中 1〜1件')
+  })
+
+  it('並びと［ファイルから追加］を道具の段に出す', async () => {
+    fixture.listQueue.push(ok([media('m-1', 'チラシ画像.png')]))
+    await renderPicker()
+    await waitForDialogText('チラシ画像.png')
+    expect(dialog().textContent).toContain('並び：新しい順')
+    expect([...dialog().querySelectorAll('button')].some((b) => b.textContent?.includes('ファイルから追加'))).toBe(true)
   })
 
   it('アカウント切替後に届いた古い応答は捨て、別アカウントの候補を出さない', async () => {
@@ -200,14 +215,7 @@ describe('登録メディア選択窓（N-193 / N-205）', () => {
 
     // APIが別アカウントの候補を混ぜて返しても、画面へは出さない。
     fixture.listQueue.push(ok([media('x-1', '別アカウントの画像.png', 'account-c'), media('b-2', 'Bの共有候補.png', 'account-b')]))
-    const reloadSearch = dialog().querySelector<HTMLInputElement>('input[aria-label="メディア名で検索"]')!
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => {
-      setter.call(reloadSearch, '候補')
-      reloadSearch.dispatchEvent(new Event('input', { bubbles: true }))
-      ;[...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '検索')!.click()
-      await settle()
-    })
+    await search('候補')
     await waitForDialogText('Bの共有候補.png')
     expect(dialog().textContent).not.toContain('別アカウントの画像')
   })
@@ -226,14 +234,7 @@ describe('登録メディア選択窓（N-193 / N-205）', () => {
 
     // 失敗は専用の案内と「読み直す」。別の語で検索して再取得を起こす。
     fixture.listQueue.push(Promise.resolve({ success: false, error: 'server error' }))
-    const input = dialog().querySelector<HTMLInputElement>('input[aria-label="メディア名で検索"]')!
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => {
-      setter.call(input, 'なし')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      ;[...dialog().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '検索')!.click()
-      await settle()
-    })
+    await search('なし')
     await waitForDialogText('メディアを読み込めませんでした')
 
     fixture.listQueue.push(ok([media('m-9', '復帰後の画像.png')]))

@@ -15,14 +15,16 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const selectAccount = vi.hoisted(() => vi.fn())
+const navigate = vi.hoisted(() => vi.fn())
 let search = 'id=acc-1'
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: navigate, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/accounts/detail',
   useSearchParams: () => new URLSearchParams(search),
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+  useAccount: () => ({ setSelectedAccountId: selectAccount, selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {}, useSettingsNavInline: () => {} }))
 let role = 'owner'
@@ -153,7 +155,7 @@ describe('LINEアカウントの詳細（V8 ihjfd）', () => {
     expect(buttons('編集する')).toHaveLength(1)
     expect(buttons('差し替える')).toHaveLength(2)
     expect(document.body.textContent).toContain('自動更新・最終更新 09/28 10:10')
-    expect(buttons('送受信を止める')).toHaveLength(1)
+    expect(buttons('影響を確認する')).toHaveLength(1)
     const archive = buttons('アーカイブする')[0] as HTMLButtonElement
     expect(archive.disabled).toBe(true)
     expect(archive.title).toContain('先に送受信を止めてください')
@@ -167,13 +169,13 @@ describe('LINEアカウントの詳細（V8 ihjfd）', () => {
     await act(async () => root.render(<AccountDetailV8 />))
     await settle()
     // 隠さず灰色＋理由の吹き出し（全画面）。
-    for (const name of ['編集する', '差し替える', '送受信を止める', 'アーカイブする', '変える']) {
+    for (const name of ['編集する', '差し替える', '影響を確認する', 'アーカイブする', '変更する']) {
       const found = buttons(name)
       expect(found.length, name).toBeGreaterThan(0)
       for (const el of found) expect(el.getAttribute('aria-disabled'), name).toBe('true')
     }
     const before = sent.length
-    await click(buttons('送受信を止める')[0])
+    await click(buttons('影響を確認する')[0])
     await click(buttons('編集する')[0])
     expect(sent.length).toBe(before)
     expect(document.body.textContent).not.toContain('理由を入れてください')
@@ -185,7 +187,7 @@ describe('LINEアカウントの詳細（V8 ihjfd）', () => {
   it('止める理由が空なら送らず、入れたら理由つきで止める', async () => {
     await act(async () => root.render(<AccountDetailV8 />))
     await settle()
-    await click(buttons('送受信を止める')[0])
+    await click(buttons('影響を確認する')[0])
     const dialogButtons = buttons('送受信を止める')
     await click(dialogButtons[dialogButtons.length - 1])
     expect(document.body.textContent).toContain('理由を入れてください')
@@ -361,7 +363,7 @@ describe('LINEアカウントの詳細の状態ごとの出し分け（V8 ihjfd�
   it('止める前に、何が止まって何が残るかを窓と注意で読ませる', async () => {
     await renderDetail()
     expect(document.body.textContent).toContain('停止しても、友だちと履歴は消えません')
-    await click(buttons('送受信を止める')[0])
+    await click(buttons('影響を確認する')[0])
     const dialog = document.querySelector('[role="dialog"]')
     expect(dialog?.textContent).toContain('予約した配信は送られません')
     const label = [...(dialog?.querySelectorAll('label') ?? [])].find((el) => el.textContent?.startsWith('止める理由'))
@@ -438,3 +440,23 @@ describe('言葉', () => {
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it('別の店の詳細からQRを見ると詳細対象を選択してから移動する', async () => {
+  search = 'id=acc-2'
+  account = { ...ACCOUNT, id: 'acc-2' }
+  await act(async () => { root.render(<AccountDetailV8 />) })
+  for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
+  const link = Array.from(host.querySelectorAll('a, button')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))!
+  expect(link).toBeTruthy()
+  expect(link.tagName).toBe('BUTTON')
+  await act(async () => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+  expect(selectAccount).toHaveBeenCalledWith('acc-2')
+  expect(navigate).toHaveBeenCalledWith('/?qr=base')
+})
+
+it('アーカイブ済みの店はQRの対象に選ばせない', async () => {
+  account = { ...ACCOUNT, archivedAt: '2026-12-01T00:00:00Z' }
+  await act(async () => { root.render(<AccountDetailV8 />) })
+  for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
+  expect(Array.from(host.querySelectorAll('a, button')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))).toBeUndefined()
+})

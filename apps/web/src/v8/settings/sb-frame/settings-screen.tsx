@@ -42,7 +42,7 @@ export function SbSettingsScreen({
   help?: ReactNode
   explanation?: ReactNode
   explanationKey?: string
-  /** @deprecated ★V8 では板の頭に戻るを描かない（オーナー 2026-10-08）。戻るのは上の帯のパンくず。 */
+  /** @deprecated ★V8 では板の頭に戻る導線を描かない。戻るのは上の帯のパンくず。 */
   identity?: ReactNode
   actions?: ReactNode
   children: ReactNode

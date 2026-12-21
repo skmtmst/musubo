@@ -86,7 +86,7 @@ describe('統括の V8 タグ編集と保存先', () => {
     expect(save.mock.calls[0][1]).toBe(true)
   })
 
-  it('閲覧のみでは保存・連動の変更操作を隠し、空の名前では保存できない', () => {
+  it('閲覧のみでは保存・連動の変更操作を隠し、空の名前では押しても保存しない', () => {
     verifiedStaffRole('viewer')
     const props = { definition, editing: false, saving: false, onCancel: () => {}, onSave: vi.fn(async () => {}) }
     const view = render(<HqTagEditorV8 {...props} readOnly />)
@@ -94,7 +94,12 @@ describe('統括の V8 タグ編集と保存先', () => {
     expect(screen.queryByRole('switch', { name: 'タグ連動' })).toBeNull()
     expect(screen.getByText('閲覧のみで見ています。変える操作は統括の管理者に頼んでください。').closest('[data-read-only-notice]')?.getAttribute('role')).toBe('note')
     view.rerender(<HqTagEditorV8 {...props} key="new" definition={{ ...definition, tag: { name: '' } }} />)
-    expect(screen.getByRole('button', { name: 'タグを作る' }).hasAttribute('disabled')).toBe(true)
+    /* 押せる保存（案 A）：空の名前でも押せるが保存せず、「保存できません」を出す。 */
+    const create = screen.getByRole('button', { name: 'タグを作る' }) as HTMLButtonElement
+    expect(create.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(create)
+    expect(props.onSave).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。タグ名を入れてください。')
   })
 
   it('版が競合したときは失敗を知らせ、最新の内容を読み直せる', () => {

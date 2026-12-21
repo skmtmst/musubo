@@ -19,6 +19,7 @@ export type { PassBillingEvent } from './booking-pass-billing.js';
 export { processPassNotices } from './booking-pass-notices.js';
 export { paymentBadges, paymentCsv, paymentRecordFilter, paymentRecords, paymentSummary, staffTodayCounts } from './booking-payment-admin.js';
 export { paymentEvent, paymentEventFilter, paymentEventList, processPaymentEvent, receivePaymentEvent } from './booking-payment-events.js';
+export { listStripeReviews } from './booking-stripe-review.js';
 export { reconcileExpiredBookingPayment, reconcilePaidBookingPayment } from './booking-payment-recovery.js';
 export { runBookingPaymentStart } from './booking-payment-start.js';
 export { customerBookingPayments, safeReceiptUrl } from './booking-payment-history.js';

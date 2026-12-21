@@ -1,45 +1,50 @@
-/*
- * 「？」は正円に1本化する（★管理画面 `LYs5d`・2026-09-28 オーナー指示）。
- *
- * 18px の正円（枠 1px `ink-faint`・地 `canvas`）の中に「?」11px
- * 太字 `ink-secondary`。角丸の正方形・楕円・枠なしは使わない。表の中・
- * 札の横・カードの見出し、どこに置いても 18×18 の正円のまま
- * （globals の button の min-height・表の中の button の決まりに負けない）。
- * 見出しの行は `inline-flex items-center gap-1` で文字の縦の中央にそろえる。
- *
- * 幅・高さの実測は撮影（司令塔）で行う。ここでは宣言を文字で固定し、
- * 直しを戻すと赤くなることを見る。
- */
-
+// @vitest-environment happy-dom
 import fs from 'node:fs'
 import path from 'node:path'
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { describe, expect, it } from 'vitest'
+import HelpTip from '@/components/shared/help-tip'
+import SectionHeader from '@/components/shared/section-header'
+import FriendTrendTable from '@/components/dashboard/friend-trend-table'
 
+// happy-dom ではCSSモジュールの16px円・28px当たり範囲を計測できないためCSSのみ静的確認を残す。
 const SHARED = path.join(__dirname, '..', 'components', 'shared')
-const DASHBOARD = path.join(__dirname, '..', 'components', 'dashboard')
 const CSS = fs.readFileSync(path.join(SHARED, 'help-tip.module.css'), 'utf8')
-const TSX = fs.readFileSync(path.join(SHARED, 'help-tip.tsx'), 'utf8')
-const SIDE_CARDS = fs.readFileSync(path.join(DASHBOARD, 'side-cards.tsx'), 'utf8')
-const TREND = fs.readFileSync(path.join(DASHBOARD, 'friend-trend-table.tsx'), 'utf8')
-const PAGE = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8')
 
-describe('「？」の正円', () => {
-  it('「？」を文字の「?」で描かない（丸の真ん中に来ない）', () => {
-    expect(TSX).not.toContain('className={styles.mark}>?</span>')
-    expect(CSS).toMatch(/:root \.button\s*\{[^}]*background:\s*transparent;/)
+afterEach(cleanup)
+
+describe('「？」アイコン・見出し・友だち推移表の実描画契約', () => {
+  it('HelpTip は文字の「?」を直書きせずアイコンを描画する', () => {
+    const { container } = render(
+      React.createElement(HelpTip, { label: '項目の説明' }, '説明の本文'),
+    )
+    const btn = screen.getByRole('button', { name: '項目の説明' })
+    expect(btn.querySelector('svg')).not.toBeNull()
+    expect(btn.textContent?.trim()).toBe('')
+    expect(container.querySelector('[data-help-mark]')).not.toBeNull()
   })
 
-  it('カードの見出しは題と「？」をひとかたまりで縦の中央にそろえる', () => {
-    const head = fs.readFileSync(path.join(__dirname, '../v8/dashboard/head.tsx'), 'utf8')
-    const shared = fs.readFileSync(path.join(SHARED, 'section-header.tsx'), 'utf8')
-    expect(head).toContain('<SectionHeader wrap {...props}')
-    expect(shared).toContain('<HelpTip')
-    expect(shared).toContain('styles.title')
+  it('SectionHeader は題と HelpTip をひとかたまりで描画する', () => {
+    const { container } = render(
+      React.createElement(SectionHeader, { title: '最近の動き', help: '詳細説明', helpLabel: '最近の動きの説明', wrap: true }),
+    )
+    expect(container.textContent).toContain('最近の動き')
+    expect(screen.getByRole('button', { name: '最近の動きの説明' })).toBeTruthy()
   })
-})
 
-describe('V8の「？」は円と押せる範囲を分ける', () => {
+  it('友だち数の推移表には流入元の列と「すべて表示」を置かない', () => {
+    const { container } = render(
+      React.createElement(FriendTrendTable, {
+        trend: [{ date: '2026-12-01', added: 5, blocked: 1, net: 4, cumulative: 100 }] as never,
+      }),
+    )
+    const headers = Array.from(container.querySelectorAll('th')).map((th) => th.textContent ?? '')
+    expect(headers.some((h) => h.includes('流入元の内訳'))).toBe(false)
+    expect(container.textContent).not.toContain('すべて表示')
+  })
+
   it('16pxの円を28pxの当たりの中に置き、枠と背景は円が持つ', () => {
     const button = CSS.match(/:root \.button\s*\{[^}]*\}/)?.[0]
     const mark = CSS.match(/:root \.mark\s*\{[^}]*\}/)?.[0]
@@ -51,18 +56,5 @@ describe('V8の「？」は円と押せる範囲を分ける', () => {
     expect(mark).toContain('border: 1.2px solid var(--color-ink-faint);')
     expect(mark).toContain('border-radius: var(--radius-pill);')
     expect(mark).toContain('background: var(--color-canvas);')
-  })
-})
-
-describe('友だち数の推移の表の「？」', () => {
-  it('行ごとの古い説明部品を復活させない', () => {
-    expect(TREND).not.toContain('EstimatedHelp')
-  })
-
-  it('流入元の列と「すべて表示」は置かない', () => {
-    // 見出しセル（<th>…</th>）として出さない。設計メモの言及は許す。
-    expect(TREND).not.toMatch(/<th[\s\S]*?流入元の内訳/)
-    expect(TREND).not.toContain('すべて表示')
-    expect(TREND).not.toContain('formatTrendSources')
   })
 })

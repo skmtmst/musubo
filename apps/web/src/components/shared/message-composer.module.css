@@ -44,7 +44,7 @@
 .attachment span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .audioManual { display: flex; gap: var(--tpl-msg-composer-gap); }
 .audioManual label { flex: 1; min-width: 0; }
-.error { color: var(--color-danger); }
+.error { color: var(--color-danger); font-size: var(--text-caption); }
 
 .audioAttachment { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--tpl-msg-composer-content-gap); }
 .audioIcon { width: var(--tpl-msg-composer-audio-icon-w); height: var(--tpl-msg-composer-audio-h); border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; background: var(--color-ink); color: var(--color-canvas); flex-shrink: 0; }
@@ -61,7 +61,7 @@
 .previewCard { width: var(--tpl-msg-composer-preview-card-w); flex-shrink: 0; border-radius: var(--radius-card); overflow: hidden; background: var(--color-canvas); }
 .previewCard img { width: 100%; height: var(--tpl-msg-composer-preview-image-h); object-fit: cover; }
 .previewCard strong { display: block; padding: 6px 8px; font-size: var(--text-micro); line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.previewAction { display: flex; align-items: center; justify-content: center; height: var(--tpl-msg-composer-preview-action-h); border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: var(--text-micro); font-weight: 700; }
+.previewAction { display: flex; align-items: center; justify-content: center; height: var(--tpl-msg-composer-preview-action-h); border-top: 1px solid var(--color-hairline); color: var(--tpl-rt-rich-link); font-size: var(--text-micro); font-weight: 400; }
 }
 
 html:root .number { background: var(--color-selection-border); color: var(--color-canvas); }

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 オートメーションの見本の動きの試験。BEHAVIOR.md の「見本」の節を守る。
@@ -97,7 +99,6 @@ async function render() {
 
 const buttons = () => [...host.querySelectorAll('button, a')] as HTMLElement[]
 const named = (text: string) => buttons().filter((element) => (element.textContent ?? '').trim() === text)
-const chipLabels = () => [...host.querySelectorAll('[aria-label="きっかけで絞り込む"] button')].map((element) => (element.textContent ?? '').trim())
 
 describe('きっかけの言い方と札', () => {
   it('「とき」を落とし、かっこの補足は同じ札にまとめる', () => {
@@ -117,17 +118,16 @@ describe('V8 オートメーションの見本（c7dxp）', () => {
   it('タブ・札・カードを出し、札で絞り込める', async () => {
     await render()
     expect(host.querySelector('[data-design-node="c7dxp"]')).not.toBeNull()
-    expect(chipLabels()).toEqual([
-      'すべて 8', '友だちになった', 'メッセージを受け取った', 'タグが付いた', 'フォームに答えた', '+2',
-    ])
-    await act(async () => { named('+2')[0]!.click() })
-    expect(chipLabels()).toEqual([
-      'すべて 8', '友だちになった', 'メッセージを受け取った', 'タグが付いた', 'フォームに答えた', '予約が確定した', '注文が確定した',
-    ])
+    const menu = await openFavoriteFilters()
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(7)
+    expect(within(menu).getByRole('menuitem', { name: /^すべて\s*8$/ })).toBeTruthy()
+    for (const label of ['友だちになった', 'メッセージを受け取った', 'タグが付いた', 'フォームに答えた', '予約が確定した', '注文が確定した']) {
+      expect(within(menu).getByRole('menuitem', { name: label, exact: true })).toBeTruthy()
+    }
     expect(host.querySelectorAll('[role="listitem"]')).toHaveLength(8)
     expect(host.textContent).toContain('メッセージを受け取った（含まれる言葉）')
 
-    await act(async () => { named('注文が確定した')[0]!.click() })
+    await chooseFavoriteFilter('注文が確定した')
     const names = [...host.querySelectorAll('[role="listitem"] h2')].map((element) => element.textContent)
     expect(names).toEqual(['購入のお礼', '初回購入でマイル'])
   })

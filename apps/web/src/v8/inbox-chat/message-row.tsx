@@ -4,6 +4,7 @@ import { InboxFlexContent } from '@/components/shared/inbox-content'
 import { InboxMessage, InboxMessageDay, InboxQuotedMessage } from '@/components/shared/inbox-thread'
 import type { ChatDetailMessage } from '@/lib/api'
 import { formatDateTime, formatTime } from '@/lib/format'
+import { knownValue } from '@/lib/known-value'
 import { Link2 } from 'lucide-react'
 import AttachmentMessage from './attachment-message'
 import { AUTO_SOURCE_LABEL, formatDayJa, formatYmdSlash, sameYmd } from './inbox-model'
@@ -29,10 +30,13 @@ export function InboxMessageRow({ msg, idx, list, sending, searchHit = null, onQ
   const showDateSep = !prevMsg || !sameYmd(prevMsg.createdAt, msg.createdAt)
   const isOutgoing = msg.direction === 'outgoing'
   const isSending = sending
+  const unknownMessage = typeof msg.isUnsent !== 'boolean' || (msg.source !== 'scenario' && !msg.isUnsent && typeof msg.content !== 'string')
 
   // メッセージ表示の分岐
   let bubbleContent: ReactNode
-  if (msg.isUnsent) {
+  if (unknownMessage) {
+    bubbleContent = <span>メッセージを確認できません</span>
+  } else if (msg.isUnsent) {
     bubbleContent = <span className="text-ink-faint">送信を取り消しました</span>
   } else if (msg.messageType === 'flex') {
     bubbleContent = (
@@ -53,7 +57,7 @@ export function InboxMessageRow({ msg, idx, list, sending, searchHit = null, onQ
     bubbleContent = <span>{msg.content}</span>
   }
 
-  if (msg.source === 'scenario') {
+  if (msg.source === 'scenario' && !unknownMessage) {
     const startedAt = formatDateTime(msg.createdAt)
     return (
       <>
@@ -91,12 +95,12 @@ export function InboxMessageRow({ msg, idx, list, sending, searchHit = null, onQ
             : `[${msg.quoted.messageType}]`}
       </InboxQuotedMessage>
     ) : null
-    const autoLabel = AUTO_SOURCE_LABEL[msg.source ?? ''] ?? null
+    const autoLabel = knownValue(AUTO_SOURCE_LABEL, msg.source ?? '', '') || null
     return <>
       {showDateSep ? <InboxMessageDay first={idx === 0}>{formatDayJa(msg.createdAt)}</InboxMessageDay> : null}
       <InboxMessage sendStatus={isOutgoing ? (isSending ? 'sending' : 'sent') : undefined} outgoing={isOutgoing} last={isLast} time={formatTime(msg.createdAt)} searchHit={searchHit} senderName={msg.sentByStaffName} autoLabel={autoLabel}
-        onQuote={msg.isUnsent || isSending || !onQuote ? undefined : () => onQuote(msg)}
-        onCorrect={onCorrect && !isSending && isOutgoing && msg.messageType === 'text' && !msg.isUnsent && msg.source !== 'scenario'
+        onQuote={unknownMessage || msg.isUnsent || isSending || !onQuote ? undefined : () => onQuote(msg)}
+        onCorrect={onCorrect && !unknownMessage && !isSending && isOutgoing && msg.messageType === 'text' && !msg.isUnsent && msg.source !== 'scenario'
           ? () => onCorrect(msg)
           : undefined}>
         {quotedNode}{bubbleContent}

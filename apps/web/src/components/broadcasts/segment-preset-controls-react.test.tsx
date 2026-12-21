@@ -57,7 +57,7 @@ function button(label: string): HTMLButtonElement {
 }
 
 async function openChooser() {
-  await act(async () => { fireEvent.click(button('保存した条件から選ぶ')) })
+  await act(async () => { fireEvent.click(button('保存した条件から選択する')) })
   await flush()
 }
 
@@ -78,7 +78,7 @@ describe('保存した対象条件を読む・保存する', () => {
     await openChooser()
     expect(mocks.list).toHaveBeenCalledExactlyOnceWith('acc-1')
     // 押し口は設計 cPk8A、選ぶ窓の中身は設計 sqFXf の形。
-    expect(document.querySelector('[data-design-node="cPk8A"]')?.textContent).toContain('保存した条件から選ぶ')
+    expect(document.querySelector('[data-design-node="cPk8A"]')?.textContent).toContain('保存した条件から選択する')
     expect(document.querySelector('[role="dialog"] [data-design-node="sqFXf"]')).not.toBeNull()
     expect(document.body.textContent).toContain('反応した友だち')
 
@@ -89,7 +89,7 @@ describe('保存した対象条件を読む・保存する', () => {
   it('名前を付けて保存すると、今の条件をアカウントに付けて1回だけ送る', async () => {
     render(<SegmentPresetControls accountId="acc-1" value={condition} onApply={() => {}} />)
     await act(async () => { fireEvent.click(button('この条件を保存する')) })
-    fireEvent.change(screen.getByPlaceholderText('例：この30日で反応した友だち'), { target: { value: 'VIPだけ' } })
+    fireEvent.change(screen.getByPlaceholderText('例：過去30日で反応した友だち'), { target: { value: 'VIPだけ' } })
     await act(async () => { fireEvent.click(button('保存する')) })
     await flush()
     expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
@@ -147,13 +147,13 @@ describe('アカウントを切り替えたとき', () => {
     mocks.create.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
     const view = render(<SegmentPresetControls accountId="acc-1" value={condition} onApply={() => {}} />)
     await act(async () => { fireEvent.click(button('この条件を保存する')) })
-    fireEvent.change(screen.getByPlaceholderText('例：この30日で反応した友だち'), { target: { value: '古い保存' } })
+    fireEvent.change(screen.getByPlaceholderText('例：過去30日で反応した友だち'), { target: { value: '古い保存' } })
     await act(async () => { fireEvent.click(button('保存する')) })
     view.rerender(<SegmentPresetControls accountId="acc-2" value={condition} onApply={() => {}} />)
     await act(async () => { fireEvent.click(button('この条件を保存する')) })
     await act(async () => { resolveSave({ success: true, data: preset({ id: 'old', name: '古い保存' }) }) })
     await flush()
-    expect(screen.getByPlaceholderText('例：この30日で反応した友だち')).not.toBeNull()
+    expect(screen.getByPlaceholderText('例：過去30日で反応した友だち')).not.toBeNull()
     expect(document.body.textContent).not.toContain('「古い保存」として保存しました。')
   })
 
@@ -179,20 +179,35 @@ describe('保存した対象条件の数（sqFXf）', () => {
     expect(values).toEqual(['—', '—', '—'])
     expect(document.querySelectorAll('[data-not-connected]')).toHaveLength(3)
   })
+
+  it('取れない理由は開発の言葉を使わず、いま使える確かめ方と、まだ出せない範囲を運用者の言葉で書く', async () => {
+    render(<SegmentPresetControls accountId="acc-1" value={condition} onApply={() => {}} />)
+    await openChooser()
+    const reasons = [...document.querySelectorAll('[data-not-connected]')].map((item) => item.textContent ?? '')
+    expect(reasons).toHaveLength(3)
+    for (const reason of reasons) {
+      expect(reason).not.toMatch(/口|接続|繋が/)
+    }
+    expect(reasons[0]).toContain('この条件で送る人数')
+    // 使った配信・使った日は、記録の有無を言い切らず、この窓で確認できないことだけを書く。
+    expect(reasons[1]).toContain('この窓では確認できません')
+    expect(reasons[2]).toContain('この窓では確認できません')
+    for (const reason of reasons) expect(reason).not.toContain('記録していません')
+  })
 })
 
 describe('押せない理由を本文に出す', () => {
   it('アカウントが無いときは保存も選ぶも押せず、理由を文字で出す', () => {
     render(<SegmentPresetControls accountId={null} value={condition} onApply={() => {}} />)
     expect(button('この条件を保存する').disabled).toBe(true)
-    expect(button('保存した条件から選ぶ').disabled).toBe(true)
+    expect(button('保存した条件から選択する').disabled).toBe(true)
     expect(document.body.textContent).toContain('先にLINEアカウントを選ぶと、この条件を保存できます。')
   })
 
   it('詳細条件が空のときは保存を押せず、理由を文字で出す', () => {
     render(<SegmentPresetControls accountId="acc-1" value={null} onApply={() => {}} />)
     expect(button('この条件を保存する').disabled).toBe(true)
-    expect(button('保存した条件から選ぶ').disabled).toBe(false)
+    expect(button('保存した条件から選択する').disabled).toBe(false)
     expect(document.body.textContent).toContain('詳細条件を1つ以上入力すると、この条件を保存できます。')
   })
 })

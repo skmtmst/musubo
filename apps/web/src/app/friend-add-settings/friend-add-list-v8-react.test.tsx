@@ -174,7 +174,7 @@ test('v8 の下では Pencil MRhef の新しい一覧に切り替わる', async 
   expect(host.textContent).toContain('直近7日の送信')
   expect(host.textContent).toContain('経路が分からなかった人')
   // 経路の注記（板の太字）
-  expect(host.textContent).toContain('流入リンク')
+  expect(host.textContent).toContain('友だち追加URL')
   // 行の中身
   expect(host.textContent).toContain('店頭QRの初回案内')
   expect(host.querySelector('[data-page-template="list"] [data-template-region="content"]')?.textContent).toContain('店頭QRの初回案内')
@@ -196,7 +196,7 @@ test('v8 では検索とフォルダ・状態の絞り込みをサーバへ渡�
   await eventually(() => {
     expect(host.querySelector('[data-design-node="MRhef"]')).toBeTruthy()
   })
-  const input = host.querySelector('input[aria-label="設定名・流入リンクで探す"]') as HTMLInputElement
+  const input = host.querySelector('input[aria-label="設定名・友だち追加URLで探す"]') as HTMLInputElement
   expect(input).toBeTruthy()
   // 待ちは偽の時計で進める（本物の時間を待たない）。検索の待ちは打った瞬間から数えるので、打つ前に替える。
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
@@ -304,5 +304,5 @@ test('狭い一覧の作る・フォルダを型へ一回渡し、検索・状�
   expect(tools.querySelector('button[aria-label="フォルダで絞り込む"]')).toBeNull()
   expect(tools.querySelector('[data-toolbar-search] input[type="search"]')).toBeTruthy()
   expect(tools.querySelector('[data-toolbar-trailing] [data-list-page-size]')).toBeTruthy()
-  expect(tools.querySelector('[aria-label="状態で絞り込む"]')).toBeTruthy()
+  expect(tools.querySelector('[aria-label^="よく使う絞り込み"]')).toBeTruthy()
 })

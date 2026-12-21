@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SlidingIndicator } from './sliding-indicator'
 import Button from './button'
+import { Tr } from './table'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -81,8 +82,18 @@ describe('V8 仕上げ3回目の動き', () => {
     const css = read('./data-table.module.css')
     expect(css).toMatch(/:root \.row\[data-leaving='true'\] \{[^}]*opacity:\s*0/s)
     expect(css).toMatch(/transition:\s*opacity var\(--motion-exit\) var\(--motion-ease-out\)/s)
-    const tsx = read('./table.tsx')
-    expect(tsx).toMatch(/data-leaving=\{leaving \|\| undefined\}/)
+    const { container } = render(
+      React.createElement('table', null,
+        React.createElement('tbody', null,
+          React.createElement(Tr, { leaving: true }, React.createElement('td', null, '消える')),
+          React.createElement(Tr, null, React.createElement('td', null, '通常')),
+        ),
+      ),
+    )
+    const rows = container.querySelectorAll('tbody tr')
+    expect(rows[0]?.getAttribute('data-leaving')).toBe('true')
+    expect(rows[1]?.getAttribute('data-leaving')).toBeNull()
+    cleanup()
   })
 
   it('①④ 表の行は上から順に少しずつ（200ms・40msずらし・4行目以降同時）。初回だけ・消える行には当てない', () => {

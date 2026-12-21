@@ -208,7 +208,8 @@ describe('ファイルの安全確認の設定画面', () => {
     expect(screen.getByText('見本')).toBeTruthy()
     expect(screen.getByText('危険な仕掛けが見つかりました')).toBeTruthy()
     // ★V8 ：件数は札「しまったファイル N」に出す。
-    expect(screen.getByRole('button', { name: /^しまったファイル \d+$/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    expect(screen.getByRole('menuitem', { name: /^しまったファイル \d+$/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: '使えるように戻す' })).toBeTruthy()
     // 消すは「…」の中の危ない操作として入る。
     expect(screen.getByRole('button', { name: 'invoice.pdfのその他操作' })).toBeTruthy()
@@ -254,8 +255,8 @@ describe('ファイルの安全確認の設定画面', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '使えるように戻す' }))
     expect(screen.getByLabelText(/理由/)).toBeTruthy()
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('LINEアカウント')
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('環境')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
   })
 
   test('アカウントを行き来した後は前の隔離解除の窓を復活させない', async () => {
@@ -266,7 +267,7 @@ describe('ファイルの安全確認の設定画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '使えるように戻す' }))
     mocks.accountId = 'acc-2'; view.rerender(<FileScanSettingsPage />)
     mocks.accountId = 'acc-1'; view.rerender(<FileScanSettingsPage />)
-    await waitFor(() => expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull())
+    await waitFor(() => expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))).toBeNull())
     expect(mocks.release).not.toHaveBeenCalled()
   })
 
@@ -371,8 +372,8 @@ describe('ファイルの安全確認の設定画面', () => {
     await waitFor(() => {
       expect(screen.getByText('外の検査サービスへの送信設定を消します。内蔵の簡易検査は続きます。もう一度使うには設定を入れ直します。')).toBeTruthy()
     })
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('LINEアカウント')
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('環境')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
     fireEvent.click(screen.getAllByRole('button', { name: '外の検査を止める' }).at(-1)!)
     await waitFor(() => {
       expect(mocks.saveConfig).toHaveBeenCalledWith('acc-1', {
@@ -474,8 +475,8 @@ describe('ファイルの安全確認の設定画面', () => {
     await waitFor(() => {
       expect(screen.getByText('「invoice.pdf」を削除しますか？')).toBeTruthy()
     })
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('LINEアカウント')
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('環境')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
     mocks.list.mockResolvedValue({ success: true, data: { items: [scanOf({ confirmationRevision: 8, filename: 'new.pdf' })], total: 1, limit: 50, offset: 0 } })
     confirmInDialog('削除する')
     const message = '確認した内容が変わりました。一覧を読み直してください。'

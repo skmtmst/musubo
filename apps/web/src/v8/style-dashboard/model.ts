@@ -44,7 +44,7 @@ export interface StyleRow {
   pay?: StyleBadge
   state?: StyleBadge
   /** 行の右の操作。visit＝来店（ボタン）・undo＝取り消す（文字）・meet＝Meet に入る・place＝場所を開く・done＝済み（文字）。 */
-  action?: 'visit' | 'undo' | 'meet' | 'place' | 'done' | 'approve' | 'result' | null
+  action?: 'visit' | 'depart' | 'undo' | 'meet' | 'place' | 'done' | 'approve' | 'result' | null
   /** 開始の時刻を過ぎたか。［無断にする］［欠席にする］はこの時だけ出す。 */
   past?: boolean
   /** 取り消せる（取消・無断・期限切れでない）予約か。 */
@@ -88,6 +88,12 @@ export interface StyleBoard {
 }
 
 export interface StyleSideRow { label: string; value: string; tone?: 'danger' }
+/**
+ * 右の列の新着予約の1行。来店の日時・名前・人数（飲食だけ）・予約の経路（口の生の値。空なら経路を返さない口）。
+ * sourceName は経路の札の名前（飲食は予約台帳と同じ言葉）。無い時は共通の札の言葉で出す。
+ * storeId は確認済みにする口へ渡す予約の店舗（飲食だけ）。
+ */
+export interface StyleSideBooking { id: string; when: string; name: string; people: number | null; source: string; sourceName?: string; storeId?: string | null }
 export interface StyleSideCard {
   id: string
   title: string
@@ -96,6 +102,19 @@ export interface StyleSideCard {
   rows: StyleSideRow[]
   action?: { label: string; icon?: 'send' | 'line' } | null
   more?: { label: string; href: string } | null
+  /** 「今日の確認」で閉じている時に見出しの下へ出す要約。tone は注意が要る中身があるときだけ。empty は中身が無い（なし・—）時で灰色に出す。 */
+  summary?: { text: string; tone?: 'danger' | 'warning'; empty?: boolean }
+  /** 新着予約の本当の件数。表示する行の数（まだありませんの1行を含む）で数えない。 */
+  count?: number
+  /** 見出しの右の札（席のキャンセル待ちの人数など）。 */
+  badge?: StyleBadge
+  /** 新着予約の代表の行（予約が入った新しい順）。 */
+  bookings?: StyleSideBooking[]
+  /**
+   * 飲食の新着予約で、口が返した未確認の予約の全部（予約が入った新しい順。bookings はこの先頭）。
+   * 確認済みにした分を除いた残りの数え直しと、すべて確認済みにする対象に使う。飲食のほかは持たない。
+   */
+  unconfirmed?: StyleSideBooking[]
 }
 
 export interface StyleWeekDay { date: string; label: string; sub: string; closed?: boolean; today?: boolean }
@@ -149,7 +168,7 @@ export interface StyleAnalyticsCell { text: string; note?: string; badge?: Style
 export interface StyleAnalytics {
   tabs: { id: string; label: string }[]
   tab: string
-  cards: { id: string; title: string; valueText: string; unit?: string; delta?: { text: string; tone: 'up' | 'down' } | null; help: string }[]
+  cards: { detail?: string; id: string; title: string; valueText: string; unit?: string; delta?: { text: string; tone: 'up' | 'down' } | null; help: string }[]
   chart: { title: string; help: string; ticks: string[]; axis: string[]; points: { label: string; now: number | null; prev: number | null; previousLabel?: string }[]; max: number; emptyMessage?: string } | null
   table: { title: string; help: string; link?: { label: string; href: string } | null; columns: { label: string; align?: 'right' }[]; rows: { id: string; name: string; sub: string; cells: StyleAnalyticsCell[] }[]; note?: string } | null
   availability?: { kind: 'forbidden' | 'unavailable' | 'unmeasured'; description: string }

@@ -1,12 +1,14 @@
-/** LINE に送る4つの画面への動き。選択先のIDは店に属するものを渡す。 */
+/** LINE に送る5つの画面への動き。選択先のIDは店に属するものを渡す。 */
 export type LiffAction =
   | { kind: 'booking'; menuId?: string }
   | { kind: 'booking_history' }
   | { kind: 'form'; formId: string }
-  | { kind: 'visit_stamp'; cardId?: string };
+  | { kind: 'visit_stamp'; cardId?: string }
+  /** お客さまのクーポン一覧。couponId があればその詳細。 */
+  | { kind: 'coupon'; couponId?: string };
 
 export function isLiffActionKind(kind: unknown): kind is LiffAction['kind'] {
-  return ['booking', 'booking_history', 'form', 'visit_stamp'].includes(String(kind));
+  return ['booking', 'booking_history', 'form', 'visit_stamp', 'coupon'].includes(String(kind));
 }
 
 function identifier(id: string): string {
@@ -26,6 +28,10 @@ function actionQuery(action: LiffAction, allowEmptyForm = false): URLSearchParam
       params.set('page', 'visit-stamps');
       if (action.cardId) params.set('card', identifier(action.cardId));
       break;
+    case 'coupon':
+      params.set('page', 'coupons');
+      if (action.couponId) params.set('couponId', identifier(action.couponId));
+      break;
     default: throw new Error('INVALID_LIFF_ACTION_KIND');
   }
   return params;
@@ -34,6 +40,22 @@ function actionQuery(action: LiffAction, allowEmptyForm = false): URLSearchParam
 /** allowEmptyForm は管理画面で選択途中の値を持つためだけに使う。送信時は省略する。 */
 export function liffActionUrl(input: LiffAction & { liffId: string; allowEmptyForm?: boolean }): string {
   return `https://liff.line.me/${identifier(input.liffId)}/?${actionQuery(input, input.allowEmptyForm)}`;
+}
+
+/** 店舗の予約リンクと同じトークンを使う、店舗専用の料理メニュー。 */
+export function restaurantMenuLiffUrl(input: { liffId: string; token: string }): string {
+  const query = new URLSearchParams({ page: 'restaurant-menu', token: identifier(input.token) });
+  return `https://liff.line.me/${identifier(input.liffId)}/?${query}`;
+}
+
+export function restaurantMenuLiffToken(value: string, liffId?: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    const path = /^\/([A-Za-z0-9_-]{1,128})\/?$/.exec(url.pathname);
+    if (url.origin !== 'https://liff.line.me' || url.username || url.password || !path
+      || (liffId !== undefined && path[1] !== liffId) || url.searchParams.get('page') !== 'restaurant-menu') return null;
+    return identifier(url.searchParams.get('token') ?? '');
+  } catch { return null; }
 }
 
 function fromQuery(params: URLSearchParams, allowEmptyForm = false): LiffAction | null {
@@ -49,6 +71,10 @@ function fromQuery(params: URLSearchParams, allowEmptyForm = false): LiffAction 
   if (page === 'visit-stamps') {
     const cardId = params.get('card') ?? params.get('cardId');
     return { kind: 'visit_stamp', ...(cardId ? { cardId: identifier(cardId) } : {}) };
+  }
+  if (page === 'coupons') {
+    const couponId = params.get('couponId');
+    return { kind: 'coupon', ...(couponId ? { couponId: identifier(couponId) } : {}) };
   }
   return null;
 }

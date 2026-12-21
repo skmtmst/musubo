@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-li
 import type { AccountWithStats } from '@/contexts/account-context'
 import AccountBrowser from '@/v8/hq/home'
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), select: vi.fn(), refresh: vi.fn(), push: vi.fn(), restore: vi.fn(), stepUp: vi.fn(), importState: vi.fn(), role: 'owner' }))
+const mocks = vi.hoisted(() => ({ list: vi.fn(), select: vi.fn(), refresh: vi.fn(), push: vi.fn(), restore: vi.fn(), stepUp: vi.fn(), accountEntry: vi.fn(), role: 'owner' }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }) }))
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/components/hq/platform-notices', () => ({ default: () => null }))
@@ -14,14 +15,14 @@ vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof impo
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api,
-    lineAccounts: { ...actual.api.lineAccounts, list: mocks.list, restore: mocks.restore, followerImportState: mocks.importState },
+    lineAccounts: { ...actual.api.lineAccounts, list: mocks.list, restore: mocks.restore, accountEntry: mocks.accountEntry },
     lineAccountFolders: { ...actual.api.lineAccountFolders, list: vi.fn(async () => ({ success: true, data: { folders: [], total: 0, unclassifiedCount: 0 } })) },
     tenants: { ...actual.api.tenants, me: vi.fn(async () => ({ success: true, data: { name: '統括' } })) },
     auth: { ...actual.api.auth, stepUp: mocks.stepUp },
   } }
 })
 
-const accounts = Array.from({ length: 23 }, (_, i): AccountWithStats => ({ id: `a${i}`, name: `店舗${String(i).padStart(2, '0')}`, channelId: `channel${i}`, basicId: `@shop${i}`, isActive: true, country: null, role: i === 11 ? 'viewer' : 'owner', displayOrder: i, connection: { status: i === 11 ? 'warn' : 'ok', checkedAt: null }, stats: { friendCount: i, messagesThisMonth: i * 2, activeScenarios: 0, staffCount: 1 } }))
+const accounts = Array.from({ length: 23 }, (_, i): AccountWithStats => ({ id: `a${i}`, name: `店舗${String(i).padStart(2, '0')}`, channelId: `channel${i}`, basicId: `@shop${i}`, isActive: true, country: null, role: i === 11 ? 'viewer' : 'owner', displayOrder: i, connection: { status: i === 11 ? 'warn' : 'ok', checkedAt: new Date().toISOString() }, stats: { friendCount: i, messagesThisMonth: i * 2, activeScenarios: 0, staffCount: 1 } }))
 beforeEach(() => {
   vi.clearAllMocks(); window.history.replaceState(null, '', '/hq'); window.dispatchEvent(new PopStateEvent('popstate'))
   mocks.role = 'owner'
@@ -29,7 +30,7 @@ beforeEach(() => {
   mocks.refresh.mockResolvedValue(undefined)
   mocks.restore.mockResolvedValue({ success: true, data: {} })
   mocks.stepUp.mockResolvedValue({ success: true, data: { token: 'grant-1' } })
-  mocks.importState.mockResolvedValue({ success: true, data: { phase: 'completed' } })
+  mocks.accountEntry.mockResolvedValue({ success: true, data: { destination: 'dashboard', canResume: false } })
 })
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
 
@@ -38,9 +39,10 @@ describe('V8 統括のアカウントを探す', () => {
     render(<AccountBrowser />); await screen.findByText('店舗22')
     expect(screen.queryByText('店舗00')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '2ページ目へ' }))
-    fireEvent.click(screen.getAllByRole('button', { name: / へ入る$/ })[0])
-    // 入る前に引き継ぎ状態の確認を挟むので、非同期で待つ。
-    await waitFor(() => expect(mocks.select).toHaveBeenCalledWith('a2'))
+    fireEvent.click(screen.getByRole('button', { name: '店舗02 へ入る', exact: true }))
+    await waitFor(() => expect(mocks.select).toHaveBeenCalledExactlyOnceWith('a2'))
+    expect(mocks.accountEntry).toHaveBeenCalledExactlyOnceWith('a2')
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/')
     expect(screen.getByText(/21〜23\s*件/)).toBeTruthy()
   })
   it('LINE ID検索でページを戻し、閲覧者の設定操作を出さない', async () => {
@@ -66,7 +68,7 @@ describe('V8 統括のアカウントを探す', () => {
     render(<AccountBrowser />); await screen.findByText('店舗00')
     expect(screen.queryByText('旧キャンペーン')).toBeNull()
     const allButtons = screen.getAllByRole('button', { name: /^すべて/ })
-    expect(allButtons).toHaveLength(2)
+    expect(allButtons).toHaveLength(1)
     expect(allButtons.every((button) => button.textContent?.includes('1'))).toBe(true)
     const explanationButton = screen.getByRole('button', { name: '統括のアカウントの説明' })
     fireEvent.click(explanationButton)
@@ -76,7 +78,7 @@ describe('V8 統括のアカウントを探す', () => {
     expect(explanation?.textContent).toContain('アーカイブしたアカウントは「登録内容を編集」と「戻す」だけです')
     expect(explanation?.textContent).toContain('「戻す」を使えるのはオーナーだけです。本人確認のあと、アカウントは「停止中」になります')
     fireEvent.keyDown(document, { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: /^アーカイブ/ }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^アーカイブ/ }))
     await screen.findByText('旧キャンペーン')
     expect(screen.queryByText('店舗00')).toBeNull()
     expect(screen.getByRole('button', { name: '登録内容を編集' })).toBeTruthy()
@@ -94,7 +96,7 @@ describe('V8 統括のアカウントを探す', () => {
   })
   it('接続状態の絞り込みと表へ切り替えても同じアカウントを表示する', async () => {
     render(<AccountBrowser />); await screen.findByText('店舗22')
-    fireEvent.click(screen.getByRole('button', { name: /^要確認/ }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^要確認/ }))
     fireEvent.click(screen.getByRole('button', { name: '表' }))
     expect(screen.getAllByRole('row')).toHaveLength(2)
     expect(screen.getByText('店舗11')).toBeTruthy()

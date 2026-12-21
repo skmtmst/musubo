@@ -14,7 +14,7 @@ async function route() { return (await getEntryRouteById(test.db, 'r'))!; }
 function receipts() { return test.raw.prepare('SELECT * FROM entry_route_coupon_receipts').all(); }
 beforeEach(() => {
   test = createTestD1({ foreignKeys: true });
-  test.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('a','店','ch','token','secret');
+  test.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,liff_id) VALUES('a','店','ch','token','secret','liff-a');
     INSERT INTO friends(id,line_user_id,line_account_id,is_following) VALUES('f','u','a',1),('f2','u2','a',1);
     INSERT INTO entry_routes(id,ref_code,name,line_account_id,coupon_enabled,coupon_audience) VALUES('r','qr','店頭','a',1,'new_friends');`);
   test.raw.prepare(`INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at)
@@ -33,7 +33,7 @@ describe('クーポンQR: 受け取り・送信・使用（実SQLite）', () => 
     expect(receipts()).toHaveLength(1);
     const receipt = receipts()[0] as { id: string; status: string };
     expect(receipt.status).toBe('sent');
-    expect(JSON.stringify(send.mock.calls[0])).toContain(`coupon_use:c:${receipt.id}`);
+    expect(JSON.stringify(send.mock.calls[0])).toContain('https://liff.line.me/liff-a/?page=coupons&couponId=c');
     expect(send.mock.calls[0][1]).toBe(receipt.id);
     await sendEntryRouteCoupon(test.db, r, { ...friend, id: 'f2' }, send, now);
     expect(send).toHaveBeenCalledTimes(2);

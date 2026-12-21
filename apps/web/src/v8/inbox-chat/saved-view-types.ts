@@ -8,12 +8,12 @@
 export type InboxSavedViewConditions = {
   version: 1
   query: string
-  channels: Array<'line' | 'email'>
+  channels: Array<'line' | 'instagram' | 'email'>
   statuses: Array<'unread' | 'in_progress' | 'on_hold' | 'resolved'>
   assignees: string[]
   unread: 'all' | 'mine'
   /**
-   * 一覧上部の「すべて／要返信／1時間以上待ち」。N-020 で追加。
+   * 一覧上部の「すべて／要返信／1時間以上待ち」の保存軸。
    * この値を持たない古い行は due から復元する（overdue → 'overdue'）。
    */
   quickFilter: 'all' | 'reply' | 'overdue'
@@ -66,7 +66,7 @@ export function normalizeSavedViewConditions(raw: unknown): InboxSavedViewCondit
   return {
     version: 1,
     query: typeof source.query === 'string' ? source.query : '',
-    channels: pick('channels', ['line', 'email'] as const),
+    channels: pick('channels', ['line', 'instagram', 'email'] as const),
     statuses: pick('statuses', ['unread', 'in_progress', 'on_hold', 'resolved'] as const),
     assignees: isStringArray(source.assignees) ? source.assignees : [],
     unread: source.unread === 'mine' ? 'mine' : 'all',

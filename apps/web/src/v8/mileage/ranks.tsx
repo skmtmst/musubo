@@ -5,7 +5,8 @@ import type { RankProgram, RankTier } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import Dialog from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogColumns } from '@/components/shared/dialog'
 import { Field } from '@/components/shared/form-controls'
 import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
@@ -23,6 +24,7 @@ import { TextArea, TextField } from '@/components/shared/text-field'
 import { notifySaved } from '@/components/shared/toast'
 import { ApiError } from '@/lib/api'
 import { useAccount as useAccountContext } from '@/contexts/account-context'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { memberRanksApi } from '@/lib/api/helpers/gap3'
 import { formatNumber } from '@/lib/format'
 import { ListPageSection } from '@/components/templates/list-page'
@@ -33,7 +35,7 @@ import { EmptyCell } from '@/components/shared/empty-value'
 
 /*
  * ★V8 マイル「会員ランク」（G5-2 `QpgfW`）。段の表（名前・上がる条件・下がる条件・特典・今の人数）と、
- * 右の LINE の見本（上がったとき／下がる前）。動かす前は「止めている」の札と［動かす］（確かめの窓に段ごとの人数）。
+ * 右の LINE の見本（上がったとき／下がる前）。稼働開始までは「止めている」の札と［動かす］（確かめの窓に段ごとの人数）。
  * 通知・倍率を実際のマイルへ掛ける処理はまだ無いので、見本と「準備中」の注記で見せる。
  * 段を保存するといったん止まる（Worker の決まり）。閲覧のみの人には変える操作を置かない。
  */
@@ -79,7 +81,7 @@ type Preview = { byTier: Array<{ tierId: string; name: string; count: number }>;
 
 export default function RanksTab() {
   const { readonly, narrow } = useMileageShell()
-  const { selectedAccountId: accountId, selectedAccount, accounts } = useAccountContext()
+  const { selectedAccountId: accountId, selectedAccount, accounts, loading: accountLoading } = useAccountContext()
   const scope = useRef({ id: accountId, generation: 0 })
   if (scope.current.id !== accountId) scope.current = { id: accountId, generation: scope.current.generation + 1 }
   const loadedScope = useRef(-1)
@@ -92,9 +94,17 @@ export default function RanksTab() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<unknown>(null)
   const [program, setProgram] = useState<RankProgram | null>(null)
+  const hasTierToken = Boolean(program?.tiers?.some((tier) =>
+    tier.upgradeMessages?.some((m) => m?.text?.includes('{{')) || tier.downgradeMessages?.some((m) => m?.text?.includes('{{')),
+  ))
+  const tokenNames = useInsertTokenNames(hasTierToken ? accountId : null)
   const [programAccountId,setProgramAccountId]=useState<string|null>(null)
   const loadEpoch=useRef(0)
+  const previewEpoch=useRef(0)
+  const previewInFlight=useRef<number|null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewError, setPreviewError] = useState(false)
   const [notice, setNotice] = useState('')
   const [edit, setEdit] = useState<{ id: string | null; tier: RankTier | null } | null>(null)
   const [confirm, setConfirm] = useState<'activate' | 'stop' | null>(null)
@@ -106,11 +116,63 @@ export default function RanksTab() {
   const [menuIndex, setMenuIndex] = useState<number | null>(null)
 
   const renderScope = scope.current.generation
+  const loadPreview = useCallback(async (targetAccountId: string, targetScope: number, parentRequest?: number) => {
+    const request = ++previewEpoch.current
+    previewInFlight.current = request
+    setPreviewLoading(true)
+    setPreviewError(false)
+    try {
+      const counts = await memberRanksApi.preview(targetAccountId)
+      if (
+        request !== previewEpoch.current
+        || targetScope !== scope.current.generation
+        || (parentRequest !== undefined && parentRequest !== loadEpoch.current)
+      ) return
+      if (!counts || !counts.success || !counts.data || !Array.isArray(counts.data.byTier)) {
+        setPreview(null)
+        setPreviewError(true)
+        return
+      }
+      setPreview(counts.data)
+      setPreviewError(false)
+    } catch {
+      if (
+        request !== previewEpoch.current
+        || targetScope !== scope.current.generation
+        || (parentRequest !== undefined && parentRequest !== loadEpoch.current)
+      ) return
+      setPreview(null)
+      setPreviewError(true)
+    } finally {
+      if (previewInFlight.current === request) previewInFlight.current = null
+      if (
+        request === previewEpoch.current
+        && targetScope === scope.current.generation
+        && (parentRequest === undefined || parentRequest === loadEpoch.current)
+      ) setPreviewLoading(false)
+    }
+  }, [])
+
+  const reloadPreview = useCallback(() => {
+    if (!accountId || status !== 'ready' || previewInFlight.current !== null) return
+    void loadPreview(accountId, scope.current.generation)
+  }, [accountId, loadPreview, status])
+
   const load = useCallback(async () => {
-    if (!accountId || accountId !== scope.current.id || renderScope !== scope.current.generation) return
+    if (accountLoading) return
+    if (!accountId) {
+      loadEpoch.current++
+      previewEpoch.current++
+      previewInFlight.current = null
+      setProgram(null); setProgramAccountId(null); setPreview(null); setPreviewLoading(false); setPreviewError(false); setStatus('ready')
+      return
+    }
+    if (accountId !== scope.current.id || renderScope !== scope.current.generation) return
     const request=++loadEpoch.current
+    previewEpoch.current++
+    previewInFlight.current = null
     const requestScope = renderScope
-    setStatus('loading');setProgramAccountId(null);setPreview(null)
+    setStatus('loading');setProgramAccountId(null);setPreview(null);setPreviewLoading(false);setPreviewError(false)
     try {
       const response = await memberRanksApi.program(accountId)
       if(request!==loadEpoch.current)return
@@ -118,16 +180,24 @@ export default function RanksTab() {
       if (requestScope !== scope.current.generation) return
       setProgram(response.data);setProgramAccountId(accountId);loadedScope.current = requestScope
       setStatus('ready')
-      const counts = await memberRanksApi.preview(accountId).catch(() => null)
-      if(request===loadEpoch.current && requestScope===scope.current.generation)setPreview(counts && counts.success ? counts.data : null)
+      await loadPreview(accountId, requestScope, request)
     } catch (reason) {
       if(request!==loadEpoch.current || requestScope!==scope.current.generation)return
       setError(reason)
+      setPreviewLoading(false)
+      setPreviewError(false)
       setStatus('error')
     }
-  }, [accountId, renderScope])
+  }, [accountId, accountLoading, loadPreview, renderScope])
 
-  useEffect(() => { void load();return()=>{loadEpoch.current++} }, [load])
+  useEffect(() => {
+    void load()
+    return () => {
+      loadEpoch.current++
+      previewEpoch.current++
+      previewInFlight.current = null
+    }
+  }, [load])
   useEffect(() => { setDeleteId(null); setConfirm(null); setOperationAccount(null) }, [accountId])
 
   const tiers = useMemo(() => program?.tiers ?? [], [program])
@@ -201,7 +271,15 @@ export default function RanksTab() {
                   ? <>{`${tier.mileMultiplier} 倍`}{tier.benefitDescriptions?.length ? <span className={styles.sub} title={tier.benefitDescriptions.join('・')}>{tier.benefitDescriptions.join('・')}</span> : null}</>
                   : tier.benefitDescriptions?.length ? <span title={tier.benefitDescriptions.join('・')}>{tier.benefitDescriptions.join('・')}</span> : <EmptyCell />}
               </Td>
-              <Td align="right">{count === undefined ? <EmptyCell /> : `${formatNumber(count)} 人`}</Td>
+              <Td align="right">
+                {previewLoading
+                  ? <span className={styles.unavailableValue}>確認中…</span>
+                  : previewError
+                    ? <span className={styles.unavailableValue} title="今の人数を読み込めませんでした">未取得</span>
+                    : count === undefined
+                      ? <EmptyCell />
+                      : `${formatNumber(count)} 人`}
+              </Td>
               <ActionCell>
                 {readonly ? null : (
                   <span className={styles.menuBox}>
@@ -237,12 +315,14 @@ export default function RanksTab() {
     <>
       <SegmentedControl aria-label="LINE の見本" options={[{ value: 'up', label: '上がったとき' }, { value: 'down', label: '下がる前' }]} value={sample} onChange={setSample} />
       <LinePreview accountName={accountName} empty={previewEmpty} title={sample === 'up' ? '上がったときの LINE' : '下がる前の LINE'} fit note="見本です。通知はまだ送れません。" caption="見本">
-        <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0,1)} time="10:00">{sampleText}</LinePreviewMessage>
+        <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0,1)} time="10:00" tokenNames={tokenNames}>{sampleText}</LinePreviewMessage>
       </LinePreview>
     </>
   )
 
-  const body = status === 'loading' && !program ? (
+  const body = !accountLoading && !accountId ? (
+    <ListState kind="empty" title="LINEアカウントを選択してください" description="共通トップバーでLINEアカウントを選ぶと、会員ランクを確認できます。" />
+  ) : status === 'loading' && !program ? (
     <ListState kind="loading" title="会員ランクを読み込んでいます" />
   ) : status === 'error' ? (
     <ListState kind="error" error={error} onRetry={() => void load()} />
@@ -250,6 +330,24 @@ export default function RanksTab() {
     <ListPageSection><div className={narrow ? `${styles.layout} ${styles.layoutNarrow}` : styles.layout}>
       <div className={styles.main}>
         {notice ? <Notice tone="danger" message={notice} action={reviewRequired && !edit && !confirm && !deleteId ? <Button variant="text" size="inline" onClick={closeReviewed}>最新のランクを確認する</Button> : undefined} /> : null}
+        {status === 'ready' && tiers.length > 0 && previewError ? (
+          <Notice
+            tone="warn"
+            message="今の人数と、動かしたときに変わる人数の見込みを読み込めませんでした。段の編集はそのまま続けられます。"
+            action={
+              <Button
+                variant="text"
+                size="inline"
+                onClick={reloadPreview}
+                disabled={previewLoading}
+                busy={previewLoading}
+                busyLabel="読み込んでいます"
+              >
+                人数を読み直す
+              </Button>
+            }
+          />
+        ) : null}
         <section className={styles.card} aria-label="ランクの段">
           <div className={styles.cardHead}>
             <h3 className={styles.cardTitle}>ランクの段</h3>
@@ -265,14 +363,10 @@ export default function RanksTab() {
           </div>
           {program && !readonly ? (
             <div className={styles.settings}>
-              <span className={styles.settingsLabel}>数える物</span>
-              <Select aria-label="数える物" value={program.metric} options={METRIC_OPTIONS} onChange={(value) => saveProgram({ metric: value as RankProgram['metric'] })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>期間</span>
-              <Toggle checked={program.notifyUpgrade} label="上がったときに知らせる" onChange={(checked) => saveProgram({ notifyUpgrade: checked })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>上がったときに知らせる</span>
-              <Toggle checked={program.notifyDowngrade} label="下がる前に知らせる" onChange={(checked) => saveProgram({ notifyDowngrade: checked })} disabled={busy || reviewRequired} />
-              <span className={styles.settingsLabel}>下がる前に知らせる</span>
-              <Select aria-label="数える期間" value={String(program.windowMonths)} options={Array.from(new Set([...WINDOW_OPTIONS, program.windowMonths])).sort((a, b) => a - b).map((value) => ({ value: String(value), label: windowLabel(value) }))} onChange={(value) => saveProgram({ windowMonths: Number(value) })} disabled={busy || reviewRequired} />
+              <Field label="数える物" optional={false} size="compact"><Select aria-label="数える物" value={program.metric} options={METRIC_OPTIONS} onChange={(value) => saveProgram({ metric: value as RankProgram['metric'] })} disabled={busy || reviewRequired} /></Field>
+              <Field label="期間" optional={false} size="compact"><Select aria-label="数える期間" value={String(program.windowMonths)} options={Array.from(new Set([...WINDOW_OPTIONS, program.windowMonths])).sort((a, b) => a - b).map((value) => ({ value: String(value), label: windowLabel(value) }))} onChange={(value) => saveProgram({ windowMonths: Number(value) })} disabled={busy || reviewRequired} /></Field>
+              <Field label="上がったときに知らせる" optional={false} size="compact"><Toggle checked={program.notifyUpgrade} label="上がったときに知らせる" onChange={(checked) => saveProgram({ notifyUpgrade: checked })} disabled={busy || reviewRequired} /></Field>
+              <Field label="下がる前に知らせる" optional={false} size="compact"><Toggle checked={program.notifyDowngrade} label="下がる前に知らせる" onChange={(checked) => saveProgram({ notifyDowngrade: checked })} disabled={busy || reviewRequired} /></Field>
             </div>
           ) : null}
           {tiers.length === 0 ? (
@@ -345,12 +439,35 @@ export default function RanksTab() {
           {confirm === 'activate' ? (
             <>
               <p className={styles.note}>動かすと、全員に今の成績で段が付きます。最初は LINE を送りません。</p>
-              <ul className={styles.windowList} aria-label="段ごとの人数">
-                {(preview?.byTier ?? []).map((item) => (
-                  <li key={item.tierId} className={styles.windowRow}><span>{item.name}</span><span>{`${formatNumber(item.count)} 人`}</span></li>
-                ))}
-              </ul>
-              {preview ? <p className={styles.note}>{`上がる人 ${formatNumber(preview.wouldUpgrade)} 人・下がる人 ${formatNumber(preview.wouldDowngrade)} 人`}</p> : null}
+              {previewLoading ? (
+                <p className={styles.note}>段ごとの人数と、上がる人・下がる人の見込みを確認しています…</p>
+              ) : previewError ? (
+                <Notice
+                  tone="warn"
+                  message="段ごとの人数と、上がる人・下がる人の見込みを読み込めませんでした。人数を確かめてから動かすことをおすすめします。"
+                  action={
+                    <Button
+                      variant="text"
+                      size="inline"
+                      onClick={reloadPreview}
+                      disabled={previewLoading}
+                      busy={previewLoading}
+                      busyLabel="読み込んでいます"
+                    >
+                      人数を読み直す
+                    </Button>
+                  }
+                />
+              ) : (
+                <>
+                  <ul className={styles.windowList} aria-label="段ごとの人数">
+                    {(preview?.byTier ?? []).map((item) => (
+                      <li key={item.tierId} className={styles.windowRow}><span>{item.name}</span><span>{`${formatNumber(item.count)} 人`}</span></li>
+                    ))}
+                  </ul>
+                  {preview ? <p className={styles.note}>{`上がる人 ${formatNumber(preview.wouldUpgrade)} 人・下がる人 ${formatNumber(preview.wouldDowngrade)} 人`}</p> : null}
+                </>
+              )}
             </>
           ) : (
             <p className={styles.note}>止めると、段の判定とランクのタグの付け外しが止まります。今の段は残ります。</p>
@@ -408,8 +525,8 @@ function TierDialog({ tier, program, prev, next, isFirst, busy, error, blocked, 
   }
 
   return (
-    <Dialog open contentLayout="form" title={tier ? 'ランクを編集する' : 'ランクを足す'} confirmLabel="保存する" busy={busy} error={error} confirmRetry={Boolean(error)} confirmDisabled={blocked} confirmDisabledReason="閉じて最新の段を確認し、編集する段を選び直してください。" onConfirm={submit} onCancel={onCancel}>
-      <div className={styles.dialogBody}>
+    <Dialog open contentLayout="form" designWidth={960} title={tier ? 'ランクを編集する' : 'ランクを足す'} confirmLabel="保存する" busy={busy} error={error} confirmRetry={Boolean(error)} confirmDisabled={blocked} confirmDisabledReason="閉じて最新の段を確認し、編集する段を選び直してください。" onConfirm={submit} onCancel={onCancel}>
+      <div className={styles.dialogBody}><DialogColumns summary={<DialogFormRow>
         <Field label="名前" required error={errors.name}><TextField aria-label="名前" value={name} maxLength={30} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="上がる条件" required error={errors.threshold} note={isFirst ? '最初の段は、友だちになったら入ります。' : `${windowLabel(program.windowMonths)}の ${METRIC_OPTIONS.find((item) => item.value === program.metric)?.label ?? ''}`}>
           <NumberField short aria-label="上がる条件" value={threshold} unit={METRIC_UNIT[program.metric]} min={0} disabled={isFirst} onChange={(event) => setThreshold(event.target.value)} />
@@ -417,11 +534,14 @@ function TierDialog({ tier, program, prev, next, isFirst, busy, error, blocked, 
         <Field label="特典（マイルの倍率）" error={errors.multiplier} note="1 は特典なし。上の段ほど大きくします（1〜3）。">
           <NumberField short aria-label="特典（マイルの倍率）" value={multiplier} unit="倍" min={1} max={3} step={0.1} onChange={(event) => setMultiplier(event.target.value)} />
         </Field>
-        <Field label="特典の説明" note="1 行に 1 つ。お客さまの会員証に出ます（10 個まで）。"><TextArea aria-label="特典の説明" value={benefits} rows={3} onChange={(event) => setBenefits(event.target.value)} /></Field>
         <Field label="クーポンコード" note="上がったときのお知らせに添えます。"><TextField aria-label="クーポンコード" value={coupon} maxLength={100} onChange={(event) => setCoupon(event.target.value)} /></Field>
-        <Field label="上がったときのお知らせ" note="1 行が 1 通。空のままなら、決まった文を使います。"><TextArea aria-label="上がったときのお知らせ" value={upText} rows={3} onChange={(event) => setUpText(event.target.value)} /></Field>
-        <Field label="下がる前のお知らせ" note="下がる 14 日前に。空のままなら、決まった文を使います。"><TextArea aria-label="下がる前のお知らせ" value={downText} rows={3} onChange={(event) => setDownText(event.target.value)} /></Field>
-      </div>
+      </DialogFormRow>}>
+        <DialogFormRow>
+          <Field label="特典の説明" note="1 行に 1 つ。お客さまの会員証に出ます（10 個まで）。"><TextArea aria-label="特典の説明" value={benefits} rows={3} onChange={(event) => setBenefits(event.target.value)} /></Field>
+          <Field label="上がったときのお知らせ" note="1 行が 1 通。空のままなら、決まった文を使います。"><TextArea aria-label="上がったときのお知らせ" value={upText} rows={3} onChange={(event) => setUpText(event.target.value)} /></Field>
+          <Field label="下がる前のお知らせ" note="下がる 14 日前に。空のままなら、決まった文を使います。"><TextArea aria-label="下がる前のお知らせ" value={downText} rows={3} onChange={(event) => setDownText(event.target.value)} /></Field>
+        </DialogFormRow>
+      </DialogColumns></div>
     </Dialog>
   )
 }

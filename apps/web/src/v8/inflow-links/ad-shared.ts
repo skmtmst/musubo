@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AdEventMapping } from '@line-crm/shared'
 import { api, type AdConversionLog, type AdPlatform } from '@/lib/api'
+import { adReadStatus, AD_OPTIONAL_READ } from '@/lib/ad-availability'
 import { useAccount } from '@/contexts/account-context'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
@@ -21,7 +22,9 @@ export const AD_PROVIDER_LABEL: Record<string, string> = {
 
 export function adPlatformLabel(platform: AdPlatform | undefined): string {
   if (!platform) return '—'
-  return AD_PROVIDER_LABEL[platform.name] ?? platform.displayName ?? platform.name
+  return Object.prototype.hasOwnProperty.call(AD_PROVIDER_LABEL, platform.name)
+    ? AD_PROVIDER_LABEL[platform.name]
+    : platform.displayName ?? platform.name
 }
 
 /** 送信の状態（絵の札：待っている・送れた・断られた）。 */
@@ -52,9 +55,16 @@ export function useAdLogs(options: { page: number; status: string; query: string
   const [summary, setSummary] = useState<AdLogSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
 
   const reload = useCallback(async () => {
     const generation = ++generationRef.current
+    setUnavailable(false)
+    setFailed(false)
+    setPlatforms([])
+    setLogs([])
+    setTotal(0)
+    setSummary(null)
     if (!selectedAccountId) {
       setPlatforms([])
       setLogs([])
@@ -66,21 +76,27 @@ export function useAdLogs(options: { page: number; status: string; query: string
     setLoading(true)
     setFailed(false)
     try {
-      const [platformRes, logRes] = await Promise.all([
-        api.adPlatforms.list(selectedAccountId),
+      const [platformResult, logResult] = await Promise.allSettled([
+        api.adPlatforms.list(selectedAccountId, AD_OPTIONAL_READ),
         api.adPlatforms.logsPage({
           page: options.page,
           limit: AD_LOG_PAGE_SIZE,
           status: options.status,
           query: options.query,
           lineAccountId: selectedAccountId,
-        }),
+        }, AD_OPTIONAL_READ),
       ])
       if (generation !== generationRef.current) return
-      if (!platformRes.success || !logRes.success) {
-        setFailed(true)
+      const status = adReadStatus([platformResult, logResult])
+      if (status !== 'ready') {
+        setFailed(status === 'error')
+        setUnavailable(status === 'unavailable')
         return
       }
+      if (platformResult.status !== 'fulfilled' || logResult.status !== 'fulfilled') return
+      const platformRes = platformResult.value
+      const logRes = logResult.value
+      if (!platformRes.success || !logRes.success) return
       setPlatforms(platformRes.data)
       setLogs(logRes.data.items)
       setTotal(logRes.data.total)
@@ -102,7 +118,7 @@ export function useAdLogs(options: { page: number; status: string; query: string
   const pendingCount = summary?.pendingLast30Days ?? logs.filter((log) => log.status === 'pending').length
   const failedCount = summary?.failedLast30Days ?? logs.filter((log) => log.status === 'failed').length
 
-  return { selectedAccountId, platforms, logs, total, loading, failed, reload, sentCount, pendingCount, failedCount }
+  return { selectedAccountId, platforms, logs, total, loading, failed, unavailable, reload, sentCount, pendingCount, failedCount }
 }
 
 /** 成果地点ごとの対応（Google・Meta の2行を1行にまとめる）。 */

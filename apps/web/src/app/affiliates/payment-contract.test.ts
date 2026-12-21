@@ -1,116 +1,229 @@
-import { readApiSource } from '../../../scripts/test-api-source.mjs'
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const PAYMENT = readFileSync(new URL('../../v8/affiliates/payment.tsx', import.meta.url), 'utf8')
-const PAYMENT_DIALOGS = readFileSync(new URL('../../v8/affiliates/payment-dialogs.tsx', import.meta.url), 'utf8')
-const DIALOGS = readFileSync(new URL('../../v8/affiliates/dialogs.tsx', import.meta.url), 'utf8')
-const API = readApiSource(new URL('../../lib/api.ts', import.meta.url), 'utf8')
-const PAYOUTS = readFileSync(new URL('../../../../worker/src/routes/affiliate-payouts.ts', import.meta.url), 'utf8')
+const mocks = vi.hoisted(() => ({
+  settlementPreview: vi.fn(),
+  paymentSummaries: vi.fn(),
+  settlementCurrent: vi.fn(),
+  closeSettlement: vi.fn(),
+  createStatement: vi.fn(),
+  createPayoutBatch: vi.fn(),
+  payoutStepUp: vi.fn(),
+  exportPayoutBatch: vi.fn(),
+  paymentPreview: vi.fn(),
+  confirmPayment: vi.fn(),
+  get: vi.fn(),
+}))
 
-describe("管理画面 支払いの追記台帳契約", () => {
-  it('LINEアカウントと締め期間を渡して締め対象を読む', () => {
-    expect(API).toContain('settlementPreview:')
-    expect(API).toContain('/api/affiliate-settlements/preview?')
-    expect(PAYOUTS).toContain("'/api/affiliate-settlements/preview'")
-    expect(PAYMENT).toContain('api.affiliates.settlementPreview(accountId, period)')
-    expect(PAYMENT).toContain('currentSettlementPeriod()')
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/affiliates',
+  useSearchParams: () => new URLSearchParams(),
+}))
+
+vi.mock('@/components/shell/page-chrome', () => ({
+  usePageTitle: () => {},
+  usePageCrumbs: () => {},
+}))
+
+vi.mock('@/components/shared/operation-target-summary', () => ({
+  default: ({ accounts }: { accounts: { id: string }[] }) =>
+    React.createElement('div', { 'data-testid': 'operation-account' }, accounts.map((a) => a.id).join(',')),
+}))
+
+vi.mock('@/v8/affiliates/frame', async (orig) => {
+  const actual = await orig<typeof import('@/v8/affiliates/frame')>()
+  return {
+    ...actual,
+    useAffiliateShell: () => ({
+      readonly: false,
+      narrow: false,
+      accountId: 'acc-1',
+      accounts: [{ id: 'acc-1', name: '本店LINE' }],
+      setCount: vi.fn(),
+    }),
+    AffiliateFrame: ({ children, actions, stats, toolbar, pagination, overlays }: {
+      children: React.ReactNode
+      actions?: React.ReactNode
+      stats?: React.ReactNode
+      toolbar?: React.ReactNode
+      pagination?: React.ReactNode
+      overlays?: React.ReactNode
+    }) => React.createElement('div', null, actions, stats, toolbar, children, pagination, overlays),
+  }
+})
+
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      affiliates: {
+        ...actual.api.affiliates,
+        settlementPreview: mocks.settlementPreview,
+        paymentSummaries: mocks.paymentSummaries,
+        settlementCurrent: mocks.settlementCurrent,
+        closeSettlement: mocks.closeSettlement,
+        createStatement: mocks.createStatement,
+        createPayoutBatch: mocks.createPayoutBatch,
+        payoutStepUp: mocks.payoutStepUp,
+        exportPayoutBatch: mocks.exportPayoutBatch,
+        paymentPreview: mocks.paymentPreview,
+        confirmPayment: mocks.confirmPayment,
+        get: mocks.get,
+      },
+    },
+  }
+})
+
+import PaymentTab from '@/v8/affiliates/payment'
+import { AffiliatePaymentConfirmDialog } from '@/v8/affiliates/dialogs'
+
+const sampleSettlement = {
+  periodFrom: '2026-10-01',
+  periodTo: '2026-10-31',
+  totalAmount: 15000,
+  conversionCount: 2,
+  affiliates: [
+    {
+      affiliateId: 'aff-1',
+      affiliateName: '山田太郎',
+      code: 'YAMADA',
+      amount: 10000,
+      conversionCount: 1,
+      bankProfileRegistered: true,
+    },
+    {
+      affiliateId: 'aff-2',
+      affiliateName: '佐藤花子',
+      code: 'SATO',
+      amount: 5000,
+      conversionCount: 1,
+      bankProfileRegistered: false,
+    },
+  ],
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
+  mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
+  mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
+  mocks.closeSettlement.mockResolvedValue({
+    success: true,
+    data: {
+      kind: 'created',
+      settlementId: 'stl-1',
+      totalAmount: 15000,
+      conversionCount: 2,
+      version: 1,
+      closedAt: '2026-10-31T15:00:00Z',
+    },
+  })
+  mocks.createStatement.mockResolvedValue({ success: true, data: { statementId: 'st-1' } })
+  mocks.createPayoutBatch.mockResolvedValue({
+    success: true,
+    data: { batchId: 'batch-1', count: 1, totalAmount: 10000, skippedMissingBank: 1 },
+  })
+  mocks.payoutStepUp.mockResolvedValue({ success: true, data: { stepUpToken: 'tok-1' } })
+  mocks.exportPayoutBatch.mockResolvedValue({ success: true, data: { downloadUrl: '/download/zengin.csv' } })
+  mocks.paymentPreview.mockResolvedValue({
+    success: true,
+    data: { amount: 10000, conversionCount: 1, breakdown: [], closeDate: '2026-10-31', paymentDate: null },
+  })
+  mocks.confirmPayment.mockResolvedValue({ success: true, data: { settlementId: 'stl-1' } })
+  mocks.get.mockResolvedValue({ success: true, data: { id: 'aff-1', friendId: 'fr-1', email: 'yamada@example.com' } })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('管理画面 支払いの追記台帳・明細発行・個別確定の振る舞い', () => {
+  it('LINEアカウントと締め期間を渡して対象を読み、口座番号は出さず登録状態のみ表示する', async () => {
+    const { container } = render(React.createElement(PaymentTab))
+
+    await screen.findByText('山田太郎')
+    expect(mocks.settlementPreview).toHaveBeenCalledWith('acc-1', expect.objectContaining({ periodFrom: expect.any(String), periodTo: expect.any(String) }))
+    expect(container.textContent).toContain('口座番号は本人だけに表示')
+    expect(container.textContent).not.toContain('1234567')
   })
 
-  it('締め・明細・振込バッチ・再認証つきCSVを実APIへ接続する', () => {
-    for (const word of [
-      'api.affiliates.closeSettlement',
-      'api.affiliates.createStatement',
-      'api.affiliates.createPayoutBatch',
-      'api.affiliates.payoutStepUp',
-      'api.affiliates.exportPayoutBatch',
-      '支払明細をまとめて出す',
-      '銀行用 CSV',
-    ]) {
-      expect(`${PAYMENT}\n${PAYMENT_DIALOGS}`).toContain(word)
-    }
-    expect(API).toContain("'Idempotency-Key': idempotencyKey")
-    expect(API).toContain("'X-Step-Up-Token': stepUpToken")
-    expect(API).toContain("purpose: 'affiliate.payout.export'")
-    expect(PAYMENT).toContain('process.env.NEXT_PUBLIC_API_URL')
-    expect(PAYMENT).toContain('statementKeys.current.get(item.affiliateId)')
-    // R43: 締め直後はプレビュー、再開時は台帳の内訳から対象を取る。
-    expect(PAYMENT).toContain('Promise.allSettled(statementTargets.map')
-    expect(PAYMENT).toContain('}, key)')
-    expect(PAYMENT_DIALOGS).toContain('exportKey)')
+  it('壊れた返事は一覧に入れずエラー表示にする', async () => {
+    mocks.settlementPreview.mockResolvedValueOnce({ success: true, data: { affiliates: null } })
+    render(React.createElement(PaymentTab))
+    await screen.findByText('支払いの集計を読み込めませんでした')
   })
 
-  it('APIに無い支払日と過去履歴を作り物で補わない', () => {
-    expect(PAYMENT).toContain('title="次の支払日"')
-    expect(PAYMENT).toContain('支払日はアフィリエイターごとの取り決めです')
-    expect(PAYMENT).toContain('title="今年 払った合計"')
-    expect(PAYMENT).toContain('振込の記録がつながると出ます')
-    expect(PAYMENT).toContain('value={null}')
+  it('明細一括発行で1人失敗しても全体を止めず、失敗した人の名前と再試行案内を出す', async () => {
+    mocks.createStatement
+      .mockResolvedValueOnce({ success: true, data: { statementId: 'st-1' } })
+      .mockRejectedValueOnce(new Error('line error'))
+
+    const { container } = render(React.createElement(PaymentTab))
+    const closeOpenBtn = await screen.findByRole('button', { name: /期間を締める/ })
+    fireEvent.click(closeOpenBtn)
+    const confirmCloseBtn = await screen.findByRole('button', { name: /^締める$/ })
+    fireEvent.click(confirmCloseBtn)
+    await screen.findByText('締めました')
+
+    const issueBtn = screen.getByRole('button', { name: /支払明細をまとめて出す/ }) as HTMLButtonElement
+    expect(issueBtn.disabled).toBe(false)
+    fireEvent.click(issueBtn)
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('佐藤花子')
+      expect(container.textContent).toContain('もう一度押すと失敗分を試し直せます')
+    })
+    expect(mocks.closeSettlement).toHaveBeenCalledWith(
+      expect.objectContaining({ lineAccountId: 'acc-1', periodFrom: '2026-10-01', periodTo: '2026-10-31' }),
+      expect.stringMatching(/.+/),
+    )
+    expect(mocks.createStatement).toHaveBeenCalledTimes(2)
+    expect(mocks.createStatement).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ settlementId: 'stl-1', affiliateId: 'aff-1' }),
+      expect.any(String),
+    )
+
+    // 振込用CSV準備は合言葉（冪等キー）が空のまま送られない
+    const csvBtn = screen.getByRole('button', { name: /銀行用 CSV/ })
+    fireEvent.click(csvBtn)
+    await waitFor(() => {
+      expect(mocks.createPayoutBatch).toHaveBeenCalledWith(
+        expect.objectContaining({ settlementId: 'stl-1', bankFormat: 'zengin_csv' }),
+        expect.stringMatching(/.+/),
+      )
+    })
   })
 
-  it('口座番号を管理画面へ返さず、登録状態だけを表示する', () => {
-    expect(API).toContain('bankProfileRegistered: boolean')
-    expect(PAYMENT).toContain('口座番号は本人だけに表示')
-    expect(DIALOGS).toContain('口座番号は本人だけに表示します')
-    expect(PAYMENT).not.toMatch(/1234567|accountNumber/)
-    expect(DIALOGS).not.toMatch(/1234567|accountNumber/)
-  })
+  it('個別支払確定ダイアログは口座番号を出さず本人依頼導線と明細作成チェックを持ち、明細失敗時に警告する', async () => {
+    mocks.createStatement.mockRejectedValueOnce(new Error('statement fail'))
 
-  it('人ごとの内訳は実プレビューを読み、締め期間と登録状態を重ねる', () => {
-    expect(DIALOGS).toContain('designNode="GqFTV"')
-    expect(DIALOGS).toContain('api.affiliates.paymentPreview')
-    expect(DIALOGS).toContain('api.affiliates.confirmPayment')
-    expect(DIALOGS).toContain('periodTo ?? preview.closeDate')
-    expect(DIALOGS).toContain('settlement?.bankProfileRegistered')
-    expect(DIALOGS).toContain('api.affiliates.createStatement')
-    /*
-      NEXT-22: 明細作成とLINE通知は createStatement 1本の処理で分けられない。
-      連動する2つのチェックは1つへまとめ、飾りのチェックマークは実状態に
-      連動させる（OFFでもONに見える表示を残さない）。
-      m21u: 素の input＋飾りアイコンを共通の Checkbox へ置き換えた。
-      見た目は共通部品が実状態に連動させる。
-    */
-    expect(DIALOGS).toContain('支払明細を作成して、この方のLINEに知らせる')
-    expect(DIALOGS).not.toContain('type="checkbox"')
-    expect(DIALOGS).not.toContain('{issueStatement ? <Check size={12} /> : null}')
-    expect(DIALOGS).toContain('支払いは確定しましたが、支払明細とLINE通知を作れませんでした')
-    /*
-      NEXT-23: プレビューが返さない却下件数・除外金額を固定値で補わない。
-      無反応の「直す」は置かず、本人への依頼導線にする。
-    */
-    expect(DIALOGS).not.toContain('却下した2件')
-    expect(DIALOGS).not.toContain('>直す<')
-    expect(DIALOGS).toContain('本人にLINEで依頼する')
-  })
+    render(
+      React.createElement(AffiliatePaymentConfirmDialog, {
+        target: { id: 'aff-1', name: '山田太郎' },
+        accountId: 'acc-1',
+        settlement: sampleSettlement.affiliates[1],
+        periodTo: '2026-10-31',
+        onClose: vi.fn(),
+        onConfirmed: vi.fn(),
+      }),
+    )
 
-  it('読込・通常・空・失敗を分け、失敗を0円にしない', () => {
-    expect(PAYMENT).toContain('loadState === \'loading\'')
-    expect(PAYMENT).toContain('loadState === \'error\'')
-    expect(PAYMENT).toContain('rows.length === 0')
-    expect(PAYMENT).toContain('数の帯は「—」にしています')
-    expect(PAYMENT).toContain("const ready = loadState === 'ready'")
-    expect(PAYMENT).toContain("valueText={ready && preview ? formatYen(preview.totalAmount) : emptyValue('unknown')}")
-  })
+    await screen.findByRole('button', { name: /10,000.*確定する/ })
+    expect(document.body.textContent).toContain('口座番号は本人だけに表示します')
+    expect(document.body.textContent).toContain('支払明細を作成して、この方のLINEに知らせる')
+    expect(document.body.textContent).toContain('本人にLINEで依頼する')
+    expect(document.body.textContent).not.toContain('却下した2件')
+    expect(document.body.querySelector('[data-design-node="GqFTV"]')).not.toBeNull()
 
-  it('一覧と締め対象の返事を形検査してから画面へ入れる', () => {
-    const settlementCheck = PAYMENT.indexOf('Array.isArray(settlement.data.affiliates)')
-    const setPreview = PAYMENT.indexOf('setPreview(settlement.data)')
-    expect(settlementCheck).toBeGreaterThan(-1)
-    expect(PAYMENT).toContain('!summaries.success || !Array.isArray(summaries.data) || !current.success')
-    expect(PAYMENT).toContain('setItems(summaries.data)')
-    expect(setPreview).toBeGreaterThan(settlementCheck)
-  })
-
-  it('明細発行は1人失敗で全体失敗にせず、人ごとに結果を出す（#554 点検#505中8）', () => {
-    expect(PAYMENT).toContain('Promise.allSettled')
-    expect(PAYMENT).toContain('failedNames')
-    expect(PAYMENT).toContain('もう一度押すと失敗分を試し直せます')
-    expect(PAYMENT).not.toContain('await Promise.all(preview.affiliates.map')
-  })
-
-  it('振込用CSVは合言葉が空のまま送らない（#554 点検#505中8）', () => {
-    // 合言葉は締め直後だけでなく再開時にも必要なため、無ければ払い出す。
-    expect(PAYMENT).toContain('payoutKey || crypto.randomUUID()')
-    expect(PAYMENT).toContain('disabled={!closed || operationBusy || Boolean(resumed?.batch)}')
+    fireEvent.click(screen.getByRole('button', { name: /10,000.*確定する/ }))
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('支払いは確定しましたが、支払明細とLINE通知を作れませんでした')
+    })
   })
 })

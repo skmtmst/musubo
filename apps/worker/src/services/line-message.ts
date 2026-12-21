@@ -1,3 +1,4 @@
+import { assertNoHqMediaPreview } from './hq-media-message-url.js';
 /*
  * LINE のメッセージを組み立てる。
  *
@@ -49,6 +50,7 @@ function cleanEmptyNodes(obj: unknown): void {
 }
 
 export function buildMessage(messageType: string, messageContent: string, altText?: string): Message {
+  assertNoHqMediaPreview(messageContent);
   if (isBroadcastAssetKind(messageType)) {
     const payload = JSON.parse(messageContent);
     const converted = convertBroadcastAsset(messageType, payload.assetName ?? '', payload);

@@ -1,4 +1,5 @@
 'use client'
+import { SAVED_VIEWS_LOAD_ERROR } from './use-inbox-saved-views'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { formatNumber } from '@/lib/format'
 import ChatListWindow, { type ChatListWindowItem } from '@/components/chats/chat-list-window';
@@ -6,13 +7,17 @@ import InboxFilterPanel from '@/components/chats/inbox-filter-panel';
 import SavedViewDialog, { type SavedViewDraft, type SavedViewSaveResult } from '@/components/chats/saved-view-dialog';
 import Avatar from '@/components/shared/avatar';
 import Button from '@/components/shared/button';
+import HelpTip from '@/components/shared/help-tip';
 import IconButton from '@/components/shared/icon-button';
-import SegmentedControl from '@/components/shared/segmented';
-import { InboxFloatingPanel } from '@/components/shared/inbox-content';
-import { InboxHistoryButton, InboxListAttention, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list';
+import MenuPortal, { SavedSearchMenuSurface } from '@/components/shared/menu-portal';
+import { INBOX_EMAIL_LOAD_MORE_LABEL, INBOX_LOAD_MORE_LABEL, InboxChannelRow, InboxHistoryButton, InboxListAttention, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list';
 import { InboxListEmpty, InboxListFailure } from '@/components/shared/inbox-list-states';
 import { RowMenu } from '@/components/shared/row-actions';
 import SearchField from '@/components/shared/search-field';
+import UnreadCountBadge from '@/components/shared/unread-count-badge';
+import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill';
+import StatusBadge from '@/components/shared/status-badge';
+import { STATUS_WORD } from '@/components/chats/friend-info-status';
 import { DelayedSkeleton, SkeletonRow } from '@/components/shared/skeleton';
 import { InboxListPane } from '@/components/templates/inbox-page';
 import { PageTitle } from '@/components/templates/page-frame';
@@ -20,20 +25,26 @@ import { api, type ChatListItem } from '@/lib/api';
 import { SEARCH_QUERY_MAX_LENGTH, clampSearchQuery } from '@/lib/search-query';
 import { formatListRecent, formatListRecentTitle } from '@/lib/format';
 import InboxRulesPopover from '@/v8/inbox-chat/rules-popover';
+import { InboxChannelTabs, type InboxChannelTabsState, type UnconfiguredInboxChannel } from './inbox-channel-tabs';
+import { InboxChannelSetupGuide } from './inbox-empty-guide';
 import { ArrowUpDown, Bookmark, ListFilter } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import ActionMenu from '@/components/shared/action-menu';
 import { ChannelBadge, EmailInboxItem, INBOX_SORT_OPTIONS, InboxSavedView, InboxSort, StatusFilter, buildInboxUrl, formatWaitingDuration, sameYmd } from './inbox-model';
+import { inboxChatKey } from './inbox-channel-identity'
 import { chatListPreview } from './list-preview';
 import styles from './list-parts.module.css';
 import { savedViewSummary } from './saved-view-summary';
 import { normalizeSavedViewConditions } from './saved-view-types';
-import { SlaBadge, assigneeLabel, type ChatSlaFields } from './sla';
+import { SlaBadge, assigneeLabel, isSlaOpen, type ChatSlaFields } from './sla';
 
 type Props = {
   unreadOnly: boolean
+  selectedInstagramKey?: string | null
+  handleSelectInstagram?: (chat: ChatListItem) => void
+  handleSelectAccountEmail?: (chat: ChatListItem) => void
   selectedChatId: string | null
   selectedThreadId: string | null
   setFilterOpen: Dispatch<SetStateAction<boolean>>
@@ -69,7 +80,7 @@ type Props = {
   setStatusFilter: Dispatch<SetStateAction<StatusFilter>>
   setAssigneeFilter: Dispatch<SetStateAction<string>>
   setUnreadOnly: Dispatch<SetStateAction<boolean>>
-  channel: "email" | "all" | "line"
+  channel: "email" | "all" | "line" | "instagram"
   emailInboxEnabled: boolean
   router: ReturnType<typeof useRouter>
   nameQuery: string
@@ -97,15 +108,28 @@ type Props = {
   loadingMoreEmails: boolean
   sortOrder: InboxSort
   setSortOrder: (next: InboxSort) => void
+  channelTabs: InboxChannelTabsState
+  unconfiguredChannel: UnconfiguredInboxChannel
+  channelSetupInList: boolean
+  staffRole: string | null
 }
 
-export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId, setFilterOpen, filterOpen, setSavedViewsOpen, setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId, savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen, savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter, dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators, savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter, setAssigneeFilter, setUnreadOnly, channel, emailInboxEnabled, router, nameQuery, setNameQuery, assigneeUnreadStatus, assigneeUnread, listScrollRef, emailError, loadEmails, chatListFailed, loadChats, emailItems, chats, handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters, clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder }: Props) {
+export default function InboxList({ selectedInstagramKey, handleSelectInstagram, handleSelectAccountEmail, unreadOnly, selectedChatId, selectedThreadId, setFilterOpen, filterOpen, setSavedViewsOpen, setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId, savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen, savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter, dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators, savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter, setAssigneeFilter, setUnreadOnly, channel, router, nameQuery, setNameQuery, assigneeUnreadStatus, assigneeUnread, listScrollRef, emailError, loadEmails, chatListFailed, loadChats, emailItems, chats, handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters, clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder, channelTabs, unconfiguredChannel, channelSetupInList, staffRole }: Props) {
   // 緑の点は目で見る印。読み上げには名前で絞り込み中を伝える。
   const savedSearchLabel = hasInboxFilters ? '保存した検索（絞り込み中）' : '保存した検索'
   // 並びは題の横の印から選ぶ。選んだ並びは吹き出しとメニューの ✓ で分かるようにする。
   const [sortMenuOpen, setSortMenuOpen] = useState(false)
+  const filterButtonRef = useRef<HTMLButtonElement>(null)
   const sortButtonRef = useRef<HTMLButtonElement>(null)
   const savedSearchRef = useRef<HTMLDivElement>(null)
+  const [, setClock] = useState(() => Date.now())
+  const clock = Date.now()
+  useEffect(() => {
+    const refreshClock = () => { if (document.visibilityState === 'visible') setClock(Date.now()) }
+    const timer = window.setInterval(refreshClock, 60_000)
+    document.addEventListener('visibilitychange', refreshClock)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refreshClock) }
+  }, [])
   useEffect(() => {
     if (!savedViewsOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -115,6 +139,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
     }
     const onPointerDown = (event: PointerEvent) => {
       if (savedViewMenuId && event.target instanceof Element && event.target.closest('[data-menu-portal]')) return
+      if (event.target instanceof Element && event.target.closest('[data-saved-views-panel]')) return
       if (event.target instanceof Node && !savedSearchRef.current?.contains(event.target)) {
         setSavedViewsOpen(false)
         setSavedViewMenuId(null)
@@ -129,14 +154,16 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
   }, [savedViewsOpen, savedViewMenuId, setSavedViewsOpen, setSavedViewMenuId])
   const sortLabel = INBOX_SORT_OPTIONS.find((option) => option.value === sortOrder)?.label ?? INBOX_SORT_OPTIONS[0].label
   return (<InboxListPane selected={Boolean(selectedChatId || selectedThreadId)}>
-    {/* タブ (すべて / 未読 / 対応中 / 対応済み) は意図的に削除。直近メッセージが見やすい LINE 風一覧を優先。 */}
-
     <InboxListHeader
       data-design="Filters"
       data-inbox-v4="quick-filters"
       aria-label="受信箱のクイック絞り込み"
     >
-      <InboxListHeadline><PageTitle>受信箱</PageTitle>
+      <InboxListHeadline title={<PageTitle>受信箱</PageTitle>} help={
+        <HelpTip label="未読・未対応・期限の説明">
+          {'未読は、自分がまだ読んでいない会話です。左メニューの赤丸は自分の未読会話数です。未対応は、対応状況が「未対応」の会話です。読んでも対応状況は変わりません。対応済みの会話に期限の印は出ません。未読と未対応は別の集計で、対象の経路や絞り込みも異なるため、件数は一致するとは限りません。'}
+        </HelpTip>
+      }>
         {/*
           設計 `xGLVe` は「絞り込み」と「保存した検索」を右に並べ、押すと
           右から420pxのパネルが出る（`bXyEA`）。
@@ -145,8 +172,9 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           設計は 対応状況・担当者・受信経路・期限・メッセージ種別・未読だけ の
           6項目。**箱が小さいと、置ける条件の数が先に決まってしまう。**
         */}
-        <IconButton variant="plain" aria-label="絞り込み" title="絞り込み" onClick={() => setFilterOpen(true)} aria-expanded={filterOpen}>
+        <IconButton ref={filterButtonRef} variant="plain" className={styles.toolDotWrap} aria-label="絞り込み" aria-description={hasInboxFilters ? "絞り込みを適用中" : undefined} title={hasInboxFilters ? "絞り込み（適用中）" : "絞り込み"} onClick={() => setFilterOpen(true)} aria-expanded={filterOpen}>
           <ListFilter aria-hidden size={16} />
+          {hasInboxFilters ? <span aria-hidden="true" className={styles.toolDot} /> : null}
         </IconButton>
         {/*
           INBOX-11: メニューは「保存した検索」ボタンではなく、画面幅いっぱいの
@@ -168,10 +196,11 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
             <Bookmark aria-hidden size={16} />
             {hasInboxFilters ? <span aria-hidden="true" className={styles.toolDot} /> : null}
           </IconButton>
-          <InboxFloatingPanel open={savedViewsOpen} placement="below">
+          <MenuPortal open={savedViewsOpen} align="start" getAnchor={() => savedSearchRef.current} onClose={() => setSavedViewsOpen(false)}>
+            <SavedSearchMenuSurface data-saved-views-panel>
               <p className="text-ink text-sm font-bold">保存した検索</p>
               <div className="mt-3 space-y-1">
-                {savedViews.length === 0 ? (
+                {savedViews.length === 0 ? savedViewError === SAVED_VIEWS_LOAD_ERROR ? null : (
                   <p className="bg-canvas-sunken text-ink-faint rounded-control px-3 py-3 text-xs">
                     まだ保存した検索はありません。
                   </p>
@@ -242,14 +271,15 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                   今の条件を保存する
                 </Button>
                 {savedViewError && <p className="mt-1.5 text-xs text-danger">{savedViewError}</p>}
+                {savedViewError === SAVED_VIEWS_LOAD_ERROR ? <Button variant="text" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadSavedViews()}>もう一度読み込む</Button> : null}
               </div>
-            </InboxFloatingPanel>
+            </SavedSearchMenuSurface>
+          </MenuPortal>
         </div>
         {/* m22c: 左の札と同じ高さ32にそろえる（行の上端を1つに保つ）。v8 では札が 36 なので同じく 36。 */}
         {(
           /*
-           * ★V8：絵（XqSvX）の「対応ルール」は settings-2 の印。押してもページを移らず、
-           * その場で小窓を開く（オーナー指摘：別のページへ飛ぶのはおかしい）。
+           * 「対応ルール」は会話確認を中断させないよう別ページへ遷移せず、その場で小窓を開く。
            */
           <InboxRulesPopover accountId={selectedAccountId ?? null} onRoutingSaved={() => setSlaReload((n) => n + 1)} />
         )}
@@ -274,28 +304,10 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           </>
         ) : null}
       </InboxListHeadline>
-      <SegmentedControl<'all' | 'reply' | 'overdue'>
-        aria-label="受信箱のクイック絞り込み"
-        equalWidth={false}
-        value={quickFilter}
-        onChange={(next) => { setQuickFilter(next); dropSavedViewParam() }}
-        options={[
-          { key: 'all' as const, label: 'すべて' },
-          { key: 'reply' as const, label: '要返信' },
-          slaEnabled
-            ? { key: 'overdue' as const, label: '期限超過' }
-            : { key: 'overdue' as const, label: '1時間以上待ち' },
-        ].map((filter) => ({
-          value: filter.key,
-          label: filter.label,
-          count: slaEnabled && filter.key === 'overdue'
-            ? overdueTotal ?? undefined
-            : quickCountsNow?.[filter.key],
-        }))}
-      />
+      <InboxChannelTabs state={channelTabs} />
       <SavedViewDialog
         open={saveDialogOpen}
-        emailInboxEnabled={emailInboxEnabled}
+        emailInboxEnabled={true}
         initialValue={{
           status: statusFilter,
           quickFilter,
@@ -324,9 +336,12 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           `}</style>
       ) : null}
       <InboxFilterPanel
+        anchorRef={filterButtonRef}
         open={filterOpen}
-        emailInboxEnabled={emailInboxEnabled}
-        value={{ status: statusFilter === 'all' ? 'all' : statusFilter, assignee: assigneeFilter, channel, unreadOnly }}
+        emailInboxEnabled={true}
+        value={{ status: statusFilter === 'all' ? 'all' : statusFilter, assignee: assigneeFilter, channel, unreadOnly, quickFilter }}
+        slaEnabled={slaEnabled}
+        quickCounts={quickCountsNow && slaEnabled ? { ...quickCountsNow, overdue: overdueTotal } : quickCountsNow}
         operators={operators}
         assigneeUnread={assigneeUnread}
         assigneeUnreadStatus={assigneeUnreadStatus}
@@ -334,8 +349,9 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           setStatusFilter(next.status as StatusFilter)
           setAssigneeFilter(next.assignee)
           setUnreadOnly(next.unreadOnly)
+          setQuickFilter(next.quickFilter ?? 'all')
           if (next.channel !== channel) {
-            // 手動の条件変更なので savedView は残さない(N-021)。
+            // 手動の条件変更のため、保存検索の savedView は引き継がない。
             router.push(buildInboxUrl(next.channel, null))
           } else {
             dropSavedViewParam()
@@ -343,9 +359,10 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
         }}
         onReset={() => {
           setStatusFilter('all')
+          setQuickFilter('all')
           setAssigneeFilter('all')
           setUnreadOnly(false)
-          router.push('/chats')
+          dropSavedViewParam()
         }}
         onClose={() => setFilterOpen(false)}
       />
@@ -378,7 +395,17 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
     ) : null}
     {/* Chat List（2026-10-07 速さ：行は ChatListWindow で窓分けして描く） */}
     <div ref={listScrollRef} data-inbox-list-scroller="" className="flex-1 overflow-y-auto" style={{ overflowAnchor: 'none' }}>
-      <>
+        {unconfiguredChannel ? (
+          channelSetupInList ? (
+            <div data-inbox-list-state="empty">
+              <InboxChannelSetupGuide
+                channel={unconfiguredChannel}
+                staffRole={staffRole}
+                onOpenSettings={(href) => router.push(href)}
+              />
+            </div>
+          ) : null
+        ) : (<>
         {/*
                   メール一覧の失敗行。LINEだけ見ているときは出さない。
                   以前は失敗が無言で「メール0件」に見え、未対応の見落としになった。
@@ -390,13 +417,13 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                 */}
         <InboxListFailure
           failed={[
-            ...(channel !== 'email' && chatListFailed ? ['line' as const] : []),
-            ...(channel !== 'line' && emailError ? ['email' as const] : []),
+            ...(chatListFailed ? channel === 'all' ? ['line' as const, 'instagram' as const, 'email' as const] : [channel] : []),
+            ...((channel === 'all' || channel === 'email') && emailError && !chatListFailed ? ['email' as const] : []),
           ]}
-          shown={channel === 'line' ? ['line'] : channel === 'email' ? ['email'] : ['line', 'email']}
+          shown={channel === 'all' ? ['line', 'instagram', 'email'] : [channel]}
           onRetry={() => {
-            if (channel !== 'email' && chatListFailed) void loadChats()
-            if (channel !== 'line' && emailError) void loadEmails()
+            if (chatListFailed) void loadChats()
+            if ((channel === 'all' || channel === 'email') && emailError) void loadEmails()
           }}
         />
         {/*
@@ -449,27 +476,26 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                           <span className={`border-canvas bg-danger absolute -top-0.5 -right-0.5 h-3 w-3 rounded-pill border-2 ${styles.unreadDot}`} aria-label="未読" />
                         )}
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          {/* 板 `M0393`：未対応は顔の赤い点＋名前の太字。行の地は塗らない。 */}
+                      <div className={styles.rowColumns}>
+                        <div className={styles.rowMain}>
                           <p className={`text-ink truncate text-sm ${item.isUnread ? 'font-semibold' : 'font-medium'}`}>{item.customerName}</p>
-                          {(
-                            <span className={styles.rowTime} data-unread={item.isUnread || undefined} title={formatListRecentTitle(item.lastIncomingAt) || undefined}>{formatListRecent(item.lastIncomingAt)}</span>
-                          )}
-                        </div>
-                        <div className={`mt-1 flex items-start justify-between gap-2 ${styles.rowLine}`}>
-                          <p className={`text-ink-faint line-clamp-2 min-w-0 flex-1 text-xs leading-4 ${styles.rowPreview}`}>
-                            {item.subject || item.preview}
-                          </p>
-                        </div>
-                        <div className={`mt-1 flex items-center gap-2 ${styles.rowLine} ${styles.rowMeta}`}>
-                          <ChannelBadge channel="email" />
-                          <span className={`text-ink-faint inline-flex min-w-0 items-center gap-1 text-xs ${styles.rowAssignee}`}>
-                            <span className={`bg-action-soft text-action flex h-4 w-4 shrink-0 items-center justify-center rounded-pill font-bold ${styles.rowAssigneeMark}`}>
-                              {(item.assignedStaffName ?? '未').charAt(0)}
+                          <div className={`mt-1 flex items-start justify-between gap-2 ${styles.rowLine}`}>
+                            <p className={`text-ink-faint min-w-0 flex-1 text-xs leading-4 ${styles.rowPreview}`} title={item.subject || item.preview || undefined}>
+                              {item.subject || item.preview}
+                            </p>
+                          </div>
+                          <div className={`mt-1 flex items-center gap-2 ${styles.rowLine} ${styles.rowMeta}`}>
+                            <ChannelBadge channel="email" />
+                            <span className={`text-ink-faint inline-flex min-w-0 items-center gap-1 text-xs ${styles.rowAssignee}`}>
+                              <span className={`bg-action-soft text-action flex h-4 w-4 shrink-0 items-center justify-center rounded-pill font-bold ${styles.rowAssigneeMark}`}>
+                                {(item.assignedStaffName ?? '未').charAt(0)}
+                              </span>
+                              <span className="truncate">{`担当：${item.assignedStaffName ?? '未割り当て'}`}</span>
                             </span>
-                            <span className="truncate">{`担当：${item.assignedStaffName ?? '未割り当て'}`}</span>
-                          </span>
+                          </div>
+                        </div>
+                        <div className={styles.rowAside}>
+                          <span className={styles.rowTime} data-unread={item.isUnread || undefined} title={formatListRecentTitle(item.lastIncomingAt, { now: clock }) || undefined}>{formatListRecent(item.lastIncomingAt, { now: clock })}</span>
                         </div>
                       </div>
                     </div>
@@ -477,13 +503,19 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                 </div>
               ),
             }))
-          const lineRows = (channel === 'email' ? [] : chats)
+          const lineRows = chats
             .map((chat) => ({
               at: chat.lastMessageAt ?? '',
               unread: chat.isUnread,
-              key: chat.id,
+              key: inboxChatKey(chat),
               // 描くのは見えている行だけ（窓分け）。中身はその時に作る。
               render: () => {
+                if (chat.channel === 'email') return <InboxChannelRow name={chat.friendName} preview={chat.lastMessageContent ?? ''} at={chat.lastMessageAt ?? ''} now={clock} unread={chat.isUnread} badge={<ChannelBadge channel="email" />} selected={selectedThreadId === chat.threadId} onClick={() => handleSelectAccountEmail?.(chat)} />
+                if (chat.channel === 'instagram') return <InboxChannelRow
+                  name={chat.friendName} pictureUrl={chat.friendPictureUrl} preview={chat.lastMessageContent ?? ''} at={chat.lastMessageAt ?? ''} now={clock} unread={chat.isUnread}
+                  badge={<ChannelBadge channel="instagram" />} selected={selectedInstagramKey === JSON.stringify([chat.lineAccountId, chat.instagramId, chat.friendId])}
+                  onClick={() => handleSelectInstagram?.(chat)}
+                />
                 const isSelected = selectedChatId === chat.id
                 const operatorName = operators.find((operator) => operator.id === chat.operatorId)?.name ?? chat.operatorName ?? (chat.operatorId ? '担当者不明' : null)
                 // 「真の自発（要対応）」= chat.status='unread'。webhook 側で auto_reply に
@@ -509,7 +541,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                   <div key={chat.id} className="border-b border-hairline">
                     <InboxListRow selected={isSelected}
                       onClick={() => handleSelectChat(chat.id)}
-                      /* 名前は相手の名前だけ、未読と本文は説明に回す（読み上げで名前から入れる）。 */
+                      /* 読み上げ時に相手の氏名から入れるよう、見出しは氏名のみとし未読と本文は説明へ回す。 */
                       aria-labelledby={(`chat-row-name-${chat.id}`)}
                       aria-describedby={[chat.isUnread ? `chat-row-unread-${chat.id}` : null, chat.isAttention ? `chat-row-attention-${chat.id}` : null, `chat-row-preview-${chat.id}`].filter(Boolean).join(' ')}
                     >
@@ -518,44 +550,45 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                           {/* ★V7 友だちの顔：画像が読めない時も色つきの頭文字。 */}
                           <Avatar name={chat.friendName} src={chat.friendPictureUrl} size={34} />
                           {chat.isUnread && (
-                            <span id={`chat-row-unread-${chat.id}`} className={`border-canvas bg-danger absolute -top-0.5 -right-0.5 h-3 w-3 rounded-pill border-2 ${styles.unreadDot}`} aria-label="未読" />
+                            <UnreadCountBadge id={`chat-row-unread-${chat.id}`} count={chat.unreadCount} className={styles.unreadCount} />
                           )}
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              {/* 板 `M0393`：未対応は名前の太字。行の地は塗らない。 */}
-                              <p id={`chat-row-name-${chat.id}`} className={`text-sm text-ink truncate ${chat.isUnread ? 'font-semibold' : 'font-medium'}`}>{chat.friendName}</p>
+                        <div className={styles.rowColumns}>
+                          <div className={styles.rowMain}>
+                            <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                {/* 板 `M0393`：未対応は名前の太字。行の地は塗らない。 */}
+                                <p id={`chat-row-name-${chat.id}`} className={`text-sm text-ink truncate ${chat.isUnread ? 'font-semibold' : 'font-medium'}`}>{chat.friendName}</p>
+                              </div>
+                              <InboxListAttention on={chat.isAttention} id={`chat-row-attention-${chat.id}`} />
                             </div>
-                            <InboxListAttention on={chat.isAttention} id={`chat-row-attention-${chat.id}`} />
-                            {(
-                              /* 右上は「17:51」「昨日」「木曜日」「10/18」。未読は濃い字・太字。待ち時間の札は置かず、全文と一緒に title へ。 */
-                              <span className={styles.rowTime} data-unread={chat.isUnread || undefined} title={[formatListRecentTitle(chat.lastMessageAt), waitingLabel].filter(Boolean).join('・') || undefined}>{formatListRecent(chat.lastMessageAt)}</span>
-                            )}
-                          </div>
-                          {/* 板 `M0393`：行ごとの状態の札は置かない（赤い点＋太字と上の切り替えで足りる）。 */}
-                          <div className={`mt-1 flex items-start justify-between gap-2 ${styles.rowLine}`}>
-                            <p
-                              id={`chat-row-preview-${chat.id}`}
-                              className={`line-clamp-2 min-w-0 flex-1 text-xs leading-4 ${styles.rowPreview} ${needsAttention ? 'text-ink font-medium' : 'text-ink-faint'
-                                }`}
-                              title={preview}
-                            >
-                              {chat.lastMessageDirection === 'outgoing' && (
-                                <span className="text-ink-faint mr-1">返信：</span>
-                              )}
-                              {preview || <span className="text-ink-faint italic">（まだメッセージなし）</span>}
-                            </p>
-                          </div>
-                          <div className={`mt-1 flex items-center gap-2 ${styles.rowLine} ${styles.rowMeta}`}>
-                            <ChannelBadge channel="line" />
-                            <span className={`text-ink-faint inline-flex min-w-0 items-center gap-1 text-xs ${styles.rowAssignee}`}>
-                              <span className={`bg-action-soft text-action flex h-4 w-4 shrink-0 items-center justify-center rounded-pill font-bold ${styles.rowAssigneeMark}`}>
-                                {(operatorName ?? '未').charAt(0)}
+                            <div className={`mt-1 flex items-start justify-between gap-2 ${styles.rowLine}`}>
+                              <p
+                                id={`chat-row-preview-${chat.id}`}
+                                className={`min-w-0 flex-1 text-xs leading-4 ${styles.rowPreview} ${needsAttention ? 'text-ink font-medium' : 'text-ink-faint'
+                                  }`}
+                                title={preview}
+                              >
+                                {chat.lastMessageDirection === 'outgoing' && (
+                                  <span className="text-ink-faint mr-1">返信：</span>
+                                )}
+                                {preview || <span className="text-ink-faint italic">（まだメッセージなし）</span>}
+                              </p>
+                            </div>
+                            <div className={`mt-1 flex items-center gap-2 ${styles.rowLine} ${styles.rowMeta}`}>
+                              <ChannelBadge channel="line" />
+                              <span className={`text-ink-faint inline-flex min-w-0 items-center gap-1 text-xs ${styles.rowAssignee}`}>
+                                <span className={`bg-action-soft text-action flex h-4 w-4 shrink-0 items-center justify-center rounded-pill font-bold ${styles.rowAssigneeMark}`}>
+                                  {(operatorName ?? '未').charAt(0)}
+                                </span>
+                                <span className="truncate">{`担当：${assigneeLabel(operatorName, chat as ChatSlaFields)}`}</span>
                               </span>
-                              <span className="truncate">{`担当：${assigneeLabel(operatorName, chat as ChatSlaFields)}`}</span>
-                            </span>
-                            <span className="ml-auto shrink-0"><SlaBadge fields={chat as ChatSlaFields} now={Date.now()} /></span>
+                            </div>
+                          </div>
+                          <div className={styles.rowAside}>
+                            <span className={styles.rowTime} data-unread={chat.isUnread || undefined} title={[formatListRecentTitle(chat.lastMessageAt, { now: clock }), waitingLabel].filter(Boolean).join('・') || undefined}>{formatListRecent(chat.lastMessageAt, { now: clock })}</span>
+                            <StatusBadge data-status-pill="" tone={SUPPORT_STATUS_TONES[chat.status]}>{STATUS_WORD[chat.status]}</StatusBadge>
+                            <SlaBadge fields={chat as ChatSlaFields} now={Date.now()} />
                           </div>
                         </div>
                       </div>
@@ -580,10 +613,10 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           const rows: ChatListWindowItem[] = []
           if (slaEnabled) {
             // 期限が近い順（過ぎた物が先）。期限の無い行・メールは後ろへ。「期限超過」は期限を過ぎた行だけ。
-            const dueOf = (chat: ChatSlaFields) => (chat.slaDueAt ? Date.parse(chat.slaDueAt) : Infinity)
-            const linePicked = (quickFilter === 'overdue' ? chats.filter((chat) => (chat as ChatSlaFields).slaState === 'overdue') : chats)
-            const keyed = new Set(linePicked.map((chat) => chat.id))
-            const lineByDue = lineRows.filter((row) => keyed.has(row.key)).sort((a, b) => dueOf(chats.find((chat) => chat.id === a.key) as ChatSlaFields) - dueOf(chats.find((chat) => chat.id === b.key) as ChatSlaFields))
+            const dueOf = (chat: ChatSlaFields) => (isSlaOpen(chat) && chat.slaDueAt ? Date.parse(chat.slaDueAt) : Infinity)
+            const linePicked = (quickFilter === 'overdue' ? chats.filter((chat) => isSlaOpen(chat) && (chat as ChatSlaFields).slaState === 'overdue') : chats)
+            const keyed = new Set(linePicked.map(inboxChatKey))
+            const lineByDue = lineRows.filter((row) => keyed.has(row.key)).sort((a, b) => dueOf(chats.find((chat) => inboxChatKey(chat) === a.key) as ChatSlaFields) - dueOf(chats.find((chat) => inboxChatKey(chat) === b.key) as ChatSlaFields))
             rows.push(...lineByDue, ...(quickFilter === 'overdue' ? [] : mailRows))
           } else {
             let i = 0
@@ -619,14 +652,15 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           }
           // 障害を0件と誤認させない。具体的な理由は各チャネルのエラー表示に任せる。
           if (inboxListFailed) return null
-          return <InboxListEmpty filtered={hasInboxFilters} onClear={clearInboxFilters} />
+          if (channel === 'instagram' && channelTabs.connection === 'permission_required') return null
+          return <InboxListEmpty channel={channel} filtered={hasInboxFilters} onClear={clearInboxFilters} />
         })()}
 
         {hasMoreChats && (
           <InboxHistoryButton context="list" busy={loadingMore}
             onClick={() => { void loadMoreChats() }}
           >
-            さらに読み込む
+            {INBOX_LOAD_MORE_LABEL}
           </InboxHistoryButton>
         )}
         {/*
@@ -637,10 +671,10 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           <InboxHistoryButton context="list" busy={loadingMoreEmails}
             onClick={() => { void loadEmails(emailItems.length, true) }}
           >
-            メールの続きを読み込む
+            {INBOX_EMAIL_LOAD_MORE_LABEL}
           </InboxHistoryButton>
         )}
-      </>
+        </>)}
     </div>
   </InboxListPane>)
 }

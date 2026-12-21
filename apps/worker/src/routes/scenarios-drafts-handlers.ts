@@ -1,3 +1,5 @@
+import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
+import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { hasDeliveryAccess } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -52,7 +54,7 @@ export const post__api_scenarios_id_question_answers_executionId_resume_2 = asyn
 
   try{
     const resumed=await resumeQuestionAnswer(c.env.DB,{scopeId,executionId:c.req.param('executionId'),actorId:c.get('staff')!.id,
-      reason:body.reason.trim(),lineClient:new LineClient(''),
+      reason:body.reason.trim(),lineClient:new LineClient(''),operatorMailEnv:c.env,
       confirmedChoiceIndex:body.confirmedChoiceIndex,confirmedCompletedSteps:body.confirmedCompletedSteps});
     const latest=await getWorkflowStep(c.env.DB,{scopeId,processKind:'question_answer',subjectId:c.req.param('executionId'),stepKey:'__run'});
     return c.json({success:true,data:{resumed,status:latest?.status}});
@@ -547,17 +549,17 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     // templateId / onReachTagId 参照整合性チェック
     if (body.templateId != null) {
       const tpl = await c.env.DB
-        .prepare(`SELECT id FROM templates WHERE id = ?`)
-        .bind(body.templateId)
+        .prepare(`SELECT id FROM templates WHERE id = ? AND line_account_id IS (SELECT line_account_id FROM scenarios WHERE id=?)`)
+        .bind(body.templateId,scenarioId)
         .first<{ id: string }>();
-      if (!tpl) return fail(c, 400, 'TEMPLATE_ID_NOT_FOUND', {}, ["templateId"]);
+      if (!tpl) return fail(c, 404, 'TEMPLATE_ID_NOT_FOUND', {}, ["templateId"]);
     }
     if (body.onReachTagId != null) {
       const tag = await c.env.DB
-        .prepare(`SELECT id FROM tags WHERE id = ?`)
-        .bind(body.onReachTagId)
+        .prepare(`SELECT id FROM tags WHERE id = ? AND line_account_id IS (SELECT line_account_id FROM scenarios WHERE id=?)`)
+        .bind(body.onReachTagId,scenarioId)
         .first<{ id: string }>();
-      if (!tag) return fail(c, 400, 'ON_REACH_TAG_ID_NOT_FOUND', {}, ["onReachTagId"]);
+      if (!tag) return fail(c, 404, 'ON_REACH_TAG_ID_NOT_FOUND', {}, ["onReachTagId"]);
     }
 
     /*
@@ -587,6 +589,16 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     if (!stepTarget.ok) return inputError(c, { success: false, error: stepTarget.error }, 400, ["targetCondition"]);
     const stepQuestion = validateQuestionForStorage(body.question);
     if (!stepQuestion.ok) return inputError(c, { success: false, error: stepQuestion.error }, 400, ["question"]);
+    const questionObject = parseQuestion(stepQuestion.json);
+    if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
+      const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, (await getScenarioById(c.env.DB, scenarioId))?.line_account_id ?? null);
+      if (issue) {
+        return issue.fields
+          ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
+          : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
+      }
+      stepQuestion.json = JSON.stringify(questionObject);
+    }
     if (body.messageType === 'text' && body.messageContent.trim() === '' && stepQuestion.json === null) {
       return inputError(c, { success: false, error: '本文または質問を入力してください。' }, 400, ["messageType","messageContent","question"]);
     }

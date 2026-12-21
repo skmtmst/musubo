@@ -14,6 +14,8 @@ export type BellPanelItem = {
   unread: boolean
   /** 「5分前」「昨日 18:20」など。 */
   time: string
+  /** 元の日時（相対表示に指を乗せて確認する）。 */
+  timeTitle?: string
   /** 作成日時を日本時間で分けた日付の組。日時が不正なら不明として残す。 */
   period: 'today' | 'earlier' | 'unknown'
   /** 行き先の言葉（「配信を開く」「更新する」など。→ は部品が付ける）。 */
@@ -60,7 +62,9 @@ const EMPTY: Record<NotificationTab, string> = {
  * 中身（取得・既読）は呼ぶ側が持つ。
  */
 export default function BellPanel({ items, tab, onTabChange, ...rest }: BellPanelProps) {
-  const rows: BellItem[] = items.map(({ kind, ...item }) => ({ ...item, category: kind === 'system' ? 'error' : 'update' }))
+  const safeItems = Array.isArray(items) ? items : []
+  const rows: BellItem[] = safeItems.map(({ kind, ...item }) => ({ ...item, category: kind === 'system' ? 'error' : 'update' }))
+  const emptyMessage = Object.prototype.hasOwnProperty.call(EMPTY, tab) ? EMPTY[tab] : EMPTY.all
   return (
     <BellPopover<NotificationTab>
       {...rest}
@@ -69,7 +73,7 @@ export default function BellPanel({ items, tab, onTabChange, ...rest }: BellPane
       filters={NOTIFICATION_TABS}
       filter={tab}
       onFilterChange={onTabChange}
-      emptyText={rest.partialNotice ? '読み込めた店舗に該当する通知はありません。' : EMPTY[tab]}
+      emptyText={rest.partialNotice ? '読み込めた店舗に該当する通知はありません。' : emptyMessage}
     />
   )
 }

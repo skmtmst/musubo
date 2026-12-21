@@ -7,7 +7,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NenPetListData, NenPetRow } from '@/lib/nen-pets-api'
 import type { NenFeedingData } from '@/lib/nen-ranks-api'
@@ -109,6 +109,25 @@ describe('V8 マイペット（src/v8/nen-pets）', () => {
     delete document.documentElement.dataset.theme
   })
 
+  it('ペットの写真を読み込めない時は、壊れた絵を出さず「写真を読み込めません」の印に替える', async () => {
+    const photo = { ...KOMUGI, imageUrl: 'https://worker.test/images/broken.jpg' }
+    fetchApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/nen/pets?')) return { success: true, data: { ...LIST, items: [photo, HANA] } }
+      if (path.startsWith('/api/nen/feeding-products')) return { success: true, data: FEEDING }
+      return { success: true, data: {} }
+    })
+    await render('pets')
+    const frame = document.querySelector('[data-pet-photo]')!
+    const image = frame.querySelector('img')!
+    expect(image.getAttribute('src')).toBe('https://worker.test/images/broken.jpg')
+    await act(async () => { fireEvent.error(image) })
+    expect(frame.querySelector('img')).toBeNull()
+    const fallback = within(frame as HTMLElement).getByRole('img', { name: '写真を読み込めません' })
+    expect(fallback.getAttribute('title')).toBe('写真を読み込めません')
+    /* 代わりの印は元の写真と同じ枠（顔の丸）の中に収まる。 */
+    expect(fallback.parentElement).toBe(frame)
+  })
+
   it('主食の絞り込みで実際の商品を選び、一覧を同じ条件で取り直す', async () => {
     LIST.products = [{ id: 'st-1', name: 'いつものごはん' }]
     await render('pets')
@@ -118,14 +137,45 @@ describe('V8 マイペット（src/v8/nen-pets）', () => {
     await click(byLabel('主食で絞り込む'))
     await click(screen.getByRole('radio', { name: 'いつものごはん' }))
     expect(listCalls().some(([path]) => String(path).includes('product=st-1'))).toBe(false)
-    await click(byText('選ぶ'))
+    await click(byText('選択する'))
     expect(listCalls().some(([path]) => String(path).includes('product=st-1'))).toBe(true)
     await click(byLabel('主食で絞り込む'))
     await click(screen.getByRole('radio', { name: 'すべて' }))
     expect(String(listCalls().at(-1)?.[0])).toContain('product=st-1')
-    await click(byText('選ぶ'))
+    await click(byText('選択する'))
     expect(String(listCalls().at(-1)?.[0])).not.toContain('product=st-1')
     LIST.products = []
+  })
+
+  it('ごはんの目安で数の取得に失敗したら読み直せる', async () => {
+    let calls = 0
+    fetchApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/nen/pets?')) return ++calls === 1 ? { success: false, error: 'failed' } : { success: true, data: LIST }
+      if (path.startsWith('/api/nen/feeding-products')) return { success: true, data: FEEDING }
+      return { success: true, data: {} }
+    })
+    await render('feeding')
+    expect(host.textContent).toContain('ペットの数を読み込めませんでした')
+    await click(byText('もう一度読み込む'))
+    expect(host.textContent).not.toContain('ペットの数を読み込めませんでした')
+    expect(host.textContent).toContain('登録ペット 8')
+  })
+
+  it.each(['success', 'failure'])('切替前の遅い一覧%sが今のペット数を上書きしない', async outcome => {
+    let resolve!: (value: unknown) => void
+    const old = new Promise(done => { resolve = done })
+    fetchApi.mockImplementation((path: string) => {
+      if (path.startsWith('/api/nen/pets?') && path.includes('accountId=acc-1')) return old
+      if (path.startsWith('/api/nen/pets?')) return Promise.resolve({ success: true, data: LIST })
+      return Promise.resolve({ success: true, data: {} })
+    })
+    await act(async () => { root.render(<PetsV8 accountId="acc-1" tab="pets" onChangeTab={() => {}} />) })
+    await act(async () => { root.render(<PetsV8 accountId="acc-2" tab="pets" onChangeTab={() => {}} />) })
+    await settle()
+    expect(host.textContent).toContain('登録ペット 8')
+    await act(async () => { resolve(outcome === 'success' ? { success: true, data: { ...LIST, kpis: { ...LIST.kpis, total: 99 } } } : { success: false, error: 'failed' }) })
+    expect(host.textContent).toContain('登録ペット 8')
+    expect(host.textContent).not.toContain('登録ペット 99')
   })
 
   it('一覧は1回だけ取り、数の帯・今日の目安・体重の古い札を出す（取り直しの輪にならない）', async () => {

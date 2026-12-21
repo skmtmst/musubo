@@ -2,6 +2,7 @@
 import { Suspense } from 'react'
 import ListState from '@/components/shared/list-state'
 import TemplateEditV8New from '@/v8/template-edit/edit'
+import TemplatesListV8 from '@/v8/templates/list'
 import { ACCOUNT_MISMATCH_MESSAGE, TEMPLATE_LOAD_FAILED_MESSAGE, TEMPLATE_LOADING_MESSAGE, isTemplateDetailData, loadTemplateReferences, requestTemplateReferences, resolveEditorAccountId, saveTemplateEdit, templateAccountMismatch, templateSaveGuard, templateUsageEntries, validateTemplateSave } from '@/v8/template-edit/core'
 import { TemplateAccountNotice, UsageCard as TemplateUsageNotice } from '@/v8/template-edit/message'
 import { TemplateInsertControls } from '@/components/templates/message-template-editor'
@@ -9,7 +10,8 @@ import { buildTemplatePreview, extractMessageUrls, previewDateValue } from '../.
 
 
 
-function TemplateEditInner() { return <TemplateEditV8New /> }
+/* リッチメッセージを作る手順は、テンプレートの一覧の上に開く窓で出す。 */
+function TemplateEditInner() { return <TemplateEditV8New listBehind={<TemplatesListV8 />} /> }
 
 
 function TemplateEditPage() {

@@ -65,6 +65,7 @@ export {
   LINE_ACCOUNT_INACTIVE_REASONS,
   deactivateLineAccount,
   activateLineAccount,
+  subscribeLineAccountStop,
 } from './line-accounts-lifecycle.js';
 export {
   recordSkippedDelivery,

@@ -25,6 +25,8 @@ import {
   reopenFailedClaims,
   closeClaimsForStop,
   countBroadcastLedger,
+  markBroadcastRecipientsDispatched,
+  settleBroadcastRecipients,
 } from '@line-crm/db';
 
 type LineClient = import('@line-crm/line-sdk').LineClient;
@@ -340,9 +342,8 @@ describe('一斉配信の停止（#662）', () => {
       expect(calls[0]).toHaveLength(500);
       expect(sentUserIds()).not.toContain('Uf0000');
       expect(sentUserIds()).not.toContain('Uf0001');
-      // 数えるのも送った分だけ。束の大きさで数えると、送っていない3人が
-      // 「届いた」に混ざる。
-      expect(broadcastRow(raw).success_count).toBe(597);
+      // 今回の597人と以前に届いた1人を数え、送達不明の2人は数えない。
+      expect(broadcastRow(raw).success_count).toBe(598);
       expect(await countBroadcastLedger(db, 'b1')).toEqual({
         sent: 598, failed: 0, unknown: 2, claimed: 0,
       });
@@ -499,6 +500,38 @@ describe('一斉配信の停止（#662）', () => {
          VALUES ('b1', '案内', 'text', 'こんにちは', 'tag', 'tag1', 'sending', 0, 0, 'acc1', 1, '2026-09-11T10:00:00.000')`,
       ).run();
     }
+
+    it('その場送信の停止と再送が重なっても、古い実行は同じ相手に送らない', async () => {
+      const {db,raw}=createTestD1();
+      try {
+        seedAccount(raw); seedFriends(raw,1); seedTagBroadcast(raw);
+        let release!:()=>void; let reached!:()=>void;
+        const gate=new Promise<void>(r=>{release=r;}); const paused=new Promise<void>(r=>{reached=r;});
+        let held=false;
+        const oldDb={...db,prepare(sql:string) {
+          const stmt=db.prepare(sql);
+          if (!sql.includes('SELECT DISTINCT friend_id FROM friend_delivery_consents')) return stmt;
+          return {...stmt, bind(...args:unknown[]) {
+            const bound=stmt.bind(...args);
+            return {...bound, async all() {
+              if (!held) {held=true; reached(); await gate;}
+              return bound.all();
+            }};
+          }} as D1PreparedStatement;
+        }} as D1Database;
+        const old=makeLineClient(); const oldRun=processBroadcastSend(oldDb,old.client,'b1');
+        await paused;
+        expect(await requestBroadcastStop(db,{id:'b1',expectedVersion:1})).toBe(1);
+        await closeClaimsForStop(db,'b1');
+        expect(await beginBroadcastRetryAttempt(db,{id:'b1',expectedVersion:2})).toEqual({changes:1,attemptNo:2});
+        expect(await reopenFailedClaims(db,'b1',2)).toBe(1);
+        await markBroadcastRecipientsDispatched(db,{broadcastId:'b1',attemptNo:2,lineAccountId:'acc1',friendIds:['f0000']});
+        await settleBroadcastRecipients(db,{broadcastId:'b1',friendIds:['f0000'],state:'sent'});
+        release(); await oldRun;
+        expect(old.sentUserIds()).toEqual([]);
+        expect(broadcastRow(raw)).toMatchObject({status:'sending',send_attempt_no:2});
+      } finally {raw.close();}
+    });
 
     it('停止すると次の束を始めず、送信済みにもしない', async () => {
       const { db, raw } = createTestD1();
@@ -752,4 +785,231 @@ describe('友だちの配信停止・同意を送信前に参照',()=>{
   expect(fixture.raw.prepare("SELECT state,error_code,dispatched_at FROM broadcast_send_claims WHERE friend_id='f0000'").get()).toEqual({state:'failed',error_code:'delivery_consent_suppressed',dispatched_at:null});
   fixture.raw.close();
  });
+});
+
+describe('成功数は台帳の sent だけを数える（経路ごと）', () => {
+  // 前の試行で送達不明になった1人を置く。その人には送らず、成功数にも入れない。
+  function markFirstUnknown(raw: Database.Database): void {
+    raw.prepare(`UPDATE broadcast_send_claims SET state='unknown',error_code='interrupted_dispatch',dispatched_at='2026-11-30T09:00:00.000'
+      WHERE broadcast_id='b1' AND friend_id='f0000'`).run();
+  }
+  function seedTagWithLedger(raw: Database.Database): void {
+    raw.prepare(`INSERT INTO tags (id, name, line_account_id) VALUES ('tag1', '見込み', 'acc1')`).run();
+    raw.prepare(`INSERT INTO friend_tags (friend_id, tag_id) SELECT id, 'tag1' FROM friends`).run();
+    raw.prepare(
+      `INSERT INTO broadcasts
+         (id, title, message_type, message_content, target_type, target_tag_id,
+          status, batch_offset, track_links, line_account_id, lock_version, total_count, created_at)
+       VALUES ('b1', '案内', 'text', 'こんにちは', 'tag', 'tag1', 'sending', 0, 0, 'acc1', 1, 3, '2026-09-11T10:00:00.000')`,
+    ).run();
+    raw.prepare(`INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state) SELECT 'b1',id,'acc1',1,'claimed' FROM friends`).run();
+    markFirstUnknown(raw);
+  }
+  function seedQueuedWithLedger(raw: Database.Database, personalized: boolean): void {
+    seedSendingSegmentBroadcast(raw);
+    if (personalized) raw.prepare(`UPDATE broadcasts SET message_content='{{name}} さん' WHERE id='b1'`).run();
+    markFirstUnknown(raw);
+  }
+
+  it('その場送信を送り切ったとき', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 3); seedTagWithLedger(raw);
+      const { client, sentUserIds } = makeLineClient();
+      await processBroadcastSend(db, client, 'b1');
+      expect(sentUserIds()).toEqual(['Uf0001', 'Uf0002']);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('その場送信が束の途中で止められたとき', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 3); seedTagWithLedger(raw);
+      const { client, sentUserIds } = makeLineClient({
+        onMulticast: async () => { await requestBroadcastStop(db, { id: 'b1', expectedVersion: 1 }); },
+      });
+      await processBroadcastSend(db, client, 'b1');
+      expect(sentUserIds()).toEqual(['Uf0001', 'Uf0002']);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sending', success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('キュー送信が束の途中で止められたとき', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 3); seedQueuedWithLedger(raw, false);
+      const { client, sentUserIds } = makeLineClient({
+        onMulticast: async () => { await requestBroadcastStop(db, { id: 'b1', expectedVersion: 1 }); },
+      });
+      await processQueuedBroadcasts(db, client);
+      expect(sentUserIds()).toEqual(['Uf0001', 'Uf0002']);
+      expect(broadcastRow(raw)).toMatchObject({ stopped_at: expect.any(String), success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('名前入りのキュー送信を送り切ったとき', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 3); seedQueuedWithLedger(raw, true);
+      const { client, sentUserIds } = makeLineClient();
+      await processQueuedBroadcasts(db, client);
+      expect(sentUserIds()).toEqual(['Uf0001', 'Uf0002']);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('名前入りのキュー送信が1人に断られたとき', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 3); seedQueuedWithLedger(raw, true);
+      const calls: string[] = [];
+      const client = {
+        async pushMessageWithRequestId(userId: string) {
+          calls.push(userId);
+          if (userId === 'Uf0002') throw rejectedByLine(400);
+          return { requestId: 'req-1' };
+        },
+      } as unknown as LineClient;
+      await processQueuedBroadcasts(db, client);
+      expect(calls).toEqual(['Uf0001', 'Uf0002']);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sending', success_count: 1 });
+    } finally { raw.close(); }
+  });
+
+  it('単一アカウントのキュー送信で新しい実行が先に完了したあと、古い実行が遅れて成功しても成功数が台帳と一致する', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 2); seedSendingSegmentBroadcast(raw);
+      let reach!: () => void; let release!: () => void;
+      const reached = new Promise<void>((r) => { reach = r; });
+      const gate = new Promise<void>((r) => { release = r; });
+      const old = makeLineClient({
+        onMulticast: async () => { reach(); await gate; },
+      });
+      const oldRun = processQueuedBroadcasts(db, old.client);
+      await reached;
+      expect(await requestBroadcastStop(db, { id: 'b1', expectedVersion: 1 })).toBe(1);
+      await closeClaimsForStop(db, 'b1');
+      expect(await beginBroadcastRetryAttempt(db, { id: 'b1', expectedVersion: 2 })).toEqual({ changes: 1, attemptNo: 2 });
+      // 新しい実行が先に完了する（対象は送達不明なので 0 件送信で status='sent'）。
+      const next = makeLineClient();
+      await processQueuedBroadcasts(db, next.client);
+      expect(next.sentUserIds()).toEqual([]);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 0 });
+      // そのあと古い実行の送信が成功で戻る。台帳と broadcasts.success_count の両方が 2 に揃う。
+      release();
+      await oldRun;
+      expect(await countBroadcastLedger(db, 'b1')).toEqual({ sent: 2, failed: 0, unknown: 0, claimed: 0 });
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('配信完了後に古い送信が台帳へ確定した直後に Worker が止まっても、同じ batch で成功数が揃う', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 2); seedSendingSegmentBroadcast(raw);
+      let reach!: () => void; let release!: () => void;
+      const reached = new Promise<void>((r) => { reach = r; });
+      const gate = new Promise<void>((r) => { release = r; });
+      let crashedAfterSettle = false;
+      let stoppedAfterSettleCalls = 0;
+      const seenBatches: string[][] = [];
+      const crashingOldDb: D1Database = {
+        ...db,
+        prepare(sql: string) {
+          if (crashedAfterSettle) {
+            stoppedAfterSettleCalls += 1;
+            throw new Error('worker stopped right after settle batch');
+          }
+          return db.prepare(sql);
+        },
+        async batch<T = unknown>(statements: D1PreparedStatement[]) {
+          if (crashedAfterSettle) {
+            stoppedAfterSettleCalls += 1;
+            throw new Error('worker stopped right after settle batch');
+          }
+          const sqls = statements.map((s) => (s as unknown as { sql?: string }).sql ?? '');
+          seenBatches.push(sqls);
+          const result = await db.batch<T>(statements);
+          if (sqls.some((sql) => sql.includes('UPDATE broadcast_send_claims') && sql.includes('SET state = ?'))) {
+            // 台帳を sent に確定した batch の直後に古い Worker が止まった状況を再現する。
+            crashedAfterSettle = true;
+          }
+          return result;
+        },
+      } as D1Database;
+      const old = makeLineClient({
+        onMulticast: async () => { reach(); await gate; },
+      });
+      const oldRun = processQueuedBroadcasts(crashingOldDb, old.client);
+      await reached;
+      expect(await requestBroadcastStop(db, { id: 'b1', expectedVersion: 1 })).toBe(1);
+      await closeClaimsForStop(db, 'b1');
+      expect(await beginBroadcastRetryAttempt(db, { id: 'b1', expectedVersion: 2 })).toEqual({ changes: 1, attemptNo: 2 });
+      // 新しい実行が先に完了（対象は送達不明なので 0 件送信で status='sent', success_count=0）。
+      const next = makeLineClient();
+      await processQueuedBroadcasts(db, next.client);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 0 });
+      // 古い実行が台帳確定 batch だけ通した直後に強制停止しても、同じ batch で success_count が 2 に確定している。
+      release();
+      await oldRun;
+      expect(crashedAfterSettle).toBe(true);
+      expect(stoppedAfterSettleCalls).toBeGreaterThan(0);
+      const settleBatch = seenBatches.find((sqls) => sqls.some((sql) => sql.includes('UPDATE broadcast_send_claims') && sql.includes('SET state = ?')));
+      expect(settleBatch?.some((sql) => sql.includes('UPDATE broadcasts SET success_count'))).toBe(true);
+      expect(await countBroadcastLedger(db, 'b1')).toEqual({ sent: 2, failed: 0, unknown: 0, claimed: 0 });
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('名前入りのキュー送信で新しい実行が先に完了したあと、古い実行が遅れて成功しても成功数が台帳と一致する', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 2); seedSendingSegmentBroadcast(raw);
+      raw.prepare(`UPDATE broadcasts SET message_content='{{name}} さん' WHERE id='b1'`).run();
+      let reach!: () => void; let release!: () => void;
+      const reached = new Promise<void>((r) => { reach = r; });
+      const gate = new Promise<void>((r) => { release = r; });
+      const oldCalls: string[] = [];
+      const oldClient = {
+        async pushMessageWithRequestId(userId: string) {
+          oldCalls.push(userId);
+          reach();
+          await gate;
+          return { requestId: 'req-old' };
+        },
+      } as unknown as LineClient;
+      const oldRun = processQueuedBroadcasts(db, oldClient);
+      await reached;
+      expect(await requestBroadcastStop(db, { id: 'b1', expectedVersion: 1 })).toBe(1);
+      await closeClaimsForStop(db, 'b1');
+      expect(await beginBroadcastRetryAttempt(db, { id: 'b1', expectedVersion: 2 })).toEqual({ changes: 1, attemptNo: 2 });
+      expect(await reopenFailedClaims(db, 'b1', 2)).toBe(1);
+      // 新しい実行が f0001 を送って先に完了する（success_count=1）。
+      const next = makeLineClient();
+      await processQueuedBroadcasts(db, next.client);
+      expect(next.sentUserIds()).toEqual(['Uf0001']);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 1 });
+      // そのあと古い実行の f0000 が成功で戻る。二重送信はせず、success_count が 2 に揃う。
+      release();
+      await oldRun;
+      expect(oldCalls).toEqual(['Uf0000']);
+      expect(await countBroadcastLedger(db, 'b1')).toEqual({ sent: 2, failed: 0, unknown: 0, claimed: 0 });
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 2 });
+    } finally { raw.close(); }
+  });
+
+  it('単一アカウントのキュー完了時は送る残りが 0 人でも台帳の sent から成功数を数え直す', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seedAccount(raw); seedFriends(raw, 2); seedSendingSegmentBroadcast(raw);
+      raw.prepare(`UPDATE broadcast_send_claims SET state='sent' WHERE broadcast_id='b1'`).run();
+      raw.prepare(`UPDATE broadcasts SET success_count=0 WHERE id='b1'`).run();
+      const { client, sentUserIds } = makeLineClient();
+      await processQueuedBroadcasts(db, client);
+      expect(sentUserIds()).toEqual([]);
+      expect(broadcastRow(raw)).toMatchObject({ status: 'sent', success_count: 2 });
+    } finally { raw.close(); }
+  });
 });

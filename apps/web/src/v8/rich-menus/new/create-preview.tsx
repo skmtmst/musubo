@@ -1,3 +1,4 @@
+import MediaThumbnail from '@/components/shared/media-thumbnail'
 import { AreaIcon } from '@/components/rich-menus/canvas-editor'
 import { type Area } from '../../../components/rich-menus/area-types'
 import type { RichMenuTargetPreview } from '@/lib/api'
@@ -10,7 +11,7 @@ import styles from '../../../app/rich-menus/new/create-v8.module.css'
 
 export function MetricValue({ metric }: { metric: RichMenuTargetPreview['matched'] | undefined }) {
   if (!metric) return <>—</>
-  if (metric.state !== 'available' || metric.value === null) {
+  if (metric.state !== 'available' || metric.value === null || !Number.isFinite(metric.value)) {
     return <>数えられません</>
   }
   return <>{formatNumber(metric.value)}人</>
@@ -40,20 +41,31 @@ export function MenuContent({
   pages: Array<{ id: string; name: string }>
   activePageId: string | null
 }) {
+  if (!Object.prototype.hasOwnProperty.call(RICH_MENU_DIMENSIONS, size)) {
+    return (
+      <div>
+        <div className={styles.previewMenuEmpty}>
+          <span className={styles.previewMenuEmptyText}>サイズを確認できません</span>
+        </div>
+      </div>
+    )
+  }
   const dims = RICH_MENU_DIMENSIONS[size]
-  const areaBoxes = areas && areas.length > 0 ? (
+  const pct = (value: number, base: number) => (Number.isFinite(value) && base > 0 ? Math.max(0, Math.min(100, (value / base) * 100)) : 0)
+  /* 画像には面の名前が描いてあるので、画像の上には線だけ重ねる（名前を重ねると二重に見える）。 */
+  const areaBoxes = (named: boolean) => areas && areas.length > 0 ? (
     <div className={styles.previewMenuAreas} aria-hidden="true">
       {areas.map((a, i) => (
         <span
           key={i}
           className={styles.previewMenuAreaBox}
           style={{
-            left: `${(a.x / dims.width) * 100}%`,
-            top: `${(a.y / dims.height) * 100}%`,
-            width: `${(a.w / dims.width) * 100}%`,
-            height: `${(a.h / dims.height) * 100}%`,
+            left: `${pct(a.x, dims.width)}%`,
+            top: `${pct(a.y, dims.height)}%`,
+            width: `${pct(a.w, dims.width)}%`,
+            height: `${pct(a.h, dims.height)}%`,
           }}
-        >{a.label ? <><AreaIcon intent={a.intent} size={16} presentation="preview" /><span className={styles.previewMenuAreaName}>{a.label}</span></> : null}</span>
+        >{named && a.label ? <><AreaIcon intent={a.intent} size={16} presentation="preview" /><span className={styles.previewMenuAreaName}>{a.label}</span></> : null}</span>
       ))}
     </div>
   ) : null
@@ -71,9 +83,8 @@ export function MenuContent({
       {imageUrl ? (
         /* 枠の比は大きさ（大 2500×1686・小 2500×843）で決める。画像が別の比・読み途中でも高さが潰れない。 */
         <div className={styles.previewMenuImage} data-rich-menu-size={size} style={{ aspectRatio: `${dims.width} / ${dims.height}` }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- 認証つきの管理用URL */}
-          <img width={2500} height={1686} src={imageUrl} alt="メニューの画像" />
-          {areaBoxes}
+          <MediaThumbnail kind="image" size="compact" src={imageUrl} width={dims.width} height={dims.height} alt="メニューの画像" failedLabel="メニューの画像を表示できません" />
+          {areaBoxes(false)}
         </div>
       ) : (
         <div
@@ -81,7 +92,7 @@ export function MenuContent({
           data-rich-menu-size={size}
           style={{ aspectRatio: `${dims.width} / ${dims.height}` }}
         >
-          {areaBoxes}
+          {areaBoxes(true)}
           <span className={styles.previewMenuEmptyText}>
             画像を選ぶと、ここに出ます
             {areas && areas.length > 0 ? `（${areas.length}面）` : ''}

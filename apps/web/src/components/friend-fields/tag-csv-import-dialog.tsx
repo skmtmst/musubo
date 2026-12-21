@@ -1,5 +1,7 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,7 +17,8 @@ import CsvTemplateDownload from '@/components/shared/csv-template-download'
 import { DialogActions } from '@/components/shared/dialog'
 import Button from '@/components/shared/button'
 import HelpTip from '@/components/shared/help-tip'
-import FileDropzone, { AttachmentRow } from '@/components/shared/file-drop'
+import { AttachmentRow } from '@/components/shared/file-drop'
+import MediaSlot from '@/components/shared/media-slot'
 import SegmentedControl from '@/components/shared/segmented'
 import { useOverlayFocus } from '@/components/shared/overlay-utils'
 import { TableHeadRow, Th } from '@/components/shared/table'
@@ -212,13 +215,10 @@ export default function TagCsvImportDialog({
               <CsvTemplateDownload headers={TAG_IMPORT_HEADERS} name="タグ" />
               <HelpTip label="タグCSVの列と登録手順">1列目に「タグ名」、2列目に「フォルダ名」を入れます。先頭行は「タグ名,フォルダ」の見出しにできます。確認画面で、新規・見送り・入力確認を確かめてから登録します。フォルダが見つからない行は、確認画面で知らせたうえで未分類として登録します。</HelpTip>
             </div>
-            <FileDropzone
-              title="ここにCSVを置く"
-              hint="UTF-8・最大500件・1MB以下"
+            <MediaSlot kind="file" chooseLabel="CSVを選ぶ" limits={[{ accept: ".csv,text/csv", maxBytes: 1024 * 1024 }]} title="ここにCSVを置く"
+              help="UTF-8・最大500件"
               accept=".csv,text/csv"
-              chooseLabel="CSVを選ぶ"
-              onFiles={(files) => void pickFile(files[0])}
-            />
+              onFile={file => void pickFile(file)} />
             {fileName ? (
               <div>
                 {error && rows.length === 0 ? (
@@ -290,7 +290,7 @@ export default function TagCsvImportDialog({
                   <td>{row.line}</td>
                   <td className={styles.truncate} title={row.name}>{row.name || '（空欄）'}</td>
                   <td className={styles.truncate} title={row.folderName}>{row.folderName || '未分類'}</td>
-                  <td><span className={`${styles.badge} ${styles[row.status]}`}>{STATUS_LABEL[row.status]}</span></td>
+                  <td><span className={`${styles.badge} ${knownValue(styles, row.status, '')}`}>{knownValue(STATUS_LABEL, row.status, '状態を確認できません')}</span></td>
                   <td>{row.message ?? '登録できます'}</td>
                 </tr>)}</tbody>
               </table>

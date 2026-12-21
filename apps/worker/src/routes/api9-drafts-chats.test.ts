@@ -54,6 +54,27 @@ beforeEach(() => {
 });
 afterEach(() => db.raw.close());
 describe('シナリオ下書き', () => {
+  it('任意取得では未保存・期限切れを空で返し、別アカウントと従来の404を保つ', async () => {
+    const lookup = (account = 'a1') => app().request(
+      `/api/scenario-drafts/new%3Atest?lineAccountId=${account}&allowMissing=1`,
+    );
+    const empty = await lookup();
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({ success: true, data: null });
+    expect(empty.headers.get('Cache-Control')).toBe('no-store');
+    expect((await app().request('/api/scenario-drafts/new%3Atest?lineAccountId=a1')).status).toBe(404);
+    expect((await lookup('a2')).status).toBe(404);
+    await save({ name: '書きかけ' }, 0, admin, 'new:test');
+    const found = await lookup();
+    expect(found.status).toBe(200);
+    expect((await read(found)).data.content).toEqual({ name: '書きかけ' });
+    db.raw.exec("UPDATE scenario_edit_drafts SET expires_at='2000-01-01T00:00:00.000Z'");
+    expect(await (await lookup()).json()).toEqual({ success: true, data: null });
+    expect((await app({ ...admin, role: 'staff', permissionKeys: [] }).request(
+      '/api/scenario-drafts/new%3Atest?lineAccountId=a1&allowMissing=1',
+    )).status).toBe(403);
+  });
+
   it('別の行に保存し、競合で内容を失わない', async () => {
     expect((await save({ name: '途中' })).status).toBe(201);
     const first = await read(

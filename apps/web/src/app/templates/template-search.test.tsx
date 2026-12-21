@@ -206,7 +206,8 @@ describe('テンプレート一覧の検索', () => {
 
     await search(input, '対象語')
     fireEvent.click(screen.getByRole('button', { name: /^営業\s+2$/ }))
-    fireEvent.click(screen.getByRole('button', { name: '差し込みあり' }))
+    fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '差し込みあり' }))
 
     expect(tableText('営業の差し込み')).toBeTruthy()
     expect(tableText('営業の通常文')).toBeNull()

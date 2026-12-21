@@ -8,7 +8,8 @@ import { api, ApiError, describeSaveFailure } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import Button from '@/components/shared/button'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import OtpInput from '@/components/shared/otp-input'
 import { TextField } from '@/components/shared/text-field'
@@ -89,8 +90,9 @@ function ErrorLine({ message }: { message: string }) {
 /* ------------------------------------------------------------------ */
 /* 送受信を止める・再開する。理由は必須。 */
 
-export function StopDialog({ account, onClose, onDone }: {
-  account: LineAccount | null
+export function StopDialog({ account, inFlightOps: externalOps, onClose, onDone }: {
+  account: AccountDetailView | null
+  inFlightOps?: Set<string>
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
@@ -99,9 +101,21 @@ export function StopDialog({ account, onClose, onDone }: {
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightOps = externalOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const currentAccountIdRef = useRef(account?.id ?? null)
+  currentAccountIdRef.current = account?.id ?? null
+  useEffect(() => { setBusy(false); setError(''); setStepUp(null) }, [account?.id])
   const inputId = useId()
   useInvalidFocus(fieldErrors, { reason: inputId })
   const stopping = account?.isActive ?? true
+  const friendCount = account?.stats?.friendCount
+  const countKnown = typeof friendCount === 'number' && Number.isSafeInteger(friendCount) && friendCount >= 0
 
   const close = () => {
     if (busy) return
@@ -112,24 +126,30 @@ export function StopDialog({ account, onClose, onDone }: {
   }
 
   const run = async (stepUpToken?: string) => {
-    if (!account) return
+    if (!account || busy || (stopping && !countKnown)) return
+    const targetId = account.id
+    const lockKey = `stop:${targetId}`
+    if (inFlightOps.has(lockKey)) return
     const trimmed = reason.trim()
     if (!trimmed) {
       setFieldErrors({ reason: '理由を入れてください。あとから「なぜ止めたか」を追えるようにします。' })
       setError('')
       return
     }
+    inFlightOps.add(lockKey)
     setBusy(true)
     setError('')
     try {
       const res = stopping
-        ? await api.lineAccounts.deactivate(account.id, trimmed, stepUpToken)
-        : await api.lineAccounts.activate(account.id, trimmed, stepUpToken)
+        ? await api.lineAccounts.deactivate(targetId, trimmed, stepUpToken)
+        : await api.lineAccounts.activate(targetId, trimmed, stepUpToken)
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       setReason('')
       onClose()
       await onDone()
     } catch (caught) {
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       // 大事な操作。本人確認を求められたら窓を立ててやり直す（V-1）。
       if (!stepUpToken && isStepUpRequired(caught)) {
         setStepUp({
@@ -142,7 +162,8 @@ export function StopDialog({ account, onClose, onDone }: {
       // 接続が通らなくて再開できない等の理由は、API の言葉をそのまま見せる。
       setError(withPermissionFailure(caught, describeSaveFailure(caught), 'store'))
     } finally {
-      setBusy(false)
+      inFlightOps.delete(lockKey)
+      if (aliveRef.current && currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
 
@@ -158,7 +179,7 @@ export function StopDialog({ account, onClose, onDone }: {
         onCancel={close}
         actions={<>
           <Button type="button" onClick={close} disabled={busy}>キャンセル</Button>
-          <Button type="button" variant={stopping ? 'danger' : 'primary'} onClick={() => void run()} disabled={busy} busy={busy} busyLabel="処理中…">
+          <Button type="button" variant={stopping ? 'danger' : 'primary'} onClick={() => void run()} disabled={busy || (stopping && !countKnown)} busy={busy} busyLabel="処理中…">
             {stopping ? '送受信を止める' : '送受信を再開する'}
           </Button>
         </>}
@@ -168,6 +189,10 @@ export function StopDialog({ account, onClose, onDone }: {
             ? '止めているあいだ、配信も受信もしません。予約した配信は送られません。'
             : '再開の前にLINEとの接続を確かめます。止めているあいだに予約していた配信は、自動で送り直しません。'}
         </Notice>
+        {stopping && (countKnown ? <p className="text-body">登録されている友だち：{friendCount.toLocaleString('ja-JP')}人</p> : <Notice tone="warn">
+          友だちの人数を確認できません。読み直してから停止してください。
+          <Button type="button" variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" disabled={busy} onClick={() => { close(); return onDone() }}>読み直す</Button>
+        </Notice>)}
         <Field label={stopping ? '止める理由（必須）' : '再開する理由（必須）'} htmlFor={inputId} error={fieldErrors.reason}>
           <SaveErrorField names={["reason"]}><TextField
             id={inputId}
@@ -201,8 +226,9 @@ function archiveFailureMessage(caught: unknown): string {
   return withPermissionFailure(caught, describeSaveFailure(caught), 'store')
 }
 
-export function ArchiveDialog({ account, onClose, onDone }: {
+export function ArchiveDialog({ account, inFlightOps: externalOps, onClose, onDone }: {
   account: LineAccount | null
+  inFlightOps?: Set<string>
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
@@ -210,6 +236,16 @@ export function ArchiveDialog({ account, onClose, onDone }: {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightOps = externalOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const currentAccountIdRef = useRef(account?.id ?? null)
+  currentAccountIdRef.current = account?.id ?? null
+  useEffect(() => { setBusy(false); setError('') }, [account?.id])
   const reasonId = useId()
   const secretId = useId()
   const method = readSessionSnapshot()?.stepUpMethod ?? 'totp'
@@ -228,32 +264,42 @@ export function ArchiveDialog({ account, onClose, onDone }: {
     const value = entered ?? secret
     const valueReady = method === 'none' || (method === 'totp' ? /^\d{6}$/.test(value) : value.length > 0)
     if (!account || !valueReady || busy) return
+    const targetId = account.id
+    const lockKey = `archive:${targetId}`
+    if (inFlightOps.has(lockKey)) return
+    inFlightOps.add(lockKey)
     setBusy(true)
     setError('')
     let token: string | undefined
-    if (method !== 'none') {
-      try {
-        const res = await api.auth.stepUp({ method, value, purpose: 'line_account.archive' })
-        if (!res.success) throw new Error(res.error)
-        token = res.data.token
-      } catch (caught) {
-        setError(stepUpFailureMessage(caught))
-        setSecret('')
-        setBusy(false)
-        return
-      }
-    }
     try {
-      const res = await api.lineAccounts.archive(account.id, reason.trim() || undefined, token)
+      if (method !== 'none') {
+        try {
+          const res = await api.auth.stepUp({ method, value, purpose: 'line_account.archive' })
+          if (!res.success) throw new Error(res.error)
+          token = res.data.token
+        } catch (caught) {
+          if (aliveRef.current && currentAccountIdRef.current === targetId) {
+            setError(stepUpFailureMessage(caught))
+            setSecret('')
+          }
+          return
+        }
+      }
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
+      const res = await api.lineAccounts.archive(targetId, reason.trim() || undefined, token)
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       setReason('')
       setSecret('')
       onClose()
       await onDone()
     } catch (caught) {
-      setError(archiveFailureMessage(caught))
+      if (aliveRef.current && currentAccountIdRef.current === targetId) {
+        setError(archiveFailureMessage(caught))
+      }
     } finally {
-      setBusy(false)
+      inFlightOps.delete(lockKey)
+      if (aliveRef.current && currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
 
@@ -304,36 +350,55 @@ export function ArchiveDialog({ account, onClose, onDone }: {
 /* ------------------------------------------------------------------ */
 /* アーカイブから戻す。戻った直後は「止まっている」状態。 */
 
-export function RestoreDialog({ account, onClose, onDone }: {
+export function RestoreDialog({ account, inFlightOps: externalOps, onClose, onDone }: {
   account: LineAccount | null
+  inFlightOps?: Set<string>
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
+  const localOpsRef = useRef(new Set<string>())
+  const inFlightOps = externalOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  const currentAccountIdRef = useRef(account?.id ?? null)
+  currentAccountIdRef.current = account?.id ?? null
+  useEffect(() => { setBusy(false); setError(''); setStepUp(null) }, [account?.id])
   const close = () => {
     if (busy) return
     setError('')
     onClose()
   }
   const run = async (stepUpToken?: string) => {
-    if (!account) return
+    if (!account || busy) return
+    const targetId = account.id
+    const targetName = account.name
+    const lockKey = `restore:${targetId}`
+    if (inFlightOps.has(lockKey)) return
+    inFlightOps.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      const res = await api.lineAccounts.restore(account.id, stepUpToken)
+      const res = await api.lineAccounts.restore(targetId, stepUpToken)
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!res.success) throw new Error(res.error)
       onClose()
       await onDone()
     } catch (caught) {
+      if (!aliveRef.current || currentAccountIdRef.current !== targetId) return
       if (!stepUpToken && isStepUpRequired(caught)) {
-        setStepUp({ purpose: 'line_account.credentials', action: `「${account.name}」をアーカイブから戻す`, retry: run })
+        setStepUp({ purpose: 'line_account.credentials', action: `「${targetName}」をアーカイブから戻す`, retry: run })
         return
       }
       setError(withPermissionFailure(caught, describeSaveFailure(caught), 'store'))
     } finally {
-      setBusy(false)
+      inFlightOps.delete(lockKey)
+      if (aliveRef.current && currentAccountIdRef.current === targetId) setBusy(false)
     }
   }
   return (
@@ -363,28 +428,32 @@ export function RestoreDialog({ account, onClose, onDone }: {
 
 export type CredentialKind = 'messaging' | 'login'
 
-export function CredentialsDialog({ account, kind, onClose, onSaved }: {
+export function CredentialsDialog({ account, kind, inFlightSaves: externalSaves, onClose, onSaved }: {
   account: LineAccount | null
   kind: CredentialKind
+  inFlightSaves?: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   /*
-   * 対象のアカウント・種類ごとに中身を作り直す（WEB132）。A で入れかけた値を B へ持ち越して保存しない。
+   * 対象のアカウント・種類ごとに中身を作り直す。A で入れかけた値を B へ持ち越して保存しない。
    * 登録の編集（EditDialog）と同じ形。
    */
   if (!account) return null
-  return <CredentialsDialogBody key={`${account.id}:${kind}`} account={account} kind={kind} onClose={onClose} onSaved={onSaved} />
+  return <CredentialsDialogBody key={`${account.id}:${kind}`} account={account} kind={kind} inFlightSaves={inFlightSaves} onClose={onClose} onSaved={onSaved} />
 }
 
-function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
+function CredentialsDialogBody({ account, kind, inFlightSaves, onClose, onSaved }: {
   account: LineAccount
   kind: CredentialKind
+  inFlightSaves: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
   const saveErrors = useSaveFormErrors()
-  // 保存中に対象が変わって中身が消えたら、A の結果で B の窓を閉じたり読み直したりしない。
+  // 保存中に対象が切り替わってアンマウントされた場合、古い応答で新しい対象の窓を閉じたり再読込したりしない。
   // 付くたびに true へ戻す。開発時の StrictMode は付ける→外す→付けるを1回ずつ多く回すので、
   // 外すときだけ false にすると、付いているのに false が残って保存の結果と「保存中」の解除を捨てる。
   const alive = useRef(true)
@@ -413,12 +482,15 @@ function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
   const requestClose = () => guard.guarded(() => { if (!dirty) close() })
 
   const save = async (stepUpToken?: string) => {
+    const lockKey = `${account.id}:${kind}`
+    if (busy || inFlightSaves.has(lockKey)) return
     const value = secret.trim()
     if (!value) {
       setFieldErrors({ secret: '差し替える値を入れてください。空の欄は今の値のままにします。' })
       setError('')
       return
     }
+    inFlightSaves.add(lockKey)
     setBusy(true)
     setError('')
     try {
@@ -439,6 +511,7 @@ function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
       { if (!fieldFailure)
       setError('保存に失敗しました。通信を確かめて、もう一度お試しください。') }
     } finally {
+      inFlightSaves.delete(lockKey)
       if (alive.current) setBusy(false)
     }
   }
@@ -479,24 +552,33 @@ function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
 /* ------------------------------------------------------------------ */
 /* 登録の内容を編集する。変えた欄だけ送る。 */
 
-export function EditDialog({ account, canEditTimezone, onClose, onSaved }: {
+export function EditDialog({ account, canEditTimezone, inFlightSaves: externalSaves, onClose, onSaved }: {
   account: AccountDetailView | null
   /** タイムゾーンはオーナーだけが変えられる。 */
   canEditTimezone: boolean
+  inFlightSaves?: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
+  const localSavesRef = useRef(new Set<string>())
+  const inFlightSaves = externalSaves ?? localSavesRef.current
   if (!account) return null
-  return <EditDialogBody key={account.id} account={account} canEditTimezone={canEditTimezone} onClose={onClose} onSaved={onSaved} />
+  return <EditDialogBody key={account.id} account={account} canEditTimezone={canEditTimezone} inFlightSaves={inFlightSaves} onClose={onClose} onSaved={onSaved} />
 }
 
-function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
+function EditDialogBody({ account, canEditTimezone, inFlightSaves, onClose, onSaved }: {
   account: AccountDetailView
   canEditTimezone: boolean
+  inFlightSaves: Set<string>
   onClose: () => void
   onSaved: () => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const initialTimezone = account.timezone ?? 'Asia/Tokyo'
   const [name, setName] = useState(account.name)
   const [timezone, setTimezone] = useState(initialTimezone)
@@ -535,6 +617,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
   const fieldProps = (key: string) => ({ ...fields.bind(key), invalid: fields.invalid(key) })
 
   const save = async (stepUpToken?: string) => {
+    if (busy || inFlightSaves.has(account.id)) return
     if (fields.submit().length > 0) {
       setError('')
       return
@@ -547,7 +630,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
     const loginNext = loginChannelId.trim() || null
     if (loginNext !== (account.loginChannelId ?? null)) {
       payload.loginChannelId = loginNext
-      // Login の ID を消したら、組になる秘密も一緒に消す（片方だけ残すとサーバが断る）。
+      // Login の ID を空にするときは、組になる秘密も一緒にクリアする（片方だけ残すとサーバが拒否するため）。
       if (loginNext === null && account.loginChannelId) payload.loginChannelSecret = null
     }
     if ((liffId.trim() || null) !== (account.liffId ?? null)) payload.liffId = liffId.trim() || null
@@ -561,14 +644,17 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       onClose()
       return
     }
+    inFlightSaves.add(account.id)
     setBusy(true)
     setError('')
     try {
       const res = await api.lineAccounts.update(account.id, payload, stepUpToken)
+      if (!alive.current) return
       if (!res.success) throw new Error(res.error)
       onSaved()
       onClose()
     } catch (caught) {
+      if (!alive.current) return
       const fieldFailure = saveErrors.capture(caught);
 
       if (!stepUpToken && isStepUpRequired(caught)) {
@@ -579,7 +665,8 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       { if (!fieldFailure)
       setError('保存に失敗しました。通信を確かめて、もう一度お試しください。') }
     } finally {
-      setBusy(false)
+      inFlightSaves.delete(account.id)
+      if (alive.current) setBusy(false)
     }
   }
 
@@ -588,7 +675,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       <Frame
         open
         node="n9Z2P"
-        width={580}
+        width={960}
         top={120}
         title="登録の内容を編集する"
         busy={busy}
@@ -600,7 +687,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
             <Check size={16} aria-hidden="true" />保存する
           </Button>
         </>}
-      >
+      ><DialogColumns summary={<DialogFormRow>
         <div className={styles.pair}>
           <Field label="アカウント名" htmlFor={ids.name} error={fields.error('name')} requirement={fields.requirement('name')}>
             <SaveErrorField names={["name"]}><TextField {...fieldProps('name')} id={ids.name} required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} /></SaveErrorField>
@@ -615,54 +702,58 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
         </div>
         <div className={styles.pair}>
           <Field label="LINE Login（任意）" htmlFor={ids.login}>
-            <SaveErrorField names={["loginChannelId","login_channel_id"]}><TextField id={ids.login} placeholder="チャネル ID" value={loginChannelId} onChange={(event) => setLoginChannelId(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["loginChannelId", "login_channel_id"]}><TextField id={ids.login} placeholder="チャネル ID" value={loginChannelId} onChange={(event) => setLoginChannelId(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
           <Field label="LIFF（任意）" htmlFor={ids.liff}>
-            <SaveErrorField names={["liffId","liff_id"]}><TextField id={ids.liff} placeholder="LIFF ID" value={liffId} onChange={(event) => setLiffId(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["liffId", "liff_id"]}><TextField id={ids.liff} placeholder="LIFF ID" value={liffId} onChange={(event) => setLiffId(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
         </div>
-        <div className={styles.field}>
-          <div className={styles.labelRow}>
-
-            <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
-              {showOgMore ? '説明と画像を閉じる' : '説明と画像も変える'}
-            </Button>
-          </div>
-          <SaveErrorField names={["ogSiteName","og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>
-        </div>
-        {showOgMore ? (
-          <>
-            <Field label="共有したときの説明" htmlFor={ids.ogDesc}>
-              <SaveErrorField names={["ogDescription","og_description"]}><TextField id={ids.ogDesc} value={ogDescription} onChange={(event) => setOgDescription(event.target.value)} disabled={busy} /></SaveErrorField>
-            </Field>
-            <SaveErrorField names={["ogImageUrl"]}><ImageUploader
-              mode="url"
-              size="compact"
-              label="共有したときの画像"
-              title="共有したときの画像を追加"
-              disabled={busy}
-              value={ogImageUrl ? { mode: 'url', url: ogImageUrl } : null}
-              onChange={(next) => setOgImageUrl(next?.mode === 'url' ? next.url : '')}
-            /></SaveErrorField>
-          </>
-        ) : null}
         <div className={styles.pair}>
           <Field label="友だちの上限" htmlFor={ids.cap} error={fields.error('cap')} requirement={fields.requirement('cap')}>
             <SaveErrorField names={["capacity"]}><NumberInput numericText {...fieldProps('cap')} id={ids.cap} inputMode="numeric" placeholder="管理しない" value={capacity} onChange={(event) => setCapacity(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
           <Field label="警告を出す人数" htmlFor={ids.warn} error={fields.error('warn')} requirement={fields.requirement('warn')}>
-            <SaveErrorField names={["warnAt","warn_at"]}><NumberInput numericText {...fieldProps('warn')} id={ids.warn} inputMode="numeric" placeholder="警告しない" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["warnAt", "warn_at"]}><NumberInput numericText {...fieldProps('warn')} id={ids.warn} inputMode="numeric" placeholder="警告しない" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
         </div>
-        <SaveErrorField names={["iconUrl"]}><ImageUploader
-          mode="url"
-          size="compact"
-          label="アイコン"
-          title="アイコンを追加"
-          disabled={busy}
-          value={iconUrl ? { mode: 'url', url: iconUrl } : null}
-          onChange={(next) => setIconUrl(next?.mode === 'url' ? next.url : '')}
-        /></SaveErrorField>
+      </DialogFormRow>}>
+          <DialogFormRow>
+            <div className={styles.field}>
+              <div className={styles.labelRow}>
+
+                <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
+                  {showOgMore ? '説明と画像を閉じる' : '説明と画像も変更する'}
+                </Button>
+              </div>
+              <SaveErrorField names={["ogSiteName", "og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>
+            </div>
+            {showOgMore ? (
+              <>
+                <Field label="共有したときの説明" htmlFor={ids.ogDesc}>
+                  <SaveErrorField names={["ogDescription", "og_description"]}><TextField id={ids.ogDesc} value={ogDescription} onChange={(event) => setOgDescription(event.target.value)} disabled={busy} /></SaveErrorField>
+                </Field>
+                <SaveErrorField names={["ogImageUrl"]}><ImageUploader
+                  mode="url"
+                  size="compact"
+                  label="共有したときの画像"
+                  title="共有したときの画像を追加"
+                  disabled={busy}
+                  value={ogImageUrl ? { mode: 'url', url: ogImageUrl } : null}
+                  onChange={(next) => setOgImageUrl(next?.mode === 'url' ? next.url : '')}
+                /></SaveErrorField>
+              </>
+            ) : null}
+            <SaveErrorField names={["iconUrl"]}><ImageUploader
+              mode="url"
+              size="compact"
+              label="アイコン"
+              title="アイコンを追加"
+              disabled={busy}
+              value={iconUrl ? { mode: 'url', url: iconUrl } : null}
+              onChange={(next) => setIconUrl(next?.mode === 'url' ? next.url : '')}
+            /></SaveErrorField>
+          </DialogFormRow>
+        </DialogColumns>
         <ErrorLine message={error} />
       </Frame>
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}

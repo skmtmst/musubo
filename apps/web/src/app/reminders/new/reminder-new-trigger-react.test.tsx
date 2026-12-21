@@ -133,7 +133,8 @@ describe('作成時のフォルダ', () => {
     fixture.foldersList.mockResolvedValue({ success: true, data: [{ id: 'folder-1', name: '予約', color: null }] })
     render(<NewReminderPage />)
     await waitFor(() => expect([...((screen.getByLabelText('フォルダ') as HTMLSelectElement).options)].some(o => o.value === 'folder-1')).toBe(true))
-    expect(fixture.foldersList).toHaveBeenCalledWith('reminder')
+    // 候補は選択中のアカウントに限定して取得する。
+    expect(fixture.foldersList).toHaveBeenCalledWith('reminder', 'account-1')
     expect(screen.queryByText('フォルダ分けは準備中です')).toBeNull()
     expect((screen.getByLabelText('フォルダ') as HTMLSelectElement).disabled).toBe(false)
     fireEvent.change(screen.getByLabelText('フォルダ'), { target: { value: 'folder-1' } })
@@ -223,7 +224,7 @@ describe('起点の実在候補選択', () => {
     fireEvent.click(screen.getByRole('radio', { name: /イベントの予約日時/ }))
 
     await waitFor(() => expect(fixture.listEvents).toHaveBeenCalled())
-    await waitFor(() => expect((screen.getByRole('button', { name: '基準日にするイベント：選ぶ' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: '基準日にするイベント：選択する' }) as HTMLButtonElement).disabled).toBe(false))
     await pickEntity('基準日にするイベント', '10月の体験会')
 
     goNext()
@@ -238,7 +239,7 @@ describe('起点の実在候補選択', () => {
     render(<NewReminderPage />)
     fillName()
     fireEvent.click(screen.getByRole('radio', { name: /イベントの予約日時/ }))
-    await waitFor(() => expect((screen.getByRole('button', { name: '基準日にするイベント：選ぶ' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: '基準日にするイベント：選択する' }) as HTMLButtonElement).disabled).toBe(false))
     await waitNextEnabled()
 
     goNext()

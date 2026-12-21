@@ -41,7 +41,9 @@ export interface DuplicatesStatsData {
 }
 
 export function formatRelative(iso: string): string {
-  const elapsedMs = Date.now() - new Date(iso).getTime()
+  const timestamp = new Date(iso).getTime()
+  if (!Number.isFinite(timestamp)) return '確認できません'
+  const elapsedMs = Date.now() - timestamp
   if (elapsedMs < 0) return 'たった今'
   const sec = Math.floor(elapsedMs / 1000)
   // E33：秒だけここで言い、分以上は共通の関数へ（1282時間前→53日前）。
@@ -56,8 +58,8 @@ export function useDuplicatesData() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  // R598: 集計だけ失敗しても候補一覧は残す。集計欄の失敗表示に使うため、
-  // 捕まえた失敗をそのまま残す（403は権限の案内・再試行なしに言い分ける）。
+  // 集計だけ失敗しても候補一覧は残す。集計欄の失敗表示に使うため、
+  // 捕まえた失敗をそのまま保持する（403は権限案内・再試行なしに分ける）。
   const [statsFailure, setStatsFailure] = useState<unknown>(null)
   const [candidates, setCandidates] = useState<IdentityCandidateListItem[]>([])
   const [candidateTotal, setCandidateTotal] = useState(0)
@@ -82,10 +84,16 @@ export function useDuplicatesData() {
   const candidatesReqRef = useRef(0)
   const candidatesKeyRef = useRef('')
   const statsReqRef = useRef(0)
-  useEffect(() => () => {
-    candidatesReqRef.current += 1
-    statsReqRef.current += 1
-    candidatesKeyRef.current = ''
+  const mountedRef = useRef(true)
+  const detectingRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      candidatesReqRef.current += 1
+      statsReqRef.current += 1
+      candidatesKeyRef.current = ''
+    }
   }, [])
 
   useEffect(() => {
@@ -127,7 +135,8 @@ export function useDuplicatesData() {
 
   const loadCandidates = useCallback(async () => {
     const req = ++candidatesReqRef.current
-    const key = JSON.stringify({ status, q: debouncedQuery.trim(), page })
+    const safePage = Number.isInteger(page) && page >= 1 ? page : 1
+    const key = JSON.stringify({ status, q: debouncedQuery.trim(), page: safePage })
     candidatesKeyRef.current = key
     setCandidatesLoading(true)
     setCandidateError('')
@@ -138,11 +147,16 @@ export function useDuplicatesData() {
         status: (status || 'all') as IdentityCandidateStatus | 'all',
         q: debouncedQuery.trim() || undefined,
         limit: CANDIDATE_PAGE_SIZE,
-        offset: (page - 1) * CANDIDATE_PAGE_SIZE,
+        offset: (safePage - 1) * CANDIDATE_PAGE_SIZE,
       })
       // 古い応答・別条件の応答は捨てる（FRIEND-12）。
       if (req !== candidatesReqRef.current || candidatesKeyRef.current !== key) return
-      if (res.success) {
+      const validList = res.success
+        && Array.isArray(res.data?.items)
+        && typeof res.data?.total === 'number'
+        && Number.isInteger(res.data.total)
+        && res.data.total >= 0
+      if (validList) {
         setCandidates(res.data.items)
         setCandidateTotal(res.data.total)
         setStatusCounts(res.data.statusCounts ?? null)
@@ -171,15 +185,22 @@ export function useDuplicatesData() {
   }, [loadStats, loadCandidates])
 
   const detect = useCallback(async () => {
+    if (detectingRef.current) return
+    detectingRef.current = true
     setRefreshing(true)
     setError('')
     try {
       const result = await api.identityCandidates.detectFriendDuplicates({ limit: 100 })
-      if (!result.success) throw new Error('failed')
+      if (!mountedRef.current) return
+      if (!result?.success) throw new Error('failed')
       await load({ forceRefresh: true })
     } catch {
-      setError('重複候補を再検出できませんでした。表示中の候補は前回の結果です。')
-      setRefreshing(false)
+      if (mountedRef.current) {
+        setError('重複候補を再検出できませんでした。表示中の候補は前回の結果です。')
+        setRefreshing(false)
+      }
+    } finally {
+      detectingRef.current = false
     }
   }, [load])
 
@@ -204,21 +225,24 @@ export function useDuplicatesData() {
   }, [])
 
   /*
-   * R598の件数矛盾の修正：statusCounts が無い（旧Worker）とき合計を0組と
-   * 誤案内しない。絞り込み無しなら一覧の total が全体の総数と確実に等しい
-   * のでそれを出し、内訳（確認待ち・確認済み・根拠不足）は「—」にする。
-   * 絞り込み中は全体が分からないので合計も「—」（一覧の下に絞り込み後の
-   * 件数が出ている）。読み込み待ちの0も出さない（FRIEND-12）。
+   * statusCounts が無い旧応答のとき合計を0組と誤案内しないための集計ルール。
+   * 絞り込み無しなら一覧の total が全体の総数と等しいためそれを出し、内訳は「—」にする。
+   * 絞り込み中は全体が分からないため合計も「—」にし、読み込み待ちの0も表示しない。
    */
   const unfilteredCandidates = status === '' && debouncedQuery.trim() === ''
+  const validStatusCounts =
+    !candidateError
+    && statusCounts !== null
+    && typeof statusCounts === 'object'
+    && Object.values(statusCounts).every((n) => n === undefined || (typeof n === 'number' && Number.isInteger(n) && n >= 0))
   const duplicateTotalText =
-    statusCounts !== null
+    validStatusCounts
       ? `${formatNumber(Object.values(statusCounts).reduce((sum, n) => sum + (n ?? 0), 0))}組`
       : !unfilteredCandidates || candidateError || (candidatesLoading && candidateTotal === 0)
         ? '—'
         : `${formatNumber(candidateTotal)}組`
   const duplicateDetail =
-    statusCounts !== null
+    validStatusCounts
       ? `${formatNumber(statusCounts.pending ?? 0)}組を確認待ち`
       : !unfilteredCandidates || candidateError
         ? '読み込めませんでした'

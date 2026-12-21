@@ -26,7 +26,7 @@ async function fixture(method, path, screen) {
       return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({success:true,data:{engines:[],legacyContents,testRecipient:{state:'ready',recipientKind:'self',recipient:{id:'self',displayName:'本人',pictureUrl:null}}}})}
     }
     if (match?.[2] === '/reservation-form') {
-      const fields = [['name','お名前'],['dateTime','日にち・時間'],['guestCount','人数'],['phone','電話番号'],['allergy','アレルギー'],['note','ご要望']].map(([id,label],index)=>({id,label,enabled:true,required:index<3}))
+      const fields = [['name','お名前'],['dateTime','日にち・時間'],['guestCount','人数'],['phone','電話番号'],['birthday','生年月日'],['allergy','アレルギー'],['note','ご要望']].map(([id,label],index)=>({id,label,enabled:true,required:index<3}))
       return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({success:true,data:{version:0,definition:{title:'ご予約',completionMessage:'ご予約を受け付けました。',fields}}})}
     }
   }
@@ -110,7 +110,7 @@ async function checkFollowupPreview(page, width) {
     const body=dialog.querySelector('[data-window-body]'), frame=dialog.querySelector('aside[aria-label="届き方"] [data-line-preview-part="device-frame"]'), bar=dialog.querySelector('[data-window-actions]')
     const b=body.getBoundingClientRect(), f=frame.getBoundingClientRect(), a=bar.getBoundingClientRect(), d=dialog.getBoundingClientRect()
     const errors=[]
-    if (!['auto','scroll'].includes(getComputedStyle(body).overflowY) || body.scrollHeight <= body.clientHeight || body.scrollTop < body.scrollHeight-body.clientHeight-1) errors.push('scroll')
+    if (!['auto','scroll'].includes(getComputedStyle(body).overflowY) || body.scrollTop < body.scrollHeight-body.clientHeight-1) errors.push('scroll')
     if (!a.width || !a.height || a.top < d.top-1 || a.bottom > d.bottom+1 || a.bottom > innerHeight+1 || d.top < -1) errors.push('footer')
     if (f.bottom > b.bottom+1 || f.bottom > a.top+1 || f.bottom < b.top || !frame.contains(document.elementFromPoint((f.left+f.right)/2,f.bottom-5))) errors.push('preview-clipped')
     return errors
@@ -130,11 +130,25 @@ async function checkFollowupPreview(page, width) {
   assert.ok((await lowCheck()).includes('preview-clipped'), `操作帯が見本に重なる故障 ${width}`)
   await footer.evaluate(el=>{el.setAttribute('style',el.dataset.guardOldStyle);el.style.setProperty('transition','none','important');delete el.dataset.guardOldStyle})
   assert.deepEqual(await lowCheck(), [], `見本と操作帯を復元 ${width}`)
-  await aside.evaluate(el=>{el.dataset.guardOldStyle=el.getAttribute('style')??'';el.style.maxHeight='300px';el.style.overflow='hidden'})
+  // 高さを変えると端末も正しく縮むため、負例では描画の下側を直接切り抜く。
+  await aside.evaluate(el=>{el.dataset.guardOldStyle=el.getAttribute('style')??'';el.style.clipPath='inset(0 0 90% 0)'})
   assert.ok((await lowCheck()).includes('preview-clipped'), `見本が途中で切れる故障 ${width}`)
   await aside.evaluate(el=>{el.setAttribute('style',el.dataset.guardOldStyle);el.style.setProperty('transition','none','important');delete el.dataset.guardOldStyle})
   await body.evaluate(el=>{el.scrollTop=el.scrollHeight})
   assert.deepEqual(await lowCheck(), [], `見本の切れを復元 ${width}`)
+  // 短い端末では720pxに本文全体が収まる。送りが不要でも下端が見えれば正常。
+  // さらに低い画面では実際にoverflowさせ、途中・到達・送り不能を区別する。
+  await page.setViewportSize({width,height:520})
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await body.evaluate(el=>el.scrollHeight>el.clientHeight+1),true,`さらに低い画面では実際に送りが必要 ${width}`)
+  await body.evaluate(el=>{el.scrollTop=0})
+  assert.ok((await lowCheck()).includes('scroll'),`下端へ送っていない故障 ${width}`)
+  await body.evaluate(el=>{el.scrollTop=el.scrollHeight})
+  assert.deepEqual(await lowCheck(),[],`さらに低い画面で下端まで送れる ${width}`)
+  await body.evaluate(el=>{el.dataset.guardOldOverflow=el.style.overflowY;el.style.overflowY='hidden'})
+  assert.ok((await lowCheck()).includes('scroll'),`送りが必要な画面でスクロールできない故障 ${width}`)
+  await body.evaluate(el=>{el.style.overflowY=el.dataset.guardOldOverflow;delete el.dataset.guardOldOverflow;el.scrollTop=el.scrollHeight})
+  assert.deepEqual(await lowCheck(),[],`送りが必要な画面を復元 ${width}`)
   await page.setViewportSize({width,height:1100})
 }
 
@@ -176,6 +190,10 @@ for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビ�
         if (toggle) await page.locator(`button[aria-controls="${toggle}"]`).click()
         await panel.waitFor({state:'visible'})
         await page.waitForFunction(()=>document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).every(a=>a.playState!=='running'))
+        // 縦積みを持つ詳細はページの下側にも置かれる。実際に操作帯まで送り、切れも測る。
+        const stackedActions = panel.locator('[data-detail-actions][data-action-layout="stacked"]')
+        if (item.key === 'form-responses') assert.equal(await stackedActions.count(), 1, '回答の詳細は共通の縦積み口を使う')
+        if (await stackedActions.count()) await stackedActions.scrollIntoViewIfNeeded()
         assert.equal(await page.evaluate(()=>localStorage.getItem('lh_staff_role')),'owner',item.key)
         assert.deepEqual(await page.evaluate(scanDetailSurfaces),[],`${item.key} ${width}`)
         if (item.key==='staff-calendar') {
@@ -186,6 +204,24 @@ for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビ�
         const footer=panel.locator(':scope > footer,[data-detail-preview] > footer').first()
         if (await footer.count()) {
           const actions=await footer.locator('[data-detail-actions]').elementHandle()
+          if (await actions.getAttribute('data-action-layout') === 'stacked') {
+            const buttons = footer.locator('[data-detail-actions] button,[data-detail-actions] a[href]')
+            assert.ok(await buttons.count() >= 2, `${item.key} 縦積みの複数操作を測る`)
+            const first = await buttons.nth(0).boundingBox()
+            const second = buttons.nth(1)
+            const saved = await second.getAttribute('style')
+            await second.evaluate((el, top) => { el.style.setProperty('transition', 'none', 'important'); el.style.setProperty('transform', `translateY(${top - el.getBoundingClientRect().top}px)`, 'important') }, first.y)
+            assert.ok((await page.evaluate(scanDetailSurfaces)).some(error => error.kind === 'detail-footer-overlap'), `${item.key} 縦積み操作を重ねる故障`)
+            await second.evaluate((el, value) => { if (value === null) el.removeAttribute('style'); else el.setAttribute('style', value); el.style.setProperty('transition', 'none', 'important') }, saved)
+            assert.deepEqual(await page.evaluate(scanDetailSurfaces), [], `${item.key} 縦積み操作の重なりを復元`)
+            for (const [property, value, kind] of [['transform', 'translateX(1000px)', 'detail-footer'], ['clip-path', 'inset(0 0 80% 0)', 'detail-footer-clipped']]) {
+              await second.evaluate((el, { property, value }) => { el.style.setProperty('transition', 'none', 'important'); el.style.setProperty(property, value, 'important') }, { property, value })
+              assert.ok((await page.evaluate(scanDetailSurfaces)).some(error => error.kind === kind), `${item.key} 縦積み操作の${property}故障`)
+              await second.evaluate((el, value) => { if (value === null) el.removeAttribute('style'); else el.setAttribute('style', value); el.style.setProperty('transition', 'none', 'important') }, saved)
+              assert.deepEqual(await page.evaluate(scanDetailSurfaces), [], `${item.key} 縦積み操作を復元`)
+            }
+            console.log(`detail surface ${item.key} ${width}: stacked overlap / overflow / clipping rejected and restored`)
+          }
           await actions.evaluate(el=>el.removeAttribute('data-detail-actions'))
           assert.ok((await page.evaluate(scanDetailSurfaces)).some(error=>error.kind==='detail-footer'),`${item.key} 自由な帯へ戻す故障`)
           await actions.evaluate(el=>el.setAttribute('data-detail-actions',''))

@@ -1,12 +1,14 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * 統括の自動応答のひな形を作る。店の自動応答と同じ手順の段（①基本設定 ②どんなときに動くか ③何を返すか ④優先順位 ⑤確認）。
  * ④優先順位は店ごとの並びで決まるため、統括では選べない（機能待ち：統括に優先順位の口が無い）。段は押せない形で出す。
  * 新しく選べる返し方は「この画面で書く」「返信しない」。保存済みの別種別は共通の見本で確認し、
  * 後処理は既存の統括候補APIにあるタグ・シナリオだけを編集し、その他の保存済み設定を引き継ぐ。
  */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type { HqDeliveryTemplateDefinition } from '@line-crm/shared'
 import { readLineImageContent } from '@/lib/line-image-content'
 import ImageFrame from '@/components/shared/image-frame'
@@ -26,10 +28,11 @@ import LinePreview, { LinePreviewFlex, LinePreviewMessage } from '@/components/s
 import MusuboMark from '@/components/shared/musubo-mark'
 import { TextField } from '@/components/shared/text-field'
 import { Field } from '@/components/shared/form-controls'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, useSaveErrorReveal } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import HqAutoReplyActions from './auto-reply-actions'
 import type { HqActionResource } from './auto-reply-actions-model'
-import HqMessageBody from '@/components/shared/hq-message-inserts'
+import HqMessageBody, { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import styles from './auto-reply-editor.module.css'
 
 type StepKey = 'basic' | 'trigger' | 'reply' | 'priority' | 'confirm'
@@ -39,18 +42,19 @@ const ORDER: StepKey[] = ['basic', 'trigger', 'reply', 'priority', 'confirm']
 const NEXT: Partial<Record<StepKey, StepKey>> = { basic: 'trigger', trigger: 'reply', reply: 'confirm' }
 
 const DELAYS = [{ value: '0', label: 'すぐ返す' }, { value: '30', label: '30秒あける' }, { value: '60', label: '1分あける' }, { value: '300', label: '5分あける' }]
-const SAMPLE_TOKENS: Record<string, string> = { '{{name}}': 'Kenta', '{{account.name}}': 'musubo', '{{var.store_phone}}': '03-0000-5678', '{{var.reservation_url}}': 'https://example.com/booking' }
-const sample = (text: string) => text.replace(/\{\{[^}]+\}\}/g, (token) => SAMPLE_TOKENS[token] ?? '（友だち情報）')
 
-export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave }: {
+export default function HqAutoReplyEditor({ title, help, notice, targetPicker, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave, onMissingName }: {
+  targetPicker?: ReactNode
   title: string; help: ReactNode; notice: ReactNode; canEdit: boolean; busy: boolean
   name: string; description: string; settings: Record<string, unknown> | undefined
   references?: HqDeliveryTemplateDefinition['references']
   onName: (value: string) => void; onDescription: (value: string) => void; onSetting: (key: string, value: unknown) => void
   onActions?: (actions: unknown[], resources: HqActionResource[]) => void
-  onCancel: () => void; onSave: () => void
+  onCancel: () => void; onSave: () => void; onMissingName: () => void
 }) {
   const [step, setStep] = useState<StepKey>('basic')
+  const revealName = useCallback(() => setStep('basic'), [])
+  useSaveErrorReveal(['name'], revealName)
   const s = settings ?? {}
   const text = String(s.responseContent ?? '')
   const silent = s.responseType === 'silent'
@@ -76,24 +80,27 @@ export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, 
   const req = (label: string, required: boolean) => ({ label, requirement: canEdit ? { required } : undefined, optional: canEdit && !required })
   const inserts = [...new Set((text.match(/\{\{[^}]+\}\}/g) ?? []).map((token) => token === '{{name}}' ? '名前（無いときは「お客さま」）' : token === '{{account.name}}' ? '店名' : token === '{{var.store_phone}}' ? '店の電話番号' : token === '{{var.reservation_url}}' ? '予約ページ' : '友だち情報'))]
   const next = NEXT[step]
+  const nextReason = step === 'basic' ? '統括での名前と店に届く名前を入力してください。'
+    : step === 'trigger' ? 'キーワードを入力してください。'
+      : '返信する内容を入力してください。'
 
   const preview = <>
-    <CreateSummaryCard title="送るものの確認" rows={[
+    <PreviewFirst preview={<><LinePreview accountName="musubo">
+      <div className={styles.talk}>
+        <LinePreviewMessage direction="outgoing" accountName="musubo" avatar={null} time="10:12">{keyword ? `${keyword}したいです` : '（キーワードを含むメッセージ）'}</LinePreviewMessage>
+        {silent ? null : <LinePreviewMessage density="compact" accountName="musubo" avatar={<MusuboMark />} time="10:12" bare={preservedReply && !templateId} tokenNames={HQ_FIXED_TOKEN_NAMES}>
+          {templateId ? `${replyLabel}を使います。内容は配布先の同じ名前のテンプレートで確認してください。`
+            : responseType === 'flex' ? <LinePreviewFlex content={text} tokenNames={HQ_FIXED_TOKEN_NAMES} />
+            : responseType === 'image' && image ? <ImageFrame title="保存済みの返信画像" value={image.previewImageUrl} previewAlt="返信画像のプレビュー" readOnly />
+            : textReply ? text.trim() ? text : '（返す文を書くと、ここに出ます）' : '保存済みの返信内容の見本を表示できません。'}
+        </LinePreviewMessage>}
+      </div>
+    </LinePreview></>}><CreateSummaryCard title="送るものの確認" rows={[
       { key: 'kind', label: '返すもの', value: replyLabel },
       { key: 'after', label: '後の処理', value: afterLabel },
       ...(inserts.length && textReply ? [{ key: 'inserts', label: '差し込み', value: inserts.join('・') }] : []),
     ]} />
-    <LinePreview accountName="musubo">
-      <div className={styles.talk}>
-        <LinePreviewMessage direction="outgoing" accountName="musubo" avatar={null} time="10:12">{keyword ? `${keyword}したいです` : '（キーワードを含むメッセージ）'}</LinePreviewMessage>
-        {silent ? null : <LinePreviewMessage density="compact" accountName="musubo" avatar={<MusuboMark />} time="10:12" bare={preservedReply && !templateId}>
-          {templateId ? `${replyLabel}を使います。内容は配布先の同じ名前のテンプレートで確認してください。`
-            : responseType === 'flex' ? <LinePreviewFlex content={text} />
-            : responseType === 'image' && image ? <ImageFrame title="保存済みの返信画像" value={image.previewImageUrl} previewAlt="返信画像のプレビュー" readOnly />
-            : textReply ? text.trim() ? sample(text) : '（返す文を書くと、ここに出ます）' : '保存済みの返信内容の見本を表示できません。'}
-        </LinePreviewMessage>}
-      </div>
-    </LinePreview>
+    </PreviewFirst>
   </>
 
   return <CreatePage step={index} dirty={false} busy={busy} boardId="T5ljMA" title={title} help={help} notice={notice}
@@ -102,9 +109,10 @@ export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, 
     footerActions={<>
       {/* ページ内に戻るは置かない（決まり）。前の段へは上の手順の段から戻る。 */}
       <Button disabled={busy} onClick={onCancel}>キャンセル</Button>
-      {<PermissionGatedButton allowed={canEdit} disabled={busy || !name.trim()} title={!name.trim() ? '統括での名前を入力してください。' : undefined} onClick={onSave} busy={busy} busyLabel="保存中…">下書きとして保存</PermissionGatedButton>}
-      {next ? <Button variant="primary" disabled={busy || !done(step)} onClick={() => setStep(next)}>{`次へ：${STEP_LABELS[next]}`}<ArrowRight size={16} aria-hidden="true" /></Button> : null}
+      {<PermissionGatedButton allowed={canEdit} disabled={busy} missingInput={{ reason: missingInputsReason([{ label: '統括での名前', value: name }]), onPress: onMissingName }} onClick={onSave} busy={busy} busyLabel="保存中…">下書きとして保存</PermissionGatedButton>}
+      {next ? <Button variant="primary" disabled={busy || !done(step)} disabledReason={!busy && !done(step) ? nextReason : undefined} onClick={() => setStep(next)}>{`次へ：${STEP_LABELS[next]}`}<ArrowRight size={16} aria-hidden="true" /></Button> : null}
     </>}>
+    {targetPicker}
     {step === 'basic' ? <Card variant="form" gap="normal">
       <CardHeader size="stacked" title="基本設定" />
       <div className={styles.grid}>

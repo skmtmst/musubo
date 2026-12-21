@@ -1,6 +1,7 @@
 import { logger } from '@line-crm/shared/server';
 import { getAccountSetting, recordAuditEvent } from '@line-crm/db';
 import { deleteCustomerData } from './customer-data-deletion.js';
+import { cleanupDeliveryOrphans } from './delivery-orphan-cleanup.js';
 import { parseRetentionPolicy, RETENTION_POLICY_KEY, retentionCutoff, type RetentionPolicy } from './retention-policy.js';
 
 export { parseRetentionPolicy, RETENTION_POLICY_KEY, RETENTION_PROPOSAL, retentionCutoff, type RetentionPolicy } from './retention-policy.js';
@@ -43,7 +44,7 @@ export async function processPersonalDataRetention(env: RetentionEnvironment, no
       }
       if (budget <= 0) continue;
       // 有効な顧客を更新日が古いだけで消さず、ブロック済みの人だけを対象にする。
-      const friends = await env.DB.prepare(`SELECT id,line_user_id FROM friends WHERE line_account_id=? AND is_following=0
+      const friends = await env.DB.prepare(`SELECT id,line_platform_user_id AS line_user_id FROM friends WHERE line_account_id=? AND is_following=0
         AND last_unfollowed_at IS NOT NULL AND julianday(last_unfollowed_at)<julianday(?) ORDER BY last_unfollowed_at,id LIMIT ?`)
         .bind(account.id, retentionCutoff(now, policy.blockedFriendDays), budget)
         .all<{ id: string; line_user_id: string }>();
@@ -55,6 +56,7 @@ export async function processPersonalDataRetention(env: RetentionEnvironment, no
           await deleteCustomerData(env, {
             kind: 'friend_data', id: row.id, accountId: account.id, friendId: row.id, lineUserId: row.line_user_id,
           }, 'system:retention');
+          try { await cleanupDeliveryOrphans(env.DB); } catch { logger.error('delivery_orphan_cleanup.failed'); }
           deleted++;
         } catch { failed++; }
       }

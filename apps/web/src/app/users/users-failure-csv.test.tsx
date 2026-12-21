@@ -79,7 +79,7 @@ describe('統合ユーザーの失敗と0件（WEB322）', () => {
     await act(async () => { reject(new Error('offline')) })
     expect(await screen.findByText('統合ユーザーを読み込めませんでした')).toBeTruthy()
     expect(screen.queryByText('条件に合う人はいません')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度試す' }))
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     expect(await screen.findByText('条件に合う人はいません')).toBeTruthy()
     expect(screen.queryByText('統合ユーザーを読み込めませんでした')).toBeNull()
   })

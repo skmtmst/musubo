@@ -1,32 +1,56 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-/*
- * ウェビナーの一覧と板  の数値突き合わせ（2026-10-03）。
- * 見本の数字が変わったらここも直す。共通部品の中身は M10 の持ち物なので見ない。
- */
-const HERE = dirname(fileURLToPath(import.meta.url))
-const kpi = readFileSync(join(HERE, '../../components/shared/kpi-card.module.css'), 'utf8')
-const table = readFileSync(join(HERE, '../../components/shared/table.module.css'), 'utf8')
-const page = readFileSync(join(HERE, '../../v8/webinars/list.tsx'), 'utf8')
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/webinars',
+  useSearchParams: () => new URLSearchParams(),
+}))
+const accounts = [{ id: 'account-a', name: '本店' }]
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', accounts, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+}))
 
-describe('ウェビナーの一覧は板 UyUMw の数字どおり', () => {
-  it('数の帯のマスは現役の共通の余白と間を使う', () => {
-    expect(page).toContain('<KpiBand>')
+import WebinarListV8 from '@/v8/webinars/list'
+
+// CSSトークンと余白・見出し色はhappy-domで計算できないためスタイルシートを直接検査する。
+const kpi = readFileSync(join(__dirname, '../../components/shared/kpi-card.module.css'), 'utf8')
+const table = readFileSync(join(__dirname, '../../components/shared/table.module.css'), 'utf8')
+const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (url.pathname.endsWith('/overview')) return json({ data: { state: 'partial', registrationMode: 'people', metrics: {} } })
+    if (url.pathname.includes('/folders')) return json({ success: true, data: [] })
+    if (url.pathname.endsWith('/api/webinars')) return json({ data: { items: [], total: 0, limit: 20, sort: [] } })
+    return json({ success: true, data: [] })
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('ウェビナー一覧の数の帯・表見出し・検索欄', () => {
+  it('実描画で共通KpiBandと検索欄を備え、CSSトークンを保つ', async () => {
+    const { container } = render(React.createElement(WebinarListV8))
+    expect(await screen.findByLabelText('ウェビナー名で探す')).toBeTruthy()
+    expect(container.querySelector('[data-shared-part="kpi-band"]')).not.toBeNull()
     expect(kpi).toContain('gap: var(--tpl-band-cell-gap); padding: var(--tpl-band-cell-pad-block) var(--tpl-band-cell-pad-side)')
-  })
-
-  it('数の帯の題は現役の共通の13・500・ink', () => {
     expect(kpi).toMatch(/\.label \{[^}]*color: var\(--color-ink\); font-size: var\(--text-caption\); font-weight: 500/s)
-  })
-
-  it('表の見出しの地は table-head', () => {
     expect(table).toMatch(/\.headRow \{[^}]*background: var\(--color-table-head\)/s)
-  })
-
-  it('探す欄の幅は 240', () => {
-    expect(page).toContain("search={{ placeholder: 'ウェビナー名で探す', label: 'ウェビナー名で探す', width: 240")
   })
 })

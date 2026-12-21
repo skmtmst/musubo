@@ -201,3 +201,24 @@ describe('予約連結と本人の支払い表示',()=>{
     expect(await paymentSummary(f.db,'a',now)).toMatchObject({refundedAmount:1000,refundedCount:1});
   });
 });
+
+it('匿名化済みの実返金不能はAPIでも成功にせず要対応の409を返す',async()=>{
+ f.raw.exec("UPDATE booking_payments SET customer_redacted_at='2026-10-16',provider_payment_id='pi_live_synthetic' WHERE id='p'");
+ const response=await request('refund',{...input,reason:'削除済み',notifyLine:false});
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({success:false,code:'customer_refund_review_required'});
+ expect(f.raw.prepare("SELECT action FROM operation_audit WHERE id='refund-review:p'").get()).toEqual({action:'refund_review_required'});
+ expect(state()).toEqual({status:'paid',refunded_amount:0});
+});
+
+it('要対応の一覧APIで未返金を確認でき、別店舗の支払いや個人情報を返さない',async()=>{
+ f.raw.exec("UPDATE booking_payments SET customer_redacted_at='2026-10-16',provider_payment_id='pi_live_synthetic' WHERE id='p'");
+ await request('refund',{...input,reason:'削除済み',notifyLine:false});
+ const app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',{id:'s1',name:'Synthetic',role:'owner',readOnly:false});await next()});app.route('/',bookingPayments);
+ const list=(account:string)=>app.request(`/api/booking/payment-refund-reviews?account_id=${account}`,{}, {DB:f.db} as Env['Bindings']);
+ const response=await list('a');expect(response.status).toBe(200);
+ const body=await response.json();expect(body).toMatchObject({success:true,data:{items:[{paymentId:'p',status:'requires_review',amount:1000,refundedAmount:0}]}});
+ expect(JSON.stringify(body)).not.toMatch(/Uf|pi_live|receipt|friendName/);
+ expect(await (await list('b')).json()).toMatchObject({data:{items:[]}});
+ scope.allowed=false;expect((await list('b')).status).toBe(404);
+});
