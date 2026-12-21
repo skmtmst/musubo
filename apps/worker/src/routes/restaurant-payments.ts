@@ -2,10 +2,10 @@ import { restaurantEffectivelyEnabledForAccount } from '../services/tenant-featu
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { gapAccount,gapWrite,gapBody,gapKey,gapVersion,GapError } from '../services/gap-common.js';
-import { beginPayment,cancelPayment,refundPayment,recordOnsitePayment,requireRestaurantPaymentTest } from '../features/restaurant-payment/actions.js';
-import { paymentPolicy } from '../features/restaurant-payment/policy.js';
-import { quotePayment } from '../features/restaurant-payment/quote.js';
-import { readPayment,paymentDto,staffFence,assertChanged } from '../features/restaurant-payment/storage.js';
+import { beginPayment,cancelPayment,refundPayment,recordOnsitePayment,requireRestaurantPaymentTest } from '../features/restaurant-payment/index.js';
+import { paymentPolicy } from '../features/restaurant-payment/index.js';
+import { quotePayment } from '../features/restaurant-payment/index.js';
+import { readPayment,paymentDto,staffFence,assertChanged } from '../features/restaurant-payment/index.js';
 import { requireAccountAdmin,readOperation,retrieveOperation,operationDto } from '../features/booking/stripe-test/index.js';
 import { yenPercent } from '@line-crm/shared';
 import { workflowJson } from '@line-crm/db';

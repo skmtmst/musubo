@@ -1,4 +1,4 @@
-import { restaurantPaymentReservationConflict } from '../features/restaurant-payment/reservation-change.js';
+import { restaurantPaymentReservationConflict } from '../features/restaurant-payment/index.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';

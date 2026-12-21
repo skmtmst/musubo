@@ -1,5 +1,5 @@
 import { yenPercent } from '@line-crm/shared';
-import { validCancellationPolicy, cancellationQuote, type CancellationPolicy } from '../booking/booking-cancellation.js';
+import { validCancellationPolicy, cancellationQuote, type CancellationPolicy } from '../booking/index.js';
 import { GapError } from '../../services/gap-common.js';
 export interface RestaurantPaymentPolicy {
  kind:'full'|'amount'|'percent';value:number;
