@@ -81,7 +81,7 @@ describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
     render(<PostsBoard accountId="a" go={go} />)
     await screen.findByText('合成の投稿')
     locked('投稿を作る', current)
-    locked('Googleの状態を確認する', current)
+    locked('今すぐ取り込む', current)
     if (current === null) locked('投稿「合成の投稿」の操作', current)
     else {
       fireEvent.click(screen.getByRole('button', { name: '投稿「合成の投稿」の操作' }))
@@ -103,7 +103,7 @@ describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
     role(current); const go = vi.fn()
     render(<ReviewsBoard accountId="a" data={connection()} go={go} onSynced={vi.fn()} />)
     await screen.findByText('合成の投稿者')
-    locked('Googleから同期する', current); locked('下書きを作る', current)
+    locked('今すぐ取り込む', current); locked('下書きを作る', current)
     await act(async () => { await fixture.handlers.get('下書きを作る')?.() })
     expect(go).not.toHaveBeenCalled(); expect(fixture.syncReviews).not.toHaveBeenCalled()
   })
@@ -220,8 +220,9 @@ it('編集の鍵を持つ担当者だけが機能を変えられ、管理者専�
   expect(manager.result.current.lockedReason).toBe(PERMISSION_LOCK_REASON.manager)
 })
 
-it('オーナーの予約済み投稿でも従来の確認から送信できる', async () => {
-  fixture.post.mockResolvedValue({ post: { ...post, status: 'scheduled' }, store: { name: '合成店' }, writeEnabled: true, canPublish: true })
+/* 予約済み（scheduled）は確認の画面から送り直さない（post-schedule.test.tsx）。送信結果の確認中は今までどおり送れる。 */
+it('オーナーは送信結果を確認中の投稿でも従来の確認から送信できる', async () => {
+  fixture.post.mockResolvedValue({ post: { ...post, status: 'pending_confirm' }, store: { name: '合成店' }, writeEnabled: true, canPublish: true })
   fixture.publishPost.mockResolvedValue({ post: { ...post, status: 'accepted' }, alreadyPublished: false })
   render(<PostConfirm accountId="a" id="p" go={vi.fn()} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: '公開先・本文・画像・切り取り位置・日時を確認しました' }))

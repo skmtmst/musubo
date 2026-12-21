@@ -1,4 +1,4 @@
-import { extractApiErrorMessage } from '@/lib/api/transport/errors'
+import { isStepUpRequired, describeSaveFailure, extractApiErrorMessage } from '@/lib/api/transport/errors'
 
 export type FriendAddFailureAction = 'load' | 'create' | 'delete' | 'retry'
 
@@ -19,6 +19,7 @@ export function describeFriendAddFailure(
   target: string,
   action: FriendAddFailureAction,
 ): { status: number | null; message: string } {
+  if (isStepUpRequired(caught)) return { status: (caught as { status: number }).status, message: describeSaveFailure(caught) }
   const verb = action === 'load' ? '表示' : action === 'create' ? '追加' : action === 'delete' ? '削除' : '再試行'
   const shape = caught && typeof caught === 'object' ? (caught as { status?: unknown; message?: unknown }) : null
   const status =

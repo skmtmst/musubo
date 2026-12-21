@@ -51,11 +51,11 @@ it('来店スタンプの紙写真は公開画像口から読めず、R2にも�
 });
 
 
-it.each(['delivery.jpg', 'rich-menus/account/group/page/image.png', 'banner/b/image.jpg', 'imagemaps/asset/1040', 'hq-templates/tenant/uploads/image.png'])('S11 keeps existing published image location %s visible', async key => {
+it.each(['delivery.jpg', 'rich-menus/account/group/page/image.png', 'banner/b/image.jpg', 'hq-media/image.png', 'imagemaps/asset/1040', 'hq-templates/tenant/uploads/image.png'])('S11 keeps existing published image location %s visible', async key => {
  get.mockReset(); get.mockResolvedValue({ body: 'synthetic-image', etag: 'test', httpMetadata: { contentType: 'image/png' } });
  const res=await app().request(`/images/${key}`); expect(res.status).toBe(200); expect(get).toHaveBeenCalledWith(key);
 });
-it.each(['nen-pets/friend/pet.jpg','nen-pet-profiles/friend/pet.jpg','nen-photo-review/friend/photo.jpg','form-uploads/form/friend/photo.jpg','webinars/video/segment.ts','unknown/data.json','broadcast-upload/pending.mp4','banner/job/1/source'])('S11 blocks private or unpublished location %s before reading content', async key => {
+it.each(['nen-pets/friend/pet.jpg','nen-pet-profiles/friend/pet.jpg','nen-photo-review/friend/photo.jpg','form-uploads/form/friend/photo.jpg','webinars/video/segment.ts','unknown/data.json','broadcast-upload/pending.mp4','banner/job/1/source','hq-media/nested/image.png','hq-media/data.json'])('S11 blocks private or unpublished location %s before reading content', async key => {
  get.mockReset(); get.mockResolvedValue({ body: 'synthetic-private', etag: 'test', httpMetadata: { contentType: 'image/jpeg' } });
  expect((await app().request(`/images/${key}`)).status).toBe(404); expect(get).not.toHaveBeenCalled();
 });

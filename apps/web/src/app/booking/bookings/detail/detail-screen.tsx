@@ -1,7 +1,9 @@
 'use client'
 
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
+import { usePermissionAccess } from '@/lib/use-feature-access'
 import { knownValue } from '@/lib/known-value'
-import { formatYen } from '@line-crm/shared';
 
 import { notificationResultUnknown } from './detail-model'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
@@ -38,13 +40,15 @@ import { isForbiddenOrRateLimited, loadFailureCopy } from '@/components/shared/a
 
 import { formatNumber } from '@/lib/format'
 
-import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine } from './detail-model'
+import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine, bookedPriceLabel } from './detail-model'
 
 import type { BookingDetailModel } from '@/app/booking/bookings'
 import { withHonorific } from '@line-crm/shared'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 export default function BookingDetailScreen({ model }: { model: BookingDetailModel }) {
+  const canSendChat = usePermissionAccess('/chats')
+  const contactFriendId = model.detail?.customer.friendId?.trim() || null
   const {
     id,
     selectedAccountId,
@@ -113,7 +117,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
   } = model
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="予約の詳細">{(
       <TargetMissing
         kind="unspecified"
         title="見る予約が指定されていません"
@@ -121,11 +125,11 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
         backHref="/booking/bookings"
         backLabel="予約一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
 
   if (!loading && (bookingMissing || (!error && !detail))) {
-    return (
+    return <PageLoadFrame title="予約の詳細">{(
       <TargetMissing
         kind="not-found"
         title="この予約は見つかりません"
@@ -133,7 +137,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
         backHref="/booking/bookings"
         backLabel="予約一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
 
   // 権限・混雑は共通の案内にする。手動の読み直しはTargetMissingの契約に従い、
@@ -141,15 +145,15 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
   const detailFailure = loadError ? loadFailureCopy(loadError, '予約') : null
   const useCommonCopy = loadError ? isForbiddenOrRateLimited(loadError) : false
   if (!loading && error && !detail) {
-    return (
+    return <PageLoadFrame title="予約の詳細">{(
       <TargetMissing
         kind="error"
         title={useCommonCopy && detailFailure ? detailFailure.title : '予約を読み込めませんでした'}
         description={useCommonCopy && detailFailure ? detailFailure.description : '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'}
         error={loadError ?? undefined}
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
-    )
+    )}</PageLoadFrame>
   }
 
   return (
@@ -181,12 +185,12 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 </span>
               </div>
               <Row label="日時">
-                {jpDateTime(detail.startsAt)}〜{jpTime(detail.endsAt)}
+                {jpDateTime(detail.startsAt, detail.timeZone)}〜{jpTime(detail.endsAt, detail.timeZone)}
               </Row>
               <Row label="担当">{detail.staffName}</Row>
               <Row label="料金">
                 <span className="tabular-nums">
-                  {formatYen(detail.price)}（税込）
+                  {bookedPriceLabel(detail.price, detail.menuSnapshot?.priceMode, true)}
                 </span>
               </Row>
               <Row label="申込日時">{jpStamp(detail.requestedAt)}</Row>
@@ -235,11 +239,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                   <Row label="時間">{snapshot.durationMinutes} 分</Row>
                   <Row label="料金">
                     <span className="tabular-nums">
-                      {snapshot.priceMode === 'free'
-                        ? '無料'
-                        : snapshot.priceMode === 'inquiry'
-                          ? 'お問い合わせ'
-                          : `${formatYen(snapshot.basePrice)}（税込）`}
+                      {bookedPriceLabel(snapshot.basePrice, snapshot.priceMode, true)}
                     </span>
                   </Row>
                 </section>
@@ -267,7 +267,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                     />
                   </EditField>
                   <EditField label="時間">
-                    <Select size="full" aria-label="時間" value={editTime} onChange={(value) => setEditTime(value)} disabled={saving || editSlotsLoading} options={[ { value: '', label: editSlotsLoading ? '確認中です' : '選択してください' }, ...editSlots.map((slot) => ({ value: slot.start, label: `${slot.start}〜${slot.end}${ slot.date === jstDate(detail.startsAt) && slot.start === jstHHMM(detail.startsAt) ? '（現在）' : '' }`, })), ]} />
+                    <Select size="full" aria-label="時間" value={editTime} onChange={(value) => setEditTime(value)} disabled={saving || editSlotsLoading} options={[ { value: '', label: editSlotsLoading ? '確認中です' : '選択してください' }, ...editSlots.map((slot) => ({ value: slot.start, label: `${slot.start}〜${slot.end}${ slot.date === jstDate(detail.startsAt, detail.timeZone) && slot.start === jstHHMM(detail.startsAt, detail.timeZone) ? '（現在）' : '' }`, })), ]} />
                   </EditField>
                   <EditField label="料金（円・税込）">
                     <SharedTextField
@@ -297,7 +297,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       value={editCustomerNote}
                       onChange={(event) => setEditCustomerNote(event.target.value)}
                       rows={3}
-                      className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                      textSize="body"
                     />
                   </EditField>
                   <EditField label="店内メモ（お客様には見えません）">
@@ -306,7 +306,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       value={editInternalNote}
                       onChange={(event) => setEditInternalNote(event.target.value)}
                       rows={2}
-                      className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                      textSize="body"
                     />
                   </EditField>
                 </div>
@@ -520,6 +520,10 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                       : 'この予約は確定のお知らせを送らない設定です。承認してもLINEには届きません。')
                     : '完了・来店なし・キャンセルの操作では、お客様への自動連絡はありません。'}
               </p>
+              {(status === 'cancelled' || status === 'no_show') ? <Notice tone="warn" heading="お客さまへの連絡をお願いします"
+                footer={isLineLinked && contactFriendId && canSendChat ? <Button href={`/chats?friend=${encodeURIComponent(contactFriendId)}`}>受信箱でメッセージを送る</Button> : undefined}>
+                この操作では自動連絡していません。{!isLineLinked ? 'LINEとつながっていません。電話などでお客さまに連絡してください。' : !contactFriendId ? '友だち情報を特定できません。受信箱や電話でお客さまに連絡してください。' : staffResolved && !canSendChat ? '受信箱の送信権限がある担当者へ連絡を依頼してください。' : '取り消しや来店状況をお客さまに伝えてください。'}
+              </Notice> : null}
               <div className="flex flex-col gap-2">
                 {/* N-401: 閲覧のみの人には状態を変える操作を出さない */}
                 {staffResolved && !canOperate && editable && (
@@ -529,14 +533,14 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 )}
                 {canOperate && status === 'requested' && (
                   <>
-                    <Button
+                    <Button fullWidth
                       variant="primary"
                       onClick={() => setDecideTarget('approve')}
                       disabled={acting}
                     >
                       承認する
                     </Button>
-                    <Button
+                    <Button fullWidth
                       onClick={() => void startEdit()}
                       disabled={acting}
                     >
@@ -553,32 +557,28 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 )}
                 {canOperate && status === 'confirmed' && (
                   <>
-                    <Button
+                    <Button fullWidth
                       variant="primary"
                       onClick={() => setDecideTarget('complete')}
                       disabled={acting}
                     >
                       完了にする
                     </Button>
-                    <Button
+                    <Button fullWidth
                       onClick={() => void startEdit()}
                       disabled={acting}
                     >
                       内容を変更する
                     </Button>
-                    <Button
+                    <Button fullWidth
                       onClick={() => setDecideTarget('no_show')}
                       disabled={acting}
                     >
                       来店なし
                     </Button>
-                    <button
-                      onClick={() => setDecideTarget('cancel')}
-                      disabled={acting}
-                      className="text-danger hover:bg-danger-bg rounded-control px-4 py-2 text-sm font-medium"
-                    >
+                    <Button fullWidth variant="text" textTone="danger" onClick={() => setDecideTarget('cancel')} disabled={acting}>
                       キャンセル
-                    </button>
+                    </Button>
                   </>
                 )}
                 {!editable && (
@@ -652,7 +652,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                     <Notice
                       tone="warn"
                       message="送信内容を確認できませんでした。もう一度読み込んで確認してください。"
-                      action={<Button size="compact" variant="secondary" onClick={() => void load()}>通知文を読み直す</Button>}
+                      action={<Button size="compact" variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>通知文を読み直す</Button>}
                     />
                   )}
                 </div>

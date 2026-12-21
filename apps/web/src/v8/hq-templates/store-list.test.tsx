@@ -28,7 +28,6 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
   } }
 })
 import HqStoreList, { type HqStoreListProps } from './store-list'
-import { folderDisplayColor } from '@/components/shared/folder-dot'
 import { ApiError } from '@/lib/api'
 import type { HqTemplate } from '@/lib/hq-templates-api'
 
@@ -276,10 +275,11 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
     expect(host.querySelector('tbody tr')?.getAttribute('data-row-id')).toBe('page-1')
   })
 
-  it('上のタブで種類を替える（店と同じ6種類）', async () => {
+  it('上のタブで種類を替える（店と同じ6種類。クーポンは左メニューへ独立）', async () => {
     const h = await render()
     const tabs = [...document.querySelectorAll('[role="tab"], a, button')].map((el) => el.textContent ?? '')
-    for (const label of ['メッセージ', 'カルーセル', 'リッチメッセージ', 'リッチビデオ', '質問', 'クーポン', 'リサーチ']) expect(tabs.some((text) => text.startsWith(label))).toBe(true)
+    for (const label of ['メッセージ', 'カルーセル', 'リッチメッセージ', 'リッチビデオ', '質問', 'リサーチ']) expect(tabs.some((text) => text.startsWith(label))).toBe(true)
+    expect([...document.querySelectorAll('[role="tab"]')].some((el) => (el.textContent ?? '').startsWith('クーポン'))).toBe(false)
     const carousel = [...document.querySelectorAll('button, a')].find((el) => el.textContent?.startsWith('カルーセル'))
     await act(async () => { (carousel as HTMLElement).click() })
     expect(h.onKindChange).toHaveBeenCalledWith('carousel')
@@ -368,7 +368,6 @@ it.each(['template', 'rich_menu', 'form', 'tag', 'scenario'] as const)('%s の�
   const h = await render({ type })
   await act(async () => (host.querySelector('[aria-label="フォルダ「お問い合わせ」の操作"]') as HTMLButtonElement).click())
   await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '色を変更する') as HTMLElement).click())
-  await act(async () => (document.querySelector('[aria-label^="フォルダの色："]') as HTMLButtonElement).click())
   await act(async () => (document.querySelector('[role="radio"][aria-label="ピンク"]') as HTMLButtonElement).click())
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
   expect(h.onRenameFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'f-1', revision: 1 }), 'お問い合わせ', '#ec4899')
@@ -399,13 +398,13 @@ it('フォルダの保存が 409（他者の先行更新）なら理由を出し
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
-  expect(onRenameFolder).toHaveBeenNthCalledWith(1, expect.objectContaining({ revision: 1 }), 'テスト', folderDisplayColor({ name: 'お問い合わせ' }))
+  expect(onRenameFolder).toHaveBeenNthCalledWith(1, expect.objectContaining({ revision: 1 }), 'テスト', null)
   expect(onReloadFolders).toHaveBeenCalledTimes(1)
   const alert = document.querySelector('[role="dialog"] [data-folder-dialog-error]') as HTMLElement
   expect(alert.textContent).toContain('ほかの人が先に直しました。最新の内容を読み込みました。もう一度保存してください。')
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe('テスト')
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
-  expect(onRenameFolder).toHaveBeenNthCalledWith(2, expect.objectContaining({ revision: 2 }), 'テスト', folderDisplayColor({ name: 'お問い合わせ' }))
+  expect(onRenameFolder).toHaveBeenNthCalledWith(2, expect.objectContaining({ revision: 2 }), 'テスト', null)
   await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
 })
 
@@ -422,10 +421,10 @@ it('同じ名前（409 FOLDER_NAME_CONFLICT）は名前の欄に、読めない�
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '季節')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  await act(async () => (buttons().find((el) => el.textContent === '追加する') as HTMLButtonElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent === 'フォルダを追加') as HTMLButtonElement).click())
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).getAttribute('aria-invalid')).toBe('true')
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('同じ名前のフォルダがあります。')
-  await act(async () => (buttons().find((el) => el.textContent === '追加する') as HTMLButtonElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent === 'フォルダを追加') as HTMLButtonElement).click())
   expect(document.querySelector('[data-folder-dialog-error]')?.textContent).toBe('失敗：フォルダを保存できませんでした。（状態 500・UNAVAILABLE）')
 })
 
@@ -500,4 +499,50 @@ it('テンプレート一覧の操作行は1行で、通数・差し込みあり
   expect(items).toContain('差し込みあり')
   expect(items.slice(0, 3)).toEqual(['すべて', '1通のみ', '複数通'])
   expect(items).toContain('未配布')
+})
+
+describe('統括のクーポン（左メニューの「クーポン」）', () => {
+  const coupon = (id: string, name: string, count: number, type: string): HqTemplate => ({
+    ...row(id, name, count), kind: 'coupon', content_summary: '期限 12/07',
+    coupon_facts: { coupon_type: type, starts_at: '2026-12-05T00:00', ends_at: '2026-12-07T23:59', received_count: count ? 1200 : 0, used_count: count ? 34 : 0 },
+  })
+  const COUPONS = [coupon('c-1', '冬の割引', 2, 'discount'), coupon('c-2', '来店のお礼', 0, 'gift')]
+  it('店のクーポン一覧と同じ列に、配布先を足して出す（種類のタブ・数の帯は出さない）', async () => {
+    await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim()).filter(Boolean)
+    expect(heads).toEqual(['クーポン名', 'タイプ', '使える期間', '配布先', '配った数', '使われた数', '状態'])
+    expect(document.body.textContent).toContain('12/5〜12/7')
+    expect(document.body.textContent).toContain('割引')
+    expect(document.body.textContent).not.toContain('期限 12/07')
+    expect(document.querySelector('[role="tab"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('今月送った数')
+    expect(buttons().some((b) => b.textContent?.includes('クーポンを作る'))).toBe(true)
+  })
+  it('配ったものは「公開中」、まだ配っていないものは「下書き」と出す', async () => {
+    await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const rows = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
+    expect(rows.find((text) => text.includes('冬の割引'))).toContain('公開中')
+    expect(rows.find((text) => text.includes('来店のお礼'))).toContain('下書き')
+  })
+  it('配った数・使われた数は合計を出し、まだ配っていない・数えられないものは「—」', async () => {
+    const unknown = { ...COUPONS[0], id: 'c-3', name: '記録なし', coupon_facts: { ...COUPONS[0].coupon_facts!, received_count: null, used_count: null } }
+    await render({ rows: [...COUPONS, unknown], kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const rowOf = (name: string) => [...host.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(name))!
+    const cells = (name: string) => [...rowOf(name).querySelectorAll('td')].map((td) => td.textContent?.trim())
+    expect(cells('冬の割引')).toEqual(expect.arrayContaining(['1,200 人', '34 回']))
+    expect(cells('来店のお礼').filter((text) => text === '—').length).toBeGreaterThanOrEqual(2)
+    expect(cells('記録なし').filter((text) => text === '—').length).toBe(2)
+  })
+  it('0件のときは、空の一覧に作るボタンを重ねて出さない（見出しとフォルダの欄だけ）', async () => {
+    await render({ rows: [], kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    expect(document.body.textContent).toContain('まだクーポンのひな形がありません')
+    expect(buttons().some((b) => b.textContent?.includes('最初のクーポンを作る'))).toBe(false)
+  })
+  it('公開の状態「下書き」で、まだ配っていないものだけに絞る', async () => {
+    window.history.replaceState({}, '', '/hq/coupons?state=draft')
+    await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const names = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
+    expect(names.some((text) => text.includes('来店のお礼'))).toBe(true)
+    expect(names.some((text) => text.includes('冬の割引'))).toBe(false)
+  })
 })

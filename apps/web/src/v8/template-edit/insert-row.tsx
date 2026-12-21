@@ -6,7 +6,7 @@
  * 差し込む文字（{{name}}・{{field.x}}・{{var.x}}・{{date…}}・{{days_until:…}}）は
  * 今の画面（TemplateInsertControls）と同じ。
  */
-import { TEMPLATE_TEXT_MAX_CHARACTERS } from '@line-crm/shared'
+import { TEMPLATE_TEXT_MAX_CHARACTERS, BOOKING_NOTICE_VARIABLES } from '@line-crm/shared'
 import { useRef, useState, type RefObject } from 'react'
 import Button from '@/components/shared/button'
 import ActionMenu from '@/components/shared/action-menu'
@@ -31,6 +31,7 @@ export const DATE_OPTIONS = [
 ]
 
 export const OTHER_OPTIONS = [
+  ...BOOKING_NOTICE_VARIABLES.map(item => ({ value: `{{var.${item.key}}}`, label: `予約のお知らせ：${item.label}` })),
   { value: '{{liff_id}}', label: 'LIFF ID' },
   { value: '{{date+1}}', label: '配信日の1日後' },
   { value: '{{date+3}}', label: '配信日の3日後' },

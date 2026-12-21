@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import dynamic from 'next/dynamic'
-import TagPickerField from './tag-picker-field'
+import TagPickerField, { type TagPickerUsage } from './tag-picker-field'
 import {
   Bell, BookOpen, CalendarDays, ClipboardList, FileText, LayoutGrid, Tag as TagIcon, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
@@ -12,7 +12,7 @@ import * as accountContext from '@/contexts/account-context'
 import { LinePreviewFlex as FlexPreview } from '@/components/shared/line-preview'
 import LinePreview, { LinePreviewMessage } from './line-preview'
 import ListState from './list-state'
-import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../templates/template-preview-model'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { EntityMultiPickerDialog, EntityPickerDialog, EntityPickerField, type EntityPickerCategory, type EntityPickerFolder, type EntityPickerItem } from './entity-picker'
 import { ENTITY_KINDS, TEMPLATE_CATEGORIES, toPickerItems, useEntityFolders, useMaybeAccount, type EntityKind, type EntityLike } from './entity-picker-data'
 
@@ -33,7 +33,7 @@ export type { EntityKind,EntityLike
 
 /** テンプレートの中身の見本（LINE のトーク画面のスマホ）。 */
 export function TemplatePreviewPhone({ templateId, accountName }: { templateId: string | null; accountName?: string }) {
-  const [state, setState] = useState<{ id: string; type: string; content: string } | 'loading' | 'error' | null>(null)
+  const [state, setState] = useState<{ id: string; type: string; content: string; accountId: string | null } | 'loading' | 'error' | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!templateId) { setState(null); return }
@@ -43,19 +43,20 @@ export function TemplatePreviewPhone({ templateId, accountName }: { templateId: 
       .then((res) => {
         if (!current) return
         if (!res?.success) throw new Error('template')
-        setState({ id: templateId, type: res.data.messageType, content: res.data.messageContent })
+        setState({ id: templateId, type: res.data.messageType, content: res.data.messageContent, accountId: res.data.accountId ?? null })
       })
       .catch(() => { if (current) setState('error') })
     return () => { current = false }
   }, [templateId, attempt])
+  const tokenNames = useInsertTokenNames(typeof state === 'object' && state ? state.accountId : null)
   const name = accountName || '公式アカウント'
   return <LinePreview fit title="中身の見本" accountName={name} empty={!templateId ? '候補を選ぶと LINE での見え方が出ます' : false}>
     {state === 'loading' ? <ListState kind="loading" />
       : state === 'error' ? <ListState kind="error" error={new Error('template')} onRetry={() => setAttempt((value) => value + 1)} />
       : state === null ? null
-      : state.type === 'flex' || state.type === 'carousel' ? <FlexPreview content={state.content} />
-      : state.type === 'text' ? <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00">{buildTemplatePreview(state.content, EMPTY_TEMPLATE_REFERENCES).content || '（本文なし）'}</LinePreviewMessage>
-      : <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00">{`${TEMPLATE_CATEGORIES.find((c) => c.id === state.type)?.label ?? 'メッセージ'}を送ります`}</LinePreviewMessage>}
+      : state.type === 'flex' || state.type === 'carousel' ? <FlexPreview content={state.content} tokenNames={tokenNames} />
+      : state.type === 'text' ? <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00" tokenNames={tokenNames}>{state.content || '（本文なし）'}</LinePreviewMessage>
+      : <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time="10:00" tokenNames={tokenNames}>{`${TEMPLATE_CATEGORIES.find((c) => c.id === state.type)?.label ?? 'メッセージ'}を送ります`}</LinePreviewMessage>}
   </LinePreview>
 }
 
@@ -80,6 +81,7 @@ export function FormPreviewPhone({ formId, accountId, accountName }: { formId: s
 
 type KindFieldBase = {
   kind: EntityKind
+  tagUsage?: TagPickerUsage
   label: string
   options: ReadonlyArray<EntityLike>
   candidatesStatus?: 'loading' | 'ready' | 'error'
@@ -122,7 +124,7 @@ export function EntityKindField(props: KindFieldBase & ({ multiple?: false; valu
     const { label, options, disabled, disabledReason, readOnly, invalid, id, buttonRef, describedBy: suppliedDescription } = props
     const describedBy = [suppliedDescription, props['aria-describedby']].filter(Boolean).join(' ') || undefined
     const accountId = props.accountId === undefined ? account?.selectedAccountId ?? null : props.accountId
-    return <TagPickerField id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ id: row.id, name: row.name ?? row.label ?? '', groupId: row.groupId }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} />
+    return <TagPickerField usage={props.tagUsage} id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ ...row, name: row.name ?? row.label ?? '' }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} />
   }
   return <EntityKindPickerField {...props} />
 }

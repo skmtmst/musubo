@@ -1,5 +1,9 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { BasicsStageV8 } from './edit-basics'
 import { ConfirmStageV8,DoneStageV8 } from './edit-confirm'
 import { MessagesStageV8 } from './edit-messages'
@@ -48,6 +52,7 @@ import { BackToReminders, ReminderV8Stepper, type ReminderV8StepKey, ChoiceCardV
 import Toggle from '@/components/shared/toggle';
 import { reminderTriggerLabel } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import Dialog from '@/components/shared/dialog';
 import { emptyValue } from '@/components/shared/empty-value';
 import { CreatePage } from '@/components/templates';
@@ -368,7 +373,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
   }
   if (!subjectDraft || !subjectSettings) {
     const failure = isForbiddenOrRateLimited(loadError) ? loadFailureCopyForRole(loadError, 'リマインダ', role, 'store') : null
-    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title={failure?.title ?? '下書きを表示できませんでした'} description={failure?.description ?? (error || '下書きを読み込めませんでした。')} forbiddenDescription={forbiddenMessageForRole(role, 'store', { error: loadError })} error={loadError ?? undefined} onRetry={() => void loadDraft()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title={failure?.title ?? '下書きを表示できませんでした'} description={failure?.description ?? (error || '下書きを読み込めませんでした。')} forbiddenDescription={forbiddenMessageForRole(role, 'store', { error: loadError })} error={loadError ?? undefined} onRetry={() => loadDraft()} /></SaveErrorScope>
   }
 
   const testIssue = testSend.phase.kind === 'failed' || testSend.phase.kind === 'unknown' ? testSend.phase.message : ''
@@ -392,7 +397,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
    * （notice・noticeSpacing='band'）に入れる。
    */
   const conflictBand = conflict ? (
-    <SaveConflictBand title={<>ほかの人が先にリマインダ「{subjectSettings.name}」を保存しました</>} description="あなたが直した所はまだ保存されていません。このまま保存すると、相手の変更が消えます。" onCompare={() => void openCompare()} compareDisabled={compareBusy} onReload={() => void reloadAfterConflict()} />
+    <SaveConflictBand title={<>ほかの人が先にリマインダ「{subjectSettings.name}」を保存しました</>} description="あなたが直した所はまだ保存されていません。このまま保存すると、相手の変更が消えます。" onCompare={() => openCompare()} compareDisabled={compareBusy} onReload={() => void reloadAfterConflict()} />
   ) : null
 
   const frame: StageFrame = {
@@ -594,7 +599,8 @@ export function TargetStageV8({
   onSaveDraft: () => void
   onCancel: () => void
 }) {
-  const { selectedAccount } = useAccount()
+  const { selectedAccount, selectedAccountId } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const stop = settings.stopConditions
   const condition = (settings.targetCondition ?? null) as SegmentCondition | null
   const mode = condition !== null ? 'condition' : 'all'
@@ -681,7 +687,13 @@ export function TargetStageV8({
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
+          <PreviewFirst preview={<><PhoneV8
+            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
+            chip={firstStep ? '1通目の通知' : '通知は手順3で作ります'}
+            empty={!firstStep}
+            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
+            message={firstStep ? fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません', tokenNames).text : undefined}
+          /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
               { key: '対象者', value: matched == null ? emptyValue('unknown') : `${formatNumber(matched)}人に送る予定` },
@@ -689,13 +701,7 @@ export function TargetStageV8({
               { key: '状態', value: '下書き' },
             ]}
           />
-          <PhoneV8
-            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-            chip={firstStep ? '1通目の通知' : '通知は手順3で作ります'}
-            empty={!firstStep}
-            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
-            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
-          />
+          </PreviewFirst>
         </>
       )}
       footerActions={(

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MENU_SECTIONS } from '@/lib/menu'
-import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
+import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 
 const fixture = vi.hoisted(() => ({
   summary: vi.fn(), accounts: vi.fn(), getHealth: vi.fn(),
@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   get: vi.fn(),
   unansweredCount: vi.fn(),
   accountId: 'account-1',
+  emailInboxEnabled: false,
   pathname: '/',
   style: 'restaurant' as AccountStyle,
 }))
@@ -32,7 +33,7 @@ vi.mock('next/link', async () => {
   const React = await import('react')
   return { default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => React.createElement('a', { href, ...props }, children) }
 })
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId, selectedAccount: { emailInboxEnabled: fixture.emailInboxEnabled } }) }))
 vi.mock('@/lib/use-brand', () => ({ useBrand: () => ({ name: '会社', iconUrl: null }) }))
 vi.mock('@/components/layout/sidebar-identity', () => ({ default: () => <div>identity</div> }))
 vi.mock('@/components/layout/sidebar-version', () => ({ default: () => <div>version</div> }))
@@ -43,7 +44,7 @@ vi.mock('@/lib/api', () => ({
       visibility: fixture.visibility,
       get: fixture.get,
     },
-    inbox: { unanswered: { count: fixture.unansweredCount } },
+    chats: { quickCounts: fixture.unansweredCount },
     nenMembers: { overview: vi.fn(async () => ({ success: true, data: { pendingPhotos: 0 } })) },
     health: { summary: fixture.summary, accounts: fixture.accounts, getHealth: fixture.getHealth },
   },
@@ -78,13 +79,14 @@ beforeEach(() => {
   forgetStaffIdentity()
   clearFeatureVisibilityCache()
   clearSidebarCountCache()
+  fixture.emailInboxEnabled = false
   fixture.pathname = '/'
   fixture.summary.mockReset().mockResolvedValue({ success: true, data: { warningCount: 2, dangerCount: 3 } })
   fixture.accounts.mockReset()
   fixture.getHealth.mockReset()
   fixture.visibility.mockResolvedValue({ success: true, data: { features: ALL_FEATURES_ON } })
   fixture.get.mockResolvedValue({ success: true, data: { features: ALL_FEATURES_ON, sidebarOrder: null, sidebarItemOrder: null, specializedFeatureKeys: [] } })
-  fixture.unansweredCount.mockResolvedValue({ success: true, data: { total: 0, byAccount: [] } })
+  fixture.unansweredCount.mockResolvedValue({ success: true, data: { all: 0, reply: 0, overdue: 0 } })
   window.localStorage.clear()
   window.localStorage.setItem('lh_staff_role', 'owner')
   rememberStaffIdentity({ role: 'owner' } as StaffMember)
@@ -108,4 +110,28 @@ describe('サイドバーの運用警告', () => {
     await act(async () => { window.dispatchEvent(new Event(UNANSWERED_REFRESH_EVENT)); await Promise.resolve() })
     expect(fixture.summary).toHaveBeenCalledTimes(3)
   })
+})
+
+ it('左メニューは選択した店の個人未読会話数を表示し、既読保存後に更新する', async () => {
+  fixture.unansweredCount.mockResolvedValue({ success: true, data: { all: 2, reply: 0, overdue: 0 } })
+  const view = await renderSidebar()
+  const inbox = () => view.container.querySelector('a[href="/chats"]')!
+  await waitFor(() => expect(inbox().textContent).toContain('2'))
+  expect(fixture.unansweredCount).toHaveBeenCalledWith({ accountId: fixture.accountId, unreadOnly: true, channel: 'line' })
+  fixture.unansweredCount.mockResolvedValue({ success: true, data: { all: 0, reply: 0, overdue: 0 } })
+  await act(async () => { window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT)); await Promise.resolve() })
+  await waitFor(() => expect(inbox().textContent).not.toContain('2'))
+ })
+
+it('メール有効時はすべての未読会話を数え、無効にしたらLINEだけに戻す', async () => {
+  fixture.emailInboxEnabled = true
+  fixture.unansweredCount.mockImplementation(async ({channel}) => ({success:true,data:{all:channel==='all'?3:1,reply:0,overdue:0}}))
+  const view = await renderSidebar()
+  const inbox = () => view.container.querySelector('a[href="/chats"]')!
+  await waitFor(() => expect(inbox().getAttribute('data-rail-count')).toBe('3'))
+  expect(fixture.unansweredCount).toHaveBeenCalledWith({accountId:fixture.accountId,unreadOnly:true,channel:'all'})
+  fixture.emailInboxEnabled = false
+  view.rerender(<Sidebar />)
+  await waitFor(() => expect(inbox().getAttribute('data-rail-count')).toBe('1'))
+  expect(fixture.unansweredCount).toHaveBeenLastCalledWith({accountId:fixture.accountId,unreadOnly:true,channel:'line'})
 })

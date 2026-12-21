@@ -37,7 +37,7 @@ export type SavedViewDraft = {
   status: 'all' | 'unread' | 'in_progress' | 'on_hold' | 'resolved'
   /** 一覧上部の「すべて／要返信／1時間以上待ち」。N-020 で期限の2値から3値へ。 */
   quickFilter: 'all' | 'reply' | 'overdue'
-  channel: 'all' | 'line' | 'email'
+  channel: 'all' | 'line' | 'instagram' | 'email'
   assignee: string
   /** 絞り込みパネルの「未読だけ表示」。 */
   unreadOnly: boolean
@@ -184,7 +184,7 @@ export default function SavedViewDialog({
                 {/* 残りではなく「11 / 40文字」。上限が何文字かが分かる。 */}
                 <span className="text-ink-faint text-micro tabular-nums">{name.length} / {NAME_LIMIT}文字</span>
               </div>
-              <SaveErrorField names={["name"]}><SharedTextField
+              <div className="mt-1.5"><SaveErrorField names={["name"]}><SharedTextField
                 id="saved-view-name"
                 value={name}
                 onChange={(event) => { setName(event.target.value); setNameTouched(true); setError('') }}
@@ -198,8 +198,11 @@ export default function SavedViewDialog({
                 */
                 aria-invalid={nameInvalid}
                 aria-describedby={error ? 'saved-view-error' : nameMissing ? 'saved-view-name-hint' : undefined}
-                className={`rounded-control text-ink mt-1.5 h-11 w-full border px-3 text-sm outline-none ${nameInvalid ? 'border-danger' : 'border-hairline'}`}
-              /></SaveErrorField>
+                controlHeight="xl"
+                bordered
+                textSize="body"
+                lineHeight="body"
+              /></SaveErrorField></div>
             </div>
 
             <div>
@@ -263,9 +266,10 @@ export default function SavedViewDialog({
                       value={channel}
                       onChange={(value) => setChannel(value as SavedViewDraft['channel'])}
                       options={[
-                        { value: 'all', label: 'LINE・MAIL' },
+                        { value: 'all', label: 'すべて' },
                         { value: 'line', label: 'LINE' },
-                        { value: 'email', label: 'MAIL' },
+                        { value: 'instagram', label: 'Instagram' },
+                        { value: 'email', label: 'メール' },
                       ]}
                       className="h-9 w-40 text-xs font-medium"
                     />

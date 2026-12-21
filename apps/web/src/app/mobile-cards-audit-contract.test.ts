@@ -186,7 +186,7 @@ describe('2: テンプレート・成果地点の一覧はこの形になる', (
       fireEvent.click(row)
     })
     const panel = await screen.findByRole('dialog')
-    expect(within(panel).getByText('予約リマインド', { selector: 'h2' })).toBeTruthy()
+    expect(within(panel).getByRole('heading', { level: 2 }).textContent).toBe('予約リマインド')
     expect(within(panel).getByRole('region', { name: 'LINEでの見え方' })).toBeTruthy()
     expect(panel.querySelector('[data-line-preview-part="device-frame"]')).toBeTruthy()
     const talk = panel.querySelector('[data-line-preview-part="talk"]')?.textContent ?? ''

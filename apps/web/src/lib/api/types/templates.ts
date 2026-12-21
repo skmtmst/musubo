@@ -1,3 +1,4 @@
+import type { QuestionChoiceAction } from '@line-crm/shared'
 /** 質問テンプレート。シナリオの質問と同じ契約を使う。 */
 export type TemplateQuestion = {
   intro?: string
@@ -6,7 +7,7 @@ export type TemplateQuestion = {
   tapMode: 'single' | 'multiple'
   choices: Array<{
     label: string
-    behavior: 'none' | 'url' | 'tel' | 'add_friend' | 'mail' | 'form' | 'scenario'
+    behavior: 'none' | 'url' | 'tel' | 'add_friend' | 'mail' | 'form' | 'scenario' | 'action'
     url?: string
     tel?: string
     email?: string
@@ -19,6 +20,7 @@ export type TemplateQuestion = {
     addTagIds?: string[]
     scoreChange?: number | null
     removeTagIds?: string[]
+    actions?: QuestionChoiceAction[]
     field?: { fieldId: string; value: string }
   }>
 }

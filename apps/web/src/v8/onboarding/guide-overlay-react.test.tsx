@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GuideOverlay } from './guide-overlay'
+import { MANUAL_HOURS_PROCEDURE } from './guide-script'
 
 /*
   承認済み Pen 枠 14 (orKSi) 共通ルール izsr5 のふるまいを見張る。
@@ -42,14 +43,30 @@ afterEach(() => {
 })
 
 describe('手順別ガイドの重ね表示', () => {
+  it('営業時間を手で入れる店は、台本の代わりに渡された1手順だけを出す（A04）', () => {
+    mountTarget('hours.manual')
+    renderOverlay({ stepKey: 'hours', stepLabel: '営業時間を設定する', stepOrder: 4, procedureOverride: MANUAL_HOURS_PROCEDURE })
+    expect(screen.getByText('手順 1/1')).toBeTruthy()
+    expect(screen.getByText('営業時間を入れましょう')).toBeTruthy()
+    expect(screen.getByText('予約を受ける曜日と時間を入れて、［営業時間を保存］を押してください。')).toBeTruthy()
+    /* Google 用の台本（つなぎましょう）は出さない。 */
+    expect(screen.queryByText('Googleアカウントとつなぎましょう')).toBeNull()
+  })
+
   it('承認済みの文面と手順の数え方を出す（④ 手順 1/3）', () => {
     mountTarget('tables.create')
     renderOverlay()
     expect(screen.getByText('手順 1/3')).toBeTruthy()
     expect(screen.getByText('まず卓を作りましょう')).toBeTruthy()
     expect(screen.getByText(/「卓を作る」を押すと、卓番・表示名や席の条件を設定できます/)).toBeTruthy()
-    expect(screen.getByText('④ 卓と席を登録する（手順 1/3）')).toBeTruthy()
-    expect(screen.getByText('開店準備ガイド')).toBeTruthy()
+    /* A03：黒い帯（ガイド名・進み線・「④ …（手順 1/3）」）は出さない。操作は吹き出しの中。 */
+    expect(screen.queryByText('開店準備ガイド')).toBeNull()
+    expect(screen.queryByText('④ 卓と席を登録する（手順 1/3）')).toBeNull()
+    expect(document.querySelector('[data-guide-bar]')).toBeNull()
+    expect(document.querySelector('[data-guide-note]')).toBeNull()
+    const balloon = document.querySelector('[data-guide-balloon]') as HTMLElement
+    expect(within(balloon).getByRole('button', { name: 'この手順をスキップ' })).toBeTruthy()
+    expect(within(balloon).getByRole('button', { name: '一時停止' })).toBeTruthy()
   })
 
   it('吹き出しを読み上げに乗せる（aria-live）', () => {
@@ -101,7 +118,7 @@ describe('手順別ガイドの重ね表示', () => {
     expect(props.onAdvanceProcedure).toHaveBeenCalledOnce()
   })
 
-  it('ESCと帯の「一時停止」でその場で止める', () => {
+  it('ESCと吹き出しの「一時停止」でその場で止める', () => {
     mountTarget('tables.create')
     const props = renderOverlay()
     fireEvent.keyDown(window, { key: 'Escape' })
@@ -127,7 +144,8 @@ describe('手順別ガイドの重ね表示', () => {
     act(() => { vi.advanceTimersByTime(3000) })
     expect(props.onPause).not.toHaveBeenCalled()
     expect(document.querySelector('[data-guide-balloon]')?.getAttribute('data-guide-balloon')).toBe('hours:1')
-    expect(document.querySelector('[data-guide-bar]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '一時停止' })).toBeTruthy()
+    expect(document.querySelector('[data-guide-bar]')).toBeNull()
   })
 
   it('画面を移って対象が遅れて現れたら、一時停止せずそこを光らせる', async () => {
@@ -144,7 +162,10 @@ describe('手順別ガイドの重ね表示', () => {
   it('リッチメニューを選ぶ間も、ガイドの一時停止とスキップを使える', () => {
     const props = renderOverlay({ stepKey: 'richMenu', stepLabel: 'リッチメニューを選ぶ', stepOrder: 2 })
     expect(document.querySelector('[data-guide-balloon]')).toBeNull()
-    expect(screen.getByText('② リッチメニューを選ぶ')).toBeTruthy()
+    /* 吹き出しが無い手順は、白い小カードに手順の名前と操作を出す（黒い帯は出さない）。 */
+    const note = document.querySelector('[data-guide-note]') as HTMLElement
+    expect(within(note).getByText('② リッチメニューを選ぶ')).toBeTruthy()
+    expect(document.querySelector('[data-guide-bar]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この手順をスキップ' }))
     fireEvent.click(screen.getByRole('button', { name: '一時停止' }))
     expect(props.onAdvanceProcedure).toHaveBeenCalledOnce()
@@ -164,7 +185,7 @@ describe('手順別ガイドの重ね表示', () => {
     renderOverlay({ procedureIndex: 4 })
     expect(document.querySelector('[data-guide-balloon]')?.getAttribute('data-guide-balloon')).toBe('attributes:3')
     expect(screen.getByText('手順 3/3')).toBeTruthy()
-    expect(document.querySelector('[data-guide-bar]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '一時停止' })).toBeTruthy()
   })
 
   it('一時停止中・未開始では出さない', () => {
@@ -173,15 +194,13 @@ describe('手順別ガイドの重ね表示', () => {
     expect(document.querySelector('[data-guide-balloon]')).toBeNull()
   })
 
-  it('進み線は9本で、済みは実データ計測の値のまま出す', () => {
+  it('進み線は重ね表示に出さない（進み具合は上の帯の札で見る）', () => {
     mountTarget('tables.create')
     renderOverlay()
-    const segments = document.querySelectorAll('[class*="segment"]')
-    expect(segments.length).toBe(9)
-    expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(3)
+    expect(document.querySelectorAll('[class*="segment"]').length).toBe(0)
   })
 
-  it('標準スタイルでは「はじめの設定ガイド」と5本の進み線を出し、飲食店向け完了表示を出さない', () => {
+  it('標準スタイルでは白い小カードに手順の名前を出し、飲食店向け完了表示を出さない', () => {
     renderOverlay({
       stepKey: 'attributes',
       stepLabel: '友だちの分け方を決める',
@@ -191,13 +210,13 @@ describe('手順別ガイドの重ね表示', () => {
       guideTitle: 'はじめの設定ガイド',
       segments: [true, true, false, false, false],
     })
-    expect(screen.getByText('はじめの設定ガイド')).toBeTruthy()
-    expect(screen.getByText('② 友だちの分け方を決める')).toBeTruthy()
+    /* ガイド名を読み上げ用に持つ（画面には帯を出さない）。 */
+    const note = within(screen.getByRole('region', { name: 'はじめの設定ガイド' })).getByText('② 友だちの分け方を決める').closest('[data-guide-note]') as HTMLElement
+    expect(within(note).getByText('② 友だちの分け方を決める')).toBeTruthy()
+    expect(within(note).getByRole('button', { name: '一時停止' })).toBeTruthy()
     expect(screen.queryByText(/開店準備/)).toBeNull()
     expect(screen.queryByText(/卓と席/)).toBeNull()
-    const segments = document.querySelectorAll('[class*="segment"]')
-    expect(segments.length).toBe(5)
-    expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(2)
+    expect(document.querySelectorAll('[class*="segment"]').length).toBe(0)
   })
 
   it('スポットライトの暗幕は緑の枠の外側だけに描き、枠の内側へ暗幕パネルを重ねない', () => {

@@ -70,9 +70,9 @@ export function useDeliveryConsents(friendId: string) {
 }
 
 /** 左の要点の1段：宣伝の受け取りを1行で。 */
-export function DeliveryConsentSummary({ status, rows, onRetry }: { status: 'loading' | 'ready' | 'error'; rows: FriendDeliveryConsent[]; onRetry: () => void }) {
+export function DeliveryConsentSummary({ status, rows, onRetry }: { status: 'loading' | 'ready' | 'error'; rows: FriendDeliveryConsent[]; onRetry: () => void | Promise<unknown> }) {
   if (status === 'loading') return <p className={styles.faint}>読み込んでいます</p>
-  if (status === 'error') return <p className={styles.faint}>読み込めませんでした <Button variant="text" size="inline" onClick={onRetry}>もう一度読み込む</Button></p>
+  if (status === 'error') return <p className={styles.faint}>読み込めませんでした <Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={onRetry}>もう一度読み込む</Button></p>
   const marketing = rows.find((row) => row.purpose === 'marketing')
   return <p className={styles.summary}>{`キャンペーン・宣伝：${STATE_LABEL[marketing?.state ?? 'unknown']}`}</p>
 }
@@ -86,7 +86,7 @@ export default function DeliveryConsentDrawer({ open, friendId, friendName, frie
   rows: FriendDeliveryConsent[]
   canEdit: boolean
   status?: 'loading' | 'ready' | 'error'
-  onRetry?: () => void
+  onRetry?: () => void | Promise<unknown>
   onClose: () => void
   onSaved: () => Promise<void> | void
 }) {
@@ -224,7 +224,7 @@ export default function DeliveryConsentDrawer({ open, friendId, friendName, frie
         ) : null}
         <section aria-label="履歴">
           <h3 className={styles.sectionTitle}>履歴</h3>
-          {historyFailed ? <ListState kind="error" title="履歴を読み込めませんでした" onRetry={() => void loadHistory()} /> : events === null ? <ListState kind="loading" title="履歴を読み込んでいます" /> : events.length === 0 ? <p className={styles.faint}>まだ記録はありません。</p> : (
+          {historyFailed ? <ListState kind="error" title="履歴を読み込めませんでした" onRetry={() => loadHistory()} /> : events === null ? <ListState kind="loading" title="履歴を読み込んでいます" /> : events.length === 0 ? <p className={styles.faint}>まだ記録はありません。</p> : (
             <DataTable>
               <thead><TableHeadRow><Th>いつ</Th><Th>目的</Th><Th>前 → 後</Th><Th>だれ</Th></TableHeadRow></thead>
               <tbody>

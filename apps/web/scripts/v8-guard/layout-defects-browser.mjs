@@ -79,7 +79,7 @@ export default function scanLayoutDefects() {
     leaves.push({ el, text, rects: painted, lines, layer })
     // Wrapping is a defect for short labels and names, not prose. Use semantic
     // roles instead of punctuation, page-specific selectors or allowed text.
-    const label = el.closest('button,a,label,legend,h1,h2,h3,h4,h5,h6,th,[role="button"],[role="heading"],[role="tab"],[role="columnheader"],[data-list-name],[data-list-date-time],[data-list-number],[data-kpi-number],[data-select-value],[data-status-pill],[data-page-title]')
+    const label = el.closest('button,a,label,legend,h1,h2,h3,h4,h5,h6,th,[role="button"],[role="heading"],[role="tab"],[role="columnheader"],[data-list-name],[data-list-date-time],[data-list-number],[data-kpi-number],[data-select-value],[data-status-pill],[data-design-node="xRvDB"],[data-page-title]')
     const prose = el.closest('p,pre,textarea,[contenteditable]')
     const shortLabel = label && (!prose || prose.contains(label))
     const explanation = el.closest('small,[role="note"]')

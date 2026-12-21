@@ -144,7 +144,7 @@ describe('Stripe Connectの本人・店・state', () => {
     const row = f.raw.prepare('SELECT * FROM booking_payment_connections').get();
     expect(row).toMatchObject({ provider_account_id: 'acct_fixture1234', test_mode: 1, disconnected_at: null });
     expect(JSON.stringify(row)).not.toContain('DO_NOT_STORE');
-    expect(fetchMock).toHaveBeenCalledWith('https://connect.stripe.com/oauth/token', expect.objectContaining({ method: 'POST', redirect: 'error', body: 'grant_type=authorization_code&code=ac_fixture' }));
+    expect(fetchMock).toHaveBeenCalledWith('https://connect.stripe.com/oauth/token', expect.objectContaining({ method: 'POST', redirect: 'manual', body: 'grant_type=authorization_code&code=ac_fixture' }));
     expect((await callback(state)).status).toBe(400); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it('同時callbackの交換は1件。処理中はつなぎ直しと切断を拒否する', async () => {

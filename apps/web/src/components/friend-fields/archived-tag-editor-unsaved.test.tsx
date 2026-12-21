@@ -60,6 +60,8 @@ describe('保管済みタグ編集の未保存確認', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    // 保存コールバック後、保存中の描画が解除されてから次の操作をする。
+    await waitFor(() => expect((screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement).disabled).toBe(false))
 
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
     expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()

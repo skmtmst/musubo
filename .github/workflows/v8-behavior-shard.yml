@@ -284,6 +284,28 @@ jobs:
         V8_GUARD_BASE: http://127.0.0.1:4310
         V8_GUARD_DETAIL_OUT: /tmp/detail-out
       run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/setup-chip-navigation.test.mjs apps/web/scripts/v8-guard/style-choice-video-layout.test.mjs
+    - name: Train D page regression guards (shard 3)
+      shell: python3 .github/scripts/run-counted-guard.py --step train-d-3 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 3 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/templates-drawer-name.test.mjs apps/web/scripts/v8-guard/templates-folder-move.test.mjs apps/web/scripts/v8-guard/templates-hq-row.test.mjs apps/web/scripts/v8-guard/templates-picker-folders.test.mjs apps/web/scripts/v8-guard/templates-required.test.mjs apps/web/scripts/v8-guard/templates-rich-area-height.test.mjs apps/web/scripts/v8-guard/templates-rich-preview.test.mjs apps/web/scripts/v8-guard/templates-sample-row.test.mjs apps/web/scripts/v8-guard/templates-saved-filters.test.mjs
+    - name: Carousel lists and question actions
+      shell: python3 .github/scripts/run-counted-guard.py --step carousel-question {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 3 }}
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/carousel-question-actions.test.mjs
+    - name: Train D page regression guards (shard 4)
+      shell: python3 .github/scripts/run-counted-guard.py --step train-d-4 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 4 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/field-editor-column.test.mjs apps/web/scripts/v8-guard/form-save-destination-help.test.mjs apps/web/scripts/v8-guard/friends-hq-overflow.test.mjs apps/web/scripts/v8-guard/friends-section-head.test.mjs apps/web/scripts/v8-guard/friends-search-readable.test.mjs apps/web/scripts/v8-guard/owner-coordinates.test.mjs apps/web/scripts/v8-guard/hq-card-folder-color.test.mjs apps/web/scripts/v8-guard/hq-empty-broadcast-create.test.mjs apps/web/scripts/v8-guard/hq-saved-distribution-summary.test.mjs apps/web/scripts/v8-guard/hq-tag-no-phone.test.mjs apps/web/scripts/v8-guard/merged-toolbar.test.mjs apps/web/scripts/v8-guard/preparing-spacing.test.mjs apps/web/scripts/v8-guard/settings-navigation-layout.test.mjs apps/web/scripts/v8-guard/favorite-filters-layout.test.mjs
+    - name: Train D page regression guards (shard 5)
+      shell: python3 .github/scripts/run-counted-guard.py --step train-d-5 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 5 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/booking-lane-refresh.test.mjs apps/web/scripts/v8-guard/broadcast-step-up.test.mjs apps/web/scripts/v8-guard/inflow-ad-forbidden.test.mjs apps/web/scripts/v8-guard/list-inset-ops.test.mjs
     - name: Full V8 behavior shard coverage
       if: steps.scope.outputs.run == 'true'
       run: echo "All full behavior checks assigned to this shard passed."

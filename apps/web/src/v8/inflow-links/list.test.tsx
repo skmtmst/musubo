@@ -1,10 +1,14 @@
-import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
+import { querySupplementaryPageAction } from '@/test-utils/page-action'
 /*
  * V8 友だち追加URLの一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 行の「…」から QR コードの小窓が開く・停止中の行は URL を出さない・
  * 閲覧のみは作る／編集を出さない・未登録 ref は「登録する」・数の帯の未設定の数。
  */
+import { FEATURE_DISABLED_EVENT } from '@/lib/api/transport/session'
+import { fireEvent, waitFor } from '@testing-library/react'
 import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
 import type { StaffMember } from '@line-crm/shared'
 import { currentListLocation, flushListUrlState } from '@/components/shared/list-url-state'
@@ -114,12 +118,10 @@ const rowOf = (refCode: string) => host.querySelector(`[data-row-id="${ROUTES.fi
 describe('V8 友だち追加URLの一覧', () => {
   it('集計に記録がない経路は追加なしの件数と一覧に含まれる', async () => {
     await render()
-    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
-    await act(async () => { presets.click() })
-    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
-    const zero = [...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('友だち追加なし'))!
+    const dialog = await openFavoriteFilters()
+    const zero = [...dialog.querySelectorAll('[role="menuitem"]')].find(button => button.textContent?.includes('友だち追加なし'))!
     expect(zero.textContent).toMatch(/友だち追加なし\s*2/)
-    await act(async () => { zero.click() })
+    await chooseFavoriteFilter(/^友だち追加なし/)
     expect(rowOf('flyer-26s')).toBeTruthy()
     expect(rowOf('ad-summer')).toBeTruthy()
     expect(rowOf('ad-summer')?.querySelector('[class*="colFriends"]')?.textContent).toContain('0 人')
@@ -134,10 +136,10 @@ describe('V8 友だち追加URLの一覧', () => {
     })
     await render()
     expect(rowOf('ad-summer')?.querySelector('[class*="colFriends"]')?.textContent).toBe('—')
-    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
-    await act(async () => { presets.click() })
-    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
-    const buttons = [...dialog.querySelectorAll('button')]
+    expect(rowOf('ad-summer')?.textContent).toContain('受付中')
+    expect(rowOf('ad-summer')?.querySelector('[title="受付しています。計測記録は確認できませんでした。"]')).toBeTruthy()
+    const dialog = await openFavoriteFilters()
+    const buttons = [...dialog.querySelectorAll('[role="menuitem"]')]
     expect(buttons.find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
     expect(buttons.find(button => button.textContent?.includes('友だち追加なし'))?.textContent?.trim()).toBe('友だち追加なし')
   })
@@ -164,10 +166,8 @@ describe('V8 友だち追加URLの一覧', () => {
     })
     await render()
     expect(rowOf('summer-ig')?.querySelector('[class*="colFriends"]')?.textContent).toBe('—')
-    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
-    await act(async () => { presets.click() })
-    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
-    expect([...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
+    const dialog = await openFavoriteFilters()
+    expect([...dialog.querySelectorAll('[role="menuitem"]')].find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
   })
 
   it('アカウントを切り替えて戻しても古い停止確認は実行しない', async () => {
@@ -315,8 +315,8 @@ describe('V8 友だち追加URLの一覧', () => {
 
   it('数の帯の「動きが未設定」は、タグもシナリオも無い登録済みの数（停止中も含む）', async () => {
     await render()
-    const chips = host.querySelector('[role="group"][aria-label="流入経路の絞り込み"]')
-    expect(chips?.textContent).toContain('動きが未設定 2')
+    const chips = await openFavoriteFilters()
+    expect(within(chips).getByRole('menuitem', { name: /^動きが未設定\s*2$/ })).toBeTruthy()
   })
 
   it('数の帯は名前付き操作で未設定へ絞り込み、広告の2つの行き先と行の操作を保つ', async () => {
@@ -497,4 +497,81 @@ it('経路の取得中はフォルダ件数を0件と見せず、取得後に本
   for (let i = 0; i < 4; i += 1) await act(async () => {})
   expect(countFor('すべて')).toBe('すべて3')
   expect(countFor('未分類')).toBe('未分類1')
+})
+
+
+describe('広告連携を利用できないアカウントの案内', () => {
+  it.each([403,500])('広告一覧の%sだけを区別し、流入経路は表示する', async status => {
+    account.id='acc-1'
+    const original=globalThis.fetch
+    const featureDisabled=vi.fn()
+    window.addEventListener(FEATURE_DISABLED_EVENT,featureDisabled)
+    vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+      if(new URL(String(input)).pathname==='/api/ad-platforms')return new Response(JSON.stringify({success:false,error:'unavailable',...(status===403?{code:'FEATURE_DISABLED',featureId:'external_integrations'}:{})}),{status,headers:{'Content-Type':'application/json'}})
+      return original(input,init)
+    })
+    await act(async()=>root.render(<InflowListV8/>))
+    await waitFor(()=>expect(host.textContent).toContain('夏のInstagram投稿'))
+    await waitFor(()=>expect(host.textContent).toContain(status===403?'広告連携は利用対象外です':'読み込めませんでした'))
+    expect(host.textContent?.includes('広告連携は利用対象外です')).toBe(status===403)
+    const adCard=[...host.querySelectorAll('[data-kpi-presentation]')].find(card=>card.querySelector('[data-kpi-label]')?.textContent==='広告とつないだ')!
+    expect(adCard.textContent?.includes('未設定')).toBe(status===403)
+    expect(featureDisabled).not.toHaveBeenCalled()
+    window.removeEventListener(FEATURE_DISABLED_EVENT,featureDisabled)
+    const adLink=host.querySelector('a[href="/inflow-links?tab=ads"]')
+    expect(adLink===null).toBe(status===403)
+    if(status===403){
+      fireEvent.click(adCard.querySelector<HTMLButtonElement>('button[aria-label="広告とつないだの説明"]')!)
+      await waitFor(()=>expect(document.body.textContent).toContain('管理者に広告連携の利用設定と閲覧権限を確認してください'))
+    }
+  })
+})
+
+it('前のアカウントの遅い広告403が届いても、今の接続数を上書きしない',async()=>{
+ const original=globalThis.fetch
+ let reply!:(response:Response)=>void
+ vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const url=new URL(String(input))
+  if(url.pathname==='/api/ad-platforms'){
+   if(url.searchParams.get('lineAccountId')==='acc-a')return new Promise<Response>(resolve=>{reply=resolve})
+   return json({success:true,data:[{id:'ad-b',name:'Bの広告',isActive:true}]})
+  }
+  return original(input,init)
+ })
+ account.id='acc-a';await act(async()=>root.render(<InflowListV8/>))
+ await waitFor(()=>expect(reply).toBeTypeOf('function'))
+ account.id='acc-b';await act(async()=>root.render(<InflowListV8/>))
+ await waitFor(()=>expect(host.textContent).toContain('Bの広告'))
+ await act(async()=>reply(new Response(JSON.stringify({success:false,code:'FEATURE_DISABLED',featureId:'external_integrations'}),{status:403,headers:{'Content-Type':'application/json'}})))
+ expect(host.textContent).toContain('Bの広告')
+ expect(host.textContent).not.toContain('広告連携は利用対象外です')
+})
+
+
+it.each([
+  { label: '権限の403', status: 403, code: 'FORBIDDEN' },
+  { label: '500 FEATURE_DISABLED', status: 500, code: 'FEATURE_DISABLED' },
+  { label: '通信失敗', status: 0, code: '' },
+])('$label を利用対象外にせず読み込み失敗として扱う', async ({ status, code }) => {
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (new URL(String(input)).pathname === '/api/ad-platforms') {
+      if (!status) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ success: false, code }), { status })
+    }
+    return original(input, init)
+  })
+  await act(async () => { root.render(<InflowListV8 />) })
+  await waitFor(() => expect(host.textContent).toContain('夏のInstagram投稿'))
+  await waitFor(() => expect(host.textContent).toContain('読み込めませんでした'))
+  expect(host.textContent).not.toContain('広告連携は利用対象外です')
+})
+
+
+it('計測記録のない有効経路の状態欄に受付中を表示する', async () => {
+  await render()
+  const row = rowOf('ad-summer')!
+  expect(row.textContent).toContain('受付中')
+  expect(row.textContent).not.toContain('計測済')
+  expect(row.querySelector('[title="受付しています。流入の計測記録はまだありません。"]')).toBeTruthy()
 })

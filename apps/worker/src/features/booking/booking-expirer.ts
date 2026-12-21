@@ -1,3 +1,5 @@
+import { bookingNoticeMessages, bookingNoticeHistoryUrl } from './booking-notice-template.js';
+import { renderNotificationText } from './booking-notifier.js';
 import { logger } from '@line-crm/shared/server';
 import type { AccountStyle } from '@line-crm/shared';
 
@@ -14,6 +16,7 @@ import { recordBookingAudit, resolveLineCredential, isOperationCapabilityStopped
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 
 interface StaleRow {
+  liff_id: string | null;
   id: string;
   line_account_id: string;
   friend_id: string;
@@ -50,7 +53,7 @@ export async function runExpirer(
   while (stale.length < 200) {
     const page = await db
     .prepare(
-      `SELECT b.id, b.line_account_id, b.friend_id, b.starts_at,
+      `SELECT la.liff_id,b.id, b.line_account_id, b.friend_id, b.starts_at,
               m.name AS menu_name,
               s.display_name AS staff_name,
               la.channel_access_token,
@@ -152,17 +155,17 @@ export async function runExpirer(
       );
       const timeZone = row.timezone ?? 'Asia/Tokyo';
       const timing = notificationTiming(row.starts_at, timeZone, params.now);
-      await params.sender({
-        channelAccessToken: accessToken,
-        toLineUserId: row.line_user_id,
-        kind: 'expired',
-        ctx: {
+      const ctx = {
           style:row.notification_style??'standard',
           menuName: row.menu_name,
           staffName: row.staff_name,
           startsAt: formatStartsAtForStore(row.starts_at, timeZone),
           ...timing,
-        },
+        };
+      await params.sender({ channelAccessToken: accessToken, toLineUserId: row.line_user_id, kind: 'expired', ctx,
+        messages: await bookingNoticeMessages(db, { accountId: row.line_account_id, to: row.line_user_id, kind: 'expired', now: params.now,
+          values: { reservation_url: bookingNoticeHistoryUrl(row.liff_id), guest_count: '1', reservation_datetime: ctx.startsAt, course_name: ctx.menuName, menu_name: ctx.menuName, staff_name: ctx.staffName },
+          fallback: [{ type: 'text', text: renderNotificationText('expired', ctx) }] }),
       });
     } catch {
       // 通知失敗は許容、expirer 自体は完了

@@ -4,7 +4,6 @@
  */
 
 /* 外側の余白と道具の畳み方は一覧型・共通の道具列が持つ。 */
-.wideTools { display: flex; flex-basis: 100%; flex-direction: column; min-width: 0; gap: var(--polish-space-card); }
 .tableWrap { min-width: 0; }
 .colTrigger { width: var(--tpl-cn-col-trigger); min-width: 0; }
 .colCount { width: var(--tpl-cn-col-count); }

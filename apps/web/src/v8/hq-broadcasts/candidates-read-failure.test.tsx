@@ -45,7 +45,7 @@ vi.mock('@/v8/template-edit/rich', () => ({
 }))
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
-  return { ...actual, api: { ...actual.api, lineAccounts: { list: accounts }, lineAccountFolders: { list: folders }, tags: { list: tagList }, broadcastMessageAssets: { list: assets, upload }, scenarios: { list: scenarioList }, segmentPresets: { list: presetList } } }
+  return { ...actual, api: { ...actual.api, tagGroups: { ...actual.api.tagGroups, list: async () => ({ success: true, data: [] }) }, folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) }, lineAccounts: { list: accounts }, lineAccountFolders: { list: folders }, tags: { list: tagList }, broadcastMessageAssets: { list: assets, upload }, scenarios: { list: scenarioList }, segmentPresets: { list: presetList } } }
 })
 vi.mock('@/lib/staff-role', () => ({ useTenantWideAccess: () => role.value === 'owner' || role.value === 'admin', useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))

@@ -12,31 +12,24 @@ export async function verifySignature(
   body: string,
   signature: string,
 ): Promise<boolean> {
+  // Only canonical SHA-256 base64 signatures are accepted. Decode before
+  // delegating the comparison to the cryptographic implementation.
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(signature)) return false;
+  let decoded: string;
+  try {
+    decoded = atob(signature);
+  } catch {
+    return false;
+  }
+  if (decoded.length !== 32 || btoa(decoded) !== signature) return false;
+  const signatureBytes = Uint8Array.from(decoded, (char) => char.charCodeAt(0));
   const encoder = new TextEncoder();
-
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(channelSecret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ['sign'],
+    ['verify'],
   );
-
-  const signatureBytes = await crypto.subtle.sign(
-    'HMAC',
-    key,
-    encoder.encode(body),
-  );
-
-  // Convert computed HMAC to base64 (safe for all buffer sizes)
-  const bytes = new Uint8Array(signatureBytes);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  const computedBase64 = btoa(binary);
-
-  // Constant-time comparison is not strictly needed here because both strings
-  // are base64 of the same length, but we avoid early-exit for safety.
-  return computedBase64 === signature;
+  return crypto.subtle.verify('HMAC', key, signatureBytes, encoder.encode(body));
 }

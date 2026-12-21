@@ -134,22 +134,25 @@ it('本人未確定では帯/権限印/拒否文を出さず、保存は普通di
   await waitFor(() => expect(calls.update).toHaveBeenCalledTimes(1))
 })
 
-it('入力不足は権限ロックと分け、名前を入れると理由が消えて保存できる', async () => {
+/* 押せる保存：入力不足は権限ロックと分け、押せる形のまま押すと作らずに止めて「保存できません」と赤枠を出す。 */
+it('入力不足は権限ロックと分け、押すと作らずに止め、名前を入れると「保存できません」が消えて保存できる', async () => {
   fixture.search = ''
   render(<ScenarioCreateV8 />)
-  expect((save() as HTMLButtonElement).disabled).toBe(true)
+  expect((save() as HTMLButtonElement).disabled).toBe(false)
   expect(save().hasAttribute('data-permission-locked')).toBe(false)
+  expect(save().getAttribute('aria-disabled')).toBeNull()
   const footer = document.querySelector('[data-template-region="footer"]')!
-  expect(save().getAttribute('aria-description')).toBe('シナリオ名を入力してください')
-  expect((save() as HTMLButtonElement).title).toBe('シナリオ名を入力してください')
+  expect(save().getAttribute('aria-description')).toBeNull()
   expect(within(footer as HTMLElement).queryByRole('status')).toBeNull()
   fireEvent.click(save())
   expect(calls.create).not.toHaveBeenCalled()
+  expect(footer.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
+  expect(name().getAttribute('aria-invalid')).toBe('true')
+  expect(screen.queryByRole('tooltip')).toBeNull()
   fireEvent.change(name(), { target: { value: '新しい案内' } })
   expect((save() as HTMLButtonElement).disabled).toBe(false)
   expect(save().getAttribute('aria-description')).toBeNull()
-  expect((save() as HTMLButtonElement).title).toBe('')
-  expect(within(footer as HTMLElement).queryByText('シナリオ名を入力してください')).toBeNull()
+  expect(footer.querySelector('[data-missing-input]')).toBeNull()
   fireEvent.click(save())
   await waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1))
 })

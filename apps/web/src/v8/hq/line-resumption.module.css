@@ -75,3 +75,5 @@
   .bottomPrimary { width: 100%; }
   .recoveryActions { align-items: stretch; flex-direction: column; }
 }
+
+.progressSteps { margin-bottom: var(--mp-px-23); }

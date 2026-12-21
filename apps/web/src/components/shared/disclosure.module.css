@@ -204,8 +204,8 @@
 
 .itemRow {
   display: grid;
-  grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr) auto auto;
-  grid-template-areas: 'title help . action chevron';
+  grid-template-columns: minmax(0, max-content) auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'title badge help . action chevron';
   align-items: center;
   min-inline-size: 0;
 }
@@ -263,6 +263,16 @@
   z-index: 1;
   display: inline-flex;
   align-items: center;
+  margin-inline-start: var(--polish-space-row);
+  white-space: nowrap;
+}
+
+/* 札は押せる物ではないので重なりの上に出さない。札の上を押しても開閉の押し口（見出しの行いっぱい）に届く。 */
+.itemBadge {
+  grid-area: badge;
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 0;
   margin-inline-start: var(--polish-space-row);
   white-space: nowrap;
 }

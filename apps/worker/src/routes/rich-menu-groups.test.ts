@@ -1393,7 +1393,7 @@ describe('POST /api/rich-menu-groups/:groupId/publish', () => {
       pages: [{
         id: 'p1', group_id: 'gid12345-aaaa', order_index: 0, name: 'p1',
         alias_id: 'lhx-gid12345-0', line_richmenu_id: null,
-        image_r2_key: null, image_content_type: null,
+        image_r2_key: 'menu.png', image_content_type: 'image/png',
         created_at: '', updated_at: '',
         areas: [{
           id: 'a1', page_id: 'p1',

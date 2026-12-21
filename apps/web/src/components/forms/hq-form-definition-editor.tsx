@@ -90,7 +90,7 @@ export default function HqFormDefinitionEditor({
   const portableRefs: FormRefs = useMemo(() => ({
     tags: refs.tags,
     scenarios: refs.scenarios,
-    friendFields: [],
+    friendFields: refs.friendFields,
     reminders: [],
     templates: [],
   }), [refs])

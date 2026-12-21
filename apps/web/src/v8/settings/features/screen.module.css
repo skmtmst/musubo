@@ -359,3 +359,11 @@
 .favoriteButton:disabled { cursor: not-allowed; }
 .favoriteActive { color: var(--color-star-on-edge); }
 .favoriteActive svg { fill: var(--color-star-on); stroke: var(--color-star-on-edge); }
+
+/* 事前確認の答え（A01）。題と［変える］の行、4つの答えの一覧。 */
+.precheckHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.precheckList { display: grid; gap: var(--space-8); margin: 0; }
+.precheckRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-12); font-size: var(--text-body); }
+.precheckRow dt { color: var(--color-ink-secondary); }
+.precheckRow dd { margin: 0; color: var(--color-ink); font-weight: 600; }
+.precheckEmpty { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-body); }

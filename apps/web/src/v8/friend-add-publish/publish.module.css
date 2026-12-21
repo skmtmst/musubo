@@ -18,7 +18,6 @@
 .confirmRows {
   display: flex;
   flex-direction: column;
-  gap: var(--tpl-section-gap);
   margin: 0;
 }
 .confirmRow {
@@ -59,7 +58,6 @@
 .checkList {
   display: flex;
   flex-direction: column;
-  gap: var(--tpl-section-gap);
   margin: 0;
   padding: 0;
   list-style: none;

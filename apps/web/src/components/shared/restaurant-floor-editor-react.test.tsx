@@ -45,7 +45,8 @@ it('店を切り替えた後に古い座席図が届いても、新しい店へ�
 })
 it.each(['2階','テラス'])('名前だけで「%s」を独立したタブとして追加し、再読込せず表示する',async(name)=>{
  api.createFloor.mockImplementation(async()=>{api.floors.mockResolvedValue({data:[floor,{...floor,id:'new',name,kind:'floor',parentFloorId:null,tables:[]}]});return {data:{id:'new'}}})
- render(<RestaurantFloorEditor {...props} canEdit/>);await screen.findByRole('button',{name:'T1・2人卓'})
+ const onFloorsChange=vi.fn()
+ render(<RestaurantFloorEditor {...props} canEdit onFloorsChange={onFloorsChange}/>);await screen.findByRole('button',{name:'T1・2人卓'})
  fireEvent.click(screen.getByRole('button',{name:'階・エリアを追加'}))
  const dialog=screen.getByRole('dialog',{name:'階・エリアを追加'})
  expect(within(dialog).queryByRole('button',{name:'階'})).toBeNull()
@@ -55,6 +56,7 @@ it.each(['2階','テラス'])('名前だけで「%s」を独立したタブと�
  fireEvent.click(within(dialog).getByRole('button',{name:'階・エリアを追加'}))
  await waitFor(()=>expect(api.createFloor).toHaveBeenCalledWith('a','s',name,'floor',null))
  expect(await screen.findByRole('tab',{name})).toBeTruthy()
+ expect(onFloorsChange).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({id:'new',name})]))
  expect(screen.queryByRole('dialog',{name:'階・エリアを追加'})).toBeNull()
 })
 it('空欄では送信せず、追加失敗は窓内に理由と入力を残して再試行できる',async()=>{

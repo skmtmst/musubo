@@ -22,7 +22,7 @@ it.each(['0', 'summary', '1'])('旧URLの段%sでは旧画面を開かず、期�
   fixture.search = `setup=${step}&range=week&view=calendar`
   render(<Host />)
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(fixture.replace).toHaveBeenCalledWith(`/?range=week&view=calendar${step === '1' ? '&guide=richMenu' : ''}`)
+  expect(fixture.replace).toHaveBeenCalledWith(`/?range=week&view=calendar${step === '1' ? '&guide=precheck' : ''}`)
 })
 
 it.each(['viewer', 'staff', null])('役割%sは設定からのURLでも質問を開かない', role => {

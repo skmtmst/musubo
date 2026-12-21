@@ -10,6 +10,7 @@
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { getByRole } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 
@@ -468,10 +469,14 @@ describe('m26m 初回503の偽ゼロを出さない', () => {
     // 絞る前は総数2。
     expect(folderRowButton('すべて').textContent).toBe('すべて2')
 
-    const imageChips = [...host.querySelectorAll<HTMLButtonElement>('button')]
-      .filter((button) => /^画像(?:\s+\d+)?$/.test(button.textContent ?? ''))
-    expect(imageChips).toHaveLength(1)
-    await act(async () => { imageChips[0].click(); await settle() })
+    await act(async () => {
+      getByRole(host, 'button', { name: 'よく使う絞り込み' }).click()
+      await settle()
+    })
+    await act(async () => {
+      getByRole(document.body, 'menuitem', { name: '画像 1' }).click()
+      await settle()
+    })
     await waitForText('1件中 1〜1件')
     // 「すべて」は絞り込み前の総数（overallTotal）のまま。絞り込み後の1件を入れない。
     expect(folderRowButton('すべて').textContent).toBe('すべて2')

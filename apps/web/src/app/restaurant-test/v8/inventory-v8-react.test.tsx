@@ -121,7 +121,7 @@ it('営業時間だけを保存し、日ごとの枠作成を別途求めない'
   fixture.saveOpeningHours.mockImplementation(async()=>{fixture.openingHours.mockResolvedValue({data:{storeId:'store-1',hours:Array.from({length:7},(_,weekday)=>({weekday,periods:[]})),version:2,updatedBy:null,updatedAt:null}});return {success:true,data:{version:2}}})
   render(<InventoryV8 />)
   fireEvent.click(await screen.findByRole('switch', { name: '月曜日に予約を受ける' }))
-  fireEvent.click(await screen.findByRole('button', { name: '開ける時間を保存' }))
+  fireEvent.click(await screen.findByRole('button', { name: '営業時間を保存' }))
   await waitFor(()=>expect(fixture.saveOpeningHours).toHaveBeenCalledWith('account-1',expect.objectContaining({expectedVersion:1,hours:expect.any(Array)})))
   expect(fixture.generateInventory).not.toHaveBeenCalled()
   expect(fixture.saveScopedInventoryAllocation).not.toHaveBeenCalled()

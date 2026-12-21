@@ -26,11 +26,15 @@ export type WorkerBindings = {
      * 未設定の環境（手元・試験）では変換を飛ばして元の画像を保存する。
      */
     CF_IMAGES?: ImagesBinding;
+    HQ_MEDIA_PURGE_ENABLED?: string;
+    HQ_MEDIA_PURGE_D1_PLAN?: 'free'|'paid';
     BANNER_GENERATION_WORKFLOW?: Workflow<BannerGenerationRequest>;
     /** 運営コンソールの返信下書きに使う Workers AI のモデル名。未設定なら routes/ops-support.ts の既定。 */
     OPS_SUPPORT_AI_MODEL?: string;
     EMAIL?: SendEmail;
     CONTACT_EMAIL?: string;
+    /** Dedicated receive-only store forwarding domain; provisioned separately. */
+    ACCOUNT_EMAIL_DOMAIN?: string;
     SUPPORT_INBOUND_EMAIL?: string;
     RESTAURANT_INTAKE_DOMAIN?: string;
     RESTAURANT_TEST_ENABLED?: string;
@@ -85,6 +89,8 @@ export type WorkerBindings = {
     MEET_CALLBACK_SECRET?: string;
     LINE_CHANNEL_SECRET: string;
     LINE_CHANNEL_ACCESS_TOKEN: string;
+    /** 環境別の顧客削除照合鍵。32バイト以上。通常変数やDBへ保存しない。 */
+    CUSTOMER_DELETION_HMAC_SECRET?: string;
     API_KEY: string;
     LEGACY_API_KEY?: string;
     LIFF_URL: string;
@@ -163,6 +169,8 @@ export type WorkerBindings = {
     ADMIN_COOKIE_SAMESITE?: string; // 必要なら Strict/Lax/None を明示的に上書きできる。
     ADMIN_ALLOW_CROSS_SITE?: string; // 'true' opts into SameSite=None cross-site cookies
     X_HARNESS_URL?: string;  // 本人連携に使う X Harness API の URL。
+    /** 検証環境のIG返信は明示的な有効化がある場合だけ許可する。 */
+    INSTAGRAM_STAGING_SEND_ENABLED?: string;
     META_APP_ID?: string;
     META_APP_SECRET?: string;
     // Instagram Login の認証は Facebook ページを使う META_APP 設定とは分離する。

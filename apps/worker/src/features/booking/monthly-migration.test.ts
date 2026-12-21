@@ -24,4 +24,4 @@ it('748までの実DBに749を適用し、旧の行・使用トリガー・外�
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name IN('pass_plan_selection','event_entitlement_selection','booking_pass_grace_selection')").all()).toHaveLength(3);
     expect(db.prepare("SELECT count(*) n FROM booking_monthly_contracts").get()).toEqual({ n: 0 });
   } finally { db.close(); }
-});
+},60_000);

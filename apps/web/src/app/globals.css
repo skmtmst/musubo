@@ -41,7 +41,7 @@
   --font-sans: var(--font-inter), Inter, var(--font-noto-sans-jp), "Noto Sans JP", sans-serif;
 
   /* --- 色：画面の緑は深い緑1色。明るい LINE の緑は［LINE でログイン］など LINE の決まりの所だけ。数を知らせる丸は赤。アクセントを状態表示に使わない。 */
-  --color-line-green: #06c755; --color-line-green-hover: #05b34c; --color-accent: var(--color-accent-deep); --color-accent-hover: #066a35;
+  --color-line-green: #06c755; --color-line-green-hover: #05b34c; --color-brand-instagram: #d6249f; --color-accent: var(--color-accent-deep); --color-accent-hover: #066a35;
   --color-accent-soft: #e8f8ee;
   /*
    * 主ボタンの背景。**白文字が載る前提の緑。**
@@ -502,7 +502,7 @@
 
   --polish-tooltip-width: 288px;
   --polish-tooltip-gap: 8px;
-  --polish-tooltip-bg: #1d1d1f;
+  --polish-tooltip-bg: #5c6370;
   --polish-tooltip-ink: #fff;
   --polish-tooltip-z: 10000;
   --polish-radius-small: 6px;
@@ -565,7 +565,7 @@
   --polish-status-info-ink: #1d4fd7;
   --polish-status-neutral-dot: #94a3b8;
   --polish-status-neutral-bg: #eef0f3;
-  --polish-status-neutral-ink: #3a3f47;
+  --polish-status-neutral-ink: #3a3f47; --polish-status-instagram-dot: var(--color-brand-instagram); --polish-status-instagram-bg: #fbe9f5; --polish-status-instagram-ink: #ad197f;
 }
 :root {
   --polish-table-row: 56px;
@@ -616,7 +616,7 @@
   --tpl-slot-pill-gap: 6px;
   --tpl-slot-links-gap: 14px;         /* 文字リンクの間 */
   --tpl-slot-pill-shadow: 0 1px 2px rgb(15 23 32 / 0.12); /* ［差し替える］［消す］の薄い影 */
-  --tpl-slot-disabled-opacity: var(--polish-disabled-opacity);
+  --tpl-slot-disabled-opacity: var(--polish-disabled-opacity); /* 続き：リッチメニューの画像の「使う範囲を選ぶ」。 */ --tpl-rm-crop-handle: 12px; --tpl-rm-crop-handle-radius: 2px; --tpl-rm-crop-side-min: 240px; --tpl-rm-crop-dim: 0 0 0 9999px rgb(31 42 34 / 0.55); --tpl-rm-crop-working-bg: rgb(31 42 34 / 0.7); --tpl-rm-crop-guide: rgb(255 255 255 / 0.9); --tpl-rm-crop-title: 14px; --tpl-rm-crop-text: 15px; --tpl-rm-crop-hint: 12px; --tpl-rm-soft-title: 13px; --tpl-rm-soft-text: 12px;
 }
 
 :root {
@@ -974,7 +974,7 @@
   --tpl-sd-time-col: 56px; --tpl-sd-staff-h: 60px; --tpl-sd-tools-h: 60px; --tpl-sd-face: 32px; --tpl-sd-month-cell: 92px; --tpl-sd-chart-h: 160px; --tpl-sd-metric-gap: 6px; --tpl-sd-split-h: 8px; --tpl-sd-bar-h: 6px;
   --tpl-sd-dialog-w: 480px; --tpl-sd-now: #b3261e; --tpl-sd-past: rgb(29 29 31 / 0.024); --tpl-sd-line: rgb(29 29 31 / 0.07); --tpl-sd-line-soft: rgb(29 29 31 / 0.03);
   --tpl-sd-booked: rgb(37 99 235 / 0.08); --tpl-sd-active: rgb(22 163 74 / 0.12); --tpl-sd-done: #f2f4f7; --tpl-sd-pending: rgb(249 115 22 / 0.1); --tpl-sd-free: rgb(22 163 74 / 0.08);
-  --tpl-sd-amber: #94600a; --tpl-sd-date-w: 176px; --tpl-sd-date-short-w: 152px; --tpl-sd-entry-pad: 6px 10px 6px 12px; --tpl-sd-name-min: 120px; --tpl-sd-accent-w: 3px; --tpl-sd-ring: 2px; --tpl-sd-week-today: #e8f5ec;
+  --tpl-sd-amber: #94600a; --tpl-sd-date-w: 176px; --tpl-sd-date-short-w: 152px; --tpl-sd-compare-narrow-w: 176px; --tpl-sd-entry-pad: 6px 10px 6px 12px; --tpl-sd-name-min: 120px; --tpl-sd-accent-w: 3px; --tpl-sd-ring: 2px; --tpl-sd-week-today: #e8f5ec;
   /* リマインダの作る②〜⑤・詳細（・・・・・・・）。 */
   --tpl-rm-back-size: 13px; --tpl-rm-label-size: var(--polish-text-support); --tpl-rm-label-lh: 19px; --tpl-rm-note-size: var(--polish-text-note); --tpl-rm-note-lh: 17px; --tpl-rm-small-size: var(--polish-text-support); --tpl-rm-small-lh: 16px; --tpl-rm-tiny-size: 10px; --tpl-rm-tiny-lh: 13px; --tpl-rm-body-size: var(--polish-text-body); --tpl-rm-title-lh: 22px; --tpl-rm-form-title-lh: 1.4; --tpl-rm-form-note-lh: 1.3; --tpl-rm-loose-lh: 1.5; --tpl-rm-rule-lh: 22px;
   --tpl-rm-row-gap-sm: 8px; --tpl-rm-row-gap: 10px; --tpl-rm-row-gap-lg: 12px; --tpl-rm-side-row-gap: var(--polish-space-row); --tpl-rm-choice-gap: 12px; --tpl-rm-field-grid: minmax(0, 1fr) 220px; --tpl-rm-tpl-card-h: 150px;
@@ -1176,7 +1176,7 @@
   --tpl-nph-log-head-pad: 6px 12px; --tpl-nph-log-row-pad: 8px 12px; --tpl-nph-lcol-date: 44px; --tpl-nph-lcol-weight: 64px; --tpl-nph-lcol-stool: 84px; --tpl-nph-lcol-skin: 56px; --tpl-nph-lcol-tear: 48px;
   --tpl-nph-print-pad: 24px; --tpl-nph-print-cell-pad: 4px 6px;
   --tpl-wa-op-dlg-gap: 14px; --tpl-wa-op-sum-gap: 6px; --tpl-wa-op-sum-pad: 10px 12px; --tpl-wa-op-sum-label-w: 150px; --tpl-wa-op-sum-lh: 17px; --tpl-wa-op-col-gap: 8px; --tpl-wa-op-name-w: 200px; --tpl-wa-op-row-pad: 8px 0; --tpl-wa-op-row-lh: 20px; --tpl-wa-op-row-h: var(--polish-table-row); --tpl-wa-op-foot-pad: 14px 0 0;
-  --tpl-wa-rich-shape-gap: 8px; --tpl-wa-rich-shape-w: 72px; --tpl-wa-rich-shape-inner-gap: 4px; --tpl-wa-rich-glyph: 56px; --tpl-wa-rich-glyph-radius: var(--polish-radius-small); --tpl-wa-rich-glyph-ring: 2px; --tpl-wa-rich-glyph-line: 0.5px; --tpl-wa-rich-label-lh: 16px; --tpl-wa-rich-img: 160px; --tpl-wa-rich-img-gap: 12px; --tpl-wa-rich-side-gap: 8px; --tpl-wa-rich-col-gap: 8px; --tpl-wa-rich-chip-w: 56px; --tpl-wa-rich-kind-w: 160px; --tpl-wa-rich-h: 36px; --tpl-wa-rich-head-lh: 17px; --tpl-wa-rich-pick-pad: 0 10px 0 12px; --tpl-wa-rich-pick-gap: 6px; --tpl-wa-rich-warn-pad: 10px 12px; --tpl-wa-rich-phone-w: 200px; --tpl-wa-rich-phone-radius: 14px;
+  --tpl-wa-rich-shape-gap: 8px; --tpl-wa-rich-shape-w: 72px; --tpl-wa-rich-shape-inner-gap: 4px; --tpl-wa-rich-glyph: 56px; --tpl-wa-rich-glyph-radius: var(--polish-radius-small); --tpl-wa-rich-glyph-ring: 2px; --tpl-wa-rich-glyph-line: 0.5px; --tpl-wa-rich-label-lh: 16px; --tpl-wa-rich-img: 184px; --tpl-wa-rich-img-gap: 12px; --tpl-wa-rich-side-gap: 8px; --tpl-wa-rich-col-gap: 8px; --tpl-wa-rich-chip-w: 56px; --tpl-wa-rich-kind-w: 160px; --tpl-wa-rich-h: 36px; --tpl-wa-rich-head-lh: 17px; --tpl-wa-rich-pick-pad: 0 10px 0 12px; --tpl-wa-rich-pick-gap: 6px; --tpl-wa-rich-warn-pad: 10px 12px; --tpl-wa-rich-phone-w: 200px; --tpl-wa-rich-phone-radius: 14px;
   --tpl-wa-af-card-pad: var(--polish-space-card); --tpl-wa-af-card-gap: var(--polish-space-row); --tpl-wa-af-head-gap: 2px; --tpl-wa-af-title-lh: 22px; --tpl-wa-af-note-lh: 17px; --tpl-wa-af-field-gap: var(--polish-space-field); --tpl-wa-af-label-lh: 20px; --tpl-wa-af-pair-gap: var(--polish-space-field); --tpl-wa-af-switch-pad: 10px 12px; --tpl-wa-af-switch-gap: 12px; --tpl-wa-af-side-pad: var(--polish-space-card); --tpl-wa-af-side-gap: 6px; --tpl-wa-af-side-title-size: var(--polish-text-section); --tpl-wa-af-side-title-lh: 20px; --tpl-wa-af-side-note-lh: 16px; --tpl-wa-af-preview-pad: 12px; --tpl-wa-af-preview-gap: 4px; --tpl-wa-af-preview-lh: 19px; --tpl-wa-af-care-lh: 19px; --tpl-wa-af-back-lh: 19px;
   --tpl-an-flow-w: 300px; --tpl-an-flow-gap: 10px; --tpl-an-flow-pad: 16px; --tpl-an-flow-track-h: 8px; --tpl-an-flow-track-radius: var(--polish-radius-small); --tpl-an-routes-split-gap: 12px; --tpl-an-routes-main-gap: 8px; --tpl-an-link-gap: 4px; --tpl-an-link-lh: 18px;
   --tpl-an-search-w: 300px; --tpl-an-select-w: 150px; --tpl-an-col-170: 170px; --tpl-an-col-90: 90px; --tpl-an-note-box-pad: 10px 12px; --tpl-an-pill-gap: 4px; --tpl-an-pill-pad: 2px 8px; --tpl-an-pill-dot: 6px;
@@ -1482,7 +1482,7 @@
   --tpl-preview-title-size: var(--polish-text-section); --tpl-preview-title-lh: 23px; --tpl-tabs-pad-bottom: 10px; --tpl-tabs-text-lh: 18px; --tpl-tabs-compact-lh: 18.5px; --tpl-tabs-compact-line-overlap: -2px;
   --tpl-chip-h: 36px; --tpl-chip-pad: 0 10px; --tpl-chip-gap: 4px; --tpl-body-pad: var(--polish-space-card); --tpl-body-gap: var(--polish-space-row); --tpl-body-lh: 22px; --tpl-insert-pad: 0 14px; --tpl-body-spacer: 24px; --tpl-chip-row-gap: 4px; --tpl-rule-row-gap: 12px; --tpl-chip-label-lh: 20px; --tpl-kw-chip-pad: 4px 6px 4px 10px; --tpl-kw-input-w: 200px; --tpl-kw-input-pad: 0 12px; --tpl-seg-btn-h: 32px; --tpl-seg-btn-pad: 0 12px; --tpl-weekday-w: 48px; --tpl-field-gap-basic: var(--polish-space-row); --tpl-count-num-size: 24px; --tpl-count-num-lh: 29px; --tpl-summary-key-w: 140px; --tpl-summary-val-lh: 21px; --tpl-summary-gap: var(--polish-space-field); --tpl-conflict-desc-lh: 18px; --tpl-rule-note-lh: 16px;
   /* : 共通の行（V8）の44pxの高さ・52pxの行間。 */
-  --tpl-action-row-compact-pad: 8px 12px; --tpl-action-kind-w: 112px; --tpl-dic-selected-row-h: 40px; --tpl-dic-available-h: 232px; --tpl-dic-gap-tight: 4px; --tpl-action-list-gap: 8px; --tpl-action-icon-box: 24px; --tpl-action-grip-w: 16px;
+  --tpl-action-row-compact-pad: 8px 12px; --tpl-action-kind-w: 112px; --tpl-dic-selected-row-h: 40px; --tpl-dic-available-h: 232px; --tpl-dic-body-max: calc(100dvh - 200px); --tpl-dic-list-max: min(320px, calc(100dvh - 360px)); --tpl-dic-gap-tight: 4px; --tpl-action-list-gap: 8px; --tpl-action-icon-box: 24px; --tpl-action-grip-w: 16px;
   --tpl-action-row-pad: 10px 12px; --tpl-action-row-gap: 10px; --tpl-action-select-w: 140px;
   /* LINEアカウントの詳細・送受信を止める・資格情報・アーカイブ・登録の編集・乗り換え。 */
   /* acct：登録の手順の下と、乗り換えの本文の寸法（既定の設定フォームは保つ）。 */
@@ -1548,7 +1548,7 @@
   --tpl-tg2-step-no: 24px;
   --tpl-tg2-map-pad: 12px 0; --tpl-tg2-menu-w: 170px; --tpl-tg2-menu-image-h: 80px; --tpl-tg2-link-w: 96px; --tpl-tg2-link-icon-w: 28px; --tpl-tg2-link-icon-h: 16px; --tpl-tg2-warn-pad: 10px 12px; --tpl-tg2-check-pad: 8px 0; --tpl-tg2-box-gap: 4px;
   --tpl-tg2-folder-w: 220px; --tpl-tg2-seg-pad: 6px 12px; --tpl-tg2-pick-pad: 0 10px 0 12px; --tpl-tg2-bubble-pad: 10px 14px;
-  --tpl-carousel-upload-w: 180px; --tpl-carousel-upload-h: 136px; --tpl-carousel-upload-icon: 16px; --tpl-carousel-upload-border: #9fc4ab; --tpl-carousel-upload-bg: #d9e6dd;
+  --tpl-carousel-upload-w: 180px; --tpl-carousel-media-first-w: 240px; --tpl-carousel-upload-h: 136px; --tpl-carousel-upload-icon: 16px; --tpl-carousel-upload-border: #9fc4ab; --tpl-carousel-upload-bg: #d9e6dd;
   --tpl-tg2-image-w: 160px; --tpl-tg2-image-h: 106px; --tpl-tg2-image-icon: 16px; --tpl-tg2-col-label: 220px; --tpl-tg2-col-kind: 160px; --tpl-tg2-stat-pad: 10px 0; --tpl-tg2-slide-w: 170px; --tpl-tg2-slide-peek: 60px; --tpl-tg2-slide-image-h: 110px; --tpl-tg2-slide-radius: var(--polish-radius-card); --tpl-tg2-slide-body-pad: 8px 10px; --tpl-tg2-avatar: 34px; --tpl-tg2-swipe-pad: 2px 10px; --tpl-tg2-swipe-size: 10px;
   --tpl-tg2-info-pad: 14px 24px 0; --tpl-tg2-pill-pad: 2px 8px; --tpl-tg2-pill-gap: 4px; --tpl-tg2-pill-dot: 6px; --tpl-tg2-pill-lh: 18px;
   --tpl-tg2-safety-pad: 16px 24px; --tpl-tg2-safety-gap: 6px; --tpl-tg2-safety-body-size: var(--polish-text-body);
@@ -1568,7 +1568,7 @@
   /* 作っていない画面の一式（運営 ログイン2段目  ほか）。 */
   --tpl-ms-otp-passkey-status-bg: #e8f7ee; --tpl-ms-otp-passkey-divider: #e5e8eb; --tpl-ms-otp-page-pad: 32px 16px; --tpl-ms-otp-card-w: 420px; --tpl-ms-otp-card-pad: var(--polish-space-card); --tpl-ms-otp-card-gap: var(--polish-space-row); --tpl-ms-otp-card-radius: var(--polish-radius-card); --tpl-ms-otp-card-shadow: var(--card-shadow);
   --tpl-ms-otp-title-size: var(--polish-text-section); --tpl-ms-otp-title-lh: 29px; --tpl-ms-otp-desc-size: var(--polish-text-body); --tpl-ms-otp-desc-lh: 19px; --tpl-ms-otp-label-size: var(--polish-text-support); --tpl-ms-otp-label-lh: 20px; --tpl-ms-otp-field-gap: var(--polish-space-field);
-  --tpl-ms-otp-btn-h: 36px; --tpl-ms-otp-icon: 16px; --tpl-ms-otp-foot-size: 12px; --tpl-ms-otp-foot-lh: 16px; --tpl-auth-card-w: 400px; --tpl-auth-page-bg: var(--color-ground); --tpl-auth-card-shadow: var(--card-shadow); --tpl-auth-card-w-wide: 440px; --tpl-auth-card-pad: var(--space-24) var(--space-24) var(--space-16); --tpl-auth-card-gap: var(--space-16); --tpl-auth-card-radius: var(--radius-raised-card); --tpl-auth-head-mark: 32px; --tpl-auth-head-mark-radius: var(--radius-control); --tpl-auth-head-gap: 10px; --tpl-auth-head-pad: var(--space-16); --tpl-auth-head-name-lh: 17px; --tpl-auth-title-size: var(--text-title); --tpl-auth-title-lh: 28px; --tpl-auth-status-lh: 18px; /* ログイン・二段階認証の白いカード（統括のアカウントのカードと同じ作り：左寄せ・頭に会社の印・くっきりした影・角 14）。ログインの 1 段目と 2 段目は同じ地・同じ幅・枠の線なしで影だけ。 */
+  --tpl-ms-otp-btn-h: 36px; --tpl-ms-otp-icon: 16px; --tpl-ms-otp-foot-size: 12px; --tpl-ms-otp-foot-lh: 16px; --tpl-auth-card-w: 400px; --tpl-auth-flow-card-w: 440px; --tpl-auth-enroll-card-w: 480px; --tpl-auth-page-bg: var(--color-ground); --tpl-auth-card-shadow: var(--card-shadow); --tpl-auth-card-w-wide: 440px; --tpl-auth-card-pad: var(--space-24) var(--space-24) var(--space-16); --tpl-auth-card-gap: var(--space-16); --tpl-auth-card-radius: var(--radius-raised-card); --tpl-auth-head-mark: 32px; --tpl-auth-head-mark-radius: var(--radius-control); --tpl-auth-head-gap: 10px; --tpl-auth-head-pad: var(--space-16); --tpl-auth-head-name-lh: 17px; --tpl-auth-title-size: var(--text-title); --tpl-auth-title-lh: 28px; --tpl-auth-status-lh: 18px; /* ログイン・二段階認証の白いカード（統括のアカウントのカードと同じ作り：左寄せ・頭に会社の印・くっきりした影・角 14）。ログインの 1 段目と 2 段目は同じ地・同じ幅・枠の線なしで影だけ。 */
   --tpl-ms-key-gap: 14px; --tpl-ms-key-box-pad: 10px 12px; --tpl-ms-key-box-radius: var(--polish-radius-control); --tpl-ms-key-row-gap: 8px; --tpl-ms-key-note-lh: 17px; --tpl-ms-key-token-size: 12px; --tpl-ms-key-btn-h: 36px;
   --tpl-ms-key-head-pad: 24px 24px 0; --tpl-ms-key-title-size: var(--polish-text-section); --tpl-ms-key-title-lh: 25px; --tpl-ms-key-content-pad: 14px 24px 0; --tpl-ms-key-foot-margin: 14px 24px 24px;
   --tpl-ms-key-body-gap: 12px; --tpl-ms-key-micro-lh: 16px; --tpl-ms-key-info-gap: 10px; --tpl-ms-key-info-pad: 10px 14px; --tpl-ms-key-info-lh: 20px; --tpl-ms-key-col-gap: 12px; --tpl-ms-key-head-row-pad: 10px 16px;
@@ -1839,7 +1839,7 @@
   --tpl-rs-inv-band-gap: 10px; --tpl-rs-inv-conflict-pad: 12px 16px; --tpl-rs-inv-side-w: 320px; --tpl-rs-inv-date-h: 32px; --tpl-rs-inv-date-pad: 10px; --tpl-rs-inv-total-pad: 12px 14px; --tpl-rs-inv-remainder-pad: 8px 12px;
   --tpl-rs-inv-col-gap: 14px; --tpl-rs-inv-side-pad: var(--polish-space-card); --tpl-rs-inv-row-h: 35px; --tpl-rs-inv-col-time: 82px; --tpl-rs-inv-col-use: 134px; --tpl-rs-inv-col-seats: 70px; --tpl-rs-inv-col-free: 72px; --tpl-rs-inv-col-pad-num: 32px; --tpl-rs-inv-col-pad-end: 32px; --tpl-rs-inv-col-use-bar: 120px; --tpl-rs-inv-bar-h: 8px;
   --tpl-rs-inv-day-pad: 10px 0; --tpl-rs-inv-day-head-w: 64px; --tpl-rs-inv-time-w: 88px; --tpl-rs-inv-cell-h: 64px; --tpl-rs-inv-cell-line: 1.5px; --tpl-rs-occupied-bg: #fdecea; --tpl-rs-occupied-line: #c0392b; --tpl-rs-inv-check-pad: 8px 12px;
-  --tpl-rs-inv-today-gap: 16px; --tpl-rs-inv-today-w: auto; --tpl-rs-inv-today-card-w: 300px; --tpl-rs-inv-today-inner: 3px; --tpl-rs-inv-ch-head-h: var(--polish-table-head); --tpl-rs-inv-ch-row-h: var(--polish-table-row); --tpl-rs-inv-ch-name: 202px; --tpl-rs-inv-ch-method: 142px; --tpl-rs-inv-ch-status: 142px; --tpl-rs-inv-ch-today: 62px; --tpl-rs-inv-ch-last: 122px; --tpl-rs-inv-ch-unread: 92px; --tpl-rs-inv-ch-ops: 130px; --tpl-rs-inv-bar-gap: 8px;
+  --tpl-rs-inv-today-gap: 16px; --tpl-rs-inv-today-w: auto; --tpl-rs-inv-today-card-w: 300px; --tpl-rs-inv-today-inner: 3px; --tpl-rs-inv-ch-head-h: var(--polish-table-head); --tpl-rs-inv-ch-row-h: var(--polish-table-row); --tpl-rs-inv-ch-name: 202px; --tpl-rs-inv-verify-name: 160px; --tpl-rs-inv-verify-state: 96px; --tpl-rs-inv-verify-row-h: 64px; --tpl-rs-inv-verify-digit: 40px; --tpl-rs-inv-ch-method: 142px; --tpl-rs-inv-ch-status: 142px; --tpl-rs-inv-ch-today: 62px; --tpl-rs-inv-ch-last: 122px; --tpl-rs-inv-ch-unread: 92px; --tpl-rs-inv-ch-ops: 130px; --tpl-rs-inv-bar-gap: 8px;
   --tpl-rs-rsv-head-row-gap: 10px; --tpl-rs-rsv-title-w: 362px; --tpl-rs-rsv-store-w: 180px; --tpl-rs-rsv-gap: 14px; --tpl-rs-rsv-seg-pad: 2px; --tpl-rs-rsv-seg-item-pad: 6px 12px; --tpl-rs-rsv-stat-pad: 14px;
   --tpl-rs-rsv-date-size: 15px; --tpl-rs-rsv-date-lh: 22px; --tpl-rs-rsv-source-w: 150px; --tpl-rs-rsv-side-min: 280px;
   --tpl-rs-rsv-cal-head-h: 34px; --tpl-rs-rsv-cal-col-w: 94px; --tpl-rs-rsv-cal-head-pad: 10px 8px 8px; --tpl-rs-rsv-cal-time-w: 50px; --tpl-rs-rsv-cal-row-h: var(--polish-table-row); --tpl-rs-rsv-cal-time-pad: 6px 8px 0; --tpl-rs-rsv-cal-time-pad-side: 8px;
@@ -2999,7 +2999,7 @@ html:root [role='table'] [role='row']:not(:has([role='columnheader'])):hover { b
   --color-badge-success-bg: var(--polish-status-success-bg); --color-badge-success: var(--polish-status-success-ink);
   --color-badge-warning-bg: var(--polish-status-warning-bg); --color-badge-warning: var(--polish-status-warning-ink);
   --color-badge-danger-bg: var(--polish-status-danger-bg); --color-badge-danger: var(--polish-status-danger-ink);
-  --color-badge-info-bg: var(--polish-status-info-bg); --color-badge-info: var(--polish-status-info-ink);
+  --color-badge-info-bg: var(--polish-status-info-bg); --color-badge-info: var(--polish-status-info-ink); --color-badge-instagram-bg: var(--polish-status-instagram-bg); --color-badge-instagram: var(--polish-status-instagram-ink);
   --tpl-folder-create-h: 36px;
   --tpl-folder-create-pad: 0 16px;
   --tpl-button-weight: 500;

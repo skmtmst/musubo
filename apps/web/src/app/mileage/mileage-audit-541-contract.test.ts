@@ -146,7 +146,7 @@ describe('マイル各画面のCSV・日時往復・下書き失敗清掃・全�
     render(React.createElement(MileageShell.Provider, {
       value: { tab: 'balances', readonly: false, narrow: false, counts: {}, setCount: () => {} },
     }, React.createElement(V8BalancesTab)))
-    const balBtn = await screen.findByRole('button', { name: 'この頁の残高を CSV' })
+    const balBtn = await screen.findByRole('button', { name: 'このページをCSVで書き出す' })
     await waitFor(() => expect((balBtn as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(balBtn)
     expect(await capturedBlob!.text()).toContain("'=CMD()")
@@ -155,7 +155,7 @@ describe('マイル各画面のCSV・日時往復・下書き失敗清掃・全�
     render(React.createElement(MileageShell.Provider, {
       value: { tab: 'score', readonly: false, narrow: false, counts: {}, setCount: () => {} },
     }, React.createElement(V8ScoreTab)))
-    const scoreBtn = await screen.findByRole('button', { name: 'この頁の行動スコアをCSVで書き出す' })
+    const scoreBtn = await screen.findByRole('button', { name: 'このページをCSVで書き出す' })
     await waitFor(() => expect((scoreBtn as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(scoreBtn)
     expect(await capturedBlob!.text()).toContain("'=FORMULA()")

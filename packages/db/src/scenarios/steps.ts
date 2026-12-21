@@ -58,6 +58,7 @@ export async function updateScenarioStep(
   db: D1Database,
   id: string,
   updates: UpdateScenarioStepInput,
+  scenarioId: string,
 ): Promise<ScenarioStep | null> {
   const fields: string[] = [];
   const values: unknown[] = [];
@@ -133,27 +134,28 @@ export async function updateScenarioStep(
   }
 
   if (fields.length > 0) {
-    values.push(id);
+    values.push(id,scenarioId);
     await db.batch([
-      db.prepare(`UPDATE scenario_steps SET ${fields.join(', ')} WHERE id = ?`).bind(...values),
+      db.prepare(`UPDATE scenario_steps SET ${fields.join(', ')} WHERE id = ? AND scenario_id = ?`).bind(...values),
       db.prepare('UPDATE scenarios SET content_revision = content_revision + 1 WHERE id = (SELECT scenario_id FROM scenario_steps WHERE id = ?) AND changes() > 0').bind(id),
     ]);
   }
 
   const updated = await db
-    .prepare(`SELECT * FROM scenario_steps WHERE id = ?`)
-    .bind(id)
+    .prepare(`SELECT * FROM scenario_steps WHERE id = ? AND scenario_id = ?`)
+    .bind(id,scenarioId)
     .first<ScenarioStep>();
   // 467: 手順の保存で参照表を書き換える。消えた手順の参照はここで消える。
   if (updated) await refreshScenarioReferences(db, updated.scenario_id);
   return updated;
 }
 
-export async function deleteScenarioStep(db: D1Database, id: string, confirmation?: { scenarioId: string; expectedRevision: number }): Promise<void> {
+export async function deleteScenarioStep(db: D1Database, id: string, scenarioId:string, confirmation?: { scenarioId: string; expectedRevision: number }): Promise<void> {
   const target = await db
-    .prepare(`SELECT scenario_id FROM scenario_steps WHERE id = ?`)
-    .bind(id)
+    .prepare(`SELECT scenario_id FROM scenario_steps WHERE id = ? AND scenario_id = ?`)
+    .bind(id,scenarioId)
     .first<{ scenario_id: string }>();
+  if (!target) return;
   if (confirmation) {
     try {
       await db.batch([
@@ -170,8 +172,8 @@ export async function deleteScenarioStep(db: D1Database, id: string, confirmatio
   } else {
     await db.batch([
       db.prepare(`UPDATE scenarios SET content_revision = content_revision + 1
-        WHERE id = (SELECT scenario_id FROM scenario_steps WHERE id = ?)`).bind(id),
-      db.prepare(`DELETE FROM scenario_steps WHERE id = ?`).bind(id),
+        WHERE id = (SELECT scenario_id FROM scenario_steps WHERE id = ? AND scenario_id = ?)`).bind(id,scenarioId),
+      db.prepare(`DELETE FROM scenario_steps WHERE id = ? AND scenario_id = ?`).bind(id,scenarioId),
     ]);
   }
   // 467: 消えた手順の参照を数え直す。

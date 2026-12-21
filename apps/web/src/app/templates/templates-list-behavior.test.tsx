@@ -288,7 +288,12 @@ describe('種類と数の書き方', () => {
     await renderList()
     expect(screen.getByLabelText('種類：その他')).toBeTruthy()
     expect(screen.getByLabelText('種類：カード型')).toBeTruthy()
-    expect(screen.getByLabelText('種類：カルーセル')).toBeTruthy()
+    expect(document.querySelector('tbody')?.textContent).not.toMatch(/sticker|Flex|Carousel/)
+    expect(screen.queryByText('横にめくるご案内')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /^カルーセル/ })) })
+    await settle()
+    expect(await screen.findByText('横にめくるご案内')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /^カルーセル/ }).getAttribute('aria-selected')).toBe('true')
     expect(document.querySelector('tbody')?.textContent).not.toMatch(/sticker|Flex|Carousel/)
   })
 

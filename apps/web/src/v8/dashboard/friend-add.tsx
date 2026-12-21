@@ -4,7 +4,7 @@ import CopyTextButton from '@/components/shared/copy-text-button'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Copy, GitBranch, QrCode } from 'lucide-react'
+import { Copy, GitBranch, Link2, QrCode } from 'lucide-react'
 import type { EntryRoute } from '@line-crm/shared'
 import { api, type DashboardOverview } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -111,7 +111,7 @@ export function FriendAddLink({ officialProfileUrl, visualQa, canManage, dialogO
           <SaveErrorField names={["routeId","route_id"]}><EntitySelect
             value={routeId || '__base_url__'}
             onChange={(value) => setRouteId(value === '__base_url__' ? '' : value)}
-            aria-label="発行中の追加URL"
+            aria-label="発行中の追加URL" windowIcon={Link2}
             disabled={routes === null}
             options={[
               { value: '__base_url__', label: '基本の追加URL', color: 'var(--tpl-picker-selected-dot)' },
@@ -125,13 +125,15 @@ export function FriendAddLink({ officialProfileUrl, visualQa, canManage, dialogO
         ) : null}
       </div>
       <div className={styles.linkRow}>
-        <SaveErrorField names={["link"]}><SharedTextField
+        <div className="min-w-0 flex-1"><SaveErrorField names={["link"]}><SharedTextField
           readOnly
           value={link}
           onFocus={(event) => event.currentTarget.select()}
           aria-label="友だち追加リンク"
-          className={styles.urlField}
-        /></SaveErrorField>
+          textSize="caption"
+          lineHeight="compact"
+          tone="secondary"
+        /></SaveErrorField></div>
         <CopyTextButton value={link} label="コピーする" icon={<Copy size={16} aria-hidden="true" />} variant="secondary" aria-label="友だち追加URLをコピー" />
         <Button type="button" onClick={() => writeQr(routeId || 'base')}>
           <QrCode size={16} aria-hidden="true" />QRを表示

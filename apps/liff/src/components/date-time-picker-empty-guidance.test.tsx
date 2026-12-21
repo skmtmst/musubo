@@ -45,15 +45,15 @@ describe('空きのない週の担当案内', () => {
     expect(api.availability).toHaveBeenCalledTimes(2);
     expect(vi.mocked(api.availability).mock.calls[1]).toEqual(vi.mocked(api.availability).mock.calls[0]);
   });
-  it('次週へ進むと同じ担当の取得期間が5日進む', async () => {
+  it('次週へ進むと同じ担当の取得期間が7日進む', async () => {
     const callbacks = draw(1); await screen.findByText(neutral);
     fireEvent.click(screen.getByRole('button', { name: '次の週を見る' }));
     await waitFor(() => expect(api.availability).toHaveBeenCalledTimes(2));
     const calls = vi.mocked(api.availability).mock.calls;
     expect(calls[1].slice(0, 2)).toEqual(['menu', 'staff']);
     expect(calls[0][2]).toBe('2026-11-01');
-    expect(calls[1][2]).toBe('2026-11-06');
-    expect(calls[1][3]).toBe('2026-11-10');
+    expect(calls[1][2]).toBe('2026-11-08');
+    expect(calls[1][3]).toBe('2026-11-14');
     expect(await screen.findByText(neutral)).toBeTruthy();
     expect(callbacks.select).not.toHaveBeenCalled(); expect(callbacks.confirm).not.toHaveBeenCalled();
   });

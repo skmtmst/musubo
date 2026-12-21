@@ -95,12 +95,85 @@ CREATE TABLE _617_backup_templates (id TEXT PRIMARY KEY, folder_id TEXT);
 
 CREATE TABLE _617_backup_webinars (id TEXT PRIMARY KEY, folder_id TEXT);
 
+CREATE TABLE _807_backup_folder_memberships (entity_table TEXT NOT NULL, entity_id TEXT NOT NULL, folder_id TEXT NOT NULL, PRIMARY KEY(entity_table,entity_id));
+
+CREATE TABLE _807_backup_folders(
+  id TEXT,
+  kind TEXT,
+  name TEXT,
+  parent_id TEXT,
+  display_order INT,
+  created_at TEXT,
+  updated_at TEXT,
+  color TEXT,
+  account_id TEXT,
+  revision INT
+);
+
 CREATE TABLE account_ai_features (
  account_id TEXT NOT NULL REFERENCES line_accounts(id),feature TEXT NOT NULL CHECK(feature IN('banner','google_review')),
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN(0,1)),version INTEGER NOT NULL DEFAULT 1,
  consent_by TEXT,consent_at TEXT,disclosure_version TEXT,
  CHECK(enabled=0 OR (consent_by IS NOT NULL AND consent_at IS NOT NULL AND disclosure_version IS NOT NULL)),
  PRIMARY KEY(account_id,feature)
+);
+
+CREATE TABLE account_email_attachment_parts (
+  attachment_id TEXT NOT NULL REFERENCES account_email_attachments(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL,
+  content BLOB NOT NULL,
+  PRIMARY KEY(attachment_id,part)
+);
+
+CREATE TABLE account_email_attachments (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL REFERENCES account_email_messages(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size INTEGER NOT NULL
+);
+
+CREATE TABLE account_email_connections (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  address TEXT NOT NULL UNIQUE,
+  mailbox TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('setup','pending','connected','revoked')),
+  challenge_hash TEXT,
+  challenge_sent INTEGER,
+  forwarding_confirmation TEXT,
+  checked_at TEXT,
+  automated_at INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE account_email_messages (
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES account_email_threads(id) ON DELETE CASCADE,
+  dedup_key TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body_text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(thread_id,dedup_key)
+);
+
+CREATE TABLE account_email_reads (
+  thread_id TEXT NOT NULL REFERENCES account_email_threads(id) ON DELETE CASCADE,
+  staff_id TEXT NOT NULL,
+  last_message_id TEXT NOT NULL,
+  PRIMARY KEY(thread_id,staff_id)
+);
+
+CREATE TABLE account_email_threads (
+  id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES account_email_connections(id) ON DELETE CASCADE,
+  customer_email TEXT NOT NULL,
+  customer_name TEXT,
+  status TEXT NOT NULL DEFAULT 'unread' CHECK(status IN ('unread','in_progress','on_hold','resolved')),
+  revision INTEGER NOT NULL DEFAULT 0,
+  subject TEXT NOT NULL,
+  last_message_at TEXT NOT NULL,
+  UNIQUE(connection_id,customer_email)
 );
 
 CREATE TABLE account_handover_decisions (
@@ -1116,6 +1189,14 @@ CREATE TABLE auth_throttles (
   updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
 );
 
+CREATE TABLE auth_trusted_logins (
+  staff_id TEXT NOT NULL REFERENCES staff_members(id) ON DELETE CASCADE,
+  marker_hash TEXT NOT NULL,
+  ip_prefix TEXT NOT NULL,
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY (staff_id, marker_hash, ip_prefix)
+);
+
 CREATE TABLE auto_replies (
   id               TEXT PRIMARY KEY,
   keyword          TEXT NOT NULL,
@@ -1524,7 +1605,7 @@ CREATE TABLE "booking_audit_logs" (
   occurred_at     TEXT NOT NULL,   -- UTC ISO8601。Worker が書く
   request_id      TEXT,
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
-);
+, customer_redacted_at TEXT);
 
 CREATE TABLE booking_availability_exceptions (
   id TEXT PRIMARY KEY,
@@ -2035,7 +2116,7 @@ CREATE TABLE "booking_payments" (
   paid_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL, refunded_at TEXT, receipt_url TEXT, refunded_amount INTEGER NOT NULL DEFAULT 0
-  CHECK(typeof(refunded_amount)='integer' AND refunded_amount>=0 AND refunded_amount<=amount), actor_label TEXT, action_reason TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1,
+  CHECK(typeof(refunded_amount)='integer' AND refunded_amount>=0 AND refunded_amount<=amount), actor_label TEXT, action_reason TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1, customer_redacted_at TEXT,
   UNIQUE (line_account_id, idempotency_key)
 );
 
@@ -3495,7 +3576,7 @@ CREATE TABLE "folders" (
                   'tag','template','scenario','reminder','auto_reply',
                   'rich_menu','webinar','form','media','common_var',
                   'mileage_rule','automation','event','entry_route','broadcast',
-                  'friend_field','common_action','webhook','conversion','affiliate','affiliate_offer','mileage_reward','friend_add_rule')),
+                  'friend_field','common_action','webhook','conversion','affiliate','affiliate_offer','mileage_reward','friend_add_rule','booking_menu')),
   name          TEXT NOT NULL,
   parent_id     TEXT REFERENCES folders(id) ON DELETE CASCADE,
   display_order INTEGER NOT NULL DEFAULT 0,
@@ -4274,6 +4355,52 @@ CREATE TABLE hq_form_test_tokens (
   FOREIGN KEY(template_version_id,template_id,tenant_id) REFERENCES hq_template_versions(id,template_id,tenant_id)
 );
 
+CREATE TABLE hq_media (
+  id          TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL,
+  media_id    TEXT NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE,
+  folder_id   TEXT REFERENCES hq_media_groups(id) ON DELETE SET NULL,
+  source      TEXT NOT NULL CHECK (source IN ('upload', 'banner')),
+  archived_at TEXT,
+  created_by  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE hq_media_cleanup_alerts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES hq_media_cleanup_jobs(id) ON DELETE CASCADE,reason_code TEXT NOT NULL,hold_count INTEGER NOT NULL,failure_count INTEGER NOT NULL,incident_id TEXT NOT NULL,reported_at TEXT,created_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+
+CREATE TABLE hq_media_cleanup_checks(job_id TEXT NOT NULL REFERENCES hq_media_cleanup_jobs(id),lease_token TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(job_id,lease_token));
+
+CREATE TABLE hq_media_cleanup_jobs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), media_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('media','publication','version','reservation')), subject_id TEXT NOT NULL, keys_json TEXT NOT NULL CHECK(json_valid(keys_json)), state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','scanning','deleting','manual','done','canceled')), destructive_started INTEGER NOT NULL DEFAULT 0, scan_json TEXT CHECK(scan_json IS NULL OR json_valid(scan_json)), tokens_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tokens_json)), hold_count INTEGER NOT NULL DEFAULT 0, failure_count INTEGER NOT NULL DEFAULT 0, alert_count INTEGER NOT NULL DEFAULT 0, finished_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, lease_token TEXT, lease_expires_at TEXT, next_attempt_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), last_error TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), UNIQUE(kind,subject_id));
+
+CREATE TABLE hq_media_deliveries (
+  hq_media_id     TEXT NOT NULL REFERENCES hq_media(id) ON DELETE CASCADE,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  media_id        TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+  delivered_by    TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (hq_media_id, line_account_id)
+);
+
+CREATE TABLE hq_media_groups (
+  id            TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  name          TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  color         TEXT,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE hq_media_publications (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), media_id TEXT NOT NULL REFERENCES media(id), r2_key TEXT NOT NULL UNIQUE, source_key TEXT NOT NULL, size_bytes INTEGER NOT NULL CHECK(size_bytes > 0), created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','withdrawn')));
+
+CREATE TABLE hq_media_readonly_copies (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE);
+
+CREATE TABLE hq_media_storage_quotas (tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), limit_bytes INTEGER NOT NULL DEFAULT 10737418240 CHECK(limit_bytes >= 0));
+
+CREATE TABLE hq_media_storage_reservations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), r2_key TEXT NOT NULL UNIQUE, size_bytes INTEGER NOT NULL CHECK(size_bytes > 0), expires_at TEXT NOT NULL, last_error TEXT);
+
+CREATE TABLE hq_media_trash (hq_media_id TEXT PRIMARY KEY REFERENCES hq_media(id) ON DELETE CASCADE, tenant_id TEXT NOT NULL REFERENCES tenants(id), deleted_at TEXT NOT NULL, reason TEXT NOT NULL CHECK(reason IN ('manual','banner')));
+
 CREATE TABLE hq_store_comparison_export_jobs (
  id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL REFERENCES tenants(id),requested_by TEXT NOT NULL REFERENCES staff_members(id),
  request_key TEXT NOT NULL,filters_json TEXT NOT NULL CHECK(json_valid(filters_json)),account_ids_json TEXT NOT NULL CHECK(json_valid(account_ids_json)),
@@ -4353,7 +4480,7 @@ CREATE TABLE hq_template_distribution_results (
   error_code TEXT,
   attempt_count INTEGER NOT NULL DEFAULT 1 CHECK (attempt_count >= 1),
   started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  finished_at TEXT, created_name TEXT,
+  finished_at TEXT, created_name TEXT, target_asset_id TEXT,
   PRIMARY KEY (run_id, tenant_id, target_account_id),
   UNIQUE (tenant_id, target_account_id, idempotency_fingerprint),
   UNIQUE (preflight_id, tenant_id),
@@ -4778,6 +4905,14 @@ CREATE TABLE "instagram_connections" (
   sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0)
 );
 
+CREATE TABLE instagram_inbox_reads (
+  staff_id TEXT NOT NULL,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  sender_id TEXT NOT NULL,
+  last_read_at TEXT NOT NULL,
+  PRIMARY KEY (staff_id, line_account_id, sender_id)
+);
+
 CREATE TABLE "instagram_messages" (
  id TEXT NOT NULL, line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
  instagram_id TEXT NOT NULL, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL,
@@ -4790,6 +4925,45 @@ CREATE TABLE instagram_oauth_states (
  staff_id TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('started','exchanging','selecting','connecting')),
  candidates_encrypted TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL
 , connection_id TEXT REFERENCES instagram_connections(id) ON DELETE SET NULL);
+
+CREATE TABLE instagram_outbound_messages (
+  idempotency_key TEXT PRIMARY KEY,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  instagram_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  staff_id TEXT NOT NULL,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','sent','unknown','not_sent_confirmed')),
+  meta_message_id TEXT,
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  resolved_by_staff_id TEXT,
+  resolved_at TEXT,
+  resolution_kind TEXT CHECK(resolution_kind IS NULL OR resolution_kind IN ('reason','meta_conversation_absent')),
+  resolution_evidence TEXT,
+  CHECK(
+    status <> 'not_sent_confirmed'
+    OR (
+      resolved_by_staff_id IS NOT NULL AND length(trim(resolved_by_staff_id)) > 0
+      AND resolved_at IS NOT NULL AND length(trim(resolved_at)) > 0
+      AND resolution_kind IS NOT NULL AND resolution_kind IN ('reason','meta_conversation_absent')
+      AND resolution_evidence IS NOT NULL AND length(trim(resolution_evidence)) > 0
+    )
+  )
+);
+
+CREATE TABLE instagram_sender_profiles (
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  instagram_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  username TEXT,
+  name TEXT,
+  picture_url TEXT,
+  picture_fetched_at TEXT,
+  last_failed_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (line_account_id, instagram_id, sender_id)
+);
 
 CREATE TABLE integration_api_tokens (
   id              TEXT PRIMARY KEY,
@@ -5239,7 +5413,7 @@ CREATE TABLE menu_versions (
   -- 空は「店舗の決まりを使う」。
   rules_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(rules_json)),
   created_by_staff_id TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')), folder_id TEXT, folder_name TEXT,
   UNIQUE (menu_id, version_number)
 );
 
@@ -5258,7 +5432,7 @@ CREATE TABLE menus (
   auto_tag_id           TEXT,                  -- 予約申込時に friend に自動付与するタグ
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')), concurrent_capacity INTEGER NOT NULL DEFAULT 1, booking_window_days INTEGER, cutoff_hours_before INTEGER, cancel_deadline_hours_before INTEGER, intake_question TEXT, price_mode TEXT NOT NULL DEFAULT 'fixed'
-  CHECK (price_mode IN ('fixed', 'free', 'inquiry') AND (price_mode = 'fixed' OR base_price = 0)), version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0), meeting_mode TEXT NOT NULL DEFAULT 'in_person' CHECK(meeting_mode IN('online','in_person','customer_choice')), meeting_location TEXT, fixed_meeting_url TEXT, audience_mode TEXT NOT NULL DEFAULT 'all' CHECK(audience_mode IN('all','include_tags','exclude_tags')), audience_tag_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(audience_tag_ids_json)), customer_recurring_enabled INTEGER NOT NULL DEFAULT 0 CHECK(customer_recurring_enabled IN(0,1)), recurring_freqs_json TEXT NOT NULL DEFAULT '["weekly"]' CHECK(json_valid(recurring_freqs_json)), recurring_max_count INTEGER NOT NULL DEFAULT 12 CHECK(recurring_max_count BETWEEN 2 AND 12), max_party_size INTEGER NOT NULL DEFAULT 1 CHECK(max_party_size BETWEEN 1 AND 6), addon_menu_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(addon_menu_ids_json)), addon_only INTEGER NOT NULL DEFAULT 0 CHECK(addon_only IN(0,1)), hq_template_id TEXT, hq_template_version_id TEXT, hq_customized INTEGER NOT NULL DEFAULT 0 CHECK(hq_customized IN(0,1)), image_url TEXT, photo_media_id TEXT,
+  CHECK (price_mode IN ('fixed', 'free', 'inquiry') AND (price_mode = 'fixed' OR base_price = 0)), version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0), meeting_mode TEXT NOT NULL DEFAULT 'in_person' CHECK(meeting_mode IN('online','in_person','customer_choice')), meeting_location TEXT, fixed_meeting_url TEXT, audience_mode TEXT NOT NULL DEFAULT 'all' CHECK(audience_mode IN('all','include_tags','exclude_tags')), audience_tag_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(audience_tag_ids_json)), customer_recurring_enabled INTEGER NOT NULL DEFAULT 0 CHECK(customer_recurring_enabled IN(0,1)), recurring_freqs_json TEXT NOT NULL DEFAULT '["weekly"]' CHECK(json_valid(recurring_freqs_json)), recurring_max_count INTEGER NOT NULL DEFAULT 12 CHECK(recurring_max_count BETWEEN 2 AND 12), max_party_size INTEGER NOT NULL DEFAULT 1 CHECK(max_party_size BETWEEN 1 AND 6), addon_menu_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(addon_menu_ids_json)), addon_only INTEGER NOT NULL DEFAULT 0 CHECK(addon_only IN(0,1)), hq_template_id TEXT, hq_template_version_id TEXT, hq_customized INTEGER NOT NULL DEFAULT 0 CHECK(hq_customized IN(0,1)), image_url TEXT, photo_media_id TEXT, folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
   FOREIGN KEY (line_account_id) REFERENCES line_accounts(id),
   FOREIGN KEY (auto_tag_id) REFERENCES tags(id) ON DELETE SET NULL
 );
@@ -7158,6 +7332,37 @@ CREATE TABLE "reminders" (
   CHECK (lifecycle_status IN ('draft', 'published', 'stopped')), current_draft_version_id TEXT, current_published_version_id TEXT, created_from_recipe_id TEXT REFERENCES recipes(id), recipe_clone_run_id TEXT REFERENCES recipe_clone_runs(id), trigger_event_id TEXT, leap_year_policy TEXT NOT NULL DEFAULT 'mar1'
   CHECK (leap_year_policy IN ('feb28', 'mar1', 'skip')));
 
+CREATE TABLE restaurant_booking_ack_operation_items (
+  operation_id TEXT NOT NULL REFERENCES restaurant_booking_ack_operations(id) ON DELETE CASCADE,
+  booking_kind TEXT NOT NULL CHECK(booking_kind='restaurant'),
+  booking_id TEXT NOT NULL REFERENCES rt_reservations(id) ON DELETE CASCADE,
+  PRIMARY KEY(operation_id,booking_kind,booking_id)
+);
+
+CREATE TABLE restaurant_booking_ack_operations (
+  id TEXT PRIMARY KEY NOT NULL,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL,
+  operation_kind TEXT NOT NULL CHECK(operation_kind IN ('single','all')),
+  requested_booking_id TEXT REFERENCES rt_reservations(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('active','undone')),
+  acknowledged_count INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged_count>=0),
+  created_at TEXT NOT NULL,
+  CHECK((operation_kind='single' AND requested_booking_id IS NOT NULL) OR (operation_kind='all' AND requested_booking_id IS NULL))
+);
+
+CREATE TABLE restaurant_booking_acknowledgements (
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  booking_kind TEXT NOT NULL CHECK(booking_kind='restaurant'),
+  booking_id TEXT NOT NULL REFERENCES rt_reservations(id) ON DELETE CASCADE,
+  acknowledged_at TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  operation_id TEXT NOT NULL REFERENCES restaurant_booking_ack_operations(id) ON DELETE CASCADE,
+  PRIMARY KEY(line_account_id,store_id,booking_kind,booking_id)
+);
+
 CREATE TABLE restaurant_course_payment_settings (
   menu_id TEXT PRIMARY KEY REFERENCES rt_menu_items(id) ON DELETE CASCADE,
   line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
@@ -7966,6 +8171,20 @@ CREATE TABLE rt_google_write_log (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 , connection_id TEXT REFERENCES rt_google_connections(id) ON DELETE SET NULL);
 
+CREATE TABLE rt_held_reservation_emails (
+  inbound_email_id TEXT PRIMARY KEY REFERENCES rt_inbound_emails(id) ON DELETE CASCADE,
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES rt_media(id),
+  sync_event_id TEXT NOT NULL UNIQUE REFERENCES rt_sync_events(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (state IN ('held', 'processing', 'archived', 'processed', 'expiring', 'expired')),
+  claim_token TEXT UNIQUE,
+  claim_expires_at TEXT,
+  last_error TEXT,
+  held_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE rt_inbound_emails (
   id TEXT PRIMARY KEY,
   message_id TEXT NOT NULL UNIQUE,
@@ -7976,7 +8195,8 @@ CREATE TABLE rt_inbound_emails (
     CHECK (status IN ('storing', 'stored', 'received', 'quarantined', 'storage_failed', 'raw_deleted')),
   size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
   quarantine_reason TEXT
-, media_id TEXT REFERENCES rt_media(id));
+, media_id TEXT REFERENCES rt_media(id), is_verification INTEGER NOT NULL DEFAULT 0
+  CHECK (is_verification IN (0, 1)));
 
 CREATE TABLE rt_intake_addresses (
   id TEXT PRIMARY KEY,
@@ -8054,6 +8274,24 @@ CREATE TABLE "rt_media" (
   parser_key TEXT NOT NULL UNIQUE,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
 , accepts_reservations INTEGER NOT NULL DEFAULT 1 CHECK(accepts_reservations IN (0,1)));
+
+CREATE TABLE rt_media_verifications (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES rt_media(id),
+  method TEXT NOT NULL CHECK (method IN ('pin', 'link', 'auto_link')),
+  status TEXT NOT NULL DEFAULT 'waiting'
+    CHECK (status IN ('waiting', 'checking', 'connected', 'expired', 'auto_failed')),
+  pin TEXT CHECK (pin IS NULL OR (length(pin) BETWEEN 4 AND 8 AND pin NOT GLOB '*[^0-9]*')),
+  url TEXT CHECK (url IS NULL OR (url LIKE 'https://%' AND length(url) <= 600)),
+  inbound_email_id TEXT REFERENCES rt_inbound_emails(id),
+  received_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT,
+  started_at TEXT,
+  connected_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (store_id, media_id)
+);
 
 CREATE TABLE rt_memberships (
   id TEXT PRIMARY KEY,
@@ -8156,7 +8394,8 @@ CREATE TABLE rt_reservation_confirmations (
 CREATE TABLE rt_reservation_departures (
  id TEXT PRIMARY KEY, reservation_id TEXT NOT NULL REFERENCES rt_reservations(id),
  store_id TEXT NOT NULL REFERENCES rt_stores(id), request_id TEXT NOT NULL,
- occurred_at TEXT NOT NULL, actor_id TEXT, undone_at TEXT, undone_by TEXT, undone_request_id TEXT, result_version INTEGER,
+ occurred_at TEXT NOT NULL, actor_id TEXT, undone_at TEXT, undone_by TEXT, undone_request_id TEXT, result_version INTEGER, checkout_amount INTEGER
+  CHECK (checkout_amount IS NULL OR (typeof(checkout_amount) = 'integer' AND checkout_amount BETWEEN 0 AND 100000000)),
  UNIQUE(reservation_id,request_id)
 );
 
@@ -8234,7 +8473,9 @@ CREATE TABLE "rt_reservations" (
   source_updated_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-, media_id TEXT REFERENCES rt_media(id), hold_expires_at TEXT, cancel_reason TEXT, stay_minutes INTEGER, media_store_code TEXT, table_label TEXT, inbound_email_id TEXT REFERENCES rt_inbound_emails(id), parser_key TEXT, parser_version TEXT, waitlist_entry_id TEXT, customer_version INTEGER NOT NULL DEFAULT 1, customer_request_id TEXT, dining_snapshot_json TEXT CHECK(dining_snapshot_json IS NULL OR json_valid(dining_snapshot_json)), departed_at TEXT, staff_id TEXT REFERENCES staff(id), confirmation_revision INTEGER NOT NULL DEFAULT 1);
+, media_id TEXT REFERENCES rt_media(id), hold_expires_at TEXT, cancel_reason TEXT, stay_minutes INTEGER, media_store_code TEXT, table_label TEXT, inbound_email_id TEXT REFERENCES rt_inbound_emails(id), parser_key TEXT, parser_version TEXT, waitlist_entry_id TEXT, customer_version INTEGER NOT NULL DEFAULT 1, customer_request_id TEXT, dining_snapshot_json TEXT CHECK(dining_snapshot_json IS NULL OR json_valid(dining_snapshot_json)), departed_at TEXT, staff_id TEXT REFERENCES staff(id), confirmation_revision INTEGER NOT NULL DEFAULT 1, customer_anonymized INTEGER NOT NULL DEFAULT 0
+  CHECK (customer_anonymized IN (0, 1)), allergies_json TEXT CHECK(allergies_json IS NULL OR json_valid(allergies_json)), entry_point TEXT
+  CHECK (entry_point IS NULL OR (typeof(entry_point) = 'text' AND length(entry_point) BETWEEN 1 AND 100)));
 
 CREATE TABLE rt_resource_locks (
   resource_key TEXT PRIMARY KEY,
@@ -8378,6 +8619,16 @@ CREATE TABLE rt_store_groups (
  id TEXT PRIMARY KEY,
  organization_id TEXT NOT NULL REFERENCES rt_organizations(id) ON DELETE CASCADE,
  name TEXT NOT NULL
+);
+
+CREATE TABLE rt_store_media_email_settings (
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES rt_media(id),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (store_id, media_id)
 );
 
 CREATE TABLE rt_store_media_links (
@@ -9873,11 +10124,21 @@ CREATE TABLE workflow_steps (
   error_code TEXT,
   first_attempt_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL, customer_redaction_requested_at INTEGER,
   PRIMARY KEY (scope_id, process_kind, subject_id, step_key),
   CHECK ((status = 'running' AND NOT (lease_owner IS NULL) AND NOT (lease_expires_at IS NULL))
       OR (status <> 'running' AND lease_owner IS NULL AND lease_expires_at IS NULL))
 );
+
+CREATE UNIQUE INDEX account_email_active ON account_email_connections(account_id) WHERE status <> 'revoked';
+
+CREATE INDEX account_email_files ON account_email_attachments(message_id);
+
+CREATE INDEX account_email_history ON account_email_connections(account_id, created_at DESC);
+
+CREATE INDEX account_email_latest ON account_email_threads(connection_id,last_message_at DESC,id);
+
+CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_at,id);
 
 CREATE INDEX ai_answer_logs_account ON ai_answer_logs(account_id,created_at,id);
 
@@ -10950,9 +11211,31 @@ CREATE UNIQUE INDEX idx_hq_broadcast_saved_views_name ON hq_broadcast_saved_view
 
 CREATE INDEX idx_hq_broadcast_saved_views_visible ON hq_broadcast_saved_views(tenant_id,scope,staff_id,archived_at,updated_at);
 
+CREATE INDEX idx_hq_cleanup_alert_pending ON hq_media_cleanup_alerts(reported_at,created_at);
+
+CREATE INDEX idx_hq_cleanup_finished ON hq_media_cleanup_jobs(state,finished_at);
+
+CREATE INDEX idx_hq_cleanup_media_id_state ON hq_media_cleanup_jobs(media_id,state);
+
+CREATE INDEX idx_hq_cleanup_subject_id_state ON hq_media_cleanup_jobs(subject_id,state);
+
 CREATE UNIQUE INDEX idx_hq_folder_name ON hq_template_folders(tenant_id, name) WHERE archived_at IS NULL;
 
 CREATE INDEX idx_hq_form_test_tokens_active ON hq_form_test_tokens(tenant_id,template_id,expires_at);
+
+CREATE INDEX idx_hq_media_cleanup_due ON hq_media_cleanup_jobs(state,next_attempt_at);
+
+CREATE INDEX idx_hq_media_folder ON hq_media(tenant_id, folder_id);
+
+CREATE UNIQUE INDEX idx_hq_media_folder_name ON hq_media_groups(tenant_id, name);
+
+CREATE UNIQUE INDEX idx_hq_media_publication_original ON hq_media_publications(media_id);
+
+CREATE INDEX idx_hq_media_reservation_expiry ON hq_media_storage_reservations(tenant_id, expires_at);
+
+CREATE INDEX idx_hq_media_tenant ON hq_media(tenant_id, archived_at, created_at DESC);
+
+CREATE INDEX idx_hq_media_trash_age ON hq_media_trash(deleted_at);
 
 CREATE INDEX idx_hq_support_messages_request
   ON hq_support_messages(request_id, created_at);
@@ -11061,8 +11344,20 @@ CREATE INDEX idx_instagram_messages_account_time_754 ON instagram_messages(line_
 CREATE INDEX idx_instagram_messages_connection_772
   ON instagram_messages(connection_id, received_at, id);
 
+CREATE INDEX idx_instagram_messages_conversation
+  ON instagram_messages(line_account_id, sender_id, received_at DESC, id DESC);
+
 CREATE INDEX idx_instagram_oauth_states_connection_772
   ON instagram_oauth_states(connection_id);
+
+CREATE INDEX idx_instagram_outbound_conversation ON instagram_outbound_messages(line_account_id,instagram_id,sender_id,status,sent_at DESC);
+
+CREATE UNIQUE INDEX idx_instagram_outbound_pending ON instagram_outbound_messages(instagram_id,sender_id) WHERE status IN ('pending','unknown');
+
+CREATE INDEX idx_instagram_outbound_retention ON instagram_outbound_messages(status,created_at);
+
+CREATE INDEX idx_instagram_sender_profiles_refresh
+  ON instagram_sender_profiles(line_account_id, instagram_id, picture_fetched_at, last_failed_at);
 
 CREATE INDEX idx_integration_api_tokens_account
   ON integration_api_tokens (line_account_id, revoked_at);
@@ -11176,6 +11471,10 @@ CREATE INDEX idx_menu_versions_menu
   ON menu_versions (menu_id, version_number DESC);
 
 CREATE INDEX idx_menus_account_sort ON menus (line_account_id, sort_order);
+
+CREATE INDEX idx_menus_folder ON menus(line_account_id,folder_id) WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_menus_folder_id ON menus(folder_id);
 
 CREATE INDEX idx_message_correction_of ON messages_log(correction_of_message_id) WHERE correction_of_message_id IS NOT NULL;
 
@@ -11682,6 +11981,10 @@ CREATE INDEX idx_reminders_visible_order
   ON reminders (line_account_id, display_order, created_at)
   WHERE deleted_at IS NULL;
 
+CREATE INDEX idx_restaurant_booking_ack_operation ON restaurant_booking_acknowledgements(operation_id);
+
+CREATE INDEX idx_restaurant_booking_ack_operations_account ON restaurant_booking_ack_operations(line_account_id);
+
 CREATE INDEX idx_rich_menu_area_taps_area  ON rich_menu_area_taps(area_id, tapped_at);
 
 CREATE INDEX idx_rich_menu_area_taps_group ON rich_menu_area_taps(group_id, tapped_at);
@@ -11817,6 +12120,10 @@ CREATE INDEX idx_rt_google_write_log_connection_772
   ON rt_google_write_log(connection_id, created_at DESC);
 
 CREATE INDEX idx_rt_google_write_log_store ON rt_google_write_log(store_id, created_at DESC);
+
+CREATE INDEX idx_rt_held_reservation_emails_expiry ON rt_held_reservation_emails(state, expires_at);
+
+CREATE INDEX idx_rt_held_reservation_emails_media ON rt_held_reservation_emails(store_id, media_id, state, expires_at);
 
 CREATE INDEX idx_rt_inbound_emails_retention
   ON rt_inbound_emails (received_at, status);
@@ -12365,6 +12672,12 @@ CREATE INDEX visit_stamp_qr_account ON visit_stamp_qr_codes(line_account_id);
 CREATE UNIQUE INDEX visit_stamp_qr_one_active
   ON visit_stamp_qr_codes(card_id,line_account_id,kind,session_id) WHERE status='active';
 
+CREATE INDEX workflow_customer_deletion_digest ON operation_audit(target_kind, json_extract(CASE WHEN json_valid(detail_json) THEN detail_json ELSE '{}' END,'$.recipientDigest'));
+
+CREATE INDEX workflow_customer_deletion_friend ON operation_audit(target_kind,friend_id,action);
+
+CREATE INDEX workflow_steps_customer_redaction_due ON workflow_steps(customer_redaction_requested_at) WHERE customer_redaction_requested_at IS NOT NULL;
+
 CREATE INDEX workflow_steps_due ON workflow_steps(process_kind, status, next_attempt_at, lease_expires_at);
 
 CREATE TRIGGER ab_block_active_edit BEFORE UPDATE OF message_content,message_bubbles_json,message_options_json ON broadcasts WHEN EXISTS(SELECT 1 FROM broadcast_ab_tests WHERE broadcast_id=NEW.id AND status!='draft')
@@ -12375,6 +12688,27 @@ BEGIN SELECT RAISE(ABORT,'ab_test_requires_test_transport'); END;
 
 CREATE TRIGGER ab_stop_broadcast AFTER UPDATE OF stopped_at ON broadcasts WHEN NEW.stopped_at IS NOT NULL
 BEGIN UPDATE broadcast_ab_tests SET status='stopped',version=version+1 WHERE broadcast_id=NEW.id AND status NOT IN('finished','expired','stopped'); END;
+
+CREATE TRIGGER account_email_received AFTER INSERT ON account_email_messages BEGIN
+  UPDATE account_email_threads SET status='unread', revision=revision+1, last_message_at = MAX(last_message_at, NEW.created_at),
+    subject = CASE WHEN NEW.created_at >= last_message_at THEN NEW.subject ELSE subject END
+  WHERE id = NEW.thread_id; END;
+
+CREATE TRIGGER account_email_retire_notices AFTER UPDATE OF status ON account_email_connections
+WHEN NEW.status='revoked' AND OLD.status<>'revoked' BEGIN
+  DELETE FROM notifications WHERE line_account_id=NEW.account_id AND event_type='account_email_received'
+    AND id IN (SELECT m.id FROM account_email_messages m JOIN account_email_threads t ON t.id=m.thread_id
+               WHERE t.connection_id=NEW.id); END;
+
+CREATE TRIGGER account_email_store_deactivated AFTER UPDATE OF archived_at,is_active ON line_accounts
+WHEN NEW.archived_at IS NOT NULL OR NEW.is_active=0 BEGIN
+  UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
+    WHERE account_id=NEW.id AND status<>'revoked'; END;
+
+CREATE TRIGGER account_email_tenant_change AFTER UPDATE OF tenant_id ON line_accounts
+WHEN OLD.tenant_id IS NOT NEW.tenant_id BEGIN
+  UPDATE account_email_connections SET status='revoked',challenge_hash=NULL,forwarding_confirmation=NULL
+    WHERE account_id=OLD.id AND status <> 'revoked'; END;
 
 CREATE TRIGGER affiliate_offers_folder_insert BEFORE INSERT ON affiliate_offers WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='affiliate_offer' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
@@ -12413,6 +12747,8 @@ BEGIN UPDATE audit_events SET security_created_at_jd = julianday(CASE WHEN subst
 
 CREATE TRIGGER audit_events_security_time_update AFTER UPDATE OF created_at ON audit_events
 BEGIN UPDATE audit_events SET security_created_at_jd = julianday(CASE WHEN substr(NEW.created_at, 20) NOT GLOB '*[Z+-]*' THEN NEW.created_at || '+09:00' ELSE NEW.created_at END) WHERE rowid = NEW.rowid; END;
+
+CREATE TRIGGER auth_trusted_logins_invalidate_credentials AFTER UPDATE OF totp_secret_enc, password_hash, is_active ON staff_members WHEN OLD.totp_secret_enc IS NOT NEW.totp_secret_enc OR OLD.password_hash IS NOT NEW.password_hash OR OLD.is_active IS NOT NEW.is_active BEGIN DELETE FROM auth_trusted_logins WHERE staff_id = NEW.id; END;
 
 CREATE TRIGGER automation_definitions_folder_delete AFTER DELETE ON folders
 BEGIN UPDATE automation_definitions SET folder_id = NULL WHERE folder_id = OLD.id; END;
@@ -13003,6 +13339,146 @@ WHEN NEW.friend_attribute_mode IS NOT NULL AND NOT EXISTS (
     AND t.friend_attribute_type=NEW.item_kind)
 BEGIN SELECT RAISE(ABORT,'HQ_ATTRIBUTE_SKIP_INVALID'); END;
 
+CREATE TRIGGER hq_media_account_immutable BEFORE UPDATE OF line_account_id ON media WHEN NEW.line_account_id IS NOT NULL AND EXISTS(SELECT 1 FROM hq_media WHERE media_id=OLD.id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_OWNER_INVALID'); END;
+
+CREATE TRIGGER hq_media_banner_delivery_insert AFTER INSERT ON banner_image_deliveries BEGIN INSERT OR IGNORE INTO hq_media_deliveries (hq_media_id, line_account_id, media_id, delivered_by, created_at) SELECT h.id, NEW.line_account_id, NEW.media_id, NEW.delivered_by, NEW.created_at FROM banner_images b JOIN hq_media h ON h.media_id = b.media_id WHERE b.id = NEW.banner_image_id; END;
+
+CREATE TRIGGER hq_media_banner_image_insert AFTER INSERT ON banner_images BEGIN INSERT OR IGNORE INTO hq_media_groups (id, tenant_id, name, color, display_order) VALUES ('hqmf-banner-' || NEW.tenant_id, NEW.tenant_id, 'バナー生成', '#f97316', 0); INSERT OR IGNORE INTO hq_media (id, tenant_id, media_id, folder_id, source, created_by, created_at) VALUES ('hqm-' || NEW.media_id, NEW.tenant_id, NEW.media_id, (SELECT id FROM hq_media_groups WHERE tenant_id = NEW.tenant_id AND name = 'バナー生成'), 'banner', NEW.created_by, NEW.created_at); END;
+
+CREATE TRIGGER hq_media_banner_image_removed AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL BEGIN UPDATE hq_media SET archived_at = COALESCE(archived_at, NEW.deleted_at) WHERE media_id = NEW.media_id AND source = 'banner'; END;
+
+CREATE TRIGGER hq_media_banner_restored AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NULL AND OLD.deleted_at IS NOT NULL BEGIN DELETE FROM hq_media_trash WHERE reason='banner' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id); UPDATE hq_media_cleanup_jobs SET state='canceled' WHERE media_id=NEW.media_id AND kind='media' AND state IN ('pending','scanning') AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE reason='manual' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id)); END;
+
+CREATE TRIGGER hq_media_banner_reused AFTER INSERT ON banner_images WHEN NEW.deleted_at IS NULL BEGIN DELETE FROM hq_media_trash WHERE reason='banner' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id); UPDATE hq_media_cleanup_jobs SET state='canceled' WHERE media_id=NEW.media_id AND kind='media' AND state IN ('pending','scanning') AND NOT EXISTS(SELECT 1 FROM hq_media_trash WHERE reason='manual' AND hq_media_id IN(SELECT id FROM hq_media WHERE media_id=NEW.media_id)); END;
+
+CREATE TRIGGER hq_media_banner_trash AFTER UPDATE OF deleted_at ON banner_images WHEN NEW.deleted_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM banner_images WHERE media_id=NEW.media_id AND deleted_at IS NULL) BEGIN INSERT INTO hq_media_trash(hq_media_id,tenant_id,deleted_at,reason) SELECT id,tenant_id,NEW.deleted_at,'banner' FROM hq_media WHERE media_id=NEW.media_id ON CONFLICT(hq_media_id) DO UPDATE SET deleted_at=CASE WHEN julianday(excluded.deleted_at)>julianday(hq_media_trash.deleted_at) THEN excluded.deleted_at ELSE hq_media_trash.deleted_at END; END;
+
+CREATE TRIGGER hq_media_cleanup_banner_insert BEFORE INSERT ON banner_images WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind='media' AND (state='deleting' OR (state='manual' AND destructive_started=1))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_banner_restore BEFORE UPDATE OF deleted_at,media_id ON banner_images WHEN NEW.deleted_at IS NULL AND EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind='media' AND (state='deleting' OR (state='manual' AND destructive_started=1))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_check BEFORE INSERT ON hq_media_cleanup_checks WHEN NEW.code='CHECK_FAILED' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_CLEANUP_CONFLICT'); END;
+
+CREATE TRIGGER hq_media_cleanup_delivery BEFORE INSERT ON hq_media_deliveries WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j JOIN hq_media h ON h.media_id=j.media_id WHERE h.id=NEW.hq_media_id AND j.kind='media' AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_generation_insert BEFORE INSERT ON banner_generations WHEN EXISTS(SELECT 1 FROM banner_images b JOIN hq_media_cleanup_jobs j ON j.media_id=b.media_id WHERE (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND j.kind='media' AND(b.id=NEW.reference_image_id OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW.reference_images) THEN NEW.reference_images ELSE '[]' END) ref WHERE ref.type='text' AND ref.value=b.id))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_generation_update BEFORE UPDATE OF reference_image_id,reference_images,status ON banner_generations WHEN EXISTS(SELECT 1 FROM banner_images b JOIN hq_media_cleanup_jobs j ON j.media_id=b.media_id WHERE (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND j.kind='media' AND(b.id=NEW.reference_image_id OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW.reference_images) THEN NEW.reference_images ELSE '[]' END) ref WHERE ref.type='text' AND ref.value=b.id))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_hq_media_trash_delete BEFORE DELETE ON hq_media_trash WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.subject_id=OLD.hq_media_id AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_hq_media_trash_update BEFORE UPDATE ON hq_media_trash WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.subject_id=OLD.hq_media_id AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_delete BEFORE DELETE ON media WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.id AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_update BEFORE UPDATE ON media WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.id AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_versions_delete BEFORE DELETE ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_media_versions_update BEFORE UPDATE ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE j.media_id=OLD.media_id AND (j.state='deleting' OR (j.state='manual' AND j.destructive_started=1)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_preflight BEFORE INSERT ON hq_media_cleanup_checks WHEN NEW.code='PREFLIGHT_READY' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_PREFLIGHT_READY'); END;
+
+CREATE TRIGGER hq_media_cleanup_publication BEFORE INSERT ON hq_media_publications WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind='media' AND (state='deleting' OR (state='manual' AND destructive_started=1))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_cleanup_version_insert BEFORE INSERT ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE media_id=NEW.media_id AND kind IN('media','version') AND (state='deleting' OR (state='manual' AND destructive_started=1))) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_commit_capacity BEFORE INSERT ON hq_media WHEN NOT EXISTS(SELECT 1 FROM hq_media WHERE media_id=NEW.media_id) AND EXISTS(SELECT 1 FROM hq_media_storage_usage q JOIN media m ON m.id=NEW.media_id WHERE q.tenant_id=NEW.tenant_id AND q.usage_bytes+q.reserved_bytes+m.size_bytes-COALESCE((SELECT r.size_bytes FROM hq_media_storage_reservations r WHERE r.tenant_id=NEW.tenant_id AND r.r2_key=m.r2_key AND julianday(r.expires_at)>julianday('now')),0)>q.limit_bytes) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_QUOTA_EXCEEDED'); END;
+
+CREATE TRIGGER hq_media_consume_reservation AFTER INSERT ON hq_media BEGIN DELETE FROM hq_media_storage_reservations WHERE tenant_id=NEW.tenant_id AND r2_key=(SELECT r2_key FROM media WHERE id=NEW.media_id); END;
+
+CREATE TRIGGER hq_media_copy_delete BEFORE DELETE ON media WHEN EXISTS(SELECT 1 FROM hq_media_readonly_copies WHERE media_id=OLD.id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_COPY_READ_ONLY'); END;
+
+CREATE TRIGGER hq_media_copy_update BEFORE UPDATE OF id,line_account_id,kind,filename,mime_type,size_bytes,width,height,duration_ms,r2_key,public_url,uploaded_by,created_at ON media WHEN EXISTS(SELECT 1 FROM hq_media_readonly_copies WHERE media_id=OLD.id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_COPY_READ_ONLY'); END;
+
+CREATE TRIGGER hq_media_copy_version_delete BEFORE DELETE ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_readonly_copies WHERE media_id=OLD.media_id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_COPY_READ_ONLY'); END;
+
+CREATE TRIGGER hq_media_copy_version_insert BEFORE INSERT ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_readonly_copies WHERE media_id=NEW.media_id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_COPY_READ_ONLY'); END;
+
+CREATE TRIGGER hq_media_copy_version_update BEFORE UPDATE ON media_versions WHEN EXISTS(SELECT 1 FROM hq_media_readonly_copies WHERE media_id=OLD.media_id) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_COPY_READ_ONLY'); END;
+
+CREATE TRIGGER hq_media_folder_scope_insert BEFORE INSERT ON hq_media WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM hq_media_groups WHERE id = NEW.folder_id AND tenant_id = NEW.tenant_id) BEGIN SELECT RAISE(ABORT, 'HQ_MEDIA_FOLDER_SCOPE_INVALID'); END;
+
+CREATE TRIGGER hq_media_folder_scope_update BEFORE UPDATE OF folder_id, tenant_id ON hq_media WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM hq_media_groups WHERE id = NEW.folder_id AND tenant_id = NEW.tenant_id) BEGIN SELECT RAISE(ABORT, 'HQ_MEDIA_FOLDER_SCOPE_INVALID'); END;
+
+CREATE TRIGGER hq_media_new_copy_readonly AFTER INSERT ON hq_media_deliveries BEGIN INSERT OR IGNORE INTO hq_media_readonly_copies(media_id) VALUES(NEW.media_id); END;
+
+CREATE TRIGGER hq_media_owner_insert BEFORE INSERT ON hq_media WHEN NOT EXISTS(SELECT 1 FROM media WHERE id=NEW.media_id AND line_account_id IS NULL) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_OWNER_INVALID'); END;
+
+CREATE TRIGGER hq_media_owner_update BEFORE UPDATE OF media_id,tenant_id ON hq_media BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_OWNER_IMMUTABLE'); END;
+
+CREATE TRIGGER hq_media_publication_capacity BEFORE INSERT ON hq_media_publications WHEN EXISTS(SELECT 1 FROM hq_media_storage_usage q WHERE q.tenant_id=NEW.tenant_id AND q.usage_bytes+q.reserved_bytes+NEW.size_bytes-COALESCE((SELECT r.size_bytes FROM hq_media_storage_reservations r WHERE r.tenant_id=NEW.tenant_id AND r.r2_key=NEW.r2_key AND julianday(r.expires_at)>julianday('now')),0)>q.limit_bytes) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_QUOTA_EXCEEDED'); END;
+
+CREATE TRIGGER "hq_media_refcheck_banner_generations_reference_image_id_reference_images_insert" BEFORE INSERT ON "banner_generations" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."reference_image_id") THEN NEW."reference_image_id" ELSE json_quote(CAST(NEW."reference_image_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."reference_images") THEN NEW."reference_images" ELSE json_quote(CAST(NEW."reference_images" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_banner_generations_reference_image_id_reference_images_update" BEFORE UPDATE OF "reference_image_id","reference_images" ON "banner_generations" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."reference_image_id") THEN NEW."reference_image_id" ELSE json_quote(CAST(NEW."reference_image_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."reference_images") THEN NEW."reference_images" ELSE json_quote(CAST(NEW."reference_images" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_banner_image_deliveries_banner_image_id_media_id_line_account_id_insert" BEFORE INSERT ON "banner_image_deliveries" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.banner_image_id IN(SELECT id FROM banner_images WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."banner_image_id") THEN NEW."banner_image_id" ELSE json_quote(CAST(NEW."banner_image_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."line_account_id") THEN NEW."line_account_id" ELSE json_quote(CAST(NEW."line_account_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_banner_image_deliveries_banner_image_id_media_id_line_account_id_update" BEFORE UPDATE OF "banner_image_id","media_id","line_account_id" ON "banner_image_deliveries" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.banner_image_id IN(SELECT id FROM banner_images WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."banner_image_id") THEN NEW."banner_image_id" ELSE json_quote(CAST(NEW."banner_image_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."line_account_id") THEN NEW."line_account_id" ELSE json_quote(CAST(NEW."line_account_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_banner_images_id_media_id_parent_image_id_insert" BEFORE INSERT ON "banner_images" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."parent_image_id") THEN NEW."parent_image_id" ELSE json_quote(CAST(NEW."parent_image_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_banner_images_id_media_id_parent_image_id_update" BEFORE UPDATE OF "id","media_id","parent_image_id" ON "banner_images" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."parent_image_id") THEN NEW."parent_image_id" ELSE json_quote(CAST(NEW."parent_image_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_form_versions_fields_layout_on_submit_message_content_og_image_url_insert" BEFORE INSERT ON "form_versions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.form_id IN(SELECT fa.form_id FROM form_accounts fa JOIN line_accounts a ON a.id=fa.line_account_id WHERE a.tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."fields") THEN NEW."fields" ELSE json_quote(CAST(NEW."fields" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."layout") THEN NEW."layout" ELSE json_quote(CAST(NEW."layout" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."on_submit_message_content") THEN NEW."on_submit_message_content" ELSE json_quote(CAST(NEW."on_submit_message_content" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."og_image_url") THEN NEW."og_image_url" ELSE json_quote(CAST(NEW."og_image_url" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_form_versions_fields_layout_on_submit_message_content_og_image_url_update" BEFORE UPDATE OF "fields","layout","on_submit_message_content","og_image_url" ON "form_versions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.form_id IN(SELECT fa.form_id FROM form_accounts fa JOIN line_accounts a ON a.id=fa.line_account_id WHERE a.tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."fields") THEN NEW."fields" ELSE json_quote(CAST(NEW."fields" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."layout") THEN NEW."layout" ELSE json_quote(CAST(NEW."layout" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."on_submit_message_content") THEN NEW."on_submit_message_content" ELSE json_quote(CAST(NEW."on_submit_message_content" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."og_image_url") THEN NEW."og_image_url" ELSE json_quote(CAST(NEW."og_image_url" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_forms_fields_layout_on_submit_message_content_og_image_url_insert" BEFORE INSERT ON "forms" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.id IN(SELECT fa.form_id FROM form_accounts fa JOIN line_accounts a ON a.id=fa.line_account_id WHERE a.tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."fields") THEN NEW."fields" ELSE json_quote(CAST(NEW."fields" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."layout") THEN NEW."layout" ELSE json_quote(CAST(NEW."layout" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."on_submit_message_content") THEN NEW."on_submit_message_content" ELSE json_quote(CAST(NEW."on_submit_message_content" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."og_image_url") THEN NEW."og_image_url" ELSE json_quote(CAST(NEW."og_image_url" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_forms_fields_layout_on_submit_message_content_og_image_url_update" BEFORE UPDATE OF "fields","layout","on_submit_message_content","og_image_url" ON "forms" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.id IN(SELECT fa.form_id FROM form_accounts fa JOIN line_accounts a ON a.id=fa.line_account_id WHERE a.tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."fields") THEN NEW."fields" ELSE json_quote(CAST(NEW."fields" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."layout") THEN NEW."layout" ELSE json_quote(CAST(NEW."layout" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."on_submit_message_content") THEN NEW."on_submit_message_content" ELSE json_quote(CAST(NEW."on_submit_message_content" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."og_image_url") THEN NEW."og_image_url" ELSE json_quote(CAST(NEW."og_image_url" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_media_deliveries_hq_media_id_media_id_line_account_id_insert" BEFORE INSERT ON "hq_media_deliveries" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.hq_media_id IN(SELECT id FROM hq_media WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."hq_media_id") THEN NEW."hq_media_id" ELSE json_quote(CAST(NEW."hq_media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."line_account_id") THEN NEW."line_account_id" ELSE json_quote(CAST(NEW."line_account_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_media_deliveries_hq_media_id_media_id_line_account_id_update" BEFORE UPDATE OF "hq_media_id","media_id","line_account_id" ON "hq_media_deliveries" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.hq_media_id IN(SELECT id FROM hq_media WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."hq_media_id") THEN NEW."hq_media_id" ELSE json_quote(CAST(NEW."hq_media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."line_account_id") THEN NEW."line_account_id" ELSE json_quote(CAST(NEW."line_account_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_media_id_media_id_insert" BEFORE INSERT ON "hq_media" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_media_id_media_id_update" BEFORE UPDATE OF "id","media_id" ON "hq_media" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_media_publications_media_id_r2_key_source_key_insert" BEFORE INSERT ON "hq_media_publications" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."r2_key") THEN NEW."r2_key" ELSE json_quote(CAST(NEW."r2_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."source_key") THEN NEW."source_key" ELSE json_quote(CAST(NEW."source_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_media_publications_media_id_r2_key_source_key_update" BEFORE UPDATE OF "media_id","r2_key","source_key" ON "hq_media_publications" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."r2_key") THEN NEW."r2_key" ELSE json_quote(CAST(NEW."r2_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."source_key") THEN NEW."source_key" ELSE json_quote(CAST(NEW."source_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_owned_r2_keys_object_key_insert" BEFORE INSERT ON "hq_template_owned_r2_keys" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."object_key") THEN NEW."object_key" ELSE json_quote(CAST(NEW."object_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_owned_r2_keys_object_key_update" BEFORE UPDATE OF "object_key" ON "hq_template_owned_r2_keys" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."object_key") THEN NEW."object_key" ELSE json_quote(CAST(NEW."object_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_preflight_resolutions_source_id_target_id_insert" BEFORE INSERT ON "hq_template_preflight_resolutions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."source_id") THEN NEW."source_id" ELSE json_quote(CAST(NEW."source_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."target_id") THEN NEW."target_id" ELSE json_quote(CAST(NEW."target_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_preflight_resolutions_source_id_target_id_update" BEFORE UPDATE OF "source_id","target_id" ON "hq_template_preflight_resolutions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."source_id") THEN NEW."source_id" ELSE json_quote(CAST(NEW."source_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."target_id") THEN NEW."target_id" ELSE json_quote(CAST(NEW."target_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_preflights_template_version_id_text_override_insert" BEFORE INSERT ON "hq_template_preflights" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."template_version_id") THEN NEW."template_version_id" ELSE json_quote(CAST(NEW."template_version_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."text_override") THEN NEW."text_override" ELSE json_quote(CAST(NEW."text_override" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_preflights_template_version_id_text_override_update" BEFORE UPDATE OF "template_version_id","text_override" ON "hq_template_preflights" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."template_version_id") THEN NEW."template_version_id" ELSE json_quote(CAST(NEW."template_version_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."text_override") THEN NEW."text_override" ELSE json_quote(CAST(NEW."text_override" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_versions_definition_json_insert" BEFORE INSERT ON "hq_template_versions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."definition_json") THEN NEW."definition_json" ELSE json_quote(CAST(NEW."definition_json" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_hq_template_versions_definition_json_update" BEFORE UPDATE OF "definition_json" ON "hq_template_versions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.tenant_id=j.tenant_id) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."definition_json") THEN NEW."definition_json" ELSE json_quote(CAST(NEW."definition_json" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_media_id_r2_key_public_url_insert" BEFORE INSERT ON "media" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (1) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."r2_key") THEN NEW."r2_key" ELSE json_quote(CAST(NEW."r2_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."public_url") THEN NEW."public_url" ELSE json_quote(CAST(NEW."public_url" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_media_id_r2_key_public_url_update" BEFORE UPDATE OF "id","r2_key","public_url" ON "media" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (1) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."r2_key") THEN NEW."r2_key" ELSE json_quote(CAST(NEW."r2_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."public_url") THEN NEW."public_url" ELSE json_quote(CAST(NEW."public_url" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_media_usages_media_id_ref_id_insert" BEFORE INSERT ON "media_usages" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.media_id IN(SELECT media_id FROM hq_media WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."ref_id") THEN NEW."ref_id" ELSE json_quote(CAST(NEW."ref_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_media_usages_media_id_ref_id_update" BEFORE UPDATE OF "media_id","ref_id" ON "media_usages" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.media_id IN(SELECT media_id FROM hq_media WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."ref_id") THEN NEW."ref_id" ELSE json_quote(CAST(NEW."ref_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_media_versions_id_media_id_r2_key_insert" BEFORE INSERT ON "media_versions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.media_id IN(SELECT media_id FROM hq_media WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."r2_key") THEN NEW."r2_key" ELSE json_quote(CAST(NEW."r2_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_media_versions_id_media_id_r2_key_update" BEFORE UPDATE OF "id","media_id","r2_key" ON "media_versions" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.media_id IN(SELECT media_id FROM hq_media WHERE tenant_id=j.tenant_id)) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."id") THEN NEW."id" ELSE json_quote(CAST(NEW."id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."media_id") THEN NEW."media_id" ELSE json_quote(CAST(NEW."media_id" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."r2_key") THEN NEW."r2_key" ELSE json_quote(CAST(NEW."r2_key" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_workflow_steps_input_json_result_json_insert" BEFORE INSERT ON "workflow_steps" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.scope_id='tenant:'||j.tenant_id AND NEW.process_kind IN('banner_generation','banner_quota')) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."input_json") THEN NEW."input_json" ELSE json_quote(CAST(NEW."input_json" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."result_json") THEN NEW."result_json" ELSE json_quote(CAST(NEW."result_json" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER "hq_media_refcheck_workflow_steps_input_json_result_json_update" BEFORE UPDATE OF "input_json","result_json" ON "workflow_steps" WHEN EXISTS(SELECT 1 FROM hq_media_cleanup_jobs j WHERE (j.state='deleting' OR(j.state='manual' AND j.destructive_started=1)) AND (NEW.scope_id='tenant:'||j.tenant_id AND NEW.process_kind IN('banner_generation','banner_quota')) AND (EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."input_json") THEN NEW."input_json" ELSE json_quote(CAST(NEW."input_json" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0) OR EXISTS(SELECT 1 FROM json_tree(CASE WHEN json_valid(NEW."result_json") THEN NEW."result_json" ELSE json_quote(CAST(NEW."result_json" AS TEXT)) END) cell JOIN json_each(j.tokens_json) token ON cell.type='text' AND instr(cell.value,token.value)>0)) AND NOT EXISTS(SELECT 1 FROM hq_media_cleanup_checks c WHERE c.job_id=j.id AND c.lease_token=j.lease_token AND c.code='COMMIT')) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_DELETING'); END;
+
+CREATE TRIGGER hq_media_reservation_capacity BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error IS NULL AND NOT EXISTS(SELECT 1 FROM hq_media_storage_usage q WHERE q.tenant_id=NEW.tenant_id AND q.usage_bytes+q.reserved_bytes+NEW.size_bytes<=q.limit_bytes) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_QUOTA_EXCEEDED'); END;
+
+CREATE TRIGGER hq_media_reservation_check BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error='RESERVATION_CHECK' BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_RESERVATION_EXPIRED'); END;
+
+CREATE TRIGGER hq_media_reservation_scope BEFORE INSERT ON hq_media_storage_reservations WHEN NEW.last_error IS NULL AND NOT(instr(NEW.r2_key,'private/hq-media/'||NEW.tenant_id||'/')=1 OR instr(NEW.r2_key,'hq-media-published/')=1) BEGIN SELECT RAISE(ABORT,'HQ_MEDIA_RESERVATION_SCOPE_INVALID'); END;
+
 CREATE TRIGGER hq_store_first_response_sample AFTER UPDATE OF first_response_at ON chats WHEN NEW.first_response_at IS NOT NULL AND NEW.pending_since IS NOT NULL AND julianday(NEW.first_response_at)>=julianday(NEW.pending_since) BEGIN INSERT OR IGNORE INTO hq_store_response_samples(account_id,chat_id,pending_since,responded_at,minutes) SELECT f.line_account_id,NEW.id,NEW.pending_since,NEW.first_response_at,(julianday(NEW.first_response_at)-julianday(NEW.pending_since))*1440 FROM friends f WHERE f.id=NEW.friend_id AND f.line_account_id IS NOT NULL; END;
 
 CREATE TRIGGER hq_template_binding_guard
@@ -13212,6 +13688,27 @@ BEGIN UPDATE booking_makeup_credits SET status=CASE WHEN julianday(expires_at)>j
  WHERE used_event_booking_id=NEW.id AND status='used' AND (NEW.cancelled_by IN('admin','system') OR julianday('now') <= julianday((SELECT starts_at FROM event_slots WHERE id=NEW.slot_id))-COALESCE(json_extract(rule_snapshot_json,'$.cutoffHours'),3)/24.0); END;
 
 CREATE TRIGGER meet_run_snapshot AFTER INSERT ON meet_consultation_notification_runs WHEN NEW.retry_key='' BEGIN UPDATE meet_consultation_notification_runs SET retry_key=NEW.id,booking_id=(SELECT booking_id FROM meet_consultations WHERE id=NEW.consultation_id),booking_version=(SELECT booking_version FROM meet_consultations WHERE id=NEW.consultation_id),line_account_id=(SELECT f.line_account_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),friend_id=(SELECT friend_id FROM meet_consultations WHERE id=NEW.consultation_id),recipient_id=(SELECT f.line_platform_user_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),starts_at=(SELECT starts_at FROM meet_consultations WHERE id=NEW.consultation_id),ends_at=(SELECT ends_at FROM meet_consultations WHERE id=NEW.consultation_id),meet_url=(SELECT meet_url FROM meet_consultations WHERE id=NEW.consultation_id),schedule_revision=(SELECT schedule_revision FROM meet_consultations WHERE id=NEW.consultation_id) WHERE id=NEW.id; END;
+
+CREATE TRIGGER menus_folder_insert BEFORE INSERT ON menus
+WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='booking_menu' AND account_id=NEW.line_account_id)
+BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
+
+CREATE TRIGGER menus_folder_revision_delete AFTER DELETE ON menus WHEN OLD.folder_id IS NOT NULL
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_revision_insert AFTER INSERT ON menus WHEN NEW.folder_id IS NOT NULL
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=NEW.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_revision_move AFTER UPDATE OF folder_id,line_account_id ON menus WHEN NEW.folder_id IS NOT OLD.folder_id OR NEW.line_account_id IS NOT OLD.line_account_id
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.folder_id OR id=NEW.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_revision_visibility AFTER UPDATE OF deleted_at ON menus
+WHEN (NEW.deleted_at IS NULL) IS NOT (OLD.deleted_at IS NULL) AND NEW.folder_id IS NOT NULL
+BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=NEW.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
+
+CREATE TRIGGER menus_folder_update BEFORE UPDATE OF folder_id,line_account_id ON menus
+WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='booking_menu' AND account_id=NEW.line_account_id)
+BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
 CREATE TRIGGER messages_log_coupon_receipt
 AFTER INSERT ON messages_log
@@ -13582,6 +14079,8 @@ BEGIN SELECT RAISE(ABORT,'referral_organization_conflict'); END;
 CREATE TRIGGER rt_referral_member_org_update BEFORE UPDATE ON rt_store_group_members
 WHEN NOT EXISTS(SELECT 1 FROM rt_store_groups g JOIN rt_stores s ON s.organization_id=g.organization_id WHERE g.id=NEW.group_id AND s.id=NEW.store_id)
 BEGIN SELECT RAISE(ABORT,'referral_organization_conflict'); END;
+
+CREATE TRIGGER rt_reservation_allergies_legacy_update AFTER UPDATE OF allergy_note ON rt_reservations WHEN NEW.allergy_note IS NOT OLD.allergy_note AND NEW.allergies_json IS OLD.allergies_json BEGIN UPDATE rt_reservations SET allergies_json = NULL WHERE id = NEW.id; END;
 
 CREATE TRIGGER rt_reservation_event_insert AFTER INSERT ON rt_reservations WHEN NEW.status IN('confirmed','seated','visited') BEGIN INSERT OR IGNORE INTO rt_reservation_events(id,reservation_id,store_id,event_type,reservation_version,occurred_at,request_id,line_account_id,friend_id,payload_json) SELECT 'rt:'||NEW.id||':'||NEW.customer_version||':restaurant.reservation.created',NEW.id,NEW.store_id,'restaurant.reservation.created',NEW.customer_version,strftime('%Y-%m-%dT%H:%M:%fZ','now'),NEW.id||':'||NEW.customer_version,s.line_account_id, (SELECT id FROM friends WHERE line_account_id=s.line_account_id AND line_platform_user_id=NEW.line_uid), json_object('reservationId',NEW.id,'storeId',NEW.store_id,'startsAt',NEW.starts_at,'endsAt',NEW.ends_at,'status',NEW.status,'guestCount',NEW.guest_count) FROM rt_stores s WHERE s.id=NEW.store_id; END;
 
@@ -14170,6 +14669,96 @@ CREATE TRIGGER visit_stamp_rt_insert AFTER INSERT ON rt_reservations WHEN NEW.st
 
 CREATE TRIGGER visit_stamp_rt_update AFTER UPDATE OF status ON rt_reservations WHEN NEW.status<>OLD.status AND (NEW.status IN ('visited','seated') OR OLD.status IN ('visited','seated')) BEGIN INSERT INTO visit_stamp_visit_queue(kind,visit_id) VALUES('restaurant',NEW.id) ON CONFLICT(kind,visit_id) DO UPDATE SET generation=generation+1; END;
 
+CREATE TRIGGER workflow_steps_keep_redaction_request
+BEFORE UPDATE ON workflow_steps
+WHEN OLD.customer_redaction_requested_at IS NOT NULL AND NEW.customer_redaction_requested_at IS NULL
+BEGIN SELECT RAISE(ABORT, 'workflow_customer_redaction_pending'); END;
+
+CREATE TRIGGER workflow_steps_no_deleted_customer_claim
+BEFORE UPDATE ON workflow_steps
+WHEN NEW.status='running' AND NEW.customer_redaction_requested_at IS NULL
+  AND (OLD.status<>'running' OR NEW.lease_owner IS NOT OLD.lease_owner)
+  AND OLD.error_code IS NOT 'delivery_started' AND NEW.process_kind='tracked_click'
+  AND EXISTS (SELECT 1 FROM workflow_steps root JOIN operation_audit audit
+    ON audit.target_kind='customer_deletion' AND audit.action<>'deleted'
+      AND audit.id='customer-delete:friend_data:' || audit.friend_id
+      AND json_extract(CASE WHEN json_valid(root.input_json) THEN root.input_json ELSE '{}' END,'$.friendId')=audit.friend_id
+    WHERE root.scope_id=NEW.scope_id AND root.process_kind=NEW.process_kind AND root.subject_id=NEW.subject_id AND root.step_key='__run'
+      AND NEW.scope_id='line:' || json_extract(audit.detail_json,'$.accountId'))
+BEGIN SELECT RAISE(ABORT, 'workflow_customer_redaction_pending'); END;
+
+CREATE TRIGGER workflow_steps_no_deleted_customer_insert
+BEFORE INSERT ON workflow_steps
+WHEN EXISTS (
+  SELECT 1 FROM operation_audit audit WHERE audit.target_kind='customer_deletion'
+    AND audit.id='customer-delete:friend_data:' || audit.friend_id
+    AND (audit.friend_id IN (
+      SELECT CASE WHEN NEW.scope_id LIKE 'friend:%' THEN substr(NEW.scope_id,8) END
+      UNION SELECT json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.friendId')
+      UNION SELECT json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.snapshot.friendId')
+    ) OR EXISTS (SELECT 1 FROM friends f WHERE f.id=audit.friend_id
+        AND NEW.scope_id='line:' || f.line_account_id AND f.line_user_id IS NOT NULL AND f.line_user_id<>''
+        AND NULLIF(CASE
+          WHEN substr(f.line_user_id,1,length('musubo-scope:' || f.id || ':'))='musubo-scope:' || f.id || ':'
+            THEN substr(f.line_user_id,length('musubo-scope:' || f.id || ':')+1)
+          ELSE f.line_user_id END,'') IN (
+          json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.to'),
+          json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.snapshot.to'),
+          json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.toLineUserId'))
+    ))
+    AND (
+      NEW.scope_id='friend:' || audit.friend_id OR
+      (NEW.scope_id='line:' || json_extract(audit.detail_json,'$.accountId') AND (
+        json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.friendId')=audit.friend_id OR
+        json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.snapshot.friendId')=audit.friend_id OR
+        EXISTS (SELECT 1 FROM friends f WHERE f.id=audit.friend_id AND f.line_account_id=json_extract(audit.detail_json,'$.accountId')
+          AND f.line_user_id IS NOT NULL AND f.line_user_id<>'' AND NULLIF(CASE
+          WHEN substr(f.line_user_id,1,length('musubo-scope:' || f.id || ':'))='musubo-scope:' || f.id || ':'
+            THEN substr(f.line_user_id,length('musubo-scope:' || f.id || ':')+1)
+          ELSE f.line_user_id END,'') IN (
+            json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.to'),
+            json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.snapshot.to'),
+            json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.toLineUserId')
+          ))
+      ))
+    )
+)
+BEGIN SELECT RAISE(ABORT, 'workflow_customer_redaction_pending'); END;
+
+CREATE TRIGGER workflow_steps_no_deleted_stripe_receipt
+BEFORE INSERT ON workflow_steps
+WHEN NEW.process_kind='booking_stripe_webhook' AND EXISTS (
+  SELECT 1 FROM workflow_steps binding WHERE binding.scope_id=NEW.scope_id
+    AND binding.process_kind='booking_stripe_object' AND binding.step_key='binding'
+    AND binding.subject_id=json_extract(CASE WHEN json_valid(NEW.input_json) THEN NEW.input_json ELSE '{}' END,'$.event.object.id')
+    AND (binding.customer_redaction_requested_at IS NOT NULL OR EXISTS (
+      SELECT 1 FROM operation_audit audit WHERE audit.target_kind='customer_deletion' AND audit.action<>'deleted'
+        AND audit.id='customer-delete:friend_data:' || audit.friend_id
+        AND audit.friend_id=json_extract(CASE WHEN json_valid(binding.input_json) THEN binding.input_json ELSE '{}' END,'$.friendId')
+        AND json_extract(audit.detail_json,'$.accountId')=json_extract(CASE WHEN json_valid(binding.input_json) THEN binding.input_json ELSE '{}' END,'$.accountId')
+    ))
+)
+BEGIN SELECT RAISE(ABORT, 'workflow_customer_redaction_pending'); END;
+
+CREATE TRIGGER workflow_steps_no_redacted_child
+BEFORE INSERT ON workflow_steps
+WHEN NEW.step_key <> '__run' AND EXISTS (
+  SELECT 1 FROM workflow_steps root WHERE root.scope_id = NEW.scope_id
+    AND root.process_kind = NEW.process_kind AND root.subject_id = NEW.subject_id
+    AND root.customer_redaction_requested_at IS NOT NULL
+)
+BEGIN SELECT RAISE(ABORT, 'workflow_customer_redaction_pending'); END;
+
+CREATE TRIGGER workflow_steps_no_redacted_start
+BEFORE UPDATE ON workflow_steps
+WHEN OLD.customer_redaction_requested_at IS NOT NULL AND (
+  (NEW.status = 'running' AND (OLD.status <> 'running' OR NEW.lease_owner IS NOT OLD.lease_owner)) OR
+  (NEW.status = 'running' AND NEW.error_code = 'delivery_started' AND OLD.error_code IS NOT 'delivery_started') OR
+  (OLD.status <> 'unknown' AND NEW.status = 'unknown' AND
+    CASE WHEN json_valid(NEW.result_json) THEN json_extract(NEW.result_json, '$.callState.phase') ELSE NULL END = 'started')
+)
+BEGIN SELECT RAISE(ABORT, 'workflow_customer_redaction_pending'); END;
+
 CREATE VIEW booking_monthly_available_rights AS
  SELECT r.entitlement_id,c.id contract_id,c.account_id,c.friend_id,c.class_kind,c.class_id,y.period_start,y.service_start,y.service_end,c.stop_effective_at
  FROM booking_monthly_rights r JOIN booking_monthly_contracts c ON c.id=r.contract_id
@@ -14191,6 +14780,13 @@ CREATE VIEW booking_monthly_bound_rights AS
 CREATE VIEW booking_slot_allocations AS SELECT id,line_account_id,staff_id,menu_id,starts_at,block_ends_at,NULL AS waitlist_id FROM bookings WHERE status IN ('requested','confirmed') UNION ALL SELECT 'waitlist:'||id,line_account_id,staff_id,menu_id,starts_at,block_ends_at,id FROM booking_waitlist WHERE status='invited' AND julianday(hold_expires_at)>julianday('now');
 
 CREATE VIEW booking_slot_resources AS SELECT a.*,c.resource_id,c.quantity FROM booking_slot_allocations a JOIN booking_resource_consumptions c ON c.booking_id=a.id UNION ALL SELECT a.*,c.resource_id,c.quantity FROM booking_slot_allocations a JOIN booking_waitlist_resources c ON c.waitlist_id=a.waitlist_id;
+
+CREATE VIEW hq_media_storage_usage AS SELECT t.id AS tenant_id, COALESCE(q.limit_bytes,10737418240) AS limit_bytes,
+ COALESCE((SELECT SUM(m.size_bytes) FROM hq_media h JOIN media m ON m.id=h.media_id WHERE h.tenant_id=t.id),0)
+ + COALESCE((SELECT SUM(v.size_bytes) FROM hq_media h JOIN media m ON m.id=h.media_id JOIN media_versions v ON v.media_id=m.id WHERE h.tenant_id=t.id AND v.r2_key<>m.r2_key),0)
+ + COALESCE((SELECT SUM(p.size_bytes) FROM hq_media_publications p WHERE p.tenant_id=t.id),0) AS usage_bytes,
+ COALESCE((SELECT SUM(r.size_bytes) FROM hq_media_storage_reservations r WHERE r.tenant_id=t.id AND (instr(r.r2_key,'private/hq-media/'||r.tenant_id||'/')=1 OR instr(r.r2_key,'hq-media-published/')=1) AND (julianday(r.expires_at)>julianday('now') OR r.last_error='PURGE_DEFERRED')),0) AS reserved_bytes
+ FROM tenants t LEFT JOIN hq_media_storage_quotas q ON q.tenant_id=t.id;
 
 CREATE VIEW rt_inventory_occupancy AS SELECT i.*,
  COALESCE((SELECT SUM(r.guest_count) FROM rt_reservations r WHERE r.store_id=i.store_id

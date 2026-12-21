@@ -12,7 +12,7 @@ function mount(patch: Record<string, unknown> = {}, canEdit = true) {
   const onSetting = vi.fn()
   render(<HqAutoReplyEditor title="自動応答のひな形" help="説明" notice={null} canEdit={canEdit} busy={false}
     name="統括の返事" description="" settings={{ ...settings, ...patch }} references={references}
-    onName={vi.fn()} onDescription={vi.fn()} onSetting={onSetting} onCancel={vi.fn()} onSave={vi.fn()} />)
+    onName={vi.fn()} onDescription={vi.fn()} onSetting={onSetting} onCancel={vi.fn()} onSave={vi.fn()} onMissingName={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: '何を返すかに進む' }))
   return onSetting
 }

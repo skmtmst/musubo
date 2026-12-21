@@ -34,6 +34,7 @@
 | 初回LINEの無料期間 | `packages/db/src/musubo-tenant-billing.ts`, `apps/worker/src/routes/auth-email.ts`, `line-accounts.ts` | 新料金の登録時は旧トライアルを起動せず、カード登録後の最初のLINE接続時に無料期間を開始する。LINE側で確定した前日分の友だち数（ブロック除く）を保存できない場合は開始を止める。2個目以降は支払いの接続ができるまで安全側で停止する。 |
 | Stripe請求の組立部品 | `apps/worker/src/services/stripe-api.ts`, `musubo-subscription-reconciliation.ts`, `musubo-core-subscription.ts`, `musubo-recurring-prices.ts`, `musubo-billing-webhook.ts` | 税込の基本料金と月額オプションを別契約にし、最初のLINE接続で無料期間を開始して両契約を作成する。初回月額オプションには確定した友だち超過料金を含める。結果不明後はStripeの既存契約を照合し、未完了は定期再試行する。請求書の署名済み通知を契約IDごとに処理し、支払済み更新請求から次回請求日を保存する。前日分のLINE統計を確認して次期の友だち数・追加連携枠・期限付き割引の料金を再計算する。検証Stripeで無料期間と請求日を再現し、料金が確定するまで公開しない。旧プランのCheckout・見積もりは新料金企業へ使わせない。 |
 | 請求画面の読み取り | `apps/worker/src/services/musubo-billing-overview.ts`, `routes/hq-billing.ts`, `billing-invoices-sync.ts` | 実際に有効なLINEだけを一覧にし、申込時の予定数を有効数へ混ぜない。申込時の合計友だち数は予定LINE数と有効数が一致するときだけ推定額へ使い、Stripeの確定請求額に流用しない。新料金企業には旧プラン一覧を返さない。旧プラン状態が `exempt` の新料金企業も請求書同期対象に含める。LINE追加、2個から1個への終了予約・即時終了・予約取消、最後のLINEの終了操作を接続した。 |
+| 今ある統括の切り替え | `packages/db/src/musubo-existing-tenant.ts`, `apps/worker/src/routes/ops-musubo-existing-tenant.ts` | 運営だけが使う。下見（GET）は何も書かず、対象・稼働中のLINE・友だちの数・無料期間・見積もりを返す。実行（POST）は下見と同じLINEのときだけ、契約の記録1行（無料期間を始める）と稼働中のLINEごとの利用の記録を1回で入れ、運営の監査に残す。すでに契約の記録がある統括、以前のプランの契約が残る統括、LINEが11個以上の統括には書かない。Stripeの契約は作らない（カード登録と契約は通常の流れ）。 |
 | 通常料金の確認と同意 | `apps/worker/src/routes/hq-musubo-pricing.ts`, `apps/web/src/app/hq/onboarding/pricing/page.tsx` | 承認済み条件を読み、1〜10個の料金をサーバーで再計算して同意を保存する。カード登録は同意済みの通常料金または受諾済みの個別見積もりに限る。 |
 
 ## 公開前に必要な接続

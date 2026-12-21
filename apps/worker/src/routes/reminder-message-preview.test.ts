@@ -21,7 +21,9 @@ test('same interpolation as delivery without sends, schedule writes or diagnosti
   const res=await call();expect(res.status,await res.clone().text()).toBe(200);expect(await res.json()).toMatchObject({data:{dryRun:true,sent:0,persistsSchedule:false,friendName:'山田',messageContent:'山田さん、こんにちは'}});
   expect(res.headers.get('Cache-Control')).toBe('no-store');
   sql.raw.prepare('UPDATE reminder_version_steps SET message_content=? WHERE reminder_version_id=?').run('{{var.missing}}',draft.version.id);
-  expect((await call()).status).toBe(200);
+  const unresolved=await call();
+  expect(unresolved.status).toBe(422);
+  expect(await unresolved.json()).toMatchObject({success:false,code:'recipient_interpolation_unresolved',failures:[{token:'var.missing',reason:'missing'}]});
   for(const table of ['messages_log','reminder_delivery_runs','friend_reminders','common_var_resolution_failures'])expect(sql.raw.prepare(`SELECT count(*) n FROM ${table}`).get()).toEqual({n:0});expect(fetch).not.toHaveBeenCalled();
 });
 test('other account friend, wrong draft/step/date and viewers are rejected',async()=>{

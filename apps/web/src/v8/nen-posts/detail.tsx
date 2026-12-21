@@ -42,8 +42,8 @@ export function PhotoReviewDetail({
   assetStatus: PhotoAssetStatus | null
   derivatives: PhotoDerivatives | null
   assetsFailed: boolean
-  onReloadAssets: () => void
-  onReloadPhoto?: () => void
+  onReloadAssets: () => unknown
+  onReloadPhoto?: () => unknown
   assetProcessing: boolean
   rotationSaving: boolean
   onBack: () => void
@@ -80,8 +80,8 @@ export function PhotoReviewDetail({
   const stepUpMethod = readSessionSnapshot()?.stepUpMethod ?? 'totp'
   const downloadReady = stepUpMethod === 'password' ? downloadCode.length > 0 : /^\d{6}$/.test(downloadCode)
   if (loading) return <div><DetailLoading label="写真を読み込んでいます" /></div>
-  if (loadKind === 'forbidden') return <div><ListState kind="forbidden" onRetry={onReloadPhoto} /></div>
-  if (loadKind === 'error') return <div><ListState kind="error" title="写真を読み込めませんでした" description="通信状態を確認して、もう一度読み込んでください。" onRetry={onReloadPhoto} /></div>
+  if (loadKind === 'forbidden') return <div><ListState kind="forbidden" onRetry={onReloadPhoto ? () => { void onReloadPhoto() } : undefined} /></div>
+  if (loadKind === 'error') return <div><ListState kind="error" title="写真を読み込めませんでした" description="通信状態を確認して、もう一度読み込んでください。" onRetry={onReloadPhoto ? () => onReloadPhoto() : undefined} /></div>
   if (!photo || loadKind === 'empty') return <div><ListState kind="empty" title="確認する写真はありません" /></div>
 
   const risks = Array.isArray(photo.risks) ? photo.risks as Array<Record<string, unknown>> : []
@@ -208,7 +208,7 @@ export function PhotoReviewDetail({
           <Button onClick={() => { setDownloadOpen(true); setDownloadCode(''); setDownloadError('') }}>もとの画像を保存する</Button>
         </div>
         <p className="px-4 pb-4 pt-1 text-xs text-ink-faint">{numberOrDash(reviewDerivative?.width ?? photo.image_width)} × {numberOrDash(reviewDerivative?.height ?? photo.image_height)} ／ {(reviewDerivative?.byteSize ?? photo.image_byte_size) == null ? '—（未取得）' : `${(Number(reviewDerivative?.byteSize ?? photo.image_byte_size) / 1024 / 1024).toFixed(1)}MB`} ／ {text(photo.captured_device) || '—（未取得）'}　派生画像：{reviewDerivative ? `審査用 第${reviewDerivative.sourceVersion}版` : latestAssetJob ? `${assetStatusLabel(latestAssetJob.status)}（第${latestAssetJob.requestedVersion}版）` : '未取得'}</p>
-        {assetsFailed ? <div className="flex items-center gap-2 px-4 pb-4"><p className="text-xs text-ink-faint">審査用画像の状態を読み込めませんでした。</p><Button onClick={onReloadAssets}>状態を読み直す</Button></div> : null}
+        {assetsFailed ? <div className="flex items-center gap-2 px-4 pb-4"><p className="text-xs text-ink-faint">審査用画像の状態を読み込めませんでした。</p><Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => onReloadAssets()}>状態を読み直す</Button></div> : null}
       </Card>
 
       <aside className="flex flex-col gap-3">
@@ -294,9 +294,9 @@ export function PhotoReviewDetail({
                 : null}
               {canEdit && reward && ['stale', 'failed_retryable'].includes(text(reward.state))
                 ? <dd className="mt-2 flex flex-wrap gap-2">
-                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => void onPointAction('retry')} busy={pointActionBusy === 'retry'} busyLabel="送り直しています…">マイル手続きをもう一度送る
+                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => onPointAction('retry')} busy={pointActionBusy === 'retry'} busyLabel="送り直しています…" widthReserve="idle">マイル手続きをもう一度送る
                   </Button>
-                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => void onPointAction('reconcile')} busy={pointActionBusy === 'reconcile'} busyLabel="照合しています…">EC側と照合する
+                  <Button size="field" disabled={pointActionBusy !== null} onClick={() => onPointAction('reconcile')} busy={pointActionBusy === 'reconcile'} busyLabel="照合しています…" widthReserve="idle">EC側と照合する
                   </Button>
                 </dd>
                 : null}

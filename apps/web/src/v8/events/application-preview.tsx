@@ -36,9 +36,11 @@ export default function ApplicationPreview({ accountId, draft, date, startTime, 
   const currentScope = useRef(scope)
   currentScope.current = scope
   const [openedScope, setOpenedScope] = useState(scope)
+  const [triggerGeneration, setTriggerGeneration] = useState(0)
 
   useEffect(() => {
     setOpen(false)
+    setBusy(false)
     return () => { generation.current += 1 }
   }, [scope])
 
@@ -77,15 +79,17 @@ export default function ApplicationPreview({ accountId, draft, date, startTime, 
   }
   const close = () => {
     ++generation.current
+    setTriggerGeneration((n) => n + 1)
+    setBusy(false)
     setOpen(false)
   }
 
   return (
     <div className={styles.linkRow}>
-      <Button variant="text" onClick={() => void load()}>プレビューを開く →</Button>
+      <Button key={`${scope}:${triggerGeneration}`} variant="text" busy={busy && !open} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>プレビューを開く →</Button>
       <Dialog open={open && openedScope === scope} title="お客さまの申込ページの見本" onCancel={close} >
         {busy ? <ListState kind="loading" /> : error ? (
-          <ListState kind="error" description={error} onRetry={() => void load()} />
+          <ListState kind="error" description={error} onRetry={() => load()} />
         ) : data ? (
           <div className={styles.previewBody}>
             <p className={styles.phoneName}>{data.name}</p>

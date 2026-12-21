@@ -33,6 +33,7 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
   const [marks, setMarks] = useState<SupportMarkListItem[]>([])
   const [retry, setRetry] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const inFlightRoutingSavesRef = useRef(new Set<string>())
 
   useEffect(() => {
     if (!open || !accountId) return
@@ -96,7 +97,7 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
           {canManage && accountId ? <button type="button" className={styles.popLink} onClick={() => { setOpen(false); setRoutingOpen(true) }}>割り当てと返事の期限</button> : null}
         </section>
       </MenuPortal>
-      {canManage && accountId ? <RoutingDrawer accountId={accountId} open={routingOpen} onClose={() => setRoutingOpen(false)} onSaved={() => onRoutingSaved?.()} /> : null}
+      {canManage && accountId ? <RoutingDrawer accountId={accountId} open={routingOpen} inFlightSaves={inFlightRoutingSavesRef.current} onClose={() => setRoutingOpen(false)} onSaved={() => onRoutingSaved?.()} /> : null}
     </div>
   )
 }

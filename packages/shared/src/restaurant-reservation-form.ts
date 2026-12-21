@@ -1,7 +1,8 @@
+import { ageFromBirthday } from './fixed-friend-fields.js';
 import { phoneProblem } from './phone.js';
 
 /** 専用の席予約の設定。管理画面の見本と実際のLIFFが同じ定義を読む。 */
-export const RESTAURANT_RESERVATION_FIELD_IDS=['name','dateTime','guestCount','phone','allergy','note'] as const;
+export const RESTAURANT_RESERVATION_FIELD_IDS=['name','dateTime','guestCount','phone','birthday','allergy','note'] as const;
 export type RestaurantReservationFieldId=typeof RESTAURANT_RESERVATION_FIELD_IDS[number];
 export interface RestaurantReservationField {
  id:RestaurantReservationFieldId;
@@ -23,19 +24,25 @@ export interface RestaurantReservationFormSettings {
 export interface RestaurantReservationAnswers {
  customerName?:string|null;
  customerPhone?:string|null;
+ customerBirthday?:string|null;
  allergyNote?:string|null;
  note?:string|null;
 }
 /** 管理画面の必須設定は、確定APIとLIFFの両方で同じ条件で検査する。 */
-export function restaurantReservationAnswerError(form:RestaurantReservationForm,answers:RestaurantReservationAnswers):string|null{
- const values={name:answers.customerName,phone:answers.customerPhone,allergy:answers.allergyNote,note:answers.note};
+export function restaurantReservationAnswerError(form:RestaurantReservationForm,answers:RestaurantReservationAnswers,now=new Date()):string|null{
+ const values={name:answers.customerName,phone:answers.customerPhone,birthday:answers.customerBirthday,allergy:answers.allergyNote,note:answers.note};
  for(const field of form.fields){
   if(!(field.id in values))continue;
   const value=values[field.id as keyof typeof values];
   if(value!=null&&typeof value!=='string')return `${field.label}を確認してください`;
   if(field.enabled&&field.required&&!value?.trim())return `${field.label}を入れてください`;
-  const max=field.id==='name'?100:field.id==='phone'?50:200;
+  const max=field.id==='name'?100:field.id==='phone'||field.id==='birthday'?50:200;
   if(value&&[...value].length>max)return `${field.label}は${max}文字以内で入れてください`;
+  if(field.id==='birthday'&&value?.trim()&&ageFromBirthday(value.trim(),now)===null)return `${field.label}は過去の存在する日付で入力してください`;
+ }
+ if(typeof answers.customerBirthday==='string'&&answers.customerBirthday.trim()&&ageFromBirthday(answers.customerBirthday.trim(),now)===null){
+  const label=form.fields.find(field=>field.id==='birthday')?.label??'生年月日';
+  return `${label}は過去の存在する日付で入力してください`;
  }
  return answers.customerPhone?phoneProblem(answers.customerPhone)||null:null;
 }
@@ -46,6 +53,7 @@ export function defaultRestaurantReservationForm():RestaurantReservationForm{
   {id:'dateTime',label:'日にち・時間',enabled:true,required:true},
   {id:'guestCount',label:'人数',enabled:true,required:true},
   {id:'phone',label:'電話番号',enabled:true,required:false},
+  {id:'birthday',label:'生年月日',enabled:true,required:false},
   {id:'allergy',label:'アレルギー',enabled:true,required:false},
   {id:'note',label:'ご要望',enabled:true,required:false},
  ]};

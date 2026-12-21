@@ -71,10 +71,50 @@ describe('イベント作成の入力確認', () => {
     expect(name.getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(name)
     expect(screen.getByLabelText('定員').getAttribute('aria-invalid')).toBe('true')
-    expect(screen.getAllByRole('alert').map((node) => node.textContent)).toEqual(['イベント名を入れてください', '定員は1以上の数で入れてください'])
+    expect(screen.getAllByRole('alert').map((node) => node.textContent)).toEqual([
+      'イベント名を入れてください',
+      '定員は1以上の数で入れてください',
+      '保存できません。イベント名・定員を入れてください。',
+    ])
     expect(screen.queryByText('直す所があります。赤い理由を確かめてください。')).toBeNull()
     expect(createEvent).not.toHaveBeenCalled()
     expect(name.scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+  })
+
+  it('入力不足のまま保存や公開を押すと保存できません＋赤枠＋不足欄へ移り、すべて入れると赤枠が消えて保存できる', async () => {
+    createEvent.mockResolvedValue({ id: 'new-event', version: 1, is_published: 0 })
+    createSlots.mockImplementation(async (_account, eventId, slots) => ({
+      items: [{ ...slots[0], id: 'slot-1', event_id: eventId, version: 1 }],
+    }))
+    render(<EventsCreate />)
+
+    fireEvent.click(getPageAction({ name: '公開する' }))
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。イベント名・定員を入れてください。')
+    const name = screen.getByLabelText('イベント名')
+    const capacity = screen.getByLabelText('定員')
+    expect(document.activeElement).toBe(name)
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    expect(capacity.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByRole('dialog', { name: 'イベントを公開する' })).toBeNull()
+    expect(createEvent).not.toHaveBeenCalled()
+    expect(createSlots).not.toHaveBeenCalled()
+
+    fireEvent.change(name, { target: { value: '秋の体験会' } })
+    expect(name.getAttribute('aria-invalid')).toBeNull()
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。定員を入れてください。')
+
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    expect(document.activeElement).toBe(capacity)
+    expect(createEvent).not.toHaveBeenCalled()
+    expect(createSlots).not.toHaveBeenCalled()
+
+    fireEvent.change(capacity, { target: { value: '20' } })
+    expect(capacity.getAttribute('aria-invalid')).toBeNull()
+    expect(document.querySelector('[data-missing-input]')).toBeNull()
+
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    await waitFor(() => expect(createEvent).toHaveBeenCalledTimes(1))
+    expect(push).toHaveBeenCalledWith('/events?highlight=new-event')
   })
 
   it('名前を直すと名前の赤が消え、保存時は定員へ移る', () => {

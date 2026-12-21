@@ -164,3 +164,6 @@
   justify-content: flex-start;
   gap: var(--space-8) var(--space-16);
 }
+
+/* パスキーの画面の下（管理画面）：別のアカウントで入る（真ん中）。 */
+.passkeyFoot { display: flex; justify-content: center; font-size: var(--text-caption); }

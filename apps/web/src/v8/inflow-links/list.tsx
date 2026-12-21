@@ -1,5 +1,9 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
+import { isAdFeatureUnavailable, AD_OPTIONAL_READ, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import ListDateTime from '@/components/shared/list-date-time'
@@ -12,7 +16,7 @@ import { useListUrlValue } from '@/components/shared/list-url-state';
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Bookmark, CircleAlert, Code, Inbox, Link2, Megaphone, Plus, Users } from 'lucide-react';
+import { CircleAlert, Code, Inbox, Link2, Megaphone, Plus, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { Eye } from 'lucide-react';
@@ -37,7 +41,7 @@ import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import FolderPanel, { FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel';
@@ -152,7 +156,7 @@ export default function InflowListV8({
   const [editingGenre, setEditingGenre] = useState<EntryRouteGenre | 'new' | null>(null)
   const [qrRoute, setQrRoute] = useState<QrRoute | null>(null)
   const [openMenuRefCode, setOpenMenuRefCode] = useState<string | null>(null)
-  const [presetOpen, setPresetOpen] = useState(false)
+  const [adUnavailable, setAdUnavailable] = useState(false)
   const [adConnected, setAdConnected] = useState<{ total: number; names: string[] } | null>(null)
   const [poolMembers, setPoolMembers] = useState<Record<string, Set<string>>>({})
   const [poolMemberNames, setPoolMemberNames] = useState<Record<string, string[]>>({})
@@ -176,7 +180,7 @@ export default function InflowListV8({
     setLoadError(null)
     try {
       // ref-summary は lineAccountId でそのアカウントに実流入があった ref だけに絞れる。
-      const summaryQuery = accountAtRequest ? `?lineAccountId=${accountAtRequest}` : ''
+      const summaryQuery = accountAtRequest ? `?lineAccountId=${encodeURIComponent(accountAtRequest)}` : ''
       // 経路一覧も選択中のアカウントで絞る。
       const routeQuery = accountAtRequest ? `?account_id=${encodeURIComponent(accountAtRequest)}` : ''
       const [r, genreRes, sum, tl] = await Promise.all([
@@ -252,8 +256,8 @@ export default function InflowListV8({
     setDeleteTarget(null)
     setDeleteName('')
     setOpenMenuRefCode(null)
-    setPresetOpen(false)
     setAdConnected(null)
+    setAdUnavailable(false)
     setPage(1)
     void load()
     return () => {
@@ -265,9 +269,10 @@ export default function InflowListV8({
   useEffect(() => {
     let cancelled = false
     setAdConnected(null)
+    setAdUnavailable(false)
     void (async () => {
       try {
-        const res = await api.adPlatforms.list(selectedAccountId)
+        const res = await api.adPlatforms.list(selectedAccountId, AD_OPTIONAL_READ)
         if (cancelled || !res.success) return
         const connected = res.data.filter((platform) => platform.isActive)
         setAdConnected({
@@ -275,9 +280,13 @@ export default function InflowListV8({
           names: connected.map((platform) => platform.displayName ?? platform.name),
         })
       } catch (saveFailure) {
-        saveErrors.capture(saveFailure);
-
-        if (!cancelled) setAdConnected(null)
+        if (cancelled) return
+        if (isAdFeatureUnavailable(saveFailure)) {
+          setAdUnavailable(true)
+        } else {
+          saveErrors.capture(saveFailure)
+          setAdConnected(null)
+        }
       }
     })();
 
@@ -450,7 +459,9 @@ export default function InflowListV8({
   const unconfiguredCount = accountRows.filter(isUnconfigured).length
   const hasFriendsCount = accountRows.filter((row) => matchesFilter(row, 'has-friends', summaryAvailable)).length
   const genreNames = availableGenres.map((genre) => genre.name)
-  const adNamesSub = adConnected === null
+  const adNamesSub = adUnavailable
+    ? '広告連携は利用対象外です'
+    : adConnected === null
     ? '読み込めませんでした'
     : adConnected.names.length === 0
       ? 'まだ接続がありません'
@@ -541,46 +552,20 @@ export default function InflowListV8({
   const createButton = <PermissionGatedButton allowed={!readonly} variant="primary" href="/inflow-links/new"><Plus size={16} aria-hidden="true" />URLを作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
-  const filterChips = (
-    <SegmentedControl<RouteFilter> aria-label="流入経路の絞り込み" fit="content" value={filter} onClear={() => { setFilter('all'); setPage(1) }} onChange={(value) => { setFilter(value); setPage(1) }} options={[
-      { value: 'all', label: 'すべて' },
-      { value: 'has-friends', label: '友だち追加あり', title: summaryAvailable ? `友だち追加あり ${formatNumber(hasFriendsCount)} 件` : undefined },
-      { value: 'unconfigured', label: '動きが未設定', count: routeCountAvailable ? unconfiguredCount : undefined },
-    ]} />
-  )
   const presetCounts: Array<[RouteFilter, string, number | undefined]> = [
     ['all', 'すべて', genreRows.length],
     ['has-friends', '友だち追加あり', summaryAvailable ? genreRows.filter((row) => matchesFilter(row, 'has-friends', summaryAvailable)).length : undefined],
     ['no-friends', '友だち追加なし', summaryAvailable ? genreRows.filter((row) => matchesFilter(row, 'no-friends', summaryAvailable)).length : undefined],
     ['unconfigured', '動きが未設定', genreRows.filter(isUnconfigured).length],
   ]
-  const presetBox = (
-    <div className={styles.presetWrap}>
-      <Button variant="secondary" onClick={() => setPresetOpen((current) => !current)} aria-expanded={presetOpen}>
-        <Bookmark size={16} aria-hidden="true" />よく使う絞り込み
-      </Button>
-      {presetOpen ? (
-        <div className={styles.presetPanel} role="dialog" aria-label="よく使う絞り込みと並び順">
-          <span className={styles.presetLabel}>絞り込み</span>
-          <div className={styles.presetChips}>
-            <SegmentedControl
-              aria-label="絞り込み"
-              value={filter}
-              onChange={(next) => { setFilter(next); setPage(1); setPresetOpen(false) }}
-              options={presetCounts.map(([value, label, count]) => ({ value, label, count }))}
-            />
-          </div>
-          <span className={styles.presetLabel}>並び順</span>
-          <SaveErrorField names={["sort"]}><ListToolbarSort
-            aria-label="並び順"
-            value={sort}
-            options={SORT_OPTIONS}
-            onChange={(value) => { setSort(value as RouteSort); setPage(1); setPresetOpen(false) }}
-          /></SaveErrorField>
-        </div>
-      ) : null}
-    </div>
-  )
+  const presetBox = <>
+    <FavoriteFiltersMenu groups={[favoriteFilterChoices<RouteFilter>({ id: 'route', label: '流入経路', value: filter, defaultValue: 'all',
+      onClear: () => { setFilter('all'); setPage(1) }, onChange: value => { setFilter(value); setPage(1) },
+      options: presetCounts.map(([value, label, count]) => ({ value, label, count })),
+    })]} />
+    <ListToolbarSort aria-label="並び順" value={sort} options={SORT_OPTIONS} onChange={value => { setSort(value as RouteSort); setPage(1) }} />
+  </>
+
   const perPageBox = (
     <PageSizeSelect
       value={pageSize}
@@ -597,7 +582,7 @@ export default function InflowListV8({
       </Notice>
     </div>
   ) : null
-  const searchLabel = '経路の名前・URLで探す'
+  const searchLabel = '友だち追加URLの名前・URLで探す'
   const onSearch = (value: string) => { setSearch(value); setPage(1) }
   // 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。
   const toolbar = (
@@ -605,7 +590,6 @@ export default function InflowListV8({
       {notice}
       <ListToolbar
         search={{ placeholder: searchLabel, label: searchLabel, width: 240, value: search, onChange: onSearch }}
-        filters={filterChips}
         trailing={<><ListToolbarOptional compact label="保存した絞り込み">{presetBox}</ListToolbarOptional>{perPageBox}</>}
       />
     </ListToolbarFrame>
@@ -656,7 +640,7 @@ export default function InflowListV8({
                     onCheckedChange={(checked) => setSelectedRouteIds(checked ? new Set(selectableIds) : new Set())}
                   /></SaveErrorField>}
                 </Th>
-                <Th grow>流入元名</Th>
+                <Th grow>友だち追加URL名</Th>
                 <Th collapseAt="narrow" className={styles.colPool}>追加先</Th>
                 <Th className={styles.colBecame}>友だちになったら</Th>
                 <Th align="right" className={styles.colFriends}>友だち追加</Th>
@@ -718,8 +702,8 @@ export default function InflowListV8({
                       )}
                     </Td>
                     <Td className={styles.colBecame}>
-                      <span className={styles.cellMain} title={becameFirst}>{becameFirst}</span>
-                      <span className={styles.cellSub} title={becameSecond}>{becameSecond}</span>
+                      <span className={styles.cellMain} title={`メッセージ・シナリオ：${becameFirst}`}>{`メッセージ・シナリオ：${becameFirst}`}</span>
+                      <span className={styles.cellSub} title={`付けるタグ：${becameSecond}`}>{`付けるタグ：${becameSecond}`}</span>
                     </Td>
                     <Td align="right" className={styles.colFriends}>
                       {summaryAvailable ? (
@@ -745,11 +729,13 @@ export default function InflowListV8({
                             ? (r.source === 'tracked_link'
                               ? 'クリック計測とシナリオ起動が設定されています。追加先の振り分けは全体設定に従います。'
                               : '流入の計測ができています。')
+                            : status === 'active'
+                              ? (summaryAvailable ? '受付しています。流入の計測記録はまだありません。' : '受付しています。計測記録は確認できませんでした。')
                             : status === 'unregistered'
                               ? '外部で発行されたREFです。流入実績だけを集計しています。'
                               : '受付を止めています。このURLを開いても友だち追加できません。'}
                         >
-                          {status === 'measured' ? '計測済' : status === 'unregistered' ? '未登録' : '停止中'}
+                          {status === 'measured' ? '計測済' : status === 'active' ? '受付中' : status === 'unregistered' ? '未登録' : '停止中'}
                         </StatusBadge>
                       ) : null}
                     </Td>
@@ -783,7 +769,7 @@ export default function InflowListV8({
           </DataTable>
         </div>
 
-        <BulkBar count={selectedRouteIds.size} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
+        <BulkBar filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRouteIds.size} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
           <Button onClick={() => setBulkAction('pause')}>まとめて止める</Button>
           <Button onClick={() => setBulkAction('resume')}>まとめて再開する</Button>
           <Button onClick={() => setBulkAction('move')}>フォルダへ移す</Button>
@@ -798,7 +784,7 @@ export default function InflowListV8({
     </ListPagePagination>
   ) : null
 
-  const routeEditor = editing ? (auxiliaryError?<ListState kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
+  const routeEditor = editing ? (auxiliaryError?<ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
             route={editing === 'new' || (typeof editing === 'object' && 'register' in editing) ? null : editing}
             initialRefCode={typeof editing === 'object' && editing !== null && 'register' in editing ? editing.register : undefined}
             initialGenre={editing === 'new' && selectedGenre !== UNCATEGORIZED ? selectedGenre : undefined}
@@ -832,12 +818,13 @@ export default function InflowListV8({
       boardId="xbHxg"
       headingSize="regular"
       title="友だち追加URL"
+      explanation="お客さまがどのURLから友だち追加したかを区別し、追加後に付けるタグや始めるシナリオを決めます。最初のあいさつは「友だち追加時の配信」、数日後に送る内容は「シナリオ配信」で設定します。オートメーションにも同じきっかけを設定すると、それぞれ動く場合があります。二重送信にならないか確認してください。"
 
       actions={<div className={styles.headActions}>
         <Button href="/inflow-links?tab=connections"><Megaphone size={16} aria-hidden="true" />広告とのつなぎ</Button>
         {/* #859: site_tracking が切れているときは口を出さない。直 URL はホスト側の停止画面が出す。 */}
         {visibility.enabled('site_tracking') ? (
-          <Button href="/inflow-links?tab=script"><Code size={16} aria-hidden="true" />サイトスクリプト</Button>
+          <Button href="/inflow-links?tab=script"><Code size={16} aria-hidden="true" />Webサイト計測タグ</Button>
         ) : null}
       </div>}
       stats={<>
@@ -847,7 +834,7 @@ export default function InflowListV8({
         <KpiBand>
           <KpiCard
             presentation="band"
-            title="経路"
+            title="友だち追加URL"
             icon={<Link2 size={16} aria-hidden="true" />}
             value={routeCountAvailable ? accountRouteCount : null}
             unit={routeCountAvailable ? '件' : ''}
@@ -884,9 +871,11 @@ export default function InflowListV8({
             title="広告とつないだ"
             icon={<Megaphone size={16} aria-hidden="true" />}
             value={adConnected ? adConnected.total : null}
+            valueText={adUnavailable ? '未設定' : undefined}
             unit={adConnected ? '件' : ''}
             detail={adNamesSub}
-            action={{ label: '広告連携を開く', href: '/inflow-links?tab=ads' }}
+            description={adUnavailable ? AD_UNAVAILABLE_DESCRIPTION : undefined}
+            action={adUnavailable ? undefined : { label: '広告連携を開く', href: '/inflow-links?tab=ads' }}
           />
         </KpiBand>
       </>}
@@ -904,7 +893,7 @@ export default function InflowListV8({
         </FolderPanel>
       </>}
       collapsedFolders={<>{createButton}{folderSelect}</>}
-      toolbar={<>{auxiliaryError ? <ListState kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry(value => value + 1)} /> : null}{toolbar}</>}
+      toolbar={<>{auxiliaryError ? <ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry(value => value + 1)} /> : null}{toolbar}</>}
       pagination={pager}
       overlays={<>
         <ConfirmDialog

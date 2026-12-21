@@ -109,3 +109,21 @@ describe('InsertRow の目標日未入力・無効化・アカウント切替ガ
     expect(screen.queryByRole('dialog', { name: '目標日までの日数を差し込む' })).toBeNull()
   })
 })
+
+
+it('予約のお知らせの差し込みを既存のその他メニューから入れられる', () => {
+  const onInsert = vi.fn()
+  render(<InsertRow accountId="a" state="ready" references={REFERENCES} length={0} onInsert={onInsert} />)
+  for (const [label, token] of [
+    ['予約のお知らせ：予約の日時','{{var.reservation_datetime}}'],
+    ['予約のお知らせ：メニュー（コース）','{{var.course_name}}'],
+    ['予約のお知らせ：担当者','{{var.staff_name}}'],
+    ['予約のお知らせ：人数','{{var.guest_count}}'],
+    ['予約のお知らせ：店名','{{var.store_name}}'],
+    ['予約のお知らせ：予約の確認・変更URL','{{var.reservation_url}}'],
+  ]) {
+    fireEvent.click(screen.getByRole('button', { name: 'その他' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+    expect(onInsert).toHaveBeenLastCalledWith(token)
+  }
+})

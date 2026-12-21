@@ -9,9 +9,13 @@
 import React, { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { forgetStaffIdentity } from '@/lib/staff-identity-state'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import type { BookingMenu } from '@/lib/api'
 
+const navigate = vi.hoisted(() => vi.fn())
 const deleteMenu = vi.hoisted(() => vi.fn())
 const updateMenu = vi.hoisted(() => vi.fn())
 const reorderMenus = vi.hoisted(() => vi.fn())
@@ -19,11 +23,11 @@ const toasts = vi.hoisted(() => [] as string[])
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
-  return { ...actual, bookingApi: { ...actual.bookingApi, updateMenu, reorderMenus, deleteMenu } }
+  return { ...actual, api: { ...actual.api, folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, updateMenu, reorderMenus, deleteMenu } }
 })
 vi.mock('@/components/shared/toast', () => ({ notifyToast: (message: string) => { toasts.push(message) }, notifySaved: (message: string) => { toasts.push(message) } }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: navigate, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
 }))
 vi.mock('../menu-version-history', () => ({ default: () => null }))
 
@@ -84,7 +88,7 @@ beforeEach(() => {
     return { ok: true, versions: server.map((row) => ({ id: row.id, version: row.version })) }
   })
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); forgetStaffIdentity() })
 
 const flush = async () => {
   for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve() })
@@ -151,7 +155,7 @@ describe('予約メニューの並び替え', () => {
     expect(shownNames(container)).toEqual(['b', 'c', 'a'])
   })
 
-  it('検索中・閲覧のみはつまみを出さず、「…」にも上へ・下へを出さない', async () => {
+  it('検索中はつまみと「…」の上へ・下へを出さず、閲覧のみはつまみを出さない', async () => {
     const { container, unmount } = render(<Harness />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'メニュー名で探す' }), { target: { value: 'カ' } })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)) })
@@ -242,4 +246,31 @@ it('アカウント切替中の古い行は削除できず、再取得後は選�
   fireEvent.click(screen.getByRole('button', { name: '「カット」のそのほかの操作' }))
   fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
   expect(screen.getByRole('alertdialog').textContent).toContain('LINEアカウント')
+})
+
+
+it('閲覧のみの行操作を隠さず理由付きでロックし、編集へ移動せず変更APIを呼ばない', async () => {
+  verifiedStaffRole('viewer')
+  navigate.mockClear()
+  render(<Harness canEdit={false} />)
+  const name = screen.getByRole('button', { name: 'カット', exact: true })
+  expect(name.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.focus(name)
+  expect(screen.getByRole('tooltip').textContent).toContain(PERMISSION_LOCK_REASON.viewer)
+  fireEvent.click(name)
+  fireEvent.click(screen.getByRole('button', { name: '「カット」のそのほかの操作' }))
+  for (const label of ['中身を編集', '削除する', '止める', '上へ', '下へ']) {
+    const action = screen.getByRole('menuitem', { name: label, exact: true })
+    expect(action.getAttribute('aria-disabled'), label).toBe('true')
+    fireEvent.focus(action)
+    expect(action.getAttribute('aria-describedby')).toBeTruthy()
+    fireEvent.click(action)
+    fireEvent.keyDown(action, { key: 'Enter' })
+  }
+  expect(screen.getByRole('menuitem', { name: '版の履歴' }).getAttribute('aria-disabled')).not.toBe('true')
+  await flush()
+  expect(navigate).not.toHaveBeenCalled()
+  expect(deleteMenu).not.toHaveBeenCalled()
+  expect(updateMenu).not.toHaveBeenCalled()
+  expect(reorderMenus).not.toHaveBeenCalled()
 })

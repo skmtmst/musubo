@@ -89,6 +89,7 @@ export default function WaitlistSheet({
     } catch (e) {
       logFailure('waitlist-register', e);
       const code=(e as {body?:{error?:string}}).body?.error;
+      if(code==='waitlist_disabled'){setErrorMessage('この店では空いたら知らせるを使っていません。');return;}
       if(code==='waitlist_limit'||code==='registration_closed'||code==='slot_not_full'){setErrorMessage(code==='waitlist_limit'?'待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。':code==='registration_closed'?'開始1時間前を過ぎたため、受付を締めました。':'この時間には空きがあります。予約の時刻を選び直してください。');return;}
       // 二重登録（409）は、もう待っているという意味。入り直して取り消せる形にする。
       if ((e as { status?: number }).status === 409) {

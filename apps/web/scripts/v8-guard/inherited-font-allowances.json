@@ -1088,14 +1088,6 @@
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
   {
-    "route": "/staff/new",
-    "node": "J33xq",
-    "tag": "P",
-    "text": "システム更新",
-    "px": "14px",
-    "reason": "見出し・名前・プレビュー・指定された強調文字"
-  },
-  {
     "route": "/staff/invite",
     "node": "",
     "tag": "DIV",

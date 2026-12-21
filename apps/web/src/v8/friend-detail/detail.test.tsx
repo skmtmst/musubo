@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
+
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 友だち詳細（src/v8/friend-detail）の動きの試験。BEHAVIOR.md の主要な動きを守る。
@@ -36,6 +38,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       ...actual.api,
       friends: {
         ...actual.api.friends,
+        // 友だち詳細の門が読む所属店の口。読んだ時点で選んでいる店の友だちとして答える。
+        store: async () => ({ success: true, data: { lineAccountId: account.current, displayName: '本店' } }),
         get: getFriend,
         upcoming: async () => ({
           success: true,
@@ -311,7 +315,7 @@ describe('V8 友だち詳細（src/v8）の動き', () => {
     params.current = new URLSearchParams('id=friend-1&tab=history')
     await render()
     expect(host.textContent).toContain('『10月5日に発送予定です』')
-    act(() => { (links('受信')[0] as HTMLButtonElement).click() })
+    await chooseFavoriteFilter('受信')
     await flush()
     expect(host.textContent).toContain('『秋の新商品はいつ届きますか？』')
     expect(host.textContent).not.toContain('『10月5日に発送予定です』')

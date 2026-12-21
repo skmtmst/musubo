@@ -30,24 +30,6 @@ export function reviewActionSummaryText(validation: WebinarPublishValidation | n
   return check.detail || check.label
 }
 
-/** 設定サマリーのプレビュー文。通知・公開ページのテスト結果で分ける。 */
-export function reviewTestSummaryBody(
-  validation: WebinarPublishValidation | null,
-  validationState: 'loading' | 'ready' | 'error',
-): string {
-  if (!validation) {
-    return validationState === 'error'
-      ? '公開前検査を読み込めませんでした。左の段からもう一度読み込んでください。'
-      : '公開前検査を読み込んでいます。'
-  }
-  const pending: string[] = []
-  if (findCheck(validation, 'notification_test')?.status !== 'passed') pending.push('通知のテスト送信')
-  if (findCheck(validation, 'public_page_test')?.status !== 'passed') pending.push('公開ページの確認')
-  return pending.length === 0
-    ? '公開ページと通知のテスト結果を確認しました。'
-    : `${pending.join('・')}が終わっていません。`
-}
-
 /** 設定サマリーの「監視」行。失敗の件数で分ける。 */
 export function reviewMonitoringText(failures: number): string {
   return failures > 0 ? `${failures}件の要確認` : '問題なし'
