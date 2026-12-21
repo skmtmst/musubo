@@ -12,6 +12,8 @@ export async function phoneFitGeometry(phone) {
     let top = 0, bottom = innerHeight, left = 0, right = innerWidth, scrollable = false
     for (let parent = el.parentElement; parent; parent = parent.parentElement) {
       const css = getComputedStyle(parent), rect = parent.getBoundingClientRect()
+      // display:contentsは箱を作らず、overflowの切り抜き枠にもならない。
+      if (css.display === 'contents') continue
       if (/auto|scroll|hidden|clip/.test(css.overflowY)) { top = Math.max(top, rect.top); bottom = Math.min(bottom, rect.bottom) }
       if (/auto|scroll/.test(css.overflowY) && parent.scrollHeight > parent.clientHeight + 1) scrollable = true
       if (/auto|scroll|hidden|clip/.test(css.overflowX)) { left = Math.max(left, rect.left); right = Math.min(right, rect.right) }
@@ -77,11 +79,18 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       await page.goto(baseUrl + '/settings/customer-look'); await page.waitForLoadState('networkidle')
       const opener = page.getByRole('button', { name: 'プレビューを開く', exact: true })
       const narrow = await opener.isVisible()
-      if (narrow) await opener.click()
-      const preview = narrow ? page.getByRole('dialog', { name: 'プレビュー', exact: true }) : page.getByRole('complementary', { name: 'プレビュー', exact: true })
-      assert.equal(await preview.getByRole('heading', { name: 'お客さまの見え方', exact: true }).count(), narrow ? 0 : 1)
-      assert.equal(await preview.getByRole('button', { name: '大きく見る', exact: true }).count(), narrow ? 0 : 1)
-      assert.equal(await preview.getByRole('button', { name: 'お客さまの見え方の説明', exact: true }).count(), narrow ? 0 : 1)
+      if (narrow) {
+        await expect(opener).toHaveAttribute('aria-expanded', 'false')
+        await opener.click()
+        await expect(page.getByRole('button', { name: 'プレビューを閉じる', exact: true })).toHaveAttribute('aria-expanded', 'true')
+      }
+      const preview = page.getByRole('complementary', { name: 'プレビュー', exact: true })
+      await expect(preview).toBeVisible()
+      assert.equal(await page.getByRole('dialog', { name: 'プレビュー', exact: true }).count(), 0, '同じ見本を画面内で開き、複製した窓は作らない')
+      const tabList = await preview.getByRole('tablist', { name: '見本の画面', exact: true }).elementHandle()
+      assert.equal(await preview.getByRole('heading', { name: 'お客さまの見え方', exact: true }).count(), 1)
+      assert.equal(await preview.getByRole('button', { name: '大きく見る', exact: true }).count(), 1)
+      assert.equal(await preview.getByRole('button', { name: 'お客さまの見え方の説明', exact: true }).count(), 1)
       assert.equal(await preview.getByText('操作できる見本です。予約や通知は送られません。', { exact: true }).count(), 0)
       for (const tab of ['予約', '回答フォーム', '予約の履歴', '来店スタンプ']) {
         await preview.getByRole('tab', { name: tab, exact: true }).click()
@@ -91,18 +100,29 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
         await assertPhoneEndReachable(phone)
       }
       if (narrow) {
-        await preview.getByRole('button', { name: '閉じる', exact: true }).first().click()
+        const closePreview = page.getByRole('button', { name: 'プレビューを閉じる', exact: true })
+        await closePreview.click()
         await preview.waitFor({ state: 'hidden' })
+        await expect(opener).toHaveAttribute('aria-expanded', 'false')
         assert.equal(await opener.evaluate(el => document.activeElement === el), true)
+        assert.equal(await tabList.evaluate(el => el.isConnected), true, '畳んでも見本を作り直さない')
+        await opener.click()
+        await expect(preview).toBeVisible()
+        assert.equal(await preview.getByRole('tablist', { name: '見本の画面', exact: true }).evaluate((el, original) => el === original, tabList), true, '開き直しても同じ見本を使う')
+        await expect(preview.getByRole('tab', { name: '来店スタンプ', exact: true })).toHaveAttribute('aria-selected', 'true')
+        await closePreview.click()
+        await preview.waitFor({ state: 'hidden' })
       }
       // 広い右欄で開いた同じ窓を各幅へ変え、狭い幅でも実物大の上限と外側スクロールを保つ。
       await page.setViewportSize({ width: 1440, height })
       const aside = page.getByRole('complementary', { name: 'プレビュー', exact: true })
       await aside.getByRole('tab', { name: '予約', exact: true }).click()
       const enlarge = aside.getByRole('button', { name: '大きく見る', exact: true })
+      const bookingFrame = await aside.locator('iframe').elementHandle()
       await enlarge.click(); await page.setViewportSize({ width, height })
       const dialog = page.getByRole('dialog', { name: 'お客さまの見え方', exact: true })
       const body = dialog.locator('[data-window-body]')
+      assert.equal(await dialog.locator('iframe').evaluate((el, original) => el === original, bookingFrame), true, '拡大しても表示済みのiframeを作り直さない')
       assert.equal(await body.getByRole('heading', { name: 'お客さまの見え方', exact: true }).count(), 0)
       assert.equal(await body.getByRole('button', { name: '大きく見る', exact: true }).count(), 0)
       assert.equal(await body.getByText('操作できる見本です。予約や通知は送られません。', { exact: true }).count(), 0)
@@ -143,10 +163,12 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       assert.equal(await dateVisible(), true)
       await assertPhoneEndReachable(phone)
       if (height === 720) assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight), '縦が不足すると本文をスクロールできる')
+      const enlargedFrame = await dialog.locator('iframe').elementHandle()
       await page.setViewportSize({ width: 1440, height })
       await dialog.getByRole('button', { name: '閉じる', exact: true }).first().click()
       await dialog.waitFor({ state: 'hidden' })
       assert.equal(await enlarge.evaluate(el => document.activeElement === el), true, '開いた操作へ焦点が戻る')
+      assert.equal(await aside.locator('iframe').evaluate((el, original) => el === original, enlargedFrame), true, '拡大を閉じても操作中のiframeを保つ')
     }
     assert.deepEqual(errors, [])
     assert.deepEqual(writes, [], '予約や通知を送信しない')

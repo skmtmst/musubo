@@ -465,6 +465,8 @@
   .detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-top: var(--polish-space-field); }
   .detailColumnAside, .detailColumns[data-presentation='notification'] .detailColumnAside { display: none; min-height: 0; padding-left: 0; border-left: 0; }
   .detailColumnAside[data-expanded] { display: block; }
+  /* 同じ見本を拡大中は、祖先を畳んで開いた窓まで隠さない。 */
+  .detailColumns[data-detail-columns='customer-look'] .detailColumnAside:has(dialog[open]) { display: block; }
   .detailColumns[data-presentation='notification'] .detailColumnAside[data-expanded] { display: flex; }
 }
 
