@@ -2244,7 +2244,7 @@
 - [お客さまの予約見本の読み込み表示の修正](release-log/unreleased/628-kenta-style-flicker.md)
 - [LINE来店フォローの見本・固定項目・作成待ち表示の修正](release-log/unreleased/629-kenta-line-followup-fix.md)
 
-- [お金以外の直し43本の列車](release-log/unreleased/637-kenta-train-1222.md)
+- [お金以外の直し45本の列車](release-log/unreleased/637-kenta-train-1222.md)
 - [飲食店の設定導線と見本の拡大表示の修正履歴](release-log/unreleased/633-kenta-restaurant-settings.md) — 反映履歴、確認 2026-12-21。
 - [予約枠・在庫の臨時休業登録と空き卓・日付欄・案内文の修正履歴](release-log/unreleased/635-kenta-restaurant-inventory.md) — 反映履歴、確認 2026-12-21。
 - [飲食店の予約情報・来店回数の連動修正履歴](release-log/unreleased/638-kenta-restaurant-data-linkage.md) — 反映履歴、確認 2026-12-21。

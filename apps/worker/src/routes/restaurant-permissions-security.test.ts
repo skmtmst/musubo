@@ -387,6 +387,10 @@ describe('閲覧者および予約閲覧のみの担当者へ返す個人情報�
       data: { visitCount: 1, visits: [expect.objectContaining({ id: 'r' })] },
     });
 
+    const byResExcluded = await request('customers/history?account_id=a&storeId=store&reservationId=r&excludeReservationId=r&phone=08099990000&lineUid=forged');
+    expect(byResExcluded.status).toBe(200);
+    expect(await byResExcluded.json()).toEqual({ success: true, data: { visitCount: 0, visits: [] } });
+
     const byResFirstTimer = await request('customers/history?account_id=a&storeId=store&reservationId=r-same-mask');
     expect(byResFirstTimer.status).toBe(200);
     expect(await byResFirstTimer.json()).toEqual({
