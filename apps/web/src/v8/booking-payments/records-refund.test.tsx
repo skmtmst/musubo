@@ -209,3 +209,91 @@ it('開いたあとにお客さまの情報が削除されたら、窓を閉じ�
   await waitFor(() => expect(net.records).toHaveBeenCalledTimes(2))
   expect(net.saved).not.toHaveBeenCalled()
 })
+
+
+it.each([false, true])('削除済みの全額/一部でも失敗後の再試行に金額・固定理由・同じキーを保つ (partial=%s)', async (partial) => {
+  net.records.mockResolvedValue(deletedPage())
+  net.refund.mockRejectedValueOnce(new Error('network'))
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  fireEvent.click(await screen.findByRole('button', { name: '削除済みのお客さまの操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '返金する' }))
+  const dialog = await screen.findByRole('dialog', { name: '返金する' })
+  expect(within(dialog).queryByRole('textbox', { name: /返金の理由/ })).toBeNull()
+  expect(within(dialog).queryByRole('checkbox')).toBeNull()
+  if (partial) {
+    fireEvent.click(within(dialog).getByRole('radio', { name: '一部を返金する' }))
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '返金する金額' }), { target: { value: '300' } })
+  }
+  fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  const confirmation = await screen.findByRole('alertdialog')
+  expect(within(confirmation).getByText(partial ? '支払い済み ¥700 が残ります' : '返金済みになります')).toBeTruthy()
+  expect(within(confirmation).getByText('試験モード')).toBeTruthy()
+  fireEvent.click(within(confirmation).getByRole('button', { name: /を返金する$/ }))
+  await screen.findByText('返金できませんでした。Stripe の管理画面で状態を確かめてください。')
+  expect(net.refund.mock.calls[0][1]).toMatchObject({ amount: partial ? 300 : 1000, reason: '削除済み', notifyLine: false, expectedRevision: 4 })
+  fireEvent.click(within(confirmation).getByRole('button', { name: /を返金する$/ }))
+  await waitFor(() => expect(net.refund).toHaveBeenCalledTimes(2))
+  expect(net.refund.mock.calls[1]).toEqual(net.refund.mock.calls[0])
+})
+
+it('通常の一部返金は戻っても入力と通知の選択を保ち、確認前には送らない', async () => {
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  const dialog = await openRefund()
+  fireEvent.click(within(dialog).getByRole('radio', { name: '一部を返金する' }))
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '返金する金額' }), { target: { value: '300' } })
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'LINE でお客さまに返金を知らせる' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+  const confirmation = await screen.findByRole('alertdialog')
+  expect(within(confirmation).getByText('¥300（一部）')).toBeTruthy()
+  expect(within(confirmation).getByText('支払い済み ¥700 が残ります')).toBeTruthy()
+  expect(within(confirmation).getByText('LINE では知らせません。')).toBeTruthy()
+  expect(net.refund).not.toHaveBeenCalled()
+  fireEvent.click(within(confirmation).getByRole('button', { name: '戻る' }))
+  const edit = await screen.findByRole('dialog', { name: '返金する' })
+  expect((within(edit).getByRole('textbox', { name: '返金する金額' }) as HTMLInputElement).value).toBe('300')
+  expect((within(edit).getByRole('textbox', { name: /返金の理由/ }) as HTMLInputElement).value).toBe('人数の変更')
+  expect((within(edit).getByRole('checkbox', { name: 'LINE でお客さまに返金を知らせる' }) as HTMLInputElement).checked).toBe(false)
+})
+
+
+it.each([
+  { deleted: false, step: 1 },
+  { deleted: false, step: 2 },
+  { deleted: true, step: 1 },
+  { deleted: true, step: 2 },
+])('返金の描画DOMで720px・コンパクトな2列・中央操作帯を保つ (deleted=$deleted, step=$step)', async ({ deleted, step }) => {
+  if (deleted) net.records.mockResolvedValue(deletedPage())
+  render(<PaymentRecords accountId="account-1" canEdit />)
+  let dialog: HTMLElement
+  if (deleted) {
+    fireEvent.click(await screen.findByRole('button', { name: '削除済みのお客さまの操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '返金する' }))
+    dialog = await screen.findByRole('dialog', { name: '返金する' })
+  } else {
+    dialog = await openRefund()
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /返金の理由/ }), { target: { value: '人数の変更' } })
+  }
+  if (step === 2) {
+    fireEvent.click(within(dialog).getByRole('button', { name: '次へ' }))
+    dialog = await screen.findByRole('alertdialog')
+  }
+  // happy-domでは画素の配置は測れないため、実際に描画された共通部品の設定と中身の列を守る。
+  expect.soft(dialog.style.getPropertyValue('--dialog-design-width')).toBe('720px')
+  expect.soft(dialog.getAttribute('data-content-density')).toBe('compact')
+  expect.soft(dialog.getAttribute('data-footer-align')).toBe('center')
+  expect.soft(dialog.querySelector('[data-dialog-columns]')?.getAttribute('data-summary-sizing')).toBe('content')
+  expect.soft(dialog.querySelectorAll('[data-dialog-column]').length).toBe(2)
+  expect.soft(dialog.parentElement?.style.getPropertyValue('--dialog-design-top')).toBe('16px')
+  expect.soft(dialog.querySelector('h2')?.hasAttribute('data-has-heading-icon')).toBe(false)
+  const summaryLabel = within(dialog).getByText(step === 1 ? '支払った額' : '返金する額')
+  expect.soft(summaryLabel.closest('[data-detail-fields]')).not.toBeNull()
+  expect.soft(summaryLabel.closest('[data-dialog-column="summary"]')).not.toBeNull()
+  const inputOrReason = step === 1
+    ? deleted
+      ? within(dialog).getByText('お客さまの情報を削除したため、理由は「削除済み」で記録します。LINE では知らせません。')
+      : within(dialog).getByRole('textbox', { name: /返金の理由/ })
+    : within(dialog).getByText('理由')
+  expect.soft(inputOrReason.closest('[data-dialog-column="content"]')).not.toBeNull()
+  expect(net.refund).not.toHaveBeenCalled()
+})
