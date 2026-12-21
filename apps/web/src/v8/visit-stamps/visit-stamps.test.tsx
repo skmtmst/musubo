@@ -183,14 +183,21 @@ describe('来店スタンプ（管理画面）', () => {
   })
 
   it('タブと開いたパネルを読み上げ用のIDで結び、キーボードでタブを切り替える', async () => {
+    const pendingRequests = { success: true, data: [{ id: 'p1', friend_id: 'f1', photo_url: '', stamps: 7, status: 'pending', created_at: '2026-01-12 11:14:00' }] }
+    let resolveRequests!: (value: typeof pendingRequests) => void
+    fx.paperRequests.mockReturnValue(new Promise(resolve => { resolveRequests = resolve }))
     render(<VisitStampsV8 />)
-    const settings = await screen.findByRole('tab', { name: 'カードの設定' })
+    await screen.findByRole('tab', { name: 'カードの設定' })
+    expect(screen.queryByRole('tab', { name: /紙のカードの移行/ })).toBeNull()
+    await act(async () => resolveRequests(pendingRequests))
+    const paper = await screen.findByRole('tab', { name: /紙のカードの移行/ })
+    const settings = screen.getByRole('tab', { name: 'カードの設定' })
     const panel = screen.getByRole('tabpanel', { name: 'カードの設定' })
     expect(settings.getAttribute('aria-controls')).toBe(panel.id)
     expect(panel.getAttribute('aria-labelledby')).toBe(settings.id)
     settings.focus()
     fireEvent.keyDown(settings, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /紙のカードの移行/ }))
+    expect(document.activeElement).toBe(paper)
     expect(screen.getByRole('tabpanel', { name: 'カードの設定' })).toBeTruthy()
     fireEvent.click(document.activeElement!)
     expect(await screen.findByRole('tabpanel', { name: /紙のカードの移行/ })).toBeTruthy()

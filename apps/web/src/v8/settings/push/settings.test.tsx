@@ -19,8 +19,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); forgetStaffIdentity(); forgetSessionSnapshot(); vi.clearAllMocks() })
 function changeQuietStart(value: string) {
   const input = screen.getByLabelText('開始')
+  act(() => input.focus())
+  expect(document.activeElement).toBe(input)
   fireEvent.change(input, { target: { value } })
-  fireEvent.blur(input)
+  act(() => input.blur())
 }
 async function open() { render(<PushSettings />); fireEvent.click(screen.getByRole('button', { name: '通知の受け取り方' })); await screen.findByText('受け取るお知らせ') }
 test('鍵なしは利用不可の案内で、登録もテストも始めない', async () => {
@@ -90,6 +92,8 @@ test('保存前に権限が失われたら古いボタンでも送信しない',
 })
 test('未保存の入力を閉じる前に確認する', async () => {
   await open(); changeQuietStart('21:00')
+  expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21 : 00')
+  expect((screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(screen.getAllByRole('button', { name: '閉じる' }).at(-1)!)
   await screen.findByText('入力を破棄しますか？'); fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21 : 00')
 })
