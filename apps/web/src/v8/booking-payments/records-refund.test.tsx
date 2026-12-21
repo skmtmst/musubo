@@ -28,6 +28,7 @@ function page(refundedAmount = 0) {
 }
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   net.records.mockResolvedValue(page())
   net.refund.mockResolvedValue({ success: true, data: { simulation: true, sent: false } })
 })
@@ -95,7 +96,7 @@ it.each(['viewer', 'staff'] as const)('%s は返金を理由付きの押せな�
   expect(item.getAttribute('aria-disabled')).toBe('true')
   expect(item.disabled).toBe(false)
   expect(item.tabIndex).toBe(0)
-  const reason = PERMISSION_LOCK_REASON[role === 'viewer' ? 'viewer' : 'feature']
+  const reason = PERMISSION_LOCK_REASON[role === 'viewer' ? 'viewer' : 'manager']
   expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe(reason)
   fireEvent.pointerEnter(item, { pointerType: 'mouse' })
   expect(screen.getByRole('tooltip').textContent).toBe(reason)
