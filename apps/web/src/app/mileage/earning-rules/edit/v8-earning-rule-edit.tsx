@@ -46,6 +46,7 @@ import {
 import formStyles from '../new/v8-create-form.module.css'
 import editStyles from './earning-rule-edit.module.css'
 import NumberInput from '@/components/shared/number-field'
+import PageLoadFrame from '@/components/templates/page-load-frame'
 import { PageHeading } from '@/components/templates/page-frame'
 import { emptyValue } from '@/components/shared/empty-value'
 
@@ -53,10 +54,12 @@ type LoadState = 'loading' | 'ready' | 'error' | 'missing'
 
 function EditInner() {
   const ruleId = useSearchParams().get('id') ?? ''
-  const { selectedAccountId, selectedAccount } = useAccount()
+  const { selectedAccountId, selectedAccount, loading: accountLoading = false } = useAccount()
   const accountName = (selectedAccount?.id === selectedAccountId ? selectedAccount.name.trim() : '') || PREVIEW_SAMPLE.account
+  const currentTarget = `${selectedAccountId ?? ''}|${ruleId}`
 
-  const [state, setState] = useState<LoadState>('loading')
+  const [state, setState] = useState<LoadState>(() => (ruleId ? 'loading' : 'missing'))
+  const [settledTarget, setSettledTarget] = useState<string | null>(null)
   const [rule, setRule] = useState<MileageEarningRuleV6 | null>(null)
   const [name, setName] = useState('')
   const [eventType, setEventType] = useState('')
@@ -84,10 +87,17 @@ function EditInner() {
     const token = gate.begin()
     // 前の対象の版・中身で、今の対象へ保存できないようにする。
     setRule(null)
-    if (!ruleId || !selectedAccountId) {
-      setState(selectedAccountId ? 'missing' : 'loading')
+    if (!ruleId) {
+      setSettledTarget(null)
+      setState('missing')
       return
     }
+    if (!selectedAccountId) {
+      setSettledTarget(null)
+      setState('loading')
+      return
+    }
+    const target = `${selectedAccountId}|${ruleId}`
     setState('loading')
     try {
       let found: MileageEarningRuleV6 | undefined
@@ -101,6 +111,7 @@ function EditInner() {
         if (found || res.data.items.length === 0 || offset >= res.data.pagination.total) break
       }
       if (!found) {
+        setSettledTarget(target)
         setState('missing')
         return
       }
@@ -138,9 +149,11 @@ function EditInner() {
         },
       }))
       setConflict(false)
+      setSettledTarget(target)
       setState('ready')
     } catch {
       if (!gate.current(token)) return
+      setSettledTarget(target)
       setState('error')
     }
   }, [ruleId, selectedAccountId, gate])
@@ -208,7 +221,30 @@ function EditInner() {
     }
   }
 
-  if (state === 'loading') {
+  if (!ruleId) {
+    return (
+      <div data-design-node="ctLwT">
+        <TargetMissing
+          kind="unspecified"
+          pageHeading
+          title="編集する決めごとが指定されていません"
+          description="一覧から編集する決めごとを選んでください。"
+          backHref="/mileage?tab=earning-rules"
+          backLabel="たまる決めごとへ戻る"
+        />
+      </div>
+    )
+  }
+  if (!selectedAccountId && !accountLoading) {
+    return (
+      <div data-design-node="ctLwT">
+        <PageLoadFrame title="たまる決めごとを編集">
+          <ListState kind="empty" title="LINEアカウントを選択してください" />
+        </PageLoadFrame>
+      </div>
+    )
+  }
+  if (state === 'loading' || settledTarget !== currentTarget) {
     return (
       <div data-design-node="ctLwT">
         <ListState kind="loading" title="たまる決めごとを読み込んでいます" />
@@ -219,12 +255,10 @@ function EditInner() {
     return (
       <div data-design-node="ctLwT">
         <TargetMissing
-          kind={ruleId ? 'not-found' : 'unspecified'}
+          kind="not-found"
           pageHeading
-          title={ruleId ? 'この決めごとが見つかりません' : '編集する決めごとが指定されていません'}
-          description={ruleId
-            ? 'すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。'
-            : '一覧から編集する決めごとを選んでください。'}
+          title="この決めごとが見つかりません"
+          description="すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。"
           backHref="/mileage?tab=earning-rules"
           backLabel="たまる決めごとへ戻る"
         />
@@ -234,10 +268,11 @@ function EditInner() {
   if (state === 'error' || !rule) {
     return (
       <div data-design-node="ctLwT">
-        <ListState
+        <TargetMissing
           kind="error"
+          pageHeading
           title="たまる決めごとを読み込めませんでした"
-          description="再読み込みしても直らない場合はエラー報告へ。"
+          description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
           onRetry={() => void load()}
         />
       </div>

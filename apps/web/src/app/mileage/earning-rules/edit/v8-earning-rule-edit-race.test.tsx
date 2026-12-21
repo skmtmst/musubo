@@ -6,7 +6,12 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, settle, stubFetchNotFound, type Mounted } from '@/test-utils/race'
 
-const fixture = vi.hoisted(() => ({ id: 'rule-a', pending: [] as Array<{ resolve: (v: unknown) => void }> }))
+const fixture = vi.hoisted(() => ({
+  id: 'rule-a',
+  accountId: 'account-1' as string | null,
+  accountLoading: false,
+  pending: [] as Array<{ resolve: (v: unknown) => void }>,
+}))
 
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useSearchParams: () => new URLSearchParams(`id=${fixture.id}`),
@@ -14,7 +19,11 @@ vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigat
   usePathname: () => '/mileage/earning-rules/edit',
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-1', selectedAccount: { id: 'account-1', name: '見本のお店' }, loading: false }),
+  useAccount: () => ({
+    selectedAccountId: fixture.accountId,
+    selectedAccount: fixture.accountId ? { id: fixture.accountId, name: '見本のお店' } : null,
+    loading: fixture.accountLoading,
+  }),
 }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -48,6 +57,8 @@ const listOf = (...items: unknown[]) => ({ success: true, data: { items, paginat
 let view: Mounted
 beforeEach(() => {
   fixture.id = 'rule-a'
+  fixture.accountId = 'account-1'
+  fixture.accountLoading = false
   fixture.pending = []
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   stubFetchNotFound()
@@ -181,14 +192,33 @@ describe('対象がない編集画面', () => {
     expect(view.host.querySelector('a[href="/mileage?tab=earning-rules"]')).not.toBeNull()
     expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
   })
+
+  it('アカウント未選択でも読み込み中で止まらず見出しを表示する', async () => {
+    fixture.accountId = null
+    fixture.id = ''
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    expect(view.host.querySelector('h1')?.textContent).toContain('指定されていません')
+    expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
+
+    fixture.id = 'rule-a'
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    expect(view.host.querySelector('h1, h2')?.textContent).toBe('たまる決めごとを編集')
+    expect(view.host.textContent).toContain('LINEアカウントを選択してください')
+    expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
+  })
 })
 
 
-it('取得失敗は再試行でき、再取得後は対象を編集できる', async () => {
+it('取得失敗は共通の見出し付きTargetMissingで表示し、再試行後は対象を編集できる', async () => {
   await view.render(<V8EarningRuleEdit />)
   await settle()
   fixture.pending[fixture.pending.length - 1].resolve({ success: false, error: 'offline' })
   await settle()
+  expect(view.host.querySelector('[data-target-missing="error"]')).not.toBeNull()
+  expect(view.host.querySelector('[data-list-state="error"]')).toBeNull()
+  expect(view.host.querySelector('h1')?.textContent).toBe('たまる決めごとを読み込めませんでした')
   expect(view.host.querySelector('[role="alert"]')).not.toBeNull()
   expect(view.host.querySelector('input[aria-label="ルール名"]')).toBeNull()
   const { fireEvent } = await import('@testing-library/react')
