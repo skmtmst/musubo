@@ -2196,4 +2196,4 @@
 - [タグ画面の見張り・PR #577 のCI失敗の調査](tags-guard-ci-investigation.md) — 調査記録、確認 2026-12-19。
 - [マイルのたまる決めごとの編集で対象なしの案内を整えた反映履歴](release-log/unreleased/580-kenta-mileage-edit-guard.md) — 反映履歴、確認 2026-12-19。
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
-- [受信箱の担当自動割り当てと分析「返事の速さ」の反映履歴](release-log/unreleased/0000-kenta-c12-inbox-assign.md) — 反映履歴、確認 2026-12-22。
+- [受信箱の担当自動割り当てと分析「返事の速さ」の反映履歴](release-log/unreleased/642-kenta-c12-inbox-assign.md) — 反映履歴、確認 2026-12-22。
