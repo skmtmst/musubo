@@ -2240,4 +2240,4 @@
 - [お客さまの予約見本の読み込み表示の修正](release-log/unreleased/628-kenta-style-flicker.md)
 - [LINE来店フォローの見本・固定項目・作成待ち表示の修正](release-log/unreleased/629-kenta-line-followup-fix.md)
 
-- [お金以外の直し35本の列車](release-log/unreleased/0000-kenta-train-1222.md)
+- [お金以外の直し37本の列車](release-log/unreleased/0000-kenta-train-1222.md)
