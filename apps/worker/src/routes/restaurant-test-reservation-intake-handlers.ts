@@ -33,11 +33,12 @@ export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ id: string; store_id: string; status: string; media_id: string | null; media_code: string | null }>();
   if (!email) return c.json({ success: false, error: 'メールが見つかりません' }, 404);
+  const body: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) || {};
+  const start = typeof body.startsAt === 'string' ? Date.parse(body.startsAt) : NaN;
+  if (!Number.isFinite(start)) return inputError(c, { success: false, error: '来店の日時を入れてください。' }, 400, ['startsAt']);
   const existing = await db.prepare("SELECT id, table_id FROM rt_reservations WHERE inbound_email_id = ? AND parser_key = 'manual_import'").bind(email.id).first<{ id: string; table_id: string | null }>();
   if (existing) return c.json({ success: true, data: { id: existing.id, tableId: existing.table_id, duplicate: true } });
   if (email.status !== 'quarantined') return c.json({ success: false, error: '手で取り込めるのは読めなかったメールだけです' }, 409);
-  const body: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) || {};
-  const start = typeof body.startsAt === 'string' ? Date.parse(body.startsAt) : NaN;
   const endsAt = body.endsAt ?? (Number.isFinite(start) ? new Date(start + DEFAULT_STAY_MINUTES * 60_000).toISOString() : undefined);
   const checked = validateInboundReservation({ ...body, endsAt, externalId: `email-${email.id}`, status: 'confirmed' });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
