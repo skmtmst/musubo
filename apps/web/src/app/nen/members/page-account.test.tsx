@@ -23,6 +23,7 @@ type RankTabProps = {
 }
 const captured = vi.hoisted(() => ({ rank: null as RankTabProps | null }))
 
+vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', stale: false, data: { style: 'ec', styleSelected: true } }) }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams('tab=ranks') }))
 vi.mock('@/lib/api', () => ({ ApiError: class extends Error { status?: number } }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId }) }))
@@ -61,7 +62,7 @@ describe('DEEP-21 会員ページの対象スナップショット', () => {
     const v = render(<Page />)
     await flush()
     // Aの取得中：まだ何も渡さない
-    expect(captured.rank!.settings).toBeNull()
+    expect(captured.rank).toBeNull()
 
     fixture.accountId = 'B'
     v.rerender(<Page />)

@@ -1733,6 +1733,7 @@
 - [リッチメニューを選ぶ位置と、事前確認の答えに合う形の変更の反映履歴](release-log/unreleased/392-claude-guide-rich-menu-order.md) — 反映履歴、確認 2026-12-08。
 - [Instagram の同時投稿を失敗しにくく、待たせない形にする変更の反映履歴](release-log/unreleased/414-claude-instagram-wait-container.md) — 反映履歴、確認 2026-12-09。
 - [画面の自動検査を操作ベースへ統一した反映履歴（列車5）](release-log/unreleased/345-kenta-train-1203e.md) — 反映履歴、確認 2026-12-03。
+- [会員機能の利用判定と問い合わせ先の修正](release-log/unreleased/337-kenta-nen-members-gate.md)（更新履歴・2026-12-02）
 - [テンプレート一覧のスマホプレビュー・列整理・見本行の編集遷移](release-log/unreleased/349-kenta-templates-list.md) — 反映履歴、確認 2026-12-04。
 - [スタイル選びの窓で文字入りのデモ動画を表示する反映履歴](release-log/unreleased/349-kenta-style-video.md) — 反映履歴、確認 2026-12-04。
 - [LINE来店フォローの誕生日前のご案内への変更の反映履歴](release-log/unreleased/363-claude-followup-birthday.md) — 反映履歴、確認 2026-12-06。
