@@ -7,7 +7,7 @@ export interface Operation {
 export interface RequestSnapshot {
  expectedVersion?:number;reason?:string;confirmed?:boolean;confirmedIrreversible?:boolean;policyAccepted?:boolean;
  paidTotal?:number;chargeTotal?:number;expiresAt?:number;returnOrigin?:string;policySnapshot?:string;customer?:string;paymentMethod?:string;paymentIntent?:string;paymentId?:string;bookingId?:string;
- actorId:string;actorLabel:string;targetType:'booking'|'charge'|'payment'|'customer';
+ actorId:string;actorLabel:string;targetType:'booking'|'charge'|'payment'|'customer'|'restaurant_payment';
 }
 export interface ProviderResult {id:string;status:string;customer:string|null;paymentMethod:string|null;paymentIntent:string|null;url:string|null;setupIntent?:string;}
 export const operationRef=(o:Operation)=>({scopeId:'line:'+o.line_account_id,processKind:'booking_stripe_test',subjectId:o.id,stepKey:'execute'});

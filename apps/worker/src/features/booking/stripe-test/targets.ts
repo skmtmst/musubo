@@ -1,4 +1,5 @@
 import {requirePaymentAmount} from './amounts.js';
+import { restaurantPaymentConsumer } from './consumers.js';
 import { GapError } from '../../../services/gap-common.js';
 import type { Kind,Operation,RequestSnapshot } from './types.js';
 export async function scope(db:D1Database,account:string,friend:string){
@@ -16,6 +17,7 @@ export async function operationScope(db:D1Database,o:Operation){
 }
 export interface Target {friend:string;amount:number;economicKey:string;snapshot:Partial<RequestSnapshot>;}
 export async function loadTarget(db:D1Database,account:string,kind:Kind,id:string,input:Record<string,unknown>):Promise<Target>{
+ if(input.targetType==='restaurant_payment')return restaurantPaymentConsumer().load(db,account,kind,id,input);
  if(kind==='setup'){
   if(input.policyAccepted!==true)throw new GapError('policy_acceptance_required');
   const b=await db.prepare(`SELECT friend_id,policy_snapshot_json FROM bookings WHERE id=? AND line_account_id=?`).bind(id,account).first<{friend_id:string;policy_snapshot_json:string|null}>();

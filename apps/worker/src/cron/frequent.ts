@@ -64,6 +64,7 @@ export async function runFrequentHeavyJobs(
     ...(env.DEPLOY_ENV==='staging'&&env.BOOKING_STRIPE_TEST_ENABLED==='true'?[{name:'booking stripe test schedule',run:async()=>{
       const {scheduleStripeTestCharges}=await import('../features/booking/stripe-test/index.js');await scheduleStripeTestCharges(env.DB,new Date(event.scheduledTime));
       const {drainStripeTestReceipts}=await import('../features/booking/stripe-test/index.js');await drainStripeTestReceipts(env.DB);
+      if(env.RESTAURANT_TEST_ENABLED==='true'){const {recoverRestaurantPayments}=await import('../features/restaurant-payment/recovery.js');await recoverRestaurantPayments(env.DB,env);}
     }}]:[]),
     {name:'customer workflow redaction',run:async()=>{const {redactCustomerWorkflows}=await import('../services/customer-workflow-redaction.js');await redactCustomerWorkflows(env.DB,event.scheduledTime);}},
     {name:'operator push digest',run:async()=>{await sweepOperatorPush(env.DB,env,new Date(event.scheduledTime));await retryOperatorPush(env.DB,env,new Date(event.scheduledTime));}},

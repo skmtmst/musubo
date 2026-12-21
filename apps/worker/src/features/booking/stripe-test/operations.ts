@@ -1,3 +1,4 @@
+import { restaurantPaymentConsumer } from './consumers.js';
 import {retireOperation} from './retirement.js';
 import {requireAdmin,requireAccountAdmin} from './admin.js';
 import { getWorkflowStep, workflowJson } from '@line-crm/db';
@@ -18,7 +19,7 @@ async function perform(db:D1Database,env:StripeTestEnv,o:Operation,s:RequestSnap
   ref:operationRef(o),identity:{scope:{accountId:o.line_account_id,storeId:o.line_account_id,destination:'stripe-test',connectionId:o.connected_account+':'+o.connection_identity},
    operationId:o.id,idempotencyKey:'booking-test:'+o.id,snapshotId:digest,effect:'write'},
   snapshot,policy:{category:'api',maxAttempts:1,timeoutMs:10_000,deadlineAt:Date.parse(o.created_at)+86_400_000,wait:{kind:'fixed',delaysMs:[]}},
-  authorize:async()=>{try{requireStripeTest(env);await operationScope(db,o);await requireAdmin(db,o.tenant_id,snapshot.actorId);return true;}catch{return false;}},
+  authorize:async()=>{try{requireStripeTest(env);await operationScope(db,o);await requireAdmin(db,o.tenant_id,snapshot.actorId);return snapshot.targetType!=='restaurant_payment'||await restaurantPaymentConsumer().authorize(db,o,snapshot);}catch{return false;}},
   execute:async(signal,snapshot,identity)=>{
    try {const v=await stripeRequest(env,o.connected_account,'POST',pathFor(o),parameters(env,o,snapshot),identity.idempotencyKey,signal);
     return {kind:'success' as const,value:verifyResult(o,snapshot,v)};
@@ -64,7 +65,7 @@ export async function runOperation(db:D1Database,env:StripeTestEnv,account:strin
  const replacementVersion=active?await retireOperation(db,env,active,input,actor.id):undefined;
  const effective=replacementVersion===undefined?input:{...input,expectedVersion:replacementVersion};
  const target=await loadTarget(db,account,kind,id,effective),c=await scope(db,account,target.friend);
- const s:RequestSnapshot={...effective,...target.snapshot,actorId:actor.id,actorLabel:actor.name,targetType:kind==='setup'?'booking':kind==='charge'||input.targetType==='charge'?'charge':'payment'};
+ const s:RequestSnapshot={...effective,...target.snapshot,actorId:actor.id,actorLabel:actor.name,targetType:input.targetType==='restaurant_payment'?'restaurant_payment':kind==='setup'?'booking':kind==='charge'||input.targetType==='charge'?'charge':'payment'};
  if(kind==='checkout'||kind==='setup'){s.returnOrigin=returnOrigin(env);s.expiresAt=Math.floor(Date.now()/1000)+3600;}
  if(kind!=='refund'){
   const card=await db.prepare(`SELECT stripe_customer_id,stripe_payment_method_id FROM booking_payment_methods WHERE line_account_id=? AND friend_id=? AND status='ready' AND test_mode=1 AND connected_account=? AND connection_identity=? ORDER BY created_at DESC,id DESC LIMIT 1`)
@@ -95,6 +96,6 @@ export async function retrieveOperation(db:D1Database,env:StripeTestEnv,account:
   catch{return {verified:false as const};}
  };
  if(unsettled)await reconcileBookingExternalStep<RequestSnapshot,ProviderResult>(db,operationRef(o),verify,value=>o.status===value.status&&o.provider_object_id===value.id?[scopeFence(db,o)]:resultStatements(db,o,s,value));
- else if(checkpoint?.status==='succeeded'){const evidence=await verify();if(evidence.verified)await db.batch(resultStatements(db,o,s,evidence.value));}
+ else if(checkpoint?.status==='succeeded'){const evidence=await verify();if(evidence.verified)await db.batch(await resultStatements(db,o,s,evidence.value));}
  return readOperation(db,account,id);
 }
