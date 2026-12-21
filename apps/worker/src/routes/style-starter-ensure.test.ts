@@ -143,6 +143,41 @@ test.each(['salon', 'ec', 'consult', 'lesson'])('選べない%sは422で見本�
 });
 
 describe('新しいアカウントの初期セット', () => {
+  test.each(['existing', 'configured'] as const)('初めて標準を選ぶときも明示した%sの見本を関連付ける', async mode => {
+    await initializeAccountStyle(sql.db, 'a', 't', 'owner');
+    const previous = starterRows();
+    const welcome = previous.find(row => row.item_key === 'welcome')!;
+    const original = sql.raw.prepare('SELECT * FROM templates WHERE id=?').get(welcome.target_id);
+    sql.raw.exec("INSERT INTO templates(id,line_account_id,name,message_type,message_content) VALUES('chosen','a','お店のごあいさつ','text','お店で決めた本文')");
+    const selected = sql.raw.prepare("SELECT * FROM templates WHERE id='chosen'").get();
+    const result = await request(base + '?account_id=a', 'PUT', {
+      expectedVersion: version(), style: 'standard',
+      choices: { welcome: { mode, resourceId: 'chosen' } },
+    });
+    expect(result.status).toBe(200);
+    expect(sql.raw.prepare("SELECT target_id,is_sample FROM style_starter_items WHERE line_account_id='a' AND style='standard' AND item_key='welcome'").get()).toEqual({ target_id: 'chosen', is_sample: 0 });
+    expect(sql.raw.prepare('SELECT * FROM templates WHERE id=?').get(welcome.target_id)).toEqual(original);
+    expect(sql.raw.prepare("SELECT * FROM templates WHERE id='chosen'").get()).toEqual(selected);
+    expect(starterRows().filter(row => row.item_key !== 'welcome')).toEqual(previous.filter(row => row.item_key !== 'welcome'));
+    expect((await request(base + '?account_id=a', 'PUT', {expectedVersion: version(), style: 'standard'})).status).toBe(200);
+    expect(starterRows().find(row => row.item_key === 'welcome')?.target_id).toBe('chosen');
+  });
+
+  test.each([undefined, 'sample'] as const)('初めて標準を選ぶときに既存の見本を保持する（選択=%s）', async mode => {
+    await initializeAccountStyle(sql.db, 'a', 't', 'owner');
+    const previous = starterRows();
+    const welcome = previous.find(row => row.item_key === 'welcome')!;
+    sql.raw.prepare("UPDATE templates SET name='お店が編集したごあいさつ',message_content='編集した本文' WHERE id=?").run(welcome.target_id);
+    const templates = sql.raw.prepare("SELECT * FROM templates WHERE line_account_id='a' ORDER BY id").all();
+    const result = await request(base + '?account_id=a', 'PUT', {
+      expectedVersion: version(), style: 'standard',
+      ...(mode ? { choices: { welcome: { mode } } } : {}),
+    });
+    expect(result.status).toBe(200);
+    expect(starterRows()).toEqual(previous);
+    expect(sql.raw.prepare("SELECT * FROM templates WHERE line_account_id='a' ORDER BY id").all()).toEqual(templates);
+  });
+
   test('選択中の見本だけを数えて欠けた同名の見本を補充する', async () => {
     await initializeAccountStyle(sql.db, 'a', 't', 'owner');
     expect((await request(base + '?account_id=a', 'PUT', { expectedVersion: 1, styleMode: 'later' })).status).toBe(200);

@@ -70,7 +70,7 @@ export async function insertStyleStarterItems(
       continue;
     }
     const sameStyle = existing.find(row => row.item_key === item.key && row.style === style);
-    if (firstDeferredSelection && sameStyle) { skip(item.key, 'already_exists'); continue; }
+    if (firstDeferredSelection && sameStyle && (!choice?.[item.key] || choice[item.key].mode === 'sample')) { skip(item.key, 'already_exists'); continue; }
     let previous = sameStyle ?? (firstDeferredSelection ? undefined : existing.find(row=>row.item_key===item.key && row.kind===item.kind));
     let missingCurrent: typeof sameStyle;
     if (options.repairMissing) {
