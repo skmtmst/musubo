@@ -2179,6 +2179,7 @@
 - [ダッシュボードの表示を速くした反映履歴](release-log/unreleased/594-claude-dashboard-speed.md)
 - [ダッシュボードを開いた直後に前回の表示を出す反映履歴](release-log/unreleased/599-claude-dashboard-instant.md)
 - [ログイン・二段階認証の見た目をそろえた反映履歴](release-log/unreleased/602-claude-login-refresh.md)
+- [健太の点検（中の項目）を直した反映履歴](release-log/unreleased/645-claude-restaurant-medium-fixes.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
 
