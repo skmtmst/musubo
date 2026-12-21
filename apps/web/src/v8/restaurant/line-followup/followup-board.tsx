@@ -65,14 +65,15 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  const pendingCreateCount=rows.filter(row=>row.needsCreate).length
  const needsCreate=pendingCreateCount>0
  const formChanged=!!form&&!!snapshot&&(JSON.stringify(form)!==JSON.stringify(snapshot.form.definition)||!!snapshot.formError&&formEditor===false&&formRepairAccepted)
- const dirty=changed.length>0||formChanged||needsCreate
+ const hasChanges=changed.length>0||formChanged
+ const dirty=hasChanges||needsCreate
  const editingFollowup=editor!==null||formEditor
  function discardPage() {
   if (snapshot) install(snapshot)
   writeGuideDraft(draftKey, null)
   resumedProcedure.current = null
  }
- const guard=useUnsavedGuard({dirty:editingFollowup?false:dirty,busy:editingFollowup?false:busy,onDiscard:discardPage})
+ const guard=useUnsavedGuard({dirty:editingFollowup?false:hasChanges,busy:editingFollowup?false:busy,onDiscard:discardPage})
  const guideRow = rows.find(row => row.trigger === 'reservation_created' && row.editable)
  const savedGuideRow = savedRows.find(row => row.trigger === 'reservation_created')
  const procedureIndex = guiding ? guide?.procedureIndex : undefined
@@ -192,7 +193,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   </ListPageCards></PhonePreviewSizingContext.Provider>
   <StickyBar status={`オン ${selectedOn}つ・変更 ${changed.length+(formChanged?1:0)}件${needsCreate?`・作成待ち ${pendingCreateCount}件`:""}`} actions={<><Button variant="secondary" disabled={!canManage||busy||dirty||alreadySelected} lockedReason={lockedReason} disabledReason={dirty?'先に変更を保存してください':alreadySelected?'オンの送り方を止めて保存してから選べます':undefined} onClick={()=>setNotUsing(true)}>今は使わない</Button><Button variant="secondary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} onClick={discardPage}>元に戻す</Button><Button data-guide-anchor="followup.save" variant="primary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} busy={busy} onClick={()=>void save().then(ok=>{if(ok&&alive.current)emitGuideSignal('followup.save',accountId)})}>保存して作る</Button></>}/>
   {editor&&<FollowupEditor key={editor.row.trigger} row={editor.row} initialDraft={editor.initialDraft} accountId={accountId}
-   storeName={storeName} pageDirty={dirty} pageBusy={busy} guideSlot={guideEditor}
+   storeName={storeName} pageDirty={hasChanges} pageBusy={busy} guideSlot={guideEditor}
    onDraftChange={guideEditor ? row=>saveFollowupGuideDraft(draftKey,row,'editing') : undefined}
    onDiscardPage={()=>{discardPage();saveErrors.reset();setEditor(null)}}
    onCancel={()=>{if(guideEditor)writeGuideDraft(draftKey,null);saveErrors.reset();setEditor(null)}}
@@ -204,7 +205,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
      emitGuideSignal('followup.confirm',accountId)
     }
    }}/>}
-  {formEditor&&<ReservationFormEditor definition={form} storeName={storeName} pageDirty={dirty} pageBusy={busy} onDiscardPage={()=>{discardPage();saveErrors.reset();setFormEditor(false)}} onCancel={()=>{saveErrors.reset();setFormEditor(false)}} onConfirm={next=>{if(permission.current){setForm(next);setFormRepairAccepted(true);setFormEditor(false)}}}/>}
+  {formEditor&&<ReservationFormEditor definition={form} storeName={storeName} pageDirty={hasChanges} pageBusy={busy} onDiscardPage={()=>{discardPage();saveErrors.reset();setFormEditor(false)}} onCancel={()=>{saveErrors.reset();setFormEditor(false)}} onConfirm={next=>{if(permission.current){setForm(next);setFormRepairAccepted(true);setFormEditor(false)}}}/>}
   {testRow&&<TestStartDialog key={testRow.trigger} row={testRow} accountId={accountId} storeId={storeId} storeName={storeName} recipient={snapshot.board.testRecipient} canManage={canManage} lockedReason={lockedReason} onCancel={()=>{setTest(null);void load().catch(()=>{})}} onStarted={load}/>}
   {notUsing&&<Dialog open title="今は使わないと設定しますか" guideSlot={procedureIndex===1?'followup.start':'followup.save'} description="この店の『LINE来店フォローを確認する』を済みにします。送り方はすべてオフのままです。" confirmLabel="今は使わない" onCancel={()=>setNotUsing(false)} onConfirm={()=>decideNotUsing()} busy={busy}/>}
   {progress&&!editor&&!formEditor&&<Dialog open title={busy?'保存しています…':'保存の結果'} busy={busy} onCancel={()=>setProgress(null)}>
