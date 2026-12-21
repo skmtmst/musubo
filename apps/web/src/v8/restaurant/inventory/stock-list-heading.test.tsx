@@ -36,6 +36,19 @@ it('#29 白い板が1100px未満（画面幅1152pxなど右パネルが畳まれ
   expect(screen.queryByText(/右に空席の状況が出ます/)).toBeNull()
 })
 
+it.each([[1099, true], [1099.5, false], [1100, false]] as const)('型の外の幅%sでもCSSと同じ境界で案内する', (width, collapsed) => {
+  const original = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-page-template')) return { width, height: 800, top: 0, left: 0, right: width, bottom: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    return original.call(this)
+  })
+  render(<div data-page-template="restaurant"><StockListHeading date="2026-12-21" busy={false} onChange={vi.fn()} /></div>)
+  const narrow = /「この時間帯の卓を見る」で空席の状況を確認できます/
+  const wide = /行を押すと右に空席の状況が出ます/
+  expect(screen.getByText(collapsed ? narrow : wide)).toBeTruthy()
+  expect(screen.queryByText(collapsed ? wide : narrow)).toBeNull()
+})
+
 it('INV-3 DetailColumnsの畳み境界（max-width: 1099px）と同じ判定を使い、1099pxは畳み案内、1099.5pxと1100pxは右欄の案内になる', async () => {
   const { DetailColumns } = await import('@/components/templates/detail-columns')
   let currentWidth = 1099.5
