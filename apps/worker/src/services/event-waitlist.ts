@@ -1,12 +1,14 @@
+import { expireWaitlistWithoutPass } from './event-waitlist-pass.js';
+import { eventEntitlementUse, eventPassRequirementSql, waitlistEntitlement } from './event-entitlements.js';
 import { logger } from '@line-crm/shared/server';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
 import type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
-import type { EventOccurrenceApplicants } from './event-waitlist-types.js';
+import type { WaitlistOfferAcceptanceRow, EventOccurrenceApplicants } from './event-waitlist-types.js';
 export type { EventOccurrenceApplicants } from './event-waitlist-types.js';
 import { eventModeRemaining } from './event-mode-capacity.js';
 import { activeTenantLineAccountSql, resolveLineCredential, isOperationCapabilityStopped } from '@line-crm/db';
-import { sha256 } from './event-waitlist-owner.js';
+import { offerDeadline, sha256 } from './event-waitlist-owner.js';
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
 import { sendEventBookingNotification } from './event-booking-notifier.js';
 import { prepareEventNotification } from './event-notification-plan.js';
@@ -510,11 +512,6 @@ export async function cancelMyEventWaitlist(
 
 export { getEventWaitlistOfferAccountId } from './event-waitlist-owner.js';
 
-/** 回答期限は案内時の開催日時と現在の開催日時のどちらも越えない。 */
-function offerDeadline(expiresAt: string | null, startsAt: string, currentStartsAt: string): number {
-  return Math.min(expiresAt ? Date.parse(expiresAt) : NaN, Date.parse(startsAt), Date.parse(currentStartsAt));
-}
-
 /** 案内の読み出しでは失効・予約化をしない。URLの所持と本人を両方照合する。 */
 export async function getEventWaitlistOffer(
   db: D1Database,
@@ -548,25 +545,6 @@ export async function getEventWaitlistOffer(
   };
 }
 
-interface WaitlistOfferAcceptanceRow {
-  current_starts_at: string;
-  party_size: number;
-  id: string;
-  line_account_id: string;
-  friend_id: string;
-  line_user_id: string;
-  event_id: string;
-  slot_id: string;
-  status: string;
-  offer_expires_at: string | null;
-  event_name: string;
-  starts_at: string;
-  venue_name: string | null;
-  venue_url: string | null;
-  confirmation_message_extra: string | null;
-  reminder_day_before_enabled: number;
-  reminder_hours_before: number | null;
-}
 
 /**
  * 期限付きの繰上げ案内を、本人の明示承諾で確定予約へ変換する。
@@ -636,6 +614,13 @@ export async function acceptEventWaitlistOffer(
     return { kind: 'unavailable' };
   }
 
+  // 再承諾は既存の予約を返す。消費済みの券をもう一度選ばない。
+  const entitlement = offer.status === 'converted' ? {required:false,id:null}
+    : await waitlistEntitlement(db,offer.line_account_id,offer.friend_id,offer.event_id,offer.current_starts_at);
+  if (entitlement.required && (!entitlement.id || offer.party_size !== 1)) {
+    await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+    return {kind:'unavailable'};
+  }
   const notificationPlan=await prepareEventNotification(db,{accountId:offer.line_account_id,
     operationId:`event-waitlist-accept:${bookingId}`,to:offer.line_user_id,kind:'received_confirmed',
     ctx:{partySize:offer.party_size,eventName:offer.event_name,startsAtJst:formatJst(offer.starts_at),venueName:offer.venue_name,
@@ -697,6 +682,7 @@ export async function acceptEventWaitlistOffer(
          JOIN events e ON e.id = w.event_id AND e.deleted_at IS NULL
          JOIN event_slots slot ON slot.id = w.slot_id AND slot.deleted_at IS NULL
         WHERE w.id = ? AND w.status = 'accepted' AND w.offer_token_hash = ?
+          AND ${eventPassRequirementSql('w.line_account_id','w.event_id')}
           AND f.line_platform_user_id = ?
           AND julianday(slot.starts_at) > julianday(?)
           AND julianday(COALESCE(json_extract(w.event_snapshot_json, '$.slotStartsAt'), slot.starts_at)) > julianday(?)
@@ -724,15 +710,21 @@ export async function acceptEventWaitlistOffer(
                   AND held.id != w.id AND held.status IN ('offered','accepted'))
             + 1
           ) <= e.max_bookings_per_friend)`,
-    ).bind(bookingId, nowIso, nowIso, nowIso, offer.id, tokenHash, params.callerLineUserId, nowIso, nowIso, nowIso),
+    ).bind(bookingId, nowIso, nowIso, nowIso, offer.id, tokenHash, entitlement.id, params.callerLineUserId, nowIso, nowIso, nowIso),
     db.prepare(
       `UPDATE event_waitlist
           SET status = 'converted', version = version + 1, updated_at = ?
         WHERE id = ? AND status = 'accepted' AND offer_token_hash = ?
           AND EXISTS (SELECT 1 FROM event_bookings b WHERE b.id = ?)`,
     ).bind(nowIso, offer.id, tokenHash, bookingId),
+    ...(entitlement.id ? [await eventEntitlementUse(db,offer.line_account_id,bookingId,entitlement.id,offer.current_starts_at)] : []),
     notificationPlan,...reminderPlans,
-  ]);
+  ]).catch(async error => {
+    // 最後の1回を通常予約と取り合った場合もbatch全体を戻し、次の候補へ。
+    if (!(error instanceof Error) || !error.message.includes('entitlement_unavailable')) throw error;
+    await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+    return [];
+  });
 
   const converted = await db
     .prepare(
@@ -743,7 +735,11 @@ export async function acceptEventWaitlistOffer(
     )
     .bind(bookingId, offer.id, tokenHash)
     .first<{ found: number }>();
-  if (!converted) return { kind: 'unavailable' };
+  if (!converted) {
+    const latest = await waitlistEntitlement(db,offer.line_account_id,offer.friend_id,offer.event_id,offer.current_starts_at);
+    if (latest.required && !latest.id) await expireWaitlistWithoutPass(db,offer,nowIso,tokenHash,bookingId);
+    return { kind: 'unavailable' };
+  }
 
   return {
     kind: 'accepted',

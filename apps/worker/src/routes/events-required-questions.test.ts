@@ -100,6 +100,24 @@ describe('イベント申込の必須質問・選択肢検証と欄ごとのエ�
     });
   }
 
+  it('申込直前に券必須へ変わったらINSERTで予約と通知を止める', async () => {
+    const original = testDb.db.batch.bind(testDb.db);
+    let switched=false;
+    vi.spyOn(testDb.db,'batch').mockImplementation(async statements => {
+      if (!switched) {
+        switched=true;
+        testDb.raw.exec(`INSERT INTO booking_pass_plans(id,line_account_id,kind,name,price,count,valid_days,event_target_scope_json,allow_without_pass,status,created_by,created_at,idempotency_key,request_json)
+          VALUES('race-pass','acc-a','ticket','券',0,1,30,'[]',0,'on_sale','operator','2026-01-01','race-pass','{}');`);
+      }
+      return original(statements);
+    });
+    const res=await postLiffBooking('ev-opt',{slot_id:'slot-opt'},'race-pass');
+    expect(switched).toBe(true);
+    expect(res.status).toBe(409);
+    expect(testDb.raw.prepare('SELECT * FROM event_bookings').all()).toHaveLength(0);
+    expect(testDb.raw.prepare('SELECT * FROM event_booking_reminders').all()).toHaveLength(0);
+  });
+
   it.each([
     [
       '無回答（answers 未指定）',

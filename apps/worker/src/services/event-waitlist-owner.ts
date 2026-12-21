@@ -16,3 +16,8 @@ export async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+/** 回答期限は案内時の開催日時と現在の開催日時のどちらも越えない。 */
+export function offerDeadline(expiresAt: string | null, startsAt: string, currentStartsAt: string): number {
+  return Math.min(expiresAt ? Date.parse(expiresAt) : NaN, Date.parse(startsAt), Date.parse(currentStartsAt));
+}

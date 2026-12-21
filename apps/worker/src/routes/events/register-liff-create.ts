@@ -1,7 +1,7 @@
 import {accountCustomerLook} from '../../services/customer-look.js';
 import { liffBookingJson, liffBookingResponse } from '../liff-booking-response.js';
 import { EntitlementError } from '../../features/booking/booking-entitlements/index.js';
-import { discardUnacceptedEventBooking, assertEventPassRequirement, validateEventEntitlement, eventEntitlementUse } from '../../services/event-entitlements.js';
+import { eventPassRequirementSql, discardUnacceptedEventBooking, assertEventPassRequirement, validateEventEntitlement, eventEntitlementUse } from '../../services/event-entitlements.js';
 import { logger } from '@line-crm/shared/server';
 import { prepareEventNotification } from '../../services/event-notification-plan.js';
 import { prepareEventReminders } from '../../services/event-reminder-plan.js';
@@ -442,6 +442,7 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
                 WHERE slot_id=live_slot.id AND status IN ('requested','confirmed')),0)
                 + COALESCE((SELECT SUM(party_size) FROM event_waitlist
                   WHERE slot_id=live_slot.id AND status IN ('offered','accepted')),0)+?<=live_slot.capacity))
+            AND ${eventPassRequirementSql('?', '?')}
             AND EXISTS (SELECT 1 FROM events eq WHERE eq.id = ? AND COALESCE(eq.questions_json, '') = ?)`,
       )
       .bind(
@@ -453,6 +454,7 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
         event.id, slot.id, identityKey,
         event.max_bookings_per_friend, event.id, identityKey,
         event.id, identityKey, event.max_bookings_per_friend,slot.id,partySize,
+        typeof body.entitlement_id === 'string' ? body.entitlement_id : null, account_id, event.id,
         event.id, expectedQuestionsJson,
       ),...(typeof body.entitlement_id==='string'?[await eventEntitlementUse(c.env.DB,account_id,id,body.entitlement_id,slot.starts_at)]:[]),notificationPlan,...reminderPlans]);
     bookingChanges = bookingInserted.meta?.changes ?? 0;

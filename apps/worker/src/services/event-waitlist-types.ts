@@ -81,3 +81,23 @@ export interface EventOccurrenceApplicants {
     offerExpiresAt: string | null;
   }>;
 }
+
+export interface WaitlistOfferAcceptanceRow {
+  current_starts_at: string;
+  party_size: number;
+  id: string;
+  line_account_id: string;
+  friend_id: string;
+  line_user_id: string;
+  event_id: string;
+  slot_id: string;
+  status: string;
+  offer_expires_at: string | null;
+  event_name: string;
+  starts_at: string;
+  venue_name: string | null;
+  venue_url: string | null;
+  confirmation_message_extra: string | null;
+  reminder_day_before_enabled: number;
+  reminder_hours_before: number | null;
+}
