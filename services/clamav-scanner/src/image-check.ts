@@ -1045,57 +1045,90 @@ function decodeVp8lPayload(chunk: Uint8Array, budget: WebpDecodeBudget): Decoded
   return { ok: true, width, height };
 }
 
-/** RFC 6386 §7.3 Boolean Entropy Decoder（VP8 Partition 0 フレームヘッダー検査用）。 */
-class Vp8BoolDecoder {
+const VP8_COEFF_UPDATE_PROBS = Uint8Array.from(
+  Buffer.from(
+    '////////////////////////////////////////////sPb////////////f8fz///////////n9/f////////////T8///////////q/v7///////////3///////////////b+///////////v/f7///////////7//v////////////j+///////////7//7///////////////////////////3+///////////7/v7///////////7//v////////////79//7////////6//7//v////////7/////////////////////////////////////////////////////////2f/////////////h/PH9///+/////+r68fr9//3+//////7////////////f/v7//////////+79/v7///////////j+///////////5/v////////////////////////////3////////////3/v////////////////////////////3+///////////8//////////////////////////////7+///////////9//////////////////////////////79///////////6//////////////7/////////////////////////////////////////////////////////uvv6///////////q+/T+//////////v78/3+//7///////3+///////////s/f7///////////v9/f7+//////////7+///////////+/v7///////////////////////////7////////////+/v////////////7////////////////////////////+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+P/////////////6/vz+//////////j++f3///////////39///////////2/f3///////////z++/7+//////////78///////////4/v3///////////3//v7///////////v+///////////1+/7///////////39/v////////////v9///////////8/f7////////////+//////////////z////////////5//7//////////////v/////////////9///////////6///////////////////////////////////////////+////////////////////////////',
+    'base64',
+  ),
+);
+
+const VP8_DEFAULT_COEFF_PROBS = Uint8Array.from(
+  Buffer.from(
+    'gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA/Yj+/+TbgICAgIC9gfL/49X/24CAgGp+4/zW0f//gICAAWL4/+zi//+AgIC1he7+3er/moCAgE6GyvfGtP/bgICAAbn5//P/gICAgIC4lvf/7OCAgICAgE1u2P/s5oCAgICAAWX7//H/gICAgICqi/H87NH//4CAgCV0xPPk////gICAAcz+//X/gICAgIDPoPr/7oCAgICAgGZn5//Tq4CAgICAAZj8//D/gICAgICxh/P/6uGAgICAgFCB0//C4ICAgICAAQH/gICAgICAgID2Af+AgICAgICAgP+AgICAgICAgICAxiPt38G7oqCRmz6DLcbdrLDcnfzdAUQvktCVp92i/9+AAZXx/93g//+AgIC4jer93tz/x4CAgFFjtfKwvvnK//+AAYHo/dbF8sT//4BjedL6ycb/yoCAgBdbo/Kqu/fS//+AAcj2/+r/gICAgIBtsvH/5/X//4CAgCyCyf3NwP//gICAAYTv+9vR/6WAgIBeiOH72r7//4CAgBZkrvW6of/HgICAAbb5/+jrgICAgIB8j/H/4+qAgICAgCNNtfvB0//NgICAAZ33/+zn//+AgIB5jev/4eP//4CAgC1jvPvD2f/ggICAAQH7/9X/gICAgIDLAfj//4CAgICAgIkBsf/g/4CAgICA/Qn4+8/Q/8CAgICvDeDzwbn5xv//gEkRq92hs+yn/+qAAV/3/dS3//+AgIDvWvT609H//4CAgJtNw/i8w///gICAARjv+9rb/82AgIDJM9v/xLqAgICAgEUuvu/J2v/kgICAAb/7//+AgICAgIDfpfn/1f+AgICAgI18+P//gICAgICAARD4//+AgICAgIC+JOb/7P+AgICAgJUB/4CAgICAgICAAeL/gICAgICAgID3wP+AgICAgICAgPCA/4CAgICAgICAAYb8//+AgICAgIDVPvr//4CAgICAgDdd/4CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAyhjV67q/3KDwr/9+Jrboqbjkrv+7gD0uituXsvCq/9iAAXDm+se/95///4CmbeT809f/roCAgCdNouistPWy//+AATTc9sbH+dz//4B8Sr/zt8H63f//gBhHgtuaqvO2//+AAbbh+dvw/+CAgICVluL82M3/q4CAgBxsqvK3wv7f//+AAVHm/MzL/8CAgIB7ZtH3vMT/6YCAgBRfmfOkrf/LgICAAd74/9jVgICAgICor/b8683//4CAgC901//T1P//gICAAXns/dTW//+AgICNVNX8ycr/24CAgCpQoPCiuf/NgICAAQH/gICAgICAgID0Af+AgICAgICAgO4B/4CAgICAgICA',
+    'base64',
+  ),
+);
+
+const VP8_KF_BMODE_PROBS = Uint8Array.from(
+  Buffer.from(
+    '53gwWXNxeJhwmLNAfqp2LkZfr0WPUFVSSJtnODoKq9q9EQ2YchoRoyzDFQqteRhQwxo+LEBVkEcKJqvVkCIaqi43E4igIc5HPxQIcnLQDAniUSgLYLZUHRAkhrdZiWJlaqWUSLtkgp1vIEtQQmanY0o+KOqAKTUJsvGNGghrSisakkmmMRedQSZpoDM0H3OAaE8MG9n/VxEHV0RHLHIzD7oXLykObra3FRHCQi0ZZsW9FxIWWFiTliouLcTNK2G3dVUmI7M9JzXIVxoVK+irOCIzaHJmHV1NJxxVqzqlWmJAIhZ0zhciK6ZJazYgGjMBUSsfRBlqFkCrJOFyIhMVZoS8EEx8PhJOX1U5MjAzwWUjn9dvWS5vPJQfrNvkFRJvcHFNVbP/JnhyKCoBxPXRChltWCsdjKbVJSuaPT8em0MtRAHRZFAIK5oBMxpHjk5OEP+AIsWrKSgFZtO3BAHdMzIRqNHAFxlSih8kqxumJizlQ1c6qVJzGjuzPztatDumXUmaKCgVdI/RIievLw8QtyLfMS23LhEhtwZiDyC3OS4WGIABNhElQSBJcxyAF4DNKAMJczPAEgbfVyUJcztNQBUvaDcs2gk2NYLiQFpGzSgpFxo5NjlwuAUpJqbVHiIahZh0CiCGJxM13RpyIEn/HwlB6gIPAXZJSyAMM8D/oCszWB8jQ2ZVN7pVOBUXbzvNLSXANyZGfElmASJifWIqWGhVda9SX1Q1WYBkcWUtS097LzOAUasBOREFR2Y5NSkxJiENeTlJGgFVKQpDik1uWi9ycxUCCmb/phcGZR0QClWAZcQaORIKZmbVIhQrdRQPJKOARAEaZj1HJSI1H/PARTxHJkl3HN4lRC2AIgEvC/WrPhETRpJVNz5GJSslmmSjVaABPwlciBxAIMlVSw8JCUD/uHcQVgYcBUD/GfgBOAgRhIn/N3SAOg8UUoc5GnkopDIfiZqFGSPaM2csg4N7HwaeVihAh5TgLbeAFhoRg/CaDgHRLRAVW0DeBwHFOBUnmzyKF2bVUwwNNsD/RC8cVRpVVYCAIJKrEgsHP5CrBAT2IxsKkq6rDBqAvlAjY7RQfjYtVX4vV7AzKRQgZUuAi3aSdIBVOCkPsOxVJQk+Rx4Rd3b/ERKKZSY8ijdGKxqOkiQTHqv/YRsUii09PtsBUbxAICkUdZeOFBWjcBMMPcOAMAQY',
+    'base64',
+  ),
+);
+
+const VP8_COEFF_BANDS = new Uint8Array([0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0]);
+const VP8_KF_YMODE_TREE = new Int8Array([-10, 2, 4, 6, 0, -2, -3, -1]);
+const VP8_KF_YMODE_PROB = new Uint8Array([145, 156, 163, 128]);
+const VP8_KF_UV_MODE_TREE = new Int8Array([0, 2, -1, 4, -2, -3]);
+const VP8_KF_UV_MODE_PROB = new Uint8Array([142, 114, 183]);
+const VP8_BMODE_TREE = new Int8Array([
+  0, 2, -1, 4, -2, 6, 8, 12, -3, 10, -4, -5, -6, 14, -7, 16, -8, -9,
+]);
+const VP8_COEFF_TREE = new Int8Array([
+  0, 2, -1, 4, -2, 6, 8, 12, -3, 10, -4, -5, 14, 16, -6, -7, 18, 20, -8, -9, -10, -11,
+]);
+const VP8_CAT_PROBS: readonly Uint8Array[] = [
+  new Uint8Array([159]),
+  new Uint8Array([165, 145]),
+  new Uint8Array([173, 148, 140]),
+  new Uint8Array([176, 155, 140, 135]),
+  new Uint8Array([180, 157, 141, 134, 130]),
+  new Uint8Array([254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129]),
+];
+
+/** RFC 6386 §7.3 Boolean Entropy Decoder（VP8 Partition 0 および DCT トークンパーティション復号用）。 */
+class Vp8BitReader {
   readonly bytes: Uint8Array;
   pos: number;
   readonly end: number;
-  range = 255;
   value = 0;
-  bitCount = 0;
-  failed = false;
+  range = 254;
+  bits = -8;
+  eof = false;
 
   constructor(bytes: Uint8Array, start: number, end: number) {
     this.bytes = bytes;
     this.pos = start;
     this.end = end;
-    if (end - start < 2) {
-      this.failed = true;
-      return;
-    }
-    this.value = ((bytes[this.pos] ?? 0) << 8) | (bytes[this.pos + 1] ?? 0);
-    this.pos += 2;
   }
 
   readBool(prob = 128): number {
-    if (this.failed) return 0;
-    const split = 1 + (((this.range - 1) * prob) >>> 8);
-    const bigSplit = split << 8;
+    if (this.bits < 0) {
+      if (this.pos < this.end) {
+        this.value = ((this.value << 8) | (this.bytes[this.pos] ?? 0)) >>> 0;
+        this.pos += 1;
+        this.bits += 8;
+      } else if (!this.eof) {
+        this.value = (this.value << 8) >>> 0;
+        this.bits += 8;
+        this.eof = true;
+      } else {
+        this.bits = 0;
+      }
+    }
+    const split = (this.range * prob) >>> 8;
+    const shifted = this.value >>> this.bits;
     let bit = 0;
-    if (this.value >= bigSplit) {
+    if (shifted > split) {
       bit = 1;
-      this.range -= split;
-      this.value -= bigSplit;
+      this.range -= split + 1;
+      this.value -= (split + 1) << this.bits;
     } else {
       this.range = split;
     }
-    while (this.range < 128) {
-      this.value = (this.value << 1) & 0xffff;
-      this.range <<= 1;
-      this.bitCount += 1;
-      if (this.bitCount === 8) {
-        this.bitCount = 0;
-        if (this.pos < this.end) {
-          this.value |= this.bytes[this.pos] ?? 0;
-          this.pos += 1;
-        } else if (this.pos === this.end) {
-          this.pos += 1;
-        } else {
-          this.failed = true;
-          return 0;
-        }
-      }
-    }
+    const shift = Math.clz32(this.range + 1) - 24;
+    this.range = ((this.range + 1) << shift) - 1;
+    this.bits -= shift;
     return bit;
   }
 
@@ -1106,11 +1139,59 @@ class Vp8BoolDecoder {
     }
     return v;
   }
+
+  readTree(tree: Int8Array, probs: Uint8Array, probBase = 0, startNode = 0): number {
+    let i = startNode;
+    while (true) {
+      const prob = probs[probBase + (i >>> 1)] ?? 128;
+      const next = tree[i + this.readBool(prob)] ?? 0;
+      if (next <= 0) return -next;
+      i = next;
+    }
+  }
+}
+
+function decodeVp8CoeffBlock(
+  br: Vp8BitReader,
+  coeffProbs: Uint8Array,
+  blockType: number,
+  firstCoeff: number,
+  initialCtx: number,
+): number {
+  let ctx = initialCtx;
+  let startNode = 0;
+  let hasNonZero = 0;
+  for (let c = firstCoeff; c < 16; c += 1) {
+    const band = VP8_COEFF_BANDS[c] ?? 0;
+    const probBase = ((blockType * 8 + band) * 3 + ctx) * 11;
+    const token = br.readTree(VP8_COEFF_TREE, coeffProbs, probBase, startNode);
+    if (token === 0) break;
+    if (token === 1) {
+      ctx = 0;
+      startNode = 2;
+      continue;
+    }
+    startNode = 0;
+    hasNonZero = 1;
+    if (token >= 6) {
+      const cat = VP8_CAT_PROBS[token - 6];
+      if (cat) {
+        for (let b = 0; b < cat.length; b += 1) {
+          br.readBool(cat[b] ?? 128);
+        }
+      }
+    }
+    br.readBool(128);
+    ctx = token === 2 ? 1 : 2;
+  }
+  return hasNonZero;
 }
 
 /**
- * RFC 6386 §9.1〜§9.8 に従って非可逆 VP8 チャンクの非圧縮キーフレームヘッダー・寸法上限・
- * Partition 0 ブール算術ヘッダー・全 DCT トークンパーティションのサイズ表と非空境界を検証する。
+ * RFC 6386 に従って非可逆 VP8 キーフレームの非圧縮ヘッダー・寸法上限を確認した上で、
+ * Partition 0（フレームヘッダー・係数確率更新・全マクロブロックの予測モード）および
+ * 全 DCT パーティション（全マクロブロックの Y2/Y/U/V 係数トークン列）を最後までエントロピー復号し、
+ * 圧縮本体の途中切断やデータ不足を確実に検出する。
  */
 function verifyLossyVp8Payload(chunk: Uint8Array, budget: WebpDecodeBudget): DecodedDimensionsResult {
   if (chunk.byteLength < 12) return { ok: false, reason: 'corrupted_image' };
@@ -1120,7 +1201,7 @@ function verifyLossyVp8Payload(chunk: Uint8Array, budget: WebpDecodeBudget): Dec
   const showFrame = (frameTag >>> 4) & 0x01;
   const firstPartitionLen = frameTag >>> 5;
   if (version > 3 || showFrame !== 1) return { ok: false, reason: 'corrupted_image' };
-  if (firstPartitionLen < 2 || 10 + firstPartitionLen >= chunk.byteLength) {
+  if (firstPartitionLen < 1 || 10 + firstPartitionLen >= chunk.byteLength) {
     return { ok: false, reason: 'corrupted_image' };
   }
   if (chunk[3] !== 0x9d || chunk[4] !== 0x01 || chunk[5] !== 0x2a) {
@@ -1136,69 +1217,214 @@ function verifyLossyVp8Payload(chunk: Uint8Array, budget: WebpDecodeBudget): Dec
   }
   budget.remainingPixels -= pixels;
 
-  const bd = new Vp8BoolDecoder(chunk, 10, 10 + firstPartitionLen);
-  const colorSpace = bd.readLiteral(1);
-  bd.readLiteral(1); // clamping_type
+  const bd0 = new Vp8BitReader(chunk, 10, 10 + firstPartitionLen);
+  const colorSpace = bd0.readLiteral(1);
+  bd0.readLiteral(1); // clamping_type
   if (colorSpace !== 0) return { ok: false, reason: 'corrupted_image' };
 
-  if (bd.readLiteral(1) === 1) {
-    const updateMap = bd.readLiteral(1);
-    const updateData = bd.readLiteral(1);
+  let segEnabled = false;
+  let updateSegMap = false;
+  const segProbs = new Uint8Array([255, 255, 255]);
+  if (bd0.readLiteral(1) === 1) {
+    segEnabled = true;
+    updateSegMap = bd0.readLiteral(1) === 1;
+    const updateData = bd0.readLiteral(1);
     if (updateData === 1) {
-      bd.readLiteral(1);
+      bd0.readLiteral(1);
       for (let i = 0; i < 4; i += 1) {
-        if (bd.readLiteral(1) === 1) bd.readLiteral(8);
+        if (bd0.readLiteral(1) === 1) bd0.readLiteral(8);
       }
       for (let i = 0; i < 4; i += 1) {
-        if (bd.readLiteral(1) === 1) bd.readLiteral(7);
+        if (bd0.readLiteral(1) === 1) bd0.readLiteral(7);
       }
     }
-    if (updateMap === 1) {
+    if (updateSegMap) {
       for (let i = 0; i < 3; i += 1) {
-        if (bd.readLiteral(1) === 1) bd.readLiteral(8);
+        if (bd0.readLiteral(1) === 1) segProbs[i] = bd0.readLiteral(8);
       }
     }
   }
 
-  bd.readLiteral(1); // filter_type
-  bd.readLiteral(6); // loop_filter_level
-  bd.readLiteral(3); // sharpness_level
-  if (bd.readLiteral(1) === 1) {
-    if (bd.readLiteral(1) === 1) {
+  bd0.readLiteral(1); // filter_type
+  bd0.readLiteral(6); // loop_filter_level
+  bd0.readLiteral(3); // sharpness_level
+  if (bd0.readLiteral(1) === 1) {
+    if (bd0.readLiteral(1) === 1) {
       for (let i = 0; i < 4; i += 1) {
-        if (bd.readLiteral(1) === 1) bd.readLiteral(7);
+        if (bd0.readLiteral(1) === 1) bd0.readLiteral(7);
       }
       for (let i = 0; i < 4; i += 1) {
-        if (bd.readLiteral(1) === 1) bd.readLiteral(7);
+        if (bd0.readLiteral(1) === 1) bd0.readLiteral(7);
       }
     }
   }
 
-  const log2Partitions = bd.readLiteral(2);
+  const log2Partitions = bd0.readLiteral(2);
   const numDctPartitions = 1 << log2Partitions;
-  bd.readLiteral(7); // y_ac_qi
+  bd0.readLiteral(7); // y_ac_qi
   for (let i = 0; i < 5; i += 1) {
-    if (bd.readLiteral(1) === 1) bd.readLiteral(5);
+    if (bd0.readLiteral(1) === 1) bd0.readLiteral(5);
   }
-  bd.readLiteral(1); // refresh_entropy_probs
-  if (bd.failed) return { ok: false, reason: 'corrupted_image' };
+  bd0.readLiteral(1); // refresh_entropy_probs
+
+  const coeffProbs = new Uint8Array(VP8_DEFAULT_COEFF_PROBS);
+  for (let i = 0; i < 1056; i += 1) {
+    if (bd0.readBool(VP8_COEFF_UPDATE_PROBS[i] ?? 255) === 1) {
+      coeffProbs[i] = bd0.readLiteral(8);
+    }
+  }
+
+  const mbNoSkipCoeff = bd0.readLiteral(1) === 1;
+  const probSkipFalse = mbNoSkipCoeff ? bd0.readLiteral(8) : 0;
+  if (bd0.eof) return { ok: false, reason: 'corrupted_image' };
 
   const tableOffset = 10 + firstPartitionLen;
   const tableBytes = 3 * (numDctPartitions - 1);
   if (tableOffset + tableBytes >= chunk.byteLength) {
     return { ok: false, reason: 'corrupted_image' };
   }
+  const partReaders: Vp8BitReader[] = [];
   let dctOffset = tableOffset + tableBytes;
   for (let p = 0; p < numDctPartitions - 1; p += 1) {
     const o = tableOffset + p * 3;
     const partSize = (chunk[o] ?? 0) | ((chunk[o + 1] ?? 0) << 8) | ((chunk[o + 2] ?? 0) << 16);
-    if (partSize < 1 || dctOffset + partSize >= chunk.byteLength) {
+    if (dctOffset + partSize > chunk.byteLength) {
       return { ok: false, reason: 'corrupted_image' };
     }
+    partReaders.push(new Vp8BitReader(chunk, dctOffset, dctOffset + partSize));
     dctOffset += partSize;
   }
   if (chunk.byteLength - dctOffset < 1) {
     return { ok: false, reason: 'corrupted_image' };
+  }
+  partReaders.push(new Vp8BitReader(chunk, dctOffset, chunk.byteLength));
+
+  const mbWidth = (width + 15) >>> 4;
+  const mbHeight = (height + 15) >>> 4;
+  const aboveBmode = new Uint8Array(mbWidth * 4);
+  const aboveY2 = new Uint8Array(mbWidth);
+  const aboveY = new Uint8Array(mbWidth * 4);
+  const aboveU = new Uint8Array(mbWidth * 2);
+  const aboveV = new Uint8Array(mbWidth * 2);
+  const subBmodes = new Uint8Array(16);
+  const leftBmode = new Uint8Array(4);
+  const leftY = new Uint8Array(4);
+  const leftU = new Uint8Array(2);
+  const leftV = new Uint8Array(2);
+
+  for (let mbRow = 0; mbRow < mbHeight; mbRow += 1) {
+    leftBmode.fill(0);
+    let leftY2 = 0;
+    leftY.fill(0);
+    leftU.fill(0);
+    leftV.fill(0);
+    const br = partReaders[mbRow & (numDctPartitions - 1)];
+    if (!br) return { ok: false, reason: 'corrupted_image' };
+
+    for (let mbCol = 0; mbCol < mbWidth; mbCol += 1) {
+      if (segEnabled && updateSegMap) {
+        if (bd0.readBool(segProbs[0] ?? 255) === 0) {
+          bd0.readBool(segProbs[1] ?? 255);
+        } else {
+          bd0.readBool(segProbs[2] ?? 255);
+        }
+      }
+      const skip = mbNoSkipCoeff ? bd0.readBool(probSkipFalse) === 1 : false;
+      const stepCost = skip ? 1 : 25;
+      if (budget.remainingSteps < stepCost) {
+        return { ok: false, reason: 'image_limits_exceeded' };
+      }
+      budget.remainingSteps -= stepCost;
+
+      const ymode = bd0.readTree(VP8_KF_YMODE_TREE, VP8_KF_YMODE_PROB);
+      if (ymode === 10) {
+        for (let y = 0; y < 4; y += 1) {
+          let leftB = leftBmode[y] ?? 0;
+          for (let x = 0; x < 4; x += 1) {
+            const topB = (y === 0 ? aboveBmode[mbCol * 4 + x] : subBmodes[(y - 1) * 4 + x]) ?? 0;
+            const bm = bd0.readTree(VP8_BMODE_TREE, VP8_KF_BMODE_PROBS, (topB * 10 + leftB) * 9);
+            subBmodes[y * 4 + x] = bm;
+            leftB = bm;
+          }
+          leftBmode[y] = leftB;
+        }
+        for (let x = 0; x < 4; x += 1) {
+          aboveBmode[mbCol * 4 + x] = subBmodes[12 + x] ?? 0;
+        }
+      } else {
+        for (let k = 0; k < 4; k += 1) {
+          aboveBmode[mbCol * 4 + k] = ymode;
+          leftBmode[k] = ymode;
+        }
+      }
+      bd0.readTree(VP8_KF_UV_MODE_TREE, VP8_KF_UV_MODE_PROB);
+      if (bd0.eof) return { ok: false, reason: 'corrupted_image' };
+
+      if (skip) {
+        if (ymode !== 10) {
+          aboveY2[mbCol] = 0;
+          leftY2 = 0;
+        }
+        for (let k = 0; k < 4; k += 1) {
+          aboveY[mbCol * 4 + k] = 0;
+          leftY[k] = 0;
+        }
+        for (let k = 0; k < 2; k += 1) {
+          aboveU[mbCol * 2 + k] = 0;
+          leftU[k] = 0;
+          aboveV[mbCol * 2 + k] = 0;
+          leftV[k] = 0;
+        }
+      } else {
+        if (ymode !== 10) {
+          const nz = decodeVp8CoeffBlock(br, coeffProbs, 1, 0, (aboveY2[mbCol] ?? 0) + leftY2);
+          aboveY2[mbCol] = nz;
+          leftY2 = nz;
+        }
+        const yType = ymode === 10 ? 3 : 0;
+        const yFirst = ymode === 10 ? 0 : 1;
+        for (let y = 0; y < 4; y += 1) {
+          for (let x = 0; x < 4; x += 1) {
+            const nz = decodeVp8CoeffBlock(
+              br,
+              coeffProbs,
+              yType,
+              yFirst,
+              (aboveY[mbCol * 4 + x] ?? 0) + (leftY[y] ?? 0),
+            );
+            aboveY[mbCol * 4 + x] = nz;
+            leftY[y] = nz;
+          }
+        }
+        for (let y = 0; y < 2; y += 1) {
+          for (let x = 0; x < 2; x += 1) {
+            const nz = decodeVp8CoeffBlock(
+              br,
+              coeffProbs,
+              2,
+              0,
+              (aboveU[mbCol * 2 + x] ?? 0) + (leftU[y] ?? 0),
+            );
+            aboveU[mbCol * 2 + x] = nz;
+            leftU[y] = nz;
+          }
+        }
+        for (let y = 0; y < 2; y += 1) {
+          for (let x = 0; x < 2; x += 1) {
+            const nz = decodeVp8CoeffBlock(
+              br,
+              coeffProbs,
+              2,
+              0,
+              (aboveV[mbCol * 2 + x] ?? 0) + (leftV[y] ?? 0),
+            );
+            aboveV[mbCol * 2 + x] = nz;
+            leftV[y] = nz;
+          }
+        }
+      }
+      if (br.eof) return { ok: false, reason: 'corrupted_image' };
+    }
   }
 
   return { ok: true, width, height };

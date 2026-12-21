@@ -17,6 +17,7 @@ import {
   makeHeaderOnlyWebp,
   makeOversizedDimensionVp8lWebp,
   makeReversedMetaSymbolsVp8lWebp,
+  makeSyntheticCwebpLossy64x48Webp,
   makeSyntheticGif,
   makeSyntheticJpeg,
   makeSyntheticLossyCompressedAlphWebp,
@@ -25,6 +26,7 @@ import {
   makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
   makeSyntheticWebp,
+  makeTruncatedDctLossyVp8Webp,
   makeVp8xOnlyWebp,
 } from '../src/test-fixtures.js';
 
@@ -223,6 +225,7 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       { bytes: makeDuplicateSimpleSymbolVp8lWebp(), mime: 'image/webp' },
       { bytes: makeReversedMetaSymbolsVp8lWebp(), mime: 'image/webp' },
       { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp' },
+      { bytes: makeSyntheticCwebpLossy64x48Webp(), mime: 'image/webp' },
       { bytes: makeSyntheticLossyCompressedAlphWebp(), mime: 'image/webp' },
     ]) {
       const res = await postScan(sample.bytes, { mime: sample.mime, query: sample.query });
@@ -250,6 +253,7 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       { bytes: makeVp8xOnlyWebp(), mime: 'image/webp' },
       { bytes: makeCorruptedVp8lWebp(), mime: 'image/webp' },
       { bytes: makeCorruptedVp8HeaderWebp(), mime: 'image/webp' },
+      { bytes: makeTruncatedDctLossyVp8Webp(makeSyntheticCwebpLossy64x48Webp(), 1), mime: 'image/webp' },
     ]) {
       const res = await postScan(broken.bytes, { mime: broken.mime });
       expect(res.status).toBe(422);

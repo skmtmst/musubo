@@ -8,6 +8,7 @@ import type { DefinitionSyncState } from './reloader.js';
 import { createScannerServer } from './server.js';
 import { verifyImageIntegrityAsync } from './image-check.js';
 import {
+  getLossyVp8DctByteLength,
   makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
@@ -23,6 +24,7 @@ import {
   makeMultiFramePixelBombWebp,
   makeOversizedDimensionVp8lWebp,
   makeReversedMetaSymbolsVp8lWebp,
+  makeSyntheticCwebpLossy64x48Webp,
   makeSyntheticGif,
   makeSyntheticJpeg,
   makeSyntheticLossy16x16Webp,
@@ -32,6 +34,7 @@ import {
   makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
   makeSyntheticWebp,
+  makeTruncatedDctLossyVp8Webp,
   makeVp8xOnlyWebp,
 } from './test-fixtures.js';
 
@@ -118,6 +121,7 @@ describe('スキャナー HTTP サーバー', () => {
       { bytes: makeReversedMetaSymbolsVp8lWebp(), mime: 'image/webp', name: 'rev-meta.webp' },
       { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp', name: 'lossy-4x3.webp' },
       { bytes: makeSyntheticLossy16x16Webp(), mime: 'image/webp', name: 'lossy-16x16.webp' },
+      { bytes: makeSyntheticCwebpLossy64x48Webp(), mime: 'image/webp', name: 'lossy-cwebp-64x48.webp' },
       { bytes: makeSyntheticLossyRawAlphWebp(), mime: 'image/webp', name: 'lossy-alph-raw.webp' },
       { bytes: makeSyntheticLossyCompressedAlphWebp(), mime: 'image/webp', name: 'lossy-alph-vp8l.webp' },
     ]) {
@@ -252,6 +256,20 @@ describe('スキャナー HTTP サーバー', () => {
       { bytes: makeVp8xOnlyWebp(), mime: 'image/webp', name: 'vp8x-only.webp' },
       { bytes: makeCorruptedVp8lWebp(), mime: 'image/webp', name: 'truncated-26b-vp8l.webp' },
       { bytes: makeCorruptedVp8HeaderWebp(), mime: 'image/webp', name: 'broken-vp8-header.webp' },
+      { bytes: makeTruncatedDctLossyVp8Webp(makeSyntheticCwebpLossy64x48Webp(), 1), mime: 'image/webp', name: 'truncated-dct-1b.webp' },
+      {
+        bytes: makeTruncatedDctLossyVp8Webp(
+          makeSyntheticCwebpLossy64x48Webp(),
+          Math.floor(getLossyVp8DctByteLength(makeSyntheticCwebpLossy64x48Webp()) / 2),
+        ),
+        mime: 'image/webp',
+        name: 'truncated-dct-half.webp',
+      },
+      {
+        bytes: makeTruncatedDctLossyVp8Webp(makeSyntheticLossyCompressedAlphWebp(), 1),
+        mime: 'image/webp',
+        name: 'truncated-alph-dct-1b.webp',
+      },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',

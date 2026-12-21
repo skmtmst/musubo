@@ -135,6 +135,69 @@ export function makeSyntheticLossyCompressedAlphWebp(): Uint8Array {
   );
 }
 
+/** cwebp -q 80 で符号化した 64x48（12 マクロブロック）の有効な合成幾何模様の非可逆 WebP。 */
+export function makeSyntheticCwebpLossy64x48Webp(): Uint8Array {
+  return Uint8Array.from(
+    Buffer.from(
+      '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',
+      'base64',
+    ),
+  );
+}
+
+/** 非可逆 WebP 内の VP8 チャンクに含まれる DCT トークン領域の総バイト数を返す。 */
+export function getLossyVp8DctByteLength(sourceWebp: Uint8Array = makeSyntheticCwebpLossy64x48Webp()): number {
+  const raw = Buffer.from(sourceWebp);
+  let pos = 12;
+  while (pos + 8 <= raw.byteLength) {
+    const fourcc = raw.toString('ascii', pos, pos + 4);
+    const sz = raw.readUInt32LE(pos + 4);
+    if (fourcc === 'VP8 ') {
+      const vp8 = raw.subarray(pos + 8, pos + 8 + sz);
+      const part0Len = vp8.readUIntLE(0, 3) >>> 5;
+      return vp8.byteLength - (10 + part0Len);
+    }
+    pos += 8 + sz + (sz % 2);
+  }
+  throw new Error('VP8 chunk not found');
+}
+
+/**
+ * 非可逆 WebP の Partition 0 を保持したまま、DCT 圧縮本体を keepDctBytes バイトだけ残して途中切断し、
+ * RIFF 長・VP8 チャンク長・偶数パディングを外枠と一致させた破損 WebP を生成する。
+ */
+export function makeTruncatedDctLossyVp8Webp(
+  sourceWebp: Uint8Array = makeSyntheticCwebpLossy64x48Webp(),
+  keepDctBytes = 1,
+): Uint8Array {
+  const raw = Buffer.from(sourceWebp);
+  const chunks: Buffer[] = [Buffer.from('WEBP', 'ascii')];
+  let pos = 12;
+  let replaced = false;
+  while (pos + 8 <= raw.byteLength) {
+    const fourcc = raw.toString('ascii', pos, pos + 4);
+    const sz = raw.readUInt32LE(pos + 4);
+    const payload = raw.subarray(pos + 8, pos + 8 + sz);
+    if (fourcc === 'VP8 ' && !replaced) {
+      const part0Len = payload.readUIntLE(0, 3) >>> 5;
+      const cutPayload = payload.subarray(0, 10 + part0Len + keepDctBytes);
+      chunks.push(wrapRiffChunk('VP8 ', cutPayload));
+      replaced = true;
+    } else {
+      chunks.push(wrapRiffChunk(fourcc, payload));
+    }
+    pos += 8 + sz + (sz % 2);
+  }
+  if (!replaced) {
+    throw new Error('VP8 chunk not found');
+  }
+  const body = Buffer.concat(chunks);
+  const header = Buffer.alloc(8);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(body.byteLength, 4);
+  return Uint8Array.from(Buffer.concat([header, body]));
+}
+
 class SyntheticBitWriter {
   private readonly bits: number[] = [];
 

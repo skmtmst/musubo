@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { verifyImageIntegrity, verifyImageIntegrityAsync } from './image-check.js';
 import {
+  getLossyVp8DctByteLength,
   makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
@@ -15,6 +16,7 @@ import {
   makeMultiFramePixelBombWebp,
   makeOversizedDimensionVp8lWebp,
   makeReversedMetaSymbolsVp8lWebp,
+  makeSyntheticCwebpLossy64x48Webp,
   makeSyntheticGif,
   makeSyntheticJpeg,
   makeSyntheticLossy16x16Webp,
@@ -25,6 +27,7 @@ import {
   makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
   makeSyntheticWebp,
+  makeTruncatedDctLossyVp8Webp,
   makeVp8xOnlyWebp,
 } from './test-fixtures.js';
 
@@ -40,6 +43,7 @@ describe('画像本体の構造検査と資源上限', () => {
     expect(verifyImageIntegrity(makeReversedMetaSymbolsVp8lWebp(), 'image/webp')).toEqual({ ok: true });
     expect(verifyImageIntegrity(makeSyntheticLossyVp8Webp(), 'image/webp')).toEqual({ ok: true });
     expect(verifyImageIntegrity(makeSyntheticLossy16x16Webp(), 'image/webp')).toEqual({ ok: true });
+    expect(verifyImageIntegrity(makeSyntheticCwebpLossy64x48Webp(), 'image/webp')).toEqual({ ok: true });
     expect(verifyImageIntegrity(makeSyntheticLossyRawAlphWebp(), 'image/webp')).toEqual({ ok: true });
     expect(verifyImageIntegrity(makeSyntheticLossyCompressedAlphWebp(), 'image/webp')).toEqual({ ok: true });
   });
@@ -239,6 +243,22 @@ describe('画像本体の構造検査と資源上限', () => {
       ok: false,
       reason: 'corrupted_image',
     });
+
+    // RIFF 長・VP8 チャンク長は整合したまま DCT 圧縮本体を 1 バイト・半分・末尾直前で途中切断した非可逆 WebP
+    const cwebpLossy = makeSyntheticCwebpLossy64x48Webp();
+    const dctLen = getLossyVp8DctByteLength(cwebpLossy);
+    for (const truncatedLossy of [
+      makeTruncatedDctLossyVp8Webp(cwebpLossy, 1),
+      makeTruncatedDctLossyVp8Webp(cwebpLossy, Math.floor(dctLen / 2)),
+      makeTruncatedDctLossyVp8Webp(cwebpLossy, dctLen - 8),
+      makeTruncatedDctLossyVp8Webp(makeSyntheticLossy16x16Webp(), 1),
+      makeTruncatedDctLossyVp8Webp(makeSyntheticLossyCompressedAlphWebp(), 1),
+    ]) {
+      expect(verifyImageIntegrity(truncatedLossy, 'image/webp')).toEqual({
+        ok: false,
+        reason: 'corrupted_image',
+      });
+    }
   });
 
   test('過大寸法・累積画素爆発アニメ・過剰ハフマン群／ノード数の細工 WebP を確保前に短時間で拒否する', () => {
