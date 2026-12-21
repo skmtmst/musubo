@@ -1,5 +1,6 @@
+import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
-import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -183,6 +184,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
     success: true,
     data: {
       ...saved,
+      ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id),
       source: body.source === 'phone' ? 'phone' : 'manual',
       entryPoint: body.entryPoint === 'other' ? 'other' : null,
       syncDirection: 'inbound_only',
@@ -265,7 +267,7 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
   const lineNotice = body.notifyLine === true ? await sendRestaurantLineConfirmation(c,{reservationId:saved.id,storeId,tenantId:organization.tenant_id??DEFAULT_TENANT_ID,lineUid:checked.value.lineUid??null,startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,courseId:checked.value.courseId??null,status:'visited'}) : {sent:false,reason:'not_requested'};
-  return c.json({ success: true, data: { ...saved, status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice } }, 201);
+  return c.json({ success: true, data: { ...saved, ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id), status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice } }, 201);
 };
 
 export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<Env, "/api/restaurant-test/reservations/:id">) => {
@@ -281,7 +283,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     ).first<{
       id: string; store_id: string; customer_name: string; customer_phone: string | null;
       guest_count: number; starts_at: string; ends_at: string; table_id: string | null;
-      course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
+      dining_snapshot_json?: string | null; course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
     }>();
   if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
   if (!await storeBelongsTo(c, organization.id, current.store_id)) return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
@@ -413,12 +415,14 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const db = dbFor(c.env, current.store_id);
   const capacity = changesSlot && reservationSlotActive(next.status) ? await restaurantSeatCapacity(db,current.store_id,next.starts_at,next.ends_at,current.id) : null;
   if(capacity && !capacity.select({startsAt:next.starts_at,endsAt:next.ends_at,guestCount:next.guest_count,tableId:next.table_id}))return c.json({success:false,code:'availability_conflict',error:'未配席の予約を含め、人数が入る空き卓がありません'},409);
+  const refreshDining = ['allergies','allergyNote','courseId','guestCount'].some(has);
+  const dining = refreshedDiningSnapshot(current.dining_snapshot_json, next);
   const update = db.prepare(`UPDATE rt_reservations SET
     confirmation_revision = confirmation_revision + 1, customer_anonymized = CASE WHEN customer_name = '削除済みのお客さま' THEN 1 ELSE customer_anonymized END, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
-    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : ''}, customer_version=customer_version+1, updated_at = datetime('now')
+    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : has('allergyNote') ? ', allergies_json = NULL' : ''}${refreshDining ? ", dining_snapshot_json = json_set(?, '$.courseAllergens', json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]')))" : ''}, customer_version=customer_version+1, updated_at = datetime('now')
     WHERE id = ? AND customer_version = ?`).bind(
       next.customer_name, next.customer_phone, next.guest_count, next.starts_at, next.ends_at,
-      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), current.id, Number(body.expectedVersion),
+      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), ...(refreshDining ? [dining,next.course_id,current.store_id] : []), current.id, Number(body.expectedVersion),
     );
   const statements = [update];
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {
@@ -448,7 +452,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
       logger.error("restaurant_booking.promote_seat_waitlist_failed");
     }
   }
-  return c.json({ success: true, data: { id: current.id, version: current.customer_version+1 } });
+  return c.json({ success: true, data: { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) } });
 };
 
 export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, "/api/restaurant-test/seat-waitlist">) => {

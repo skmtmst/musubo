@@ -1,3 +1,4 @@
+import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
 import { restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
@@ -441,7 +442,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         ...(allocationGuard?[allocationGuard]:[]),
         db
           .prepare(
-            `UPDATE rt_reservations SET confirmation_revision = confirmation_revision + 1, status=?,starts_at=?,ends_at=?,table_id=?,guest_count=?,note=?,customer_phone=?,customer_name=?,allergy_note=?${mergedAllergies && action === 'confirm' ? ',allergies_json=?' : ''},course_id=?,dining_snapshot_json=json_set(CASE WHEN course_id IS NOT ? THEN json_set(COALESCE(dining_snapshot_json,'{}'),'$.courseId',?,'$.courseAllergens',json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]'))) ELSE COALESCE(dining_snapshot_json,'{}') END,'$.allergy',?),customer_version=customer_version+1,hold_expires_at=NULL,updated_at=datetime('now') WHERE id=? AND line_uid=? AND customer_version=? AND status=? AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?)) AND (?<>'confirm' OR julianday(hold_expires_at)>julianday('now')) AND (?='cancel' OR ? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?))`,
+            `UPDATE rt_reservations SET confirmation_revision = confirmation_revision + 1, status=?,starts_at=?,ends_at=?,table_id=?,guest_count=?,note=?,customer_phone=?,customer_name=?,allergy_note=?${mergedAllergies && action === 'confirm' ? ',allergies_json=?' : ''},course_id=?,dining_snapshot_json=json_set(?, '$.courseAllergens',json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]'))),customer_version=customer_version+1,hold_expires_at=NULL,updated_at=datetime('now') WHERE id=? AND line_uid=? AND customer_version=? AND status=? AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?)) AND (?<>'confirm' OR julianday(hold_expires_at)>julianday('now')) AND (?='cancel' OR ? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?))`,
           )
           .bind(
             next.status,
@@ -453,7 +454,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             next.customer_phone,
             next.customer_name,next.allergy_note,
             ...(mergedAllergies && action === 'confirm' ? [JSON.stringify(mergedAllergies)] : []),
-            courseId, courseId, courseId, courseId, store.id,next.allergy_note,
+            courseId, refreshedDiningSnapshot(row.dining_snapshot_json,{allergy_note:next.allergy_note,guest_count:count,course_id:courseId}),courseId,store.id,
             row.id,
             self.uid,
             b.expectedVersion,
