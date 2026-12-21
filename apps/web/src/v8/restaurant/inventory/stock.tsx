@@ -226,9 +226,15 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
       const to = new Date(item.ends_at).getTime()
       return !Number.isNaN(from) && !Number.isNaN(to) && from < end && to > start
     })
-    const occupied = [...occupiedOf(row)].map((id) => tableById.get(id)).filter((item): item is RestaurantTable => Boolean(item))
+    const occupiedIdSet = occupiedOf(row)
+    const closedIdSet = new Set(row.closedTableIds ?? [])
+    const occupied = [...occupiedIdSet].map((id) => tableById.get(id)).filter((item): item is RestaurantTable => Boolean(item))
+    const occupiedTableSeats = activeTables.filter((item) => occupiedIdSet.has(item.id)).reduce((sum, item) => sum + item.max_capacity, 0)
+    const closedOnlySeats = activeTables.filter((item) => closedIdSet.has(item.id) && !occupiedIdSet.has(item.id)).reduce((sum, item) => sum + item.max_capacity, 0)
+    const unassignedGuests = (row as { unassigned_guests?: number }).unassigned_guests
+      ?? overlapping.filter((item) => !item.table_id).reduce((sum, item) => sum + item.guest_count, 0)
     const seats = row.occupied_seats ?? overlapping.reduce((sum, item) => sum + item.guest_count, 0)
-    const free = row.freeSeats ?? Math.max(0, totalSeats - seats)
+    const free = row.freeSeats ?? Math.max(0, totalSeats - (row.occupied_seats ?? occupiedTableSeats) - unassignedGuests - closedOnlySeats)
     return { row, time: slotTimeLabel(row.starts_at, store?.timezone), seats, tables: occupied, free, ratio: totalSeats > 0 ? seats / totalSeats : 0 }
   })
 
@@ -471,25 +477,38 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                 )
               })}
             </ul></section>)}
-            {selected ? (
-              <div className={styles.freeInfo}>
-                {freeTables.length === 0 ? (
-                  <p className={styles.freeTitle}>空きの卓がありません</p>
-                ) : freeTables.length === 1 ? (
-                  <>
-                    <p className={styles.freeTitle}>{`空き：${freeTables[0].code}（${freeTables[0].label && freeTables[0].label !== freeTables[0].code ? `${freeTables[0].label} ` : ''}${freeTables[0].max_capacity}名）`}</p>
-                    <p className={styles.freeSub}>{`${selected.time} に空いている卓の定員は ${freeTables[0].max_capacity}名です`}</p>
-                  </>
-                ) : (
-                  <>
-                    <p className={styles.freeTitle}>{`空き：${freeTables.length}卓・計${freeTableSeats}名`}</p>
-                    <p className={styles.freeSub}>{selected.free < freeTableSeats
-                      ? `${selected.time} に空いている卓の定員は 計${freeTableSeats}名（未配席を除くと残り ${selected.free}名）です`
-                      : `${selected.time} に空いている卓の定員は 計${freeTableSeats}名です`}</p>
-                  </>
-                )}
-              </div>
-            ) : null}
+            {selected ? (() => {
+              const remainingFree = Math.max(0, selected.free)
+              const hasUnassignedDeduction = remainingFree < freeTableSeats
+              const singleTableLabel = freeTables.length === 1
+                ? `${freeTables[0].code}（${freeTables[0].label && freeTables[0].label !== freeTables[0].code ? `${freeTables[0].label} ` : ''}${freeTables[0].max_capacity}名）`
+                : ''
+              return (
+                <div className={styles.freeInfo}>
+                  {freeTables.length === 0 ? (
+                    <p className={styles.freeTitle}>空きの卓がありません</p>
+                  ) : freeTables.length === 1 ? (
+                    <>
+                      <p className={styles.freeTitle}>{hasUnassignedDeduction
+                        ? `空き：${singleTableLabel}・残り${remainingFree}名`
+                        : `空き：${singleTableLabel}`}</p>
+                      <p className={styles.freeSub}>{hasUnassignedDeduction
+                        ? `${selected.time} に空いている卓の定員は ${freeTables[0].max_capacity}名（未配席を除くと残り ${remainingFree}名）です`
+                        : `${selected.time} に空いている卓の定員は ${freeTables[0].max_capacity}名です`}</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className={styles.freeTitle}>{hasUnassignedDeduction
+                        ? `空き：${freeTables.length}卓・計${freeTableSeats}名（残り${remainingFree}名）`
+                        : `空き：${freeTables.length}卓・計${freeTableSeats}名`}</p>
+                      <p className={styles.freeSub}>{hasUnassignedDeduction
+                        ? `${selected.time} に空いている卓の定員は 計${freeTableSeats}名（未配席を除くと残り ${remainingFree}名）です`
+                        : `${selected.time} に空いている卓の定員は 計${freeTableSeats}名です`}</p>
+                    </>
+                  )}
+                </div>
+              )
+            })() : null}
 
           </DetailSection>
         </DetailPreview>} asideLayout="detail">

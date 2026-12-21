@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CardHeader } from '@/components/shared/card'
 import DateField from '@/components/shared/date-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { isDetailColumnsCollapsedWidth, useDetailColumnsCollapsed } from '@/components/templates/detail-columns'
 import { dayLabel } from './format'
 import styles from './inventory.module.css'
 
@@ -12,20 +13,20 @@ export default function StockListHeading({ date, busy, onChange, children }: {
   onChange: (date: string) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [asideCollapsed, setAsideCollapsed] = useState(false)
+  const templateCollapsed = useDetailColumnsCollapsed()
+  const [fallbackCollapsed, setFallbackCollapsed] = useState(false)
   useLayoutEffect(() => {
+    if (templateCollapsed !== null) return
     const frame = ref.current?.closest('[data-page-template]')
     if (!frame) return
-    const measure = () => {
-      const width = frame.getBoundingClientRect().width
-      setAsideCollapsed(width > 0 && width < 1100)
-    }
+    const measure = () => setFallbackCollapsed(isDetailColumnsCollapsedWidth(frame.getBoundingClientRect().width))
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(frame)
     return () => observer.disconnect()
-  }, [])
+  }, [templateCollapsed])
+  const asideCollapsed = templateCollapsed ?? fallbackCollapsed
   const handleChange = (next: string) => {
     if (busy) return
     onChange(next)

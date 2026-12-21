@@ -160,4 +160,43 @@ describe('#5 時間帯の右パネル：空き卓数と合計定員の集計', (
     expect(within(aside).getByText('空き：14卓・計21名')).toBeTruthy()
     expect(within(aside).getByText('18:00 に空いている卓の定員は 計21名です')).toBeTruthy()
   })
+
+  it('INV-2 空きが1卓だけでも未配席の予約があるときは左の在庫表と同じ定義で残席を出し、5名そのまま空いているようには案内しない', async () => {
+    fixture.inventoryDay.mockResolvedValue({
+      data: [
+        {
+          id: 's2030-unassigned',
+          store_id: 'store-1',
+          starts_at: '2026-12-21T20:30:00+09:00',
+          slot_minutes: 30,
+          total_capacity: 30,
+          ota_capacity: 0,
+          line_capacity: 10,
+          walk_in_capacity: 0,
+          reserved_count: 27,
+          occupied_seats: 25,
+          unassigned_guests: 2,
+          occupiedTableIds: shedTables.filter((t) => t.is_active && t.id !== 'tb-3').map((t) => t.id),
+          closedTableIds: [],
+          freeSeats: 3,
+          version: 1,
+          allocationSource: 'standard',
+        },
+      ],
+      allocation: { version: 1, standard: { otaCapacity: 0, lineCapacity: 10, walkInCapacity: 0 }, day: null, hoursStatus: 'open' },
+    })
+
+    render(<InventoryPage />)
+    await screen.findByText('20:30 の卓')
+
+    // 左の在庫表は 3席
+    const row = screen.getByRole('button', { name: '20:30' }).closest('tr') as HTMLElement
+    expect(within(row).getByText('3席')).toBeTruthy()
+
+    // 右パネルも未配席2名を差し引いた残り3名を明示し、「定員は 5名です」だけで終わらせない
+    const aside = screen.getByLabelText('この時間帯の卓を見る')
+    expect(within(aside).getByText('空き：3（テーブル3 5名）・残り3名')).toBeTruthy()
+    expect(within(aside).getByText('20:30 に空いている卓の定員は 5名（未配席を除くと残り 3名）です')).toBeTruthy()
+    expect(within(aside).queryByText('20:30 に空いている卓の定員は 5名です')).toBeNull()
+  })
 })
