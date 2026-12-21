@@ -10,19 +10,46 @@ export function makeupRule(v:unknown):MakeupRule{
 }
 export async function expireMakeup(db:D1Database,now=new Date()) {await db.prepare("UPDATE booking_makeup_credits SET status='expired',version=version+1 WHERE status='open' AND julianday(expires_at)<=julianday(?)").bind(now.toISOString()).run();}
 export async function absence(db:D1Database,a:string,friend:string,id:string,actor:string,grant?:boolean,reason?:string){
- const b=await db.prepare(`SELECT b.*,s.starts_at,e.makeup_rule_json FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id JOIN events e ON e.id=b.event_id WHERE b.id=? AND b.line_account_id=? AND b.friend_id=?`).bind(id,a,friend).first<{id:string;status:string;absence_reported_at:string|null;slot_id:string;event_id:string;starts_at:string;makeup_rule_json:string}>();if(!b)throw new GapError('not_found',404);
- const finish=async()=>{await cancelPendingRemindersFor(db,id);await enqueueEventWaitlistPromotion(db,{lineAccountId:a,eventId:b.event_id,occurrenceId:b.slot_id,sourceKey:`absence:${id}`});return {eventBooking:{id,status:'absent'},makeupCredit:await db.prepare('SELECT * FROM booking_makeup_credits WHERE source_event_booking_id=? AND line_account_id=?').bind(id,a).first(),reasonIfNone:!rule.enabled?'makeup_disabled':!timely?'cutoff_passed':'monthly_cap'};};
+ const b=await db.prepare(`SELECT b.*,s.starts_at,e.makeup_rule_json,u.entitlement_id,u.consumed_at,u.returned_at,u.makeup_credit_id
+ FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id JOIN events e ON e.id=b.event_id
+ LEFT JOIN event_booking_entitlement_uses u ON u.event_booking_id=b.id
+ WHERE b.id=? AND b.line_account_id=? AND b.friend_id=?`).bind(id,a,friend).first<{
+  id:string;status:string;lock_version:number;absence_reported_at:string|null;slot_id:string;event_id:string;starts_at:string;makeup_rule_json:string;
+  entitlement_id:string|null;consumed_at:string|null;returned_at:string|null;makeup_credit_id:string|null;
+ }>();
+ if(!b)throw new GapError('not_found',404);
  const now=new Date(),rule=makeupRule(JSON.parse(b.makeup_rule_json)),timely=Date.parse(b.starts_at)-now.getTime()>=rule.cutoffHours*3600000;
- if(b.absence_reported_at)return finish();if(!['confirmed','requested'].includes(b.status)||Date.parse(b.starts_at)<now.getTime())throw new GapError('absence_not_available',409);
- if(grant===true&&!timely&&(!reason?.trim()||reason.length>500))throw new GapError('reason_required');
- const award=rule.enabled&&(grant===undefined?timely:grant),credit=crypto.randomUUID(),expires=new Date(Date.parse(b.starts_at)+rule.validDays*86400000).toISOString();
+ const ineligible=b.status==='requested'?'booking_not_confirmed':b.entitlement_id&&b.returned_at?'entitlement_returned':b.entitlement_id&&!b.consumed_at?'entitlement_not_consumed':b.makeup_credit_id?'entitlement_already_exchanged':null;
+ const finish=async()=>{
+  await cancelPendingRemindersFor(db,id);
+  await enqueueEventWaitlistPromotion(db,{lineAccountId:a,eventId:b.event_id,occurrenceId:b.slot_id,sourceKey:`absence:${id}`});
+  const makeupCredit=await db.prepare('SELECT * FROM booking_makeup_credits WHERE source_event_booking_id=? AND line_account_id=?').bind(id,a).first();
+  return {eventBooking:{id,status:'absent'},makeupCredit,reasonIfNone:makeupCredit?null:ineligible??(!rule.enabled?'makeup_disabled':grant===false?'makeup_not_requested':!timely?'cutoff_passed':'monthly_cap')};
+ };
+ if(b.absence_reported_at)return finish();
+ if(!['confirmed','requested'].includes(b.status)||Date.parse(b.starts_at)<now.getTime())throw new GapError('absence_not_available',409);
+ if(!ineligible&&grant===true&&!timely&&(!reason?.trim()||reason.length>500))throw new GapError('reason_required');
+ const award=b.status==='confirmed'&&!ineligible&&rule.enabled&&(grant===undefined?timely:grant);
+ const credit=crypto.randomUUID(),expires=new Date(Date.parse(b.starts_at)+rule.validDays*86400000).toISOString();
  await cancelByTrigger(db,{triggerType:'event',friendId:friend,sourceId:id,sourceEventId:id,lineAccountId:a,startsAtIso:b.starts_at,cancelReason:`absence:${id}`,failOnSendInFlight:true});
- const statements=[db.prepare("UPDATE event_bookings SET confirmation_revision = confirmation_revision + 1, status='cancelled',absence_reported_at=?,cancelled_at=?,cancelled_by=? WHERE id=? AND status IN('confirmed','requested') AND absence_reported_at IS NULL").bind(now.toISOString(),now.toISOString(),actor==='customer'?'friend':'admin',id),assertChanged(db)];
- if(award)statements.push(db.prepare(`INSERT INTO booking_makeup_credits(id,line_account_id,friend_id,source_event_booking_id,source_event_id,expires_at,reason,granted_by,created_at,rule_snapshot_json)
- SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM booking_makeup_credits WHERE line_account_id=? AND friend_id=? AND strftime('%Y-%m',created_at,'+9 hours')=strftime('%Y-%m',?,'+9 hours'))<?`).bind(credit,a,friend,id,b.event_id,expires,reason??null,actor,now.toISOString(),JSON.stringify(rule),a,friend,now.toISOString(),rule.monthlyCap));
- if(award)statements.push(db.prepare("UPDATE booking_makeup_credits SET entitlement_id=(SELECT entitlement_id FROM event_booking_entitlement_uses WHERE event_booking_id=?) WHERE id=?").bind(id,credit),db.prepare("UPDATE event_booking_entitlement_uses SET makeup_credit_id=? WHERE event_booking_id=? AND EXISTS(SELECT 1 FROM booking_makeup_credits WHERE id=?)").bind(credit,id,credit));
- statements.push(clearAssertions(db));try{await db.batch(statements);}catch(e){if((await db.prepare('SELECT absence_reported_at FROM event_bookings WHERE id=?').bind(id).first<{absence_reported_at:string|null}>())?.absence_reported_at)return finish();throw e;}
- const result=await finish();if(result.makeupCredit)result.reasonIfNone=null as unknown as string;return result;
+ // The status/version check and award run in one batch: a concurrent approval or cancellation cannot reuse the initial read.
+ const statements=[db.prepare(`UPDATE event_bookings SET confirmation_revision=confirmation_revision+1,status='cancelled',absence_reported_at=?,cancelled_at=?,cancelled_by=?
+ WHERE id=? AND status=? AND lock_version=? AND absence_reported_at IS NULL`).bind(now.toISOString(),now.toISOString(),actor==='customer'?'friend':'admin',id,b.status,b.lock_version),assertChanged(db)];
+ if(award){
+  statements.push(db.prepare(`INSERT INTO booking_makeup_credits(id,line_account_id,friend_id,source_event_booking_id,source_event_id,expires_at,reason,granted_by,created_at,rule_snapshot_json)
+   SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM event_booking_entitlement_uses WHERE event_booking_id=? AND (consumed_at IS NULL OR returned_at IS NOT NULL OR makeup_credit_id IS NOT NULL))
+   AND (SELECT COUNT(*) FROM booking_makeup_credits WHERE line_account_id=? AND friend_id=? AND strftime('%Y-%m',created_at,'+9 hours')=strftime('%Y-%m',?,'+9 hours'))<?`)
+   .bind(credit,a,friend,id,b.event_id,expires,reason??null,actor,now.toISOString(),JSON.stringify(rule),id,a,friend,now.toISOString(),rule.monthlyCap));
+  statements.push(db.prepare("UPDATE booking_makeup_credits SET entitlement_id=(SELECT entitlement_id FROM event_booking_entitlement_uses WHERE event_booking_id=?) WHERE id=?").bind(id,credit),
+   db.prepare(`UPDATE event_booking_entitlement_uses SET makeup_credit_id=? WHERE event_booking_id=? AND consumed_at IS NOT NULL AND returned_at IS NULL AND makeup_credit_id IS NULL
+   AND EXISTS(SELECT 1 FROM booking_makeup_credits WHERE id=?)`).bind(credit,id,credit));
+ }
+ statements.push(clearAssertions(db));
+ try{await db.batch(statements);}catch(e){
+  if((await db.prepare('SELECT absence_reported_at FROM event_bookings WHERE id=?').bind(id).first<{absence_reported_at:string|null}>())?.absence_reported_at)return finish();
+  throw e;
+ }
+ return finish();
 }
 export async function makeupOptions(db:D1Database,a:string,f:string,id:string,from?:string){
  const credit=await db.prepare("SELECT * FROM booking_makeup_credits WHERE id=? AND line_account_id=? AND friend_id=? AND status='open' AND julianday(expires_at)>julianday('now')").bind(id,a,f).first<{expires_at:string;rule_snapshot_json:string;source_event_id:string}>();if(!credit)throw new GapError('credit_unavailable',409);
