@@ -195,6 +195,17 @@
   background: var(--color-accent-soft);
 }
 
+.choice[data-permission-locked] {
+  background: var(--color-canvas-sunken);
+  border-color: var(--color-hairline);
+  cursor: not-allowed;
+}
+
+.choice[data-permission-locked][data-selected="true"] {
+  border-color: var(--color-ink-secondary);
+  outline: var(--choice-card-ring) solid var(--color-ink-secondary);
+}
+
 .choiceTitle {
   color: var(--color-ink);
   font-size: 14px;
